@@ -2,6 +2,7 @@ import { test, expect, _electron as electron } from '@playwright/test'
 import { readFile, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { connectDesktopPage } from './connection.mjs'
+import { exerciseWorkspace } from './workspace.mjs'
 import {
   WANEX_DESKTOP_PROOF_RELAUNCH_HEADING as heading,
   WANEX_DESKTOP_PROOF_RELAUNCH_CODE as code,
@@ -99,6 +100,7 @@ test('installed Desktop restores its conversation and sends a follow-up', async 
     await expect(page.locator(`[data-ui-conversation-row=${JSON.stringify(newUsers[0])}]`)).toContainText(followUp, settlementTimeout())
     await expect(page.locator(`[data-ui-conversation-row=${JSON.stringify(newAssistants[0])}]`)).toContainText(response, settlementTimeout())
     await expect(selected).toHaveAttribute('data-ui-session-select', sessionId, settlementTimeout())
+    const workspace = await exerciseWorkspace({ application, page, directory: dirname(receiptPath), sessionId })
     const html = await page.content()
     expect(html).not.toContain('desktop-private-image-signature')
     await expect(preview).toBeVisible()
@@ -123,6 +125,7 @@ test('installed Desktop restores its conversation and sends a follow-up', async 
         assistantVisible: true, responseVisible: true, followUpSessionPreserved: true,
         followUpResponseVisible: true, providerEvidenceRedacted: true,
         directImageRestored: true, directImagePreviewVisible: true,
+        ...workspace,
       },
       privacy: { exposesStorePath: false, exposesServiceBinaryPath: false,
         exposesSecrets: false, exposesRawStorageClient: false, exposesElectronApi: false },

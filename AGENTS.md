@@ -26,6 +26,43 @@ Do not pull upper-layer concerns into lower-layer packages.
 
 ## Authoritative Current Route (Revised 2026-10-14)
 
+Implementation/1785 is complete: commit 804ae7e and run 38520297410 passed the
+source/security, Node24, Linux distribution and Windows distribution jobs, plus
+full local verify. Linux distribution excludes Desktop; Windows TUI is line-only.
+Implementation/1786 is the current roadmap: Route21A Gemini conversation tools,
+21B bounded real-user/provider journeys, 21C concentrated UI/interaction work,
+then 21D daily-preview closure. Implementation/1787 freezes Route21A's official
+GenerateContent protocol mapping, exact call/result/signature replay and durable
+recovery tests. Route21A is complete locally; see implementation/1788 and
+1787-verify-final.log. Full verify passed: Runtime 565 plus one existing platform
+skip, Assistant Host 280, Rust 196, Eval 64/64, 31 unchanged SDK reports, four
+external consumers and installed Desktop/Server/TUI checks. No new package,
+dependency, public API, schema, UI, paid Provider call, commit/push or Actions.
+The implementation also fixes the proven post-stream/pre-publication cancel/interrupt window by
+closing the unpublished invocation journal before settling control. Do not weaken
+the Store's open-invocation invariant or publish output after cancellation.
+Route21B is complete locally; implementation/1789-1790 extends the existing
+external installed Desktop journey with two ordinary folder grants, actual direct
+file-tool application, diff review, undo/reapply, conflict non-clobber and history
+reload. Only the native directory picker return is simulated; all authorization,
+IPC, tools, Store and filesystem mutations are real. No new production code or
+packages. Desktop proof passes (44 authorized fixture requests); full verify
+passes (Desktop166, Runtime565 plus one existing platform skip, Rust196, Eval64/64,
+31 SDK reports, four external consumers and installed Server/TUI). Logs:
+1789-desktop-serial.log and 1789-verify.log. Do not concurrently run packaging
+tests and Desktop proof: both rebuild the same staging directory.
+Direct application is not a pre-approval proposal UI. Isolated proposal
+Approve/Apply retains installed Server API evidence, not a claimed GUI journey.
+Next is Route21C concentrated UI/interaction work, planned in implementation/1791.
+Preserve the new disk/history/conflict assertions during redesign and do not touch
+styles.module.css-E. Live Provider usage requires explicit model/credential/cost
+authorization; local fixtures are not cloud proof.
+Do not restart completed M1-M5 or platform closure, expand packages/proofs without
+user value, use paid provider credentials, or trigger another CI run automatically.
+Read 1786's ownership constraints and 1791's UI acceptance plan before the next implementation.
+
+The following route entries are historical evidence, not pending instructions:
+
 Implementation/1784 run 38517716568 at 27e07ac failed in a test readiness race,
 after security passed: PID-file publication preceded stdout, so timeout cleanup
 could win before the expected output. Implementation/1785 reproduces it with a
@@ -4108,10 +4145,11 @@ explicit, auditable course corrections rather than silent patching.
 - An admitted turn has one immutable, secret-free execution binding. Mutable
   provider profiles, instructions, skills, tools, permissions, or environment
   must not silently change it.
-- Route 20 plans explicit additional authorization as separate durable grants,
+- Route 20 implements explicit additional authorization as separate durable grants,
   not mutation of that binding. Each tool attempt must retain the effective
   authority evidence; revocation, scope, Host restrictions, and stale-owner
-  fencing still apply. This is a planned extension, not implemented capability.
+  fencing still apply. See implementation/1667-1674 and the later Route20
+  installed acceptance records; do not recreate this as an unimplemented extension.
 - Durable conversation resource parts store immutable identity, digest, size,
   kind, and media-type evidence only. They must never persist raw bytes or
   base64 payloads.

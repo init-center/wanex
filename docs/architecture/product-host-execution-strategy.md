@@ -1,8 +1,25 @@
 # Product, Host, And Execution Strategy
 
 Date: 2026-08-29
-Status: active architecture; Route 1 through Route 4D complete on verified Unix
-and macOS Seatbelt platforms
+Status: active architecture; the original route ledger below is historical.
+
+Current review (2026-10-14): Route20 unified conversations, in-conversation
+workspace grants, multi-root review/undo/reapply and authenticated remote Host
+reconnection are implemented. Image M1-M5 and the selected Linux/Windows
+acceptance are complete (implementation/1785, commit 804ae7e, run 38520297410).
+The product route is implementation/1786. Route21A Gemini conversation tools,
+exact signed replay and durable recovery are complete locally (implementation/1788,
+full verify); this is not new cross-platform or live cloud-provider acceptance.
+Route21B's local product journey is complete (implementation/1790): the installed
+Desktop driver grants two non-Git folders, executes real direct file changes,
+reviews diffs, undoes/reapplies, protects external edits and reloads history.
+Native picker results and model replies are fixtures; authorization and file
+transactions are real. Isolated proposal approval retains Server API coverage,
+not a new GUI claim. Full local verify and separate installed Desktop proof pass.
+Next are UI/interaction work (1791) and daily-preview closure. Cloud accounts,
+native mobile apps, SSH and managed environments remain
+separate future product decisions. Do not infer uniform sandbox support or Linux
+Desktop/Windows PTY acceptance from the successful selected-platform jobs.
 
 ## Decision Summary
 
@@ -437,6 +454,11 @@ untrusted cross-platform execution is not yet a release claim.
   concrete lifecycle requirement are stable.
 
 ### Route 5: Agent Host Protocol And Connections (In Progress Through Route 5C)
+
+Historical checkpoint: the following describes the original Route5 freeze, not
+the current feature status. Authenticated TLS, remote product integration and
+restart/reconnect journeys were subsequently implemented and accepted in Route20
+and implementation/1785; they must not be scheduled again as missing foundations.
 
 The route plan and its implementation boundary are recorded in
 `/Users/asuna/workspace/study/agent-runtime-kernel-design/implementation/1483-post-route-4d-architecture-review-and-route-5-agent-host-plan.md`.

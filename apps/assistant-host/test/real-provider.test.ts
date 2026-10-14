@@ -44,12 +44,13 @@ afterEach(async () => {
 })
 
 describe("@wanex/assistant-host real provider", () => {
-  it("projects an exact Team pass without creating a public reply", async () => {
-    const provider = await listenTeamPassProvider()
+  it.each(["openai-chat-completions", "gemini-generate-content"] as const)("projects an exact Team pass through %s without creating a public reply", async (protocol) => {
+    const provider = await listenTeamPassProvider(protocol)
     const storeDir = await createTempDir("wanex-local-team-pass-")
     const app = await startRealProviderApp({
       storeDir,
       baseUrl: provider.baseUrl,
+      protocol,
       env: { WANEX_ASSISTANT_REAL_PROVIDER_KEY: secretValue }
     })
 
@@ -93,8 +94,19 @@ describe("@wanex/assistant-host real provider", () => {
       cancelled: 0
     }])
     expect(provider.requests.some((request) =>
-      requestHasTeamPassTool(request.body, deliveryId)
+      protocol === "gemini-generate-content"
+        ? geminiTeamPassDeliveryId(request.body) === deliveryId
+        : requestHasTeamPassTool(request.body, deliveryId)
     )).toBe(true)
+    if (protocol === "gemini-generate-content") {
+      expect(provider.requests).toHaveLength(3)
+      expect(provider.requests[2]?.body).toMatchObject({ contents: expect.arrayContaining([
+        { role: "model", parts: [{ functionCall: { name: "team_pass", id: "call_local_team_pass",
+          args: { deliveryId, reason: "No useful contribution" } }, thoughtSignature: "gemini-team-signature" }] },
+        { role: "user", parts: [{ functionResponse: { name: "team_pass", id: "call_local_team_pass", response: { output: expect.any(Array) } } }] }
+      ]) })
+      expect(JSON.stringify(page)).not.toContain("gemini-team-signature")
+    }
   })
 
   it("continues from first-run provider setup into the first real conversation", async () => {
@@ -766,7 +778,7 @@ async function startRealProviderApp(options: {
   readonly storeDir: string
   readonly baseUrl: string
   readonly env: Readonly<Record<string, string | undefined>>
-  readonly protocol?: "openai-chat-completions" | "anthropic-messages"
+  readonly protocol?: "openai-chat-completions" | "anthropic-messages" | "gemini-generate-content"
   readonly providerId?: string
   readonly modelId?: string
   readonly agentContextProfile?: AgentContextProfile
@@ -1013,7 +1025,7 @@ function headerValue(value: string | string[] | undefined): string {
   return Array.isArray(value) ? value[0] ?? "" : value ?? ""
 }
 
-async function listenTeamPassProvider(): Promise<{
+async function listenTeamPassProvider(protocol: "openai-chat-completions" | "gemini-generate-content"): Promise<{
   readonly baseUrl: string
   readonly requests: Array<{
     readonly authorization: string
@@ -1038,6 +1050,16 @@ async function listenTeamPassProvider(): Promise<{
       "content-type": "text/event-stream; charset=utf-8",
       "cache-control": "no-cache"
     })
+    if (protocol === "gemini-generate-content") {
+      const deliveryId = geminiTeamPassDeliveryId(body)
+      const hasResult = isRecord(body) && Array.isArray(body.contents) && body.contents.some((content) =>
+        isRecord(content) && Array.isArray(content.parts) && content.parts.some((part) => isRecord(part) && part.functionResponse !== undefined))
+      const parts = deliveryId === undefined || hasResult
+        ? [{ text: deliveryId === undefined ? "Team agent initialized." : "Pass recorded." }]
+        : [{ functionCall: { name: "team_pass", id: "call_local_team_pass", args: { deliveryId, reason: "No useful contribution" } }, thoughtSignature: "gemini-team-signature" }]
+      response.end(`data: ${JSON.stringify({ candidates: [{ content: { role: "model", parts }, finishReason: "STOP" }] })}\n\n`)
+      return
+    }
     const deliveryId = teamPassDeliveryId(body)
     if (deliveryId === undefined) {
       response.end(textStream("Team agent initialized."))
@@ -1111,6 +1133,19 @@ function requestHasTeamPassTool(body: unknown, deliveryId: string): boolean {
     isRecord(tool.function.parameters.properties.deliveryId) &&
     tool.function.parameters.properties.deliveryId.const === deliveryId
   )
+}
+
+function geminiTeamPassDeliveryId(body: unknown): string | undefined {
+  if (!isRecord(body) || !Array.isArray(body.tools)) return undefined
+  for (const group of body.tools) {
+    if (!isRecord(group) || !Array.isArray(group.functionDeclarations)) continue
+    for (const tool of group.functionDeclarations) {
+      if (!isRecord(tool) || tool.name !== "team_pass" || !isRecord(tool.parametersJsonSchema)) continue
+      const properties = tool.parametersJsonSchema.properties
+      if (isRecord(properties) && isRecord(properties.deliveryId) && typeof properties.deliveryId.const === "string") return properties.deliveryId.const
+    }
+  }
+  return undefined
 }
 
 function teamPassDeliveryId(body: unknown): string | undefined {

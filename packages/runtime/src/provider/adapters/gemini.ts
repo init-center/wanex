@@ -1,9 +1,11 @@
 import type { JsonValue, ModelDescriptor } from "@wanex/protocol"
+import { randomUUID } from "node:crypto"
 import { ProviderStreamError, protocolProviderError, providerErrorEvent } from "../errors.js"
 import { globalProviderFetch, type ProviderFetch } from "../http.js"
 import { decodeImageOutput, IMAGE_OUTPUT_LIMITS, validateImageOutput } from "../image-output.js"
 import { assertConversationModelSupported } from "../model-descriptor.js"
-import { requirePreparedProviderResource } from "../replay.js"
+import { geminiReplay } from "./gemini/replay.js"
+import { geminiFunctionCall, geminiToolRequest } from "./gemini/tools.js"
 import { parseServerSentEvents } from "../sse.js"
 import type { PreparedProviderReplayMessage, ProviderAdapter, ProviderEvent, ProviderRequest, ProviderUsage } from "../types.js"
 import { expectRecord, expectString } from "../utils.js"
@@ -26,48 +28,15 @@ export class GeminiAdapter implements ProviderAdapter {
   constructor(private readonly options: GeminiAdapterOptions) {
     this.providerId = options.providerId
     this.model = assertConversationModelSupported(this.protocol.id, options.model)
-    if (this.model.features.some((feature) => feature !== "reasoning")) {
-      throw new Error("Gemini conversation adapter does not implement tool calling")
-    }
     this.fetchImpl = options.fetch ?? globalProviderFetch
   }
 
   buildReplayMessages(messages: readonly PreparedProviderReplayMessage[]): JsonValue[] {
-    return messages.filter((message) => message.role !== "system").map((message) => {
-      if (message.role === "tool") throw new Error("Gemini conversation adapter does not implement tool replay")
-      const parts = message.content.map((part): JsonValue => {
-        let value: Record<string, JsonValue>
-        if (part.type === "text" || part.type === "reasoning") {
-          if (part.text === undefined) throw new Error("Gemini replay reasoning has no text")
-          value = { text: part.text, ...(part.type === "reasoning" ? { thought: true } : {}) }
-        } else if (part.type === "resource") {
-          if (!this.model.inputModalities.includes("image")) throw new Error("Gemini model does not accept images")
-          const prepared = requirePreparedProviderResource(part)
-          validateImageOutput({ type: "image_output", partId: part.id, mimeType: part.mediaType ?? "", bytes: prepared.bytes })
-          value = { inlineData: { mimeType: part.mediaType!, data: Buffer.from(prepared.bytes).toString("base64") } }
-        } else {
-          throw new Error("unsupported Gemini replay part")
-        }
-        if (message.role === "assistant") {
-          const states = message.providerState?.filter((state) => state.providerId === this.providerId && state.modelId === this.model.id) ?? []
-          for (const state of states) {
-            if (typeof state.payload !== "object" || state.payload === null || Array.isArray(state.payload)) continue
-            const payload = expectRecord(state.payload, "Gemini replay state")
-            if (payload.protocol === this.protocol.id && payload.partId === part.id && payload.signature !== undefined) {
-              value.thoughtSignature = expectString(payload.signature, "Gemini thought signature")
-            }
-          }
-        }
-        return value
-      })
-      return { role: message.role === "assistant" ? "model" : "user", parts }
-    })
+    return geminiReplay(messages, this.providerId, this.model)
   }
 
   async *stream(request: ProviderRequest): AsyncIterable<ProviderEvent> {
-    if (request.tools?.length || request.toolChoice !== undefined || request.parallelToolCalls !== undefined) {
-      throw new Error("Gemini conversation adapter does not implement tool requests")
-    }
+    const toolRequest = geminiToolRequest(this.model, request)
     const contents = this.buildReplayMessages(request.messages)
     const system = request.messages.filter((message) => message.role === "system").flatMap((message) =>
       message.content.map((part) => {
@@ -78,7 +47,7 @@ export class GeminiAdapter implements ProviderAdapter {
     try {
       response = await this.fetchImpl(`${this.options.baseUrl.replace(/\/+$/, "")}/models/${encodeURIComponent(this.model.id)}:streamGenerateContent?alt=sse`, {
         method: "POST", headers: { "content-type": "application/json", "x-goog-api-key": this.options.apiKey },
-        body: JSON.stringify({ contents, ...(system.length ? { systemInstruction: { parts: system } } : {}),
+        body: JSON.stringify({ contents, ...toolRequest, ...(system.length ? { systemInstruction: { parts: system } } : {}),
           generationConfig: { responseModalities: (request.outputModalities ?? ["text"]).map((value) => value.toUpperCase()),
             ...(request.maxOutputTokens === undefined ? {} : { maxOutputTokens: request.maxOutputTokens }) } }),
         ...(request.signal === undefined ? {} : { signal: request.signal })
@@ -104,6 +73,9 @@ export class GeminiAdapter implements ProviderAdapter {
     let lastPartId: string | undefined
     let textPart: { id: string; thought: boolean } | undefined
     let finishReason: string | undefined
+    let callCount = 0
+    const callIds = new Set<string>()
+    const signatures = new Map<string, string>()
     try {
       if (response.body === null) throw new Error("missing body")
       for await (const data of parseServerSentEvents(response.body, IMAGE_OUTPUT_LIMITS)) {
@@ -126,11 +98,26 @@ export class GeminiAdapter implements ProviderAdapter {
           for (const raw of content.parts) {
             observed = true
             const part = expectRecord(raw, "Gemini part")
-            if (Object.keys(part).some((key) => !["text", "inlineData", "thought", "thoughtSignature"].includes(key))) throw new Error("unsupported output part")
+            if (Object.keys(part).some((key) => !["text", "inlineData", "functionCall", "thought", "thoughtSignature"].includes(key))) throw new Error("unsupported output part")
             if (part.thought !== undefined && typeof part.thought !== "boolean") throw new Error("invalid thought flag")
-            if (part.text !== undefined && part.inlineData !== undefined) throw new Error("ambiguous output part")
+            if ([part.text, part.inlineData, part.functionCall].filter((value) => value !== undefined).length > 1) throw new Error("ambiguous output part")
             let partId: string
-            if (part.text !== undefined) {
+            let functionCallId: string | null | undefined
+            if (part.functionCall !== undefined) {
+              if (part.thought === true) throw new Error("thought tool call is not executable")
+              const call = geminiFunctionCall(part.functionCall, request)
+              if (++callCount > 1 && (request.parallelToolCalls === false || !this.model.features.includes("parallel_tool_calls"))) throw new Error("parallel Gemini calls are not allowed")
+              const toolCallId = call.id ?? `gemini_${randomUUID()}`
+              if (callIds.has(toolCallId)) throw new Error("duplicate Gemini function ID")
+              callIds.add(toolCallId)
+              const callIndex = index++
+              partId = `tool_call_${callIndex}`
+              functionCallId = call.id ?? null
+              textPart = undefined
+              yield { type: "tool_call_start", index: callIndex, toolCallId }
+              yield { type: "tool_call_delta", toolCallId, toolNameDelta: call.name, inputJsonDelta: JSON.stringify(call.args) }
+              yield { type: "tool_call_end", toolCallId }
+            } else if (part.text !== undefined && part.text !== "") {
               const thought = part.thought === true
               // Streaming text is incremental; images and signed parts remain boundaries.
               partId = part.thoughtSignature === undefined && textPart?.thought === thought
@@ -154,13 +141,19 @@ export class GeminiAdapter implements ProviderAdapter {
               partId = lastPartId
             }
             lastPartId = partId
-            if (part.inlineData !== undefined || part.thoughtSignature !== undefined) {
+            if (part.inlineData !== undefined || part.thoughtSignature !== undefined || functionCallId !== undefined) {
               textPart = undefined
               const signature = part.thoughtSignature === undefined ? undefined : expectString(part.thoughtSignature, "Gemini signature")
               if (signature !== undefined && (signature.length === 0 || signature.length > 1024 * 1024)) throw new Error("invalid signature size")
+              if (signature !== undefined) {
+                const previous = signatures.get(partId)
+                if (previous !== undefined && previous !== signature) throw new Error("conflicting output signature")
+                signatures.set(partId, signature)
+              }
               yield { type: "provider_state", state: { providerId: this.providerId, modelId: this.model.id,
                 stateKind: "opaque", replayPolicy: "required",
-                payload: { protocol: this.protocol.id, partId, ...(signature === undefined ? {} : { signature }) } } }
+                payload: { protocol: this.protocol.id, partId, ...(signature === undefined ? {} : { signature }),
+                  ...(functionCallId === undefined ? {} : { functionCallId }) } } }
             }
           }
         }
@@ -170,7 +163,8 @@ export class GeminiAdapter implements ProviderAdapter {
         }
       }
       if (finishReason === undefined) throw new Error("missing finish")
-      yield { type: "finish", reason: finishReason === "STOP" ? "stop" : finishReason === "MAX_TOKENS" ? "length" :
+      if (callCount === 0 && (request.toolChoice === "required" || typeof request.toolChoice === "object")) throw new Error("required Gemini tool call missing")
+      yield { type: "finish", reason: finishReason === "STOP" ? (callCount > 0 ? "tool_calls" : "stop") : finishReason === "MAX_TOKENS" ? "length" :
         ["SAFETY", "IMAGE_SAFETY", "RECITATION", "PROHIBITED_CONTENT"].includes(finishReason) ? "content_filter" : "other" }
     } catch {
       throw new ProviderStreamError({ ...protocolProviderError({ providerId: this.providerId, modelId: this.model.id,

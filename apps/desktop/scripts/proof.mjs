@@ -951,13 +951,16 @@ export function assertRelaunchJourneyFixtureRequests(requests, step) {
     return;
   }
   const expectedModels =
+    step === "relaunch-chat"
+      ? Array(4).fill(WANEX_DESKTOP_PROOF_RELAUNCH_MODEL_ID)
+      :
     step === "relaunch-configure" ||
-    step === "relaunch-chat" ||
     step === "relaunch-multimodal"
       ? [WANEX_DESKTOP_PROOF_RELAUNCH_MODEL_ID]
       : [];
   if (
     requests.length !== expectedModels.length ||
+    (step === "relaunch-chat" && JSON.stringify(requests.map(request => request.workspacePhase ?? null)) !== JSON.stringify([null, "folders", "apply", "final"])) ||
     requests.some((request) => request.authorized !== true) ||
     requests.some((request) => !request.path.endsWith("/chat/completions")) ||
     requests.some(
@@ -1433,7 +1436,13 @@ export function assertRelaunchJourneyRuntimeReceipt(
       renderer.followUpSessionPreserved !== true ||
       renderer.followUpResponseVisible !== true ||
       renderer.directImageRestored !== true ||
-      renderer.directImagePreviewVisible !== true;
+      renderer.directImagePreviewVisible !== true ||
+      renderer.workspaceFoldersGranted !== true ||
+      renderer.workspaceFilesApplied !== true ||
+      renderer.workspaceDiffReviewed !== true ||
+      renderer.workspaceUndoReapplyVerified !== true ||
+      renderer.workspaceConflictProtected !== true ||
+      renderer.workspaceHistoryRestored !== true;
   } else if (
     step === "relaunch-remote-media" ||
     step === "relaunch-remote-media-restore"

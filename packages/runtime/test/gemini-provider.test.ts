@@ -3,6 +3,7 @@ import { GeminiAdapter, consumeProviderStream, consumeTextProviderStream, provid
 import type { JsonValue } from "@wanex/protocol"
 import type { ProviderFetch, ProviderObservedEvent } from "../src/provider/index.js"
 import { testConversationModel, testModelEndpoint } from "./model-endpoint-fixture.js"
+import { SecretResolver, StaticSecretProvider } from "../src/secrets/index.js"
 
 const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=", "base64")
 const image = { inlineData: { mimeType: "image/png", data: png.toString("base64") }, thoughtSignature: "private-signature" }
@@ -101,11 +102,13 @@ describe("Gemini native conversation output", () => {
     expect(JSON.parse(fetch.mock.calls[0]![1].body).generationConfig.responseModalities).toEqual(["TEXT"])
   })
 
-  it("fails before resolving credentials for unsupported features or protocols", async () => {
+  it("constructs tool-capable endpoints but rejects invalid descriptors before resolving credentials", async () => {
     const resolve = vi.fn()
     const endpoint = testModelEndpoint({ endpointId: "gemini", protocolId: "gemini-generate-content", providerId: "google", modelId: model.id,
-      baseUrl: "https://fixture.invalid", secretRef: "env:KEY", features: ["tool_calling"] })
-    await expect(providerFromModelEndpoint(endpoint, { resolve })).rejects.toThrow(/tool calling/)
+      baseUrl: "https://fixture.invalid", secretRef: "static://KEY", features: ["tool_calling"] })
+    const resolver = new SecretResolver([new StaticSecretProvider({ values: { "static://KEY": "fixture" } })])
+    await expect(providerFromModelEndpoint(endpoint, resolver)).resolves.toBeInstanceOf(GeminiAdapter)
+    await expect(providerFromModelEndpoint({ ...endpoint, model: { ...endpoint.model, features: ["parallel_tool_calls"] } }, { resolve })).rejects.toThrow()
     expect(resolve).not.toHaveBeenCalled()
   })
 

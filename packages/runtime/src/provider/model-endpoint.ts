@@ -146,9 +146,6 @@ export async function providerFromModelEndpoint(
   }
   const baseUrl = requireConnectionField(normalized, "baseUrl")
   assertConversationModelSupported(normalized.protocol.id, normalized.model)
-  if (normalized.protocol.id === "gemini-generate-content" && normalized.model.features.some((feature) => feature !== "reasoning")) {
-    throw new Error("Gemini conversation adapter does not implement tool calling")
-  }
   const secretRef = requireConnectionField(normalized, "secretRef")
   if (secretResolver === undefined) {
     throw new Error(`${normalized.protocol.id} model endpoint requires secret resolver`)

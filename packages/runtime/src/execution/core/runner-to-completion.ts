@@ -567,6 +567,18 @@ async function settleControlRequest(
     { readonly status: "continue" }
   >
 ): Promise<ExecuteTurnResult> {
+  // Control may arrive after the stream completes but before output publication.
+  // Close its journal first; cancellation must neither publish nor hide that call.
+  const invocations = await context.session.listProviderInvocations({ turnId: execution.turnId })
+  for (const invocation of invocations) {
+    if (invocation.attemptId !== execution.attemptId ||
+      (invocation.state !== "dispatched" && invocation.state !== "output_observed")) continue
+    const receipt = await context.session.finishProviderInvocation({
+      ...executionIdentity(execution), invocationId: invocation.id, outcome: "ambiguous",
+      error: { reason: control.status, message: "provider output was not published before turn control" }
+    })
+    if (receipt === null) throw new Error("turn lost its lease while closing controlled provider output")
+  }
   if (control.status === "interrupt_requested") {
     return await settleInterrupted(context, execution, steps, control.reason)
   }

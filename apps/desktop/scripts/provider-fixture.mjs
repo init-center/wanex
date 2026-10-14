@@ -1,6 +1,7 @@
 import { createServer } from "node:http"
 import { WanexRuntimeHost } from "@wanex/runtime/host"
 import { GeminiAdapter } from "@wanex/runtime/provider"
+import { workspaceReply } from "./workspace-fixture.mjs"
 import {
   WANEX_DESKTOP_PROOF_INITIAL_MODEL_ID,
   WANEX_DESKTOP_PROOF_IMAGE_GENERATION_MODEL_ID,
@@ -116,6 +117,7 @@ export async function listenDesktopProofProvider(options) {
         return
       }
       const images = inspectImageInputs(body)
+      const workspace = workspaceReply(body)
       const imageGenerationPhase = readImageGenerationPhase(body)
       const goal = readGoalPhase(body)
       const planPhase = readPlanPhase(body)
@@ -135,6 +137,7 @@ export async function listenDesktopProofProvider(options) {
         path,
         model,
         authorized,
+        ...(workspace === undefined ? {} : { workspacePhase: workspace.phase }),
         imageInputCount: images.length,
         imageMediaTypes: [...new Set(images.map((image) => image.mediaType))]
           .sort(),
@@ -228,6 +231,10 @@ export async function listenDesktopProofProvider(options) {
       }
       requests.push(requestEvidence)
       observeProviderResponse(responses, response, { path, model })
+      if (workspace !== undefined) {
+        writeEventStream(response, { choices: [{ delta: workspace.delta, finish_reason: workspace.finish }] })
+        return
+      }
       if (model === options.holdResponseForModel) {
         writeHeldTextEventStream(response, "controlled held response", () => {})
         return

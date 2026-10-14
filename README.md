@@ -377,7 +377,7 @@ pnpm proof:sdk-consumers
 pnpm audit:sdk-determinism
 ```
 
-The generated packages expose 29 explicit entries, contain no TypeScript
+The generated packages expose 31 explicit entries, contain no TypeScript
 source, workspace ranges, internal `@wanex/protocol` dependency, or
 `@wanex/storage/testing` export, and require no `tsx` loader. They are ESM-only,
 target Node 24 where Node APIs are owned, and declare `UNLICENSED` until a

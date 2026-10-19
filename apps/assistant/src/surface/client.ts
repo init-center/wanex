@@ -60,7 +60,7 @@ export type {
   CommandInvocationPreview,
   CommandPortEnvelope,
   CommandPortJsonResult,
-  ConversationAssistantTextDeltaEvent,
+  ConversationAssistantPartDeltaEvent,
   ConversationAttachmentsReadModel,
   ConversationOperationReadModel,
   DismissSideQueryRequest,
@@ -74,12 +74,14 @@ export type {
   ModelEndpointReadModel,
   OpenWorkbenchRequest,
   OpenWorkbenchResult,
-  PendingGuidedFollowUpReadModel,
+  QueuedMessageReadModel,
   PrepareConversationAttachmentRequest,
   PrepareConversationAttachmentResult,
   PreviewCommandInvocationRequest,
   QueueGuidedFollowUpRequest,
   QueueGuidedFollowUpResult,
+  MutateQueuedMessageRequest,
+  MutateQueuedMessageResult,
   ReadConversationAttachmentsRequest,
   ReadExecutionReferenceRequest,
   ReadSessionTranscriptRequest,
@@ -183,3 +185,6 @@ export type {
   WorkspaceFolderReadModel,
   WorkspaceFoldersReadModel,
 } from "../workspace-folders.js";
+export type { ConfigureWorkspacePermissionsRequest, WorkspacePermissionsReadModel } from "../workspace-permissions.js";
+export { isOperationDetailReadModel } from "../operation-details.js";
+export type { OperationDetailReadModel, OperationDetailRequest, OperationDetailBlock } from "../operation-details.js";

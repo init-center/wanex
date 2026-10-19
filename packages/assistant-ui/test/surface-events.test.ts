@@ -5,21 +5,23 @@ import { projectSurfaceEvent } from "../src/client/surface-events.js";
 describe("Assistant UI Surface event projection", () => {
   it("projects streamed assistant text without losing its canonical sequence", () => {
     expect(projectSurfaceEvent(event({
-      type: "assistant.surface.conversation.assistant-text-delta",
+      type: "assistant.surface.conversation.assistant-part-delta",
       conversation: {
-        kind: "assistant.conversation.assistant-text-delta",
+        kind: "assistant.conversation.assistant-part-delta",
         sequence: 7,
         at: 20,
         operationId: "operation_remote",
         sessionId: "session_remote",
         partId: "part_remote",
+        attemptId: "attempt_remote", invocationId: "invocation_remote", partType: "text",
         text: "remote delta",
         truncated: false,
       },
     }))).toEqual({
-      kind: "assistant-text-delta",
+      kind: "assistant-part-delta",
       operationId: "operation_remote",
       sessionId: "session_remote",
+      attemptId: "attempt_remote", invocationId: "invocation_remote", partId: "part_remote", partType: "text", at: 20,
       text: "remote delta",
       sequence: 7,
     });

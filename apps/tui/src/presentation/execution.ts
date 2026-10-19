@@ -1,17 +1,20 @@
+import { terminalState } from "../i18n/line.js"
+import { createLineLocalization, type LineLocalization } from "../i18n/line.js"
 import type { ExecutionReferenceReadResult } from "@wanex/assistant/surface"
 import type { TuiRenderedExecutionActivity } from "../model.js"
 
 export function renderTuiExecutionActivity(
-  result: ExecutionReferenceReadResult
+  result: ExecutionReferenceReadResult,
+  localization: LineLocalization = createLineLocalization()
 ): TuiRenderedExecutionActivity {
-  const lines = [
-    "Execution activity",
-    `reference:${result.reference.kind}:${result.reference.id}`,
-    `status:${result.kind}`
+  const lines: string[] = [
+    localization.t("execution_executionActivity", { ns: "terminalLine" }),
+    localization.t("execution_reference", { ns: "terminalLine", kind: result.reference.kind, id: result.reference.id }),
+    localization.t("execution_status", { ns: "terminalLine", kind: terminalState(result.kind, localization) })
   ]
   if (result.kind !== "found") {
     lines.push(
-      `message:${result.kind === "missing" ? "Execution reference was not found" : "Execution reference is not supported"}`
+      localization.t("execution_message", { ns: "terminalLine", value: result.kind === localization.t("semantic_missing", { ns: "terminalLine" }) ? localization.t("execution_executionReferenceWasNotFound", { ns: "terminalLine" }) : localization.t("execution_executionReferenceIsNotSupported", { ns: "terminalLine" }) })
     )
     return {
       kind: "tui.execution-activity",
@@ -23,12 +26,12 @@ export function renderTuiExecutionActivity(
   }
   const activity = result.activity
   const state = presentationState(activity.state)
-  lines.push(`state:${state}`)
-  lines.push(`schedulerState:${activity.state}`)
-  lines.push(`jobKind:${activity.jobKind}`)
-  lines.push(`attempt:${activity.attempt}/${activity.maxAttempts}`)
+  lines.push(localization.t("execution_state", { ns: "terminalLine", state: terminalState(state, localization) }))
+  lines.push(localization.t("execution_schedulerState", { ns: "terminalLine", state: terminalState(activity.state, localization) }))
+  lines.push(localization.t("execution_jobKind", { ns: "terminalLine", jobKind: activity.jobKind }))
+  lines.push(localization.t("execution_attempt", { ns: "terminalLine", attempt: activity.attempt, maxAttempts: activity.maxAttempts }))
   if (activity.failureCategory !== undefined) {
-    lines.push(`failureCategory:${activity.failureCategory}`)
+    lines.push(localization.t("execution_failureCategory", { ns: "terminalLine", failureCategory: activity.failureCategory }))
   }
   return {
     kind: "tui.execution-activity",

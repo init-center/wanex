@@ -124,7 +124,7 @@ export class GeminiAdapter implements ProviderAdapter {
                 ? textPart.id : `gemini_${index++}`
               textPart = { id: partId, thought }
               yield part.thought === true
-                ? { type: "reasoning_delta", partId, delta: expectString(part.text, "Gemini thought"), visibility: "provider_replay_only" }
+                ? { type: "reasoning_delta", partId, delta: expectString(part.text, "Gemini thought"), visibility: "assistant" }
                 : { type: "text_delta", partId, delta: expectString(part.text, "Gemini text") }
             } else if (part.inlineData !== undefined) {
               textPart = undefined

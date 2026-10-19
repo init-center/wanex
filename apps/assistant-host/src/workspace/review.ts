@@ -30,6 +30,7 @@ interface ChangeRefPayload {
 }
 
 interface ResolvedChange {
+  readonly mutationAllowed: boolean
   readonly ref: ChangeRefPayload
   readonly execution: NonNullable<Awaited<ReturnType<CoreStore["getToolExecutionByCall"]>>>
   readonly changeSet: WorkspaceChangeSetRecord
@@ -50,6 +51,8 @@ export function createWorkspaceReviewPort(options: {
   readonly serviceBin: string
   readonly loadGeneration: (key: string) => Promise<WorkspaceGeneration>
   readonly assertGeneration: (generation: WorkspaceGeneration) => Promise<void>
+  readonly assertMutation?: (execution: Pick<import("@wanex/runtime/tools").ToolInvocation, "sessionId" | "turnId">) => Promise<void>
+  readonly runMutation?: WorkspaceAccessCoordinator["runMutation"]
 }): WorkspaceReviewPort {
   const proposals = new WorkspaceProposalRuntime({ storage: options.workspaceStore })
 
@@ -79,12 +82,16 @@ export function createWorkspaceReviewPort(options: {
       return projectSummary({ ...source, proposal: history.proposal, history, changeSet: history.changeSet }, request.sessionId)
     },
     async applyChange(request) {
-      const source = await resolveChange(request, options)
-      if (source.proposal === undefined || source.root === undefined) throw unavailable()
-      if (source.proposal.state === "approved") {
-        await proposals.requestApply({ proposalId: source.proposal.id, actorId: "assistant-user", operationId: reviewOperationId(source.proposal.id, "request_apply", request.idempotencyKey), reason: "user requested apply" })
-      }
-      return mutationResult(source, await applyProposal(source, request, options), request.sessionId)
+      const initial = await resolveChange(request, options)
+      return await runMutation(initial.execution, async () => {
+        const source = await resolveChange(request, options)
+        await options.assertMutation?.(source.execution)
+        if (source.proposal === undefined || source.root === undefined) throw unavailable()
+        if (source.proposal.state === "approved") {
+          await proposals.requestApply({ proposalId: source.proposal.id, actorId: "assistant-user", operationId: reviewOperationId(source.proposal.id, "request_apply", request.idempotencyKey), reason: "user requested apply" })
+        }
+        return mutationResult(source, await applyProposal(source, request, options), request.sessionId)
+      })
     },
     async undoChange(request) { return await mutateChange(request, "undo") },
     async reapplyChange(request) { return await mutateChange(request, "reapply") },
@@ -107,16 +114,23 @@ export function createWorkspaceReviewPort(options: {
   }
 
   async function mutateChange(request: WorkspaceChangeMutationRequest, operation: "undo" | "reapply"): Promise<WorkspaceChangeMutationResult> {
-    const source = await resolveChange(request, options)
-    if (source.root === undefined) throw unavailable()
-    const scope = await options.environment.bind({ scopeId: `workspace_review_${operation}:${source.changeSet.id}:${request.idempotencyKey}`, policy: writablePolicy([source.root]), fileSystemRoots: [{ id: source.root.id, path: source.root.path }] })
-    try {
-      const workspace = new WorkspaceRuntime({ storage: options.workspaceStore, workspaceId: source.changeSet.workspaceId, principalId: source.changeSet.principalId, rootDir: source.root.path, serviceBin: options.serviceBin, executionScope: scope })
-      const mutation = { sourceKind: "host" as const, sourceId: `assistant-workspace-review:${source.changeSet.id}`, idempotencyKey: `assistant-workspace-review:${operation}:${request.idempotencyKey}`, ownerId: source.changeSet.principalId }
-      const result = operation === "undo" ? await workspace.undoChangeSet({ changeSetId: source.changeSet.id, mutation }) : await workspace.reapplyChangeSet({ changeSetId: source.changeSet.id, mutation })
-      await options.assertGeneration(source.generation)
-      return mutationResult(source, result.operation, request.sessionId)
-    } finally { await scope.close() }
+    const initial = await resolveChange(request, options)
+    return await runMutation(initial.execution, async () => {
+      const source = await resolveChange(request, options)
+      await options.assertMutation?.(source.execution)
+      if (source.root === undefined) throw unavailable()
+      const scope = await options.environment.bind({ scopeId: `workspace_review_${operation}:${source.changeSet.id}:${request.idempotencyKey}`, policy: writablePolicy([source.root]), fileSystemRoots: [{ id: source.root.id, path: source.root.path }] })
+      try {
+        const workspace = new WorkspaceRuntime({ storage: options.workspaceStore, workspaceId: source.changeSet.workspaceId, principalId: source.changeSet.principalId, rootDir: source.root.path, serviceBin: options.serviceBin, executionScope: scope })
+        const mutation = { sourceKind: "host" as const, sourceId: `assistant-workspace-review:${source.changeSet.id}`, idempotencyKey: `assistant-workspace-review:${operation}:${request.idempotencyKey}`, ownerId: source.changeSet.principalId }
+        const result = operation === "undo" ? await workspace.undoChangeSet({ changeSetId: source.changeSet.id, mutation }) : await workspace.reapplyChangeSet({ changeSetId: source.changeSet.id, mutation })
+        await options.assertGeneration(source.generation)
+        return mutationResult(source, result.operation, request.sessionId)
+      } finally { await scope.close() }
+    })
+  }
+  async function runMutation<T>(execution: Pick<import("@wanex/runtime/tools").ToolInvocation, "sessionId" | "turnId">, action: () => Promise<T>): Promise<T> {
+    return options.runMutation === undefined ? await action() : await options.runMutation(execution, action)
   }
 }
 
@@ -136,7 +150,9 @@ async function resolvePayload(ref: ChangeRefPayload, execution: NonNullable<Awai
   let authorityValid = true
   try { await options.assertGeneration(generation) } catch { authorityValid = false }
   const root = authorityValid ? await resolveRoot(execution, generation, rootId, options) : undefined
-  if (ref.changeKind === "direct") return { ref, execution, changeSet, operations, generation, ...(root === undefined ? {} : { root }) }
+  let mutationAllowed = root !== undefined
+  try { await options.assertMutation?.(execution) } catch { mutationAllowed = false }
+  if (ref.changeKind === "direct") return { ref, execution, changeSet, operations, generation, mutationAllowed, ...(root === undefined ? {} : { root }) }
   const proposalId = resultProposalId(execution, ref.changeSetId)
   if (proposalId === undefined) throw unavailable()
   const history = await requireHistory(proposalId, options.workspaceStore)
@@ -144,7 +160,7 @@ async function resolvePayload(ref: ChangeRefPayload, execution: NonNullable<Awai
   const taskId = resultTaskId(execution, ref.changeSetId)
   const run = taskId === undefined ? undefined : await options.workspaceStore.getWorkspaceTaskRun({ runId: taskId })
   if (run !== undefined && (run === null || run.run.proposalId !== proposalId)) throw unavailable()
-  return { ref, execution, changeSet, operations, proposal: history.proposal, history, ...(run === null || run === undefined ? {} : { run }), generation, ...(root === undefined ? {} : { root }) }
+  return { ref, execution, changeSet, operations, proposal: history.proposal, history, mutationAllowed, ...(run === null || run === undefined ? {} : { run }), generation, ...(root === undefined ? {} : { root }) }
 }
 
 async function resolveRoot(execution: ResolvedChange["execution"], generation: WorkspaceGeneration, rootId: string, options: Parameters<typeof createWorkspaceReviewPort>[0]): Promise<RootIdentity | undefined> {
@@ -197,7 +213,7 @@ function projectReadModel(source: ResolvedChange, sessionId: string): WorkspaceC
 function projectSummary(source: ResolvedChange, sessionId: string): WorkspaceChangeSummary {
   const latest = source.operations.at(-1)
   const status = source.proposal === undefined ? directStatus(source.changeSet, latest) : proposalStatus(source.proposal, source.changeSet, latest)
-  const actions: WorkspaceChangeAction[] = source.root === undefined ? [] : source.proposal === undefined ? status === "applied" ? ["undo"] : status === "undone" ? ["reapply"] : [] : source.proposal.state === "open" ? ["approve", "reject"] : source.proposal.state === "approved" ? ["apply", "reject"] : status === "applied" ? ["undo"] : status === "undone" ? ["reapply"] : []
+  const actions: WorkspaceChangeAction[] = !source.mutationAllowed || source.root === undefined ? [] : source.proposal === undefined ? status === "applied" ? ["undo"] : status === "undone" ? ["reapply"] : [] : source.proposal.state === "open" ? ["approve", "reject"] : source.proposal.state === "approved" ? ["apply", "reject"] : status === "applied" ? ["undo"] : status === "undone" ? ["reapply"] : []
   const title = source.proposal?.title ?? source.changeSet.title
   return { kind: "assistant.workspace-change", changeRef: encodeChangeRef(source.ref), changeKind: source.ref.changeKind, folder: basename(source.root?.path ?? "Workspace"), ...(title === undefined ? {} : { title }), status, available: source.root !== undefined, actions, totalFileCount: source.changeSet.changeSet.changes.length, files: source.changeSet.changeSet.changes.slice(0, MAX_FILES).map((change) => ({ path: change.path, kind: change.kind })) }
 }

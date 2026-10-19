@@ -17,6 +17,7 @@ export interface WorkspaceAccessRequestRecord {
   readonly turnId: string
   readonly attemptId?: string
   readonly scope: WorkspaceAccessScope
+  readonly approvalScope?: WorkspaceAccessScope
   readonly root: RootIdentity
   readonly reason: string
   readonly idempotencyKey: string
@@ -64,6 +65,7 @@ export interface WorkspaceAccessRevocationRecord {
 }
 
 export interface WorkspaceAccessStore {
+  setApprovalScope(input: { readonly requestId: string; readonly scope: WorkspaceAccessScope }): Promise<void>
   createRequest(input: CreateWorkspaceAccessRequestInput): Promise<WorkspaceAccessRequestRecord>
   getRequest(requestId: string): Promise<WorkspaceAccessRequestRecord | null>
   listRequests(input?: ListWorkspaceAccessRequestsInput): Promise<WorkspaceAccessRequestRecord[]>
@@ -109,6 +111,7 @@ export interface ListWorkspaceAccessRequestsInput {
 }
 
 export interface DecideWorkspaceAccessRequestInput {
+  readonly reuseGrantId?: string
   readonly requestId: string
   readonly expectedRevision: number
   readonly actorId: string
@@ -136,6 +139,10 @@ export interface RevokeWorkspaceAccessGrantInput {
 const MAX_LIST = 200
 const MAX_REASON_BYTES = 4_096
 const MAX_IDEMPOTENCY_BYTES = 512
+
+export function workspaceUserGrantId(hostId: string, sessionId: string, idempotency: string): string {
+  return `wgrant_${digest({ kind: "user", hostId, sessionId, idempotency }).slice(0, 48)}`
+}
 
 export function createWorkspaceAccessStore(coreStore: CoreStore, options: { readonly hostId: string }): WorkspaceAccessStore {
   const hostId = opaque(options.hostId)
@@ -255,8 +262,11 @@ export function createWorkspaceAccessStore(coreStore: CoreStore, options: { read
     }
     if (current.revision !== input.expectedRevision) throw new Error("workspace access request revision conflict")
     const now = timestamp(input.now)
+    if (decision.decision === "approve" && current.expiresAt !== undefined && current.expiresAt <= now) throw new Error("workspace access request expired")
     const nextState: WorkspaceAccessRequestState = decision.decision === "approve" ? "approved" : decision.decision === "deny" ? "denied" : "cancelled"
-    const grantId = decision.decision === "approve" ? `wgrant_${digest(requestId).slice(0, 48)}` : undefined
+    const grantId = decision.decision === "approve" ? input.reuseGrantId ?? `wgrant_${digest(requestId).slice(0, 48)}` : undefined
+    const reused = input.reuseGrantId === undefined ? undefined : await requireGrant(input.reuseGrantId)
+    if (reused !== undefined && (reused.state !== "active" || reused.sessionId !== current.sessionId || (reused.requestId !== undefined && reused.principalId !== current.principalId) || (reused.scope === "turn" && (reused.turnId !== current.turnId || (current.approvalScope ?? current.scope) === "session")) || (reused.expiresAt !== undefined && reused.expiresAt <= now) || reused.root.path !== current.root.path || reused.root.device !== current.root.device || reused.root.inode !== current.root.inode || current.root.effects.some((effect) => !reused.effects.includes(effect)))) throw new Error("workspace reuse grant does not authorize this request")
     const nextRequest = {
       ...current,
       state: nextState,
@@ -265,7 +275,7 @@ export function createWorkspaceAccessStore(coreStore: CoreStore, options: { read
       updatedAt: now
     }
     const puts: { readonly key: string; readonly value: JsonValue }[] = [{ key, value: json(stripRevision(nextRequest)) }]
-    if (grantId !== undefined) {
+    if (grantId !== undefined && reused === undefined) {
       const existingGrant = await coreStore.getConfigEntry(grantKey(grantId))
       if (existingGrant !== null) throw new Error("workspace access grant already exists for request")
       puts.push({
@@ -276,21 +286,21 @@ export function createWorkspaceAccessStore(coreStore: CoreStore, options: { read
           hostId: current.hostId,
           principalId: current.principalId,
           sessionId: current.sessionId,
-          ...(current.scope === "turn" ? { turnId: current.turnId } : {}),
-          scope: current.scope,
+          ...((current.approvalScope ?? current.scope) === "turn" ? { turnId: current.turnId } : {}),
+          scope: current.approvalScope ?? current.scope,
           root: current.root,
           state: "active",
           effects: current.root.effects,
           createdAt: now,
           updatedAt: now,
-          ...(current.expiresAt === undefined ? {} : { expiresAt: current.expiresAt })
+          ...(current.expiresAt === undefined ? {} : { expiresAt: current.approvalScope === undefined ? current.expiresAt : now + (current.approvalScope === "session" ? 24 * 60 * 60_000 : 30 * 60_000) })
         })
       })
     }
     const result = await coreStore.compareAndApplyConfigMutations({
       conditions: [
         { key, expectedRevision: current.revision },
-        ...(grantId === undefined ? [] : [{ key: grantKey(grantId), expectedRevision: null }])
+        ...(grantId === undefined ? [] : [{ key: grantKey(grantId), expectedRevision: reused?.revision ?? null }])
       ],
       puts,
       deletes: []
@@ -307,7 +317,7 @@ export function createWorkspaceAccessStore(coreStore: CoreStore, options: { read
     const actorId = opaque(input.actorId)
     const root = normalizeRoot(input.root)
     const idempotency = boundedString(input.idempotencyKey, "idempotency key", MAX_IDEMPOTENCY_BYTES)
-    const grantId = `wgrant_${digest({ kind: "user", hostId, sessionId, idempotency }).slice(0, 48)}`
+    const grantId = workspaceUserGrantId(hostId, sessionId, idempotency)
     const key = grantKey(grantId)
     const existing = await coreStore.getConfigEntry(key)
     if (existing !== null) {
@@ -405,7 +415,18 @@ export function createWorkspaceAccessStore(coreStore: CoreStore, options: { read
     return grant
   }
 
-  return { createRequest, getRequest, listRequests, decideRequest, getGrant, createUserGrant, listGrants, revokeGrant, expire }
+  async function setApprovalScope(input: { readonly requestId: string; readonly scope: WorkspaceAccessScope }): Promise<void> {
+    const key = requestKey(opaque(input.requestId))
+    const entry = await coreStore.getConfigEntry(key)
+    if (entry === null) throw new Error("workspace access request is missing")
+    const current = await readRequestByEntry(entry, key)
+    if (current.state !== "pending" || (current.expiresAt !== undefined && current.expiresAt <= Date.now())) throw new Error("workspace access request is no longer pending")
+    const scope = normalizeScope(input.scope)
+    if (current.approvalScope === scope) return
+    const saved = await coreStore.compareAndApplyConfigMutations({ conditions: [{ key, expectedRevision: current.revision }], puts: [{ key, value: json(stripRevision({ ...current, approvalScope: scope })) }], deletes: [] })
+    if (saved.kind !== "applied") throw new Error("workspace approval scope conflicted")
+  }
+  return { createRequest, getRequest, listRequests, decideRequest, getGrant, createUserGrant, listGrants, revokeGrant, expire, setApprovalScope }
 }
 
 function normalizeCreateInput(input: CreateWorkspaceAccessRequestInput & { readonly hostId: string }): Omit<WorkspaceAccessRequestRecord, "revision"> {
@@ -456,7 +477,7 @@ function parseRequest(value: JsonValue, revision: number): WorkspaceAccessReques
     id: opaque(string(object.id, "request id")), hostId: opaque(string(object.hostId, "host id")), principalId: opaque(string(object.principalId, "principal id")),
     sessionId: opaque(string(object.sessionId, "session id")), turnId: opaque(string(object.turnId, "turn id")),
     ...(object.attemptId === undefined ? {} : { attemptId: opaque(string(object.attemptId, "attempt id")) }),
-    scope: normalizeScope(object.scope), root: normalizeRoot(object.root as unknown as RootIdentity),
+    scope: normalizeScope(object.scope), ...(object.approvalScope === undefined ? {} : { approvalScope: normalizeScope(object.approvalScope) }), root: normalizeRoot(object.root as unknown as RootIdentity),
     reason: boundedString(string(object.reason, "request reason"), "request reason", MAX_REASON_BYTES),
     idempotencyKey: boundedString(string(object.idempotencyKey, "idempotency key"), "idempotency key", MAX_IDEMPOTENCY_BYTES),
     state: normalizeRequestState(object.state),
@@ -508,7 +529,7 @@ function assertSameRequest(existing: WorkspaceAccessRequestRecord, requested: Om
 
 function stripRequestTimestamps(value: unknown): JsonValue {
   if (!isPlainObject(value)) throw new Error("workspace access request is invalid")
-  const { revision: _revision, createdAt: _createdAt, updatedAt: _updatedAt, ...immutable } = value
+  const { revision: _revision, createdAt: _createdAt, updatedAt: _updatedAt, state: _state, decision: _decision, grantId: _grantId, approvalScope: _approvalScope, ...immutable } = value
   return json(immutable)
 }
 

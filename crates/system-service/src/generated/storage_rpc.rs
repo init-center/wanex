@@ -24113,7 +24113,8 @@ impl ::std::convert::TryFrom<::std::string::String> for ListSessionAttemptsComma
 #[doc = "    \"command\","]
 #[doc = "    \"limit\","]
 #[doc = "    \"session_id\","]
-#[doc = "    \"status\""]
+#[doc = "    \"status\","]
+#[doc = "    \"transcript_inputs_only\""]
 #[doc = "  ],"]
 #[doc = "  \"properties\": {"]
 #[doc = "    \"command\": {"]
@@ -24139,6 +24140,9 @@ impl ::std::convert::TryFrom<::std::string::String> for ListSessionAttemptsComma
 #[doc = "    },"]
 #[doc = "    \"status\": {"]
 #[doc = "      \"$ref\": \"#/$defs/NullableSessionInputStateWire\""]
+#[doc = "    },"]
+#[doc = "    \"transcript_inputs_only\": {"]
+#[doc = "      \"type\": \"boolean\""]
 #[doc = "    }"]
 #[doc = "  },"]
 #[doc = "  \"additionalProperties\": false"]
@@ -24152,6 +24156,7 @@ pub struct ListSessionInputsCommand {
     pub limit: ::std::option::Option<::std::num::NonZeroU64>,
     pub session_id: ::std::string::String,
     pub status: NullableSessionInputStateWire,
+    pub transcript_inputs_only: bool,
 }
 #[doc = "`ListSessionInputsCommandCommand`"]
 #[doc = r""]
@@ -30723,6 +30728,261 @@ impl ::std::convert::From<MessagePartsWire> for ::std::vec::Vec<::serde_json::Va
 impl ::std::convert::From<::std::vec::Vec<::serde_json::Value>> for MessagePartsWire {
     fn from(value: ::std::vec::Vec<::serde_json::Value>) -> Self {
         Self(value)
+    }
+}
+#[doc = "`MutateSessionTurnQueueCommand`"]
+#[doc = r""]
+#[doc = r" <details><summary>JSON schema</summary>"]
+#[doc = r""]
+#[doc = r" ```json"]
+#[doc = "{"]
+#[doc = "  \"type\": \"object\","]
+#[doc = "  \"required\": ["]
+#[doc = "    \"command\","]
+#[doc = "    \"request\""]
+#[doc = "  ],"]
+#[doc = "  \"properties\": {"]
+#[doc = "    \"command\": {"]
+#[doc = "      \"type\": \"string\","]
+#[doc = "      \"enum\": ["]
+#[doc = "        \"mutate-session-turn-queue\""]
+#[doc = "      ]"]
+#[doc = "    },"]
+#[doc = "    \"request\": {"]
+#[doc = "      \"$ref\": \"#/$defs/MutateSessionTurnQueueWire\""]
+#[doc = "    }"]
+#[doc = "  },"]
+#[doc = "  \"additionalProperties\": false"]
+#[doc = "}"]
+#[doc = r" ```"]
+#[doc = r" </details>"]
+#[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct MutateSessionTurnQueueCommand {
+    pub command: MutateSessionTurnQueueCommandCommand,
+    pub request: MutateSessionTurnQueueWire,
+}
+#[doc = "`MutateSessionTurnQueueCommandCommand`"]
+#[doc = r""]
+#[doc = r" <details><summary>JSON schema</summary>"]
+#[doc = r""]
+#[doc = r" ```json"]
+#[doc = "{"]
+#[doc = "  \"type\": \"string\","]
+#[doc = "  \"enum\": ["]
+#[doc = "    \"mutate-session-turn-queue\""]
+#[doc = "  ]"]
+#[doc = "}"]
+#[doc = r" ```"]
+#[doc = r" </details>"]
+#[derive(
+    :: serde :: Deserialize,
+    :: serde :: Serialize,
+    Clone,
+    Copy,
+    Debug,
+    Eq,
+    Hash,
+    Ord,
+    PartialEq,
+    PartialOrd,
+)]
+pub enum MutateSessionTurnQueueCommandCommand {
+    #[serde(rename = "mutate-session-turn-queue")]
+    MutateSessionTurnQueue,
+}
+impl ::std::fmt::Display for MutateSessionTurnQueueCommandCommand {
+    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+        match *self {
+            Self::MutateSessionTurnQueue => f.write_str("mutate-session-turn-queue"),
+        }
+    }
+}
+impl ::std::str::FromStr for MutateSessionTurnQueueCommandCommand {
+    type Err = self::error::ConversionError;
+    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+        match value {
+            "mutate-session-turn-queue" => Ok(Self::MutateSessionTurnQueue),
+            _ => Err("invalid value".into()),
+        }
+    }
+}
+impl ::std::convert::TryFrom<&str> for MutateSessionTurnQueueCommandCommand {
+    type Error = self::error::ConversionError;
+    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<&::std::string::String> for MutateSessionTurnQueueCommandCommand {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: &::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<::std::string::String> for MutateSessionTurnQueueCommandCommand {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: ::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+#[doc = "`MutateSessionTurnQueueWire`"]
+#[doc = r""]
+#[doc = r" <details><summary>JSON schema</summary>"]
+#[doc = r""]
+#[doc = r" ```json"]
+#[doc = "{"]
+#[doc = "  \"type\": \"object\","]
+#[doc = "  \"required\": ["]
+#[doc = "    \"action\","]
+#[doc = "    \"expected_attempt_id\","]
+#[doc = "    \"expected_revision\","]
+#[doc = "    \"expected_turn_id\","]
+#[doc = "    \"input_id\","]
+#[doc = "    \"job_id\","]
+#[doc = "    \"request_fingerprint\","]
+#[doc = "    \"request_id\","]
+#[doc = "    \"session_id\","]
+#[doc = "    \"text\","]
+#[doc = "    \"turn_id\""]
+#[doc = "  ],"]
+#[doc = "  \"properties\": {"]
+#[doc = "    \"action\": {"]
+#[doc = "      \"type\": \"string\","]
+#[doc = "      \"enum\": ["]
+#[doc = "        \"edit\","]
+#[doc = "        \"remove\","]
+#[doc = "        \"steer\""]
+#[doc = "      ]"]
+#[doc = "    },"]
+#[doc = "    \"expected_attempt_id\": {"]
+#[doc = "      \"$ref\": \"#/$defs/NullableString\""]
+#[doc = "    },"]
+#[doc = "    \"expected_revision\": {"]
+#[doc = "      \"type\": \"integer\""]
+#[doc = "    },"]
+#[doc = "    \"expected_turn_id\": {"]
+#[doc = "      \"$ref\": \"#/$defs/NullableString\""]
+#[doc = "    },"]
+#[doc = "    \"input_id\": {"]
+#[doc = "      \"type\": \"string\""]
+#[doc = "    },"]
+#[doc = "    \"job_id\": {"]
+#[doc = "      \"type\": \"string\""]
+#[doc = "    },"]
+#[doc = "    \"request_fingerprint\": {"]
+#[doc = "      \"type\": \"string\""]
+#[doc = "    },"]
+#[doc = "    \"request_id\": {"]
+#[doc = "      \"type\": \"string\""]
+#[doc = "    },"]
+#[doc = "    \"session_id\": {"]
+#[doc = "      \"type\": \"string\""]
+#[doc = "    },"]
+#[doc = "    \"text\": {"]
+#[doc = "      \"$ref\": \"#/$defs/NullableString\""]
+#[doc = "    },"]
+#[doc = "    \"turn_id\": {"]
+#[doc = "      \"type\": \"string\""]
+#[doc = "    }"]
+#[doc = "  },"]
+#[doc = "  \"additionalProperties\": false"]
+#[doc = "}"]
+#[doc = r" ```"]
+#[doc = r" </details>"]
+#[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct MutateSessionTurnQueueWire {
+    pub action: MutateSessionTurnQueueWireAction,
+    pub expected_attempt_id: NullableString,
+    pub expected_revision: i64,
+    pub expected_turn_id: NullableString,
+    pub input_id: ::std::string::String,
+    pub job_id: ::std::string::String,
+    pub request_fingerprint: ::std::string::String,
+    pub request_id: ::std::string::String,
+    pub session_id: ::std::string::String,
+    pub text: NullableString,
+    pub turn_id: ::std::string::String,
+}
+#[doc = "`MutateSessionTurnQueueWireAction`"]
+#[doc = r""]
+#[doc = r" <details><summary>JSON schema</summary>"]
+#[doc = r""]
+#[doc = r" ```json"]
+#[doc = "{"]
+#[doc = "  \"type\": \"string\","]
+#[doc = "  \"enum\": ["]
+#[doc = "    \"edit\","]
+#[doc = "    \"remove\","]
+#[doc = "    \"steer\""]
+#[doc = "  ]"]
+#[doc = "}"]
+#[doc = r" ```"]
+#[doc = r" </details>"]
+#[derive(
+    :: serde :: Deserialize,
+    :: serde :: Serialize,
+    Clone,
+    Copy,
+    Debug,
+    Eq,
+    Hash,
+    Ord,
+    PartialEq,
+    PartialOrd,
+)]
+pub enum MutateSessionTurnQueueWireAction {
+    #[serde(rename = "edit")]
+    Edit,
+    #[serde(rename = "remove")]
+    Remove,
+    #[serde(rename = "steer")]
+    Steer,
+}
+impl ::std::fmt::Display for MutateSessionTurnQueueWireAction {
+    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+        match *self {
+            Self::Edit => f.write_str("edit"),
+            Self::Remove => f.write_str("remove"),
+            Self::Steer => f.write_str("steer"),
+        }
+    }
+}
+impl ::std::str::FromStr for MutateSessionTurnQueueWireAction {
+    type Err = self::error::ConversionError;
+    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+        match value {
+            "edit" => Ok(Self::Edit),
+            "remove" => Ok(Self::Remove),
+            "steer" => Ok(Self::Steer),
+            _ => Err("invalid value".into()),
+        }
+    }
+}
+impl ::std::convert::TryFrom<&str> for MutateSessionTurnQueueWireAction {
+    type Error = self::error::ConversionError;
+    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<&::std::string::String> for MutateSessionTurnQueueWireAction {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: &::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<::std::string::String> for MutateSessionTurnQueueWireAction {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: ::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
     }
 }
 #[doc = "`NullableBoolean`"]
@@ -38673,6 +38933,9 @@ impl ::std::convert::TryFrom<::std::string::String> for QueryEventsCommandComman
 #[doc = "    \"after_occurred_at\": {"]
 #[doc = "      \"$ref\": \"#/$defs/NullableInteger\""]
 #[doc = "    },"]
+#[doc = "    \"event_type\": {"]
+#[doc = "      \"$ref\": \"#/$defs/NullableString\""]
+#[doc = "    },"]
 #[doc = "    \"limit\": {"]
 #[doc = "      \"$ref\": \"#/$defs/NullableUnsigned32\""]
 #[doc = "    },"]
@@ -38684,6 +38947,23 @@ impl ::std::convert::TryFrom<::std::string::String> for QueryEventsCommandComman
 #[doc = "    },"]
 #[doc = "    \"session_id\": {"]
 #[doc = "      \"$ref\": \"#/$defs/NullableString\""]
+#[doc = "    },"]
+#[doc = "    \"source_message_ids\": {"]
+#[doc = "      \"oneOf\": ["]
+#[doc = "        {"]
+#[doc = "          \"type\": \"array\","]
+#[doc = "          \"items\": {"]
+#[doc = "            \"type\": \"string\","]
+#[doc = "            \"minLength\": 1"]
+#[doc = "          },"]
+#[doc = "          \"maxItems\": 200,"]
+#[doc = "          \"minItems\": 1,"]
+#[doc = "          \"uniqueItems\": true"]
+#[doc = "        },"]
+#[doc = "        {"]
+#[doc = "          \"type\": \"null\""]
+#[doc = "        }"]
+#[doc = "      ]"]
 #[doc = "    }"]
 #[doc = "  },"]
 #[doc = "  \"additionalProperties\": false"]
@@ -38695,10 +38975,82 @@ impl ::std::convert::TryFrom<::std::string::String> for QueryEventsCommandComman
 pub struct QueryEventsWire {
     pub after_event_id: NullableString,
     pub after_occurred_at: NullableInteger,
+    #[serde(default, skip_serializing_if = "::std::option::Option::is_none")]
+    pub event_type: ::std::option::Option<NullableString>,
     pub limit: NullableUnsigned32,
     pub objective_id: NullableString,
     pub plan_proposal_id: NullableString,
     pub session_id: NullableString,
+    #[serde(default, skip_serializing_if = "::std::option::Option::is_none")]
+    pub source_message_ids: ::std::option::Option<Vec<QueryEventsWireSourceMessageIdsItem>>,
+}
+#[doc = "`QueryEventsWireSourceMessageIdsItem`"]
+#[doc = r""]
+#[doc = r" <details><summary>JSON schema</summary>"]
+#[doc = r""]
+#[doc = r" ```json"]
+#[doc = "{"]
+#[doc = "  \"type\": \"string\","]
+#[doc = "  \"minLength\": 1"]
+#[doc = "}"]
+#[doc = r" ```"]
+#[doc = r" </details>"]
+#[derive(:: serde :: Serialize, Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+#[serde(transparent)]
+pub struct QueryEventsWireSourceMessageIdsItem(::std::string::String);
+impl ::std::ops::Deref for QueryEventsWireSourceMessageIdsItem {
+    type Target = ::std::string::String;
+    fn deref(&self) -> &::std::string::String {
+        &self.0
+    }
+}
+impl ::std::convert::From<QueryEventsWireSourceMessageIdsItem> for ::std::string::String {
+    fn from(value: QueryEventsWireSourceMessageIdsItem) -> Self {
+        value.0
+    }
+}
+impl ::std::str::FromStr for QueryEventsWireSourceMessageIdsItem {
+    type Err = self::error::ConversionError;
+    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+        if value.chars().count() < 1usize {
+            return Err("shorter than 1 characters".into());
+        }
+        Ok(Self(value.to_string()))
+    }
+}
+impl ::std::convert::TryFrom<&str> for QueryEventsWireSourceMessageIdsItem {
+    type Error = self::error::ConversionError;
+    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<&::std::string::String> for QueryEventsWireSourceMessageIdsItem {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: &::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<::std::string::String> for QueryEventsWireSourceMessageIdsItem {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: ::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl<'de> ::serde::Deserialize<'de> for QueryEventsWireSourceMessageIdsItem {
+    fn deserialize<D>(deserializer: D) -> ::std::result::Result<Self, D::Error>
+    where
+        D: ::serde::Deserializer<'de>,
+    {
+        ::std::string::String::deserialize(deserializer)?
+            .parse()
+            .map_err(|e: self::error::ConversionError| {
+                <D::Error as ::serde::de::Error>::custom(e.to_string())
+            })
+    }
 }
 #[doc = "`ReadResourceContentCommand`"]
 #[doc = r""]
@@ -38959,6 +39311,145 @@ impl<'de> ::serde::Deserialize<'de> for ReadResourceContentCommandResourceId {
                 <D::Error as ::serde::de::Error>::custom(e.to_string())
             })
     }
+}
+#[doc = "`ReadSessionTurnQueueCommand`"]
+#[doc = r""]
+#[doc = r" <details><summary>JSON schema</summary>"]
+#[doc = r""]
+#[doc = r" ```json"]
+#[doc = "{"]
+#[doc = "  \"type\": \"object\","]
+#[doc = "  \"required\": ["]
+#[doc = "    \"command\","]
+#[doc = "    \"request\""]
+#[doc = "  ],"]
+#[doc = "  \"properties\": {"]
+#[doc = "    \"command\": {"]
+#[doc = "      \"type\": \"string\","]
+#[doc = "      \"enum\": ["]
+#[doc = "        \"read-session-turn-queue\""]
+#[doc = "      ]"]
+#[doc = "    },"]
+#[doc = "    \"request\": {"]
+#[doc = "      \"$ref\": \"#/$defs/ReadSessionTurnQueueWire\""]
+#[doc = "    }"]
+#[doc = "  },"]
+#[doc = "  \"additionalProperties\": false"]
+#[doc = "}"]
+#[doc = r" ```"]
+#[doc = r" </details>"]
+#[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct ReadSessionTurnQueueCommand {
+    pub command: ReadSessionTurnQueueCommandCommand,
+    pub request: ReadSessionTurnQueueWire,
+}
+#[doc = "`ReadSessionTurnQueueCommandCommand`"]
+#[doc = r""]
+#[doc = r" <details><summary>JSON schema</summary>"]
+#[doc = r""]
+#[doc = r" ```json"]
+#[doc = "{"]
+#[doc = "  \"type\": \"string\","]
+#[doc = "  \"enum\": ["]
+#[doc = "    \"read-session-turn-queue\""]
+#[doc = "  ]"]
+#[doc = "}"]
+#[doc = r" ```"]
+#[doc = r" </details>"]
+#[derive(
+    :: serde :: Deserialize,
+    :: serde :: Serialize,
+    Clone,
+    Copy,
+    Debug,
+    Eq,
+    Hash,
+    Ord,
+    PartialEq,
+    PartialOrd,
+)]
+pub enum ReadSessionTurnQueueCommandCommand {
+    #[serde(rename = "read-session-turn-queue")]
+    ReadSessionTurnQueue,
+}
+impl ::std::fmt::Display for ReadSessionTurnQueueCommandCommand {
+    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+        match *self {
+            Self::ReadSessionTurnQueue => f.write_str("read-session-turn-queue"),
+        }
+    }
+}
+impl ::std::str::FromStr for ReadSessionTurnQueueCommandCommand {
+    type Err = self::error::ConversionError;
+    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+        match value {
+            "read-session-turn-queue" => Ok(Self::ReadSessionTurnQueue),
+            _ => Err("invalid value".into()),
+        }
+    }
+}
+impl ::std::convert::TryFrom<&str> for ReadSessionTurnQueueCommandCommand {
+    type Error = self::error::ConversionError;
+    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<&::std::string::String> for ReadSessionTurnQueueCommandCommand {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: &::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<::std::string::String> for ReadSessionTurnQueueCommandCommand {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: ::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+#[doc = "`ReadSessionTurnQueueWire`"]
+#[doc = r""]
+#[doc = r" <details><summary>JSON schema</summary>"]
+#[doc = r""]
+#[doc = r" ```json"]
+#[doc = "{"]
+#[doc = "  \"type\": \"object\","]
+#[doc = "  \"required\": ["]
+#[doc = "    \"lookup_turn_id\","]
+#[doc = "    \"request_id\","]
+#[doc = "    \"session_id\""]
+#[doc = "  ],"]
+#[doc = "  \"properties\": {"]
+#[doc = "    \"lookup_turn_id\": {"]
+#[doc = "      \"type\": ["]
+#[doc = "        \"string\","]
+#[doc = "        \"null\""]
+#[doc = "      ]"]
+#[doc = "    },"]
+#[doc = "    \"request_id\": {"]
+#[doc = "      \"type\": ["]
+#[doc = "        \"string\","]
+#[doc = "        \"null\""]
+#[doc = "      ]"]
+#[doc = "    },"]
+#[doc = "    \"session_id\": {"]
+#[doc = "      \"type\": \"string\""]
+#[doc = "    }"]
+#[doc = "  },"]
+#[doc = "  \"additionalProperties\": false"]
+#[doc = "}"]
+#[doc = r" ```"]
+#[doc = r" </details>"]
+#[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct ReadSessionTurnQueueWire {
+    pub lookup_turn_id: ::std::option::Option<::std::string::String>,
+    pub request_id: ::std::option::Option<::std::string::String>,
+    pub session_id: ::std::string::String,
 }
 #[doc = "`ReadTeamConversationPageCommand`"]
 #[doc = r""]
@@ -47407,6 +47898,12 @@ impl ::std::convert::TryFrom<::std::string::String> for SessionTurnStateWire {
 #[doc = "      \"$ref\": \"#/$defs/SteerSessionTurnCommand\""]
 #[doc = "    },"]
 #[doc = "    {"]
+#[doc = "      \"$ref\": \"#/$defs/ReadSessionTurnQueueCommand\""]
+#[doc = "    },"]
+#[doc = "    {"]
+#[doc = "      \"$ref\": \"#/$defs/MutateSessionTurnQueueCommand\""]
+#[doc = "    },"]
+#[doc = "    {"]
 #[doc = "      \"$ref\": \"#/$defs/ListSessionTurnControlsCommand\""]
 #[doc = "    },"]
 #[doc = "    {"]
@@ -47455,6 +47952,8 @@ pub enum SessionsStorageRpcCommand {
     RequestSessionTurnCancelCommand(RequestSessionTurnCancelCommand),
     InterruptSessionTurnCommand(InterruptSessionTurnCommand),
     SteerSessionTurnCommand(SteerSessionTurnCommand),
+    ReadSessionTurnQueueCommand(ReadSessionTurnQueueCommand),
+    MutateSessionTurnQueueCommand(MutateSessionTurnQueueCommand),
     ListSessionTurnControlsCommand(ListSessionTurnControlsCommand),
     ApplySessionTurnControlCommand(ApplySessionTurnControlCommand),
     ListSessionInputsCommand(ListSessionInputsCommand),
@@ -47552,6 +48051,16 @@ impl ::std::convert::From<InterruptSessionTurnCommand> for SessionsStorageRpcCom
 impl ::std::convert::From<SteerSessionTurnCommand> for SessionsStorageRpcCommand {
     fn from(value: SteerSessionTurnCommand) -> Self {
         Self::SteerSessionTurnCommand(value)
+    }
+}
+impl ::std::convert::From<ReadSessionTurnQueueCommand> for SessionsStorageRpcCommand {
+    fn from(value: ReadSessionTurnQueueCommand) -> Self {
+        Self::ReadSessionTurnQueueCommand(value)
+    }
+}
+impl ::std::convert::From<MutateSessionTurnQueueCommand> for SessionsStorageRpcCommand {
+    fn from(value: MutateSessionTurnQueueCommand) -> Self {
+        Self::MutateSessionTurnQueueCommand(value)
     }
 }
 impl ::std::convert::From<ListSessionTurnControlsCommand> for SessionsStorageRpcCommand {
@@ -52452,6 +52961,30 @@ impl<'de> ::serde::Deserialize<'de> for ToolActivityPresentationDetailWireValue 
 #[doc = "    \"summary\""]
 #[doc = "  ],"]
 #[doc = "  \"properties\": {"]
+#[doc = "    \"action\": {"]
+#[doc = "      \"oneOf\": ["]
+#[doc = "        {"]
+#[doc = "          \"type\": \"string\","]
+#[doc = "          \"enum\": ["]
+#[doc = "            \"read\","]
+#[doc = "            \"list\","]
+#[doc = "            \"search\","]
+#[doc = "            \"execute\","]
+#[doc = "            \"edit\","]
+#[doc = "            \"undo\","]
+#[doc = "            \"review\","]
+#[doc = "            \"access\","]
+#[doc = "            \"inspect\","]
+#[doc = "            \"generate\","]
+#[doc = "            \"analyze\","]
+#[doc = "            \"activate\""]
+#[doc = "          ]"]
+#[doc = "        },"]
+#[doc = "        {"]
+#[doc = "          \"type\": \"null\""]
+#[doc = "        }"]
+#[doc = "      ]"]
+#[doc = "    },"]
 #[doc = "    \"details\": {"]
 #[doc = "      \"oneOf\": ["]
 #[doc = "        {"]
@@ -52470,6 +53003,23 @@ impl<'de> ::serde::Deserialize<'de> for ToolActivityPresentationDetailWireValue 
 #[doc = "      \"type\": \"string\","]
 #[doc = "      \"maxLength\": 512,"]
 #[doc = "      \"minLength\": 1"]
+#[doc = "    },"]
+#[doc = "    \"targets\": {"]
+#[doc = "      \"oneOf\": ["]
+#[doc = "        {"]
+#[doc = "          \"type\": \"array\","]
+#[doc = "          \"items\": {"]
+#[doc = "            \"type\": \"string\","]
+#[doc = "            \"maxLength\": 1024,"]
+#[doc = "            \"minLength\": 1"]
+#[doc = "          },"]
+#[doc = "          \"maxItems\": 32,"]
+#[doc = "          \"minItems\": 1"]
+#[doc = "        },"]
+#[doc = "        {"]
+#[doc = "          \"type\": \"null\""]
+#[doc = "        }"]
+#[doc = "      ]"]
 #[doc = "    }"]
 #[doc = "  },"]
 #[doc = "  \"additionalProperties\": false"]
@@ -52479,8 +53029,134 @@ impl<'de> ::serde::Deserialize<'de> for ToolActivityPresentationDetailWireValue 
 #[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
 #[serde(deny_unknown_fields)]
 pub struct ToolActivityPresentationWire {
+    #[serde(default, skip_serializing_if = "::std::option::Option::is_none")]
+    pub action: ::std::option::Option<ToolActivityPresentationWireAction>,
     pub details: ::std::option::Option<::std::vec::Vec<ToolActivityPresentationDetailWire>>,
     pub summary: ToolActivityPresentationWireSummary,
+    #[serde(default, skip_serializing_if = "::std::option::Option::is_none")]
+    pub targets: ::std::option::Option<::std::vec::Vec<ToolActivityPresentationWireTargetsItem>>,
+}
+#[doc = "`ToolActivityPresentationWireAction`"]
+#[doc = r""]
+#[doc = r" <details><summary>JSON schema</summary>"]
+#[doc = r""]
+#[doc = r" ```json"]
+#[doc = "{"]
+#[doc = "  \"type\": \"string\","]
+#[doc = "  \"enum\": ["]
+#[doc = "    \"read\","]
+#[doc = "    \"list\","]
+#[doc = "    \"search\","]
+#[doc = "    \"execute\","]
+#[doc = "    \"edit\","]
+#[doc = "    \"undo\","]
+#[doc = "    \"review\","]
+#[doc = "    \"access\","]
+#[doc = "    \"inspect\","]
+#[doc = "    \"generate\","]
+#[doc = "    \"analyze\","]
+#[doc = "    \"activate\""]
+#[doc = "  ]"]
+#[doc = "}"]
+#[doc = r" ```"]
+#[doc = r" </details>"]
+#[derive(
+    :: serde :: Deserialize,
+    :: serde :: Serialize,
+    Clone,
+    Copy,
+    Debug,
+    Eq,
+    Hash,
+    Ord,
+    PartialEq,
+    PartialOrd,
+)]
+pub enum ToolActivityPresentationWireAction {
+    #[serde(rename = "read")]
+    Read,
+    #[serde(rename = "list")]
+    List,
+    #[serde(rename = "search")]
+    Search,
+    #[serde(rename = "execute")]
+    Execute,
+    #[serde(rename = "edit")]
+    Edit,
+    #[serde(rename = "undo")]
+    Undo,
+    #[serde(rename = "review")]
+    Review,
+    #[serde(rename = "access")]
+    Access,
+    #[serde(rename = "inspect")]
+    Inspect,
+    #[serde(rename = "generate")]
+    Generate,
+    #[serde(rename = "analyze")]
+    Analyze,
+    #[serde(rename = "activate")]
+    Activate,
+}
+impl ::std::fmt::Display for ToolActivityPresentationWireAction {
+    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+        match *self {
+            Self::Read => f.write_str("read"),
+            Self::List => f.write_str("list"),
+            Self::Search => f.write_str("search"),
+            Self::Execute => f.write_str("execute"),
+            Self::Edit => f.write_str("edit"),
+            Self::Undo => f.write_str("undo"),
+            Self::Review => f.write_str("review"),
+            Self::Access => f.write_str("access"),
+            Self::Inspect => f.write_str("inspect"),
+            Self::Generate => f.write_str("generate"),
+            Self::Analyze => f.write_str("analyze"),
+            Self::Activate => f.write_str("activate"),
+        }
+    }
+}
+impl ::std::str::FromStr for ToolActivityPresentationWireAction {
+    type Err = self::error::ConversionError;
+    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+        match value {
+            "read" => Ok(Self::Read),
+            "list" => Ok(Self::List),
+            "search" => Ok(Self::Search),
+            "execute" => Ok(Self::Execute),
+            "edit" => Ok(Self::Edit),
+            "undo" => Ok(Self::Undo),
+            "review" => Ok(Self::Review),
+            "access" => Ok(Self::Access),
+            "inspect" => Ok(Self::Inspect),
+            "generate" => Ok(Self::Generate),
+            "analyze" => Ok(Self::Analyze),
+            "activate" => Ok(Self::Activate),
+            _ => Err("invalid value".into()),
+        }
+    }
+}
+impl ::std::convert::TryFrom<&str> for ToolActivityPresentationWireAction {
+    type Error = self::error::ConversionError;
+    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<&::std::string::String> for ToolActivityPresentationWireAction {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: &::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<::std::string::String> for ToolActivityPresentationWireAction {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: ::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
 }
 #[doc = "`ToolActivityPresentationWireSummary`"]
 #[doc = r""]
@@ -52543,6 +53219,78 @@ impl ::std::convert::TryFrom<::std::string::String> for ToolActivityPresentation
     }
 }
 impl<'de> ::serde::Deserialize<'de> for ToolActivityPresentationWireSummary {
+    fn deserialize<D>(deserializer: D) -> ::std::result::Result<Self, D::Error>
+    where
+        D: ::serde::Deserializer<'de>,
+    {
+        ::std::string::String::deserialize(deserializer)?
+            .parse()
+            .map_err(|e: self::error::ConversionError| {
+                <D::Error as ::serde::de::Error>::custom(e.to_string())
+            })
+    }
+}
+#[doc = "`ToolActivityPresentationWireTargetsItem`"]
+#[doc = r""]
+#[doc = r" <details><summary>JSON schema</summary>"]
+#[doc = r""]
+#[doc = r" ```json"]
+#[doc = "{"]
+#[doc = "  \"type\": \"string\","]
+#[doc = "  \"maxLength\": 1024,"]
+#[doc = "  \"minLength\": 1"]
+#[doc = "}"]
+#[doc = r" ```"]
+#[doc = r" </details>"]
+#[derive(:: serde :: Serialize, Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+#[serde(transparent)]
+pub struct ToolActivityPresentationWireTargetsItem(::std::string::String);
+impl ::std::ops::Deref for ToolActivityPresentationWireTargetsItem {
+    type Target = ::std::string::String;
+    fn deref(&self) -> &::std::string::String {
+        &self.0
+    }
+}
+impl ::std::convert::From<ToolActivityPresentationWireTargetsItem> for ::std::string::String {
+    fn from(value: ToolActivityPresentationWireTargetsItem) -> Self {
+        value.0
+    }
+}
+impl ::std::str::FromStr for ToolActivityPresentationWireTargetsItem {
+    type Err = self::error::ConversionError;
+    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+        if value.chars().count() > 1024usize {
+            return Err("longer than 1024 characters".into());
+        }
+        if value.chars().count() < 1usize {
+            return Err("shorter than 1 characters".into());
+        }
+        Ok(Self(value.to_string()))
+    }
+}
+impl ::std::convert::TryFrom<&str> for ToolActivityPresentationWireTargetsItem {
+    type Error = self::error::ConversionError;
+    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<&::std::string::String> for ToolActivityPresentationWireTargetsItem {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: &::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<::std::string::String> for ToolActivityPresentationWireTargetsItem {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: ::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl<'de> ::serde::Deserialize<'de> for ToolActivityPresentationWireTargetsItem {
     fn deserialize<D>(deserializer: D) -> ::std::result::Result<Self, D::Error>
     where
         D: ::serde::Deserializer<'de>,
@@ -58996,4 +59744,4 @@ impl ::std::convert::TryFrom<::std::string::String> for WriteAtomicFileCommandCo
 }
 
 pub const STORAGE_RPC_SCHEMA_SHA256: &str =
-    "beb1c08b8a3ea9760f28fe3ed4d6060607d288cc7fe72b375642fe0a392be927";
+    "39b3a82d31294f3f4a43fcfc00db2a10471638aa8ecf1e7fb94a44aa0923234c";

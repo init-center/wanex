@@ -1,3 +1,4 @@
+import { useAppTranslation } from "../../i18n/provider.js";
 import {
   CircleAlert,
   LoaderCircle,
@@ -59,6 +60,7 @@ export function ResourceMediaPlayback({
   readonly label: string;
   readonly sessionId?: string;
 }): ReactNode {
+  const { t } = useAppTranslation("controls");
   const container = useRef<HTMLDivElement>(null);
   const scope = useMemo<PlaybackScope>(() => ({
     active: false,
@@ -213,13 +215,13 @@ export function ResourceMediaPlayback({
       ) : state === "loading" ? (
         <span className={classes("resource-media-status")} role="status">
           <LoaderCircle size={16} className={classes("is-running")} aria-hidden="true" />
-          Loading {kind}
+          {t(kind === "audio" ? "loadingAudio" : "loadingVideo")}
         </span>
       ) : state === "failed" || unavailable ? (
         unavailable ? (
           <span className={classes("resource-media-status is-failed")} role="status">
             <CircleAlert size={15} aria-hidden="true" />
-            Playback unavailable
+            {t("playbackUnavailable")}
           </span>
         ) : (
           <button
@@ -229,10 +231,10 @@ export function ResourceMediaPlayback({
               if (document.activeElement === event.currentTarget) container.current?.focus();
               requestPlayback(false);
             }}
-            aria-label={`Retry ${label}`}
+            aria-label={t("retryResource", { label })}
           >
             <RotateCcw size={14} aria-hidden="true" />
-            Retry playback
+            {t("retryPlayback")}
           </button>
         )
       ) : (
@@ -243,10 +245,10 @@ export function ResourceMediaPlayback({
             if (document.activeElement === event.currentTarget) container.current?.focus();
             requestPlayback(true);
           }}
-          aria-label={`Play ${label}`}
+          aria-label={t("playResource", { label })}
         >
           <Play size={15} fill="currentColor" aria-hidden="true" />
-          Play {kind}
+          {t(kind === "audio" ? "playAudio" : "playVideo")}
         </button>
       )}
     </div>

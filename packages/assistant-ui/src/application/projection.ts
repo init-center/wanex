@@ -47,6 +47,7 @@ export function buildViewModel(
   const attachmentInput = projectAttachmentInput(settings)
   return {
     title: selectedTeamTitle ?? selectedSessionTitle ?? "New conversation",
+    ...(selectedTeamTitle === undefined && selectedSessionTitle === undefined ? { titleMessage: "newConversation" as const } : {}),
     ready:
       snapshot.descriptor.ok &&
       snapshot.status.ok &&
@@ -96,7 +97,7 @@ export function buildViewModel(
     planCanGenerate:
       selectedSessionId !== undefined &&
       providerRunGate.canRun &&
-      snapshot.conversation.canSubmit &&
+      (snapshot.conversation.canSubmit || snapshot.conversation.canQueueFollowUp) &&
       snapshot.plan.generation?.state !== "running",
     goalState: snapshot.goal.state,
     goalCanStart:
@@ -119,8 +120,10 @@ export function buildViewModel(
       ? {
           available: snapshot.workspaceFolders.value.available,
           canPick: snapshot.workspaceFolders.value.canPick,
+          ...(snapshot.workspaceFolders.value.sessionId === undefined ? {} : { sessionId: snapshot.workspaceFolders.value.sessionId }),
           folders: snapshot.workspaceFolders.value.folders,
-          recent: snapshot.workspaceFolders.value.recent
+          recent: snapshot.workspaceFolders.value.recent,
+          ...(snapshot.workspaceFolders.value.permissions === undefined ? {} : { permissions: snapshot.workspaceFolders.value.permissions })
         }
       : { available: false, canPick: false, folders: [], recent: [] },
     conversationAttachmentCanUpload:
@@ -132,14 +135,11 @@ export function buildViewModel(
       )),
     conversationAttachmentAccept: attachmentInput.accept,
     conversationAttachmentMessage: attachmentInput.message,
+    conversationAttachmentMessageCode: attachmentInput.messageCode,
+    ...(attachmentInput.imagesDescribedByMessage === undefined ? {} : { conversationImagesDescribedByMessage: attachmentInput.imagesDescribedByMessage }),
     ...(attachmentInput.imagesDescribedBy === undefined
       ? {}
       : { conversationImagesDescribedBy: attachmentInput.imagesDescribedBy }),
-    ...(snapshot.conversation.transientAssistantText === undefined
-      ? {}
-      : {
-          transientAssistantText: snapshot.conversation.transientAssistantText
-        }),
     ...(snapshot.workbench.summary.latestAssistantText === undefined
       ? {}
       : {

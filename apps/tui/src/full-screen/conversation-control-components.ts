@@ -1,3 +1,9 @@
+import { screenStatus } from "../i18n/screen.js"
+import { screenToolTitle } from "./activity.js"
+import {
+  createScreenLocalization,
+  type ScreenLocalization
+} from "../i18n/screen.js"
 import {
   truncateToWidth,
   visibleWidth,
@@ -29,21 +35,25 @@ export class TuiRecoveryReviewOverlay implements Component {
       readonly theme: SelectListTheme
       readonly onAction: (action: TuiRecoveryAction) => void
       readonly onCancel: () => void
-    }
+    },
+    private readonly screen: ScreenLocalization = createScreenLocalization()
   ) {
     const actions = recoveryActions(options.items)
     this.actionCount = actions.length
     this.list = createTerminalSafeSelectList(
       actions.map((action, index) => ({
         value: String(index),
-        label: `${action.item.tool.title}: ${decisionLabel(action.decision)}`
+        get label() {
+          return `${screenToolTitle(action.item.tool, screen)}: ${decisionLabel(action.decision, screen)}`
+        }
       })),
       8,
       options.theme,
       (selected) => {
         const action = actions[Number(selected.value)]
         if (action !== undefined) options.onAction(action)
-      }
+      },
+      this.screen
     )
     this.list.onCancel = options.onCancel
   }
@@ -56,12 +66,22 @@ export class TuiRecoveryReviewOverlay implements Component {
     const safeWidth = Math.max(24, width)
     const details = this.options.items.flatMap((item, index) => [
       fit(
-        `${index + 1}. ${item.tool.title} | ${item.tool.risk} | ${item.tool.idempotent ? "idempotent" : "non-idempotent"}`,
+        `${index + 1}. ${screenToolTitle(item.tool, this.screen)} | ${screenStatus(item.tool.risk, this.screen)} | ${item.tool.idempotent ? this.screen.t("idempotent") : this.screen.t("nonIdempotent")}`,
         safeWidth
       ),
       ...boundedTuiLines(item.evidence.message, safeWidth, 3),
       fit(
-        `Attempts: ${item.attemptCount}${item.attemptsTruncated ? "+" : ""}${item.attempts.length === 0 ? "" : ` | latest ${item.attempts.at(-1)?.state ?? "unknown"}`}`,
+        this.screen.t("attempts", {
+          p0: item.attemptCount,
+          p1: item.attemptsTruncated ? "+" : "",
+          p2:
+            item.attempts.length === 0 ? "" : this.screen.t("latest", {
+              p0: screenStatus(
+                item.attempts.at(-1)?.state ?? "unknown",
+                this.screen
+              )
+            })
+        }),
         safeWidth
       )
     ])
@@ -70,18 +90,21 @@ export class TuiRecoveryReviewOverlay implements Component {
     const visibleDetails = details.slice(0, detailBudget)
     if (details.length > detailBudget) {
       visibleDetails[visibleDetails.length - 1] = fit(
-        "... Recovery details truncated",
+        this.screen.t("recoveryDetailsTruncated"),
         safeWidth
       )
     }
     return [
-      fit("Recovery required", safeWidth),
-      fit("Review ambiguous Tool work. Wanex will not replay it automatically.", safeWidth),
+      fit(this.screen.t("recoveryRequired"), safeWidth),
+      fit(
+        this.screen.t(
+          "reviewAmbiguousToolWorkWanexWillNotReplayItAutomatically"
+        ), safeWidth),
       ...visibleDetails,
       "",
       ...this.list.render(safeWidth),
       "",
-      fit("Up/Down choose | Enter continue | Esc later", safeWidth)
+      fit(this.screen.t("upDownChooseEnterContinueEscLater"), safeWidth)
     ]
   }
 
@@ -91,17 +114,18 @@ export class TuiRecoveryReviewOverlay implements Component {
 }
 
 export function decisionLabel(
-  decision: ConversationRecoveryDecision
+  decision: ConversationRecoveryDecision,
+  screen: ScreenLocalization = createScreenLocalization()
 ): string {
   switch (decision) {
     case "confirm_succeeded":
-      return "Confirm succeeded"
+      return screen.t("confirmSucceeded")
     case "confirm_failed":
-      return "Confirm failed"
+      return screen.t("confirmFailed")
     case "retry":
-      return "Retry"
+      return screen.t("retry")
     case "abandon_turn":
-      return "Abandon turn"
+      return screen.t("abandonTurn")
   }
 }
 

@@ -7,6 +7,8 @@ import {
 } from "@wanex/assistant-ui/client";
 import type { DesktopServerRendererBridge } from "../server/bridge.js";
 import type { DesktopAssistantRendererBridge } from "../assistant/bridge.js";
+import type { DesktopLocalizationBridge } from "../localization/bridge.js";
+import { resolveLocale, type AppLocale } from "@wanex/assistant-ui/localization";
 import { ProductRenderer } from "./product.js";
 import {
   markDesktopRendererBootstrap,
@@ -39,20 +41,42 @@ const createLocalAssistantClient = (): AssistantClient =>
     ...(script.dataset.providerManagementPath === undefined
       ? {}
       : { providerManagementPath: script.dataset.providerManagementPath }),
+    ...(script.dataset.modelCatalogRefreshPath === undefined
+      ? {}
+      : { modelCatalogRefreshPath: script.dataset.modelCatalogRefreshPath }),
     ...(script.dataset.capabilitySetupPath === undefined
       ? {}
       : { capabilitySetupPath: script.dataset.capabilitySetupPath }),
   }));
 const serverProfileClient = readServerBridge();
 const assistantLocationClient = readAssistantBridge();
+const localizationClient = (globalThis as typeof globalThis & {
+  wanexLocalization?: DesktopLocalizationBridge;
+}).wanexLocalization;
 
-createRoot(root).render(
-  <ProductRenderer
-    createLocalAssistantClient={createLocalAssistantClient}
-    assistantLocationClient={assistantLocationClient}
-    serverProfileClient={serverProfileClient}
-  />,
-);
+void bootstrap();
+
+async function bootstrap(): Promise<void> {
+  const state = await localizationClient?.readState().catch(() => undefined);
+  const clientLanguages = state?.clientLanguages ?? navigator.languages;
+  const initialLocale = state?.locale ?? resolveLocale(undefined, clientLanguages);
+  const onLanguageChange = (locale: AppLocale): void => {
+    document.documentElement.lang = locale;
+    root!.lang = locale;
+  };
+  onLanguageChange(initialLocale);
+  createRoot(root!).render(
+    <ProductRenderer
+      createLocalAssistantClient={createLocalAssistantClient}
+      assistantLocationClient={assistantLocationClient}
+      serverProfileClient={serverProfileClient}
+      localizationClient={localizationClient}
+      initialLocale={initialLocale}
+      clientLanguages={clientLanguages}
+      onLanguageChange={onLanguageChange}
+    />,
+  );
+}
 
 function readAssistantBridge(): DesktopAssistantRendererBridge | undefined {
   return (globalThis as typeof globalThis & {

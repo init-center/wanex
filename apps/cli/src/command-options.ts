@@ -1,3 +1,4 @@
+import { CliPresentationError } from "./i18n.js"
 import {
   buildGlobalRuntimeOptions,
   createGlobalRuntimeParseState,
@@ -138,7 +139,7 @@ export function parseCommandOptions(
       continue
     }
     if (arg?.startsWith("--") === true) {
-      throw new Error(`unknown option: ${arg}`)
+      throw new CliPresentationError("error_unknownOption", { arg: arg })
     }
     if (arg !== undefined) {
       positionals.push(arg)

@@ -1,13 +1,19 @@
+import {
+  createScreenLocalization,
+  type ScreenLocalization,
+  type ScreenNotice,
+  ScreenMessageError
+} from "../../i18n/screen.js"
 import type {
   OverlayHandle,
   SelectListTheme,
-  TUI,
+  TUI
 } from "@earendil-works/pi-tui"
 import type { TuiFullScreenClient } from "../types.js"
 import { TuiInputOverlay, TuiSelectOverlay } from "../components.js"
 import {
   createTeamIdempotencyKey,
-  type TuiTeamDraft,
+  type TuiTeamDraft
 } from "./model.js"
 
 export interface TuiTeamCreation {
@@ -23,9 +29,11 @@ export function createTuiTeamCreation(options: {
   readonly canOpen: () => boolean
   readonly perform: (action: () => Promise<void>) => Promise<void>
   readonly refreshCanonical: () => Promise<void>
-  readonly accepted: (message: string) => void
-  readonly rejected: (message: string) => void
-}): TuiTeamCreation {
+  readonly accepted: (message: ScreenNotice) => void
+  readonly rejected: (message: ScreenNotice) => void
+},
+  screen: ScreenLocalization = createScreenLocalization()
+): TuiTeamCreation {
   let overlay: OverlayHandle | undefined
   let active = false
   let workflow = 0
@@ -39,41 +47,54 @@ export function createTuiTeamCreation(options: {
       showTitle(token)
     },
     close,
-    isOpen: () => active,
+    isOpen: () => active
   }
 
   function showTitle(token: number): void {
     showOverlay(
       new TuiInputOverlay({
-        title: "New group",
-        description: "Give this group a short title.",
+        get title() {
+          return screen.t("newGroup")
+        },
+        get description() {
+          return screen.t("giveThisGroupAShortTitle")
+        },
         onCancel: close,
         onSubmit(value) {
           const normalized = value.trim()
-          if (normalized.length === 0) return "Title is required"
-          if (normalized.length > 200) return "Title must be 200 characters or fewer"
+          if (normalized.length === 0) return screen.message("titleIsRequired")
+          if (normalized.length > 200) return screen.message("titleMustBe200CharactersOrFewer")
           title = normalized
           showMode(token)
           return undefined
-        },
-      }),
-      token,
+        }
+      }, screen),
+      token
     )
   }
 
   function showMode(token: number): void {
     showOverlay(
-      new TuiSelectOverlay("Group mode", [
+      new TuiSelectOverlay(
+        () => screen.t("groupMode"), [
         {
           value: "coordinated",
-          label: "Coordinated",
-          description: "One coordinator returns the public response",
+          get label() {
+            return screen.t("coordinated")
+          },
+          get description() {
+            return screen.t("oneCoordinatorReturnsThePublicResponse")
+          }
         },
         {
           value: "discussion",
-          label: "Discussion",
-          description: "Active agents may respond to the group",
-        },
+          get label() {
+            return screen.t("discussion")
+          },
+          get description() {
+            return screen.t("activeAgentsMayRespondToTheGroup")
+          }
+        }
       ], {
         selectedIndex: 0,
         theme: options.selectTheme,
@@ -81,11 +102,11 @@ export function createTuiTeamCreation(options: {
         onSelect: (item) => {
           void create({
             title,
-            mode: item.value as TuiTeamDraft["mode"],
+            mode: item.value as TuiTeamDraft["mode"]
           }, token)
-        },
-      }),
-      token,
+        }
+      }, screen),
+      token
     )
   }
 
@@ -94,9 +115,11 @@ export function createTuiTeamCreation(options: {
     await options.perform(async () => {
       try {
         const result = await options.client.createTeamConversation({
-          title: draft.title,
+          get title() {
+            return draft.title
+          },
           mode: draft.mode,
-          idempotencyKey: createTeamIdempotencyKey("conversation"),
+          idempotencyKey: createTeamIdempotencyKey("conversation")
         })
         if (!isCurrent(token)) return
         if (!result.ok) {
@@ -105,7 +128,7 @@ export function createTuiTeamCreation(options: {
           return
         }
         finish(token)
-        options.accepted("Group created")
+        options.accepted(screen.message("groupCreated"))
         await options.refreshCanonical()
       } catch (error) {
         if (!isCurrent(token)) return
@@ -122,7 +145,7 @@ export function createTuiTeamCreation(options: {
       width: "80%",
       minWidth: 36,
       maxHeight: "70%",
-      margin: 1,
+      margin: 1
     })
   }
 
@@ -149,6 +172,8 @@ export function createTuiTeamCreation(options: {
   }
 }
 
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
+function errorMessage(error: unknown): ScreenNotice {
+  return error instanceof ScreenMessageError
+    ? error.notice
+    : error instanceof Error ? error.message : String(error)
 }

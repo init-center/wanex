@@ -258,6 +258,7 @@ export const toolApprovalJourneyScenario = createEvalScenario({
         input: {
           sessionId: CANCEL_SESSION_ID,
           reason: "reviewer cancelled approval wait",
+          operationId:cancelSnapshot.conversation.operationId!,
         },
       });
       assert(cancelled.ok, "Assistant cancellation must be accepted");

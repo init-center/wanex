@@ -1,3 +1,4 @@
+import { CliPresentationError } from "./i18n.js"
 import type {
   ModelBehavior,
   ModelFeature,
@@ -52,10 +53,10 @@ export function parseModelEndpointCommand(globals: {
 }): ParsedCommand {
   const [action, endpointId, ...extra] = globals.positionals
   if (action !== "set" && action !== "get") {
-    throw new Error("model-endpoint requires action: set or get")
+    throw new CliPresentationError("error_modelEndpointRequiresActionSetOrGet")
   }
   if (endpointId === undefined) {
-    throw new Error(`model-endpoint ${action} requires endpoint id`)
+    throw new CliPresentationError("error_modelEndpointRequiresEndpointId", { action: action })
   }
   ensureNoPositionals(extra, `model-endpoint ${action}`)
   if (action === "get") {
@@ -74,10 +75,10 @@ export function parseModelEndpointCommand(globals: {
   const baseUrl = globals.modelEndpointOptions["base-url"]
   const secretRef = globals.modelEndpointOptions["secret-ref"]
   if (protocolId !== "fake" && baseUrl === undefined) {
-    throw new Error("model-endpoint set requires --base-url for non-fake protocols")
+    throw new CliPresentationError("error_modelEndpointSetRequiresBaseUrlForNonFakeProtocols")
   }
   if (protocolId !== "fake" && secretRef === undefined) {
-    throw new Error("model-endpoint set requires --secret-ref for non-fake protocols")
+    throw new CliPresentationError("error_modelEndpointSetRequiresSecretRefForNonFakeProtocols")
   }
   const reasoningReplay = optionalValue(
     globals.modelEndpointOptions["reasoning-replay"],
@@ -179,14 +180,14 @@ function parseList<T extends string>(
 ): T[] {
   const raw = value.length === 0 ? [] : value.split(",")
   if (raw.length === 0 && !allowEmpty) {
-    throw new Error(`model ${label} list must not be empty`)
+    throw new CliPresentationError("error_modelListMustNotBeEmpty", { label: label })
   }
   const values = raw.map((item) => item.trim())
   if (values.some((item) => !allowed.includes(item as T))) {
-    throw new Error(`invalid model ${label}: ${values.find((item) => !allowed.includes(item as T))}`)
+    throw new CliPresentationError("error_invalidModel", { label: label, value: String(values.find((item) => !allowed.includes(item as T))) })
   }
   if (new Set(values).size !== values.length) {
-    throw new Error(`model ${label} list must not contain duplicates`)
+    throw new CliPresentationError("error_modelListMustNotContainDuplicates", { label: label })
   }
   return values as T[]
 }
@@ -198,7 +199,7 @@ function optionalValue<T extends string>(
 ): T | undefined {
   if (value === undefined) return undefined
   if (!allowed.includes(value as T)) {
-    throw new Error(`invalid model ${label}: ${value}`)
+    throw new CliPresentationError("error_invalidModel", { label: label, value: value })
   }
   return value as T
 }
@@ -206,12 +207,12 @@ function optionalValue<T extends string>(
 export function parseMemoryCommand(globals: ParsedGlobalOptions): ParsedCommand {
   const [action, ...extra] = globals.positionals
   if (action !== "sweep") {
-    throw new Error("memory requires action: sweep")
+    throw new CliPresentationError("error_memoryRequiresActionSweep")
   }
   ensureNoPositionals(extra, "memory sweep")
   const principalId = globals.memoryOptions.principal ?? "cli-memory-maintenance"
   if (principalId.length === 0) {
-    throw new Error("--principal must not be empty")
+    throw new CliPresentationError("error_principalMustNotBeEmpty")
   }
   return {
     name: "memory-sweep",

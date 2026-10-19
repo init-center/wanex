@@ -6,6 +6,7 @@ import { exerciseWorkspace } from './workspace.mjs'
 import {
   WANEX_DESKTOP_PROOF_RELAUNCH_HEADING as heading,
   WANEX_DESKTOP_PROOF_RELAUNCH_CODE as code,
+  WANEX_DESKTOP_PROOF_RELAUNCH_TEXT as originalText,
   WANEX_DESKTOP_PROOF_RELAUNCH_RESPONSE as response,
   WANEX_DESKTOP_PROOF_RELAUNCH_FOLLOW_UP as followUp,
   WANEX_DESKTOP_PROOF_RELAUNCH_MODEL_ID as modelId,
@@ -66,6 +67,7 @@ test('installed Desktop restores its conversation and sends a follow-up', async 
     const assistants = page.locator('[data-ui-conversation-row][data-ui-role="assistant"]')
     await expect(users.filter({ hasText: heading }).filter({ hasText: code })).toHaveCount(1)
     await expect(assistants.filter({ hasText: response })).toHaveCount(1)
+    await exerciseClipboard({ application, page, users, assistants })
     expect(sessionId).toBe(directImage.sessionId)
     const imageRow = assistants.filter({ hasText: 'Installed direct image before' })
     await expect(imageRow).toContainText('Installed direct image after')
@@ -125,6 +127,7 @@ test('installed Desktop restores its conversation and sends a follow-up', async 
         assistantVisible: true, responseVisible: true, followUpSessionPreserved: true,
         followUpResponseVisible: true, providerEvidenceRedacted: true,
         directImageRestored: true, directImagePreviewVisible: true,
+        clipboardCopyVerified: true, clipboardReadDenied: true,
         ...workspace,
       },
       privacy: { exposesStorePath: false, exposesServiceBinaryPath: false,
@@ -136,3 +139,43 @@ test('installed Desktop restores its conversation and sends a follow-up', async 
   expect(child.exitCode).toBe(0)
   await writeFile(receiptPath, JSON.stringify(runtime, null, 2))
 })
+
+async function exerciseClipboard({ application, page, users, assistants }) {
+  // Keep native clipboard data in the test process only; never in logs or receipts.
+  const saved = await application.evaluate(({ clipboard }) => ({
+    text: clipboard.readText(), html: clipboard.readHTML(), rtf: clipboard.readRTF(),
+    image: clipboard.readImage().toDataURL(), bookmark: clipboard.readBookmark(),
+  }))
+  let lastCopied
+  try {
+    for (const [button, expected] of [
+      [users.filter({ hasText: heading }).locator('[data-ui-copy-message]'), originalText],
+      [assistants.filter({ hasText: response }).locator('xpath=ancestor::article[@data-ui-assistant-response]').locator('[data-ui-copy-message]'), response],
+      [users.filter({ hasText: heading }).locator('[data-ui-copy-code]'), `${code}\n`],
+    ]) {
+      // Reveal the actual footer/code owner after scrolling, which can lose article hover.
+      await button.scrollIntoViewIfNeeded()
+      const owner = button.locator('..')
+      await owner.hover()
+      await expect(owner).toHaveCSS('opacity', '1')
+      await expect(button).toHaveCSS('opacity', '1')
+      await expect(button).toHaveCSS('pointer-events', 'auto')
+      await button.click()
+      await expect(button).toHaveAttribute('data-ui-copy-state', 'succeeded')
+      lastCopied = expected
+      expect(await application.evaluate(({ clipboard }, text) => clipboard.readText() === text, expected)).toBe(true)
+    }
+    expect(await page.evaluate(async () => {
+      try { await navigator.clipboard.readText(); return false } catch { return true }
+    })).toBe(true)
+  } finally {
+    await application.evaluate(({ clipboard, nativeImage }, { saved, lastCopied }) => {
+      // Do not overwrite a new clipboard value copied by the user during the test.
+      if (lastCopied === undefined || clipboard.readText() !== lastCopied) return
+      clipboard.write({ text: saved.text, html: saved.html, rtf: saved.rtf,
+        image: nativeImage.createFromDataURL(saved.image),
+        ...(saved.bookmark.title ? { bookmark: saved.bookmark.title } : {}),
+      })
+    }, { saved, lastCopied })
+  }
+}

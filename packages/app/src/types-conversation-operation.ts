@@ -11,6 +11,8 @@ import type {
 import type { WanexAppSessionTranscriptPart } from "./types-read-model.js";
 
 export interface WanexAppConversationOperationCommands {
+  readConversationQueue(request: import("@wanex/protocol").ReadSessionTurnQueueRequest): Promise<import("@wanex/protocol").SessionTurnQueueSnapshot>;
+  mutateConversationQueue(request: import("@wanex/protocol").MutateSessionTurnQueueRequest): Promise<import("@wanex/protocol").MutateSessionTurnQueueReceipt>;
   submitConversationOperation(
     request: WanexAppSubmitConversationOperationRequest,
   ): Promise<WanexAppConversationOperationReceipt>;
@@ -138,6 +140,7 @@ export type WanexAppConversationOperationState =
   | "recovery_required";
 
 export interface WanexAppConversationOperationReadModel extends WanexAppConversationOperationReference {
+  readonly restartBlocked?: boolean;
   readonly state: WanexAppConversationOperationState;
   readonly createdAt: number;
   readonly updatedAt: number;
@@ -331,6 +334,9 @@ export interface WanexAppConversationOperationTranscript {
 }
 
 export interface WanexAppConversationOperationTranscriptRow {
+  /** Durable source identity for exact read-only detail correlation. */
+  readonly recordId?: string;
+  readonly process?: { readonly key: string; readonly state: string; readonly createdAt: number; readonly finishedAt?: number };
   readonly id: string;
   readonly kind: "input" | "message";
   readonly role: "user" | "assistant" | "tool" | "system";

@@ -27,6 +27,8 @@ export function mountClient(
       {...(options.openSettingsRequest === undefined
         ? {}
         : { openSettingsRequest: options.openSettingsRequest })}
+      {...(options.clientLanguages === undefined ? {} : { clientLanguages: options.clientLanguages })}
+      {...(options.onLanguageChange === undefined ? {} : { onLanguageChange: options.onLanguageChange })}
     />,
   );
   return { root, unmount: () => root.unmount() };

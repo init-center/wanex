@@ -22,6 +22,7 @@ import type {
 } from "../../application/model.js";
 import type { Client } from "../../client/contracts.js";
 import { WorkspaceChangeCard } from "./workspace-change.js";
+import { OperationDetailContext } from "./operation-details.js";
 import { classes } from "../classes.js";
 import { emptyStateSuggestions, type EmptyStateSuggestion } from "./suggestions.js";
 import { requestKey } from "../shared/request-key.js";
@@ -29,13 +30,20 @@ import { ResourceCard } from "../resources/card.js";
 import type { DispatchAction } from "../shared/action.js";
 import {
   ConversationRichText,
-  MessageCopyAction,
   projectMessageClipboardText,
 } from "./content.js";
 import { ApprovalPanel } from "./approval.js";
 import { CapabilityRequestCard } from "./interactions.js";
 import { RecoveryPanel } from "./recovery.js";
+import { ConversationActivity } from "./activity.js";
+import { Reasoning } from "./reasoning.js";
+import { MessageActions } from "./message-actions.js";
+import { ContextCompaction } from "./context-compaction.js";
+import { ConversationScrollArea } from "../primitives/scroll-area.js";
+import { groupResponses, isContextRow, isProcessPart } from "./response-groups.js";
+import { assistantStreamText } from "../../application/conversation/stream.js";
 import { useConversationScrollOwnership } from "./scroll.js";
+import { useAppTranslation } from "../../i18n/provider.js";
 import {
   ToolActivity,
   type ConversationToolPart,
@@ -54,12 +62,16 @@ export function ConversationTimeline({
   readonly onSnapshot: (snapshot: Snapshot) => void;
   readonly onError: (message: string) => void;
 }): ReactNode {
+  const { t } = useAppTranslation("conversation");
   const conversation = snapshot.conversation;
+  const transientText = assistantStreamText(conversation.transientAssistant);
+  const currentRowIds = new Set(conversation.operation?.transcript.rows.map(row => row.key) ?? []);
+  const currentProcessKeys = new Set(conversation.operation?.transcript.rows.flatMap(row => row.process === undefined ? [] : [row.process.key]) ?? []);
+  for (const row of conversation.historyRows) if (row.process !== undefined && currentProcessKeys.has(row.process.key)) currentRowIds.add(row.id);
   const canonicalRevision = [
     conversation.historyRows
       .map((row) => `${row.id}:${row.updatedAt}:${row.status}`)
       .join(","),
-    conversation.pendingFollowUp?.updatedAt ?? "",
     conversation.operation?.updatedAt ?? "",
   ].join("|");
   const {
@@ -73,9 +85,9 @@ export function ConversationTimeline({
   } = useConversationScrollOwnership({
     sessionKey: conversation.sessionId ?? "new-conversation",
     canonicalRevision,
-    ...(conversation.transientAssistantText === undefined
+    ...(conversation.transientAssistant === undefined
       ? {}
-      : { transientRevision: conversation.transientAssistantText }),
+      : { transientRevision: `${conversation.transientAssistant.lastSequence}` }),
   });
   const currentCapabilityRowIds = new Set(
     conversation.operation?.transcript.rows
@@ -113,23 +125,63 @@ export function ConversationTimeline({
       });
       if (!loaded) {
         cancelHistoryPrepend();
-        throw new Error("Earlier messages could not be loaded");
+        throw new Error(t("historyFailed"));
       }
       setHistoryLoadState("idle");
     } catch (reason) {
       setHistoryLoadState("failed");
       setHistoryLoadError(
-        reason instanceof Error ? reason.message : "Earlier messages could not be loaded",
+        reason instanceof Error ? reason.message : t("historyFailed"),
       );
     }
   }
+  const rows: ReactNode[] = [];
+  const units = [...groupResponses(conversation.historyRows, currentRowIds, conversation.operationId)];
+  const currentGroup = units.filter(unit => unit.kind === "response" && unit.rows.some(row => currentRowIds.has(row.id))).at(-1);
+  const needsTail = currentGroup === undefined || units.slice(units.indexOf(currentGroup) + 1).some(unit => unit.kind !== "row" || !isContextRow(unit.row));
+  const tailIdentity = conversation.operationId ?? (conversation.transientAssistant === undefined ? undefined : `stream:${conversation.transientAssistant.attemptId}`);
+  const tailUnit = units.at(-1);
+  const tailAnchor = tailUnit?.kind === "row" ? tailUnit.row.id : undefined;
+  if (needsTail && tailIdentity !== undefined) units.push({ kind: "response", key: tailAnchor === undefined ? `${tailIdentity}:head:0` : `response:${tailAnchor}:0`, rows: [] });
+  for (const unit of units) {
+    const props = { client, dispatch, currentCapabilityRowIds, onSnapshot, onError,
+      ...(conversation.operationId === undefined ? {} : { operationId: conversation.operationId }),
+      ...(conversation.sessionId === undefined ? {} : { sessionId: conversation.sessionId }) };
+    if (unit.kind === "row") {
+      rows.push(<TimelineRow key={unit.row.id} row={unit.row} timestamp={unit.row.createdAt} hideProcess={false} {...props} />);
+      continue;
+    }
+    const current = needsTail ? unit === units.at(-1) && unit.rows.length === 0 : unit === currentGroup;
+    const parts = unit.rows.flatMap(row => row.parts);
+    const streamParts = current ? conversation.transientAssistant?.parts.map((part, index) => ({ ...part, key: `stream:${index}` })) ?? [] : [];
+    const visibleRows = unit.rows.map(row => ({ ...row, parts: row.parts.filter(part => !isProcessPart(part)) }));
+    const copyText = visibleRows.map(projectMessageClipboardText).filter((text): text is string => text !== undefined).join("\n\n");
+    const process = unit.process;
+    const laterSegment = process !== undefined && units.some(other => other.kind === "response" && other !== unit && other.process?.key === process.key && units.indexOf(other) > units.indexOf(unit));
+    const activityProcess = laterSegment ? {state: "succeeded"} : process ?? (current ? undefined : {state: "unknown"});
+    const lastAssistantRow = unit.rows.filter(row => row.role === "assistant").at(-1);
+    const footerId = lastAssistantRow?.id ?? conversation.operationId ?? unit.key;
+    const timestamp = laterSegment ? lastAssistantRow?.createdAt : current ? conversation.operation?.finishedAt
+      : process?.finishedAt ?? (process === undefined ? lastAssistantRow?.createdAt : undefined);
+    rows.push(<article key={unit.key} className={classes("message is-assistant")} data-ui-assistant-response={unit.key} data-ui-response-target={footerId}>
+      <ConversationActivity conversation={conversation} dispatch={dispatch} parts={[...parts, ...streamParts]}
+        showFeedback={current} {...(activityProcess === undefined ? {} : {process:activityProcess})} />
+      {visibleRows.map(row => <TimelineRow key={row.id} row={row} timestamp={row.createdAt}
+        hideProcess={true} grouped={true} {...props} />)}
+      {current && transientText !== undefined ? <div className={classes("message-body")} data-ui-transient-assistant>
+        <ConversationRichText source={transientText} />
+      </div> : null}
+      <MessageActions rowId={footerId} {...(copyText.length === 0 ? {} : {text:copyText})}
+        {...(timestamp === undefined ? {} : {timestamp})} {...(current ? {conversation} : {})} dispatch={dispatch} />
+    </article>);
+  }
+  if (units.length === 0) rows.push(<ConversationActivity key="activity" conversation={conversation} dispatch={dispatch} />);
   return (
-    <div className={classes("timeline-frame")}>
-      <div
+    <OperationDetailContext.Provider value={{ client, sessionId: conversation.sessionId, accessKey: JSON.stringify(snapshot.workspaceFolders) }}><ConversationScrollArea
         ref={viewportRef}
         className={classes("timeline")}
         role="log"
-        aria-label="Conversation messages"
+        aria-label={t("messages")}
         aria-live="polite"
         aria-relevant="additions text"
         data-ui-conversation-timeline
@@ -156,7 +208,7 @@ export function ConversationTimeline({
                 ) : (
                   <ArrowUp size={14} />
                 )}
-                {historyLoadState === "loading" ? "Loading earlier messages" : "Load earlier messages"}
+                {t(historyLoadState === "loading" ? "historyLoading" : "historyLoad")}
               </button>
               {historyLoadError === undefined ? null : (
                 <span role="alert">{historyLoadError}</span>
@@ -165,46 +217,14 @@ export function ConversationTimeline({
           ) : null}
           {conversation.historyPage.liveRowsTruncated ? (
             <p className={classes("history-notice")} role="status">
-              Some pending messages are not shown.
+              {t("pendingHidden")}
             </p>
           ) : null}
-          {conversation.historyRows.map((row) => (
-            <TimelineRow
-              key={row.id}
-              row={row}
-              client={client}
-              currentCapabilityRowIds={currentCapabilityRowIds}
-              {...(conversation.operationId === undefined
-                ? {}
-                : { operationId: conversation.operationId })}
-              {...(conversation.sessionId === undefined
-                ? {}
-                : { sessionId: conversation.sessionId })}
-              onSnapshot={onSnapshot}
-              onError={onError}
-            />
-          ))}
-          {conversation.transientAssistantText === undefined ? null : (
-            <article
-              className={classes("message is-assistant is-streaming")}
-              data-ui-transient-assistant
-            >
-              <MessageHeader label="Assistant" meta="Working" role="assistant" />
-              <div className={classes("message-body")}>{conversation.transientAssistantText}</div>
-            </article>
-          )}
-          {conversation.pendingFollowUp === undefined ? null : (
-            <PendingMessage
-              label="Queued follow-up"
-              state={conversation.pendingFollowUp.state}
-              text={conversation.pendingFollowUp.text}
-              operationId={conversation.pendingFollowUp.operationId}
-            />
-          )}
+          {rows}
           {conversation.operation?.steering?.pending.map((item) => (
             <PendingMessage
               key={item.steeringId}
-              label="Guiding current response"
+              label={t("guiding")}
               state="Pending"
               text={item.text}
             />
@@ -214,7 +234,6 @@ export function ConversationTimeline({
             : null}
           <RecoveryPanel conversation={conversation} dispatch={dispatch} />
         </div>
-      </div>
       {showJumpToLatest ? (
         <button
           type="button"
@@ -222,27 +241,28 @@ export function ConversationTimeline({
           data-ui-action="jump-to-latest"
           onClick={jumpToLatest}
         >
-          <ArrowDown size={14} aria-hidden="true" /> Jump to latest
+          <ArrowDown size={14} aria-hidden="true" /> {t("jumpLatest")}
         </button>
       ) : null}
-    </div>
+    </ConversationScrollArea></OperationDetailContext.Provider>
   );
 }
 
 /** Greeting shown above the composer when a conversation has no messages yet. */
 export function EmptyGreeting({ now = new Date() }: { readonly now?: Date }): ReactNode {
+  const { t } = useAppTranslation("conversation");
   const hour = now.getHours();
   const greeting = hour < 5
-    ? "Working late?"
+    ? "late"
     : hour < 12
-      ? "Good morning"
+      ? "morning"
       : hour < 18
-        ? "Good afternoon"
-        : "Good evening";
+        ? "afternoon"
+        : "evening";
   return (
     <div className={classes("empty-heading")}>
-      <h2>{greeting}</h2>
-      <p>Ask anything. Grant a folder when you want me to read or change files.</p>
+      <h2>{t(greeting)}</h2>
+      <p>{t("greeting")}</p>
     </div>
   );
 }
@@ -261,8 +281,9 @@ export function QuickStarts({
   readonly dispatch: DispatchAction;
   readonly onSelectPrompt: (prompt: string) => void;
 }): ReactNode {
+  const { t } = useAppTranslation("conversation");
   const canRun = snapshot.view.providerRunGate.canRun;
-  const suggestions = emptyStateSuggestions(snapshot);
+  const suggestions = emptyStateSuggestions(snapshot, t);
   const sessionId = snapshot.conversation.sessionId;
   const session = sessionId === undefined ? {} : { sessionId };
   function choose(suggestion: EmptyStateSuggestion): void {
@@ -283,7 +304,7 @@ export function QuickStarts({
   return (
     <div className={classes("empty")}>
       {canRun ? (
-        <div className={classes("quick-starts")} data-ui-quick-starts aria-label="Suggestions">
+        <div className={classes("quick-starts")} data-ui-quick-starts aria-label={t("suggestions")}>
           {suggestions.map((suggestion) => (
             <button
               key={suggestion.key}
@@ -303,21 +324,32 @@ export function QuickStarts({
 
 function TimelineRow({
   row,
+  hideProcess,
   client,
   currentCapabilityRowIds,
   operationId,
   sessionId,
   onSnapshot,
   onError,
+  dispatch,
+  conversation,
+  timestamp,
+  grouped = false,
 }: {
   readonly row: ConversationHistoryRow;
+  readonly hideProcess: boolean;
   readonly client: Client;
   readonly currentCapabilityRowIds: ReadonlySet<string>;
   readonly operationId?: string;
   readonly sessionId?: string;
   readonly onSnapshot: (snapshot: Snapshot) => void;
   readonly onError: (message: string) => void;
+  readonly dispatch: DispatchAction;
+  readonly conversation?: Snapshot["conversation"];
+  readonly timestamp: number;
+  readonly grouped?: boolean;
 }): ReactNode {
+  const { t } = useAppTranslation("conversation");
   const role = row.role === "user"
     ? "user"
     : row.role === "assistant"
@@ -325,36 +357,32 @@ function TimelineRow({
       : "system";
   const status = messageStatusLabel(row.status);
   const clipboardText = projectMessageClipboardText(row);
+  const visibleParts = hideProcess ? row.parts.filter(part => part.type !== "reasoning" && part.type !== "tool") : row.parts;
+  if (visibleParts.length > 0 && visibleParts.every(part => part.type === "context_compaction")) return <ContextCompaction occurredAt={row.createdAt} />;
+  if (visibleParts.length === 0 && row.capabilityRequests.length === 0 && (row.workspaceChanges?.length ?? 0) === 0) return null;
   return (
     <article
-      className={classes(`message is-${role}${clipboardText === undefined ? "" : " has-copy-action"}`)}
+      className={classes(grouped ? "response-row" : `message is-${role}${clipboardText === undefined ? "" : " has-copy-action"}`)}
       data-ui-conversation-row={row.id}
       data-ui-role={role}
     >
       {role === "user" || (role === "assistant" && status === undefined) ? null : (
         <MessageHeader
-          label={row.role === "assistant" ? "Assistant" : row.role}
-          meta={status}
+          label={row.role === "assistant" ? t("assistant") : row.role === "system" ? t("system") : row.role === "tool" ? t("tool") : row.role}
+          meta={status === "working" || status === "failed" ? t(status) : status}
+          working={status === "working"}
           role={role}
         />
       )}
       <div className={classes("message-body")}>
-        {groupTimelineParts(row.parts).map((group) => {
+        {groupTimelineParts(visibleParts).map((group) => {
           if (group.type === "tools") {
             return <ToolActivity key={group.key} tools={group.tools} />;
           }
           const part = group.part;
+          if (part.type === "context_compaction") return <ContextCompaction key={part.key} occurredAt={part.occurredAt} />;
           if (part.type === "reasoning") {
-            return (
-              <details
-                key={part.key}
-                className={classes("reasoning")}
-                data-ui-reasoning
-              >
-                <summary>Reasoning</summary>
-                <ConversationRichText source={part.text} />
-              </details>
-            );
+            return <Reasoning key={part.key} text={part.text} />;
           }
           if (part.type === "text") {
             return <ConversationRichText key={part.key} source={part.text} />;
@@ -365,7 +393,7 @@ function TimelineRow({
               client={client}
               resource={part}
               {...(sessionId === undefined ? {} : { sessionId })}
-              {...(part.kind === "image" ? { label: "Generated image" } : {})}
+              {...(part.kind === "image" ? { label: t("generatedImage") } : {})}
             />
           );
         })}
@@ -382,9 +410,6 @@ function TimelineRow({
           />
         ))}
       </div>
-      {clipboardText === undefined
-        ? null
-        : <MessageCopyAction rowId={row.id} text={clipboardText} />}
       {row.workspaceChanges?.map((change) => (
         <WorkspaceChangeCard
           key={change.changeRef}
@@ -395,6 +420,10 @@ function TimelineRow({
           onError={onError}
         />
       ))}
+      {!grouped && (role === "assistant" || role === "user") ? <MessageActions rowId={row.id}
+        {...(clipboardText === undefined ? {} : {text:clipboardText})}
+        timestamp={conversation?.operation?.finishedAt ?? timestamp}
+        {...(conversation === undefined ? {} : {conversation})} dispatch={dispatch} /> : null}
     </article>
   );
 }
@@ -410,27 +439,29 @@ function PendingMessage({
   readonly text: string;
   readonly operationId?: string;
 }): ReactNode {
+  const { t } = useAppTranslation("conversation");
   return (
     <article
       className={classes("pending")}
-      data-ui-pending={label === "Queued follow-up" ? "queued-follow-up" : "steering"}
+      data-ui-pending="steering"
       data-ui-pending-state={state}
       {...(operationId === undefined
         ? {}
         : { "data-ui-pending-operation-id": operationId })}
     >
-      <MessageHeader label={label} meta={state} role="status" /><p>{text}</p>
+      <MessageHeader label={label} meta={t("pending")} role="status" /><p>{text}</p>
     </article>
   );
 }
 
-function MessageHeader({ label, meta, role }: {
+function MessageHeader({ label, meta, role, working = false }: {
   readonly label: string;
   readonly meta: string | undefined;
   readonly role: "user" | "assistant" | "system" | "status";
+  readonly working?: boolean;
 }): ReactNode {
   const avatar = role === "assistant"
-    ? meta === "Working"
+    ? working
       ? <LoaderCircle size={14} className={classes("is-running")} />
       : <Bot size={14} />
     : role === "user"
@@ -489,7 +520,7 @@ function groupTimelineParts(
 function messageStatusLabel(value: string): string | undefined {
   const normalized = value.toLocaleLowerCase();
   if (normalized === "completed" || normalized === "succeeded") return undefined;
-  if (normalized.includes("run") || normalized.includes("stream")) return "Working";
-  if (normalized.includes("fail") || normalized.includes("error")) return "Failed";
+  if (normalized.includes("run") || normalized.includes("stream")) return "working";
+  if (normalized.includes("fail") || normalized.includes("error")) return "failed";
   return stateLabel(value);
 }

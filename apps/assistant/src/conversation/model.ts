@@ -34,6 +34,23 @@ export interface QueueGuidedFollowUpRequest {
   readonly operationId: string;
   readonly text: string;
   readonly sessionId?: string;
+  readonly requestId: string;
+}
+
+export interface MutateQueuedMessageRequest {
+  readonly sessionId: string;
+  readonly itemId: string;
+  readonly expectedRevision: number;
+  readonly requestId: string;
+  readonly action: "edit" | "remove" | "steer";
+  readonly text?: string;
+  readonly operationId?: string;
+}
+
+export interface MutateQueuedMessageResult {
+  readonly kind: "assistant.conversation-queue.mutated";
+  readonly status: "applied" | "not_queued" | "revision_conflict" | "target_changed" | "unsupported_content" | "steering_pending";
+  readonly conversation: ReadTrackedConversationOperationResult;
 }
 
 export interface SteerTrackedConversationOperationRequest {
@@ -62,6 +79,7 @@ export interface ConversationHistoryPage {
 }
 
 export interface ConversationHistoryRow {
+  readonly process?: { readonly key: string; readonly state: string; readonly createdAt: number; readonly finishedAt?: number };
   readonly id: string;
   readonly kind: "input" | "message";
   readonly role: "user" | "assistant" | "tool" | "system";
@@ -75,6 +93,7 @@ export interface ConversationHistoryRow {
 }
 
 export type ConversationPresentationPart =
+  | ConversationContextCompactionPart
   | ConversationTextPart
   | ConversationReasoningPart
   | ConversationToolPart
@@ -86,6 +105,7 @@ export interface ConversationPresentationPartBase {
 }
 
 export interface ConversationTextPart extends ConversationPresentationPartBase {
+  readonly outputPhase?: import("@wanex/protocol").AssistantOutputPhase;
   readonly type: "text";
   readonly text: string;
 }
@@ -95,11 +115,75 @@ export interface ConversationReasoningPart extends ConversationPresentationPartB
   readonly text: string;
 }
 
+export interface ConversationContextCompactionPart extends ConversationPresentationPartBase {
+  readonly type: "context_compaction";
+  readonly occurredAt: number;
+}
+
 export interface ConversationToolPart extends ConversationPresentationPartBase {
+  readonly detailRef?: string;
   readonly type: "tool";
   readonly name: string;
   readonly state: ConversationToolState;
   readonly presentation?: ToolActivityPresentation;
+  /** Optional app-owned display semantics; never execution or permission evidence. */
+  readonly activityMessages?: ConversationActivityMessages;
+}
+
+export type ConversationActivityMessage =
+  | { readonly code:
+      | "read_file" | "list_directory" | "list_folders" | "inspect_git"
+      | "apply_changes" | "applied_changes" | "review_changes" | "prepare_changes"
+      | "undo_changes" | "reapply_changes" | "activate_skill" | "request_access"
+      | "changes_need_review" | "analyze_image" | "generate_image" | "check_capability"
+      | "capability_checked" | "capability_setup" | "delegate_work" | "run_command"
+      | "outcome" | "file_bytes" | "returned_bytes" | "output" | "entries" | "preview"
+      | "git_capability" | "capability" | "images" | "reference_images" | "exit_code" | "duration"
+      | "completed" | "not_completed" | "needs_recovery" | "failed" | "stopped" | "denied"
+      | "truncated" | "not_applied" | "baseline_conflict" | "undone" | "reapplied"
+      | "create" | "update" | "delete" | "available" | "root_unavailable" | "git_unavailable"
+      | "not_repository" | "root_not_repository_root" | "unsupported_repository"
+      | "image_understanding" | "image_generation" | "conversation" | "video_generation"
+      | "audio_generation" | "audio_transcription" | "allow_access_turn" | "allow_access_session"
+      | "directory" | "effects" | "reason" | "scope" | "read" | "write" | "remove"
+      | "turn" | "session" | "directory_access_requested" }
+  | { readonly code: "directory_index" | "entry_index" | "root_index"; readonly index: number }
+  | { readonly code: "more_entries" | "more_results" | "entries_truncated"; readonly count: number }
+  | { readonly code: "roots_applied"; readonly completed: number; readonly total: number }
+  | { readonly code: "duration_ms"; readonly duration: number };
+
+export type ConversationActivityDisplayValue =
+  | { readonly type: "message"; readonly message: ConversationActivityMessage }
+  | { readonly type: "text"; readonly text: string }
+  | { readonly type: "number"; readonly value: number };
+
+export interface ConversationActivityMessages {
+  readonly summary: ConversationActivityMessage;
+  readonly details: readonly {
+    readonly label: ConversationActivityDisplayValue;
+    readonly value: ConversationActivityDisplayValue;
+  }[];
+}
+
+/** Trusted read-only enrichment port. References are exact, opaque call coordinates. */
+export interface ConversationActivityPresentationPort {
+  listPresentations(request: {
+    readonly sessionId: string;
+    readonly tools: readonly Pick<ConversationToolPart, "detailRef" | "name" | "state" | "presentation">[];
+  }): Promise<readonly ConversationActivityPresentationEntry[]>;
+}
+
+export interface ConversationActivityPresentationEntry {
+  readonly detailRef: string;
+  readonly presentation: ConversationActivityMessages;
+  /** Trusted-only correlation; the attach helper never forwards execution IDs. */
+  readonly review?: {
+    readonly executionId: string;
+    readonly kind: "approval" | "recovery";
+    readonly revision: number;
+    readonly title: ConversationActivityMessage;
+    readonly presentation?: ConversationActivityMessages;
+  };
 }
 
 export type ConversationToolState =
@@ -144,11 +228,14 @@ export interface ReadTrackedConversationOperationRequest {
 }
 
 export interface CancelTrackedConversationOperationRequest {
+  readonly operationId: string;
   readonly sessionId?: string;
   readonly reason: string;
 }
 
 export interface RegenerateTrackedConversationOperationRequest {
+  readonly operationId: string;
+  readonly requestId: string;
   readonly sessionId?: string;
   readonly principalId?: string;
 }
@@ -169,6 +256,7 @@ export type ConversationRecoveryDecision =
 export type ConversationApprovalDecision = "approve_once" | "deny";
 
 export interface ResolveTrackedConversationApprovalRequest {
+  readonly workspaceScope?: "turn" | "session";
   readonly sessionId?: string;
   readonly approvalId: string;
   readonly expectedApprovalRevision: number;
@@ -243,6 +331,7 @@ export interface CancelTrackedConversationOperationResult {
     | "cancel_requested"
     | "already_terminal"
     | "missing"
+    | "target_changed"
     | "untracked";
   readonly operation: ReadTrackedConversationOperationResult;
 }
@@ -250,15 +339,19 @@ export interface CancelTrackedConversationOperationResult {
 export interface ConversationOperationFoundResult {
   readonly kind: "assistant.conversation-operation.found";
   readonly operation: ConversationOperationReadModel;
-  readonly pendingFollowUp?: PendingGuidedFollowUpReadModel;
+  readonly queuedMessages?: readonly QueuedMessageReadModel[];
 }
 
-export interface PendingGuidedFollowUpReadModel {
-  readonly kind: "assistant.conversation-guided-follow-up.pending";
+export interface QueuedMessageReadModel {
+  readonly kind: "assistant.conversation-queue.item";
   readonly operationId: string;
   readonly sessionId: string;
   readonly state: BackendConversationOperationState;
   readonly text: string;
+  readonly revision: number;
+  readonly mutable: boolean;
+  readonly canSteer: boolean;
+  readonly attachmentCount: number;
   readonly createdAt: number;
   readonly updatedAt: number;
 }
@@ -285,7 +378,6 @@ export interface ConversationOperationRejectedResult {
     | "operation_identity_mismatch"
     | "operation_not_terminal"
     | "operation_not_found"
-    | "guided_follow_up_pending"
     | "guided_follow_up_not_available"
     | "steering_pending"
     | "steering_not_available"
@@ -308,6 +400,7 @@ export interface ConversationOperationRejectedResult {
 }
 
 export interface ConversationOperationReadModel {
+  readonly restartBlocked?: boolean;
   readonly kind: "assistant.conversation-operation";
   readonly operationId: string;
   readonly sessionId: string;
@@ -315,6 +408,8 @@ export interface ConversationOperationReadModel {
   readonly createdAt: number;
   readonly updatedAt: number;
   readonly finishedAt?: number;
+  /** Opaque presentation identity, not a Runtime attempt ID. */
+  readonly activeAttemptId?: string;
   readonly transcript: ConversationOperationTranscript;
   readonly result?: ConversationOperationResult;
   readonly error?: ConversationOperationError;
@@ -343,6 +438,7 @@ export interface ConversationApprovalReview {
 }
 
 export interface ConversationApprovalItem {
+  readonly presentationMessages?: ConversationActivityMessages;
   readonly approvalId: string;
   readonly approvalRevision: number;
   readonly tool: ConversationApprovalTool;
@@ -354,6 +450,7 @@ export interface ConversationApprovalItem {
 }
 
 export interface ConversationApprovalTool {
+  readonly titleMessage?: ConversationActivityMessage;
   readonly name: string;
   readonly title: string;
   readonly risk: "read_only" | "mutating" | "external";
@@ -381,6 +478,7 @@ export interface ConversationOperationTranscript {
 }
 
 export interface ConversationOperationTranscriptRow {
+  readonly process?: { readonly key: string; readonly state: string; readonly createdAt: number; readonly finishedAt?: number };
   readonly key: string;
   readonly kind: "input" | "message";
   readonly role: "user" | "assistant" | "tool" | "system";
@@ -455,6 +553,7 @@ export interface ConversationRecoveryItem {
 }
 
 export interface ConversationRecoveryTool {
+  readonly titleMessage?: ConversationActivityMessage;
   readonly name: string;
   readonly title: string;
   readonly risk: "read_only" | "mutating" | "external";
@@ -494,12 +593,16 @@ export type ConversationEventListener = (
 
 export type ConversationEventUnsubscribe = () => void;
 
-export interface ConversationAssistantTextDeltaEvent {
-  readonly kind: "assistant.conversation.assistant-text-delta";
+export interface ConversationAssistantPartDeltaEvent {
+  readonly outputPhase?: import("@wanex/protocol").AssistantOutputPhase;
+  readonly kind: "assistant.conversation.assistant-part-delta";
   readonly sequence: number;
   readonly at: number;
   readonly operationId: string;
   readonly sessionId: string;
+  readonly attemptId: string;
+  readonly invocationId: string;
+  readonly partType: "text" | "reasoning";
   readonly partId: string;
   readonly text: string;
   readonly truncated: boolean;
@@ -513,9 +616,12 @@ export interface ConversationOperationInvalidatedEvent {
   readonly sessionId: string;
   readonly cause:
     | "execution_settled"
-    | "execution_suspended";
+    | "execution_suspended"
+    | "execution_progress"
+    | "queue_changed";
+  readonly completedInvocationId?: string;
 }
 
 export type ConversationEvent =
-  | ConversationAssistantTextDeltaEvent
+  | ConversationAssistantPartDeltaEvent
   | ConversationOperationInvalidatedEvent;

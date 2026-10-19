@@ -17,6 +17,8 @@ import type {
   TuiCliResult
 } from "./model.js"
 import { ProcessTerminal } from "@earendil-works/pi-tui"
+import { createLineLocalization, lineLocale, terminalClientLanguages } from "../i18n/line.js"
+import { helpText } from "../line-session/text.js"
 
 export type {
   TuiCliCommand,
@@ -32,17 +34,21 @@ export async function main(
   env: TuiCliEnvironment,
   io?: TuiCliIo
 ): Promise<TuiCliResult> {
+  const clientLanguages = terminalClientLanguages(env)
+  const localization = createLineLocalization(lineLocale(io?.language, clientLanguages))
   try {
     const command = parseTuiCliCommand(argv)
+    if (command.name === "help") return {
+      exitCode: 0, stdout: `${localization.t("tuiCliHelp", { ns: "terminalLine" })}\n${helpText(localization)}\n`, stderr: ""
+    }
     const fullScreenTerminal = command.name === "fullscreen"
       ? io?.fullScreenTerminal ?? new ProcessTerminal()
       : undefined
     const composition = createTuiCliComposition(
       env,
-      fullScreenTerminal === undefined
-        ? undefined
-        : {
-            providerTerminal: fullScreenTerminal,
+      {
+            localization,
+            ...(fullScreenTerminal === undefined ? {} : { providerTerminal: fullScreenTerminal }),
             ...(io?.signal === undefined ? {} : { signal: io.signal }),
             ...(io?.credentialStore === undefined
               ? {}
@@ -54,10 +60,12 @@ export async function main(
     try {
       const client = createTuiHostSurfaceClient({ surface: assistant.surface })
       const surface = await createTuiSurface({ client })
+      const settings = surface.snapshot().settings
+      await localization.changeLanguage(lineLocale(io?.language ?? (settings.ok ? settings.value.renderer.preferences.language : undefined), clientLanguages))
       const attachmentHost = createTuiAttachmentHost(app)
       switch (command.name) {
         case "overview": {
-          const value = renderTuiFrame(surface.snapshot())
+          const value = renderTuiFrame(surface.snapshot(), command.output === "text" ? localization : undefined)
           return command.output === "text"
             ? okRenderedText(value)
             : okJson(value)
@@ -68,14 +76,14 @@ export async function main(
               command.limit === undefined ? undefined : { limit: command.limit }
             ),
             ...(command.limit === undefined ? {} : { limit: command.limit })
-          })
+          }, command.output === "text" ? localization : undefined)
           return command.output === "text"
             ? okRenderedText(value)
             : okJson(value)
         }
         case "commands": {
           const value = renderTuiCommandCatalog(
-            surface.snapshot().commandCatalog
+            surface.snapshot().commandCatalog, command.output === "text" ? localization : undefined
           )
           return command.output === "text"
             ? okRenderedText(value)
@@ -111,7 +119,7 @@ export async function main(
           }
           return okRenderedText(
             renderTuiExecutionActivity(
-              result.value as Parameters<typeof renderTuiExecutionActivity>[0]
+              result.value as Parameters<typeof renderTuiExecutionActivity>[0], localization
             )
           )
         }
@@ -120,7 +128,8 @@ export async function main(
             command,
             surface,
             io,
-            attachmentHost
+            attachmentHost,
+            { clientLanguages, localization }
           )
           return okEmpty()
         case "fullscreen": {
@@ -128,6 +137,8 @@ export async function main(
             const fullScreen = createTuiFullScreen({
               client,
               attachmentHost,
+              clientLanguages,
+              ...(io?.language === undefined ? {} : { language: io.language }),
               ...(fullScreenTerminal === undefined
                 ? {}
                 : { terminal: fullScreenTerminal })
@@ -150,6 +161,8 @@ export async function main(
             if (composition.trustedProviderHost === undefined) {
               throw new Error("trusted Provider host is unavailable")
             }
+            const currentSettings = await client.readSettings()
+            if (currentSettings.ok) await localization.changeLanguage(lineLocale(currentSettings.value.renderer.preferences.language, clientLanguages))
             await composition.trustedProviderHost.manage({
               listModelEndpoints: () => app.modelEndpoints.listModelEndpoints()
             })

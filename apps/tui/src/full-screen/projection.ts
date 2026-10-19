@@ -1,3 +1,10 @@
+import { screenStatus } from "../i18n/screen.js";
+import { screenToolPresentation } from "./activity.js";
+import {
+  createScreenLocalization,
+  type ScreenLocalization,
+  type ScreenNotice,
+} from "../i18n/screen.js";
 import type {
   ConversationApprovalItem,
   ConversationAttachmentsReadModel,
@@ -42,9 +49,11 @@ export function projectTuiFullScreen(options: {
   readonly transientAssistantText: string | undefined;
   readonly mode: TuiComposerMode;
   readonly busy: boolean;
-  readonly statusMessage: string | undefined;
-  readonly errorMessage: string | undefined;
-}): TuiFullScreenProjection {
+  readonly statusMessage: ScreenNotice | undefined;
+  readonly errorMessage: ScreenNotice | undefined;
+},
+  screen: ScreenLocalization = createScreenLocalization(),
+): TuiFullScreenProjection {
   const selectedSessionId = sessionIdFromSelection(options.selection);
   const selected = options.home?.assistant.sessions.recent.find(
     (session) => session.sessionId === selectedSessionId,
@@ -53,40 +62,44 @@ export function projectTuiFullScreen(options: {
     options.selection?.kind === "team" ? options.team?.conversation : undefined;
   const readiness = options.home?.providerReadiness;
   const statusMessage =
-    options.errorMessage ??
-    options.statusMessage ??
+    screen.text(options.errorMessage) ??
+    screen.text(options.statusMessage) ??
     (options.selection?.kind === "team"
-      ? teamStatus(options.team, readiness?.canRun === true)
+      ? teamStatus(options.team, readiness?.canRun === true, screen)
       : undefined) ??
     (readiness === undefined
-      ? "Connecting"
+      ? screen.t("connecting")
       : readiness.canRun
-        ? "Ready"
+        ? screen.t("ready")
         : readiness.requiresCredential
-          ? "Provider credential required"
-          : "Select a model provider");
+          ? screen.t("providerCredentialRequired")
+          : screen.t("selectAModelProvider"));
   const modelId = readiness?.activeEndpoint?.model.id;
   return {
-    title: "Wanex",
+    get title() {
+      return "Wanex";
+    },
     status:
       modelId === undefined ? statusMessage : `${statusMessage} | ${modelId}`,
     sessionLabel:
       selectedTeam?.title ??
       selected?.title ??
       (options.selection?.kind === "team"
-        ? "Group"
+        ? screen.t("group")
         : selectedSessionId === undefined
-          ? "New conversation"
-          : "Conversation"),
+          ? screen.t("newConversation")
+          : screen.t("conversation")),
     timeline:
       options.selection?.kind === "team"
-        ? projectTuiTeamTimeline(options.team)
+        ? projectTuiTeamTimeline(options.team, screen)
         : timelineText({
-            transcript: options.transcript,
-            operation: options.operation,
-            transientAssistantText: options.transientAssistantText,
-          }),
-    ...attachmentSummary(options.attachments),
+          transcript: options.transcript,
+          operation: options.operation,
+          transientAssistantText: options.transientAssistantText,
+        },
+          screen,
+        ),
+    ...attachmentSummary(options.attachments, screen),
     footer: footerText(
       options.selection,
       options.mode,
@@ -94,6 +107,7 @@ export function projectTuiFullScreen(options: {
       options.busy,
       options.team,
       readiness?.canRun === true,
+      screen,
     ),
     ...(options.operation?.approvals?.items[0] === undefined
       ? {}
@@ -104,25 +118,34 @@ export function projectTuiFullScreen(options: {
 function teamStatus(
   team: TeamConversationPageReadModel | undefined,
   providerCanRun: boolean,
+  screen: ScreenLocalization = createScreenLocalization(),
 ): string {
   const availability = teamComposerAvailability({
     page: team,
     providerCanRun,
-  });
+  },
+    screen,
+  );
   return availability.message;
 }
 
 function attachmentSummary(
   value: ConversationAttachmentsReadModel | undefined,
-): { readonly attachmentSummary?: string } {
+  screen: ScreenLocalization = createScreenLocalization(),
+): {
+  readonly attachmentSummary?: string;
+} {
   if (value === undefined || value.attachments.length === 0) return {};
   return {
-    attachmentSummary: `Attachments (${value.attachments.length}): ${value.attachments
-      .map(
-        (attachment) =>
-          `${attachment.label ?? "unnamed"} [${attachment.previewKind}]`,
-      )
-      .join(", ")}`,
+    attachmentSummary: screen.t("attachmentsLabel", {
+      p0: value.attachments.length,
+      p1: value.attachments
+        .map(
+          (attachment) =>
+            `${attachment.label ?? screen.t("unnamedLabel")} [${screenStatus(attachment.previewKind, screen)}]`,
+        )
+        .join(", "),
+    }),
   };
 }
 
@@ -145,51 +168,73 @@ function timelineText(options: {
   readonly transcript: ConversationHistoryReadModel | undefined;
   readonly operation: ConversationOperationReadModel | undefined;
   readonly transientAssistantText: string | undefined;
-}): string {
-  const sections = (options.transcript?.rows ?? []).map(renderHistoryRow);
+},
+  screen: ScreenLocalization = createScreenLocalization(),
+): string {
+  const sections = (options.transcript?.rows ?? []).map((row) =>
+    renderHistoryRow(row, screen),
+  );
   if (options.transientAssistantText !== undefined) {
-    sections.push(`Wanex | Streaming\n${options.transientAssistantText}`);
+    sections.push(
+      screen.t("wanexStreaming", { p0: options.transientAssistantText }),
+    );
   }
   for (const pending of options.operation?.steering?.pending ?? []) {
-    sections.push(`Guiding current response | Pending\n${pending.text}`);
+    sections.push(
+      screen.t("guidingCurrentResponsePending", { p0: pending.text }),
+    );
   }
   if (sections.length === 0) {
-    return "Start with a question, a file, or a task.";
+    return screen.t("startWithAQuestionAFileOrATask");
   }
   return sections.join("\n\n");
 }
 
-function renderHistoryRow(row: ConversationHistoryRow): string {
+function renderHistoryRow(row: ConversationHistoryRow,
+  screen: ScreenLocalization = createScreenLocalization(),
+): string {
   const label =
-    row.role === "user" ? "You" : row.role === "assistant" ? "Wanex" : row.role;
+    row.role === "user" ? screen.t("you")
+      : row.role === "assistant" ? "Wanex" : row.role;
   const parts = row.parts.flatMap((part) => {
     if (part.type === "text") return [part.text];
-    if (part.type === "reasoning") return [`Thinking: ${part.text}`];
+    if (part.type === "reasoning") return [screen.t("thinking", { p0: part.text })];
+    if (part.type === "context_compaction")
+      return [screen.t("contextAutomaticallyCompacted")];
     if (part.type === "tool") {
-      const summary = part.presentation?.summary ?? part.name;
+      const presentation = screenToolPresentation(
+        part.presentation,
+        part.activityMessages,
+        screen,
+      );
+      const summary = presentation.summary ?? part.name;
       return [
-        `Tool: ${inlineTerminalMetadata(summary)} | ${part.state}`,
-        ...(part.presentation?.details ?? []).map(
+        screen.t("toolLabel", {
+          p0: inlineTerminalMetadata(summary),
+          p1: screenStatus(part.state, screen),
+        }),
+        ...presentation.details.map(
           (detail) =>
             `  ${inlineTerminalMetadata(detail.label)}: ${inlineTerminalMetadata(detail.value)}`,
         ),
       ];
     }
     return [
-      `Resource: ${part.kind}${
-        part.mediaType === undefined
-          ? ""
-          : ` | ${inlineTerminalMetadata(part.mediaType)}`
-      }`,
+      screen.t("resource", {
+        p0: part.kind,
+        p1:
+          part.mediaType === undefined
+            ? ""
+            : ` | ${inlineTerminalMetadata(part.mediaType)}`,
+      }),
     ];
   });
-  return `${label} | ${inlineTerminalMetadata(row.status)}\n${
-    parts.length === 0 ? "No visible content" : parts.join("\n")
-  }`;
+  return `${label} | ${inlineTerminalMetadata(screenStatus(row.status, screen))}\n${parts.length === 0 ? screen.t("noVisibleContent") : parts.join("\n")
+    }`;
 }
 
 function inlineTerminalMetadata(value: string): string {
-  return terminalSingleLineText(value, { maxWidth: 1_024, fallback: "" });
+  return terminalSingleLineText(value, { maxWidth: 1024, fallback: "" });
 }
 
 function footerText(
@@ -199,38 +244,46 @@ function footerText(
   busy: boolean,
   team: TeamConversationPageReadModel | undefined,
   providerCanRun: boolean,
+  screen: ScreenLocalization = createScreenLocalization(),
 ): string {
   if (selection?.kind === "team") {
-    const availability = teamComposerAvailability({ page: team, providerCanRun });
-    return `${busy ? "Working" : availability.canSubmit ? "Send" : availability.message} | Enter send | F2 models | F3 group | Ctrl+O conversations | Ctrl+Q quit`;
+    const availability = teamComposerAvailability({ page: team, providerCanRun },
+      screen,
+    );
+    return screen.t("enterSendF2ModelsF3GroupCtrlOConversationsCtrlQQuit", {
+      p0: busy ? screen.t("working")
+        : availability.canSubmit ? screen.t("send")
+          : availability.message,
+    });
   }
   const modeLabel =
     mode === "queue"
-      ? "Queue after current"
+      ? screen.t("queueAfterCurrent")
       : mode === "guide"
-        ? "Guide current"
-        : "Send";
+        ? screen.t("guideCurrent")
+        : screen.t("send");
   const controls = [
-    "Enter submit",
-    "Shift+Enter newline",
-    "Ctrl+O conversations",
-    "Ctrl+P commands",
-    "F2 models",
-    "F3 attachments",
-    "F4 plan",
-    "F5 goal",
-    "F6 side query",
-    "F8 providers",
-    "Ctrl+Q quit",
+    screen.t("enterSubmit"),
+    screen.t("shiftEnterNewline"),
+    screen.t("ctrlOConversations"),
+    screen.t("ctrlPCommands"),
+    screen.t("f2Models"),
+    screen.t("f3Attachments"),
+    screen.t("f4Plan"),
+    screen.t("f5Goal"),
+    screen.t("f6SideQuery"),
+    screen.t("f8Providers"),
+    screen.t("ctrlQQuit"),
+    screen.t("languageHint"),
   ];
   if ((operation?.recovery?.items.length ?? 0) > 0) {
-    controls.unshift("F7 recovery");
+    controls.unshift(screen.t("f7Recovery"));
   } else if (operation?.capabilities.regeneratable === true) {
-    controls.unshift("F7 regenerate");
+    controls.unshift(screen.t("f7Regenerate"));
   }
-  if (operation?.capabilities.cancellable) controls.unshift("Ctrl+X stop");
+  if (operation?.capabilities.cancellable) controls.unshift(screen.t("ctrlXStop"));
   if (operation !== undefined && !operation.capabilities.terminal) {
-    controls.unshift("Ctrl+G guide", "Ctrl+N queue");
+    controls.unshift(screen.t("ctrlGGuide"), screen.t("ctrlNQueue"));
   }
-  return `${busy ? "Working" : modeLabel} | ${controls.join(" | ")}`;
+  return `${busy ? screen.t("working") : modeLabel} | ${controls.join(" | ")}`;
 }

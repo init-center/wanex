@@ -871,6 +871,26 @@ describe("@wanex/assistant", () => {
     }
   })
 
+  it("persists language independently, retains it across appearance patches and restores it without a new session", async () => {
+    const storeDir = await createStoreDir()
+    const stateStore = createMemoryStateStore()
+    const app = await createTestApp(storeDir, { stateStore })
+    try {
+      const before = app.status().state
+      await app.updatePreferences({ preferences: { language: "zh-CN" } })
+      await app.updatePreferences({ preferences: { theme: "dark" } })
+      expect(app.status().state).toEqual({ ...before, preferences: { ...before.preferences, language: "zh-CN", theme: "dark" } })
+      expect(stateStore.snapshot()?.trackedConversationOperations).toEqual({})
+      expect(stateStore.saveCount()).toBe(2)
+    } finally { await app.dispose() }
+    const restored = await createTestApp(storeDir, { stateStore })
+    try {
+      expect(restored.status().state.preferences).toEqual({ language: "zh-CN", theme: "dark", density: "comfortable" })
+      expect(restored.status().state.selection).toBeUndefined()
+      expect(stateStore.saveCount()).toBe(2)
+    } finally { await restored.dispose() }
+  })
+
   it("persists each assistant state mutation before reporting success", async () => {
     const storeDir = await createStoreDir()
     await seedSession(storeDir, "ses_saved_assistant_app")
@@ -901,7 +921,6 @@ describe("@wanex/assistant", () => {
       expect(stateStore.snapshot()).toEqual({
         ui: saved,
         trackedConversationOperations: {},
-        pendingGuidedFollowUps: {},
         conversationAttachmentDrafts: {}
       })
       expect(stateStore.saveCount()).toBe(4)
@@ -925,6 +944,7 @@ describe("@wanex/assistant", () => {
       await expect(app.setLayout({ layout: "split" })).rejects.toThrow(
         "state store unavailable"
       )
+      await expect(app.updatePreferences({ preferences: { language: "zh-CN" } })).rejects.toThrow("state store unavailable")
       expect(app.status().state).toEqual({
         layout: "single",
         mode: "chat",
@@ -1164,7 +1184,7 @@ describe("@wanex/assistant", () => {
     }
   })
 
-  it("persists one opaque guided follow-up and promotes it after parent settlement", async () => {
+  it("restores the authoritative queue after state-save failure and promotes FIFO after parent settlement", async () => {
     const storeDir = await createStoreDir()
     const sessionId = "ses_assistant_guided_follow_up"
     const storage = createStorageTestStore({
@@ -1238,16 +1258,14 @@ describe("@wanex/assistant", () => {
         trackedConversationOperations: {
           [sessionId]: currentReference
         },
-        pendingGuidedFollowUps: {},
         conversationAttachmentDrafts: {}
       })
-      let rejectPendingSave = true
+      let rejectPendingSave = false
       const durableStateStore: StateStore = {
         load: () => stateStore.load(),
         async save(snapshot) {
           if (
-            rejectPendingSave &&
-            Object.keys(snapshot.pendingGuidedFollowUps).length > 0
+            rejectPendingSave
           ) {
             rejectPendingSave = false
             throw new Error("guided state persistence unavailable")
@@ -1270,7 +1288,7 @@ describe("@wanex/assistant", () => {
           sessionId,
           operationId: `${current.operation.operationId}_forged`,
           text: "forged follow-up"
-        })
+        }, {requestId:"forged-queue"})
       ).resolves.toMatchObject({
         ok: true,
         command: "queueGuidedFollowUp",
@@ -1280,12 +1298,13 @@ describe("@wanex/assistant", () => {
         }
       })
 
+      rejectPendingSave = true
       await expect(
         client.queueGuidedFollowUp({
           sessionId,
           operationId: current.operation.operationId,
           text: "after this, summarize the risks"
-        })
+        }, {requestId:"queue-first"})
       ).resolves.toMatchObject({
         ok: false,
         command: "queueGuidedFollowUp",
@@ -1301,9 +1320,10 @@ describe("@wanex/assistant", () => {
       ).toHaveLength(1)
 
       const queued = await app.queueGuidedFollowUp({
+        requestId:"queue-first",
         sessionId,
         operationId: current.operation.operationId,
-        text: "replacement draft must not duplicate admission"
+        text: "after this, summarize the risks"
       })
       expect(queued).toMatchObject({
         kind: "assistant.conversation-operation.found",
@@ -1311,29 +1331,49 @@ describe("@wanex/assistant", () => {
           operationId: current.operation.operationId,
           state: "running"
         },
-        pendingFollowUp: {
-          kind: "assistant.conversation-guided-follow-up.pending",
+        queuedMessages: [{
+          kind: "assistant.conversation-queue.item",
           sessionId,
           state: "queued",
           text: "after this, summarize the risks"
-        }
+        }]
       })
       if (
         queued.kind !== "assistant.conversation-operation.found" ||
-        queued.pendingFollowUp === undefined
+        queued.queuedMessages?.[0] === undefined
       ) {
         throw new Error("expected queued guided follow-up")
       }
-      const pendingOperationId = queued.pendingFollowUp.operationId
+      const pendingOperationId = queued.queuedMessages[0].operationId
+      const second = await app.queueGuidedFollowUp({requestId:"queue-second",sessionId,
+        operationId:current.operation.operationId,text:"second queued message"})
+      expect(second).toMatchObject({queuedMessages:[{operationId:pendingOperationId},{text:"second queued message"}]})
+      if (second.kind !== "assistant.conversation-operation.found") throw new Error("expected two queued messages")
+      const secondId=second.queuedMessages![1]!.operationId
+      const edit={sessionId,itemId:secondId,expectedRevision:1,action:"edit" as const,text:"second revised"}
+      const edited=await client.mutateQueuedMessage(edit,{requestId:"queue-edit-second"})
+      expect(edited).toMatchObject({ok:true,value:{status:"applied",conversation:{queuedMessages:[{operationId:pendingOperationId},{text:"second revised",revision:2}]}}})
+      expect(await client.mutateQueuedMessage(edit,{requestId:"queue-edit-second"})).toMatchObject({ok:true,value:{status:"applied"}})
+      expect(await client.mutateQueuedMessage({...edit,text:"stale edit"},{requestId:"queue-stale-edit"})).toMatchObject({ok:true,value:{status:"revision_conflict"}})
+      expect(await client.mutateQueuedMessage({...edit,text:"different payload"},{requestId:"queue-edit-second"})).toMatchObject({ok:false})
+      expect(await app.cancelTrackedConversationOperation({sessionId,operationId:"stale-response",reason:"late click"})).toMatchObject({status:"target_changed"})
+      expect((await storage.listSessionTurns({sessionId})).find(turn=>turn.id===submitted.turn.id)?.state).toBe("running")
+      const visible = await app.readSessionTranscript({sessionId})
+      expect(JSON.stringify(visible)).not.toContain("second revised")
+      expect(JSON.stringify(visible)).not.toContain("after this, summarize the risks")
+      const remove={sessionId,itemId:secondId,expectedRevision:2,action:"remove" as const}
+      expect(await client.mutateQueuedMessage(remove,{requestId:"queue-remove-second"})).toMatchObject({ok:true,value:{status:"applied"}})
+      expect(await client.mutateQueuedMessage(remove,{requestId:"queue-remove-second"})).toMatchObject({ok:true,value:{status:"applied"}})
       await expect(
         app.queueGuidedFollowUp({
+          requestId:"queue-first",
           sessionId,
           operationId: current.operation.operationId,
           text: "duplicate follow-up"
         })
       ).resolves.toMatchObject({
         kind: "assistant.conversation-operation.rejected",
-        reason: "guided_follow_up_pending"
+        reason: "idempotency_conflict"
       })
       expect(
         (await storage.listSessionInputs({ sessionId })).filter(
@@ -1345,28 +1385,25 @@ describe("@wanex/assistant", () => {
           expectedTurnId: submitted.turn.id,
           origin: expect.objectContaining({
             kind: "interactive",
-            sourceRef: "assistant.guided-follow-up",
+            sourceRef: "assistant.queue",
             parentRef: submitted.turn.id
           })
-        })
+        }),
+        expect.objectContaining({status:"cancelled",intent:"follow_up"})
       ])
-      expect(
-        stateStore.snapshot()?.pendingGuidedFollowUps[sessionId]
-      ).toMatchObject({
-        sessionId,
-        turnId: expect.not.stringMatching(submitted.turn.id)
-      })
+      expect(stateStore.snapshot()).not.toHaveProperty("pendingGuidedFollowUps")
 
       await surface.dispose()
       surface = undefined
       await app.dispose()
       app = await createTestApp(storeDir, { stateStore: durableStateStore })
+      expect(await app.mutateQueuedMessage({...remove,requestId:"queue-remove-second"})).toMatchObject({status:"applied"})
       await expect(
         app.readTrackedConversationOperation({ sessionId })
       ).resolves.toMatchObject({
         kind: "assistant.conversation-operation.found",
         operation: { operationId: current.operation.operationId },
-        pendingFollowUp: { operationId: pendingOperationId }
+        queuedMessages: [{ operationId: pendingOperationId }]
       })
 
       const invocation = await storage.beginProviderInvocation({
@@ -1409,8 +1446,8 @@ describe("@wanex/assistant", () => {
           sessionId
         }
       })
-      expect(promoted).not.toHaveProperty("pendingFollowUp")
-      expect(stateStore.snapshot()?.pendingGuidedFollowUps).toEqual({})
+      expect(promoted).toMatchObject({queuedMessages:[{operationId:pendingOperationId}]})
+      expect(stateStore.snapshot()).not.toHaveProperty("pendingGuidedFollowUps")
       expect(
         stateStore.snapshot()?.trackedConversationOperations[sessionId]
       ).toMatchObject({
@@ -1497,7 +1534,6 @@ describe("@wanex/assistant", () => {
             jobId: submitted.job.id
           }
         },
-        pendingGuidedFollowUps: {},
         conversationAttachmentDrafts: {}
       })
       app = await createTestApp(storeDir, { stateStore })
@@ -1809,12 +1845,14 @@ describe("@wanex/assistant", () => {
       })
       expect(JSON.stringify(descriptor)).not.toContain("readResourceContent")
       expect(descriptor.commands.map((command) => command.command)).toEqual([
+        "readOperationDetail",
         "readWorkspaceChange",
         "decideWorkspaceChange",
         "applyWorkspaceChange",
         "undoWorkspaceChange",
         "reapplyWorkspaceChange",
         "listWorkspaceFolders",
+        "configureWorkspacePermissions",
         "grantWorkspaceFolder",
         "regrantWorkspaceFolder",
         "revokeWorkspaceFolder",
@@ -1851,6 +1889,7 @@ describe("@wanex/assistant", () => {
         "removeConversationAttachment",
         "submitConversationOperation",
         "queueGuidedFollowUp",
+        "mutateQueuedMessage",
         "steerTrackedConversationOperation",
         "startSideQuery",
         "readSideQuery",
@@ -1893,6 +1932,9 @@ describe("@wanex/assistant", () => {
         "setPluginInstallState",
         "retryPluginRefresh"
       ])
+      expect(descriptor.commands.find(command => command.command === "configureWorkspacePermissions")).toEqual({
+        command: "configureWorkspacePermissions", title: "Configure conversation permissions", input: "workspace-permissions", mutatesState: true
+      })
 
       const selected = await surface.dispatchSurfaceCommand({
         command: "selectSession",
@@ -2462,6 +2504,36 @@ describe("@wanex/assistant", () => {
     }
   })
 
+  it("binds retry to the rendered response and replays one durable admission after restart", async () => {
+    const storeDir = await createStoreDir()
+    const app = await createTestApp(storeDir)
+    let sessionId: string
+    let sourceId: string
+    let retriedId: string
+    try {
+      const submitted = await app.submitConversationOperation({text:"hello"})
+      if (submitted.kind !== "assistant.conversation-operation.found") throw new Error("missing submission")
+      sessionId = submitted.operation.sessionId
+      sourceId = submitted.operation.operationId
+      await waitForAssistantConversation(app, sessionId)
+      await expect(app.regenerateTrackedConversationOperation({sessionId,operationId:"stale",requestId:"stale-request"}))
+        .resolves.toMatchObject({kind:"assistant.conversation-operation.rejected",reason:"operation_identity_mismatch"})
+      const retried = await app.regenerateTrackedConversationOperation({sessionId,operationId:sourceId,requestId:"once"})
+      if (retried.kind !== "assistant.conversation-operation.found") throw new Error("missing retry")
+      retriedId = retried.operation.operationId
+      await waitForAssistantConversation(app, sessionId)
+      await expect(app.regenerateTrackedConversationOperation({sessionId,operationId:sourceId,requestId:"different"}))
+        .resolves.toMatchObject({kind:"assistant.conversation-operation.rejected",reason:"operation_identity_mismatch"})
+    } finally { await app.dispose() }
+    const restarted = await createTestApp(storeDir)
+    try {
+      await expect(restarted.regenerateTrackedConversationOperation({sessionId,operationId:sourceId,requestId:"once"}))
+        .resolves.toMatchObject({kind:"assistant.conversation-operation.found",operation:{operationId:retriedId}})
+      await expect(restarted.regenerateTrackedConversationOperation({sessionId,operationId:retriedId,requestId:"once"}))
+        .resolves.toMatchObject({kind:"assistant.conversation-operation.rejected",reason:"idempotency_conflict"})
+    } finally { await restarted.dispose() }
+  })
+
   it("submits canonical resource references, clears admitted drafts, and regenerates after restart", async () => {
     const storeDir = await createStoreDir()
     const stateStore = createMemoryStateStore()
@@ -2503,9 +2575,13 @@ describe("@wanex/assistant", () => {
       await expect(
         restarted.readSessionTranscript({ sessionId })
       ).resolves.toEqual(durableTranscript)
+      const current = await restarted.readTrackedConversationOperation({sessionId});
+      if (current.kind !== "assistant.conversation-operation.found") throw new Error("missing source");
       const regenerated =
         await restarted.regenerateTrackedConversationOperation({
-          sessionId
+          sessionId,
+          operationId: current.operation.operationId,
+          requestId: "retry-attachment",
         })
       expect(regenerated.kind).toBe("assistant.conversation-operation.found")
       expect(
@@ -2704,9 +2780,15 @@ describe("@wanex/assistant", () => {
         kind: "assistant.conversation-operation.found",
         operation: {
           state: "succeeded",
-          capabilities: { terminal: true, regeneratable: true }
+          capabilities: { terminal: true, regeneratable: false }
         }
       })
+      expect(providerCalls).toBe(2)
+      expect(toolCalls).toBe(1)
+      if (completed.kind !== "assistant.conversation-operation.found") throw new Error("missing completion")
+      await expect(app.regenerateTrackedConversationOperation({
+        sessionId: "ses_assistant_recovery_review", operationId: completed.operation.operationId, requestId: "unsafe-replay",
+      })).resolves.toMatchObject({kind:"assistant.conversation-operation.rejected"})
       expect(providerCalls).toBe(2)
       expect(toolCalls).toBe(1)
     } finally {
@@ -2729,7 +2811,7 @@ describe("@wanex/assistant", () => {
         ok: true,
         value: {
           kind: "assistant.surface-descriptor",
-          commandCount: 83
+          commandCount: 86
         }
       })
       const commandCatalog = await client.readAssistantCommands({
@@ -2966,7 +3048,7 @@ describe("@wanex/assistant", () => {
         ok: true,
         value: {
           kind: "assistant.surface-descriptor",
-          commandCount: 83
+          commandCount: 86
         }
       })
 
@@ -3109,7 +3191,7 @@ describe("@wanex/assistant", () => {
         ok: true,
         value: {
           kind: "assistant.surface-descriptor",
-          commandCount: 83
+          commandCount: 86
         }
       })
       expect(selected).toMatchObject({

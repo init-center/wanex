@@ -1,3 +1,4 @@
+import { createLineLocalization, type LineLocalization } from "../../i18n/line.js"
 export function splitFirstToken(line: string): readonly [string, string] {
   const trimmed = line.trim()
   if (trimmed.length === 0) {
@@ -12,18 +13,19 @@ export function splitFirstToken(line: string): readonly [string, string] {
 
 export function parseOptionalPositiveInteger(
   value: string,
-  context: string
+  context: string,
+  localization: LineLocalization = createLineLocalization()
 ): number | undefined {
   const trimmed = value.trim()
   if (trimmed.length === 0) {
     return undefined
   }
   if (trimmed.includes(" ")) {
-    throw new Error(`${context} accepts at most one number`)
+    throw new Error(localization.t("core_acceptsAtMostOneNumber", { ns: "terminalLine", argumentLabel: context }))
   }
   const parsed = Number(trimmed)
   if (!Number.isInteger(parsed) || parsed <= 0) {
-    throw new Error(`${context} must be a positive integer`)
+    throw new Error(localization.t("core_mustBeAPositiveInteger", { ns: "terminalLine", argumentLabel: context }))
   }
   return parsed
 }
@@ -32,7 +34,8 @@ export function parseSelectorJsonInput(options: {
   readonly commandName: string
   readonly rest: string
   readonly selectorLabel: string
-}):
+},
+  localization: LineLocalization = createLineLocalization()):
   | {
       readonly ok: true
       readonly selector?: string
@@ -49,7 +52,7 @@ export function parseSelectorJsonInput(options: {
   if (selector.length === 0) {
     return {
       ok: false,
-      message: `${options.commandName} requires ${options.selectorLabel}`
+      message: localization.t("core_requires", { ns: "terminalLine", commandName: options.commandName, selectorLabel: options.selectorLabel })
     }
   }
   if (inputText.length === 0) {
@@ -67,7 +70,7 @@ export function parseSelectorJsonInput(options: {
   } catch {
     return {
       ok: false,
-      message: `${options.commandName} input must be valid JSON`
+      message: localization.t("core_inputMustBeValidJSON", { ns: "terminalLine", commandName: options.commandName })
     }
   }
 }

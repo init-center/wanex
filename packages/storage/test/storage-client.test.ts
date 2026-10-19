@@ -39,7 +39,7 @@ const serviceBin = join(
   import.meta.dirname,
   `../../../target/debug/wanex-system-service${process.platform === "win32" ? ".exe" : ""}`,
 );
-const expectedSchemaVersion = 26;
+const expectedSchemaVersion = 28;
 
 const tempDirs: string[] = [];
 const servers: Server[] = [];
@@ -922,6 +922,9 @@ describe("@wanex/storage", () => {
     const inputsWhileRunning = await client.listSessionInputs({
       sessionId: "ses_storage_turn",
     });
+    await expect(client.listSessionInputs({
+      sessionId: "ses_storage_turn", transcriptInputsOnly: true,
+    })).resolves.toEqual(inputsWhileRunning.filter(input => input.id === second.admission.inputId));
     expect(
       inputsWhileRunning.find((input) => input.id === second.admission.inputId)
         ?.status,

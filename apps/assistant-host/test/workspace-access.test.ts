@@ -179,7 +179,7 @@ describe("Assistant Host workspace access store", () => {
     await expect(access.getRequest(requestId)).rejects.toThrow("workspace access request")
   })
 
-  it("bridges Tool approval to an identity-checked dynamic grant", async () => {
+  it.each(["timely", "expired"] as const)("bridges %s Tool approval without granting expired directory authority", async (timing) => {
     const { storage, access } = await createFixture()
     const coordinator = new WorkspaceAccessCoordinator({
       hostId: "host_access",
@@ -227,7 +227,7 @@ describe("Assistant Host workspace access store", () => {
     const execution = {
       id: "tool_coordinator",
       permission,
-      updatedAt: 200
+      updatedAt: timing === "expired" ? request!.expiresAt! + 1 : request!.createdAt + 1000
     } as unknown as import("@wanex/protocol").ToolExecutionRecord
     const approvalRequest = {
       executionId: execution.id,
@@ -262,6 +262,12 @@ describe("Assistant Host workspace access store", () => {
       receipt
     })
     const approved = await access.getRequest(request!.id)
+    if (timing === "expired") {
+      expect(approved?.state).toBe("cancelled")
+      expect(approved?.grantId).toBeUndefined()
+      expect(await access.listGrants({ sessionId: toolRequest.sessionId })).toEqual([])
+      return
+    }
     expect(approved?.state).toBe("approved")
     expect(approved?.grantId).toBeDefined()
     const root = await coordinator.requireGrant(

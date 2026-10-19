@@ -24,6 +24,8 @@ import type {
 export type BackendConversationCommands = Pick<
   WanexApp["commands"],
   | "submitConversationOperation"
+  | "readConversationQueue"
+  | "mutateConversationQueue"
   | "readConversationOperation"
   | "cancelConversationOperation"
   | "steerConversationOperation"

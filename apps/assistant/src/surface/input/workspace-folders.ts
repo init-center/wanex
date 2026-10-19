@@ -6,6 +6,7 @@ import type {
   WorkspaceFolderAccess
 } from "../../workspace-folders.js"
 import { record, requiredString, SurfaceValidationError } from "./common.js"
+import type { ConfigureWorkspacePermissionsRequest } from "../../workspace-permissions.js"
 
 const FIELDS = {
   list: new Set(["sessionId"]),
@@ -13,6 +14,14 @@ const FIELDS = {
   regrant: new Set(["sessionId", "recentRef", "idempotencyKey"]),
   revoke: new Set(["sessionId", "grantId", "idempotencyKey"])
 } as const
+
+export function parseConfigureWorkspacePermissions(value: unknown): ConfigureWorkspacePermissionsRequest {
+  const input = strict(value, "workspace permissions", new Set(["sessionId", "hostId", "expectedRevision", "preset", "confirmFullAccess"]))
+  if (input.expectedRevision !== null && (!Number.isSafeInteger(input.expectedRevision) || (input.expectedRevision as number) < 0)) throw new SurfaceValidationError("workspace permissions revision is invalid")
+  if (input.preset !== "read_only" && input.preset !== "workspace_edit" && input.preset !== "full_access") throw new SurfaceValidationError("workspace permission preset is invalid")
+  if (input.confirmFullAccess !== undefined && typeof input.confirmFullAccess !== "boolean") throw new SurfaceValidationError("full access confirmation is invalid")
+  return { ...optionalSession(input), hostId: requiredString(input, "hostId"), expectedRevision: input.expectedRevision as number | null, preset: input.preset, ...(input.confirmFullAccess === undefined ? {} : { confirmFullAccess: input.confirmFullAccess as boolean }) }
+}
 
 export function parseListWorkspaceFolders(value: unknown): ListWorkspaceFoldersRequest {
   if (value === undefined) return {}

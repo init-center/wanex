@@ -208,6 +208,8 @@ describe("durable direct conversation images", () => {
       assistantMessage: saved.response.parts, providerState: saved.response.providerState, result: { steps: 1, finishReason: "stop" } })
     if (!("settlement" in result)) throw new Error("expected a settled turn")
     expect(repeatedSettlement.assistantMessage?.id).toBe(result.settlement?.assistantMessage?.id)
+    expect(repeatedSettlement.assistantMessage?.outputPhase).toBe("final_answer")
+    expect(repeatedSettlement.assistantMessage?.content).toEqual(saved.response.parts)
     await expect(f.session.settleTurn({ ...f.execution, outcome: "succeeded", providerInvocationId: saved.invocationId,
       assistantMessage: changed.parts, providerState: changed.providerState, result: { steps: 1, finishReason: "stop" } })).rejects.toThrow()
     expect(await storage.listResourceProvenance({ causeKind: "provider_output" })).toHaveLength(1)

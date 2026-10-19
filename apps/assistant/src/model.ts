@@ -26,10 +26,13 @@ import type {
   CancelTrackedConversationOperationRequest,
   CancelTrackedConversationOperationResult,
   ConversationEvents,
+  ConversationActivityPresentationPort,
   ReadTrackedConversationOperationRequest,
   ReadTrackedConversationOperationResult,
   QueueGuidedFollowUpRequest,
   QueueGuidedFollowUpResult,
+  MutateQueuedMessageRequest,
+  MutateQueuedMessageResult,
   ConversationHistoryReadModel,
   ContinueCapabilityRequestRequest,
   ContinueCapabilityRequestResult,
@@ -105,6 +108,7 @@ import type {
 } from "./schedule/model.js";
 import type { SchedulePort } from "./schedule/port.js";
 import type { WorkspaceReviewPort } from "./workspace-review.js";
+import type { OperationDetailPort } from "./operation-details.js";
 import type {
   WorkspaceFolderCommands,
   WorkspaceFolderPort,
@@ -158,6 +162,8 @@ export interface CommandPortJsonResult {
 }
 
 export interface ShellOptions extends BackendAppOptions {
+  readonly activityPresentation?: ConversationActivityPresentationPort;
+  readonly operationDetails?: OperationDetailPort;
   readonly workspaceReview?: WorkspaceReviewPort;
   readonly workspaceFolders?: WorkspaceFolderPort;
   readonly state?: InitialState;
@@ -195,9 +201,12 @@ export interface TeamConversationSelection {
 export type Layout = "single" | "split" | "diagnostics";
 export type Mode = "chat" | "workbench" | "diagnostics";
 export type ThemePreference = "system" | "light" | "dark";
+export type LanguagePreference = "system" | "en" | "zh-CN";
 export type DensityPreference = "comfortable" | "compact";
 
 export interface RendererPreferences {
+  /** Absence in existing preferences means follow the client's system language. */
+  readonly language?: LanguagePreference;
   readonly theme: ThemePreference;
   readonly density: DensityPreference;
 }
@@ -227,9 +236,6 @@ export type StateStoreLoadResult =
 export interface TrustedStateSnapshot {
   readonly ui: StateSnapshot;
   readonly trackedConversationOperations: Readonly<
-    Record<string, TrustedConversationOperationReference>
-  >;
-  readonly pendingGuidedFollowUps: Readonly<
     Record<string, TrustedConversationOperationReference>
   >;
   readonly conversationAttachmentDrafts: Readonly<
@@ -330,6 +336,7 @@ export interface CommandPortSummary {
 }
 
 export interface Shell {
+  readonly operationDetails?: OperationDetailPort;
   readonly workspaceReview?: WorkspaceReviewPort;
   readonly workspaceFolders: WorkspaceFolderCommands;
   readonly commandCatalogEvents: import("./commands/model.js").CommandCatalogEvents;
@@ -412,6 +419,7 @@ export interface Shell {
   queueGuidedFollowUp(
     request: QueueGuidedFollowUpRequest,
   ): Promise<QueueGuidedFollowUpResult>;
+  mutateQueuedMessage(request: MutateQueuedMessageRequest): Promise<MutateQueuedMessageResult>;
   steerTrackedConversationOperation(
     request: SteerTrackedConversationOperationRequest,
   ): Promise<SteerTrackedConversationOperationResult>;
@@ -480,7 +488,7 @@ export interface Shell {
     request: CancelTrackedConversationOperationRequest,
   ): Promise<CancelTrackedConversationOperationResult>;
   regenerateTrackedConversationOperation(
-    request?: RegenerateTrackedConversationOperationRequest,
+    request: RegenerateTrackedConversationOperationRequest,
   ): Promise<RegenerateTrackedConversationOperationResult>;
   continueCapabilityRequest(
     request: ContinueCapabilityRequestRequest,
@@ -673,3 +681,4 @@ export interface WorkbenchFailedResult {
 }
 
 export type * from "./workspace-review.js";
+export type * from "./operation-details.js";

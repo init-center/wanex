@@ -11,7 +11,8 @@ export async function runTuiCliCommand(
   command: TuiCliCommand,
   surface: TuiSurface,
   io?: TuiCliIo,
-  attachmentHost?: import("../model.js").TuiAttachmentHost
+  attachmentHost?: import("../model.js").TuiAttachmentHost,
+  presentation: Pick<import("../model.js").TuiLineSessionOptions, "language" | "clientLanguages" | "localization"> = {}
 ): Promise<unknown> {
   switch (command.name) {
     case "preview":
@@ -34,6 +35,7 @@ export async function runTuiCliCommand(
         throw new Error("interactive requires an input/output port")
       }
       return await runTuiLineSession({
+        ...presentation,
         surface,
         input: io.input,
         write: io.write,
@@ -42,6 +44,7 @@ export async function runTuiCliCommand(
     case "fullscreen":
       throw new Error("fullscreen is handled by the trusted CLI lifecycle")
     case "overview":
+    case "help":
     case "commands":
     case "events":
       throw new Error(`${command.name} is handled before command dispatch`)

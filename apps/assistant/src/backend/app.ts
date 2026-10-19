@@ -132,6 +132,8 @@ export async function createBackendApp(
     readModelCapabilityReadiness: app.commands.readModelCapabilityReadiness,
     shutdown: app.commands.shutdown,
     queueGuidedFollowUp: app.commands.queueGuidedFollowUp,
+    readConversationQueue: app.commands.readConversationQueue,
+    mutateConversationQueue: app.commands.mutateConversationQueue,
     steerConversationOperation: app.commands.steerConversationOperation,
     askSideQuery: app.commands.askSideQuery,
     startGoal: app.commands.startGoal,

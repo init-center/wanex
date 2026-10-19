@@ -1,3 +1,8 @@
+import { screenStatus } from "../i18n/screen.js"
+import {
+  createScreenLocalization,
+  type ScreenLocalization
+} from "../i18n/screen.js"
 import {
   truncateToWidth,
   visibleWidth,
@@ -10,8 +15,7 @@ import { createTerminalSafeSelectList } from "./components.js"
 import { boundedTuiLines } from "./projection.js"
 import { terminalSingleLineText } from "./terminal-text.js"
 
-export type TuiSideQueryAction =
-  | "cancel"
+export type TuiSideQueryAction = "cancel"
   | "ask-another"
   | "dismiss"
   | "close"
@@ -32,16 +36,20 @@ export class TuiSideQueryReviewOverlay implements Component {
       readonly theme: SelectListTheme
       readonly onAction: (action: TuiSideQueryAction) => void
       readonly onCancel: () => void
-    }
+    },
+    private readonly screen: ScreenLocalization = createScreenLocalization()
   ) {
     this.list = createTerminalSafeSelectList(
       options.actions.map((action) => ({
         value: action.value,
-        label: action.label
+        get label() {
+          return action.label
+        }
       })),
       5,
       options.theme,
-      (item) => options.onAction(item.value as TuiSideQueryAction)
+      (item) => options.onAction(item.value as TuiSideQueryAction),
+      this.screen
     )
     this.list.onCancel = options.onCancel
   }
@@ -58,17 +66,17 @@ export class TuiSideQueryReviewOverlay implements Component {
     const visibleDetails = details.slice(0, detailBudget)
     if (details.length > detailBudget) {
       visibleDetails[visibleDetails.length - 1] = fit(
-        "... Side Query answer truncated",
+        this.screen.t("sideQueryAnswerTruncated"),
         safeWidth
       )
     }
     return [
-      fit("Side Query", safeWidth),
+      fit(this.screen.t("sideQuery"), safeWidth),
       ...visibleDetails,
       "",
       ...this.list.render(safeWidth),
       "",
-      fit("Up/Down choose | Enter confirm | Esc close", safeWidth)
+      fit(this.screen.t("upDownChooseEnterConfirmEscClose"), safeWidth)
     ]
   }
 
@@ -77,28 +85,34 @@ export class TuiSideQueryReviewOverlay implements Component {
   }
 
   private details(width: number): string[] {
-    if (this.options.loading) return [fit("Reading Side Query state...", width)]
+    if (this.options.loading) return [fit(this.screen.t("readingSideQueryState"), width)]
     const query = this.options.query
     if (query === undefined) return []
     const details = [
-      fit(`State: ${query.state}`, width),
+      fit(
+        this.screen.t("state", { p0: screenStatus(query.state, this.screen) }),
+        width),
       ...(this.options.contextChanged === true
-        ? [fit("Question belongs to the conversation selected when it started.", width)]
+        ? [fit(
+          this.screen.t(
+            "questionBelongsToTheConversationSelectedWhenItStarted"
+          ), width)]
         : []),
-      ...boundedTuiLines(`Question: ${query.question}`, width, 4)
+      ...boundedTuiLines(
+        this.screen.t("question", { p0: query.question }), width, 4)
     ]
     if (query.state === "running") {
-      details.push(fit("Waiting for the temporary answer...", width))
+      details.push(fit(this.screen.t("waitingForTheTemporaryAnswer"), width))
     }
     if (query.answerText !== undefined) {
-      details.push(fit("Answer", width))
+      details.push(fit(this.screen.t("answer"), width))
       details.push(...boundedTuiLines(query.answerText, width, 12))
       if (query.answerTruncated === true) {
-        details.push(fit("Answer was bounded by Assistant.", width))
+        details.push(fit(this.screen.t("answerWasBoundedByAssistant"), width))
       }
     }
     if (query.error !== undefined) {
-      details.push(fit(`Error: ${query.error.message}`, width))
+      details.push(fit(this.screen.t("error", { p0: query.error.message }), width))
     }
     return details
   }

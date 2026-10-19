@@ -24,7 +24,397 @@ The implementation must proceed from the bottom of the architecture upward:
 
 Do not pull upper-layer concerns into lower-layer packages.
 
-## Authoritative Current Route (Revised 2026-10-14)
+## Authoritative Current Route (Revised 2026-10-19)
+
+Implementation/1841 unified searchable model selector is complete; see1842 and
+docs/architecture/model-configuration.md. Only the model field uses Base UI1.9.0
+Combobox/CSP-provider subpaths; other Radix selects and all1839 configuration/
+credential/source/reset contracts remain unchanged. Search is inside the popup;
+closed popup is HTML-hidden. ModelSelect is private Settings-page UI, not a
+generic Radix-dialog component. Keep its real Settings portal/focus boundary,
+IME guard, uncommitted-Enter cancellation and intent-owned focus for item press,
+Escape and forward/backward Tab. No deferred final-focus theft on outside clicks,
+reset, disable or external values. En/zh switches preserve open query/focus/IDs.
+Final1841-verify-accepted.log passes (Host472/UI515/Desktop221/Rust212/Eval64/
+SDK31). Serial1841-desktop-proof-accepted.log passes: macOS arm64,46 authorized
+requests/nonblank screenshots/no owned process. Installed selection proof passes
+actual search/keyboard/Settings traversal/save/restart and canonical cleanup with
+one model-list GET/zero inference; bilingual Desktop has zero Provider requests.
+Six selector cases/54 screenshots/30 hard resets/18 repeated focus sequences and
+six inherited bilingual cases/144 screenshots pass under actual Host CSP.
+Post-gate JS/Rust security,2288 sealed sources/native238/protected artifacts match.
+One scoped UI dependency was added without policy waivers; no workspace package,
+Host/Runtime/native/schema/profile/paid API/commit/push/Actions change. Preserve
+old assertions/deadlines and the source/mutation/recovery ownership boundaries.
+
+Implementation/1839 selectable provider models is complete; see1840 and
+docs/architecture/model-configuration.md. Ordinary setup selects searchable
+bundled/cached or explicitly discovered IDs; manual ID entry remains an advanced
+escape. Host owns bounded read-only discovery and exact credential connection
+scope. No redirect credential forwarding, raw upstream errors/secrets, implicit
+save/default change/inference or admitted-model mutation. Fence stale forms and
+committed Client generations; do not transfer credentials or advanced drafts.
+Final1839-verify-accepted.log passes (Host472/UI506/Desktop221/Rust212/Eval64/
+SDK31). Serial1839-desktop-proof-accepted.log passes: macOS arm64,46 authorized
+local requests/nonblank screenshots/no owned process. Installed selection proof
+passes with one model-list GET, zero inference, restart persistence and canonical
+credential cleanup; installed bilingual proof has zero Provider requests.
+Six selection browser cases/48 screenshots/30 hard reset checks plus six inherited
+bilingual cases/144 screenshots pass under actual Host CSP. Post-gate JS/Rust
+security,2285 sealed hashes/native238/old driver/v7/CSS-E match. Proof helpers
+explicitly choose fixture IDs and await committed editable/valid forms; preserve
+all original assertions/deadlines. One conversation model per connection and the
+advanced image model input remain unchanged. Preserve1837 bilingual, reader/clock
+and authority/recovery/replay semantics. No new package/schema/profile/paid API/
+commit/push/Actions. Catalog/list membership never proves capability or access.
+
+Implementation/1837 complete bilingual interface migration is complete; see1838
+and docs/architecture/internationalization.md. Remaining UI, trusted semantic
+presentation, native owned menus/picker labels, TUI/CLI human output and canonical
+system/en/zh-CN controls are implemented. Final1837-verify-closure.log passes
+(Host394/Assistant145/UI471/Desktop196/TUI143/CLI31/Rust212/Eval64/SDK31).
+Serial1837-desktop-proof-closure.log passes: macOS arm64,46 authorized local
+requests/nonblank screenshots/no owned process. Separate installed bilingual
+proof passes with persisted Chinese/native labels and zero Provider requests.
+Six final actual-CSP browser cases/144 screenshots preserve reader, timer, draft,
+focus, disclosures and exact request ledger. Post-gate JS/Rust security,2264
+sealed source hashes/native238/old driver/v7/CSS-E match. Preserve execution,
+authority/recovery/idempotency identities and all old assertions/deadlines.
+Locale is display-only; no English matching/DOM replacement, translated machine
+JSON/model/user content, global mutable locale, new profile/schema or paid API/
+commit/push/Actions. The original isolated English proof declares English device
+candidates plus its canonical preference; production and bilingual proof use
+actual device languages. Never use translated labels as React/effect identities.
+
+Implementation/1835 internationalization foundation is complete; see1836 and
+docs/architecture/internationalization.md. App-owned optional language preference,
+bundled en/zh-CN typed resources and per-root instances are implemented, with
+read-only operation details/copy/diff/image controls as the first vertical slice.
+At1835, production stayed English with no global language selector until B/C
+migration. That temporary boundary is superseded by completed1837/1838 above.
+Final1835-verify-final.log passes (Host359/Assistant138/UI387/Rust212/Eval64/SDK31).
+Serial1835-desktop-proof.log passes: macOS arm64,46 authorized local requests,
+nonblank screenshots/no owned process. Six Host-CSP bilingual browser cases,
+post-gate security/27 scoped hashes/native238/old driver/v7/CSS-E match.
+Preserve reader/clock/CSP/authority/recovery identities and all assertions and
+deadlines. Never key/remount execution or reader state by language; no tool or
+detail/resource replay, prompt/native/schema/profile/authority change. No paid
+API/commit/push/Actions. Dependency age policy has no new exemptions.
+
+Implementation/1833 operation notice clarity and bilingual design is complete;
+see1834 and docs/architecture/internationalization.md. Captured conversation
+folders have dedicated safe details; notices use app-owned semantic codes and
+frontend copy. Exclusive directory schemas and early guards preserve authority.
+Only proven preflight-zero-attempt/owner pre-mutation evidence claims no effects;
+cancel/recovery/generic failure never do. Invalid grants still fail detail reads.
+Final1833-verify-final.log passes (Host358/Assistant136/UI381/Rust212/Eval64/SDK31).
+Serial1833-desktop-proof.log passes on macOS arm64,46 authorized requests/no owned
+process. Six detail/CSP plus36 timeline cases, existing scrollbar configurations,
+post-gate security/19 scoped hashes/native238/old driver/v7/CSS-E pass. Preserve
+all remaining authority/recovery/scroll/clock/CSP/inline-size sources/deadlines.
+Internationalization is a staged en/zh-CN design only: no language switch/full
+translation/dependency shipped. No automatic retry/guessed grant/raw diagnostics,
+native/Storage-schema/profile/replay change, paid API/commit/push/Actions.
+
+Implementation/1831 conversation inline-size containment is complete; see1832.
+Long Markdown pre content expanded Radix's intrinsic table and mis-centered the
+message column. The column now owns inline-size containment, preserving block
+growth and inner code scrolling.36 actual-timeline Host-CSP browser cases/UI379
+pass;1831-verify-final.log and serial1831-desktop-proof.log exit0 (macOS arm64,
+46 authorized requests/no owned process). Installed long-output bounds pass
+before/after reload with all original assertions. Post-gate security,10 scoped
+hashes/native238/old driver/v7/CSS-E match; shared CSS differs only by containment.
+Keep1821 scroll/1825 clock/1827 rules/1829 authority and all deadlines. No Markdown
+rewrite/private-wrapper override/dependency/schema/profile/replay change, paid
+API/commit/push/Actions. Black block origin still needs actual source evidence.
+
+Implementation/1829 typed operation details is complete; see1830 evidence/review.
+Use app-owned bounded read-only evidence, exact Session/Turn/source/call/name
+references and current frozen/live authority checks. Reuse review/resource
+delivery, never raw generic tool JSON, target-file reread or tool replay. Keep
+dedicated workflow owners and reader state; no new Shell/browser capability.
+Final1829-verify-sealed.log passes (Host348/UI376/Rust212/Eval64/SDK31/four
+consumers/installed Server/TUI). Serial1829-desktop-proof.log passes on macOS
+arm64,46 authorized requests/no owned process. Six production-CSP browser cases,
+security and48 scoped hashes/native238/old driver/v7/CSS-E pass after gates.
+1821 scroll/1825 clock/1827 CSP and remaining process baselines match. Preserve
+all original assertions/deadlines. No dependency/schema/profile/native/replay,
+paid API/commit/push/Actions change. Additional custom/MCP bodies require their
+own safe schemas/authority acceptance; no generic dump or universal UI framework.
+
+Implementation/1827 CSP-safe scrollbar is complete; see1828. Actual Desktop
+style-src self blocks Radix's inline native-scrollbar suppression; the scoped
+rules now ship in external CSS. UI368/six actual Host-CSP browser configurations,
+final1827-verify-final.log and serial1827-desktop-proof.log pass (macOS arm64,
+46 authorized requests, no owned process). Security/post-gate scoped hashes,
+1823/1825/1821 source, native238/previous driver/protected v7/CSS-E match.
+Keep strict CSP, reader ownership and all original assertions. No dependency,
+schema/profile/native authority or unrelated redesign. Rich operation details
+are a separate user-requested research candidate, not implemented in this phase.
+
+Implementation/1825 live process elapsed is complete; see1826.
+Use admitted createdAt for total response elapsed, not pure thinking duration.
+Isolated visible-document1Hz timestamp delta, background catch-up and complete
+cleanup; no backend polling. Keep phase announcements/name stable and accessible
+timer non-live. Final time remains finishedAt-createdAt; no mount/last-tick guess.
+UI367/six browser configurations pass, including native page freeze/thaw.
+Final1825-verify-final.log passes (Rust212, Eval64/64, SDK31/four consumers,
+installed Server/TUI). Serial1825-desktop-proof.log passes on macOS arm64 with46
+authorized fixture requests and no owned process. JS/Rust security passes.
+Six UI hashes, remaining1823/1821 baselines, all238 native files/previous Desktop
+driver/protected v7/CSS-E match after gates. Preserve original assertions,
+authority, replay and1821 scroll. No dependency/schema/profile/native/runtime,
+paid API, commit/push/Actions or unrelated UI change.
+
+Implementation/1823 single process entry is complete; see1824.
+One ProcessSummary owns running/settled disclosure per response segment; render
+reasoning as content, not nested toggles. Preserve chronology, guidance, exact
+stream/current-busy identity, reader choices/position, tool details and retries.
+Tool/approval state overrides stale stream phase. Keep durable timing and slow/
+error/recovery feedback, without duplicate progress.355 UI tests and six real
+browser configurations pass. Final1823-verify-final.log passes (UI355,
+Rust212, Eval64/64, SDK31/four consumers, installed Server/TUI); serial
+1823-desktop-proof.log passes on macOS arm64 with46 authorized fixture requests
+and no owned process. JS/Rust security passes. Ten UI hashes,238 native files,
+previous Desktop driver/protected v7/CSS-E and1821 scroll source/tests match
+after gates. The interrupted/sleep-affected Host failure remains recorded;
+13 targeted tests and the fresh full gate pass without deadline/skip changes.
+No native/runtime/schema/profile/dependency/replay change, weakened assertion,
+paid Provider, commit/push/Actions or unrelated redesign.1821 scroll is unchanged.
+
+Implementation/1821 is complete; see1822. Shared UI scroll ownership captures
+upward input before scroll/layout; no64px exit requirement or geometry-only
+reattachment. Resume only on explicit jump or deliberate downward actual-bottom
+input. Preserve nested/editable/zoom input, native scrolling, session/prepend
+ownership and cleanup.24 new hook tests/full UI349 and six native browser input
+configurations and60 native PageUp/End stress iterations pass; original hook
+fails the same one-pixel stream race. Late old scrollend cannot erase fresh
+input; resume movement uses its captured baseline, not layout-updated geometry.
+Final1821-verify-final.log passes (UI349, Rust212, Eval64/64, SDK31/four
+consumers and installed Server/TUI); serial1821-desktop-proof.log passes on
+macOS arm64 with46 authorized fixture requests and no owned process. Security
+audits pass. Five frozen UI hashes, all238 native hashes/previous Desktop
+driver/v7/CSS-E match after both gates. See1821/1822 and
+docs/architecture/conversation-scroll.md. Failed/preliminary evidence remains
+recorded, not used as final acceptance. No CSS redesign, dependency/schema/profile,
+runtime/permission/recovery change, polling, forced click, weakened deadline,
+paid Provider, commit/push or Actions.
+
+Implementation/1819 is complete; see1820. Eight remaining handwritten domains
+have46 private module owners; workspace_child intentionally retains its coherent
+supervisor lifecycle. Preserve original transactions, authority/recovery/effect
+ordering.433 AST fingerprints match;184 existing files outside the eight native
+roots are unchanged. All238 frozen native hashes and the separate Desktop driver
+hash match after final gates.1819-verify-final.log passes (Rust212, Eval64/64,
+SDK31/four consumers, installed Server/TUI);1819-desktop-proof.log passes on
+macOS arm64,46 authorized fixture requests and no owned process. Security and
+strict fmt/Clippy pass. Desktop acceptance now scrolls then hovers the actual
+footer/code owner and asserts actionability before real clipboard clicks; keep
+all original deadlines/native equality/denied-read assertions. Failed hygiene
+and hover runs are documented, not suppressed. No new crate/dependency, schema/
+profile, production UI, compatibility layer, numerical size gate, paid API or
+commit/push/Actions. v7/CSS-E intact. See docs/architecture/rust-system-service.md.
+Do not split generated code or cohesive lifecycles to satisfy line counts, or
+turn module extraction into independent commits/RPCs inside atomic operations.
+
+Implementation/1817 is complete; see1818. Handwritten models/rows,
+tools/sessions/turns and RPC now have explicit domain/lifecycle owners. Existing
+integration tests remain under one binary; Connector sessions are distinct from
+Runtime sessions. Preserve public types, schema28/generated RPC, exact borrowed
+transactions, authority/recovery/lease/replay fences and all assertions.
+Final verify:1817-verify-final.log (Rust212, Eval64/64, SDK31/four consumers and
+installed Server/TUI). Serial Desktop:1817-desktop-proof.log,46 authorized local
+requests and no owned process. Security, strict fmt/Clippy,845 AST fingerprints
+and192 frozen-file hashes pass. See docs/architecture/rust-system-service.md.
+No new crate/dependency, profile, compatibility layer, numeric file-size gate,
+UI change, paid API or commit/push/Actions. v7/CSS-E stay intact. Do not split
+generated code by hand or turn module extraction into separate DB commits/RPCs
+inside an atomic operation. Other refactors require a concrete ownership problem.
+
+Implementation/1815 is complete; see1816. Tool owners publish bounded neutral
+action/target/result evidence; UI preserves ordered duplicate-name result rows,
+semantic groups, independent operations and reader-owned disclosures. Native
+event queries filter Session/type/source boundaries before limits. Applied
+compaction uses actual activatedAt and explicit turn scope; background markers
+never extend settled timing or fabricate empty replies. Preserve admitted display
+evidence (including absence) through recovery, exact native identity/permission
+fences and side-effect non-replay. Real diffs remain in native change review.
+Full verify:1815-verify-closure.log (Runtime583 plus one existing skip, Host327,
+Assistant133, App150, UI325, Rust212, Eval64/64, SDK31/four consumers and installed
+Server/TUI). Serial installed Desktop:1815-desktop-proof-accepted.log; all original
+journeys plus semantic/duplicate-row/reload assertions,46 authorized local
+requests and no owned process pass. Six browser configurations/eighteen screenshots
+and JS/Rust security audits pass. Store28/profile/v7/CSS-E unchanged. No dependency,
+Shell, polling, weakened check/deadline, paid API, commit/push/Actions or broad
+redesign. Startup compatibility and automatic review remain deferred. Do not
+expand this completed scope without a new request.
+
+Implementation/1813 is complete; see1814. It supersedes1809's model-invoked
+task-directory preparation: fresh interactive admission with no selected project
+roots/cwd prepares the Host-owned Session directory before Provider execution.
+Composition still allocates nothing; ordinary first chat may allocate an empty
+directory. Freeze exact allocation/root/grant/cwd evidence in the existing
+generation. Recovery/inheritance never provision a replacement; retain source and
+receiver permission ceilings, live revocation and side-effect replay fences.
+Remove the preparation tool/allow rule; no aliases or text-intent detector.
+Bounded read-only directory listing shares canonical root/grant/cwd resolution.
+Owned grants are not user-picked/recent projects or global Host authority.
+Final verify:1813-verify.log (Host321, Desktop181, UI319, Runtime581+one existing
+skip, Rust210, Eval64/64, SDK31/four consumers, installed Server/TUI). Serial
+installed Desktop:1813-desktop-proof.log; default directory listing, original
+file/permission/media/clipboard journeys,46 authorized requests and no owned
+processes pass. JS security audits pass. Store28/profile/v7/CSS-E unchanged.
+No new package/dependency, Shell, weakened assertion/deadline, paid API,
+commit/push/Actions or UI redesign. Automatic review and startup compatibility
+remain deferred. Read1813/1814 before expanding this completed scope.
+
+Implementation/1809 stages2-4 of1807 are complete; see1810/1811/1812. Lazy
+Host-owned task directories, revocable per-Session permissions and compact product
+controls reuse existing grants, Config CAS and execution bindings. Freeze every
+source and receiving Session's permission ceiling; upgrades cannot widen admitted
+work and live ancestor revocation restricts descendants through restart. Missing
+ancestry fails closed. Ordered gates join entered atomic transactions before
+acknowledging revocation and cancelled waiters never invoke tools. Preserve exact
+scope/revision/reuse and unknown-side-effect replay fences. Workspace-less selected
+media keeps its original non-file policy; file tools still require bound authority.
+Final verify:1809-verify-frozen.log (Runtime581+one existing skip, Host312, UI319,
+Rust210, Eval64/64, SDK31/four consumers, installed Server/TUI). Serial installed
+Desktop:1809-desktop-proof.log; permission confirmation/reload, native file review,
+clipboard,44 authorized requests and no owned processes pass. Six browser
+configurations/twelve screenshots and JS security audits pass. Store28/profile
+unchanged; old unfinished generations without permission evidence require new
+work, not synthesized authorization. No new package/dependency, relaxed deadline,
+paid API, commit/push/Actions or broad redesign. v7 HTML/CSS-E hashes unchanged.
+Stage5 automatic review, OS sandboxing and startup compatibility remain deferred.
+
+Implementation/1807 stage 1 is complete; see1808. Assistant Host owns private
+behavior instructions and truthful Host platform/root-relative cwd/effect context,
+frozen through content-addressed Config/instruction/execution-binding evidence.
+Do not regenerate admitted context, infer cwd from process.cwd(), equate empty
+folder grants with empty Host authority, or widen permissions through prompts.
+Preserve leases, recovery, exact ProviderState and side-effect replay fences.
+Final full verify passed:1807-verify-final.log (Runtime581 plus one existing skip,
+Host288, Rust210, Eval64/64, SDK31/four consumers and installed Server/TUI).
+Serial installed Desktop passed:1807-desktop-proof.log,44 authorized fixture
+requests and no owned process remains. No new package/schema/UI, task directory,
+broader read access, permission preset or automatic review. Store28/profile remain
+unchanged; startup compatibility is deferred by the user. Stages2-4 were later
+authorized in1809; stage5 remains deferred. No commit/push/Actions or paid
+Provider calls. v7 HTML and CSS-E hashes are unchanged.
+
+Implementation/1805 is complete; see1806 for durable output classification,
+coherent response/work segments and edge-aligned Radix scroll. Preserve immutable
+checkpoint bytes, accepted guidance order, partial/unknown/resource visibility,
+reader-owned disclosure and native side-effect replay fences. Classification never
+depends on retry eligibility. Question-anchored segment keys survive operation
+advance; pre-guidance footer time is publication, final footer time is settlement.
+Store28 preserves/rejects old profiles explicitly; no compatibility reads,
+migration or automatic switching. Frozen verify:1805-verify-accepted.log. Runtime581
+plus one existing skip, Host280, Storage100, App147, Assistant129, UI314, Desktop180,
+Server57, TUI109, Rust210, Eval64/64, SDK31, four external consumers and installed
+Server/TUI pass. Serial installed Desktop:1805-desktop-proof.log,44 authorized local
+fixture requests and native clipboard assertions pass; no owned process remains.
+Headless Chrome12 light/dark/wide/narrow configurations,20 screenshots, native
+wheel/keyboard/drag/touch, prepend/resize/read-position and stream promotion pass.
+Only Radix scroll-area was added, no workspace package, polling, paid API,
+commit/push/Actions or broad redesign. v7 HTML/CSS-E hashes are unchanged.
+Startup user-data recovery remains a separate future lifecycle plan, not an
+automatic profile workaround. Do not restart withdrawn redesigns or expand scope
+without a new user request.
+
+Implementation/1804 is complete: message footers reveal on message/footer hover or
+keyboard focus for hover/fine-pointer devices; touch controls stay visible. Keep
+footer geometry stable and hidden buttons non-interactive. UI308, final UI checks,
+20 real browser states and touch emulation pass. Installed copy acceptance hovers
+the message before clicking. This CSS-only scope did not rerun native distribution
+gates. No commit/push/Actions or runtime/clipboard contract changes.
+
+Implementation/1803 corrects two user-reproduced gaps in1801/1802: nested completed
+reasoning disclosure and denied Desktop clipboard writes. Keep a single completed
+process disclosure. Permit only clipboard-sanitized-write from the owned main
+document; clipboard reads/foreign origins/subframes remain denied. Code-block DOM
+classes must use CSS Modules mappings. Installed Desktop now verifies user,
+assistant and code copying against native clipboard, plus denied browser reads.
+Focused tests, 20 headless render states and installed Desktop pass; final frozen
+verify passes in1803-verify-final.log. UI308, Desktop180, Rust210, Eval64/64, SDK31
+and installed Server/TUI pass. Desktop evidence:1803-desktop-proof-accepted.log,
+44 authorized requests and native clipboard assertions. No force-clicks, timeout changes, new IPC,
+package/schema/dependency, commit/push or Actions. Preserve unrelated work.
+
+Implementation/1801 is complete; see 1802 for message footers, durable process
+timing and exact-response retry. Require operation and request identities; native
+admission fences latest terminal target and possible side effects. Do not restore
+composer-level regeneration or retry an already-started mutating/external tool
+through restart-from-input. Preserve recovery review. User send time is admission
+time; final reply time is settlement. Total elapsed includes queue/approval waits,
+not just thinking. Final frozen verify and serial installed Desktop proof pass:
+1801-verify-final-snapshot.log and 1801-desktop-proof.log. App146, Assistant128,
+UI308, Rust210, Eval64/64, SDK31, four external consumers, installed Server/TUI,
+and 44 authorized Desktop fixture requests pass; 20 headless render states pass.
+No schema change, new package, dependency, polling, commit/push or Actions.
+1802 records next-candidate review: user-data startup recovery requires a separate
+explicit lifecycle plan; do not automatically create/switch/delete user profiles
+or add arbitrary historical branching under this completed route.
+
+Implementation/1799 is complete; read 1798/1799 and 1800. Authoritative multi-message
+queue actions reuse input/turn/job, not a parallel queue or UI single-slot state.
+Edit/remove/steer fence claim, revision and the expected target transactionally.
+Stop binds the rendered operation; normal cleanup releases FIFO, unresolved
+recovery blocks admission and dispatch. Keep cancelled pre-safe-point guidance
+questions visible, and discard uncommitted streams on success/cancel/interruption.
+Schema 27 adds private input revision/admission-content digest. Preserve old
+profiles untouched; use an explicit fresh profile, no migrations/aliases or marker
+rewrites. Final verify passed: 1799-verify-final-snapshot.log. Runtime 579 + 1 existing
+skip, Host 280, App 145, Assistant 127, UI 302, Desktop 166, Server 57, TUI 109, Rust 207,
+Eval 64/64, SDK 31 and four external consumers passed, including installed Server,
+TUI and determinism. Final installed Desktop proof passed with 44 authorized local
+fixture requests; 24 headless Chrome states passed. Preserve all assertions and
+private identity/resource boundaries. No new package, polling, relaxed tests or
+timeouts, paid API, commit/push or Actions. Do not expand this completed scope or
+restart the withdrawn visual redesign automatically. Preserve v7 and CSS-E hashes.
+
+The completed route entries below are historical evidence, not new authorization.
+
+Implementation/1796 is the current user-authorized scoped UX route: one assistant
+activity area for waiting, public reasoning, real tool execution and safe retry.
+This route is complete; implementation/1797 records focused checks, 20 headless
+Chrome render states and full local verify (1796-activity-verify-accepted.log).
+Runtime578 plus one existing platform skip, App145, Assistant127, UI293, Host280,
+Desktop166, Server57, TUI109, Rust196, Eval64/64, SDK31 and four external consumers
+passed, including installed Server/TUI and SDK determinism. Preserve opaque
+attempt/invocation presentation IDs, private ProviderState boundaries, actual
+running-tool reads, checkpoint fences, reader-owned disclosure/scroll and inline
+retry feedback. No Store recreation is required. Do not automatically restart
+the withdrawn redesign, paid Provider tests, new proofs, push or Actions.
+Read the frozen plan before editing. Replace obsolete text-only presentation
+contracts directly; preserve invocation/attempt identity, canonical checkpoints,
+visibility filtering, recovery gates, drafts, approvals and workspace review.
+Do not restore the withdrawn prototype or change unrelated UI/catalog work,
+v7 HTML, or styles.module.css-E. No new package, Store schema, paid Provider call,
+automatic fallback/retry policy, commit/push or Actions. Record completion in1797.
+
+Implementation/1794-1795 addresses duplicate questions after Provider failure.
+Preserve input audit records and canonical messages; deduplicate presentation by
+session/input identity and role, never by text. Storage filters materialized inputs
+before window limits using existing canonical promotion identities. Assistant row
+identity stays stable through promotion, including expanded history refreshes.
+Focused tests and full local verify passed; implementation/1795 records Runtime
+576 plus one existing skip, App135, Assistant127, UI282, Rust196, Eval64/64,
+31 SDK entries, four external consumers and installed Server/TUI acceptance.
+No Store version change,
+visual redesign, paid API request, commit/push or Actions. Preserve existing work.
+
+The user rejected and withdrew the Route21C clickable prototype. Do not restart
+visual redesign or modify the preserved v7 HTML. Implementation/1792 now covers
+the reported silent Provider-wait defect: scoped waiting/error feedback, bounded
+Provider progress waits, real cancellation and safe durable error projection.
+Preserve all pre-existing UI/catalog work and styles.module.css-E. No new package,
+Store schema, paid Provider call, automatic retry/fallback, push or Actions.
+Timeout cancellation must join adapter cleanup before Host/Store disposal; never
+fix a hang by orphaning owned work. Focused regressions and full local verify
+passed; implementation/1793 records the evidence, including Runtime 576 plus one
+existing skip, App 130, Assistant UI 282, Eval 64/64, 31 SDK reports, four external
+consumers and installed TUI verification. No commit, push or Actions was performed.
 
 Implementation/1785 is complete: commit 804ae7e and run 38520297410 passed the
 source/security, Node24, Linux distribution and Windows distribution jobs, plus

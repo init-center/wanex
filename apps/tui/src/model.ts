@@ -84,6 +84,11 @@ export interface TuiRenderedFrame {
 }
 
 export interface TuiLineSessionOptions {
+  /** Session-owned override; cleared only after a successful local language choice. */
+  readonly languageSelection?: { override: import("@wanex/assistant").LanguagePreference | undefined }
+  readonly language?: import("@wanex/assistant").LanguagePreference
+  readonly clientLanguages?: readonly string[]
+  readonly localization?: import("./i18n/line.js").LineLocalization
   readonly surface: TuiSurface
   readonly input: AsyncIterable<string>
   readonly write: (chunk: string) => void | Promise<void>

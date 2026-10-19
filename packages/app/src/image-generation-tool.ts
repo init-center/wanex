@@ -94,6 +94,7 @@ export function createWanexAppImageGenerationTool(
       const images = (input as { images?: unknown }).images
       return {
         summary: "Generate image",
+        action: "generate",
         details: [
           { label: "Capability", value: "Image generation" },
           ...(Array.isArray(images)

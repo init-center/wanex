@@ -15,6 +15,7 @@ const ALL_COMMANDS = new Set<SurfaceCommand>(Object.values(SURFACE_COMMANDS));
 // must receive an explicit security review before this package can compile.
 const REMOTE_COMMAND_POLICY = {
   [SURFACE_COMMANDS.status]: "read",
+  [SURFACE_COMMANDS.readOperationDetail]: "read",
   [SURFACE_COMMANDS.readHome]: "read",
   [SURFACE_COMMANDS.readSettings]: "read",
   [SURFACE_COMMANDS.selectSession]: "command",
@@ -47,6 +48,7 @@ const REMOTE_COMMAND_POLICY = {
   [SURFACE_COMMANDS.removeConversationAttachment]: "command",
   [SURFACE_COMMANDS.submitConversationOperation]: "command",
   [SURFACE_COMMANDS.queueGuidedFollowUp]: "command",
+  [SURFACE_COMMANDS.mutateQueuedMessage]: "command",
   [SURFACE_COMMANDS.steerTrackedConversationOperation]: "command",
   [SURFACE_COMMANDS.startSideQuery]: "command",
   [SURFACE_COMMANDS.readSideQuery]: "read",
@@ -94,6 +96,8 @@ const REMOTE_COMMAND_POLICY = {
   [SURFACE_COMMANDS.undoWorkspaceChange]: "command",
   [SURFACE_COMMANDS.reapplyWorkspaceChange]: "command",
   [SURFACE_COMMANDS.listWorkspaceFolders]: "read",
+  // The authenticated client selects a preset, never paths or a higher Host ceiling.
+  [SURFACE_COMMANDS.configureWorkspacePermissions]: "command",
   // Directory selection is a trusted local Host dialog; a remote client cannot open it.
   [SURFACE_COMMANDS.grantWorkspaceFolder]: "unavailable",
   [SURFACE_COMMANDS.regrantWorkspaceFolder]: "command",

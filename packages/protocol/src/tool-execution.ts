@@ -20,8 +20,12 @@ import type { SessionTurnExecutionBinding } from "./session.js"
 
 export interface ToolActivityPresentation {
   readonly summary: string
+  readonly action?: ToolActivityAction
+  readonly targets?: readonly string[]
   readonly details?: readonly ToolActivityPresentationDetail[]
 }
+
+export type ToolActivityAction = "read" | "list" | "search" | "execute" | "edit" | "undo" | "review" | "access" | "inspect" | "generate" | "analyze" | "activate"
 
 export interface ToolActivityPresentationDetail {
   readonly label: string
@@ -70,8 +74,19 @@ export function normalizeToolActivityPresentation(
     )
     return Object.freeze({ label: detail.label, value: detail.value })
   })
+  const action = presentation.action
+  if (action !== undefined && !["read", "list", "search", "execute", "edit", "undo", "review", "access", "inspect", "generate", "analyze", "activate"].includes(action)) {
+    throw new Error(`${label} action is invalid`)
+  }
+  const targets = presentation.targets
+  if (targets !== undefined) {
+    if (action === undefined || !Array.isArray(targets) || targets.length === 0 || targets.length > 32) throw new Error(`${label} targets require an action and 1 to 32 entries`)
+    for (const target of targets) assertToolActivityText(target, 1_024, `${label} target`)
+  }
   return Object.freeze({
     summary: presentation.summary,
+    ...(action === undefined ? {} : { action }),
+    ...(targets === undefined ? {} : { targets: Object.freeze([...targets]) }),
     ...(normalizedDetails.length === 0
       ? {}
       : { details: Object.freeze(normalizedDetails) })

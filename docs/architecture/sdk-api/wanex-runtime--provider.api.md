@@ -49,6 +49,9 @@ export function assertConversationModelSupported(protocolId: string, descriptor:
 export function assertModelSupportsCapability(descriptor: ModelDescriptor, requirement: ModelCapabilityRequirement): ModelDescriptor;
 
 // @public (undocumented)
+type AssistantOutputPhase = "commentary" | "partial_answer" | "final_answer";
+
+// @public (undocumented)
 export function canonicalJson(value: unknown): string;
 
 // @public (undocumented)
@@ -957,6 +960,8 @@ export interface ProviderRunEvent {
     // (undocumented)
     readonly inputId: string;
     // (undocumented)
+    readonly invocationId: string;
+    // (undocumented)
     readonly jobId: string;
     // (undocumented)
     readonly modelId: string;
@@ -1016,6 +1021,8 @@ export function providerStreamFailureEvent(options: {
 export interface ProviderTextDeltaEvent {
     // (undocumented)
     readonly delta: string;
+    // (undocumented)
+    readonly outputPhase?: AssistantOutputPhase;
     // (undocumented)
     readonly partId: string;
     // (undocumented)
@@ -1228,6 +1235,8 @@ export function textContent(parts: readonly MessagePart[]): string;
 
 // @public (undocumented)
 interface TextMessagePart extends MessagePartBase {
+    // (undocumented)
+    readonly outputPhase?: AssistantOutputPhase;
     // (undocumented)
     readonly text: string;
     // (undocumented)

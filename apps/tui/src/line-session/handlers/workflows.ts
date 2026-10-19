@@ -1,3 +1,5 @@
+import { LinePresentationError } from "../../i18n/line.js"
+import { sessionLocalization, createLineLocalization, type LineLocalization } from "../../i18n/line.js"
 import { renderTuiConversationOperation } from "../../presentation/conversation.js"
 import { renderTuiGoal } from "../../presentation/goal.js"
 import {
@@ -15,6 +17,7 @@ export async function runSideQueryCommand(options: {
   readonly state: TuiLineSessionState
   readonly question: string
 }): Promise<void> {
+  const localization = sessionLocalization(options.sessionOptions)
   const started = expectSurfaceValue(
     await options.sessionOptions.surface.client.startSideQuery({
       question: options.question
@@ -33,7 +36,7 @@ export async function runSideQueryCommand(options: {
   if (current.kind === "assistant.side-query.missing") {
     options.state.sideQueryId = undefined
     options.state.sideQueryState = undefined
-    throw new Error(`side query disappeared after start: ${started.queryId}`)
+    throw new LinePresentationError("line_sideQueryDisappearedAfterStart", { queryId: started.queryId })
   }
   await presentSideQuery(options, current.query, false)
 }
@@ -42,7 +45,8 @@ export async function runCancelSideQueryCommand(options: {
   readonly sessionOptions: TuiLineSessionOptions
   readonly state: TuiLineSessionState
 }): Promise<void> {
-  const queryId = requireSideQueryId(options.state)
+  const localization = sessionLocalization(options.sessionOptions)
+  const queryId = requireSideQueryId(options.state, localization)
   const cancelled = expectSurfaceValue(
     await options.sessionOptions.surface.client.cancelSideQuery({ queryId }),
     "cancelSideQuery"
@@ -55,7 +59,8 @@ export async function runDismissSideQueryCommand(options: {
   readonly sessionOptions: TuiLineSessionOptions
   readonly state: TuiLineSessionState
 }): Promise<void> {
-  const queryId = requireSideQueryId(options.state)
+  const localization = sessionLocalization(options.sessionOptions)
+  const queryId = requireSideQueryId(options.state, localization)
   const dismissed = expectSurfaceValue(
     await options.sessionOptions.surface.client.dismissSideQuery({ queryId }),
     "dismissSideQuery"
@@ -65,7 +70,7 @@ export async function runDismissSideQueryCommand(options: {
   options.state.sideQueryState = undefined
   await writeLine(
     options.sessionOptions,
-    `side-query:dismissed:${dismissed.queryId}`
+    localization.t("line_sideQueryDismissed", { ns: "terminalLine", queryId: dismissed.queryId })
   )
 }
 
@@ -74,6 +79,7 @@ export async function reconcileTuiSideQueryInvalidation(options: {
   readonly state: TuiLineSessionState
   readonly queryId: string
 }): Promise<void> {
+  const localization = sessionLocalization(options.sessionOptions)
   if (options.state.sideQueryId !== options.queryId) return
   const current = expectSurfaceValue(
     await options.sessionOptions.surface.client.readSideQuery({
@@ -97,6 +103,7 @@ async function presentSideQuery(
   query: Parameters<typeof renderTuiSideQuery>[0],
   force: boolean
 ): Promise<void> {
+  const localization = sessionLocalization(options.sessionOptions)
   const unchanged =
     options.state.sideQueryId === query.queryId &&
     options.state.sideQueryState === query.state
@@ -105,13 +112,13 @@ async function presentSideQuery(
   if (!force && unchanged) return
   await writeLine(
     options.sessionOptions,
-    renderTuiSideQuery(query).text
+    renderTuiSideQuery(query, localization).text
   )
 }
 
-function requireSideQueryId(state: TuiLineSessionState): string {
+function requireSideQueryId(state: TuiLineSessionState, localization: LineLocalization = createLineLocalization()): string {
   if (state.sideQueryId === undefined) {
-    throw new Error("no side query is retained in this TUI session")
+    throw new LinePresentationError("line_noSideQueryIsRetainedInThisTUISession")
   }
   return state.sideQueryId
 }
@@ -121,6 +128,7 @@ export async function runPlanGenerationCommand(options: {
   readonly state: TuiLineSessionState
   readonly text: string
 }): Promise<void> {
+  const localization = sessionLocalization(options.sessionOptions)
   const generation = expectSurfaceValue(
     await options.sessionOptions.surface.client.startPlanGeneration({
       text: options.text,
@@ -133,7 +141,7 @@ export async function runPlanGenerationCommand(options: {
   rememberPlanGeneration(options.state, generation)
   await writeLine(
     options.sessionOptions,
-    renderTuiPlanGeneration(generation)
+    renderTuiPlanGeneration(generation, localization)
   )
 }
 
@@ -141,6 +149,7 @@ export async function runShowPlanCommand(options: {
   readonly sessionOptions: TuiLineSessionOptions
   readonly state: TuiLineSessionState
 }): Promise<void> {
+  const localization = sessionLocalization(options.sessionOptions)
   const result = expectSurfaceValue(
     await options.sessionOptions.surface.client.readPlanProposal(
       options.state.planProposalId === undefined
@@ -152,7 +161,7 @@ export async function runShowPlanCommand(options: {
   rememberPlanProposal(options.state, result)
   await writeLine(
     options.sessionOptions,
-    renderTuiPlanProposal(result)
+    renderTuiPlanProposal(result, localization)
   )
 }
 
@@ -160,7 +169,8 @@ export async function runCancelPlanGenerationCommand(options: {
   readonly sessionOptions: TuiLineSessionOptions
   readonly state: TuiLineSessionState
 }): Promise<void> {
-  const operationId = requirePlanGenerationId(options.state)
+  const localization = sessionLocalization(options.sessionOptions)
+  const operationId = requirePlanGenerationId(options.state, localization)
   const generation = expectSurfaceValue(
     await options.sessionOptions.surface.client.cancelPlanGeneration({
       operationId
@@ -170,7 +180,7 @@ export async function runCancelPlanGenerationCommand(options: {
   rememberPlanGeneration(options.state, generation)
   await writeLine(
     options.sessionOptions,
-    renderTuiPlanGeneration(generation)
+    renderTuiPlanGeneration(generation, localization)
   )
 }
 
@@ -178,7 +188,8 @@ export async function runDismissPlanGenerationCommand(options: {
   readonly sessionOptions: TuiLineSessionOptions
   readonly state: TuiLineSessionState
 }): Promise<void> {
-  const operationId = requirePlanGenerationId(options.state)
+  const localization = sessionLocalization(options.sessionOptions)
+  const operationId = requirePlanGenerationId(options.state, localization)
   const dismissed = expectSurfaceValue(
     await options.sessionOptions.surface.client.dismissPlanGeneration({
       operationId
@@ -189,7 +200,7 @@ export async function runDismissPlanGenerationCommand(options: {
   options.state.planGenerationState = undefined
   await writeLine(
     options.sessionOptions,
-    `plan-generation:dismissed:${dismissed.operationId}`
+    localization.t("line_planGenerationDismissed", { ns: "terminalLine", operationId: dismissed.operationId })
   )
 }
 
@@ -199,7 +210,8 @@ export async function runPlanDecisionCommand(options: {
   readonly decision: "approve" | "reject" | "withdraw"
   readonly reason?: string
 }): Promise<void> {
-  const identity = requirePlanProposalIdentity(options.state)
+  const localization = sessionLocalization(options.sessionOptions)
+  const identity = requirePlanProposalIdentity(options.state, localization)
   const result = expectSurfaceValue(
     await options.sessionOptions.surface.client.decidePlanProposal({
       ...identity,
@@ -211,7 +223,7 @@ export async function runPlanDecisionCommand(options: {
   rememberPlanProposal(options.state, result)
   await writeLine(
     options.sessionOptions,
-    renderTuiPlanProposal(result)
+    renderTuiPlanProposal(result, localization)
   )
 }
 
@@ -219,7 +231,8 @@ export async function runExecutePlanCommand(options: {
   readonly sessionOptions: TuiLineSessionOptions
   readonly state: TuiLineSessionState
 }): Promise<void> {
-  const identity = requirePlanProposalIdentity(options.state)
+  const localization = sessionLocalization(options.sessionOptions)
+  const identity = requirePlanProposalIdentity(options.state, localization)
   const result = expectSurfaceValue(
     await options.sessionOptions.surface.client.executePlanProposal(identity),
     "executePlanProposal"
@@ -232,11 +245,11 @@ export async function runExecutePlanCommand(options: {
     renderTuiPlanProposal({
       kind: "assistant.plan-proposal.found",
       proposal: result.proposal
-    })
+    }, localization)
   )
   await writeLine(
     options.sessionOptions,
-    renderTuiConversationOperation(result.operation).text
+    renderTuiConversationOperation(result.operation, localization).text
   )
 }
 
@@ -246,6 +259,7 @@ export async function reconcileTuiPlanInvalidation(options: {
   readonly operationId?: string
   readonly proposalId?: string
 }): Promise<void> {
+  const localization = sessionLocalization(options.sessionOptions)
   if (
     options.operationId !== undefined &&
     options.state.planGenerationId === options.operationId
@@ -263,7 +277,7 @@ export async function reconcileTuiPlanInvalidation(options: {
       if (changed) {
         await writeLine(
           options.sessionOptions,
-          renderTuiPlanGeneration(result.generation)
+          renderTuiPlanGeneration(result.generation, localization)
         )
       }
     }
@@ -277,7 +291,7 @@ export async function reconcileTuiPlanInvalidation(options: {
   rememberPlanProposal(options.state, proposal)
   await writeLine(
     options.sessionOptions,
-    renderTuiPlanProposal(proposal)
+    renderTuiPlanProposal(proposal, localization)
   )
 }
 
@@ -301,21 +315,21 @@ function rememberPlanProposal(
   state.planProposalRevision = proposal.proposal.revision
 }
 
-function requirePlanGenerationId(state: TuiLineSessionState): string {
+function requirePlanGenerationId(state: TuiLineSessionState, localization: LineLocalization = createLineLocalization()): string {
   if (state.planGenerationId === undefined) {
-    throw new Error("no Plan generation is retained in this TUI session")
+    throw new LinePresentationError("line_noPlanGenerationIsRetainedInThisTUISession")
   }
   return state.planGenerationId
 }
 
 function requirePlanProposalIdentity(
-  state: TuiLineSessionState
+  state: TuiLineSessionState, localization: LineLocalization = createLineLocalization()
 ): { readonly proposalId: string; readonly expectedRevision: number } {
   if (
     state.planProposalId === undefined ||
     state.planProposalRevision === undefined
   ) {
-    throw new Error("no Plan proposal is retained in this TUI session")
+    throw new LinePresentationError("line_noPlanProposalIsRetainedInThisTUISession")
   }
   return {
     proposalId: state.planProposalId,
@@ -327,6 +341,7 @@ export async function runReadGoalCommand(options: {
   readonly sessionOptions: TuiLineSessionOptions
   readonly state: TuiLineSessionState
 }): Promise<void> {
+  const localization = sessionLocalization(options.sessionOptions)
   const result = expectSurfaceValue(
     await options.sessionOptions.surface.client.readGoal(
       options.state.goalId !== undefined
@@ -339,7 +354,7 @@ export async function runReadGoalCommand(options: {
   )
   options.state.goalCommandCount += 1
   rememberGoal(options.state, result)
-  await writeLine(options.sessionOptions, renderTuiGoal(result))
+  await writeLine(options.sessionOptions, renderTuiGoal(result, localization))
 }
 
 export async function runStartGoalCommand(options: {
@@ -349,6 +364,7 @@ export async function runStartGoalCommand(options: {
     TuiLineSessionOptions["surface"]["client"]["startGoal"]
   >[0]
 }): Promise<void> {
+  const localization = sessionLocalization(options.sessionOptions)
   const result = expectSurfaceValue(
     await options.sessionOptions.surface.client.startGoal({
       ...options.input,
@@ -363,7 +379,7 @@ export async function runStartGoalCommand(options: {
   options.state.goalCommandCount += 1
   options.state.activeSessionId = result.sessionId
   rememberGoal(options.state, result)
-  await writeLine(options.sessionOptions, renderTuiGoal(result))
+  await writeLine(options.sessionOptions, renderTuiGoal(result, localization))
 }
 
 export async function runChangeGoalStateCommand(options: {
@@ -372,7 +388,8 @@ export async function runChangeGoalStateCommand(options: {
   readonly command: "goal-pause" | "goal-resume"
   readonly reason?: string
 }): Promise<void> {
-  const identity = requireGoalIdentity(options.state)
+  const localization = sessionLocalization(options.sessionOptions)
+  const identity = requireGoalIdentity(options.state, localization)
   const request = {
     ...identity,
     ...(options.reason === undefined ? {} : { reason: options.reason })
@@ -385,7 +402,7 @@ export async function runChangeGoalStateCommand(options: {
   )
   options.state.goalCommandCount += 1
   rememberGoal(options.state, result)
-  await writeLine(options.sessionOptions, renderTuiGoal(result))
+  await writeLine(options.sessionOptions, renderTuiGoal(result, localization))
 }
 
 export async function runCancelGoalCommand(options: {
@@ -393,16 +410,17 @@ export async function runCancelGoalCommand(options: {
   readonly state: TuiLineSessionState
   readonly reason: string
 }): Promise<void> {
+  const localization = sessionLocalization(options.sessionOptions)
   const result = expectSurfaceValue(
     await options.sessionOptions.surface.client.cancelGoal({
-      ...requireGoalIdentity(options.state),
+      ...requireGoalIdentity(options.state, localization),
       reason: options.reason
     }),
     "cancelGoal"
   )
   options.state.goalCommandCount += 1
   rememberGoal(options.state, result)
-  await writeLine(options.sessionOptions, renderTuiGoal(result))
+  await writeLine(options.sessionOptions, renderTuiGoal(result, localization))
 }
 
 export async function reconcileTuiGoalInvalidation(options: {
@@ -411,6 +429,7 @@ export async function reconcileTuiGoalInvalidation(options: {
   readonly goalId: string
   readonly sessionId: string
 }): Promise<void> {
+  const localization = sessionLocalization(options.sessionOptions)
   if (options.state.activeSessionId !== options.sessionId) return
   const result = expectSurfaceValue(
     await options.sessionOptions.surface.client.readGoal({
@@ -426,7 +445,7 @@ export async function reconcileTuiGoalInvalidation(options: {
     result.kind === "assistant.goal.found" &&
     (result.goal.revision !== previousRevision || result.goal.state !== previousState)
   ) {
-    await writeLine(options.sessionOptions, renderTuiGoal(result))
+    await writeLine(options.sessionOptions, renderTuiGoal(result, localization))
   }
 }
 
@@ -452,10 +471,10 @@ function rememberGoal(
 }
 
 function requireGoalIdentity(
-  state: TuiLineSessionState
+  state: TuiLineSessionState, localization: LineLocalization = createLineLocalization()
 ): { readonly goalId: string; readonly expectedRevision: number } {
   if (state.goalId === undefined || state.goalRevision === undefined) {
-    throw new Error("no Goal is retained in this TUI session")
+    throw new LinePresentationError("line_noGoalIsRetainedInThisTUISession")
   }
   return { goalId: state.goalId, expectedRevision: state.goalRevision }
 }

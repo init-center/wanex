@@ -1,3 +1,5 @@
+import { terminalState } from "../i18n/line.js"
+import { createLineLocalization, type LineLocalization } from "../i18n/line.js"
 import type {
   TuiConversationOperation,
   TuiRenderedFrame,
@@ -7,7 +9,8 @@ import type { ReadGoalResult } from "@wanex/assistant/surface"
 import { selectedSessionId } from "../selection.js"
 
 export function renderTuiFrame(
-  snapshot: TuiSurfaceSnapshot
+  snapshot: TuiSurfaceSnapshot,
+  localization: LineLocalization = createLineLocalization()
 ): TuiRenderedFrame {
   const state = snapshot.status.ok ? snapshot.status.value.state : undefined
   const sessionId = selectedSessionId(state)
@@ -24,39 +27,39 @@ export function renderTuiFrame(
     : "unavailable"
   const ready = snapshot.home.ok && snapshot.settings.ok
   const statusLabels = [
-    ready ? "ready" : "not-ready",
-    `mode:${settings?.renderer.mode ?? state?.mode ?? "unknown"}`,
-    `layout:${settings?.renderer.layout ?? state?.layout ?? "unknown"}`,
-    `model:${settings?.profile.activeModelEndpointId ?? "unknown"}`,
-    `provider:${snapshot.home.ok ? snapshot.home.value.providerReadiness.status : "unknown"}`,
-    `theme:${settings?.renderer.preferences.theme ?? state?.preferences.theme ?? "system"}`,
-    `density:${settings?.renderer.preferences.density ?? state?.preferences.density ?? "comfortable"}`,
-    `session:${sessionId ?? "none"}`
+    terminalState(ready ? "ready" : "not-ready", localization),
+    localization.t("frame_mode", { ns: "terminalLine", value: terminalState(settings?.renderer.mode ?? state?.mode ?? localization.t("semantic_unknown", { ns: "terminalLine" }), localization) }),
+    localization.t("frame_layout", { ns: "terminalLine", value: terminalState(settings?.renderer.layout ?? state?.layout ?? localization.t("semantic_unknown", { ns: "terminalLine" }), localization) }),
+    localization.t("frame_model", { ns: "terminalLine", value: settings?.profile.activeModelEndpointId ?? localization.t("semantic_unknown", { ns: "terminalLine" }) }),
+    localization.t("frame_provider", { ns: "terminalLine", value: snapshot.home.ok ? terminalState(snapshot.home.value.providerReadiness.status, localization) : localization.t("semantic_unknown", { ns: "terminalLine" }) }),
+    localization.t("frame_theme", { ns: "terminalLine", value: terminalState(settings?.renderer.preferences.theme ?? state?.preferences.theme ?? localization.t("semantic_system", { ns: "terminalLine" }), localization) }),
+    localization.t("frame_density", { ns: "terminalLine", value: terminalState(settings?.renderer.preferences.density ?? state?.preferences.density ?? localization.t("semantic_comfortable", { ns: "terminalLine" }), localization) }),
+    localization.t("frame_session", { ns: "terminalLine", value: sessionId ?? localization.t("semantic_none", { ns: "terminalLine" }) })
   ]
   const lines = [
-    "Workbench",
+    localization.t("frame_workbench", { ns: "terminalLine" }),
     [
-      `status:${ready ? "ready" : "not-ready"}`,
-      `mode:${settings?.renderer.mode ?? state?.mode ?? "unknown"}`,
-      `layout:${settings?.renderer.layout ?? state?.layout ?? "unknown"}`,
-      `model:${settings?.profile.activeModelEndpointId ?? "unknown"}`,
-      `theme:${settings?.renderer.preferences.theme ?? state?.preferences.theme ?? "system"}`,
-      `density:${settings?.renderer.preferences.density ?? state?.preferences.density ?? "comfortable"}`,
-      `session:${sessionId ?? "none"}`,
-      `conversation:${conversationState}`,
-      `goal:${goalState}`,
-      `assistant-commands:${assistantCommandCount}`,
-      `events:${eventCount}`,
-      `diagnostics:${snapshot.diagnostics.length}`
+      localization.t("frame_status", { ns: "terminalLine", value: ready ? localization.t("semantic_ready", { ns: "terminalLine" }) : localization.t("semantic_not_ready", { ns: "terminalLine" }) }),
+      localization.t("frame_mode", { ns: "terminalLine", value: terminalState(settings?.renderer.mode ?? state?.mode ?? localization.t("semantic_unknown", { ns: "terminalLine" }), localization) }),
+      localization.t("frame_layout", { ns: "terminalLine", value: terminalState(settings?.renderer.layout ?? state?.layout ?? localization.t("semantic_unknown", { ns: "terminalLine" }), localization) }),
+      localization.t("frame_model", { ns: "terminalLine", value: settings?.profile.activeModelEndpointId ?? localization.t("semantic_unknown", { ns: "terminalLine" }) }),
+      localization.t("frame_theme", { ns: "terminalLine", value: terminalState(settings?.renderer.preferences.theme ?? state?.preferences.theme ?? localization.t("semantic_system", { ns: "terminalLine" }), localization) }),
+      localization.t("frame_density", { ns: "terminalLine", value: terminalState(settings?.renderer.preferences.density ?? state?.preferences.density ?? localization.t("semantic_comfortable", { ns: "terminalLine" }), localization) }),
+      localization.t("frame_session", { ns: "terminalLine", value: sessionId ?? localization.t("semantic_none", { ns: "terminalLine" }) }),
+      localization.t("frame_conversation", { ns: "terminalLine", conversationState: terminalState(conversationState, localization) }),
+      localization.t("frame_goal", { ns: "terminalLine", goalState: terminalState(goalState, localization) }),
+      localization.t("frame_assistantCommands", { ns: "terminalLine", assistantCommandCount: assistantCommandCount }),
+      localization.t("frame_events", { ns: "terminalLine", eventCount: eventCount }),
+      localization.t("frame_diagnostics", { ns: "terminalLine", length: snapshot.diagnostics.length })
     ].join(" | "),
     "",
-    "Status",
+    localization.t("frame_status2", { ns: "terminalLine" }),
     ...statusLabels.map((label) => `  ${label}`)
   ]
   return {
     kind: "tui.frame",
     generatedAt: snapshot.generatedAt,
-    title: "Workbench",
+    title: localization.t("frame_workbench", { ns: "terminalLine" }),
     ready,
     mode: settings?.renderer.mode ?? state?.mode ?? "unknown",
     layout: settings?.renderer.layout ?? state?.layout ?? "unknown",

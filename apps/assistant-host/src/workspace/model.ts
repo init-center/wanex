@@ -20,6 +20,11 @@ export interface WorkspaceHostOptions {
   readonly hostId: string
   /** Host-local persistent isolation directory; never supplied by a remote client. */
   readonly worktreeDirectory?: string
+  /** Host-owned default workspace, prepared at first admission, never by a client. */
+  readonly taskDirectory?: string
+  /** Trusted Host ceiling for automatic exact directory grants in full-access mode. */
+  readonly fullAccessRoots?: readonly string[]
+  readonly permissionCeiling?: import("@wanex/assistant").WorkspacePermissionPreset
   /** Used only to initialize an absent authority record. Never reapplied on restart. */
   readonly initialRoots?: readonly WorkspaceRoot[]
   /**
@@ -53,6 +58,14 @@ export interface WorkspaceContext {
   readonly cwd?: string
 }
 
+export interface WorkspaceEnvironmentContext {
+  readonly defaultWorkspace?: { readonly rootId: string; readonly kind: "session_owned" }
+  readonly permissions?: { readonly preset: import("@wanex/assistant").WorkspacePermissionPreset; readonly network: import("@wanex/assistant").WorkspaceNetworkApproval; readonly reviewer: "user"; readonly filesystemEnforcement: "library_guard" }
+  readonly hostId: string
+  readonly cwd: { readonly rootId: string; readonly relativePath: string } | null
+  readonly roots: readonly { readonly rootId: string; readonly effects: readonly WorkspaceFileEffect[] }[]
+}
+
 export interface WorkspaceContextEntry {
   readonly revision: number | null
   readonly context: WorkspaceContext
@@ -83,6 +96,8 @@ export interface RootContext {
 }
 
 export interface WorkspaceGeneration {
+  readonly taskDirectory?: WorkspaceTaskDirectoryBinding
+  readonly permissions?: import("./permissions.js").WorkspacePermissionSnapshot
   readonly hostId: string
   readonly worktreeDirectory?: string
   readonly authority: ConfigEntryRecord
@@ -91,6 +106,13 @@ export interface WorkspaceGeneration {
   readonly roots: readonly RootContext[]
   readonly instructions: InstructionSnapshot
   readonly skills: SkillSnapshot
+}
+
+export interface WorkspaceTaskDirectoryBinding {
+  readonly sessionId: string
+  readonly grantId: string
+  readonly root: RootIdentity
+  readonly condition: SessionTurnAdmissionCondition
 }
 
 export function readOnlyPolicy(roots: readonly WorkspaceRoot[]): ExecutionPolicySnapshot {

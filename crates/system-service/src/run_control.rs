@@ -157,9 +157,9 @@ impl SystemService {
         tx.execute(
             "INSERT INTO session_input (
                 id, session_id, principal_id, idempotency_key, input_type,
-                content_json, origin_json, intent, run_control_policy,
+                content_json, admitted_content_digest, origin_json, intent, run_control_policy,
                 expected_turn_id, status, created_at, updated_at
-             ) VALUES (?, ?, ?, ?, 'user', ?, ?, 'steer', 'steer_at_safe_point', ?,
+             ) VALUES (?, ?, ?, ?, 'user', ?, ?, ?, 'steer', 'steer_at_safe_point', ?,
                        'control_pending', ?, ?)",
             params![
                 input_id,
@@ -167,6 +167,7 @@ impl SystemService {
                 request.principal_id,
                 request.idempotency_key,
                 serde_json::to_string(&request.content)?,
+                crate::util::digest_json(&request.content),
                 request
                     .origin
                     .as_ref()
@@ -335,6 +336,7 @@ impl SystemService {
             insert_session_message_tx(
                 &tx,
                 NewSessionMessage {
+                    output_phase: None,
                     session_id: &request.session_id,
                     turn_id: &request.turn_id,
                     attempt_id: Some(&request.attempt_id),

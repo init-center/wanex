@@ -1,3 +1,5 @@
+import { settingsMessage, renderSettingsMessage, type SettingsFeedback } from "./messages.js";
+import { useAppTranslation } from "../../i18n/provider.js";
 import {
   PackagePlus,
   RefreshCw,
@@ -30,10 +32,11 @@ export function ExtensionsSection({
   readonly plugins: PluginSettingsViewModel;
   readonly dispatch: DispatchActionResult;
 }): ReactNode {
+  const { t } = useAppTranslation("settings");
   const [review, setReview] = useState<LocalPluginReview>();
   const [removeTarget, setRemoveTarget] = useState<PluginInstalledVersionSummary>();
-  const [error, setError] = useState<string>();
-  const [status, setStatus] = useState<string>();
+  const [error, setError] = useState<SettingsFeedback>();
+  const [status, setStatus] = useState<SettingsFeedback>();
   const addButton = useRef<HTMLButtonElement | null>(null);
   const reviewFocus = useRef<HTMLButtonElement | null>(null);
   const removeTrigger = useRef<HTMLButtonElement | null>(null);
@@ -51,11 +54,11 @@ export function ExtensionsSection({
         return;
       }
       if (value?.kind === "plugin.management.review-cancelled") {
-        setStatus("No extension selected");
+        setStatus(settingsMessage("noExtensionSelected"));
         addButton.current?.focus();
         return;
       }
-      setError(resultMessage(result, value, "Extension review could not be prepared"));
+      setError(resultMessage(result, value, settingsMessage("extensionReviewFailed")));
     });
   }
 
@@ -63,10 +66,10 @@ export function ExtensionsSection({
     await run(() => dispatch({ type: "read-plugin-management" }), (result) => {
       const value = pluginOutput(result, "read-plugin-management");
       if (result?.ok === true && value !== undefined) {
-        setStatus("Extensions refreshed");
+        setStatus(settingsMessage("extensionsRefreshed"));
         return;
       }
-      setError(resultMessage(result, value, "Extensions could not be refreshed"));
+      setError(resultMessage(result, value, settingsMessage("extensionsRefreshFailed")));
     });
   }
 
@@ -83,14 +86,14 @@ export function ExtensionsSection({
       if (applied(value)) {
         closeReview();
         setStatus(value.kind === "plugin.management.attention-required"
-          ? "Extension installed, but loading needs attention"
-          : "Extension installed");
+          ? settingsMessage("installedAttention")
+          : settingsMessage("extensionInstalled"));
         if (value.kind === "plugin.management.attention-required") {
           setError(value.diagnostic.message);
         }
         return;
       }
-      setError(resultMessage(result, value, "Extension could not be installed"));
+      setError(resultMessage(result, value, settingsMessage("extensionInstallFailed")));
       if (value?.kind === "plugin.management.rejected" &&
         (value.reason === "review_expired" ||
           value.reason === "review_stale" ||
@@ -109,10 +112,10 @@ export function ExtensionsSection({
       const value = pluginOutput(result, "cancel-local-plugin-review");
       if (value?.kind === "plugin.management.review-cancelled") {
         closeReview();
-        setStatus("Extension review cancelled");
+        setStatus(settingsMessage("reviewCancelled"));
         return;
       }
-      setError(resultMessage(result, value, "Extension review could not be cancelled"));
+      setError(resultMessage(result, value, settingsMessage("reviewCancelFailed")));
     });
   }
 
@@ -134,16 +137,16 @@ export function ExtensionsSection({
       if (applied(value)) {
         setRemoveTarget(undefined);
         setStatus(state === "installed"
-          ? "Extension enabled"
+          ? settingsMessage("extensionEnabled")
           : state === "disabled"
-            ? "Extension disabled"
-            : "Extension removed");
+            ? settingsMessage("extensionDisabled")
+            : settingsMessage("extensionRemoved"));
         if (value.kind === "plugin.management.attention-required") {
           setError(value.diagnostic.message);
         }
         return;
       }
-      setError(resultMessage(result, value, "Extension state could not be changed"));
+      setError(resultMessage(result, value, settingsMessage("extensionStateFailed")));
     });
   }
 
@@ -151,14 +154,14 @@ export function ExtensionsSection({
     await run(() => dispatch({ type: "retry-plugin-refresh" }), (result) => {
       const value = pluginOutput(result, "retry-plugin-refresh");
       if (value?.kind === "plugin.management.applied") {
-        setStatus("Extension catalog refreshed");
+        setStatus(settingsMessage("catalogRefreshed"));
         return;
       }
       if (value?.kind === "plugin.management.attention-required") {
         setError(value.diagnostic.message);
         return;
       }
-      setError(resultMessage(result, value, "Extension catalog could not be refreshed"));
+      setError(resultMessage(result, value, settingsMessage("catalogRefreshFailed")));
     });
   }
 
@@ -194,7 +197,7 @@ export function ExtensionsSection({
       <div className={classes("settings-heading")}>
         <div>
           <PackagePlus size={15} />
-          <strong>Extensions</strong>
+          <strong>{t("extensions")}</strong>
         </div>
         {plugins.state === "failed" ? (
           <button
@@ -205,7 +208,7 @@ export function ExtensionsSection({
             data-ui-extension-read-retry
           >
             <RefreshCw size={14} />
-            Retry
+            {t("retry")}
           </button>
         ) : (
           <button
@@ -217,7 +220,7 @@ export function ExtensionsSection({
             data-ui-extension-add
           >
             <PackagePlus size={14} />
-            Add extension
+            {t("addExtension")}
           </button>
         )}
       </div>
@@ -225,14 +228,14 @@ export function ExtensionsSection({
       {plugins.state === "failed" ? (
         <div className={classes("extension-attention")} role="alert">
           <ShieldAlert size={15} />
-          <span>{plugins.message ?? "Extensions could not be loaded"}</span>
+          <span>{plugins.message ?? t("extensionsLoadFailed")}</span>
         </div>
       ) : plugins.installs.length === 0 ? (
         <p className={classes("muted extension-empty")} data-ui-extension-empty>
-          Add trusted local extensions when you need more commands.
+          {t("extensionsEmpty")}
         </p>
       ) : (
-        <ul className={classes("extension-list")} aria-label="Installed extensions">
+        <ul className={classes("extension-list")} aria-label={t("installedExtensions")}>
           {plugins.installs.map((install) => (
             <ExtensionRow
               key={`${install.pluginId}@${install.version}`}
@@ -248,12 +251,12 @@ export function ExtensionsSection({
 
       {error === undefined || review !== undefined || removeTarget !== undefined ? null : (
         <p className={classes("settings-error")} role="alert" data-ui-extension-error>
-          {error}
+          {renderSettingsMessage(t, error)}
         </p>
       )}
       {status === undefined ? null : (
         <p className={classes("success")} role="status" data-ui-extension-status>
-          {status}
+          {renderSettingsMessage(t, status)}
         </p>
       )}
 
@@ -288,8 +291,8 @@ export function ExtensionsSection({
 
 function pluginOutput(
   result: ActionResult | undefined,
-  action: NonNullable<ActionResult["output"]>["action"],
-): NonNullable<ActionResult["output"]>["result"] | undefined {
+  action: Extract<NonNullable<ActionResult["output"]>, { readonly kind: "web.plugin-management-action" }>["action"],
+): Extract<NonNullable<ActionResult["output"]>, { readonly kind: "web.plugin-management-action" }>["result"] | undefined {
   return result?.output?.kind === "web.plugin-management-action" &&
     result.output.action === action
     ? result.output.result
@@ -310,8 +313,8 @@ function applied(
 function resultMessage(
   result: ActionResult | undefined,
   value: NonNullable<ActionResult["output"]>["result"] | undefined,
-  fallback: string,
-): string {
-  if (value?.kind === "plugin.management.rejected") return value.message;
+  fallback: SettingsFeedback,
+): SettingsFeedback {
+  if (value?.kind === "plugin.management.rejected") return settingsMessage(`pluginRejected.${value.reason}`);
   return result?.ok === false ? result.message : fallback;
 }

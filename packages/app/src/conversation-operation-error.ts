@@ -25,7 +25,8 @@ export function projectWanexAppConversationOperationError(
     return {
       code: "conversation_operation_failed",
       category: "runtime",
-      message: "conversation operation failed; see app diagnostics for details"
+      message: providerFailureMessage(turn.error) ??
+        "The response could not be completed. Your message is saved. Please try again."
     }
   }
   return {
@@ -34,6 +35,27 @@ export function projectWanexAppConversationOperationError(
     message: capacityMessage(capacity.reasons),
     modelEndpointId: turn.executionBinding.modelEndpoint.endpointId,
     capacity
+  }
+}
+
+function providerFailureMessage(value: JsonValue | undefined): string | undefined {
+  if (!isRecord(value) || value.name !== "ProviderStreamError" || !isRecord(value.provider)) {
+    return undefined
+  }
+  // Never project the provider's raw message/body, endpoint or credentials.
+  switch (value.provider.category) {
+    case "timeout": return "The model service did not respond in time. Your message is saved. You can retry or select another model."
+    case "network": return "The connection to the model service failed. Your message is saved. Check your connection and try again."
+    case "server": return "The model service returned an error. Your message is saved. Please try again later."
+    case "rate_limit": return "The model service is rate limiting requests. Your message is saved. Please try again later."
+    case "authentication":
+    case "authorization": return "The model service rejected access. Check the provider credentials in Settings. Your message is saved."
+    case "not_found": return "The configured model or endpoint was not found. Check the provider settings. Your message is saved."
+    case "invalid_request": return "The model service could not accept this request. Check the selected model and attachments. Your message is saved."
+    case "protocol": return "The model service returned an incomplete or invalid response. Your message is saved. You can try again."
+    case "conflict": return "The model service could not process this request right now. Your message is saved. Please try again later."
+    case "unknown": return "The response could not be completed. Your message is saved. Please try again."
+    default: return undefined
   }
 }
 

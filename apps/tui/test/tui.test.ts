@@ -706,7 +706,7 @@ describe("@wanex/tui", () => {
           ok: true,
           value: {
             kind: "assistant.surface-descriptor",
-            commandCount: 83
+            commandCount: 86
           }
         },
         status: {
@@ -758,7 +758,7 @@ describe("@wanex/tui", () => {
         ready: true,
         mode: "chat",
         layout: "single",
-        commandCount: 83,
+        commandCount: 86,
         assistantCommandCount: 14,
         statusCount: 8
       })
@@ -821,8 +821,9 @@ describe("@wanex/tui", () => {
 
       const regenerated =
         await surface.client.regenerateTrackedConversationOperation({
-          sessionId: "ses_assistant_app_tui"
-        })
+          sessionId: "ses_assistant_app_tui",
+          operationId: read.ok && read.value.kind === "assistant.conversation-operation.found" ? read.value.operation.operationId : "missing",
+        }, {requestId:"tui-test-retry"})
       expect(regenerated).toMatchObject({
         ok: true,
         command: "regenerateTrackedConversationOperation"
@@ -830,6 +831,7 @@ describe("@wanex/tui", () => {
 
       const cancelled =
         await surface.client.cancelTrackedConversationOperation({
+          operationId: regenerated.ok && regenerated.value.kind === "assistant.conversation-operation.found" ? regenerated.value.operation.operationId : "missing",
           reason: "TUI test cancellation"
         })
       expect(cancelled).toMatchObject({
@@ -973,7 +975,7 @@ describe("@wanex/tui", () => {
         ok: true,
         value: {
           kind: "assistant.surface-descriptor",
-          commandCount: 83
+          commandCount: 86
         }
       })
       expect(status).toMatchObject({

@@ -14,6 +14,7 @@ import type {
   HomeReadModel,
   OpenWorkbenchResult,
   QueueGuidedFollowUpResult,
+  MutateQueuedMessageResult,
   SteerTrackedConversationOperationResult,
   DismissSideQueryResult,
   ReadSideQueryResult,
@@ -79,6 +80,7 @@ import type {
 } from "../workspace-review.js"
 
 export const SURFACE_COMMANDS = {
+  readOperationDetail: "readOperationDetail",
   status: "status",
   readHome: "readHome",
   readSettings: "readSettings",
@@ -112,6 +114,7 @@ export const SURFACE_COMMANDS = {
   removeConversationAttachment: "removeConversationAttachment",
   submitConversationOperation: "submitConversationOperation",
   queueGuidedFollowUp: "queueGuidedFollowUp",
+  mutateQueuedMessage: "mutateQueuedMessage",
   steerTrackedConversationOperation: "steerTrackedConversationOperation",
   startSideQuery: "startSideQuery",
   readSideQuery: "readSideQuery",
@@ -160,6 +163,7 @@ export const SURFACE_COMMANDS = {
   ,undoWorkspaceChange: "undoWorkspaceChange"
   ,reapplyWorkspaceChange: "reapplyWorkspaceChange"
   ,listWorkspaceFolders: "listWorkspaceFolders"
+  ,configureWorkspacePermissions: "configureWorkspacePermissions"
   ,grantWorkspaceFolder: "grantWorkspaceFolder"
   ,regrantWorkspaceFolder: "regrantWorkspaceFolder"
   ,revokeWorkspaceFolder: "revokeWorkspaceFolder"
@@ -200,6 +204,7 @@ export type WorkspaceReviewCommandInput = WorkspaceChangeReference | WorkspaceCh
 export type WorkspaceReviewCommandResult = WorkspaceChangeReadModel | WorkspaceChangeSummary | WorkspaceChangeMutationResult
 
 export type SurfaceCommandInputKind =
+  | "operation-detail-reference"
   | "none"
   | "home-options"
   | "session-selector"
@@ -230,6 +235,7 @@ export type SurfaceCommandInputKind =
   | "conversation-submit"
   | "conversation-guided-follow-up"
   | "conversation-steer"
+  | "conversation-queue-mutation"
   | "side-query-start"
   | "side-query-reference"
   | "plan-generation-start"
@@ -264,6 +270,7 @@ export type SurfaceCommandInputKind =
   | "workspace-review-reference"
   | "workspace-review-decision"
   | "workspace-folder-list"
+  | "workspace-permissions"
   | "workspace-folder-grant"
   | "workspace-folder-regrant"
   | "workspace-folder-revoke"
@@ -314,6 +321,7 @@ export type SurfaceCommandValue =
   | RemoveConversationAttachmentResult
   | SubmitConversationOperationResult
   | QueueGuidedFollowUpResult
+  | MutateQueuedMessageResult
   | SteerTrackedConversationOperationResult
   | SideQueryReadModel
   | ReadSideQueryResult
@@ -403,7 +411,7 @@ export type SurfaceEventType =
   | "assistant.surface.state_changed"
   | "assistant.surface.command-catalog.invalidated"
   | "assistant.surface.command-execution.invalidated"
-  | "assistant.surface.conversation.assistant-text-delta"
+  | "assistant.surface.conversation.assistant-part-delta"
   | "assistant.surface.conversation.operation-invalidated"
   | "assistant.surface.side-query.invalidated"
   | "assistant.surface.plan.invalidated"

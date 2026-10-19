@@ -161,20 +161,6 @@ export class AgentRunnerExecutionContext {
               this.toolMaxConcurrency > 1 &&
               this.provider.model.features.includes("parallel_tool_calls")
           }),
-      ...(this.observeProviderEvent === undefined
-        ? {}
-        : {
-            observe: (event: ProviderObservedEvent) => this.observeProviderEvent?.({
-              sessionId: execution.sessionId,
-              inputId: execution.inputId,
-              turnId: execution.turnId,
-              jobId: execution.jobId,
-              attemptId: execution.attemptId,
-              providerId: this.provider.providerId,
-              modelId: this.provider.model.id,
-              event
-            })
-          })
     } satisfies Parameters<typeof runProviderCompletion>[1]
     const requestDigest = providerRequestDigest(providerRequest)
     this.observeStage("provider_request_prepared", execution, { step })
@@ -202,6 +188,17 @@ export class AgentRunnerExecutionContext {
       try {
         const candidate = await runProviderCompletion(this.provider, {
           ...providerRequest,
+          observe: (event: ProviderObservedEvent) => this.observeProviderEvent?.({
+            sessionId: execution.sessionId,
+            inputId: execution.inputId,
+            turnId: execution.turnId,
+            jobId: execution.jobId,
+            attemptId: execution.attemptId,
+            invocationId: invocation.id,
+            providerId: this.provider.providerId,
+            modelId: this.provider.model.id,
+            event
+          }),
           checkpoint: async (event) => {
             if (outputMarked || !isProviderOutput(event)) return
             const marked = await this.session.markProviderInvocationOutput({

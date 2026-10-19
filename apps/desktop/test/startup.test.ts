@@ -8,8 +8,10 @@ import {
 } from "../src/proof/startup.js"
 
 const onboarding = `<main data-ui-assistant-shell><section data-ui-settings-panel>
-  <form data-ui-provider-form><input name="conversationModelId"><input name="credential">
+  <form data-ui-provider-form data-ui-provider-saving="false"><input name="conversationModelId"><input name="credential">
   <button type="submit">Connect</button></form></section></main>`
+const selectableOnboarding = onboarding.replace('<input name="conversationModelId">',
+  '<div data-ui-model-picker="conversationModelId"><button type="button" data-ui-select="conversationModelId">Choose model</button><button type="button" data-ui-action="enter-model-id">Enter model ID</button></div>')
 const conversation = `<main data-ui-assistant-shell><form data-ui-composer>
   <textarea name="text"></textarea><button type="submit" disabled>Send</button></form>
   <button type="button" data-ui-model-selector data-ui-active-endpoint="model">Model</button></main>`
@@ -39,7 +41,7 @@ afterEach(() => {
 })
 
 describe("Desktop first interactive boundary", () => {
-  it.each([onboarding, conversation])("waits for a usable surface and paint without submitting a form", async (html) => {
+  it.each([onboarding, selectableOnboarding, conversation])("waits for a usable surface and paint without submitting a form", async (html) => {
     document.body.innerHTML = html
     const submit = vi.fn()
     document.querySelector("form")!.addEventListener("submit", submit)
@@ -54,6 +56,48 @@ describe("Desktop first interactive boundary", () => {
     })
     expect(settled).toHaveBeenCalledOnce()
     expect(submit).not.toHaveBeenCalled()
+  })
+
+  it("accepts an empty catalog only when the explicit manual path is usable", async () => {
+    document.body.innerHTML = selectableOnboarding
+    document.querySelector<HTMLButtonElement>('[data-ui-select="conversationModelId"]')!.disabled = true
+    const manual = document.querySelector<HTMLButtonElement>('[data-ui-action="enter-model-id"]')!
+    const clicked = vi.fn()
+    manual.addEventListener("click", clicked)
+    await expect(waitForDesktopInteractive()).resolves.toHaveProperty("total")
+    expect(clicked).not.toHaveBeenCalled()
+    expect(document.querySelector('input[name="conversationModelId"]')).toBeNull()
+  })
+
+  it("accepts an editable picker before a model makes submit valid", async () => {
+    document.body.innerHTML = selectableOnboarding
+    document.querySelector<HTMLButtonElement>('button[type="submit"]')!.disabled = true
+    await expect(waitForDesktopInteractive()).resolves.toHaveProperty("total")
+    expect(document.querySelector<HTMLButtonElement>('button[type="submit"]')!.disabled).toBe(true)
+  })
+
+  it.each(["true", undefined])("does not accept a provider form with saving state %s", async (saving) => {
+    document.body.innerHTML = selectableOnboarding
+    const form = document.querySelector("form")!
+    if (saving === undefined) form.removeAttribute("data-ui-provider-saving")
+    else form.setAttribute("data-ui-provider-saving", saving)
+    await expect(waitForDesktopInteractive(50)).rejects.toThrow("interactive onboarding form or composer")
+  })
+
+  it.each(["disabled", "hidden", "inert", "missing"])("rejects an unusable %s model picker", async (state) => {
+    document.body.innerHTML = selectableOnboarding
+    const picker = document.querySelector<HTMLElement>('[data-ui-model-picker]')!
+    if (state === "disabled") for (const button of picker.querySelectorAll("button")) button.disabled = true
+    if (state === "hidden") picker.hidden = true
+    if (state === "inert") picker.setAttribute("inert", "")
+    if (state === "missing") picker.remove()
+    await expect(waitForDesktopInteractive(50)).rejects.toThrow("interactive onboarding form or composer")
+  })
+
+  it("does not treat a hidden Select form value as an interactive model field", async () => {
+    document.body.innerHTML = onboarding.replace('<input name="conversationModelId">',
+      '<input type="hidden" name="conversationModelId" value="saved-model">')
+    await expect(waitForDesktopInteractive(50)).rejects.toThrow("interactive onboarding form or composer")
   })
 
   it("observes loading completion instead of treating a form skeleton as ready", async () => {

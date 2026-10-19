@@ -32,7 +32,8 @@ describe("User-granted conversation folders", () => {
     const folders = started.shell.workspaceFolders
 
     expect(await folders.listWorkspaceFolders()).toEqual({
-      kind: "assistant.workspace-folders", available: true, canPick: true, folders: [], recent: []
+      kind: "assistant.workspace-folders", available: true, canPick: true, folders: [], recent: [],
+      permissions: { hostId: "folders", revision: null, preset: "workspace_edit", network: "selected_routes", allowedPresets: ["read_only", "workspace_edit"], reviewer: "user", enforcement: "library_guard" }
     })
 
     // A new conversation has no Session yet; the first folder reserves one.

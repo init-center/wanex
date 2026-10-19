@@ -1,3 +1,12 @@
+import { screenStatus } from "../i18n/screen.js"
+import { screenToolTitle } from "./activity.js"
+import {
+  createScreenLocalization,
+  type ScreenLocalization,
+  type ScreenNotice,
+  ScreenMessageError
+} from "../i18n/screen.js"
+import { randomUUID } from "node:crypto"
 import type {
   EditorTheme,
   OverlayHandle,
@@ -55,9 +64,11 @@ export function createTuiConversationControlManager(options: {
     operation: ConversationOperationReadModel | undefined
   ) => void
   readonly refreshCanonical: () => Promise<void>
-  readonly accepted: (message: string) => void
-  readonly rejected: (message: string) => void
-}): TuiConversationControlManager {
+  readonly accepted: (message: ScreenNotice) => void
+  readonly rejected: (message: ScreenNotice) => void
+},
+  screen: ScreenLocalization = createScreenLocalization()
+): TuiConversationControlManager {
   let overlay: OverlayHandle | undefined
   let active = false
   let workflow = 0
@@ -82,7 +93,7 @@ export function createTuiConversationControlManager(options: {
     refreshCanonical: options.refreshCanonical,
     accepted: options.accepted,
     rejected: options.rejected
-  })
+  }, screen)
 
   return {
     synchronize(nextApproval, nextOperation) {
@@ -149,7 +160,7 @@ export function createTuiConversationControlManager(options: {
         theme: options.selectTheme,
         onAction: (action) => showRecoveryForm(action, token),
         onCancel: closeContextual
-      }),
+      }, screen),
       token
     )
   }
@@ -162,12 +173,16 @@ export function createTuiConversationControlManager(options: {
     form = new TuiStructuredFormOverlay({
       tui: options.tui,
       theme: options.editorTheme,
-      title: `${decisionLabel(action.decision)}: ${action.item.tool.title}`,
-      fields: recoveryFields(action.decision),
+      get title() {
+        return `${decisionLabel(action.decision, screen)}: ${screenToolTitle(action.item.tool, screen)}`
+      },
+      get fields() {
+        return recoveryFields(action.decision, screen)
+      },
       terminalRows: options.terminalRows,
       onCancel: () => showRecoveryReview(recoveryItems(operation), token),
       onComplete: (values) => showRecoveryConfirmation(action, values, token)
-    })
+    }, screen)
     showOverlay(form, token)
   }
 
@@ -177,24 +192,36 @@ export function createTuiConversationControlManager(options: {
     token: number
   ): void {
     if (!isCurrent(token)) return
-    const request = recoveryRequest(operation, action, values)
+    const request = recoveryRequest(operation, action, values, screen)
     showOverlay(
       new TuiConfirmationOverlay({
-        title: `${decisionLabel(action.decision)}?`,
-        details: [
-          `Tool: ${action.item.tool.title}`,
-          `Decision: ${decisionLabel(action.decision)}`,
-          `Reason: ${request.reason}`,
-          ...(request.content === undefined ? [] : ["Observed result JSON supplied"]),
-          ...(request.error === undefined ? [] : ["Observed error JSON supplied"])
-        ],
+        get title() {
+          return screen.t("confirmationQuestion", {
+            label: decisionLabel(action.decision, screen)
+          })
+        },
+        get details() {
+          return [
+            screen.t("tool", {
+              p0: screenToolTitle(action.item.tool, screen)
+            }),
+            screen.t("decision", {
+              p0: decisionLabel(action.decision, screen)
+            }),
+            screen.t("reason", { p0: request.reason }),
+            ...(request.content === undefined ? [] : [screen.t("observedResultJSONSupplied")]),
+            ...(request.error === undefined ? [] : [screen.t("observedErrorJSONSupplied")])
+          ]
+        },
         theme: options.selectTheme,
-        confirmLabel: decisionLabel(action.decision),
+        get confirmLabel() {
+          return decisionLabel(action.decision, screen)
+        },
         onConfirm: () => void submitRecovery(request, token),
         onCancel: () => {
           if (form !== undefined) showOverlay(form, token)
         }
-      }),
+      }, screen),
       token
     )
   }
@@ -219,7 +246,11 @@ export function createTuiConversationControlManager(options: {
           return
         }
         options.adoptOperation(foundOperation(value.operation))
-        options.accepted(`${decisionLabel(value.decision)} accepted`)
+        options.accepted(
+          screen.defer(() =>
+            screen.t("accepted", { p0: decisionLabel(value.decision, screen) })
+          )
+        )
         closeContextual()
         await options.refreshCanonical()
       } catch {
@@ -229,7 +260,7 @@ export function createTuiConversationControlManager(options: {
   }
 
   function rejectRecovery(token: number): void {
-    options.rejected("Recovery decision was rejected")
+    options.rejected(screen.message("recoveryDecisionWasRejected"))
     if (form !== undefined) showOverlay(form, token)
     else showRecoveryReview(recoveryItems(operation), token)
   }
@@ -241,19 +272,33 @@ export function createTuiConversationControlManager(options: {
     const token = ++workflow
     showOverlay(
       new TuiConfirmationOverlay({
-        title: "Regenerate response?",
-        details: [
-          `Current state: ${current.state}`,
-          ...(current.error?.category === "capacity"
-            ? ["Use F2 before regeneration to select a different model if needed."]
-            : []),
-          "Wanex will start one fresh operation from the canonical user request."
-        ],
+        get title() {
+          return screen.t("regenerateResponse")
+        },
+        get details() {
+          return [
+            screen.t("currentState", {
+              p0: screenStatus(current.state, screen)
+            }),
+            ...(current.error?.category === "capacity"
+              ? [
+                screen.t(
+                  "useF2BeforeRegenerationToSelectADifferentModelIfNeeded"
+                )
+              ]
+              : []),
+            screen.t(
+              "wanexWillStartOneFreshOperationFromTheCanonicalUserRequest"
+            )
+          ]
+        },
         theme: options.selectTheme,
-        confirmLabel: "Regenerate",
+        get confirmLabel() {
+          return screen.t("regenerate")
+        },
         onConfirm: () => void regenerate(current, token),
         onCancel: closeContextual
-      }),
+      }, screen),
       token
     )
   }
@@ -266,8 +311,11 @@ export function createTuiConversationControlManager(options: {
     await options.perform(async () => {
       try {
         const result = await options.client.regenerateTrackedConversationOperation({
-          sessionId: current.sessionId
-        })
+          sessionId: current.sessionId,
+          operationId: current.operationId
+        },
+          { requestId: `tui-retry-${randomUUID()}` }
+        )
         if (!isCurrent(token)) return
         if (!result.ok) {
           rejectRegeneration(current, token)
@@ -279,7 +327,7 @@ export function createTuiConversationControlManager(options: {
           return
         }
         options.adoptOperation(result.value.operation)
-        options.accepted("Conversation regeneration started")
+        options.accepted(screen.message("conversationRegenerationStarted"))
         closeContextual()
         await options.refreshCanonical()
       } catch {
@@ -292,7 +340,7 @@ export function createTuiConversationControlManager(options: {
     current: ConversationOperationReadModel,
     token: number
   ): void {
-    options.rejected("Conversation regeneration was rejected")
+    options.rejected(screen.message("conversationRegenerationWasRejected"))
     if (!isCurrent(token)) return
     operation = current
     openRegenerationConfirmation(current, token)
@@ -304,16 +352,24 @@ export function createTuiConversationControlManager(options: {
   ): void {
     showOverlay(
       new TuiConfirmationOverlay({
-        title: "Regenerate response?",
-        details: [
-          `Current state: ${current.state}`,
-          "The previous regeneration request was rejected."
-        ],
+        get title() {
+          return screen.t("regenerateResponse")
+        },
+        get details() {
+          return [
+            screen.t("currentState", {
+              p0: screenStatus(current.state, screen)
+            }),
+            screen.t("thePreviousRegenerationRequestWasRejected")
+          ]
+        },
         theme: options.selectTheme,
-        confirmLabel: "Try regeneration again",
+        get confirmLabel() {
+          return screen.t("tryRegenerationAgain")
+        },
         onConfirm: () => void regenerate(current, token),
         onCancel: closeContextual
-      }),
+      }, screen),
       token
     )
   }
@@ -350,36 +406,49 @@ export function createTuiConversationControlManager(options: {
 }
 
 function recoveryFields(
-  decision: ConversationRecoveryDecision
+  decision: ConversationRecoveryDecision,
+  screen: ScreenLocalization = createScreenLocalization()
 ): readonly TuiStructuredFormField<RecoveryFieldName>[] {
   const confirmation =
     decision === "confirm_succeeded" || decision === "confirm_failed"
   return [
     {
       name: "reason",
-      label: "Reason",
+      get label() {
+        return screen.t("reasonLabel")
+      },
       initialValue: "operator recovery decision",
-      validate: validateReason
+      get validate() {
+        return (value: string) => validateReason(value, screen)
+      }
     },
     ...(confirmation
       ? [
-          {
-            name: "resultJson" as const,
-            label: "Observed result JSON",
-            initialValue: "{}",
-            validate: validateResultJson
+        {
+          name: "resultJson" as const,
+          get label() {
+            return screen.t("observedResultJSON")
+          },
+          initialValue: "{}",
+          get validate() {
+            return (value: string) => validateResultJson(value, screen)
           }
-        ]
+        }
+      ]
       : []),
     ...(decision === "confirm_failed"
       ? [
-          {
-            name: "errorJson" as const,
-            label: "Observed error JSON",
-            initialValue: '{"error":"confirmed failure"}',
-            validate: validateErrorJson
+        {
+          name: "errorJson" as const,
+          get label() {
+            return screen.t("observedErrorJSON")
+          },
+          initialValue: '{"error":"confirmed failure"}',
+          get validate() {
+            return (value: string) => validateErrorJson(value, screen)
           }
-        ]
+        }
+      ]
       : [])
   ]
 }
@@ -387,9 +456,13 @@ function recoveryFields(
 function recoveryRequest(
   operation: ConversationOperationReadModel | undefined,
   action: TuiRecoveryAction,
-  values: Readonly<Record<RecoveryFieldName, string>>
+  values: Readonly<Record<RecoveryFieldName, string>>,
+  screen: ScreenLocalization = createScreenLocalization()
 ): ResolveTrackedConversationRecoveryRequest {
-  if (operation === undefined) throw new Error("Recovery operation is unavailable")
+  if (operation === undefined) throw new ScreenMessageError(
+    screen.message("recoveryOperationIsUnavailable"),
+    screen
+  )
   const confirmation =
     action.decision === "confirm_succeeded" ||
     action.decision === "confirm_failed"
@@ -408,31 +481,42 @@ function recoveryRequest(
   }
 }
 
-function validateReason(value: string): string | undefined {
+function validateReason(value: string,
+  screen: ScreenLocalization = createScreenLocalization()
+): ScreenNotice | undefined {
   const reason = value.trim()
-  if (reason.length === 0) return "reason is required"
-  return utf8Length(reason) > 4_096 ? "reason must not exceed 4096 bytes" : undefined
+  if (reason.length === 0) return screen.message("reasonIsRequired")
+  return utf8Length(reason) > 4096
+    ? screen.message("reasonMustNotExceed4096Bytes")
+    : undefined
 }
 
-function validateResultJson(value: string): string | undefined {
-  return validateJsonBytes(value, (parsed) => [{ type: "json", value: parsed }])
+function validateResultJson(value: string,
+  screen: ScreenLocalization = createScreenLocalization()
+): ScreenNotice | undefined {
+  return validateJsonBytes(value, (parsed) => [{ type: "json", value: parsed }],
+    screen
+  )
 }
 
-function validateErrorJson(value: string): string | undefined {
-  return validateJsonBytes(value, (parsed) => parsed)
+function validateErrorJson(value: string,
+  screen: ScreenLocalization = createScreenLocalization()
+): ScreenNotice | undefined {
+  return validateJsonBytes(value, (parsed) => parsed, screen)
 }
 
 function validateJsonBytes(
   value: string,
-  canonicalValue: (parsed: JsonValue) => JsonValue | readonly unknown[]
-): string | undefined {
+  canonicalValue: (parsed: JsonValue) => JsonValue | readonly unknown[],
+  screen: ScreenLocalization = createScreenLocalization()
+): ScreenNotice | undefined {
   try {
     const parsed = parseJson(value)
-    return utf8Length(JSON.stringify(canonicalValue(parsed))) > 32_768
-      ? "JSON must not exceed 32768 bytes"
+    return utf8Length(JSON.stringify(canonicalValue(parsed))) > 32768
+      ? screen.message("jSONMustNotExceed32768Bytes")
       : undefined
   } catch {
-    return "valid JSON is required"
+    return screen.message("validJSONIsRequired")
   }
 }
 
@@ -448,7 +532,7 @@ function recoveryItems(
   operation: ConversationOperationReadModel | undefined
 ): readonly ConversationRecoveryItem[] {
   return operation?.state === "recovery_required"
-    ? operation.recovery?.items ?? []
+    ? (operation.recovery?.items ?? [])
     : []
 }
 

@@ -1,3 +1,4 @@
+import { createLineLocalization, type LineLocalization } from "../i18n/line.js"
 import type { Terminal } from "@earendil-works/pi-tui"
 import {
   type ProviderSetupInput
@@ -8,18 +9,21 @@ import { readTuiProviderSetup } from "./input.js"
 export async function collectTuiProviderSetup(options: {
   readonly terminal: Terminal
   readonly signal?: AbortSignal
+  readonly localization?: LineLocalization
 }): Promise<ProviderSetupInput & { readonly credential: string }> {
+  const localization = options.localization ?? createLineLocalization()
   const reader = new TuiTrustedTerminalReader({
     ...options,
-    cancellationMessage: "Provider onboarding was cancelled"
+    cancellationMessage: "Provider onboarding was cancelled",
+    cancellationMessageKey: "onboarding_providerOnboardingWasCancelled"
   })
   reader.start()
   try {
     options.terminal.clearScreen()
-    options.terminal.setTitle("Wanex Provider Setup")
-    options.terminal.write("Wanex Provider Setup\r\n\r\n")
+    options.terminal.setTitle(localization.t("onboarding_wanexProviderSetup", { ns: "terminalLine" }))
+    options.terminal.write(localization.t("onboarding_wanexProviderSetup2", { ns: "terminalLine" }))
     const input = await readTuiProviderSetup(reader)
-    options.terminal.write("Saving Provider configuration...\r\n")
+    options.terminal.write(localization.t("onboarding_savingProviderConfiguration", { ns: "terminalLine" }))
     return input
   } finally {
     await reader.stop()

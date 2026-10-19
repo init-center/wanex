@@ -9,6 +9,7 @@ import { discoveryFileSystem, discoverRoot, withFileSystem } from "./context.js"
 import { contains, json } from "./store.js"
 import type { RootContext, WorkspaceGeneration } from "./model.js"
 import { requiredWorkspaceString, workspaceInput } from "./input.js"
+import { workspaceActivity } from "./activity.js"
 import {
   WORKSPACE_ACCESS_IMPLEMENTATION,
   WORKSPACE_ACCESS_TOOL,
@@ -16,7 +17,7 @@ import {
   parseWorkspaceAccessRequestInput,
   workspaceAccessRequestId
 } from "./access-coordinator.js"
-import type { WorkspaceAccessStore } from "./access.js"
+import type { WorkspaceAccessStore, WorkspaceAccessGrantRecord } from "./access.js"
 
 export const WORKSPACE_READ_IMPLEMENTATION = "wanex.assistant.workspace.read"
 export const WORKSPACE_LIST_FOLDERS_TOOL = "workspace_list_folders"
@@ -32,6 +33,7 @@ export function workspaceTools(options: {
   readonly assertAuthority: () => Promise<void>
   readonly capabilityTools?: readonly ToolDefinition[]
   readonly mutationTools?: readonly ToolDefinition[]
+  readonly isOwnedGrant?: (grant: WorkspaceAccessGrantRecord) => boolean
 }): ToolRegistry {
   const { generation, generationKey, environment, assertAuthority } = options
   const registry = new ToolRegistry()
@@ -46,6 +48,21 @@ export function workspaceTools(options: {
     await assertAuthority()
     if (invocation.signal?.aborted) throw new Error("workspace operation cancelled")
     return result
+  }
+  async function resolveTarget(input: Record<string, JsonValue>, fs: import("@wanex/runtime/execution").ExecutionFileSystem, dynamicRoot?: import("./model.js").RootIdentity) {
+    const path = requiredWorkspaceString(input, "path")
+    const rootId = input.rootId === undefined ? undefined : requiredWorkspaceString(input, "rootId")
+    if (rootId !== undefined && input.grantId !== undefined) throw new Error("workspace path accepts rootId or grantId, not both")
+    const explicit = rootId === undefined ? undefined : generation.roots.find((entry) => entry.root.id === rootId)
+    if (rootId !== undefined && explicit === undefined) throw new Error("workspace root is not authorized")
+    const selected = dynamicRoot ?? explicit?.root
+    const cwd = selected?.path ?? generation.selection.cwd
+    if (!isAbsolute(path) && cwd === undefined) throw new Error("workspace relative path is ambiguous; provide an absolute path or rootId")
+    const canonical = await fs.canonicalize(resolve(cwd ?? path, path))
+    const selectedEntry = selected === undefined ? generation.roots.find(({ root }) => contains(root.path, canonical)) : undefined
+    const entry = selectedEntry?.root ?? selected
+    if (entry === undefined || !contains(entry.path, canonical)) throw new Error("workspace path is not authorized")
+    return { canonical, entry, selectedEntry }
   }
   registry.register({
     risk: "mutating",
@@ -93,7 +110,7 @@ export function workspaceTools(options: {
           grantId: request.grantId,
           rootId: root.id,
           effects: root.effects,
-          scope: request.scope
+          scope: (await options.accessStore.getGrant(request.grantId))!.scope
         })
       }
     }
@@ -111,7 +128,7 @@ export function workspaceTools(options: {
     async invoke(invocation) {
       const grants = await options.accessStore.listGrants({ sessionId: invocation.sessionId, state: "active" })
       const folders = grants
-        .filter((grant) => grant.scope === "session")
+        .filter((grant) => !options.isOwnedGrant?.(grant) && grant.scope === "session" && (grant.expiresAt === undefined || grant.expiresAt > Date.now()))
         .sort((left, right) => left.createdAt - right.createdAt)
         .map((grant) => ({
           grantId: grant.id,
@@ -119,6 +136,22 @@ export function workspaceTools(options: {
           access: grant.effects.some((effect) => effect !== "read") ? "read_write" : "read"
         }))
       return { outcome: "succeeded", toolCallId: invocation.toolCallId, content: jsonToolResultContent({ folders }) }
+    }
+  } satisfies ToolDefinition)
+  registry.register({
+    ...common,
+    name: "workspace_list_directory",
+    description: "List names and kinds in an authorized directory without changing files. Use path '.' for the selected cwd, or pass rootId/grantId. A defaultWorkspace is already prepared by the Host and needs no folder setup confirmation. Returns at most 256 entries with explicit truncation.",
+    inputSchema: { type: "object", properties: { path: { type: "string", minLength: 1, maxLength: 4096 }, rootId: { type: "string", minLength: 1, maxLength: 128 }, grantId: { type: "string", minLength: 1, maxLength: 128 } }, required: ["path"], additionalProperties: false },
+    runtimeBinding: createToolRuntimeBinding({ implementationId: "wanex.assistant.workspace.list-directory", implementationRevision: "1", configuration: { generationKey } }),
+    async invoke(invocation) {
+      const input = workspaceInput(invocation.input)
+      const dynamicRoot = input.grantId === undefined ? undefined : await options.accessCoordinator.requireGrant(invocation, requiredWorkspaceString(input, "grantId"), ["read"])
+      return await run(invocation, async fs => {
+        const { canonical } = await resolveTarget(input, fs, dynamicRoot)
+        const entries = (await fs.list(canonical)).filter(entry => canonical !== generation.taskDirectory?.root.path || entry.name !== ".wanex-task-owner").sort((a, b) => a.name.localeCompare(b.name))
+        return { outcome: "succeeded", toolCallId: invocation.toolCallId, content: jsonToolResultContent({ entries: entries.slice(0, 256).map(({ name, kind }) => ({ name, kind })), truncated: entries.length > 256 }) }
+      }, dynamicRoot === undefined ? [] : [dynamicRoot])
     }
   } satisfies ToolDefinition)
   registry.register({
@@ -137,21 +170,7 @@ export function workspaceTools(options: {
         : await options.accessCoordinator.requireGrant(invocation, grantId, ["read"])
       return await run(invocation, async (fs) => {
         const input = workspaceInput(invocation.input)
-        const path = requiredWorkspaceString(input, "path")
-        const rootId = input.rootId === undefined ? undefined : requiredWorkspaceString(input, "rootId")
-        if (rootId !== undefined && grantId !== undefined) throw new Error("workspace path accepts rootId or grantId, not both")
-        const explicit = rootId === undefined ? undefined : generation.roots.find((entry) => entry.root.id === rootId)
-        if (rootId !== undefined && explicit === undefined) throw new Error("workspace root is not authorized")
-        const selected = dynamicRoot === undefined ? explicit?.root : dynamicRoot
-        const cwd = selected?.path ?? generation.selection.cwd
-        if (!isAbsolute(path) && cwd === undefined) throw new Error("workspace relative path is ambiguous; provide an absolute path or rootId")
-        const target = resolve(cwd ?? path, path)
-        const canonical = await fs.canonicalize(target)
-        const selectedEntry = selected === undefined
-          ? generation.roots.find(({ root }) => contains(root.path, canonical))
-          : undefined
-        const entry = selectedEntry?.root ?? selected
-        if (entry === undefined || !contains(entry.path, canonical)) throw new Error("workspace path is not authorized")
+        const { canonical, selectedEntry, entry } = await resolveTarget(input, fs, dynamicRoot)
         const tool = new WorkspaceReadTextTool({
           scopeId: generationKey.replace(/[^A-Za-z0-9_.:-]/gu, "_"),
           rootDir: entry.path, fileSystem: fs,
@@ -198,7 +217,12 @@ export function workspaceTools(options: {
       })
     }
   } satisfies ToolDefinition)
-  return registry
+  const guarded = new ToolRegistry()
+  for (const descriptor of registry.list()) {
+    const tool = registry.get(descriptor.name)!
+    guarded.register({ ...tool, ...workspaceActivity(tool.name, generation), invoke: (invocation) => options.accessCoordinator.runTool(generation, tool, invocation, () => tool.invoke(invocation)) })
+  }
+  return guarded
 }
 
 function createReviewTool(options: {

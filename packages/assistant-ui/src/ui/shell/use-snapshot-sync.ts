@@ -7,13 +7,13 @@ import {
 import type { Snapshot } from "../../application/model.js";
 import type { Client } from "../../client/contracts.js";
 import { preserveExpandedConversationHistory } from "../../application/conversation/projection.js";
-
-const MAX_BUFFERED_ASSISTANT_CHARS = 65_536;
+import { appendAssistantPart, checkpointAssistantStream, mergeAssistantStreams, shouldDiscardAssistantStream,
+  type AssistantStream } from "../../application/conversation/stream.js";
 const MAX_BUFFERED_CONVERSATIONS = 8;
 
-interface BufferedAssistantText {
+interface BufferedAssistantContent {
   readonly operationId: string;
-  readonly text: string;
+  readonly stream: AssistantStream;
 }
 
 export function useSnapshotSync(
@@ -22,6 +22,7 @@ export function useSnapshotSync(
 ): {
   readonly snapshot: Snapshot | undefined;
   readonly snapshotError: string | undefined;
+  readonly snapshotErrorIsFallback: boolean;
   readonly snapshotRetrying: boolean;
   readonly streamAvailable: boolean;
   readonly beginRequest: () => number;
@@ -37,12 +38,13 @@ export function useSnapshotSync(
     initialSnapshot,
   );
   const [snapshotError, setSnapshotError] = useState<string | undefined>();
+  const [snapshotErrorIsFallback, setSnapshotErrorIsFallback] = useState(false);
   const [snapshotRetrying, setSnapshotRetrying] = useState(false);
   const [snapshotReadAttempt, setSnapshotReadAttempt] = useState(0);
   const [streamAvailable, setStreamAvailable] = useState(true);
   const snapshotRef = useRef(snapshot);
-  const bufferedAssistantText = useRef(
-    new Map<string, BufferedAssistantText>(),
+  const bufferedAssistantContent = useRef(
+    new Map<string, BufferedAssistantContent>(),
   );
   const requestGeneration = useRef(0);
   const latestAdoptedGeneration = useRef(0);
@@ -59,9 +61,13 @@ export function useSnapshotSync(
     if (generation < latestAdoptedGeneration.current) return;
     latestAdoptedGeneration.current = generation;
     setSnapshotError(undefined);
-    const adopted = applyBufferedAssistantText(
-      preserveTransientAssistantText(snapshotRef.current, next),
-      bufferedAssistantText.current,
+    setSnapshotErrorIsFallback(false);
+    if (snapshotRef.current?.eventStreamId !== next.eventStreamId) {
+      bufferedAssistantContent.current.clear();
+    }
+    const adopted = applyBufferedAssistantContent(
+      preserveTransientAssistantContent(snapshotRef.current, next),
+      bufferedAssistantContent.current,
     );
     snapshotRef.current = adopted;
     setSnapshot(adopted);
@@ -70,7 +76,10 @@ export function useSnapshotSync(
     adoptSnapshot(next, beginRequest());
   }, [adoptSnapshot, beginRequest]);
   const reportRefreshFailure = useCallback((message: string, generation: number) => {
-    if (generation >= latestAdoptedGeneration.current) setSnapshotError(message);
+    if (generation >= latestAdoptedGeneration.current) {
+      setSnapshotError(message);
+      setSnapshotErrorIsFallback(false);
+    }
   }, []);
 
   useEffect(() => {
@@ -96,6 +105,7 @@ export function useSnapshotSync(
         } catch (reason) {
           if (mounted) {
             setSnapshotError(errorMessage(reason));
+            setSnapshotErrorIsFallback(!(reason instanceof Error));
             finishRetry();
           }
           return;
@@ -107,28 +117,30 @@ export function useSnapshotSync(
       unsubscribe = client.subscribe?.((event) => {
         if (event.kind === "stream-unavailable") {
           setStreamAvailable(false);
+          bufferedAssistantContent.current.clear();
           return;
         }
         setStreamAvailable(true);
-        if (event.kind === "assistant-text-delta") {
+        if (event.kind === "assistant-part-delta") {
           const current = snapshotRef.current;
-          if (current !== undefined && matchesConversation(current, event)) {
-            const next = withTransientDelta(current, event.text);
-            snapshotRef.current = next;
-            setSnapshot(next);
-            return;
-          }
-          bufferAssistantDelta(bufferedAssistantText.current, event);
+          if (current !== undefined && matchesConversation(current, event) &&
+              (current.conversation.operation?.capabilities.terminal === true ||
+                current.conversation.state === "recovery_required")) return;
+          if (current !== undefined && matchesConversation(current, event) &&
+              current.conversation.operation?.activeAttemptId !== undefined &&
+              current.conversation.operation.activeAttemptId !== event.attemptId) return;
+          bufferAssistantDelta(bufferedAssistantContent.current, event);
           if (current !== undefined) {
-            const next = applyBufferedAssistantText(
+            const next = applyBufferedAssistantContent(
               current,
-              bufferedAssistantText.current,
+              bufferedAssistantContent.current,
             );
             if (next !== current) {
               snapshotRef.current = next;
               setSnapshot(next);
             }
           }
+          if (current !== undefined && matchesConversation(current, event)) return;
           scheduleRefresh();
           return;
         }
@@ -137,10 +149,23 @@ export function useSnapshotSync(
           event.operationId !== undefined &&
           event.sessionId !== undefined
         ) {
-          clearBufferedAssistantText(bufferedAssistantText.current, {
-            operationId: event.operationId,
-            sessionId: event.sessionId,
-          });
+          const pending = bufferedAssistantContent.current.get(event.sessionId);
+          if (pending?.operationId === event.operationId) {
+            if (event.completedInvocationId === undefined) {
+              bufferedAssistantContent.current.delete(event.sessionId);
+              const current = snapshotRef.current;
+              if (current?.conversation.sessionId === event.sessionId && current.conversation.operationId === undefined) {
+                const { transientAssistant: _stream, ...conversation } = current.conversation;
+                const next = { ...current, conversation };
+                snapshotRef.current = next;
+                setSnapshot(next);
+              }
+            } else {
+              const stream = checkpointAssistantStream(pending.stream, event.completedInvocationId,
+                pending.stream.lastSequence, pending.stream.updatedAt);
+              if (stream !== undefined) bufferedAssistantContent.current.set(event.sessionId, { ...pending, stream });
+            }
+          }
         }
         scheduleRefresh();
       });
@@ -166,7 +191,10 @@ export function useSnapshotSync(
           if (!mounted) return;
           adoptSnapshot(next, generation);
         } catch (reason) {
-          if (mounted) setSnapshotError(errorMessage(reason));
+          if (mounted) {
+            setSnapshotError(errorMessage(reason));
+            setSnapshotErrorIsFallback(!(reason instanceof Error));
+          }
           return;
         }
       } while (mounted && refreshPending);
@@ -194,6 +222,7 @@ export function useSnapshotSync(
   return {
     snapshot,
     snapshotError,
+    snapshotErrorIsFallback,
     snapshotRetrying,
     streamAvailable,
     beginRequest,
@@ -205,21 +234,15 @@ export function useSnapshotSync(
 }
 
 function bufferAssistantDelta(
-  buffered: Map<string, BufferedAssistantText>,
-  event: {
-    readonly operationId: string;
-    readonly sessionId: string;
-    readonly text: string;
-  },
+  buffered: Map<string, BufferedAssistantContent>,
+  event: Extract<import("../../client/contracts.js").ClientEvent, { kind: "assistant-part-delta" }>,
 ): void {
   const current = buffered.get(event.sessionId);
-  const text = current?.operationId === event.operationId
-    ? `${current.text}${event.text}`
-    : event.text;
+  const stream = appendAssistantPart(current?.operationId === event.operationId ? current.stream : undefined, event);
   buffered.delete(event.sessionId);
   buffered.set(event.sessionId, {
     operationId: event.operationId,
-    text: text.slice(-MAX_BUFFERED_ASSISTANT_CHARS),
+    stream,
   });
   while (buffered.size > MAX_BUFFERED_CONVERSATIONS) {
     const oldest = buffered.keys().next().value as string | undefined;
@@ -228,22 +251,11 @@ function bufferAssistantDelta(
   }
 }
 
-function clearBufferedAssistantText(
-  buffered: Map<string, BufferedAssistantText>,
-  event: {
-    readonly operationId: string;
-    readonly sessionId: string;
-  },
-): void {
-  if (buffered.get(event.sessionId)?.operationId === event.operationId) {
-    buffered.delete(event.sessionId);
-  }
-}
-
-function applyBufferedAssistantText(
+function applyBufferedAssistantContent(
   snapshot: Snapshot,
-  buffered: ReadonlyMap<string, BufferedAssistantText>,
+  buffered: ReadonlyMap<string, BufferedAssistantContent>,
 ): Snapshot {
+  if (shouldDiscardAssistantStream(snapshot.conversation.state)) return withoutTransientAssistant(snapshot);
   const sessionId = snapshot.conversation.sessionId;
   if (sessionId === undefined) return snapshot;
   const pending = buffered.get(sessionId);
@@ -254,10 +266,14 @@ function applyBufferedAssistantText(
   ) {
     return snapshot;
   }
-  return withTransientAssistantText(snapshot, pending.text);
+  if (
+      (snapshot.conversation.operation?.activeAttemptId !== undefined &&
+        snapshot.conversation.operation.activeAttemptId !== pending.stream.attemptId)) return snapshot;
+  const stream = mergeAssistantStreams(pending.stream, snapshot.conversation.transientAssistant)!;
+  return { ...snapshot, conversation: { ...snapshot.conversation, transientAssistant: stream } };
 }
 
-function preserveTransientAssistantText(
+function preserveTransientAssistantContent(
   current: Snapshot | undefined,
   candidate: Snapshot,
 ): Snapshot {
@@ -269,36 +285,29 @@ function preserveTransientAssistantText(
       candidate.conversation,
     ),
   };
-  const transient = current.conversation.transientAssistantText;
+  if (shouldDiscardAssistantStream(candidateWithHistory.conversation.state)) return withoutTransientAssistant(candidateWithHistory);
+  const transient = current.conversation.transientAssistant;
   if (
     transient === undefined ||
-    candidateWithHistory.conversation.transientAssistantText !== undefined ||
+    candidate.eventStreamId !== current.eventStreamId ||
     candidateWithHistory.conversation.operationId !== current.conversation.operationId ||
     candidateWithHistory.conversation.sessionId !== current.conversation.sessionId ||
-    candidateWithHistory.conversation.operation?.capabilities.terminal !== false
+    (candidateWithHistory.conversation.operation?.activeAttemptId !== undefined &&
+      candidateWithHistory.conversation.operation.activeAttemptId !== transient.attemptId)
   ) {
     return candidateWithHistory;
   }
-  return withTransientDelta(candidateWithHistory, transient);
-}
-
-function withTransientDelta(
-  snapshot: Snapshot,
-  text: string,
-): Snapshot {
-  const transient = `${snapshot.conversation.transientAssistantText ?? ""}${text}`;
-  return withTransientAssistantText(snapshot, transient);
-}
-
-function withTransientAssistantText(
-  snapshot: Snapshot,
-  transient: string,
-): Snapshot {
+  const stream = mergeAssistantStreams(transient, candidateWithHistory.conversation.transientAssistant)!;
   return {
-    ...snapshot,
-    conversation: { ...snapshot.conversation, transientAssistantText: transient },
-    view: { ...snapshot.view, transientAssistantText: transient },
+    ...candidateWithHistory,
+    conversation: { ...candidateWithHistory.conversation, transientAssistant: stream },
   };
+}
+
+function withoutTransientAssistant(snapshot: Snapshot): Snapshot {
+  if (snapshot.conversation.transientAssistant === undefined) return snapshot;
+  const {transientAssistant: _stream, ...conversation} = snapshot.conversation;
+  return {...snapshot,conversation};
 }
 
 function matchesConversation(

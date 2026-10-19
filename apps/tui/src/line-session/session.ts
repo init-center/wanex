@@ -1,4 +1,5 @@
 import { renderTuiFrame } from "../presentation/frame.js"
+import { createLineLocalization, lineLocale, synchronizeLineLocalization } from "../i18n/line.js"
 import {
   createTuiLineSessionState,
   tuiLineSessionResult
@@ -19,8 +20,26 @@ import type {
 } from "../model.js"
 
 export async function runTuiLineSession(
-  options: TuiLineSessionOptions
+  inputOptions: TuiLineSessionOptions
 ): Promise<TuiLineSessionResult> {
+  const preferences = inputOptions.surface.snapshot().settings
+  const localization = inputOptions.localization ?? createLineLocalization(lineLocale(
+    inputOptions.language ?? (preferences.ok ? preferences.value.renderer.preferences.language : undefined),
+    inputOptions.clientLanguages
+  ))
+  const languageSelection = { override: inputOptions.language }
+  const options: TuiLineSessionOptions = {
+    ...inputOptions, localization, languageSelection,
+    surface: {
+      client: inputOptions.surface.client,
+      snapshot: () => inputOptions.surface.snapshot(),
+      async refresh(homeOptions) {
+        const snapshot = await inputOptions.surface.refresh(homeOptions)
+        await synchronizeLineLocalization(options, snapshot)
+        return snapshot
+      }
+    }
+  }
   const state = createTuiLineSessionState(options.surface)
   const iterator = options.input[Symbol.asyncIterator]()
   let notificationTail = Promise.resolve()
@@ -77,7 +96,7 @@ export async function runTuiLineSession(
       .then(notification)
       .catch(async (error) => {
         state.errorCount += 1
-        await writeLine(options, `error: ${safeErrorMessage(error)}`)
+        await writeLine(options, localization.t("lineError", { ns: "terminalLine", message: safeErrorMessage(error, localization) }))
       })
   })
 
@@ -85,10 +104,10 @@ export async function runTuiLineSession(
     await writeLine(
       options,
       renderTuiFrame(
-        options.surface.snapshot()
+        options.surface.snapshot(), localization
       ).text
     )
-    await writeLine(options, "Type help for commands.")
+    await writeLine(options, localization.t("linePrompt", { ns: "terminalLine" }))
 
     for (;;) {
       const next = await iterator.next()
@@ -99,10 +118,10 @@ export async function runTuiLineSession(
         continue
       }
       state.handledLineCount += 1
-      const parsed = parseTuiLineCommand(line)
+      const parsed = parseTuiLineCommand(line, localization)
       if (parsed.kind === "error") {
         state.errorCount += 1
-        await writeLine(options, `error: ${parsed.message}`)
+        await writeLine(options, localization.t("lineError", { ns: "terminalLine", message: parsed.message }))
         continue
       }
       state.commandCount += 1
@@ -119,7 +138,7 @@ export async function runTuiLineSession(
         if (state.quit) break
       } catch (error) {
         state.errorCount += 1
-        await writeLine(options, `error: ${safeErrorMessage(error)}`)
+        await writeLine(options, localization.t("lineError", { ns: "terminalLine", message: safeErrorMessage(error, localization) }))
       }
     }
   } finally {

@@ -170,6 +170,35 @@ describe("Runtime tool contract", () => {
     }])
   })
 
+  it("freezes call presentation once and reuses recorded evidence after display code changes", async () => {
+    const tool = new PresentedRecordingTool()
+    const present = vi.spyOn(tool, "presentCall")
+    const registry = new ToolRegistry(), storage = new MemoryToolExecutionStore()
+    registry.register(tool)
+    const request = executionRequest(storage, "call_display_freeze", tool.name)
+    await expect(registry.execute(request)).resolves.toMatchObject({invoked:true})
+    expect(present).toHaveBeenCalledTimes(1)
+    const before = (await storage.listToolExecutions({}))[0]!.activity
+    tool.callSummary = "New unsafe\nsummary"
+    await expect(registry.execute(request)).resolves.toMatchObject({invoked:false})
+    expect(present).toHaveBeenCalledTimes(1)
+    expect(tool.calls).toBe(1)
+    expect((await storage.listToolExecutions({}))[0]!.activity).toEqual(before)
+  })
+
+  it("does not synthesize presentation for an old admitted call or replay its mutation", async () => {
+    const storage = new MemoryToolExecutionStore(), original = new RecordingTool(), first = new ToolRegistry()
+    first.register(original)
+    const request = executionRequest(storage, "call_no_display", original.name)
+    await expect(first.execute(request)).resolves.toMatchObject({invoked:true})
+    const replacement = new PresentedRecordingTool(), next = new ToolRegistry()
+    replacement.callSummary = "Must not run\npresentation"
+    next.register(replacement)
+    await expect(next.execute(request)).resolves.toMatchObject({invoked:false})
+    expect(replacement.calls).toBe(0)
+    expect((await storage.listToolExecutions({}))[0]!.activity).toBeUndefined()
+  })
+
   it("fails before Tool admission when call evidence is unsafe", async () => {
     const tool = new PresentedRecordingTool()
     tool.callSummary = "x".repeat(513)

@@ -1,14 +1,15 @@
 import { performance } from "node:perf_hooks";
-import { join } from "node:path";
+import { join, parse } from "node:path";
+import { homedir } from "node:os";
 import { readFile, writeFile } from "node:fs/promises";
 import {
   app,
   BrowserWindow,
   dialog,
   ipcMain,
+  Menu,
   protocol,
   type Event as ElectronEvent,
-  type OpenDialogOptions,
 } from "electron";
 import {
   startAssistantWebApp,
@@ -40,6 +41,7 @@ import {
 } from "./proof-failure.js";
 import {
   createWanexDesktopNavigationPolicy,
+  allowsDesktopPermission,
   resolveWanexDesktopWindowChrome,
   type WanexDesktopNavigationPolicy,
   type WanexDesktopWindowChromePolicy,
@@ -78,6 +80,9 @@ import {
   acquireDesktopSingleInstanceLock,
   DesktopSingleInstanceLockUnavailableError,
 } from "./instance-lock.js";
+import { createDesktopNativeLocalization } from "./localization/native.js";
+import { installDesktopLocalizationIpc } from "./localization/ipc.js";
+import { desktopProofClientLanguages, prepareDesktopProofLanguage } from "./proof/localization.js";
 
 const processStartedAt = performance.now();
 const proofReceiptPath = process.env.WANEX_DESKTOP_PROOF_RECEIPT;
@@ -118,6 +123,8 @@ let assistantLocations: DesktopAssistantLocationOwner | undefined;
 let removeServerIpc: (() => void) | undefined;
 let removeAssistantIpc: (() => void) | undefined;
 let removeResourceProtocol: (() => void) | undefined;
+let removeLocalizationIpc: (() => void) | undefined;
+let nativeLocalization: ReturnType<typeof createDesktopNativeLocalization> | undefined;
 let window: BrowserWindow | undefined;
 let windowNavigation: WanexDesktopNavigationPolicy | undefined;
 let exitAllowed = false;
@@ -129,6 +136,8 @@ const lifecycle = createWanexDesktopOwnedLifecycle(async () => {
     window?.destroy();
     window = undefined;
     windowNavigation = undefined;
+    removeLocalizationIpc?.();
+    removeLocalizationIpc = undefined;
     removeResourceProtocol?.();
     removeResourceProtocol = undefined;
     removeAssistantIpc?.();
@@ -231,8 +240,12 @@ async function failProofBeforeStartup(error: Error): Promise<void> {
 
 async function start(): Promise<void> {
   await app.whenReady();
-  const windowChrome = resolveWanexDesktopWindowChrome(process.platform);
   const appReadyAt = performance.now();
+  nativeLocalization = createDesktopNativeLocalization(desktopProofClientLanguages([
+    ...app.getPreferredSystemLanguages(), app.getLocale(),
+  ], proofReceiptPath !== undefined));
+  updateNativeMenu();
+  const windowChrome = resolveWanexDesktopWindowChrome(process.platform);
   const createdWindow = createAssistantWindow(windowChrome);
   window = createdWindow.window;
   windowNavigation = createdWindow.navigation;
@@ -293,11 +306,7 @@ async function start(): Promise<void> {
       proofSelection ??
       (async () =>
         await selectLocalExtensionDirectory(async () => {
-          const options: OpenDialogOptions = {
-            title: "Add local extension",
-            buttonLabel: "Review extension",
-            properties: ["openDirectory", "dontAddToRecent"],
-          };
+          const options = requiredNativeLocalization().directoryDialog("extension");
           const owner = window;
           return owner === undefined || owner.isDestroyed()
             ? await dialog.showOpenDialog(options)
@@ -322,11 +331,28 @@ async function start(): Promise<void> {
     serviceBin: service.path,
     credentialStore,
     pluginComposition,
-    workspace: { hostId: LOCAL_WORKSPACE_HOST_ID, selectDirectory: selectConversationFolder },
+    workspace: { hostId: LOCAL_WORKSPACE_HOST_ID, selectDirectory: selectConversationFolder, fullAccessRoots: [parse(homedir()).root] },
     web: {
       hostname: "127.0.0.1",
       port: 0,
       windowChrome: windowChrome.documentChrome,
+    },
+  });
+  await prepareDesktopProofLanguage(assistant.controller, proofReceiptPath !== undefined);
+  const initialSnapshot = assistant.controller.snapshot();
+  const preferences = initialSnapshot.settings.ok ? initialSnapshot.settings.value.state.preferences
+    : initialSnapshot.status.ok ? initialSnapshot.status.value.state.preferences : undefined;
+  requiredNativeLocalization().restorePreference(preferences?.language);
+  updateNativeMenu();
+  removeLocalizationIpc = installDesktopLocalizationIpc({
+    ipcMain,
+    getWindow: () => window,
+    readState: () => requiredNativeLocalization().state,
+    setDisplayLocale: (locale) => {
+      const localization = requiredNativeLocalization();
+      if (localization.state.locale === locale) return;
+      localization.setDisplayLocale(locale);
+      updateNativeMenu();
     },
   });
   const serverCredentialPolicy = wanexLocalCredentialPolicy({
@@ -483,9 +509,22 @@ function createAssistantWindow(chrome: WanexDesktopWindowChromePolicy): {
     event.preventDefault(),
   );
   created.webContents.session.setPermissionRequestHandler(
-    (_contents, _permission, callback) => callback(false),
+    (contents, permission, callback, details) => callback(allowsDesktopPermission(navigation, {
+      permission,
+      ownedContents: contents === created.webContents,
+      mainFrame: details.isMainFrame,
+      documentUrl: contents.getURL(),
+      requestingUrl: details.requestingUrl,
+    })),
   );
-  created.webContents.session.setPermissionCheckHandler(() => false);
+  created.webContents.session.setPermissionCheckHandler((contents, permission, _origin, details) =>
+    allowsDesktopPermission(navigation, {
+      permission,
+      ownedContents: contents === created.webContents,
+      mainFrame: details.isMainFrame,
+      documentUrl: contents?.getURL() ?? "",
+      requestingUrl: details.requestingUrl,
+    }));
   created.on("closed", () => {
     if (window === created) {
       window = undefined;
@@ -498,11 +537,7 @@ function createAssistantWindow(chrome: WanexDesktopWindowChromePolicy): {
 /** Trusted native picker for folders the user adds to a conversation. */
 async function selectConversationFolder(): Promise<string | undefined> {
   const owner = window;
-  const options: OpenDialogOptions = {
-    title: "Add folder to conversation",
-    buttonLabel: "Add folder",
-    properties: ["openDirectory", "dontAddToRecent"],
-  };
+  const options = requiredNativeLocalization().directoryDialog("folder");
   const result =
     owner === undefined || owner.isDestroyed()
       ? await dialog.showOpenDialog(options)
@@ -510,6 +545,15 @@ async function selectConversationFolder(): Promise<string | undefined> {
   if (result.canceled || result.filePaths.length !== 1) return undefined;
   const selected = result.filePaths[0];
   return selected === undefined || selected.length === 0 ? undefined : selected;
+}
+
+function requiredNativeLocalization(): ReturnType<typeof createDesktopNativeLocalization> {
+  if (nativeLocalization === undefined) throw new Error("Desktop native localization is not ready");
+  return nativeLocalization;
+}
+
+function updateNativeMenu(): void {
+  Menu.setApplicationMenu(Menu.buildFromTemplate(requiredNativeLocalization().menuTemplate(process.platform)));
 }
 
 async function resolveDesktopSystemService() {

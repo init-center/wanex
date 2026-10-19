@@ -13,6 +13,7 @@ export type AgentRuntimeExecutionStage =
   | "provider_resolved"
   | "recovery_checkpoint_read"
   | "provider_request_prepared"
+  | "context_compaction_applied"
   | "provider_invocation_started"
   | "provider_invocation_succeeded"
   | "tool_batch_preflight_started"

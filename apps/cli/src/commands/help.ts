@@ -1,4 +1,15 @@
-export function helpValue(): unknown {
+import { createCliLocalization, type CliLocalization } from "../i18n.js"
+
+export function helpText(localization: CliLocalization = createCliLocalization()): string {
+  return [
+    localization.t("helpTitle", { ns: "cli" }),
+    localization.t("helpUsage", { ns: "cli" }),
+    ...helpValue().usage,
+    localization.t("helpOutput", { ns: "cli" })
+  ].join("\n")
+}
+
+export function helpValue() {
   return {
     command: "help",
     usage: [

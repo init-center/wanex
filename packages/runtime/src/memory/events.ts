@@ -6,6 +6,7 @@ import {
   type SessionId
 } from "@wanex/protocol"
 import type { CoreStore } from "@wanex/storage"
+import { isRecord } from "./validation.js"
 
 export type MemoryCompactionEventType =
   | "context.compaction.planned"
@@ -21,6 +22,7 @@ export interface AppendMemoryCompactionEventOptions {
   readonly type: MemoryCompactionEventType
   readonly job: SchedulerJobRecord
   readonly sessionId: SessionId
+  readonly sourceMessageId?: string
   readonly payload?: JsonValue
   readonly now?: () => number
 }
@@ -28,12 +30,17 @@ export interface AppendMemoryCompactionEventOptions {
 export async function appendMemoryCompactionEvent(
   options: AppendMemoryCompactionEventOptions
 ): Promise<void> {
+  const payload = options.job.payload
+  const turnId = options.job.kind === "session.turn" && isRecord(payload) &&
+    payload.sessionId === options.sessionId && typeof payload.turnId === "string" ? payload.turnId : undefined
   await options.storage.appendEvent(
     createRuntimeEvent({
       id: memoryCompactionEventId(options.job, options.type),
       type: options.type as RuntimeEventType,
       scope: {
-        sessionId: options.sessionId
+        sessionId: options.sessionId,
+        ...(turnId === undefined ? {} : { turnId }),
+        ...(options.sourceMessageId === undefined ? {} : { messageId: options.sourceMessageId })
       },
       payload: {
         jobId: options.job.id,

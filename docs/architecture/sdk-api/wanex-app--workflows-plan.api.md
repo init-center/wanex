@@ -36,6 +36,9 @@ interface ApplicationScopeBinding {
 }
 
 // @public (undocumented)
+type AssistantOutputPhase = "commentary" | "partial_answer" | "final_answer";
+
+// @public (undocumented)
 type CapabilityRouteSource = "configured" | "single_candidate";
 
 // @public (undocumented)
@@ -956,6 +959,8 @@ interface SubmitSessionTurnReceipt {
 
 // @public (undocumented)
 interface TextMessagePart extends MessagePartBase {
+    // (undocumented)
+    readonly outputPhase?: AssistantOutputPhase;
     // (undocumented)
     readonly text: string;
     // (undocumented)

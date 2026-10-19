@@ -39,12 +39,15 @@ export interface WanexAppGoalEvent {
   readonly cause: WanexAppGoalEventCause
 }
 
-export interface WanexAppConversationAssistantTextDeltaEvent {
-  readonly kind: "wanex-app.conversation.assistant-text-delta"
+export interface WanexAppConversationAssistantPartDeltaEvent {
+  readonly outputPhase?: import("@wanex/protocol").AssistantOutputPhase
+  readonly kind: "wanex-app.conversation.assistant-part-delta"
   readonly sequence: number
   readonly at: number
   readonly reference: WanexAppConversationOperationReference
   readonly attemptId: string
+  readonly invocationId: string
+  readonly partType: "text" | "reasoning"
   readonly partId: string
   readonly text: string
   readonly truncated: boolean
@@ -58,8 +61,11 @@ export interface WanexAppConversationOperationInvalidatedEvent {
   readonly cause:
     | "execution_settled"
     | "execution_suspended"
+    | "execution_progress"
+    | "queue_changed"
+  readonly completedInvocationId?: string
 }
 
 export type WanexAppConversationEvent =
-  | WanexAppConversationAssistantTextDeltaEvent
+  | WanexAppConversationAssistantPartDeltaEvent
   | WanexAppConversationOperationInvalidatedEvent

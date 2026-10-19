@@ -21,6 +21,7 @@ export {
 export {
   parseSurfaceConversationSubmitRequest,
   parseSurfaceQueueGuidedFollowUpRequest,
+  parseSurfaceQueueMutation,
   parseSurfaceSteerConversationRequest,
   parseSurfacePrepareConversationAttachmentRequest,
   parseSurfaceReadConversationAttachmentsRequest,
@@ -82,6 +83,7 @@ export {
 } from "./input/workspace-review.js";
 export {
   parseListWorkspaceFolders,
+  parseConfigureWorkspacePermissions,
   parseGrantWorkspaceFolder,
   parseRegrantWorkspaceFolder,
   parseRevokeWorkspaceFolder,

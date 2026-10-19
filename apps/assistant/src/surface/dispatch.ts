@@ -1,4 +1,5 @@
 import type { Shell } from "../model.js"
+import { parseOperationDetailRequest } from "../operation-details.js"
 import {
   expectSurfaceNoInput,
   parseSurfaceCommandExecutionRequest,
@@ -11,6 +12,7 @@ import {
   parseSurfaceConversationRecoveryRequest,
   parseSurfaceConversationSubmitRequest,
   parseSurfaceQueueGuidedFollowUpRequest,
+  parseSurfaceQueueMutation,
   parseSurfaceSteerConversationRequest,
   parseSurfaceSideQueryReference,
   parseSurfaceStartSideQueryRequest,
@@ -65,6 +67,7 @@ import {
   ,parseWorkspaceChangeDecision
   ,parseWorkspaceChangeMutation
   ,parseListWorkspaceFolders
+  ,parseConfigureWorkspacePermissions
   ,parseGrantWorkspaceFolder
   ,parseRegrantWorkspaceFolder
   ,parseRevokeWorkspaceFolder
@@ -216,8 +219,10 @@ export async function runSurfaceCommand(
       )
     case "queueGuidedFollowUp":
       return await app.queueGuidedFollowUp(
-        parseSurfaceQueueGuidedFollowUpRequest(request.input)
+        parseSurfaceQueueGuidedFollowUpRequest(request.input, request.requestId)
       )
+    case "mutateQueuedMessage":
+      return app.mutateQueuedMessage(parseSurfaceQueueMutation(request.input,request.requestId))
     case "steerTrackedConversationOperation": {
       return await app.steerTrackedConversationOperation(
         parseSurfaceSteerConversationRequest(
@@ -333,7 +338,7 @@ export async function runSurfaceCommand(
       )
     case "regenerateTrackedConversationOperation":
       return await app.regenerateTrackedConversationOperation(
-        parseSurfaceConversationRegenerateRequest(request.input)
+        parseSurfaceConversationRegenerateRequest(request.input, request.requestId)
       )
     case "resolveTrackedConversationRecovery":
       return await app.resolveTrackedConversationRecovery(
@@ -400,6 +405,9 @@ export async function runSurfaceCommand(
     case "retryPluginRefresh":
       expectSurfaceNoInput(request.input, "retryPluginRefresh")
       return await app.pluginManagement.retryRefresh()
+    case "readOperationDetail":
+      if (app.operationDetails === undefined) throw new Error("operation details are unavailable")
+      return await app.operationDetails.readDetail(parseOperationDetailRequest(request.input))
     case "readWorkspaceChange":
       if (app.workspaceReview === undefined) throw new Error("workspace review is unavailable")
       return await app.workspaceReview.readChange(parseWorkspaceChangeReference(request.input))
@@ -417,6 +425,8 @@ export async function runSurfaceCommand(
       return await app.workspaceReview.reapplyChange(parseWorkspaceChangeMutation(request.input))
     case "listWorkspaceFolders":
       return await app.workspaceFolders.listWorkspaceFolders(parseListWorkspaceFolders(request.input))
+    case "configureWorkspacePermissions":
+      return await app.workspaceFolders.configureWorkspacePermissions(parseConfigureWorkspacePermissions(request.input))
     case "grantWorkspaceFolder":
       return await app.workspaceFolders.grantWorkspaceFolder(parseGrantWorkspaceFolder(request.input))
     case "regrantWorkspaceFolder":

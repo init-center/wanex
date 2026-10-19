@@ -185,6 +185,8 @@ function changeSetPresentation(
   const pathSummary = `${paths.join(", ")}${omitted === 0 ? "" : `, +${omitted} more`}`
   return {
     summary,
+    action: "edit" as const,
+    targets: changeSet.changes.slice(0, 32).map(change => change.path),
     details: [
       { label: "Files", value: String(changeSet.changes.length) },
       { label: "Paths", value: pathSummary }

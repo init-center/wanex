@@ -6,6 +6,7 @@ import type {
   SessionMessageRecord,
   SessionTurnRecord,
   ToolActivityRecord,
+  RuntimeEvent,
 } from "@wanex/protocol";
 import { normalizeModelCapabilityRequirement } from "@wanex/runtime/provider";
 import { WANEX_APP_CAPABILITY_REQUEST_TOOL_NAME } from "./capability-request-tool.js";
@@ -99,6 +100,7 @@ export function projectWanexAppSessionTranscriptReadModel(
     readonly messages: readonly SessionMessageRecord[];
     readonly turns?: readonly SessionTurnRecord[];
     readonly toolActivities?: readonly ToolActivityRecord[];
+    readonly contextEvents?: readonly RuntimeEvent[];
   },
   page: WanexAppSessionTranscriptReadModel["page"] = {
     limit: records.messages.length,
@@ -107,6 +109,13 @@ export function projectWanexAppSessionTranscriptReadModel(
   },
 ): WanexAppSessionTranscriptReadModel {
   const toolNames = toolNamesByTurnAndCallId(records.messages);
+  const materializedInputs = new Map<string, Set<string>>();
+  for (const message of records.messages) {
+    if (message.inputId === undefined || message.sessionId !== sessionId) continue;
+    const roles = materializedInputs.get(message.inputId) ?? new Set<string>();
+    roles.add(message.role);
+    materializedInputs.set(message.inputId, roles);
+  }
   const turns = new Map(
     (records.turns ?? []).map((turn) => [turn.id, turn] as const),
   );
@@ -127,7 +136,8 @@ export function projectWanexAppSessionTranscriptReadModel(
       ...records.inputs
         .filter(
           (input) =>
-            input.status !== "promoted" && input.status !== "completed",
+            input.status !== "promoted" && input.status !== "completed" &&
+            !materializedInputs.get(input.id)?.has(input.inputType),
         )
         .map(projectSessionInputTranscriptRow),
       ...records.messages.map((message) =>
@@ -138,8 +148,26 @@ export function projectWanexAppSessionTranscriptReadModel(
           toolActivities,
         ),
       ),
-    ].sort(compareTranscriptRows),
+    ].sort(compareTranscriptRows).flatMap(row => [row, ...projectContextEvents(sessionId, row, records.contextEvents ?? [])]),
   };
+}
+
+function projectContextEvents(sessionId: string, row: WanexAppSessionTranscriptRow, events: readonly RuntimeEvent[]): readonly WanexAppSessionTranscriptRow[] {
+  if (row.kind !== "message") return [];
+  const epochs = new Set<string>();
+  return events.flatMap(event => {
+    if (event.type !== "context.compaction.applied" || event.scope.sessionId !== sessionId || event.scope.messageId !== row.recordId || !isRecord(event.payload) || !isRecord(event.payload.detail)) return [];
+    const epochId = event.payload.detail.epochId;
+    const occurredAt = event.payload.detail.activatedAt;
+    if (typeof epochId !== "string" || epochs.has(epochId) || typeof occurredAt !== "number" || !Number.isSafeInteger(occurredAt) || occurredAt < 0 || !Number.isFinite(new Date(occurredAt).getTime())) return [];
+    epochs.add(epochId);
+    return [{
+      id: `context:${epochId}`, kind: "message" as const, recordId: `context:${epochId}`, sessionId,
+      role: "system" as const, status: "completed", createdAt: occurredAt, updatedAt: occurredAt,
+      ...(row.process === undefined || event.scope.turnId !== row.turnId ? {} : {process: row.process}),
+      text: "", parts: [{ partId: `context:${epochId}`, type: "context_compaction" as const, visibility: "default" as const, occurredAt }],
+    }];
+  });
 }
 
 function projectSessionInputTranscriptRow(
@@ -178,12 +206,14 @@ function projectSessionMessageTranscriptRow(
       part.type === "tool_call"
         ? toolActivities.get(toolActivityKey(message.id, part.toolCallId))
         : undefined,
+      message.role === "assistant" ? message.outputPhase : undefined,
     ),
   );
   const regeneratesTurnId =
     message.role === "user" && message.turnId !== undefined
       ? turns.get(message.turnId)?.regeneratesTurnId
       : undefined;
+  const turn = message.turnId === undefined ? undefined : turns.get(message.turnId);
   return {
     id: `message:${message.id}`,
     kind: "message",
@@ -191,7 +221,11 @@ function projectSessionMessageTranscriptRow(
     sessionId: message.sessionId,
     role: message.role,
     status: message.status,
-    createdAt: message.createdAt,
+    ...(turn === undefined ? {} : { process: {
+      key: turn.id, state: turn.state, createdAt: turn.createdAt,
+      ...(turn.finishedAt === undefined ? {} : { finishedAt: turn.finishedAt }),
+    } }),
+    createdAt: message.role === "user" && turn !== undefined && turn.primaryInputId === message.inputId ? turn.createdAt : message.createdAt,
     updatedAt: message.updatedAt,
     text: transcriptText(parts),
     parts,
@@ -208,6 +242,7 @@ function projectSessionMessageTranscriptRow(
 function projectTranscriptPart(
   part: MessagePart,
   toolActivity: ToolActivityRecord | undefined,
+  outputPhase?: SessionMessageRecord["outputPhase"],
 ): WanexAppSessionTranscriptPart {
   const visibility = part.visibility ?? "default";
   if (visibility === "internal" || visibility === "provider_replay_only") {
@@ -227,6 +262,7 @@ function projectTranscriptPart(
         type: "text",
         visibility,
         text: part.text,
+        ...(part.outputPhase !== undefined ? {outputPhase:part.outputPhase} : outputPhase !== undefined ? {outputPhase} : {}),
       };
     case "reasoning":
       return {
@@ -276,8 +312,9 @@ function projectTranscriptParts(
   part: MessagePart,
   toolName: string | undefined,
   toolActivity?: ToolActivityRecord,
+  outputPhase?: SessionMessageRecord["outputPhase"],
 ): readonly WanexAppSessionTranscriptPart[] {
-  const projected = projectTranscriptPart(part, toolActivity);
+  const projected = projectTranscriptPart(part, toolActivity, outputPhase);
   if (part.type !== "tool_result") return [projected];
   const capabilityRequest = projectCapabilityRequestPart(part, toolName);
   return [
@@ -461,6 +498,7 @@ function transcriptPartText(part: WanexAppSessionTranscriptPart): string {
     case "tool_result":
       return part.isError ? "[tool_result:error]" : "[tool_result]";
     case "capability_request":
+    case "context_compaction":
       return "";
     case "hidden":
       return "";

@@ -119,12 +119,13 @@ describe("Assistant Host MCP integration", () => {
     )
     expect(JSON.stringify(binding.binding.toolSnapshot)).toContain('"name":"activate_skill"')
     expect(binding.binding.contextEvidence).toMatchObject({
-      instructions: { sourceCount: 1, state: "available" },
+      instructions: { sourceCount: 2, state: "available" },
       skills: { sourceCount: 1, state: "available" }
     })
     expect(binding.binding.permissionSnapshot).toMatchObject({
       implementationId: "wanex.assistant-host.tool-policy"
     })
+    expect(binding.binding.admissionConditions!.filter(({ key }) => key.startsWith("assistant.context."))).toHaveLength(1)
     binding.context.rollback()
 
     // Enabling file capability must compose with the existing live MCP generation.
@@ -145,7 +146,7 @@ describe("Assistant Host MCP integration", () => {
       expect(JSON.stringify(prepared.binding.toolSnapshot)).toContain('"name":"workspace_read_text"')
       expect(JSON.stringify(prepared.binding.toolSnapshot)).toContain('"name":"workspace_activate_skill"')
       expect(prepared.binding.contextEvidence).toMatchObject({
-        instructions: { sourceCount: 1, state: "available" }, skills: { sourceCount: 1, state: "available" }
+        instructions: { sourceCount: 2, state: "available" }, skills: { sourceCount: 1, state: "available" }
       })
       prepared.context.rollback()
     } finally { await combinedHost.close() }

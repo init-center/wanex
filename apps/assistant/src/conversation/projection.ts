@@ -8,7 +8,7 @@ import type {
   ConversationOperationFoundResult,
   TrustedConversationOperationReference,
 } from "./model.js";
-import { conversationHistoryRowId } from "./history-row.js";
+import { conversationHistoryRowId, projectProcess } from "./history-row.js";
 import { projectConversationTimelineParts } from "./timeline.js";
 
 const terminalStates = new Set([
@@ -36,7 +36,7 @@ export function projectConversationOperation(
     const capabilityRequests = projectCapabilityRequests(row.parts);
     if (parts.length === 0 && capabilityRequests.length === 0) return [];
     return [{
-      key: conversationHistoryRowId(source.reference.sessionId, row.id),
+      key: conversationHistoryRowId(source.reference.sessionId, row),
       kind: row.kind,
       role: row.role,
       status: row.status,
@@ -44,6 +44,7 @@ export function projectConversationOperation(
       capabilityRequests,
       createdAt: row.createdAt,
       updatedAt: row.updatedAt,
+      ...projectProcess(source.reference.sessionId, row.process),
     }];
   });
   return {
@@ -53,8 +54,12 @@ export function projectConversationOperation(
       operationId: conversationOperationId(source.reference),
       sessionId: source.reference.sessionId,
       state: operation.state,
+      ...(operation.restartBlocked === undefined ? {} : { restartBlocked: operation.restartBlocked }),
       createdAt: operation.createdAt,
       updatedAt: operation.updatedAt,
+      ...(operation.activeAttemptId === undefined ? {} : {
+        activeAttemptId: conversationActivityId(source.reference, "attempt", operation.activeAttemptId),
+      }),
       ...(operation.finishedAt === undefined
         ? {}
         : { finishedAt: operation.finishedAt }),
@@ -139,7 +144,7 @@ export function projectConversationOperation(
           }),
       capabilities: {
         cancellable: cancellableStates.has(operation.state),
-        regeneratable: terminal,
+        regeneratable: terminal && operation.restartBlocked !== true,
         steerable:
           operation.state === "running" &&
           operation.activeAttemptId !== undefined &&
@@ -173,6 +178,14 @@ export function conversationOperationId(
   return stableOpaqueId("operation", reference);
 }
 
+export function conversationActivityId(
+  reference: TrustedConversationOperationReference,
+  kind: "attempt" | "invocation",
+  id: string,
+): string {
+  return stableOpaqueId(kind, reference, id);
+}
+
 export function conversationRecoveryId(
   reference: TrustedConversationOperationReference,
   executionId: string,
@@ -197,6 +210,8 @@ export function conversationSteeringId(
 function stableOpaqueId(
   kind:
     | "operation"
+    | "attempt"
+    | "invocation"
     | "row"
     | "approval"
     | "recovery"

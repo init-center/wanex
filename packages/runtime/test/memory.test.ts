@@ -8,6 +8,7 @@ import type {
   ContextTokenEstimator
 } from "../src/context/memory/index.js"
 import { contextTextDigest } from "../src/context/memory/index.js"
+import { appendMemoryCompactionEvent } from "../src/memory/events.js"
 import { WanexSessionCore } from "../src/sessions/index.js"
 import {
   createStorageTestStore,
@@ -93,6 +94,14 @@ describe("@wanex/runtime/memory semantic compaction", () => {
       generationAttempt: 1,
       summary: "## Goal\nDurable semantic summary"
     })
+    const events = await storage.queryEvents({scope:{sessionId:"ses_memory_success"},type:"context.compaction.applied",sourceMessageIds:[plan.sourceHeadMessageId]})
+    expect(events).toHaveLength(1)
+    expect(events[0]).toMatchObject({scope:{sessionId:"ses_memory_success",messageId:plan.sourceHeadMessageId},payload:{detail:{epochId:active!.id,activatedAt:active!.activatedAt}}})
+    for (const [id, sessionId, ownsTurn] of [["inline_scope", "ses_memory_success", true], ["foreign_scope", "other", false]] as const) {
+      await appendMemoryCompactionEvent({storage,job:{...job,id,kind:"session.turn",payload:{sessionId,turnId:"activity-turn"}},sessionId:"ses_memory_success",sourceMessageId:plan.sourceHeadMessageId,type:"context.compaction.planned"})
+      const scoped = (await storage.queryEvents({scope:{sessionId:"ses_memory_success"},type:"context.compaction.planned",sourceMessageIds:[plan.sourceHeadMessageId]})).find(event=>event.id.includes(id))!
+      expect(scoped.scope.turnId).toBe(ownsTurn ? "activity-turn" : undefined)
+    }
     expect(provider.requests).toHaveLength(1)
     expect(provider.requests[0]).toMatchObject({ maxOutputTokens: 100 })
     expect(provider.requests[0]?.tools).toBeUndefined()
@@ -377,6 +386,9 @@ describe("@wanex/runtime/memory semantic compaction", () => {
     await expect(
       storage.listContextEpochs({ sessionId: "ses_memory_incremental" })
     ).resolves.toEqual([expect.objectContaining({ id: active.id, state: "active" })])
+    const events = await storage.queryEvents({scope:{sessionId:"ses_memory_incremental"},type:"context.compaction.applied",sourceMessageIds:[firstEvidence.sourceHeadMessageId,secondEvidence.sourceHeadMessageId]})
+    expect(events).toHaveLength(2)
+    expect(events.map(event=>event.scope.messageId)).toEqual([firstEvidence.sourceHeadMessageId,secondEvidence.sourceHeadMessageId])
   })
 
   it("sweeps only useful sessions and reuses source-evidence idempotency", async () => {

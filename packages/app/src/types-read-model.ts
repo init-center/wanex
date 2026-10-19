@@ -106,6 +106,7 @@ export type WanexAppSessionTranscriptRole =
   | "system";
 
 export interface WanexAppSessionTranscriptRow {
+  readonly process?: { readonly key: string; readonly state: string; readonly createdAt: number; readonly finishedAt?: number };
   readonly id: string;
   readonly kind: WanexAppSessionTranscriptRowKind;
   readonly recordId: string;
@@ -124,6 +125,7 @@ export interface WanexAppSessionTranscriptRow {
 }
 
 export type WanexAppSessionTranscriptPart =
+  | WanexAppSessionTranscriptContextCompactionPart
   | WanexAppSessionTranscriptTextPart
   | WanexAppSessionTranscriptReasoningPart
   | WanexAppSessionTranscriptToolCallPart
@@ -139,6 +141,7 @@ export interface WanexAppSessionTranscriptPartBase {
 }
 
 export interface WanexAppSessionTranscriptTextPart extends WanexAppSessionTranscriptPartBase {
+  readonly outputPhase?: import("@wanex/protocol").AssistantOutputPhase;
   readonly type: "text";
   readonly text: string;
 }
@@ -147,6 +150,11 @@ export interface WanexAppSessionTranscriptReasoningPart extends WanexAppSessionT
   readonly type: "reasoning";
   readonly text?: string;
   readonly hidden: boolean;
+}
+
+export interface WanexAppSessionTranscriptContextCompactionPart extends WanexAppSessionTranscriptPartBase {
+  readonly type: "context_compaction";
+  readonly occurredAt: number;
 }
 
 export interface WanexAppSessionTranscriptToolCallPart extends WanexAppSessionTranscriptPartBase {

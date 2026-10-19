@@ -1,3 +1,5 @@
+import { createLineLocalization, type LineLocalization } from "../i18n/line.js"
+import { isTerminalBuiltinCommand, terminalBuiltinFieldLabel } from "../presentation/builtin-command.js"
 import type {
   AppCommandInputSchema,
   AppCommandInputValueSchema
@@ -19,7 +21,8 @@ export async function collectTuiCommandInput(options: {
   readonly command: CommandCatalogReadModel["commands"][number]
   readonly readLine: () => Promise<string | undefined>
   readonly write: (text: string) => void | Promise<void>
-}): Promise<TuiGuidedInputResult> {
+},
+  localization: LineLocalization = createLineLocalization()): Promise<TuiGuidedInputResult> {
   const schema = options.command.inputSchema
   if (schema === undefined) {
     return { kind: "completed", input: undefined }
@@ -27,7 +30,7 @@ export async function collectTuiCommandInput(options: {
 
   if (schema.additionalProperties !== false) {
     for (;;) {
-      await options.write("Command input JSON object (or cancel):")
+      await options.write(localization.t("guided_commandInputJSONObjectOrCancel", { ns: "terminalLine" }))
       const line = await options.readLine()
       if (line === undefined || line.trim() === "cancel") {
         return { kind: "cancelled", quit: false }
@@ -36,9 +39,9 @@ export async function collectTuiCommandInput(options: {
       try {
         const value = JSON.parse(line.trim()) as unknown
         if (isRecord(value)) return { kind: "completed", input: value }
-        await options.write("Invalid command input: value must be a JSON object")
+        await options.write(localization.t("guided_invalidCommandInputValueMustBeAJSONObject", { ns: "terminalLine" }))
       } catch {
-        await options.write("Invalid command input: value must be valid JSON")
+        await options.write(localization.t("guided_invalidCommandInputValueMustBeValidJSON", { ns: "terminalLine" }))
       }
     }
   }
@@ -53,9 +56,10 @@ export async function collectTuiCommandInput(options: {
       name,
       schema: property,
       required: schema.required?.includes(name) === true,
+      builtin: isTerminalBuiltinCommand(options.command),
       readLine: options.readLine,
       write: options.write
-    })
+    }, localization)
     if (value.kind !== "completed") return value
     if (value.included) {
       Object.defineProperty(input, name, {
@@ -73,17 +77,21 @@ async function collectProperty(options: {
   readonly name: string
   readonly schema: AppCommandInputValueSchema
   readonly required: boolean
+  readonly builtin: boolean
   readonly readLine: () => Promise<string | undefined>
   readonly write: (text: string) => void | Promise<void>
-}): Promise<
+},
+  localization: LineLocalization = createLineLocalization()): Promise<
   | { readonly kind: "completed"; readonly included: boolean; readonly value?: unknown }
   | { readonly kind: "cancelled"; readonly quit: boolean }
 > {
-  const label =
-    options.schema.title ?? tuiCommandInputLabel(options.name)
+  const localizedLabel = options.builtin && localization.resolvedLanguage === "zh-CN" ? terminalBuiltinFieldLabel(options.name, localization) : undefined
+  const label = localizedLabel ?? options.schema.title ?? tuiCommandInputLabel(options.name)
+  const annotationSchema = options.builtin && options.name === "now"
+    ? { ...options.schema, description: localization.t("timestampDescription", { ns: "terminalLine" }) } : options.schema
   if (!options.required) {
     await options.write(
-      `Include ${label}? (y/N)${tuiCommandInputAnnotation(options.schema)}`
+      localization.t("guided_includeYN", { ns: "terminalLine", label: label, schema: tuiCommandInputAnnotation(annotationSchema, localization) })
     )
     const decision = await options.readLine()
     if (decision === undefined) return { kind: "cancelled", quit: false }
@@ -95,18 +103,18 @@ async function collectProperty(options: {
 
   for (;;) {
     await options.write(
-      `${label}${tuiCommandInputAnnotation(options.schema)}:`
+      `${label}${tuiCommandInputAnnotation(annotationSchema, localization)}:`
     )
     const line = await options.readLine()
     if (line === undefined) return { kind: "cancelled", quit: false }
     const trimmed = line.trim()
     if (isQuit(trimmed)) return { kind: "cancelled", quit: true }
     if (trimmed === "cancel") return { kind: "cancelled", quit: false }
-    const parsed = parseTuiCommandInputValue(options.schema, line)
+    const parsed = parseTuiCommandInputValue(options.schema, line, localization)
     if (parsed.ok) {
       return { kind: "completed", included: true, value: parsed.value }
     }
-    await options.write(`Invalid ${label}: ${parsed.message}`)
+    await options.write(localization.t("guided_invalid", { ns: "terminalLine", label: label, message: parsed.message }))
   }
 }
 

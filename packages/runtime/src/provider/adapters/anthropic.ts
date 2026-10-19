@@ -242,7 +242,7 @@ export class AnthropicAdapter implements ProviderAdapter {
           const initial = optionalString(content.thinking, "Anthropic initial thinking")
           if (initial !== undefined && initial.length > 0) {
             block.thinking += initial
-            yield { type: "reasoning_delta", partId: block.partId, delta: initial, visibility: "provider_replay_only" }
+            yield { type: "reasoning_delta", partId: block.partId, delta: initial, visibility: "assistant" }
           }
           continue
         }
@@ -271,7 +271,7 @@ export class AnthropicAdapter implements ProviderAdapter {
         } else if (deltaType === "thinking_delta" && block.type === "thinking") {
           const thinking = expectString(delta.thinking, "Anthropic thinking delta")
           block.thinking += thinking
-          if (thinking.length > 0) yield { type: "reasoning_delta", partId: block.partId, delta: thinking, visibility: "provider_replay_only" }
+          if (thinking.length > 0) yield { type: "reasoning_delta", partId: block.partId, delta: thinking, visibility: "assistant" }
         } else if (deltaType === "signature_delta" && block.type === "thinking") {
           block.signature += expectString(delta.signature, "Anthropic signature delta")
         } else if (deltaType === "input_json_delta" && block.type === "tool_use") {

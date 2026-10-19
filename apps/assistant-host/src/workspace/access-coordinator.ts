@@ -1,5 +1,6 @@
 import { realpath, stat } from "node:fs/promises"
 import { isAbsolute } from "node:path"
+import type { WorkspaceApprovalScopeRequest } from "@wanex/assistant"
 import type {
   JsonValue,
   ResolveToolExecutionApprovalReceipt,
@@ -12,11 +13,14 @@ import {
   type ToolPermissionDecision,
   type ToolPermissionPolicy,
   type ToolPermissionRequest,
-  type ToolInvocation
+  type ToolInvocation,
+  type ToolDefinition
 } from "@wanex/runtime/tools"
 import type { RuntimeHostToolApprovalContinuation } from "@wanex/runtime/host"
 import type { RootIdentity, WorkspaceFileEffect } from "./model.js"
-import { digest, json, opaque } from "./store.js"
+import { contains, digest, json, opaque } from "./store.js"
+import type { WorkspacePermissions } from "./permissions.js"
+import type { WorkspaceGeneration } from "./model.js"
 import {
   type WorkspaceAccessGrantRecord,
   type WorkspaceAccessStore
@@ -36,6 +40,7 @@ export interface WorkspaceAccessCoordinatorOptions {
   readonly storage: CoreStore
   readonly accessStore: WorkspaceAccessStore
   readonly basePolicy: ToolPermissionPolicy
+  readonly permissions?: WorkspacePermissions
 }
 
 export interface WorkspaceAccessRequestInput {
@@ -52,17 +57,19 @@ export class WorkspaceAccessCoordinator {
   readonly #basePolicy: ToolPermissionPolicy
   readonly #policy: ToolPermissionPolicy
   readonly #continuation: RuntimeHostToolApprovalContinuation
+  readonly #permissions: WorkspacePermissions | undefined
 
   constructor(options: WorkspaceAccessCoordinatorOptions) {
     this.#hostId = opaque(options.hostId)
     this.#storage = options.storage
     this.#accessStore = options.accessStore
     this.#basePolicy = options.basePolicy
+    this.#permissions = options.permissions
     this.#policy = {
       snapshot: () => createToolRuntimeBinding({
         implementationId: "wanex.assistant.workspace.access-policy",
-        implementationRevision: "1",
-        configuration: { base: json(options.basePolicy.snapshot()) }
+        implementationRevision: "2",
+        configuration: { base: json(options.basePolicy.snapshot()), ...(options.permissions === undefined ? {} : { ceilingDigest: options.permissions.ceilingDigest }) }
       }),
       authorize: async (request) => await this.authorize(request)
     }
@@ -86,10 +93,24 @@ export class WorkspaceAccessCoordinator {
   async authorize(
     request: ToolPermissionRequest
   ): Promise<ToolPermissionDecision> {
+    // A Host may deliberately omit Workspace from scheduled or inherited work.
+    // Its explicitly composed non-file tools retain their original policy.
+    if (this.#permissions !== undefined && !request.descriptor.name.startsWith("workspace_") && !await this.hasWorkspaceBinding(request)) return await this.#basePolicy.authorize(request)
+    if (request.descriptor.name !== WORKSPACE_ACCESS_TOOL || this.#permissions === undefined) return await this.authorizeWithin(request)
+    const admitted = await this.admitted(request)
+    return await this.#permissions.run(request.sessionId, () => this.authorizeWithin(request), admitted.map(item => item.sessionId))
+  }
+
+  private async authorizeWithin(request: ToolPermissionRequest): Promise<ToolPermissionDecision> {
+    const effective = await this.effective(request)
+    if (effective?.preset === "read_only" && request.descriptor.risk === "mutating" && request.descriptor.name !== WORKSPACE_ACCESS_TOOL) {
+      return { status: "deny", reason: "workspace_read_only" }
+    }
     if (request.descriptor.name !== WORKSPACE_ACCESS_TOOL) {
       return await this.#basePolicy.authorize(request)
     }
     const input = parseWorkspaceAccessRequestInput(request.call.input)
+    if (effective?.preset === "read_only" && input.effects.some((effect) => effect !== "read")) return { status: "deny", reason: "workspace_read_only" }
     const root = await inspectWorkspaceRoot(input.path, input.effects)
     const requestId = workspaceAccessRequestId({
       hostId: this.#hostId,
@@ -118,6 +139,13 @@ export class WorkspaceAccessCoordinator {
           : DEFAULT_SESSION_EXPIRY_MS),
       now
     })
+    const reusable = await this.reusableGrant(request, root, input.effects, input.scope)
+    const revoked = (await this.#accessStore.listGrants({ sessionId: request.sessionId, state: "revoked" })).some((grant) => grant.root.path === root.path)
+    const automatic = effective?.preset === "full_access" && !revoked && await this.withinFullAccessCeiling(root)
+    if (reusable !== undefined || automatic) {
+      await this.#accessStore.decideRequest({ requestId, expectedRevision: accessRequest.revision, actorId: request.principalId, decision: "approve", ...(reusable === undefined ? {} : { reuseGrantId: reusable.id }), reason: reusable === undefined ? "user selected full access inside the Host ceiling" : "existing exact directory authority", idempotencyKey: `reuse:${requestId}`, now })
+      return { status: "allow", reason: reusable === undefined ? "workspace_full_access_ceiling" : "workspace_existing_grant" }
+    }
     return {
       status: "approval_required",
       reason: "workspace_access_requires_user_approval",
@@ -126,11 +154,103 @@ export class WorkspaceAccessCoordinator {
         details: [
           { label: "Directory", value: root.id },
           { label: "Effects", value: input.effects.join(", ") },
-          { label: "Reason", value: accessRequest.reason }
+          { label: "Reason", value: accessRequest.reason },
+          { label: "Scope", value: accessRequest.scope }
         ]
       },
       authorizationRef: authorizationRef(accessRequest.id)
     }
+  }
+
+  async runTool<T>(generation: WorkspaceGeneration, tool: ToolDefinition, invocation: ToolInvocation, action: () => Promise<T>): Promise<T> {
+    const admitted = this.#permissions === undefined ? undefined : await this.admitted(invocation)
+    const execute = async () => {
+      if (invocation.signal?.aborted) throw new Error("workspace operation cancelled")
+      if (this.#permissions !== undefined && generation.permissions === undefined) throw new Error("workspace generation predates permission binding; start a new operation")
+      const effective = this.#permissions === undefined ? undefined : await this.#permissions.effectiveMany(invocation.sessionId, admitted!)
+      if (effective?.preset === "read_only" && tool.risk === "mutating" && tool.name !== WORKSPACE_ACCESS_TOOL) throw new Error("workspace is read only")
+      if (invocation.signal?.aborted) throw new Error("workspace operation cancelled")
+      return await action()
+    }
+    return this.#permissions === undefined ? await execute() : await this.#permissions.run(invocation.sessionId, execute, admitted?.map(item => item.sessionId))
+  }
+
+  async assertMutation(invocation: Pick<ToolInvocation, "sessionId" | "turnId">): Promise<void> {
+    if ((await this.effective(invocation))?.preset === "read_only") throw new Error("workspace is read only")
+  }
+
+  async runApproval<T>(request: WorkspaceApprovalScopeRequest, action: () => Promise<T>): Promise<T> {
+    const sourceExecution = await this.#storage.getToolExecution(request.executionId)
+    if (sourceExecution === null || sourceExecution.sessionId !== request.sessionId) throw new Error("workspace approval is not part of this conversation")
+    const admitted = this.#permissions === undefined || !await this.hasWorkspaceBinding(sourceExecution) ? undefined : await this.admitted(sourceExecution)
+    if (request.scope !== undefined && this.#permissions !== undefined && admitted === undefined) throw new Error("scoped workspace approval requires a bound generation")
+    const execute = async () => {
+      const execution = await this.#storage.getToolExecution(request.executionId)
+      if (execution === null || execution.sessionId !== request.sessionId || execution.state !== "approval_required" || execution.approvalRevision !== request.expectedApprovalRevision) throw new Error("workspace approval is no longer current")
+      const requestId = authorizationRequestId(execution)
+      if (request.scope !== undefined) {
+        if (requestId === undefined || request.decision !== "approve_once") throw new Error("approval scope only applies to directory access")
+        await this.#accessStore.setApprovalScope({ requestId, scope: request.scope })
+      }
+      if (requestId !== undefined && request.decision === "approve_once") {
+        const access = await this.#accessStore.getRequest(requestId)
+        if (access === null) throw new Error("workspace access request is missing")
+        if (access.expiresAt !== undefined && access.expiresAt <= Date.now()) throw new Error("workspace access request expired")
+        const effective = await this.effective(execution)
+        if (effective?.preset === "read_only" && access.root.effects.some((effect) => effect !== "read")) throw new Error("workspace is read only")
+      }
+      return await action()
+    }
+    return this.#permissions === undefined ? await execute() : await this.#permissions.run(request.sessionId, execute, admitted?.map(item => item.sessionId))
+  }
+
+  async runMutation<T>(invocation: Pick<ToolInvocation, "sessionId" | "turnId">, action: () => Promise<T>): Promise<T> {
+    const admitted = this.#permissions === undefined ? undefined : await this.admitted(invocation)
+    const execute = async () => { await this.assertMutation(invocation); return await action() }
+    return this.#permissions === undefined ? await execute() : await this.#permissions.run(invocation.sessionId, execute, admitted?.map(item => item.sessionId))
+  }
+
+  private async admitted(invocation: Pick<ToolInvocation, "sessionId" | "turnId">) {
+    const turn = await this.#storage.getSessionTurn(invocation.turnId)
+    const keys = turn?.executionBinding.admissionConditions?.filter(({ key }) => key.startsWith(`assistant.workspace.${this.#hostId}.generation.`)) ?? []
+    if (keys.length !== 1) throw new Error("workspace permissions require a bound generation")
+    const entry = await this.#storage.getConfigEntry(keys[0]!.key)
+    if (entry === null || !entry.key.endsWith(digest(entry.value))) throw new Error("workspace permission generation is missing or corrupt")
+    const generation = entry.value as unknown as WorkspaceGeneration
+    if (generation.permissions === undefined) throw new Error("workspace generation predates permission binding; start a new operation")
+    opaque(generation.permissions.sessionId)
+    const snapshots = await this.#permissions!.boundSnapshots(turn!.executionBinding.admissionConditions, generation.permissions)
+    if (!snapshots.some(item => item.sessionId === invocation.sessionId)) throw new Error("workspace permission binding does not include this Session")
+    return snapshots
+  }
+
+  private async hasWorkspaceBinding(invocation: Pick<ToolInvocation, "sessionId" | "turnId">): Promise<boolean> {
+    const turn = await this.#storage.getSessionTurn(invocation.turnId)
+    if (turn === null) throw new Error("tool permission Turn is missing")
+    return turn.executionBinding.admissionConditions?.some(item => item.key.startsWith(`assistant.workspace.${this.#hostId}.generation.`)) === true
+  }
+
+  private async effective(invocation: Pick<ToolInvocation, "sessionId" | "turnId">) {
+    if (this.#permissions === undefined) return undefined
+    return await this.#permissions.effectiveMany(invocation.sessionId, await this.admitted(invocation))
+  }
+
+  private async withinFullAccessCeiling(root: RootIdentity): Promise<boolean> {
+    for (const configured of this.#permissions?.fullAccessRoots ?? []) {
+      const ceiling = await inspectWorkspaceRoot(configured.path, ["read"])
+      if (ceiling.path !== configured.path || ceiling.device !== configured.device || ceiling.inode !== configured.inode) throw new Error("full-access ceiling identity changed")
+      if (contains(ceiling.path, root.path)) return true
+    }
+    return false
+  }
+
+  private async reusableGrant(invocation: Pick<ToolInvocation, "principalId" | "sessionId" | "turnId">, root: RootIdentity, effects: readonly WorkspaceFileEffect[], scope: "turn" | "session"): Promise<WorkspaceAccessGrantRecord | undefined> {
+    for (const grant of await this.#accessStore.listGrants({ sessionId: invocation.sessionId, state: "active" })) {
+      if (grant.root.path !== root.path || grant.root.device !== root.device || grant.root.inode !== root.inode) continue
+      if (scope === "session" && grant.scope !== "session") continue
+      try { await this.requireGrant(invocation, grant.id, effects); return grant } catch { /* Another subject, expired or narrower authority is not reusable. */ }
+    }
+    return undefined
   }
 
   async afterDecision(request: {
@@ -146,7 +266,7 @@ export class WorkspaceAccessCoordinator {
     }
     const decision =
       request.receipt.approvalDecision.decision === "approve_once"
-        ? "approve"
+        ? accessRequest.expiresAt !== undefined && accessRequest.expiresAt <= request.execution.updatedAt ? "cancel" : "approve"
         : "deny"
     await this.#accessStore.decideRequest({
       requestId,
@@ -179,7 +299,7 @@ export class WorkspaceAccessCoordinator {
         requestId,
         expectedRevision: accessRequest.revision,
         actorId: execution.principalId,
-        decision: execution.state === "approved" ? "approve" : "deny",
+        decision: execution.state === "approved" ? accessRequest.expiresAt !== undefined && accessRequest.expiresAt <= execution.updatedAt ? "cancel" : "approve" : "deny",
         reason: "reconciled from the persisted Tool approval decision",
         idempotencyKey: `reconcile:${execution.id}:${execution.approvalRevision}`,
         now: execution.updatedAt
@@ -195,6 +315,8 @@ export class WorkspaceAccessCoordinator {
     grantId: string,
     effects: readonly WorkspaceFileEffect[]
   ): Promise<RootIdentity> {
+    const effective = await this.effective(invocation)
+    if (effective?.preset === "read_only" && effects.some((effect) => effect !== "read")) throw new Error("workspace is read only")
     const grant = await this.#accessStore.getGrant(opaque(grantId))
     if (grant === null) throw new Error("workspace access grant is missing")
     validateGrantSubject(grant, invocation)

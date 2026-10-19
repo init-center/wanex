@@ -1,3 +1,4 @@
+import { useAppTranslation } from "../../i18n/provider.js";
 import {
   ArrowDown,
   ArrowUp,
@@ -28,6 +29,7 @@ import { useConversationScrollOwnership } from "../conversation/scroll.js";
 import { ResourceCard } from "../resources/card.js";
 import type { DispatchAction } from "../shared/action.js";
 import { classes } from "../classes.js";
+import type { ControlsTranslator } from "../../i18n/controls.js";
 
 export function TeamTimeline({
   snapshot,
@@ -38,6 +40,7 @@ export function TeamTimeline({
   readonly dispatch: DispatchAction;
   readonly client: Client;
 }): ReactNode {
+  const { t } = useAppTranslation("controls");
   const team = snapshot.team;
   const page = team.page;
   const canonicalRevision = page === undefined
@@ -60,7 +63,7 @@ export function TeamTimeline({
     canonicalRevision,
   });
   const [historyLoadState, setHistoryLoadState] = useState<"idle" | "loading" | "failed">("idle");
-  const [historyLoadError, setHistoryLoadError] = useState<string>();
+  const [historyLoadError, setHistoryLoadError] = useState<"groupHistoryFailed">();
   const participants = useMemo(
     () => new Map(page?.participants.map((participant) => [participant.participantId, participant])),
     [page?.participants],
@@ -88,7 +91,7 @@ export function TeamTimeline({
     }
     cancelHistoryPrepend();
     setHistoryLoadState("failed");
-    setHistoryLoadError("Earlier group messages could not be loaded");
+    setHistoryLoadError("groupHistoryFailed");
   }
 
   return (
@@ -97,7 +100,7 @@ export function TeamTimeline({
         ref={viewportRef}
         className={classes("timeline team-timeline")}
         role="log"
-        aria-label="Group messages"
+        aria-label={t("groupMessages")}
         aria-live="polite"
         aria-relevant="additions text"
         data-ui-team-timeline
@@ -115,20 +118,20 @@ export function TeamTimeline({
                 {historyLoadState === "loading"
                   ? <LoaderCircle size={14} className={classes("is-running")} />
                   : <ArrowUp size={14} />}
-                {historyLoadState === "loading" ? "Loading earlier messages" : "Load earlier messages"}
+                {t(historyLoadState === "loading" ? "loadingEarlier" : "loadEarlier")}
               </button>
-              {historyLoadError === undefined ? null : <span role="alert">{historyLoadError}</span>}
+              {historyLoadError === undefined ? null : <span role="alert">{t(historyLoadError)}</span>}
             </div>
           )}
           {team.state !== "ready" || page === undefined ? (
-            <TeamUnavailable state={team.state} message={team.message} />
+            <TeamUnavailable state={team.state} message={team.message} messageCode={team.messageCode} />
           ) : page.messages.length === 0 ? (
             <div className={classes("team-empty")}>
               <span aria-hidden="true"><MessageSquare size={20} /></span>
-              <h2>Start the group conversation</h2>
+              <h2>{t("startGroup")}</h2>
               <p>{page.conversation.mode === "coordinated"
-                ? "The coordinator returns one answer and may delegate internally."
-                : "Messages are shared with every active agent in this group."}</p>
+                ? t("coordinatedExplanation")
+                : t("discussionExplanation")}</p>
             </div>
           ) : (
             page.messages.map((message) => (
@@ -148,7 +151,7 @@ export function TeamTimeline({
       </div>
       {showJumpToLatest ? (
         <button type="button" className={classes("jump-latest")} onClick={jumpToLatest}>
-          <ArrowDown size={14} aria-hidden="true" /> Jump to latest
+          <ArrowDown size={14} aria-hidden="true" /> {t("jumpToLatest")}
         </button>
       ) : null}
     </div>
@@ -172,6 +175,7 @@ function TeamMessage({
   readonly deliveries: readonly TeamDeliveryReadModel[];
   readonly client: Client;
 }): ReactNode {
+  const { t } = useAppTranslation("controls");
   const authorKind = participant?.kind ?? "system";
   const round = rounds.find((candidate) => candidate.sourceMessageId === message.messageId);
   const roundDeliveries = round === undefined
@@ -187,8 +191,8 @@ function TeamMessage({
         <span className={classes("team-message-avatar")} aria-hidden="true">
           {authorKind === "agent" ? <Bot size={14} /> : authorKind === "user" ? <UserRound size={14} /> : <CircleAlert size={14} />}
         </span>
-        <strong>{participant?.displayName ?? participantLabel(authorKind)}</strong>
-        <span>{messageStatusLabel(message.status)}</span>
+        <strong>{participant?.displayName ?? t(`participantKind.${authorKind}`)}</strong>
+        <span>{t(`messageStatus.${message.status}`)}</span>
       </header>
       <div className={classes("message-body team-message-body")}>
         {message.content.map((part) => part.type === "text"
@@ -218,18 +222,19 @@ function RoundProgress({
   readonly deliveries: readonly TeamDeliveryReadModel[];
   readonly participants: ReadonlyMap<string, TeamParticipantReadModel>;
 }): ReactNode {
+  const { t } = useAppTranslation("controls");
   return (
     <div className={classes(`team-round is-${round.status}`)} data-ui-team-round-status={round.status}>
       <div className={classes("team-round-summary")}>
         <RoundStatusIcon status={round.status} />
-        <span>{roundStatusLabel(round, mode)}</span>
+        <span>{roundStatusLabel(round, mode, t)}</span>
       </div>
-      <ul className={classes("team-deliveries")} aria-label="Agent responses">
+      <ul className={classes("team-deliveries")} aria-label={t("agentResponses")}>
         {deliveries.map((delivery) => (
           <li key={delivery.deliveryId} data-ui-team-delivery-status={delivery.status}>
             <DeliveryStatusIcon status={delivery.status} />
-            <span>{participants.get(delivery.participantId)?.displayName ?? "Agent"}</span>
-            <small>{deliveryStatusLabel(delivery.status)}</small>
+            <span>{participants.get(delivery.participantId)?.displayName ?? t("participantKind.agent")}</span>
+            <small>{t(`deliveryStatus.${delivery.status}`)}</small>
           </li>
         ))}
       </ul>
@@ -237,15 +242,17 @@ function RoundProgress({
   );
 }
 
-function TeamUnavailable({ state, message }: {
+function TeamUnavailable({ state, message, messageCode }: {
   readonly state: Snapshot["team"]["state"];
   readonly message: string | undefined;
+  readonly messageCode: "missing" | "responseMismatch" | undefined;
 }): ReactNode {
+  const { t } = useAppTranslation("controls");
   return (
     <div className={classes("team-empty")}>
       <span aria-hidden="true"><CircleAlert size={20} /></span>
-      <h2>{state === "no-selection" ? "Choose a group" : "Group unavailable"}</h2>
-      <p>{message ?? (state === "no-selection" ? "Select or create a group from the sidebar." : "This group could not be loaded.")}</p>
+      <h2>{t(state === "no-selection" ? "chooseGroup" : "groupUnavailable")}</h2>
+      <p>{messageCode === undefined ? message ?? t(state === "no-selection" ? "selectOrCreateGroup" : "groupLoadFailed") : t(`teamMessages.${messageCode}`)}</p>
     </div>
   );
 }
@@ -270,36 +277,21 @@ function DeliveryStatusIcon({ status }: { readonly status: TeamDeliveryReadModel
 function roundStatusLabel(
   round: TeamRoundReadModel,
   mode: TeamConversationSummary["mode"],
+  t: ControlsTranslator,
 ): string {
   if (mode === "coordinated") {
-    if (round.status === "running") return "Coordinator is responding";
+    if (round.status === "running") return t("coordinatorResponding");
     if (round.status === "completed") {
-      return round.replied > 0 ? "Coordinator replied" : "Coordinator passed";
+      return t(round.replied > 0 ? "coordinatorReplied" : "coordinatorPassed");
     }
-    if (round.status === "partial") return "Coordinator did not finish";
-    if (round.status === "failed") return "Coordinator response failed";
-    return "Coordinator response cancelled";
+    if (round.status === "partial") return t("coordinatorUnfinished");
+    if (round.status === "failed") return t("coordinatorFailed");
+    return t("coordinatorCancelled");
   }
-  if (round.status === "running") return `${round.replied + round.passed} of ${round.expected} agents finished`;
-  if (round.status === "completed") return `${round.replied} replied${round.passed === 0 ? "" : `, ${round.passed} passed`}`;
-  if (round.status === "partial") return `${round.replied} replied, ${round.failed + round.cancelled} did not finish`;
-  return round.status === "failed" ? "Round failed" : "Round cancelled";
-}
-
-function messageStatusLabel(status: TeamMessageReadModel["status"]): string {
-  if (status === "sent") return "Sent";
-  if (status === "queued") return "Queued";
-  if (status === "failed") return "Failed";
-  return "Superseded";
-}
-
-function deliveryStatusLabel(status: TeamDeliveryReadModel["status"]): string {
-  return status === "responding" ? "Responding" : status.charAt(0).toUpperCase() + status.slice(1);
-}
-
-function participantLabel(kind: TeamParticipantReadModel["kind"]): string {
-  if (kind === "agent") return "Agent";
-  if (kind === "user") return "You";
-  if (kind === "tool") return "Tool";
-  return "System";
+  if (round.status === "running") return t("agentsFinished", { finished: round.replied + round.passed, expected: round.expected });
+  if (round.status === "completed") return round.passed === 0
+    ? t("agentsReplied", { replied: round.replied })
+    : t("agentsRepliedPassed", { replied: round.replied, passed: round.passed });
+  if (round.status === "partial") return t("agentsUnfinished", { replied: round.replied, unfinished: round.failed + round.cancelled });
+  return t(round.status === "failed" ? "roundFailed" : "roundCancelled");
 }

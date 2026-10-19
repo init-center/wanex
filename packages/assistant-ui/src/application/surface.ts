@@ -262,7 +262,7 @@ async function readEventSnapshot(request: {
           request.snapshot.conversation,
           events.events
         )
-      : discardTransientAssistantText(request.snapshot.conversation)
+      : discardTransientAssistantContent(request.snapshot.conversation)
   const operationConversation = conversationResult.ok
     ? projectConversationFromResult(
         conversationResult.value,
@@ -520,7 +520,7 @@ async function readSnapshot(request: {
         )
       : request.conversation === undefined
         ? undefined
-        : discardTransientAssistantText(request.conversation)
+        : discardTransientAssistantContent(request.conversation)
   const operationConversation =
     normalizeConversationForSelectedSession(
       conversationResult.ok
@@ -682,7 +682,9 @@ async function dispatchAction(request: {
     const workspaceChangeOutput = isWorkspaceChangeAction(request.action)
       ? projectWorkspaceChangeActionOutput(request.action, transition.actionResult)
       : undefined
-    const output = pluginOutput ?? scheduleOutput ?? workspaceChangeOutput
+    const detailOutput = request.action.type === "read-operation-detail" && transition.actionResult.ok && isOperationDetailReadModel(transition.actionResult.value)
+      ? { kind: "web.operation-detail" as const, result: transition.actionResult.value } : undefined
+    const output = pluginOutput ?? scheduleOutput ?? workspaceChangeOutput ?? detailOutput
     let snapshot: Snapshot
     let snapshotRefresh: ActionResult["snapshotRefresh"]
     try {
@@ -849,9 +851,10 @@ function nextEventPosition(request: {
   }
 }
 
-function discardTransientAssistantText(
+function discardTransientAssistantContent(
   conversation: Snapshot["conversation"]
 ): Snapshot["conversation"] {
-  const { transientAssistantText: _discarded, ...canonical } = conversation
+  const { transientAssistant: _discarded, ...canonical } = conversation
   return canonical
 }
+import { isOperationDetailReadModel } from "@wanex/assistant/surface"

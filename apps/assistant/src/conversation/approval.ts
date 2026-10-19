@@ -23,6 +23,7 @@ export async function resolveTrackedConversationApproval(request: {
   readonly backend: BackendShell;
   readonly state: StateCoordinator;
   readonly input: ResolveTrackedConversationApprovalRequest;
+  readonly runApproval?: import("../workspace-folders.js").WorkspaceFolderPort["runApproval"];
 }): Promise<ResolveTrackedConversationApprovalResult> {
   const sessionId = resolveSessionId(
     request.state.state,
@@ -98,8 +99,7 @@ export async function resolveTrackedConversationApproval(request: {
       projected.operation,
     );
   }
-  const receipt =
-    await request.backend.commands.resolveConversationOperationApproval({
+  const execute = () => request.backend.commands.resolveConversationOperationApproval({
       ...reference,
       executionId: trustedApproval.executionId,
       expectedApprovalRevision: request.input.expectedApprovalRevision,
@@ -113,6 +113,11 @@ export async function resolveTrackedConversationApproval(request: {
           reason,
         ),
     });
+  if (request.input.workspaceScope !== undefined && request.runApproval === undefined) throw new Error("scoped workspace approval is unavailable");
+  const receipt = request.runApproval === undefined ? await execute() : await request.runApproval({
+    sessionId, executionId: trustedApproval.executionId, expectedApprovalRevision: request.input.expectedApprovalRevision,
+    decision: request.input.decision, ...(request.input.workspaceScope === undefined ? {} : { scope: request.input.workspaceScope }),
+  }, execute);
   return {
     kind: "assistant.conversation-approval.resolved",
     decision: receipt.decision,
@@ -134,6 +139,7 @@ function assistantApprovalDecisionIdempotencyKey(
     .update(
       JSON.stringify({
         approvalId: input.approvalId,
+        ...(input.workspaceScope === undefined ? {} : { workspaceScope: input.workspaceScope }),
         decision: input.decision,
         expectedApprovalRevision: input.expectedApprovalRevision,
         operationId,

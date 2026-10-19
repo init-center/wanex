@@ -1112,6 +1112,9 @@ interface TeamDelegationTaskRecord {
 }
 
 // @public (undocumented)
+type ToolActivityAction = "read" | "list" | "search" | "execute" | "edit" | "undo" | "review" | "access" | "inspect" | "generate" | "analyze" | "activate";
+
+// @public (undocumented)
 interface ToolActivityEvidence {
     // (undocumented)
     readonly call: ToolActivityPresentation;
@@ -1122,9 +1125,13 @@ interface ToolActivityEvidence {
 // @public (undocumented)
 interface ToolActivityPresentation {
     // (undocumented)
+    readonly action?: ToolActivityAction;
+    // (undocumented)
     readonly details?: readonly ToolActivityPresentationDetail[];
     // (undocumented)
     readonly summary: string;
+    // (undocumented)
+    readonly targets?: readonly string[];
 }
 
 // @public (undocumented)

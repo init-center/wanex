@@ -1,3 +1,5 @@
+import { createLineLocalization, type LineLocalization } from "../i18n/line.js"
+import { terminalCommandTitle, terminalCommandCategory } from "./builtin-command.js"
 import type {
   CommandCatalogReadModel,
   SurfaceClientCommandEnvelope
@@ -7,13 +9,14 @@ import type {
 } from "../model.js"
 
 export function renderTuiCommandCatalog(
-  result: SurfaceClientCommandEnvelope<CommandCatalogReadModel>
+  result: SurfaceClientCommandEnvelope<CommandCatalogReadModel>,
+  localization: LineLocalization = createLineLocalization()
 ): TuiRenderedCommandCatalog {
   if (!result.ok) {
     const lines = [
-      "Commands",
-      "status:error",
-      `error:${result.error.message}`
+      localization.t("commandCatalog_commands", { ns: "terminalLine" }),
+      localization.t("commandCatalog_statusError", { ns: "terminalLine" }),
+      localization.t("commandCatalog_error", { ns: "terminalLine", message: result.error.message })
     ]
     return {
       kind: "tui.command-catalog",
@@ -28,21 +31,21 @@ export function renderTuiCommandCatalog(
   }
 
   const lines = [
-    "Commands",
-    `commands:${result.value.commands.length}`,
-    `diagnostics:${result.value.diagnostics.length}`,
+    localization.t("commandCatalog_commands", { ns: "terminalLine" }),
+    localization.t("commandCatalog_commands2", { ns: "terminalLine", length: result.value.commands.length }),
+    localization.t("commandCatalog_diagnostics", { ns: "terminalLine", length: result.value.diagnostics.length }),
     ...result.value.commands.map((command, index) =>
       [
-        `  ${index + 1}. ${command.id} - ${command.title}`,
-        `category:${command.category ?? "uncategorized"}`,
-        `handler:${command.handlerRef}`,
-        inputSummary(command),
-        `source:${command.sourceKind}/${command.sourceId}`
+        `  ${index + 1}. ${command.id} - ${terminalCommandTitle(command, localization)}`,
+        localization.t("commandCatalog_category", { ns: "terminalLine", value: terminalCommandCategory(command, localization) }),
+        localization.t("commandCatalog_handler", { ns: "terminalLine", handlerRef: command.handlerRef }),
+        inputSummary(command, localization),
+        localization.t("commandCatalog_source", { ns: "terminalLine", sourceKind: command.sourceKind, sourceId: command.sourceId })
       ].join(" | ")
     ),
     ...result.value.diagnostics.map(
       (diagnostic) =>
-        `  diagnostic:${diagnostic.severity}:${diagnostic.code}:${diagnostic.message}`
+        localization.t("commandCatalog_diagnostic", { ns: "terminalLine", severity: diagnostic.severity, code: diagnostic.code, message: diagnostic.message })
     )
   ]
   return {
@@ -58,12 +61,13 @@ export function renderTuiCommandCatalog(
 }
 
 function inputSummary(
-  command: CommandCatalogReadModel["commands"][number]
+  command: CommandCatalogReadModel["commands"][number],
+  localization: LineLocalization = createLineLocalization()
 ): string {
   const schema = command.inputSchema
-  if (schema === undefined) return "input:none"
+  if (schema === undefined) return localization.t("commandCatalog_inputNone", { ns: "terminalLine" })
   const required = schema.required ?? []
   return required.length === 0
-    ? "input:schema optional"
-    : `input:schema required:${required.join(",")}`
+    ? localization.t("commandCatalog_inputSchemaOptional", { ns: "terminalLine" })
+    : localization.t("commandCatalog_inputSchemaRequired", { ns: "terminalLine", value: required.join(",") })
 }

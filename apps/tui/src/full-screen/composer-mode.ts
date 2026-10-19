@@ -1,3 +1,8 @@
+import {
+  createScreenLocalization,
+  type ScreenLocalization,
+  type ScreenNotice
+} from "../i18n/screen.js"
 import type { ConversationOperationReadModel } from "@wanex/assistant"
 import type { TuiComposerMode } from "../application/conversation-actions.js"
 
@@ -5,9 +10,11 @@ export function switchTuiComposerMode(options: {
   readonly current: TuiComposerMode
   readonly requested: Exclude<TuiComposerMode, "submit">
   readonly operation?: ConversationOperationReadModel
-}): {
+},
+  screen: ScreenLocalization = createScreenLocalization()
+): {
   readonly mode: TuiComposerMode
-  readonly errorMessage?: string
+  readonly errorMessage?: ScreenNotice
 } {
   const available =
     options.operation !== undefined &&
@@ -18,8 +25,8 @@ export function switchTuiComposerMode(options: {
       mode: options.current,
       errorMessage:
         options.requested === "queue"
-          ? "Queue after current requires active work"
-          : "Guide current is unavailable"
+          ? screen.message("queueAfterCurrentRequiresActiveWork")
+          : screen.message("guideCurrentIsUnavailable")
     }
   }
   return {

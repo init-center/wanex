@@ -63,12 +63,16 @@ export async function waitForDesktopInteractive(
       cancelAnimationFrame(secondFrame)
     }
 
-    function usable(element: Element | null): boolean {
-      if (!(element instanceof HTMLElement) || element.closest('[inert], [hidden], [aria-hidden="true"]')) return false
+    function visible(element: Element | null): boolean {
+      if (!(element instanceof HTMLElement) || element.matches('input[type="hidden"]') || element.closest('[inert], [hidden], [aria-hidden="true"]')) return false
       const style = getComputedStyle(element)
       const bounds = element.getBoundingClientRect()
-      return !element.matches(":disabled") && style.visibility !== "hidden" &&
+      return style.visibility !== "hidden" &&
         style.display !== "none" && bounds.width > 0 && bounds.height > 0
+    }
+
+    function usable(element: Element | null): boolean {
+      return visible(element) && !element!.matches(":disabled")
     }
 
     function ready(): boolean {
@@ -84,9 +88,12 @@ export async function waitForDesktopInteractive(
       if (settings !== null) {
         const form = settings.querySelector("[data-ui-provider-form]")
         return settings.querySelector("[data-ui-provider-loading]") === null &&
-          usable(form?.querySelector('input[name="conversationModelId"]') ?? null) &&
+          form?.getAttribute("data-ui-provider-saving") === "false" &&
+          (usable(form?.querySelector('[data-ui-select="conversationModelId"]') ?? null) ||
+            usable(form?.querySelector('[data-ui-model-picker="conversationModelId"] [data-ui-action="enter-model-id"]') ?? null) ||
+            usable(form?.querySelector('input[name="conversationModelId"]') ?? null)) &&
           usable(form?.querySelector('input[name="credential"]') ?? null) &&
-          usable(form?.querySelector('button[type="submit"]') ?? null)
+          visible(form?.querySelector('button[type="submit"]') ?? null)
       }
       return usable(shell.querySelector('[data-ui-composer] textarea[name="text"]')) &&
         usable(shell.querySelector('button[data-ui-model-selector]'))

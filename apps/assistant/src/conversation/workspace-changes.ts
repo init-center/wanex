@@ -49,7 +49,7 @@ export async function attachWorkspaceChanges(
   const toolCallRows = new Map(
     transcript.rows.map((row) => [
       workspaceChangeToolCallKey(row.id, ""),
-      conversationHistoryRowId(transcript.sessionId, row.id),
+      conversationHistoryRowId(transcript.sessionId, row),
     ]),
   )
   const rowIdByToolKey = new Map(

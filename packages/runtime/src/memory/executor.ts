@@ -247,6 +247,7 @@ async function finishResult(
   await appendEvent(request, "context.compaction.applied", {
     sessionId: epoch.sessionId,
     epochId: epoch.id,
+    activatedAt: epoch.activatedAt ?? null,
     cutSequence: epoch.cutSequence,
     tokenEstimateBefore: epoch.tokenEstimateBefore,
     tokenEstimateAfter: epoch.tokenEstimateAfter
@@ -385,6 +386,7 @@ async function appendEvent(
     type,
     job: request.job,
     sessionId: request.evidence.sessionId,
+    sourceMessageId: request.evidence.sourceHeadMessageId,
     payload,
     ...(request.now === undefined ? {} : { now: request.now })
   })

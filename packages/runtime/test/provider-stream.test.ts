@@ -10,6 +10,45 @@ import {
 import { testConversationModel } from "./model-endpoint-fixture.js"
 
 describe("provider stream contract", () => {
+  it("preserves explicit output phases and rejects reclassification within a part", async () => {
+    const result = await consumeTextProviderStream({ provider: scripted([
+      {type:"text_delta",partId:"comment",delta:"Inspecting",outputPhase:"commentary"},
+      {type:"text_delta",partId:"answer",delta:"Answer",outputPhase:"partial_answer"},
+      {type:"text_delta",partId:"answer",delta:" continued"},
+      {type:"finish",reason:"stop"},
+    ]), request:{messages:[]} });
+    expect(result.parts).toEqual([
+      {type:"text",id:"comment",text:"Inspecting",outputPhase:"commentary"},
+      {type:"text",id:"answer",text:"Answer continued",outputPhase:"partial_answer"},
+    ]);
+    await expect(consumeTextProviderStream({ provider: scripted([
+      {type:"text_delta",partId:"same",delta:"progress",outputPhase:"commentary"},
+      {type:"text_delta",partId:"same",delta:"answer",outputPhase:"final_answer"},
+    ]), request:{messages:[]} })).rejects.toMatchObject({detail:{category:"protocol",outputObserved:true}});
+  })
+  it("preserves an explicitly public reasoning visibility across its continuation deltas", async () => {
+    const observed: ProviderObservedEvent[] = []
+    const result = await consumeTextProviderStream({ provider: scripted([
+      { type: "reasoning_delta", partId: "thought", delta: "public ", visibility: "assistant" },
+      { type: "reasoning_delta", partId: "thought", delta: "continuation" },
+      { type: "finish", reason: "stop" }
+    ]), request: { messages: [] }, observe: event => observed.push(event) })
+    expect(observed.filter(event => event.type === "reasoning_delta").map(event => event.visibility)).toEqual(["assistant", "assistant"])
+    expect(result.parts).toMatchObject([{ type: "reasoning", text: "public continuation", visibility: "assistant" }])
+  })
+
+  it("rejects a private-to-public visibility change before exposing that delta", async () => {
+    const observed: ProviderObservedEvent[] = []
+    await expect(consumeTextProviderStream({ provider: scripted([
+      { type: "reasoning_delta", partId: "thought", delta: "private" },
+      { type: "reasoning_delta", partId: "thought", delta: "public", visibility: "assistant" },
+      { type: "finish", reason: "stop" }
+    ]), request: { messages: [] }, observe: event => observed.push(event) })).rejects.toMatchObject({
+      detail: { category: "protocol", outputObserved: true }
+    })
+    expect(observed).toEqual([{ type: "reasoning_delta", partId: "thought", delta: "private", visibility: "internal" }])
+  })
+
   it("assembles canonical text and terminal metadata", async () => {
     const events: ProviderObservedEvent[] = []
     const result = await consumeTextProviderStream({

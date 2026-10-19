@@ -80,8 +80,8 @@ html[data-window-chrome="integrated-macos"] .sidebar::before { content: ""; posi
 .session-search:hover { background: var(--color-control-hover); }
 .session-search:focus-within { color: var(--color-text-secondary); background: var(--color-surface); border-color: var(--color-line-accent); box-shadow: 0 0 0 3px var(--color-accent-soft); }
 .session-search input { min-width: 0; flex: 1; padding: 0; color: var(--color-text); background: transparent; border: 0; outline: 0; font-size: var(--font-size-sm); }
-.session-search input::placeholder { color: var(--color-text); }
-.session-search:focus-within input::placeholder { color: var(--color-text-muted); }
+.session-search input::placeholder { color: var(--color-text-muted); }
+.session-search:focus-within input::placeholder { color: var(--color-text-secondary); }
 .session-search input::-webkit-search-cancel-button { opacity: .55; }
 
 .sidebar-divider { height: 1px; margin: 10px 8px; background: var(--color-line); border: 0; }

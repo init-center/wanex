@@ -303,6 +303,9 @@ export interface LocalSettingsCommands {
 }
 
 export interface LocalProviderCommands {
+  discoverModels?(
+    request: LocalProviderModelDiscoveryRequest,
+  ): Promise<LocalProviderModelList>;
   listProviders(): Promise<LocalConfiguredProviderListReadModel>;
   saveProvider(
     request: ProviderSetupInput,
@@ -311,6 +314,37 @@ export interface LocalProviderCommands {
     request: LocalRemoveProviderRequest,
   ): Promise<LocalRemoveProviderResult>;
 }
+
+export interface LocalProviderModelDiscoveryRequest {
+  readonly presetId: ProviderPresetId;
+  readonly connectionId?: string;
+  readonly baseUrl?: string;
+  readonly credential?: string;
+}
+
+export interface LocalProviderModelList {
+  readonly kind: "assistant-host.provider-model-list";
+  readonly models: readonly { readonly id: string; readonly name?: string }[];
+  readonly source: "provider";
+}
+
+export type LocalProviderModelDiscoveryErrorCode =
+  | "invalid_provider_model_discovery"
+  | "provider_model_discovery_unavailable"
+  | "provider_model_discovery_credential_required"
+  | "provider_model_discovery_credential_unavailable"
+  | "provider_model_discovery_connection_mismatch"
+  | "provider_model_discovery_connection_changed"
+  | "provider_model_discovery_timeout"
+  | "provider_model_discovery_transport_failed"
+  | "provider_model_discovery_authentication_failed"
+  | "provider_model_discovery_unsupported"
+  | "provider_model_discovery_unexpected_status"
+  | "provider_model_discovery_response_too_large"
+  | "provider_model_discovery_malformed_response"
+  | "provider_model_discovery_model_limit_exceeded"
+  | "provider_model_discovery_page_limit_exceeded"
+  | "provider_model_discovery_failed";
 
 export interface LocalMediaProviderCommands {
   listProviders(): Promise<LocalConfiguredProviderListReadModel>;

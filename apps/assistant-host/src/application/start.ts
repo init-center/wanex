@@ -57,6 +57,10 @@ export async function startAssistantWebApp(
       shell: assistant.shell,
       modelResolver: modelCatalog.resolver,
       mutationCoordinator: providerMutation,
+      discovery: {
+        storage: assistant.runtime.storage,
+        secretResolver: assistant.secrets.secretResolver,
+      },
     })
     const capabilitySetup = createLocalCapabilitySetupCommands({
       shell: assistant.shell,

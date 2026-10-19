@@ -1,3 +1,4 @@
+import { useAppTranslation } from "../../i18n/provider.js";
 import { Send } from "lucide-react";
 import {
   useEffect,
@@ -10,6 +11,7 @@ import {
 import type { Snapshot } from "../../application/model.js";
 import type { DispatchAction } from "../shared/action.js";
 import { classes } from "../classes.js";
+import type { ControlsTranslator } from "../../i18n/controls.js";
 
 export function TeamComposer({
   snapshot,
@@ -18,6 +20,7 @@ export function TeamComposer({
   readonly snapshot: Snapshot;
   readonly dispatch: DispatchAction;
 }): ReactNode {
+  const { t } = useAppTranslation("controls");
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
   const draftRevision = useRef(0);
@@ -28,7 +31,7 @@ export function TeamComposer({
   } | undefined>(undefined);
   const conversationId = snapshot.team.conversationId;
   const page = snapshot.team.page;
-  const availability = teamComposerAvailability(snapshot);
+  const availability = teamComposerAvailability(snapshot, t);
   const coordinated = page?.conversation.mode === "coordinated";
   const coordinator = coordinated
     ? page.participants.find(
@@ -107,16 +110,16 @@ export function TeamComposer({
           value={draft}
           onChange={(event) => updateDraft(event.target.value)}
           onKeyDown={(event) => submitFromKeyboard(event, submit)}
-          placeholder={coordinated ? "Message coordinator" : "Message group"}
-          aria-label="Message the group"
+          placeholder={t(coordinated ? "messageCoordinator" : "messageGroup")}
+          aria-label={t("messageTheGroup")}
           disabled={!availability.canDraft || sending}
         />
         <button
           type="submit"
           className={classes("send-button")}
           disabled={!availability.canSubmit || sending || draft.trim().length === 0}
-          aria-label="Send to group"
-          title="Send to group"
+          aria-label={t("sendToGroup")}
+          title={t("sendToGroup")}
         >
           {sending ? <span className={classes("spinner")} /> : <Send size={17} />}
         </button>
@@ -125,15 +128,15 @@ export function TeamComposer({
         <span>{availability.message}</span>
         {page === undefined ? null : (
           <span>{coordinated
-            ? coordinator?.displayName ?? "Coordinator required"
-            : `${page.conversation.activeAgentCount} active agent${page.conversation.activeAgentCount === 1 ? "" : "s"}`}</span>
+            ? coordinator?.displayName ?? t("coordinatorRequired")
+            : t("activeAgents", { count: page.conversation.activeAgentCount })}</span>
         )}
       </div>
     </div>
   );
 }
 
-function teamComposerAvailability(snapshot: Snapshot): {
+function teamComposerAvailability(snapshot: Snapshot, t: ControlsTranslator): {
   readonly canDraft: boolean;
   readonly canSubmit: boolean;
   readonly message: string;
@@ -144,14 +147,14 @@ function teamComposerAvailability(snapshot: Snapshot): {
     return {
       canDraft: false,
       canSubmit: false,
-      message: team.message ?? "Group conversation is unavailable",
+      message: team.message ?? t("groupConversationUnavailable"),
     };
   }
   if (page.conversation.state !== "open") {
-    return { canDraft: false, canSubmit: false, message: "This group is closed" };
+    return { canDraft: false, canSubmit: false, message: t("groupClosed") };
   }
   if (page.conversation.activeAgentCount === 0) {
-    return { canDraft: true, canSubmit: false, message: "Add an agent before sending" };
+    return { canDraft: true, canSubmit: false, message: t("addAgentBeforeSending") };
   }
   if (
     page.conversation.mode === "coordinated" &&
@@ -160,21 +163,21 @@ function teamComposerAvailability(snapshot: Snapshot): {
     return {
       canDraft: true,
       canSubmit: false,
-      message: "Choose a coordinator before sending",
+      message: t("chooseCoordinatorBeforeSending"),
     };
   }
   if (page.conversation.activeRound) {
-    return { canDraft: true, canSubmit: false, message: "Waiting for the current round to finish" };
+    return { canDraft: true, canSubmit: false, message: t("waitForRound") };
   }
   if (!snapshot.view.providerRunGate.canRun) {
-    return { canDraft: true, canSubmit: false, message: "Connect a model in Settings to send" };
+    return { canDraft: true, canSubmit: false, message: t("connectModelToSend") };
   }
   return {
     canDraft: true,
     canSubmit: true,
     message: page.conversation.mode === "coordinated"
-      ? "One coordinated response"
-      : "All active agents may respond",
+      ? t("coordinatedResponse")
+      : t("allAgentsMayRespond"),
   };
 }
 

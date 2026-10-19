@@ -70,9 +70,6 @@ function cloneTrustedState(
     trackedConversationOperations: {
       ...state.trackedConversationOperations
     },
-    pendingGuidedFollowUps: {
-      ...state.pendingGuidedFollowUps
-    },
     conversationAttachmentDrafts: Object.fromEntries(
       Object.entries(state.conversationAttachmentDrafts).map(
         ([key, attachments]) => [

@@ -1,4 +1,18 @@
 import { contextBridge, ipcRenderer } from "electron";
+import { DESKTOP_LOCALIZATION_IPC, isDesktopDisplayLocale, isDesktopLocalizationState, type DesktopLocalizationBridge } from "./localization/bridge.js";
+
+const localizationBridge: DesktopLocalizationBridge = {
+  async readState() {
+    const value: unknown = await ipcRenderer.invoke(DESKTOP_LOCALIZATION_IPC.readState);
+    if (!isDesktopLocalizationState(value)) throw new Error("Desktop localization state is invalid");
+    return value;
+  },
+  async setDisplayLocale(locale) {
+    if (!isDesktopDisplayLocale(locale)) throw new Error("Desktop display locale is invalid");
+    await ipcRenderer.invoke(DESKTOP_LOCALIZATION_IPC.setDisplayLocale, locale);
+  },
+};
+contextBridge.exposeInMainWorld("wanexLocalization", Object.freeze(localizationBridge));
 import {
   DESKTOP_SERVER_IPC,
   isDesktopServerProfileList,

@@ -378,7 +378,11 @@ describe("Assistant Host hot image generation", () => {
               "assistant.conversation.operation-invalidated",
           )
           .map((event) => event.cause),
-      ).toEqual(["execution_suspended", "execution_settled"]);
+      ).toEqual([
+        "execution_progress", "execution_progress", "execution_suspended",
+        "execution_progress", "execution_progress", "execution_progress",
+        "execution_progress", "execution_settled",
+      ]);
     });
     unsubscribeConversationEvents();
     expect(

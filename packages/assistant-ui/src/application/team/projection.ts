@@ -54,13 +54,13 @@ export function projectTeamView(request: {
     if (
       result.page.conversation.conversationId !== request.selectedConversationId
     ) {
-      return failedTeam(
+      return { ...failedTeam(
         request.previous,
         "selected group response does not match the requested conversation",
         conversations,
         availability,
         request.selectedConversationId
-      )
+      ), messageCode: "responseMismatch" }
     }
     return {
       kind: "web.team",
@@ -78,7 +78,8 @@ export function projectTeamView(request: {
       availability,
       conversations,
       conversationId: request.selectedConversationId,
-      message: "Group conversation is no longer available"
+      message: "Group conversation is no longer available",
+      messageCode: "missing"
     }
   }
   if (result.kind === "assistant.team-conversation.unavailable") {

@@ -4,6 +4,7 @@ import type { ConversationViewModel, Snapshot } from "../../application/model.js
 import type { Client } from "../../client/contracts.js";
 import type { ConversationRecoveryItem } from "@wanex/assistant";
 import { classes } from "../classes.js";
+import { useAppTranslation } from "../../i18n/provider.js";
 
 export function CapabilityRequestCard({
   request,
@@ -22,6 +23,7 @@ export function CapabilityRequestCard({
   readonly onSnapshot: (snapshot: Snapshot) => void;
   readonly onError: (message: string) => void;
 }): ReactNode {
+  const { t } = useAppTranslation("conversation");
   const [modelId, setModelId] = useState("");
   const [busy, setBusy] = useState(false);
   const setupAvailable = current && request.setupRequired && request.operation === "image.generate" && operationId !== undefined && sessionId !== undefined && client.setupImageGenerationAndContinue !== undefined;
@@ -39,7 +41,7 @@ export function CapabilityRequestCard({
       });
       onSnapshot(result.snapshot);
     } catch (reason) {
-      onError(reason instanceof Error ? reason.message : "Capability setup failed");
+      onError(reason instanceof Error ? reason.message : t("capabilityFailed"));
     } finally {
       setBusy(false);
     }
@@ -47,18 +49,14 @@ export function CapabilityRequestCard({
 
   return (
     <aside className={classes("capability-card")} data-ui-capability={request.operation} data-capability-current={current ? "true" : "false"}>
-      <div className={classes("card-heading")}><div><span className={classes("eyebrow")}>One more step</span><h2>{capabilityLabel(request.operation)}</h2></div><Wrench size={16} aria-hidden="true" /></div>
-      <ul>{request.requirements.map((item) => <li key={`${item.requirement}:${item.status}`}><span className={classes(`capability-status is-${item.status}`)} />{item.reason}</li>)}</ul>
+      <div className={classes("card-heading")}><div><span className={classes("eyebrow")}>{t("capabilityStep")}</span><h2>{request.operation === "image.generate" ? t("imageSetup") : t("capabilitySetup", { operation: request.operation })}</h2></div><Wrench size={16} aria-hidden="true" /></div>
+      <ul>{request.requirements.map((item) => <li key={`${item.requirement}:${item.status}`}><span className={classes(`capability-status is-${item.status}`)} />{t(`capabilityStatuses.${item.status}`)}<details><summary>{t("diagnostics")}</summary><p>{item.reason}</p></details></li>)}</ul>
       {setupAvailable ? (
         <form className={classes("capability-form")} data-ui-capability-form onSubmit={(event) => void setup(event)}>
-          <label><span>Image generation model</span><input value={modelId} onChange={(event) => setModelId(event.target.value)} placeholder="Model ID" required maxLength={256} /></label>
-          <button type="submit" disabled={busy || modelId.trim().length === 0}><Check size={14} /> Configure and continue</button>
+          <label><span>{t("imageModel")}</span><input value={modelId} onChange={(event) => setModelId(event.target.value)} placeholder={t("modelId")} required maxLength={256} /></label>
+          <button type="submit" disabled={busy || modelId.trim().length === 0}><Check size={14} /> {t("configureContinue")}</button>
         </form>
-      ) : request.setupRequired ? <p className={classes("muted")}>Set this up in Settings under Models &amp; providers, then try again.</p> : null}
+      ) : request.setupRequired ? <p className={classes("muted")}>{t("capabilitySettings")}</p> : null}
     </aside>
   );
-}
-
-function capabilityLabel(value: string): string {
-  return value === "image.generate" ? "Image generation setup" : `${value} setup`;
 }

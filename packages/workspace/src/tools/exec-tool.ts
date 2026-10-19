@@ -113,6 +113,8 @@ export class WorkspaceExecTool implements ToolDefinition {
     const cwd = optionalString(record, "cwd") ?? "."
     return {
       summary: `Run ${program}`,
+      action: "execute" as const,
+      targets: [program],
       details: [
         { label: "Program", value: program },
         { label: "Directory", value: cwd }

@@ -273,7 +273,27 @@ fn validate_response_tx(
                 resources.push((id.to_string(), resource));
             }
             Some("text" | "reasoning") => {
-                object_keys(part, &["type", "id", "text", "visibility", "providerState"])?;
+                object_keys(
+                    part,
+                    &[
+                        "type",
+                        "id",
+                        "text",
+                        "visibility",
+                        "providerState",
+                        "outputPhase",
+                    ],
+                )?;
+                if let Some(phase) = part.get("outputPhase") {
+                    if part["type"] != "text"
+                        || !matches!(
+                            phase.as_str(),
+                            Some("commentary" | "partial_answer" | "final_answer")
+                        )
+                    {
+                        return Err(invalid("invalid checkpoint assistant output phase"));
+                    }
+                }
                 if !part["text"].is_string() {
                     return Err(invalid("checkpoint text must be a string"));
                 }

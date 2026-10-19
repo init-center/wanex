@@ -1,3 +1,4 @@
+import { CliPresentationError } from "./i18n.js"
 import { resolve } from "node:path"
 import { parsePositiveInteger, requireValue, splitCsv } from "./parse-helpers.js"
 import type { CliAgentContextOptions } from "./types.js"
@@ -118,17 +119,17 @@ export function buildRunContextOptions(
     return undefined
   }
   if (hasInstructions && options.instructionsCwd === undefined) {
-    throw new Error("--instructions-cwd is required when instruction options are used")
+    throw new CliPresentationError("error_instructionsCwdIsRequiredWhenInstructionOptionsAreUsed")
   }
   if (hasSkills && options.skillsCwd === undefined) {
-    throw new Error("--skills-cwd is required when skill options are used")
+    throw new CliPresentationError("error_skillsCwdIsRequiredWhenSkillOptionsAreUsed")
   }
   if (
     options.activateSkillTool !== true &&
     (options.skillActivationMaxIndexedFiles !== undefined ||
       options.skillActivationSupportingDirs !== undefined)
   ) {
-    throw new Error("skill activation options require --activate-skill-tool")
+    throw new CliPresentationError("error_skillActivationOptionsRequireActivateSkillTool")
   }
 
   return {

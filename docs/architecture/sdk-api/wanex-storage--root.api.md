@@ -337,6 +337,9 @@ interface ArchiveSessionRequest {
 }
 
 // @public (undocumented)
+type AssistantOutputPhase = "commentary" | "partial_answer" | "final_answer";
+
+// @public (undocumented)
 interface AtomicWriteRequest {
     // (undocumented)
     readonly content: Uint8Array;
@@ -3772,6 +3775,8 @@ export interface ListSessionInputsCommand {
     session_id: string;
     // (undocumented)
     status: NullableSessionInputStateWire;
+    // (undocumented)
+    transcript_inputs_only: boolean;
 }
 
 // @public (undocumented)
@@ -3782,6 +3787,7 @@ interface ListSessionInputsRequest {
     readonly sessionId: SessionId;
     // (undocumented)
     readonly status?: SessionInputState;
+    readonly transcriptInputsOnly?: boolean;
 }
 
 // @public (undocumented)
@@ -5109,6 +5115,74 @@ type ModelOptionDescriptor = (ModelOptionBase & {
 type ModelOutputModality = "text" | "image" | "audio" | "video";
 
 // @public (undocumented)
+export interface MutateSessionTurnQueueCommand {
+    // (undocumented)
+    command: "mutate-session-turn-queue";
+    // (undocumented)
+    request: MutateSessionTurnQueueWire;
+}
+
+// @public (undocumented)
+interface MutateSessionTurnQueueReceipt {
+    // (undocumented)
+    readonly item?: SessionTurnQueueItem;
+    // (undocumented)
+    readonly status: "applied" | "not_queued" | "revision_conflict" | "target_changed" | "unsupported_content" | "steering_pending";
+}
+
+// @public (undocumented)
+interface MutateSessionTurnQueueRequest {
+    // (undocumented)
+    readonly action: "edit" | "remove" | "steer";
+    // (undocumented)
+    readonly expectedAttemptId?: string;
+    // (undocumented)
+    readonly expectedRevision: number;
+    // (undocumented)
+    readonly expectedTurnId?: string;
+    // (undocumented)
+    readonly inputId: string;
+    // (undocumented)
+    readonly jobId: string;
+    // (undocumented)
+    readonly requestFingerprint: string;
+    // (undocumented)
+    readonly requestId: string;
+    // (undocumented)
+    readonly sessionId: string;
+    // (undocumented)
+    readonly text?: string;
+    // (undocumented)
+    readonly turnId: string;
+}
+
+// @public (undocumented)
+export interface MutateSessionTurnQueueWire {
+    // (undocumented)
+    action: "edit" | "remove" | "steer";
+    // (undocumented)
+    expected_attempt_id: NullableString;
+    // (undocumented)
+    expected_revision: number;
+    // (undocumented)
+    expected_turn_id: NullableString;
+    // (undocumented)
+    input_id: string;
+    // (undocumented)
+    job_id: string;
+    // (undocumented)
+    request_fingerprint: string;
+    // (undocumented)
+    request_id: string;
+    // (undocumented)
+    session_id: string;
+    // (undocumented)
+    text: NullableString;
+    // (undocumented)
+    turn_id: string;
+}
+
+// @public (undocumented)
 export function normalizeLocalStoreProfileId(profileId?: string): string;
 
 // @public (undocumented)
@@ -6070,6 +6144,9 @@ interface QueryEventsInput {
     readonly limit?: number;
     // (undocumented)
     readonly scope?: RuntimeEventScope;
+    readonly sourceMessageIds?: readonly string[];
+    // (undocumented)
+    readonly type?: RuntimeEventType;
 }
 
 // @public (undocumented)
@@ -6079,6 +6156,8 @@ export interface QueryEventsWire {
     // (undocumented)
     after_occurred_at: NullableInteger;
     // (undocumented)
+    event_type?: NullableString;
+    // (undocumented)
     limit: NullableUnsigned32;
     // (undocumented)
     objective_id: NullableString;
@@ -6086,6 +6165,8 @@ export interface QueryEventsWire {
     plan_proposal_id: NullableString;
     // (undocumented)
     session_id: NullableString;
+    // (undocumented)
+    source_message_ids?: [string, ...string[]] | null;
 }
 
 // @public (undocumented)
@@ -6112,6 +6193,34 @@ interface ReadResourceContentRequest {
     readonly offset: number;
     // (undocumented)
     readonly resourceId: ResourceId;
+}
+
+// @public (undocumented)
+export interface ReadSessionTurnQueueCommand {
+    // (undocumented)
+    command: "read-session-turn-queue";
+    // (undocumented)
+    request: ReadSessionTurnQueueWire;
+}
+
+// @public (undocumented)
+interface ReadSessionTurnQueueRequest {
+    // (undocumented)
+    readonly lookupTurnId?: string;
+    // (undocumented)
+    readonly requestId?: string;
+    // (undocumented)
+    readonly sessionId: string;
+}
+
+// @public (undocumented)
+export interface ReadSessionTurnQueueWire {
+    // (undocumented)
+    lookup_turn_id: string | null;
+    // (undocumented)
+    request_id: string | null;
+    // (undocumented)
+    session_id: string;
 }
 
 // @public (undocumented)
@@ -7537,6 +7646,8 @@ interface SessionMessageRecord {
     // (undocumented)
     readonly inputId?: SessionInputId;
     // (undocumented)
+    readonly outputPhase?: AssistantOutputPhase;
+    // (undocumented)
     readonly providerState?: readonly ProviderState[];
     // (undocumented)
     readonly role: "user" | "assistant" | "tool" | "system";
@@ -7607,7 +7718,7 @@ export interface SessionScopeWire {
 }
 
 // @public (undocumented)
-export type SessionsStorageRpcCommand = CreateSessionCommand | GetSessionCommand | ListSessionsCommand | RenameSessionCommand | ArchiveSessionCommand | RestoreSessionCommand | AdmitSessionInputCommand | SubmitSessionTurnCommand | StartSessionTurnAttemptCommand | SettleSessionTurnCommand | BeginProviderInvocationCommand | CheckpointProviderInvocationCommand | MarkProviderInvocationOutputCommand | FinishProviderInvocationCommand | ListProviderInvocationsCommand | RequestSessionTurnCancelCommand | InterruptSessionTurnCommand | SteerSessionTurnCommand | ListSessionTurnControlsCommand | ApplySessionTurnControlCommand | ListSessionInputsCommand | ListSessionMessagesCommand | ListSessionTurnsCommand | GetSessionTurnCommand | ListSessionAttemptsCommand | AppendSessionMessageCommand;
+export type SessionsStorageRpcCommand = CreateSessionCommand | GetSessionCommand | ListSessionsCommand | RenameSessionCommand | ArchiveSessionCommand | RestoreSessionCommand | AdmitSessionInputCommand | SubmitSessionTurnCommand | StartSessionTurnAttemptCommand | SettleSessionTurnCommand | BeginProviderInvocationCommand | CheckpointProviderInvocationCommand | MarkProviderInvocationOutputCommand | FinishProviderInvocationCommand | ListProviderInvocationsCommand | RequestSessionTurnCancelCommand | InterruptSessionTurnCommand | SteerSessionTurnCommand | ReadSessionTurnQueueCommand | MutateSessionTurnQueueCommand | ListSessionTurnControlsCommand | ApplySessionTurnControlCommand | ListSessionInputsCommand | ListSessionMessagesCommand | ListSessionTurnsCommand | GetSessionTurnCommand | ListSessionAttemptsCommand | AppendSessionMessageCommand;
 
 // @public (undocumented)
 export interface SessionStateTransitionWire {
@@ -7663,6 +7774,10 @@ export interface SessionStore {
     listSessionTurns(request: ListSessionTurnsRequest): Promise<SessionTurnRecord[]>;
     // (undocumented)
     markProviderInvocationOutput(request: MarkProviderInvocationOutputRequest): Promise<ProviderInvocationRecord | null>;
+    // (undocumented)
+    mutateSessionTurnQueue(request: MutateSessionTurnQueueRequest): Promise<MutateSessionTurnQueueReceipt>;
+    // (undocumented)
+    readSessionTurnQueue(request: ReadSessionTurnQueueRequest): Promise<SessionTurnQueueSnapshot>;
     // (undocumented)
     renameSession(request: RenameSessionRequest): Promise<SessionRecord>;
     // (undocumented)
@@ -7812,6 +7927,33 @@ export interface SessionTurnPageCursorWire {
     created_at: number;
     // (undocumented)
     turn_id: string;
+}
+
+// @public (undocumented)
+interface SessionTurnQueueItem {
+    // (undocumented)
+    readonly input: SessionInputRecord;
+    // (undocumented)
+    readonly mutable: boolean;
+    // (undocumented)
+    readonly revision: number;
+    // (undocumented)
+    readonly turn: SessionTurnRecord;
+}
+
+// @public (undocumented)
+interface SessionTurnQueueSnapshot {
+    // (undocumented)
+    readonly current?: SessionTurnRecord;
+    // (undocumented)
+    readonly items: readonly SessionTurnQueueItem[];
+    // (undocumented)
+    readonly lookup?: SessionTurnQueueItem;
+    // (undocumented)
+    readonly receipt?: {
+        readonly fingerprint: string;
+        readonly value: MutateSessionTurnQueueReceipt;
+    };
 }
 
 // @public (undocumented)
@@ -8165,7 +8307,7 @@ export interface SteerSessionTurnWire {
 }
 
 // @public (undocumented)
-export const STORAGE_RPC_SCHEMA_SHA256: "beb1c08b8a3ea9760f28fe3ed4d6060607d288cc7fe72b375642fe0a392be927";
+export const STORAGE_RPC_SCHEMA_SHA256: "39b3a82d31294f3f4a43fcfc00db2a10471638aa8ecf1e7fb94a44aa0923234c";
 
 // @public (undocumented)
 export interface StorageHandle {
@@ -8726,10 +8868,15 @@ export interface TeamTargetWire {
 // @public (undocumented)
 interface TextMessagePart extends MessagePartBase {
     // (undocumented)
+    readonly outputPhase?: AssistantOutputPhase;
+    // (undocumented)
     readonly text: string;
     // (undocumented)
     readonly type: "text";
 }
+
+// @public (undocumented)
+type ToolActivityAction = "read" | "list" | "search" | "execute" | "edit" | "undo" | "review" | "access" | "inspect" | "generate" | "analyze" | "activate";
 
 // @public (undocumented)
 interface ToolActivityEvidence {
@@ -8750,9 +8897,13 @@ export interface ToolActivityEvidenceWire {
 // @public (undocumented)
 interface ToolActivityPresentation {
     // (undocumented)
+    readonly action?: ToolActivityAction;
+    // (undocumented)
     readonly details?: readonly ToolActivityPresentationDetail[];
     // (undocumented)
     readonly summary: string;
+    // (undocumented)
+    readonly targets?: readonly string[];
 }
 
 // @public (undocumented)
@@ -8773,6 +8924,8 @@ export interface ToolActivityPresentationDetailWire {
 
 // @public (undocumented)
 export interface ToolActivityPresentationWire {
+    // (undocumented)
+    action?: ("read" | "list" | "search" | "execute" | "edit" | "undo" | "review" | "access" | "inspect" | "generate" | "analyze" | "activate") | null;
     // (undocumented)
     details: [] | [ToolActivityPresentationDetailWire] | [ToolActivityPresentationDetailWire, ToolActivityPresentationDetailWire] | [ToolActivityPresentationDetailWire, ToolActivityPresentationDetailWire, ToolActivityPresentationDetailWire] | [
     ToolActivityPresentationDetailWire,
@@ -8920,6 +9073,8 @@ export interface ToolActivityPresentationWire {
     ] | null;
     // (undocumented)
     summary: string;
+    // (undocumented)
+    targets?: [string, ...string[]] | null;
 }
 
 // @public

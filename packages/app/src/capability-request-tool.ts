@@ -64,6 +64,7 @@ export function createWanexAppCapabilityRequestTool(options: {
     presentCall(input) {
       return {
         summary: "Check model capability",
+        action: "inspect",
         details: [{ label: "Capability", value: readOperation(input) }]
       }
     },

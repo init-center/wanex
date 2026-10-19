@@ -3,6 +3,7 @@ import { Check, ChevronDown, ChevronUp } from "lucide-react";
 import { useState, type ComponentProps, type ReactNode } from "react";
 import { usePortalContainer } from "./portal.js";
 import styles from "./select.module.css";
+import { useAppTranslation } from "../../i18n/provider.js";
 
 interface SelectOption {
   readonly value: string;
@@ -13,7 +14,7 @@ interface SelectOption {
 export function Select({
   label,
   options,
-  placeholder = "Select an option",
+  placeholder,
   ...props
 }: Pick<ComponentProps<typeof Selection.Root>,
   "name" | "value" | "defaultValue" | "onValueChange" | "disabled" | "required"
@@ -22,6 +23,7 @@ export function Select({
   readonly options: readonly SelectOption[];
   readonly placeholder?: string;
 }): ReactNode {
+  const { t } = useAppTranslation("controls");
   const shellContainer = usePortalContainer();
   const [trigger, setTrigger] = useState<HTMLButtonElement | null>(null);
   // Keep nested choices inside their dialog's focus and outside-click boundary.
@@ -34,7 +36,7 @@ export function Select({
         aria-label={label}
         data-ui-select={props.name}
       >
-        <span className={styles.value}><Selection.Value placeholder={placeholder} /></span>
+        <span className={styles.value}><Selection.Value placeholder={placeholder ?? t("selectOption")} /></span>
         <Selection.Icon className={styles.icon}><ChevronDown size={14} /></Selection.Icon>
       </Selection.Trigger>
       <Selection.Portal container={container}>

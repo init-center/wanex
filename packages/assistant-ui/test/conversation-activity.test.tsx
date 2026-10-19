@@ -1,0 +1,164 @@
+// @vitest-environment happy-dom
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { idleConversation } from "../src/application/conversation/projection.js";
+import type { ConversationViewModel } from "../src/application/model.js";
+import { ConversationActivity } from "../src/ui/conversation/activity.js";
+import { MessageActions } from "../src/ui/conversation/message-actions.js";
+import { stream } from "./support/stream.js";
+import type { DispatchAction } from "../src/ui/shared/action.js";
+
+let root: Root;
+let container: HTMLElement;
+beforeEach(() => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  container = document.createElement("div"); document.body.append(container);
+  root = createRoot(container);
+});
+afterEach(async () => {
+  await act(async () => root.unmount());
+  vi.unstubAllGlobals(); container.remove();
+});
+const running = (): ConversationViewModel => ({ ...idleConversation("session"), operationId: "operation", state: "running", canCancel: true });
+const render = async (conversation: ConversationViewModel, dispatch: DispatchAction = async () => true) => {
+  await act(async () => root.render(<ConversationActivity conversation={conversation} dispatch={dispatch} />));
+};
+
+describe("one assistant activity area", () => {
+  it.each(["running", "waiting"] as const)("uses authoritative %s tools rather than stale streamed reasoning for activity", async state => {
+    const parts = [
+      { key: "tool", type: "tool" as const, name: "workspace_read_text", state },
+      { key: "stream:0", type: "reasoning" as const, text: "Earlier thought" },
+    ];
+    await act(async () => root.render(<ConversationActivity conversation={{ ...running(), transientAssistant: stream("Earlier thought", "reasoning") }} dispatch={async () => true} parts={parts} />));
+    const toggle = container.querySelector<HTMLButtonElement>('[data-ui-process-summary] > button')!;
+    expect(toggle.textContent).toContain(state === "running" ? "Executing tools" : "Waiting for approval");
+    if (toggle.getAttribute("aria-expanded") === "false") await act(async () => toggle.click());
+    expect(container.querySelector('[data-ui-reasoning]')?.getAttribute("aria-busy")).toBe("false");
+    expect(container.querySelectorAll('details[data-ui-reasoning]')).toHaveLength(0);
+    expect(container.querySelector('[data-ui-conversation-progress]')).toBeNull();
+  });
+  it.each([true, false])("retains explicit reader choice through further reasoning and settlement (open=%s)", async open => {
+    const parts = [{key:"stream:0",type:"reasoning" as const,text:"First thought"}];
+    const show = async (state: string, next = parts) => act(async () => root.render(<ConversationActivity
+      conversation={{ ...running(), transientAssistant: stream("Second thought", "reasoning") }} dispatch={async () => true} parts={next}
+      process={{state,createdAt:1000,...(state === "succeeded" ? {finishedAt:24000} : {})}} />));
+    await show("running");
+    const toggle = container.querySelector<HTMLButtonElement>('[data-ui-process-summary] > button')!;
+    await act(async () => { toggle.click(); if (!open) toggle.click(); });
+    await show("running", [...parts, {key:"second",type:"reasoning",text:"Second thought"}]);
+    expect(toggle.getAttribute("aria-expanded")).toBe(String(open));
+    await show("succeeded");
+    expect(container.querySelector('[data-ui-process-summary] > button')).toBe(toggle);
+    expect(toggle.textContent).toBe("Total time 23s");
+    expect(toggle.getAttribute("aria-expanded")).toBe(String(open));
+    expect(container.querySelectorAll('[aria-busy="true"]')).toHaveLength(0);
+  });
+  it("keeps the slow response hint without a duplicate progress spinner or empty disclosure", async () => {
+    vi.useFakeTimers();
+    try {
+      await render(running());
+      expect(container.querySelector('[data-ui-process-summary] > button')).toBeNull();
+      expect(container.querySelectorAll('svg')).toHaveLength(1);
+      await act(async () => vi.advanceTimersByTime(15_000));
+      expect(container.textContent).toContain("taking longer than usual");
+      expect(container.querySelectorAll('svg')).toHaveLength(1);
+    } finally { vi.useRealTimers(); }
+  });
+  it("uses one process entry across reasoning, tools and further reasoning in chronological order", async () => {
+    const parts = [
+      { key: "first", type: "reasoning" as const, text: "First thought" },
+      { key: "comment", type: "text" as const, text: "Inspect the files", outputPhase: "commentary" as const },
+      { key: "tool", type: "tool" as const, name: "workspace_read_text", state: "succeeded" as const },
+      { key: "stream:0", type: "reasoning" as const, text: "Second thought" },
+    ];
+    await act(async () => root.render(<ConversationActivity conversation={{ ...running(), transientAssistant: stream("Second thought", "reasoning") }} dispatch={async () => true} parts={parts} />));
+    const toggle = container.querySelector<HTMLButtonElement>('[data-ui-process-summary] > button')!;
+    expect(toggle).not.toBeNull();
+    expect(toggle.textContent).toContain("Thinking");
+    expect(toggle.getAttribute("aria-label")).toBe("Thinking");
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    await act(async () => toggle.click());
+    expect(container.querySelectorAll('[data-ui-process-summary] > button')).toHaveLength(1);
+    expect(container.querySelectorAll('details[data-ui-reasoning]')).toHaveLength(0);
+    expect(container.textContent).toMatch(/First thought.*Inspect the files.*Workspace read text.*Second thought/s);
+    const reasoning = container.querySelectorAll('[aria-label="Reasoning content"]');
+    expect([...reasoning].map(node => node.getAttribute("aria-busy"))).toEqual(["false", "true"]);
+  });
+  it("keeps reader-open tool details visible when the enclosing response settles", async () => {
+    const parts = [{key:"read",type:"tool" as const,name:"workspace_read_text",state:"running" as const,presentation:{summary:"Read file",action:"read" as const,targets:["README.md"],details:[{label:"Outcome",value:"Running"}]}}];
+    await act(async()=>root.render(<ConversationActivity conversation={running()} dispatch={async()=>true} parts={parts}/>));
+    await act(async()=>container.querySelector<HTMLButtonElement>('[data-ui-process-summary] > button')!.click());
+    const details = container.querySelector<HTMLDetailsElement>('[data-ui-tool-details]')!;
+    await act(async()=>{details.open=true;details.dispatchEvent(new Event("toggle"));});
+    await act(async()=>root.render(<ConversationActivity conversation={{...running(),state:"succeeded"}} dispatch={async()=>true} parts={[{...parts[0]!,state:"succeeded"}]} process={{state:"succeeded",createdAt:1000,finishedAt:2000}}/>));
+    expect(container.querySelector('[data-ui-process-summary] > button')?.getAttribute("aria-expanded")).toBe("true");
+    expect(details.open).toBe(true);
+    expect(details.closest('[hidden]')).toBeNull();
+  });
+  it("transitions from waiting to real reasoning without an empty disclosure or duplicate loader", async () => {
+    await render(running());
+    expect(container.querySelectorAll('[data-ui-conversation-activity]')).toHaveLength(1);
+    expect(container.textContent).toContain("Waiting for response");
+    expect(container.querySelector('[data-ui-reasoning]')).toBeNull();
+    await render({ ...running(), transientAssistant: stream("Actual returned reasoning", "reasoning") });
+    const disclosure = container.querySelector<HTMLButtonElement>('[data-ui-process-summary] > button')!;
+    expect(disclosure.getAttribute("aria-expanded")).toBe("false");
+    expect(disclosure.textContent).toContain("Thinking");
+    expect(container.querySelector('[data-ui-conversation-progress]')).toBeNull();
+    await act(async () => disclosure.click());
+    expect(container.querySelector('[data-ui-reasoning]')?.textContent).toContain("Actual returned reasoning");
+    await render({ ...running(), transientAssistant: {
+      ...stream("Actual returned reasoning", "reasoning", 2), phase: "text",
+    } });
+    expect(disclosure.getAttribute("aria-expanded")).toBe("true");
+    expect(container.querySelector('[data-ui-conversation-progress]')).toBeNull();
+  });
+
+  it("stops auto-scrolling reasoning when the reader scrolls up", async () => {
+    await render({ ...running(), transientAssistant: stream("First thought", "reasoning") });
+    const disclosure = container.querySelector<HTMLButtonElement>('[data-ui-process-summary] > button')!;
+    await act(async () => disclosure.click());
+    const viewport = container.querySelector<HTMLElement>('[aria-busy]')!;
+    Object.defineProperties(viewport, { scrollHeight: { configurable: true, value: 800 }, clientHeight: { configurable: true, value: 200 } });
+    viewport.scrollTop = 100;
+    await act(async () => viewport.dispatchEvent(new Event("scroll")));
+    await render({ ...running(), transientAssistant: stream("First thought\nAnother thought", "reasoning", 2) });
+    expect(viewport.scrollTop).toBe(100);
+    await act(async () => disclosure.click());
+    expect(container.querySelector('[data-ui-reasoning]')).toBeNull();
+    await act(async () => disclosure.click());
+    const restored = container.querySelector<HTMLElement>('[aria-label="Reasoning content"]')!;
+    expect(restored.scrollTop).toBe(100);
+    Object.defineProperties(restored, { scrollHeight: { configurable: true, value: 800 }, clientHeight: { configurable: true, value: 200 } });
+    restored.scrollTop = 600;
+    await act(async () => restored.dispatchEvent(new Event("scroll")));
+    await render({ ...running(), transientAssistant: stream("Further thought", "reasoning", 3) });
+    expect(restored.scrollTop).toBe(800);
+  });
+
+  it("places retry beside the failure, suppresses duplicate clicks, and keeps it retryable after rejection", async () => {
+    let resolve: ((accepted: boolean) => void) | undefined;
+    const dispatch = vi.fn<DispatchAction>(() => new Promise<boolean>(done => { resolve = done; }));
+    const failed = { ...running(), state: "failed" as const, canRegenerate: true, message: "The model service returned an error." };
+    await act(async () => root.render(<><ConversationActivity conversation={failed} dispatch={dispatch} />
+      <MessageActions rowId="operation" conversation={failed} dispatch={dispatch} /></>));
+    const retry = container.querySelector<HTMLButtonElement>('[data-ui-action="regenerate-conversation"]')!;
+    await act(async () => { retry.click(); retry.click(); });
+    expect(dispatch).toHaveBeenCalledExactlyOnceWith({ type: "regenerate-conversation", input: { sessionId: "session", operationId: "operation" } });
+    expect(retry.disabled).toBe(true);
+    await act(async () => resolve!(false));
+    expect(retry.disabled).toBe(false);
+    expect(container.textContent).toContain("retry could not be started");
+    expect(container.textContent).toContain("model service returned an error");
+  });
+
+  it("does not turn ambiguous recovery into a retry action", async () => {
+    const dispatch = vi.fn<DispatchAction>(async () => true);
+    await render({ ...running(), state: "recovery_required", canRegenerate: true }, dispatch);
+    expect(container.textContent).toContain("needs recovery review");
+    expect(container.querySelector('[data-ui-action="regenerate-conversation"]')).toBeNull();
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+});

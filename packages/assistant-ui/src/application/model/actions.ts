@@ -1,10 +1,12 @@
 import type {
   GrantWorkspaceFolderRequest,
+  ConfigureWorkspacePermissionsRequest,
   RegrantWorkspaceFolderRequest,
   RevokeWorkspaceFolderRequest,
   CancelTrackedConversationOperationRequest,
   OpenWorkbenchRequest,
   QueueGuidedFollowUpRequest,
+  MutateQueuedMessageRequest,
   SteerTrackedConversationOperationRequest,
   ReadTrackedConversationOperationRequest,
   RegenerateTrackedConversationOperationRequest,
@@ -143,7 +145,11 @@ export type Action =
     }
   | {
       readonly type: "queue-guided-follow-up"
-      readonly input: QueueGuidedFollowUpRequest
+      readonly input: Omit<QueueGuidedFollowUpRequest,"requestId">
+    }
+  | {
+      readonly type: "mutate-queued-message"
+      readonly input: Omit<MutateQueuedMessageRequest,"requestId">
     }
   | {
       readonly type: "steer-current-response"
@@ -217,6 +223,10 @@ export type Action =
       readonly input: GrantWorkspaceFolderRequest
     }
   | {
+      readonly type: "configure-workspace-permissions"
+      readonly input: ConfigureWorkspacePermissionsRequest
+    }
+  | {
       readonly type: "regrant-workspace-folder"
       readonly input: RegrantWorkspaceFolderRequest
     }
@@ -228,6 +238,7 @@ export type Action =
       readonly type: "read-workspace-change"
       readonly input: WorkspaceChangeReference
     }
+  | { readonly type: "read-operation-detail"; readonly input: OperationDetailRequest }
   | {
       readonly type: "decide-workspace-change"
       readonly input: WorkspaceChangeDecisionRequest
@@ -254,7 +265,7 @@ export type Action =
     }
   | {
       readonly type: "regenerate-conversation"
-      readonly input?: RegenerateTrackedConversationOperationRequest
+      readonly input: Omit<RegenerateTrackedConversationOperationRequest, "requestId">
     }
   | {
       readonly type: "resolve-conversation-approval"
@@ -321,3 +332,4 @@ export type Action =
   | {
       readonly type: "retry-plugin-refresh"
     }
+import type { OperationDetailRequest } from "@wanex/assistant";

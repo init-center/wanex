@@ -48,6 +48,8 @@ function boundedProjection(value: unknown): unknown | undefined {
   const rows = Array.isArray(conversation.historyRows)
     ? conversation.historyRows
     : [];
+  const transient = isRecord(conversation.transientAssistant) ? conversation.transientAssistant : undefined;
+  const transientParts = Array.isArray(transient?.parts) ? transient.parts : [];
   return {
     state: boundedEnum(
       conversation.state,
@@ -67,7 +69,7 @@ function boundedProjection(value: unknown): unknown | undefined {
       isRecord(row) && row.role === "assistant"
     ).length),
     transientAssistantPresent:
-      nonEmptyString(conversation.transientAssistantText),
+      transientParts.some(part => isRecord(part) && part.type === "text" && nonEmptyString(part.text)),
   };
 }
 

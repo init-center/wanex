@@ -1,3 +1,9 @@
+import {
+  createScreenLocalization,
+  type ScreenLocalization,
+  type ScreenNotice,
+  ScreenMessageError
+} from "../i18n/screen.js"
 import type {
   AppCommandInputSchema,
   AppCommandInputValueSchema
@@ -25,6 +31,12 @@ import {
   TuiSelectOverlay
 } from "./components.js"
 import type { TuiFullScreenClient } from "./types.js"
+import {
+  isTerminalBuiltinCommand,
+  terminalBuiltinFieldLabel,
+  terminalCommandCategory,
+  terminalCommandTitle
+} from "../presentation/builtin-command.js"
 
 type AssistantCommand = CommandCatalogReadModel["commands"][number]
 
@@ -47,9 +59,11 @@ export function createTuiCommandPalette(options: {
   readonly canOpen: () => boolean
   readonly perform: (action: () => Promise<void>) => Promise<void>
   readonly refreshCanonical: () => Promise<void>
-  readonly accepted: (message: string) => void
-  readonly rejected: (message: string) => void
-}): TuiCommandPalette {
+  readonly accepted: (message: ScreenNotice) => void
+  readonly rejected: (message: ScreenNotice) => void
+},
+  screen: ScreenLocalization = createScreenLocalization()
+): TuiCommandPalette {
   let overlay: OverlayHandle | undefined
   let active = false
   let workflow = 0
@@ -66,7 +80,9 @@ export function createTuiCommandPalette(options: {
           if (!envelope.ok) {
             rejectAndClose(
               token,
-              `readAssistantCommands failed: ${envelope.error.message}`
+              screen.message("readAssistantCommandsFailed", {
+                p0: envelope.error.message
+              })
             )
             return
           }
@@ -74,7 +90,9 @@ export function createTuiCommandPalette(options: {
             (command) => command.paletteVisibility === "visible"
           )
           if (commands.length === 0) {
-            rejectAndClose(token, "No Assistant commands are available")
+            rejectAndClose(token,
+              screen.message("noAssistantCommandsAreAvailable")
+            )
             return
           }
           showCommandPicker(commands, token)
@@ -87,7 +105,9 @@ export function createTuiCommandPalette(options: {
     invalidate() {
       if (!active) return
       close()
-      options.rejected("Assistant commands changed; reopen the command palette")
+      options.rejected(
+        screen.message("assistantCommandsChangedReopenTheCommandPalette")
+      )
     },
     isOpen: () => active
   }
@@ -99,11 +119,16 @@ export function createTuiCommandPalette(options: {
     const byId = new Map(commands.map((command) => [command.id, command]))
     const items: SelectItem[] = commands.map((command) => ({
       value: command.id,
-      label: command.title,
-      description: commandDescription(command)
+      get label() {
+        return terminalCommandTitle(command, screen.input)
+      },
+      get description() {
+        return commandDescription(command, screen)
+      }
     }))
     showOverlay(
-      new TuiFilterableSelectOverlay("Assistant commands", items, {
+      new TuiFilterableSelectOverlay(
+        () => screen.t("assistantCommands"), items, {
         theme: options.theme,
         onCancel: close,
         onSelect(item) {
@@ -111,7 +136,7 @@ export function createTuiCommandPalette(options: {
           if (command === undefined || !isCurrent(token)) return
           collectCommandInput(command, token)
         }
-      }),
+      }, screen),
       token
     )
   }
@@ -136,16 +161,22 @@ export function createTuiCommandPalette(options: {
   ): void {
     showOverlay(
       new TuiInputOverlay({
-        title: `${command.title} input`,
-        description: "Enter one JSON object. Assistant validates its full schema before execution.",
+        get title() {
+          return screen.t("input", { p0: terminalCommandTitle(command, screen.input) })
+        },
+        get description() {
+          return screen.t(
+            "enterOneJSONObjectAssistantValidatesItsFullSchemaBeforeExecution"
+          )
+        },
         onCancel: close,
         onSubmit(raw) {
-          const parsed = parseTuiCommandInputValue(schema, raw)
-          if (!parsed.ok) return parsed.message
+          const parsed = parseTuiCommandInputValue(schema, raw, screen.input)
+          if (!parsed.ok) return inputError(schema, raw)
           void preview(command, parsed.value, token)
           return undefined
         }
-      }),
+      }, screen),
       token
     )
   }
@@ -199,17 +230,30 @@ export function createTuiCommandPalette(options: {
     token: number,
     complete: (included: boolean) => void
   ): void {
-    const label = schema.title ?? tuiCommandInputLabel(name)
+    const label = () => commandFieldLabel(command, name, schema, screen)
     showSelection(
-      `${command.title} | Include ${label}?`,
+      () => screen.t("include", { p0: terminalCommandTitle(command, screen.input), p1: label() }),
       [
-        { value: "no", label: "No", description: "Leave this field absent" },
+        {
+          value: "no",
+          get label() {
+            return screen.t("no")
+          },
+          get description() {
+            return screen.t("leaveThisFieldAbsent")
+          }
+        },
         {
           value: "yes",
-          label: "Yes",
-          description:
-            tuiCommandInputAnnotation(schema).trim() ||
-            "Provide a value"
+          get label() {
+            return screen.t("yes")
+          },
+          get description() {
+            return (
+              tuiCommandInputAnnotation(schema, screen.input).trim() ||
+              screen.t("provideAValue")
+            )
+          }
         }
       ],
       token,
@@ -224,17 +268,19 @@ export function createTuiCommandPalette(options: {
     token: number,
     complete: (value: unknown) => void
   ): void {
-    const label = schema.title ?? tuiCommandInputLabel(name)
+    const label = () => commandFieldLabel(command, name, schema, screen)
     const choices = scalarChoices(schema)
     if (choices !== undefined) {
       const values = new Map<string, unknown>(
         choices.map((value, index) => [`choice:${index}`, value] as const)
       )
       showSelection(
-        `${command.title} | ${label}`,
+        () => `${terminalCommandTitle(command, screen.input)} | ${label()}`,
         choices.map((value, index) => ({
           value: `choice:${index}`,
-          label: JSON.stringify(value)
+          get label() {
+            return JSON.stringify(value)
+          }
         })),
         token,
         (item) => {
@@ -244,32 +290,47 @@ export function createTuiCommandPalette(options: {
       )
       return
     }
-
-    const annotation = tuiCommandInputAnnotation(schema)
-    const jsonHint =
-      schema.type === "object" || schema.type === "array"
-        ? `Enter a JSON ${schema.type}. Assistant validates nested constraints.`
-        : undefined
     showOverlay(
-      new TuiInputOverlay({
-        title: `${command.title} | ${label}`,
-        description: [jsonHint, annotation.trim()]
-          .filter((value): value is string => Boolean(value))
-          .join(" "),
-        onCancel: close,
-        onSubmit(raw) {
-          const parsed = parseTuiCommandInputValue(schema, raw)
-          if (!parsed.ok) return parsed.message
-          complete(parsed.value)
-          return undefined
-        }
-      }),
+      new TuiInputOverlay(
+        {
+          get title() {
+            return `${terminalCommandTitle(command, screen.input)} | ${label()}`
+          },
+          get description() {
+            const jsonHint =
+              schema.type === "object" || schema.type === "array"
+                ? screen.t("enterAJSONAssistantValidatesNestedConstraints", {
+                  p0: schema.type
+                })
+                : undefined
+            return [jsonHint,
+              tuiCommandInputAnnotation(schema, screen.input).trim()]
+              .filter((value): value is string => Boolean(value))
+              .join(" ")
+          },
+          onCancel: close,
+          onSubmit(raw) {
+            const parsed = parseTuiCommandInputValue(schema, raw, screen.input)
+            if (!parsed.ok) return inputError(schema, raw)
+            complete(parsed.value)
+            return undefined
+          }
+        }, screen),
       token
     )
   }
 
+  function inputError(
+    schema: AppCommandInputValueSchema,
+    raw: string
+  ): ScreenNotice {
+    return screen.defer(() => {
+      const parsed = parseTuiCommandInputValue(schema, raw, screen.input)
+      return parsed.ok ? "" : parsed.message
+    })
+  }
   function showSelection(
-    title: string,
+    title: string | (() => string),
     items: readonly SelectItem[],
     token: number,
     onSelect: (item: SelectItem) => void
@@ -280,7 +341,7 @@ export function createTuiCommandPalette(options: {
         theme: options.theme,
         onCancel: close,
         onSelect
-      }),
+      }, screen),
       token
     )
   }
@@ -301,7 +362,9 @@ export function createTuiCommandPalette(options: {
         if (!envelope.ok) {
           rejectAndClose(
             token,
-            `previewAssistantCommandInvocation failed: ${envelope.error.message}`
+            screen.message("previewAssistantCommandInvocationFailed", {
+              p0: envelope.error.message
+            })
           )
           return
         }
@@ -327,21 +390,29 @@ export function createTuiCommandPalette(options: {
   ): void {
     showOverlay(
       new TuiConfirmationOverlay({
-        title: `Execute ${command.title}?`,
-        details: [
-          `Command: ${previewResult.commandId}`,
-          `Source: ${sourceLabel(command)}`,
-          ...(input === undefined
-            ? []
-            : [`Input: ${summarizeCommandInput(input)}`])
-        ],
+        get title() {
+          return screen.t("execute", { p0: terminalCommandTitle(command, screen.input) })
+        },
+        get details() {
+          return [
+            screen.t("command", { p0: previewResult.commandId }),
+            screen.t("source", { p0: sourceLabel(command) }),
+            ...(input === undefined
+              ? []
+              : [
+                screen.t("inputLabel", { p0: summarizeCommandInput(input) })
+              ])
+          ]
+        },
         theme: options.theme,
-        confirmLabel: "Execute command",
+        get confirmLabel() {
+          return screen.t("executeCommand")
+        },
         onCancel: close,
         onConfirm() {
           void execute(command, input, token)
         }
-      }),
+      }, screen),
       token
     )
   }
@@ -362,7 +433,9 @@ export function createTuiCommandPalette(options: {
         if (!envelope.ok) {
           rejectAndClose(
             token,
-            `executeAssistantCommand failed: ${envelope.error.message}`
+            screen.message("executeAssistantCommandFailed", {
+              p0: envelope.error.message
+            })
           )
           return
         }
@@ -371,7 +444,9 @@ export function createTuiCommandPalette(options: {
           return
         }
         finish(token)
-        options.accepted(`Command completed: ${command.title}`)
+        options.accepted(
+          screen.defer(() => screen.t("commandCompleted", { p0: terminalCommandTitle(command, screen.input) }))
+        )
         await options.refreshCanonical()
       } catch (error) {
         rejectAndClose(token, safeErrorMessage(error))
@@ -392,9 +467,7 @@ export function createTuiCommandPalette(options: {
         : undefined
     rejectAndClose(
       token,
-      details === undefined
-        ? previewResult.message
-        : `${previewResult.message}: ${details.path} ${details.message}`
+      commandRejectionNotice(previewResult, details, screen)
     )
   }
 
@@ -404,11 +477,7 @@ export function createTuiCommandPalette(options: {
   ): void {
     const details = result.inputValidation?.issues[0]
     rejectAndClose(
-      token,
-      details === undefined
-        ? result.message
-        : `${result.message}: ${details.path} ${details.message}`
-    )
+      token, commandRejectionNotice(result, details, screen))
   }
 
   function showOverlay(
@@ -430,7 +499,7 @@ export function createTuiCommandPalette(options: {
     overlay = undefined
   }
 
-  function rejectAndClose(token: number, message: string): void {
+  function rejectAndClose(token: number, message: ScreenNotice): void {
     if (!isCurrent(token)) return
     finish(token)
     options.rejected(message)
@@ -469,10 +538,24 @@ function scalarChoices(
   return undefined
 }
 
-function commandDescription(command: AssistantCommand): string {
-  return [command.category ?? "other", sourceLabel(command), command.id].join(
+function commandDescription(command: AssistantCommand,
+  screen: ScreenLocalization = createScreenLocalization()
+): string {
+  return [command.category === undefined ? screen.t("other") : terminalCommandCategory(command, screen.input), sourceLabel(command), command.id].join(
     " | "
   )
+}
+
+function commandFieldLabel(
+  command: AssistantCommand,
+  name: string,
+  schema: AppCommandInputValueSchema,
+  screen: ScreenLocalization
+): string {
+  const builtin = screen.locale === "zh-CN" && isTerminalBuiltinCommand(command)
+    ? terminalBuiltinFieldLabel(name, screen.input)
+    : undefined
+  return builtin ?? schema.title ?? tuiCommandInputLabel(name)
 }
 
 function sourceLabel(command: AssistantCommand): string {
@@ -498,6 +581,39 @@ function summarizeCommandInput(input: unknown): string {
   return serialized.length <= 240 ? serialized : `${serialized.slice(0, 237)}...`
 }
 
-function safeErrorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
+function safeErrorMessage(error: unknown): ScreenNotice {
+  return error instanceof ScreenMessageError
+    ? error.notice
+    : error instanceof Error ? error.message : String(error)
+}
+function commandRejectionNotice(
+  result: {
+    readonly reason:
+    | "command_not_found"
+    | "unsupported_handler_ref"
+    | "invalid_input"
+    | "provider_not_ready"
+    | "execution_failed"
+    readonly message: string
+  },
+  details: { readonly path: string; readonly message: string } | undefined,
+  screen: ScreenLocalization
+): ScreenNotice {
+  const keys = {
+    command_not_found: "commandNotFoundNotice",
+    unsupported_handler_ref: "commandHandlerNotice",
+    invalid_input: "commandInputNotice",
+    provider_not_ready: "commandProviderNotice",
+    execution_failed: "commandExecutionNotice"
+  } as const
+  const message = screen.message(keys[result.reason], {
+    message: result.message
+  })
+  return details === undefined
+    ? message
+    : screen.message("commandIssueNotice", {
+      message,
+      path: details.path,
+      issue: details.message
+    })
 }

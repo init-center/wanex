@@ -37,6 +37,7 @@ export function createTuiCliComposition(
     readonly providerTerminal?: Terminal
     readonly signal?: AbortSignal
     readonly credentialStore?: SecretStorePort
+    readonly localization?: import("../i18n/line.js").LineLocalization
   }
 ): TuiCliComposition {
   const storeDir = resolve(env.WANEX_STORE_DIR ?? defaultStoreDir())
@@ -50,6 +51,7 @@ export function createTuiCliComposition(
         terminal: host.providerTerminal,
         namespace,
         credentialStore,
+        ...(host.localization === undefined ? {} : { localization: host.localization }),
         ...(host.signal === undefined ? {} : { signal: host.signal })
       })
   return {

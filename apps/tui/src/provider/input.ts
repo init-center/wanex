@@ -32,7 +32,7 @@ export async function readTuiProviderCredential(
   reader: TuiTrustedTerminalReader
 ): Promise<string> {
   return await reader.readLine({
-    prompt: "API key: ",
+    prompt: reader.localization.t("input_aPIKey", { ns: "terminalLine" }),
     maxBytes: MAX_CREDENTIAL_BYTES,
     secret: true
   })
@@ -44,12 +44,12 @@ async function readValidatedProviderSetup(
   while (true) {
     const preset = await readProviderPreset(reader)
     const conversationModelId = await reader.readLine({
-      prompt: "\r\nModel ID: ",
+      prompt: reader.localization.t("input_modelID", { ns: "terminalLine" }),
       maxBytes: MAX_MODEL_ID_BYTES
     })
     const baseUrl = preset === "openai-compatible"
       ? await reader.readLine({
-          prompt: "Base URL: ",
+          prompt: reader.localization.t("input_baseURL", { ns: "terminalLine" }),
           maxBytes: MAX_BASE_URL_BYTES
         })
       : undefined
@@ -67,8 +67,8 @@ async function readValidatedProviderSetup(
       return input
     } catch (error) {
       reader.write(
-        `Invalid Provider configuration: ${errorMessage(error)}\r\n` +
-        "Please try again.\r\n"
+        reader.localization.t("input_invalidProviderConfiguration", { ns: "terminalLine", error: errorMessage(error) }) +
+        reader.localization.t("input_pleaseTryAgain", { ns: "terminalLine" })
       )
     }
   }
@@ -79,12 +79,12 @@ async function readProviderPreset(
 ): Promise<ProviderPresetId> {
   while (true) {
     const value = await reader.readLine({
-      prompt: "\r\nProvider [1-4]: ",
+      prompt: reader.localization.t("input_provider14", { ns: "terminalLine" }),
       maxBytes: 1
     })
     const preset = PROVIDER_PRESETS[Number(value) - 1]
     if (preset !== undefined) return preset.id
-    reader.write("Choose a number from 1 to 4.\r\n")
+    reader.write(reader.localization.t("input_chooseANumberFrom1To4", { ns: "terminalLine" }))
   }
 }
 

@@ -60,8 +60,8 @@ export function createSurfaceAdapter(
   const unsubscribe = app.events.subscribeConversationEvents((conversation) => {
     events.record({
       type:
-        conversation.kind === "assistant.conversation.assistant-text-delta"
-          ? "assistant.surface.conversation.assistant-text-delta"
+        conversation.kind === "assistant.conversation.assistant-part-delta"
+          ? "assistant.surface.conversation.assistant-part-delta"
           : "assistant.surface.conversation.operation-invalidated",
       command: SURFACE_COMMANDS.readTrackedConversationOperation,
       conversation

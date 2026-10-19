@@ -1,4 +1,4 @@
-import { Check, CircleAlert, Copy, LoaderCircle } from "lucide-react";
+import { Check, Copy, LoaderCircle } from "lucide-react";
 import {
   memo,
   useLayoutEffect,
@@ -13,6 +13,8 @@ import { renderSafeConversationMarkdown } from "./markdown.js";
 import type { ConversationHistoryRow } from "../../application/model.js";
 import { useClipboardWriter, type ClipboardWriteState } from "../shared/clipboard.js";
 import { classes } from "../classes.js";
+import { useAppTranslation } from "../../i18n/provider.js";
+import type { TFunction } from "i18next";
 
 interface CodeBlockTarget {
   readonly code: HTMLElement;
@@ -25,7 +27,8 @@ export function projectMessageClipboardText(
 ): string | undefined {
   if (
     (row.role !== "user" && row.role !== "assistant") ||
-    (row.status !== "completed" && row.status !== "succeeded")
+    (row.status !== "completed" && row.status !== "succeeded" &&
+      !(row.role === "assistant" && row.status === "partial"))
   ) return undefined;
   const textParts = row.parts.flatMap((part) =>
     part.type === "text" ? [part.text] : []
@@ -38,6 +41,7 @@ export function projectMessageClipboardText(
 export function ConversationRichText({ source }: {
   readonly source: string;
 }): ReactNode {
+  const { t } = useAppTranslation("common");
   const rootRef = useRef<HTMLDivElement | null>(null);
   const html = useMemo(() => renderSafeConversationMarkdown(source), [source]);
   const [codeBlocks, setCodeBlocks] = useState<readonly CodeBlockTarget[]>([]);
@@ -48,17 +52,18 @@ export function ConversationRichText({ source }: {
       setCodeBlocks([]);
       return;
     }
+    const codeBlockClasses = classes("code-block").split(" ");
     const next = Array.from(root.querySelectorAll<HTMLElement>("pre > code"))
       .flatMap((code, index) => {
         const pre = code.parentElement;
         if (pre?.tagName !== "PRE") return [];
-        pre.classList.add("code-block");
+        pre.classList.add(...codeBlockClasses);
         return [{ code, index, pre }];
       });
     setCodeBlocks(next);
     return () => {
       for (const target of next) {
-        target.pre.classList.remove("code-block");
+        target.pre.classList.remove(...codeBlockClasses);
       }
     };
   }, [html]);
@@ -70,7 +75,7 @@ export function ConversationRichText({ source }: {
         <ContentCopyButton
           key={target.index}
           kind="code"
-          label="Copy code"
+          label={t("copyCode")}
           getText={() => target.code.textContent ?? ""}
           qaValue={String(target.index)}
         />,
@@ -98,14 +103,19 @@ export function MessageCopyAction({ rowId, text }: {
   readonly rowId: string;
   readonly text: string;
 }): ReactNode {
+  const { t } = useAppTranslation("common");
   return (
     <ContentCopyButton
       kind="message"
-      label="Copy message"
+      label={t("copyMessage")}
       getText={() => text}
       qaValue={rowId}
     />
   );
+}
+
+export function CapturedCode({ text, label }: { readonly text: string; readonly label: string }): ReactNode {
+  return <pre className={classes("code-block operation-code")}><code>{text}</code><ContentCopyButton kind="code" label={label} getText={() => text} qaValue="operation" /></pre>;
 }
 
 function ContentCopyButton({ kind, label, getText, qaValue }: {
@@ -115,7 +125,8 @@ function ContentCopyButton({ kind, label, getText, qaValue }: {
   readonly qaValue: string;
 }): ReactNode {
   const clipboard = useClipboardWriter();
-  const presentation = copyPresentation(label, clipboard.state);
+  const { t } = useAppTranslation("common");
+  const presentation = copyPresentation(label, clipboard.state, t);
   return (
     <button
       type="button"
@@ -146,13 +157,14 @@ function CopyStateIcon({ state }: { readonly state: ClipboardWriteState }): Reac
     case "succeeded":
       return <Check size={14} aria-hidden="true" />;
     case "failed":
-      return <CircleAlert size={14} aria-hidden="true" />;
+      return <Copy size={14} aria-hidden="true" />;
   }
 }
 
 function copyPresentation(
   label: string,
   state: ClipboardWriteState,
+  t: TFunction<"common">,
 ): {
   readonly accessibleLabel: string;
   readonly announcement: string;
@@ -163,21 +175,21 @@ function copyPresentation(
       return { accessibleLabel: label, announcement: "", title: label };
     case "pending":
       return {
-        accessibleLabel: "Copying",
-        announcement: "Copying",
-        title: "Copying",
+        accessibleLabel: t("copying"),
+        announcement: t("copying"),
+        title: t("copying"),
       };
     case "succeeded":
       return {
-        accessibleLabel: "Copied",
-        announcement: "Copied",
-        title: "Copied",
+        accessibleLabel: t("copied"),
+        announcement: t("copied"),
+        title: t("copied"),
       };
     case "failed":
       return {
-        accessibleLabel: "Copy failed. Try again",
-        announcement: "Copy failed. Try again",
-        title: "Copy failed. Try again",
+        accessibleLabel: t("copyFailed"),
+        announcement: t("copyFailed"),
+        title: t("copyFailed"),
       };
   }
 }

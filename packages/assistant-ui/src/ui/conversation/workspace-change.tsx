@@ -10,6 +10,7 @@ import type { Client } from "../../client/contracts.js";
 import { classes } from "../classes.js";
 import { requestKey } from "../shared/request-key.js";
 import { lineDiff } from "./line-diff.js";
+import { useAppTranslation } from "../../i18n/provider.js";
 
 type ChangeAction = Extract<Action, {
   readonly type:
@@ -19,17 +20,6 @@ type ChangeAction = Extract<Action, {
     | "undo-workspace-change"
     | "reapply-workspace-change";
 }>;
-
-const STATUS_LABEL: Readonly<Record<WorkspaceChangeSummary["status"], string>> = {
-  applied: "Applied",
-  undone: "Undone",
-  conflicted: "Conflict",
-  proposed: "Awaiting review",
-  approved: "Approved",
-  rejected: "Rejected",
-  failed: "Failed",
-  needs_attention: "Needs attention",
-};
 
 type Tone = "ok" | "warn" | "danger" | "neutral";
 
@@ -54,6 +44,7 @@ export function WorkspaceChangeCard({
   readonly onSnapshot: (snapshot: Snapshot) => void;
   readonly onError: (message: string) => void;
 }): ReactNode {
+  const { t } = useAppTranslation("changes");
   const [detail, setDetail] = useState<WorkspaceChangeReadModel>();
   const [conflicts, setConflicts] = useState<readonly WorkspaceChangeConflict[]>([]);
   const [open, setOpen] = useState(false);
@@ -100,12 +91,12 @@ export function WorkspaceChangeCard({
       }
       const output = result.output;
       if (output?.kind !== "web.workspace-change-action") {
-        if (reading) reportError("The change preview was not returned. Try again.");
+        if (reading) reportError(t("previewMissing"));
         return;
       }
       const outcome = output.result;
       if (reading && (outcome.kind !== "assistant.workspace-change" || outcome.changeRef !== change.changeRef)) {
-        reportError("The change preview did not match this request. Try again.");
+        reportError(t("previewMismatch"));
         return;
       }
       if (outcome.kind === "assistant.workspace-change") {
@@ -116,7 +107,7 @@ export function WorkspaceChangeCard({
         setLocal({ base: change, value: outcome.change });
       }
     } catch (reason) {
-      if (current.active) reportError(reason instanceof Error ? reason.message : "The change request failed");
+      if (current.active) reportError(reason instanceof Error ? reason.message : t("failed"));
     } finally {
       current.pending = false;
       if (current.active) setPending(undefined);
@@ -139,25 +130,26 @@ export function WorkspaceChangeCard({
     void run({ type, input: { ...input(), idempotencyKey: requestKey("change-mutation") } });
 
   const tone = statusTone(summary.status);
+  const settled = summary.status === "applied" || summary.status === "undone";
   const fileCount = summary.totalFileCount;
   return (
-    <section className={classes("workspace-change")} data-ui-workspace-change={summary.changeKind} data-tone={tone}>
+    <section className={classes(`workspace-change${settled ? " is-settled" : ""}`)} data-ui-workspace-change={summary.changeKind} data-tone={tone}>
       <header className={classes("workspace-change-header")}>
         <span className={classes("workspace-change-icon")} aria-hidden="true"><FileDiff size={16} /></span>
         <div className={classes("workspace-change-title")}>
-          <strong>{summary.title ?? (summary.changeKind === "proposal" ? "Proposed changes" : "Changed files")}</strong>
-          <span>{summary.folder} · {fileCount} file{fileCount === 1 ? "" : "s"}</span>
+          <strong>{summary.title ?? t(summary.changeKind === "proposal" ? "proposed" : "changed")}</strong>
+          <span>{summary.folder} · {t("files", { count: fileCount })}</span>
         </div>
-        <span className={classes("workspace-change-status")} data-tone={tone}>{STATUS_LABEL[summary.status]}</span>
+        <span className={classes("workspace-change-status")} data-tone={tone}>{t(`statuses.${summary.status}`)}</span>
       </header>
 
       {!summary.available ? (
-        <p className={classes("workspace-change-note")} role="status">This folder is no longer available, so the change cannot be reviewed or applied.</p>
+        <p className={classes("workspace-change-note")} role="status">{t("unavailable")}</p>
       ) : null}
 
       {conflicts.length === 0 ? null : (
         <div className={classes("workspace-change-conflicts")} role="alert" data-ui-workspace-conflicts>
-          <strong><AlertTriangle size={14} aria-hidden="true" /> Some files changed since this was prepared</strong>
+          <strong><AlertTriangle size={14} aria-hidden="true" /> {t("conflict")}</strong>
           <ul>
             {conflicts.map((conflict) => <li key={conflict.path}><code>{conflict.path}</code><span>{conflict.reason.replaceAll("_", " ")}</span></li>)}
           </ul>
@@ -165,21 +157,21 @@ export function WorkspaceChangeCard({
       )}
 
       {open && ready && detail !== undefined ? null : (
-      <ul className={classes("workspace-change-files")} aria-label="Files in this change">
+      <ul className={classes("workspace-change-files")} aria-label={t("fileList")}>
         {summary.files.map((file) => (
           <li key={file.path}>
             {file.kind === "create" ? <FilePlus2 size={13} aria-hidden="true" /> : file.kind === "delete" ? <FileX2 size={13} aria-hidden="true" /> : <FileDiff size={13} aria-hidden="true" />}
             <code>{file.path}</code>
           </li>
         ))}
-        {fileCount > summary.files.length ? <li className={classes("workspace-change-more")}>+{fileCount - summary.files.length} more</li> : null}
+        {fileCount > summary.files.length ? <li className={classes("workspace-change-more")}>{t("more", { count: fileCount - summary.files.length })}</li> : null}
       </ul>
       )}
 
       {open && ready ? (
-        <div ref={detailsRef} id={detailsId} tabIndex={-1} role="region" aria-label="Change preview" className={classes("workspace-change-detail")} data-ui-workspace-review-state={pending === "read-workspace-change" ? "loading" : readError !== undefined ? "error" : detail === undefined ? "idle" : "ready"}>
+        <div ref={detailsRef} id={detailsId} tabIndex={-1} role="region" aria-label={t("preview")} className={classes("workspace-change-detail")} data-ui-workspace-review-state={pending === "read-workspace-change" ? "loading" : readError !== undefined ? "error" : detail === undefined ? "idle" : "ready"}>
           {pending === "read-workspace-change" ? (
-            <p className={classes("workspace-review-loading")} role="status"><LoaderCircle size={14} aria-hidden="true" /> Loading changes...</p>
+            <p className={classes("workspace-review-loading")} role="status"><LoaderCircle size={14} aria-hidden="true" /> {t("loading")}</p>
           ) : null}
           {readError === undefined ? null : (
             <div className={classes("workspace-review-error")} role="alert">
@@ -187,7 +179,7 @@ export function WorkspaceChangeCard({
               <button type="button" disabled={busy} onClick={(event) => {
                 if (document.activeElement === event.currentTarget) detailsRef.current?.focus();
                 void read();
-              }}>Try again</button>
+              }}>{t("tryAgain")}</button>
             </div>
           )}
           {detail?.files.map((file) => (
@@ -198,34 +190,35 @@ export function WorkspaceChangeCard({
 
       <footer className={classes("workspace-change-actions")}>
         <button type="button" data-variant="quiet" aria-expanded={open && ready} aria-controls={open && ready ? detailsId : undefined} disabled={(busy && pending !== "read-workspace-change") || !ready} onClick={toggleReview}>
-          {open ? "Hide changes" : "Review changes"}
+          {t(open ? "hide" : "review")}
           <ChevronDown size={14} aria-hidden="true" data-open={open} />
         </button>
         <span className={classes("workspace-change-spacer")} />
-        {summary.actions.includes("reject") ? <button type="button" data-variant="quiet" disabled={busy || !ready} onClick={() => decide("reject")}>Reject</button> : null}
-        {summary.actions.includes("undo") ? <button type="button" data-variant="quiet" disabled={busy || !ready} onClick={() => mutate("undo-workspace-change")}>Undo</button> : null}
-        {summary.actions.includes("approve") ? <button type="button" data-variant="primary" disabled={busy || !ready} onClick={() => decide("approve")}>Approve</button> : null}
-        {summary.actions.includes("apply") ? <button type="button" data-variant="primary" disabled={busy || !ready} onClick={() => mutate("apply-workspace-change")}>Apply changes</button> : null}
-        {summary.actions.includes("reapply") ? <button type="button" data-variant="primary" disabled={busy || !ready} onClick={() => mutate("reapply-workspace-change")}>Reapply</button> : null}
+        {summary.actions.includes("reject") ? <button type="button" data-variant="quiet" disabled={busy || !ready} onClick={() => decide("reject")}>{t("reject")}</button> : null}
+        {summary.actions.includes("undo") ? <button type="button" data-variant="quiet" disabled={busy || !ready} onClick={() => mutate("undo-workspace-change")}>{t("undo")}</button> : null}
+        {summary.actions.includes("approve") ? <button type="button" data-variant="primary" disabled={busy || !ready} onClick={() => decide("approve")}>{t("approve")}</button> : null}
+        {summary.actions.includes("apply") ? <button type="button" data-variant="primary" disabled={busy || !ready} onClick={() => mutate("apply-workspace-change")}>{t("apply")}</button> : null}
+        {summary.actions.includes("reapply") ? <button type="button" data-variant="primary" disabled={busy || !ready} onClick={() => mutate("reapply-workspace-change")}>{t("reapply")}</button> : null}
       </footer>
     </section>
   );
 }
 
-function FileDiffView({ path, before, after }: {
+export function FileDiffView({ path, before, after }: {
   readonly path: string;
   readonly before: WorkspaceChangeReadModel["files"][number]["before"];
   readonly after: WorkspaceChangeReadModel["files"][number]["after"];
 }): ReactNode {
   const rows = lineDiff(before?.text, after?.text);
+  const { t } = useAppTranslation("operations");
   const truncated = before?.truncated === true || after?.truncated === true;
   return (
     <figure className={classes("diff")} data-ui-diff-file={path}>
       <figcaption><code>{path}</code></figcaption>
-      <div className={classes("diff-body")} role="table" tabIndex={0} aria-label={`Changes in ${path}`}>
-        {rows.length === 0 ? <div role="row"><p className={classes("diff-empty")} role="cell">No text changes to show.</p></div> : null}
+      <div className={classes("diff-body")} role="table" tabIndex={0} aria-label={t("diffLabel", { path })}>
+        {rows.length === 0 ? <div role="row"><p className={classes("diff-empty")} role="cell">{t("diffEmpty")}</p></div> : null}
         {rows.map((row, index) => row.kind === "gap" ? (
-          <div key={index} className={classes("diff-gap")} role="row"><span role="cell">{row.hidden} unchanged line{row.hidden === 1 ? "" : "s"}</span></div>
+          <div key={index} className={classes("diff-gap")} role="row"><span role="cell">{t("unchangedLines", { count: row.hidden })}</span></div>
         ) : (
           <div key={index} className={classes(`diff-row is-${row.kind}`)} role="row">
             <span className={classes("diff-no")} aria-hidden="true">{row.kind === "add" ? row.newNo : row.oldNo}</span>
@@ -234,7 +227,7 @@ function FileDiffView({ path, before, after }: {
           </div>
         ))}
       </div>
-      {truncated ? <p className={classes("diff-empty")}>Preview is shortened for large files.</p> : null}
+      {truncated ? <p className={classes("diff-empty")}>{t("diffShortened")}</p> : null}
     </figure>
   );
 }

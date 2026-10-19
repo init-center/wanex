@@ -1,6 +1,9 @@
 export const workspacePrompt = 'Update note.txt in both added folders for the installed workspace check.'
 export const workspaceResponse = 'Updated both authorized folders.'
+export const workspaceLongLine = 'captured_workspace_output_'.repeat(80)
 export const workspaceFolderNames = ['project-a', 'project-b']
+export const defaultWorkspacePrompt = "List this conversation's working directory without changing files."
+export const defaultWorkspaceResponse = 'The conversation working directory is empty; no files were changed.'
 
 // Only model output is simulated. Grants and mutation results must come from tools.
 export function workspaceReply(body) {
@@ -9,12 +12,21 @@ export function workspaceReply(body) {
   const user = messages[userIndex]
   const text = typeof user?.content === 'string' ? user.content
     : user?.content?.filter(part => part.type === 'text').map(part => part.text).join('\n')
-  if (text !== workspacePrompt) return undefined
+  if (text !== workspacePrompt && text !== defaultWorkspacePrompt) return undefined
   const results = messages.slice(userIndex + 1).filter(message => message.role === 'tool')
   const call = (phase, name, input) => {
     if (!body.tools?.some(tool => tool.function?.name === name)) throw new Error(`Workspace fixture requires ${name}`)
     return { phase, delta: { tool_calls: [{ index: 0, id: `desktop-workspace-${phase}`,
       type: 'function', function: { name, arguments: JSON.stringify(input) } }] }, finish: 'tool_calls' }
+  }
+  if (text === defaultWorkspacePrompt) {
+    const environment = JSON.stringify(messages.filter(message => message.role === 'system'))
+    if (!environment.includes('session_owned') || body.tools?.some(tool => tool.function?.name === 'workspace_prepare_task_directory')) throw new Error('Default workspace must be prepared before model execution')
+    if (results.length === 0) return call('default-list', 'workspace_list_directory', { path: '.' })
+    if (results.length !== 1 || results[0].tool_call_id !== 'desktop-workspace-default-list') throw new Error('Unexpected default directory tool result')
+    const listing = jsonResult(results[0])
+    if (!Array.isArray(listing.entries) || listing.entries.length !== 0 || listing.truncated !== false) throw new Error('Expected a real empty default workspace')
+    return { phase: 'default-final', delta: { content: defaultWorkspaceResponse }, finish: 'stop' }
   }
   if (results.length === 0) return call('folders', 'workspace_list_folders', {})
   if (results[0].tool_call_id !== 'desktop-workspace-folders') throw new Error('Unexpected workspace folder result')
@@ -39,7 +51,7 @@ export function workspaceReply(body) {
         !root.content?.some(part => part.type === 'json' && part.value.state === 'applied' && part.value.status === 'applied'))) {
     throw new Error('Workspace mutations did not succeed')
   }
-  return { phase: 'final', delta: { content: workspaceResponse }, finish: 'stop' }
+  return { phase: 'final', delta: { content: `${workspaceResponse}\n\n\`\`\`text\n${workspaceLongLine}\n\`\`\`\n\n    Indented output: ${workspaceLongLine}\n\nThe file changes above are complete.` }, finish: 'stop' }
 }
 
 function jsonResult(message) {

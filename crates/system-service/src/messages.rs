@@ -9,7 +9,7 @@ use uuid::Uuid;
 
 pub(crate) const SESSION_MESSAGE_SELECT: &str = "SELECT id, session_id, sequence,
     turn_id, attempt_id, input_id, role, status, content_json,
-    provider_state_json, execution_binding_digest, created_at, updated_at
+    provider_state_json, execution_binding_digest, created_at, updated_at, output_phase
     FROM session_message";
 
 impl SystemService {
@@ -126,6 +126,7 @@ impl SystemService {
         let message = insert_session_message_tx(
             &tx,
             NewSessionMessage {
+                output_phase: None,
                 session_id: &request.session_id,
                 turn_id: &request.turn_id,
                 attempt_id: Some(&request.attempt_id),
@@ -165,6 +166,7 @@ fn collect_rows<T>(
 }
 
 pub(crate) struct NewSessionMessage<'a> {
+    pub output_phase: Option<&'a str>,
     pub session_id: &'a str,
     pub turn_id: &'a str,
     pub attempt_id: Option<&'a str>,
@@ -182,6 +184,21 @@ pub(crate) fn insert_session_message_tx(
     message: NewSessionMessage<'_>,
     now: i64,
 ) -> Result<SessionMessageRecord> {
+    for part in message.content.as_array().into_iter().flatten() {
+        if let Some(phase) = part.get("outputPhase") {
+            if message.role != "assistant"
+                || part["type"] != "text"
+                || !matches!(
+                    phase.as_str(),
+                    Some("commentary" | "partial_answer" | "final_answer")
+                )
+            {
+                return Err(SystemServiceError::InvalidInput(
+                    "invalid assistant output phase".to_string(),
+                ));
+            }
+        }
+    }
     if let Some(idempotency_key) = message.idempotency_key {
         if let Some(existing) =
             find_message_by_idempotency_tx(tx, message.session_id, idempotency_key)?
@@ -191,6 +208,7 @@ pub(crate) fn insert_session_message_tx(
                 || existing.input_id.as_deref() != message.input_id
                 || existing.role != message.role
                 || existing.status != message.status
+                || existing.output_phase.as_deref() != message.output_phase
                 || existing.content != *message.content
                 || existing.provider_state.as_ref() != message.provider_state
                 || existing.execution_binding_digest != message.execution_binding_digest
@@ -213,8 +231,8 @@ pub(crate) fn insert_session_message_tx(
         "INSERT INTO session_message (
             id, session_id, sequence, turn_id, attempt_id, input_id, role,
             status, content_json, provider_state_json, execution_binding_digest,
-            idempotency_key, created_at, updated_at
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            idempotency_key, created_at, updated_at, output_phase
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         params![
             message_id,
             message.session_id,
@@ -232,7 +250,8 @@ pub(crate) fn insert_session_message_tx(
             message.execution_binding_digest,
             message.idempotency_key,
             now,
-            now
+            now,
+            message.output_phase
         ],
     )?;
     append_event_tx(

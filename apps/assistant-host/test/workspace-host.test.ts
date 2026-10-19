@@ -1,7 +1,7 @@
 import { browserAssets } from "./support/browser-assets.js"
 import { createServer } from "node:http"
 import { execFile } from "node:child_process"
-import { mkdir, mkdtemp, readFile, realpath, rm, stat, symlink, writeFile } from "node:fs/promises"
+import { mkdir, mkdtemp, readFile, readdir, realpath, rm, stat, symlink, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { promisify } from "node:util"
@@ -22,6 +22,7 @@ import { createWorkspaceMutationTools } from "../src/workspace/mutation-tools.js
 import { createWorkspaceGitCapabilityTools } from "../src/workspace/git-capability-tools.js"
 import { createIsolatedChangeTools } from "../src/workspace/isolated-changes/tools.js"
 import { createWorkspaceController } from "../src/workspace/controller.js"
+import { resolveAssistantContext } from "../src/context/resolve.js"
 
 const serviceBin = join(import.meta.dirname, `../../../target/debug/wanex-system-service${process.platform === "win32" ? ".exe" : ""}`)
 const execFileAsync = promisify(execFile)
@@ -35,6 +36,404 @@ afterEach(async () => {
 })
 
 describe("Assistant Host durable workspace", () => {
+  it("persists a directory-input rejection without applying earlier changes or replaying the call", async () => {
+    const { started, first, provider } = await setup({ writable: true });
+    const apply = vi.spyOn(WorkspaceRuntime.prototype, "applyChangeSet");
+    for (const [index, target] of [{}, { rootId: "first", grantId: "invalid-grant" }].entries()) {
+      const sessionId = `invalid-target-${index}`;
+      const turn = await submit(started, sessionId, `CALL:${JSON.stringify({ name: "workspace_apply_changeset", input: { changes: [
+        { rootId: "first", path: "same.txt", kind: "update", baseText: "FIRST_FILE", targetText: "MUST_NOT_WRITE" },
+        { ...target, path: "new.txt", kind: "create", targetText: "MUST_NOT_WRITE" }
+      ] } })}`);
+      const executions = await started.runtime.storage.listToolExecutions({ turnId: turn.id });
+      expect(executions).toHaveLength(1);
+      const execution = executions[0]!;
+      expect(execution).toMatchObject({ state: "denied", attemptCount: 0, permission: { status: "deny", reason: "invalid_tool_input" } });
+      const detailRef = Buffer.from(JSON.stringify({ sessionId, turnId: execution.turnId, sourceMessageId: execution.sourceMessageId, toolCallId: execution.toolCallId, toolName: execution.toolName })).toString("base64url");
+      const requests = provider.requests.length;
+      if (index === 0) expect((await started.shell.operationDetails!.readDetail({ sessionId, detailRef })).blocks).toEqual([{ type: "notice", code: "target_directory_invalid" }]);
+      else await expect(started.shell.operationDetails!.readDetail({ sessionId, detailRef })).rejects.toThrow("unavailable");
+      expect(provider.requests).toHaveLength(requests);
+      expect(await readFile(join(first, "same.txt"), "utf8")).toBe("FIRST_FILE");
+      expect(await stat(join(first, "new.txt")).catch(() => null)).toBeNull();
+    }
+    expect(apply).not.toHaveBeenCalled();
+  });
+  it("opens exact transcript evidence after settlement/restart without rereading files or replaying effects", async () => {
+    const storeDir = await directory(), provider = await providerFixture()
+    const workspace = { hostId: "detail-host", taskDirectory: join(storeDir, "outputs") }
+    const started = await start(storeDir, provider.endpoint, workspace), sessionId = "detail-session"
+    const written = await submit(started, sessionId, "Create a deliverable in this conversation's working directory.")
+    const history = await started.shell.readSessionTranscript({ sessionId })
+    if (history.kind !== "assistant.session-transcript.found") throw new Error("missing history")
+    const edit = history.transcript.rows.flatMap(row => row.parts).find(part => part.type === "tool" && part.name === "workspace_apply_changeset")
+    if (edit?.type !== "tool" || edit.detailRef === undefined) throw new Error("missing exact edit reference")
+    const changes = await started.shell.operationDetails!.readDetail({ sessionId, detailRef: edit.detailRef })
+    expect(changes.blocks).toContainEqual(expect.objectContaining({ type: "changes", change: expect.objectContaining({ status: "applied", files: [expect.objectContaining({ path: "output.txt", after: { text: "DELIVERABLE", truncated: false } })] }) }))
+    const readTurn = await submit(started, sessionId, read(["output.txt"]))
+    const current = await started.shell.readTrackedConversationOperation({ sessionId })
+    if (current.kind !== "assistant.conversation-operation.found") throw new Error("missing operation")
+    const part = current.operation.transcript.rows.flatMap(row => row.parts).find(part => part.type === "tool")
+    if (part?.type !== "tool" || part.detailRef === undefined) throw new Error("missing exact read reference")
+    const request = { sessionId, detailRef: part.detailRef }
+    const access = createWorkspaceAccessStore(started.runtime.storage, { hostId: workspace.hostId })
+    const grant = (await access.listGrants({ sessionId }))[0]!
+    await writeFile(join(grant.root.path, "output.txt"), "CHANGED AFTER THE READ")
+    const calls = provider.requests.length
+    expect((await started.shell.operationDetails!.readDetail(request)).blocks).toContainEqual({ type: "text", title: "Returned file content", text: "DELIVERABLE", truncated: false })
+    expect(await started.runtime.storage.listToolExecutions({ turnId: written.id })).toHaveLength(2)
+    expect(await started.runtime.storage.listToolExecutions({ turnId: readTurn.id })).toHaveLength(1)
+    await createAssistantHostHandle(started).close()
+    const restarted = await start(storeDir, provider.endpoint, workspace)
+    expect((await restarted.shell.operationDetails!.readDetail(request)).blocks).toContainEqual(expect.objectContaining({ text: "DELIVERABLE" }))
+    expect(provider.requests).toHaveLength(calls)
+    await restarted.workspace!.folders.revokeFolder({ sessionId, grantId: grant.id, idempotencyKey: "revoke-detail" })
+    await expect(restarted.shell.operationDetails!.readDetail(request)).rejects.toThrow("unavailable")
+    expect(await readFile(join(grant.root.path, "output.txt"), "utf8")).toBe("CHANGED AFTER THE READ")
+  })
+
+  it("keeps inherited detail reads bound to every frozen Session and live ancestor grant after restart", async () => {
+    const storeDir = await directory(), provider = await providerFixture(), workspace = { hostId: "inherited-detail", taskDirectory: join(storeDir, "outputs") }
+    const started = await start(storeDir, provider.endpoint, workspace)
+    await submit(started, "detail-parent", "hello")
+    const access = createWorkspaceAccessStore(started.runtime.storage, { hostId: workspace.hostId }), grant = (await access.listGrants({ sessionId: "detail-parent" }))[0]!
+    await writeFile(join(grant.root.path, "note.txt"), "inherited evidence")
+    const parent = await prepare(started, "detail-parent", "detail-parent")
+    await started.runtime.storage.createSession({ id: "detail-child", kind: "agent" })
+    const content = [{ id: "child-part", type: "text" as const, text: `CALL:${JSON.stringify({ name: "workspace_read_text", input: { rootId: grant.root.id, path: "note.txt" } })}` }]
+    const child = await started.shell.trustedExecution.prepareExecutionBinding({ sessionId: "detail-child", inputId: "child-input", turnId: "child-turn", content, inheritedContextBinding: parent.request.executionBinding })
+    const receipt = await started.runtime.storage.submitSessionTurn({ sessionId: "detail-child", id: "child-input", turnId: "child-turn", principalId: "workspace-test", idempotencyKey: "child-detail", content, executionBinding: child.binding })
+    child.context.commit(); parent.context.rollback()
+    expect((await terminal(started, receipt.turn.id)).state).toBe("succeeded")
+    const execution = (await started.runtime.storage.listToolExecutions({ turnId: receipt.turn.id }))[0]!
+    const detailRef = Buffer.from(JSON.stringify({ sessionId: execution.sessionId, turnId: execution.turnId, sourceMessageId: execution.sourceMessageId, toolCallId: execution.toolCallId, toolName: execution.toolName })).toString("base64url")
+    const request = { sessionId: "detail-child", detailRef }
+    expect((await started.shell.operationDetails!.readDetail(request)).blocks).toContainEqual(expect.objectContaining({ text: "inherited evidence" }))
+    const binding = (await started.runtime.storage.getSessionTurn(receipt.turn.id))!.executionBinding
+    await createAssistantHostHandle(started).close()
+    const restarted = await start(storeDir, provider.endpoint, workspace)
+    expect((await restarted.shell.operationDetails!.readDetail(request)).blocks).toContainEqual(expect.objectContaining({ text: "inherited evidence" }))
+    await restarted.workspace!.folders.revokeFolder({ sessionId: "detail-parent", grantId: grant.id, idempotencyKey: "revoke-inherited-detail" })
+    await expect(restarted.shell.operationDetails!.readDetail(request)).rejects.toThrow("unavailable")
+    expect((await restarted.runtime.storage.getSessionTurn(receipt.turn.id))!.executionBinding).toEqual(binding)
+    expect(await restarted.runtime.storage.listToolExecutions({ turnId: receipt.turn.id })).toEqual([execution])
+  })
+
+  it("prepares the default workspace before the first Provider request and preserves outputs after restart without a setup tool", async () => {
+    const storeDir = await directory(), provider = await providerFixture()
+    const workspace = { hostId: "task-host", taskDirectory: join(storeDir, "outputs") }
+    const started = await start(storeDir, provider.endpoint, workspace)
+    await expect(stat(workspace.taskDirectory)).rejects.toMatchObject({ code: "ENOENT" })
+    const first = await submit(started, "ses_task", "hello")
+    const access = createWorkspaceAccessStore(started.runtime.storage, { hostId: workspace.hostId })
+    const grants = await access.listGrants({ sessionId: "ses_task" })
+    expect(grants).toHaveLength(1)
+    const grant = grants[0]!
+    const system = JSON.stringify(provider.requests[0]!.messages.filter(message => message.role === "system"))
+    expect(system).toContain('defaultWorkspace')
+    expect(system).toContain(grant.root.id)
+    expect(system).not.toContain(grant.root.path)
+    expect(system).not.toContain('\\\\"cwd\\\\":null')
+    expect(JSON.stringify(first.executionBinding.toolSnapshot)).not.toContain("workspace_prepare_task_directory")
+    expect(await started.runtime.storage.listToolExecutions({ turnId: first.id })).toEqual([])
+    expect(await started.shell.workspaceFolders.listWorkspaceFolders({ sessionId: "ses_task" })).toMatchObject({ folders: [], recent: [] })
+    const written = await submit(started, "ses_task", "Create a deliverable in this conversation's working directory.")
+    expect((await started.runtime.storage.listToolExecutions({ turnId: written.id })).map(tool => tool.toolName)).toEqual(["workspace_list_directory", "workspace_apply_changeset"])
+    const activities = await started.runtime.storage.listToolExecutions({turnId:written.id})
+    expect(activities[0]?.activity).toMatchObject({call:{action:"list",targets:["."]},result:{details:[{label:"Outcome",value:"Completed"},{label:"Entries",value:"0"}]}})
+    expect(activities[1]?.activity).toMatchObject({call:{action:"edit",targets:["output.txt"]},result:{summary:"Applied text changes",details:[{label:"Outcome",value:"1/1 roots applied"},{label:"output.txt",value:"create"}]}})
+    expect(await readFile(join(grant.root.path, "output.txt"), "utf8")).toBe("DELIVERABLE")
+    expect(await started.workspace!.port.readAuthority()).toMatchObject({ roots: [] })
+    await createAssistantHostHandle(started).close()
+    const restarted = await start(storeDir, provider.endpoint, workspace)
+    await submit(restarted, "ses_task", "hello again")
+    expect(await createWorkspaceAccessStore(restarted.runtime.storage, { hostId: workspace.hostId }).listGrants({ sessionId: "ses_task" })).toHaveLength(1)
+    expect(await readFile(join(grant.root.path, "output.txt"), "utf8")).toBe("DELIVERABLE")
+    expect(await readdir(workspace.taskDirectory)).toHaveLength(1)
+    await submit(restarted, "ses_other_task", "hello")
+    expect(await readdir(workspace.taskDirectory)).toHaveLength(2)
+    expect(await restarted.shell.workspaceFolders.listWorkspaceFolders({ sessionId: "ses_other_task" })).toMatchObject({ folders: [], recent: [] })
+  })
+
+  it.each(["child-upgrade", "ancestor-revocation", "grant-revocation", "missing-allocation", "changed-marker"] as const)("preserves the inherited owned workspace through restart after %s without allocating a replacement", async change => {
+    const storeDir = await directory(), provider = await providerFixture()
+    const workspace = { hostId: "owned-inheritance", taskDirectory: join(storeDir, "outputs") }
+    const started = await start(storeDir, provider.endpoint, workspace)
+    const parentSession = "owned-parent", childSession = "owned-child"
+    await submit(started, parentSession, "hello")
+    const access = createWorkspaceAccessStore(started.runtime.storage, { hostId: workspace.hostId })
+    const grant = (await access.listGrants({ sessionId: parentSession }))[0]!
+    const parent = await prepare(started, parentSession, "owned_parent")
+    if (change === "child-upgrade") await started.workspace!.folders.configurePermissions!({ sessionId: childSession, hostId: workspace.hostId, expectedRevision: null, preset: "read_only" })
+    await started.runtime.storage.createSession({ id: childSession, kind: "agent" })
+    const content = [{ id: "owned_child_part", type: "text" as const, text: `CALL:${JSON.stringify({ name: "workspace_apply_changeset", input: { changes: [{ rootId: grant.root.id, path: "not-allowed.txt", kind: "create", targetText: "MUST_NOT_WRITE" }] } })}` }]
+    const child = await started.shell.trustedExecution.prepareExecutionBinding({ sessionId: childSession, inputId: "owned_child_input", turnId: "owned_child_turn", content, inheritedContextBinding: parent.request.executionBinding })
+    expect(child.binding.toolSnapshot).toEqual(parent.request.executionBinding.toolSnapshot)
+    const generation = child.binding.admissionConditions!.find(item => item.key.includes(".generation."))!
+    const frozen = (await started.runtime.storage.getConfigEntry(generation.key))!.value
+    await started.shell.dispose()
+    const receipt = await started.runtime.storage.submitSessionTurn({ sessionId: childSession, id: "owned_child_input", turnId: "owned_child_turn", principalId: "workspace-test", idempotencyKey: "owned-child", content, executionBinding: child.binding })
+    child.context.commit()
+    if (change === "child-upgrade" || change === "ancestor-revocation") {
+      await started.workspace!.folders.configurePermissions!(change === "child-upgrade"
+        ? { sessionId: childSession, hostId: workspace.hostId, expectedRevision: 1, preset: "workspace_edit" }
+        : { sessionId: parentSession, hostId: workspace.hostId, expectedRevision: null, preset: "read_only" })
+    } else if (change === "grant-revocation") {
+      await started.workspace!.folders.revokeFolder({ sessionId: parentSession, grantId: grant.id, idempotencyKey: "revoke-owned" })
+    } else if (change === "missing-allocation") {
+      const key = `assistant.workspace.${workspace.hostId}.task.${digest(parentSession)}`
+      const entry = (await started.runtime.storage.getConfigEntry(key))!
+      await started.runtime.storage.compareAndApplyConfigMutations({ conditions: [{ key, expectedRevision: entry.revision }], puts: [], deletes: [key] })
+    } else await writeFile(join(grant.root.path, ".wanex-task-owner"), "replaced")
+    parent.context.rollback()
+    await createAssistantHostHandle(started).close()
+    const calls = provider.requests.length
+    const restarted = await start(storeDir, provider.endpoint, workspace)
+    const completed = await terminal(restarted, receipt.turn.id)
+    const restricted = change === "child-upgrade" || change === "ancestor-revocation"
+    expect(completed.state, JSON.stringify(completed.error)).toBe(restricted ? "succeeded" : "failed")
+    expect(completed.executionBinding).toEqual(child.binding)
+    expect((await restarted.runtime.storage.getConfigEntry(generation.key))!.value).toEqual(frozen)
+    expect(await stat(join(grant.root.path, "not-allowed.txt")).catch(() => null)).toBeNull()
+    expect(await readdir(workspace.taskDirectory)).toHaveLength(1)
+    expect(await createWorkspaceAccessStore(restarted.runtime.storage, { hostId: workspace.hostId }).listGrants({ sessionId: childSession })).toEqual([])
+    const tools = await restarted.runtime.storage.listToolExecutions({ turnId: receipt.turn.id })
+    if (restricted) expect(tools.map(tool => tool.state)).toEqual(["denied"])
+    else { expect(tools).toEqual([]); expect(provider.requests).toHaveLength(calls) }
+  })
+
+  it("keeps an explicitly selected project cwd without allocating a default directory", async () => {
+    const storeDir = await directory(), provider = await providerFixture()
+    const root = join(storeDir, "project"), taskDirectory = join(storeDir, "outputs")
+    await mkdir(root)
+    await writeFile(join(root, "note.txt"), "selected project")
+    const started = await start(storeDir, provider.endpoint, { hostId: "selected-project", initialRoots: [{ id: "project", path: root }], taskDirectory })
+    await started.runtime.storage.createSession({ id: "selected", kind: "agent" })
+    await started.workspace!.port.setContext({ sessionId: "selected", expectedRevision: null, context: { rootIds: ["project"], cwd: root } })
+    await submit(started, "selected", read(["note.txt"]))
+    expect(JSON.stringify(provider.requests)).toContain("selected project")
+    expect(JSON.stringify(provider.requests)).not.toContain("session_owned")
+    await expect(stat(taskDirectory)).rejects.toMatchObject({ code: "ENOENT" })
+  })
+
+  it("lists the default cwd under read-only limits with bounded output and rejects traversal and symlinks", async () => {
+    const storeDir = await directory(), provider = await providerFixture()
+    const workspace = { hostId: "owned-list", taskDirectory: join(storeDir, "outputs"), permissionCeiling: "read_only" as const }
+    const started = await start(storeDir, provider.endpoint, workspace)
+    await submit(started, "listing", "hello")
+    const access = createWorkspaceAccessStore(started.runtime.storage, { hostId: workspace.hostId })
+    const grant = (await access.listGrants({ sessionId: "listing" }))[0]!
+    for (let index = 0; index < 300; index++) await writeFile(join(grant.root.path, `file-${index}.txt`), "read-only fixture")
+    const text = (path: string) => `CALL:${JSON.stringify({ name: "workspace_list_directory", input: { path } })}`
+    const listed = await submit(started, "listing", text("."))
+    const execution = (await started.runtime.storage.listToolExecutions({ turnId: listed.id }))[0]!
+    expect(execution.state).toBe("succeeded")
+    const output = JSON.stringify(execution.content)
+    expect(output).toContain('"truncated":true')
+    expect(output.match(/"name":/gu)).toHaveLength(256)
+    expect(output).not.toContain(".wanex-task-owner")
+    expect(output).not.toContain(grant.root.path)
+    for (const path of ["..", "outside"]) {
+      if (path === "outside") await symlink(storeDir, join(grant.root.path, path), process.platform === "win32" ? "junction" : "dir")
+      const denied = await submit(started, "listing", text(path))
+      expect((await started.runtime.storage.listToolExecutions({ turnId: denied.id }))[0]?.state).toBe("failed")
+    }
+    const mutation = await submit(started, "listing", `CALL:${JSON.stringify({ name: "workspace_apply_changeset", input: { changes: [{ rootId: grant.root.id, path: "blocked.txt", kind: "create", targetText: "NO" }] } })}`)
+    expect((await started.runtime.storage.listToolExecutions({ turnId: mutation.id }))[0]?.state).toBe("denied")
+    expect(await stat(join(grant.root.path, "blocked.txt")).catch(() => null)).toBeNull()
+  })
+
+  it("enforces read-only on real tools and review actions without changing file baselines", async () => {
+    const { started, first } = await setup({ writable: true })
+    const sessionId = "ses_permissions_readonly"
+    await submit(started, sessionId, "hello")
+    const changed = await started.shell.workspaceFolders.configureWorkspacePermissions({ sessionId, hostId: "test", expectedRevision: null, preset: "read_only" })
+    expect(changed.permissions).toMatchObject({ preset: "read_only", revision: 1 })
+    const turn = await submit(started, sessionId, `CALL:${JSON.stringify({ name: "workspace_apply_changeset", input: { changes: [{ rootId: "first", path: "same.txt", kind: "update", baseText: "FIRST_FILE", targetText: "CHANGED" }] } })}`)
+    expect(await readFile(join(first, "same.txt"), "utf8")).toBe("FIRST_FILE")
+    expect((await started.runtime.storage.listToolExecutions({ turnId: turn.id }))[0]).toMatchObject({ state: "denied" })
+    await submit(started, sessionId, read([join(first, "same.txt")]))
+  })
+
+  it("settles an entered native file transaction before acknowledging permission narrowing", async () => {
+    const { started, first } = await setup({ writable: true })
+    const sessionId = "ses_permission_transaction"
+    let entered!: () => void, release!: () => void
+    const hasEntered = new Promise<void>((resolve) => { entered = resolve })
+    const released = new Promise<void>((resolve) => { release = resolve })
+    const apply = WorkspaceRuntime.prototype.applyChangeSet
+    vi.spyOn(WorkspaceRuntime.prototype, "applyChangeSet").mockImplementationOnce(async function (this: WorkspaceRuntime, request) {
+      entered(); await released; return await apply.call(this, request)
+    })
+    const text = `CALL:${JSON.stringify({ name: "workspace_apply_changeset", input: { changes: [{ rootId: "first", path: "same.txt", kind: "update", baseText: "FIRST_FILE", targetText: "COMMITTED" }] } })}`
+    const operation = submit(started, sessionId, text)
+    await hasEntered
+    let acknowledged = false
+    const narrowed = started.shell.workspaceFolders.configureWorkspacePermissions({ sessionId, hostId: "test", expectedRevision: null, preset: "read_only" }).then(() => { acknowledged = true })
+    expect(acknowledged).toBe(false)
+    release(); await narrowed; await operation
+    expect(await readFile(join(first, "same.txt"), "utf8")).toBe("COMMITTED")
+    const denied = await submit(started, sessionId, text)
+    expect((await started.runtime.storage.listToolExecutions({ turnId: denied.id }))[0]!.state).toBe("denied")
+    expect(await readFile(join(first, "same.txt"), "utf8")).toBe("COMMITTED")
+  })
+
+  it("allows exact directory requests inside full-access ceilings but still asks outside", async () => {
+    const storeDir = await directory(), inside = await directory(), outside = await directory(), provider = await providerFixture()
+    const started = await start(storeDir, provider.endpoint, { hostId: "full-host", fullAccessRoots: [inside] })
+    const sessionId = "ses_full"
+    await started.shell.workspaceFolders.configureWorkspacePermissions({ sessionId, hostId: "full-host", expectedRevision: null, preset: "full_access", confirmFullAccess: true })
+    const call = (path: string) => `CALL:${JSON.stringify({ name: "workspace_request_access", input: { path, effects: ["read"], scope: "session" } })}`
+    await submit(started, sessionId, call(inside))
+    const access = createWorkspaceAccessStore(started.runtime.storage, { hostId: "full-host" })
+    const original = (await access.listGrants({ sessionId }))[0]!
+    await submit(started, sessionId, call(inside))
+    expect(await access.listGrants({ sessionId })).toHaveLength(1)
+    expect((await access.getGrant(original.id))!.expiresAt).toBe(original.expiresAt)
+    await started.shell.submitConversationOperation({ sessionId, text: call(outside) })
+    await expect.poll(async () => (await started.runtime.storage.listSessionTurns({ sessionId })).at(-1)?.state).toBe("waiting")
+    const operation = await started.shell.readTrackedConversationOperation({ sessionId })
+    expect(operation.kind).toBe("assistant.conversation-operation.found")
+    if (operation.kind !== "assistant.conversation-operation.found") throw new Error("missing operation")
+    const approval = operation.operation.approvals!.items[0]!
+    await started.shell.resolveTrackedConversationApproval({ sessionId, approvalId: approval.approvalId, expectedApprovalRevision: approval.approvalRevision, decision: "approve_once", workspaceScope: "turn", reason: "only this turn" })
+    const latest = (await started.runtime.storage.listSessionTurns({ sessionId })).at(-1)!
+    expect((await terminal(started, latest.id)).state).toBe("succeeded")
+    const canonicalOutside = await realpath(outside)
+    expect((await access.listGrants({ sessionId })).find((grant) => grant.root.path === canonicalOutside)?.scope).toBe("turn")
+  })
+  it("sends private behavior and Host facts for a greeting without invoking tools or widening authority", async () => {
+    const { started, provider, first, second, storeDir } = await setup()
+    const authority = await started.workspace!.port.readAuthority()
+    const turn = await submit(started, "ses_greeting_context", "hello")
+    expect(provider.requests).toHaveLength(1)
+    const system = provider.requests[0]!.messages.filter(({ role }) => role === "system")
+    expect(system).toHaveLength(1)
+    const text = JSON.stringify(system)
+    expect(text).toContain("# Assistant behavior")
+    expect(text).toContain(`\\"platform\\":\\"${process.platform}\\"`)
+    expect(text).toContain('\\"cwd\\":null')
+    expect(text).toContain('\\"rootId\\":\\"first\\"')
+    expect(text).toContain('\\"rootId\\":\\"second\\"')
+    for (const path of [first, second, storeDir]) expect(text).not.toContain(path)
+    expect(await started.runtime.storage.listToolExecutions({ turnId: turn.id })).toEqual([])
+    expect(await started.workspace!.port.readAuthority()).toEqual(authority)
+    expect(turn.executionBinding.permissionSnapshot).toMatchObject({ implementationId: "wanex.assistant.workspace.access-policy" })
+    const publicMessages = await started.runtime.storage.listSessionMessages({ sessionId: turn.sessionId })
+    expect(publicMessages.map(({ role }) => role)).toEqual(["user", "assistant"])
+    expect(JSON.stringify(publicMessages)).not.toContain("# Trusted execution environment")
+  })
+
+  it("reports absent cwd and empty roots truthfully on a new Desktop-style workspace", async () => {
+    const provider = await providerFixture()
+    const started = await start(await directory(), provider.endpoint, { hostId: "empty-host" })
+    const turn = await submit(started, "ses_empty_environment", "hello")
+    const text = JSON.stringify(provider.requests[0]!.messages)
+    expect(text).toContain('\\"hostId\\":\\"empty-host\\"')
+    expect(text).toContain('\\"cwd\\":null,\\"roots\\":[]')
+    expect(text).toContain("not an unreadable computer")
+    expect(await started.workspace!.port.readAuthority()).toMatchObject({ roots: [] })
+    expect(await started.runtime.storage.listToolExecutions({ turnId: turn.id })).toEqual([])
+  })
+
+  it("composes behavior on a capability-minimal Host without adding file tools or execution authority", async () => {
+    const provider = await providerFixture()
+    const started = await start(await directory(), provider.endpoint)
+    const turn = await submit(started, "ses_minimal_environment", "hello")
+    const text = JSON.stringify(provider.requests[0])
+    expect(text).toContain("Built-in workspace file tools are not composed")
+    expect(text).not.toContain("workspace_read_text")
+    expect(turn.executionBinding.executionEnvironment).toBeUndefined()
+    expect(turn.executionBinding.permissionSnapshot).toMatchObject({ implementationId: "wanex.assistant-host.tool-policy" })
+    expect(await started.runtime.storage.listToolExecutions({ turnId: turn.id })).toEqual([])
+  })
+
+  it("reuses admitted environment text through restart and takes new cwd only on a new turn", async () => {
+    const { started, storeDir, workspace, provider, first, second } = await setup()
+    await submit(started, "ses_context_restart", "hello")
+    await started.workspace!.port.setContext({ sessionId: "ses_context_restart", expectedRevision: null, context: { rootIds: ["first"], cwd: first } })
+    const prepared = await prepare(started, "ses_context_restart", "context_restart", read(["same.txt"]))
+    const reference = prepared.request.executionBinding.admissionConditions!.find(({ key }) => key.startsWith("assistant.context."))!
+    const frozen = await started.runtime.storage.getConfigEntry(reference.key)
+    expect(JSON.stringify(frozen?.value)).toContain('\\"cwd\\":{\\"rootId\\":\\"first\\",\\"relativePath\\":\\".\\"}')
+    await started.shell.dispose()
+    const receipt = await started.runtime.storage.submitSessionTurn(prepared.request)
+    prepared.context.commit()
+    const selected = await started.workspace!.port.readContext("ses_context_restart")
+    await started.workspace!.port.setContext({ sessionId: "ses_context_restart", expectedRevision: selected.revision, context: { rootIds: ["second"], cwd: second } })
+    await createAssistantHostHandle(started).close()
+    const restarted = await start(storeDir, provider.endpoint, workspace)
+    expect((await terminal(restarted, receipt.turn.id)).state).toBe("succeeded")
+    expect(await restarted.runtime.storage.getConfigEntry(reference.key)).toEqual(frozen)
+    expect(JSON.stringify(provider.requests.at(-1))).toContain("FIRST_FILE")
+    expect(JSON.stringify(provider.requests.at(-1))).not.toContain("SECOND_FILE")
+    const before = provider.requests.length
+    expect((await restarted.runtime.storage.submitSessionTurn(prepared.request)).turn.id).toBe(receipt.turn.id)
+    expect(provider.requests).toHaveLength(before)
+    await submit(restarted, "ses_context_restart", "new environment")
+    const system = JSON.stringify(provider.requests.at(-1)!.messages.filter(({ role }) => role === "system"))
+    expect(system).toContain('\\"cwd\\":{\\"rootId\\":\\"second\\",\\"relativePath\\":\\".\\"}')
+  })
+
+  it("inherits exact product context and rejects changed or missing frozen records", async () => {
+    const { started } = await setup()
+    await submit(started, "ses_context_integrity", "hello")
+    const prepared = await prepare(started, "ses_context_integrity", "context_integrity")
+    const binding = prepared.request.executionBinding
+    const reference = binding.admissionConditions!.find(({ key }) => key.startsWith("assistant.context."))!
+    const resolveBound = () => resolveAssistantContext({ storage: started.runtime.storage,
+      request: { phase: "inheritance", sessionId: "ses_context_integrity", turnId: "child_turn", inputId: "child_input", signal: new AbortController().signal, executionBinding: binding },
+      workspace: { hostId: "must-not-use-client-host", cwd: null, roots: [] } })
+    const inherited = await resolveBound()
+    expect(inherited.condition).toEqual(reference)
+    expect(inherited.context!.instructionSnapshot!.sources[0]!.content).not.toContain("must-not-use-client-host")
+    const assistant = (await started.runtime.storage.listSessionMessages({ sessionId: "ses_context_integrity" })).find(({ role }) => role === "assistant")!
+    const replayMessage = { ...assistant, providerState: [{
+      providerId: "fixture", modelId: "fixture-model", stateKind: "tool_replay" as const,
+      replayPolicy: "required" as const, payload: { signature: "exact-replay-bytes" },
+    }] }
+    const original = JSON.stringify(replayMessage)
+    const compiled = await inherited.context!.contextCompiler!.compile({ sessionId: "ses_context_integrity", inputs: [], messages: [replayMessage] })
+    expect(compiled.messages.find(({ role }) => role === "assistant")?.providerState).toBe(replayMessage.providerState)
+    expect(JSON.stringify(replayMessage)).toBe(original)
+    const inheritedWorkspace = await started.workspace!.resolve({
+      phase: "inheritance", sessionId: "ses_context_integrity", turnId: "child_turn", inputId: "child_input",
+      signal: new AbortController().signal, executionBinding: binding,
+    })
+    expect(inheritedWorkspace?.environmentContext).toMatchObject({ hostId: "test", cwd: null })
+    const child = await started.shell.trustedExecution.prepareExecutionBinding({
+      sessionId: "ses_context_integrity", turnId: "inherited_child", inputId: "inherited_input",
+      content: [{ id: "child_part", type: "text", text: "inherited work" }], inheritedContextBinding: binding,
+    })
+    expect(child.binding.admissionConditions!.filter(({ key }) => key === reference.key)).toEqual([reference])
+    expect(child.binding.contextEvidence).toEqual(binding.contextEvidence)
+    expect(child.binding.permissionSnapshot).toEqual(binding.permissionSnapshot)
+    expect(child.binding.toolSnapshot).toEqual(binding.toolSnapshot)
+    expect(child.binding.executionEnvironment).toEqual(binding.executionEnvironment)
+    child.context.rollback()
+    await started.runtime.storage.putConfig(reference.key, { text: "replaced context" })
+    await expect(resolveBound()).rejects.toThrow("missing or changed")
+    await expect(started.runtime.storage.submitSessionTurn(prepared.request)).rejects.toThrow("admission condition changed")
+    expect(await started.runtime.storage.getSessionTurn(prepared.request.turnId!)).toBeNull()
+    await started.runtime.storage.applyConfigMutations({ puts: [], deletes: [reference.key] })
+    await expect(resolveBound()).rejects.toThrow("missing or changed")
+    prepared.context.rollback()
+  })
+
+  it("does not inject newly introduced product instructions into an older admitted binding", async () => {
+    const { started } = await setup()
+    await submit(started, "ses_prior_context", "hello")
+    const prepared = await prepare(started, "ses_prior_context", "prior_context")
+    const current = prepared.request.executionBinding
+    const base = { tools: new (await import("@wanex/runtime/tools")).ToolRegistry() }
+    const resolved = await resolveAssistantContext({ storage: started.runtime.storage, base,
+      request: { phase: "execution", sessionId: "ses_prior_context", turnId: "old_turn", inputId: "old_input", signal: new AbortController().signal,
+        executionBinding: { ...current, admissionConditions: current.admissionConditions!.filter(({ key }) => !key.startsWith("assistant.context.")) } } })
+    expect(resolved).toEqual({ context: base })
+    expect(resolved.context).toBe(base)
+    prepared.context.rollback()
+  })
+
   it("prepares isolated text changes in the same Session without changing original roots", async () => {
     const { started, first, second, provider } = await setup({ writable: true, isolation: true })
     await initializeRepository(first)
@@ -250,7 +649,9 @@ describe("Assistant Host durable workspace", () => {
     })
     await started.shell.submitConversationOperation({ sessionId: "ses_isolation_cancel", text: isolated([{ path: "same.txt", kind: "update", baseText: "FIRST_FILE", targetText: "CANCELLED_EDIT" }]) })
     await entered
-    await started.shell.cancelTrackedConversationOperation({ sessionId: "ses_isolation_cancel", reason: "user stopped isolated changes" })
+    const current = await started.shell.readTrackedConversationOperation({sessionId:"ses_isolation_cancel"})
+    if (current.kind !== "assistant.conversation-operation.found") throw new Error("expected active operation")
+    await started.shell.cancelTrackedConversationOperation({ operationId:current.operation.operationId, sessionId: "ses_isolation_cancel", reason: "user stopped isolated changes" })
     const storage = createWorkspaceStore(started.runtime.transport)
     await expect.poll(async () => (await storage.listWorkspaceTaskRuns({}))[0]?.run.state, { timeout: 10_000 }).toBe("released")
     const runs = await storage.listWorkspaceTaskRuns({})
@@ -320,7 +721,7 @@ describe("Assistant Host durable workspace", () => {
     expect(executions.every((execution) => execution.state === "failed")).toBe(true)
   })
 
-  it("reconciles a persisted approval before restarting the Runtime worker", async () => {
+  it.each(["turn", "session"] as const)("reconciles persisted %s approval scope before restarting the Runtime worker", async (scope) => {
     const { started, storeDir, workspace, provider, first } = await setup()
     const sessionId = "ses_workspace_approval_restart"
     const submission = await started.shell.submitConversationOperation({
@@ -330,7 +731,7 @@ describe("Assistant Host durable workspace", () => {
         input: {
           path: first,
           effects: ["read"],
-          scope: "session",
+          scope: "turn",
           reason: "read the dynamically authorized workspace"
         }
       })}`
@@ -342,6 +743,9 @@ describe("Assistant Host durable workspace", () => {
     const pendingExecution = (await started.runtime.storage.listToolExecutions({ turnId: turn.id }))[0]!
     expect(pendingExecution.state).toBe("approval_required")
     expect((await createWorkspaceAccessStore(started.runtime.storage, { hostId: "test" }).listRequests({ sessionId }))[0]?.state).toBe("pending")
+    const accessBefore = createWorkspaceAccessStore(started.runtime.storage, { hostId: "test" })
+    const requestBefore = (await accessBefore.listRequests({ sessionId }))[0]!
+    await accessBefore.setApprovalScope({ requestId: requestBefore.id, scope })
 
     await createAssistantHostHandle(started).close()
     const approvalStorage = createStorageTestStore({
@@ -375,6 +779,7 @@ describe("Assistant Host durable workspace", () => {
     const request = (await access.listRequests({ sessionId }))[0]
     expect(request).toMatchObject({ state: "approved" })
     expect(request?.grantId).toBeDefined()
+    expect(await access.getGrant(request!.grantId!)).toMatchObject({ scope, ...(scope === "turn" ? { turnId: turn.id } : {}) })
     expect(provider.requests.filter((body) => JSON.stringify(body).includes("workspace_request_access"))).toHaveLength(2)
   })
 
@@ -536,6 +941,87 @@ describe("Assistant Host durable workspace", () => {
     const completed = await terminal(started, receipt.turn.id)
     expect(completed.state, JSON.stringify(completed.error)).toBe("succeeded")
     parent.context.rollback()
+  })
+
+  it.each(["child-upgrade", "ancestor-revocation", "missing-evidence"] as const)("preserves inherited file permissions through restart after %s", async (change) => {
+    const { started, first, storeDir, workspace, provider } = await setup({ writable: true })
+    const parentSession = "ses_permission_parent", childSession = "ses_permission_child"
+    await submit(started, parentSession, "hello")
+    const parent = await prepare(started, parentSession, "permission_parent")
+    if (change === "child-upgrade") await started.workspace!.folders.configurePermissions!({ sessionId: childSession, hostId: "test", expectedRevision: null, preset: "read_only" })
+    await started.runtime.storage.createSession({ id: childSession, kind: "agent" })
+    const text = `CALL:${JSON.stringify({ name: "workspace_apply_changeset", input: { changes: [{ rootId: "first", path: "same.txt", kind: "update", baseText: "FIRST_FILE", targetText: "NOT_AUTHORIZED" }] } })}`
+    const content = [{ id: "part_permission_child", type: "text" as const, text }]
+    const child = await started.shell.trustedExecution.prepareExecutionBinding({ sessionId: childSession, inputId: "input_permission_child", turnId: "turn_permission_child", content, inheritedContextBinding: parent.request.executionBinding })
+    expect(child.binding.toolSnapshot).toEqual(parent.request.executionBinding.toolSnapshot)
+    const ancestry = child.binding.admissionConditions!.find(item => item.key.includes(".permission-context."))!
+    const before = (await started.runtime.storage.getConfigEntry(ancestry.key))!.value
+    await started.shell.dispose()
+    const receipt = await started.runtime.storage.submitSessionTurn({ sessionId: childSession, id: "input_permission_child", turnId: "turn_permission_child", principalId: "workspace-test", idempotencyKey: "permission-child", content, executionBinding: child.binding })
+    child.context.commit()
+    if (change === "missing-evidence") {
+      const entry = (await started.runtime.storage.getConfigEntry(ancestry.key))!
+      await started.runtime.storage.compareAndApplyConfigMutations({ conditions: [{ key: entry.key, expectedRevision: entry.revision }], puts: [], deletes: [entry.key] })
+    } else {
+      await started.workspace!.folders.configurePermissions!(change === "child-upgrade"
+        ? { sessionId: childSession, hostId: "test", expectedRevision: 1, preset: "workspace_edit" }
+        : { sessionId: parentSession, hostId: "test", expectedRevision: null, preset: "read_only" })
+    }
+    parent.context.rollback()
+    await createAssistantHostHandle(started).close()
+    const providerCalls = provider.requests.length
+    const restarted = await start(storeDir, provider.endpoint, workspace)
+    const result = await terminal(restarted, receipt.turn.id)
+    expect(result.state, JSON.stringify(result.error)).toBe(change === "missing-evidence" ? "failed" : "succeeded")
+    expect(result.executionBinding).toEqual(child.binding)
+    const executions = await restarted.runtime.storage.listToolExecutions({ turnId: receipt.turn.id })
+    if (change === "missing-evidence") {
+      expect(await restarted.runtime.storage.getConfigEntry(ancestry.key)).toBeNull()
+      expect(executions).toEqual([])
+      expect(provider.requests).toHaveLength(providerCalls)
+      expect(JSON.stringify(result.error)).toContain("ancestry is missing or corrupt")
+    } else {
+      expect((await restarted.runtime.storage.getConfigEntry(ancestry.key))!.value).toEqual(before)
+      expect(executions).toHaveLength(1)
+      expect(executions[0]!.state).toBe("denied")
+    }
+    expect(await readFile(join(first, "same.txt"), "utf8")).toBe("FIRST_FILE")
+    expect((await restarted.runtime.storage.listSessionTurns({ sessionId: childSession }))).toHaveLength(1)
+  })
+
+  it("joins an inherited native transaction before acknowledging ancestor revocation, without replay", async () => {
+    const { started, first, storeDir, workspace, provider } = await setup({ writable: true })
+    const parentSession = "ses_live_parent", childSession = "ses_live_child"
+    await submit(started, parentSession, "hello")
+    const parent = await prepare(started, parentSession, "live_parent")
+    await started.runtime.storage.createSession({ id: childSession, kind: "agent" })
+    const text = `CALL:${JSON.stringify({ name: "workspace_apply_changeset", input: { changes: [{ rootId: "first", path: "same.txt", kind: "update", baseText: "FIRST_FILE", targetText: "CHILD_COMMITTED" }] } })}`
+    const content = [{ id: "part_live_child", type: "text" as const, text }]
+    const child = await started.shell.trustedExecution.prepareExecutionBinding({ sessionId: childSession, inputId: "input_live_child", turnId: "turn_live_child", content, inheritedContextBinding: parent.request.executionBinding })
+    let entered!: () => void, release!: () => void
+    const hasEntered = new Promise<void>(resolve => { entered = resolve })
+    const released = new Promise<void>(resolve => { release = resolve })
+    const apply = WorkspaceRuntime.prototype.applyChangeSet
+    const invoked = vi.spyOn(WorkspaceRuntime.prototype, "applyChangeSet").mockImplementationOnce(async function (this: WorkspaceRuntime, request) {
+      entered(); await released; return await apply.call(this, request)
+    })
+    const receipt = await started.runtime.storage.submitSessionTurn({ sessionId: childSession, id: "input_live_child", turnId: "turn_live_child", principalId: "workspace-test", idempotencyKey: "live-child", content, executionBinding: child.binding })
+    child.context.commit()
+    parent.context.rollback()
+    await hasEntered
+    let acknowledged = false
+    const narrowed = started.workspace!.folders.configurePermissions!({ sessionId: parentSession, hostId: "test", expectedRevision: null, preset: "read_only" }).then(() => { acknowledged = true })
+    try { expect(acknowledged).toBe(false) } finally { release() }
+    await narrowed
+    expect((await terminal(started, receipt.turn.id)).state).toBe("succeeded")
+    expect(invoked).toHaveBeenCalledTimes(1)
+    expect(await readFile(join(first, "same.txt"), "utf8")).toBe("CHILD_COMMITTED")
+    await createAssistantHostHandle(started).close()
+    const restarted = await start(storeDir, provider.endpoint, workspace)
+    expect((await restarted.runtime.storage.listToolExecutions({ turnId: receipt.turn.id }))).toHaveLength(1)
+    expect((await restarted.runtime.storage.getSessionTurn(receipt.turn.id))!.state).toBe("succeeded")
+    expect(invoked).toHaveBeenCalledTimes(1)
+    expect(await readFile(join(first, "same.txt"), "utf8")).toBe("CHILD_COMMITTED")
   })
 
   it("fences authority revocation after a real in-flight file read before publishing its bytes", async () => {
@@ -922,9 +1408,17 @@ async function providerFixture() {
     const text = messages[index]?.content ?? ""
     const hasResults = messages.slice(index + 1).some((message) => message.role === "tool")
     response.writeHead(200, { "content-type": "text/event-stream" })
-    const call = text.startsWith("CALL:") ? JSON.parse(text.slice(5)) as { name: string; input: unknown } : undefined
-    const delta = call !== undefined && !hasResults ? {
-      tool_calls: [{ index: 0, id: "custom_call", type: "function", function: { name: call.name, arguments: JSON.stringify(call.input) } }]
+    const projectless = text === "Create a deliverable in this conversation's working directory."
+    const results = messages.slice(index + 1).filter(message => message.role === "tool")
+    const available = body.tools?.find((tool: { function?: { name: string } }) => tool.function?.name === "workspace_read_text")?.function.description as string | undefined
+    const rootId = available?.split("Available root IDs: ")[1]
+    if (projectless && (!rootId || rootId.includes(",") || !JSON.stringify(messages.filter(message => message.role === "system")).includes("defaultWorkspace"))) throw new Error("missing Host-prepared default workspace")
+    const call = projectless && results.length < 2
+      ? results.length === 0 ? { name: "workspace_list_directory", input: { path: "." } }
+        : { name: "workspace_apply_changeset", input: { changes: [{ rootId, path: "output.txt", kind: "create", targetText: "DELIVERABLE" }] } }
+      : text.startsWith("CALL:") ? JSON.parse(text.slice(5)) as { name: string; input: unknown } : undefined
+    const delta = call !== undefined && (!hasResults || projectless) ? {
+      tool_calls: [{ index: 0, id: projectless ? `custom_call_${results.length}` : "custom_call", type: "function", function: { name: call.name, arguments: JSON.stringify(call.input) } }]
     } : text.startsWith("READ:") && !hasResults ? {
       tool_calls: (JSON.parse(text.slice(5)) as (string | { path: string; rootId: string })[]).map((target, index) => ({
         index, id: `read_${index}`, type: "function", function: { name: "workspace_read_text", arguments: JSON.stringify(typeof target === "string" ? { path: target } : target) }

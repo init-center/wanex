@@ -26,6 +26,7 @@ import type { WebNodeRequestHandlerOptions } from "./types.js"
 import { handleAttachmentUpload } from "./routes/attachment.js"
 import { handleCapabilitySetup } from "./routes/capability.js"
 import { handleProviderManagement } from "./routes/providers.js"
+import { handleProviderModelDiscovery } from "./routes/provider-models.js"
 import { handleMediaProviderManagement } from "./routes/media-providers.js"
 import { handleMcpSettings } from "./routes/mcp.js"
 
@@ -144,6 +145,18 @@ export async function routeWebRequest(request: WebRequestContext): Promise<void>
     }
     if (
       request.providerManagementPath !== undefined &&
+      path === `${request.providerManagementPath}/models`
+    ) {
+      if (request.request.method !== "POST") {
+        methodNotAllowed(request.response, "assistant provider model discovery endpoint requires POST")
+        return
+      }
+      requireHostSession(request)
+      await handleProviderModelDiscovery(request)
+      return
+    }
+    if (
+      request.providerManagementPath !== undefined &&
       path === request.providerManagementPath
     ) {
       if (
@@ -217,10 +230,10 @@ export async function routeWebRequest(request: WebRequestContext): Promise<void>
       request.modelCatalogRefreshPath !== undefined &&
       path === request.modelCatalogRefreshPath
     ) {
-      if (request.request.method !== "POST") {
+      if (request.request.method !== "POST" && request.request.method !== "GET") {
         methodNotAllowed(
           request.response,
-          "assistant model catalog refresh endpoint requires POST"
+          "assistant model catalog endpoint requires GET or POST"
         )
         return
       }

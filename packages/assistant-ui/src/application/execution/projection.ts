@@ -9,7 +9,8 @@ export function idleExecutionActivity(): ExecutionActivityViewModel {
   return {
     kind: "web.execution-activity",
     state: "empty",
-    message: "No durable execution tracked"
+    message: "No durable execution tracked",
+    messageCode: "empty"
   }
 }
 
@@ -21,6 +22,7 @@ export function projectExecutionActivityFromResult(
     return {
       kind: "web.execution-activity",
       state: result.kind,
+      messageCode: result.kind,
       message:
         result.kind === "missing"
           ? "Execution reference was not found"
@@ -35,6 +37,7 @@ export function projectExecutionActivityFromResult(
     kind: "web.execution-activity",
     state,
     message: `Execution ${state}`,
+    messageCode: state,
     reference: result.reference,
     jobKind: activity.jobKind,
     schedulerState: activity.state,
@@ -71,8 +74,10 @@ export async function refreshExecutionActivity(request: {
     request.previous.reference
   )
   if (!response.ok) {
+    // A raw read failure must not retain the previous first-party display code.
+    const { messageCode: _messageCode, ...previous } = request.previous
     return {
-      ...request.previous,
+      ...previous,
       state: "unavailable",
       message: response.error.message,
       refreshedAt: request.now()
@@ -109,7 +114,7 @@ function presentationState(
   state: Extract<ExecutionReferenceReadResult, { readonly kind: "found" }>[
     "activity"
   ]["state"]
-): ExecutionActivityViewModel["state"] {
+): Exclude<ExecutionActivityViewModel["state"], "empty" | "missing" | "unsupported" | "unavailable"> {
   switch (state) {
     case "pending":
     case "ready":

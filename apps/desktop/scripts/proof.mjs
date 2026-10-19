@@ -952,7 +952,7 @@ export function assertRelaunchJourneyFixtureRequests(requests, step) {
   }
   const expectedModels =
     step === "relaunch-chat"
-      ? Array(4).fill(WANEX_DESKTOP_PROOF_RELAUNCH_MODEL_ID)
+      ? Array(6).fill(WANEX_DESKTOP_PROOF_RELAUNCH_MODEL_ID)
       :
     step === "relaunch-configure" ||
     step === "relaunch-multimodal"
@@ -960,7 +960,7 @@ export function assertRelaunchJourneyFixtureRequests(requests, step) {
       : [];
   if (
     requests.length !== expectedModels.length ||
-    (step === "relaunch-chat" && JSON.stringify(requests.map(request => request.workspacePhase ?? null)) !== JSON.stringify([null, "folders", "apply", "final"])) ||
+    (step === "relaunch-chat" && JSON.stringify(requests.map(request => request.workspacePhase ?? null)) !== JSON.stringify([null, "default-list", "default-final", "folders", "apply", "final"])) ||
     requests.some((request) => request.authorized !== true) ||
     requests.some((request) => !request.path.endsWith("/chat/completions")) ||
     requests.some(
@@ -1437,6 +1437,7 @@ export function assertRelaunchJourneyRuntimeReceipt(
       renderer.followUpResponseVisible !== true ||
       renderer.directImageRestored !== true ||
       renderer.directImagePreviewVisible !== true ||
+      renderer.defaultWorkspaceVerified !== true ||
       renderer.workspaceFoldersGranted !== true ||
       renderer.workspaceFilesApplied !== true ||
       renderer.workspaceDiffReviewed !== true ||
@@ -1632,7 +1633,7 @@ export function assertRelaunchJourneyRuntimeReceipt(
       renderer.responseVisible !== true ||
       renderer.guidedParentSubmitted !== true ||
       renderer.guidedParentPartialVisible !== true ||
-      renderer.guidedComposerModeVisible !== true ||
+      renderer.guidedDefaultQueueVisible !== true ||
       renderer.guidedFollowUpSubmitted !== true ||
       renderer.guidedDraftClearedAfterAcceptance !== true ||
       renderer.guidedPendingVisible !== true ||

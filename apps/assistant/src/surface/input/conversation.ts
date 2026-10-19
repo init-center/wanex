@@ -2,6 +2,7 @@ import type {
   CancelTrackedConversationOperationRequest,
   PrepareConversationAttachmentRequest,
   QueueGuidedFollowUpRequest,
+  MutateQueuedMessageRequest,
   ReadConversationAttachmentsRequest,
   ReadTrackedConversationOperationRequest,
   RegenerateTrackedConversationOperationRequest,
@@ -49,9 +50,13 @@ export function parseSurfaceConversationSubmitRequest(
 
 export function parseSurfaceQueueGuidedFollowUpRequest(
   input: unknown,
+  requestId: string | undefined,
 ): QueueGuidedFollowUpRequest {
   const record = parseRecord(input, "queueGuidedFollowUp input");
+  for (const key of Object.keys(record)) if (!["operationId","text","sessionId"].includes(key)) throw new SurfaceValidationError(`unsupported queue field ${key}`);
+  if (typeof record.text !== "string" || Buffer.byteLength(record.text,"utf8") > 16_384) throw new SurfaceValidationError("queue text exceeds 16384 bytes or is not text");
   return {
+    requestId: parseString(requestId, "queue requestId"),
     operationId: parseString(
       record.operationId,
       "queueGuidedFollowUp input.operationId",
@@ -59,6 +64,20 @@ export function parseSurfaceQueueGuidedFollowUpRequest(
     text: parseText(record.text, "queueGuidedFollowUp input.text"),
     ...optionalStringField(record, "sessionId", "queueGuidedFollowUp input"),
   };
+}
+
+export function parseSurfaceQueueMutation(input: unknown, requestId: string | undefined): MutateQueuedMessageRequest {
+  const record = parseRecord(input,"queue mutation");
+  const allowed = new Set(["sessionId","itemId","expectedRevision","action","text","operationId"]);
+  for (const key of Object.keys(record)) if (!allowed.has(key)) throw new SurfaceValidationError(`unsupported queue field ${key}`);
+  if (record.action !== "edit" && record.action !== "remove" && record.action !== "steer") throw new SurfaceValidationError("invalid queue action");
+  if ((record.action === "edit") !== (typeof record.text === "string") ||
+      (record.action === "steer") !== (typeof record.operationId === "string")) throw new SurfaceValidationError("invalid queue action payload");
+  return { sessionId:parseString(record.sessionId,"queue sessionId"),itemId:parseString(record.itemId,"queue itemId"),
+    expectedRevision:parseRequiredPositiveIntegerField(record,"expectedRevision","queue mutation"),
+    requestId:parseString(requestId,"queue requestId"),action:record.action,
+    ...(record.text === undefined ? {} : {text:parseText(record.text,"queue text")}),
+    ...(record.operationId === undefined ? {} : {operationId:parseString(record.operationId,"queue target")}) };
 }
 
 export function parseSurfaceSteerConversationRequest(
@@ -162,6 +181,7 @@ export function parseSurfaceCancelConversationRequest(
 ): CancelTrackedConversationOperationRequest {
   const record = parseRecord(input, "cancelTrackedConversationOperation input");
   return {
+    operationId: parseString(record.operationId,"cancel operationId"),
     reason: parseString(
       record.reason,
       "cancelTrackedConversationOperation input.reason",
@@ -176,13 +196,16 @@ export function parseSurfaceCancelConversationRequest(
 
 export function parseSurfaceConversationRegenerateRequest(
   input: unknown,
+  requestId: string | undefined,
 ): RegenerateTrackedConversationOperationRequest {
-  if (input === undefined) return {};
   const record = parseRecord(
     input,
     "regenerateTrackedConversationOperation input",
   );
+  for (const key of Object.keys(record)) if (!["operationId", "sessionId", "principalId"].includes(key)) throw new SurfaceValidationError(`unsupported retry field ${key}`);
   return {
+    operationId: parseString(record.operationId, "retry operationId"),
+    requestId: parseString(requestId, "retry requestId"),
     ...optionalStringField(
       record,
       "sessionId",
@@ -255,6 +278,7 @@ export function parseSurfaceConversationApprovalRequest(
 ): ResolveTrackedConversationApprovalRequest {
   const context = "resolveTrackedConversationApproval input";
   const record = parseRecord(input, context);
+  if (record.workspaceScope !== undefined && record.workspaceScope !== "turn" && record.workspaceScope !== "session") throw new SurfaceValidationError("workspace approval scope is invalid");
   const approvalId = parseString(record.approvalId, `${context}.approvalId`);
   if (Buffer.byteLength(approvalId, "utf8") > 512) {
     throw new SurfaceValidationError(`${context}.approvalId exceeds 512 bytes`);
@@ -275,6 +299,7 @@ export function parseSurfaceConversationApprovalRequest(
       context,
     ),
     decision,
+    ...(record.workspaceScope === undefined ? {} : { workspaceScope: record.workspaceScope as "turn" | "session" }),
     reason,
     ...optionalStringField(record, "sessionId", context),
   };

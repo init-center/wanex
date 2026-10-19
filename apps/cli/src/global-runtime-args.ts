@@ -1,3 +1,4 @@
+import { CliPresentationError } from "./i18n.js"
 import { join, resolve } from "node:path"
 import { defaultServiceBin } from "./paths.js"
 import { requireValue } from "./parse-helpers.js"
@@ -60,11 +61,11 @@ export function buildGlobalRuntimeOptions(
     state.storeDir !== undefined &&
     (state.storeProfile !== undefined || state.storeRoot !== undefined)
   ) {
-    throw new Error("--store cannot be combined with --store-profile or --store-root")
+    throw new CliPresentationError("error_storeCannotBeCombinedWithStoreProfileOrStoreRoot")
   }
   if (state.storeDir === undefined && state.storeRoot === undefined) {
     if (homeDir === undefined || homeDir.length === 0) {
-      throw new Error("cannot resolve store directory without HOME or USERPROFILE")
+      throw new CliPresentationError("error_cannotResolveStoreDirectoryWithoutHOMEOrUSERPROFILE")
     }
     state.storeRoot = join(homeDir, ".wanex")
   }

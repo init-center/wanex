@@ -13,10 +13,26 @@ export type CommandInputViewModel =
 export interface CommandInputControlBase {
   readonly path: string
   readonly label: string
+  readonly labelMessage?: CommandInputGeneratedLabel
   readonly required: boolean
   readonly description?: string
   readonly defaultHint?: string
 }
+
+export type CommandInputGeneratedLabel = "commandInput" | "item" | "value"
+
+export type CommandInputIssueMessage =
+  | {
+      readonly code: "objectType" | "required" | "arrayType" | "uniqueItems" | "stringType" | "enum" | "numberType" | "integerType" | "booleanType"
+      readonly params: { readonly label: string }
+      readonly labelMessage?: CommandInputGeneratedLabel
+    }
+  | {
+      readonly code: "minProperties" | "maxProperties" | "minItems" | "maxItems" | "minLength" | "maxLength" | "minimum" | "maximum" | "exclusiveMinimum" | "exclusiveMaximum"
+      readonly params: { readonly label: string; readonly limit: number }
+      readonly labelMessage?: CommandInputGeneratedLabel
+    }
+  | { readonly code: "additionalProperty"; readonly params: Readonly<Record<string, never>> }
 
 export interface CommandInputObjectControl
   extends CommandInputControlBase {

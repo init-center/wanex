@@ -171,6 +171,7 @@ describe("Wanex Server Remote Assistant", () => {
         )
     })
     await expect(composition.client.cancelTrackedConversationOperation({
+      operationId: first.ok && first.value.kind === "assistant.conversation-operation.found" ? first.value.operation.operationId : "missing",
       sessionId: request.sessionId,
       reason: "server remote terminal cancellation"
     })).resolves.toMatchObject({
@@ -234,7 +235,21 @@ describe("Wanex Server Remote Assistant", () => {
     const names = ((prepared.binding.toolSnapshot as { tools?: readonly { descriptor?: { name?: string } }[] }).tools ?? [])
       .map((tool) => tool.descriptor?.name)
     expect(names).toContain("workspace_git_capability")
+    expect(names).toContain("workspace_list_directory")
+    expect(names).not.toContain("workspace_prepare_task_directory")
     prepared.context.rollback()
+    const composition = await createRemoteAssistantAgentHostComposition({
+      messageUrl: server.endpoint.messageUrl, getBearerToken: () => "valid-server-token",
+      fetch: createHttpsFetch(certificate.cert), clientId: "remote-permissions",
+    })
+    clients.push(composition)
+    const permissions = await composition.client.listWorkspaceFolders({ sessionId: "remote-permissions-session" })
+    expect(permissions).toMatchObject({ ok: true, value: { permissions: { preset: "workspace_edit", allowedPresets: ["read_only", "workspace_edit"] } } })
+    if (!permissions.ok) throw new Error("missing permissions")
+    const hostId = permissions.value.permissions!.hostId
+    await expect(composition.client.configureWorkspacePermissions({ sessionId: "remote-permissions-session", hostId, expectedRevision: null, preset: "full_access", confirmFullAccess: true })).resolves.toMatchObject({ ok: false })
+    await expect(composition.client.configureWorkspacePermissions({ sessionId: "remote-permissions-session", hostId: "forged-host", expectedRevision: null, preset: "read_only" })).resolves.toMatchObject({ ok: false })
+    await expect(composition.client.configureWorkspacePermissions({ sessionId: "remote-permissions-session", hostId, expectedRevision: null, preset: "read_only" })).resolves.toMatchObject({ ok: true, value: { permissions: { preset: "read_only", revision: 1 } } })
   })
 
   it("rejects an unknown bearer before exposing the Assistant Host", async () => {

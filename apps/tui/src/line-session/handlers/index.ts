@@ -1,3 +1,5 @@
+import { sessionLocalization, lineLocale } from "../../i18n/line.js"
+import { expectSurfaceValue } from "./result.js"
 import { renderTuiCommandCatalog } from "../../presentation/command-catalog.js"
 import { renderTuiFrame } from "../../presentation/frame.js"
 import { writeLine } from "../output.js"
@@ -53,19 +55,29 @@ export async function executeTuiLineCommand(options: {
   readonly command: Exclude<TuiLineCommand, { readonly kind: "error" }>
   readonly readLine: () => Promise<string | undefined>
 }): Promise<void> {
+  const localization = sessionLocalization(options.sessionOptions)
   const { command, sessionOptions, state } = options
   switch (command.name) {
+    case "language": {
+      const updated = expectSurfaceValue(await sessionOptions.surface.client.updatePreferences({
+        preferences: { language: command.language }
+      }), "updatePreferences")
+      if (sessionOptions.languageSelection !== undefined) sessionOptions.languageSelection.override = undefined
+      await localization.changeLanguage(lineLocale(updated.preferences.language, sessionOptions.clientLanguages))
+      await writeLine(sessionOptions, localization.t("languageChanged", { ns: "terminalLine", language: command.language }))
+      break
+    }
     case "help":
-      await writeLine(sessionOptions, helpText())
+      await writeLine(sessionOptions, helpText(localization))
       break
     case "overview":
-      await writeLine(sessionOptions, renderTuiFrame(sessionOptions.surface.snapshot()).text)
+      await writeLine(sessionOptions, renderTuiFrame(sessionOptions.surface.snapshot(), localization).text)
       break
     case "commands":
       state.catalogCommandCount += 1
       await writeLine(
         sessionOptions,
-        renderTuiCommandCatalog(sessionOptions.surface.snapshot().commandCatalog).text
+        renderTuiCommandCatalog(sessionOptions.surface.snapshot().commandCatalog, localization).text
       )
       break
     case "refresh":
@@ -243,7 +255,7 @@ export async function executeTuiLineCommand(options: {
       break
     case "quit":
       state.quit = true
-      await writeLine(sessionOptions, "bye")
+      await writeLine(sessionOptions, localization.t("line_bye", { ns: "terminalLine" }))
       break
   }
 }

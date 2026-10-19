@@ -6,6 +6,7 @@ import {
   createToolRuntimeBinding,
   jsonToolResultContent,
   type ToolDefinition,
+  type ToolExecutionResult,
   type ToolInvocation
 } from "@wanex/runtime/tools"
 import type { JsonValue } from "@wanex/protocol"
@@ -46,12 +47,12 @@ function createHistoryMutationTool(options: WorkspaceMutationToolOptions & {
   return {
     name: options.name,
     description: options.operation === "undo"
-      ? "Undo a durable applied text changeset after checking its current file baselines."
-      : "Reapply a durable text changeset after undo, subject to the same conflict checks.",
+      ? "Undo a durable applied text changeset after checking its current file baselines. Specify exactly one of rootId or grantId, never both."
+      : "Reapply a durable text changeset after undo, subject to the same conflict checks. Specify exactly one of rootId or grantId, never both.",
     inputSchema: {
       type: "object",
       properties: { rootId: { type: "string", minLength: 1, maxLength: 128 }, grantId: { type: "string", minLength: 1, maxLength: 128 }, changeSetId: { type: "string", minLength: 1, maxLength: 256 } },
-      required: ["changeSetId"], additionalProperties: false
+      required: ["changeSetId"], oneOf: [{ type: "object", properties: { rootId: {} }, required: ["rootId"] }, { type: "object", properties: { grantId: {} }, required: ["grantId"] }], additionalProperties: false
     },
     runtimeBinding: createToolRuntimeBinding({ implementationId: `wanex.assistant.workspace.${options.operation}-changeset`, implementationRevision: "1", configuration: { generationKey: options.generationKey } }),
     risk: "mutating",
@@ -64,7 +65,7 @@ function createHistoryMutationTool(options: WorkspaceMutationToolOptions & {
       const input = workspaceInput(invocation.input)
       const rootId = input.rootId === undefined ? undefined : requiredWorkspaceString(input, "rootId")
       const grantId = input.grantId === undefined ? undefined : requiredWorkspaceString(input, "grantId")
-      if ((rootId === undefined) === (grantId === undefined)) throw new Error("workspace mutation requires exactly one of rootId or grantId")
+      if ((rootId === undefined) === (grantId === undefined)) return invalidDirectoryReference(invocation)
       const root = rootId === undefined
         ? undefined
         : options.generation.roots.find(({ root: candidate }) => candidate.id === rootId)
@@ -110,11 +111,15 @@ function mutationFor(invocation: ToolInvocation, operation: string) {
   }
 }
 
+function invalidDirectoryReference(invocation: ToolInvocation): ToolExecutionResult {
+  return { outcome: "failed", toolCallId: invocation.toolCallId, content: jsonToolResultContent({ code: "workspace_target_directory_invalid", effects: "none", message: "Specify exactly one of rootId or grantId for the target directory, not both. This call did not modify files." }) }
+}
+
 function createApplyTool(options: WorkspaceMutationToolOptions): ToolDefinition {
   const writableRoots = options.generation.roots.filter(({ root }) => root.effects.some((effect) => effect !== "read"))
   return {
     name: "workspace_apply_changeset",
-    description: "Apply bounded text changes to explicitly writable authorized roots. Each root is committed independently.",
+    description: "Apply bounded text changes to explicitly writable authorized roots. Each change must specify exactly one of rootId or grantId, never both. Use a rootId from the environment context or a grantId from workspace_list_folders/access approval. Each root is committed independently.",
     inputSchema: {
       type: "object",
       properties: {
@@ -128,7 +133,7 @@ function createApplyTool(options: WorkspaceMutationToolOptions): ToolDefinition 
               kind: { type: "string", enum: ["create", "update", "delete"] }, baseText: { type: "string" },
               baseSha256: { type: "string", minLength: 64, maxLength: 64 }, targetText: { type: "string" }
             },
-            required: ["path", "kind"], additionalProperties: false
+            required: ["path", "kind"], oneOf: [{ type: "object", properties: { rootId: {} }, required: ["rootId"] }, { type: "object", properties: { grantId: {} }, required: ["grantId"] }], additionalProperties: false
           }
         }
       },
@@ -148,7 +153,7 @@ function createApplyTool(options: WorkspaceMutationToolOptions): ToolDefinition 
         const change = workspaceInput(value)
         const rootId = change.rootId === undefined ? undefined : requiredWorkspaceString(change, "rootId")
         const grantId = change.grantId === undefined ? undefined : requiredWorkspaceString(change, "grantId")
-        if ((rootId === undefined) === (grantId === undefined)) throw new Error("workspace change requires exactly one of rootId or grantId")
+        if ((rootId === undefined) === (grantId === undefined)) return invalidDirectoryReference(invocation)
         const kind = requiredWorkspaceString(change, "kind")
         if (kind !== "create" && kind !== "update" && kind !== "delete") throw new Error(`invalid workspace change kind: ${kind}`)
         const requiredEffect = kind === "create" ? "create" : kind === "delete" ? "remove" : "write"

@@ -20,6 +20,7 @@ export interface WanexAppCommandContext {
   readonly planWorkflow: PlanWorkflow
   readonly goalCoordinator: WanexAppGoalCoordinator
   readonly isModelEndpointExecutable: WanexAppModelEndpointExecutionPredicate
+  invalidateConversationQueue(reference: import("./types-conversation-operation.js").WanexAppConversationOperationReference): void
   assertActive(): void
   refreshActiveModelEndpointId(): Promise<string>
   setActiveModelEndpointId(endpointId: string | undefined): void

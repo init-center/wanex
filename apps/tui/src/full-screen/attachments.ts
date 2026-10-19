@@ -1,3 +1,10 @@
+import { screenStatus } from "../i18n/screen.js";
+import {
+  createScreenLocalization,
+  type ScreenLocalization,
+  type ScreenNotice,
+  ScreenMessageError,
+} from "../i18n/screen.js";
 import type {
   AttachmentDraft,
   ConversationAttachmentsReadModel,
@@ -34,14 +41,15 @@ export function createTuiAttachmentManager(options: {
   readonly host?: TuiAttachmentHost;
   readonly canOpen: () => boolean;
   readonly sessionId: () => string | undefined;
-  readonly attachments: () =>
-    | ConversationAttachmentsReadModel
+  readonly attachments: () => ConversationAttachmentsReadModel
     | undefined;
   readonly perform: (action: () => Promise<void>) => Promise<void>;
   readonly refreshCanonical: () => Promise<void>;
-  readonly accepted: (message: string) => void;
-  readonly rejected: (message: string) => void;
-}): TuiAttachmentManager {
+  readonly accepted: (message: ScreenNotice) => void;
+  readonly rejected: (message: ScreenNotice) => void;
+},
+  screen: ScreenLocalization = createScreenLocalization(),
+): TuiAttachmentManager {
   let overlay: OverlayHandle | undefined;
   let active = false;
   let workflow = 0;
@@ -64,22 +72,33 @@ export function createTuiAttachmentManager(options: {
       ...(options.host === undefined
         ? []
         : [
-            {
-              value: ADD_ATTACHMENT_ITEM,
-              label: "Add attachment",
-              description: "Enter a local file path",
+          {
+            value: ADD_ATTACHMENT_ITEM,
+            get label() {
+              return screen.t("addAttachment");
             },
-          ]),
+            get description() {
+              return screen.t("enterALocalFilePath");
+            },
+          },
+        ]),
       ...attachments.map((attachment) => ({
         value: attachment.resourceId,
-        label: attachmentLabel(attachment),
-        description: `${attachment.previewKind} | ${formatBytes(attachment.sizeBytes)} | remove`,
+        get label() {
+          return attachmentLabel(attachment, screen);
+        },
+        get description() {
+          return screen.t("remove", {
+            p0: screenStatus(attachment.previewKind, screen),
+            p1: formatBytes(attachment.sizeBytes, screen),
+          });
+        },
       })),
     ];
     if (items.length === 0) {
       rejectAndClose(
         token,
-        "No attachment path host is available and no drafts are prepared",
+        screen.message("noAttachmentPathHostIsAvailableAndNoDraftsArePrepared"),
       );
       return;
     }
@@ -87,7 +106,8 @@ export function createTuiAttachmentManager(options: {
       attachments.map((attachment) => [attachment.resourceId, attachment]),
     );
     showOverlay(
-      new TuiSelectOverlay("Attachments", items, {
+      new TuiSelectOverlay(
+        () => screen.t("attachments"), items, {
         selectedIndex: 0,
         theme: options.theme,
         onCancel: close,
@@ -99,7 +119,9 @@ export function createTuiAttachmentManager(options: {
           const attachment = byId.get(item.value);
           if (attachment !== undefined) showRemoval(attachment, token);
         },
-      }),
+      },
+        screen,
+      ),
       token,
     );
   }
@@ -107,16 +129,23 @@ export function createTuiAttachmentManager(options: {
   function showPathInput(token: number): void {
     showOverlay(
       new TuiInputOverlay({
-        title: "Add attachment",
-        description:
-          "The trusted Assistant host reads and prepares this file. The renderer does not retain its path.",
+        get title() {
+          return screen.t("addAttachment");
+        },
+        get description() {
+          return screen.t(
+            "theTrustedAssistantHostReadsAndPreparesThisFileTheRendererDoesNotRetainItsPath",
+          );
+        },
         onCancel: close,
         onSubmit(path) {
-          if (path.trim().length === 0) return "path must not be empty";
+          if (path.trim().length === 0) return screen.message("pathMustNotBeEmpty");
           void addPath(path, token);
           return undefined;
         },
-      }),
+      },
+        screen,
+      ),
       token,
     );
   }
@@ -124,7 +153,7 @@ export function createTuiAttachmentManager(options: {
   async function addPath(path: string, token: number): Promise<void> {
     const host = options.host;
     if (host === undefined) {
-      rejectAndClose(token, "Attachment path input is unavailable");
+      rejectAndClose(token, screen.message("attachmentPathInputIsUnavailable"));
       return;
     }
     hideOverlay();
@@ -140,9 +169,11 @@ export function createTuiAttachmentManager(options: {
         if (!isCurrent(token)) return;
         finish(token);
         options.accepted(
-          result.label === undefined
-            ? "Attachment prepared"
-            : `Attachment prepared: ${result.label}`,
+          screen.defer(() =>
+            result.label === undefined
+              ? screen.t("attachmentPrepared")
+              : screen.t("attachmentPreparedLabel", { p0: result.label }),
+          ),
         );
       } catch (error) {
         rejectAndClose(token, safeErrorMessage(error));
@@ -152,22 +183,35 @@ export function createTuiAttachmentManager(options: {
 
   function showRemoval(
     attachment: AttachmentDraft,
-    token: number,
-  ): void {
+    token: number): void {
     showOverlay(
       new TuiConfirmationOverlay({
-        title: `Remove ${attachmentLabel(attachment)}?`,
-        details: [
-          `Kind: ${attachment.previewKind}`,
-          `Size: ${formatBytes(attachment.sizeBytes)}`,
-        ],
+        get title() {
+          return screen.t("removeLabel", {
+            p0: attachmentLabel(attachment, screen),
+          });
+        },
+        get details() {
+          return [
+            screen.t("kind", {
+              p0: screenStatus(attachment.previewKind, screen),
+            }),
+            screen.t("size", {
+              p0: formatBytes(attachment.sizeBytes, screen),
+            }),
+          ];
+        },
         theme: options.theme,
-        confirmLabel: "Remove attachment",
+        get confirmLabel() {
+          return screen.t("removeAttachment");
+        },
         onCancel: close,
         onConfirm() {
           void remove(attachment.resourceId, token);
         },
-      }),
+      },
+        screen,
+      ),
       token,
     );
   }
@@ -185,7 +229,9 @@ export function createTuiAttachmentManager(options: {
         if (!envelope.ok) {
           rejectAndClose(
             token,
-            `removeConversationAttachment failed: ${envelope.error.message}`,
+            screen.message("removeConversationAttachmentFailed", {
+              p0: envelope.error.message,
+            }),
           );
           return;
         }
@@ -193,9 +239,11 @@ export function createTuiAttachmentManager(options: {
         if (!isCurrent(token)) return;
         finish(token);
         options.accepted(
-          envelope.value.removed
-            ? "Attachment removed"
-            : "Attachment was already absent",
+          screen.defer(() =>
+            envelope.value.removed
+              ? screen.t("attachmentRemoved")
+              : screen.t("attachmentWasAlreadyAbsent"),
+          ),
         );
       } catch (error) {
         rejectAndClose(token, safeErrorMessage(error));
@@ -222,7 +270,7 @@ export function createTuiAttachmentManager(options: {
     overlay = undefined;
   }
 
-  function rejectAndClose(token: number, message: string): void {
+  function rejectAndClose(token: number, message: ScreenNotice): void {
     if (!isCurrent(token)) return;
     finish(token);
     options.rejected(message);
@@ -246,16 +294,25 @@ export function createTuiAttachmentManager(options: {
   }
 }
 
-function attachmentLabel(attachment: AttachmentDraft): string {
-  return attachment.label ?? `${attachment.previewKind} attachment`;
+function attachmentLabel(attachment: AttachmentDraft,
+  screen: ScreenLocalization = createScreenLocalization(),
+): string {
+  return (
+    attachment.label ??
+    screen.t("attachment", { p0: screenStatus(attachment.previewKind, screen) })
+  );
 }
 
-function formatBytes(sizeBytes: number): string {
-  if (sizeBytes < 1_024) return `${sizeBytes} B`;
-  if (sizeBytes < 1_024 * 1_024) return `${(sizeBytes / 1_024).toFixed(1)} KiB`;
-  return `${(sizeBytes / (1_024 * 1_024)).toFixed(1)} MiB`;
+function formatBytes(sizeBytes: number,
+  screen: ScreenLocalization = createScreenLocalization(),
+): string {
+  if (sizeBytes < 1024) return `${screen.number(sizeBytes, { useGrouping: false })} B`;
+  if (sizeBytes < 1024 * 1024) return `${screen.number(sizeBytes / 1024, { useGrouping: false, minimumFractionDigits: 1, maximumFractionDigits: 1 })} KiB`;
+  return `${screen.number(sizeBytes / (1024 * 1024), { useGrouping: false, minimumFractionDigits: 1, maximumFractionDigits: 1 })} MiB`;
 }
 
-function safeErrorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
+function safeErrorMessage(error: unknown): ScreenNotice {
+  return error instanceof ScreenMessageError
+    ? error.notice
+    : error instanceof Error ? error.message : String(error);
 }

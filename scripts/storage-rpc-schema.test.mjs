@@ -1024,7 +1024,18 @@ function sessionsRequests() {
       command: "list-session-inputs",
       session_id: "ses_schema",
       status: null,
-      limit: null
+      limit: null,
+      transcript_inputs_only: false
+    },
+    {
+      command:"read-session-turn-queue",
+      request:{session_id:"ses_schema",lookup_turn_id:null,request_id:null}
+    },
+    {
+      command:"mutate-session-turn-queue",
+      request:{session_id:"ses_schema",turn_id:"turn_schema",input_id:"input_schema",job_id:"job_schema",
+        expected_revision:1,request_id:"queue_request",request_fingerprint:"queue_fingerprint",action:"edit",text:"updated",
+        expected_turn_id:null,expected_attempt_id:null}
     },
     {
       command: "list-session-messages",

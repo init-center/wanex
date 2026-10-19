@@ -1,0 +1,21 @@
+import { expect, it } from "vitest";
+import { projectConversationTimelineParts } from "../src/conversation/timeline.js";
+
+it("preserves call semantics when result presentation only supplies outcome, without exposing correlation IDs",()=>{
+  const result = projectConversationTimelineParts("session-private",[
+    {id:"source-private",turnId:"turn-private",parts:[{partId:"part-private",type:"tool_call",visibility:"default",toolName:"workspace_read_text",toolCallId:"call-private",executionState:"succeeded",activity:{call:{summary:"Read file",action:"read",targets:["README.md"]},result:{summary:"Read file",details:[{label:"File bytes",value:"42"}]}}}]},
+    {id:"result-private",turnId:"turn-private",parts:[{partId:"result-part",type:"tool_result",visibility:"default",toolCallId:"call-private",isError:false}]},
+    {id:"context:epoch-private",parts:[{partId:"context-part",type:"context_compaction",visibility:"default",occurredAt:1234}]},
+  ]);
+  expect(result[0]?.[0]).toMatchObject({type:"tool",state:"succeeded",presentation:{summary:"Read file",action:"read",targets:["README.md"],details:[{label:"File bytes",value:"42"}]}});
+  expect(result[1]).toEqual([]);
+  expect(result[2]?.[0]).toMatchObject({type:"context_compaction",occurredAt:1234});
+  expect(JSON.stringify(result)).not.toMatch(/session-private|source-private|turn-private|call-private|epoch-private/);
+});
+
+it("preserves same-name evidence from distinct roots and prioritizes actual results within the bound",()=>{
+  const project = (call: {label:string;value:string}[],result:{label:string;value:string}[]) => projectConversationTimelineParts("session",[{id:"row",turnId:"turn",parts:[{partId:"part",type:"tool_call",visibility:"default",toolName:"workspace_apply_changeset",toolCallId:"call",executionState:"succeeded",activity:{call:{summary:"Apply changes",details:call},result:{summary:"Applied changes",details:result}}}]}])[0]?.[0];
+  expect(project([{label:"Outcome",value:"Pending"}],[{label:"Outcome",value:"2/2 roots applied"},{label:"note.txt",value:"update"},{label:"note.txt",value:"update"}])).toMatchObject({presentation:{details:[{label:"Outcome",value:"2/2 roots applied"},{label:"note.txt",value:"update"},{label:"note.txt",value:"update"}]}});
+  const result = Array.from({length:16},(_,index)=>({label:index===0?"Outcome":"note.txt",value:String(index)}));
+  expect(project(Array.from({length:16},(_,index)=>({label:`Call ${index}`,value:"Pending"})),result)).toMatchObject({presentation:{details:result}});
+});

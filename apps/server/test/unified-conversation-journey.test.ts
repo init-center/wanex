@@ -147,7 +147,9 @@ it("carries chat, dynamic access, edits, proposal review, model switch and regen
   expect(JSON.stringify(await surface.readSessionTranscript({ sessionId }))).toContain("chat reply from secondary-model: hello after switching")
 
   // 6. Regeneration creates an explicit new Turn linked to the original, which stays intact.
-  await expect(surface.regenerateTrackedConversationOperation({ sessionId })).resolves.toMatchObject({ ok: true })
+  const retrySource = await surface.readTrackedConversationOperation({sessionId})
+  if (!retrySource.ok || retrySource.value.kind !== "assistant.conversation-operation.found") throw new Error("missing response")
+  await expect(surface.regenerateTrackedConversationOperation({ sessionId, operationId: retrySource.value.operation.operationId }, {requestId:"remote-retry"})).resolves.toMatchObject({ ok: true })
   await settle(6)
   const allTurns = await turns()
   expect(allTurns.map((turn) => turn.executionBinding.modelEndpoint.endpointId)).toEqual([

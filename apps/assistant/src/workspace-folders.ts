@@ -1,5 +1,6 @@
 import type { MutableState, StateCoordinator } from "./state/assistant.js"
 import { resolveSessionId } from "./state/assistant.js"
+import type { ConfigureWorkspacePermissionsRequest, WorkspaceApprovalScopeRequest, WorkspacePermissionsReadModel } from "./workspace-permissions.js"
 
 /** Access the user chose for a folder they added to a conversation. */
 export type WorkspaceFolderAccess = "read" | "read_write"
@@ -9,6 +10,9 @@ export type WorkspaceFolderAccess = "read" | "read_write"
  * Paths never cross this boundary; the Host owns directory selection.
  */
 export interface WorkspaceFolderPort {
+  readPermissions?(sessionId?: string): Promise<WorkspacePermissionsReadModel>
+  configurePermissions?(request: ConfigureWorkspacePermissionsRequest & { readonly sessionId: string }): Promise<void>
+  runApproval?<T>(request: WorkspaceApprovalScopeRequest, action: () => Promise<T>): Promise<T>
   /** True when this Host can show a trusted directory picker. */
   readonly canPick: boolean
   /** Without a Session only recent folders are returned. */
@@ -55,6 +59,7 @@ export interface WorkspaceFolderListing {
 }
 
 export interface WorkspaceFoldersReadModel extends WorkspaceFolderListing {
+  readonly permissions?: WorkspacePermissionsReadModel
   readonly kind: "assistant.workspace-folders"
   readonly available: boolean
   readonly canPick: boolean
@@ -84,6 +89,7 @@ export interface RevokeWorkspaceFolderRequest {
 }
 
 export interface WorkspaceFolderCommands {
+  configureWorkspacePermissions(request: ConfigureWorkspacePermissionsRequest): Promise<WorkspaceFoldersReadModel>
   listWorkspaceFolders(request?: ListWorkspaceFoldersRequest): Promise<WorkspaceFoldersReadModel>
   grantWorkspaceFolder(request: GrantWorkspaceFolderRequest): Promise<WorkspaceFoldersReadModel>
   regrantWorkspaceFolder(request: RegrantWorkspaceFolderRequest): Promise<WorkspaceFoldersReadModel>
@@ -118,6 +124,7 @@ export function createWorkspaceFolderService(options: {
       ...(sessionId === undefined ? {} : { sessionId }),
       folders: listed.folders,
       recent: listed.recent
+      ,...(port.readPermissions === undefined ? {} : { permissions: await port.readPermissions(sessionId) })
     }
   }
 
@@ -136,6 +143,13 @@ export function createWorkspaceFolderService(options: {
   }
 
   return {
+    async configureWorkspacePermissions(request) {
+      const port = requirePort()
+      if (port.configurePermissions === undefined) throw new Error("workspace permission settings are unavailable")
+      const sessionId = await reserved(request.sessionId)
+      await port.configurePermissions({ ...request, sessionId })
+      return await listing(sessionId)
+    },
     async listWorkspaceFolders(request) {
       return await listing(conversationSessionId(options.state.state, request?.sessionId))
     },

@@ -312,18 +312,23 @@ function isClientEvent(value: unknown): value is ClientEvent {
     return Object.keys(value).length === 1;
   }
   if (value.kind === "snapshot-invalidated") {
-    return optionalString(value.operationId) && optionalString(value.sessionId);
+    return optionalString(value.operationId) && optionalString(value.sessionId) &&
+      optionalString(value.completedInvocationId);
   }
-  return value.kind === "assistant-text-delta" &&
+  return value.kind === "assistant-part-delta" &&
     typeof value.operationId === "string" &&
     value.operationId.length > 0 &&
     typeof value.sessionId === "string" &&
     value.sessionId.length > 0 &&
+    typeof value.attemptId === "string" && value.attemptId.length > 0 &&
+    typeof value.invocationId === "string" && value.invocationId.length > 0 &&
+    typeof value.partId === "string" && value.partId.length > 0 &&
+    (value.partType === "text" || value.partType === "reasoning") &&
+    typeof value.at === "number" && Number.isFinite(value.at) &&
     typeof value.text === "string" &&
-    (value.sequence === undefined ||
-      (typeof value.sequence === "number" &&
+    (typeof value.sequence === "number" &&
         Number.isSafeInteger(value.sequence) &&
-        value.sequence >= 0));
+        value.sequence >= 0);
 }
 
 function optionalString(value: unknown): boolean {

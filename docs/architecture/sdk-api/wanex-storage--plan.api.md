@@ -227,6 +227,9 @@ interface ArchiveSessionCommand {
 }
 
 // @public (undocumented)
+type AssistantOutputPhase = "commentary" | "partial_answer" | "final_answer";
+
+// @public (undocumented)
 interface AttachDelegationGraphNodeJobCommand {
     // (undocumented)
     command: "attach-delegation-graph-node-job";
@@ -2553,6 +2556,8 @@ interface ListSessionInputsCommand {
     session_id: string;
     // (undocumented)
     status: NullableSessionInputStateWire;
+    // (undocumented)
+    transcript_inputs_only: boolean;
 }
 
 // @public (undocumented)
@@ -3448,6 +3453,40 @@ type ModelOptionDescriptor = (ModelOptionBase & {
 
 // @public (undocumented)
 type ModelOutputModality = "text" | "image" | "audio" | "video";
+
+// @public (undocumented)
+interface MutateSessionTurnQueueCommand {
+    // (undocumented)
+    command: "mutate-session-turn-queue";
+    // (undocumented)
+    request: MutateSessionTurnQueueWire;
+}
+
+// @public (undocumented)
+interface MutateSessionTurnQueueWire {
+    // (undocumented)
+    action: "edit" | "remove" | "steer";
+    // (undocumented)
+    expected_attempt_id: NullableString;
+    // (undocumented)
+    expected_revision: number;
+    // (undocumented)
+    expected_turn_id: NullableString;
+    // (undocumented)
+    input_id: string;
+    // (undocumented)
+    job_id: string;
+    // (undocumented)
+    request_fingerprint: string;
+    // (undocumented)
+    request_id: string;
+    // (undocumented)
+    session_id: string;
+    // (undocumented)
+    text: NullableString;
+    // (undocumented)
+    turn_id: string;
+}
 
 // @public (undocumented)
 type NullableBoolean = boolean | null;
@@ -4392,6 +4431,8 @@ interface QueryEventsWire {
     // (undocumented)
     after_occurred_at: NullableInteger;
     // (undocumented)
+    event_type?: NullableString;
+    // (undocumented)
     limit: NullableUnsigned32;
     // (undocumented)
     objective_id: NullableString;
@@ -4399,6 +4440,8 @@ interface QueryEventsWire {
     plan_proposal_id: NullableString;
     // (undocumented)
     session_id: NullableString;
+    // (undocumented)
+    source_message_ids?: [string, ...string[]] | null;
 }
 
 // @public (undocumented)
@@ -4413,6 +4456,24 @@ interface ReadResourceContentCommand {
     offset: number;
     // (undocumented)
     resource_id: string;
+}
+
+// @public (undocumented)
+interface ReadSessionTurnQueueCommand {
+    // (undocumented)
+    command: "read-session-turn-queue";
+    // (undocumented)
+    request: ReadSessionTurnQueueWire;
+}
+
+// @public (undocumented)
+interface ReadSessionTurnQueueWire {
+    // (undocumented)
+    lookup_turn_id: string | null;
+    // (undocumented)
+    request_id: string | null;
+    // (undocumented)
+    session_id: string;
 }
 
 // @public (undocumented)
@@ -5300,7 +5361,7 @@ interface SessionScopeWire {
 }
 
 // @public (undocumented)
-type SessionsStorageRpcCommand = CreateSessionCommand | GetSessionCommand | ListSessionsCommand | RenameSessionCommand | ArchiveSessionCommand | RestoreSessionCommand | AdmitSessionInputCommand | SubmitSessionTurnCommand | StartSessionTurnAttemptCommand | SettleSessionTurnCommand | BeginProviderInvocationCommand | CheckpointProviderInvocationCommand | MarkProviderInvocationOutputCommand | FinishProviderInvocationCommand | ListProviderInvocationsCommand | RequestSessionTurnCancelCommand | InterruptSessionTurnCommand | SteerSessionTurnCommand | ListSessionTurnControlsCommand | ApplySessionTurnControlCommand | ListSessionInputsCommand | ListSessionMessagesCommand | ListSessionTurnsCommand | GetSessionTurnCommand | ListSessionAttemptsCommand | AppendSessionMessageCommand;
+type SessionsStorageRpcCommand = CreateSessionCommand | GetSessionCommand | ListSessionsCommand | RenameSessionCommand | ArchiveSessionCommand | RestoreSessionCommand | AdmitSessionInputCommand | SubmitSessionTurnCommand | StartSessionTurnAttemptCommand | SettleSessionTurnCommand | BeginProviderInvocationCommand | CheckpointProviderInvocationCommand | MarkProviderInvocationOutputCommand | FinishProviderInvocationCommand | ListProviderInvocationsCommand | RequestSessionTurnCancelCommand | InterruptSessionTurnCommand | SteerSessionTurnCommand | ReadSessionTurnQueueCommand | MutateSessionTurnQueueCommand | ListSessionTurnControlsCommand | ApplySessionTurnControlCommand | ListSessionInputsCommand | ListSessionMessagesCommand | ListSessionTurnsCommand | GetSessionTurnCommand | ListSessionAttemptsCommand | AppendSessionMessageCommand;
 
 // @public (undocumented)
 interface SessionStateTransitionWire {
@@ -5967,6 +6028,8 @@ interface TeamTargetWire {
 // @public (undocumented)
 interface TextMessagePart extends MessagePartBase {
     // (undocumented)
+    readonly outputPhase?: AssistantOutputPhase;
+    // (undocumented)
     readonly text: string;
     // (undocumented)
     readonly type: "text";
@@ -5990,6 +6053,8 @@ interface ToolActivityPresentationDetailWire {
 
 // @public (undocumented)
 interface ToolActivityPresentationWire {
+    // (undocumented)
+    action?: ("read" | "list" | "search" | "execute" | "edit" | "undo" | "review" | "access" | "inspect" | "generate" | "analyze" | "activate") | null;
     // (undocumented)
     details: [] | [ToolActivityPresentationDetailWire] | [ToolActivityPresentationDetailWire, ToolActivityPresentationDetailWire] | [ToolActivityPresentationDetailWire, ToolActivityPresentationDetailWire, ToolActivityPresentationDetailWire] | [
     ToolActivityPresentationDetailWire,
@@ -6137,6 +6202,8 @@ interface ToolActivityPresentationWire {
     ] | null;
     // (undocumented)
     summary: string;
+    // (undocumented)
+    targets?: [string, ...string[]] | null;
 }
 
 // @public (undocumented)

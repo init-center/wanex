@@ -1,3 +1,4 @@
+import { useAppTranslation } from "../../i18n/provider.js";
 import { RefreshCw, Trash2 } from "lucide-react";
 import type { ReactNode } from "react";
 import type { PluginInstalledVersionSummary } from "@wanex/assistant/plugin-management";
@@ -27,6 +28,7 @@ export function ExtensionRow({
     trigger: HTMLButtonElement,
   ) => void;
 }): ReactNode {
+  const { t } = useAppTranslation("settings");
   const active = install.state === "installed";
   const removed = install.state === "removed";
   return (
@@ -39,20 +41,20 @@ export function ExtensionRow({
         <div>
           <strong>{install.displayName}</strong>
           <span>{install.version}</span>
-          <em data-state={install.runtimeState}>{runtimeLabel(install)}</em>
+          <em data-state={install.runtimeState}>{runtimeLabel(install, t)}</em>
         </div>
-        <p>{capabilitySummary(install.capabilities)}</p>
+        <p>{capabilitySummary(install.capabilities, t)}</p>
         <small>
           {install.signatureStatus === "unsigned"
-            ? "Unsigned local code"
-            : signatureLabel(install.signatureStatus)}
+            ? t("unsignedCode")
+            : signatureLabel(install.signatureStatus, t)}
           {install.commandCount > 0
-            ? ` · ${install.commandCount} command${install.commandCount === 1 ? "" : "s"}`
+            ? t("commandsCount", { count: install.commandCount })
             : ""}
         </small>
       </div>
       <div className={classes("extension-controls")}>
-        {removed ? <span className={classes("extension-removed")}>Removed</span> : (
+        {removed ? <span className={classes("extension-removed")}>{t("removed")}</span> : (
           <label className={classes("extension-toggle")}>
             <input
               type="checkbox"
@@ -62,7 +64,7 @@ export function ExtensionRow({
                 install,
                 active ? "disabled" : "installed",
               )}
-              aria-label={`${active ? "Disable" : "Enable"} ${install.displayName}`}
+              aria-label={t(active ? "disableName" : "enableName", { name: install.displayName })}
               data-ui-extension-toggle
             />
             <span aria-hidden="true" />
@@ -74,8 +76,8 @@ export function ExtensionRow({
             className={classes("icon-button")}
             disabled={busy}
             onClick={() => void retry()}
-            aria-label={`Retry loading ${install.displayName}`}
-            title="Retry loading"
+            aria-label={t("retryLoadingName", { name: install.displayName })}
+            title={t("retryLoading")}
             data-ui-extension-retry
           >
             <RefreshCw size={14} />
@@ -87,8 +89,8 @@ export function ExtensionRow({
             className={classes("icon-button danger-icon")}
             disabled={busy}
             onClick={(event) => beginRemove(install, event.currentTarget)}
-            aria-label={`Remove ${install.displayName}`}
-            title="Remove extension"
+            aria-label={t("removeName", { name: install.displayName })}
+            title={t("removeExtension")}
             data-ui-extension-remove
           >
             <Trash2 size={14} />

@@ -1,0 +1,8 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "rootDir": "../../../..",
+    "noEmit": true
+  },
+  "include": ["fixture.tsx", "../../src/styles.d.ts"]
+}

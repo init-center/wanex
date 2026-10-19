@@ -88,9 +88,9 @@ export async function runWanexDesktopProviderRelaunchProof(
   return await proveUnconfigured()
 
   async function configureProvider(): Promise<WanexDesktopProviderRelaunchProofResult> {
-    const form = await waitFor(() => {
+    const initialForm = await waitFor(() => {
       const candidate = document.querySelector("[data-ui-provider-form]")
-      return candidate instanceof HTMLFormElement ? candidate : undefined
+      return editableProviderForm(candidate) ? candidate : undefined
     })
     const initialConfiguredProviderCount = configuredProviderCount()
     if (initialConfiguredProviderCount !== 0) {
@@ -98,7 +98,7 @@ export async function runWanexDesktopProviderRelaunchProof(
     }
     const providerBaseUrl = required(expected.providerBaseUrl, "Provider base URL")
     const credentialValue = required(expected.credential, "Provider credential")
-    const preset = form.querySelector('[data-ui-select="presetId"]')
+    const preset = initialForm.querySelector('[data-ui-select="presetId"]')
     if (!(preset instanceof HTMLButtonElement)) throw new Error("Provider preset control is missing")
     preset.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }))
     const option = await waitFor(() => {
@@ -106,11 +106,17 @@ export async function runWanexDesktopProviderRelaunchProof(
       return candidate instanceof HTMLElement ? candidate : undefined
     })
     option.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }))
-    await waitFor(() => preset.getAttribute("aria-expanded") === "false" ? true : undefined)
-    setField(form, "baseUrl", `${providerBaseUrl}/relaunch`)
-    setField(form, "conversationModelId", expected.modelId)
-    setField(form, "imageGenerationModelId", expected.imageGenerationModelId)
-    setField(form, "credential", credentialValue)
+    const form = await waitFor(() => {
+      const current = document.querySelector("[data-ui-provider-form]")
+      const currentPreset = current?.querySelector('[data-ui-select="presetId"]')
+      return editableProviderForm(current) && current !== initialForm &&
+        currentPreset instanceof HTMLButtonElement && !currentPreset.disabled &&
+        currentPreset.getAttribute("aria-expanded") === "false" ? current : undefined
+    })
+    await setField(form, "baseUrl", `${providerBaseUrl}/relaunch`)
+    await enterConversationModelId(form, expected.modelId)
+    await setField(form, "imageGenerationModelId", expected.imageGenerationModelId)
+    await setField(form, "credential", credentialValue)
     const imageGenerationInput = form.elements.namedItem("imageGenerationAcceptsImages")
     if (!(imageGenerationInput instanceof HTMLInputElement) || imageGenerationInput.disabled) {
       throw new Error("Provider relaunch reference-image capability control is unavailable")
@@ -128,7 +134,7 @@ export async function runWanexDesktopProviderRelaunchProof(
     toolCalling.checked = true
     const active = form.elements.namedItem("makeConversationActive")
     if (active instanceof HTMLInputElement) active.checked = true
-    submit(form)
+    await submit(form)
     await waitFor(() =>
       configuredProviderCount() === 1 &&
       providerReady() &&
@@ -487,12 +493,16 @@ export async function runWanexDesktopProviderRelaunchProof(
     )
     const initialUserRowIds = conversationRowIds(initial.surface, "user")
     const initialAssistantRowIds = conversationRowIds(initial.surface, "assistant")
+    const initialAttachments = new Set([...initial.surface.querySelectorAll("[data-ui-attachment]")].map(node=>node.getAttribute("data-ui-resource-id")))
     setControlValue(initial.textarea, "")
     await waitFor(() => {
       const current = conversationComposer()
+      const attachments = [...(current?.surface.querySelectorAll("[data-ui-attachment]") ?? [])]
       return current !== undefined &&
         current.textarea.value === "" &&
-        current.button.disabled
+        attachments.length === initialAttachments.size &&
+        attachments.every(node=>initialAttachments.has(node.getAttribute("data-ui-resource-id"))) &&
+        current.button.disabled === (initialAttachments.size === 0)
         ? current
         : undefined
     }, 10_000, "composer_cleared", composerDiagnostic)
@@ -651,23 +661,56 @@ export async function runWanexDesktopProviderRelaunchProof(
     return row.getAttribute("data-ui-conversation-row") ?? ""
   }
 
-  function setField(form: HTMLFormElement, name: string, value: string): void {
+  async function enterConversationModelId(form: HTMLFormElement, value: string): Promise<void> {
+    const manual = form.querySelector(
+      '[data-ui-model-picker="conversationModelId"] [data-ui-action="enter-model-id"]'
+    )
+    if (!(manual instanceof HTMLButtonElement) || manual.disabled) {
+      throw new Error("Provider relaunch proof manual model action is unavailable")
+    }
+    manual.click()
+    await waitFor(() => {
+      const input = form.querySelector('input[name="conversationModelId"]')
+      return input instanceof HTMLInputElement && !input.disabled ? input : undefined
+    })
+    await setField(form, "conversationModelId", value)
+  }
+
+  function editableProviderForm(candidate: Element | null): candidate is HTMLFormElement {
+    if (!(candidate instanceof HTMLFormElement) || !candidate.isConnected ||
+        candidate.getAttribute("data-ui-provider-saving") !== "false") return false
+    const credential = candidate.querySelector('input[name="credential"]')
+    const controls = candidate.querySelectorAll(
+      '[data-ui-select="conversationModelId"], [data-ui-model-picker="conversationModelId"] [data-ui-action="enter-model-id"], input[name="conversationModelId"]'
+    )
+    return credential instanceof HTMLInputElement && !credential.disabled &&
+      [...controls].some(control => control instanceof HTMLElement && !control.matches(':disabled, input[type="hidden"]'))
+  }
+
+  async function setField(form: HTMLFormElement, name: string, value: string): Promise<void> {
     const field = form.elements.namedItem(name)
     if (!(field instanceof HTMLInputElement) && !(field instanceof HTMLSelectElement)) {
       throw new Error(`Provider relaunch proof field is missing: ${name}`)
     }
     setControlValue(field, value)
+    // Yield to React's event commit before observing the field or submitting.
+    await new Promise(resolve => setTimeout(resolve, 0))
+    await waitFor(() => {
+      const current = form.elements.namedItem(name)
+      return (current instanceof HTMLInputElement || current instanceof HTMLSelectElement) &&
+        current.isConnected && current.value === value
+    })
   }
 
   async function addReaderProvider(
     providerBaseUrl: string,
     credentialValue: string
   ): Promise<void> {
-    const form = await waitFor(() => {
+    const initialForm = await waitFor(() => {
       const candidate = document.querySelector("[data-ui-provider-form]")
-      return candidate instanceof HTMLFormElement ? candidate : undefined
+      return editableProviderForm(candidate) ? candidate : undefined
     }, 10_000, "reader_provider_form")
-    const preset = form.querySelector('[data-ui-select="presetId"]')
+    const preset = initialForm.querySelector('[data-ui-select="presetId"]')
     if (!(preset instanceof HTMLButtonElement)) {
       throw new Error("Provider relaunch reader preset control is missing")
     }
@@ -677,10 +720,16 @@ export async function runWanexDesktopProviderRelaunchProof(
         .find((candidate) => candidate.getAttribute("data-ui-select-option") === "openai-compatible") as HTMLElement | undefined
     , 5_000, "reader_provider_preset")
     option.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }))
-    await waitFor(() => preset.getAttribute("aria-expanded") === "false" ? true : undefined, 5_000, "reader_provider_preset_closed")
-    setField(form, "baseUrl", `${providerBaseUrl}/vision`)
-    setField(form, "conversationModelId", expected.visionModelId)
-    setField(form, "credential", credentialValue)
+    const form = await waitFor(() => {
+      const current = document.querySelector("[data-ui-provider-form]")
+      const currentPreset = current?.querySelector('[data-ui-select="presetId"]')
+      return editableProviderForm(current) && current !== initialForm &&
+        currentPreset instanceof HTMLButtonElement && !currentPreset.disabled &&
+        currentPreset.getAttribute("aria-expanded") === "false" ? current : undefined
+    }, 5_000, "reader_provider_preset_closed")
+    await setField(form, "baseUrl", `${providerBaseUrl}/vision`)
+    await enterConversationModelId(form, expected.visionModelId)
+    await setField(form, "credential", credentialValue)
     const imageInput = form.elements.namedItem("conversationInputImage")
     if (!(imageInput instanceof HTMLInputElement)) {
       throw new Error("Provider relaunch reader image capability control is missing")
@@ -693,7 +742,7 @@ export async function runWanexDesktopProviderRelaunchProof(
       throw new Error("Provider relaunch reader active control is missing")
     }
     active.checked = false
-    submit(form)
+    await submit(form)
     await waitFor(() =>
       configuredProviderCount() === 2 &&
       [...document.querySelectorAll("[data-ui-provider]")].some((candidate) =>
@@ -740,7 +789,11 @@ export async function runWanexDesktopProviderRelaunchProof(
     control.dispatchEvent(new Event("change", { bubbles: true }))
   }
 
-  function submit(form: HTMLFormElement): void {
+  async function submit(form: HTMLFormElement): Promise<void> {
+    await waitFor(() => {
+      const button = form.querySelector('button[type="submit"]')
+      return editableProviderForm(form) && button instanceof HTMLButtonElement && !button.disabled
+    })
     const event = new Event("submit", { bubbles: true, cancelable: true })
     form.dispatchEvent(event)
     if (!event.defaultPrevented) {

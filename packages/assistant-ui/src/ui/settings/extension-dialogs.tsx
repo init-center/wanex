@@ -1,3 +1,5 @@
+import { renderSettingsMessage, type SettingsFeedback } from "./messages.js";
+import { useAppTranslation } from "../../i18n/provider.js";
 import { ShieldAlert, X } from "lucide-react";
 import type {
   ReactNode,
@@ -29,12 +31,13 @@ export function ReviewDialog({
   readonly review: LocalPluginReview;
   readonly busy: boolean;
   readonly isBusy: () => boolean;
-  readonly error: string | undefined;
+  readonly error: SettingsFeedback | undefined;
   readonly initialFocus: RefObject<HTMLButtonElement | null>;
   readonly returnFocus: RefObject<HTMLButtonElement | null>;
   readonly approve: () => Promise<void>;
   readonly cancel: () => Promise<void>;
 }): ReactNode {
+  const { t, i18n } = useAppTranslation("settings");
   return (
     <SettingsSubdialog busy={busy} isBusy={isBusy} initialFocus={initialFocus} returnFocus={returnFocus} cancel={cancel}>
       <section
@@ -43,7 +46,7 @@ export function ReviewDialog({
       >
         <header>
           <div>
-            <span className={classes("eyebrow")}>Review local code</span>
+            <span className={classes("eyebrow")}>{t("reviewLocalCode")}</span>
             <Title asChild><h3>{review.displayName}</h3></Title>
             <Description asChild><p>{review.pluginId} · {review.version}</p></Description>
           </div>
@@ -52,7 +55,7 @@ export function ReviewDialog({
             className={classes("icon-button")}
             disabled={busy}
             onClick={() => void cancel()}
-            aria-label="Cancel extension review"
+            aria-label={t("cancelExtensionReview")}
           >
             <X size={16} />
           </button>
@@ -60,36 +63,36 @@ export function ReviewDialog({
         <div className={classes("extension-warning")}>
           <ShieldAlert size={17} />
           <div>
-            <strong>Unsigned local code</strong>
-            <p>This extension can run its declared capabilities after approval.</p>
+            <strong>{t("unsignedCode")}</strong>
+            <p>{t("extensionWarning")}</p>
           </div>
         </div>
         <dl className={classes("extension-evidence")}>
           <div>
-            <dt>Digest</dt>
+            <dt>{t("digest")}</dt>
             <dd title={review.artifactSha256}>{shortDigest(review.artifactSha256)}</dd>
           </div>
-          <div><dt>Package</dt><dd>{formatBytes(review.totalBytes)} · {review.fileCount} files</dd></div>
-          <div><dt>Review expires</dt><dd>{formatExpiry(review.expiresAt)}</dd></div>
+          <div><dt>{t("package")}</dt><dd>{t("packageFiles", { size: formatBytes(review.totalBytes, i18n.language), count: review.fileCount })}</dd></div>
+          <div><dt>{t("reviewExpires")}</dt><dd>{formatExpiry(review.expiresAt, t)}</dd></div>
         </dl>
         <ReviewList
-          label="Capabilities"
-          values={review.capabilities.map(capabilityLabel)}
-          empty="No capabilities declared"
+          label={t("capabilities")}
+          values={review.capabilities.map((capability) => capabilityLabel(capability, t))}
+          empty={t("noCapabilities")}
         />
         <ReviewList
-          label="Commands"
+          label={t("commands")}
           values={review.commands.map((command) => command.title)}
-          empty="No commands declared"
+          empty={t("noCommands")}
         />
         <ReviewList
-          label="Dependencies"
+          label={t("dependencies")}
           values={review.dependencies.map((dependency) =>
-            `${dependency.name} · ${dependency.distribution} · ${dependency.loading}`
+            `${dependency.name} · ${t(`dependencyDistribution.${dependency.distribution}`)} · ${t(`dependencyLoading.${dependency.loading}`)}`
           )}
-          empty="No dependencies declared"
+          empty={t("noDependencies")}
         />
-        {error === undefined ? null : <p className={classes("settings-error")} role="alert" data-ui-extension-error>{error}</p>}
+        {error === undefined ? null : <p className={classes("settings-error")} role="alert" data-ui-extension-error>{renderSettingsMessage(t, error)}</p>}
         <footer>
           <button
             ref={initialFocus}
@@ -97,7 +100,7 @@ export function ReviewDialog({
             disabled={busy}
             onClick={() => void cancel()}
           >
-            Cancel
+            {t("cancel")}
           </button>
           <button
             type="button"
@@ -106,7 +109,7 @@ export function ReviewDialog({
             onClick={() => void approve()}
             data-ui-extension-approve
           >
-            {busy ? "Installing..." : "Approve and install"}
+            {busy ? t("installing") : t("approveInstall")}
           </button>
         </footer>
       </section>
@@ -128,27 +131,28 @@ export function RemoveDialog({
   readonly install: PluginInstalledVersionSummary;
   readonly busy: boolean;
   readonly isBusy: () => boolean;
-  readonly error: string | undefined;
+  readonly error: SettingsFeedback | undefined;
   readonly initialFocus: RefObject<HTMLButtonElement | null>;
   readonly returnFocus: RefObject<HTMLButtonElement | null>;
   readonly fallbackFocus: RefObject<HTMLButtonElement | null>;
   readonly confirm: () => Promise<void>;
   readonly cancel: () => void;
 }): ReactNode {
+  const { t } = useAppTranslation("settings");
   return (
     <SettingsSubdialog busy={busy} isBusy={isBusy} initialFocus={initialFocus} returnFocus={returnFocus} fallbackFocus={fallbackFocus} cancel={cancel}>
       <section
         className={classes("extension-remove-dialog")}
         data-ui-extension-remove-dialog
       >
-        <Title asChild><h3>Remove {install.displayName}?</h3></Title>
+        <Title asChild><h3>{t("removeNameQuestion", { name: install.displayName })}</h3></Title>
         <Description asChild><p>
-          Its commands will no longer be available. Reinstalling requires a new review.
+          {t("removeExtensionDescription")}
         </p></Description>
-        {error === undefined ? null : <p className={classes("settings-error")} role="alert" data-ui-extension-error>{error}</p>}
+        {error === undefined ? null : <p className={classes("settings-error")} role="alert" data-ui-extension-error>{renderSettingsMessage(t, error)}</p>}
         <footer>
           <button ref={initialFocus} type="button" disabled={busy} onClick={cancel}>
-            Keep extension
+            {t("keepExtension")}
           </button>
           <button
             type="button"
@@ -157,7 +161,7 @@ export function RemoveDialog({
             onClick={() => void confirm()}
             data-ui-extension-remove-confirm
           >
-            Remove
+            {t("remove")}
           </button>
         </footer>
       </section>

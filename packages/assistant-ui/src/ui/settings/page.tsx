@@ -1,3 +1,4 @@
+import { useAppTranslation } from "../../i18n/provider.js";
 import { ArrowLeft, CalendarClock, Palette, Puzzle, PlugZap, Settings2, X } from "lucide-react";
 import { useState, type KeyboardEvent, type ReactNode, type Ref } from "react";
 import type { Snapshot } from "../../application/model.js";
@@ -22,13 +23,13 @@ const sectionIcons = {
   "tool-servers": PlugZap,
 } as const;
 
-const sectionLabels: Readonly<Record<SettingsSectionId, string>> = {
-  models: "Models",
-  appearance: "Appearance",
-  schedules: "Schedules",
-  extensions: "Extensions",
-  "tool-servers": "Tool servers",
-};
+const sectionLabels = {
+  models: "models",
+  appearance: "appearance",
+  schedules: "schedules",
+  extensions: "extensions",
+  "tool-servers": "toolServers",
+} as const;
 
 /**
  * Settings is a page, not a dialog: it takes over the window with its own
@@ -65,6 +66,7 @@ export function SettingsPage({
   readonly onClose: () => void;
   readonly onKeyDown: (event: KeyboardEvent<HTMLElement>) => void;
 }): ReactNode {
+  const { t } = useAppTranslation("settings");
   const [chosen, setChosen] = useState<SettingsSectionId>("models");
   const sections = availableSections(snapshot, client);
   const section = onboarding || !sections.includes(chosen) ? "models" : chosen;
@@ -80,22 +82,22 @@ export function SettingsPage({
       className={classes(`settings-page ${onboarding ? "is-onboarding" : ""}`)}
       {...(onboarding
         ? { "aria-labelledby": "settings-onboarding-title" }
-        : { "aria-label": "Settings" })}
+        : { "aria-label": t("settings") })}
       data-ui-settings-panel
       data-ui-settings-section={section}
       onKeyDown={onKeyDown}
     >
       {onboarding ? null : (
-        <nav className={classes("settings-nav")} aria-label="Settings sections">
+        <nav className={classes("settings-nav")} aria-label={t("settingsSections")}>
           <button
             type="button"
             className={classes("settings-back")}
             data-ui-action="close-settings"
             onClick={onClose}
           >
-            <ArrowLeft size={16} aria-hidden="true" /> Back to app
+            <ArrowLeft size={16} aria-hidden="true" /> {t("backToApp")}
           </button>
-          <h1 className={classes("settings-nav-title")}>Settings</h1>
+          <h1 className={classes("settings-nav-title")}>{t("settings")}</h1>
           <ul>
             {sections.map((id) => {
               const Icon = sectionIcons[id];
@@ -110,7 +112,7 @@ export function SettingsPage({
                     onClick={() => setChosen(id)}
                   >
                     <Icon size={16} aria-hidden="true" />
-                    <span>{sectionLabels[id]}</span>
+                    <span>{t(sectionLabels[id])}</span>
                   </button>
                 </li>
               );
@@ -123,15 +125,15 @@ export function SettingsPage({
           {onboarding ? (
             <div className={classes("settings-onboarding-header")}>
               <div>
-                <h1 id="settings-onboarding-title">Connect a model</h1>
-                <p>Add an API key from your provider to start chatting.</p>
+                <h1 id="settings-onboarding-title">{t("connectModel")}</h1>
+                <p>{t("onboardingHint")}</p>
               </div>
               <button
                 type="button"
                 className={classes("icon-button")}
                 data-ui-action="close-settings"
-                aria-label="Not now"
-                title="Not now"
+                aria-label={t("notNow")}
+                title={t("notNow")}
                 onClick={onClose}
               >
                 <X size={17} />

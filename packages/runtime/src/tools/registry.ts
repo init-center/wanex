@@ -2,6 +2,7 @@ import type {
   BeginToolExecutionReceipt,
   JsonValue,
   ToolCallMessagePart,
+  ToolActivityEvidence,
   ToolExecutionRecord
 } from "@wanex/protocol"
 import {
@@ -37,6 +38,7 @@ type InputValidator = ((value: unknown) => boolean) & {
 
 /** @internal */
 export interface PreparedToolExecution {
+  readonly activity: ToolActivityEvidence | undefined
   readonly tool: ToolDefinition | undefined
   readonly descriptor: ToolDescriptor
   readonly permission: ToolPermissionDecision
@@ -110,7 +112,12 @@ export class ToolRegistry {
     ) {
       throw new Error("approval-required Tool must be exclusive")
     }
-    return { tool, descriptor, permission }
+    const call = existing !== null || tool === undefined || permission.status === "deny"
+      ? undefined : presentToolCall(tool, request.call.input)
+    // Display code may evolve between attempts. Reuse the exact admitted
+    // evidence, including absence, while descriptor/authority fences stay intact.
+    const activity = existing === null ? call === undefined ? undefined : {call} : existing.activity
+    return { tool, descriptor, permission, activity }
   }
 
   /** @internal */
@@ -119,10 +126,6 @@ export class ToolRegistry {
     prepared: PreparedToolExecution
   ): Promise<BegunToolExecution> {
     const { tool, descriptor, permission } = prepared
-    const callPresentation =
-      tool === undefined || permission.status === "deny"
-        ? undefined
-        : presentToolCall(tool, request.call.input)
     const receipt = await request.storage.beginToolExecution({
       sessionId: request.sessionId,
       turnId: request.turnId,
@@ -142,9 +145,9 @@ export class ToolRegistry {
           : executionDescriptor(descriptor, tool.runtimeBinding)
       ),
       permission: jsonClone(permission),
-      ...(callPresentation === undefined
+      ...(prepared.activity === undefined
         ? {}
-        : { activity: { call: callPresentation } }),
+        : { activity: prepared.activity }),
       state:
         permission.status === "allow" && tool !== undefined
           ? "running"
@@ -219,10 +222,7 @@ export class ToolRegistry {
     const started = begun ?? await this.beginPreparedExecution(request, prepared)
     if (started.reused !== undefined) return started.reused
     const receipt = started.receipt
-    const callPresentation =
-      tool === undefined || permission.status === "deny"
-        ? undefined
-        : presentToolCall(tool, request.call.input)
+    const callPresentation = receipt.execution.activity?.call
     if (permission.status === "approval_required") {
       if (receipt.approvalSuspension !== undefined) {
         return {

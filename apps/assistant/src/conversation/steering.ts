@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import type { BackendShell } from "@wanex/assistant/backend";
+import { turnReference } from "./tracking.js";
 import {
   conversationOperationId,
   projectConversationOperation,
@@ -41,7 +42,8 @@ export async function steerTrackedConversationOperation(request: {
           ),
         };
       }
-      const reference = state.trackedConversationOperations[sessionId];
+      const queue = await request.backend.commands.readConversationQueue({sessionId});
+      const reference = queue.current === undefined ? state.trackedConversationOperations[sessionId] : turnReference(queue.current);
       if (reference === undefined) {
         return {
           value: rejected(

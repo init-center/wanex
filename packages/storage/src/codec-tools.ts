@@ -168,6 +168,8 @@ function fromRpcToolActivityPresentation(
       : (() => { throw new Error(`${path}.details must be an array`) })()
   return normalizeToolActivityPresentation({
     summary: expectString(value.summary, `${path}.summary`),
+    ...(value.action === null || value.action === undefined ? {} : { action: expectString(value.action, `${path}.action`) as NonNullable<ToolActivityPresentation["action"]> }),
+    ...(value.targets === null || value.targets === undefined ? {} : { targets: Array.isArray(value.targets) ? value.targets.map((target) => expectString(target, `${path}.target`)) : (() => { throw new Error(`${path}.targets must be an array`) })() }),
     ...(details === undefined ? {} : { details })
   }, path)
 }
@@ -454,6 +456,8 @@ function toRpcToolActivityPresentation(
       >
   return {
     summary: normalized.summary,
+    action: normalized.action ?? null,
+    targets: normalized.targets === undefined ? null : [...normalized.targets] as [string, ...string[]],
     details
   }
 }

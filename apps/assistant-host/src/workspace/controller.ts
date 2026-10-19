@@ -1,8 +1,8 @@
 import { realpath, stat } from "node:fs/promises"
-import { isAbsolute, resolve } from "node:path"
+import { isAbsolute, relative, resolve } from "node:path"
 import type { CoreStore, ConfigEntryRecord } from "@wanex/storage"
 import type { WorkspaceStore } from "@wanex/storage/workspace"
-import type { SessionTurnExecutionBinding } from "@wanex/protocol"
+import type { SessionTurnExecutionBinding, ToolExecutionRecord } from "@wanex/protocol"
 import { NativeChildSupervisor, NativeExecutionEnvironment, type ResolveSessionTurnAgentContextRequest, type ResolvedSessionTurnAgentContext } from "@wanex/runtime/execution"
 import { SkillActivationTool, type PreparedAgentContext } from "@wanex/runtime/context"
 import { ToolRegistry, type ToolPermissionPolicy } from "@wanex/runtime/tools"
@@ -10,23 +10,26 @@ import type { RuntimeHostToolApprovalContinuation } from "@wanex/runtime/host"
 import { LocalToolPermissionPolicy } from "../provider/tool-permission.js"
 import { condition, contains, digest, authorityRoots, json, normalizeRoots, opaque, putChecked, selectedContext } from "./store.js"
 import { discoverRoot, generationCompiler, selectedSnapshots, withFileSystem } from "./context.js"
-import { readOnlyPolicy, type WorkspaceControllerDependencies, type WorkspaceGeneration, type WorkspaceHostOptions, type WorkspaceHostPort } from "./model.js"
+import { readOnlyPolicy, type WorkspaceControllerDependencies, type WorkspaceEnvironmentContext, type WorkspaceGeneration, type WorkspaceHostOptions, type WorkspaceHostPort } from "./model.js"
 import { workspaceTools, WORKSPACE_READ_IMPLEMENTATION } from "./tools.js"
 import { createWorkspaceReviewPort } from "./review.js"
 import type { WorkspaceFolderPort, WorkspaceReviewPort } from "@wanex/assistant"
 import { createWorkspaceFolderPort } from "./folders.js"
 import { createWorkspaceAccessStore } from "./access.js"
 import { WorkspaceAccessCoordinator } from "./access-coordinator.js"
+import { createTaskDirectoryManager } from "./task-directory.js"
+import { createWorkspacePermissions } from "./permissions.js"
 
 const MAX_GENERATION_BYTES = 524_288
 
 export interface WorkspaceController {
+  assertDetailRead(execution: ToolExecutionRecord): Promise<void>
   readonly port: WorkspaceHostPort
   readonly review: WorkspaceReviewPort
   readonly folders: WorkspaceFolderPort
   readonly toolPermissionPolicy: ToolPermissionPolicy
   readonly toolApprovalContinuation: RuntimeHostToolApprovalContinuation
-  resolve(request: ResolveSessionTurnAgentContextRequest, base?: PreparedAgentContext): Promise<ResolvedSessionTurnAgentContext | undefined>
+  resolve(request: ResolveSessionTurnAgentContextRequest, base?: PreparedAgentContext): Promise<(ResolvedSessionTurnAgentContext & { readonly environmentContext: WorkspaceEnvironmentContext }) | undefined>
   reconcile(): Promise<void>
   close(): Promise<void>
 }
@@ -47,11 +50,14 @@ export async function createWorkspaceController(storage: CoreStore, options: Wor
     }
   })
   const accessStore = createWorkspaceAccessStore(storage, { hostId })
+  const permissions = await createWorkspacePermissions({ storage, hostId, ...(options.fullAccessRoots === undefined ? {} : { fullAccessRoots: options.fullAccessRoots }), ...(options.permissionCeiling === undefined ? {} : { permissionCeiling: options.permissionCeiling }) })
+  const taskDirectory = options.taskDirectory === undefined ? undefined : createTaskDirectoryManager({ storage, accessStore, hostId, directory: options.taskDirectory })
   const accessCoordinator = new WorkspaceAccessCoordinator({
     hostId,
     storage,
     accessStore,
     basePolicy: new LocalToolPermissionPolicy()
+    ,permissions
   })
   let closed = false
   const pending = new Set<Promise<unknown>>()
@@ -95,6 +101,10 @@ export async function createWorkspaceController(storage: CoreStore, options: Wor
         throw new Error("workspace directory identity changed")
       }
     }
+    if (generation.taskDirectory !== undefined) {
+      if (taskDirectory === undefined) throw new Error("task directory capability is unavailable")
+      await taskDirectory.assert(generation.taskDirectory)
+    }
   }
   async function load(key: string): Promise<WorkspaceGeneration> {
     if (!key.startsWith(`${prefix}generation.`)) throw new Error("workspace generation belongs to another Host")
@@ -103,6 +113,8 @@ export async function createWorkspaceController(storage: CoreStore, options: Wor
       throw new Error("workspace context generation is missing or corrupt")
     }
     const generation = record.value as unknown as WorkspaceGeneration
+    if (generation.permissions === undefined) throw new Error("workspace generation predates permission binding; start a new operation")
+    opaque(generation.permissions.sessionId)
     if (generation.hostId !== hostId || generation.authority.key !== authorityKey) throw new Error("workspace generation Host mismatch")
     await assertAuthority(generation)
     return generation
@@ -146,9 +158,7 @@ export async function createWorkspaceController(storage: CoreStore, options: Wor
       })
     }
   }
-  return {
-    port,
-    review: createWorkspaceReviewPort({
+  const review = createWorkspaceReviewPort({
       coreStore: storage,
       workspaceStore: dependencies.workspaceStore,
       accessStore,
@@ -156,10 +166,36 @@ export async function createWorkspaceController(storage: CoreStore, options: Wor
       environment,
       serviceBin: dependencies.serviceBin,
       loadGeneration: load,
-      assertGeneration: assertAuthority
-    }),
+      assertGeneration: assertAuthority,
+      assertMutation: (execution) => accessCoordinator.assertMutation(execution),
+      runMutation: (execution, action) => accessCoordinator.runMutation(execution, action)
+    })
+  return {
+    port,
+    review,
+    async assertDetailRead(execution) {
+      return await track(async () => {
+      const turn = await storage.getSessionTurn(execution.turnId)
+      if (turn === null || turn.sessionId !== execution.sessionId) throw new Error("operation Session mismatch")
+      const key = generationKey(turn.executionBinding, prefix)
+      if (key === undefined) throw new Error("operation has no Workspace binding")
+      const generation = await load(key)
+      const snapshots = await permissions.boundSnapshots(turn.executionBinding.admissionConditions, generation.permissions!)
+      if (!snapshots.some(item => item.sessionId === execution.sessionId)) throw new Error("workspace permission binding does not include this Session")
+      await permissions.effectiveMany(execution.sessionId, snapshots)
+      const input = execution.input !== null && typeof execution.input === "object" && !Array.isArray(execution.input) ? execution.input : {}
+      const inputs = "changes" in input && Array.isArray(input.changes) ? input.changes : [input]
+      for (const item of inputs) {
+        if (item !== null && typeof item === "object" && !Array.isArray(item) && "grantId" in item && typeof item.grantId === "string") await accessCoordinator.requireGrant(execution, item.grantId, ["read"])
+      }
+      await assertAuthority(generation)
+      })
+    },
     folders: createWorkspaceFolderPort({
       accessStore,
+      permissions,
+      ...(taskDirectory === undefined ? {} : { isOwnedGrant: taskDirectory.ownsGrant }),
+      runApproval: (request, action) => accessCoordinator.runApproval(request, action),
       ...(options.selectDirectory === undefined ? {} : { selectDirectory: options.selectDirectory })
     }),
     toolPermissionPolicy: accessCoordinator.policy,
@@ -182,19 +218,29 @@ export async function createWorkspaceController(storage: CoreStore, options: Wor
           const current = await authority()
           const selectedKey = contextKey(request.sessionId)
           const selected = await storage.getConfigEntry(selectedKey)
-          const selection = selectedContext(selected?.value ?? null)
+          let selection = selectedContext(selected?.value ?? null)
+          const admittedPermissions = await permissions.snapshot(request.sessionId)
           const roots = authorityRoots(current)
           if (selection.rootIds.some((id) => !roots.some((root) => root.id === id))) throw new Error("workspace selection no longer authorized")
-          const discovered = await withFileSystem(environment, roots, async (fs) => {
+          const owned = selection.cwd === undefined && selection.rootIds.length === 0 && taskDirectory !== undefined
+            ? await permissions.run(request.sessionId, () => taskDirectory.prepare(request.sessionId))
+            : undefined
+          if (owned !== undefined) {
+            if (roots.some(root => contains(root.path, owned.root.path) || contains(owned.root.path, root.path))) throw new Error("task directory overlaps Host authority")
+            selection = { rootIds: [owned.root.id], cwd: owned.root.path }
+          }
+          const contextRoots = [...roots, ...(owned === undefined ? [] : [owned.root])]
+          const discovered = await withFileSystem(environment, contextRoots, async (fs) => {
             const entries = []
-            for (const root of roots) entries.push(await discoverRoot(root, fs,
+            for (const root of contextRoots) entries.push(await discoverRoot(root, fs,
               selection.cwd !== undefined && contains(root.path, selection.cwd) ? selection.cwd : root.path))
             return entries
           })
           generation = {
-            hostId, authority: current, selection,
+            hostId, authority: current, selection, permissions: admittedPermissions.snapshot,
+            ...(owned === undefined ? {} : { taskDirectory: owned }),
             ...(options.worktreeDirectory === undefined ? {} : { worktreeDirectory: resolve(options.worktreeDirectory) }),
-            conditions: [condition(authorityKey, current), condition(selectedKey, selected)],
+            conditions: [condition(authorityKey, current), condition(selectedKey, selected), admittedPermissions.condition, ...(owned === undefined ? [] : [owned.condition])],
             roots: discovered,
             ...selectedSnapshots(discovered, selection.rootIds, base)
           }
@@ -209,6 +255,10 @@ export async function createWorkspaceController(storage: CoreStore, options: Wor
         }
         const generationRecord = await storage.getConfigEntry(key)
         if (generationRecord === null) throw new Error("workspace generation disappeared")
+        if (bound !== undefined && request.phase !== "inheritance") {
+          const snapshots = await permissions.boundSnapshots(bound.admissionConditions, generation.permissions!)
+          if (!snapshots.some(item => item.sessionId === request.sessionId)) throw new Error("workspace permission binding does not include this Session")
+        }
         const tools = workspaceTools({
           generation,
           generationKey: key,
@@ -217,6 +267,7 @@ export async function createWorkspaceController(storage: CoreStore, options: Wor
           workspaceStore: dependencies.workspaceStore,
           accessStore,
           accessCoordinator,
+          ...(taskDirectory === undefined ? {} : { isOwnedGrant: taskDirectory.ownsGrant }),
           assertAuthority: () => assertAuthority(generation),
           ...(dependencies.createCapabilityTools === undefined
             ? {}
@@ -258,9 +309,19 @@ export async function createWorkspaceController(storage: CoreStore, options: Wor
           if (tool !== undefined) tools.register(tool)
         }
         const conditions = request.phase === "inheritance"
-          ? generation.conditions.filter((item) => item.key === authorityKey)
+          ? [
+            ...generation.conditions.filter((item) => item.key === authorityKey),
+            ...await permissions.inherit(request.sessionId, bound?.admissionConditions, generation.permissions!),
+          ]
           : bound?.admissionConditions?.filter((item) => item.key !== key) ?? generation.conditions
         return {
+          environmentContext: {
+            hostId: generation.hostId,
+            ...(generation.taskDirectory === undefined ? {} : { defaultWorkspace: { rootId: generation.taskDirectory.root.id, kind: "session_owned" as const } }),
+            cwd: selectedWorkingDirectory(generation),
+            roots: generation.roots.map(({ root }) => ({ rootId: root.id, effects: generation.permissions?.preset === "read_only" ? ["read"] as const : root.effects })),
+            ...(generation.permissions === undefined ? {} : { permissions: { preset: generation.permissions.preset, network: generation.permissions.network, reviewer: "user" as const, filesystemEnforcement: "library_guard" as const } }),
+          },
           context: {
             ...base, tools,
             instructionSnapshot: generation.instructions,
@@ -278,6 +339,14 @@ export async function createWorkspaceController(storage: CoreStore, options: Wor
       await environment.close()
     }
   }
+}
+
+function selectedWorkingDirectory(generation: WorkspaceGeneration): WorkspaceEnvironmentContext["cwd"] {
+  const cwd = generation.selection.cwd
+  if (cwd === undefined) return null
+  const entry = generation.roots.find(({ root }) => contains(root.path, cwd))
+  if (entry === undefined) throw new Error("workspace cwd is not authorized")
+  return { rootId: entry.root.id, relativePath: relative(entry.root.path, cwd) || "." }
 }
 
 function projectRoot(root: import("./model.js").RootIdentity): import("./model.js").WorkspaceRoot {

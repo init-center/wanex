@@ -93,6 +93,7 @@ export function createWanexAppImageAnalyzeTool(options: {
         ? (input as { images: unknown[] }).images.length
         : 0
       return {
+        action: "analyze",
         summary: "Analyze image",
         details: [
           { label: "Capability", value: "Image understanding" },

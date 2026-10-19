@@ -122,15 +122,18 @@ function largeDeltaEvent(sequence: number): SurfaceEvent {
   return {
     id: `backpressure_stream:${sequence}`,
     sequence,
-    type: "assistant.surface.conversation.assistant-text-delta",
+    type: "assistant.surface.conversation.assistant-part-delta",
     command: "conversation.readTrackedConversationOperation",
     at: sequence,
     conversation: {
-      kind: "assistant.conversation.assistant-text-delta",
+      kind: "assistant.conversation.assistant-part-delta",
       sequence,
       at: sequence,
       operationId: "operation_backpressure",
       sessionId: "session_backpressure",
+      attemptId: "attempt_backpressure",
+      invocationId: "invocation_backpressure",
+      partType: "text",
       partId: `part_${sequence}`,
       text: "x".repeat(50_000),
       truncated: false

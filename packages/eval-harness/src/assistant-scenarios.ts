@@ -87,7 +87,7 @@ export const contractScenario = createEvalScenario({
       await continuedSettlement
       const refreshed = await app.openWorkbench()
       const regenerated = await app.regenerateTrackedConversationOperation({
-        sessionId: "ses_eval_assistant_app"
+        sessionId: "ses_eval_assistant_app", operationId: continued.operation.operationId, requestId: "eval-retry",
       })
       const json = await app.dispatchAssistantCommandJson(
         JSON.stringify({ command: "status" })

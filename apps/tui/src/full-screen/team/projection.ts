@@ -1,27 +1,34 @@
+import {
+  createScreenLocalization,
+  type ScreenLocalization
+} from "../../i18n/screen.js"
 import type {
   TeamConversationPageReadModel,
   TeamDeliveryReadModel,
   TeamMessageReadModel,
   TeamParticipantReadModel,
-  TeamRoundReadModel,
+  TeamRoundReadModel
 } from "@wanex/assistant"
 import { terminalSingleLineText } from "../terminal-text.js"
 
 export function projectTuiTeamTimeline(
   page: TeamConversationPageReadModel | undefined,
+  screen: ScreenLocalization = createScreenLocalization()
 ): string {
-  if (page === undefined) return "Group conversation unavailable"
+  if (page === undefined) return screen.t("groupConversationUnavailable")
   if (page.messages.length === 0) {
     return page.conversation.mode === "coordinated"
-      ? "Start the group conversation\nThe coordinator will return one public response."
-      : "Start the group conversation\nActive agents may respond to the group."
+      ? screen.t(
+        "startTheGroupConversationTheCoordinatorWillReturnOnePublicResponse"
+      )
+      : screen.t("startTheGroupConversationActiveAgentsMayRespondToTheGroup")
   }
 
   const participants = new Map(
-    page.participants.map((participant) => [participant.participantId, participant]),
+    page.participants.map((participant) => [participant.participantId, participant])
   )
   const rounds = new Map(
-    page.rounds.map((round) => [round.sourceMessageId, round]),
+    page.rounds.map((round) => [round.sourceMessageId, round])
   )
   const deliveries = new Map<string, TeamDeliveryReadModel[]>()
   for (const delivery of page.deliveries) {
@@ -37,18 +44,21 @@ export function projectTuiTeamTimeline(
         ? rounds.get(message.messageId)
         : page.rounds.find((candidate) => candidate.roundId === message.roundId)
       const lines = [
-        `${participant?.displayName ?? "Participant"} | ${messageStatus(message)}`,
+        `${participant?.displayName ?? screen.t("participant")} | ${messageStatus(message, screen)}`,
         ...message.content.map((part) => {
           if (part.type === "text") return part.text
-          return `Resource | ${part.kind}${part.mediaType === undefined ? "" : ` | ${part.mediaType}`}`
-        }),
+          return screen.t("resourceLabel", {
+            p0: part.kind,
+            p1: part.mediaType === undefined ? "" : ` | ${part.mediaType}`
+          })
+        })
       ]
       if (round !== undefined) {
-        lines.push(roundSummary(round, page.conversation.mode))
+        lines.push(roundSummary(round, page.conversation.mode, screen))
         for (const delivery of deliveries.get(round.roundId) ?? []) {
           const deliveryParticipant = participants.get(delivery.participantId)
           lines.push(
-            `  ${deliveryParticipant?.displayName ?? "Agent"} | ${deliveryStatus(delivery)}`,
+            `  ${deliveryParticipant?.displayName ?? screen.t("agent")} | ${deliveryStatus(delivery, screen)}`
           )
         }
       }
@@ -57,56 +67,75 @@ export function projectTuiTeamTimeline(
     .join("\n\n")
 }
 
-function messageStatus(message: TeamMessageReadModel): string {
-  if (message.status === "sent") return "Sent"
-  if (message.status === "queued") return "Queued"
-  if (message.status === "failed") return "Failed"
-  return "Superseded"
+function messageStatus(message: TeamMessageReadModel,
+  screen: ScreenLocalization = createScreenLocalization()
+): string {
+  if (message.status === "sent") return screen.t("sent")
+  if (message.status === "queued") return screen.t("queued")
+  if (message.status === "failed") return screen.t("failedLabel")
+  return screen.t("superseded")
 }
 
 function roundSummary(
   round: TeamRoundReadModel,
   mode: TeamConversationPageReadModel["conversation"]["mode"],
+  screen: ScreenLocalization = createScreenLocalization()
 ): string {
   if (mode === "coordinated") {
-    if (round.status === "running") return "Coordinator is responding"
+    if (round.status === "running") return screen.t("coordinatorIsResponding")
     if (round.status === "completed") {
-      return round.replied > 0 ? "Coordinator replied" : "Coordinator passed"
+      return round.replied > 0 ? screen.t("coordinatorReplied")
+        : screen.t("coordinatorPassed")
     }
-    if (round.status === "partial") return "Coordinator did not finish"
-    if (round.status === "failed") return "Coordinator response failed"
-    return "Coordinator response cancelled"
+    if (round.status === "partial") return screen.t("coordinatorDidNotFinish")
+    if (round.status === "failed") return screen.t("coordinatorResponseFailed")
+    return screen.t("coordinatorResponseCancelled")
   }
   if (round.status === "running") {
-    return `${round.replied + round.passed} of ${round.expected} agents finished`
+    return screen.t("ofAgentsFinished", {
+      p0: round.replied + round.passed,
+      p1: round.expected
+    })
   }
   if (round.status === "completed") {
-    return `${round.replied} replied${round.passed === 0 ? "" : `, ${round.passed} passed`}`
+    return screen.t("replied", {
+      p0: round.replied,
+      p1: round.passed === 0 ? "" : screen.t("passed", { p0: round.passed })
+    })
   }
   if (round.status === "partial") {
-    return `${round.replied} replied, ${round.failed + round.cancelled} did not finish`
+    return screen.t("repliedDidNotFinish", {
+      p0: round.replied,
+      p1: round.failed + round.cancelled
+    })
   }
-  return round.status === "failed" ? "Round failed" : "Round cancelled"
+  return round.status === "failed" ? screen.t("roundFailed")
+    : screen.t("roundCancelled")
 }
 
-function deliveryStatus(delivery: TeamDeliveryReadModel): string {
-  if (delivery.status === "responding") return "Responding"
-  if (delivery.status === "replied") return "Replied"
-  if (delivery.status === "passed") return "Passed"
-  if (delivery.status === "failed") return "Failed"
-  if (delivery.status === "cancelled") return "Cancelled"
-  return "Waiting"
+function deliveryStatus(delivery: TeamDeliveryReadModel,
+  screen: ScreenLocalization = createScreenLocalization()
+): string {
+  if (delivery.status === "responding") return screen.t("responding")
+  if (delivery.status === "replied") return screen.t("repliedLabel")
+  if (delivery.status === "passed") return screen.t("passedLabel")
+  if (delivery.status === "failed") return screen.t("failedLabel")
+  if (delivery.status === "cancelled") return screen.t("cancelled")
+  return screen.t("waiting")
 }
 
 export function projectTuiTeamParticipant(
   participant: TeamParticipantReadModel,
+  screen: ScreenLocalization = createScreenLocalization()
 ): string {
   const role = participant.role === undefined ? "" : ` | ${terminalSingleLineText(participant.role, { maxWidth: 80, fallback: "" })}`
-  return `${terminalSingleLineText(participant.displayName, { maxWidth: 80, fallback: "Participant" })} | ${participantState(participant.state)}${role}`
+  return `${terminalSingleLineText(participant.displayName, { maxWidth: 80, fallback: screen.t("participant") })} | ${participantState(participant.state, screen)}${role}`
 }
 
-function participantState(state: TeamParticipantReadModel["state"]): string {
-  if (state === "active") return "Active"
-  if (state === "muted") return "Muted"
-  return "Left"
+function participantState(state: TeamParticipantReadModel["state"],
+  screen: ScreenLocalization = createScreenLocalization()
+): string {
+  if (state === "active") return screen.t("active")
+  if (state === "muted") return screen.t("muted")
+  return screen.t("left")
 }

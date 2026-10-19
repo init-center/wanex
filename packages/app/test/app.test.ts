@@ -495,6 +495,22 @@ describe("@wanex/app", () => {
         leaseToken: claimed.leaseToken,
         error: { message: "provider unavailable before promotion" }
       })
+      const materialized = await submitTestTurn(storage, {
+        id: "inp_newer_materialized", turnId: "turn_newer_materialized",
+        sessionId: "ses_wanex_app_failed_input", principalId: "user_wanex_app_failed_input",
+        idempotencyKey: "newer-materialized",
+        content: [{ type: "text", id: "newer-text", text: "newer failed question" }],
+        jobId: "job_newer_materialized"
+      })
+      const active = await startTestTurn(storage, materialized, "worker_newer_materialized")
+      await storage.failJob({
+        jobId: active.job.id, workerId: active.workerId, leaseToken: active.leaseToken,
+        error: { message: "provider failed after promotion" }
+      })
+      await expect(storage.listSessionInputs({
+        sessionId: "ses_wanex_app_failed_input", status: "failed", limit: 1,
+        transcriptInputsOnly: true
+      })).resolves.toEqual([expect.objectContaining({ id: "inp_wanex_app_failed_input" })])
     } finally {
       await storage.dispose()
     }
@@ -509,6 +525,10 @@ describe("@wanex/app", () => {
         sessionId: "ses_wanex_app_failed_input"
       })
       expect(transcript.rows).toEqual([
+        expect.objectContaining({
+          kind: "message", role: "user", inputId: "inp_newer_materialized",
+          text: "newer failed question"
+        }),
         expect.objectContaining({
           id: "input:inp_wanex_app_failed_input",
           kind: "input",

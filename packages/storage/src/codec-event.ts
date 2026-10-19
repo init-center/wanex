@@ -51,7 +51,10 @@ export function fromRpcEvent(value: JsonValue): RuntimeEvent {
 }
 
 export function toRpcQueryEvents(query: QueryEventsInput): QueryEventsWire {
+  if (query.sourceMessageIds !== undefined && (query.scope?.sessionId === undefined || query.sourceMessageIds.length === 0 || query.sourceMessageIds.length > 200 || new Set(query.sourceMessageIds).size !== query.sourceMessageIds.length)) throw new Error("event source filter requires a Session and 1 to 200 unique message IDs")
   return {
+    source_message_ids: query.sourceMessageIds === undefined ? null : [...query.sourceMessageIds] as [string, ...string[]],
+    event_type: query.type ?? null,
     session_id: query.scope?.sessionId ?? null,
     plan_proposal_id: query.scope?.planProposalId ?? null,
     objective_id: query.scope?.objectiveId ?? null,

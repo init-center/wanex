@@ -167,7 +167,7 @@ export const recoveryReviewScenario = createEvalScenario({
         "unresolved recovery should reject ordinary submission"
       )
       const regeneration = await app.regenerateTrackedConversationOperation({
-        sessionId: SESSION_ID
+        sessionId: SESSION_ID, operationId: refreshed.conversation.operation!.operationId, requestId: "eval-recovery-retry",
       })
       assert(
         regeneration.kind === "assistant.conversation-operation.rejected" &&

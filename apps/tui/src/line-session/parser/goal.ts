@@ -1,41 +1,44 @@
+import { createLineLocalization, type LineLocalization } from "../../i18n/line.js"
 import type { StartGoalRequest } from "@wanex/assistant/surface"
 import type { TuiLineCommand } from "./model.js"
 
-export function parseGoalStartCommand(rest: string): TuiLineCommand {
+export function parseGoalStartCommand(rest: string,
+  localization: LineLocalization = createLineLocalization()): TuiLineCommand {
   if (rest.length === 0) {
     return {
       kind: "error",
-      message: "goal-start requires a JSON Goal request"
+      message: localization.t("goal_goalStartRequiresAJSONGoalRequest", { ns: "terminalLine" })
     }
   }
   if (rest.length > 128_000) {
-    return { kind: "error", message: "goal-start input is too large" }
+    return { kind: "error", message: localization.t("goal_goalStartInputIsTooLarge", { ns: "terminalLine" }) }
   }
   let parsed: unknown
   try {
     parsed = JSON.parse(rest) as unknown
   } catch {
-    return { kind: "error", message: "goal-start input must be valid JSON" }
+    return { kind: "error", message: localization.t("goal_goalStartInputMustBeValidJSON", { ns: "terminalLine" }) }
   }
-  const input = normalizeGoalStartInput(parsed)
+  const input = normalizeGoalStartInput(parsed, localization)
   return typeof input === "string"
     ? { kind: "error", message: input }
     : { kind: "command", name: "goal-start", input }
 }
 
-function normalizeGoalStartInput(value: unknown): StartGoalRequest | string {
-  if (!isRecord(value)) return "goal-start input must be a JSON object"
-  const objective = requiredGoalText(value.objective, "objective", 32_768)
+function normalizeGoalStartInput(value: unknown,
+  localization: LineLocalization = createLineLocalization()): StartGoalRequest | string {
+  if (!isRecord(value)) return localization.t("goal_goalStartInputMustBeAJSONObject", { ns: "terminalLine" })
+  const objective = requiredGoalText(value.objective, "objective", 32_768, localization)
   if (!objective.ok) return objective.message
-  const criteria = goalTextList(value.successCriteria, "successCriteria", true)
+  const criteria = goalTextList(value.successCriteria, "successCriteria", true, localization)
   if (typeof criteria === "string") return criteria
-  const boundaries = goalTextList(value.boundaries, "boundaries", false)
+  const boundaries = goalTextList(value.boundaries, "boundaries", false, localization)
   if (typeof boundaries === "string") return boundaries
-  const constraints = goalTextList(value.constraints, "constraints", false)
+  const constraints = goalTextList(value.constraints, "constraints", false, localization)
   if (typeof constraints === "string") return constraints
-  const sessionId = optionalGoalIdentity(value.sessionId, "sessionId")
+  const sessionId = optionalGoalIdentity(value.sessionId, "sessionId", localization)
   if (!sessionId.ok) return sessionId.message
-  const stopPolicy = normalizeGoalStopPolicy(value.stopPolicy)
+  const stopPolicy = normalizeGoalStopPolicy(value.stopPolicy, localization)
   if (typeof stopPolicy === "string") return stopPolicy
   return {
     objective: objective.value,
@@ -48,15 +51,16 @@ function normalizeGoalStartInput(value: unknown): StartGoalRequest | string {
 }
 
 function normalizeGoalStopPolicy(
-  value: unknown
+  value: unknown,
+  localization: LineLocalization = createLineLocalization()
 ): StartGoalRequest["stopPolicy"] | string {
   if (value === undefined) return undefined
-  if (!isRecord(value)) return "stopPolicy must be an object"
-  const maxAttempts = optionalBoundedGoalInteger(value.maxAttempts, "maxAttempts")
+  if (!isRecord(value)) return localization.t("goal_stopPolicyMustBeAnObject", { ns: "terminalLine" })
+  const maxAttempts = optionalBoundedGoalInteger(value.maxAttempts, "maxAttempts", localization)
   if (typeof maxAttempts === "string") return maxAttempts
   const maxBlocked = optionalBoundedGoalInteger(
     value.maxConsecutiveBlockedAttempts,
-    "maxConsecutiveBlockedAttempts"
+    "maxConsecutiveBlockedAttempts", localization
   )
   if (typeof maxBlocked === "string") return maxBlocked
   if (
@@ -64,11 +68,11 @@ function normalizeGoalStopPolicy(
     maxBlocked !== undefined &&
     maxBlocked > maxAttempts
   ) {
-    return "maxConsecutiveBlockedAttempts must not exceed maxAttempts"
+    return localization.t("goal_maxConsecutiveBlockedAttemptsMustNotExceedMaxAttempts", { ns: "terminalLine" })
   }
-  const deadlineAt = optionalPositiveGoalInteger(value.deadlineAt, "deadlineAt")
+  const deadlineAt = optionalPositiveGoalInteger(value.deadlineAt, "deadlineAt", localization)
   if (typeof deadlineAt === "string") return deadlineAt
-  const budget = normalizeGoalBudget(value.budget)
+  const budget = normalizeGoalBudget(value.budget, localization)
   if (typeof budget === "string") return budget
   return {
     ...(maxAttempts === undefined ? {} : { maxAttempts }),
@@ -81,14 +85,15 @@ function normalizeGoalStopPolicy(
 }
 
 function normalizeGoalBudget(
-  value: unknown
+  value: unknown,
+  localization: LineLocalization = createLineLocalization()
 ): NonNullable<StartGoalRequest["stopPolicy"]>["budget"] | string | undefined {
   if (value === undefined) return undefined
-  if (!isRecord(value)) return "budget must be an object"
+  if (!isRecord(value)) return localization.t("goal_budgetMustBeAnObject", { ns: "terminalLine" })
   const fields = ["tokens", "costMicros", "wallTimeMs", "toolCalls"] as const
   const budget: Record<string, number> = {}
   for (const field of fields) {
-    const amount = optionalPositiveGoalInteger(value[field], `budget.${field}`)
+    const amount = optionalPositiveGoalInteger(value[field], `budget.${field}`, localization)
     if (typeof amount === "string") return amount
     if (amount !== undefined) budget[field] = amount
   }
@@ -98,19 +103,20 @@ function normalizeGoalBudget(
 function requiredGoalText(
   value: unknown,
   field: string,
-  maxLength: number
+  maxLength: number,
+  localization: LineLocalization = createLineLocalization()
 ):
   | { readonly ok: true; readonly value: string }
   | { readonly ok: false; readonly message: string } {
   if (typeof value !== "string") {
-    return { ok: false, message: `${field} must be a string` }
+    return { ok: false, message: localization.t("goal_mustBeAString", { ns: "terminalLine", field: field }) }
   }
   const normalized = value.trim()
   if (normalized.length === 0) {
-    return { ok: false, message: `${field} must not be empty` }
+    return { ok: false, message: localization.t("goal_mustNotBeEmpty", { ns: "terminalLine", field: field }) }
   }
   if (normalized.length > maxLength) {
-    return { ok: false, message: `${field} is too long` }
+    return { ok: false, message: localization.t("goal_isTooLong", { ns: "terminalLine", field: field }) }
   }
   return { ok: true, value: normalized }
 }
@@ -118,36 +124,38 @@ function requiredGoalText(
 function goalTextList(
   value: unknown,
   field: string,
-  required: boolean
+  required: boolean,
+  localization: LineLocalization = createLineLocalization()
 ): readonly string[] | string {
   if (value === undefined && !required) return []
-  if (!Array.isArray(value)) return `${field} must be an array of strings`
-  if (value.length > 64) return `${field} exceeds 64 items`
+  if (!Array.isArray(value)) return localization.t("goal_mustBeAnArrayOfStrings", { ns: "terminalLine", field: field })
+  if (value.length > 64) return localization.t("goal_exceeds64Items", { ns: "terminalLine", field: field })
   const values: string[] = []
   for (const item of value) {
-    const normalized = requiredGoalText(item, field, 4_096)
+    const normalized = requiredGoalText(item, field, 4_096, localization)
     if (!normalized.ok) return normalized.message
     values.push(normalized.value)
   }
-  if (required && values.length === 0) return `${field} must not be empty`
+  if (required && values.length === 0) return localization.t("goal_mustNotBeEmpty", { ns: "terminalLine", field: field })
   return values
 }
 
 function optionalGoalIdentity(
   value: unknown,
-  field: string
+  field: string,
+  localization: LineLocalization = createLineLocalization()
 ):
   | { readonly ok: true; readonly value: string | undefined }
   | { readonly ok: false; readonly message: string } {
   if (value === undefined) return { ok: true, value: undefined }
   if (typeof value !== "string") {
-    return { ok: false, message: `${field} must be a string` }
+    return { ok: false, message: localization.t("goal_mustBeAString", { ns: "terminalLine", field: field }) }
   }
   const normalized = value.trim()
   if (normalized.length === 0 || normalized.length > 512) {
     return {
       ok: false,
-      message: `${field} must contain 1-512 characters`
+      message: localization.t("goal_mustContain1512Characters", { ns: "terminalLine", field: field })
     }
   }
   return { ok: true, value: normalized }
@@ -155,23 +163,25 @@ function optionalGoalIdentity(
 
 function optionalBoundedGoalInteger(
   value: unknown,
-  field: string
+  field: string,
+  localization: LineLocalization = createLineLocalization()
 ): number | string | undefined {
-  const parsed = optionalPositiveGoalInteger(value, field)
+  const parsed = optionalPositiveGoalInteger(value, field, localization)
   if (typeof parsed === "number" && parsed > 100) {
-    return `${field} must not exceed 100`
+    return localization.t("goal_mustNotExceed100", { ns: "terminalLine", field: field })
   }
   return parsed
 }
 
 function optionalPositiveGoalInteger(
   value: unknown,
-  field: string
+  field: string,
+  localization: LineLocalization = createLineLocalization()
 ): number | string | undefined {
   if (value === undefined) return undefined
   return Number.isSafeInteger(value) && (value as number) > 0
     ? value as number
-    : `${field} must be a positive integer`
+    : localization.t("goal_mustBeAPositiveInteger", { ns: "terminalLine", field: field })
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

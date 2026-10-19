@@ -19,4 +19,5 @@ export interface TeamViewModel {
   readonly conversationId?: string
   readonly page?: TeamConversationPageReadModel
   readonly message?: string
+  readonly messageCode?: "missing" | "responseMismatch"
 }

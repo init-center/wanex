@@ -6,7 +6,29 @@ import type {
 } from "@wanex/protocol"
 import { projectWanexAppConversationOperationError } from "../src/conversation-operation-error.js"
 
-describe("Wanex App conversation capacity error projection", () => {
+describe("Wanex App conversation error projection", () => {
+  it.each([
+    ["timeout", "did not respond in time"],
+    ["network", "connection to the model service failed"],
+    ["server", "model service returned an error"],
+    ["rate_limit", "rate limiting"],
+    ["authentication", "rejected access"],
+    ["authorization", "rejected access"],
+    ["not_found", "was not found"],
+    ["protocol", "incomplete or invalid response"],
+    ["invalid_request", "could not accept this request"],
+    ["conflict", "could not process this request"],
+    ["unknown", "could not be completed"]
+  ])("projects safe actionable %s feedback without provider payloads", (category, expected) => {
+    const error = projectWanexAppConversationOperationError(turn({
+      name: "ProviderStreamError", message: "secret-api-key",
+      provider: { category: category!, message: "secret-body", providerId: "secret-endpoint" }
+    }))
+    expect(error.message).toContain(expected)
+    expect(error.message.toLowerCase()).toContain("message is saved")
+    expect(JSON.stringify(error)).not.toContain("secret")
+  })
+
   it("projects valid durable evidence without exposing raw error text", () => {
     const error = projectWanexAppConversationOperationError(turn({
       kind: "session_turn.context_capacity_exceeded",
@@ -100,7 +122,7 @@ describe("Wanex App conversation capacity error projection", () => {
     expect(projected).toEqual({
       code: "conversation_operation_failed",
       category: "runtime",
-      message: "conversation operation failed; see app diagnostics for details"
+      message: "The response could not be completed. Your message is saved. Please try again."
     })
     expect(JSON.stringify(projected)).not.toContain("secret")
   })

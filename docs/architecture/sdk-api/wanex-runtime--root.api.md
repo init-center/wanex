@@ -8,6 +8,9 @@ import { LocalSystemServiceStorageMode } from '@wanex/storage';
 import { StorageHandle } from '@wanex/storage';
 
 // @public (undocumented)
+type AssistantOutputPhase = "commentary" | "partial_answer" | "final_answer";
+
+// @public (undocumented)
 export function createWanexRuntime(options: WanexRuntimeOptions): Promise<WanexRuntime>;
 
 // @public (undocumented)
@@ -221,6 +224,8 @@ interface ProviderRunEvent {
     // (undocumented)
     readonly inputId: string;
     // (undocumented)
+    readonly invocationId: string;
+    // (undocumented)
     readonly jobId: string;
     // (undocumented)
     readonly modelId: string;
@@ -260,6 +265,8 @@ interface ProviderStateEvent {
 interface ProviderTextDeltaEvent {
     // (undocumented)
     readonly delta: string;
+    // (undocumented)
+    readonly outputPhase?: AssistantOutputPhase;
     // (undocumented)
     readonly partId: string;
     // (undocumented)

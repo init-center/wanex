@@ -81,6 +81,16 @@ part of the default application closure. Assistant's dynamic command catalog is
 its only generic command authority.
 
 `@wanex/assistant-ui` is the shared browser-safe Assistant UI capability.
+Its [bilingual interface](docs/architecture/internationalization.md) supports
+English, Simplified Chinese and system language through Settings > Appearance >
+Language, including Desktop-owned menus and dialogs. TUI offers F9 or the line
+command `language system|en|zh-CN`; CLI human output supports `--language`.
+Language changes preserve execution and reading state; user/model content,
+technical diagnostics and machine JSON remain unchanged.
+Its [model configuration](docs/architecture/model-configuration.md) offers a
+single model dropdown with search inside its popup, using bundled/cached catalogs or an explicit provider
+model-list request. Manual IDs are an advanced fallback; discovery never saves
+credentials, changes defaults or sends an inference request.
 Assistant Host owns its thin Node host as the
 `@wanex/assistant-host/web-host`
 subpath. Together they expose application through a renderer-neutral request

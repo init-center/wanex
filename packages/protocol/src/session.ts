@@ -462,6 +462,7 @@ export interface SessionInputRecord {
 }
 
 export interface SessionMessageRecord {
+  readonly outputPhase?: import("./message.js").AssistantOutputPhase
   readonly id: MessageId
   readonly sessionId: SessionId
   readonly sequence: number
@@ -495,6 +496,8 @@ export interface ListSessionInputsRequest {
   readonly sessionId: SessionId
   readonly status?: SessionInputState
   readonly limit?: number
+  /** Select transcript inputs: exclude canonical duplicates and unstarted queue entries before applying limit. */
+  readonly transcriptInputsOnly?: boolean
 }
 
 export interface ListSessionMessagesRequest {

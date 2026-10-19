@@ -4,18 +4,24 @@ import type { ClientEvent } from "./contracts.js";
 export function projectSurfaceEvent(
   event: SurfaceEvent,
 ): ClientEvent | undefined {
-  if (event.type === "assistant.surface.conversation.assistant-text-delta") {
+  if (event.type === "assistant.surface.conversation.assistant-part-delta") {
     const conversation = event.conversation;
     if (
-      conversation?.kind !== "assistant.conversation.assistant-text-delta"
+      conversation?.kind !== "assistant.conversation.assistant-part-delta"
     ) {
       return { kind: "snapshot-invalidated" };
     }
     return {
-      kind: "assistant-text-delta",
+      kind: "assistant-part-delta",
       operationId: conversation.operationId,
       sessionId: conversation.sessionId,
+      attemptId: conversation.attemptId,
+      invocationId: conversation.invocationId,
+      partId: conversation.partId,
+      partType: conversation.partType,
+      ...(conversation.outputPhase === undefined ? {} : { outputPhase: conversation.outputPhase }),
       text: conversation.text,
+      at: conversation.at,
       sequence: event.sequence,
     };
   }
@@ -28,6 +34,7 @@ export function projectSurfaceEvent(
         : {
             operationId: conversation.operationId,
             sessionId: conversation.sessionId,
+            ...(conversation.completedInvocationId === undefined ? {} : { completedInvocationId: conversation.completedInvocationId }),
           }),
     };
   }

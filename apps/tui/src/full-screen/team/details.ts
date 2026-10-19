@@ -1,23 +1,29 @@
+import { screenStatus } from "../../i18n/screen.js"
+import {
+  createScreenLocalization,
+  type ScreenLocalization,
+  type ScreenNotice
+} from "../../i18n/screen.js"
 import type {
   OverlayHandle,
   SelectItem,
   SelectListTheme,
-  TUI,
+  TUI
 } from "@earendil-works/pi-tui"
 import type {
   HomeReadModel,
   TeamConversationPageReadModel,
-  TeamParticipantReadModel,
+  TeamParticipantReadModel
 } from "@wanex/assistant"
 import type { TuiFullScreenClient } from "../types.js"
 import {
   TuiConfirmationOverlay,
-  TuiSelectOverlay,
+  TuiSelectOverlay
 } from "../components.js"
 import {
   createTeamIdempotencyKey,
   participantCanChangeState,
-  participantIsCurrentCoordinator,
+  participantIsCurrentCoordinator
 } from "./model.js"
 import { projectTuiTeamParticipant } from "./projection.js"
 
@@ -44,9 +50,11 @@ export function createTuiTeamDetails(options: {
   readonly conversationId: () => string | undefined
   readonly perform: (action: () => Promise<void>) => Promise<void>
   readonly refreshCanonical: () => Promise<void>
-  readonly accepted: (message: string) => void
-  readonly rejected: (message: string) => void
-}): TuiTeamDetails {
+  readonly accepted: (message: ScreenNotice) => void
+  readonly rejected: (message: ScreenNotice) => void
+},
+  screen: ScreenLocalization = createScreenLocalization()
+): TuiTeamDetails {
   let overlay: OverlayHandle | undefined
   let active = false
   let workflow = 0
@@ -57,7 +65,7 @@ export function createTuiTeamDetails(options: {
       if (!options.canOpen() || active) return
       const conversationId = options.conversationId()
       if (conversationId === undefined || options.page() === undefined) {
-        options.rejected("Choose an open group first")
+        options.rejected(screen.message("chooseAnOpenGroupFirst"))
         return
       }
       active = true
@@ -68,7 +76,7 @@ export function createTuiTeamDetails(options: {
     isOpen: () => active,
     resetSelection(conversationId) {
       if (active && conversationAtOpen !== conversationId) close()
-    },
+    }
   }
 
   function showMenu(token: number): void {
@@ -77,22 +85,35 @@ export function createTuiTeamDetails(options: {
     const items: SelectItem[] = [
       {
         value: "add-agent",
-        label: "Add agent",
-        description: "Add an existing agent conversation",
+        get label() {
+          return screen.t("addAgent")
+        },
+        get description() {
+          return screen.t("addAnExistingAgentConversation")
+        }
       },
       ...page.participants.map((participant) => ({
         value: `participant:${participant.participantId}`,
-        label: participant.displayName,
-        description: participantDescription(page, participant),
+        get label() {
+          return participant.displayName
+        },
+        get description() {
+          return participantDescription(page, participant)
+        }
       })),
       {
         value: "close-group",
-        label: "Close group",
-        description: "Stop accepting new rounds",
-      },
+        get label() {
+          return screen.t("closeGroup")
+        },
+        get description() {
+          return screen.t("stopAcceptingNewRounds")
+        }
+      }
     ]
     show(
-      new TuiSelectOverlay("Group details", items, {
+      new TuiSelectOverlay(
+        () => screen.t("groupDetails"), items, {
         selectedIndex: 0,
         theme: options.theme,
         onCancel: close,
@@ -103,13 +124,13 @@ export function createTuiTeamDetails(options: {
             showCloseConfirmation(page, token)
           } else if (item.value.startsWith("participant:")) {
             const participant = page.participants.find(
-              (candidate) => candidate.participantId === item.value.slice("participant:".length),
+              (candidate) => candidate.participantId === item.value.slice("participant:".length)
             )
             if (participant !== undefined) showParticipantActions(page, participant, token)
           }
-        },
-      }),
-      token,
+        }
+      }, screen),
+      token
     )
   }
 
@@ -118,22 +139,29 @@ export function createTuiTeamDetails(options: {
     const sessions = (options.home()?.assistant.sessions.recent ?? [])
       .filter((session) => session.kind === "agent")
     if (page === undefined || sessions.length === 0) {
-      options.rejected("No agent conversations are available")
+      options.rejected(screen.message("noAgentConversationsAreAvailable"))
       showMenu(token)
       return
     }
     show(
-      new TuiSelectOverlay("Add agent", sessions.map((session) => ({
-        value: session.sessionId,
-        label: session.title ?? "Untitled agent",
-        description: `${session.status} · existing agent conversation`,
-      })), {
+      new TuiSelectOverlay(
+        () => screen.t("addAgent"), sessions.map((session) => ({
+          value: session.sessionId,
+          get label() {
+            return session.title ?? screen.t("untitledAgent")
+          },
+          get description() {
+            return screen.t("existingAgentConversation", {
+              p0: screenStatus(session.status, screen)
+            })
+          }
+        })), {
         selectedIndex: 0,
         theme: options.theme,
         onCancel: () => showMenu(token),
-        onSelect: (item) => void addAgent(item.value, token),
-      }),
-      token,
+        onSelect: (item) => void addAgent(item.value, token)
+      }, screen),
+      token
     )
   }
 
@@ -145,7 +173,7 @@ export function createTuiTeamDetails(options: {
       const result = await options.client.addTeamParticipant({
         conversationId,
         agentSessionId,
-        idempotencyKey: createTeamIdempotencyKey("participant"),
+        idempotencyKey: createTeamIdempotencyKey("participant")
       })
       if (!isCurrent(token)) return
       if (!result.ok) {
@@ -154,7 +182,7 @@ export function createTuiTeamDetails(options: {
         showMenu(token)
         return
       }
-      options.accepted("Agent added")
+      options.accepted(screen.message("agentAdded"))
       await options.refreshCanonical()
       showMenu(token)
     })
@@ -163,7 +191,7 @@ export function createTuiTeamDetails(options: {
   function showParticipantActions(
     page: TeamConversationPageReadModel,
     participant: TeamParticipantReadModel,
-    token: number,
+    token: number
   ): void {
     const currentCoordinator = participantIsCurrentCoordinator(page, participant)
     const canChangeState = participantCanChangeState(participant) && !currentCoordinator
@@ -171,29 +199,65 @@ export function createTuiTeamDetails(options: {
     if (participant.kind === "agent" && participant.state === "active" && canChangeState) {
       items.push({
         value: "mute",
-        label: "Mute agent",
-        description: "Pause this agent in the group",
+        get label() {
+          return screen.t("muteAgent")
+        },
+        get description() {
+          return screen.t("pauseThisAgentInTheGroup")
+        }
       })
     }
     if (participant.kind === "agent" && participant.state === "muted") {
-      items.push({ value: "reactivate", label: "Reactivate agent", description: "Allow this agent to respond again" })
+      items.push({
+        value: "reactivate",
+        get label() {
+          return screen.t("reactivateAgent")
+        },
+        get description() {
+          return screen.t("allowThisAgentToRespondAgain")
+        }
+      })
     }
     if (participant.kind === "agent" && participant.state !== "left") {
       items.push({
         value: currentCoordinator ? "clear-coordinator" : "set-coordinator",
-        label: currentCoordinator ? "Clear coordinator" : "Set as coordinator",
-        description: currentCoordinator ? "Return coordinator selection to none" : "Use this agent for coordinated rounds",
+        get label() {
+          return currentCoordinator ? screen.t("clearCoordinator")
+            : screen.t("setAsCoordinator")
+        },
+        get description() {
+          return currentCoordinator ? screen.t("returnCoordinatorSelectionToNone")
+            : screen.t("useThisAgentForCoordinatedRounds")
+        }
       })
-      if (canChangeState) items.push({ value: "remove", label: "Remove agent", description: "Leave this agent out of future rounds" })
+      if (canChangeState) items.push({
+        value: "remove",
+        get label() {
+          return screen.t("removeAgent")
+        },
+        get description() {
+          return screen.t("leaveThisAgentOutOfFutureRounds")
+        }
+      })
     }
     if (items.length === 0) {
-      options.rejected(`${participant.displayName} has no available group actions`)
+      options.rejected(
+        screen.message("hasNoAvailableGroupActions", {
+          p0: participant.displayName
+        })
+      )
       showMenu(token)
       return
     }
-    items.push({ value: "back", label: "Back" })
+    items.push({
+      value: "back",
+      get label() {
+        return screen.t("back")
+      }
+    })
     show(
-      new TuiSelectOverlay(participant.displayName, items, {
+      new TuiSelectOverlay(
+        () => participant.displayName, items, {
         selectedIndex: 0,
         theme: options.theme,
         onCancel: () => showMenu(token),
@@ -207,9 +271,9 @@ export function createTuiTeamDetails(options: {
           } else if (item.value === "mute" || item.value === "reactivate") {
             void updateParticipant(participant, item.value, token)
           }
-        },
-      }),
-      token,
+        }
+      }, screen),
+      token
     )
   }
 
@@ -217,41 +281,57 @@ export function createTuiTeamDetails(options: {
     page: TeamConversationPageReadModel,
     participant: TeamParticipantReadModel,
     assign: boolean,
-    token: number,
+    token: number
   ): void {
     show(
       new TuiConfirmationOverlay({
-        title: assign ? "Set coordinator?" : "Clear coordinator?",
-        details: [
-          participant.displayName,
-          "The current group authority is checked again when this action is submitted.",
-        ],
+        get title() {
+          return assign ? screen.t("setCoordinator")
+            : screen.t("clearCoordinatorLabel")
+        },
+        get details() {
+          return [
+            participant.displayName,
+            screen.t(
+              "theCurrentGroupAuthorityIsCheckedAgainWhenThisActionIsSubmitted"
+            )
+          ]
+        },
         theme: options.theme,
-        confirmLabel: assign ? "Set coordinator" : "Clear coordinator",
+        get confirmLabel() {
+          return assign ? screen.t("setCoordinatorLabel")
+            : screen.t("clearCoordinator")
+        },
         onCancel: () => showMenu(token),
-        onConfirm: () => void setCoordinator(page, participant, assign, token),
-      }),
-      token,
+        onConfirm: () => void setCoordinator(page, participant, assign, token)
+      }, screen),
+      token
     )
   }
 
   function showRemoveConfirmation(
     participant: TeamParticipantReadModel,
-    token: number,
+    token: number
   ): void {
     show(
       new TuiConfirmationOverlay({
-        title: "Remove agent?",
-        details: [
-          participant.displayName,
-          "This agent will no longer participate in future rounds.",
-        ],
+        get title() {
+          return screen.t("removeAgentLabel")
+        },
+        get details() {
+          return [
+            participant.displayName,
+            screen.t("thisAgentWillNoLongerParticipateInFutureRounds")
+          ]
+        },
         theme: options.theme,
-        confirmLabel: "Remove agent",
+        get confirmLabel() {
+          return screen.t("removeAgent")
+        },
         onCancel: () => showMenu(token),
-        onConfirm: () => void updateParticipant(participant, "remove", token),
-      }),
-      token,
+        onConfirm: () => void updateParticipant(participant, "remove", token)
+      }, screen),
+      token
     )
   }
 
@@ -259,7 +339,7 @@ export function createTuiTeamDetails(options: {
     page: TeamConversationPageReadModel,
     participant: TeamParticipantReadModel,
     assign: boolean,
-    token: number,
+    token: number
   ): Promise<void> {
     const conversationId = conversationAtOpen
     if (!isCurrent(token) || conversationId === undefined) return
@@ -268,7 +348,7 @@ export function createTuiTeamDetails(options: {
       const result = await options.client.setTeamCoordinator({
         conversationId,
         expectedCoordinatorParticipantId: page.conversation.coordinatorParticipantId ?? null,
-        coordinatorParticipantId: assign ? participant.participantId : null,
+        coordinatorParticipantId: assign ? participant.participantId : null
       })
       if (!isCurrent(token)) return
       if (!result.ok) {
@@ -277,7 +357,12 @@ export function createTuiTeamDetails(options: {
         showMenu(token)
         return
       }
-      options.accepted(assign ? "Coordinator updated" : "Coordinator cleared")
+      options.accepted(
+        screen.defer(() =>
+          assign ? screen.t("coordinatorUpdated")
+            : screen.t("coordinatorCleared")
+        )
+      )
       await options.refreshCanonical()
       showMenu(token)
     })
@@ -286,7 +371,7 @@ export function createTuiTeamDetails(options: {
   async function updateParticipant(
     participant: TeamParticipantReadModel,
     action: "mute" | "reactivate" | "remove",
-    token: number,
+    token: number
   ): Promise<void> {
     const conversationId = conversationAtOpen
     if (!isCurrent(token) || conversationId === undefined) return
@@ -296,7 +381,7 @@ export function createTuiTeamDetails(options: {
       const result = await options.client.updateTeamParticipant({
         conversationId,
         participantId: participant.participantId,
-        state,
+        state
       })
       if (!isCurrent(token)) return
       if (!result.ok) {
@@ -305,7 +390,13 @@ export function createTuiTeamDetails(options: {
         showMenu(token)
         return
       }
-      options.accepted(action === "remove" ? "Agent removed" : action === "mute" ? "Agent muted" : "Agent reactivated")
+      options.accepted(
+        screen.defer(() =>
+          action === "remove" ? screen.t("agentRemoved")
+            : action === "mute" ? screen.t("agentMuted")
+              : screen.t("agentReactivated")
+        )
+      )
       await options.refreshCanonical()
       showMenu(token)
     })
@@ -314,14 +405,22 @@ export function createTuiTeamDetails(options: {
   function showCloseConfirmation(page: TeamConversationPageReadModel, token: number): void {
     show(
       new TuiConfirmationOverlay({
-        title: "Close group?",
-        details: [page.conversation.title, "Closed groups cannot receive new rounds."],
+        get title() {
+          return screen.t("closeGroupLabel")
+        },
+        get details() {
+          return [page.conversation.title,
+          screen.t("closedGroupsCannotReceiveNewRounds")
+          ]
+        },
         theme: options.theme,
-        confirmLabel: "Close group",
+        get confirmLabel() {
+          return screen.t("closeGroup")
+        },
         onCancel: () => showMenu(token),
-        onConfirm: () => void closeGroup(token),
-      }),
-      token,
+        onConfirm: () => void closeGroup(token)
+      }, screen),
+      token
     )
   }
 
@@ -339,17 +438,18 @@ export function createTuiTeamDetails(options: {
         return
       }
       finish(token)
-      options.accepted("Group closed")
+      options.accepted(screen.message("groupClosed"))
       await options.refreshCanonical()
     })
   }
 
   function participantDescription(
     page: TeamConversationPageReadModel,
-    participant: TeamParticipantReadModel,
+    participant: TeamParticipantReadModel
   ): string {
-    const coordinator = participantIsCurrentCoordinator(page, participant) ? " · coordinator" : ""
-    return `${projectTuiTeamParticipant(participant)}${coordinator}`
+    const coordinator = participantIsCurrentCoordinator(page, participant) ? screen.t("coordinatorSuffix")
+      : ""
+    return `${projectTuiTeamParticipant(participant, screen)}${coordinator}`
   }
 
   function currentPage(token: number): TeamConversationPageReadModel | undefined {
@@ -368,7 +468,7 @@ export function createTuiTeamDetails(options: {
       width: "80%",
       minWidth: 36,
       maxHeight: "70%",
-      margin: 1,
+      margin: 1
     })
   }
 

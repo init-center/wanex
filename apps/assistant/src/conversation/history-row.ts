@@ -1,9 +1,22 @@
 import { createHash } from "node:crypto";
 
+export function projectProcess(sessionId: string, process: { readonly key: string; readonly state: string; readonly createdAt: number; readonly finishedAt?: number } | undefined) {
+  return process === undefined ? {} : { process: { ...process,
+    key: createHash("sha256").update(`${sessionId}\u0000${process.key}`).digest("hex").slice(0, 24),
+  } };
+}
+
 export function conversationHistoryRowId(
   sessionId: string,
-  rowId: string,
+  row: {
+    readonly id: string;
+    readonly role: string;
+    readonly inputId?: string;
+  },
 ): string {
+  const rowId = (row.role === "user" || row.role === "system") && row.inputId !== undefined
+    ? `input:${row.inputId}`
+    : row.id;
   const digest = createHash("sha256")
     .update(`${sessionId}\u0000${rowId}`, "utf8")
     .digest("hex")

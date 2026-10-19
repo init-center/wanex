@@ -42,6 +42,8 @@ import type {
 } from "@wanex/protocol"
 
 export interface SessionStore {
+  readSessionTurnQueue(request: import("@wanex/protocol").ReadSessionTurnQueueRequest): Promise<import("@wanex/protocol").SessionTurnQueueSnapshot>
+  mutateSessionTurnQueue(request: import("@wanex/protocol").MutateSessionTurnQueueRequest): Promise<import("@wanex/protocol").MutateSessionTurnQueueReceipt>
   checkpointProviderInvocation(request: CheckpointProviderInvocationRequest): Promise<ProviderInvocationRecord | null>
   createSession(request: CreateSessionRequest): Promise<SessionRecord>
   getSession(id: string): Promise<SessionRecord | null>

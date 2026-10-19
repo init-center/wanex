@@ -11,6 +11,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefO
 import type { DesktopServerProfile } from "../../server/profile.js";
 import type { ServerProfileClient } from "./client.js";
 import { ServerProfileForm } from "./profile-form.js";
+import { desktopDisplayError, useDesktopTranslation, type DesktopDisplayError } from "../i18n.js";
 
 interface DialogLifetime {
   active: boolean;
@@ -35,12 +36,13 @@ export function ConnectionsDialog({
   readonly onClose: () => void;
   readonly returnFocusRef?: RefObject<HTMLButtonElement | null>;
 }): ReactNode {
+  const t = useDesktopTranslation();
   const [selectedId, setSelectedId] = useState(profiles[0]?.profileId);
   const [editing, setEditing] = useState<DesktopServerProfile | "new">();
   const [removePending, setRemovePending] = useState(false);
   const [pending, setPending] = useState(false);
   const [refreshRequired, setRefreshRequired] = useState(false);
-  const [error, setError] = useState<string>();
+  const [error, setError] = useState<DesktopDisplayError & { readonly refreshFailed: boolean }>();
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const addRef = useRef<HTMLButtonElement | null>(null);
   const editRef = useRef<HTMLButtonElement | null>(null);
@@ -112,9 +114,8 @@ export function ConnectionsDialog({
       setRemovePending(false);
     } catch (reason) {
       if (current.active) {
-        const message = reason instanceof Error ? reason.message : "Connection could not be updated";
         setRefreshRequired(current.refresh !== undefined);
-        setError(current.refresh === undefined ? message : `Server updated, but connections could not be refreshed: ${message}`);
+        setError({ ...desktopDisplayError(reason, "connectionUpdateFailed"), refreshFailed: current.refresh !== undefined });
       }
     } finally {
       current.pending = false;
@@ -160,14 +161,14 @@ export function ConnectionsDialog({
       >
         <header className="connection-header">
           <div>
-            <Dialog.Title>Connections</Dialog.Title>
-            <Dialog.Description>Servers available to chat.</Dialog.Description>
+            <Dialog.Title>{t("connections")}</Dialog.Title>
+            <Dialog.Description>{t("connectionsDescription")}</Dialog.Description>
           </div>
           <button
             type="button"
             className="connection-close"
-            aria-label="Close connections"
-            title="Close"
+            aria-label={t("closeConnections")}
+            title={t("close")}
             disabled={pending}
             onClick={() => { if (!owner.current.pending) onClose(); }}
           >
@@ -177,8 +178,10 @@ export function ConnectionsDialog({
         {loadError === undefined && error === undefined ? null : (
           <div className="review-error" role="alert">
             <AlertTriangle size={15} />
-            <span>{error ?? loadError}</span>
-            {!refreshRequired ? null : <button ref={refreshRef} type="button" className="quiet-button" disabled={pending} onClick={() => void run()}>Refresh connections</button>}
+            <span>{error === undefined ? loadError : error.refreshFailed
+              ? t("connectionRefreshFailed", { message: error.detail ?? t(error.key) })
+              : error.detail ?? t(error.key)}</span>
+            {!refreshRequired ? null : <button ref={refreshRef} type="button" className="quiet-button" disabled={pending} onClick={() => void run()}>{t("refreshConnections")}</button>}
           </div>
         )}
         <div className="server-profile-actions">
@@ -195,7 +198,7 @@ export function ConnectionsDialog({
               setError(undefined);
             }}
           >
-            <Plus size={14} /> Add server
+            <Plus size={14} /> {t("addServer")}
           </button>
           {selected === undefined ? null : (
             <>
@@ -212,7 +215,7 @@ export function ConnectionsDialog({
                   setError(undefined);
                 }}
               >
-                <Pencil size={14} /> Edit
+                <Pencil size={14} /> {t("edit")}
               </button>
               {removePending ? (
                 <>
@@ -226,7 +229,7 @@ export function ConnectionsDialog({
                       return undefined;
                     })}
                   >
-                    <Trash2 size={14} /> Remove server
+                    <Trash2 size={14} /> {t("removeServer")}
                   </button>
                   <button
                     ref={cancelRemoveRef}
@@ -236,7 +239,7 @@ export function ConnectionsDialog({
                     disabled={pending}
                     onClick={cancelSection}
                   >
-                    Cancel
+                    {t("cancel")}
                   </button>
                 </>
               ) : (
@@ -254,7 +257,7 @@ export function ConnectionsDialog({
                     setError(undefined);
                   }}
                 >
-                  <Trash2 size={14} /> Remove
+                  <Trash2 size={14} /> {t("remove")}
                 </button>
               )}
             </>
@@ -273,11 +276,11 @@ export function ConnectionsDialog({
           />
         )}
         {loading ? (
-          <p className="muted-copy">Loading connections...</p>
+          <p className="muted-copy">{t("loadingConnections")}</p>
         ) : profiles.length === 0 ? (
           <div className="connections-empty">
             <Server size={18} />
-            <p>No saved servers.</p>
+            <p>{t("noServers")}</p>
           </div>
         ) : (
           <ul className="connections-list">

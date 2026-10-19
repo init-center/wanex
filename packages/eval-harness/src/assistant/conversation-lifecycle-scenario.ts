@@ -22,7 +22,7 @@ import { createStorageTestStore } from "@wanex/storage/testing"
 import { createEvalScenario } from "../runner.js"
 import { assert, evalOpenAICompatibleModelEndpoint } from "../scenario-utils.js"
 import { mktemp } from "../assistant-bootstrap/helpers.js"
-import { assistantConversationRowText } from "./conversation-helpers.js"
+import { assistantConversationRowText, assistantConversationStreamText } from "./conversation-helpers.js"
 
 const PROFILE_ID = "eval-assistant-conversation-lifecycle"
 const PROVIDER_BASE_URL = "https://provider.lifecycle.example.test/v1"
@@ -95,7 +95,7 @@ export const conversationLifecycleScenario = createEvalScenario({
         sessionId: submittedOperation.sessionId
       }
       staleProbe.matchingAlreadyVisible =
-        submitted.snapshot.conversation.transientAssistantText?.includes(
+        assistantConversationStreamText(submitted.snapshot.conversation)?.includes(
           STREAMED_TEXT
         ) === true
       const progressing = await eventually(async () => {
@@ -105,13 +105,13 @@ export const conversationLifecycleScenario = createEvalScenario({
           "streaming conversation should remain durably nonterminal"
         )
         assert(
-          snapshot.conversation.transientAssistantText?.includes(
+          assistantConversationStreamText(snapshot.conversation)?.includes(
             STREAMED_TEXT
           ) === true,
           "matching assistant delta should be visible before settlement"
         )
         assert(
-          !snapshot.conversation.transientAssistantText.includes(STALE_TEXT),
+          !assistantConversationStreamText(snapshot.conversation)?.includes(STALE_TEXT),
           "a different operation delta must not alter the active conversation"
         )
         assert(staleProbe.injected, "stale operation probe should be exercised")
@@ -122,7 +122,7 @@ export const conversationLifecycleScenario = createEvalScenario({
       const settled = await waitForTerminal(web)
       assert(
         settled.conversation.state === "succeeded" &&
-          settled.conversation.transientAssistantText === undefined,
+          settled.conversation.transientAssistant === undefined,
         "terminal durable state should replace transient assistant text"
       )
       assert(
@@ -182,6 +182,7 @@ export const conversationLifecycleScenario = createEvalScenario({
         type: "cancel-conversation",
         input: {
           sessionId: cancelledSourceOperation.sessionId,
+          operationId:cancelledSourceOperation.operationId,
           reason: "eval user cancelled"
         }
       })
@@ -197,8 +198,8 @@ export const conversationLifecycleScenario = createEvalScenario({
 
       const regenerated = await restartedWeb.dispatchAction({
         type: "regenerate-conversation",
-        input: { sessionId: cancelledSourceOperation.sessionId }
-      })
+        input: { sessionId: cancelledSourceOperation.sessionId, operationId: cancelledSourceOperation.operationId }
+      }, {requestId:"eval-lifecycle-retry"})
       const regeneratedOperation = regenerated.snapshot.conversation.operation
       assert(
         regenerated.ok &&
@@ -218,7 +219,7 @@ export const conversationLifecycleScenario = createEvalScenario({
         "regeneration should settle as a fresh canonical turn"
       )
 
-      const { turns, attempts } = await readTrustedExecutionEvidence({
+      const { turns, attempts, invocations } = await readTrustedExecutionEvidence({
         storeDir,
         serviceBin: context.serviceBin,
         sessionId: cancelledSourceOperation.sessionId
@@ -265,7 +266,8 @@ export const conversationLifecycleScenario = createEvalScenario({
           attempt.id,
           attempt.workerId,
           attempt.leaseToken
-        ])
+        ]),
+        ...invocations.map(invocation => invocation.id)
       ]
       for (const forbidden of forbiddenRendererValues) {
         assert(
@@ -282,11 +284,11 @@ export const conversationLifecycleScenario = createEvalScenario({
         receiptState: submittedOperation.state,
         progressState: progressing.conversation.state,
         matchingDeltaVisible:
-          progressing.conversation.transientAssistantText?.includes(
+          assistantConversationStreamText(progressing.conversation)?.includes(
             STREAMED_TEXT
           ) === true,
         staleDeltaRejected:
-          !progressing.conversation.transientAssistantText?.includes(
+          !assistantConversationStreamText(progressing.conversation)?.includes(
             STALE_TEXT
           ),
         settledState: settled.conversation.state,
@@ -383,7 +385,7 @@ function withStaleEventProbe(
           const delta = event.conversation
           return (
             delta !== undefined &&
-            delta.kind === "assistant.conversation.assistant-text-delta" &&
+            delta.kind === "assistant.conversation.assistant-part-delta" &&
             delta.operationId === target.operationId &&
             delta.sessionId === target.sessionId &&
             delta.text.includes(STREAMED_TEXT)
@@ -402,14 +404,17 @@ function withStaleEventProbe(
       const staleEvent: SurfaceEvent = {
         id: `assistant_app_surface_event_stale_${sequence}`,
         sequence,
-        type: "assistant.surface.conversation.assistant-text-delta",
+        type: "assistant.surface.conversation.assistant-part-delta",
         command: "readTrackedConversationOperation",
         at: Date.now(),
         conversation: {
-          kind: "assistant.conversation.assistant-text-delta",
+          kind: "assistant.conversation.assistant-part-delta",
           sequence: 1,
           at: Date.now(),
           operationId: "assistant_app_operation_stale",
+          attemptId: "attempt_stale",
+          invocationId: "invocation_stale",
+          partType: "text",
           sessionId: target.sessionId,
           partId: "text_0",
           text: STALE_TEXT,
@@ -447,7 +452,10 @@ async function readTrustedExecutionEvidence(request: {
         )
       )
     ).flat()
-    return { turns, attempts }
+    const invocations = (await Promise.all(turns.map(turn =>
+      storage.listProviderInvocations({ turnId: turn.id })
+    ))).flat()
+    return { turns, attempts, invocations }
   } finally {
     await storage.dispose()
   }

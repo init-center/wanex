@@ -1,5 +1,6 @@
 import type {
   DensityPreference,
+  LanguagePreference,
   AttachmentDraft,
   AttachmentPreviewKind,
   ConversationSelection,
@@ -24,6 +25,7 @@ export interface CreateStorageStateStoreOptions {
 const layouts: readonly Layout[] = ["single", "split", "diagnostics"]
 const modes: readonly Mode[] = ["chat", "workbench", "diagnostics"]
 const themes: readonly ThemePreference[] = ["system", "light", "dark"]
+const languages: readonly LanguagePreference[] = ["system", "en", "zh-CN"]
 const densities: readonly DensityPreference[] = [
   "comfortable",
   "compact"
@@ -91,19 +93,12 @@ function persistedStateToJson(
       mode: state.ui.mode,
       preferences: {
         theme: state.ui.preferences.theme,
-        density: state.ui.preferences.density
+        density: state.ui.preferences.density,
+        ...(state.ui.preferences.language === undefined ? {} : { language: state.ui.preferences.language })
       }
     },
     trackedConversationOperations: Object.fromEntries(
       Object.entries(state.trackedConversationOperations).map(
-        ([sessionId, reference]) => [
-          sessionId,
-          persistedConversationReferenceToJson(reference)
-        ]
-      )
-    ),
-    pendingGuidedFollowUps: Object.fromEntries(
-      Object.entries(state.pendingGuidedFollowUps).map(
         ([sessionId, reference]) => [
           sessionId,
           persistedConversationReferenceToJson(reference)
@@ -127,6 +122,7 @@ function persistedStateFromJson(
   if (!isRecord(value)) {
     throw new Error("application persisted state must be an object")
   }
+  assertOnlyKeys(value,["ui","trackedConversationOperations","conversationAttachmentDrafts"],"state")
   if (!isRecord(value.ui)) {
     throw new Error("application persisted state.ui must be an object")
   }
@@ -158,10 +154,6 @@ function persistedStateFromJson(
     trackedConversationOperations: persistedConversationReferences(
       value.trackedConversationOperations,
       "trackedConversationOperations"
-    ),
-    pendingGuidedFollowUps: persistedConversationReferences(
-      value.pendingGuidedFollowUps,
-      "pendingGuidedFollowUps"
     ),
     conversationAttachmentDrafts: persistedAttachmentDrafts(
       value.conversationAttachmentDrafts
@@ -259,12 +251,13 @@ function persistedPreferencesFromJson(
   }
   const theme = requiredEnum(value.theme, themes, "preferences.theme")
   const density = requiredEnum(value.density, densities, "preferences.density")
-  return { theme, density }
+  const language = value.language === undefined ? undefined : requiredEnum(value.language, languages, "preferences.language")
+  return { theme, density, ...(language === undefined ? {} : { language }) }
 }
 
 function persistedConversationReferences(
   value: JsonValue | undefined,
-  field: "trackedConversationOperations" | "pendingGuidedFollowUps"
+  field: "trackedConversationOperations"
 ): Readonly<Record<string, TrustedConversationOperationReference>> {
   if (!isRecord(value)) {
     throw new Error(`application persisted ${field} must be an object`)

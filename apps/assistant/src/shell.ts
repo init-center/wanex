@@ -49,6 +49,7 @@ import {
   cancelTrackedConversationOperation,
   continueCapabilityRequest,
   queueGuidedFollowUp,
+  mutateQueuedMessage,
   readTrackedConversationOperation,
   projectCapabilityRequests,
   regenerateTrackedConversationOperation,
@@ -91,11 +92,14 @@ import { reconcileConversationSelection } from "./state/reconciliation.js";
 import {
   conversationHistoryCursor,
   conversationHistoryRowId,
+  projectProcess,
   parseConversationHistoryCursor,
 } from "./conversation/history-row.js";
 import { projectConversationTimelineParts } from "./conversation/timeline.js";
 import { attachWorkspaceChanges } from "./conversation/workspace-changes.js";
 import type { WorkspaceReviewPort } from "./workspace-review.js";
+import type { ConversationActivityPresentationPort } from "./conversation/model.js";
+import { attachConversationActivityMessages, attachConversationOperationActivityMessages } from "./conversation/activity-localization.js";
 
 const availableLayouts = ["single", "split", "diagnostics"] as const;
 const availableModes = ["chat", "workbench", "diagnostics"] as const;
@@ -159,6 +163,7 @@ export async function createShell(
 
   return {
     ...(options.workspaceReview === undefined ? {} : { workspaceReview: options.workspaceReview }),
+    ...(options.operationDetails === undefined ? {} : { operationDetails: options.operationDetails }),
     workspaceFolders,
     commandCatalogEvents,
     commandExecutionEvents,
@@ -330,7 +335,7 @@ export async function createShell(
       return await openWorkbench(backend, stateCoordinator, request);
     },
     async readSessionTranscript(request) {
-      return await readSessionTranscript(backend, state, options.workspaceReview, request);
+      return await readSessionTranscript(backend, state, options.workspaceReview, options.activityPresentation, request);
     },
     async prepareConversationAttachment(request) {
       return await prepareConversationAttachment({
@@ -357,6 +362,9 @@ export async function createShell(
         state: stateCoordinator,
         input: request,
       });
+    },
+    async mutateQueuedMessage(input) {
+      return mutateQueuedMessage({backend, state: stateCoordinator, input});
     },
     async queueGuidedFollowUp(request: QueueGuidedFollowUpRequest) {
       return await queueGuidedFollowUp({
@@ -403,11 +411,13 @@ export async function createShell(
       return await goals.cancel(request);
     },
     async readTrackedConversationOperation(request = {}) {
-      return await readTrackedConversationOperation({
+      const result = await readTrackedConversationOperation({
         backend,
         state: stateCoordinator,
         input: request,
       });
+      if (result.kind !== "assistant.conversation-operation.found") return result;
+      return { ...result, operation: await attachConversationOperationActivityMessages(result.operation, state.trackedConversationOperations[result.operation.sessionId], options.activityPresentation) };
     },
     async cancelTrackedConversationOperation(request) {
       return await cancelTrackedConversationOperation({
@@ -416,7 +426,7 @@ export async function createShell(
         input: request,
       });
     },
-    async regenerateTrackedConversationOperation(request = {}) {
+    async regenerateTrackedConversationOperation(request) {
       return await regenerateTrackedConversationOperation({
         backend,
         state: stateCoordinator,
@@ -446,6 +456,7 @@ export async function createShell(
         backend,
         state: stateCoordinator,
         input: request,
+        ...(options.workspaceFolders?.runApproval === undefined ? {} : { runApproval: options.workspaceFolders.runApproval }),
       });
     },
     async dispose() {
@@ -565,6 +576,7 @@ async function readSessionTranscript(
   backend: BackendShell,
   state: MutableState,
   workspaceReview: WorkspaceReviewPort | undefined,
+  activityPresentation: ConversationActivityPresentationPort | undefined,
   request?: ReadSessionTranscriptRequest,
 ): Promise<SessionTranscriptReadResult> {
   const sessionId = resolveSessionId(state, request?.sessionId);
@@ -589,11 +601,11 @@ async function readSessionTranscript(
   return {
     kind: "assistant.session-transcript.found",
     sessionId,
-    transcript: await attachWorkspaceChanges(
+    transcript: await attachConversationActivityMessages(sessionId, await attachWorkspaceChanges(
       projectConversationHistory(transcript),
       transcript,
       workspaceReview,
-    ),
+    ), activityPresentation),
   };
 }
 
@@ -612,12 +624,13 @@ function projectConversationHistory(
     const capabilityRequests = projectCapabilityRequests(row.parts);
     if (parts.length === 0 && capabilityRequests.length === 0) return [];
     return [{
-      id: conversationHistoryRowId(transcript.sessionId, row.id),
+      id: conversationHistoryRowId(transcript.sessionId, row),
       kind: row.kind,
       role: row.role,
       status: row.status,
       createdAt: row.createdAt,
       updatedAt: row.updatedAt,
+      ...projectProcess(transcript.sessionId, row.process),
       parts,
       capabilityRequests,
     }];

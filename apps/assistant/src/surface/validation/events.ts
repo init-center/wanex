@@ -106,7 +106,7 @@ function isSurfaceEventType(value: unknown): boolean {
     value === "assistant.surface.state_changed" ||
     value === "assistant.surface.command-catalog.invalidated" ||
     value === "assistant.surface.command-execution.invalidated" ||
-    value === "assistant.surface.conversation.assistant-text-delta" ||
+    value === "assistant.surface.conversation.assistant-part-delta" ||
     value === "assistant.surface.conversation.operation-invalidated" ||
     value === "assistant.surface.side-query.invalidated" ||
     value === "assistant.surface.plan.invalidated" ||
@@ -166,15 +166,21 @@ function optionalConversationEvent(value: unknown): boolean {
       typeof value.operationId === "string" &&
       typeof value.sessionId === "string" &&
       (value.cause === "execution_settled" ||
-        value.cause === "execution_suspended")
+        value.cause === "execution_suspended" || value.cause === "execution_progress" || value.cause === "queue_changed") &&
+      (value.completedInvocationId === undefined || typeof value.completedInvocationId === "string")
     );
   }
   return (
-    value.kind === "assistant.conversation.assistant-text-delta" &&
+    value.kind === "assistant.conversation.assistant-part-delta" &&
     typeof value.sequence === "number" &&
     typeof value.at === "number" &&
     typeof value.operationId === "string" &&
     typeof value.sessionId === "string" &&
+    typeof value.attemptId === "string" &&
+    typeof value.invocationId === "string" &&
+    (value.partType === "text" || value.partType === "reasoning") &&
+    (value.outputPhase === undefined || (value.partType === "text" && typeof value.outputPhase === "string" &&
+      ["commentary", "partial_answer", "final_answer"].includes(value.outputPhase))) &&
     typeof value.partId === "string" &&
     typeof value.text === "string" &&
     typeof value.truncated === "boolean"

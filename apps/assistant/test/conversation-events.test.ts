@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 import type { BackendShell } from "../src/backend/index.js"
 import { createConversationEventHub } from "../src/conversation/events.js"
+import { conversationActivityId } from "../src/conversation/projection.js"
 
 type ConversationEventBackend = {
   readonly events: BackendShell["events"]
@@ -73,7 +74,8 @@ describe("assistant conversation event filtering", () => {
     })
 
     sourceListener?.({
-      kind: "wanex-app.conversation.assistant-text-delta",
+      kind: "wanex-app.conversation.assistant-part-delta",
+      invocationId: "invocation_test", partType: "text",
       sequence: 1,
       at: 10,
       reference,
@@ -86,7 +88,8 @@ describe("assistant conversation event filtering", () => {
     expect(observed).toEqual([])
 
     sourceListener?.({
-      kind: "wanex-app.conversation.assistant-text-delta",
+      kind: "wanex-app.conversation.assistant-part-delta",
+      invocationId: "invocation_test", partType: "text",
       sequence: 2,
       at: 11,
       reference,
@@ -98,16 +101,19 @@ describe("assistant conversation event filtering", () => {
     await settleEventQueue()
     expect(observed).toEqual([
       expect.objectContaining({
-        kind: "assistant.conversation.assistant-text-delta",
+        kind: "assistant.conversation.assistant-part-delta",
         sequence: 1,
         sessionId: reference.sessionId,
         partId: "text_0",
+        attemptId: conversationActivityId(reference, "attempt", "attempt_current"),
+        invocationId: conversationActivityId(reference, "invocation", "invocation_test"),
         text: "matching"
       })
     ])
 
     sourceListener?.({
-      kind: "wanex-app.conversation.assistant-text-delta",
+      kind: "wanex-app.conversation.assistant-part-delta",
+      invocationId: "invocation_test", partType: "text",
       sequence: 3,
       at: 12,
       reference,
@@ -119,7 +125,7 @@ describe("assistant conversation event filtering", () => {
     await settleEventQueue()
     expect(observed
       .filter((event) =>
-        event.kind === "assistant.conversation.assistant-text-delta"
+        event.kind === "assistant.conversation.assistant-part-delta"
       )
       .map((event) => event.text)).toEqual([
       "matching",
@@ -128,8 +134,20 @@ describe("assistant conversation event filtering", () => {
     expect(durableReadCount).toBe(2)
 
     sourceListener?.({
+      kind: "wanex-app.conversation.operation-invalidated", sequence: 4, at: 12,
+      reference, cause: "execution_progress", completedInvocationId: "invocation_test"
+    })
+    await settleEventQueue()
+    expect(observed.pop()).toMatchObject({
+      kind: "assistant.conversation.operation-invalidated",
+      completedInvocationId: conversationActivityId(reference, "invocation", "invocation_test")
+    })
+    expect(JSON.stringify(observed)).not.toContain("attempt_current")
+    expect(JSON.stringify(observed)).not.toContain("invocation_test")
+
+    sourceListener?.({
       kind: "wanex-app.conversation.operation-invalidated",
-      sequence: 4,
+      sequence: 5,
       at: 13,
       reference,
       cause: "execution_settled"
@@ -137,7 +155,7 @@ describe("assistant conversation event filtering", () => {
     await settleEventQueue()
     expect(observed[2]).toEqual({
       kind: "assistant.conversation.operation-invalidated",
-      sequence: 3,
+      sequence: 4,
       at: 13,
       operationId: expect.stringMatching(/^assistant_conversation_operation_/),
       sessionId: reference.sessionId,
@@ -151,8 +169,9 @@ describe("assistant conversation event filtering", () => {
       jobId: "job_assistant_event_pending"
     }
     sourceListener?.({
-      kind: "wanex-app.conversation.assistant-text-delta",
-      sequence: 5,
+      kind: "wanex-app.conversation.assistant-part-delta",
+      invocationId: "invocation_test", partType: "text",
+      sequence: 6,
       at: 14,
       reference: pendingReference,
       attemptId: "attempt_pending",
@@ -162,15 +181,16 @@ describe("assistant conversation event filtering", () => {
     })
     await settleEventQueue()
     expect(observed[3]).toMatchObject({
-      kind: "assistant.conversation.assistant-text-delta",
-      sequence: 4,
+      kind: "assistant.conversation.assistant-part-delta",
+      sequence: 5,
       sessionId: reference.sessionId,
       text: "pending operation"
     })
 
     sourceListener?.({
-      kind: "wanex-app.conversation.assistant-text-delta",
-      sequence: 6,
+      kind: "wanex-app.conversation.assistant-part-delta",
+      invocationId: "invocation_test", partType: "text",
+      sequence: 7,
       at: 15,
       reference,
       attemptId: "attempt_current",
@@ -180,8 +200,8 @@ describe("assistant conversation event filtering", () => {
     })
     await settleEventQueue()
     expect(observed[4]).toMatchObject({
-      kind: "assistant.conversation.assistant-text-delta",
-      sequence: 5,
+      kind: "assistant.conversation.assistant-part-delta",
+      sequence: 6,
       sessionId: reference.sessionId,
       text: "replaced operation"
     })

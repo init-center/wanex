@@ -1,3 +1,4 @@
+import { createLineLocalization, type LineLocalization } from "../i18n/line.js"
 import {
   DEFAULT_APP_COMMAND_INPUT_SCHEMA_LIMITS,
   type AppCommandInputValueSchema
@@ -9,73 +10,74 @@ export type TuiCommandInputValueResult =
 
 export function parseTuiCommandInputValue(
   schema: AppCommandInputValueSchema,
-  raw: string
+  raw: string,
+  localization: LineLocalization = createLineLocalization()
 ): TuiCommandInputValueResult {
   if (
     [...raw].length >
     DEFAULT_APP_COMMAND_INPUT_SCHEMA_LIMITS.maxStringLengthBound
   ) {
-    return { ok: false, message: "value exceeds the local input limit" }
+    return { ok: false, message: localization.t("value_valueExceedsTheLocalInputLimit", { ns: "terminalLine" }) }
   }
 
   const value = raw.trim()
   if (value.length === 0) {
-    return { ok: false, message: "value is required" }
+    return { ok: false, message: localization.t("value_valueIsRequired", { ns: "terminalLine" }) }
   }
   if (schema.type === "string") {
     if (schema.enum !== undefined && !schema.enum.includes(raw)) {
-      return { ok: false, message: "value is not an allowed option" }
+      return { ok: false, message: localization.t("value_valueIsNotAnAllowedOption", { ns: "terminalLine" }) }
     }
     const length = [...raw].length
     if (schema.minLength !== undefined && length < schema.minLength) {
-      return { ok: false, message: "value is too short" }
+      return { ok: false, message: localization.t("value_valueIsTooShort", { ns: "terminalLine" }) }
     }
     if (schema.maxLength !== undefined && length > schema.maxLength) {
-      return { ok: false, message: "value is too long" }
+      return { ok: false, message: localization.t("value_valueIsTooLong", { ns: "terminalLine" }) }
     }
     return { ok: true, value: raw }
   }
   if (schema.type === "number" || schema.type === "integer") {
     if (!isJsonNumberText(value)) {
-      return { ok: false, message: `value must be a finite ${schema.type}` }
+      return { ok: false, message: localization.t("value_valueMustBeAFinite", { ns: "terminalLine", type: schema.type }) }
     }
     const parsed = Number(value)
     if (
       !Number.isFinite(parsed) ||
       (schema.type === "integer" && !Number.isInteger(parsed))
     ) {
-      return { ok: false, message: `value must be a finite ${schema.type}` }
+      return { ok: false, message: localization.t("value_valueMustBeAFinite", { ns: "terminalLine", type: schema.type }) }
     }
     if (schema.minimum !== undefined && parsed < schema.minimum) {
-      return { ok: false, message: "value is below the minimum" }
+      return { ok: false, message: localization.t("value_valueIsBelowTheMinimum", { ns: "terminalLine" }) }
     }
     if (schema.maximum !== undefined && parsed > schema.maximum) {
-      return { ok: false, message: "value exceeds the maximum" }
+      return { ok: false, message: localization.t("value_valueExceedsTheMaximum", { ns: "terminalLine" }) }
     }
     if (
       schema.exclusiveMinimum !== undefined &&
       parsed <= schema.exclusiveMinimum
     ) {
-      return { ok: false, message: "value is below the exclusive minimum" }
+      return { ok: false, message: localization.t("value_valueIsBelowTheExclusiveMinimum", { ns: "terminalLine" }) }
     }
     if (
       schema.exclusiveMaximum !== undefined &&
       parsed >= schema.exclusiveMaximum
     ) {
-      return { ok: false, message: "value exceeds the exclusive maximum" }
+      return { ok: false, message: localization.t("value_valueExceedsTheExclusiveMaximum", { ns: "terminalLine" }) }
     }
     if (schema.enum !== undefined && !schema.enum.includes(parsed)) {
-      return { ok: false, message: "value is not an allowed option" }
+      return { ok: false, message: localization.t("value_valueIsNotAnAllowedOption", { ns: "terminalLine" }) }
     }
     return { ok: true, value: parsed }
   }
   if (schema.type === "boolean") {
     if (value !== "true" && value !== "false") {
-      return { ok: false, message: "value must be true or false" }
+      return { ok: false, message: localization.t("value_valueMustBeTrueOrFalse", { ns: "terminalLine" }) }
     }
     const parsed = value === "true"
     if (schema.enum !== undefined && !schema.enum.includes(parsed)) {
-      return { ok: false, message: "value is not an allowed option" }
+      return { ok: false, message: localization.t("value_valueIsNotAnAllowedOption", { ns: "terminalLine" }) }
     }
     return { ok: true, value: parsed }
   }
@@ -87,14 +89,15 @@ export function parseTuiCommandInputValue(
     if (schema.type === "array" && Array.isArray(parsed)) {
       return { ok: true, value: parsed }
     }
-    return { ok: false, message: `value must be a JSON ${schema.type}` }
+    return { ok: false, message: localization.t("value_valueMustBeAJSON", { ns: "terminalLine", type: schema.type }) }
   } catch {
-    return { ok: false, message: `value must be valid JSON ${schema.type}` }
+    return { ok: false, message: localization.t("value_valueMustBeValidJSON", { ns: "terminalLine", type: schema.type }) }
   }
 }
 
 export function tuiCommandInputAnnotation(
-  schema: AppCommandInputValueSchema
+  schema: AppCommandInputValueSchema,
+  localization: LineLocalization = createLineLocalization()
 ): string {
   const enumValues =
     schema.type === "string" ||
@@ -107,10 +110,10 @@ export function tuiCommandInputAnnotation(
     schema.description,
     schema.default === undefined
       ? undefined
-      : `default: ${JSON.stringify(schema.default)}`,
+      : localization.t("value_default", { ns: "terminalLine", default: JSON.stringify(schema.default) }),
     enumValues === undefined
       ? undefined
-      : `options: ${enumValues.join(", ")}`
+      : localization.t("value_options", { ns: "terminalLine", value: enumValues.join(", ") })
   ].filter((value): value is string => value !== undefined)
   return hints.length === 0 ? "" : ` [${hints.join("; ")}]`
 }

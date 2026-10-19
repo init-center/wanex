@@ -9,6 +9,8 @@ export type MessagePartVisibility =
   | "internal"
   | "provider_replay_only"
 
+export type AssistantOutputPhase = "commentary" | "partial_answer" | "final_answer"
+
 export type MessagePart =
   | TextMessagePart
   | ReasoningMessagePart
@@ -39,6 +41,7 @@ export interface MessagePartBase {
 export interface TextMessagePart extends MessagePartBase {
   readonly type: "text"
   readonly text: string
+  readonly outputPhase?: AssistantOutputPhase
 }
 
 export interface ReasoningMessagePart extends MessagePartBase {

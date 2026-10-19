@@ -67,6 +67,8 @@ export class WorkspaceReadTextTool implements ToolDefinition {
     const path = requiredString(inputRecord(input), "path")
     return {
       summary: "Read workspace file",
+      action: "read" as const,
+      targets: [path],
       details: [{ label: "Path", value: path }]
     }
   }

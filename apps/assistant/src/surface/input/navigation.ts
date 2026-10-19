@@ -18,6 +18,7 @@ import type { SurfaceCommandRequest, SurfaceError } from "../model.js";
 import {
   normalizeSurfaceValidationError,
   optionalDensity,
+  optionalLanguage,
   optionalNumberField,
   optionalPositiveIntegerField,
   optionalStringField,
@@ -148,6 +149,7 @@ export function parseSurfacePreferencesPatch(
   const patch: Partial<RendererPreferences> = {
     ...optionalTheme(preferences),
     ...optionalDensity(preferences),
+    ...optionalLanguage(preferences),
   };
   return { preferences: patch };
 }

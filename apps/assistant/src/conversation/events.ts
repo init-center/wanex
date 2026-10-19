@@ -1,5 +1,6 @@
 import type { BackendShell } from "@wanex/assistant/backend"
 import { conversationOperationId } from "./operation.js"
+import { conversationActivityId } from "./projection.js"
 import type {
   ConversationEvent,
   ConversationEventListener,
@@ -41,7 +42,7 @@ export function createConversationEventHub(request: {
         const reference = event.reference
         const operationId = conversationOperationId(reference)
         if (event.kind === "wanex-app.conversation.operation-invalidated") {
-          activeAttemptByOperation.delete(operationId)
+          if (event.cause !== "execution_progress") activeAttemptByOperation.delete(operationId)
           sequence += 1
           emit({
             kind: "assistant.conversation.operation-invalidated",
@@ -49,7 +50,10 @@ export function createConversationEventHub(request: {
             at: event.at,
             operationId,
             sessionId: reference.sessionId,
-            cause: event.cause
+            cause: event.cause,
+            ...(event.completedInvocationId === undefined ? {} : {
+              completedInvocationId: conversationActivityId(reference, "invocation", event.completedInvocationId)
+            })
           })
           return
         }
@@ -69,11 +73,15 @@ export function createConversationEventHub(request: {
         }
         sequence += 1
         emit({
-          kind: "assistant.conversation.assistant-text-delta",
+          kind: "assistant.conversation.assistant-part-delta",
           sequence,
           at: event.at,
           operationId,
           sessionId: reference.sessionId,
+          attemptId: conversationActivityId(reference, "attempt", event.attemptId),
+          invocationId: conversationActivityId(reference, "invocation", event.invocationId),
+          partType: event.partType,
+          ...(event.outputPhase === undefined ? {} : { outputPhase: event.outputPhase }),
           partId: event.partId,
           text: event.text,
           truncated: event.truncated

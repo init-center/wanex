@@ -1,3 +1,4 @@
+import { useAppTranslation } from "../../i18n/provider.js";
 import {
   Check,
   ChevronDown,
@@ -23,7 +24,7 @@ import type {
   Snapshot,
 } from "../../application/model.js";
 import { classes } from "../classes.js";
-import { RECENCY_LABEL, groupByRecency } from "./recency.js";
+import { groupByRecency } from "./recency.js";
 import type { DispatchAction } from "../shared/action.js";
 import { SessionRow } from "./session-row.js";
 
@@ -50,6 +51,7 @@ export function Sidebar({
   readonly openSettings: () => void;
   readonly footer?: ReactNode;
 }): ReactNode {
+  const { t } = useAppTranslation("controls");
   const state = snapshot.view;
   const [search, setSearch] = useState("");
   const [creatingGroup, setCreatingGroup] = useState(false);
@@ -105,7 +107,7 @@ export function Sidebar({
       ref={navigationRef}
       id="conversation-navigation"
       className={classes("sidebar")}
-      aria-label="Conversation navigation"
+      aria-label={t("navigation")}
       role={drawerOpen ? "dialog" : undefined}
       aria-modal={drawerOpen ? "true" : undefined}
       data-ui-session-drawer
@@ -121,17 +123,17 @@ export function Sidebar({
           void dispatch({ type: "start-new-conversation" });
         }}
       >
-        <SquarePen size={17} /> New conversation
+        <SquarePen size={17} /> {t("newConversation")}
       </button>
       <label className={classes("session-search")}>
         <Search size={17} aria-hidden="true" />
-        <span className={classes("sr-only")}>Search conversations and groups</span>
+        <span className={classes("sr-only")}>{t("searchConversations")}</span>
         <input
           type="search"
           value={search}
           onChange={(event) => setSearch(event.target.value)}
-          placeholder="Search"
-          aria-label="Search conversations and groups"
+          placeholder={t("search")}
+          aria-label={t("searchConversations")}
         />
       </label>
       <hr className={classes("sidebar-divider")} />
@@ -143,25 +145,25 @@ export function Sidebar({
               type="button"
               id="groups-heading"
               className={classes("quiet-row")}
-              aria-label="New group"
-              title="New group"
+              aria-label={t("newGroup")}
+              title={t("newGroup")}
               onClick={() => {
                 setGroupMode(canCreateCoordinated ? "coordinated" : "discussion");
                 setCreatingGroup(true);
               }}
             >
-              <UsersRound size={14} aria-hidden="true" /> New group
+              <UsersRound size={14} aria-hidden="true" /> {t("newGroup")}
             </button>
           ) : (
           <div className={classes("sidebar-heading")} id="groups-heading">
-            <span>Groups</span>
+            <span>{t("groups")}</span>
             <span className={classes("sidebar-heading-actions")}>
               <span>{groups.length}</span>
               {canCreateDiscussion || canCreateCoordinated ? (
                 <button
                   type="button"
-                  aria-label="New group"
-                  title="New group"
+                  aria-label={t("newGroup")}
+                  title={t("newGroup")}
                   onClick={() => {
                     setGroupMode(canCreateCoordinated ? "coordinated" : "discussion");
                     setCreatingGroup(true);
@@ -183,22 +185,22 @@ export function Sidebar({
                   autoFocus
                   value={groupTitle}
                   onChange={(event) => setGroupTitle(event.target.value)}
-                  placeholder="Group name"
-                  aria-label="Group name"
+                  placeholder={t("groupName")}
+                  aria-label={t("groupName")}
                   disabled={pendingActionTypes.has("create-team-conversation")}
                 />
                 <button
                   type="submit"
-                  aria-label="Create group"
-                  title="Create group"
+                  aria-label={t("createGroup")}
+                  title={t("createGroup")}
                   disabled={groupTitle.trim().length === 0 || pendingActionTypes.has("create-team-conversation")}
                 >
                   <Check size={13} />
                 </button>
                 <button
                   type="button"
-                  aria-label="Cancel new group"
-                  title="Cancel"
+                  aria-label={t("cancelNewGroup")}
+                  title={t("cancel")}
                   onClick={() => {
                     setGroupTitle("");
                     setCreatingGroup(false);
@@ -208,7 +210,7 @@ export function Sidebar({
                 </button>
               </div>
               <fieldset className={classes("group-mode-selector")} data-ui-team-create-mode>
-                <legend className={classes("sr-only")}>Group mode</legend>
+                <legend className={classes("sr-only")}>{t("groupMode")}</legend>
                 <label>
                   <input
                     type="radio"
@@ -219,7 +221,7 @@ export function Sidebar({
                     onChange={() => setGroupMode("coordinated")}
                   />
                   <Crown size={12} aria-hidden="true" />
-                  <span>Coordinated</span>
+                  <span>{t("coordinated")}</span>
                 </label>
                 <label>
                   <input
@@ -231,12 +233,12 @@ export function Sidebar({
                     onChange={() => setGroupMode("discussion")}
                   />
                   <MessagesSquare size={12} aria-hidden="true" />
-                  <span>Discussion</span>
+                  <span>{t("discussion")}</span>
                 </label>
               </fieldset>
             </form>
           ) : null}
-          <ul className={classes("session-list group-list")} aria-label="Groups">
+          <ul className={classes("session-list group-list")} aria-label={t("groups")}>
             {groups.map((conversation) => {
               const selected = state.selection?.kind === "team" &&
                 state.selection.conversationId === conversation.conversationId;
@@ -256,11 +258,11 @@ export function Sidebar({
                     }}
                   >
                     {conversation.mode === "coordinated"
-                      ? <Crown size={14} aria-label="Coordinated group" />
-                      : <UsersRound size={14} aria-label="Discussion group" />}
+                      ? <Crown size={14} aria-label={t("coordinatedGroup")} />
+                      : <UsersRound size={14} aria-label={t("discussionGroup")} />}
                     <span>{conversation.title}</span>
                     {conversation.activeRound ? (
-                      <span className={classes("group-live-dot")} title="Agents responding" aria-label="Agents responding" />
+                      <span className={classes("group-live-dot")} title={t("agentsResponding")} aria-label={t("agentsResponding")} />
                     ) : (
                       <small>{conversation.activeAgentCount}</small>
                     )}
@@ -271,16 +273,16 @@ export function Sidebar({
           </ul>
         </section>
         )}
-        <section aria-label="Active conversations" data-ui-recents>
+        <section aria-label={t("activeConversations")} data-ui-recents>
           {activeSessions.length === 0 ? (
             <div className={classes("sidebar-heading")} id="active-conversations-heading">
-              <span>Recents</span>
+              <span>{t("recents")}</span>
             </div>
           ) : null}
           {recencyGroups.map(({ group, rows }) => (
             <div key={group} data-ui-recency-group={group}>
               <div className={classes("sidebar-heading")} id={`recency-${group}`}>
-                <span>{RECENCY_LABEL[group]}</span>
+                <span>{t(`recency.${group}`)}</span>
               </div>
               <ul className={classes("session-list")} aria-labelledby={`recency-${group}`}>
                 {rows.map((session) => (
@@ -310,7 +312,7 @@ export function Sidebar({
             </div>
           ))}
           {!searching && activeSessions.length === 0 ? (
-            <p className={classes("session-empty")} data-ui-session-empty>No conversations yet</p>
+            <p className={classes("session-empty")} data-ui-session-empty>{t("noConversations")}</p>
           ) : null}
         </section>
         {state.archivedSessions.length > 0 ? (
@@ -323,10 +325,10 @@ export function Sidebar({
             }}
           >
             <summary>
-              <span><ChevronDown size={13} aria-hidden="true" /> Archived</span>
+              <span><ChevronDown size={13} aria-hidden="true" /> {t("archived")}</span>
               <span>{archivedSessions.length}</span>
             </summary>
-            <ul className={classes("session-list")} aria-label="Archived conversations">
+            <ul className={classes("session-list")} aria-label={t("archivedConversations")}>
               {archivedSessions.map((session) => (
                 <SessionRow
                   key={session.sessionId}
@@ -342,7 +344,7 @@ export function Sidebar({
           </details>
         ) : null}
         {searching && matchCount === 0 ? (
-          <p className={classes("session-empty")} data-ui-session-empty>No matches</p>
+          <p className={classes("session-empty")} data-ui-session-empty>{t("noMatches")}</p>
         ) : null}
       </div>
       <div className={classes("sidebar-footer")}>
@@ -351,13 +353,13 @@ export function Sidebar({
         type="button"
         className={classes("settings-button")}
         data-ui-action="open-settings"
-        aria-label="Open settings"
+        aria-label={t("openSettings")}
         onClick={() => {
           onNavigate();
           openSettings();
         }}
       >
-        <Settings size={17} /> Settings
+        <Settings size={17} /> {t("settings")}
       </button>
       </div>
     </aside>

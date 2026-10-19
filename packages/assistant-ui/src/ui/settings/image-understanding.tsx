@@ -1,3 +1,5 @@
+import { settingsMessage, renderSettingsMessage, type SettingsFeedback } from "./messages.js";
+import { useAppTranslation } from "../../i18n/provider.js";
 import { useState, type ReactNode } from "react";
 import type { Snapshot } from "../../application/model.js";
 import { classes } from "../classes.js";
@@ -18,8 +20,9 @@ export function ImageUnderstandingSetting({
   readonly snapshot: Snapshot;
   readonly dispatch: DispatchAction;
 }): ReactNode {
+  const { t } = useAppTranslation("settings");
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string>();
+  const [error, setError] = useState<SettingsFeedback>();
   const profile = snapshot.view.settings.profile;
   const conversation = profile.endpoints.filter((endpoint) =>
     endpoint.model.operations.includes("conversation")
@@ -41,7 +44,7 @@ export function ImageUnderstandingSetting({
       type: "set-image-understanding-endpoint",
       input: { endpointId: value === OFF ? null : value },
     });
-    if (!accepted) setError("The image setting could not be updated");
+    if (!accepted) setError(settingsMessage("imageSettingFailed"));
     setBusy(false);
   }
 
@@ -50,26 +53,25 @@ export function ImageUnderstandingSetting({
       <div className={classes("settings-group")}>
         <div className={classes("settings-row")}>
           <span className={classes("settings-row-copy")}>
-            <strong>Images for text-only models</strong>
+            <strong>{t("imageUnderstanding")}</strong>
             <small>
-              When the model you chat with cannot see images, this model describes them first.
-              Images are sent to its provider.
+              {t("imageUnderstandingHint")}
             </small>
           </span>
           <Select
             name="imageUnderstandingEndpointId"
-            label="Images for text-only models"
+            label={t("imageUnderstanding")}
             value={chosen ?? OFF}
             disabled={busy}
             onValueChange={(value) => void choose(value)}
             options={[
-              { value: OFF, label: "Off" },
+              { value: OFF, label: t("off") },
               ...readers.map((endpoint) => ({ value: endpoint.id, label: endpoint.model.id })),
             ]}
           />
         </div>
       </div>
-      {error === undefined ? null : <p className={classes("settings-error")} role="alert">{error}</p>}
+      {error === undefined ? null : <p className={classes("settings-error")} role="alert">{renderSettingsMessage(t, error)}</p>}
     </section>
   );
 }

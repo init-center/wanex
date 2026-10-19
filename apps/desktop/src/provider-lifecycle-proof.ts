@@ -86,13 +86,10 @@ function createWanexDesktopProviderLifecycleProof(
         const credential = candidate instanceof HTMLFormElement
           ? candidate.elements.namedItem("credential")
           : undefined
-        const submit = candidate?.querySelector('button[type="submit"]')
-        return candidate instanceof HTMLFormElement &&
+        return editableProviderForm(candidate) &&
           credential instanceof HTMLInputElement &&
           !credential.required &&
-          credential.value === "" &&
-          submit instanceof HTMLButtonElement &&
-          !submit.disabled
+          credential.value === ""
           ? candidate
           : undefined
       })
@@ -100,8 +97,8 @@ function createWanexDesktopProviderLifecycleProof(
       if (!(credential instanceof HTMLInputElement)) {
         throw new Error("Provider edit did not make credential optional")
       }
-      setProviderField(form, "conversationModelId", expected.selectedModelId)
-      submitProviderFormElement(form)
+      await enterConversationModelId(form, expected.selectedModelId)
+      await submitProviderFormElement(form)
       await waitFor(() =>
         document.querySelector(
           `[data-ui-provider][data-ui-conversation-model-id="${expected.selectedModelId}"]`
@@ -280,16 +277,11 @@ function createWanexDesktopProviderLifecycleProof(
     readonly active: boolean
     readonly credential: string
   }): Promise<void> {
-    const form = await waitFor(() => {
+    const initialForm = await waitFor(() => {
       const candidate = document.querySelector("[data-ui-provider-form]")
-      const submit = candidate?.querySelector('button[type="submit"]')
-      return candidate instanceof HTMLFormElement &&
-        submit instanceof HTMLButtonElement &&
-        !submit.disabled
-        ? candidate
-        : undefined
+      return editableProviderForm(candidate) ? candidate : undefined
     })
-    const preset = form.querySelector('[data-ui-select="presetId"]')
+    const preset = initialForm.querySelector('[data-ui-select="presetId"]')
     if (!(preset instanceof HTMLButtonElement)) throw new Error("Provider preset control is missing")
     preset.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }))
     const option = await waitFor(() => {
@@ -297,20 +289,21 @@ function createWanexDesktopProviderLifecycleProof(
       return candidate instanceof HTMLElement ? candidate : undefined
     })
     option.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }))
-    await waitFor(() => preset.getAttribute("aria-expanded") === "false" ? true : undefined)
-    setProviderField(form, "baseUrl", request.baseUrl)
-    setProviderField(form, "conversationModelId", request.modelId)
-    setProviderField(form, "credential", request.credential)
+    const form = await waitFor(() => {
+      const current = document.querySelector("[data-ui-provider-form]")
+      const currentPreset = current?.querySelector('[data-ui-select="presetId"]')
+      return editableProviderForm(current) && current !== initialForm &&
+        currentPreset instanceof HTMLButtonElement && !currentPreset.disabled &&
+        currentPreset.getAttribute("aria-expanded") === "false" ? current : undefined
+    })
+    await setProviderField(form, "baseUrl", request.baseUrl)
+    await enterConversationModelId(form, request.modelId)
+    await setProviderField(form, "credential", request.credential)
     const active = form.elements.namedItem("makeConversationActive")
     if (active instanceof HTMLInputElement) active.checked = request.active
-    submitProviderFormElement(form)
+    await submitProviderFormElement(form)
     await waitFor(() => {
-      const candidate = document.querySelector(
-        '[data-ui-provider-form] button[type="submit"]'
-      )
-      return candidate instanceof HTMLButtonElement && !candidate.disabled
-        ? true
-        : undefined
+      return editableProviderForm(document.querySelector("[data-ui-provider-form]"))
     })
   }
 
@@ -327,16 +320,49 @@ function createWanexDesktopProviderLifecycleProof(
     )
   }
 
-  function setProviderField(
+  async function enterConversationModelId(form: HTMLFormElement, value: string): Promise<void> {
+    const manual = form.querySelector(
+      '[data-ui-model-picker="conversationModelId"] [data-ui-action="enter-model-id"]'
+    )
+    if (!(manual instanceof HTMLButtonElement) || manual.disabled) {
+      throw new Error("Provider proof manual model action is unavailable")
+    }
+    manual.click()
+    await waitFor(() => {
+      const input = form.querySelector('input[name="conversationModelId"]')
+      return input instanceof HTMLInputElement && !input.disabled ? input : undefined
+    })
+    await setProviderField(form, "conversationModelId", value)
+  }
+
+  function editableProviderForm(candidate: Element | null): candidate is HTMLFormElement {
+    if (!(candidate instanceof HTMLFormElement) || !candidate.isConnected ||
+        candidate.getAttribute("data-ui-provider-saving") !== "false") return false
+    const credential = candidate.querySelector('input[name="credential"]')
+    const controls = candidate.querySelectorAll(
+      '[data-ui-select="conversationModelId"], [data-ui-model-picker="conversationModelId"] [data-ui-action="enter-model-id"], input[name="conversationModelId"]'
+    )
+    return credential instanceof HTMLInputElement && !credential.disabled &&
+      [...controls].some(control => control instanceof HTMLElement && !control.matches(':disabled, input[type="hidden"]'))
+  }
+
+  async function setProviderField(
     form: HTMLFormElement,
     name: string,
     value: string
-  ): void {
+  ): Promise<void> {
     const field = form.elements.namedItem(name)
     if (!(field instanceof HTMLInputElement) && !(field instanceof HTMLSelectElement)) {
       throw new Error(`Provider proof field is missing: ${name}`)
     }
     setControlValue(field, value)
+    // Yield to React's event commit before observing the field or submitting.
+    await new Promise(resolve => setTimeout(resolve, 0))
+    await waitFor(() => {
+      const current = form.elements.namedItem(name)
+      return (current instanceof HTMLInputElement || current instanceof HTMLSelectElement) &&
+        current.isConnected && current.value === value
+    })
   }
 
   function setControlValue(
@@ -354,7 +380,11 @@ function createWanexDesktopProviderLifecycleProof(
     control.dispatchEvent(new Event("change", { bubbles: true }))
   }
 
-  function submitProviderFormElement(form: HTMLFormElement): void {
+  async function submitProviderFormElement(form: HTMLFormElement): Promise<void> {
+    await waitFor(() => {
+      const button = form.querySelector('button[type="submit"]')
+      return editableProviderForm(form) && button instanceof HTMLButtonElement && !button.disabled
+    })
     const event = new Event("submit", { bubbles: true, cancelable: true })
     form.dispatchEvent(event)
     if (!event.defaultPrevented) {

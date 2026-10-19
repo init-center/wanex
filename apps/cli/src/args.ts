@@ -1,3 +1,4 @@
+import { CliPresentationError } from "./i18n.js"
 import {
   parseDiagnosticsCommand,
   parseSupportBundleCommand
@@ -55,10 +56,10 @@ export function parseCommand(
   }
   if (command === "run") {
     if (globals.positionals.length === 0) {
-      throw new Error("run requires text")
+      throw new CliPresentationError("error_runRequiresText")
     }
     if (globals.modelEndpointId === undefined) {
-      throw new Error("run requires --model-endpoint")
+      throw new CliPresentationError("error_runRequiresModelEndpoint")
     }
     return withOptionalRunOptions(
       {
@@ -75,10 +76,10 @@ export function parseCommand(
   }
   if (command === "side-query") {
     if (globals.positionals.length === 0) {
-      throw new Error("side-query requires text")
+      throw new CliPresentationError("error_sideQueryRequiresText")
     }
     if (globals.modelEndpointId === undefined) {
-      throw new Error("side-query requires --model-endpoint")
+      throw new CliPresentationError("error_sideQueryRequiresModelEndpoint")
     }
     return withOptionalSideQueryOptions(
       {
@@ -99,7 +100,7 @@ export function parseCommand(
     return parseMemoryCommand(globals)
   }
 
-  throw new Error(`unknown command: ${command}`)
+  throw new CliPresentationError("error_unknownCommand", { command: command })
 }
 
 function withOptionalRunOptions(

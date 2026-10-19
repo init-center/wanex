@@ -1,3 +1,4 @@
+import { createLineLocalization, type LineLocalization } from "../../i18n/line.js"
 import {
   parseOptionalPositiveInteger,
   parseSelectorJsonInput,
@@ -9,10 +10,17 @@ import type { TuiLineCommand } from "./model.js"
 export type { TuiLineCommand } from "./model.js"
 
 export function parseTuiLineCommand(
-  line: string
+  line: string,
+  localization: LineLocalization = createLineLocalization()
 ): TuiLineCommand {
   const [name, rest] = splitFirstToken(line)
   switch (name) {
+    case "language": {
+      const language = rest.trim()
+      return language === "system" || language === "en" || language === "zh-CN"
+        ? { kind: "command", name, language }
+        : { kind: "error", message: localization.t("languageUsage", { ns: "terminalLine" }) }
+    }
     case "help":
     case "commands":
     case "overview":
@@ -20,7 +28,7 @@ export function parseTuiLineCommand(
       if (rest.length > 0) {
         return {
           kind: "error",
-          message: `${name} does not accept arguments`
+          message: localization.t("index_doesNotAcceptArguments", { ns: "terminalLine", name: name })
         }
       }
       return { kind: "command", name }
@@ -29,38 +37,38 @@ export function parseTuiLineCommand(
       if (rest.length > 0) {
         return {
           kind: "error",
-          message: `${name} does not accept arguments`
+          message: localization.t("index_doesNotAcceptArguments", { ns: "terminalLine", name: name })
         }
       }
       return { kind: "command", name: "quit" }
     case "ask":
-      return parseTextCommand(rest)
+      return parseTextCommand(rest, localization)
     case "steer": {
       const text = rest.trim()
       return text.length === 0
-        ? { kind: "error", message: "steer requires guidance text" }
+        ? { kind: "error", message: localization.t("index_steerRequiresGuidanceText", { ns: "terminalLine" }) }
         : { kind: "command", name: "steer", text }
     }
     case "btw":
-      return parseSideQueryCommand(rest)
+      return parseSideQueryCommand(rest, localization)
     case "btw-cancel":
     case "btw-dismiss":
       if (rest.length > 0) {
         return {
           kind: "error",
-          message: `${name} does not accept arguments`
+          message: localization.t("index_doesNotAcceptArguments", { ns: "terminalLine", name: name })
         }
       }
       return { kind: "command", name }
     case "plan":
-      return parsePlanCommand(rest)
+      return parsePlanCommand(rest, localization)
     case "plan-show":
     case "plan-cancel":
     case "plan-dismiss":
     case "plan-approve":
     case "plan-execute":
       if (rest.length > 0) {
-        return { kind: "error", message: `${name} does not accept arguments` }
+        return { kind: "error", message: localization.t("index_doesNotAcceptArguments", { ns: "terminalLine", name: name }) }
       }
       return { kind: "command", name }
     case "plan-reject":
@@ -72,11 +80,11 @@ export function parseTuiLineCommand(
       }
     case "goal":
       if (rest.length > 0) {
-        return { kind: "error", message: "goal does not accept arguments" }
+        return { kind: "error", message: localization.t("index_goalDoesNotAcceptArguments", { ns: "terminalLine" }) }
       }
       return { kind: "command", name: "goal" }
     case "goal-start":
-      return parseGoalStartCommand(rest)
+      return parseGoalStartCommand(rest, localization)
     case "goal-pause":
     case "goal-resume":
       return {
@@ -86,19 +94,19 @@ export function parseTuiLineCommand(
       }
     case "goal-cancel":
       return rest.length === 0
-        ? { kind: "error", message: "goal-cancel requires a reason" }
+        ? { kind: "error", message: localization.t("index_goalCancelRequiresAReason", { ns: "terminalLine" }) }
         : { kind: "command", name: "goal-cancel", reason: rest }
     case "attach":
-      return parsePathCommand(rest)
+      return parsePathCommand(rest, localization)
     case "select":
-      return parseSelectCommand(rest)
+      return parseSelectCommand(rest, localization)
     case "model":
-      return parseModelCommand(rest)
+      return parseModelCommand(rest, localization)
     case "workbench":
-      return parseWorkbenchCommand(rest)
+      return parseWorkbenchCommand(rest, localization)
     case "operation":
     case "regenerate":
-      return parseOptionalSessionCommand(name, rest)
+      return parseOptionalSessionCommand(name, rest, localization)
     case "cancel":
       return {
         kind: "command",
@@ -107,78 +115,83 @@ export function parseTuiLineCommand(
       }
     case "approval-approve":
     case "approval-deny":
-      return parseApprovalDecisionCommand(name, rest)
+      return parseApprovalDecisionCommand(name, rest, localization)
     case "preview":
     case "execute":
-      return parseAssistantCommandInvocation(name, rest)
+      return parseAssistantCommandInvocation(name, rest, localization)
     case "execution":
-      return parseExecutionCommand(rest)
+      return parseExecutionCommand(rest, localization)
     case "events":
-      return parseEventsCommand(rest)
+      return parseEventsCommand(rest, localization)
     default:
       return {
         kind: "error",
-        message: `unknown command: ${name}`
+        message: localization.t("index_unknownCommand", { ns: "terminalLine", name: name })
       }
   }
 }
 
-function parseModelCommand(rest: string): TuiLineCommand {
+function parseModelCommand(rest: string,
+  localization: LineLocalization = createLineLocalization()): TuiLineCommand {
   const endpointId = rest.trim()
   if (endpointId.length === 0) {
-    return { kind: "error", message: "model requires an endpoint id" }
+    return { kind: "error", message: localization.t("index_modelRequiresAnEndpointId", { ns: "terminalLine" }) }
   }
   if (endpointId.length > 512) {
-    return { kind: "error", message: "model endpoint id is too long" }
+    return { kind: "error", message: localization.t("index_modelEndpointIdIsTooLong", { ns: "terminalLine" }) }
   }
   return { kind: "command", name: "model", endpointId }
 }
 
 function parseApprovalDecisionCommand(
   name: "approval-approve" | "approval-deny",
-  rest: string
+  rest: string,
+  localization: LineLocalization = createLineLocalization()
 ): TuiLineCommand {
   const [approvalId, reason] = splitFirstToken(rest)
   if (approvalId.length === 0) {
-    return { kind: "error", message: `${name} requires an approval id` }
+    return { kind: "error", message: localization.t("index_requiresAnApprovalId", { ns: "terminalLine", name: name }) }
   }
   if (approvalId.length > 512) {
-    return { kind: "error", message: `${name} approval id is too long` }
+    return { kind: "error", message: localization.t("index_approvalIdIsTooLong", { ns: "terminalLine", name: name }) }
   }
   if (reason.length === 0) {
-    return { kind: "error", message: `${name} requires a reason` }
+    return { kind: "error", message: localization.t("index_requiresAReason", { ns: "terminalLine", name: name }) }
   }
   if (reason.length > 1_024) {
-    return { kind: "error", message: `${name} reason is too long` }
+    return { kind: "error", message: localization.t("index_reasonIsTooLong", { ns: "terminalLine", name: name }) }
   }
   return { kind: "command", name, approvalId, reason }
 }
 
-function parsePathCommand(rest: string): TuiLineCommand {
+function parsePathCommand(rest: string,
+  localization: LineLocalization = createLineLocalization()): TuiLineCommand {
   const path = rest.trim()
   if (path.length === 0) {
-    return { kind: "error", message: "attach requires a local path" }
+    return { kind: "error", message: localization.t("index_attachRequiresALocalPath", { ns: "terminalLine" }) }
   }
   return { kind: "command", name: "attach", path }
 }
 
-function parseExecutionCommand(rest: string): TuiLineCommand {
+function parseExecutionCommand(rest: string,
+  localization: LineLocalization = createLineLocalization()): TuiLineCommand {
   const jobId = rest.trim()
   if (jobId.length === 0) {
-    return { kind: "error", message: "execution requires a job id" }
+    return { kind: "error", message: localization.t("index_executionRequiresAJobId", { ns: "terminalLine" }) }
   }
   if (jobId.includes(" ")) {
-    return { kind: "error", message: "execution accepts exactly one job id" }
+    return { kind: "error", message: localization.t("index_executionAcceptsExactlyOneJobId", { ns: "terminalLine" }) }
   }
   return { kind: "command", name: "execution", jobId }
 }
 
-function parseTextCommand(rest: string): TuiLineCommand {
+function parseTextCommand(rest: string,
+  localization: LineLocalization = createLineLocalization()): TuiLineCommand {
   const text = rest.trim()
   if (text.length === 0) {
     return {
       kind: "error",
-      message: "ask requires text"
+      message: localization.t("index_askRequiresText", { ns: "terminalLine" })
     }
   }
   return {
@@ -188,23 +201,26 @@ function parseTextCommand(rest: string): TuiLineCommand {
   }
 }
 
-function parseSideQueryCommand(rest: string): TuiLineCommand {
+function parseSideQueryCommand(rest: string,
+  localization: LineLocalization = createLineLocalization()): TuiLineCommand {
   const question = rest.trim()
   return question.length === 0
-    ? { kind: "error", message: "btw requires a question" }
+    ? { kind: "error", message: localization.t("index_btwRequiresAQuestion", { ns: "terminalLine" }) }
     : { kind: "command", name: "btw", question }
 }
 
-function parsePlanCommand(rest: string): TuiLineCommand {
+function parsePlanCommand(rest: string,
+  localization: LineLocalization = createLineLocalization()): TuiLineCommand {
   const text = rest.trim()
   return text.length === 0
-    ? { kind: "error", message: "plan requires a planning request" }
+    ? { kind: "error", message: localization.t("index_planRequiresAPlanningRequest", { ns: "terminalLine" }) }
     : { kind: "command", name: "plan", text }
 }
 
 function parseOptionalSessionCommand(
   name: "operation" | "regenerate",
-  rest: string
+  rest: string,
+  localization: LineLocalization = createLineLocalization()
 ): TuiLineCommand {
   const sessionId = rest.trim()
   if (sessionId.length === 0) {
@@ -213,24 +229,25 @@ function parseOptionalSessionCommand(
   if (sessionId.includes(" ")) {
     return {
       kind: "error",
-      message: `${name} accepts at most one session id`
+      message: localization.t("index_acceptsAtMostOneSessionId", { ns: "terminalLine", name: name })
     }
   }
   return { kind: "command", name, sessionId }
 }
 
-function parseSelectCommand(rest: string): TuiLineCommand {
+function parseSelectCommand(rest: string,
+  localization: LineLocalization = createLineLocalization()): TuiLineCommand {
   const sessionId = rest.trim()
   if (sessionId.length === 0) {
     return {
       kind: "error",
-      message: "select requires a session id"
+      message: localization.t("index_selectRequiresASessionId", { ns: "terminalLine" })
     }
   }
   if (sessionId.includes(" ")) {
     return {
       kind: "error",
-      message: "select accepts exactly one session id"
+      message: localization.t("index_selectAcceptsExactlyOneSessionId", { ns: "terminalLine" })
     }
   }
   return {
@@ -240,7 +257,8 @@ function parseSelectCommand(rest: string): TuiLineCommand {
   }
 }
 
-function parseWorkbenchCommand(rest: string): TuiLineCommand {
+function parseWorkbenchCommand(rest: string,
+  localization: LineLocalization = createLineLocalization()): TuiLineCommand {
   const sessionId = rest.trim()
   if (sessionId.length === 0) {
     return {
@@ -251,7 +269,7 @@ function parseWorkbenchCommand(rest: string): TuiLineCommand {
   if (sessionId.includes(" ")) {
     return {
       kind: "error",
-      message: "workbench accepts at most one session id"
+      message: localization.t("index_workbenchAcceptsAtMostOneSessionId", { ns: "terminalLine" })
     }
   }
   return {
@@ -263,13 +281,14 @@ function parseWorkbenchCommand(rest: string): TuiLineCommand {
 
 function parseAssistantCommandInvocation(
   name: "preview" | "execute",
-  rest: string
+  rest: string,
+  localization: LineLocalization = createLineLocalization()
 ): TuiLineCommand {
   const parsed = parseSelectorJsonInput({
     commandName: name,
     rest,
     selectorLabel: "a assistant command id"
-  })
+  }, localization)
   if (!parsed.ok) {
     return {
       kind: "error",
@@ -279,7 +298,7 @@ function parseAssistantCommandInvocation(
   if (parsed.selector === undefined) {
     return {
       kind: "error",
-      message: `${name} requires a assistant command id`
+      message: localization.t("index_requiresAAssistantCommandId", { ns: "terminalLine", name: name })
     }
   }
   return {
@@ -290,9 +309,10 @@ function parseAssistantCommandInvocation(
   }
 }
 
-function parseEventsCommand(rest: string): TuiLineCommand {
+function parseEventsCommand(rest: string,
+  localization: LineLocalization = createLineLocalization()): TuiLineCommand {
   try {
-    const limit = parseOptionalPositiveInteger(rest, "events limit")
+    const limit = parseOptionalPositiveInteger(rest, "events limit", localization)
     return {
       kind: "command",
       name: "events",

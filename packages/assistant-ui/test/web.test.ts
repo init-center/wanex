@@ -50,6 +50,20 @@ afterEach(async () => {
 });
 
 describe("@wanex/assistant-ui", () => {
+  it("carries operation evidence through the read-only typed Surface command without replay", async () => {
+    let reads = 0
+    const detail = { kind: "assistant.operation-detail" as const, detailRef: "exact-call", revision: "1", blocks: [{ type: "text" as const, title: "Returned text", text: "captured", truncated: false }] }
+    await withWebSurface(async ({ surface, observed, assistantSurface }) => {
+      const result = await surface.dispatchAction({ type: "read-operation-detail", input: { sessionId: "session", detailRef: "exact-call" } })
+      expect(result).toMatchObject({ ok: true, output: { kind: "web.operation-detail", result: detail } })
+      expect(reads).toBe(1)
+      expect(observed.filter(request => request.operation === "dispatchSurfaceCommand" && request.command.command === "readOperationDetail")).toHaveLength(1)
+      expect(assistantSurface.descriptor().commands.find(command => command.command === "readOperationDetail")).toMatchObject({ mutatesState: false, input: "operation-detail-reference" })
+      const invalid = await surface.dispatchAction({ type: "read-operation-detail", input: { sessionId: "session\n", detailRef: "exact-call" } })
+      expect(invalid.ok).toBe(false)
+      expect(reads).toBe(1)
+    }, { operationDetails: { readDetail: async request => { expect(request).toEqual({ sessionId: "session", detailRef: "exact-call" }); reads++; return detail } } })
+  })
   it("rereads the canonical command catalog only after invalidation", async () => {
     const catalog = createWebCatalog("web-catalog-zero");
     await withWebSurface(
@@ -290,6 +304,7 @@ describe("@wanex/assistant-ui", () => {
       historyRows: [
         row("old-message", "message", "completed", 1),
         row("failed-input", "input", "failed", 2),
+        row("materializing-input", "input", "failed", 3),
         row("live-input", "input", "admitted", 3),
       ],
       historyPage: {
@@ -308,6 +323,7 @@ describe("@wanex/assistant-ui", () => {
       ...current,
       historyRows: [
         row("old-message", "message", "completed", 1),
+        row("materializing-input", "message", "completed", 3),
         row("new-message", "message", "completed", 4),
       ],
       historyPage: {
@@ -324,8 +340,10 @@ describe("@wanex/assistant-ui", () => {
     expect(preserved.historyRows.map((item) => item.id)).toEqual([
       "old-message",
       "failed-input",
+      "materializing-input",
       "new-message",
     ]);
+    expect(preserved.historyRows.find(item => item.id === "materializing-input")?.kind).toBe("message");
     expect(preserved.historyPage).toEqual({
       limit: 100,
       hasMore: false,
@@ -452,7 +470,7 @@ describe("@wanex/assistant-ui", () => {
         descriptor: {
           ok: true,
           value: {
-            commandCount: 83,
+            commandCount: 86,
           },
         },
         view: {
@@ -510,7 +528,7 @@ describe("@wanex/assistant-ui", () => {
               rendererMayReceiveServiceBinaryPath: false,
             },
           },
-          commandCount: 83,
+          commandCount: 86,
           commandPaletteCount: 1,
           commandPalette: {
             kind: "web.command-palette",
@@ -2108,7 +2126,7 @@ async function withWebSurface(
     readonly surface: Awaited<ReturnType<typeof createSurface>>;
     readonly observed: SurfaceTransportRequest[];
   }) => Promise<void>,
-  shellOptions: Pick<ShellOptions, "extensions" | "assistantCommands" | "schedules"> = {},
+  shellOptions: Pick<ShellOptions, "extensions" | "assistantCommands" | "schedules" | "operationDetails"> = {},
 ): Promise<void> {
   const storeDir = await createStoreDir();
   const app = await createShell({

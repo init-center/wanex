@@ -110,6 +110,13 @@ export function operationStatusAfterAction(request: {
     })
   }
   if (isSuccessfulConversationEnvelope(request.actionResult)) {
+    const value = request.actionResult.value
+    if (value.kind === "assistant.conversation-queue.mutated" && value.status !== "applied") {
+      return blockedOperationStatus({action:request.action.type,updatedAt,message:`Queued message could not be changed: ${value.status.replaceAll("_"," ")}`})
+    }
+    if (value.kind === "assistant.conversation-operation.cancel" && value.status === "target_changed") {
+      return blockedOperationStatus({action:request.action.type,updatedAt,message:"The response has changed; stop was not applied to the next response"})
+    }
     const result = conversationResult(request.actionResult.value)
     if (result.kind === "assistant.conversation-operation.rejected") {
       return blockedOperationStatus({

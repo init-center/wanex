@@ -20,6 +20,7 @@ export interface ExecutionActivityViewModel {
   readonly kind: "web.execution-activity"
   readonly state: ExecutionActivityState
   readonly message: string
+  readonly messageCode?: Exclude<ExecutionActivityState, "unavailable">
   readonly reference?: ReadExecutionReferenceRequest
   readonly jobKind?: string
   readonly schedulerState?: string

@@ -16,11 +16,14 @@ import type {
   LocalProviderCommands
 } from "../model.js"
 import { normalizeLocalModelEndpoint } from "./endpoints.js"
+import { createProviderModelDiscovery } from "./model-discovery.js"
+import type { ProviderModelDiscoveryIdentityOwner } from "./model-discovery-connection.js"
 
 export function createLocalProviderCommands(options: {
   readonly shell: Shell
   readonly modelResolver: ConversationModelResolver
   readonly mutationCoordinator: WanexAppProviderMutationCoordinator
+  readonly discovery?: Pick<ProviderModelDiscoveryIdentityOwner, "storage" | "secretResolver">
 }): LocalProviderCommands {
   const listProviders = async () => {
     const configured = await readConfiguredProviders(options.shell)
@@ -30,6 +33,12 @@ export function createLocalProviderCommands(options: {
     }
   }
   return {
+    ...(options.discovery === undefined ? {} : {
+      discoverModels: createProviderModelDiscovery({
+        ...options.discovery,
+        modelEndpoints: options.shell.modelEndpoints
+      })
+    }),
     listProviders,
     async saveProvider(request) {
       const resolved = resolveCredentialEndpoints(

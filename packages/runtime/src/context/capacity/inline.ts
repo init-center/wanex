@@ -17,6 +17,7 @@ import type {
 } from "./types.js"
 
 export function createInlineContextCapacityCompactor(options: {
+  readonly onCompacted?: () => void
   readonly storage: CoreStore
   readonly job: SchedulerJobRecord
   readonly modelEndpoint: ModelEndpointExecutionBinding
@@ -71,6 +72,7 @@ export function createInlineContextCapacityCompactor(options: {
       signal,
       heartbeat
     })
+    try { options.onCompacted?.() } catch { /* Advisory projection must not affect execution. */ }
     return { status: "compacted" }
   }
 }

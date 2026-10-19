@@ -116,6 +116,7 @@ export function createWanexAppSystemCommands(
                   sessionId: request.sessionId,
                   status,
                   limit: MAX_TRANSCRIPT_INPUTS_PER_STATE + 1,
+                  transcriptInputsOnly: true,
                 }),
               ),
             )
@@ -166,12 +167,26 @@ export function createWanexAppSystemCommands(
         rows.slice(-MAX_TRANSCRIPT_INPUTS_PER_STATE),
       );
       const nextBeforeSequence = messages[0]?.sequence;
+      const contextEvents = [];
+      // Filter before the native limit so unrelated events cannot crowd out a
+      // visible compaction. Paging uses durable cursors, not polling.
+      for (const ids of chunk(messages.map(message => message.id), 200)) {
+        let after: import("@wanex/protocol").EventCursor | undefined;
+        for (;;) {
+          const eventPage = await context.runtime.storage.queryEvents({ scope: {sessionId: request.sessionId}, type: "context.compaction.applied", sourceMessageIds: ids, limit: 200, ...(after === undefined ? {} : {after}) });
+          contextEvents.push(...eventPage);
+          if (eventPage.length < 200) break;
+          const last = eventPage.at(-1)!;
+          after = { occurredAt: last.occurredAt, eventId: last.id };
+        }
+      }
       const hasMore = nextBeforeSequence !== undefined && nextBeforeSequence > 1;
       return projectWanexAppSessionTranscriptReadModel(request.sessionId, {
         inputs,
         messages,
         turns,
         toolActivities: toolActivityWindows.flat(),
+        contextEvents,
       }, {
         limit,
         hasMore,

@@ -30,6 +30,7 @@ export interface TuiCliResult {
 }
 
 export interface TuiCliIo {
+  readonly language?: import("@wanex/assistant").LanguagePreference
   readonly input?: AsyncIterable<string>
   readonly write?: TuiLineSessionOptions["write"]
   readonly signal?: AbortSignal
@@ -38,6 +39,7 @@ export interface TuiCliIo {
 }
 
 export type TuiCliCommand =
+  | { readonly name: "help" }
   | {
       readonly name: "overview"
       readonly output: "text" | "json"

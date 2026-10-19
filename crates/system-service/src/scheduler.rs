@@ -50,7 +50,7 @@ impl SystemService {
         let lease_expires_at = now + request.lease_ms;
         let lease_token = format!("joblease_{}", Uuid::now_v7());
         let mut conn = self.connect()?;
-        let tx = crate::db::begin_write_transaction(&mut conn)?;
+        let tx = crate::db::begin_immediate_write_transaction(&mut conn)?;
         reset_expired_leases_tx(&tx, now)?;
 
         let candidates = ready_candidates_tx(
@@ -801,6 +801,12 @@ fn ready_candidates_tx(
     let mut clauses = vec![
         "candidate.state IN ('pending', 'ready', 'retry_scheduled')".to_string(),
         "COALESCE(candidate.not_before, candidate.scheduled_at) <= ?".to_string(),
+        "(candidate.kind != 'session.turn' OR NOT EXISTS (
+             SELECT 1 FROM session_turn blocked
+             JOIN session_turn selected ON selected.job_id=candidate.id
+             WHERE blocked.session_id=selected.session_id AND blocked.state='recovery_required'
+         ))"
+        .to_string(),
         "(candidate.concurrency_key IS NULL OR NOT EXISTS (
              SELECT 1 FROM scheduler_job active
              WHERE active.concurrency_key = candidate.concurrency_key

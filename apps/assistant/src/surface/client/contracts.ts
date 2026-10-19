@@ -1,4 +1,5 @@
 import type { BackendCommandPortRequest } from "@wanex/assistant/backend";
+import type { OperationDetailRequest, OperationDetailReadModel } from "../../operation-details.js";
 import type {
   ArchiveSessionRequest,
   AttachmentDraft,
@@ -9,7 +10,7 @@ import type {
   CommandInvocationPreview,
   CommandPortEnvelope,
   CommandPortJsonResult,
-  ConversationAssistantTextDeltaEvent,
+  ConversationAssistantPartDeltaEvent,
   ConversationAttachmentsReadModel,
   ConversationOperationReadModel,
   DismissSideQueryRequest,
@@ -23,12 +24,14 @@ import type {
   ModelEndpointReadModel,
   OpenWorkbenchRequest,
   OpenWorkbenchResult,
-  PendingGuidedFollowUpReadModel,
+  QueuedMessageReadModel,
   PrepareConversationAttachmentRequest,
   PrepareConversationAttachmentResult,
   PreviewCommandInvocationRequest,
   QueueGuidedFollowUpRequest,
   QueueGuidedFollowUpResult,
+  MutateQueuedMessageRequest,
+  MutateQueuedMessageResult,
   ReadConversationAttachmentsRequest,
   ReadExecutionReferenceRequest,
   ReadSessionTranscriptRequest,
@@ -75,6 +78,7 @@ import type {
   RevokeWorkspaceFolderRequest,
   WorkspaceFoldersReadModel,
 } from "../../workspace-folders.js";
+import type { ConfigureWorkspacePermissionsRequest } from "../../workspace-permissions.js";
 import type {
   DecidePlanProposalRequest,
   DismissPlanGenerationResult,
@@ -180,7 +184,8 @@ export interface SurfaceClient {
   readConversationAttachments(input?: ReadConversationAttachmentsRequest, options?: SurfaceClientRequestOptions): Promise<SurfaceClientCommandEnvelope<ConversationAttachmentsReadModel>>;
   removeConversationAttachment(input: RemoveConversationAttachmentRequest, options?: SurfaceClientRequestOptions): Promise<SurfaceClientCommandEnvelope<RemoveConversationAttachmentResult>>;
   submitConversationOperation(input: SubmitConversationOperationRequest, options?: SurfaceClientRequestOptions): Promise<SurfaceClientCommandEnvelope<SubmitConversationOperationResult>>;
-  queueGuidedFollowUp(input: QueueGuidedFollowUpRequest, options?: SurfaceClientRequestOptions): Promise<SurfaceClientCommandEnvelope<QueueGuidedFollowUpResult>>;
+  queueGuidedFollowUp(input: Omit<QueueGuidedFollowUpRequest,"requestId">, options: SurfaceClientRequiredRequestOptions): Promise<SurfaceClientCommandEnvelope<QueueGuidedFollowUpResult>>;
+  mutateQueuedMessage(input: Omit<MutateQueuedMessageRequest,"requestId">, options: SurfaceClientRequiredRequestOptions): Promise<SurfaceClientCommandEnvelope<MutateQueuedMessageResult>>;
   steerTrackedConversationOperation(input: Omit<SteerTrackedConversationOperationRequest, "requestId">, options: SurfaceClientRequiredRequestOptions): Promise<SurfaceClientCommandEnvelope<SteerTrackedConversationOperationResult>>;
   startSideQuery(input: StartSideQueryRequest, options?: SurfaceClientRequestOptions): Promise<SurfaceClientCommandEnvelope<SideQueryReadModel>>;
   readSideQuery(input: ReadSideQueryRequest, options?: SurfaceClientRequestOptions): Promise<SurfaceClientCommandEnvelope<ReadSideQueryResult>>;
@@ -204,7 +209,7 @@ export interface SurfaceClient {
   cancelGoal(input: CancelGoalRequest, options?: SurfaceClientRequestOptions): Promise<SurfaceClientCommandEnvelope<GoalReadModel>>;
   readTrackedConversationOperation(input?: ReadTrackedConversationOperationRequest, options?: SurfaceClientRequestOptions): Promise<SurfaceClientCommandEnvelope<ReadTrackedConversationOperationResult>>;
   cancelTrackedConversationOperation(input: CancelTrackedConversationOperationRequest, options?: SurfaceClientRequestOptions): Promise<SurfaceClientCommandEnvelope<CancelTrackedConversationOperationResult>>;
-  regenerateTrackedConversationOperation(input?: RegenerateTrackedConversationOperationRequest, options?: SurfaceClientRequestOptions): Promise<SurfaceClientCommandEnvelope<RegenerateTrackedConversationOperationResult>>;
+  regenerateTrackedConversationOperation(input: Omit<RegenerateTrackedConversationOperationRequest, "requestId">, options: SurfaceClientRequestOptions & { readonly requestId: string }): Promise<SurfaceClientCommandEnvelope<RegenerateTrackedConversationOperationResult>>;
   resolveTrackedConversationRecovery(input: ResolveTrackedConversationRecoveryRequest, options?: SurfaceClientRequestOptions): Promise<SurfaceClientCommandEnvelope<ResolveTrackedConversationRecoveryResult>>;
   resolveTrackedConversationApproval(input: ResolveTrackedConversationApprovalRequest, options?: SurfaceClientRequestOptions): Promise<SurfaceClientCommandEnvelope<ResolveTrackedConversationApprovalResult>>;
   listTeamConversations(input?: ListTeamConversationsRequest, options?: SurfaceClientRequestOptions): Promise<SurfaceClientCommandEnvelope<TeamConversationListReadModel>>;
@@ -222,12 +227,14 @@ export interface SurfaceClient {
   cancelLocalPluginReview(input: CancelLocalPluginReviewRequest, options?: SurfaceClientRequestOptions): Promise<SurfaceClientCommandEnvelope<CancelLocalPluginReviewResult>>;
   setPluginInstallState(input: SetPluginInstallStateRequest, options?: SurfaceClientRequestOptions): Promise<SurfaceClientCommandEnvelope<PluginManagementMutationResult>>;
   retryPluginRefresh(options?: SurfaceClientRequestOptions): Promise<SurfaceClientCommandEnvelope<PluginManagementMutationResult>>;
+  readOperationDetail(input: OperationDetailRequest, options?: SurfaceClientRequestOptions): Promise<SurfaceClientCommandEnvelope<OperationDetailReadModel>>;
   readWorkspaceChange(input: WorkspaceChangeReference, options?: SurfaceClientRequestOptions): Promise<SurfaceClientCommandEnvelope<WorkspaceChangeReadModel>>;
   decideWorkspaceChange(input: WorkspaceChangeDecisionRequest, options?: SurfaceClientRequestOptions): Promise<SurfaceClientCommandEnvelope<WorkspaceChangeSummary>>;
   applyWorkspaceChange(input: WorkspaceChangeMutationRequest, options?: SurfaceClientRequestOptions): Promise<SurfaceClientCommandEnvelope<WorkspaceChangeMutationResult>>;
   undoWorkspaceChange(input: WorkspaceChangeMutationRequest, options?: SurfaceClientRequestOptions): Promise<SurfaceClientCommandEnvelope<WorkspaceChangeMutationResult>>;
   reapplyWorkspaceChange(input: WorkspaceChangeMutationRequest, options?: SurfaceClientRequestOptions): Promise<SurfaceClientCommandEnvelope<WorkspaceChangeMutationResult>>;
   listWorkspaceFolders(input?: ListWorkspaceFoldersRequest, options?: SurfaceClientRequestOptions): Promise<SurfaceClientCommandEnvelope<WorkspaceFoldersReadModel>>;
+  configureWorkspacePermissions(input: ConfigureWorkspacePermissionsRequest, options?: SurfaceClientRequestOptions): Promise<SurfaceClientCommandEnvelope<WorkspaceFoldersReadModel>>;
   grantWorkspaceFolder(input: GrantWorkspaceFolderRequest, options?: SurfaceClientRequestOptions): Promise<SurfaceClientCommandEnvelope<WorkspaceFoldersReadModel>>;
   regrantWorkspaceFolder(input: RegrantWorkspaceFolderRequest, options?: SurfaceClientRequestOptions): Promise<SurfaceClientCommandEnvelope<WorkspaceFoldersReadModel>>;
   revokeWorkspaceFolder(input: RevokeWorkspaceFolderRequest, options?: SurfaceClientRequestOptions): Promise<SurfaceClientCommandEnvelope<WorkspaceFoldersReadModel>>;
@@ -275,7 +282,7 @@ export type SurfaceClientEventsResult =
 
 export type {
   AttachmentDraft,
-  ConversationAssistantTextDeltaEvent,
+  ConversationAssistantPartDeltaEvent,
   ConversationOperationReadModel,
-  PendingGuidedFollowUpReadModel,
+  QueuedMessageReadModel,
 };

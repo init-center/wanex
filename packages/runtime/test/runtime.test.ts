@@ -116,7 +116,7 @@ describe("@wanex/runtime", () => {
     try {
       await runtime.dispose()
       await expect(storage.core.doctor()).resolves.toMatchObject({
-        schemaVersion: 26
+        schemaVersion: 28
       })
     } finally {
       await runtime.dispose()

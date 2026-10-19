@@ -7,6 +7,7 @@ import type {
 } from "@wanex/assistant"
 import type { TuiComposerMode } from "../application/conversation-actions.js"
 import type { TuiFullScreenState } from "./types.js"
+import type { ScreenLocalization, ScreenNotice } from "../i18n/screen.js"
 
 export interface TuiFullScreenMutableState {
   started: boolean
@@ -20,8 +21,8 @@ export interface TuiFullScreenMutableState {
   operation: ConversationOperationReadModel | undefined
   team: TeamConversationPageReadModel | undefined
   transientAssistantText: string | undefined
-  statusMessage: string | undefined
-  errorMessage: string | undefined
+  statusMessage: ScreenNotice | undefined
+  errorMessage: ScreenNotice | undefined
   lastEventSequence: number | undefined
 }
 
@@ -45,7 +46,8 @@ export function createTuiFullScreenState(): TuiFullScreenMutableState {
 }
 
 export function snapshotTuiFullScreenState(
-  state: TuiFullScreenMutableState
+  state: TuiFullScreenMutableState,
+  screen: ScreenLocalization
 ): TuiFullScreenState {
   return {
     started: state.started,
@@ -67,10 +69,10 @@ export function snapshotTuiFullScreenState(
       : { transientAssistantText: state.transientAssistantText }),
     ...(state.statusMessage === undefined
       ? {}
-      : { statusMessage: state.statusMessage }),
+      : { statusMessage: screen.text(state.statusMessage)! }),
     ...(state.errorMessage === undefined
       ? {}
-      : { errorMessage: state.errorMessage }),
+      : { errorMessage: screen.text(state.errorMessage)! }),
     ...(state.lastEventSequence === undefined
       ? {}
       : { lastEventSequence: state.lastEventSequence })

@@ -51,7 +51,7 @@ export function createWanexDesktopProviderRelaunchProofResult(
     regenerationResponseVisible: value.regenerationResponseVisible ?? false,
     guidedParentSubmitted: value.guidedParentSubmitted ?? false,
     guidedParentPartialVisible: value.guidedParentPartialVisible ?? false,
-    guidedComposerModeVisible: value.guidedComposerModeVisible ?? false,
+    guidedDefaultQueueVisible: value.guidedDefaultQueueVisible ?? false,
     guidedFollowUpSubmitted: value.guidedFollowUpSubmitted ?? false,
     guidedDraftClearedAfterAcceptance:
       value.guidedDraftClearedAfterAcceptance ?? false,

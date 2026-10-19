@@ -36,7 +36,7 @@ const client = createHttpClient({
   ...(capabilitySetupPath === undefined ? {} : { capabilitySetupPath }),
   ...(mcpSettingsPath === undefined ? {} : { mcpSettingsPath }),
 });
-mountClient({ root, client });
+mountClient({ root, client, onLanguageChange: locale => { document.documentElement.lang = locale; } });
 
 function requiredDataset(element: HTMLScriptElement, key: string): string {
   const value = element.dataset[key];

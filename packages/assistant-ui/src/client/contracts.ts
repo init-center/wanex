@@ -85,6 +85,24 @@ export interface ModelCatalogRefreshResult {
   readonly suggestions: Readonly<Record<string, readonly string[]>>;
 }
 
+export interface ModelCatalogReadResult {
+  readonly kind: "web.model-catalog";
+  readonly suggestions: Readonly<Record<string, readonly string[]>>;
+}
+
+export interface DiscoverProviderModelsRequest {
+  readonly presetId: ProviderPresetId;
+  readonly connectionId?: string;
+  readonly baseUrl?: string;
+  readonly credential?: string;
+}
+
+export interface ProviderModelList {
+  readonly kind: "assistant-host.provider-model-list";
+  readonly source: "provider";
+  readonly models: readonly { readonly id: string; readonly name?: string }[];
+}
+
 export interface CapabilitySetupResult {
   readonly kind: "web.capability-setup";
   readonly snapshot: Snapshot;
@@ -223,13 +241,20 @@ export type ClientEvent =
       readonly kind: "snapshot-invalidated";
       readonly operationId?: string;
       readonly sessionId?: string;
+      readonly completedInvocationId?: string;
     }
   | {
-      readonly kind: "assistant-text-delta";
+      readonly kind: "assistant-part-delta";
       readonly operationId: string;
       readonly sessionId: string;
+      readonly attemptId: string;
+      readonly invocationId: string;
+      readonly partId: string;
+      readonly partType: "text" | "reasoning";
+      readonly outputPhase?: "commentary" | "partial_answer" | "final_answer";
       readonly text: string;
-      readonly sequence?: number;
+      readonly at: number;
+      readonly sequence: number;
     }
   | { readonly kind: "stream-unavailable" };
 
@@ -260,6 +285,8 @@ export interface Client {
     readonly connectionId: string;
   }): Promise<ProviderMutationResult>;
   refreshModelCatalog?(): Promise<ModelCatalogRefreshResult>;
+  readModelCatalog?(): Promise<ModelCatalogReadResult>;
+  discoverProviderModels?(request: DiscoverProviderModelsRequest): Promise<ProviderModelList>;
   setupImageGenerationAndContinue?(request: {
     readonly operationId: string;
     readonly sessionId: string;
@@ -280,4 +307,8 @@ export interface AppProps {
   readonly openSettingsRequest?: number;
   /** Reports canonical appearance to an enclosing product shell; does not persist preferences. */
   readonly onThemeChange?: (theme: Snapshot["view"]["theme"]) => void;
+  /** Device language candidates, independent of the connected Host's locale. */
+  readonly clientLanguages?: readonly string[];
+  /** Reports display language without persisting preferences or changing connections. */
+  readonly onLanguageChange?: (locale: import("../i18n/locale.js").AppLocale) => void;
 }

@@ -1,3 +1,9 @@
+import {
+  createScreenLocalization,
+  type ScreenLocalization,
+  type ScreenNotice,
+  ScreenMessageError
+} from "../i18n/screen.js"
 import type {
   EditorTheme,
   OverlayHandle,
@@ -59,9 +65,11 @@ export function createTuiPlan(options: {
   readonly adoptOperation: (
     operation: ExecutePlanProposalResult["operation"] | undefined
   ) => void
-  readonly accepted: (message: string) => void
-  readonly rejected: (message: string) => void
-}): TuiPlan {
+  readonly accepted: (message: ScreenNotice) => void
+  readonly rejected: (message: ScreenNotice) => void
+},
+  screen: ScreenLocalization = createScreenLocalization()
+): TuiPlan {
   let overlay: OverlayHandle | undefined
   let active = false
   let workflow = 0
@@ -71,8 +79,7 @@ export function createTuiPlan(options: {
   let proposalId: string | undefined
   let currentSession = options.sessionId()
   let sessionAtOpen: string | undefined
-  let revisionForm:
-    | TuiStructuredFormOverlay<PlanRevisionFieldName>
+  let revisionForm: TuiStructuredFormOverlay<PlanRevisionFieldName>
     | undefined
   let revisionBaseProposal: PlanProposalReadModel | undefined
   let revisionDraft: RevisePlanProposalRequest | undefined
@@ -88,7 +95,15 @@ export function createTuiPlan(options: {
         loading: true,
         generation: undefined,
         proposal: undefined,
-        actions: [{ value: "close", label: "Close" }]
+        get actions() {
+          return [{
+            value: "close" as const,
+            get label() {
+              return screen.t("close")
+            }
+          }
+          ]
+        }
       })
       void reconcile(token).catch((error) => rejectAndClose(token, safeErrorMessage(error)))
     },
@@ -143,8 +158,8 @@ export function createTuiPlan(options: {
       generationOperationId === undefined
         ? Promise.resolve(undefined)
         : options.client.readPlanGeneration({
-            operationId: generationOperationId
-          })
+          operationId: generationOperationId
+        })
     ])
     if (!isCurrent(token)) return
     if (!proposalEnvelope.ok) throw new Error(proposalEnvelope.error.message)
@@ -170,23 +185,32 @@ export function createTuiPlan(options: {
       showInput(token)
       return
     }
-    showReview(token, { generation, proposal, actions: planActions(generation, proposal) })
+    showReview(token, {
+      generation, proposal,
+      get actions() {
+        return planActions(generation, proposal, screen)
+      }
+    })
   }
 
   function showInput(token: number): void {
     showOverlay(
       new TuiInputOverlay({
-        title: "Create Plan",
-        description: "Describe the outcome you want to review before execution.",
+        get title() {
+          return screen.t("createPlan")
+        },
+        get description() {
+          return screen.t("describeTheOutcomeYouWantToReviewBeforeExecution")
+        },
         onCancel: close,
         onSubmit(value) {
           const text = value.trim()
-          if (text.length === 0) return "planning request must not be empty"
-          if (text.length > 32_768) return "planning request is too long"
+          if (text.length === 0) return screen.message("planningRequestMustNotBeEmpty")
+          if (text.length > 32768) return screen.message("planningRequestIsTooLong")
           void startGeneration(text, token)
           return undefined
         }
-      }),
+      }, screen),
       token
     )
   }
@@ -208,11 +232,13 @@ export function createTuiPlan(options: {
         generationOperationId = result.value.operationId
         proposal = undefined
         proposalId = undefined
-        options.accepted("Plan generation started")
+        options.accepted(screen.message("planGenerationStarted"))
         showReview(token, {
           generation,
           proposal,
-          actions: planActions(generation, proposal)
+          get actions() {
+            return planActions(generation, proposal, screen)
+          }
         })
         await options.refreshCanonical()
       } catch (error) {
@@ -267,7 +293,7 @@ export function createTuiPlan(options: {
       terminalRows: options.terminalRows,
       onCancel: () => cancelRevision(token),
       onComplete: (values) => showRevisionConfirmation(values, token)
-    })
+    }, screen)
     showOverlay(revisionForm, token)
   }
 
@@ -278,7 +304,7 @@ export function createTuiPlan(options: {
     const base = revisionBaseProposal
     if (base === undefined) return
     try {
-      revisionDraft = buildPlanRevisionRequest(base, values)
+      revisionDraft = buildPlanRevisionRequest(base, values, screen)
     } catch (error) {
       options.rejected(safeErrorMessage(error))
       showRevisionEditorOverlay(token)
@@ -287,17 +313,26 @@ export function createTuiPlan(options: {
     const draft = revisionDraft
     showOverlay(
       new TuiConfirmationOverlay({
-        title: "Revise Plan?",
-        details: [
-          draft.title,
-          `${draft.steps.length} steps | Revision ${draft.expectedRevision}`,
-          "The revised Plan remains open for approval."
-        ],
+        get title() {
+          return screen.t("revisePlan")
+        },
+        get details() {
+          return [
+            draft.title,
+            screen.t("stepsRevision", {
+              p0: draft.steps.length,
+              p1: draft.expectedRevision
+            }),
+            screen.t("theRevisedPlanRemainsOpenForApproval")
+          ]
+        },
         theme: options.theme,
-        confirmLabel: "Revise Plan",
+        get confirmLabel() {
+          return screen.t("revisePlanLabel")
+        },
         onCancel: () => showRevisionEditorOverlay(token),
         onConfirm: () => void submitRevision(token)
-      }),
+      }, screen),
       token
     )
   }
@@ -316,15 +351,20 @@ export function createTuiPlan(options: {
           return
         }
         if (result.value.kind !== "assistant.plan-proposal.found") {
-          throw new Error("revised Plan proposal is unavailable")
+          throw new ScreenMessageError(
+            screen.message("revisedPlanProposalIsUnavailable"),
+            screen
+          )
         }
         applyProposal(result.value)
         clearRevision()
-        options.accepted("Plan revised")
+        options.accepted(screen.message("planRevised"))
         showReview(token, {
           generation,
           proposal,
-          actions: planActions(generation, proposal)
+          get actions() {
+            return planActions(generation, proposal, screen)
+          }
         })
         await options.refreshCanonical()
       } catch (error) {
@@ -339,7 +379,9 @@ export function createTuiPlan(options: {
     showReview(token, {
       generation,
       proposal,
-      actions: planActions(generation, proposal)
+      get actions() {
+        return planActions(generation, proposal, screen)
+      }
     })
   }
 
@@ -355,23 +397,33 @@ export function createTuiPlan(options: {
     if (current === undefined) return
     showOverlay(
       new TuiConfirmationOverlay({
-        title: `${decisionLabel(decision)} Plan?`,
-        details: [
-          current.title,
-          `Revision ${current.revision}`,
-          decision === "approve"
-            ? "The approved Plan can be executed from this review."
-            : "This decision changes the current Plan proposal."
-        ],
+        get title() {
+          return screen.t("planDecisionQuestion", {
+            p0: decisionLabel(decision, screen)
+          })
+        },
+        get details() {
+          return [
+            current.title,
+            screen.t("revision", { p0: current.revision }),
+            decision === "approve"
+              ? screen.t("theApprovedPlanCanBeExecutedFromThisReview")
+              : screen.t("thisDecisionChangesTheCurrentPlanProposal")
+          ]
+        },
         theme: options.theme,
-        confirmLabel: decisionLabel(decision),
+        get confirmLabel() {
+          return decisionLabel(decision, screen)
+        },
         onCancel: () => showReview(token, {
           generation,
           proposal,
-          actions: planActions(generation, proposal)
+          get actions() {
+            return planActions(generation, proposal, screen)
+          }
         }),
         onConfirm: () => void decide(decision, current, token)
-      }),
+      }, screen),
       token
     )
   }
@@ -381,21 +433,29 @@ export function createTuiPlan(options: {
     if (current === undefined || current.state !== "approved" || current.execution !== undefined) return
     showOverlay(
       new TuiConfirmationOverlay({
-        title: "Execute Plan?",
-        details: [
-          current.title,
-          `Revision ${current.revision}`,
-          "This submits the approved steps to the current conversation."
-        ],
+        get title() {
+          return screen.t("executePlanLabel")
+        },
+        get details() {
+          return [
+            current.title,
+            screen.t("revision", { p0: current.revision }),
+            screen.t("thisSubmitsTheApprovedStepsToTheCurrentConversation")
+          ]
+        },
         theme: options.theme,
-        confirmLabel: "Execute Plan",
+        get confirmLabel() {
+          return screen.t("executePlan")
+        },
         onCancel: () => showReview(token, {
           generation,
           proposal,
-          actions: planActions(generation, proposal)
+          get actions() {
+            return planActions(generation, proposal, screen)
+          }
         }),
         onConfirm: () => void execute(current, token)
-      }),
+      }, screen),
       token
     )
   }
@@ -419,11 +479,17 @@ export function createTuiPlan(options: {
           return
         }
         applyProposal(result.value)
-        options.accepted(`Plan ${decisionPastTense(decision)}`)
+        options.accepted(
+          screen.defer(() =>
+            screen.t("planLabel", { p0: decisionPastTense(decision, screen) })
+          )
+        )
         showReview(token, {
           generation,
           proposal,
-          actions: planActions(generation, proposal)
+          get actions() {
+            return planActions(generation, proposal, screen)
+          }
         })
         await options.refreshCanonical()
       } catch (error) {
@@ -449,7 +515,7 @@ export function createTuiPlan(options: {
           return
         }
         options.adoptOperation(result.value.operation)
-        options.accepted("Plan execution started")
+        options.accepted(screen.message("planExecutionStarted"))
         close()
         await options.refreshCanonical()
       } catch (error) {
@@ -473,11 +539,13 @@ export function createTuiPlan(options: {
           return
         }
         generation = result.value
-        options.accepted("Plan generation cancelled")
+        options.accepted(screen.message("planGenerationCancelled"))
         showReview(token, {
           generation,
           proposal,
-          actions: planActions(generation, proposal)
+          get actions() {
+            return planActions(generation, proposal, screen)
+          }
         })
         await options.refreshCanonical()
       } catch (error) {
@@ -502,13 +570,15 @@ export function createTuiPlan(options: {
         }
         generation = undefined
         generationOperationId = undefined
-        options.accepted("Plan generation dismissed")
+        options.accepted(screen.message("planGenerationDismissed"))
         if (proposal === undefined) showInput(token)
         else {
           showReview(token, {
             generation: undefined,
             proposal,
-            actions: planActions(undefined, proposal)
+            get actions() {
+              return planActions(undefined, proposal, screen)
+            }
           })
         }
         await options.refreshCanonical()
@@ -529,7 +599,7 @@ export function createTuiPlan(options: {
         theme: options.theme,
         onAction: (action) => handleAction(action, token),
         onCancel: close
-      }),
+      }, screen),
       token
     )
   }
@@ -563,7 +633,7 @@ export function createTuiPlan(options: {
     revisionDraft = undefined
   }
 
-  function rejectAndClose(token: number, message: string): void {
+  function rejectAndClose(token: number, message: ScreenNotice): void {
     if (!isCurrent(token)) return
     close()
     options.rejected(message)

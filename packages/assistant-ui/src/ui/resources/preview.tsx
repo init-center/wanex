@@ -5,6 +5,7 @@ import type {
   PreparedResourceDelivery,
 } from "../../client/contracts.js";
 import { classes } from "../classes.js";
+import { useAppTranslation } from "../../i18n/provider.js";
 
 type ResourcePreviewState = "loading" | "ready" | "failed";
 
@@ -21,6 +22,7 @@ export function ResourceImagePreview({
   readonly label: string;
   readonly sessionId?: string;
 }): ReactNode {
+  const { t } = useAppTranslation("common");
   const [delivery, setDelivery] = useState<
     PreparedResourceDelivery | undefined
   >();
@@ -94,7 +96,7 @@ export function ResourceImagePreview({
         <span
           className={classes("resource-preview-placeholder")}
           role="status"
-          aria-label={`Loading ${label}`}
+          aria-label={t("imageLoading", { label })}
         >
           <LoaderCircle size={16} className={classes("is-running")} aria-hidden="true" />
         </span>
@@ -102,11 +104,11 @@ export function ResourceImagePreview({
         <span
           className={classes("resource-preview-failed")}
           role="status"
-          aria-label={`${label} preview is unavailable in this host`}
-          title="Preview unavailable in this host"
+          aria-label={t("imageUnavailableLabel", { label })}
+          title={t("imageUnavailableTitle")}
         >
           <CircleAlert size={15} aria-hidden="true" />
-          <span>Preview unavailable</span>
+          <span>{t("imageUnavailable")}</span>
         </span>
       ) : (
         <button
@@ -117,11 +119,11 @@ export function ResourceImagePreview({
             if (document.activeElement === event.currentTarget) container.current?.focus();
             setAttempt((current) => current + 1);
           }}
-          aria-label={`Retry ${label}`}
-          title={`Preview unavailable. Retry ${label}`}
+          aria-label={t("imageRetry", { label })}
+          title={t("imageRetryTitle", { label })}
         >
           <CircleAlert size={15} aria-hidden="true" />
-          <span>Preview unavailable</span>
+          <span>{t("imageUnavailable")}</span>
           <RotateCcw size={13} aria-hidden="true" />
         </button>
       )}

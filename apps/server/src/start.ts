@@ -137,6 +137,7 @@ export async function startWanexServerInternal(
           ...assistantOptions,
           workspace: {
             ...config.workspace,
+            taskDirectory: config.workspace.taskDirectory ?? join(location.storeDir, "workspace-tasks"),
             worktreeDirectory: config.workspace.worktreeDirectory ??
               join(location.storeDir, "workspace-worktrees")
           },

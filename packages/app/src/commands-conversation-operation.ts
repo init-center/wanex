@@ -5,13 +5,25 @@ export function createWanexAppConversationOperationCommands(
   context: WanexAppCommandContext
 ): WanexAppConversationOperationCommands {
   return {
+    async readConversationQueue(request) {
+      context.assertActive()
+      return context.runtime.storage.readSessionTurnQueue(request)
+    },
+    async mutateConversationQueue(request) {
+      context.assertActive()
+      const receipt = await context.conversationOperations.mutateQueue(request)
+      context.invalidateConversationQueue(request)
+      return receipt
+    },
     async submitConversationOperation(request) {
       context.assertActive()
       const modelEndpointId = await context.refreshActiveModelEndpointId()
-      return await context.conversationOperations.submit({
+      const receipt = await context.conversationOperations.submit({
         request,
         modelEndpointId
       })
+      if (request.intent === "follow_up") context.invalidateConversationQueue(receipt)
+      return receipt
     },
     async readConversationOperation(request) {
       context.assertActive()

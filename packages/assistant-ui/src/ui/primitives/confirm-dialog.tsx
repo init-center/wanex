@@ -2,6 +2,7 @@ import * as AlertDialog from "@radix-ui/react-alert-dialog";
 import type { ReactNode } from "react";
 import { usePortalContainer } from "./portal.js";
 import styles from "./styles.module.css";
+import { useAppTranslation } from "../../i18n/provider.js";
 
 /**
  * In-product confirmation for irreversible actions. Focus starts on Cancel and
@@ -12,7 +13,7 @@ export function ConfirmDialog({
   title,
   description,
   confirmLabel,
-  cancelLabel = "Cancel",
+  cancelLabel,
   tone = "danger",
   busy = false,
   qa,
@@ -30,6 +31,7 @@ export function ConfirmDialog({
   readonly onConfirm: () => void;
   readonly onCancel: () => void;
 }): ReactNode {
+  const { t } = useAppTranslation("controls");
   return (
     <AlertDialog.Root open={open} onOpenChange={(next) => { if (!next && !busy) onCancel(); }}>
       <AlertDialog.Portal container={usePortalContainer()}>
@@ -41,7 +43,7 @@ export function ConfirmDialog({
           <AlertDialog.Description className={styles.dialogDescription}>{description}</AlertDialog.Description>
           <div className={styles.dialogActions}>
             <AlertDialog.Cancel className={styles.button} data-variant="quiet" disabled={busy}>
-              {cancelLabel}
+              {cancelLabel ?? t("cancel")}
             </AlertDialog.Cancel>
             <AlertDialog.Action
               className={styles.button}

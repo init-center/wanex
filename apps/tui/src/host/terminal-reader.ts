@@ -1,6 +1,8 @@
 import type { Terminal } from "@earendil-works/pi-tui"
+import { createLineLocalization, LinePresentationError, type LineLocalization, type lineEn } from "../i18n/line.js"
 
 export class TuiTrustedTerminalReader {
+  readonly localization: LineLocalization
   private active = false
   private inputHandler: ((data: string) => void) | undefined
 
@@ -8,7 +10,9 @@ export class TuiTrustedTerminalReader {
     readonly terminal: Terminal
     readonly signal?: AbortSignal
     readonly cancellationMessage: string
-  }) {}
+    readonly cancellationMessageKey?: keyof typeof lineEn
+    readonly localization?: LineLocalization
+  }) { this.localization = options.localization ?? createLineLocalization() }
 
   start(): void {
     if (this.active) return
@@ -33,7 +37,9 @@ export class TuiTrustedTerminalReader {
     this.write(options.prompt)
     let value = ""
     return await new Promise<string>((resolve, reject) => {
-      const cancelled = () => new Error(this.options.cancellationMessage)
+      const cancelled = () => this.options.cancellationMessageKey === undefined
+        ? new Error(this.options.cancellationMessage)
+        : new LinePresentationError(this.options.cancellationMessageKey)
       const abort = () => finish(() => reject(cancelled()))
       const finish = (complete: () => void) => {
         this.inputHandler = undefined

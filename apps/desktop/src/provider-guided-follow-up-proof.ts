@@ -24,7 +24,7 @@ export interface WanexDesktopProviderGuidedFollowUpAdmission {
   readonly submittedAt: number
   readonly journeyPreparation: number
   readonly parentPartialVisible: boolean
-  readonly composerModeVisible: boolean
+  readonly defaultQueueVisible: boolean
   readonly followUpSubmitted: boolean
   readonly draftClearedAfterAcceptance: boolean
   readonly pendingVisible: boolean
@@ -79,40 +79,42 @@ export async function runWanexDesktopProviderGuidedFollowUpAdmissionProof(
       "[data-ui-transient-assistant]"
     )
     const queueMode = document.querySelector(
-      '[data-ui-mode-switch] [data-ui-composer-mode="queue"]'
+      '[data-ui-composer][data-ui-composer-mode="queue"]'
     )
     const addedUsers = addedRows(initialUserRowIds, "user")
     const addedAssistants = addedRows(initialAssistantRowIds, "assistant")
     return conversation instanceof HTMLElement &&
       parentOperationId.length > 0 &&
       transient?.textContent?.includes(expected.parentPartialResponse) === true &&
-      queueMode instanceof HTMLButtonElement &&
-      !queueMode.disabled &&
+      queueMode instanceof HTMLFormElement &&
+      document.querySelector('[data-ui-mode-switch]') === null &&
       addedUsers.length === 1 &&
       addedUsers[0]?.textContent?.includes(expected.parentText) === true &&
       addedAssistants.length === 0 &&
       selectedSessionId() === sessionId
-      ? { parentOperationId, queueMode }
+      ? { parentOperationId }
       : undefined
   }, "guided_parent_running")
 
-  running.queueMode.click()
   const queueComposer = await waitFor(() => {
     const composer = document.querySelector(
       '[data-ui-composer][data-ui-composer-mode="queue"]'
     )
     const textarea = composer?.querySelector('textarea[name="text"]')
-    const button = composer?.querySelector('button[type="submit"]')
+    const button = composer?.querySelector('[data-ui-action="cancel-conversation"]')
     return composer instanceof HTMLFormElement &&
       textarea instanceof HTMLTextAreaElement &&
       button instanceof HTMLButtonElement &&
       !textarea.disabled
-      ? { button, textarea }
+      ? { composer, textarea }
       : undefined
   }, "guided_queue_mode")
   setControlValue(queueComposer.textarea, expected.followUpText)
   await waitFor(
-    () => !queueComposer.button.disabled ? true : undefined,
+    () => {
+      const button=queueComposer.composer.querySelector('button[type="submit"]')
+      return button instanceof HTMLButtonElement && !button.disabled ? true : undefined
+    },
     "guided_queue_draft"
   )
   submitWithEnter(queueComposer.textarea, "guided follow-up")
@@ -127,17 +129,17 @@ export async function runWanexDesktopProviderGuidedFollowUpAdmissionProof(
     const transient = conversation?.querySelector(
       "[data-ui-transient-assistant]"
     )
-    const pendingRow = conversation?.querySelector(
-      '[data-ui-pending="queued-follow-up"][data-ui-pending-state="queued"]'
+    const pendingRow = document.querySelector(
+      '[data-ui-composer-dock] [data-ui-queued-message]'
     )
     const childOperationId = pendingRow?.getAttribute(
-      "data-ui-pending-operation-id"
+      "data-ui-queued-message"
     ) ?? ""
     const composer = document.querySelector(
       '[data-ui-composer][data-ui-composer-mode="queue"]'
     )
     const textarea = composer?.querySelector('textarea[name="text"]')
-    const button = composer?.querySelector('button[type="submit"]')
+    const button = composer?.querySelector('[data-ui-action="cancel-conversation"]')
     return conversation instanceof HTMLElement &&
       operationId === running.parentOperationId &&
       transient?.textContent?.includes(expected.parentPartialResponse) === true &&
@@ -147,9 +149,11 @@ export async function runWanexDesktopProviderGuidedFollowUpAdmissionProof(
       composer instanceof HTMLFormElement &&
       textarea instanceof HTMLTextAreaElement &&
       button instanceof HTMLButtonElement &&
-      textarea.disabled &&
+      !textarea.disabled &&
       textarea.value === "" &&
-      button.disabled &&
+      !button.disabled &&
+      composer.querySelector('button[type="submit"]') === null &&
+      addedRows(initialUserRowIds,"user").length === 1 &&
       selectedSessionId() === sessionId
       ? { childOperationId }
       : undefined
@@ -165,7 +169,7 @@ export async function runWanexDesktopProviderGuidedFollowUpAdmissionProof(
     submittedAt,
     journeyPreparation: submittedAt - startedAt,
     parentPartialVisible: true,
-    composerModeVisible: true,
+    defaultQueueVisible: true,
     followUpSubmitted: true,
     draftClearedAfterAcceptance: true,
     pendingVisible: true,
@@ -266,8 +270,8 @@ export async function runWanexDesktopProviderGuidedFollowUpAdmissionProof(
     const conversation = document.querySelector(
       '[data-ui-conversation-timeline]'
     )
-    const pendingRow = conversation?.querySelector(
-      '[data-ui-pending="queued-follow-up"]'
+    const pendingRow = document.querySelector(
+      '[data-ui-composer-dock] [data-ui-queued-message]'
     )
     const composer = document.querySelector('[data-ui-composer]')
     const textarea = composer?.querySelector('textarea[name="text"]')
@@ -317,7 +321,7 @@ export async function runWanexDesktopProviderGuidedFollowUpSettlementProof(
     return conversation instanceof HTMLElement &&
       operationId === admission.childOperationId &&
       operationId !== admission.parentOperationId &&
-      conversation.querySelector('[data-ui-pending="queued-follow-up"]') === null &&
+      document.querySelector('[data-ui-queued-message]') === null &&
       conversation.querySelector("[data-ui-transient-assistant]") === null &&
       addedUsers.length === 2 &&
       addedAssistants.length === 2 &&
@@ -360,7 +364,7 @@ export async function runWanexDesktopProviderGuidedFollowUpSettlementProof(
     responseVisible: settled.childResponseVisible,
     guidedParentSubmitted: true,
     guidedParentPartialVisible: admission.parentPartialVisible,
-    guidedComposerModeVisible: admission.composerModeVisible,
+    guidedDefaultQueueVisible: admission.defaultQueueVisible,
     guidedFollowUpSubmitted: admission.followUpSubmitted,
     guidedDraftClearedAfterAcceptance:
       admission.draftClearedAfterAcceptance,

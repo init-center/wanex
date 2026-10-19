@@ -8,6 +8,7 @@ import {
 
 export const surfaceCommandDescriptors: readonly SurfaceCommandDescriptor[] =
   [
+    { command: SURFACE_COMMANDS.readOperationDetail, title: "Read operation detail", input: "operation-detail-reference", mutatesState: false },
     {
       command: SURFACE_COMMANDS.readWorkspaceChange,
       title: "Read workspace change",
@@ -44,6 +45,7 @@ export const surfaceCommandDescriptors: readonly SurfaceCommandDescriptor[] =
       input: "workspace-folder-list",
       mutatesState: false
     },
+    { command: SURFACE_COMMANDS.configureWorkspacePermissions, title: "Configure conversation permissions", input: "workspace-permissions", mutatesState: true },
     {
       command: SURFACE_COMMANDS.grantWorkspaceFolder,
       title: "Add a folder to the conversation",
@@ -258,6 +260,12 @@ export const surfaceCommandDescriptors: readonly SurfaceCommandDescriptor[] =
       command: SURFACE_COMMANDS.queueGuidedFollowUp,
       title: "Queue guided follow-up",
       input: "conversation-guided-follow-up",
+      mutatesState: true
+    },
+    {
+      command: SURFACE_COMMANDS.mutateQueuedMessage,
+      title: "Edit, remove or guide a queued message",
+      input: "conversation-queue-mutation",
       mutatesState: true
     },
     {

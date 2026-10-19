@@ -172,7 +172,9 @@ export function projectAttachmentInput(settings: SettingsViewModel): {
   readonly canUpload: boolean
   readonly accept: string
   readonly message: string
+  readonly messageCode: "providerUnavailable" | "imageDescriptionSetup" | "textOnly" | "ready"
   readonly imagesDescribedBy?: string
+  readonly imagesDescribedByMessage?: "anotherModel"
 } {
   const activeEndpointId = settings.profile.activeModelEndpointId
   const active = settings.profile.endpoints.find(
@@ -182,7 +184,8 @@ export function projectAttachmentInput(settings: SettingsViewModel): {
     return {
       canUpload: false,
       accept: "",
-      message: "Attachments unavailable until a compatible provider is ready"
+      message: "Attachments unavailable until a compatible provider is ready",
+      messageCode: "providerUnavailable"
     }
   }
   const accepted: string[] = []
@@ -216,18 +219,24 @@ export function projectAttachmentInput(settings: SettingsViewModel): {
           endpoint.model.inputModalities.includes("image")
         )
           ? "This model reads text only. To attach images, choose a model to describe them in Settings → Models"
-          : "The active provider accepts text input only"
+          : "The active provider accepts text input only",
+        messageCode: settings.profile.endpoints.some((endpoint) =>
+          endpoint.model.operations.includes("conversation") && endpoint.model.inputModalities.includes("image")
+        ) ? "imageDescriptionSetup" : "textOnly"
       }
     : {
         canUpload: true,
         accept: accepted.join(","),
         message: "Attachments ready",
+        messageCode: "ready",
         ...(imagesDescribed
           ? {
               imagesDescribedBy:
                 settings.profile.endpoints.find((endpoint) =>
                   endpoint.id === settings.profile.imageUnderstandingEndpointId
-                )?.model.id ?? "another model"
+                )?.model.id ?? "another model",
+              ...(settings.profile.endpoints.some((endpoint) => endpoint.id === settings.profile.imageUnderstandingEndpointId)
+                ? {} : { imagesDescribedByMessage: "anotherModel" as const })
             }
           : {})
       }

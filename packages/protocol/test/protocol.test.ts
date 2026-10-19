@@ -386,6 +386,16 @@ describe("@wanex/protocol", () => {
   })
 
   it("normalizes bounded UI-neutral Tool activity evidence", () => {
+    const source = {summary:"Read file",action:"read" as const,targets:["docs/main.ts"]}
+    const normalized = normalizeToolActivityPresentation(source)
+    source.targets.push("later.ts")
+    expect(normalized.targets).toEqual(["docs/main.ts"])
+    expect(Object.isFrozen(normalized.targets)).toBe(true)
+    expect(() => normalizeToolActivityPresentation({summary:"Invalid",action:"invented" as never})).toThrow("action is invalid")
+    for (const targets of [[], Array(33).fill("a"), ["x\nsecret"], ["界".repeat(342)]]) {
+      expect(() => normalizeToolActivityPresentation({summary:"Read",action:"read",targets})).toThrow()
+    }
+    expect(() => normalizeToolActivityPresentation({summary:"Read",targets:["a"]})).toThrow("require an action")
     expect(normalizeToolActivityPresentation({
       summary: "Workspace file read",
       details: [{ label: "Path", value: "src/main.ts" }]

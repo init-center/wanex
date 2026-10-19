@@ -33,6 +33,8 @@ import { resolveLocalModelEndpoints, seedLocalModelEndpoints } from "../provider
 import { composeLocalSecretStore } from "../provider/secrets.js"
 import { createStorageStateStore } from "../state/storage.js"
 import { createLocalAttachmentUploadPort } from "../resources/attachment.js"
+import { createOperationDetailPort } from "../operation-details.js"
+import { createOperationPresentationPort } from "../operation-presentation.js"
 import {
   createResourceDeliveryAuthorizer,
   createResourceDeliveryPort,
@@ -64,6 +66,7 @@ import {
 import { ToolRegistry } from "@wanex/runtime/tools"
 import type { WorkspaceController } from "../workspace/controller.js"
 import type { WorkspaceHostOptions } from "../workspace/model.js"
+import { resolveAssistantContext } from "../context/resolve.js"
 
 export interface StartedAssistantHost {
   readonly workspace?: WorkspaceController
@@ -241,6 +244,7 @@ export async function startAssistantHostInternal(
       executionEnvironment: pluginExecutionEnvironment!,
     })
     const startedMcpController = mcpController
+    const detailWorkspace = workspace
     shell = await createShell({
       storage: {
         kind: "injected",
@@ -277,15 +281,19 @@ export async function startAssistantHostInternal(
             base?.tools,
             mergeToolRegistries(mcp?.context?.tools, team?.tools)
           )
-          if (tools === undefined && mcp?.lease === undefined && workspaceContext === undefined) {
-            return undefined
-          }
+          const product = await resolveAssistantContext({
+            storage: runtime.storage,
+            request,
+            base: { ...base, ...(tools === undefined ? {} : { tools }) },
+            ...(workspaceContext === undefined ? {} : { workspace: workspaceContext.environmentContext }),
+          })
+          const conditions = [...(workspaceContext?.admissionConditions ?? [])
+            .filter(({ key }) => key !== product.condition?.key),
+            ...(product.condition === undefined ? [] : [product.condition])]
           return {
             ...workspaceContext,
-            context: {
-              ...base,
-              ...(tools === undefined ? {} : { tools })
-            },
+            ...(product.context === undefined ? {} : { context: product.context }),
+            ...(conditions.length === 0 ? {} : { admissionConditions: conditions }),
             ...(mcp?.contextIdentity === undefined
               ? {}
               : { contextIdentity: mcp.contextIdentity }),
@@ -313,6 +321,8 @@ export async function startAssistantHostInternal(
         ? {}
         : { trustedProviderHost: options.trustedProviderHost }),
       ...(workspace === undefined ? {} : { workspaceReview: workspace.review, workspaceFolders: workspace.folders }),
+      operationDetails: createOperationDetailPort({ storage: runtime.storage, ...(detailWorkspace === undefined ? {} : { workspaceReview: detailWorkspace.review, assertWorkspaceRead: execution => detailWorkspace.assertDetailRead(execution) }) }),
+      activityPresentation: createOperationPresentationPort({ storage: runtime.storage, ...(detailWorkspace === undefined ? {} : { assertWorkspaceRead: execution => detailWorkspace.assertDetailRead(execution) }) }),
       ...(options.initialState === undefined
         ? {}
         : { state: options.initialState }),

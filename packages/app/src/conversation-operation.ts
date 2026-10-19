@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto"
+import type { SessionMessageRecord, ToolActivityRecord } from "@wanex/protocol"
 import type { WanexRuntimeHost } from "@wanex/runtime/host"
 import {
   matchesWanexAppConversationJob,
@@ -66,6 +67,13 @@ export class WanexAppConversationOperationController {
   start(): void {
     this.#assertActive()
     this.#host.start()
+  }
+
+  async mutateQueue(request: import("@wanex/protocol").MutateSessionTurnQueueRequest) {
+    this.#assertActive()
+    const receipt = await this.#storage.mutateSessionTurnQueue(request)
+    this.#host.wake()
+    return receipt
   }
 
   async stop(): Promise<void> {
@@ -255,7 +263,7 @@ export class WanexAppConversationOperationController {
     const reference = normalizeReference(request)
     const [job, turns] = await Promise.all([
       this.#storage.getJob({ jobId: reference.jobId }),
-      this.#storage.listSessionTurns({ sessionId: reference.sessionId })
+      this.#storage.listSessionTurns({ sessionId: reference.sessionId, turnIds: [reference.turnId] })
     ])
     if (!matchesWanexAppConversationJob(job, reference)) {
       return { kind: "missing", reference }
@@ -273,7 +281,7 @@ export class WanexAppConversationOperationController {
       turn.state
     )
     if (!isTerminalOperationState(state)) {
-      const [approvalExecutions, pendingSteeringControls] = await Promise.all([
+      const [approvalExecutions, pendingSteeringControls, messages] = await Promise.all([
         state === "waiting"
           ? this.#storage.listToolExecutions({
               turnId: reference.turnId,
@@ -290,7 +298,8 @@ export class WanexAppConversationOperationController {
               status: "pending",
               limit: 17
             })
-          : Promise.resolve([])
+          : Promise.resolve([]),
+        this.#storage.listSessionMessages({ sessionId: reference.sessionId, turnIds: [reference.turnId] })
       ])
       const approvals = approvalExecutions.length === 0
         ? undefined
@@ -302,6 +311,9 @@ export class WanexAppConversationOperationController {
         job,
         turn,
         reference,
+        messages,
+        toolActivities: await this.readToolActivities(reference.sessionId, messages),
+        ...(request.transcriptLimit === undefined ? {} : { transcriptLimit: request.transcriptLimit }),
         ...(approvals === undefined ? {} : { approvals }),
         ...(steering === undefined ? {} : { steering })
       })
@@ -309,7 +321,7 @@ export class WanexAppConversationOperationController {
     const [session, inputs, messages, recoveryExecutions] = await Promise.all([
       this.#storage.getSession(reference.sessionId),
       this.#storage.listSessionInputs({ sessionId: reference.sessionId }),
-      this.#storage.listSessionMessages({ sessionId: reference.sessionId }),
+      this.#storage.listSessionMessages({ sessionId: reference.sessionId, turnIds: [reference.turnId] }),
       state === "recovery_required"
         ? this.#storage.listToolExecutions({
             turnId: reference.turnId,
@@ -339,17 +351,35 @@ export class WanexAppConversationOperationController {
             )
           })
         : undefined
-    return projectWanexAppConversationOperation({
+    const executions = await this.#storage.listToolExecutions({ turnId: reference.turnId, limit: 1000 })
+    const projected = projectWanexAppConversationOperation({
       job,
       turn,
       reference,
       input,
       messages: relatedMessages,
+      toolActivities: await this.readToolActivities(reference.sessionId, relatedMessages),
       ...(recovery === undefined ? {} : { recovery }),
       ...(request.transcriptLimit === undefined
         ? {}
         : { transcriptLimit: request.transcriptLimit })
     })
+    return { ...projected, operation: { ...projected.operation,
+      restartBlocked: executions.length >= 1000 || executions.some(execution => {
+        const descriptor = execution.descriptor as { readonly risk?: string } | null
+        return execution.attemptCount > 0 && descriptor?.risk !== "read_only"
+      })
+    } }
+  }
+
+  private async readToolActivities(sessionId: string, messages: readonly SessionMessageRecord[]): Promise<ToolActivityRecord[]> {
+    const sourceIds = messages.filter(message => message.content.some(part => part.type === "tool_call"))
+      .map(message => message.id)
+    const activities: ToolActivityRecord[] = []
+    for (let offset = 0; offset < sourceIds.length; offset += 200) {
+      activities.push(...await this.#storage.listToolActivities({ sessionId, sourceMessageIds: sourceIds.slice(offset, offset + 200) }))
+    }
+    return activities
   }
 
   async resolveRecovery(

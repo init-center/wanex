@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { workspacePrompt, workspaceReply } from '../scripts/workspace-fixture.mjs'
+import { workspacePrompt, workspaceReply, defaultWorkspacePrompt, workspaceLongLine } from '../scripts/workspace-fixture.mjs'
 import { assertRelaunchJourneyFixtureRequests } from '../scripts/proof.mjs'
 
 const folders = [
@@ -27,6 +27,9 @@ it('does not report completion for failed or missing tool results', () => {
   const first = result('folders', { folders })
   const roots = ['a', 'b'].map(rootId => ({ rootId, outcome: 'succeeded', content: [{ type: 'json', value: { state: 'applied', status: 'applied' } }] }))
   expect(workspaceReply(request(first, result('apply', { roots })))).toMatchObject({ phase: 'final' })
+  const final = workspaceReply(request(first, result('apply', { roots })))
+  expect(final.delta.content).toContain(`\`\`\`text\n${workspaceLongLine}\n\`\`\``)
+  expect(final.delta.content).toContain(`    Indented output: ${workspaceLongLine}`)
   expect(() => workspaceReply(request(first, result('apply', { roots: [roots[0], roots[0]] })))).toThrow()
   expect(() => workspaceReply(request(first, result('apply', { roots: [roots[0], { ...roots[1], content: [{ type: 'json', value: { state: 'applied', status: 'conflicted' } }] }] })))).toThrow()
   for (const roots of [[], [{ outcome: 'succeeded' }], [{ outcome: 'succeeded' }, { outcome: 'failed' }]]) {
@@ -35,8 +38,8 @@ it('does not report completion for failed or missing tool results', () => {
   expect(() => workspaceReply(request(first, result('wrong', {})))).toThrow()
 })
 
-it('requires exactly one chat and the ordered folder/apply/final requests', () => {
-  const requests = [undefined, 'folders', 'apply', 'final'].map(workspacePhase => ({
+it('requires exactly one chat and the ordered default-directory/folder/apply/final requests', () => {
+  const requests = [undefined, 'default-list', 'default-final', 'folders', 'apply', 'final'].map(workspacePhase => ({
     path: '/v1/chat/completions', model: 'desktop-proof-relaunch-model', authorized: true,
     imageInputCount: 0, imageMediaTypes: [], imageBytes: 0,
     ...(workspacePhase === undefined ? {} : { workspacePhase }),
@@ -47,4 +50,13 @@ it('requires exactly one chat and the ordered folder/apply/final requests', () =
     expect(() => assertRelaunchJourneyFixtureRequests(requests.map((value, i) => i === index ? { ...value, authorized: false } : value), 'relaunch-chat')).toThrow()
   }
   expect(() => assertRelaunchJourneyFixtureRequests([...requests].reverse(), 'relaunch-chat')).toThrow()
+})
+
+it('demonstrates a pre-bound default directory through a real listing, never a preparation tool or synthetic success', () => {
+  const body = { messages: [{ role: 'system', content: JSON.stringify({ workspace: { defaultWorkspace: { kind: 'session_owned' } } }) }, { role: 'user', content: defaultWorkspacePrompt }], tools: [{ function: { name: 'workspace_list_directory' } }] }
+  expect(workspaceReply(body)).toMatchObject({ phase: 'default-list' })
+  expect(workspaceReply({ ...body, messages: [...body.messages, result('default-list', { entries: [], truncated: false })] })).toMatchObject({ phase: 'default-final' })
+  expect(() => workspaceReply({ ...body, messages: body.messages.slice(1) })).toThrow()
+  expect(() => workspaceReply({ ...body, tools: [...body.tools, { function: { name: 'workspace_prepare_task_directory' } }] })).toThrow()
+  expect(() => workspaceReply({ ...body, messages: [...body.messages, result('default-list', { entries: [{ name: 'unexpected' }], truncated: false })] })).toThrow()
 })

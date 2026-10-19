@@ -1,3 +1,5 @@
+import { terminalState } from "../i18n/line.js"
+import { createLineLocalization, type LineLocalization } from "../i18n/line.js"
 import type {
   TuiRenderedWorkbench,
   TuiWorkbench
@@ -5,14 +7,15 @@ import type {
 import { singleLine } from "../line-session/text.js"
 
 export function renderTuiWorkbench(
-  value: TuiWorkbench
+  value: TuiWorkbench,
+  localization: LineLocalization = createLineLocalization()
 ): TuiRenderedWorkbench {
   if (value.kind === "assistant.workbench.no-session") {
     const lines = [
-      "Workbench",
-      "session:none",
+      localization.t("workbench_workbench", { ns: "terminalLine" }),
+      localization.t("workbench_sessionNone", { ns: "terminalLine" }),
       "",
-      value.message
+      localization.resolvedLanguage === "zh-CN" ? localization.t("noSession", { ns: "terminalLine" }) : value.message
     ]
     return {
       kind: "tui.workbench",
@@ -28,10 +31,10 @@ export function renderTuiWorkbench(
   }
   if (value.kind === "assistant.workbench.failed") {
     const lines = [
-      "Workbench",
-      `session:${value.sessionId ?? "none"}`,
+      localization.t("workbench_workbench", { ns: "terminalLine" }),
+      localization.t("workbench_session", { ns: "terminalLine", value: value.sessionId ?? localization.t("semantic_none", { ns: "terminalLine" }) }),
       "",
-      `error:${value.error.message}`
+      localization.t("workbench_error", { ns: "terminalLine", message: value.error.message })
     ]
     return {
       kind: "tui.workbench",
@@ -50,27 +53,27 @@ export function renderTuiWorkbench(
   const workbench = value.workbench
   const summary = workbench.summary
   const lines = [
-    "Workbench",
+    localization.t("workbench_workbench", { ns: "terminalLine" }),
     [
-      `session:${workbench.sessionId}`,
-      `rows:${summary.rowCount}`,
-      `inputs:${summary.inputCount}`,
-      `messages:${summary.messageCount}`,
-      `visible:${summary.visibleTextRows}`
+      localization.t("workbench_session2", { ns: "terminalLine", sessionId: workbench.sessionId }),
+      localization.t("workbench_rows", { ns: "terminalLine", rowCount: summary.rowCount }),
+      localization.t("workbench_inputs", { ns: "terminalLine", inputCount: summary.inputCount }),
+      localization.t("workbench_messages", { ns: "terminalLine", messageCount: summary.messageCount }),
+      localization.t("workbench_visible", { ns: "terminalLine", visibleTextRows: summary.visibleTextRows })
     ].join(" | "),
-    `origins:${summary.originKinds.length === 0 ? "none" : summary.originKinds.join(",")}`,
+    localization.t("workbench_origins", { ns: "terminalLine", value: summary.originKinds.length === 0 ? localization.t("semantic_none", { ns: "terminalLine" }) : summary.originKinds.join(",") }),
     ...(summary.latestUpdatedAt === undefined
       ? []
-      : [`updated:${summary.latestUpdatedAt}`]),
+      : [localization.t("workbench_updated", { ns: "terminalLine", latestUpdatedAt: summary.latestUpdatedAt })]),
     "",
-    "Latest",
-    `  user:${singleLine(summary.latestUserText ?? "none")}`,
-    `  assistant:${singleLine(summary.latestAssistantText ?? "none")}`,
+    localization.t("workbench_latest", { ns: "terminalLine" }),
+    localization.t("workbench_user", { ns: "terminalLine", value: singleLine(summary.latestUserText ?? localization.t("semantic_none", { ns: "terminalLine" })) }),
+    localization.t("workbench_assistant", { ns: "terminalLine", value: singleLine(summary.latestAssistantText ?? localization.t("semantic_none", { ns: "terminalLine" })) }),
     "",
-    "Actions",
-    `  submit:${workbench.actions.submitCommandId}`,
-    `  transcript:${workbench.actions.transcriptCommandId}`,
-    `  provenance:${workbench.actions.provenanceCommandId}`
+    localization.t("workbench_actions", { ns: "terminalLine" }),
+    localization.t("workbench_submit", { ns: "terminalLine", submitCommandId: workbench.actions.submitCommandId }),
+    localization.t("workbench_transcript", { ns: "terminalLine", transcriptCommandId: workbench.actions.transcriptCommandId }),
+    localization.t("workbench_provenance", { ns: "terminalLine", provenanceCommandId: workbench.actions.provenanceCommandId })
   ]
 
   return {

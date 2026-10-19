@@ -1,3 +1,7 @@
+import {
+  createScreenLocalization,
+  type ScreenLocalization
+} from "../i18n/screen.js"
 import type { SelectListTheme } from "@earendil-works/pi-tui"
 import type {
   PlanGenerationReadModel,
@@ -27,82 +31,191 @@ export function createPlanReviewOverlay(options: {
   readonly theme: SelectListTheme
   readonly onAction: (action: TuiPlanAction) => void
   readonly onCancel: () => void
-}): TuiPlanReviewOverlay {
+},
+  screen: ScreenLocalization = createScreenLocalization()
+): TuiPlanReviewOverlay {
   return new TuiPlanReviewOverlay({
     ...(options.loading === undefined ? {} : { loading: options.loading }),
     ...(options.generation === undefined ? {} : { generation: options.generation }),
     ...(options.proposal === undefined ? {} : { proposal: options.proposal }),
-    actions: options.actions,
+    get actions() {
+      return options.actions
+    },
     terminalRows: options.terminalRows,
     theme: options.theme,
     onAction: options.onAction,
     onCancel: options.onCancel
-  })
+  }, screen)
 }
 
 export function planActions(
   generation: PlanGenerationReadModel | undefined,
-  proposal: PlanProposalReadModel | undefined
-): readonly { readonly value: TuiPlanAction; readonly label: string }[] {
+  proposal: PlanProposalReadModel | undefined,
+  screen: ScreenLocalization = createScreenLocalization()
+): readonly {
+  readonly value: TuiPlanAction
+  readonly label: string
+}[] {
   if (generation?.state === "running") {
     return [
-      { value: "cancel-generation", label: "Cancel generation" },
-      { value: "close", label: "Close" }
+      {
+        value: "cancel-generation",
+        get label() {
+          return screen.t("cancelGeneration")
+        }
+      },
+      {
+        value: "close",
+        get label() {
+          return screen.t("close")
+        }
+      }
     ]
   }
   if (proposal?.state === "open") {
     return [
-      { value: "approve", label: "Approve Plan" },
-      { value: "reject", label: "Reject Plan" },
-      { value: "withdraw", label: "Withdraw Plan" },
-      { value: "edit", label: "Edit Plan" },
+      {
+        value: "approve",
+        get label() {
+          return screen.t("approvePlan")
+        }
+      },
+      {
+        value: "reject",
+        get label() {
+          return screen.t("rejectPlan")
+        }
+      },
+      {
+        value: "withdraw",
+        get label() {
+          return screen.t("withdrawPlan")
+        }
+      },
+      {
+        value: "edit",
+        get label() {
+          return screen.t("editPlan")
+        }
+      },
       ...(generation === undefined
         ? []
-        : [{ value: "dismiss-generation" as const, label: "Dismiss generation" }]),
-      { value: "start-generation", label: "Start new Plan" },
-      { value: "close", label: "Close" }
+        : [{
+          value: "dismiss-generation" as const,
+          get label() {
+            return screen.t("dismissGeneration")
+          }
+        }
+        ]),
+      {
+        value: "start-generation",
+        get label() {
+          return screen.t("startNewPlan")
+        }
+      },
+      {
+        value: "close",
+        get label() {
+          return screen.t("close")
+        }
+      }
     ]
   }
   if (proposal?.state === "approved" && proposal.execution === undefined) {
     return [
-      { value: "execute", label: "Execute Plan" },
+      {
+        value: "execute",
+        get label() {
+          return screen.t("executePlan")
+        }
+      },
       ...(generation === undefined
         ? []
-        : [{ value: "dismiss-generation" as const, label: "Dismiss generation" }]),
-      { value: "start-generation", label: "Start new Plan" },
-      { value: "close", label: "Close" }
+        : [{
+          value: "dismiss-generation" as const,
+          get label() {
+            return screen.t("dismissGeneration")
+          }
+        }
+        ]),
+      {
+        value: "start-generation",
+        get label() {
+          return screen.t("startNewPlan")
+        }
+      },
+      {
+        value: "close",
+        get label() {
+          return screen.t("close")
+        }
+      }
     ]
   }
   if (generation !== undefined) {
     return [
-      { value: "dismiss-generation", label: "Dismiss generation" },
-      { value: "start-generation", label: "Start new Plan" },
-      { value: "close", label: "Close" }
+      {
+        value: "dismiss-generation",
+        get label() {
+          return screen.t("dismissGeneration")
+        }
+      },
+      {
+        value: "start-generation",
+        get label() {
+          return screen.t("startNewPlan")
+        }
+      },
+      {
+        value: "close",
+        get label() {
+          return screen.t("close")
+        }
+      }
     ]
   }
   if (proposal !== undefined) {
     return [
-      { value: "start-generation", label: "Start new Plan" },
-      { value: "close", label: "Close" }
+      {
+        value: "start-generation",
+        get label() {
+          return screen.t("startNewPlan")
+        }
+      },
+      {
+        value: "close",
+        get label() {
+          return screen.t("close")
+        }
+      }
     ]
   }
-  return [{ value: "close", label: "Close" }]
+  return [{
+    value: "close",
+    get label() {
+      return screen.t("close")
+    }
+  }
+  ]
 }
 
-export function decisionLabel(decision: "approve" | "reject" | "withdraw"): string {
+export function decisionLabel(decision: "approve" | "reject" | "withdraw",
+  screen: ScreenLocalization = createScreenLocalization()
+): string {
   return decision === "approve"
-    ? "Approve"
+    ? screen.t("approve")
     : decision === "reject"
-      ? "Reject"
-      : "Withdraw"
+      ? screen.t("reject")
+      : screen.t("withdraw")
 }
 
 export function decisionPastTense(
-  decision: "approve" | "reject" | "withdraw"
+  decision: "approve" | "reject" | "withdraw",
+  screen: ScreenLocalization = createScreenLocalization()
 ): string {
   return decision === "approve"
-    ? "approved"
+    ? screen.t("approved")
     : decision === "reject"
-      ? "rejected"
-      : "withdrawn"
+      ? screen.t("rejected")
+      : screen.t("withdrawn")
 }

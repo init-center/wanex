@@ -1,3 +1,5 @@
+import { LinePresentationError } from "../../i18n/line.js"
+import { sessionLocalization } from "../../i18n/line.js"
 import { renderTuiCommandExecution } from "../../presentation/command-execution.js"
 import { renderTuiCommandPreview } from "../../presentation/command-preview.js"
 import { renderTuiEvents } from "../../presentation/events.js"
@@ -14,6 +16,7 @@ export async function runExecutionCommand(options: {
   readonly state: TuiLineSessionState
   readonly jobId: string
 }): Promise<void> {
+  const localization = sessionLocalization(options.sessionOptions)
   const result =
     await options.sessionOptions.surface.client.readExecutionReference({
       kind: "job",
@@ -23,7 +26,7 @@ export async function runExecutionCommand(options: {
   options.state.executionCommandCount += 1
   await writeLine(
     options.sessionOptions,
-    renderTuiExecutionActivity(value).text
+    renderTuiExecutionActivity(value, localization).text
   )
 }
 
@@ -34,6 +37,7 @@ export async function runPreviewCommand(options: {
   readonly input?: unknown
   readonly readLine: () => Promise<string | undefined>
 }): Promise<void> {
+  const localization = sessionLocalization(options.sessionOptions)
   const { sessionOptions, state, commandId, input } = options
   const guided =
     input === undefined
@@ -54,7 +58,7 @@ export async function runPreviewCommand(options: {
     })
   state.previewCommandCount += 1
   const value = expectSurfaceValue(result, "previewAssistantCommandInvocation")
-  await writeLine(sessionOptions, renderTuiCommandPreview(value))
+  await writeLine(sessionOptions, renderTuiCommandPreview(value, localization))
 }
 
 export async function runExecuteCommand(options: {
@@ -64,13 +68,14 @@ export async function runExecuteCommand(options: {
   readonly input?: unknown
   readonly readLine: () => Promise<string | undefined>
 }): Promise<void> {
+  const localization = sessionLocalization(options.sessionOptions)
   const { sessionOptions, state, commandId, input } = options
   const catalog = sessionOptions.surface.snapshot().commandCatalog
   if (
     catalog.ok &&
     !catalog.value.commands.some((command) => command.id === commandId)
   ) {
-    throw new Error(`assistant command not found in catalog: ${commandId}`)
+    throw new LinePresentationError("line_assistantCommandNotFoundInCatalog", { commandId: commandId })
   }
   const guided =
     input === undefined
@@ -100,7 +105,7 @@ export async function runExecuteCommand(options: {
   }
   await writeLine(
     sessionOptions,
-    renderTuiCommandExecution(value).text
+    renderTuiCommandExecution(value, localization).text
   )
 }
 
@@ -109,6 +114,7 @@ async function guidedCommandInput(options: {
   readonly commandId: string
   readonly readLine: () => Promise<string | undefined>
 }): Promise<Awaited<ReturnType<typeof collectTuiCommandInput>>> {
+  const localization = sessionLocalization(options.sessionOptions)
   const catalog = options.sessionOptions.surface.snapshot().commandCatalog
   if (!catalog.ok) return { kind: "completed", input: undefined }
   const command = catalog.value.commands.find(
@@ -123,7 +129,7 @@ async function guidedCommandInput(options: {
     async write(text) {
       await writeLine(options.sessionOptions, text)
     }
-  })
+  }, localization)
 }
 
 async function handleGuidedCancellation(
@@ -131,12 +137,13 @@ async function handleGuidedCancellation(
   state: TuiLineSessionState,
   result: { readonly kind: "cancelled"; readonly quit: boolean }
 ): Promise<void> {
+  const localization = sessionLocalization(sessionOptions)
   if (result.quit) {
     state.quit = true
-    await writeLine(sessionOptions, "bye")
+    await writeLine(sessionOptions, localization.t("line_bye", { ns: "terminalLine" }))
     return
   }
-  await writeLine(sessionOptions, "guided input cancelled")
+  await writeLine(sessionOptions, localization.t("line_guidedInputCancelled", { ns: "terminalLine" }))
 }
 
 export async function runEventsCommand(options: {
@@ -144,6 +151,7 @@ export async function runEventsCommand(options: {
   readonly state: TuiLineSessionState
   readonly limit?: number
 }): Promise<void> {
+  const localization = sessionLocalization(options.sessionOptions)
   const { sessionOptions, state, limit } = options
   const result = await sessionOptions.surface.client.readSurfaceEvents(
     limit === undefined ? undefined : { limit }
@@ -154,6 +162,6 @@ export async function runEventsCommand(options: {
     renderTuiEvents({
       result,
       ...(limit === undefined ? {} : { limit })
-    }).text
+    }, localization).text
   )
 }

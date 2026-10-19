@@ -466,7 +466,7 @@ export interface WanexDesktopProviderRelaunchProofResult {
   readonly regenerationResponseVisible: boolean;
   readonly guidedParentSubmitted: boolean;
   readonly guidedParentPartialVisible: boolean;
-  readonly guidedComposerModeVisible: boolean;
+  readonly guidedDefaultQueueVisible: boolean;
   readonly guidedFollowUpSubmitted: boolean;
   readonly guidedDraftClearedAfterAcceptance: boolean;
   readonly guidedPendingVisible: boolean;

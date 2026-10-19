@@ -7,8 +7,7 @@ import type {
 import type {
   SurfaceEvent
 } from "@wanex/assistant"
-
-const MAX_TRANSIENT_ASSISTANT_CHARS = 65_536
+import { appendAssistantPart, checkpointAssistantStream, shouldDiscardAssistantStream } from "./stream.js"
 
 const emptyHistoryPage = {
   limit: 100,
@@ -38,6 +37,9 @@ export function projectConversationFromResult(
   result: ConversationSourceResult,
   previous?: ConversationViewModel
 ): ConversationViewModel {
+  if (result.kind === "assistant.conversation-queue.mutated") {
+    return projectConversationFromResult(result.conversation,previous)
+  }
   if (result.kind === "assistant.conversation-operation.cancel") {
     return projectConversationFromResult(result.operation, previous)
   }
@@ -50,27 +52,28 @@ export function projectConversationFromResult(
   if (result.kind === "assistant.conversation-operation.found") {
     const operation = result.operation
     const preserveTransient =
-      !operation.capabilities.terminal &&
-      !hasCanonicalAssistantText(operation) &&
-      previous?.operationId === operation.operationId
+      !shouldDiscardAssistantStream(operation.state) &&
+      previous?.operationId === operation.operationId &&
+      (operation.activeAttemptId === undefined ||
+        previous?.transientAssistant?.attemptId === operation.activeAttemptId)
     return {
       kind: "web.conversation",
       state: operation.state,
       operationId: operation.operationId,
       sessionId: operation.sessionId,
       operation,
-      ...(result.pendingFollowUp === undefined
+      ...(result.queuedMessages === undefined
         ? {}
-        : { pendingFollowUp: result.pendingFollowUp }),
+        : { queuedMessages: result.queuedMessages }),
       historyRows: previous?.historyRows ?? [],
       historyPage: previous?.historyPage ?? emptyHistoryPage,
       historyExpanded: previous?.historyExpanded ?? false,
-      ...(preserveTransient && previous?.transientAssistantText !== undefined
-        ? { transientAssistantText: previous.transientAssistantText }
+      ...(preserveTransient && previous?.transientAssistant !== undefined
+        ? { transientAssistant: previous.transientAssistant }
         : {}),
       canSubmit: operation.capabilities.terminal,
       canQueueFollowUp:
-        result.pendingFollowUp === undefined &&
+        (result.queuedMessages?.length ?? 0) < 32 &&
         (operation.state === "queued" ||
           operation.state === "running" ||
           operation.state === "waiting" ||
@@ -130,9 +133,9 @@ export function projectConversationFromResult(
           operationId: result.operation.operationId,
           operation: result.operation
         }),
-    ...(previous?.pendingFollowUp === undefined
+    ...(previous?.queuedMessages === undefined
       ? {}
-      : { pendingFollowUp: previous.pendingFollowUp }),
+      : { queuedMessages: previous.queuedMessages }),
     message: result.message,
     historyRows: previous?.historyRows ?? [],
     historyPage: previous?.historyPage ?? emptyHistoryPage,
@@ -141,8 +144,7 @@ export function projectConversationFromResult(
       result.operation?.capabilities.terminal ??
       result.reason !== "operation_active",
     canQueueFollowUp:
-      previous?.pendingFollowUp === undefined &&
-      result.reason !== "guided_follow_up_pending" &&
+      (previous?.queuedMessages?.length ?? 0) < 32 &&
       (result.operation?.state === "queued" ||
         result.operation?.state === "running" ||
         result.operation?.state === "waiting" ||
@@ -252,27 +254,33 @@ export function applyConversationEvents(
   ) {
     return conversation
   }
-  let text = conversation.transientAssistantText ?? ""
+  let stream = conversation.transientAssistant
   let matched = false
   for (const event of events) {
     const delta = event.conversation
     if (
       delta === undefined ||
-      delta.kind !== "assistant.conversation.assistant-text-delta" ||
       delta.operationId !== conversation.operationId ||
       delta.sessionId !== conversation.sessionId
     ) {
       continue
     }
+    if (delta.kind === "assistant.conversation.operation-invalidated") {
+      stream = checkpointAssistantStream(stream, delta.completedInvocationId, event.sequence, delta.at)
+      matched = true
+      continue
+    }
+    if (conversation.operation?.activeAttemptId !== undefined &&
+        delta.attemptId !== conversation.operation.activeAttemptId) continue
     matched = true
-    text = `${text}${delta.text}`.slice(-MAX_TRANSIENT_ASSISTANT_CHARS)
+    stream = appendAssistantPart(stream, { ...delta, sequence: event.sequence })
   }
   if (!matched) {
     return conversation
   }
   return {
     ...conversation,
-    transientAssistantText: text
+    ...(stream === undefined ? {} : { transientAssistant: stream })
   }
 }
 
@@ -295,18 +303,6 @@ export function normalizeConversationForSelectedSession(
     ...conversation,
     sessionId: conversation.sessionId ?? selectedSessionId
   }
-}
-
-function hasCanonicalAssistantText(
-  operation: NonNullable<ConversationViewModel["operation"]>
-): boolean {
-  return operation.transcript.rows.some(
-    (row) =>
-      row.role === "assistant" &&
-      row.parts.some(
-        (part) => part.type === "text" && part.text.trim().length > 0
-      )
-  )
 }
 
 function orderedRows(

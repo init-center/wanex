@@ -1,6 +1,9 @@
-export function helpText(): string {
+import { createLineLocalization, LinePresentationError, type LineLocalization } from "../i18n/line.js"
+
+export function helpText(localization: LineLocalization = createLineLocalization()): string {
   return [
-    "Commands:",
+    localization.t("helpHeading", { ns: "terminalLine" }),
+    "  language <system|en|zh-CN>",
     "  help",
     "  ask <text>",
     "  steer <guidance>",
@@ -40,7 +43,8 @@ export function helpText(): string {
   ].join("\n")
 }
 
-export function safeErrorMessage(error: unknown): string {
+export function safeErrorMessage(error: unknown, localization?: LineLocalization): string {
+  if (error instanceof LinePresentationError && localization !== undefined) return error.display(localization)
   return error instanceof Error ? error.message : String(error)
 }
 

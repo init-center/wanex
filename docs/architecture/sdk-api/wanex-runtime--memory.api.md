@@ -73,6 +73,8 @@ interface AppendMemoryCompactionEventOptions {
     // (undocumented)
     readonly sessionId: SessionId;
     // (undocumented)
+    readonly sourceMessageId?: string;
+    // (undocumented)
     readonly storage: CoreStore;
     // (undocumented)
     readonly type: MemoryCompactionEventType;
@@ -149,6 +151,9 @@ interface ArchiveSessionRequest {
     // (undocumented)
     readonly sessionId: SessionId;
 }
+
+// @public (undocumented)
+type AssistantOutputPhase = "commentary" | "partial_answer" | "final_answer";
 
 // @public (undocumented)
 interface BeginProviderInvocationRequest {
@@ -1103,6 +1108,7 @@ interface ListSessionInputsRequest {
     readonly sessionId: SessionId;
     // (undocumented)
     readonly status?: SessionInputState;
+    readonly transcriptInputsOnly?: boolean;
 }
 
 // @public (undocumented)
@@ -1958,6 +1964,8 @@ interface ProviderTextDeltaEvent {
     // (undocumented)
     readonly delta: string;
     // (undocumented)
+    readonly outputPhase?: AssistantOutputPhase;
+    // (undocumented)
     readonly partId: string;
     // (undocumented)
     readonly type: "text_delta";
@@ -2612,6 +2620,8 @@ interface SessionMessageRecord {
     // (undocumented)
     readonly inputId?: SessionInputId;
     // (undocumented)
+    readonly outputPhase?: AssistantOutputPhase;
+    // (undocumented)
     readonly providerState?: readonly ProviderState[];
     // (undocumented)
     readonly role: "user" | "assistant" | "tool" | "system";
@@ -3143,10 +3153,15 @@ interface TeamDelegationTaskRecord {
 // @public (undocumented)
 interface TextMessagePart extends MessagePartBase {
     // (undocumented)
+    readonly outputPhase?: AssistantOutputPhase;
+    // (undocumented)
     readonly text: string;
     // (undocumented)
     readonly type: "text";
 }
+
+// @public (undocumented)
+type ToolActivityAction = "read" | "list" | "search" | "execute" | "edit" | "undo" | "review" | "access" | "inspect" | "generate" | "analyze" | "activate";
 
 // @public (undocumented)
 interface ToolActivityEvidence {
@@ -3159,9 +3174,13 @@ interface ToolActivityEvidence {
 // @public (undocumented)
 interface ToolActivityPresentation {
     // (undocumented)
+    readonly action?: ToolActivityAction;
+    // (undocumented)
     readonly details?: readonly ToolActivityPresentationDetail[];
     // (undocumented)
     readonly summary: string;
+    // (undocumented)
+    readonly targets?: readonly string[];
 }
 
 // @public (undocumented)

@@ -1,4 +1,4 @@
-import type { MessagePart, ProviderState } from "@wanex/protocol"
+import type { AssistantOutputPhase, MessagePart, ProviderState } from "@wanex/protocol"
 import {
   expectArray,
   expectString,
@@ -26,7 +26,18 @@ export function messagePartFromJson(value: unknown): MessagePart {
   }
   expectString(value.type, "message part.type")
   expectString(value.id, "message part.id")
+  if (value.outputPhase !== undefined) {
+    if (value.type !== "text") throw new Error("outputPhase requires a text part")
+    expectOutputPhase(value.outputPhase)
+  }
   return value as unknown as MessagePart
+}
+
+export function expectOutputPhase(value: unknown): AssistantOutputPhase {
+  if (value !== "commentary" && value !== "partial_answer" && value !== "final_answer") {
+    throw new Error("invalid assistant output phase")
+  }
+  return value
 }
 
 export function messagePartsFromJson(value: unknown): readonly MessagePart[] {

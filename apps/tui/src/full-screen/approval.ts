@@ -1,3 +1,10 @@
+import { screenStatus } from "../i18n/screen.js"
+import { screenToolTitle, screenToolPresentation } from "./activity.js"
+import {
+  createScreenLocalization,
+  type ScreenLocalization,
+  type ScreenNotice
+} from "../i18n/screen.js"
 import type { OverlayHandle, TUI } from "@earendil-works/pi-tui"
 import type {
   ConversationApprovalItem,
@@ -28,9 +35,11 @@ export function createTuiApprovalManager(options: {
     operation: ConversationOperationReadModel | undefined
   ) => void
   readonly refreshCanonical: () => Promise<void>
-  readonly accepted: (message: string) => void
-  readonly rejected: (message: string) => void
-}): TuiApprovalManager {
+  readonly accepted: (message: ScreenNotice) => void
+  readonly rejected: (message: ScreenNotice) => void
+},
+  screen: ScreenLocalization = createScreenLocalization()
+): TuiApprovalManager {
   let overlay: OverlayHandle | undefined
   let approvalKey: string | undefined
 
@@ -49,9 +58,25 @@ export function createTuiApprovalManager(options: {
         return
       }
       const component = new TuiApprovalOverlay({
-        title: `${approval.tool.title} · ${approval.tool.risk}`,
-        summary: approval.presentation.summary,
-        details: approval.presentation.details,
+        get title() {
+          return `${screenToolTitle(approval.tool, screen)} · ${screenStatus(approval.tool.risk, screen)}`
+        },
+        get summary() {
+          return (
+            screenToolPresentation(
+              approval.presentation,
+              approval.presentationMessages,
+              screen
+            ).summary ?? approval.presentation.summary
+          )
+        },
+        get details() {
+          return screenToolPresentation(
+            approval.presentation,
+            approval.presentationMessages,
+            screen
+          ).details
+        },
         approveAvailable: approval.availableDecisions.includes("approve_once"),
         denyAvailable: approval.availableDecisions.includes("deny"),
         dismiss() {
@@ -70,20 +95,25 @@ export function createTuiApprovalManager(options: {
             })
             if (!result.accepted) {
               options.rejected(
-                result.message ?? "Approval decision was rejected"
+                screen.defer(
+                  () =>
+                    result.message ?? screen.t("approvalDecisionWasRejected")
+                )
               )
             } else {
               options.accepted(
-                decision === "approve_once"
-                  ? "Tool approved once"
-                  : "Tool denied"
+                screen.defer(() =>
+                  decision === "approve_once"
+                    ? screen.t("toolApprovedOnce")
+                    : screen.t("toolDenied")
+                )
               )
             }
             options.adoptOperation(result.operation)
             await options.refreshCanonical()
           })
         }
-      })
+      }, screen)
       overlay = options.tui.showOverlay(component, {
         width: "80%",
         minWidth: 36,

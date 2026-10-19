@@ -1,4 +1,5 @@
 import type {
+  AssistantOutputPhase,
   JsonValue,
   MessagePart,
   ModelDescriptor,
@@ -126,6 +127,7 @@ export interface ProviderTextDeltaEvent {
   readonly type: "text_delta"
   readonly partId: string
   readonly delta: string
+  readonly outputPhase?: AssistantOutputPhase
 }
 
 export interface ProviderReasoningDeltaEvent {
@@ -232,6 +234,7 @@ export interface ProviderRunEvent {
   readonly turnId: string
   readonly jobId: string
   readonly attemptId: string
+  readonly invocationId: string
   readonly providerId: string
   readonly modelId: string
   readonly event: ProviderObservedEvent

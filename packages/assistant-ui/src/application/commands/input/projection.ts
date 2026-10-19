@@ -3,6 +3,7 @@ import type {
 } from "@wanex/assistant/surface"
 import type {
   CommandInputControl,
+  CommandInputGeneratedLabel,
   CommandInputObjectControl,
   CommandInputViewModel
 } from "./model.js"
@@ -11,6 +12,11 @@ type CommandRow = CommandCatalogReadModel["commands"][number]
 type CommandInputSchema = NonNullable<CommandRow["inputSchema"]>
 type CommandInputValueSchema =
   NonNullable<CommandInputSchema["properties"]>[string]
+
+interface InputLabel {
+  readonly label: string
+  readonly labelMessage?: CommandInputGeneratedLabel
+}
 
 export const MAX_GENERATED_ARRAY_ITEMS = 256
 
@@ -33,7 +39,7 @@ export function projectCommandInput(
   }
   return {
     mode: "generated",
-    root: projectObject(schema, "/", schema.title ?? "Command input", true)
+    root: projectObject(schema, "/", { label: "Command input", labelMessage: "commandInput" }, true)
   }
 }
 
@@ -68,12 +74,12 @@ function findUnsupportedSchemaReason(
 function projectControl(
   schema: CommandInputValueSchema,
   path: string,
-  fallbackLabel: string,
+  fallbackLabel: InputLabel,
   required: boolean
 ): CommandInputControl {
   const base = {
     path,
-    label: schema.title ?? fallbackLabel,
+    ...inputLabel(schema.title, fallbackLabel),
     required,
     ...(schema.description === undefined
       ? {}
@@ -84,12 +90,12 @@ function projectControl(
   }
   switch (schema.type) {
     case "object":
-      return projectObject(schema, path, base.label, required)
+      return projectObject(schema, path, fallbackLabel, required)
     case "array":
       return {
         ...base,
         kind: "array",
-        item: projectControl(schema.items, joinPointer(path, "0"), "Item", true),
+        item: projectControl(schema.items, joinPointer(path, "0"), { label: "Item", labelMessage: "item" }, true),
         minItems: schema.minItems ?? 0,
         maxItems: schema.maxItems ?? MAX_GENERATED_ARRAY_ITEMS,
         uniqueItems: schema.uniqueItems === true
@@ -129,7 +135,7 @@ function projectControl(
 function projectObject(
   schema: CommandInputSchema | Extract<CommandInputValueSchema, { type: "object" }>,
   path: string,
-  label: string,
+  fallbackLabel: InputLabel,
   required: boolean
 ): CommandInputObjectControl {
   const requiredNames = new Set(schema.required ?? [])
@@ -137,7 +143,7 @@ function projectObject(
   return {
     kind: "object",
     path,
-    label,
+    ...inputLabel(schema.title, fallbackLabel),
     required,
     ...(schema.description === undefined
       ? {}
@@ -163,11 +169,15 @@ function joinPointer(path: string, segment: string): string {
   return path === "/" ? `/${escaped}` : `${path}/${escaped}`
 }
 
-function humanizePropertyName(name: string): string {
+function inputLabel(title: string | undefined, fallback: InputLabel): InputLabel {
+  return title === undefined ? fallback : { label: title }
+}
+
+function humanizePropertyName(name: string): InputLabel {
   const words = name
     .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
     .replaceAll(/[_-]+/g, " ")
     .trim()
-  if (words.length === 0) return "Value"
-  return `${words[0]?.toUpperCase() ?? ""}${words.slice(1)}`
+  if (words.length === 0) return { label: "Value", labelMessage: "value" }
+  return { label: `${words[0]?.toUpperCase() ?? ""}${words.slice(1)}` }
 }

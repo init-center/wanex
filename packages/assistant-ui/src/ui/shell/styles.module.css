@@ -5,7 +5,7 @@
   .layout.is-sidebar-collapsed { grid-template-columns: 0 minmax(0, 1fr) auto; }
   .layout.is-sidebar-collapsed > aside[data-ui-session-drawer] { visibility: hidden; pointer-events: none; }
 }
-.secondary-action, .mode-switch button, .inline-actions button {
+.secondary-action, .inline-actions button {
   min-height: 34px;
   display: inline-flex;
   align-items: center;

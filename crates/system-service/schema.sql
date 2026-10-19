@@ -130,6 +130,8 @@ CREATE TABLE IF NOT EXISTS session_input (
   idempotency_key TEXT NOT NULL,
   input_type TEXT NOT NULL,
   content_json TEXT NOT NULL,
+  admitted_content_digest TEXT NOT NULL,
+  revision INTEGER NOT NULL DEFAULT 1 CHECK (revision > 0),
   origin_json TEXT,
   intent TEXT NOT NULL DEFAULT 'normal',
   run_control_policy TEXT,
@@ -231,6 +233,7 @@ CREATE TABLE IF NOT EXISTS session_message (
   attempt_id TEXT REFERENCES session_attempt(id),
   input_id TEXT,
   role TEXT NOT NULL,
+  output_phase TEXT CHECK (output_phase IS NULL OR (role = 'assistant' AND output_phase IN ('commentary', 'partial_answer', 'final_answer'))),
   status TEXT NOT NULL,
   content_json TEXT NOT NULL,
   provider_state_json TEXT,
@@ -1374,4 +1377,4 @@ CREATE INDEX IF NOT EXISTS idx_media_generation_state_updated
   ON media_generation_operation(state, updated_at);
 
 INSERT INTO schema_metadata (version, name, applied_at)
-  VALUES (26, 'baseline', CAST(strftime('%s', 'now') AS INTEGER) * 1000);
+  VALUES (28, 'baseline', CAST(strftime('%s', 'now') AS INTEGER) * 1000);

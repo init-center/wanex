@@ -26,6 +26,81 @@ afterEach(() => {
 })
 
 describe("@wanex/app durable conversation operations", () => {
+  it("streams public reasoning before completion and reports a real running tool before its result", async () => {
+    const storeDir = await createStoreDir()
+    const reasoningSeen = deferred<void>()
+    const toolStarted = deferred<void>()
+    const releaseTool = deferred<void>()
+    let firstStream: ReadableStreamDefaultController<Uint8Array> | undefined
+    const encoder = new TextEncoder()
+    let calls = 0
+    vi.stubGlobal("fetch", async () => {
+      calls += 1
+      if (calls > 1) return openAIResponse("Final answer after the tool")
+      return new Response(new ReadableStream<Uint8Array>({ start(controller) {
+        firstStream = controller
+        controller.enqueue(encoder.encode('data: {"choices":[{"delta":{"reasoning_content":"Checking the actual tool result"},"finish_reason":null}]}\n\n'))
+      } }), { headers: { "content-type": "text/event-stream" } })
+    })
+    const tools = new ToolRegistry()
+    tools.register({
+      name: "read_fixture", description: "Read a test fixture", inputSchema: { type: "object" },
+      risk: "read_only", idempotent: true, concurrency: "parallel_safe", resultMode: "immediate",
+      runtimeBinding: createToolRuntimeBinding({ implementationId: "wanex.test.activity.read", implementationRevision: "1" }),
+      async invoke(invocation) {
+        toolStarted.resolve()
+        await releaseTool.promise
+        return { outcome: "succeeded", toolCallId: invocation.toolCallId,
+          content: [{ type: "text", text: "Fixture result" }] }
+      }
+    } satisfies ToolDefinition)
+    const app = await createRealProviderApp(storeDir, { WANEX_APP_OPERATION_PROVIDER_KEY: secretValue }, {
+      runtimeContext: { tools, toolPermissionPolicy: new AllowAllToolsPolicy() }
+    })
+    const observed: Array<Parameters<Parameters<typeof app.events.subscribeConversationEvents>[0]>[0]> = []
+    app.events.subscribeConversationEvents(event => {
+      observed.push(event)
+      if (event.kind === "wanex-app.conversation.assistant-part-delta" && event.partType === "reasoning") reasoningSeen.resolve()
+    })
+    try {
+      const receipt = await app.commands.submitConversationOperation({ sessionId: "activity-integration",
+        content: [{ type: "text", text: "Read the fixture and answer" }] })
+      await withTimeout(reasoningSeen.promise, integrationDeadlockTimeoutMs, "reasoning did not stream before completion")
+      expect(observed[0]).toMatchObject({ partType: "reasoning", text: "Checking the actual tool result",
+        attemptId: expect.any(String), invocationId: expect.any(String) })
+      for await (const chunk of openAIToolCallResponse("read_fixture", "call_activity", {}).body) {
+        firstStream!.enqueue(encoder.encode(chunk))
+      }
+      firstStream!.close()
+      firstStream = undefined
+      await withTimeout(toolStarted.promise, integrationDeadlockTimeoutMs, "tool did not start")
+      const running = await app.commands.readConversationOperation(receipt)
+      if (running.kind !== "found") throw new Error("expected active operation")
+      expect(running.operation.state).toBe("running")
+      expect(running.operation.transcript.rows.flatMap(row => row.parts)).toEqual(expect.arrayContaining([
+        expect.objectContaining({ type: "reasoning", text: "Checking the actual tool result", visibility: "assistant" }),
+        expect.objectContaining({ type: "tool_call", toolName: "read_fixture", executionState: "running" })
+      ]))
+      expect(observed).toEqual(expect.arrayContaining([
+        expect.objectContaining({ kind: "wanex-app.conversation.operation-invalidated", cause: "execution_progress",
+          completedInvocationId: expect.any(String) })
+      ]))
+      releaseTool.resolve()
+      await eventually(async () => {
+        const complete = await app.commands.readConversationOperation(receipt)
+        expect(complete).toMatchObject({ kind: "found", operation: { state: "succeeded",
+          result: { assistantText: expect.stringContaining("Final answer after the tool") } } })
+      })
+      expect(calls).toBe(2)
+      const transcript = await app.commands.readSessionTranscript({ sessionId: receipt.sessionId })
+      expect(transcript.rows.filter(row => row.role === "user")).toHaveLength(1)
+    } finally {
+      releaseTool.resolve()
+      firstStream?.close()
+      await app.dispose()
+    }
+  })
+
   it("runs independent sessions concurrently through the configured worker pool", async () => {
     const storeDir = await createStoreDir()
     const bothProvidersStarted = deferred<void>()
@@ -120,7 +195,7 @@ describe("@wanex/app durable conversation operations", () => {
 
       expect(observed).toHaveLength(2)
       expect(observed[0]).toMatchObject({
-        kind: "wanex-app.conversation.assistant-text-delta",
+        kind: "wanex-app.conversation.assistant-part-delta",
         sequence: 1,
         reference: {
           sessionId: receipt.sessionId,
@@ -205,6 +280,11 @@ describe("@wanex/app durable conversation operations", () => {
           operation: { state: "cancelled" }
         })
       })
+      const transcript = await app.commands.readSessionTranscript({ sessionId: receipt.sessionId })
+      expect(transcript.rows.filter(row => row.role === "user")).toHaveLength(1)
+      const operation = await app.commands.readConversationOperation(receipt)
+      if (operation.kind !== "found") throw new Error("expected cancelled operation")
+      expect(operation.operation.transcript.rows.filter(row => row.role === "user")).toHaveLength(1)
     } finally {
       await app.dispose()
     }
@@ -461,8 +541,8 @@ describe("@wanex/app durable conversation operations", () => {
           operation: {
             state: "running",
             transcript: {
-              rows: [],
-              totalRows: 0,
+              rows: [expect.objectContaining({ role: "user", text: "run in the background" })],
+              totalRows: 1,
               truncated: false
             }
           }
@@ -993,11 +1073,69 @@ describe("@wanex/app durable conversation operations", () => {
       expect(observed.filter((event) =>
         event.kind === "wanex-app.conversation.operation-invalidated"
       ).map((event) => event.cause)).toEqual([
+        "execution_progress",
+        "execution_progress",
         "execution_suspended",
+        "execution_progress",
+        "execution_progress",
+        "execution_progress",
+        "execution_progress",
         "execution_settled"
       ])
     } finally {
       await app.dispose()
+    }
+  })
+
+  it("keeps one question per submission after provider failure, paging and restart", async () => {
+    const storeDir = await createStoreDir()
+    let providerCalls = 0
+    vi.stubGlobal("fetch", async () => {
+      providerCalls += 1
+      return new Response(JSON.stringify({ error: { message: "service unavailable" } }), {
+        status: 503, headers: { "content-type": "application/json" }
+      })
+    })
+    const app = await createRealProviderApp(storeDir, { WANEX_APP_OPERATION_PROVIDER_KEY: secretValue })
+    const sessionId = "ses_failed_input_identity"
+    let savedTranscript: Awaited<ReturnType<typeof app.commands.readSessionTranscript>>
+    try {
+      for (let submission = 0; submission < 2; submission += 1) {
+        const receipt = await app.commands.submitConversationOperation({
+          content: [{ type: "text", text: "hello" }], sessionId
+        })
+        const failed = await eventually(async () => {
+          const operation = await app.commands.readConversationOperation(receipt)
+          expect(operation).toMatchObject({ kind: "found", operation: { state: "failed" } })
+          return operation
+        })
+        if (failed.kind !== "found") throw new Error("expected failed operation")
+        expect(failed.operation.transcript.rows.filter(row => row.role === "user")).toHaveLength(1)
+        const transcript = await app.commands.readSessionTranscript({ sessionId })
+        expect(transcript.rows.filter(row => row.role === "user")).toHaveLength(submission + 1)
+        expect(transcript.rows.every(row => row.kind === "message")).toBe(true)
+      }
+      savedTranscript = await app.commands.readSessionTranscript({ sessionId })
+      const latest = await app.commands.readSessionTranscript({ sessionId, limit: 1 })
+      expect(latest.rows).toHaveLength(1)
+      expect(latest.rows[0]?.id).toBe(savedTranscript.rows[1]?.id)
+      expect(latest.page.hasMore).toBe(true)
+      const earlier = await app.commands.readSessionTranscript({
+        sessionId, limit: 1, beforeSequence: latest.page.nextBeforeSequence!
+      })
+      expect(earlier.rows).toHaveLength(1)
+      expect(earlier.rows[0]?.id).toBe(savedTranscript.rows[0]?.id)
+      // Existing recovery permits one pre-output retry for HTTP 503 per turn.
+      expect(providerCalls).toBe(4)
+    } finally {
+      await app.dispose()
+    }
+    const restarted = await createRealProviderApp(storeDir, { WANEX_APP_OPERATION_PROVIDER_KEY: secretValue })
+    try {
+      expect(await restarted.commands.readSessionTranscript({ sessionId })).toEqual(savedTranscript)
+      expect(providerCalls).toBe(4)
+    } finally {
+      await restarted.dispose()
     }
   })
 
@@ -1020,7 +1158,7 @@ describe("@wanex/app durable conversation operations", () => {
               code: "conversation_operation_failed",
               category: "runtime",
               message:
-                "conversation operation failed; see app diagnostics for details"
+                "The response could not be completed. Your message is saved. Please try again."
             }
           }
         })
@@ -1054,7 +1192,7 @@ describe("@wanex/app durable conversation operations", () => {
     try {
       await app.dispose()
       await expect(storage.core.doctor()).resolves.toMatchObject({
-        schemaVersion: 26
+        schemaVersion: 28
       })
     } finally {
       await app.dispose()

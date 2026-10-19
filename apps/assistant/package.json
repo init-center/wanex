@@ -7,6 +7,7 @@
     ".": "./src/index.ts",
     "./attachments": "./src/attachments/model.ts",
     "./backend": "./src/backend/index.ts",
+    "./localization": "./src/localization/index.ts",
     "./plugin-management": "./src/plugin-management/index.ts",
     "./schedule": "./src/schedule/index.ts",
     "./team": "./src/team/index.ts",
@@ -19,7 +20,8 @@
   "dependencies": {
     "@wanex/app": "workspace:*",
     "@wanex/extension": "workspace:*",
-    "@wanex/protocol": "workspace:*"
+    "@wanex/protocol": "workspace:*",
+    "i18next": "26.4.2"
   },
   "devDependencies": {
     "@wanex/runtime": "workspace:*",

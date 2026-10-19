@@ -57,6 +57,7 @@ export async function createWanexApp(
       ? {}
       : { toolApprovalContinuation: options.toolApprovalContinuation }),
     observeProviderEvent: events.observeProviderEvent,
+    observeExecutionStage: events.observeExecutionStage,
       observeSessionTurnLifecycle(signal) {
         events.observeSessionTurnLifecycle(signal)
         goalCoordinator?.observeSessionTurnLifecycle(signal)
@@ -216,6 +217,7 @@ export async function createWanexApp(
     goalCoordinator,
     isModelEndpointExecutable,
     assertActive,
+    invalidateConversationQueue: events.observeQueueChange,
     async refreshActiveModelEndpointId() {
       const endpointId =
         await requireWanexAppActiveModelEndpointId(runtime.storage)

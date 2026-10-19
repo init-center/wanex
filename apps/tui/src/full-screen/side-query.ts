@@ -1,3 +1,9 @@
+import {
+  createScreenLocalization,
+  type ScreenLocalization,
+  type ScreenNotice,
+  ScreenMessageError
+} from "../i18n/screen.js"
 import type {
   EditorTheme,
   OverlayHandle,
@@ -19,8 +25,7 @@ import {
 } from "./side-query-components.js"
 import type { TuiSideQueryClient } from "./types.js"
 
-const MAX_SIDE_QUERY_QUESTION_CHARACTERS = 16_384
-
+const MAX_SIDE_QUERY_QUESTION_CHARACTERS = 16384
 export interface TuiSideQuery {
   open(): void
   close(): void
@@ -39,9 +44,11 @@ export function createTuiSideQuery(options: {
   readonly canOpen: () => boolean
   readonly sessionId: () => string | undefined
   readonly perform: (action: () => Promise<void>) => Promise<void>
-  readonly accepted: (message: string) => void
-  readonly rejected: (message: string) => void
-}): TuiSideQuery {
+  readonly accepted: (message: ScreenNotice) => void
+  readonly rejected: (message: ScreenNotice) => void
+},
+  screen: ScreenLocalization = createScreenLocalization()
+): TuiSideQuery {
   let overlay: OverlayHandle | undefined
   let active = false
   let workflow = 0
@@ -62,7 +69,7 @@ export function createTuiSideQuery(options: {
       }
       showReview(token, { loading: true })
       void reconcile(token).catch(() =>
-        rejectAndClose(token, sideQueryFailureMessage("read"))
+        rejectAndClose(token, sideQueryFailureMessage("read", screen))
       )
     },
     close,
@@ -95,7 +102,7 @@ export function createTuiSideQuery(options: {
       .then(async () => await reconcile(token))
       .catch(() => {
         if (isCurrent(token)) {
-          rejectAndClose(token, sideQueryFailureMessage("read"))
+          rejectAndClose(token, sideQueryFailureMessage("read", screen))
         }
       })
   }
@@ -104,7 +111,9 @@ export function createTuiSideQuery(options: {
     if (!isCurrent(token) || queryId === undefined) return
     const result = await options.client.readSideQuery({ queryId })
     if (!isCurrent(token)) return
-    if (!result.ok) throw new Error(sideQueryFailureMessage("read"))
+    if (!result.ok) throw new ScreenMessageError(sideQueryFailureMessage("read", screen),
+      screen
+    )
     applyQuery(result.value)
     if (query === undefined) {
       showQuestionForm(token, true)
@@ -118,12 +127,16 @@ export function createTuiSideQuery(options: {
       form = new TuiStructuredFormOverlay({
         tui: options.tui,
         theme: options.editorTheme,
-        title: "Side Query",
-        fields: questionFields(),
+        get title() {
+          return screen.t("sideQuery")
+        },
+        get fields() {
+          return questionFields(screen)
+        },
         terminalRows: options.terminalRows,
         onCancel: close,
         onComplete: (values) => void startQuery(values.question, token)
-      })
+      }, screen)
     }
     showOverlay(form, token)
   }
@@ -138,7 +151,7 @@ export function createTuiSideQuery(options: {
         })
         if (!isCurrent(token)) return
         if (!result.ok) {
-          options.rejected(sideQueryFailureMessage("start"))
+          options.rejected(sideQueryFailureMessage("start", screen))
           if (retained === undefined) showQuestionForm(token, false)
           else {
             query = retained
@@ -150,10 +163,10 @@ export function createTuiSideQuery(options: {
         query = result.value
         queryId = result.value.queryId
         form = undefined
-        options.accepted("Side Query started")
+        options.accepted(screen.message("sideQueryStarted"))
         showReview(token, { query: result.value })
       } catch {
-        options.rejected(sideQueryFailureMessage("start"))
+        options.rejected(sideQueryFailureMessage("start", screen))
         if (isCurrent(token)) {
           if (retained === undefined) showQuestionForm(token, false)
           else showReview(token, { query: retained })
@@ -190,17 +203,17 @@ export function createTuiSideQuery(options: {
         })
         if (!isCurrent(token)) return
         if (!result.ok) {
-          options.rejected(sideQueryFailureMessage("cancel"))
+          options.rejected(sideQueryFailureMessage("cancel", screen))
           await reconcile(token)
           return
         }
         query = result.value
         queryId = result.value.queryId
-        options.accepted("Side Query cancelled")
+        options.accepted(screen.message("sideQueryCancelled"))
         showReview(token, { query: result.value })
       } catch {
         if (!isCurrent(token)) return
-        options.rejected(sideQueryFailureMessage("cancel"))
+        options.rejected(sideQueryFailureMessage("cancel", screen))
         showReview(token, { query: current })
       }
     })
@@ -217,18 +230,18 @@ export function createTuiSideQuery(options: {
         })
         if (!isCurrent(token)) return
         if (!result.ok) {
-          options.rejected(sideQueryFailureMessage("dismiss"))
+          options.rejected(sideQueryFailureMessage("dismiss", screen))
           showReview(token, { query: current })
           return
         }
         query = undefined
         queryId = undefined
         form = undefined
-        options.accepted("Side Query dismissed")
+        options.accepted(screen.message("sideQueryDismissed"))
         close()
       } catch {
         if (!isCurrent(token)) return
-        options.rejected(sideQueryFailureMessage("dismiss"))
+        options.rejected(sideQueryFailureMessage("dismiss", screen))
         showReview(token, { query: current })
       }
     })
@@ -236,7 +249,10 @@ export function createTuiSideQuery(options: {
 
   function showReview(
     token: number,
-    view: { readonly loading?: boolean; readonly query?: SideQueryReadModel }
+    view: {
+      readonly loading?: boolean
+      readonly query?: SideQueryReadModel
+    }
   ): void {
     showOverlay(
       new TuiSideQueryReviewOverlay({
@@ -246,11 +262,13 @@ export function createTuiSideQuery(options: {
           ? {}
           : { contextChanged: view.query.sessionId !== options.sessionId() }),
         terminalRows: options.terminalRows,
-        actions: sideQueryActions(view.query),
+        get actions() {
+          return sideQueryActions(view.query, screen)
+        },
         theme: options.selectTheme,
         onAction: (action) => handleAction(action, token),
         onCancel: close
-      }),
+      }, screen),
       token
     )
   }
@@ -281,7 +299,7 @@ export function createTuiSideQuery(options: {
     form = undefined
   }
 
-  function rejectAndClose(token: number, message: string): void {
+  function rejectAndClose(token: number, message: ScreenNotice): void {
     if (!isCurrent(token)) return
     close()
     options.rejected(message)
@@ -304,17 +322,25 @@ export function createTuiSideQuery(options: {
   }
 }
 
-function questionFields(): readonly TuiStructuredFormField<"question">[] {
+function questionFields(
+  screen: ScreenLocalization = createScreenLocalization()
+): readonly TuiStructuredFormField<"question">[] {
   return [
     {
       name: "question",
-      label: "Question",
-      description: "Ask a temporary question about the selected conversation.",
+      get label() {
+        return screen.t("questionLabel")
+      },
+      get description() {
+        return screen.t("askATemporaryQuestionAboutTheSelectedConversation")
+      },
       validate(value) {
         const question = value.trim()
-        if (question.length === 0) return "question is required"
+        if (question.length === 0) return screen.message("questionIsRequired")
         if (question.length > MAX_SIDE_QUERY_QUESTION_CHARACTERS) {
-          return `question must not exceed ${MAX_SIDE_QUERY_QUESTION_CHARACTERS} characters`
+          return screen.message("questionMustNotExceedCharacters", {
+            p0: MAX_SIDE_QUERY_QUESTION_CHARACTERS
+          })
         }
         return undefined
       }
@@ -323,36 +349,69 @@ function questionFields(): readonly TuiStructuredFormField<"question">[] {
 }
 
 function sideQueryFailureMessage(
-  action: "start" | "read" | "cancel" | "dismiss"
-): string {
+  action: "start" | "read" | "cancel" | "dismiss",
+  screen: ScreenLocalization = createScreenLocalization()
+): ScreenNotice {
   switch (action) {
     case "start":
-      return "Unable to start Side Query"
+      return screen.message("unableToStartSideQuery")
     case "read":
-      return "Unable to read Side Query state"
+      return screen.message("unableToReadSideQueryState")
     case "cancel":
-      return "Unable to cancel Side Query"
+      return screen.message("unableToCancelSideQuery")
     case "dismiss":
-      return "Unable to dismiss Side Query"
+      return screen.message("unableToDismissSideQuery")
   }
 }
 
 function sideQueryActions(
-  query: SideQueryReadModel | undefined
+  query: SideQueryReadModel | undefined,
+  screen: ScreenLocalization = createScreenLocalization()
 ): readonly {
   readonly value: TuiSideQueryAction
   readonly label: string
 }[] {
-  if (query === undefined) return [{ value: "close", label: "Close" }]
+  if (query === undefined) return [{
+    value: "close",
+    get label() {
+      return screen.t("close")
+    }
+  }
+  ]
   if (query.state === "running") {
     return [
-      { value: "cancel", label: "Cancel Side Query" },
-      { value: "close", label: "Close" }
+      {
+        value: "cancel",
+        get label() {
+          return screen.t("cancelSideQuery")
+        }
+      },
+      {
+        value: "close",
+        get label() {
+          return screen.t("close")
+        }
+      }
     ]
   }
   return [
-    { value: "ask-another", label: "Ask another" },
-    { value: "dismiss", label: "Dismiss" },
-    { value: "close", label: "Close" }
+    {
+      value: "ask-another",
+      get label() {
+        return screen.t("askAnother")
+      }
+    },
+    {
+      value: "dismiss",
+      get label() {
+        return screen.t("dismiss")
+      }
+    },
+    {
+      value: "close",
+      get label() {
+        return screen.t("close")
+      }
+    }
   ]
 }

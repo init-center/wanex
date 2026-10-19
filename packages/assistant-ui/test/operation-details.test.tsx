@@ -1,0 +1,177 @@
+// @vitest-environment happy-dom
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { beforeEach, afterEach, expect, it, vi } from "vitest";
+import type { OperationDetailBlock, OperationDetailReadModel } from "@wanex/assistant";
+import type { ActionResult, Snapshot } from "../src/application/model.js";
+import type { Client } from "../src/client/contracts.js";
+import { OperationDetailContext, OperationDetails } from "../src/ui/conversation/operation-details.js";
+import { ToolActivity, type ConversationToolPart } from "../src/ui/conversation/tool-activity.js";
+import { operationNotices } from "../src/ui/conversation/operation-notices.js";
+import { AppLanguageProvider } from "../src/i18n/provider.js";
+import { en } from "../src/i18n/en.js";
+import { zhCN } from "../src/i18n/zh-CN.js";
+
+let host: HTMLDivElement, root: Root;
+const tool: ConversationToolPart = { key: "tool", type: "tool", name: "workspace_read_text", state: "succeeded", detailRef: "ref", presentation: { action: "read", summary: "Read file", targets: ["note.txt"], details: [{ label: "Outcome", value: "Completed" }] } };
+const model = (blocks: readonly OperationDetailBlock[], detailRef = "ref"): OperationDetailReadModel => ({ kind: "assistant.operation-detail", detailRef, revision: "1", blocks });
+const response = (value: OperationDetailReadModel): ActionResult => ({ ok: true, action: "read-operation-detail", snapshot: {} as Snapshot, output: { kind: "web.operation-detail", result: value } });
+beforeEach(() => { vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true); host = document.createElement("div"); document.body.append(host); root = createRoot(host); });
+afterEach(async () => { await act(async () => root.unmount()); host.remove(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+function client(dispatchAction: Client["dispatchAction"]): Client { return { dispatchAction, readSnapshot: async () => { throw new Error("unexpected snapshot read"); } }; }
+async function render(value: Client, active = true, sessionId = "session", accessKey = "access") {
+  await act(async () => root.render(<OperationDetailContext.Provider value={{ client: value, sessionId, accessKey }}><OperationDetails tool={tool} active={active} /></OperationDetailContext.Provider>));
+}
+
+it("renders captured text as inert code and copies the original text without Markdown interpretation", async () => {
+  const text = "```\n<img src=x onerror=alert(1)>\n<script>literal</script>\n```";
+  const write = vi.fn(async () => {}); vi.spyOn(navigator.clipboard, "writeText").mockImplementation(write);
+  const dispatch = vi.fn(async () => response(model([{ type: "text", title: "Returned file content", text, truncated: false }])));
+  await render(client(dispatch));
+  expect(host.querySelector("pre code")?.textContent).toBe(text);
+  expect(host.querySelector("script, img")).toBeNull();
+  await act(async () => host.querySelector<HTMLButtonElement>("[data-ui-copy-code]")!.click());
+  expect(write).toHaveBeenCalledWith(text);
+  expect(dispatch.mock.calls).toHaveLength(1);
+});
+it("distinguishes an empty folder list, a directory and unavailable details without a technical fallback", async () => {
+  await render(client(async () => response(model([{ type: "folders", entries: [], truncated: false }]))));
+  expect(host.textContent).toBe("No folders have been added to this conversation.");
+  expect(host.querySelector('[role="alert"]')).toBeNull();
+  await render(client(async () => response(model([{ type: "folders", entries: [], truncated: true }]))));
+  expect(host.textContent).toBe("Folder names are unavailable.");
+  await render(client(async () => response(model([{ type: "folders", entries: [{ name: "<script>project</script>" }], truncated: true }]))));
+  expect(host.textContent).toContain("<script>project</script>");
+  expect(host.textContent).toContain("Additional folders are not shown.");
+  expect(host.querySelector("script")).toBeNull();
+  await render(client(async () => response(model([]))));
+  expect(host.textContent).toBe("");
+  await render(client(async () => response(model([{ type: "notice", code: "details_unavailable" }]))));
+  expect(host.textContent).toBe("Details for this operation are unavailable.");
+});
+it("explains a proven input rejection without blaming access and never promises no effects for other outcomes", async () => {
+  await render(client(async () => response(model([{ type: "notice", code: "target_directory_invalid" }]))));
+  expect(host.querySelector('[role="alert"]')?.textContent).toBe("Could not determine which directory to change. No files were changed by this call.");
+  expect(host.textContent).not.toMatch(/rootId|grantId|authorized directory reference/);
+  expect(host.querySelector("button")).toBeNull();
+  for (const [code, value] of Object.entries(operationNotices)) if (code !== "target_directory_invalid") expect(value.message).not.toMatch(/No files were changed|safe to retry/);
+  await render(client(async () => response(model([{ type: "notice", code: "recovery_required" }]))));
+  expect(host.textContent).toBe("The result of this operation is uncertain. Review recovery before trying again.");
+  expect(host.querySelector('[role="alert"]')).toBeNull();
+});
+it("ignores late results after collapse, permission changes and session replacement", async () => {
+  const pending: ((result: ActionResult) => void)[] = [];
+  const dispatch = vi.fn((_action: Parameters<Client["dispatchAction"]>[0]) => new Promise<ActionResult>(resolve => pending.push(resolve)));
+  const value = client(dispatch);
+  await render(value, false); expect(dispatch).not.toHaveBeenCalled();
+  await render(value); expect(dispatch).toHaveBeenCalledTimes(1);
+  await render(value, false);
+  await act(async () => pending[0]!(response(model([{ type: "text", title: "Text", text: "STALE_COLLAPSE", truncated: false }]))));
+  expect(host.textContent).not.toContain("STALE");
+  await render(value); await render(value, true, "session", "revoked");
+  await act(async () => pending[1]!(response(model([{ type: "text", title: "Text", text: "STALE_ACCESS", truncated: false }]))));
+  expect(host.textContent).not.toContain("STALE");
+  await render(value, true, "other");
+  await act(async () => pending[2]!(response(model([{ type: "text", title: "Text", text: "STALE_SESSION", truncated: false }]))));
+  expect(host.textContent).not.toContain("STALE");
+  expect(dispatch.mock.calls[3]?.[0]).toEqual({ type: "read-operation-detail", input: { sessionId: "other", detailRef: "ref" } });
+});
+it("rejects a mismatched detail identity and retries only the read, never the original operation", async () => {
+  const dispatch = vi.fn().mockResolvedValueOnce(response(model([], "other"))).mockResolvedValueOnce(response(model([{ type: "list", title: "Directory entries", entries: [], truncated: false }])));
+  await render(client(dispatch));
+  expect(host.querySelector('[data-ui-operation-detail="failed"]')).not.toBeNull();
+  await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="Retry loading details"]')!.click());
+  expect(host.textContent).toContain("Directory is empty");
+  expect(dispatch.mock.calls.every(([action]) => action.type === "read-operation-detail")).toBe(true);
+});
+it("isolates a replacement client even when its Session and detail reference have the same names", async () => {
+  await render(client(async () => response(model([{ type: "text", title: "Text", text: "FIRST_CONNECTION", truncated: false }]))));
+  expect(host.textContent).toContain("FIRST_CONNECTION");
+  let complete!: (result: ActionResult) => void;
+  const next = client(() => new Promise(resolve => { complete = resolve; }));
+  await render(next);
+  expect(host.textContent).not.toContain("FIRST_CONNECTION");
+  await act(async () => complete(response(model([{ type: "text", title: "Text", text: "SECOND_CONNECTION", truncated: false }]))));
+  expect(host.textContent).toContain("SECOND_CONNECTION");
+});
+it("renders command exit status, honest truncation and historical diffs without mutation controls", async () => {
+  const dispatch = vi.fn(async () => response(model([
+    { type: "command", command: "tail -25 output.log", cwd: ".", output: "done", exitCode: 0, durationMs: 1200, truncated: true },
+    { type: "changes", change: { status: "applied", totalFileCount: 2, files: [{ path: "note.txt", kind: "update", before: { text: "old", truncated: false }, after: { text: "new", truncated: true } }] } },
+  ])));
+  await render(client(dispatch));
+  expect(host.textContent).toMatch(/tail -25 output.log/);
+  expect(host.textContent).toMatch(/Exit 0.*1.2s.*Output truncated/);
+  expect(host.querySelector('[data-ui-diff-file="note.txt"]')?.textContent).toMatch(/old.*new.*shortened/);
+  expect(host.textContent).toContain("Additional files are not shown");
+  expect(host.textContent).not.toMatch(/Undo|Apply changes|Approve/);
+});
+it("lazily loads only the visible open step and retains reader choices when a single becomes a group", async () => {
+  const dispatch = vi.fn(async () => response(model([{ type: "text", title: "Text", text: "captured", truncated: false }]))), value = client(dispatch);
+  const show = async (tools: readonly ConversationToolPart[], visible = true) => act(async () => root.render(<OperationDetailContext.Provider value={{ client: value, sessionId: "session", accessKey: "access" }}><ToolActivity tools={tools} visible={visible} /></OperationDetailContext.Provider>));
+  await show([tool]); expect(dispatch).not.toHaveBeenCalled();
+  await act(async () => { const details = host.querySelector<HTMLDetailsElement>("details")!; details.open = true; details.dispatchEvent(new Event("toggle")); });
+  expect(dispatch).toHaveBeenCalledTimes(1);
+  await show([tool, { ...tool, key: "second", detailRef: "second" }]);
+  expect(host.querySelector<HTMLDetailsElement>('[data-ui-tool-key="tool"] details')!.open).toBe(true);
+  expect(dispatch).toHaveBeenCalledTimes(1);
+  await show([tool], false); expect(host.querySelector("[data-ui-operation-detail]")).toBeNull();
+  await show([tool]); expect(dispatch).toHaveBeenCalledTimes(2);
+});
+it("uses authorized image deliveries and releases thumbnails and enlarged previews on close/unmount", async () => {
+  const prepare = vi.fn(async () => ({ kind: "web.resource-delivery" as const, resourceId: "image", sha256: "a".repeat(64), resourceKind: "image" as const, mediaType: "image/png", sizeBytes: 10, purpose: "preview" as const, url: "/authorized.png", expiresAt: 100 }));
+  const release = vi.fn(async () => {});
+  const value: Client = { ...client(async () => response(model([{ type: "image", resourceId: "image", sha256: "a".repeat(64), label: "Captured image" }]))), prepareResourceDelivery: prepare, releaseResourceDelivery: release };
+  await render(value);
+  expect(prepare).toHaveBeenCalledWith({ sessionId: "session", resourceId: "image", sha256: "a".repeat(64), purpose: "preview" });
+  expect(host.querySelector("button button")).toBeNull();
+  await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="Enlarge Captured image"]')!.click());
+  expect(host.querySelector("dialog")?.open).toBe(true);
+  expect(prepare).toHaveBeenCalledTimes(2);
+  await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="Close image"]')!.click());
+  expect(release).toHaveBeenCalledTimes(1);
+  await render(value, false); expect(release).toHaveBeenCalledTimes(2);
+});
+
+it("translates open read-only details without refetching, replacing the reader or releasing image authority", async () => {
+  const dispatch = vi.fn(async () => response(model([
+    { type: "text", title: "Captured title", text: "<script>原始 bytes</script>", truncated: true },
+    { type: "command", command: "cat 文件.txt", cwd: ".", output: "RAW_OUTPUT", exitCode: 0, durationMs: 1200, truncated: false },
+    { type: "changes", change: { status: "applied", totalFileCount: 1, files: [{ path: "文件.txt", kind: "create", after: { text: "UNCHANGED_SOURCE", truncated: false } }] } },
+    { type: "folders", entries: [], truncated: false },
+    { type: "image", resourceId: "image", sha256: "a".repeat(64), label: "original image" },
+  ])));
+  const prepare = vi.fn(async () => ({ kind: "web.resource-delivery" as const, resourceId: "image", sha256: "a".repeat(64), resourceKind: "image" as const, mediaType: "image/png", sizeBytes: 10, purpose: "preview" as const, url: "/authorized.png", expiresAt: 100 }));
+  const release = vi.fn(async () => {}), write = vi.fn(async () => {});
+  vi.spyOn(navigator.clipboard, "writeText").mockImplementation(write);
+  const value = { ...client(dispatch), prepareResourceDelivery: prepare, releaseResourceDelivery: release };
+  const show = async (locale: "en" | "zh-CN") => act(async () => root.render(<AppLanguageProvider locale={locale}><OperationDetailContext.Provider value={{ client: value, sessionId: "session", accessKey: "access" }}><ToolActivity tools={[tool]} /></OperationDetailContext.Provider></AppLanguageProvider>));
+  await show("en");
+  await act(async () => { const details = host.querySelector("details")!; details.open = true; details.dispatchEvent(new Event("toggle")); });
+  await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="Enlarge original image"]')!.click());
+  const detail = host.querySelector("details"), dialog = host.querySelector("dialog")!, image = dialog.querySelector("img"), code = host.querySelector("pre code");
+  const close = dialog.querySelector("button")!; close.focus();
+  await show("zh-CN");
+  expect(host.textContent).toContain("当前对话未添加文件夹。");
+  expect(host.textContent).toContain("退出码 0"); expect(host.textContent).toContain("1.2秒");
+  expect(host.querySelector("details")).toBe(detail); expect(detail?.open).toBe(true);
+  expect(dialog.open).toBe(true); expect(dialog.querySelector("img")).toBe(image);
+  expect(close.getAttribute("aria-label")).toBe("关闭图像"); expect(document.activeElement).toBe(close);
+  expect(host.querySelector("pre code")).toBe(code); expect(code?.textContent).toBe("<script>原始 bytes</script>");
+  expect(host.textContent).toContain("UNCHANGED_SOURCE"); expect(host.querySelector("script")).toBeNull();
+  await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="复制返回文本"]')!.click());
+  expect(write).toHaveBeenCalledWith("<script>原始 bytes</script>");
+  expect(dispatch).toHaveBeenCalledTimes(1); expect(prepare).toHaveBeenCalledTimes(2); expect(release).not.toHaveBeenCalled();
+  await show("en"); expect(dispatch).toHaveBeenCalledTimes(1); expect(prepare).toHaveBeenCalledTimes(2);
+});
+
+it("preserves every notice's exact bilingual meaning and severity without adding execution controls", async () => {
+  for (const locale of ["en", "zh-CN"] as const) for (const code of Object.keys(operationNotices) as (keyof typeof operationNotices)[]) {
+    const value = client(async () => response(model([{ type: "notice", code }])));
+    await act(async () => root.render(<AppLanguageProvider locale={locale}><OperationDetailContext.Provider value={{ client: value, sessionId: "session", accessKey: "access" }}><OperationDetails tool={tool} active /></OperationDetailContext.Provider></AppLanguageProvider>));
+    expect(host.textContent).toBe((locale === "en" ? en : zhCN).operations.notices[code]);
+    expect(host.querySelector('[role="alert"]') !== null).toBe(operationNotices[code].tone === "error");
+    expect(host.querySelector("button")).toBeNull();
+    if (!["target_directory_invalid", "tool_input_invalid"].includes(code)) expect(host.textContent).not.toMatch(/未修改|未执行|No files were changed|Nothing was executed/);
+  }
+});

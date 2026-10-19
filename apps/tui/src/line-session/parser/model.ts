@@ -1,6 +1,7 @@
 import type { StartGoalRequest } from "@wanex/assistant/surface"
 
 export type TuiLineCommand =
+  | { readonly kind: "command"; readonly name: "language"; readonly language: import("@wanex/assistant").LanguagePreference }
   | {
       readonly kind: "command"
       readonly name: "help" | "commands" | "overview" | "refresh" | "quit"

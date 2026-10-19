@@ -18,8 +18,11 @@ import {
 import type {
   LocalCapabilitySetupCommands,
   LocalModelCatalogCommands,
+  LocalProviderCommands,
+  LocalProviderModelDiscoveryErrorCode,
   LocalSetupImageGenerationAndContinueResult
 } from "../src/model.js"
+import { ProviderModelDiscoveryError } from "../src/provider/model-discovery-input.js"
 import type { LocalMcpSettingsPort } from "../src/mcp/index.js"
 import type {
   SurfaceClient,
@@ -279,7 +282,7 @@ describe("@wanex/assistant-host Web host", () => {
     })
   })
 
-  it("exposes only an authenticated parameterless model catalog refresh", async () => {
+  it("exposes authenticated network-free catalog reads and parameterless refresh", async () => {
     let refreshes = 0
     let suggestions = {
       kind: "assistant-host.conversation-model-suggestions" as const,
@@ -318,6 +321,8 @@ describe("@wanex/assistant-host Web host", () => {
       )
       const path = `${host.url}/wanex/assistant/model-catalog-refresh`
 
+      expect((await fetch(path)).status).toBe(403)
+
       const unauthenticated = await fetch(path, {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -327,6 +332,10 @@ describe("@wanex/assistant-host Web host", () => {
       expect(refreshes).toBe(0)
 
       const token = await readHostSessionToken(host.url)
+      const read = await fetch(path, { headers: { "x-wanex-host-session": token } })
+      expect(read.status).toBe(200)
+      await expect(read.json()).resolves.toEqual({ ok: true, suggestions })
+      expect(refreshes).toBe(0)
       const forged = await fetch(path, {
         method: "POST",
         headers: {
@@ -366,7 +375,126 @@ describe("@wanex/assistant-host Web host", () => {
         }
       })
       expect(refreshes).toBe(1)
+      await expect((await fetch(path, {
+        headers: { "x-wanex-host-session": token }
+      })).json()).resolves.toEqual({ ok: true, suggestions })
+      expect(refreshes).toBe(1)
     }, { modelCatalog })
+  })
+
+  it("authenticates and validates the separate read-only provider model POST", async () => {
+    const calls: unknown[] = []
+    const models = {
+      kind: "assistant-host.provider-model-list" as const,
+      source: "provider" as const,
+      models: [{ id: "exact/model-id", name: "Model Name" }]
+    }
+    const providers: LocalProviderCommands = {
+      async listProviders() { throw new Error("Discovery must not list renderer providers") },
+      async saveProvider() { throw new Error("Discovery must never save") },
+      async removeProvider() { throw new Error("Discovery must never remove") },
+      async discoverModels(input) { calls.push(input); return models }
+    }
+    await withNodeHost(async ({ host }) => {
+      const path = `${host.url}/wanex/assistant/providers/models`
+      const input = { presetId: "openai-compatible", connectionId: "exact-edit-target",
+        baseUrl: "http://127.0.0.1:11434/v1/", credential: "transient-only" }
+      const unauthenticated = await fetch(path, {
+        method: "POST", body: JSON.stringify(input)
+      })
+      expect(unauthenticated.status).toBe(403)
+      expect(calls).toEqual([])
+      const token = await readHostSessionToken(host.url)
+      for (const method of ["GET", "PUT", "DELETE"]) {
+        expect((await fetch(path, { method, headers: {
+          "x-wanex-host-session": token
+        } })).status).toBe(405)
+      }
+      for (const body of [
+        "{malformed\"transient-only", JSON.stringify({ ...input, secretRef: "private-ref" }),
+        JSON.stringify({ ...input, credential: "x".repeat(25_000) })
+      ]) {
+        const invalid = await fetch(path, { method: "POST", body, headers: {
+          "content-type": "application/json", "x-wanex-host-session": token
+        } })
+        expect(invalid.status).toBe(400)
+        const result = await invalid.text()
+        expect(result).toContain("invalid_provider_model_discovery")
+        expect(result).not.toMatch(/transient-only|private-ref|malformed/)
+      }
+      expect(calls).toEqual([])
+      const discovered = await fetch(path, { method: "POST", body: JSON.stringify(input), headers: {
+        "content-type": "application/json", "x-wanex-host-session": token
+      } })
+      expect(discovered.status).toBe(200)
+      await expect(discovered.json()).resolves.toEqual({ ok: true, models })
+      expect(calls).toEqual([{ ...input, baseUrl: "http://127.0.0.1:11434/v1" }])
+    }, { providers })
+  })
+
+  it("keeps old provider command mocks usable and sanitizes injected discovery failures", async () => {
+    const providers: LocalProviderCommands = {
+      async listProviders() { return { kind: "assistant-host.configured-provider-list", providers: [] } },
+      async saveProvider() { throw new Error("unused") },
+      async removeProvider() { throw new Error("unused") }
+    }
+    for (const enabled of [false, true]) {
+      await withNodeHost(async ({ host }) => {
+        const token = await readHostSessionToken(host.url)
+        const result = await fetch(`${host.url}/wanex/assistant/providers/models`, {
+          method: "POST", body: JSON.stringify({ presetId: "openai", credential: "private-secret" }),
+          headers: { "content-type": "application/json", "x-wanex-host-session": token }
+        })
+        expect(result.status).toBe(enabled ? 502 : 404)
+        const body = await result.text()
+        expect(body).toContain(enabled ? "provider_model_discovery_failed" : "provider_model_discovery_unavailable")
+        expect(body).not.toMatch(/private-secret|https:|private-ref/)
+      }, { providers: { ...providers, ...(enabled ? {
+        async discoverModels() { throw new Error("https://private.test private-secret private-ref") }
+      } : {}) } })
+    }
+  })
+
+  it("preserves every stable discovery failure code through the HTTP envelope", async () => {
+    const cases: readonly [LocalProviderModelDiscoveryErrorCode, number][] = [
+      ["invalid_provider_model_discovery", 400],
+      ["provider_model_discovery_unavailable", 404],
+      ["provider_model_discovery_credential_required", 400],
+      ["provider_model_discovery_credential_unavailable", 502],
+      ["provider_model_discovery_connection_mismatch", 409],
+      ["provider_model_discovery_connection_changed", 409],
+      ["provider_model_discovery_timeout", 504],
+      ["provider_model_discovery_transport_failed", 502],
+      ["provider_model_discovery_authentication_failed", 502],
+      ["provider_model_discovery_unsupported", 502],
+      ["provider_model_discovery_unexpected_status", 502],
+      ["provider_model_discovery_response_too_large", 502],
+      ["provider_model_discovery_malformed_response", 502],
+      ["provider_model_discovery_model_limit_exceeded", 502],
+      ["provider_model_discovery_page_limit_exceeded", 502],
+      ["provider_model_discovery_failed", 502]
+    ]
+    let current: LocalProviderModelDiscoveryErrorCode = "provider_model_discovery_failed"
+    const providers: LocalProviderCommands = {
+      async listProviders() { throw new Error("unused") },
+      async saveProvider() { throw new Error("unused") },
+      async removeProvider() { throw new Error("unused") },
+      async discoverModels() { throw new ProviderModelDiscoveryError(current) }
+    }
+    await withNodeHost(async ({ host }) => {
+      const token = await readHostSessionToken(host.url)
+      for (const [code, status] of cases) {
+        current = code
+        const result = await fetch(`${host.url}/wanex/assistant/providers/models`, {
+          method: "POST", body: JSON.stringify({ presetId: "openai", credential: "draft" }),
+          headers: { "content-type": "application/json", "x-wanex-host-session": token }
+        })
+        expect(result.status).toBe(status)
+        await expect(result.json()).resolves.toEqual({
+          ok: false, error: { code, message: new ProviderModelDiscoveryError(code).message }
+        })
+      }
+    }, { providers })
   })
 
   it("exposes a strict authenticated MCP settings route without secret echo", async () => {
@@ -1314,6 +1442,7 @@ async function withNodeHost(
     readonly resourceDeliveries?: ResourceDeliveryPort
     readonly capabilitySetup?: LocalCapabilitySetupCommands
     readonly modelCatalog?: LocalModelCatalogCommands
+    readonly providers?: LocalProviderCommands
     readonly mcpSettings?: LocalMcpSettingsPort
     readonly browserAssets?: {
       readonly clientScript: string

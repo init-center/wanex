@@ -9,6 +9,13 @@ export async function handleLocalModelCatalogRefresh(request: {
   readonly request: IncomingMessage
   readonly response: ServerResponse
 }): Promise<void> {
+  if (request.request.method === "GET") {
+    sendJson(request.response, 200, {
+      ok: true,
+      suggestions: request.commands.readConversationModelSuggestions()
+    })
+    return
+  }
   const input = await readJsonBody(request.request, request.maxBodyBytes)
   if (!isRecord(input) || Object.keys(input).length !== 0) {
     sendJson(request.response, 400, {

@@ -1,5 +1,12 @@
 # Architecture Notes
 
+- [中英国际化方案](internationalization.md): en/zh-CN scope, application-owned
+  semantic messages, locale preferences, copy standards, foundation implementation
+  boundary and staged acceptance. Full bilingual product activation is pending.
+
+- [Conversation Process Entry](conversation-process.md): one reader-owned process
+  disclosure throughout execution and settlement, with ordered reasoning/tools.
+
 This directory contains implementation-local architecture notes for Wanex.
 
 ## Current Roadmap Override
@@ -66,6 +73,10 @@ evidence in:
   implementation route.
 - [Storage Schema Policy](storage-schema.md): the single pre-release SQLite
   baseline, fail-closed marker, and doctor-reporting rules.
+- [Rust System Service Modules](rust-system-service.md): domain ownership,
+  borrowed transaction boundaries, visibility, generated code and test layout.
+- [Conversation Scroll Ownership](conversation-scroll.md): reader-owned following,
+  early input capture, nested scrolling and programmatic/layout boundaries.
 
 The source design package currently lives at:
 

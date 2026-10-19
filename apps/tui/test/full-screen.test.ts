@@ -563,15 +563,20 @@ describe("assistant full-screen TUI", () => {
 
     try {
       await fullScreen.start();
-      client.emitAssistantDelta(1, "Streaming ");
-      client.emitAssistantDelta(2, "answer");
+      const readsBeforeReasoning = { ...client.readCounts };
+      client.emitAssistantDelta(1, "Reasoning is not the answer", "reasoning");
+      await Promise.resolve();
+      expect(fullScreen.state().transientAssistantText).toBeUndefined();
+      expect(client.readCounts).toEqual(readsBeforeReasoning);
+      client.emitAssistantDelta(2, "Streaming ");
+      client.emitAssistantDelta(3, "answer");
       await terminal.waitForRender();
       expect(fullScreen.state().transientAssistantText).toBe(
         "Streaming answer",
       );
       expect(await terminal.text()).toContain("Streaming answer");
 
-      client.emitAssistantDelta(2, " duplicate");
+      client.emitAssistantDelta(3, " duplicate");
       expect(fullScreen.state().transientAssistantText).toBe(
         "Streaming answer",
       );
@@ -579,7 +584,7 @@ describe("assistant full-screen TUI", () => {
       client.transcript = transcript([
         historyRow("assistant", "Canonical gap recovery", "row_gap"),
       ]);
-      client.emitAssistantDelta(4, "must not append across a gap");
+      client.emitAssistantDelta(5, "must not append across a gap");
       await eventually(() => {
         const part = fullScreen.state().transcript?.rows[0]?.parts[0];
         return part?.type === "text" && part.text === "Canonical gap recovery";
@@ -594,7 +599,7 @@ describe("assistant full-screen TUI", () => {
         historyRow("assistant", "Canonical settled answer", "row_settled"),
       ]);
       client.operation = operation({ terminal: true, state: "succeeded" });
-      client.emitInvalidation(5);
+      client.emitInvalidation(6);
       await eventually(
         () => fullScreen.state().transientAssistantText === undefined,
       );
@@ -692,6 +697,7 @@ describe("assistant full-screen TUI", () => {
       terminal.sendInput("\u0018");
       await eventually(() => client.cancellations.length === 1);
       expect(client.cancellations[0]).toEqual({
+        operationId:"operation_assistant_tui",
         sessionId: "session_assistant_tui",
         reason: "user requested cancellation from TUI",
       });
@@ -2752,8 +2758,8 @@ describe("assistant full-screen TUI", () => {
       await eventually(() => client.regenerations.length === 2);
       await eventually(() => !fullScreen.state().busy);
       expect(client.regenerations).toEqual([
-        { sessionId: "session_assistant_tui" },
-        { sessionId: "session_assistant_tui" },
+        { sessionId: "session_assistant_tui", operationId: "operation_assistant_tui" },
+        { sessionId: "session_assistant_tui", operationId: "operation_assistant_tui" },
       ]);
       expect(fullScreen.state()).toMatchObject({
         draft: "regeneration keeps my composer",
@@ -2934,7 +2940,7 @@ class FullScreenClientFixture implements TuiFullScreenClient {
   readonly teamCoordinatorUpdates: unknown[] = [];
   readonly teamCloses: unknown[] = [];
   readonly teamRoundSubmissions: unknown[] = [];
-  readonly regenerations: RegenerateTrackedConversationOperationRequest[] = [];
+  readonly regenerations: Omit<RegenerateTrackedConversationOperationRequest, "requestId">[] = [];
   readonly recoveryResolutions: ResolveTrackedConversationRecoveryRequest[] = [];
   rejectRegeneration = false;
   rejectRecoveryResolution = false;
@@ -3978,7 +3984,7 @@ class FullScreenClientFixture implements TuiFullScreenClient {
   }
 
   async regenerateTrackedConversationOperation(
-    input: RegenerateTrackedConversationOperationRequest = {},
+    input: Omit<RegenerateTrackedConversationOperationRequest, "requestId">,
   ) {
     this.regenerations.push(input);
     const current = this.requireOperation();
@@ -4071,20 +4077,23 @@ class FullScreenClientFixture implements TuiFullScreenClient {
     };
   }
 
-  emitAssistantDelta(sequence: number, text: string): void {
+  emitAssistantDelta(sequence: number, text: string, partType: "text" | "reasoning" = "text"): void {
     this.emit({
       id: `surface:${sequence}`,
       sequence,
-      type: "assistant.surface.conversation.assistant-text-delta",
+      type: "assistant.surface.conversation.assistant-part-delta",
       command: "conversationEvent",
       at: sequence,
       conversation: {
-        kind: "assistant.conversation.assistant-text-delta",
+        kind: "assistant.conversation.assistant-part-delta",
         sequence,
         at: sequence,
         operationId: "operation_assistant_tui",
         sessionId: "session_assistant_tui",
         partId: "part_assistant_tui",
+        attemptId: "attempt_assistant_tui",
+        invocationId: "invocation_assistant_tui",
+        partType,
         text,
         truncated: false,
       },

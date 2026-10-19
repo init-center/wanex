@@ -1,3 +1,4 @@
+import { LinePresentationError, createLineLocalization, type LineLocalization } from "../i18n/line.js"
 import type { Terminal } from "@earendil-works/pi-tui"
 import type { ModelEndpoint } from "@wanex/protocol"
 import type {
@@ -49,7 +50,9 @@ export function createTuiTrustedProviderHost(options: {
   readonly signal?: AbortSignal
   readonly namespace: string
   readonly credentialStore: SecretStorePort
+  readonly localization?: LineLocalization
 }): TuiTrustedProviderHost {
+  const localization = options.localization ?? createLineLocalization()
   let coordinator: WanexAppProviderMutationCoordinator | undefined
   let managing = false
 
@@ -61,7 +64,7 @@ export function createTuiTrustedProviderHost(options: {
     }),
     bindMutationCoordinator(value) {
       if (coordinator !== undefined) {
-        throw new Error("trusted Provider coordinator is already bound")
+        throw new LinePresentationError("host_trustedProviderCoordinatorIsAlreadyBound")
       }
       coordinator = value
       return () => {
@@ -78,6 +81,7 @@ export function createTuiTrustedProviderHost(options: {
       }
 
       const input = await collectTuiProviderSetup({
+        localization,
         terminal: options.terminal,
         ...(options.signal === undefined ? {} : { signal: options.signal })
       })
@@ -90,33 +94,35 @@ export function createTuiTrustedProviderHost(options: {
       }
     },
     async manage(management) {
-      if (managing) throw new Error("Provider management is already active")
+      if (managing) throw new LinePresentationError("host_providerManagementIsAlreadyActive")
       const mutation = coordinator
       if (mutation === undefined) {
-        throw new Error("trusted Provider coordinator is not bound")
+        throw new LinePresentationError("host_trustedProviderCoordinatorIsNotBound")
       }
       managing = true
       const reader = new TuiTrustedTerminalReader({
+        localization,
         terminal: options.terminal,
         ...(options.signal === undefined ? {} : { signal: options.signal }),
-        cancellationMessage: "Provider management was cancelled"
+        cancellationMessage: "Provider management was cancelled",
+        cancellationMessageKey: "host_providerManagementWasCancelled"
       })
       reader.start()
       try {
-        options.terminal.setTitle("Wanex Provider Management")
+        options.terminal.setTitle(localization.t("host_wanexProviderManagement", { ns: "terminalLine" }))
         while (true) {
           options.terminal.clearScreen()
           const providers = await management.listModelEndpoints()
           renderProviders(reader, providers)
           reader.write([
-            "\r\n  1. Add Provider",
-            "  2. Rotate credential",
-            "  3. Edit model ID",
-            "  4. Remove Provider",
-            "  5. Back to Wanex",
+            localization.t("host_1AddProvider", { ns: "terminalLine" }),
+            localization.t("host_2RotateCredential", { ns: "terminalLine" }),
+            localization.t("host_3EditModelID", { ns: "terminalLine" }),
+            localization.t("host_4RemoveProvider", { ns: "terminalLine" }),
+            localization.t("host_5BackToWanex", { ns: "terminalLine" }),
             ""
           ].join("\r\n"))
-          const action = await readChoice(reader, "Action [1-5]: ", 5)
+          const action = await readChoice(reader, localization.t("host_action15", { ns: "terminalLine" }), 5)
           if (action === 5) return
           try {
             if (action === 1) {
@@ -132,10 +138,10 @@ export function createTuiTrustedProviderHost(options: {
               }
             }
           } catch (error) {
-            reader.write(`\r\nProvider operation failed: ${safeText(error)}\r\n`)
+            reader.write(localization.t("host_providerOperationFailed", { ns: "terminalLine", error: safeText(error instanceof LinePresentationError ? error.display(localization) : error) }))
           }
           await reader.readLine({
-            prompt: "\r\nPress Enter to continue...",
+            prompt: localization.t("host_pressEnterToContinue", { ns: "terminalLine" }),
             maxBytes: 0,
             allowEmpty: true
           })
@@ -153,25 +159,23 @@ async function addProvider(
   providers: ProviderList,
   coordinator: WanexAppProviderMutationCoordinator
 ): Promise<void> {
-  reader.write("\r\nAdd Provider\r\n\r\n")
+  reader.write(reader.localization.t("host_addProvider", { ns: "terminalLine" }))
   const input = await readTuiProviderSetupInput(reader)
   const resolved = resolveSetup(input)
   if (providers.endpoints.some(
     (endpoint) => endpoint.connection.id === resolved.connectionId
   )) {
-    throw new Error(
-      "Provider connection already exists; use rotate or edit instead"
-    )
+    throw new LinePresentationError("host_providerConnectionAlreadyExistsUseRotateOrEditInstead")
   }
   const credential = await readTuiProviderCredential(reader)
-  reader.write("Applying Provider configuration...\r\n")
+  reader.write(reader.localization.t("host_applyingProviderConfiguration", { ns: "terminalLine" }))
   await coordinator.replace({
     connectionId: resolved.connectionId,
     credential,
     modelEndpoints: [resolved.conversationEndpoint],
     activateByDefault: providers.endpoints.length === 0
   })
-  reader.write("Provider added.\r\n")
+  reader.write(reader.localization.t("host_providerAdded", { ns: "terminalLine" }))
 }
 
 async function rotateCredential(
@@ -180,14 +184,14 @@ async function rotateCredential(
   coordinator: WanexAppProviderMutationCoordinator
 ): Promise<void> {
   const credential = await readTuiProviderCredential(reader)
-  reader.write("Rotating credential...\r\n")
+  reader.write(reader.localization.t("host_rotatingCredential", { ns: "terminalLine" }))
   await coordinator.replace({
     connectionId: group.connectionId,
     credential,
     modelEndpoints: reconstructEndpoints(group.endpoints),
     ...activeReplacement(group)
   })
-  reader.write("Credential rotated.\r\n")
+  reader.write(reader.localization.t("host_credentialRotated", { ns: "terminalLine" }))
 }
 
 async function editModelId(
@@ -199,7 +203,7 @@ async function editModelId(
     ? group.endpoints[0]!
     : await selectEndpoint(reader, group.endpoints)
   const modelId = await reader.readLine({
-    prompt: `New model ID for ${safeText(endpoint.model.id)}: `,
+    prompt: reader.localization.t("host_newModelIDFor", { ns: "terminalLine", id: safeText(endpoint.model.id) }),
     maxBytes: MAX_MODEL_ID_BYTES
   })
   const replacements = group.endpoints.map((candidate) =>
@@ -209,13 +213,13 @@ async function editModelId(
         : candidate
     )
   )
-  reader.write("Applying model configuration...\r\n")
+  reader.write(reader.localization.t("host_applyingModelConfiguration", { ns: "terminalLine" }))
   await coordinator.replace({
     connectionId: group.connectionId,
     modelEndpoints: replacements,
     ...activeReplacement(group)
   })
-  reader.write("Model ID updated.\r\n")
+  reader.write(reader.localization.t("host_modelIDUpdated", { ns: "terminalLine" }))
 }
 
 async function removeProvider(
@@ -224,19 +228,19 @@ async function removeProvider(
   coordinator: WanexAppProviderMutationCoordinator
 ): Promise<void> {
   const confirmation = await reader.readLine({
-    prompt: `Type REMOVE to delete ${safeText(group.connectionId)}: `,
+    prompt: reader.localization.t("host_typeREMOVEToDelete", { ns: "terminalLine", connectionId: safeText(group.connectionId) }),
     maxBytes: 6
   })
   if (confirmation !== "REMOVE") {
-    reader.write("Provider removal cancelled.\r\n")
+    reader.write(reader.localization.t("host_providerRemovalCancelled", { ns: "terminalLine" }))
     return
   }
-  reader.write("Removing Provider...\r\n")
+  reader.write(reader.localization.t("host_removingProvider", { ns: "terminalLine" }))
   const result = await coordinator.remove({ connectionId: group.connectionId })
   reader.write(
     result.activeEndpointId === undefined
-      ? "Provider removed. No configured conversation Provider remains.\r\n"
-      : `Provider removed. Active model: ${safeText(result.activeEndpointId)}\r\n`
+      ? reader.localization.t("host_providerRemovedNoConfiguredConversationProviderRemains", { ns: "terminalLine" })
+      : reader.localization.t("host_providerRemovedActiveModel", { ns: "terminalLine", activeEndpointId: safeText(result.activeEndpointId) })
   )
 }
 
@@ -248,7 +252,7 @@ async function selectConnection(
     group.endpoints.some((endpoint) => endpoint.protocol.id !== "fake")
   )
   if (groups.length === 0) {
-    throw new Error("no manageable Provider connection is configured")
+    throw new LinePresentationError("host_noManageableProviderConnectionIsConfigured")
   }
   reader.write("\r\n")
   groups.forEach((group, index) => {
@@ -256,12 +260,12 @@ async function selectConnection(
     const models = group.endpoints.map((endpoint) => endpoint.model.id).join(", ")
     reader.write(
       `  ${index + 1}. ${safeText(group.connectionId)}` +
-      ` / ${safeText(models)}${active ? " [active]" : ""}\r\n`
+      ` / ${safeText(models)}${active ? reader.localization.t("host_active", { ns: "terminalLine" }) : ""}\r\n`
     )
   })
   const choice = await readChoice(
     reader,
-    `Provider [1-${groups.length}]: `,
+    reader.localization.t("host_provider1", { ns: "terminalLine", length: groups.length }),
     groups.length
   )
   return groups[choice - 1]!
@@ -279,7 +283,7 @@ async function selectEndpoint(
   })
   const choice = await readChoice(
     reader,
-    `Model [1-${endpoints.length}]: `,
+    reader.localization.t("host_model1", { ns: "terminalLine", length: endpoints.length }),
     endpoints.length
   )
   return endpoints[choice - 1]!
@@ -299,7 +303,7 @@ async function readChoice(
     if (Number.isInteger(choice) && choice >= 1 && choice <= count) {
       return choice
     }
-    reader.write(`Choose a number from 1 to ${count}.\r\n`)
+    reader.write(reader.localization.t("host_chooseANumberFrom1To", { ns: "terminalLine", count: count }))
   }
 }
 
@@ -307,21 +311,21 @@ function renderProviders(
   reader: TuiTrustedTerminalReader,
   providers: ProviderList
 ): void {
-  reader.write("Wanex Provider Management\r\n\r\nConfigured Providers\r\n")
+  reader.write(reader.localization.t("host_wanexProviderManagementConfiguredProviders", { ns: "terminalLine" }))
   if (providers.endpoints.length === 0) {
-    reader.write("  None\r\n")
+    reader.write(reader.localization.t("host_none", { ns: "terminalLine" }))
     return
   }
   for (const group of providerGroups(providers)) {
     reader.write(`  ${safeText(group.connectionId)}\r\n`)
     for (const endpoint of group.endpoints) {
       const status = [
-        endpoint.active ? "active" : "inactive",
+        endpoint.active ? reader.localization.t("semantic_active", { ns: "terminalLine" }) : reader.localization.t("semantic_inactive", { ns: "terminalLine" }),
         endpoint.protocol.id === "fake"
-          ? "no credential"
+          ? reader.localization.t("semantic_no_credential", { ns: "terminalLine" })
           : endpoint.credentialConfigured
-            ? "credential configured"
-            : "credential required"
+            ? reader.localization.t("semantic_credential_configured", { ns: "terminalLine" })
+            : reader.localization.t("semantic_credential_required", { ns: "terminalLine" })
       ].join(", ")
       reader.write(
         `    ${safeText(endpoint.connection.providerId)} / ` +

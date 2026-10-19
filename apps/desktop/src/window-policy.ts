@@ -3,6 +3,22 @@ export interface WanexDesktopNavigationPolicy {
   allows(url: string): boolean;
 }
 
+export function allowsDesktopPermission(
+  navigation: WanexDesktopNavigationPolicy,
+  request: {
+    readonly permission: string;
+    readonly ownedContents: boolean;
+    readonly mainFrame: boolean;
+    readonly documentUrl: string;
+    readonly requestingUrl: string | undefined;
+  },
+): boolean {
+  return request.permission === "clipboard-sanitized-write" &&
+    request.ownedContents && request.mainFrame &&
+    request.requestingUrl !== undefined &&
+    navigation.allows(request.documentUrl) && navigation.allows(request.requestingUrl);
+}
+
 export function createWanexDesktopNavigationPolicy(): WanexDesktopNavigationPolicy {
   let ownedOrigin: string | undefined;
   return {

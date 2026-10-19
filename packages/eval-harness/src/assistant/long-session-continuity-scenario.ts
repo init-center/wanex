@@ -185,8 +185,8 @@ export const longSessionContinuityScenario = createEvalScenario({
       })
       const regenerated = await web.dispatchAction({
         type: "regenerate-conversation",
-        input: { sessionId: RECOVERY_SESSION_ID }
-      })
+        input: { sessionId: RECOVERY_SESSION_ID, operationId: failedOperation!.operationId }
+      }, {requestId:"eval-capacity-retry"})
       assert(regenerated.ok, "capacity failure should remain regeneratable")
       const regeneratedReceipt = await regenerationSettlement
       assert(

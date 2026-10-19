@@ -1,4 +1,10 @@
 import {
+  createScreenLocalization,
+  type ScreenLocalization,
+  type ScreenNotice,
+  ScreenMessageError
+} from "../i18n/screen.js"
+import {
   Editor,
   matchesKey,
   truncateToWidth,
@@ -19,16 +25,15 @@ export interface TuiStructuredFormField<Name extends string> {
   readonly validate?: (
     value: string,
     values: Readonly<Record<Name, string>>
-  ) => string | undefined
+  ) => ScreenNotice | undefined
 }
 
 export class TuiStructuredFormOverlay<Name extends string>
-  implements Component, Focusable
-{
+  implements Component, Focusable {
   private readonly editor: Editor
   private readonly values = new Map<Name, string>()
   private fieldIndex = 0
-  private error: string | undefined
+  private error: ScreenNotice | undefined
 
   constructor(
     private readonly options: {
@@ -39,14 +44,23 @@ export class TuiStructuredFormOverlay<Name extends string>
       readonly terminalRows: () => number
       readonly onComplete: (values: Readonly<Record<Name, string>>) => void
       readonly onCancel: () => void
-    }
+    },
+    private readonly screen: ScreenLocalization = createScreenLocalization()
   ) {
     if (options.fields.length === 0) {
-      throw new Error("structured form requires at least one field")
+      throw new ScreenMessageError(
+        this.screen.message("structuredFormRequiresAtLeastOneField"),
+        screen
+      )
     }
     for (const field of options.fields) {
       if (this.values.has(field.name)) {
-        throw new Error(`duplicate structured form field: ${field.name}`)
+        throw new ScreenMessageError(
+          this.screen.message("duplicateStructuredFormField", {
+            p0: field.name
+          }),
+          screen
+        )
       }
       this.values.set(field.name, field.initialValue ?? "")
     }
@@ -95,12 +109,15 @@ export class TuiStructuredFormOverlay<Name extends string>
       ...editorLines,
       ...(this.error === undefined
         ? []
-        : ["", fit(`Invalid input: ${this.error}`, safeWidth)]),
+        : ["", fit(
+          this.screen.t("invalidInput", {
+            p0: this.screen.text(this.error)
+          }), safeWidth)]),
       "",
       fit(
         this.fieldIndex === 0
-          ? "Enter next | Shift+Enter newline | Esc cancel"
-          : "Enter next | Shift+Tab back | Shift+Enter newline | Esc cancel",
+          ? this.screen.t("enterNextShiftEnterNewlineEscCancel")
+          : this.screen.t("enterNextShiftTabBackShiftEnterNewlineEscCancel"),
         safeWidth
       )
     ]
@@ -149,7 +166,10 @@ export class TuiStructuredFormOverlay<Name extends string>
 
   private currentField(): TuiStructuredFormField<Name> {
     const field = this.options.fields[this.fieldIndex]
-    if (field === undefined) throw new Error("structured form field is missing")
+    if (field === undefined) throw new ScreenMessageError(
+      this.screen.message("structuredFormFieldIsMissing"),
+      this.screen
+    )
     return field
   }
 
@@ -169,7 +189,7 @@ export class TuiStructuredFormOverlay<Name extends string>
       .map((field) =>
         fit(
           `${field.label}: ${terminalSingleLineText(this.values.get(field.name) ?? "", {
-            maxWidth: 1_024,
+            maxWidth: 1024,
             fallback: ""
           })}`,
           width

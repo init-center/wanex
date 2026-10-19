@@ -17,6 +17,7 @@ export function parseTuiCliCommand(
   argv: readonly string[]
 ): TuiCliCommand {
   const [first, ...rest] = argv
+  if (first === "help" || first === "--help" || first === "-h") return { name: "help" }
   if (first === undefined) {
     return { name: "overview", output: "text" }
   }

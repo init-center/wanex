@@ -56,6 +56,8 @@
         "steer-session-turn",
         "list-session-turn-controls",
         "apply-session-turn-control",
+        "read-session-turn-queue",
+        "mutate-session-turn-queue",
         "list-session-turns",
         "list-session-attempts",
         "list-session-inputs",

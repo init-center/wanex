@@ -16,6 +16,8 @@
   --color-backdrop: light-dark(rgb(36 28 20 / 26%), rgb(0 0 0 / 52%));
   --color-glow-a: light-dark(rgb(246 205 176 / 58%), rgb(160 88 44 / 16%));
   --color-glow-b: light-dark(rgb(248 196 160 / 46%), rgb(190 104 52 / 12%));
+  --color-user-bubble: light-dark(oklch(97% 0.005 250), oklch(22% 0.01 250));
+  --color-user-bubble-line: light-dark(oklch(90% 0.008 250), oklch(28% 0.012 250));
 
   /* Text */
   --color-text: light-dark(#1f1c19, #f3eee8);

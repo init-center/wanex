@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { UserMessageInputPart } from "@wanex/protocol";
 import type { BackendShell } from "@wanex/assistant/backend";
 import { providerNotReadyError } from "../provider/readiness.js";
@@ -37,10 +38,11 @@ import {
   rejected,
   sourceConversationContent,
   untracked,
+  turnReference,
 } from "./tracking.js";
 import { conversationSubmissionIdentity } from "./submission-identity.js";
 
-export { queueGuidedFollowUp } from "./guided-follow-up.js";
+export { queueGuidedFollowUp, mutateQueuedMessage } from "./guided-follow-up.js";
 export {
   conversationApprovalId,
   conversationOperationId,
@@ -128,7 +130,7 @@ export async function submitConversationOperation(request: {
           state,
           sessionId,
         );
-        if (state.pendingGuidedFollowUps[sessionId] !== undefined) {
+        if ((await request.backend.commands.readConversationQueue({sessionId})).items.length > 0) {
           return {
             value: rejected(
               "operation_active",
@@ -220,13 +222,18 @@ export async function cancelTrackedConversationOperation(request: {
       operation: untracked(undefined),
     };
   }
-  const reference = request.state.trackedConversationOperations[sessionId];
+  const queue = await request.backend.commands.readConversationQueue({sessionId});
+  const reference = queue.current === undefined ? request.state.trackedConversationOperations[sessionId] : turnReference(queue.current);
   if (reference === undefined) {
     return {
       kind: "assistant.conversation-operation.cancel",
       status: "untracked",
       operation: untracked(sessionId),
     };
+  }
+  if (conversationOperationId(reference) !== request.input.operationId) {
+    return { kind: "assistant.conversation-operation.cancel", status: "target_changed",
+      operation: await readTrackedOperation(request.backend, request.state, sessionId) };
   }
   const receipt = await request.backend.commands.cancelConversationOperation({
     ...reference,
@@ -256,7 +263,20 @@ export async function regenerateTrackedConversationOperation(request: {
           value: rejected("no_session", "select a session before regenerating"),
         };
       }
-      const reference = state.trackedConversationOperations[sessionId];
+      const digest = createHash("sha256").update(JSON.stringify([sessionId, request.input.requestId])).digest("hex");
+      const identity = { sessionId, inputId: `inp_retry_${digest}`, turnId: `turn_retry_${digest}`, jobId: `job_retry_${digest}` };
+      if (!request.input.requestId?.trim() || !request.input.operationId?.trim()) throw new Error("retry requires request and operation identities");
+      const queue = await request.backend.commands.readConversationQueue({sessionId, lookupTurnId: identity.turnId});
+      if (queue.lookup !== undefined) {
+        if (queue.lookup.input.origin?.metadata?.operationId !== request.input.operationId ||
+            queue.lookup.input.principalId !== (request.input.principalId ?? "wanex-app-user")) {
+          return { value: rejected("idempotency_conflict", "retry request identity was reused", sessionId) };
+        }
+        const replay = await readTrackedOperation(request.backend, state, sessionId);
+        if (replay.kind !== "assistant.conversation-operation.found") throw new Error("admitted retry is not readable");
+        return { value: replay };
+      }
+      const reference = queue.current === undefined ? state.trackedConversationOperations[sessionId] : turnReference(queue.current);
       if (reference === undefined) {
         return {
           value: rejected(
@@ -266,7 +286,10 @@ export async function regenerateTrackedConversationOperation(request: {
           ),
         };
       }
-      if (state.pendingGuidedFollowUps[sessionId] !== undefined) {
+      if (conversationOperationId(reference) !== request.input.operationId) {
+        return { value: rejected("operation_identity_mismatch", "This response is no longer the latest response. Refresh before retrying.", sessionId) };
+      }
+      if (queue.items.length > 0) {
         const active = await readTrackedOperation(
           request.backend,
           state,
@@ -305,6 +328,9 @@ export async function regenerateTrackedConversationOperation(request: {
           ),
         };
       }
+      if (!projected.operation.capabilities.regeneratable) {
+        return { value: rejected("operation_not_terminal", "This response may have changed files or external systems. Send a new instruction to continue safely.", sessionId, projected.operation) };
+      }
       const sourceContent = sourceConversationContent(source, reference.inputId);
       if (sourceContent === undefined || sourceContent.length === 0) {
         return {
@@ -330,7 +356,8 @@ export async function regenerateTrackedConversationOperation(request: {
       const receipt =
         await request.backend.commands.submitConversationOperation({
           content: sourceContent,
-          sessionId,
+          ...identity,
+          idempotencyKey: `assistant.retry:${digest}`,
           ...(request.input.principalId === undefined
             ? {}
             : { principalId: request.input.principalId }),
@@ -366,7 +393,8 @@ export async function continueCapabilityRequest(request: {
           ),
         };
       }
-      const reference = state.trackedConversationOperations[sessionId];
+      const queue = await request.backend.commands.readConversationQueue({sessionId});
+      const reference = queue.current === undefined ? state.trackedConversationOperations[sessionId] : turnReference(queue.current);
       if (reference === undefined) {
         return {
           value: rejected(
@@ -385,7 +413,7 @@ export async function continueCapabilityRequest(request: {
           ),
         };
       }
-      if (state.pendingGuidedFollowUps[sessionId] !== undefined) {
+      if (queue.items.length > 0) {
         return {
           value: rejected(
             "operation_not_terminal",
@@ -495,7 +523,7 @@ export async function continueCapabilityRequest(request: {
   );
 }
 
-function conversationContent(
+export function conversationContent(
   text: string,
   attachments: readonly AttachmentDraft[],
 ): UserMessageInputPart[] {
@@ -516,7 +544,7 @@ function conversationContent(
   return content;
 }
 
-function unsupportedAttachment(
+export function unsupportedAttachment(
   attachments: readonly AttachmentDraft[],
   readiness: Awaited<ReturnType<typeof readProviderReadiness>>,
 ): string | undefined {

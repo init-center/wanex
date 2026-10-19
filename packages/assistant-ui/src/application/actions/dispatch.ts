@@ -10,6 +10,7 @@ export async function dispatchAction(
     ? undefined
     : { requestId: actionOptions.requestId }
   switch (action.type) {
+    case "read-operation-detail": return await options.client.readOperationDetail(action.input, requestOptions)
     case "refresh":
       return await options.client.status(requestOptions)
     case "start-new-conversation":
@@ -59,7 +60,11 @@ export async function dispatchAction(
     case "submit-conversation":
       return await options.client.submitConversationOperation(action.input, requestOptions)
     case "queue-guided-follow-up":
-      return await options.client.queueGuidedFollowUp(action.input, requestOptions)
+    case "mutate-queued-message":
+      if (requestOptions === undefined) return {ok:false,error:{message:"Queue actions require a request identity"}}
+      return action.type === "queue-guided-follow-up"
+        ? options.client.queueGuidedFollowUp(action.input, requestOptions)
+        : options.client.mutateQueuedMessage(action.input, requestOptions)
     case "steer-current-response":
       if (actionOptions?.requestId === undefined) {
         return {
@@ -103,6 +108,8 @@ export async function dispatchAction(
       return await options.client.removeConversationAttachment(action.input, requestOptions)
     case "grant-workspace-folder":
       return await options.client.grantWorkspaceFolder(action.input, requestOptions)
+    case "configure-workspace-permissions":
+      return await options.client.configureWorkspacePermissions(action.input, requestOptions)
     case "regrant-workspace-folder":
       return await options.client.regrantWorkspaceFolder(action.input, requestOptions)
     case "revoke-workspace-folder":
@@ -130,6 +137,7 @@ export async function dispatchAction(
         requestOptions
       )
     case "regenerate-conversation":
+      if (requestOptions === undefined) throw new Error("Response retry requires a request identity");
       return await options.client.regenerateTrackedConversationOperation(
         action.input,
         requestOptions

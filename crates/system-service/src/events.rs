@@ -46,6 +46,55 @@ impl SystemService {
         let after = query.after_occurred_at.unwrap_or(i64::MIN);
         let after_event_id = query.after_event_id.unwrap_or_default();
 
+        if query.source_message_ids.is_some() || query.event_type.is_some() {
+            use rusqlite::{params_from_iter, types::Value};
+            let mut sql = "SELECT id, event_type, scope_session_id, scope_turn_id,
+                scope_attempt_id, scope_input_id, scope_message_id, scope_resource_id,
+                scope_plan_proposal_id, scope_objective_id, payload_json, occurred_at
+                FROM event_log WHERE (occurred_at > ? OR (? != '' AND occurred_at = ? AND id > ?))"
+                .to_string();
+            let mut values = vec![
+                Value::Integer(after),
+                Value::Text(after_event_id.clone()),
+                Value::Integer(after),
+                Value::Text(after_event_id),
+            ];
+            for (column, value) in [
+                ("scope_session_id", &query.session_id),
+                ("scope_plan_proposal_id", &query.plan_proposal_id),
+                ("scope_objective_id", &query.objective_id),
+                ("event_type", &query.event_type),
+            ] {
+                if let Some(value) = value {
+                    sql.push_str(&format!(" AND {column} = ?"));
+                    values.push(Value::Text(value.clone()));
+                }
+            }
+            if let Some(ids) = &query.source_message_ids {
+                let unique: std::collections::HashSet<_> = ids.iter().collect();
+                if query.session_id.is_none()
+                    || ids.is_empty()
+                    || ids.len() > 200
+                    || unique.len() != ids.len()
+                    || ids.iter().any(|id| id.is_empty())
+                {
+                    return Err(crate::SystemServiceError::InvalidInput(
+                        "event source filter requires a Session and 1 to 200 unique message IDs"
+                            .to_string(),
+                    ));
+                }
+                sql.push_str(&format!(
+                    " AND scope_message_id IN ({})",
+                    vec!["?"; ids.len()].join(",")
+                ));
+                values.extend(ids.iter().cloned().map(Value::Text));
+            }
+            sql.push_str(" ORDER BY occurred_at ASC, id ASC LIMIT ?");
+            values.push(Value::Integer(limit));
+            let mut stmt = conn.prepare(&sql)?;
+            return collect_events(stmt.query_map(params_from_iter(values), row_to_event)?);
+        }
+
         if let Some(session_id) = query.session_id {
             let mut stmt = conn.prepare(
                 "SELECT id, event_type, scope_session_id, scope_turn_id,

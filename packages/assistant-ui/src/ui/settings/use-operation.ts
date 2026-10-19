@@ -1,9 +1,10 @@
 import { useLayoutEffect, useMemo, useState } from "react";
+import { settingsError, type SettingsFeedback } from "./messages.js";
 
 /** Local Settings admission/publication only; never cancels or replays Host work. */
 export function useSettingsOperation(
   clearFeedback: () => void,
-  onError: (message: string) => void,
+  onError: (message: SettingsFeedback) => void,
 ): {
   readonly busy: boolean;
   readonly isBusy: () => boolean;
@@ -28,7 +29,7 @@ export function useSettingsOperation(
       const result = await request();
       if (current()) settle(result);
     } catch (reason) {
-      if (current()) onError(reason instanceof Error ? reason.message : "Settings request failed");
+      if (current()) onError(settingsError(reason, "requestFailed"));
     } finally {
       if (current()) {
         scope.operation = undefined;

@@ -5,12 +5,14 @@ import type {
   ToolCallMessagePart
 } from "@wanex/protocol"
 import { ProviderStreamError, protocolProviderError } from "./errors.js"
+import { providerEventsWithDeadline } from "./deadline.js"
 import { IMAGE_OUTPUT_LIMITS, validateImageOutput } from "./image-output.js"
 import type {
   ProviderAdapter,
   ProviderError,
   ProviderEvent,
   ProviderObservedEvent,
+  ProviderReasoningDeltaEvent,
   ProviderImageCandidate,
   ProviderResponseCandidate,
   ProviderRequest,
@@ -75,7 +77,7 @@ export async function consumeProviderStream(options: ConsumeOptions): Promise<Pr
   let terminal: ProviderEvent | undefined
 
   try {
-    for await (const event of options.provider.stream(options.request)) {
+    for await (const event of providerEventsWithDeadline(options.provider, options.request)) {
       assembler.observeOutput(event)
       if (terminal !== undefined) {
         assembler.fail("provider emitted an event after its terminal event")
@@ -87,6 +89,8 @@ export async function consumeProviderStream(options: ConsumeOptions): Promise<Pr
         if (event.type === "image_output") {
           options.observe?.({ type: "image_output", partId: event.partId,
             mimeType: event.mimeType, sizeBytes: event.bytes.byteLength })
+        } else if (event.type === "reasoning_delta") {
+          options.observe?.({ ...event, visibility: assembler.reasoningVisibility(event.partId) })
         } else if (event.type !== "provider_state") {
           options.observe?.(event)
         }
@@ -122,10 +126,15 @@ class ProviderTurnAssembler {
   private readonly modelId: string
   private readonly partOrder: string[] = []
   private readonly text = new Map<string, string>()
+  private readonly textPhases = new Map<string, TextMessagePart["outputPhase"]>()
   private readonly reasoning = new Map<
     string,
-    { text: string; visibility: NonNullable<ReasoningMessagePart["visibility"]> }
+    { text: string; visibility: NonNullable<ProviderReasoningDeltaEvent["visibility"]> }
   >()
+
+  reasoningVisibility(partId: string): NonNullable<ProviderReasoningDeltaEvent["visibility"]> {
+    return this.reasoning.get(partId)?.visibility ?? "internal"
+  }
   private readonly tools = new Map<string, ToolAssembly>()
   private readonly toolIndexes = new Set<number>()
   private readonly images = new Map<string, ProviderImageCandidate>()
@@ -177,6 +186,12 @@ class ProviderTurnAssembler {
         if (!this.allowText) this.fail("this provider request does not accept text output")
         this.requireNonEmpty(event.delta, "text delta")
         this.addPart(event.partId, "text")
+        if (event.outputPhase !== undefined) {
+          if (!["commentary", "partial_answer", "final_answer"].includes(event.outputPhase)) this.fail("invalid assistant output phase")
+          const priorPhase = this.textPhases.get(event.partId)
+          if (priorPhase !== undefined && priorPhase !== event.outputPhase) this.fail("provider changed output phase within one part")
+          this.textPhases.set(event.partId, event.outputPhase)
+        }
         this.text.set(event.partId, (this.text.get(event.partId) ?? "") + event.delta)
         this.outputObserved = true
         return
@@ -184,6 +199,9 @@ class ProviderTurnAssembler {
         this.requireNonEmpty(event.delta, "reasoning delta")
         this.addPart(event.partId, "reasoning")
         const prior = this.reasoning.get(event.partId)
+        if (prior !== undefined && event.visibility !== undefined && prior.visibility !== event.visibility) {
+          this.fail("provider changed reasoning visibility within one part")
+        }
         this.reasoning.set(event.partId, {
           text: (prior?.text ?? "") + event.delta,
           visibility: event.visibility ?? prior?.visibility ?? "internal"
@@ -272,7 +290,9 @@ class ProviderTurnAssembler {
       }
       const text = this.text.get(partId)
       if (text !== undefined) {
-        return { type: "text", id: partId, text } satisfies TextMessagePart
+        const outputPhase = this.textPhases.get(partId)
+        return { type: "text", id: partId, text,
+          ...(outputPhase === undefined ? {} : { outputPhase }) } satisfies TextMessagePart
       }
       const reasoning = this.reasoning.get(partId)
       if (reasoning === undefined) {

@@ -1,0 +1,63 @@
+export const commandsEn = {
+  builtinStatus: "Status", systemCategory: "system",
+  commandRunnable: "Command is runnable",
+  execution: {
+    empty: "No durable execution tracked", missing: "Execution reference was not found", unsupported: "Execution reference is not supported",
+    submitted: "Execution submitted", running: "Execution running", waiting: "Execution waiting", retrying: "Execution retrying",
+    succeeded: "Execution succeeded", failed: "Execution failed", cancelled: "Execution cancelled",
+  },
+  labels: { commandInput: "Command input", item: "Item", value: "Value" },
+  validation: {
+    objectType: "{{label}} must be an object", minProperties: "{{label}} requires at least {{limit}} fields",
+    maxProperties: "{{label}} accepts at most {{limit}} fields", additionalProperty: "is not accepted", required: "{{label}} is required",
+    arrayType: "{{label}} must be a list", minItems: "{{label}} requires at least {{limit}} items", maxItems: "{{label}} accepts at most {{limit}} items",
+    uniqueItems: "{{label}} must contain unique items", stringType: "{{label}} must be text",
+    minLength: "{{label}} must contain at least {{limit}} characters", maxLength: "{{label}} must contain at most {{limit}} characters",
+    enum: "{{label}} must be an allowed value", numberType: "{{label}} must be a number", integerType: "{{label}} must be a integer",
+    minimum: "{{label}} must be at least {{limit}}", maximum: "{{label}} must be at most {{limit}}",
+    exclusiveMinimum: "{{label}} must be greater than {{limit}}", exclusiveMaximum: "{{label}} must be less than {{limit}}",
+    booleanType: "{{label}} must be true or false",
+  },
+  unsupportedOpen: "This command input cannot be represented safely",
+  unsupportedBounds: "This command input has constraints that the Web form cannot represent safely.",
+  commands: "Commands", backToCommands: "Back to commands", back: "Back", command: "Command",
+  closeCommands: "Close commands", close: "Close", reviewingCommand: "Reviewing command",
+  runningCommand: "Running command", searchCommands: "Search commands", noMatchingCommands: "No matching commands",
+  availableCommands: "Available commands", review: "Review", execute: "Execute", reviewAgain: "Review again",
+  tryAgain: "Try again", done: "Done", removeItem: "Remove item", addItem: "Add item",
+  true: "True", false: "False", emptyValue: "Empty value", include: "Include {{label}}",
+  removeArrayItem: "Remove {{label}} item {{count, number}}",
+} as const;
+export const commandsZhCN = {
+  builtinStatus: "状态", systemCategory: "系统",
+  commandRunnable: "命令可执行",
+  execution: {
+    empty: "未跟踪持久执行记录", missing: "未找到执行引用", unsupported: "不支持此执行引用",
+    submitted: "执行已提交", running: "正在执行", waiting: "执行等待中", retrying: "执行重试中",
+    succeeded: "执行成功", failed: "执行失败", cancelled: "执行已取消",
+  },
+  labels: { commandInput: "命令输入", item: "项目", value: "值" },
+  validation: {
+    objectType: "{{label}}必须为对象", minProperties: "{{label}}至少需要 {{limit}} 个字段",
+    maxProperties: "{{label}}最多接受 {{limit}} 个字段", additionalProperty: "不接受此字段", required: "必须填写{{label}}",
+    arrayType: "{{label}}必须为列表", minItems: "{{label}}至少需要 {{limit}} 项", maxItems: "{{label}}最多接受 {{limit}} 项",
+    uniqueItems: "{{label}}中的项目不能重复", stringType: "{{label}}必须为文本",
+    minLength: "{{label}}至少需要 {{limit}} 个字符", maxLength: "{{label}}最多接受 {{limit}} 个字符",
+    enum: "{{label}}必须为允许的值", numberType: "{{label}}必须为数字", integerType: "{{label}}必须为整数",
+    minimum: "{{label}}必须大于或等于 {{limit}}", maximum: "{{label}}必须小于或等于 {{limit}}",
+    exclusiveMinimum: "{{label}}必须大于 {{limit}}", exclusiveMaximum: "{{label}}必须小于 {{limit}}",
+    booleanType: "{{label}}必须为布尔值",
+  },
+  unsupportedOpen: "此命令接受开放对象输入，网页表单无法安全地表示这种输入。",
+  unsupportedBounds: "此命令输入包含网页表单无法安全表示的约束。",
+  commands: "命令", backToCommands: "返回命令列表", back: "返回", command: "命令",
+  closeCommands: "关闭命令面板", close: "关闭", reviewingCommand: "正在审核命令",
+  runningCommand: "正在运行命令", searchCommands: "搜索命令", noMatchingCommands: "没有匹配的命令",
+  availableCommands: "可用命令", review: "审核", execute: "执行", reviewAgain: "重新审核",
+  tryAgain: "重试", done: "完成", removeItem: "移除项目", addItem: "添加项目",
+  true: "是", false: "否", emptyValue: "空值", include: "包含{{label}}",
+  removeArrayItem: "移除{{label}}的第 {{count, number}} 项",
+} as const;
+declare module "@wanex/assistant/localization" {
+  interface TranslationNamespaces { commands: typeof commandsEn }
+}

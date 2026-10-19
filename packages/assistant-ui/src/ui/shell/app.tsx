@@ -38,10 +38,11 @@ import {
 import {
   AttachmentTray,
   ComposerModelPicker,
-  ComposerModeSwitch,
   ComposerAddMenu,
 } from "../composer/controls.js";
 import { FolderTray } from "../composer/folders.js";
+import { PermissionSelector } from "../composer/permissions.js";
+import { ConversationQueue } from "../composer/queue.js";
 import {
   actionType as composerActionType,
   placeholder as composerPlaceholder,
@@ -64,16 +65,42 @@ import type {
 import { classes } from "../classes.js";
 import { PortalContainerProvider } from "../primitives/portal.js";
 import { useSnapshotSync } from "./use-snapshot-sync.js";
-import { useAttachmentUpload } from "../composer/use-attachment-upload.js";
+import { useAttachmentUpload, attachmentUploadMessageText, type AttachmentUploadMessage } from "../composer/use-attachment-upload.js";
+import { AppLanguageProvider, useAppTranslation } from "../../i18n/provider.js";
+import { resolveLocale } from "../../i18n/locale.js";
+import type { LanguagePreference } from "@wanex/assistant";
 
 export function App(props: AppProps): ReactNode {
-  const [view, setView] = useState({ client: props.client, generation: 0 });
+  const [view, setView] = useState({ client: props.client, generation: 0, preference: languagePreference(props.initialSnapshot) });
+  const [deviceLanguages, setDeviceLanguages] = useState<readonly string[]>(browserLanguages);
+  useEffect(() => {
+    if (props.clientLanguages !== undefined || typeof window === "undefined") return;
+    const update = () => setDeviceLanguages(browserLanguages());
+    update();
+    window.addEventListener("languagechange", update);
+    return () => window.removeEventListener("languagechange", update);
+  }, [props.clientLanguages]);
   // A Client is one borrowed Host connection. Never reuse its transcript or
   // pending view state for a replacement connection, even before its first read.
   if (view.client !== props.client) {
-    setView({ client: props.client, generation: view.generation + 1 });
+    setView({ client: props.client, generation: view.generation + 1, preference: languagePreference(props.initialSnapshot) });
   }
-  return <AppView key={view.generation} {...props} />;
+  const locale = resolveLocale(view.preference, props.clientLanguages ?? deviceLanguages);
+  const owner = props.client;
+  const onLanguagePreference = useCallback((preference: LanguagePreference | undefined) => {
+    setView(current => current.client !== owner || current.preference === preference ? current : { ...current, preference });
+  }, [owner]);
+  useLayoutEffect(() => { props.onLanguageChange?.(locale); }, [props.onLanguageChange, locale]);
+  return <AppLanguageProvider locale={locale}><AppView key={view.generation} {...props} onLanguagePreference={onLanguagePreference} /></AppLanguageProvider>;
+}
+
+function browserLanguages(): readonly string[] {
+  return typeof navigator === "undefined" ? [] : [...navigator.languages];
+}
+
+function languagePreference(snapshot: Snapshot | undefined): LanguagePreference | undefined {
+  return snapshot?.status.ok ? snapshot.status.value?.state?.preferences?.language
+    : snapshot?.settings.ok ? snapshot.settings.value?.renderer?.preferences?.language : undefined;
 }
 
 function AppView({
@@ -84,7 +111,10 @@ function AppView({
   headerActions,
   navigationFooter,
   composerContext,
-}: AppProps): ReactNode {
+  onLanguagePreference,
+}: AppProps & { readonly onLanguagePreference: (preference: LanguagePreference | undefined) => void }): ReactNode {
+  const { t, i18n } = useAppTranslation("shell");
+  const { t: controlsT } = useAppTranslation("controls");
   const lifetime = useMemo(() => ({ active: false }), []);
   useLayoutEffect(() => {
     lifetime.active = true;
@@ -92,7 +122,8 @@ function AppView({
   }, [lifetime]);
   const {
     snapshot,
-    snapshotError,
+    snapshotError: rawSnapshotError,
+    snapshotErrorIsFallback,
     snapshotRetrying,
     streamAvailable,
     beginRequest: beginSnapshotRequest,
@@ -101,14 +132,25 @@ function AppView({
     retrySnapshot,
     reportRefreshFailure,
   } = useSnapshotSync(client, initialSnapshot);
+  const snapshotError = snapshotErrorIsFallback ? t("webRequestFailed") : rawSnapshotError;
+  const canonicalLanguage = languagePreference(snapshot);
+  const languageAvailable = snapshot?.status.ok === true || snapshot?.settings.ok === true;
+  useLayoutEffect(() => {
+    if (languageAvailable) onLanguagePreference(canonicalLanguage);
+  }, [canonicalLanguage, languageAvailable, onLanguagePreference]);
   const [draft, setDraft] = useState("");
   const draftRevision = useRef(0);
-  const [chosenComposerMode, setComposerMode] = useState<ComposerMode>("submit");
+  const queueAdmission = useRef<{key:string;requestId:string;action:Extract<Action,{type:"queue-guided-follow-up"}>} | undefined>(undefined);
+  const retryAdmission = useRef<{key:string;requestId:string} | undefined>(undefined);
+  const draftSession = useRef<string | undefined>(undefined);
+  draftSession.current = snapshot?.conversation.sessionId;
   const inFlightActions = useRef(new Map<string, Action["type"]>());
   const [pendingActionTypes, setPendingActionTypes] = useState<
     ReadonlySet<Action["type"]>
   >(() => new Set());
-  const [error, setError] = useState<string | undefined>();
+  const [error, setErrorText] = useState<string | undefined>();
+  const [uploadError, setUploadError] = useState<AttachmentUploadMessage>();
+  const setError = useCallback((message: string | undefined) => { setUploadError(undefined); setErrorText(message); }, []);
   const [shellElement, setShellElement] = useState<HTMLElement | null>(null);
   const [showContext, setShowContext] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
@@ -133,12 +175,15 @@ function AppView({
     canUpload: snapshot?.view.conversationAttachmentCanUpload === true &&
       snapshot.view.selection?.kind !== "team",
     unavailableMessage: snapshot?.view.selection?.kind === "team"
-      ? "Attachment upload is unavailable in group conversations"
+      ? t("attachmentGroup")
       : snapshot?.view.conversationAttachmentMessage ??
-        "Attachment upload is unavailable in this conversation",
+        t("attachmentConversation"),
+    ...(snapshot?.view.selection?.kind !== "team" && snapshot?.view.conversationAttachmentMessageCode !== undefined
+      ? { unavailableDisplayMessage: { key: `attachmentGate.${snapshot.view.conversationAttachmentMessageCode}` as const } } : {}),
     beginRequest: beginSnapshotRequest,
     onSnapshot: adoptSnapshot,
     onError: setError,
+    onErrorMessage: setUploadError,
   });
 
   const theme = snapshot?.view.theme;
@@ -222,27 +267,19 @@ function AppView({
   const teamSelected = state.selection?.kind === "team";
   const conversationIsEmpty =
     conversation.historyRows.length === 0 &&
-    conversation.transientAssistantText === undefined;
+    conversation.transientAssistant === undefined &&
+    conversation.state !== "running" && conversation.state !== "queued";
   const selectedViewIsEmpty = teamSelected
     ? (snapshot.team.page?.messages.length ?? 0) === 0
     : conversationIsEmpty;
-  const canGuide =
-    conversation.canSteer && conversation.operation?.state === "running";
   const canQueue = conversation.canQueueFollowUp;
-  // While a response is running, plain Enter cannot start a new Turn. Default to
-  // the choice that always has a clear meaning so Enter never silently does nothing.
-  const responseRunning = conversation.operation?.state === "running";
-  const composerMode: ComposerMode = responseRunning && chosenComposerMode === "submit"
-    ? (canQueue ? "queue" : canGuide ? "steer" : "submit")
-    : chosenComposerMode;
+  const composerMode: ComposerMode = canQueue ? "queue" : "submit";
   const actionEnabled = composerMode === "submit"
     ? state.conversationCanSubmit
-    : composerMode === "queue"
-      ? state.conversationCanQueueFollowUp && canQueue
-      : state.conversationCanSteer && canGuide;
-  const draftEnabled = composerMode === "submit"
-    ? conversation.canSubmit || state.providerRunGate.attentionRequired
-    : actionEnabled;
+    : state.conversationCanQueueFollowUp && canQueue;
+  const draftEnabled = conversation.state !== "recovery_required";
+  const hasDraft = draft.trim().length > 0 || state.conversationAttachments.length > 0 || uploading;
+  const showStop = conversation.canCancel && !hasDraft;
 
   async function dispatch(
     action: Action,
@@ -260,32 +297,47 @@ function AppView({
     if (inFlightActions.current.has(actionKey)) return undefined;
     inFlightActions.current.set(actionKey, action.type);
     setPendingActionTypes(new Set(inFlightActions.current.values()));
+    const inlineRetry = action.type === "regenerate-conversation";
+    const retryKey = action.type === "regenerate-conversation" ? JSON.stringify(action.input) : undefined;
+    if (retryKey !== undefined && retryAdmission.current?.key !== retryKey) {
+      retryAdmission.current = {key:retryKey, requestId:createRequestId()};
+    }
     setError(undefined);
     const requestGeneration = beginSnapshotRequest();
+    const submittedSession = draftSession.current;
+    const admissionKey = action.type === "queue-guided-follow-up" && clearDraftRevision !== undefined
+      ? JSON.stringify([submittedSession,clearDraftRevision,action.input.text]) : undefined;
+    if (admissionKey !== undefined && action.type === "queue-guided-follow-up" && queueAdmission.current?.key !== admissionKey) {
+      queueAdmission.current = {key:admissionKey,requestId:createRequestId(),action};
+    }
     try {
       let result;
       try {
-        result = await client.dispatchAction(action, {
-          requestId: createRequestId(),
+        result = await client.dispatchAction(admissionKey === undefined ? action : queueAdmission.current!.action, {
+          requestId: retryKey !== undefined ? retryAdmission.current!.requestId : admissionKey === undefined ? createRequestId() : queueAdmission.current!.requestId,
         });
       } catch (reason) {
         if (!lifetime.active) return undefined;
-        const message = errorMessage(reason);
-        setError(message);
+        const message = reason instanceof Error ? reason.message : t("requestFailed");
+        if (!inlineRetry) setError(message);
         return { ok: false, action: action.type, message, snapshot };
       }
       if (!lifetime.active) return undefined;
+      if (retryKey !== undefined && retryAdmission.current?.key === retryKey) retryAdmission.current = undefined;
       adoptSnapshot(result.snapshot, requestGeneration);
       if (result.snapshotRefresh !== undefined) {
-        reportRefreshFailure(`Action result received, but data could not refresh: ${result.snapshotRefresh.message}`, requestGeneration);
+        reportRefreshFailure(t("refreshFailed", { message: result.snapshotRefresh.message }), requestGeneration);
       }
       if (!result.ok) {
-        setError(result.message);
+        if (admissionKey !== undefined && queueAdmission.current?.key === admissionKey) queueAdmission.current = undefined;
+        if (!inlineRetry) setError(result.message);
         return result;
       }
+      if (admissionKey !== undefined && queueAdmission.current?.key === admissionKey) queueAdmission.current = undefined;
       if (
         clearDraftRevision !== undefined &&
-        draftRevision.current === clearDraftRevision
+        draftRevision.current === clearDraftRevision &&
+        draftSession.current === submittedSession
       ) {
         setDraft("");
       }
@@ -336,9 +388,15 @@ function AppView({
     const text = draft.trim();
     const submittedDraftRevision = draftRevision.current;
     const actionType = composerActionType(composerMode);
+    const uncertain = queueAdmission.current;
+    if (uncertain?.key === JSON.stringify([conversation.sessionId,submittedDraftRevision,text]) &&
+        !pendingActionTypes.has("queue-guided-follow-up") && !isUploading()) {
+      void dispatch(uncertain.action,submittedDraftRevision);
+      return;
+    }
     if (
       !actionEnabled ||
-      text.length === 0 ||
+      !hasDraft ||
       pendingActionTypes.has(actionType) ||
       isUploading()
     ) return;
@@ -348,17 +406,6 @@ function AppView({
     if (composerMode === "queue" && conversation.operationId !== undefined) {
       void dispatch({
         type: "queue-guided-follow-up",
-        input: {
-          operationId: conversation.operationId,
-          ...session,
-          text,
-        },
-      }, submittedDraftRevision);
-      return;
-    }
-    if (composerMode === "steer" && conversation.operationId !== undefined) {
-      void dispatch({
-        type: "steer-current-response",
         input: {
           operationId: conversation.operationId,
           ...session,
@@ -380,9 +427,6 @@ function AppView({
   }
 
   const composerBusy = pendingActionTypes.has(composerActionType(composerMode));
-  const guidanceBusy =
-    pendingActionTypes.has("queue-guided-follow-up") ||
-    pendingActionTypes.has("steer-current-response");
   const workflowBusy = [...pendingActionTypes].some(isWorkflowActionType);
 
   function openSessionNavigation(): void {
@@ -419,6 +463,7 @@ function AppView({
   const sessionInput = conversation.sessionId === undefined
     ? {}
     : { sessionId: conversation.sessionId };
+  const stopResponse = () => void dispatch({type:"cancel-conversation",input:{...sessionInput,operationId:conversation.operationId!,reason:"user requested cancellation"}});
   const composerDock = (
     <div
       className={classes("composer-dock")}
@@ -429,24 +474,7 @@ function AppView({
       }}
       onDrop={dropAttachments}
     >
-      {conversation.canRegenerate && !conversationIsEmpty ? (
-        <div className={classes("turn-actions")} aria-label="Conversation actions">
-          <button
-            type="button"
-            className={classes("secondary-action")}
-            data-ui-action="regenerate-conversation"
-            disabled={pendingActionTypes.has("regenerate-conversation") || uploading}
-            onClick={() => void dispatch({
-              type: "regenerate-conversation",
-              ...(conversation.sessionId === undefined
-                ? {}
-                : { input: { sessionId: conversation.sessionId } }),
-            })}
-          >
-            <RotateCcw size={14} /> Regenerate
-          </button>
-        </div>
-      ) : null}
+      <ConversationQueue items={conversation.queuedMessages ?? []} {...(conversation.operationId === undefined ? {} : {operationId:conversation.operationId})} dispatch={dispatch} />
       <div className={classes("composer-surface")}>
         <CommandPalette
           snapshot={snapshot}
@@ -467,15 +495,6 @@ function AppView({
           busy={pendingActionTypes.has("revoke-workspace-folder")}
           dispatch={dispatch}
         />
-        {conversation.operation?.state === "running" ? (
-          <ComposerModeSwitch
-            mode={composerMode}
-            canQueue={canQueue}
-            canGuide={canGuide}
-            busy={guidanceBusy || uploading}
-            setMode={setComposerMode}
-          />
-        ) : null}
         <form
           className={classes("composer")}
           data-ui-composer
@@ -491,9 +510,9 @@ function AppView({
               setDraft(event.target.value);
             }}
             onKeyDown={submitFromKeyboard}
-            placeholder={composerPlaceholder(composerMode)}
-            aria-label="Message"
-            disabled={!draftEnabled || composerBusy || uploading}
+            placeholder={composerPlaceholder(composerMode, controlsT)}
+            aria-label={t("message")}
+            disabled={!draftEnabled}
           />
           <div className={classes("composer-toolbar")}>
             <ComposerAddMenu
@@ -505,6 +524,7 @@ function AppView({
               }
               uploadFiles={uploadFiles}
               dispatch={dispatch}
+              {...(conversation.canCancel && hasDraft ? {stopResponse,stopDisabled:pendingActionTypes.has("cancel-conversation")} : {})}
               openCommands={(returnTarget) => openCommandPalette(returnTarget)}
               openWorkflows={() => {
                 setShowSessions(false);
@@ -515,6 +535,7 @@ function AppView({
               }}
             />
             <div className={classes("composer-submit")}>
+              <PermissionSelector snapshot={snapshot} busy={pendingActionTypes.has("configure-workspace-permissions")} dispatch={dispatch} />
               <ComposerModelPicker
                 snapshot={snapshot}
                 endpoints={endpoints}
@@ -522,31 +543,27 @@ function AppView({
                 dispatch={dispatch}
                 openSettings={() => openSettingsPanel()}
               />
-              {conversation.canCancel ? (
+              {showStop ? (
                 <button
                   type="button"
                   className={classes("stop-button")}
                   data-ui-action="cancel-conversation"
-                  aria-label="Stop"
-                  title="Stop response"
+                  aria-label={t("stop")}
+                  title={t("stopResponse")}
                   disabled={pendingActionTypes.has("cancel-conversation")}
-                  onClick={() => void dispatch({
-                    type: "cancel-conversation",
-                    input: { ...sessionInput, reason: "user requested cancellation" },
-                  })}
+                  onClick={stopResponse}
                 >
                   <Square size={13} fill="currentColor" aria-hidden="true" />
                 </button>
-              ) : null}
-              <button
+              ) : <button
                 type="submit"
                 className={classes("send-button")}
-                disabled={!actionEnabled || composerBusy || uploading || draft.trim().length === 0}
-                aria-label={composerMode === "steer" ? "Guide current response" : "Send message"}
-                title={composerMode === "steer" ? "Guide current response" : "Send message"}
+                disabled={!actionEnabled || composerBusy || uploading || !hasDraft}
+                aria-label={t(composerMode === "queue" ? "queue" : "send")}
+                title={t(composerMode === "queue" ? "queue" : "send")}
               >
                 {composerBusy ? <span className={classes("spinner")} /> : <ArrowUp size={18} />}
-              </button>
+              </button>}
             </div>
           </div>
         </form>
@@ -563,6 +580,7 @@ function AppView({
       ref={setShellElement}
       className={classes("shell")}
       data-renderer="assistant"
+      lang={i18n.language}
       data-ui-assistant-shell
       data-theme={state.theme}
       data-density={state.density}
@@ -583,7 +601,7 @@ function AppView({
           <button
             type="button"
             className={classes("sidebar-backdrop")}
-            aria-label="Close conversations"
+            aria-label={t("closeConversations")}
             onClick={closeSessionNavigation}
           />
         ) : null}
@@ -612,7 +630,7 @@ function AppView({
           data-ui-conversation-main={!teamSelected ? true : undefined}
           data-ui-team-main={teamSelected ? true : undefined}
           data-ui-empty={selectedViewIsEmpty ? "true" : "false"}
-          aria-label={teamSelected ? "Group conversation" : "Conversation"}
+          aria-label={t(teamSelected ? "groupConversation" : "conversation")}
           inert={showSessions ? true : undefined}
         >
           <Topbar
@@ -643,8 +661,8 @@ function AppView({
           )}
           {error === undefined ? null : (
             <div className={classes("error")} role="alert" data-ui-error>
-              <span>{error}</span>
-              <button type="button" onClick={() => setError(undefined)} aria-label="Dismiss error">
+              <span>{uploadError === undefined ? error : attachmentUploadMessageText(uploadError, controlsT)}</span>
+              <button type="button" onClick={() => setError(undefined)} aria-label={t("dismissError")}>
                 <X size={15} />
               </button>
             </div>
@@ -738,6 +756,7 @@ function isWorkflowActionType(type: Action["type"]): boolean {
 }
 
 function inFlightActionKey(action: Action): string {
+  if (action.type === "mutate-queued-message") return `${action.type}:${action.input.itemId}`;
   return action.type === "resolve-conversation-approval"
     ? `${action.type}:${action.input.approvalId}`
     : action.type;
@@ -749,10 +768,6 @@ function createRequestId(): string {
     throw new Error("The browser client requires crypto.randomUUID");
   }
   return randomUuid.call(globalThis.crypto);
-}
-
-function errorMessage(reason: unknown): string {
-  return reason instanceof Error ? reason.message : "Request failed";
 }
 
 function activeElement(): HTMLElement | null {

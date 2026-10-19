@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { BackendConversationOperationReadResult } from "../src/backend/index.js";
 import { projectConversationOperation } from "../src/conversation/operation.js";
+import { conversationHistoryRowId } from "../src/conversation/history-row.js";
 
 const reference = {
   sessionId: "ses_assistant_projection",
@@ -10,6 +11,16 @@ const reference = {
 } as const;
 
 describe("Assistant conversation operation projection", () => {
+  it.each(["user", "system"])("keeps the %s row identity stable through input promotion", (role) => {
+    const input = { id: "input:input-a", role, inputId: "input-a" };
+    const message = { ...input, id: "message:canonical-a" };
+    const identity = conversationHistoryRowId(reference.sessionId, input);
+    expect(conversationHistoryRowId(reference.sessionId, message)).toBe(identity);
+    expect(conversationHistoryRowId(reference.sessionId, { ...message, inputId: "input-b" })).not.toBe(identity);
+    expect(conversationHistoryRowId("another-session", message)).not.toBe(identity);
+    expect(conversationHistoryRowId(reference.sessionId, { ...message, role: "assistant" })).not.toBe(identity);
+  });
+
   it("preserves ordered visible Parts while correlating and redacting Tool activity", () => {
     const source = foundOperation({
       state: "succeeded",

@@ -1,3 +1,5 @@
+import { createScreenLocalization, ScreenMessageError } from "../i18n/screen.js"
+import { screenConversationActionMessage } from "./activity.js"
 import {
   Editor,
   ProcessTerminal,
@@ -5,7 +7,8 @@ import {
   matchesKey
 } from "@earendil-works/pi-tui"
 import type {
-  ConversationOperationReadModel
+  ConversationOperationReadModel,
+  LanguagePreference
 } from "@wanex/assistant"
 import type { SurfaceEvent } from "@wanex/assistant/surface"
 import {
@@ -13,7 +16,7 @@ import {
   submitTuiConversationText,
   type TuiComposerMode
 } from "../application/conversation-actions.js"
-import { TuiFullScreenFrame } from "./components.js"
+import { TuiFullScreenFrame, TuiSelectOverlay } from "./components.js"
 import { switchTuiComposerMode } from "./composer-mode.js"
 import {
   createTuiConversationControlManager,
@@ -82,10 +85,20 @@ import type {
 export function createTuiFullScreen(
   options: TuiFullScreenOptions
 ): TuiFullScreenHandle {
+  const screen = createScreenLocalization(
+    options.language,
+    options.clientLanguages
+  )
+  let languageOverride = options.language
+  let displayLanguagePreference = options.language
+  let languageOverlay: ReturnType<TUI["showOverlay"]> | undefined
+  let languageTail = Promise.resolve()
+  let preferenceGeneration = 0
+  let lastPreferenceSequence: number | undefined
   const terminal = options.terminal ?? new ProcessTerminal()
   const tui = new TUI(terminal)
   const editor = new Editor(tui, editorTheme, { paddingX: 1 })
-  const frame = new TuiFullScreenFrame(editor, () => terminal.rows)
+  const frame = new TuiFullScreenFrame(editor, () => terminal.rows, screen)
   const state = createTuiFullScreenState()
   let unsubscribe: (() => void) | undefined
   let inputUnsubscribe: (() => void) | undefined
@@ -135,7 +148,7 @@ export function createTuiFullScreen(
       state.errorMessage = message
       render()
     }
-  })
+  }, screen)
   teamDetails = createTuiTeamDetails({
     tui,
     theme: selectListTheme,
@@ -166,7 +179,7 @@ export function createTuiFullScreen(
       state.errorMessage = message
       render()
     }
-  })
+  }, screen)
   navigation = createTuiNavigation({
     tui,
     theme: selectListTheme,
@@ -194,7 +207,7 @@ export function createTuiFullScreen(
       state.errorMessage = message
       render()
     }
-  })
+  }, screen)
   commandPalette = createTuiCommandPalette({
     tui,
     theme: selectListTheme,
@@ -217,7 +230,7 @@ export function createTuiFullScreen(
     rejected(message) {
       state.errorMessage = message
     }
-  })
+  }, screen)
   attachmentManager = createTuiAttachmentManager({
     tui,
     theme: selectListTheme,
@@ -246,7 +259,7 @@ export function createTuiFullScreen(
     rejected(message) {
       state.errorMessage = message
     }
-  })
+  }, screen)
   plan = createTuiPlan({
     tui,
     terminalRows: () => terminal.rows,
@@ -278,7 +291,7 @@ export function createTuiFullScreen(
     rejected(message) {
       state.errorMessage = message
     }
-  })
+  }, screen)
   goal = createTuiGoal({
     tui,
     terminalRows: () => terminal.rows,
@@ -306,7 +319,7 @@ export function createTuiFullScreen(
       state.errorMessage = message
       render()
     }
-  })
+  }, screen)
   sideQuery = createTuiSideQuery({
     tui,
     terminalRows: () => terminal.rows,
@@ -333,7 +346,7 @@ export function createTuiFullScreen(
       state.errorMessage = message
       render()
     }
-  })
+  }, screen)
   conversationControl = createTuiConversationControlManager({
     tui,
     editor,
@@ -359,7 +372,7 @@ export function createTuiFullScreen(
     rejected(message) {
       state.errorMessage = message
     }
-  })
+  }, screen)
 
   editor.onChange = (draft) => {
     state.draft = draft
@@ -370,21 +383,27 @@ export function createTuiFullScreen(
     if (draft.length === 0 && !hasAttachments) return
     if (currentSelection()?.kind === "team") {
       if (draft.length === 0) {
-        state.errorMessage = "Group messages require text"
+        state.errorMessage = screen.message("groupMessagesRequireText")
         render()
         return
       }
       if (hasAttachments) {
-        state.errorMessage = "Attachments are available in conversations, not groups"
+        state.errorMessage = screen.message(
+          "attachmentsAreAvailableInConversationsNotGroups"
+        )
         render()
         return
       }
-      const availability = teamComposerAvailability({
-        page: state.team,
-        providerCanRun: state.home?.providerReadiness.canRun === true
-      })
+      const team = state.team
+      const providerCanRun = state.home?.providerReadiness.canRun === true
+      const availability = teamComposerAvailability(
+        { page: team, providerCanRun }, screen)
       if (!availability.canSubmit || state.team === undefined) {
-        state.errorMessage = availability.message
+        state.errorMessage = screen.defer(
+          () =>
+            teamComposerAvailability({ page: team, providerCanRun }, screen)
+              .message
+        )
         render()
         return
       }
@@ -394,7 +413,7 @@ export function createTuiFullScreen(
           client: options.client,
           page: state.team!,
           text: draft
-        })
+        }, screen)
         if (!result.accepted) {
           editor.setText(draft)
           state.draft = draft
@@ -403,7 +422,7 @@ export function createTuiFullScreen(
           editor.addToHistory(draft)
           state.draft = ""
           state.errorMessage = undefined
-          state.statusMessage = "Group message accepted"
+          state.statusMessage = screen.message("groupMessageAccepted")
         }
         await refreshCanonical()
       })
@@ -429,17 +448,20 @@ export function createTuiFullScreen(
       if (!result.accepted) {
         editor.setText(draft)
         state.draft = draft
-        state.errorMessage = result.message ?? "Assistant rejected the message"
+        state.errorMessage = screen.defer(
+          () => screenConversationActionMessage(result, screen) ?? screen.t("assistantRejectedTheMessage")
+        )
       } else {
         if (draft.length > 0) editor.addToHistory(draft)
         state.draft = ""
         state.errorMessage = undefined
-        state.statusMessage =
+        state.statusMessage = screen.message(
           state.mode === "queue"
-            ? "Follow-up queued"
+            ? "followUpQueued"
             : state.mode === "guide"
-              ? "Guidance accepted"
-              : "Message accepted"
+              ? "guidanceAccepted"
+              : "messageAccepted"
+        )
         state.mode = "submit"
         adoptOperation(result.operation)
       }
@@ -449,11 +471,14 @@ export function createTuiFullScreen(
 
   const handle: TuiFullScreenHandle = {
     terminal,
-    state: () => snapshotTuiFullScreenState(state),
+    state: () => snapshotTuiFullScreenState(state, screen),
     async start() {
       if (state.started && !state.stopped) return
       if (state.stopped) {
-        throw new Error("A stopped full-screen TUI handle cannot restart")
+        throw new ScreenMessageError(
+          screen.message("aStoppedFullScreenTUIHandleCannotRestart"),
+          screen
+        )
       }
       state.started = true
       tui.addChild(frame)
@@ -485,6 +510,8 @@ export function createTuiFullScreen(
         stopReason = reason
         stopTask = (async () => {
           state.stopped = true
+          languageOverlay?.hide()
+          languageOverlay = undefined
           unsubscribe?.()
           unsubscribe = undefined
           inputUnsubscribe?.()
@@ -504,7 +531,7 @@ export function createTuiFullScreen(
             try {
               tui.stop()
             } finally {
-              await drainFullScreenWork([actionTail, refreshTail])
+              await drainFullScreenWork([actionTail, refreshTail, languageTail])
               resolveStopped(stopReason)
             }
           }
@@ -515,6 +542,10 @@ export function createTuiFullScreen(
     waitUntilStopped: () => stopped,
     async refresh() {
       await refreshCanonical()
+    },
+    setLanguage(language) {
+      languageTail = languageTail.then(() => saveLanguage(language))
+      return languageTail
     }
   }
   return handle
@@ -528,6 +559,11 @@ export function createTuiFullScreen(
       void handle.stop()
       return { consume: true }
     }
+    if (matchesKey(data, "f9")) {
+      if (languageOverlay === undefined) openLanguagePicker()
+      return { consume: true }
+    }
+    if (languageOverlay !== undefined) return undefined
     if (
       conversationControl?.isOpen() === true ||
       navigation.isOpen() ||
@@ -544,7 +580,9 @@ export function createTuiFullScreen(
     if (matchesKey(data, "ctrl+x")) {
       void perform(async () => {
         if (currentSelection()?.kind === "team") {
-          state.statusMessage = "Team operation controls are not available yet"
+          state.statusMessage = screen.message(
+            "teamOperationControlsAreNotAvailableYet"
+          )
           return
         }
         const sessionId = currentSessionId()
@@ -557,9 +595,11 @@ export function createTuiFullScreen(
             ? {}
             : { operation: state.operation })
         })
-        state.statusMessage = result.accepted
-          ? "Stop requested"
-          : result.message ?? "Stop is unavailable"
+        state.statusMessage = screen.defer(() =>
+          result.accepted
+            ? screen.t("stopRequested")
+            : (screenConversationActionMessage(result, screen) ?? screen.t("stopIsUnavailable"))
+        )
         adoptOperation(result.operation)
         await refreshCanonical()
       })
@@ -619,7 +659,7 @@ export function createTuiFullScreen(
       current: state.mode,
       requested: mode,
       ...(state.operation === undefined ? {} : { operation: state.operation })
-    })
+    }, screen)
     state.mode = result.mode
     state.errorMessage = result.errorMessage
     render()
@@ -659,6 +699,25 @@ export function createTuiFullScreen(
       return
     }
     state.lastEventSequence = event.sequence
+    if (
+      event.command === "updatePreferences" &&
+      (event.type === "assistant.surface.command_completed" ||
+        event.type === "assistant.surface.state_changed") &&
+      event.state !== undefined
+    ) {
+      preferenceGeneration += 1
+      lastPreferenceSequence = event.sequence
+      if (state.home !== undefined) {
+        state.home = {
+          ...state.home,
+          state: { ...state.home.state, preferences: event.state.preferences }
+        }
+      }
+      displayLanguagePreference = languageOverride ?? event.state.preferences.language
+      screen.setLanguage(displayLanguagePreference)
+      render()
+      return
+    }
     if (event.type === "assistant.surface.command-catalog.invalidated") {
       commandPalette?.invalidate()
       scheduleCanonicalRefresh()
@@ -685,10 +744,16 @@ export function createTuiFullScreen(
       return
     }
     if (
-      event.type ===
-        "assistant.surface.conversation.assistant-text-delta" &&
       event.conversation?.kind ===
-        "assistant.conversation.assistant-text-delta" &&
+      "assistant.conversation.assistant-part-delta" &&
+      event.conversation.partType === "reasoning"
+    )
+      return
+    if (
+      event.type === "assistant.surface.conversation.assistant-part-delta" &&
+      event.conversation?.kind ===
+      "assistant.conversation.assistant-part-delta" &&
+      event.conversation.partType === "text" &&
       event.conversation.sessionId === currentSessionId() &&
       event.conversation.operationId === state.operation?.operationId
     ) {
@@ -715,10 +780,25 @@ export function createTuiFullScreen(
   }
 
   async function refreshCanonical(): Promise<void> {
+    const readPreferenceGeneration = preferenceGeneration
     const canonical = await readTuiFullScreenCanonical({
       client: options.client
-    })
-    state.home = canonical.home
+    }, screen)
+    const acceptPreferences = readPreferenceGeneration === preferenceGeneration
+    const currentPreferences = state.home?.state.preferences
+    // A completed preference write owns display state over an older in-flight read.
+    state.home =
+      !acceptPreferences && currentPreferences !== undefined
+        ? {
+          ...canonical.home,
+          state: { ...canonical.home.state, preferences: currentPreferences }
+        }
+        : canonical.home
+    if (acceptPreferences) {
+      displayLanguagePreference =
+        languageOverride ?? canonical.home.state.preferences.language
+      screen.setLanguage(displayLanguagePreference)
+    }
     teamDetails?.resetSelection(teamConversationIdFromSelection(canonical.home.state.selection))
     const sessionId = currentSessionId()
     plan?.resetSession(sessionId)
@@ -769,7 +849,7 @@ export function createTuiFullScreen(
     const projection = projectTuiFullScreen({
       ...state,
       selection: currentSelection()
-    })
+    }, screen)
     frame.update(projection)
     editor.disableSubmit =
       state.busy ||
@@ -777,7 +857,7 @@ export function createTuiFullScreen(
         !teamComposerAvailability({
           page: state.team,
           providerCanRun: state.home?.providerReadiness.canRun === true
-        }).canSubmit)
+        }, screen).canSubmit)
     conversationControl?.synchronize(projection.approval, state.operation)
     tui.requestRender()
   }
@@ -788,5 +868,79 @@ export function createTuiFullScreen(
 
   function currentSessionId(): string | undefined {
     return sessionIdFromSelection(currentSelection())
+  }
+  function openLanguagePicker(): void {
+    const preferences = ["system", "en", "zh-CN"] as const
+    const current = displayLanguagePreference ?? "system"
+    languageOverlay = tui.showOverlay(
+      new TuiSelectOverlay(
+        () => screen.t("language"),
+        preferences.map((value) => ({
+          value,
+          get label() {
+            return value === "system"
+              ? screen.t("languageSystem")
+              : value === "en"
+                ? "English"
+                : "简体中文"
+          }
+        })),
+        {
+          selectedIndex: preferences.indexOf(current),
+          theme: selectListTheme,
+          onCancel: closeLanguagePicker,
+          onSelect(item) {
+            const language = preferences.find((value) => value === item.value)
+            if (language === undefined) return
+            closeLanguagePicker()
+            void handle.setLanguage(language)
+          }
+        }, screen),
+      { width: "80%", minWidth: 24, maxHeight: "70%", margin: 1 }
+    )
+  }
+  function closeLanguagePicker(): void {
+    languageOverlay?.hide()
+    languageOverlay = undefined
+  }
+  async function saveLanguage(language: LanguagePreference): Promise<void> {
+    if (state.stopped) return
+    const update = options.client.updatePreferences
+    const home = state.home
+    if (update === undefined || home === undefined) {
+      state.errorMessage = screen.message("languageUnavailable")
+      render()
+      return
+    }
+    try {
+      const result = await update.call(options.client, {
+        preferences: { language }
+      })
+      if (state.stopped) return
+      if (!result.ok) {
+        state.errorMessage = screen.message("languageSaveFailed", {
+          message: result.error.message
+        })
+        render()
+        return
+      }
+      preferenceGeneration += 1
+      languageOverride = undefined
+      if (lastPreferenceSequence === undefined || result.event.sequence >= lastPreferenceSequence) {
+        state.home = {
+          ...state.home!,
+          state: { ...state.home!.state, preferences: result.value.preferences }
+        }
+      }
+      displayLanguagePreference = state.home!.state.preferences.language
+      screen.setLanguage(displayLanguagePreference)
+      render()
+    } catch (error) {
+      if (state.stopped) return
+      state.errorMessage = screen.message("languageSaveFailed", {
+        message: error instanceof Error ? error.message : String(error)
+      })
+      render()
+    }
   }
 }

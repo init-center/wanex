@@ -110,6 +110,9 @@ interface ArchiveSessionRequest {
 }
 
 // @public (undocumented)
+type AssistantOutputPhase = "commentary" | "partial_answer" | "final_answer";
+
+// @public (undocumented)
 type BudgetEventType = "budget.grant.denied" | "budget.grant.reserved" | "budget.grant.committed" | "budget.grant.released";
 
 // @public (undocumented)
@@ -698,6 +701,40 @@ type ModelOptionDescriptor = (ModelOptionBase & {
 type ModelOutputModality = "text" | "image" | "audio" | "video";
 
 // @public (undocumented)
+interface MutateSessionTurnQueueReceipt {
+    // (undocumented)
+    readonly item?: SessionTurnQueueItem;
+    // (undocumented)
+    readonly status: "applied" | "not_queued" | "revision_conflict" | "target_changed" | "unsupported_content" | "steering_pending";
+}
+
+// @public (undocumented)
+interface MutateSessionTurnQueueRequest {
+    // (undocumented)
+    readonly action: "edit" | "remove" | "steer";
+    // (undocumented)
+    readonly expectedAttemptId?: string;
+    // (undocumented)
+    readonly expectedRevision: number;
+    // (undocumented)
+    readonly expectedTurnId?: string;
+    // (undocumented)
+    readonly inputId: string;
+    // (undocumented)
+    readonly jobId: string;
+    // (undocumented)
+    readonly requestFingerprint: string;
+    // (undocumented)
+    readonly requestId: string;
+    // (undocumented)
+    readonly sessionId: string;
+    // (undocumented)
+    readonly text?: string;
+    // (undocumented)
+    readonly turnId: string;
+}
+
+// @public (undocumented)
 type ObjectiveAttemptDisposition = "continue" | "blocked" | "succeeded" | "failed";
 
 // @public (undocumented)
@@ -1131,6 +1168,16 @@ interface ReadResourceContentRequest {
 }
 
 // @public (undocumented)
+interface ReadSessionTurnQueueRequest {
+    // (undocumented)
+    readonly lookupTurnId?: string;
+    // (undocumented)
+    readonly requestId?: string;
+    // (undocumented)
+    readonly sessionId: string;
+}
+
+// @public (undocumented)
 interface ReasoningMessagePart extends MessagePartBase {
     // (undocumented)
     readonly providerState?: ProviderState;
@@ -1547,6 +1594,33 @@ interface SessionTurnExecutionBinding {
 type SessionTurnId = string;
 
 // @public (undocumented)
+interface SessionTurnQueueItem {
+    // (undocumented)
+    readonly input: SessionInputRecord;
+    // (undocumented)
+    readonly mutable: boolean;
+    // (undocumented)
+    readonly revision: number;
+    // (undocumented)
+    readonly turn: SessionTurnRecord;
+}
+
+// @public (undocumented)
+interface SessionTurnQueueSnapshot {
+    // (undocumented)
+    readonly current?: SessionTurnRecord;
+    // (undocumented)
+    readonly items: readonly SessionTurnQueueItem[];
+    // (undocumented)
+    readonly lookup?: SessionTurnQueueItem;
+    // (undocumented)
+    readonly receipt?: {
+        readonly fingerprint: string;
+        readonly value: MutateSessionTurnQueueReceipt;
+    };
+}
+
+// @public (undocumented)
 interface SessionTurnRecord {
     // (undocumented)
     readonly cancelReason?: string;
@@ -1654,10 +1728,15 @@ interface SupportBundleModelEndpointSummary {
 // @public (undocumented)
 interface TextMessagePart extends MessagePartBase {
     // (undocumented)
+    readonly outputPhase?: AssistantOutputPhase;
+    // (undocumented)
     readonly text: string;
     // (undocumented)
     readonly type: "text";
 }
+
+// @public (undocumented)
+type ToolActivityAction = "read" | "list" | "search" | "execute" | "edit" | "undo" | "review" | "access" | "inspect" | "generate" | "analyze" | "activate";
 
 // @public (undocumented)
 interface ToolActivityEvidence {
@@ -1670,9 +1749,13 @@ interface ToolActivityEvidence {
 // @public (undocumented)
 interface ToolActivityPresentation {
     // (undocumented)
+    readonly action?: ToolActivityAction;
+    // (undocumented)
     readonly details?: readonly ToolActivityPresentationDetail[];
     // (undocumented)
     readonly summary: string;
+    // (undocumented)
+    readonly targets?: readonly string[];
 }
 
 // @public (undocumented)
@@ -2041,15 +2124,21 @@ export interface WanexAppCommandSuccessEnvelope<T> {
 }
 
 // @public (undocumented)
-export interface WanexAppConversationAssistantTextDeltaEvent {
+export interface WanexAppConversationAssistantPartDeltaEvent {
     // (undocumented)
     readonly at: number;
     // (undocumented)
     readonly attemptId: string;
     // (undocumented)
-    readonly kind: "wanex-app.conversation.assistant-text-delta";
+    readonly invocationId: string;
+    // (undocumented)
+    readonly kind: "wanex-app.conversation.assistant-part-delta";
+    // (undocumented)
+    readonly outputPhase?: AssistantOutputPhase;
     // (undocumented)
     readonly partId: string;
+    // (undocumented)
+    readonly partType: "text" | "reasoning";
     // (undocumented)
     readonly reference: WanexAppConversationOperationReference;
     // (undocumented)
@@ -2061,7 +2150,7 @@ export interface WanexAppConversationAssistantTextDeltaEvent {
 }
 
 // @public (undocumented)
-export type WanexAppConversationEvent = WanexAppConversationAssistantTextDeltaEvent | WanexAppConversationOperationInvalidatedEvent;
+export type WanexAppConversationEvent = WanexAppConversationAssistantPartDeltaEvent | WanexAppConversationOperationInvalidatedEvent;
 
 // @public (undocumented)
 export type WanexAppConversationEventListener = (event: WanexAppConversationEvent) => void;
@@ -2196,9 +2285,13 @@ export interface WanexAppConversationOperationCommands {
     // (undocumented)
     listConversationOperationApprovals(request: WanexAppListConversationOperationApprovalsRequest): Promise<WanexAppConversationOperationApprovalListResult>;
     // (undocumented)
+    mutateConversationQueue(request: MutateSessionTurnQueueRequest): Promise<MutateSessionTurnQueueReceipt>;
+    // (undocumented)
     readConversationOperation(request: WanexAppReadConversationOperationRequest): Promise<WanexAppConversationOperationReadResult>;
     // (undocumented)
     readConversationOperationApproval(request: WanexAppReadConversationOperationApprovalRequest): Promise<WanexAppConversationOperationApprovalReadResult>;
+    // (undocumented)
+    readConversationQueue(request: ReadSessionTurnQueueRequest): Promise<SessionTurnQueueSnapshot>;
     // (undocumented)
     resolveConversationOperationApproval(request: WanexAppResolveConversationOperationApprovalRequest): Promise<WanexAppResolveConversationOperationApprovalReceipt>;
     // (undocumented)
@@ -2227,7 +2320,9 @@ export interface WanexAppConversationOperationInvalidatedEvent {
     // (undocumented)
     readonly at: number;
     // (undocumented)
-    readonly cause: "execution_settled" | "execution_suspended";
+    readonly cause: "execution_settled" | "execution_suspended" | "execution_progress" | "queue_changed";
+    // (undocumented)
+    readonly completedInvocationId?: string;
     // (undocumented)
     readonly kind: "wanex-app.conversation.operation-invalidated";
     // (undocumented)
@@ -2274,6 +2369,8 @@ export interface WanexAppConversationOperationReadModel extends WanexAppConversa
     readonly finishedAt?: number;
     // (undocumented)
     readonly recovery?: WanexAppConversationOperationRecoveryReview;
+    // (undocumented)
+    readonly restartBlocked?: boolean;
     // (undocumented)
     readonly result?: WanexAppConversationOperationResult;
     // (undocumented)
@@ -2430,6 +2527,14 @@ export interface WanexAppConversationOperationTranscriptRow {
     readonly kind: "input" | "message";
     // (undocumented)
     readonly parts: readonly WanexAppSessionTranscriptPart[];
+    // (undocumented)
+    readonly process?: {
+        readonly key: string;
+        readonly state: string;
+        readonly createdAt: number;
+        readonly finishedAt?: number;
+    };
+    readonly recordId?: string;
     // (undocumented)
     readonly regeneratesTurnId?: string;
     // (undocumented)
@@ -3675,6 +3780,14 @@ export interface WanexAppSessionTranscriptCapabilityRequirement {
 }
 
 // @public (undocumented)
+export interface WanexAppSessionTranscriptContextCompactionPart extends WanexAppSessionTranscriptPartBase {
+    // (undocumented)
+    readonly occurredAt: number;
+    // (undocumented)
+    readonly type: "context_compaction";
+}
+
+// @public (undocumented)
 export interface WanexAppSessionTranscriptHiddenPart extends WanexAppSessionTranscriptPartBase {
     // (undocumented)
     readonly hidden: true;
@@ -3697,7 +3810,7 @@ interface WanexAppSessionTranscriptPage {
 }
 
 // @public (undocumented)
-export type WanexAppSessionTranscriptPart = WanexAppSessionTranscriptTextPart | WanexAppSessionTranscriptReasoningPart | WanexAppSessionTranscriptToolCallPart | WanexAppSessionTranscriptToolResultPart | WanexAppSessionTranscriptCapabilityRequestPart | WanexAppSessionTranscriptResourcePart | WanexAppSessionTranscriptHiddenPart;
+export type WanexAppSessionTranscriptPart = WanexAppSessionTranscriptContextCompactionPart | WanexAppSessionTranscriptTextPart | WanexAppSessionTranscriptReasoningPart | WanexAppSessionTranscriptToolCallPart | WanexAppSessionTranscriptToolResultPart | WanexAppSessionTranscriptCapabilityRequestPart | WanexAppSessionTranscriptResourcePart | WanexAppSessionTranscriptHiddenPart;
 
 // @public (undocumented)
 export interface WanexAppSessionTranscriptPartBase {
@@ -3763,6 +3876,13 @@ export interface WanexAppSessionTranscriptRow {
     // (undocumented)
     readonly parts: readonly WanexAppSessionTranscriptPart[];
     // (undocumented)
+    readonly process?: {
+        readonly key: string;
+        readonly state: string;
+        readonly createdAt: number;
+        readonly finishedAt?: number;
+    };
+    // (undocumented)
     readonly recordId: string;
     // (undocumented)
     readonly regeneratesTurnId?: string;
@@ -3787,6 +3907,8 @@ export type WanexAppSessionTranscriptRowKind = "input" | "message";
 
 // @public (undocumented)
 export interface WanexAppSessionTranscriptTextPart extends WanexAppSessionTranscriptPartBase {
+    // (undocumented)
+    readonly outputPhase?: AssistantOutputPhase;
     // (undocumented)
     readonly text: string;
     // (undocumented)

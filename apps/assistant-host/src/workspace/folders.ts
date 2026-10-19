@@ -9,6 +9,7 @@ import type {
 import type { WorkspaceAccessGrantRecord, WorkspaceAccessStore } from "./access.js"
 import { inspectWorkspaceRoot } from "./access-coordinator.js"
 import type { WorkspaceFileEffect } from "./model.js"
+import type { WorkspacePermissions } from "./permissions.js"
 
 const USER_ACTOR = "assistant-user"
 const MAX_RECENT = 8
@@ -20,16 +21,20 @@ const MAX_RECENT = 8
 export function createWorkspaceFolderPort(options: {
   readonly accessStore: WorkspaceAccessStore
   readonly selectDirectory?: () => Promise<string | undefined>
+  readonly permissions?: WorkspacePermissions
+  readonly isOwnedGrant?: (grant: WorkspaceAccessGrantRecord) => boolean
+  readonly runApproval?: WorkspaceFolderPort["runApproval"]
 }): WorkspaceFolderPort {
   const { accessStore } = options
 
   async function activeSessionGrants(sessionId: string): Promise<readonly WorkspaceAccessGrantRecord[]> {
     return (await accessStore.listGrants({ sessionId, state: "active" }))
-      .filter((grant) => grant.scope === "session")
+      .filter((grant) => !options.isOwnedGrant?.(grant) && grant.scope === "session" && (grant.expiresAt === undefined || grant.expiresAt > Date.now()))
       .sort((left, right) => left.createdAt - right.createdAt)
   }
 
   async function grantRoot(sessionId: string, path: string, effects: readonly WorkspaceFileEffect[], idempotencyKey: string): Promise<WorkspaceFolderReadModel> {
+    if ((await options.permissions?.read(sessionId))?.preset === "read_only" && effects.some((effect) => effect !== "read")) throw new Error("workspace is read only")
     const root = await inspectWorkspaceRoot(path, effects)
     for (const existing of await activeSessionGrants(sessionId)) {
       if (existing.root.path !== root.path) continue
@@ -44,6 +49,11 @@ export function createWorkspaceFolderPort(options: {
   }
 
   return {
+    ...(options.permissions === undefined ? {} : {
+      readPermissions: options.permissions.read,
+      configurePermissions: options.permissions.configure,
+    }),
+    ...(options.runApproval === undefined ? {} : { runApproval: options.runApproval }),
     canPick: options.selectDirectory !== undefined,
     async listFolders(request): Promise<WorkspaceFolderListing> {
       const folders = request.sessionId === undefined ? [] : await activeSessionGrants(request.sessionId)
@@ -51,7 +61,7 @@ export function createWorkspaceFolderPort(options: {
       const seen = new Set<string>()
       const recent: RecentWorkspaceFolderReadModel[] = []
       const userGrants = (await accessStore.listGrants({}))
-        .filter((grant) => grant.requestId === undefined)
+        .filter((grant) => grant.requestId === undefined && !options.isOwnedGrant?.(grant))
         .sort((left, right) => right.createdAt - left.createdAt)
       for (const grant of userGrants) {
         if (recent.length >= MAX_RECENT) break
@@ -65,18 +75,19 @@ export function createWorkspaceFolderPort(options: {
       if (options.selectDirectory === undefined) throw new Error("this Host cannot open a folder picker")
       const path = await options.selectDirectory()
       if (path === undefined) return undefined
-      return await grantRoot(request.sessionId, path, effectsFor(request.access), request.idempotencyKey)
+      return await run(request.sessionId, () => grantRoot(request.sessionId, path, effectsFor(request.access), request.idempotencyKey))
     },
     async regrantFolder(request) {
       const source = await accessStore.getGrant(request.recentRef)
-      if (source === null || source.requestId !== undefined) throw new Error("recent folder is unavailable")
+      if (source === null || source.requestId !== undefined || options.isOwnedGrant?.(source)) throw new Error("recent folder is unavailable")
       const current = await inspectWorkspaceRoot(source.root.path, source.effects)
       if (current.device !== source.root.device || current.inode !== source.root.inode) {
         throw new Error("the folder changed since it was last used; add it again")
       }
-      return await grantRoot(request.sessionId, source.root.path, source.effects, request.idempotencyKey)
+      return await run(request.sessionId, () => grantRoot(request.sessionId, source.root.path, source.effects, request.idempotencyKey))
     },
     async revokeFolder(request) {
+      return await run(request.sessionId, async () => {
       const grant = await accessStore.getGrant(request.grantId)
       if (grant === null || grant.sessionId !== request.sessionId) throw new Error("folder is not part of this conversation")
       if (grant.state !== "active") return
@@ -84,7 +95,11 @@ export function createWorkspaceFolderPort(options: {
         grantId: grant.id, expectedRevision: grant.revision, actorId: USER_ACTOR,
         reason: "the user removed the folder", idempotencyKey: request.idempotencyKey, now: Date.now()
       })
+      })
     }
+  }
+  async function run<T>(sessionId: string, action: () => Promise<T>): Promise<T> {
+    return options.permissions === undefined ? await action() : await options.permissions.run(sessionId, action)
   }
 }
 

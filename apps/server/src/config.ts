@@ -46,12 +46,18 @@ export function parseWanexServerConfig(value: unknown): WanexServerConfig {
 
 function parseWorkspace(value: unknown, hostId: string): WorkspaceHostOptions | undefined {
   if (value === undefined) return undefined
-  const input = exactRecord(value, "Server workspace", ["initialRoots", "worktreeDirectory"])
+  const input = exactRecord(value, "Server workspace", ["initialRoots", "worktreeDirectory", "taskDirectory", "fullAccessRoots", "permissionCeiling"])
+  const task = input.taskDirectory === undefined ? {} : { taskDirectory: requiredAbsolutePath(input.taskDirectory, "Server workspace taskDirectory") }
+  const permissionCeiling = input.permissionCeiling
+  if (permissionCeiling !== undefined && permissionCeiling !== "read_only" && permissionCeiling !== "workspace_edit" && permissionCeiling !== "full_access") throw new Error("Server workspace permissionCeiling is invalid")
+  if (input.fullAccessRoots !== undefined && (!Array.isArray(input.fullAccessRoots) || input.fullAccessRoots.length > 16)) throw new Error("Server workspace fullAccessRoots must contain at most 16 paths")
+  const fullAccessRoots = input.fullAccessRoots === undefined ? undefined : (input.fullAccessRoots as unknown[]).map((path) => requiredAbsolutePath(path, "Server workspace fullAccessRoot"))
+  const permissions: Pick<WorkspaceHostOptions, "permissionCeiling" | "fullAccessRoots"> = { ...(permissionCeiling === undefined ? {} : { permissionCeiling }), ...(fullAccessRoots === undefined ? {} : { fullAccessRoots: Object.freeze(fullAccessRoots) }) }
   const isolation = input.worktreeDirectory === undefined ? {} : {
     worktreeDirectory: requiredAbsolutePath(input.worktreeDirectory, "Server workspace worktreeDirectory")
   }
   if (input.initialRoots === undefined) {
-    return Object.freeze({ hostId, ...isolation })
+    return Object.freeze({ hostId, ...isolation, ...task, ...permissions })
   }
   if (!Array.isArray(input.initialRoots) || input.initialRoots.length > 16) {
     throw new Error("Server workspace initialRoots must contain at most 16 roots")
@@ -66,7 +72,7 @@ function parseWorkspace(value: unknown, hostId: string): WorkspaceHostOptions | 
     const effects = parseWorkspaceEffects(root.effects, index)
     return Object.freeze({ id, path, ...(effects === undefined ? {} : { effects }) })
   })
-  return Object.freeze({ hostId, ...isolation, initialRoots: Object.freeze(initialRoots) })
+  return Object.freeze({ hostId, ...isolation, ...task, ...permissions, initialRoots: Object.freeze(initialRoots) })
 }
 
 function parseWorkspaceEffects(value: unknown, index: number): readonly ("read" | "write" | "create" | "remove")[] | undefined {

@@ -1,3 +1,4 @@
+import { useAppTranslation } from "../../i18n/provider.js";
 import { Minus, Plus } from "lucide-react";
 import type { ReactNode } from "react";
 import type {
@@ -6,8 +7,38 @@ import type {
 } from "../../application/model.js";
 import { classes } from "../classes.js";
 import { Select } from "../primitives/select.js";
+import type { TFunction } from "i18next";
+import type { CommandInputDraftIssue } from "../../application/commands/input/validation.js";
 
 export type CommandInputDraft = unknown;
+
+export function commandInputLabel(control: Pick<CommandInputControl, "label" | "labelMessage">, t: TFunction<"commands">): string {
+  return control.labelMessage === undefined ? control.label : t(`labels.${control.labelMessage}`);
+}
+
+export function commandInputIssueText(issue: CommandInputDraftIssue, t: TFunction<"commands">): string {
+  const message = issue.presentation;
+  if (message === undefined) return issue.message;
+  if (message.code === "additionalProperty") return t("validation.additionalProperty");
+  const label = commandInputLabel({ label: message.params.label, ...(message.labelMessage === undefined ? {} : { labelMessage: message.labelMessage }) }, t);
+  switch (message.code) {
+    case "minProperties": case "maxProperties": case "minItems": case "maxItems": case "minLength": case "maxLength":
+    case "minimum": case "maximum": case "exclusiveMinimum": case "exclusiveMaximum":
+      return t(`validation.${message.code}`, { label, limit: message.params.limit });
+    default:
+      return t(`validation.${message.code}`, { label });
+  }
+}
+
+export function CommandInputIssues({ issues }: { readonly issues: readonly CommandInputDraftIssue[] }): ReactNode {
+  const { t } = useAppTranslation("commands");
+  if (issues.length === 0) return null;
+  return (
+    <ul className={classes("command-input-errors")} role="alert" data-ui-command-input-errors>
+      {issues.map((issue, index) => <li key={`${issue.path}:${index}`}>{commandInputIssueText(issue, t)}</li>)}
+    </ul>
+  );
+}
 
 export function createCommandInputDraft(
   control: CommandInputControl,
@@ -86,6 +117,7 @@ function CommandField({
   readonly onPresenceChange: (present: boolean) => void;
   readonly onChange: (value: unknown) => void;
 }): ReactNode {
+  const { t } = useAppTranslation("commands");
   return (
     <div className={classes("command-field")} data-ui-command-field={control.path}>
       {control.required ? null : (
@@ -95,7 +127,7 @@ function CommandField({
             checked={present}
             onChange={(event) => onPresenceChange(event.target.checked)}
           />
-          <span>Include {control.label}</span>
+          <span>{t("include", { label: commandInputLabel(control, t) })}</span>
         </label>
       )}
       {!present ? null : (
@@ -114,10 +146,11 @@ function CommandControl({
   readonly value: unknown;
   readonly onChange: (value: unknown) => void;
 }): ReactNode {
+  const { t } = useAppTranslation("commands");
   if (control.kind === "object") {
     return (
       <fieldset className={classes("command-object")}>
-        <legend>{control.label}</legend>
+        <legend>{commandInputLabel(control, t)}</legend>
         {control.description === undefined ? null : <p>{control.description}</p>}
         <CommandInputFields control={control} value={value} onChange={onChange} />
       </fieldset>
@@ -127,7 +160,7 @@ function CommandControl({
     const items = Array.isArray(value) ? value : [];
     return (
       <fieldset className={classes("command-array")}>
-        <legend>{control.label}</legend>
+        <legend>{commandInputLabel(control, t)}</legend>
         {control.description === undefined ? null : <p>{control.description}</p>}
         <ol>
           {items.map((item, index) => (
@@ -142,8 +175,8 @@ function CommandControl({
               <button
                 type="button"
                 className={classes("command-array-action")}
-                aria-label={`Remove ${control.label} item ${index + 1}`}
-                title="Remove item"
+                aria-label={t("removeArrayItem", { label: commandInputLabel(control, t), count: index + 1 })}
+                title={t("removeItem")}
                 disabled={items.length <= control.minItems}
                 onClick={() => onChange(items.filter((_, currentIndex) => currentIndex !== index))}
               >
@@ -158,7 +191,7 @@ function CommandControl({
           disabled={items.length >= control.maxItems}
           onClick={() => onChange([...items, createCommandInputDraft(control.item)])}
         >
-          <Plus size={14} /> Add item
+          <Plus size={14} /> {t("addItem")}
         </button>
       </fieldset>
     );
@@ -168,11 +201,11 @@ function CommandControl({
       return (
         <ScalarLabel control={control}>
           <Select
-            label={control.label}
+            label={commandInputLabel(control, t)}
             value={String(value)}
             required={control.required}
             onValueChange={(next) => onChange(next === "true")}
-            options={control.options.map((option) => ({ value: String(option), label: option ? "True" : "False" }))}
+            options={control.options.map((option) => ({ value: String(option), label: t(option ? "true" : "false") }))}
           />
         </ScalarLabel>
       );
@@ -184,7 +217,7 @@ function CommandControl({
           checked={value === true}
           onChange={(event) => onChange(event.target.checked)}
         />
-        <span>{control.label}</span>
+        <span>{commandInputLabel(control, t)}</span>
         {control.description === undefined ? null : <small>{control.description}</small>}
       </label>
     );
@@ -193,11 +226,11 @@ function CommandControl({
     return (
       <ScalarLabel control={control}>
         <Select
-          label={control.label}
+          label={commandInputLabel(control, t)}
           value={control.options.includes(value as string) ? String(control.options.indexOf(value as string)) : ""}
           required={control.required}
           onValueChange={(next) => onChange(control.options![Number(next)])}
-          options={control.options.map((option, index) => ({ value: String(index), label: option === "" ? "Empty value" : option }))}
+          options={control.options.map((option, index) => ({ value: String(index), label: option === "" ? t("emptyValue") : option }))}
         />
       </ScalarLabel>
     );
@@ -206,7 +239,7 @@ function CommandControl({
     return (
       <ScalarLabel control={control}>
         <Select
-          label={control.label}
+          label={commandInputLabel(control, t)}
           value={String(value)}
           required={control.required}
           onValueChange={(next) => onChange(Number(next))}
@@ -252,9 +285,10 @@ function ScalarLabel({
   readonly control: Exclude<CommandInputControl, { readonly kind: "object" | "array" }>;
   readonly children: ReactNode;
 }): ReactNode {
+  const { t } = useAppTranslation("commands");
   return (
     <label className={classes("command-scalar")}>
-      <span>{control.label}</span>
+      <span>{commandInputLabel(control, t)}</span>
       {children}
       {control.description === undefined ? null : <small>{control.description}</small>}
     </label>

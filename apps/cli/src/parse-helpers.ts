@@ -1,10 +1,11 @@
+import { CliPresentationError } from "./i18n.js"
 export function requireOption(
   options: Readonly<Record<string, string>>,
   name: string
 ): string {
   const value = options[name]
   if (value === undefined || value.length === 0) {
-    throw new Error(`missing --${name}`)
+    throw new CliPresentationError("error_missing", { name: name })
   }
   return value
 }
@@ -16,7 +17,7 @@ export function requireValue(
 ): string {
   const value = args[index]
   if (value === undefined || value.startsWith("--")) {
-    throw new Error(`${option} requires a value`)
+    throw new CliPresentationError("error_requiresAValue", { option: option })
   }
   return value
 }
@@ -24,7 +25,7 @@ export function requireValue(
 export function parsePositiveInteger(raw: string, option: string): number {
   const value = Number(raw)
   if (!Number.isInteger(value) || value <= 0) {
-    throw new Error(`${option} must be a positive integer`)
+    throw new CliPresentationError("error_mustBeAPositiveInteger", { option: option })
   }
   return value
 }
@@ -38,6 +39,6 @@ export function ensureNoPositionals(
   command: string
 ): void {
   if (positionals.length > 0) {
-    throw new Error(`${command} does not accept positional arguments`)
+    throw new CliPresentationError("error_doesNotAcceptPositionalArguments", { command: command })
   }
 }

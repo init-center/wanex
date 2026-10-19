@@ -1,3 +1,4 @@
+import { useAppTranslation } from "../../i18n/provider.js";
 import {
   Archive,
   Check,
@@ -43,6 +44,7 @@ export function SessionRow({
   readonly beginRename?: () => void;
   readonly finishRename?: () => void;
 }): ReactNode {
+  const { t } = useAppTranslation("controls");
   const rowRef = useRef<HTMLLIElement | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
   const menuTriggerRef = useRef<HTMLButtonElement | null>(null);
@@ -140,6 +142,9 @@ export function SessionRow({
     ? pendingActionTypes.has("restore-session")
     : pendingActionTypes.has("archive-session");
   const renameBusy = pendingActionTypes.has("rename-session");
+  const statusLabel = session.status === "active" || session.status === "archived"
+    ? t(`sessionStatus.${session.status}`)
+    : session.status;
 
   return (
     <li
@@ -159,7 +164,7 @@ export function SessionRow({
             ref={renameInputRef}
             value={title}
             disabled={renameBusy}
-            aria-label={`Rename ${session.label}`}
+            aria-label={t("renameSession", { name: session.label })}
             onChange={(event) => setTitle(event.target.value)}
             onKeyDown={handleRenameKeyDown}
           />
@@ -167,8 +172,8 @@ export function SessionRow({
             type="submit"
             className={classes("session-inline-action")}
             disabled={renameBusy || title.trim().length === 0}
-            aria-label="Save conversation name"
-            title="Save"
+            aria-label={t("saveConversationName")}
+            title={t("save")}
           >
             <Check size={14} />
           </button>
@@ -176,8 +181,8 @@ export function SessionRow({
             type="button"
             className={classes("session-inline-action")}
             disabled={renameBusy}
-            aria-label="Cancel rename"
-            title="Cancel"
+            aria-label={t("cancelRename")}
+            title={t("cancel")}
             onClick={cancelRename}
           >
             <X size={14} />
@@ -188,7 +193,7 @@ export function SessionRow({
           {session.archived ? (
             <div className={classes("session-primary session-primary-static")}>
               <span data-ui-session-title>{session.label}</span>
-              <small>{session.status}</small>
+              <small>{statusLabel}</small>
             </div>
           ) : (
             <button
@@ -199,7 +204,7 @@ export function SessionRow({
               onClick={onSelect}
             >
               <span data-ui-session-title>{session.label}</span>
-              <small>{session.status}</small>
+              <small>{statusLabel}</small>
             </button>
           )}
           <button
@@ -207,8 +212,8 @@ export function SessionRow({
             type="button"
             className={classes("session-menu-trigger")}
             data-ui-session-menu-trigger={session.sessionId}
-            aria-label={`Actions for ${session.label}`}
-            title={`Actions for ${session.label}`}
+            aria-label={t("sessionActions", { name: session.label })}
+            title={t("sessionActions", { name: session.label })}
             aria-haspopup="menu"
             aria-expanded={menuOpen}
             disabled={actionBusy || renameBusy}
@@ -221,7 +226,7 @@ export function SessionRow({
               ref={menuRef}
               className={classes("session-menu")}
               role="menu"
-              aria-label={`Actions for ${session.label}`}
+              aria-label={t("sessionActions", { name: session.label })}
               data-ui-session-menu={session.sessionId}
             >
               {session.archived ? (
@@ -240,7 +245,7 @@ export function SessionRow({
                     });
                   }}
                 >
-                  <RotateCcw size={14} /> Restore
+                  <RotateCcw size={14} /> {t("restore")}
                 </button>
               ) : (
                 <>
@@ -253,7 +258,7 @@ export function SessionRow({
                       beginRename?.();
                     }}
                   >
-                    <Pencil size={14} /> Rename
+                    <Pencil size={14} /> {t("rename")}
                   </button>
                   <button
                     type="button"
@@ -270,7 +275,7 @@ export function SessionRow({
                       });
                     }}
                   >
-                    <Archive size={14} /> Archive
+                    <Archive size={14} /> {t("archive")}
                   </button>
                 </>
               )}

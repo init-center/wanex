@@ -1,3 +1,4 @@
+import { useAppTranslation } from "../../i18n/provider.js";
 import {
   CircleAlert,
   LoaderCircle,
@@ -36,6 +37,7 @@ export function Topbar({
   readonly toggleGroupDetails?: () => void;
   readonly actions?: ReactNode;
 }): ReactNode {
+  const { t } = useAppTranslation("controls");
   const state = snapshot.view;
   // Model readiness is shown where it is fixed (the composer's model control);
   // the header only exposes it as a machine-readable state.
@@ -51,7 +53,7 @@ export function Topbar({
           type="button"
           className={classes("icon-button mobile-nav-button")}
           data-ui-action="open-conversations"
-          aria-label="Open conversations"
+          aria-label={t("openConversations")}
           aria-controls="conversation-navigation"
           aria-expanded={sessionsOpen}
           onClick={openSessions}
@@ -62,8 +64,8 @@ export function Topbar({
           type="button"
           className={classes("icon-button desktop-sidebar-toggle")}
           data-ui-action="toggle-sidebar"
-          aria-label={sidebarCollapsed ? "Show sidebar" : "Hide sidebar"}
-          title={sidebarCollapsed ? "Show sidebar" : "Hide sidebar"}
+          aria-label={t(sidebarCollapsed ? "showSidebar" : "hideSidebar")}
+          title={t(sidebarCollapsed ? "showSidebar" : "hideSidebar")}
           aria-controls="conversation-navigation"
           aria-expanded={!sidebarCollapsed}
           onClick={toggleSidebar}
@@ -71,7 +73,7 @@ export function Topbar({
           <PanelLeft size={17} />
         </button>
         <h1 data-ui-selected-session-title>
-          {state.title}
+          {state.titleMessage === "newConversation" ? t("newConversation") : state.title}
         </h1>
       </div>
       <div className={classes("top-actions")}>
@@ -82,14 +84,14 @@ export function Topbar({
             data-ui-action="reconnect-live-updates"
             disabled={streamReconnecting}
             onClick={reconnectStream}
-            aria-label="Reconnect live updates"
-            title="Reconnect live updates"
+            aria-label={t("reconnectUpdates")}
+            title={t("reconnectUpdates")}
           >
             {streamReconnecting
               ? <LoaderCircle size={13} className={classes("is-running")} />
               : <CircleAlert size={13} />}
-            <span>{streamReconnecting ? "Reconnecting" : "Paused"}</span>
-            <span className={classes("sr-only")}>Live updates paused</span>
+            <span>{t(streamReconnecting ? "reconnecting" : "paused")}</span>
+            <span className={classes("sr-only")}>{t("updatesPaused")}</span>
           </button>
         )}
         {actions}
@@ -98,8 +100,8 @@ export function Topbar({
             type="button"
             className={classes(`icon-button ${groupDetailsOpen === true ? "is-active" : ""}`)}
             data-ui-action="toggle-group-details"
-            aria-label="Group details"
-            title="Group details"
+            aria-label={t("groupDetails")}
+            title={t("groupDetails")}
             aria-pressed={groupDetailsOpen === true}
             onClick={toggleGroupDetails}
           >

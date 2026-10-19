@@ -5,6 +5,7 @@ import type {
 import type {
   RuntimeHostSessionTurnLifecycleObserver
 } from "@wanex/runtime/host"
+import type { AgentRuntimeExecutionStageObserver } from "@wanex/runtime/execution"
 import type {
   WanexAppConversationEvent,
   WanexAppConversationEventListener,
@@ -23,13 +24,38 @@ export class WanexAppConversationEventHub implements WanexAppEvents {
   private readonly goalListeners = new Set<WanexAppGoalEventListener>()
   private sequence = 0
   private disposed = false
+  private readonly invocationByInput = new Map<string, string>()
 
   readonly observeProviderEvent: ProviderEventObserver = (event) => {
+    if (this.disposed) return
+    this.invocationByInput.set(event.inputId, event.invocationId)
     const projected = this.project(event)
     if (projected === undefined || this.disposed) {
       return
     }
     this.emit(projected)
+  }
+
+  readonly observeExecutionStage: AgentRuntimeExecutionStageObserver = (event) => {
+    if (this.disposed || event.sessionId === undefined || event.inputId === undefined ||
+        event.turnId === undefined || event.jobId === undefined) return
+    if (event.stage !== "context_compaction_applied" && event.stage !== "tool_batch_preflight_started" &&
+        event.stage !== "tool_execution_begin_completed" &&
+        event.stage !== "tool_execution_settled" && event.stage !== "tool_result_persisted") return
+    const completedInvocationId = this.invocationByInput.get(event.inputId)
+    this.sequence += 1
+    this.emit({
+      kind: "wanex-app.conversation.operation-invalidated", sequence: this.sequence, at: Date.now(),
+      reference: { sessionId: event.sessionId, inputId: event.inputId, turnId: event.turnId, jobId: event.jobId },
+      cause: "execution_progress",
+      ...(completedInvocationId === undefined ? {} : { completedInvocationId })
+    })
+  }
+
+  readonly observeQueueChange = (reference: import("./types-conversation-operation.js").WanexAppConversationOperationReference): void => {
+    if (this.disposed) return
+    this.sequence += 1
+    this.emit({kind:"wanex-app.conversation.operation-invalidated",sequence:this.sequence,at:Date.now(),reference,cause:"queue_changed"})
   }
 
   readonly observeSessionTurnLifecycle: RuntimeHostSessionTurnLifecycleObserver = (
@@ -39,6 +65,7 @@ export class WanexAppConversationEventHub implements WanexAppEvents {
       return
     }
     this.sequence += 1
+    this.invocationByInput.delete(signal.reference.inputId)
     this.emit({
       kind: "wanex-app.conversation.operation-invalidated",
       sequence: this.sequence,
@@ -128,18 +155,21 @@ export class WanexAppConversationEventHub implements WanexAppEvents {
     this.disposed = true
     this.listeners.clear()
     this.goalListeners.clear()
+    this.invocationByInput.clear()
   }
 
   private project(
     run: ProviderRunEvent
   ): WanexAppConversationEvent | undefined {
-    if (run.event.type !== "text_delta" || run.event.delta.length === 0) {
+    if ((run.event.type !== "text_delta" && run.event.type !== "reasoning_delta") ||
+        run.event.delta.length === 0 ||
+        (run.event.type === "reasoning_delta" && run.event.visibility !== "assistant")) {
       return undefined
     }
     const text = truncateText(run.event.delta)
     this.sequence += 1
     return {
-      kind: "wanex-app.conversation.assistant-text-delta",
+      kind: "wanex-app.conversation.assistant-part-delta",
       sequence: this.sequence,
       at: Date.now(),
       reference: {
@@ -149,6 +179,9 @@ export class WanexAppConversationEventHub implements WanexAppEvents {
         jobId: run.jobId
       },
       attemptId: run.attemptId,
+      invocationId: run.invocationId,
+      partType: run.event.type === "reasoning_delta" ? "reasoning" : "text",
+      ...(run.event.type !== "text_delta" || run.event.outputPhase === undefined ? {} : { outputPhase: run.event.outputPhase }),
       partId: run.event.partId,
       text: text.value,
       truncated: text.truncated

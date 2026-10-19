@@ -1,3 +1,9 @@
+import {
+  createScreenLocalization,
+  type ScreenLocalization,
+  type ScreenNotice,
+  ScreenMessageError
+} from "../i18n/screen.js"
 import type {
   EditorTheme,
   OverlayHandle,
@@ -27,8 +33,8 @@ const TERMINAL_GOAL_STATES = new Set([
   "failed",
   "cancelled"
 ])
-const MAX_GOAL_TEXT_BYTES = 32_768
-const MAX_GOAL_ITEM_BYTES = 4_096
+const MAX_GOAL_TEXT_BYTES = 32768
+const MAX_GOAL_ITEM_BYTES = 4096
 const MAX_GOAL_ATTEMPT_LIMIT = 100
 
 type GoalFieldName =
@@ -58,9 +64,11 @@ export function createTuiGoal(options: {
   readonly sessionId: () => string | undefined
   readonly perform: (action: () => Promise<void>) => Promise<void>
   readonly refreshCanonical: () => Promise<void>
-  readonly accepted: (message: string) => void
-  readonly rejected: (message: string) => void
-}): TuiGoal {
+  readonly accepted: (message: ScreenNotice) => void
+  readonly rejected: (message: ScreenNotice) => void
+},
+  screen: ScreenLocalization = createScreenLocalization()
+): TuiGoal {
   let overlay: OverlayHandle | undefined
   let active = false
   let workflow = 0
@@ -150,12 +158,16 @@ export function createTuiGoal(options: {
       form = new TuiStructuredFormOverlay({
         tui: options.tui,
         theme: options.editorTheme,
-        title: "Create Goal",
-        fields: goalFields(),
+        get title() {
+          return screen.t("createGoal")
+        },
+        get fields() {
+          return goalFields(screen)
+        },
         terminalRows: options.terminalRows,
         onCancel: close,
         onComplete: (values) => showStartConfirmation(values, token)
-      })
+      }, screen)
     }
     showOverlay(form, token)
   }
@@ -166,7 +178,7 @@ export function createTuiGoal(options: {
   ): void {
     let request: StartGoalRequest
     try {
-      request = goalRequest(values, sessionAtOpen)
+      request = goalRequest(values, sessionAtOpen, screen)
     } catch (error) {
       options.rejected(safeErrorMessage(error))
       showCreationForm(token, false)
@@ -174,17 +186,28 @@ export function createTuiGoal(options: {
     }
     showOverlay(
       new TuiConfirmationOverlay({
-        title: "Start Goal?",
-        details: [
-          request.objective,
-          `${request.successCriteria.length} success criteria`,
-          `Stop after ${request.stopPolicy?.maxAttempts ?? 8} attempts or ${request.stopPolicy?.maxConsecutiveBlockedAttempts ?? 2} blocked attempts in a row`
-        ],
+        get title() {
+          return screen.t("startGoal")
+        },
+        get details() {
+          return [
+            request.objective,
+            screen.t("successCriteriaLabel", {
+              p0: request.successCriteria.length
+            }),
+            screen.t("stopAfterAttemptsOrBlockedAttemptsInARow", {
+              p0: request.stopPolicy?.maxAttempts ?? 8,
+              p1: request.stopPolicy?.maxConsecutiveBlockedAttempts ?? 2
+            })
+          ]
+        },
         theme: options.selectTheme,
-        confirmLabel: "Start Goal",
+        get confirmLabel() {
+          return screen.t("startGoalLabel")
+        },
         onCancel: () => showCreationForm(token, false),
         onConfirm: () => void startGoal(request, token)
-      }),
+      }, screen),
       token
     )
   }
@@ -206,7 +229,7 @@ export function createTuiGoal(options: {
         goal = result.value
         goalId = result.value.goalId
         form = undefined
-        options.accepted("Goal started")
+        options.accepted(screen.message("goalStarted"))
         showReview(token, { goal })
         await options.refreshCanonical()
       } catch (error) {
@@ -237,23 +260,30 @@ export function createTuiGoal(options: {
   ): void {
     const current = goal
     if (current === undefined) return
-    const label =
-      action === "pause" ? "Pause" : action === "resume" ? "Resume" : "Cancel"
+    const label = screen.message(
+      action === "pause" ? "pause" : action === "resume" ? "resume" : "cancel"
+    )
     showOverlay(
       new TuiConfirmationOverlay({
-        title: `${label} Goal?`,
-        details: [
-          current.objective,
-          `Revision ${current.revision}`,
-          action === "cancel"
-            ? "Cancellation stops future Goal attempts."
-            : `${label} changes the current Goal state.`
-        ],
+        get title() {
+          return screen.t("goalControlQuestion", { p0: label })
+        },
+        get details() {
+          return [
+            current.objective,
+            screen.t("revision", { p0: current.revision }),
+            action === "cancel"
+              ? screen.t("cancellationStopsFutureGoalAttempts")
+              : screen.t("changesTheCurrentGoalState", { p0: label })
+          ]
+        },
         theme: options.selectTheme,
-        confirmLabel: `${label} Goal`,
+        get confirmLabel() {
+          return screen.t("goalControlAction", { p0: label })
+        },
         onCancel: () => showReview(token, { goal: current }),
         onConfirm: () => void controlGoal(action, current, token)
-      }),
+      }, screen),
       token
     )
   }
@@ -272,18 +302,18 @@ export function createTuiGoal(options: {
       const result =
         action === "pause"
           ? await options.client.pauseGoal({
-              ...request,
-              reason: "paused by user in TUI"
-            })
+            ...request,
+            reason: "paused by user in TUI"
+          })
           : action === "resume"
             ? await options.client.resumeGoal({
-                ...request,
-                reason: "resumed by user in TUI"
-              })
+              ...request,
+              reason: "resumed by user in TUI"
+            })
             : await options.client.cancelGoal({
-                ...request,
-                reason: "cancelled by user in TUI"
-              })
+              ...request,
+              reason: "cancelled by user in TUI"
+            })
       if (!isCurrent(token)) return
       if (!result.ok) {
         options.rejected(result.error.message)
@@ -293,7 +323,11 @@ export function createTuiGoal(options: {
       goal = result.value
       goalId = result.value.goalId
       options.accepted(
-        `Goal ${action === "pause" ? "paused" : action === "resume" ? "resumed" : "cancellation requested"}`
+        screen.message("goalLabel", {
+          p0: screen.message(
+            action === "pause" ? "paused" : action === "resume" ? "resumed" : "cancellationRequested"
+          )
+        })
       )
       showReview(token, { goal })
       await options.refreshCanonical()
@@ -302,18 +336,23 @@ export function createTuiGoal(options: {
 
   function showReview(
     token: number,
-    view: { readonly loading?: boolean; readonly goal?: GoalReadModel }
+    view: {
+      readonly loading?: boolean
+      readonly goal?: GoalReadModel
+    }
   ): void {
     showOverlay(
       new TuiGoalReviewOverlay({
         ...(view.loading === undefined ? {} : { loading: view.loading }),
         ...(view.goal === undefined ? {} : { goal: view.goal }),
-        actions: goalActions(view.goal),
+        get actions() {
+          return goalActions(view.goal, screen)
+        },
         terminalRows: options.terminalRows,
         theme: options.selectTheme,
         onAction: (action) => handleAction(action, token),
         onCancel: close
-      }),
+      }, screen),
       token
     )
   }
@@ -344,7 +383,7 @@ export function createTuiGoal(options: {
     form = undefined
   }
 
-  function rejectAndClose(token: number, message: string): void {
+  function rejectAndClose(token: number, message: ScreenNotice): void {
     if (!isCurrent(token)) return
     close()
     options.rejected(message)
@@ -365,51 +404,92 @@ export function createTuiGoal(options: {
   }
 }
 
-function goalFields(): readonly TuiStructuredFormField<GoalFieldName>[] {
+function goalFields(
+  screen: ScreenLocalization = createScreenLocalization()
+): readonly TuiStructuredFormField<GoalFieldName>[] {
   return [
     {
       name: "objective",
-      label: "Objective",
-      description: "Describe the durable outcome this Goal should achieve.",
-      validate: requiredText("objective", MAX_GOAL_TEXT_BYTES)
+      get label() {
+        return screen.t("objectiveField")
+      },
+      get description() {
+        return screen.t("describeTheDurableOutcomeThisGoalShouldAchieve")
+      },
+      get validate() {
+        return requiredText(
+          screen.message("objectiveLabel"), MAX_GOAL_TEXT_BYTES,
+          screen
+        )
+      }
     },
     {
       name: "successCriteria",
-      label: "Success criteria",
-      description: "Enter one independently verifiable criterion per line.",
+      get label() {
+        return screen.t("successCriteria")
+      },
+      get description() {
+        return screen.t("enterOneIndependentlyVerifiableCriterionPerLine")
+      },
       validate(value) {
         const items = textList(value)
-        if (items.length === 0) return "at least one success criterion is required"
-        return oversizedItem(items, "success criterion")
+        if (items.length === 0) return screen.message("atLeastOneSuccessCriterionIsRequired")
+        return oversizedItem(items, screen.message("successCriterion"), screen)
       }
     },
     {
       name: "boundaries",
-      label: "Boundaries",
-      description: "Optional scope boundaries, one per line.",
-      validate: optionalList("boundary")
+      get label() {
+        return screen.t("boundaries")
+      },
+      get description() {
+        return screen.t("optionalScopeBoundariesOnePerLine")
+      },
+      get validate() {
+        return optionalList(screen.message("boundary"), screen)
+      }
     },
     {
       name: "constraints",
-      label: "Constraints",
-      description: "Optional non-negotiable constraints, one per line.",
-      validate: optionalList("constraint")
+      get label() {
+        return screen.t("constraints")
+      },
+      get description() {
+        return screen.t("optionalNonNegotiableConstraintsOnePerLine")
+      },
+      get validate() {
+        return optionalList(screen.message("constraint"), screen)
+      }
     },
     {
       name: "maxAttempts",
-      label: "Maximum attempts",
+      get label() {
+        return screen.t("maximumAttempts")
+      },
       initialValue: "8",
-      validate: positiveAttemptLimit("maximum attempts")
+      get validate() {
+        return positiveAttemptLimit(
+          screen.message("maximumAttemptsLabel"),
+          screen
+        )
+      }
     },
     {
       name: "maxBlockedAttempts",
-      label: "Blocked-attempt limit",
+      get label() {
+        return screen.t("blockedAttemptLimit")
+      },
       initialValue: "2",
       validate(value, values) {
-        const error = positiveAttemptLimit("blocked-attempt limit")(value, values)
+        const error = positiveAttemptLimit(
+          screen.message("blockedAttemptLimitLabel"),
+          screen
+        )(value, values)
         if (error !== undefined) return error
         if (Number(value) > Number(values.maxAttempts)) {
-          return "blocked-attempt limit cannot exceed maximum attempts"
+          return screen.message(
+            "blockedAttemptLimitCannotExceedMaximumAttempts"
+          )
         }
         return undefined
       }
@@ -419,29 +499,43 @@ function goalFields(): readonly TuiStructuredFormField<GoalFieldName>[] {
 
 function goalRequest(
   values: Readonly<Record<GoalFieldName, string>>,
-  sessionId: string | undefined
+  sessionId: string | undefined,
+  screen: ScreenLocalization = createScreenLocalization()
 ): StartGoalRequest {
   const objective = values.objective.trim()
   const successCriteria = textList(values.successCriteria)
   const boundaries = textList(values.boundaries)
   const constraints = textList(values.constraints)
-  const maxAttempts = attemptLimit(values.maxAttempts, "maximum attempts")
+  const maxAttempts = attemptLimit(values.maxAttempts,
+    screen.message("maximumAttemptsLabel"),
+    screen
+  )
   const maxConsecutiveBlockedAttempts = attemptLimit(
     values.maxBlockedAttempts,
-    "blocked-attempt limit"
+    screen.message("blockedAttemptLimitLabel"),
+    screen
   )
-  if (utf8Bytes(objective) === 0) throw new Error("objective is required")
-  if (utf8Bytes(objective) > MAX_GOAL_TEXT_BYTES) throw new Error("objective is too long")
+  if (utf8Bytes(objective) === 0) throw new ScreenMessageError(screen.message("objectiveIsRequired"), screen)
+  if (utf8Bytes(objective) > MAX_GOAL_TEXT_BYTES) throw new ScreenMessageError(screen.message("objectiveIsTooLong"), screen)
   if (successCriteria.length === 0) {
-    throw new Error("at least one success criterion is required")
+    throw new ScreenMessageError(
+      screen.message("atLeastOneSuccessCriterionIsRequired"),
+      screen
+    )
   }
   const itemError =
-    oversizedItem(successCriteria, "success criterion") ??
-    oversizedItem(boundaries, "boundary") ??
-    oversizedItem(constraints, "constraint")
-  if (itemError !== undefined) throw new Error(itemError)
+    oversizedItem(successCriteria,
+      screen.message("successCriterion"),
+      screen
+    ) ??
+    oversizedItem(boundaries, screen.message("boundary"), screen) ??
+    oversizedItem(constraints, screen.message("constraint"), screen)
+  if (itemError !== undefined) throw new ScreenMessageError(itemError, screen)
   if (maxConsecutiveBlockedAttempts > maxAttempts) {
-    throw new Error("blocked-attempt limit cannot exceed maximum attempts")
+    throw new ScreenMessageError(
+      screen.message("blockedAttemptLimitCannotExceedMaximumAttempts"),
+      screen
+    )
   }
   return {
     ...(sessionId === undefined ? {} : { sessionId }),
@@ -454,38 +548,82 @@ function goalRequest(
 }
 
 function goalActions(
-  goal: GoalReadModel | undefined
-): readonly { readonly value: TuiGoalAction; readonly label: string }[] {
-  if (goal === undefined) return [{ value: "close", label: "Close" }]
-  const actions: { value: TuiGoalAction; label: string }[] = []
-  if (goal.canPause) actions.push({ value: "pause", label: "Pause Goal" })
-  if (goal.canResume) actions.push({ value: "resume", label: "Resume Goal" })
-  if (goal.canCancel) actions.push({ value: "cancel", label: "Cancel Goal" })
-  if (TERMINAL_GOAL_STATES.has(goal.state)) {
-    actions.push({ value: "start-new", label: "Start new Goal" })
+  goal: GoalReadModel | undefined,
+  screen: ScreenLocalization = createScreenLocalization()
+): readonly {
+  readonly value: TuiGoalAction
+  readonly label: string
+}[] {
+  if (goal === undefined) return [{
+    value: "close",
+    get label() {
+      return screen.t("close")
+    }
   }
-  actions.push({ value: "close", label: "Close" })
+  ]
+  const actions: {
+    value: TuiGoalAction
+    label: string
+  }[] = []
+  if (goal.canPause) actions.push({
+    value: "pause",
+    get label() {
+      return screen.t("pauseGoal")
+    }
+  })
+  if (goal.canResume) actions.push({
+    value: "resume",
+    get label() {
+      return screen.t("resumeGoal")
+    }
+  })
+  if (goal.canCancel) actions.push({
+    value: "cancel",
+    get label() {
+      return screen.t("cancelGoal")
+    }
+  })
+  if (TERMINAL_GOAL_STATES.has(goal.state)) {
+    actions.push({
+      value: "start-new",
+      get label() {
+        return screen.t("startNewGoal")
+      }
+    })
+  }
+  actions.push({
+    value: "close",
+    get label() {
+      return screen.t("close")
+    }
+  })
   return actions
 }
 
 function requiredText(
-  label: string,
-  maxBytes: number
-): (value: string) => string | undefined {
+  label: ScreenNotice,
+  maxBytes: number,
+  screen: ScreenLocalization = createScreenLocalization()
+): (value: string) => ScreenNotice | undefined {
   return (value) => {
     const normalized = value.trim()
-    if (normalized.length === 0) return `${label} is required`
-    return utf8Bytes(normalized) > maxBytes ? `${label} is too long` : undefined
+    if (normalized.length === 0) return screen.message("isRequired", { p0: label })
+    return utf8Bytes(normalized) > maxBytes ? screen.message("isTooLong", { p0: label })
+      : undefined
   }
 }
 
-function optionalList(label: string): (value: string) => string | undefined {
-  return (value) => oversizedItem(textList(value), label)
+function optionalList(label: ScreenNotice,
+  screen: ScreenLocalization = createScreenLocalization()
+): (value: string) => ScreenNotice | undefined {
+  return (value) => oversizedItem(textList(value), label, screen)
 }
 
-function oversizedItem(items: readonly string[], label: string): string | undefined {
+function oversizedItem(items: readonly string[], label: ScreenNotice,
+  screen: ScreenLocalization = createScreenLocalization()
+): ScreenNotice | undefined {
   return items.some((item) => utf8Bytes(item) > MAX_GOAL_ITEM_BYTES)
-    ? `${label} exceeds ${MAX_GOAL_ITEM_BYTES} bytes`
+    ? screen.message("exceedsBytes", { p0: label, p1: MAX_GOAL_ITEM_BYTES })
     : undefined
 }
 
@@ -497,14 +635,15 @@ function textList(value: string): readonly string[] {
 }
 
 function positiveAttemptLimit(
-  label: string
+  label: ScreenNotice,
+  screen: ScreenLocalization = createScreenLocalization()
 ): (
   value: string,
   values: Readonly<Record<GoalFieldName, string>>
-) => string | undefined {
+) => ScreenNotice | undefined {
   return (value) => {
     try {
-      attemptLimit(value, label)
+      attemptLimit(value, label, screen)
       return undefined
     } catch (error) {
       return safeErrorMessage(error)
@@ -512,14 +651,25 @@ function positiveAttemptLimit(
   }
 }
 
-function attemptLimit(value: string, label: string): number {
+function attemptLimit(value: string, label: ScreenNotice,
+  screen: ScreenLocalization = createScreenLocalization()
+): number {
   const normalized = value.trim()
   if (!/^[1-9]\d*$/u.test(normalized)) {
-    throw new Error(`${label} must be a positive integer`)
+    throw new ScreenMessageError(
+      screen.message("mustBeAPositiveInteger", { p0: label }),
+      screen
+    )
   }
   const parsed = Number(normalized)
   if (!Number.isSafeInteger(parsed) || parsed > MAX_GOAL_ATTEMPT_LIMIT) {
-    throw new Error(`${label} must not exceed ${MAX_GOAL_ATTEMPT_LIMIT}`)
+    throw new ScreenMessageError(
+      screen.message("mustNotExceed", {
+        p0: label,
+        p1: MAX_GOAL_ATTEMPT_LIMIT
+      }),
+      screen
+    )
   }
   return parsed
 }
@@ -528,6 +678,8 @@ function utf8Bytes(value: string): number {
   return new TextEncoder().encode(value).byteLength
 }
 
-function safeErrorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
+function safeErrorMessage(error: unknown): ScreenNotice {
+  return error instanceof ScreenMessageError
+    ? error.notice
+    : error instanceof Error ? error.message : String(error)
 }

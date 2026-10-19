@@ -53,6 +53,7 @@ export function isConversationSourceResult(
   return (
     isRecord(value) &&
     (value.kind === "assistant.conversation-operation.found" ||
+      value.kind === "assistant.conversation-queue.mutated" ||
       value.kind === "assistant.conversation-operation.untracked" ||
       value.kind === "assistant.conversation-operation.missing" ||
       value.kind === "assistant.conversation-operation.rejected" ||
@@ -88,8 +89,10 @@ export function conversationResult(
       | "assistant.conversation-operation.cancel"
       | "assistant.conversation-approval.resolved"
       | "assistant.conversation-recovery.resolved"
+      | "assistant.conversation-queue.mutated"
   }
 > {
+  if (result.kind === "assistant.conversation-queue.mutated") return result.conversation;
   return result.kind === "assistant.conversation-operation.cancel" ||
     result.kind === "assistant.conversation-approval.resolved" ||
     result.kind === "assistant.conversation-recovery.resolved"

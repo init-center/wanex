@@ -125,6 +125,9 @@ export interface CreateRuntimeEventInput {
 }
 
 export interface QueryEventsInput {
+  /** Bounded message-bound activity reads require an explicit Session scope. */
+  readonly sourceMessageIds?: readonly string[]
+  readonly type?: RuntimeEventType
   readonly scope?: RuntimeEventScope
   readonly after?: EventCursor
   readonly limit?: number

@@ -72,8 +72,9 @@ export const tuiSurfaceScenario = createEvalScenario({
       })
       const regenerated =
         await surface.client.regenerateTrackedConversationOperation({
-          sessionId: "ses_eval_assistant_app_tui"
-        })
+          sessionId: "ses_eval_assistant_app_tui",
+          operationId: operation.ok && operation.value.kind === "assistant.conversation-operation.found" ? operation.value.operation.operationId : "missing",
+        }, {requestId:"eval-tui-retry"})
       const refreshed = await surface.refresh()
       const refreshedFrame = renderTuiFrame(refreshed)
       const footprint = await runJsonAudit<FootprintReport>(

@@ -22,6 +22,7 @@ import type {
 } from "./contracts.js";
 import { isSurfaceEvent, type SurfaceEvent } from "@wanex/assistant/surface";
 import { projectSurfaceEvent } from "./surface-events.js";
+import { modelSuggestions, providerModelList, ProviderModelDiscoveryError } from "./model-discovery.js";
 
 export interface HttpClientOptions {
   readonly requestPath: string;
@@ -199,9 +200,30 @@ export function createHttpClient(
         revision: payload.refresh.revision,
         providerCount: payload.refresh.providerCount,
         modelCount: payload.refresh.modelCount,
-        suggestions: payload.suggestions.providers,
+        suggestions: modelSuggestions(payload.suggestions.providers),
       };
     },
+    ...(options.modelCatalogRefreshPath === undefined ? {} : {
+      async readModelCatalog() {
+        const response = await sendHostJson(options.modelCatalogRefreshPath!, "GET");
+        const payload = await readHostJson<ModelCatalogRefreshPayload>(response);
+        if (!response.ok || payload.ok !== true || payload.suggestions === undefined) {
+          throw new Error("Model catalog could not be loaded");
+        }
+        return { kind: "web.model-catalog" as const, suggestions: modelSuggestions(payload.suggestions.providers) };
+      },
+    }),
+    ...(options.providerManagementPath === undefined ? {} : {
+      async discoverProviderModels(request: import("./contracts.js").DiscoverProviderModelsRequest) {
+        const response = await sendHostJson(`${options.providerManagementPath}/models`, "POST", request);
+        const payload = await readHostJson<HostPayload & { readonly models?: unknown }>(response);
+        if (!response.ok || payload.ok !== true) {
+          const code = payload.error?.code;
+          throw new ProviderModelDiscoveryError(typeof code === "string" && code.length <= 128 ? code : "transport_failed");
+        }
+        return providerModelList(payload.models);
+      },
+    }),
     async setupImageGenerationAndContinue(request): Promise<CapabilitySetupResult> {
       const path = requiredHostPath(options.capabilitySetupPath, "capability setup");
       const response = await sendHostJson(path, "POST", request);
@@ -574,7 +596,7 @@ function hostResponseError(
 
 interface HostPayload {
   readonly ok?: boolean;
-  readonly error?: { readonly message?: string };
+  readonly error?: { readonly message?: string; readonly code?: string };
 }
 
 interface AttachmentUploadPayload extends HostPayload {

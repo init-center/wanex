@@ -1,3 +1,8 @@
+import { screenStatus } from "../i18n/screen.js"
+import {
+  createScreenLocalization,
+  type ScreenLocalization
+} from "../i18n/screen.js"
 import {
   truncateToWidth,
   visibleWidth,
@@ -11,7 +16,7 @@ import { boundedTuiLines } from "./projection.js"
 import { terminalSingleLineText } from "./terminal-text.js"
 
 export type TuiGoalAction =
-  | "pause"
+  "pause"
   | "resume"
   | "cancel"
   | "start-new"
@@ -32,16 +37,20 @@ export class TuiGoalReviewOverlay implements Component {
       readonly theme: SelectListTheme
       readonly onAction: (action: TuiGoalAction) => void
       readonly onCancel: () => void
-    }
+    },
+    private readonly screen: ScreenLocalization = createScreenLocalization()
   ) {
     this.list = createTerminalSafeSelectList(
       options.actions.map((action) => ({
         value: action.value,
-        label: action.label
+        get label() {
+          return action.label
+        }
       })),
       6,
       options.theme,
-      (item) => options.onAction(item.value as TuiGoalAction)
+      (item) => options.onAction(item.value as TuiGoalAction),
+      this.screen
     )
     this.list.onCancel = options.onCancel
   }
@@ -58,17 +67,17 @@ export class TuiGoalReviewOverlay implements Component {
     const visibleDetails = details.slice(0, detailBudget)
     if (details.length > detailBudget) {
       visibleDetails[visibleDetails.length - 1] = fit(
-        "... Goal details truncated",
+        this.screen.t("goalDetailsTruncated"),
         safeWidth
       )
     }
     return [
-      fit("Goal", safeWidth),
+      fit(this.screen.t("goal"), safeWidth),
       ...visibleDetails,
       "",
       ...this.list.render(safeWidth),
       "",
-      fit("Up/Down choose | Enter confirm | Esc close", safeWidth)
+      fit(this.screen.t("upDownChooseEnterConfirmEscClose"), safeWidth)
     ]
   }
 
@@ -77,46 +86,67 @@ export class TuiGoalReviewOverlay implements Component {
   }
 
   private details(width: number): string[] {
-    if (this.options.loading) return [fit("Reading current Goal state...", width)]
+    if (this.options.loading) return [fit(this.screen.t("readingCurrentGoalState"), width)]
     const goal = this.options.goal
     if (goal === undefined) return []
     const details: string[] = [
-      fit(`State: ${goal.state} | Revision: ${goal.revision}`, width),
-      ...boundedTuiLines(`Objective: ${goal.objective}`, width, 4),
       fit(
-        `Stop policy: ${goal.stopPolicy.maxAttempts} attempts, ${goal.stopPolicy.maxConsecutiveBlockedAttempts} blocked in a row`,
+        this.screen.t("stateRevision", {
+          p0: screenStatus(goal.state, this.screen),
+          p1: goal.revision
+        }), width),
+      ...boundedTuiLines(
+        this.screen.t("objective", { p0: goal.objective }), width, 4),
+      fit(
+        this.screen.t("stopPolicyAttemptsBlockedInARow", {
+          p0: goal.stopPolicy.maxAttempts,
+          p1: goal.stopPolicy.maxConsecutiveBlockedAttempts
+        }),
         width
       )
     ]
     if (goal.stopPolicy.deadlineAt !== undefined || goal.stopPolicy.budget !== undefined) {
-      details.push(fit("Additional deadline or budget limits apply", width))
+      details.push(fit(this.screen.t("additionalDeadlineOrBudgetLimitsApply"), width))
     }
-    details.push(fit("Success criteria", width))
+    details.push(fit(this.screen.t("successCriteria"), width))
     for (const [index, criterion] of goal.successCriteria.slice(0, 8).entries()) {
       details.push(
         ...boundedTuiLines(`${index + 1}. ${criterion.description}`, width, 2)
       )
     }
     if (goal.successCriteria.length > 8) {
-      details.push(fit(`... ${goal.successCriteria.length - 8} more criteria`, width))
+      details.push(fit(
+        this.screen.t("moreCriteria", {
+          p0: goal.successCriteria.length - 8
+        }), width))
     }
     if (goal.reason.detail !== undefined) {
-      details.push(...boundedTuiLines(`Status: ${goal.reason.detail}`, width, 2))
+      details.push(...boundedTuiLines(
+        this.screen.t("status", { p0: goal.reason.detail }), width, 2))
     }
     for (const attempt of goal.attempts.slice(-6)) {
       details.push(
         fit(
-          `Attempt ${attempt.attemptNumber}: ${terminalSingleLineText(attempt.trigger, {
-            maxWidth: 128,
-            fallback: "unknown"
-          })}`,
+          this.screen.t("attempt", {
+            p0: attempt.attemptNumber,
+            p1: terminalSingleLineText(
+              screenStatus(attempt.trigger, this.screen),
+              {
+                maxWidth: 128,
+                fallback: this.screen.t("unknown")
+              })
+          }),
           width
         )
       )
       if (attempt.review !== undefined) {
         details.push(
           ...boundedTuiLines(
-            `Review: ${attempt.review.disposition}${attempt.review.reason === undefined ? "" : ` - ${attempt.review.reason}`}`,
+            this.screen.t("review", {
+              p0: screenStatus(attempt.review.disposition, this.screen),
+              p1:
+                attempt.review.reason === undefined ? "" : ` - ${attempt.review.reason}`
+            }),
             width,
             2
           )
@@ -125,7 +155,12 @@ export class TuiGoalReviewOverlay implements Component {
       for (const [index, verification] of attempt.verifications.entries()) {
         details.push(
           ...boundedTuiLines(
-            `Verification ${index + 1}: ${verification.result}${verification.reason === undefined ? "" : ` - ${verification.reason}`}`,
+            this.screen.t("verification", {
+              p0: index + 1,
+              p1: screenStatus(verification.result, this.screen),
+              p2:
+                verification.reason === undefined ? "" : ` - ${verification.reason}`
+            }),
             width,
             2
           )

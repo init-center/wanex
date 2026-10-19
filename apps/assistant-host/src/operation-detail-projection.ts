@@ -1,0 +1,74 @@
+import type { ToolExecutionRecord } from "@wanex/protocol";
+import { OPERATION_DETAIL_LIMITS, type OperationDetailBlock, type OperationDetailNoticeCode } from "@wanex/assistant";
+
+/** Only known result owners can project rich bodies; unknown tools keep admitted metadata. */
+export function projectCapturedDetail(execution: ToolExecutionRecord, implementation: string): OperationDetailBlock[] {
+  const blocks: OperationDetailBlock[] = [];
+  const json = execution.content?.find(part => part.type === "json");
+  const data = record(json?.type === "json" ? json.value : undefined);
+  if (implementation === "wanex.assistant.workspace.read" && typeof data.text === "string") {
+    const text = bounded(data.text);
+    blocks.push({ type: "text", title: "Returned file content", text, truncated: data.truncated === true || text !== data.text });
+  } else if (implementation === "wanex.assistant.workspace.list-directory" && Array.isArray(data.entries)) {
+    const entries = data.entries.slice(0, OPERATION_DETAIL_LIMITS.entries).map(item => record(item)).filter(item => typeof item.name === "string").map(item => ({ name: label(item.name), kind: ["directory", "file", "symlink"].includes(String(item.kind)) ? String(item.kind) : "other" }));
+    blocks.push({ type: "list", title: "Directory entries", entries, truncated: data.truncated === true || data.entries.length > entries.length });
+  } else if (implementation === "wanex.assistant.workspace.folders" && Array.isArray(data.folders)) {
+    const entries = data.folders.slice(0, OPERATION_DETAIL_LIMITS.entries).map(item => record(item)).filter(item => typeof item.name === "string").map(item => ({ name: label(item.name) }));
+    blocks.push({ type: "folders", entries, truncated: data.truncated === true || data.folders.length > entries.length });
+  } else if (implementation === "wanex.workspace.tool.exec") {
+    const input = record(execution.input);
+    const stdout = record(data.stdout), stderr = record(data.stderr);
+    const captured = [stdout.text, stderr.text].filter((text): text is string => typeof text === "string").join("\n");
+    const redacted = redact(captured), output = bounded(redacted);
+    const args = Array.isArray(input.args) ? input.args.filter((arg): arg is string => typeof arg === "string") : [];
+    blocks.push({ type: "command", command: commandPreview(typeof input.program === "string" ? input.program : "Command", args), cwd: typeof input.cwd === "string" && !/^([/\\]|[A-Za-z]:)/.test(input.cwd) ? label(input.cwd) : "Workspace", output, truncated: stdout.truncated === true || stderr.truncated === true || output !== redacted,
+      ...(typeof data.exitCode === "number" ? { exitCode: data.exitCode } : {}), ...(typeof data.durationMs === "number" ? { durationMs: data.durationMs } : {}) });
+  }
+  for (const part of execution.content ?? []) {
+    if (blocks.length >= 8) break;
+    if (part.type === "resource" && part.kind === "image") blocks.push({ type: "image", resourceId: part.resourceId, sha256: part.sha256, label: "Operation image" });
+  }
+  if (["failed", "denied", "cancelled", "recovery_required"].includes(execution.state)) {
+    const error = record(execution.error);
+    const reason = typeof error.message === "string" ? error.message : "";
+    const mutation = ["wanex.assistant.workspace.apply-changeset", "wanex.assistant.workspace.undo-changeset", "wanex.assistant.workspace.reapply-changeset"].includes(implementation);
+    const permission = record(execution.permission);
+    const inputRejected = execution.state === "denied" && execution.attemptCount === 0 && permission.status === "deny" && permission.reason === "invalid_tool_input";
+    const input = record(execution.input);
+    const targets = implementation === "wanex.assistant.workspace.apply-changeset" && Array.isArray(input.changes) ? input.changes.map(record) : [input];
+    const invalidSelection = targets.some(target => (target.rootId === undefined) === (target.grantId === undefined));
+    // These exact legacy diagnostics originate before any mutation, never inside it.
+    const invalidTarget = mutation && (data.code === "workspace_target_directory_invalid" && data.effects === "none" || ["workspace change requires exactly one of rootId or grantId", "workspace mutation requires exactly one of rootId or grantId"].includes(reason));
+    const workspace = implementation.startsWith("wanex.assistant.workspace.") || implementation.startsWith("wanex.workspace.tool.");
+    const code: OperationDetailNoticeCode = execution.state === "recovery_required" ? "recovery_required"
+      : inputRejected ? mutation && invalidSelection ? "target_directory_invalid" : "tool_input_invalid"
+      : execution.state === "denied" ? "operation_denied"
+      : execution.state === "cancelled" ? "operation_cancelled"
+      : invalidTarget ? "target_directory_invalid"
+      : workspace && /not authorized|grant.*(revoked|expired|missing)/.test(reason) ? "directory_access_unavailable"
+      : workspace && /not a file|does not exist/.test(reason) ? "file_unavailable"
+      : /timed out|timeout/.test(reason) ? "operation_timed_out"
+      : "operation_failed";
+    blocks.push({ type: "notice", code });
+  }
+  if (blocks.length === 0) {
+    if (["running", "waiting", "approval_required", "approved", "retry_ready"].includes(execution.state)) blocks.push({ type: "notice", code: "output_pending" });
+    else if (["wanex.assistant.workspace.read", "wanex.assistant.workspace.list-directory", "wanex.assistant.workspace.folders"].includes(implementation)) blocks.push({ type: "notice", code: "details_unavailable" });
+  }
+  return blocks;
+}
+export function record(value: unknown): Record<string, unknown> { return value !== null && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {}; }
+export function bounded(value: string, maximum: number = OPERATION_DETAIL_LIMITS.textBytes): string { return new TextDecoder().decode(Buffer.from(value.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, "\ufffd")).subarray(0, maximum), { stream: true }); }
+function label(value: unknown): string { return typeof value === "string" ? bounded(value.replace(/[\p{Cc}]/gu, " "), 1000) || "Unnamed" : "Unnamed"; }
+function redact(value: string): string { return value.replace(/(\bauthorization\s*[:=]\s*)(?:(?:bearer|basic)\s+)?[^\s,;]+/gi, "$1[redacted]").replace(/(\b(?:api[_-]?key|access[_-]?token|password|secret)\s*[:=]\s*)([^\s,;]+)/gi, "$1[redacted]").replace(/(https?:\/\/)[^\s/@]+:[^\s/@]+@/gi, "$1[redacted]@"); }
+export function commandPreview(program: string, args: readonly string[]): string {
+  let hidden = false;
+  const words = args.map(arg => {
+    if (hidden) { hidden = false; return "[redacted]"; }
+    if (/^--?(?:.*(?:token|password|secret|api[-_]?key)|authorization)$/i.test(arg)) { hidden = true; return arg; }
+    if (/^--?.*(?:token|password|secret|api[-_]?key|authorization)=/i.test(arg)) return arg.slice(0, arg.indexOf("=")) + "=[redacted]";
+    return redact(arg);
+  });
+  const command = redact([program, ...words.map(word => /^[A-Za-z0-9_./:=+-]+$/.test(word) ? word : JSON.stringify(word))].join(" ")).replace(/[\p{Cc}]/gu, " ");
+  return Buffer.byteLength(command) > 8192 ? bounded(command, 8150) + " [command preview shortened]" : command || "Command";
+}

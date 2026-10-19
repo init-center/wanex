@@ -284,6 +284,11 @@ pub(crate) fn finish_provider_invocation_tx(
         Some(insert_session_message_tx(
             tx,
             NewSessionMessage {
+                output_phase: Some(if message_contains_tool_call(content) {
+                    "commentary"
+                } else {
+                    "partial_answer"
+                }),
                 session_id: &request.session_id,
                 turn_id: &request.turn_id,
                 attempt_id: Some(&request.attempt_id),

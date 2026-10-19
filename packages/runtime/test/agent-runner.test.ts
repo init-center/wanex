@@ -81,6 +81,15 @@ afterEach(async () => {
 })
 
 describe("Runtime exact turn runner", () => {
+  it("keeps a length-limited terminal response partial rather than calling it a final answer", async () => {
+    const fixture = await createStartedTurn(requireTestStore(), {suffix:"runner_partial"});
+    const base = new FakeProviderAdapter({responseText:"unused"});
+    const provider:ProviderAdapter={...base,buildReplayMessages:messages=>base.buildReplayMessages(messages),
+      async *stream(){yield {type:"text_delta",partId:"partial",delta:"Incomplete answer"};yield {type:"finish",reason:"length"};}};
+    await new WanexAgentRunner({session:fixture.session,provider}).executeTurn({execution:fixture.execution,heartbeat:async()=>{}});
+    const messages=await fixture.session.listMessages({sessionId:fixture.execution.sessionId});
+    expect(messages.filter(message=>message.role==="assistant")).toMatchObject([{outputPhase:"partial_answer",content:[{text:"Incomplete answer"}]}]);
+  });
   it("settles one exact started attempt with a canonical assistant message", async () => {
     const storage = requireTestStore()
     const fixture = await createStartedTurn(storage, { suffix: "runner_final" })
@@ -106,6 +115,7 @@ describe("Runtime exact turn runner", () => {
       "assistant"
     ])
     expect(messages.map((message) => message.sequence)).toEqual([1, 2])
+    expect(messages.map(message => message.outputPhase)).toEqual([undefined, "final_answer"])
     expect(messages.every(
       (message) => message.turnId === fixture.execution.turnId
     )).toBe(true)
@@ -151,6 +161,7 @@ describe("Runtime exact turn runner", () => {
       type: "text",
       text: "checkpoint before owner loss"
     }])
+    expect(checkpoint?.assistantMessage?.outputPhase).toBe("partial_answer")
 
     const shortenedLease = await fixture.session.heartbeatJob({
       jobId: fixture.execution.jobId,
@@ -205,6 +216,7 @@ describe("Runtime exact turn runner", () => {
     const messages = await fixture.session.listMessages({
       sessionId: fixture.execution.sessionId
     })
+    expect(messages.map(message => message.outputPhase)).toEqual([undefined, "partial_answer", undefined, "final_answer"])
     expect(messages.map((message) => message.role)).toEqual([
       "user",
       "assistant",
@@ -283,6 +295,7 @@ describe("Runtime exact turn runner", () => {
     const messages = await fixture.session.listMessages({
       sessionId: fixture.execution.sessionId
     })
+    expect(messages.map(message => message.outputPhase)).toEqual([undefined, "commentary", undefined, "final_answer"])
     expect(messages.map((message) => message.role)).toEqual([
       "user",
       "assistant",

@@ -489,7 +489,7 @@ function assertGuidedFollowUpAdmission(
     !validDuration(admission.submittedAt) ||
     !validDuration(admission.journeyPreparation) ||
     admission.parentPartialVisible !== true ||
-    admission.composerModeVisible !== true ||
+    admission.defaultQueueVisible !== true ||
     admission.followUpSubmitted !== true ||
     admission.draftClearedAfterAcceptance !== true ||
     admission.pendingVisible !== true ||

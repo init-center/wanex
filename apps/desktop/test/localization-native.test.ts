@@ -1,0 +1,88 @@
+import { describe, expect, it, vi } from "vitest";
+import type { MenuItemConstructorOptions } from "electron";
+import { desktopEn, desktopZhCN } from "../src/localization/resources.js";
+import { createDesktopNativeLocalization } from "../src/localization/native.js";
+import { DESKTOP_LOCALIZATION_IPC, isDesktopLocalizationState } from "../src/localization/bridge.js";
+import { installDesktopLocalizationIpc } from "../src/localization/ipc.js";
+
+describe("Desktop bilingual native presentation", () => {
+  it("keeps every semantic key and interpolation placeholder in parity", () => {
+    expect(Object.keys(desktopZhCN).sort()).toEqual(Object.keys(desktopEn).sort());
+    for (const key of Object.keys(desktopEn) as (keyof typeof desktopEn)[]) {
+      const placeholders = (text: string) => text.match(/\{\{[^}]+\}\}/gu)?.sort() ?? [];
+      expect(placeholders(desktopZhCN[key]), key).toEqual(placeholders(desktopEn[key]));
+      expect(desktopZhCN[key].length, key).toBeGreaterThan(0);
+    }
+  });
+
+  it("restores the canonical preference and keeps native instances independent", () => {
+    const chinese = createDesktopNativeLocalization(["zh-Hans-CN", "en-US"]);
+    const english = createDesktopNativeLocalization(["en-GB"]);
+    expect(chinese.state.locale).toBe("zh-CN");
+    expect(chinese.directoryDialog("extension")).toEqual({
+      title: "添加本地扩展", buttonLabel: "审查扩展", properties: ["openDirectory", "dontAddToRecent"],
+    });
+    chinese.restorePreference("en");
+    expect(chinese.directoryDialog("folder").title).toBe("Add folder to conversation");
+    chinese.restorePreference("system");
+    expect(chinese.directoryDialog("folder").buttonLabel).toBe("添加文件夹");
+    chinese.setDisplayLocale("en");
+    chinese.restorePreference(undefined);
+    expect(chinese.state.locale).toBe("zh-CN");
+    expect(english.state.locale).toBe("en");
+    expect(createDesktopNativeLocalization(["zh-TW", "invalid_"]).state.locale).toBe("en");
+  });
+
+  it.each(["darwin", "linux", "win32"] as const)("explicitly labels native roles on %s without changing their semantics", (platform) => {
+    const owner = createDesktopNativeLocalization(["en-US"]);
+    const english = flatten(owner.menuTemplate(platform));
+    owner.setDisplayLocale("zh-CN");
+    const chinese = flatten(owner.menuTemplate(platform));
+    expect(chinese.map(({ role }) => role)).toEqual(english.map(({ role }) => role));
+    expect(chinese.find(({ role }) => role === "copy")?.label).toBe("复制");
+    expect(english.find(({ role }) => role === "copy")?.label).toBe("Copy");
+    for (const entry of chinese) if (entry.type !== "separator") expect(entry.label).toBeTruthy();
+    expect(chinese.filter(({ role }) => role === "quit")).toHaveLength(1);
+  });
+
+  it("strictly validates display-only main-frame IPC and removes its handlers", async () => {
+    type Event = { sender: unknown; senderFrame?: unknown };
+    const handlers = new Map<string, (event: Event, value?: unknown) => Promise<unknown>>();
+    let destroyed = false;
+    const window = { webContents: { mainFrame: {} }, isDestroyed: () => destroyed };
+    const setDisplayLocale = vi.fn();
+    const readState = vi.fn(() => ({ locale: "en" as const, clientLanguages: ["en-US"] }));
+    const remove = installDesktopLocalizationIpc({
+      ipcMain: { handle: (channel, listener) => { handlers.set(channel, listener); }, removeHandler: (channel) => { handlers.delete(channel); } },
+      getWindow: () => window, readState, setDisplayLocale,
+    });
+    const event = { sender: window.webContents, senderFrame: window.webContents.mainFrame };
+    const update = handlers.get(DESKTOP_LOCALIZATION_IPC.setDisplayLocale)!;
+    await update(event, "zh-CN");
+    expect(setDisplayLocale).toHaveBeenCalledExactlyOnceWith("zh-CN");
+    for (const value of ["system", "zh", "en-US", {}, { locale: "en", persist: true }, null, 1]) {
+      await expect(update(event, value)).rejects.toThrow("display locale is invalid");
+    }
+    await expect(update({ ...event, sender: {} }, "en")).rejects.toThrow("active Desktop main frame");
+    await expect(update({ ...event, senderFrame: {} }, "en")).rejects.toThrow("active Desktop main frame");
+    await expect(handlers.get(DESKTOP_LOCALIZATION_IPC.readState)!(event)).resolves.toEqual(readState());
+    await expect(handlers.get(DESKTOP_LOCALIZATION_IPC.readState)!(event, {})).rejects.toThrow("state request is invalid");
+    expect(setDisplayLocale).toHaveBeenCalledTimes(1);
+    destroyed = true;
+    await expect(update(event, "en")).rejects.toThrow("active Desktop main frame");
+    expect(setDisplayLocale).toHaveBeenCalledTimes(1);
+    remove();
+    expect(handlers.size).toBe(0);
+  });
+
+  it("rejects extra bootstrap payloads and unsupported resolved locale values", () => {
+    expect(isDesktopLocalizationState({ locale: "zh-CN", clientLanguages: ["zh-Hans-CN"] })).toBe(true);
+    expect(isDesktopLocalizationState({ locale: "system", clientLanguages: [] })).toBe(false);
+    expect(isDesktopLocalizationState({ locale: "en", clientLanguages: [], preferences: {} })).toBe(false);
+    expect(isDesktopLocalizationState({ locale: "en", clientLanguages: [null] })).toBe(false);
+  });
+});
+
+function flatten(entries: readonly MenuItemConstructorOptions[]): MenuItemConstructorOptions[] {
+  return entries.flatMap((entry) => [entry, ...(Array.isArray(entry.submenu) ? flatten(entry.submenu) : [])]);
+}

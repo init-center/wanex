@@ -14,6 +14,7 @@ import type {
 
 interface ConversationTimelineSourceRow {
   readonly id: string;
+  readonly recordId?: string;
   readonly turnId?: string;
   readonly parts: readonly BackendSessionTranscriptPart[];
 }
@@ -37,8 +38,11 @@ export function projectConversationTimelineParts(
     row.parts.flatMap<ConversationPresentationPart>((part, partIndex) => {
       const key = conversationPartKey(sessionId, row.id, partIndex);
       switch (part.type) {
+        case "context_compaction":
+          return [{ key, type: "context_compaction", occurredAt: part.occurredAt }];
         case "text":
-          return [{ key, type: "text" as const, text: part.text }];
+          return [{ key, type: "text" as const, text: part.text,
+            ...(part.outputPhase === undefined ? {} : { outputPhase: part.outputPhase }) }];
         case "reasoning":
           return part.hidden || part.text === undefined
             ? []
@@ -56,6 +60,7 @@ export function projectConversationTimelineParts(
               type: "tool" as const,
               name: part.toolName,
               state,
+              ...(row.turnId === undefined || row.recordId === undefined ? {} : { detailRef: Buffer.from(JSON.stringify({ sessionId, turnId: row.turnId, sourceMessageId: row.recordId, toolCallId: part.toolCallId, toolName: part.toolName })).toString("base64url") }),
               ...(part.activity === undefined
                 ? {}
                 : {
@@ -157,6 +162,8 @@ function projectToolActivityPresentation(
       );
   return {
     summary: current.summary,
+    ...(current.action ?? activity.call.action ? { action: current.action ?? activity.call.action } : {}),
+    ...(current.targets ?? activity.call.targets ? { targets: current.targets ?? activity.call.targets } : {}),
     ...(details.length === 0 ? {} : { details }),
   };
 }
@@ -165,19 +172,13 @@ function mergeToolActivityDetails(
   call: readonly ToolActivityPresentationDetail[],
   result: readonly ToolActivityPresentationDetail[],
 ): readonly ToolActivityPresentationDetail[] {
-  const merged = call.slice(0, TOOL_ACTIVITY_PRESENTATION_LIMITS.details);
-  const positions = new Map(merged.map((detail, index) => [detail.label, index]));
-  for (const detail of result) {
-    const position = positions.get(detail.label);
-    if (position !== undefined) {
-      merged[position] = detail;
-      continue;
-    }
-    if (merged.length === TOOL_ACTIVITY_PRESENTATION_LIMITS.details) continue;
-    positions.set(detail.label, merged.length);
-    merged.push(detail);
-  }
-  return merged;
+  // Details are ordered evidence rows, not a label-keyed object. In particular,
+  // two roots may legitimately report the same relative file name.
+  const labels = new Set(result.map(detail => detail.label));
+  const retainedResult = result.slice(0, TOOL_ACTIVITY_PRESENTATION_LIMITS.details);
+  const retainedCall = call.filter(detail => !labels.has(detail.label))
+    .slice(0, TOOL_ACTIVITY_PRESENTATION_LIMITS.details - retainedResult.length);
+  return [...retainedCall, ...retainedResult];
 }
 
 function projectConversationToolState(

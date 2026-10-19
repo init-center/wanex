@@ -137,8 +137,9 @@ export async function runWanexDesktopProviderMediaRoutingProof(
     if (!(edit instanceof HTMLButtonElement)) {
       throw new Error("Media routing proof primary provider edit action is unavailable")
     }
+    const previousForm = document.querySelector("[data-ui-provider-form]")
     edit.click()
-    const form = await providerForm("primary_provider_form")
+    const form = await providerForm("primary_provider_form", previousForm)
     const imageInput = form.elements.namedItem("conversationInputImage")
     if (!(imageInput instanceof HTMLInputElement)) {
       throw new Error("Media routing proof image capability control is unavailable")
@@ -190,8 +191,9 @@ export async function runWanexDesktopProviderMediaRoutingProof(
     if (!(edit instanceof HTMLButtonElement)) {
       throw new Error("Media routing proof primary provider restore action is unavailable")
     }
+    const previousForm = document.querySelector("[data-ui-provider-form]")
     edit.click()
-    const form = await providerForm("restore_primary_provider_form")
+    const form = await providerForm("restore_primary_provider_form", previousForm)
     const imageGenerationInput = form.elements.namedItem("imageGenerationAcceptsImages")
     if (!(imageGenerationInput instanceof HTMLInputElement)) {
       throw new Error("Media routing proof image generation reference control is unavailable")
@@ -322,10 +324,13 @@ export async function runWanexDesktopProviderMediaRoutingProof(
     }, 20_000, "image_reference_settlement")
   }
 
-  async function providerForm(stage: string): Promise<HTMLFormElement> {
+  async function providerForm(stage: string, previousForm: Element | null): Promise<HTMLFormElement> {
     return context.waitFor(() => {
       const form = document.querySelector("[data-ui-provider-form]")
-      return form instanceof HTMLFormElement ? form : undefined
+      const submit = form?.querySelector('button[type="submit"]')
+      return form instanceof HTMLFormElement && form !== previousForm &&
+        form.getAttribute("data-ui-provider-saving") === "false" &&
+        submit instanceof HTMLButtonElement && !submit.disabled ? form : undefined
     }, 10_000, stage)
   }
 

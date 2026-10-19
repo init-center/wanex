@@ -3,11 +3,12 @@ import type {
   CancelTrackedConversationOperationResult,
   AttachmentDraft,
   ConversationAttachmentsReadModel,
-  ConversationAssistantTextDeltaEvent,
+  ConversationAssistantPartDeltaEvent,
   ConversationOperationReadModel,
   OpenWorkbenchResult,
-  PendingGuidedFollowUpReadModel,
+  QueuedMessageReadModel,
   QueueGuidedFollowUpResult,
+  MutateQueuedMessageResult,
   SteerTrackedConversationOperationResult,
   ReadTrackedConversationOperationResult,
   SessionTranscriptReadResult,
@@ -116,6 +117,8 @@ export interface OperationStatusViewModel {
 
 export interface ViewModel {
   readonly title: string
+  /** Only generated titles carry a display key; user titles remain verbatim. */
+  readonly titleMessage?: "newConversation"
   readonly ready: boolean
   readonly mode: string
   readonly layout: string
@@ -154,9 +157,10 @@ export interface ViewModel {
   readonly conversationAttachmentCanUpload: boolean
   readonly conversationAttachmentAccept: string
   readonly conversationAttachmentMessage: string
+  readonly conversationAttachmentMessageCode?: "providerUnavailable" | "imageDescriptionSetup" | "textOnly" | "ready"
+  readonly conversationImagesDescribedByMessage?: "anotherModel"
   /** The model that describes attached images for a text-only active model. */
   readonly conversationImagesDescribedBy?: string
-  readonly transientAssistantText?: string
   readonly latestAssistantText?: string
   readonly latestUserText?: string
   readonly operationStatus: OperationStatusViewModel
@@ -324,6 +328,7 @@ export type WorkbenchSourceResult = OpenWorkbenchResult
 export type ConversationSourceResult =
   | SubmitConversationOperationResult
   | QueueGuidedFollowUpResult
+  | MutateQueuedMessageResult
   | SteerTrackedConversationOperationResult
   | ReadTrackedConversationOperationResult
   | CancelTrackedConversationOperationResult
@@ -405,11 +410,11 @@ export interface ConversationViewModel {
   readonly sessionId?: string
   readonly message?: string
   readonly operation?: ConversationOperationReadModel
-  readonly pendingFollowUp?: PendingGuidedFollowUpReadModel
+  readonly queuedMessages?: readonly QueuedMessageReadModel[]
   readonly historyRows: readonly ConversationHistoryRow[]
   readonly historyPage: ConversationHistoryPage
   readonly historyExpanded: boolean
-  readonly transientAssistantText?: string
+  readonly transientAssistant?: import("../conversation/stream.js").AssistantStream
   readonly canSubmit: boolean
   readonly canQueueFollowUp: boolean
   readonly canSteer: boolean
@@ -430,16 +435,8 @@ export type ConversationHistoryPage = Extract<
   { readonly kind: "assistant.session-transcript.found" }
 >["transcript"]["page"]
 
-export interface ConversationDeltaBuffer {
-  readonly operationId: string
-  readonly sessionId: string
-  readonly text: string
-  readonly truncated: boolean
-  readonly lastSequence: number
-}
-
 export type ConversationDeltaEvent =
-  ConversationAssistantTextDeltaEvent
+  ConversationAssistantPartDeltaEvent
 
 export type WorkbenchState =
   | "idle"
@@ -530,6 +527,7 @@ export interface PluginManagementActionOutput {
 }
 
 export type ActionOutput =
+  | { readonly kind: "web.operation-detail"; readonly result: import("@wanex/assistant").OperationDetailReadModel }
   | PluginManagementActionOutput
   | ScheduleActionOutput
   | WorkspaceChangeActionOutput
@@ -592,6 +590,8 @@ export type DiagnosticCode =
 
 /** Folders the user added to the current conversation; names only, never paths. */
 export interface WorkspaceFoldersViewModel {
+  readonly sessionId?: string
+  readonly permissions?: import("@wanex/assistant").WorkspacePermissionsReadModel
   readonly available: boolean
   readonly canPick: boolean
   readonly folders: readonly WorkspaceFolderReadModel[]

@@ -3,6 +3,7 @@ import type {
   ProviderState,
   SessionMessageRecord
 } from "@wanex/protocol"
+import { expectOutputPhase } from "./codec-message.js"
 
 import {
   expectMessageRole,
@@ -37,7 +38,11 @@ export function fromRpcSessionMessageRecord(
     createdAt: expectNumber(value.created_at, "message.created_at"),
     updatedAt: expectNumber(value.updated_at, "message.updated_at")
   }
+  if (value.output_phase != null && record.role !== "assistant") {
+    throw new Error("output phase requires an assistant message")
+  }
   return withOptionalFields(record, {
+    outputPhase: value.output_phase == null ? undefined : expectOutputPhase(value.output_phase),
     attemptId: optionalString(value.attempt_id, "message.attempt_id"),
     inputId: optionalString(value.input_id, "message.input_id"),
     providerState: readProviderState(value.provider_state)

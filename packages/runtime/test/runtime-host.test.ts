@@ -48,7 +48,7 @@ const serviceBin = join(
   import.meta.dirname,
   `../../../target/debug/wanex-system-service${process.platform === "win32" ? ".exe" : ""}`
 )
-const expectedSchemaVersion = 26
+const expectedSchemaVersion = 28
 
 const tempDirs: string[] = []
 let testStorageHandle: StorageHandle | undefined
@@ -547,6 +547,41 @@ describe("@wanex/runtime/host", () => {
         turn.state === "cancelled" || turn.state === "interrupted"
       )).toBe(false)
     } finally {
+      await host.dispose()
+    }
+  })
+
+  it("applies a queued message as same-turn steering exactly once without executing its queued job", async () => {
+    const provider = new SteeringProvider()
+    const host = await createHost({provider})
+    let running: ReturnType<typeof host.runOnce> | undefined
+    try {
+      const parent = await host.submitUserTurn({sessionId:"ses_host_queue_steer",content:[{type:"text",text:"initial direction"}]})
+      running = host.runOnce()
+      await provider.firstStarted.promise
+      const turn = (await host.storage.listSessionTurns({sessionId:parent.session.id}))[0]!
+      const child = await host.submitUserTurn({sessionId:parent.session.id,content:[{type:"text",text:"adjusted direction"}],
+        intent:"follow_up",runControlPolicy:"queue_after_current",expectedTurnId:parent.turnId})
+      const mutation = {sessionId:parent.session.id,turnId:child.turnId,inputId:child.receipt.admission.inputId,jobId:child.receipt.job.id,
+        action:"steer" as const,expectedRevision:1,requestId:"queue-steer",requestFingerprint:"queue-steer",
+        expectedTurnId:parent.turnId,expectedAttemptId:turn.currentAttemptId!}
+      expect((await host.storage.mutateSessionTurnQueue(mutation)).status).toBe("applied")
+      expect((await host.storage.mutateSessionTurnQueue(mutation)).status).toBe("applied")
+      provider.releaseFirst.resolve()
+      await running
+      const messages = await host.storage.listSessionMessages({sessionId:parent.session.id})
+      expect(messages.map(message => textFromParts(message.content))).toEqual([
+        "initial direction","response before steer","adjusted direction","response after steer: adjusted direction"])
+      expect(new Set(messages.map(message => message.executionBindingDigest)).size).toBe(1)
+      expect(messages.filter(message => message.inputId === child.receipt.admission.inputId && message.role === "user")).toHaveLength(1)
+      expect(await host.storage.listSessionAttempts({turnId:child.turnId})).toHaveLength(0)
+      expect((await host.storage.listSessionTurns({sessionId:parent.session.id})).find(turn => turn.id === child.turnId)?.state).toBe("cancelled")
+      expect(provider.calls).toBe(2)
+      expect(provider.abortCount).toBe(0)
+      expect((await host.runOnce()).results.every(result => result.worker.status === "idle")).toBe(true)
+    } finally {
+      provider.releaseFirst.resolve()
+      await running
       await host.dispose()
     }
   })

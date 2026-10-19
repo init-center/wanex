@@ -22,6 +22,11 @@ mod provider_invocations;
 mod resources;
 mod rows;
 mod run_control;
+mod turn_queue;
+pub use turn_queue::{
+    MutateSessionTurnQueue, MutateSessionTurnQueueReceipt, ReadSessionTurnQueue,
+    SessionTurnQueueItem, SessionTurnQueueSnapshot,
+};
 mod scheduler;
 mod secret_references;
 mod session_admission;
@@ -48,7 +53,7 @@ pub use workspace_snapshot::{run_workspace_snapshot_helper, WorkspaceSnapshotRoo
 pub use workspace_transaction::run_workspace_transaction_helper;
 
 pub const SERVICE_NAME: &str = "wanex-system-service";
-pub const CURRENT_SCHEMA_VERSION: i64 = 26;
+pub const CURRENT_SCHEMA_VERSION: i64 = 28;
 const BASELINE_SCHEMA: &str = include_str!("../schema.sql");
 
 #[derive(Debug)]

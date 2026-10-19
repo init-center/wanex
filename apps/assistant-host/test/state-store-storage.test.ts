@@ -24,6 +24,26 @@ afterEach(async () => {
 })
 
 describe("Assistant Host storage-backed state store", () => {
+  it("round-trips explicit language without changing existing state or requiring it in old preferences", async () => {
+    const storage = await createStorage()
+    const state = {
+      ui: { layout: "single" as const, mode: "chat" as const, preferences: { theme: "dark" as const, density: "compact" as const } },
+      trackedConversationOperations: {}, conversationAttachmentDrafts: {}
+    }
+    const first = createStorageStateStore({ storage })
+    await first.save(state)
+    await expect(createStorageStateStore({ storage }).load()).resolves.toEqual({ found: true, state })
+    for (const language of ["system", "en", "zh-CN"] as const) {
+      const next = { ...state, ui: { ...state.ui, preferences: { ...state.ui.preferences, language } } }
+      await first.save(next)
+      await expect(createStorageStateStore({ storage }).load()).resolves.toEqual({ found: true, state: next })
+    }
+    for (const language of [null, "zh", "en-US", "fr", 0]) {
+      await storage.putConfig(STATE_CONFIG_KEY, { ...state, ui: { ...state.ui, preferences: { ...state.ui.preferences, language } } })
+      await expect(first.load()).rejects.toThrow("preferences.language")
+    }
+  })
+
   it("persists assistant state through the trusted local storage boundary", async () => {
     const storage = await createStorage()
     const first = createStorageStateStore({ storage })
@@ -51,14 +71,6 @@ describe("Assistant Host storage-backed state store", () => {
             idempotencyKeyDigest: "a".repeat(64),
             requestFingerprint: "b".repeat(64)
           }
-        }
-      },
-      pendingGuidedFollowUps: {
-        ses_storage_assistant_app: {
-          sessionId: "ses_storage_assistant_app",
-          inputId: "input_storage_assistant_app_pending",
-          turnId: "turn_storage_assistant_app_pending",
-          jobId: "job_storage_assistant_app_pending"
         }
       },
       conversationAttachmentDrafts: {}
@@ -93,14 +105,6 @@ describe("Assistant Host storage-backed state store", () => {
             }
           }
         },
-        pendingGuidedFollowUps: {
-          ses_storage_assistant_app: {
-            sessionId: "ses_storage_assistant_app",
-            inputId: "input_storage_assistant_app_pending",
-            turnId: "turn_storage_assistant_app_pending",
-            jobId: "job_storage_assistant_app_pending"
-          }
-        },
         conversationAttachmentDrafts: {}
       }
     })
@@ -118,7 +122,6 @@ describe("Assistant Host storage-backed state store", () => {
         }
       },
       trackedConversationOperations: {},
-      pendingGuidedFollowUps: {},
       conversationAttachmentDrafts: {}
     })
 
@@ -140,7 +143,6 @@ describe("Assistant Host storage-backed state store", () => {
         }
       },
       trackedConversationOperations: {},
-      pendingGuidedFollowUps: {},
       conversationAttachmentDrafts: {}
     })
 
@@ -164,7 +166,6 @@ describe("Assistant Host storage-backed state store", () => {
         }
       },
       trackedConversationOperations: {},
-      pendingGuidedFollowUps: {},
       conversationAttachmentDrafts: {}
     })
 

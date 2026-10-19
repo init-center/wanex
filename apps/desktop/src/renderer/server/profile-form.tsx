@@ -1,5 +1,6 @@
 import { Check, LoaderCircle, X } from "lucide-react";
 import { useState, type FormEvent, type ReactNode } from "react";
+import { useDesktopTranslation } from "../i18n.js";
 import type {
   DesktopServerProfile,
   SaveDesktopServerProfileInput,
@@ -16,6 +17,7 @@ export function ServerProfileForm({
   readonly onCancel: () => void;
   readonly onSave: (input: SaveDesktopServerProfileInput) => void;
 }): ReactNode {
+  const t = useDesktopTranslation();
   const [profileId, setProfileId] = useState(profile?.profileId ?? "");
   const [name, setName] = useState(profile?.name ?? "");
   const [serverUrl, setServerUrl] = useState(profile?.serverUrl ?? "https://");
@@ -39,7 +41,7 @@ export function ServerProfileForm({
       onSubmit={submit}
     >
       <label>
-        <span>Profile ID</span>
+        <span>{t("profileId")}</span>
         <input
           data-ui-server-profile-field="profile-id"
           value={profileId}
@@ -50,7 +52,7 @@ export function ServerProfileForm({
         />
       </label>
       <label>
-        <span>Name</span>
+        <span>{t("name")}</span>
         <input
           data-ui-server-profile-field="name"
           autoFocus={profile !== undefined}
@@ -61,7 +63,7 @@ export function ServerProfileForm({
         />
       </label>
       <label>
-        <span>Server URL</span>
+        <span>{t("serverUrl")}</span>
         <input
           data-ui-server-profile-field="server-url"
           value={serverUrl}
@@ -74,8 +76,8 @@ export function ServerProfileForm({
       <label>
         <span>
           {profile?.credentialConfigured
-            ? "New credential (optional)"
-            : "Bearer credential"}
+            ? t("newCredential")
+            : t("bearerCredential")}
         </span>
         <input
           data-ui-server-profile-field="credential"
@@ -92,10 +94,10 @@ export function ServerProfileForm({
           {pending
             ? <LoaderCircle className="spin" size={14} />
             : <Check size={14} />}
-          Save
+          {t("save")}
         </button>
         <button type="button" onClick={onCancel} disabled={pending}>
-          <X size={14} /> Cancel
+          <X size={14} /> {t("cancel")}
         </button>
       </div>
     </form>

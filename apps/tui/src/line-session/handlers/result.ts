@@ -1,3 +1,5 @@
+import { LinePresentationError } from "../../i18n/line.js"
+
 export function expectSurfaceValue<T>(
   result:
     | { readonly ok: true; readonly value: T }
@@ -5,7 +7,7 @@ export function expectSurfaceValue<T>(
   command: string
 ): T {
   if (!result.ok) {
-    throw new Error(`${command} failed: ${result.error.message}`)
+    throw new LinePresentationError("surfaceCommandFailed", { command, message: result.error.message })
   }
   return result.value
 }
@@ -18,8 +20,8 @@ export function expectSurfaceOk(
   command: string
 ): void {
   if (!result.ok) {
-    throw new Error(
-      `${command} failed: ${result.error?.message ?? "unknown error"}`
-    )
+    throw result.error === undefined
+      ? new LinePresentationError("surfaceUnknownCommandFailed", { command })
+      : new LinePresentationError("surfaceCommandFailed", { command, message: result.error.message })
   }
 }

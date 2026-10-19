@@ -1,6 +1,12 @@
 .workspace-change { display: grid; gap: 10px; margin: 14px 0 0; padding: 12px 14px; color: var(--color-text); background: var(--color-surface); border: 1px solid var(--color-line); border-radius: var(--radius-card); }
 .workspace-change[data-tone="danger"] { border-color: var(--color-danger-line); }
 .workspace-change[data-tone="warn"] { border-color: var(--color-warning-line); }
+/* Settled (applied/undone): inline strip instead of a full card */
+.workspace-change.is-settled { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 6px 10px; background: transparent; border-color: var(--color-line-muted); border-radius: var(--radius-control); }
+.workspace-change.is-settled .workspace-change-header { flex: 1 1 auto; }
+.workspace-change.is-settled .workspace-change-files { display: none; }
+.workspace-change.is-settled .workspace-change-actions { padding-top: 0; }
+.workspace-change.is-settled .workspace-change-spacer { display: none; }
 .workspace-change-header { display: flex; align-items: center; gap: 10px; }
 .workspace-change-icon { width: 30px; height: 30px; flex: 0 0 auto; display: grid; place-items: center; color: var(--color-accent); background: var(--color-accent-soft); border-radius: 9px; }
 .workspace-change-title { min-width: 0; flex: 1; display: grid; gap: 1px; }

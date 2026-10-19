@@ -1,3 +1,4 @@
+import { useAppTranslation } from "../../i18n/provider.js";
 import { FolderLock, FolderOpen, X } from "lucide-react";
 import type { ReactNode } from "react";
 import type { Snapshot } from "../../application/model.js";
@@ -15,20 +16,21 @@ export function FolderTray({
   readonly busy: boolean;
   readonly dispatch: DispatchAction;
 }): ReactNode {
+  const { t } = useAppTranslation("controls");
   const { folders } = snapshot.view.workspaceFolders;
   if (folders.length === 0) return null;
   const sessionId = snapshot.conversation.sessionId;
   return (
-    <ul className={classes("folder-tray")} aria-label="Folders in this conversation" data-ui-workspace-folders>
+    <ul className={classes("folder-tray")} aria-label={t("conversationFolders")} data-ui-workspace-folders>
       {folders.map((folder) => (
         <li key={folder.grantId} className={classes("folder-chip")} data-ui-workspace-folder={folder.access}>
           {folder.access === "read" ? <FolderLock size={14} aria-hidden="true" /> : <FolderOpen size={14} aria-hidden="true" />}
           <span className={classes("folder-chip-name")}>{folder.name}</span>
-          <small>{folder.access === "read" ? "Read only" : "Can edit"}</small>
+          <small>{t(folder.access === "read" ? "readOnly" : "canEdit")}</small>
           <button
             type="button"
-            aria-label={`Remove folder ${folder.name}`}
-            title="Remove folder"
+            aria-label={t("removeNamedFolder", { name: folder.name })}
+            title={t("removeFolder")}
             disabled={busy}
             onClick={() => void dispatch({
               type: "revoke-workspace-folder",

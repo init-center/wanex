@@ -28,10 +28,6 @@ export interface MutableState {
     string,
     TrustedConversationOperationReference
   >
-  pendingGuidedFollowUps: Record<
-    string,
-    TrustedConversationOperationReference
-  >
   conversationAttachmentDrafts: Record<
     string,
     readonly AttachmentDraft[]
@@ -73,9 +69,6 @@ export function createState(
     },
     trackedConversationOperations: cloneConversationReferences(
       stored?.trackedConversationOperations ?? {}
-    ),
-    pendingGuidedFollowUps: cloneConversationReferences(
-      stored?.pendingGuidedFollowUps ?? {}
     ),
     conversationAttachmentDrafts: cloneAttachmentDrafts(
       stored?.conversationAttachmentDrafts ?? {}
@@ -144,9 +137,6 @@ export function trustedStateSnapshot(
     trackedConversationOperations: cloneConversationReferences(
       state.trackedConversationOperations
     ),
-    pendingGuidedFollowUps: cloneConversationReferences(
-      state.pendingGuidedFollowUps
-    ),
     conversationAttachmentDrafts: cloneAttachmentDrafts(
       state.conversationAttachmentDrafts
     )
@@ -165,9 +155,6 @@ export function withTrackedConversationOperation(
       ...state.trackedConversationOperations,
       [reference.sessionId]: cloneConversationReference(reference)
     },
-    pendingGuidedFollowUps: cloneConversationReferences(
-      state.pendingGuidedFollowUps
-    ),
     conversationAttachmentDrafts: cloneAttachmentDrafts(
       state.conversationAttachmentDrafts
     )
@@ -185,42 +172,6 @@ export function resolveSessionId(
   return sessionId
 }
 
-export function withPendingGuidedFollowUp(
-  state: MutableState,
-  reference: TrustedConversationOperationReference
-): MutableState {
-  return {
-    ...copyState(state),
-    pendingGuidedFollowUps: {
-      ...state.pendingGuidedFollowUps,
-      [reference.sessionId]: cloneConversationReference(reference)
-    }
-  }
-}
-
-export function promotePendingGuidedFollowUp(
-  state: MutableState,
-  sessionId: string
-): MutableState {
-  const pending = state.pendingGuidedFollowUps[sessionId]
-  if (pending === undefined) {
-    return copyState(state)
-  }
-  const next = copyState(state)
-  next.trackedConversationOperations[sessionId] = pending
-  delete next.pendingGuidedFollowUps[sessionId]
-  return next
-}
-
-export function withoutPendingGuidedFollowUp(
-  state: MutableState,
-  sessionId: string
-): MutableState {
-  const next = copyState(state)
-  delete next.pendingGuidedFollowUps[sessionId]
-  return next
-}
-
 export function copyState(
   state: MutableState
 ): MutableState {
@@ -232,9 +183,6 @@ export function copyState(
     preferences: { ...state.preferences },
     trackedConversationOperations: cloneConversationReferences(
       state.trackedConversationOperations
-    ),
-    pendingGuidedFollowUps: cloneConversationReferences(
-      state.pendingGuidedFollowUps
     ),
     conversationAttachmentDrafts: cloneAttachmentDrafts(
       state.conversationAttachmentDrafts
@@ -261,9 +209,6 @@ function replaceState(
   current.preferences = { ...next.preferences }
   current.trackedConversationOperations = cloneConversationReferences(
     next.trackedConversationOperations
-  )
-  current.pendingGuidedFollowUps = cloneConversationReferences(
-    next.pendingGuidedFollowUps
   )
   current.conversationAttachmentDrafts = cloneAttachmentDrafts(
     next.conversationAttachmentDrafts

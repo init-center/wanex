@@ -146,6 +146,7 @@ export function createSessionTurnHandler(
         agentContext?.contextCompiler ??
         new SemanticContextCompiler({ epochStore: options.storage }),
       compactContext: createInlineContextCapacityCompactor({
+        onCompacted: () => observeStage("context_compaction_applied", started.attempt.id),
         storage: options.storage,
         job,
         modelEndpoint: started.turn.executionBinding.modelEndpoint,

@@ -1,4 +1,4 @@
-import type { UserMessageInputPart } from "@wanex/protocol";
+import type { UserMessageInputPart, SessionTurnQueueItem, SessionTurnRecord, SessionTurnQueueSnapshot } from "@wanex/protocol";
 import type {
   BackendConversationOperationReadResult,
   BackendConversationOperationReceipt,
@@ -6,15 +6,14 @@ import type {
 } from "@wanex/assistant/backend";
 import { projectProviderReadiness } from "../provider/readiness.js";
 import {
-  promotePendingGuidedFollowUp,
-  withoutPendingGuidedFollowUp,
+  copyState,
   type MutableState,
 } from "../state/assistant.js";
 import type {
   ConversationOperationFoundResult,
   ConversationOperationReadModel,
   ConversationOperationRejectedResult,
-  PendingGuidedFollowUpReadModel,
+  QueuedMessageReadModel,
   ReadTrackedConversationOperationResult,
   TrustedConversationOperationReference,
 } from "./model.js";
@@ -55,8 +54,12 @@ export async function readTrackedOperation(
   backend: BackendShell,
   state: MutableState,
   sessionId: string,
+  snapshot?: SessionTurnQueueSnapshot,
 ): Promise<ReadTrackedConversationOperationResult> {
-  const reference = state.trackedConversationOperations[sessionId];
+  const queue = snapshot ?? await backend.commands.readConversationQueue({ sessionId });
+  const reference = queue.current === undefined
+    ? state.trackedConversationOperations[sessionId]
+    : turnReference(queue.current);
   if (reference === undefined) return untracked(sessionId);
   const source = await backend.commands.readConversationOperation(reference);
   if (source.kind === "missing") {
@@ -67,13 +70,10 @@ export async function readTrackedOperation(
       message: "the tracked conversation operation no longer exists",
     };
   }
-  const projected = projectConversationOperation(source);
-  const pendingReference = state.pendingGuidedFollowUps[sessionId];
-  if (pendingReference === undefined) return projected;
-  const pending = await readPendingGuidedFollowUp(backend, pendingReference);
-  return pending === undefined
-    ? projected
-    : { ...projected, pendingFollowUp: pending.readModel };
+  const queuedIds = new Set(queue.items.map((item) => item.input.id));
+  const projected = projectConversationOperation({ ...source, operation: { ...source.operation,
+    transcript: { ...source.operation.transcript, rows: source.operation.transcript.rows.filter((row) => row.role !== "user" || row.inputId === undefined || !queuedIds.has(row.inputId)) } } });
+  return { ...projected, queuedMessages: queue.items.map((item) => projectQueueItem(item, projected.operation.capabilities.steerable)) };
 }
 
 export async function readTrackedOperationWithPromotion(
@@ -84,72 +84,33 @@ export async function readTrackedOperationWithPromotion(
   readonly value: ReadTrackedConversationOperationResult;
   readonly next?: MutableState;
 }> {
-  const reference = state.trackedConversationOperations[sessionId];
-  if (reference === undefined) return { value: untracked(sessionId) };
-  const source = await backend.commands.readConversationOperation(reference);
-  if (source.kind === "missing") {
-    return {
-      value: {
-        kind: "assistant.conversation-operation.missing",
-        sessionId,
-        operationId: conversationOperationId(reference),
-        message: "the tracked conversation operation no longer exists",
-      },
-    };
+  const queue = await backend.commands.readConversationQueue({ sessionId });
+  let next: MutableState | undefined;
+  if (queue.current !== undefined) {
+    const reference = turnReference(queue.current);
+    if (conversationOperationId(reference) !== conversationOperationId(state.trackedConversationOperations[sessionId] ?? reference) ||
+        state.trackedConversationOperations[sessionId] === undefined) {
+      next = copyState(state);
+      next.trackedConversationOperations[sessionId] = reference;
+    }
   }
-  const current = projectConversationOperation(source);
-  const pendingReference = state.pendingGuidedFollowUps[sessionId];
-  if (pendingReference === undefined) return { value: current };
-  const pending = await readPendingGuidedFollowUp(backend, pendingReference);
-  if (pending === undefined) {
-    return {
-      value: current,
-      next: withoutPendingGuidedFollowUp(state, sessionId),
-    };
-  }
-  if (current.operation.capabilities.terminal) {
-    return {
-      value: projectConversationOperation(pending.source),
-      next: promotePendingGuidedFollowUp(state, sessionId),
-    };
-  }
-  return {
-    value: { ...current, pendingFollowUp: pending.readModel },
-  };
+  return { value: await readTrackedOperation(backend, next ?? state, sessionId, queue), ...(next === undefined ? {} : {next}) };
 }
 
-export async function readPendingGuidedFollowUp(
-  backend: BackendShell,
-  reference: TrustedConversationOperationReference,
-): Promise<
-  | {
-      readonly source: Extract<
-        BackendConversationOperationReadResult,
-        { readonly kind: "found" }
-      >;
-      readonly readModel: PendingGuidedFollowUpReadModel;
-    }
-  | undefined
-> {
-  const source = await backend.commands.readConversationOperation(reference);
-  if (source.kind === "missing") return undefined;
-  const transcript = await backend.commands.readSessionTranscript({
-    sessionId: reference.sessionId,
-  });
-  const canonicalInput = transcript.rows.find(
-    (row) => row.kind === "input" && row.inputId === reference.inputId,
-  );
+export function turnReference(turn: SessionTurnRecord): TrustedConversationOperationReference {
+  return { sessionId: turn.sessionId, inputId: turn.primaryInputId, turnId: turn.id, jobId: turn.jobId };
+}
+
+function projectQueueItem(item: SessionTurnQueueItem, steerable: boolean): QueuedMessageReadModel {
+  const attachmentCount = item.input.content.filter((part) => part.type !== "text").length;
   return {
-    source,
-    readModel: {
-      kind: "assistant.conversation-guided-follow-up.pending",
-      operationId: conversationOperationId(source.reference),
-      sessionId: source.reference.sessionId,
-      state: source.operation.state,
-      text: canonicalInput?.text ?? "",
-      createdAt: source.operation.createdAt,
-      updatedAt: source.operation.updatedAt,
-    },
+    kind: "assistant.conversation-queue.item",
+    operationId: conversationOperationId(turnReference(item.turn)),
+    sessionId: item.turn.sessionId, state: "queued",
+    text: item.input.content.flatMap((part) => part.type === "text" ? [part.text] : []).join("\n"),
+    revision: item.revision, mutable: item.mutable,
+    canSteer: item.mutable && attachmentCount === 0 && steerable,
+    attachmentCount, createdAt: item.turn.createdAt, updatedAt: item.input.updatedAt,
   };
 }
 

@@ -8,6 +8,7 @@ import type {
   SessionTurnState,
   ToolExecutionAttemptRecord,
   ToolExecutionRecord,
+  ToolActivityRecord,
 } from "@wanex/protocol";
 import { projectWanexAppSessionTranscriptReadModel } from "./read-model.js";
 import { projectWanexAppConversationOperationError } from "./conversation-operation-error.js";
@@ -102,6 +103,7 @@ export function projectWanexAppConversationOperation(request: {
   readonly reference: WanexAppConversationOperationReference;
   readonly input: SessionInputRecord;
   readonly messages: readonly SessionMessageRecord[];
+  readonly toolActivities?: readonly ToolActivityRecord[];
   readonly transcriptLimit?: number;
   readonly recovery?: WanexAppConversationOperationRecoveryReview;
 }): WanexAppConversationOperationFoundResult {
@@ -115,6 +117,7 @@ export function projectWanexAppConversationOperation(request: {
       inputs: [request.input],
       messages: request.messages,
       turns: [request.turn],
+      ...(request.toolActivities === undefined ? {} : { toolActivities: request.toolActivities }),
     },
   ).rows;
   return {
@@ -378,6 +381,9 @@ export function projectWanexAppConversationOperationProgress(request: {
   readonly job: SchedulerJobRecord;
   readonly turn: SessionTurnRecord;
   readonly reference: WanexAppConversationOperationReference;
+  readonly messages: readonly SessionMessageRecord[];
+  readonly toolActivities: readonly ToolActivityRecord[];
+  readonly transcriptLimit?: number;
   readonly approvals?: WanexAppConversationOperationApprovalReview;
   readonly steering?: WanexAppConversationOperationSteeringReview;
 }): WanexAppConversationOperationFoundResult {
@@ -395,11 +401,9 @@ export function projectWanexAppConversationOperationProgress(request: {
       ...(request.turn.currentAttemptId === undefined
         ? {}
         : { activeAttemptId: request.turn.currentAttemptId }),
-      transcript: {
-        rows: [],
-        totalRows: 0,
-        truncated: false,
-      },
+      transcript: projectBoundedTranscript(projectWanexAppSessionTranscriptReadModel(request.reference.sessionId, {
+        inputs: [], messages: request.messages, turns: [request.turn], toolActivities: request.toolActivities,
+      }).rows, normalizeTranscriptLimit(request.transcriptLimit), request.reference.inputId),
       ...(request.approvals === undefined
         ? {}
         : { approvals: request.approvals }),
@@ -472,12 +476,14 @@ function projectBoundedTranscriptRow(
   const text = truncateText(row.text, MAX_TRANSCRIPT_ROW_TEXT_CHARS);
   return {
     id: row.id,
+    recordId: row.recordId,
     kind: row.kind,
     role: row.role,
     status: row.status,
     text: text.value,
     textTruncated: text.truncated,
     parts: row.parts,
+    ...(row.process === undefined ? {} : { process: row.process }),
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
     ...(row.inputId === undefined ? {} : { inputId: row.inputId }),

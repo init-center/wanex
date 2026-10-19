@@ -1,0 +1,54 @@
+import { CircleAlert, LoaderCircle } from "lucide-react";
+import { useEffect, useState, type ReactNode } from "react";
+import type { ConversationViewModel } from "../../application/model.js";
+import type { DispatchAction } from "../shared/action.js";
+import { classes } from "../classes.js";
+import { useAppTranslation } from "../../i18n/provider.js";
+
+export function ConversationFeedback({ conversation, dispatch, progressInSummary = false }: {
+  readonly conversation: ConversationViewModel;
+  readonly dispatch: DispatchAction;
+  readonly progressInSummary?: boolean;
+}): ReactNode {
+  const { t } = useAppTranslation("conversation");
+  const { state, operation } = conversation;
+  const toolsActive = operation?.transcript.rows.some((row) => row.parts.some((part) =>
+    part.type === "tool" && (part.state === "running" || part.state === "waiting"),
+  )) ?? false;
+  const awaitingApproval = (operation?.approvals?.items.length ?? 0) > 0;
+  const streaming = conversation.transientAssistant;
+  const waitingForModel = state === "running" && !toolsActive && !awaitingApproval;
+  const key = `${conversation.sessionId}:${conversation.operationId}:${state}:${toolsActive}:${awaitingApproval}:${streaming?.lastSequence ?? ""}`;
+  const [slowKey, setSlowKey] = useState<string>();
+  useEffect(() => {
+    if (!waitingForModel) return;
+    // A one-shot presentation hint, not polling and not a server-side deadline.
+    const timer = setTimeout(() => setSlowKey(key), 15_000);
+    return () => clearTimeout(timer);
+  }, [key, waitingForModel]);
+
+  if (state === "failed" || state === "rejected") {
+    return <div className={classes("activity-failure")} role="alert" data-ui-conversation-failure>
+      <CircleAlert size={14} aria-hidden="true" />{" "}
+      <span>{operation?.error?.message ?? conversation.message ?? (state === "rejected"
+        ? t("requestRejected")
+        : t("responseIncomplete"))}</span>
+    </div>;
+  }
+  if (state === "recovery_required" && (operation?.recovery?.items.length ?? 0) === 0) {
+    return <div className={classes("activity-failure")} role="alert" data-ui-conversation-failure>
+      <CircleAlert size={14} aria-hidden="true" />{" "}
+      {t("recoveryPending")}
+    </div>;
+  }
+  const text = state === "cancel_requested" ? t("stoppingProgress")
+    : state === "queued" ? t("queuedProgress")
+    : waitingForModel ? slowKey === key
+      ? t("slowResponse")
+      : streaming?.phase === "reasoning" || streaming?.phase === "text" ? undefined : t("waitingResponse")
+    : undefined;
+  if (text === undefined || (progressInSummary && slowKey !== key)) return null;
+  return <div className={classes("activity-status")} role="status" data-ui-conversation-progress>
+    {progressInSummary ? null : <LoaderCircle size={14} className={classes("is-running")} aria-hidden="true" />}{" "}{text}
+  </div>;
+}

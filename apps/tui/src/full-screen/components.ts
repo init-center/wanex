@@ -1,3 +1,9 @@
+import { screenStatus } from "../i18n/screen.js"
+import {
+  createScreenLocalization,
+  type ScreenLocalization,
+  type ScreenNotice
+} from "../i18n/screen.js"
 import {
   CURSOR_MARKER,
   Input,
@@ -19,16 +25,20 @@ import type {
 
 export class TuiFullScreenFrame implements Component {
   private title = "Wanex"
-  private sessionLabel = "New conversation"
-  private status = "Connecting"
+  private sessionLabel: string
+  private status: string
   private timeline = ""
   private attachmentSummary: string | undefined
   private footer = ""
 
   constructor(
     private readonly editor: Component,
-    private readonly terminalRows: () => number
-  ) {}
+    private readonly terminalRows: () => number,
+    screen: ScreenLocalization = createScreenLocalization()
+  ) {
+    this.sessionLabel = screen.t("newConversation")
+    this.status = screen.t("connecting")
+  }
 
   update(options: {
     readonly title: string
@@ -93,19 +103,22 @@ export class TuiApprovalOverlay implements Component, Focusable {
       readonly denyAvailable: boolean
       readonly decide: (decision: "approve_once" | "deny") => void
       readonly dismiss: () => void
-    }
+    },
+    private readonly screen: ScreenLocalization = createScreenLocalization()
   ) {
     if (!options.approveAvailable && options.denyAvailable) this.selected = 1
   }
 
-  invalidate(): void {}
+  invalidate(): void { }
 
   render(width: number): string[] {
     const safeWidth = Math.max(24, width)
-    const approve = `${this.selected === 0 ? ">" : " "} Approve once`
-    const deny = `${this.selected === 1 ? ">" : " "} Deny`
+    const approve = this.screen.t("approveOnce", {
+      p0: this.selected === 0 ? ">" : " "
+    })
+    const deny = this.screen.t("deny", { p0: this.selected === 1 ? ">" : " " })
     return [
-      fit("Tool approval", safeWidth),
+      fit(this.screen.t("toolApproval"), safeWidth),
       fit(this.options.title, safeWidth),
       ...boundedTuiLines(this.options.summary, safeWidth, 4),
       ...this.options.details.slice(0, 4).map((detail) =>
@@ -115,14 +128,14 @@ export class TuiApprovalOverlay implements Component, Focusable {
       fit(
         this.options.approveAvailable
           ? approve
-          : "  Approve once (unavailable)",
+          : this.screen.t("approveOnceUnavailable"),
         safeWidth
       ),
       fit(
-        this.options.denyAvailable ? deny : "  Deny (unavailable)",
+        this.options.denyAvailable ? deny : this.screen.t("denyUnavailable"),
         safeWidth
       ),
-      fit("Left/Right choose | Enter confirm | Esc later", safeWidth),
+      fit(this.screen.t("leftRightChooseEnterConfirmEscLater"), safeWidth),
       ...(this.focused ? [CURSOR_MARKER] : [])
     ]
   }
@@ -156,20 +169,22 @@ export class TuiSelectOverlay implements Component {
   private readonly list: SelectList
 
   constructor(
-    private readonly title: string,
+    private readonly title: string | (() => string),
     items: readonly SelectItem[],
     options: {
       readonly selectedIndex: number
       readonly theme: SelectListTheme
       readonly onSelect: (item: SelectItem) => void
       readonly onCancel: () => void
-    }
+    },
+    private readonly screen: ScreenLocalization = createScreenLocalization()
   ) {
     this.list = createTerminalSafeSelectList(
       items,
       8,
       options.theme,
-      options.onSelect
+      options.onSelect,
+      this.screen
     )
     this.list.setSelectedIndex(options.selectedIndex)
     this.list.onCancel = options.onCancel
@@ -182,11 +197,12 @@ export class TuiSelectOverlay implements Component {
   render(width: number): string[] {
     const safeWidth = Math.max(24, width)
     return [
-      fit(this.title, safeWidth),
+      fit(
+        typeof this.title === "function" ? this.title() : this.title, safeWidth),
       "",
       ...this.list.render(safeWidth),
       "",
-      fit("Up/Down choose | Enter confirm | Esc cancel", safeWidth)
+      fit(this.screen.t("upDownChooseEnterConfirmEscCancel"), safeWidth)
     ]
   }
 
@@ -196,19 +212,19 @@ export class TuiSelectOverlay implements Component {
 }
 
 export class TuiFilterableSelectOverlay
-  implements Component, Focusable
-{
+  implements Component, Focusable {
   private readonly input = new Input()
   private list: SelectList
 
   constructor(
-    private readonly title: string,
+    private readonly title: string | (() => string),
     private readonly items: readonly SelectItem[],
     private readonly options: {
       readonly theme: SelectListTheme
       readonly onSelect: (item: SelectItem) => void
       readonly onCancel: () => void
-    }
+    },
+    private readonly screen: ScreenLocalization = createScreenLocalization()
   ) {
     this.list = this.createList(items)
     this.input.onEscape = options.onCancel
@@ -230,13 +246,15 @@ export class TuiFilterableSelectOverlay
   render(width: number): string[] {
     const safeWidth = Math.max(24, width)
     return [
-      fit(this.title, safeWidth),
-      fit("Search", safeWidth),
+      fit(
+        typeof this.title === "function" ? this.title() : this.title, safeWidth),
+      fit(this.screen.t("search"), safeWidth),
       ...this.input.render(safeWidth),
       "",
       ...this.list.render(safeWidth),
       "",
-      fit("Type to filter | Up/Down choose | Enter confirm | Esc cancel", safeWidth)
+      fit(
+        this.screen.t("typeToFilterUpDownChooseEnterConfirmEscCancel"), safeWidth)
     ]
   }
 
@@ -272,7 +290,8 @@ export class TuiFilterableSelectOverlay
       items,
       8,
       this.options.theme,
-      this.options.onSelect
+      this.options.onSelect,
+      this.screen
     )
     list.onCancel = this.options.onCancel
     return list
@@ -281,15 +300,16 @@ export class TuiFilterableSelectOverlay
 
 export class TuiInputOverlay implements Component, Focusable {
   private readonly input = new Input()
-  private error: string | undefined
+  private error: ScreenNotice | undefined
 
   constructor(
     private readonly options: {
       readonly title: string
       readonly description?: string
-      readonly onSubmit: (value: string) => string | undefined
+      readonly onSubmit: (value: string) => ScreenNotice | undefined
       readonly onCancel: () => void
-    }
+    },
+    private readonly screen: ScreenLocalization = createScreenLocalization()
   ) {
     this.input.onEscape = options.onCancel
     this.input.onSubmit = (value) => {
@@ -316,17 +336,20 @@ export class TuiInputOverlay implements Component, Focusable {
       ...(this.options.description === undefined
         ? []
         : boundedTuiLines(
-            this.options.description,
-            safeWidth,
-            3
-          )),
+          this.options.description,
+          safeWidth,
+          3
+        )),
       "",
       ...this.input.render(safeWidth),
       ...(this.error === undefined
         ? []
-        : ["", fit(`Invalid input: ${this.error}`, safeWidth)]),
+        : ["", fit(
+          this.screen.t("invalidInput", {
+            p0: this.screen.text(this.error)
+          }), safeWidth)]),
       "",
-      fit("Enter continue | Esc cancel", safeWidth)
+      fit(this.screen.t("enterContinueEscCancel"), safeWidth)
     ]
   }
 
@@ -347,15 +370,28 @@ export class TuiConfirmationOverlay implements Component {
       readonly confirmLabel: string
       readonly onConfirm: () => void
       readonly onCancel: () => void
-    }
+    },
+    private readonly screen: ScreenLocalization = createScreenLocalization()
   ) {
-    this.list = new SelectList(
+    this.list = createTerminalSafeSelectList(
       [
-        { value: "confirm", label: options.confirmLabel },
-        { value: "cancel", label: "Cancel" }
+        {
+          value: "confirm",
+          get label() {
+            return options.confirmLabel
+          }
+        },
+        {
+          value: "cancel",
+          get label() {
+            return screen.t("cancel")
+          }
+        }
       ],
       2,
-      options.theme
+      options.theme,
+      () => { },
+      screen
     )
     this.list.onSelect = (item) => {
       if (item.value === "confirm") options.onConfirm()
@@ -375,7 +411,7 @@ export class TuiConfirmationOverlay implements Component {
       ...this.options.details.flatMap((detail) =>
         boundedTuiLines(
           terminalSingleLineText(detail, {
-            maxWidth: 4_096,
+            maxWidth: 4096,
             fallback: ""
           }),
           safeWidth,
@@ -385,7 +421,7 @@ export class TuiConfirmationOverlay implements Component {
       "",
       ...this.list.render(safeWidth),
       "",
-      fit("Up/Down choose | Enter confirm | Esc cancel", safeWidth)
+      fit(this.screen.t("upDownChooseEnterConfirmEscCancel"), safeWidth)
     ]
   }
 
@@ -421,16 +457,20 @@ export class TuiPlanReviewOverlay implements Component {
       readonly theme: SelectListTheme
       readonly onAction: (action: TuiPlanAction) => void
       readonly onCancel: () => void
-    }
+    },
+    private readonly screen: ScreenLocalization = createScreenLocalization()
   ) {
     this.list = createTerminalSafeSelectList(
       options.actions.map((action) => ({
         value: action.value,
-        label: action.label
+        get label() {
+          return action.label
+        }
       })),
       8,
       options.theme,
-      (item) => options.onAction(item.value as TuiPlanAction)
+      (item) => options.onAction(item.value as TuiPlanAction),
+      this.screen
     )
     this.list.onCancel = options.onCancel
   }
@@ -443,12 +483,17 @@ export class TuiPlanReviewOverlay implements Component {
     const safeWidth = Math.max(24, width)
     const details: string[] = []
     if (this.options.loading) {
-      details.push(fit("Reading current Plan state...", safeWidth))
+      details.push(fit(this.screen.t("readingCurrentPlanState"), safeWidth))
     }
     const generation = this.options.generation
     if (generation !== undefined) {
       details.push(
-        fit(`Generation: ${terminalSingleLineText(generation.state, { maxWidth: 128, fallback: "unknown" })}`, safeWidth)
+        fit(
+          this.screen.t("generation", {
+            p0: terminalSingleLineText(
+              screenStatus(generation.state, this.screen),
+              { maxWidth: 128, fallback: this.screen.t("unknown") })
+          }), safeWidth)
       )
       if (generation.error !== undefined) {
         details.push(...boundedTuiLines(generation.error.message, safeWidth, 3))
@@ -456,10 +501,16 @@ export class TuiPlanReviewOverlay implements Component {
     }
     const proposal = this.options.proposal
     if (proposal !== undefined) {
-      details.push(...boundedTuiLines(`Title: ${proposal.title}`, safeWidth, 2))
-      details.push(...boundedTuiLines(`Revision: ${proposal.revision} | State: ${proposal.state}`, safeWidth, 1))
+      details.push(...boundedTuiLines(
+        this.screen.t("title", { p0: proposal.title }), safeWidth, 2))
+      details.push(...boundedTuiLines(
+        this.screen.t("revisionState", {
+          p0: proposal.revision,
+          p1: screenStatus(proposal.state, this.screen)
+        }),
+        safeWidth, 1))
       details.push(...boundedTuiLines(proposal.summary, safeWidth, 4))
-      details.push(fit("Steps", safeWidth))
+      details.push(fit(this.screen.t("steps"), safeWidth))
       for (const [index, step] of proposal.steps.slice(0, 12).entries()) {
         details.push(...boundedTuiLines(`${index + 1}. ${step.title}`, safeWidth, 2))
         if (step.detail !== undefined) {
@@ -467,12 +518,17 @@ export class TuiPlanReviewOverlay implements Component {
         }
       }
       if (proposal.steps.length > 12) {
-        details.push(fit(`... ${proposal.steps.length - 12} more steps`, safeWidth))
+        details.push(fit(
+          this.screen.t("moreSteps", { p0: proposal.steps.length - 12 }), safeWidth))
       }
       if (proposal.execution !== undefined) {
         details.push(
           fit(
-            `Execution: ${terminalSingleLineText(proposal.execution.jobState, { maxWidth: 128, fallback: "unknown" })}`,
+            this.screen.t("execution", {
+              p0: terminalSingleLineText(
+                screenStatus(proposal.execution.jobState, this.screen),
+                { maxWidth: 128, fallback: this.screen.t("unknown") })
+            }),
             safeWidth
           )
         )
@@ -482,15 +538,16 @@ export class TuiPlanReviewOverlay implements Component {
     const detailBudget = Math.max(1, maxRows - this.options.actions.length - 4)
     const visibleDetails = details.slice(0, detailBudget)
     if (details.length > detailBudget) {
-      visibleDetails[visibleDetails.length - 1] = fit("... Plan details truncated", safeWidth)
+      visibleDetails[visibleDetails.length - 1] = fit(
+        this.screen.t("planDetailsTruncated"), safeWidth)
     }
     return [
-      fit("Plan", safeWidth),
+      fit(this.screen.t("plan"), safeWidth),
       ...visibleDetails,
       "",
       ...this.list.render(safeWidth),
       "",
-      fit("Up/Down choose | Enter confirm | Esc close", safeWidth)
+      fit(this.screen.t("upDownChooseEnterConfirmEscClose"), safeWidth)
     ]
   }
 
@@ -511,29 +568,40 @@ export function createTerminalSafeSelectList(
   items: readonly SelectItem[],
   maxVisible: number,
   theme: SelectListTheme,
-  onSelect: (item: SelectItem) => void
+  onSelect: (item: SelectItem) => void,
+  screen: ScreenLocalization = createScreenLocalization()
 ): SelectList {
   const originals = new WeakMap<SelectItem, SelectItem>()
   const displayItems = items.map((item) => {
     const displayItem: SelectItem = {
       value: item.value,
-      label: terminalSingleLineText(item.label, {
-        maxWidth: 512,
-        fallback: "(unnamed)"
-      }),
+      get label() {
+        return terminalSingleLineText(item.label, {
+          maxWidth: 512,
+          fallback: screen.t("unnamed")
+        })
+      },
       ...(item.description === undefined
         ? {}
         : {
-            description: terminalSingleLineText(item.description, {
-              maxWidth: 1_024,
+          get description() {
+            return terminalSingleLineText(item.description ?? "", {
+              maxWidth: 1024,
               fallback: ""
             })
-          })
+          }
+        })
     }
     originals.set(displayItem, item)
     return displayItem
   })
-  const list = new SelectList(displayItems, maxVisible, theme)
+  const list = new (class extends SelectList {
+    override render(width: number): string[] {
+      return displayItems.length === 0
+        ? [fit(screen.t("noMatchingCommands"), width)]
+        : super.render(width)
+    }
+  })(displayItems, maxVisible, theme)
   list.onSelect = (item) => onSelect(originals.get(item) ?? item)
   return list
 }

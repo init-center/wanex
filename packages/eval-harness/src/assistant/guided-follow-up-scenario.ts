@@ -28,7 +28,7 @@ import {
 import { createEvalScenario } from "../runner.js"
 import { assert, evalOpenAICompatibleModelEndpoint } from "../scenario-utils.js"
 import { mktemp } from "../assistant-bootstrap/helpers.js"
-import { assistantConversationRowText } from "./conversation-helpers.js"
+import { assistantConversationRowText, assistantConversationStreamText } from "./conversation-helpers.js"
 
 const SESSION_ID = "ses_eval_assistant_guided_follow_up"
 const PROFILE_A_ID = "eval-guided-provider-a"
@@ -137,7 +137,7 @@ export const guidedFollowUpScenario = createEvalScenario({
         const snapshot = await web.reconcileEvents({ limit: 50 })
         assert(
           snapshot.conversation.operationId === parentOperation.operationId &&
-            snapshot.conversation.transientAssistantText?.includes(
+            assistantConversationStreamText(snapshot.conversation)?.includes(
               PARENT_DELTA_BEFORE_GUIDANCE
             ) === true,
           "parent delta should stream before guidance admission"
@@ -158,7 +158,7 @@ export const guidedFollowUpScenario = createEvalScenario({
           operationId: `${parentOperation.operationId}_forged`,
           text: "forged guidance"
         }
-      })
+      }, {requestId:"eval-forged-queue"})
       assert(
         !forged.ok &&
           forged.message.includes("no longer current") &&
@@ -184,8 +184,8 @@ export const guidedFollowUpScenario = createEvalScenario({
           operationId: parentOperation.operationId,
           text: GUIDED_TEXT
         }
-      })
-      const pending = guided.snapshot.conversation.pendingFollowUp
+      }, {requestId:"eval-queue-child"})
+      const pending = guided.snapshot.conversation.queuedMessages?.[0]
       assert(
         guided.ok &&
           guided.snapshot.conversation.operationId ===
@@ -216,7 +216,7 @@ export const guidedFollowUpScenario = createEvalScenario({
           childInput.runControlPolicy === "queue_after_current" &&
           childInput.expectedTurnId === parentTurn.id &&
           childInput.origin?.kind === "interactive" &&
-          childInput.origin.sourceRef === "assistant.guided-follow-up" &&
+          childInput.origin.sourceRef === "assistant.queue" &&
           childInput.origin.parentRef === parentTurn.id,
         "guided child should persist exact intent, policy, target, and origin provenance"
       )
@@ -233,9 +233,9 @@ export const guidedFollowUpScenario = createEvalScenario({
         const snapshot = await web.reconcileEvents({ limit: 50 })
         assert(
           snapshot.conversation.operationId === parentOperation.operationId &&
-            snapshot.conversation.pendingFollowUp?.operationId ===
+            snapshot.conversation.queuedMessages?.[0]?.operationId ===
               pending.operationId &&
-            snapshot.conversation.transientAssistantText?.includes(
+          assistantConversationStreamText(snapshot.conversation)?.includes(
               PARENT_DELTA_AFTER_GUIDANCE
             ) === true,
           "parent deltas should continue while the child remains pending"
@@ -253,8 +253,8 @@ export const guidedFollowUpScenario = createEvalScenario({
         const snapshot = await web.reconcileEvents({ limit: 50 })
         assert(
           snapshot.conversation.operationId === pending.operationId &&
-            snapshot.conversation.pendingFollowUp === undefined &&
-            snapshot.conversation.transientAssistantText?.includes(
+            (snapshot.conversation.queuedMessages?.length ?? 0) === 0 &&
+          assistantConversationStreamText(snapshot.conversation)?.includes(
               CHILD_DELTA
             ) === true,
           "canonical read should promote the child and route its deltas to the new opaque operation"
@@ -263,6 +263,7 @@ export const guidedFollowUpScenario = createEvalScenario({
       })
 
       const staleOpaque = await app.queueGuidedFollowUp({
+        requestId:"eval-stale-queue",
         sessionId: SESSION_ID,
         operationId: parentOperation.operationId,
         text: "stale opaque guidance"
@@ -350,11 +351,11 @@ export const guidedFollowUpScenario = createEvalScenario({
       return {
         parentReceiptState: parentOperation.state,
         parentDeltaVisibleBeforeGuidance:
-          parentBeforeGuidance.conversation.transientAssistantText?.includes(
+          assistantConversationStreamText(parentBeforeGuidance.conversation)?.includes(
             PARENT_DELTA_BEFORE_GUIDANCE
           ) === true,
         parentDeltaVisibleAfterGuidance:
-          parentAfterGuidance.conversation.transientAssistantText?.includes(
+          assistantConversationStreamText(parentAfterGuidance.conversation)?.includes(
             PARENT_DELTA_AFTER_GUIDANCE
           ) === true,
         pendingState: pending.state,

@@ -10,6 +10,15 @@ import {
   type StorageHandle
 } from "@wanex/storage"
 import type { ConversationPresentationPart } from "@wanex/assistant"
+export function assistantConversationStreamText(conversation: {
+  readonly transientAssistant?: {
+    readonly parts: readonly { readonly type: "text" | "reasoning"; readonly text: string }[]
+  }
+}): string | undefined {
+  const text = conversation.transientAssistant?.parts
+    .filter(part => part.type === "text").map(part => part.text).join("")
+  return text || undefined
+}
 
 export interface ConversationSettlementFixture {
   readonly storeDir: string

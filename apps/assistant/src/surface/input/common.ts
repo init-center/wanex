@@ -387,3 +387,12 @@ export function optionalDensity(
     "updatePreferences input.preferences.density is not supported",
   );
 }
+
+export function optionalLanguage(
+  record: Record<string, unknown>,
+): Partial<RendererPreferences> {
+  if (!("language" in record) || record.language === undefined) return {};
+  const language = parseString(record.language, "updatePreferences input.preferences.language");
+  if (language === "system" || language === "en" || language === "zh-CN") return { language };
+  throw new SurfaceValidationError("updatePreferences input.preferences.language is not supported");
+}

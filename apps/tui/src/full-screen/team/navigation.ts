@@ -1,15 +1,28 @@
+import { screenStatus } from "../../i18n/screen.js"
+import {
+  createScreenLocalization,
+  type ScreenLocalization,
+  type ScreenNotice,
+  ScreenMessageError
+} from "../../i18n/screen.js"
 import type {
   Component,
   OverlayHandle,
   SelectItem,
   SelectListTheme,
-  TUI,
+  TUI
 } from "@earendil-works/pi-tui"
 import { SelectList } from "@earendil-works/pi-tui"
 import type { HomeReadModel, TeamConversationSummary } from "@wanex/assistant"
 import type { TuiFullScreenClient } from "../types.js"
-import { TuiSelectOverlay } from "../components.js"
-import { selectedSessionId, teamConversationIdFromSelection } from "../../selection.js"
+import {
+  TuiSelectOverlay,
+  createTerminalSafeSelectList
+} from "../components.js"
+import { terminalSingleLineText } from "../terminal-text.js"
+import {
+  selectedSessionId, teamConversationIdFromSelection
+} from "../../selection.js"
 
 const NEW_CONVERSATION = "new-conversation"
 const NEW_GROUP = "new-group"
@@ -39,9 +52,11 @@ export function createTuiNavigation(options: {
   readonly perform: (action: () => Promise<void>) => Promise<void>
   readonly refreshCanonical: () => Promise<void>
   readonly openNewGroup: () => void
-  readonly accepted: (message: string, clearTransient: boolean) => void
-  readonly rejected: (message: string) => void
-}): TuiNavigation {
+  readonly accepted: (message: ScreenNotice, clearTransient: boolean) => void
+  readonly rejected: (message: ScreenNotice) => void
+},
+  screen: ScreenLocalization = createScreenLocalization()
+): TuiNavigation {
   let overlay: OverlayHandle | undefined
   let conversationPicker: TuiConversationPicker | undefined
 
@@ -69,15 +84,20 @@ export function createTuiNavigation(options: {
         const endpoints = expectSurfaceValue(
           await options.client.listModelEndpoints(),
           "listModelEndpoints",
+          screen
         )
         if (endpoints.endpoints.length === 0) {
-          options.rejected("No model endpoints configured")
+          options.rejected(screen.message("noModelEndpointsConfigured"))
           return
         }
         const items: SelectItem[] = endpoints.endpoints.map((endpoint) => ({
           value: `conversation:${endpoint.id}`,
-          label: `${endpoint.id === endpoints.activeEndpointId ? "* " : ""}${endpoint.model.id}`,
-          description: `${endpoint.connection.providerId} · ${endpoint.credentialConfigured ? "configured" : "credential required"}`,
+          get label() {
+            return `${endpoint.id === endpoints.activeEndpointId ? "* " : ""}${endpoint.model.id}`
+          },
+          get description() {
+            return `${endpoint.connection.providerId} · ${endpoint.credentialConfigured ? screen.t("configured") : screen.t("credentialRequired")}`
+          }
         }))
         const imageEndpoints = endpoints.endpoints.filter((endpoint) =>
           endpoint.model.operations.includes("conversation") &&
@@ -86,53 +106,71 @@ export function createTuiNavigation(options: {
         )
         items.push({
           value: "image-understanding:none",
-          label: endpoints.imageUnderstandingEndpointId === undefined
-            ? "Image understanding: off"
-            : "Disable image understanding",
-          description: "Do not describe images for text-only models",
+          get label() {
+            return endpoints.imageUnderstandingEndpointId === undefined
+              ? screen.t("imageUnderstandingOff")
+              : screen.t("disableImageUnderstanding")
+          },
+          get description() {
+            return screen.t("doNotDescribeImagesForTextOnlyModels")
+          }
         })
         items.push(...imageEndpoints.map((endpoint) => ({
           value: `image-understanding:${endpoint.id}`,
-          label: `${endpoint.id === endpoints.imageUnderstandingEndpointId ? "* " : "  "}${endpoint.model.id}`,
-          description: `Image understanding · ${endpoint.connection.providerId} · ${endpoint.credentialConfigured ? "configured" : "credential required"}`,
-        })))
+          get label() {
+            return `${endpoint.id === endpoints.imageUnderstandingEndpointId ? "* " : "  "}${endpoint.model.id}`
+          },
+          get description() {
+            return screen.t("imageUnderstanding", {
+              p0: endpoint.connection.providerId,
+              p1: endpoint.credentialConfigured ? screen.t("configured")
+                : screen.t("credentialRequired")
+            })
+          }
+        }))
+        )
         const selectedIndex = Math.max(
           0,
           endpoints.endpoints.findIndex(
-            (endpoint) => endpoint.id === endpoints.activeEndpointId,
-          ),
+            (endpoint) => endpoint.id === endpoints.activeEndpointId
+          )
         )
-        showPicker("Models & image understanding", items, selectedIndex, (item) => {
-          close()
-          void options.perform(async () => {
-            if (item.value.startsWith("conversation:")) {
-              expectSurfaceValue(
-                await options.client.setActiveModelEndpoint({ endpointId: item.value.slice("conversation:".length) }),
-                "setActiveModelEndpoint",
-              )
-              options.accepted("Model selected", false)
-            } else {
-              const endpointId = item.value === "image-understanding:none"
-                ? null
-                : item.value.slice("image-understanding:".length)
-              expectSurfaceValue(
-                await options.client.setImageUnderstandingEndpoint({ endpointId }),
-                "setImageUnderstandingEndpoint",
-              )
-              options.accepted(
-                endpointId === null
-                  ? "Image understanding disabled"
-                  : "Image understanding model selected",
-                false,
-              )
-            }
-            await options.refreshCanonical()
+        showPicker(
+          () => screen.t("modelsImageUnderstanding"), items, selectedIndex, (item) => {
+            close()
+            void options.perform(async () => {
+              if (item.value.startsWith("conversation:")) {
+                expectSurfaceValue(
+                  await options.client.setActiveModelEndpoint({ endpointId: item.value.slice("conversation:".length) }),
+                  "setActiveModelEndpoint",
+                  screen
+                )
+                options.accepted(screen.message("modelSelected"), false)
+              } else {
+                const endpointId = item.value === "image-understanding:none"
+                  ? null
+                  : item.value.slice("image-understanding:".length)
+                expectSurfaceValue(
+                  await options.client.setImageUnderstandingEndpoint({ endpointId }),
+                  "setImageUnderstandingEndpoint",
+                  screen
+                )
+                options.accepted(
+                  screen.defer(() =>
+                    endpointId === null
+                      ? screen.t("imageUnderstandingDisabled")
+                      : screen.t("imageUnderstandingModelSelected")
+                  ),
+                  false
+                )
+              }
+              await options.refreshCanonical()
+            })
           })
-        })
       })
     },
     close,
-    isOpen: () => overlay !== undefined,
+    isOpen: () => overlay !== undefined
   }
 
   function showConversationPicker(): TuiConversationPicker {
@@ -142,20 +180,40 @@ export function createTuiNavigation(options: {
     const selectedTeam = teamConversationIdFromSelection(selection)
     const sessions = home?.assistant.sessions.recent ?? []
     const items: SelectItem[] = [
-      { value: NEW_CONVERSATION, label: "New conversation", description: "Start with an empty composer" },
+      {
+        value: NEW_CONVERSATION,
+        get label() {
+          return screen.t("newConversation")
+        },
+        get description() {
+          return screen.t("startWithAnEmptyComposer")
+        }
+      },
       ...sessions.map((session) => ({
         value: `session:${session.sessionId}`,
-        label: `${session.sessionId === selectedSession ? "* " : ""}${session.title ?? "Untitled conversation"}`,
-        description: `${session.status} · ${session.kind}`,
+        get label() {
+          return `${session.sessionId === selectedSession ? "* " : ""}${session.title ?? screen.t("untitledConversation")}`
+        },
+        get description() {
+          return `${screenStatus(session.status, screen)} · ${screenStatus(session.kind, screen)}`
+        }
       })),
-      { value: NEW_GROUP, label: "New group", description: "Coordinate or discuss with agents" },
+      {
+        value: NEW_GROUP,
+        get label() {
+          return screen.t("newGroup")
+        },
+        get description() {
+          return screen.t("coordinateOrDiscussWithAgents")
+        }
+      }
     ]
     const sessionOffset = 1
     const currentIndex = selectedSession === undefined
       ? selectedTeam === undefined
         ? 0
         : sessionOffset + sessions.length
-        : Math.max(0, sessionOffset + sessions.findIndex((session) => session.sessionId === selectedSession))
+      : Math.max(0, sessionOffset + sessions.findIndex((session) => session.sessionId === selectedSession))
     const selectedValue = selectedSession === undefined
       ? selectedTeam === undefined ? NEW_CONVERSATION : `team:${selectedTeam}`
       : `session:${selectedSession}`
@@ -172,32 +230,37 @@ export function createTuiNavigation(options: {
         }
         void options.perform(async () => {
           if (item.value === NEW_CONVERSATION) {
-            expectSurfaceValue(await options.client.startNewConversation(), "startNewConversation")
-            options.accepted("New conversation ready", true)
+            expectSurfaceValue(await options.client.startNewConversation(), "startNewConversation",
+              screen
+            )
+            options.accepted(screen.message("newConversationReady"), true)
           } else if (item.value.startsWith("team:")) {
             expectSurfaceValue(
               await options.client.selectTeamConversation({ conversationId: item.value.slice("team:".length) }),
               "selectTeamConversation",
+              screen
             )
-            options.accepted("Group selected", true)
+            options.accepted(screen.message("groupSelected"), true)
           } else {
             expectSurfaceValue(
               await options.client.selectSession({ sessionId: item.value.slice("session:".length) }),
               "selectSession",
+              screen
             )
-            options.accepted("Conversation selected", true)
+            options.accepted(screen.message("conversationSelected"), true)
           }
           await options.refreshCanonical()
         })
       },
       close,
+      screen
     )
     conversationPicker = picker
     overlay = options.tui.showOverlay(picker, {
       width: "80%",
       minWidth: 36,
       maxHeight: "70%",
-      margin: 1,
+      margin: 1
     })
     return picker
   }
@@ -207,19 +270,19 @@ export function createTuiNavigation(options: {
   }
 
   function showPicker(
-    title: string,
+    title: string | (() => string),
     items: readonly SelectItem[],
     selectedIndex: number,
-    onSelect: (item: SelectItem) => void,
+    onSelect: (item: SelectItem) => void
   ): void {
     overlay = options.tui.showOverlay(
       new TuiSelectOverlay(title, items, {
         selectedIndex,
         theme: options.theme,
         onSelect,
-        onCancel: close,
-      }),
-      { width: "80%", minWidth: 36, maxHeight: "70%", margin: 1 },
+        onCancel: close
+      }, screen),
+      { width: "80%", minWidth: 36, maxHeight: "70%", margin: 1 }
     )
   }
 
@@ -242,22 +305,30 @@ class TuiConversationPicker implements Component {
     private readonly theme: SelectListTheme,
     private readonly onSelect: (item: SelectItem) => void,
     private readonly onCancel: () => void,
+    private readonly screen: ScreenLocalization = createScreenLocalization()
   ) {
     this.baseItems = items
     this.list = this.createList(items, selectedIndex)
   }
 
   setTeams(
-    teams: readonly TeamConversationSummary[],
-  ): void {
+    teams: readonly TeamConversationSummary[]): void {
+    const owner = this
     const existing = this.list.getSelectedItem()?.value
     const items = [
       ...this.baseItems,
       ...teams.map((team) => ({
         value: `team:${team.conversationId}`,
-        label: `${this.selectedValue === `team:${team.conversationId}` ? "* " : ""}${team.title}`,
-        description: `Group · ${team.mode}${team.activeRound ? " · round in progress" : ""}`,
-      })),
+        get label() {
+          return `${owner.selectedValue === `team:${team.conversationId}` ? "* " : ""}${team.title}`
+        },
+        get description() {
+          return owner.screen.t("groupLabel", {
+            p0: screenStatus(team.mode, owner.screen),
+            p1: team.activeRound ? owner.screen.t("roundInProgress") : ""
+          })
+        }
+      }))
     ]
     const targetValue = this.userMoved ? existing : this.selectedValue
     const selectedIndex = Math.max(0, items.findIndex((item) => item.value === targetValue))
@@ -271,11 +342,17 @@ class TuiConversationPicker implements Component {
   render(width: number): string[] {
     const safeWidth = Math.max(24, width)
     return [
-      "Conversations",
+      terminalSingleLineText(this.screen.t("conversations"), {
+        maxWidth: safeWidth,
+        fallback: ""
+      }),
       "",
       ...this.list.render(safeWidth),
       "",
-      "Up/Down choose | Enter confirm | Esc cancel",
+      terminalSingleLineText(
+        this.screen.t("upDownChooseEnterConfirmEscCancel"),
+        { maxWidth: safeWidth, fallback: "" }
+      )
     ]
   }
 
@@ -284,7 +361,11 @@ class TuiConversationPicker implements Component {
   }
 
   private createList(items: readonly SelectItem[], selectedIndex: number): SelectList {
-    const list = new SelectList([...items], 8, this.theme)
+    const list = createTerminalSafeSelectList(
+      items, 8, this.theme,
+      this.onSelect,
+      this.screen
+    )
     list.setSelectedIndex(selectedIndex)
     list.onSelect = this.onSelect
     list.onCancel = this.onCancel
@@ -297,13 +378,26 @@ class TuiConversationPicker implements Component {
 }
 
 function expectSurfaceValue<T>(
-  result: { readonly ok: true; readonly value: T } | { readonly ok: false; readonly error: { readonly message: string } },
+  result:
+    | {
+      readonly ok: true
+      readonly value: T
+    } | {
+      readonly ok: false
+      readonly error: { readonly message: string }
+    },
   command: string,
+  screen: ScreenLocalization = createScreenLocalization()
 ): T {
-  if (!result.ok) throw new Error(`${command} failed: ${result.error.message}`)
+  if (!result.ok) throw new ScreenMessageError(
+    screen.message("failed", { p0: command, p1: result.error.message }),
+    screen
+  )
   return result.value
 }
 
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
+function errorMessage(error: unknown): ScreenNotice {
+  return error instanceof ScreenMessageError
+    ? error.notice
+    : error instanceof Error ? error.message : String(error)
 }

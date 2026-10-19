@@ -133,6 +133,9 @@ interface ArchiveSessionRequest {
 }
 
 // @public (undocumented)
+type AssistantOutputPhase = "commentary" | "partial_answer" | "final_answer";
+
+// @public (undocumented)
 interface BeginProviderInvocationRequest {
     // (undocumented)
     readonly attemptId: SessionAttemptId;
@@ -995,6 +998,7 @@ interface ListSessionInputsRequest {
     readonly sessionId: SessionId;
     // (undocumented)
     readonly status?: SessionInputState;
+    readonly transcriptInputsOnly?: boolean;
 }
 
 // @public (undocumented)
@@ -1607,6 +1611,9 @@ interface QueryEventsInput {
     readonly limit?: number;
     // (undocumented)
     readonly scope?: RuntimeEventScope;
+    readonly sourceMessageIds?: readonly string[];
+    // (undocumented)
+    readonly type?: RuntimeEventType;
 }
 
 // @public (undocumented)
@@ -2203,6 +2210,8 @@ interface SessionMessageRecord {
     // (undocumented)
     readonly inputId?: SessionInputId;
     // (undocumented)
+    readonly outputPhase?: AssistantOutputPhase;
+    // (undocumented)
     readonly providerState?: readonly ProviderState[];
     // (undocumented)
     readonly role: "user" | "assistant" | "tool" | "system";
@@ -2685,10 +2694,15 @@ interface TeamDelegationTaskRecord {
 // @public (undocumented)
 interface TextMessagePart extends MessagePartBase {
     // (undocumented)
+    readonly outputPhase?: AssistantOutputPhase;
+    // (undocumented)
     readonly text: string;
     // (undocumented)
     readonly type: "text";
 }
+
+// @public (undocumented)
+type ToolActivityAction = "read" | "list" | "search" | "execute" | "edit" | "undo" | "review" | "access" | "inspect" | "generate" | "analyze" | "activate";
 
 // @public (undocumented)
 interface ToolActivityEvidence {
@@ -2701,9 +2715,13 @@ interface ToolActivityEvidence {
 // @public (undocumented)
 interface ToolActivityPresentation {
     // (undocumented)
+    readonly action?: ToolActivityAction;
+    // (undocumented)
     readonly details?: readonly ToolActivityPresentationDetail[];
     // (undocumented)
     readonly summary: string;
+    // (undocumented)
+    readonly targets?: readonly string[];
 }
 
 // @public (undocumented)

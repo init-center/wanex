@@ -1,3 +1,5 @@
+import { renderSettingsMessage, type SettingsFeedback } from "./messages.js";
+import { useAppTranslation } from "../../i18n/provider.js";
 import type {
   ReactNode,
   RefObject,
@@ -20,32 +22,33 @@ export function ScheduleRemoveDialog({
   readonly schedule: ScheduleDefinitionSummary
   readonly busy: boolean
   readonly isBusy: () => boolean
-  readonly error: string | undefined
+  readonly error: SettingsFeedback | undefined
   readonly initialFocus: RefObject<HTMLButtonElement | null>
   readonly returnFocus: RefObject<HTMLButtonElement | null>
   readonly fallbackFocus: RefObject<HTMLButtonElement | null>
   readonly confirm: () => Promise<void>
   readonly cancel: () => void
 }): ReactNode {
-  const title = schedule.title ?? "this schedule"
+  const { t } = useAppTranslation("settings");
+  const title = schedule.title ?? t("thisSchedule")
   return (
     <SettingsSubdialog busy={busy} isBusy={isBusy} initialFocus={initialFocus} returnFocus={returnFocus} fallbackFocus={fallbackFocus} cancel={cancel}>
       <section
         className={classes("schedule-remove-dialog")}
         data-ui-schedule-remove-dialog
       >
-        <Title asChild><h3>Remove {title}?</h3></Title>
+        <Title asChild><h3>{t("removeNameQuestion", { name: title })}</h3></Title>
         <Description asChild><p>
-          It will stop running and cannot be restored.
+          {t("removeScheduleDescription")}
         </p></Description>
         {error === undefined ? null : (
           <p className={classes("settings-error")} role="alert" data-ui-schedule-remove-error>
-            {error}
+            {renderSettingsMessage(t, error)}
           </p>
         )}
         <footer>
           <button ref={initialFocus} type="button" disabled={busy} onClick={cancel}>
-            Keep schedule
+            {t("keepSchedule")}
           </button>
           <button
             type="button"
@@ -54,7 +57,7 @@ export function ScheduleRemoveDialog({
             onClick={() => void confirm()}
             data-ui-schedule-remove-confirm
           >
-            Remove schedule
+            {t("removeSchedule")}
           </button>
         </footer>
       </section>

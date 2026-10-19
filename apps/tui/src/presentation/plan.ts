@@ -1,3 +1,5 @@
+import { terminalState } from "../i18n/line.js"
+import { createLineLocalization, type LineLocalization } from "../i18n/line.js"
 import type {
   PlanGenerationReadModel,
   ReadPlanProposalResult
@@ -5,43 +7,45 @@ import type {
 import { singleLine } from "../line-session/text.js"
 
 export function renderTuiPlanGeneration(
-  generation: PlanGenerationReadModel
+  generation: PlanGenerationReadModel,
+  localization: LineLocalization = createLineLocalization()
 ): string {
   return [
-    "PLAN GENERATION",
-    `state:${generation.state} | session:${generation.sessionId}`,
-    `operation:${generation.operationId}`,
+    localization.t("plan_pLANGENERATION", { ns: "terminalLine" }),
+    localization.t("plan_stateSession", { ns: "terminalLine", state: terminalState(generation.state, localization), sessionId: generation.sessionId }),
+    localization.t("plan_operation", { ns: "terminalLine", operationId: generation.operationId }),
     ...(generation.proposalId === undefined
       ? []
-      : [`proposal:${generation.proposalId}`]),
+      : [localization.t("plan_proposal", { ns: "terminalLine", proposalId: generation.proposalId })]),
     ...(generation.error === undefined
       ? []
-      : [`error:${singleLine(generation.error.message)}`])
+      : [localization.t("plan_error", { ns: "terminalLine", message: singleLine(generation.error.message) })])
   ].join("\n")
 }
 
 export function renderTuiPlanProposal(
-  result: ReadPlanProposalResult
+  result: ReadPlanProposalResult,
+  localization: LineLocalization = createLineLocalization()
 ): string {
   if (result.kind === "assistant.plan-proposal.no-selection") {
-    return "PLAN\nstate:no-selection"
+    return localization.t("plan_pLANStateNoSelection", { ns: "terminalLine" })
   }
   if (result.kind === "assistant.plan-proposal.missing") {
-    return `PLAN\nstate:missing | proposal:${result.proposalId}`
+    return localization.t("plan_pLANStateMissingProposal", { ns: "terminalLine", proposalId: result.proposalId })
   }
   const proposal = result.proposal
   return [
-    "PLAN",
-    `state:${proposal.state} | revision:${proposal.revision}`,
-    `proposal:${proposal.proposalId} | session:${proposal.source.sessionId}`,
-    `title:${singleLine(proposal.title)}`,
-    `summary:${singleLine(proposal.summary)}`,
+    localization.t("plan_pLAN", { ns: "terminalLine" }),
+    localization.t("plan_stateRevision", { ns: "terminalLine", state: terminalState(proposal.state, localization), revision: proposal.revision }),
+    localization.t("plan_proposalSession", { ns: "terminalLine", proposalId: proposal.proposalId, sessionId: proposal.source.sessionId }),
+    localization.t("plan_title", { ns: "terminalLine", title: singleLine(proposal.title) }),
+    localization.t("plan_summary", { ns: "terminalLine", summary: singleLine(proposal.summary) }),
     ...proposal.steps.map(
       (step, index) =>
         `${index + 1}. [${step.id}] ${singleLine(step.title)}${step.detail === undefined ? "" : ` | ${singleLine(step.detail)}`}`
     ),
     ...(proposal.execution === undefined
       ? []
-      : [`execution:${proposal.execution.jobId} | ${proposal.execution.jobState}`])
+      : [localization.t("plan_execution", { ns: "terminalLine", jobId: proposal.execution.jobId, jobState: terminalState(proposal.execution.jobState, localization) })])
   ].join("\n")
 }

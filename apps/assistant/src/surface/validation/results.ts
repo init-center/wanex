@@ -1,4 +1,5 @@
 import type { SurfaceCommand } from "../model.js";
+import { isOperationDetailReadModel } from "../../operation-details.js";
 import {
   isNonNegativeSafeInteger,
   isPositiveSafeInteger,
@@ -34,6 +35,7 @@ export function isSurfaceCommandValue(
   command: SurfaceCommand,
 ): boolean {
   switch (command) {
+    case "readOperationDetail": return isOperationDetailReadModel(value);
     case "readWorkspaceChange":
     case "decideWorkspaceChange":
     case "applyWorkspaceChange":
@@ -41,6 +43,7 @@ export function isSurfaceCommandValue(
     case "reapplyWorkspaceChange":
       return isRecord(value)
     case "listWorkspaceFolders":
+    case "configureWorkspacePermissions":
     case "grantWorkspaceFolder":
     case "regrantWorkspaceFolder":
     case "revokeWorkspaceFolder":
@@ -139,6 +142,7 @@ function isWorkspaceFoldersReadModel(value: unknown): boolean {
     typeof value.available === "boolean" &&
     typeof value.canPick === "boolean" &&
     optionalString(value.sessionId) &&
+    (value.permissions === undefined || isWorkspacePermissions(value.permissions)) &&
     Array.isArray(value.folders) &&
     value.folders.length <= 64 &&
     value.folders.every((folder) =>
@@ -158,6 +162,15 @@ function isWorkspaceFoldersReadModel(value: unknown): boolean {
       isAccess(folder.access)
     )
   );
+}
+
+function isWorkspacePermissions(value: unknown): boolean {
+  const preset = (item: unknown) => item === "read_only" || item === "workspace_edit" || item === "full_access";
+  return isRecord(value) && typeof value.hostId === "string" &&
+    (value.revision === null || (Number.isSafeInteger(value.revision) && (value.revision as number) >= 0)) &&
+    preset(value.preset) && value.network === "selected_routes" &&
+    Array.isArray(value.allowedPresets) && value.allowedPresets.length > 0 && value.allowedPresets.every(preset) && value.allowedPresets.includes(value.preset) &&
+    value.reviewer === "user" && value.enforcement === "library_guard";
 }
 
 function isGoalReadResult(value: unknown): boolean {

@@ -5,6 +5,7 @@ import type {
   ConversationOperationReadModel,
   TeamConversationPageReadModel
 } from "@wanex/assistant"
+import type { LanguagePreference } from "@wanex/assistant"
 import type {
   SurfaceClient
 } from "@wanex/assistant/surface"
@@ -16,6 +17,10 @@ export interface TuiFullScreenOptions {
   readonly client: TuiFullScreenClient
   readonly terminal?: Terminal
   readonly attachmentHost?: TuiAttachmentHost
+  /** Device-side candidates, supplied by the terminal entry point, never Host locale. */
+  readonly clientLanguages?: readonly string[]
+  /** Invocation override until a successful F9/setLanguage choice; then canonical preferences win. */
+  readonly language?: LanguagePreference
 }
 
 export type TuiFullScreenClient = Pick<
@@ -67,7 +72,7 @@ export type TuiFullScreenClient = Pick<
   | "setTeamCoordinator"
   | "submitTeamRound"
   | "subscribeSurfaceEvents"
->
+> & Partial<Pick<SurfaceClient, "updatePreferences">>
 
 export type TuiPlanClient = Pick<
   SurfaceClient,
@@ -129,6 +134,8 @@ export interface TuiFullScreenHandle {
   stop(reason?: TuiFullScreenExitReason): Promise<void>
   waitUntilStopped(): Promise<TuiFullScreenExitReason>
   refresh(): Promise<void>
+  /** Persist and repaint only; does not refresh canonical work or subscriptions. */
+  setLanguage(language: LanguagePreference): Promise<void>
 }
 
 export type TuiFullScreenExitReason =

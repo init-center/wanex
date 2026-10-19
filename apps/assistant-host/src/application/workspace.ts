@@ -28,8 +28,8 @@ export async function startWorkspaceAssistantHostInternal(
   return await startAssistantHostInternal({
     ...options,
     workspace: {
+      ...defaultWorkspaceDirectories(options),
       ...options.workspace,
-      ...(options.workspace.worktreeDirectory !== undefined ? {} : defaultIsolationDirectory(options))
     },
   }, {
     create: async ({ runtime, workspace, serviceBin }) =>
@@ -49,10 +49,10 @@ export async function startWorkspaceAssistantHostInternal(
   })
 }
 
-function defaultIsolationDirectory(options: StartAssistantHostOptions): { worktreeDirectory?: string } {
+function defaultWorkspaceDirectories(options: StartAssistantHostOptions): { worktreeDirectory?: string; taskDirectory?: string } {
   if (options.storage.kind === "injected") return {}
   const storeDir = options.storage.kind === "store-dir"
     ? options.storage.storeDir
     : resolveLocalStore(options.storage).storeDir
-  return { worktreeDirectory: resolve(storeDir, "workspace-worktrees") }
+  return { worktreeDirectory: resolve(storeDir, "workspace-worktrees"), taskDirectory: resolve(storeDir, "workspace-tasks") }
 }

@@ -404,7 +404,7 @@ describe("Assistant ephemeral side-query coordinator", () => {
       expect(descriptor).toMatchObject({
         ok: true,
         value: {
-          commandCount: 83,
+          commandCount: 86,
           commands: expect.arrayContaining([
             expect.objectContaining({
               command: "startSideQuery",

@@ -30,6 +30,8 @@ export interface TuiConversationActionResult {
   readonly sessionId?: string
   readonly operation?: ConversationOperationReadModel
   readonly message?: string
+  readonly messageCode?: "messageEmpty" | "queueRequiresWork" | "guideRequiresWork" | "conversationState"
+  readonly messageState?: string
 }
 
 export async function submitTuiConversationText(
@@ -42,12 +44,13 @@ export async function submitTuiConversationText(
     normalized.length === 0 &&
     !(mode === "submit" && context.hasAttachments === true)
   ) {
-    return { mode, accepted: false, message: "Message must not be empty" }
+    return { mode, accepted: false, message: "Message must not be empty", messageCode: "messageEmpty" }
   }
   if (mode !== "submit" && context.operation === undefined) {
     return {
       mode,
       accepted: false,
+      messageCode: mode === "queue" ? "queueRequiresWork" : "guideRequiresWork",
       message:
         mode === "queue"
           ? "Queue after current requires active work"
@@ -68,7 +71,7 @@ export async function submitTuiConversationText(
             operationId: context.operation!.operationId,
             sessionId: context.operation!.sessionId,
             text: normalized
-          })
+          }, {requestId:`tui-queue-${randomUUID()}`})
         : await context.client.steerTrackedConversationOperation(
             {
               operationId: context.operation!.operationId,
@@ -95,6 +98,7 @@ export async function stopTuiConversation(
 ): Promise<TuiConversationActionResult> {
   const value = expectSurfaceValue(
     await context.client.cancelTrackedConversationOperation({
+      operationId: context.operation?.operationId ?? "untracked",
       reason: "user requested cancellation from TUI",
       ...(context.sessionId === undefined
         ? {}
@@ -113,7 +117,7 @@ export async function stopTuiConversation(
       : { sessionId: operation.sessionId, operation }),
     ...(accepted
       ? {}
-      : { message: `Conversation is ${value.status.replaceAll("_", " ")}` })
+      : { message: `Conversation is ${value.status.replaceAll("_", " ")}`, messageCode: "conversationState" as const, messageState: value.status })
   }
 }
 

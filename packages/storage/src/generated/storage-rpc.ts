@@ -93,6 +93,8 @@ export type SessionsStorageRpcCommand =
   | RequestSessionTurnCancelCommand
   | InterruptSessionTurnCommand
   | SteerSessionTurnCommand
+  | ReadSessionTurnQueueCommand
+  | MutateSessionTurnQueueCommand
   | ListSessionTurnControlsCommand
   | ApplySessionTurnControlCommand
   | ListSessionInputsCommand
@@ -590,6 +592,8 @@ export interface QueryEventsCommand {
   query: QueryEventsWire;
 }
 export interface QueryEventsWire {
+  source_message_ids?: [string, ...string[]] | null;
+  event_type?: NullableString;
   session_id: NullableString;
   plan_proposal_id: NullableString;
   objective_id: NullableString;
@@ -1026,6 +1030,32 @@ export interface SteerSessionTurnWire {
   origin: NullableSessionInputOriginWire;
   metadata: NullableJsonObjectWire;
 }
+export interface ReadSessionTurnQueueCommand {
+  command: "read-session-turn-queue";
+  request: ReadSessionTurnQueueWire;
+}
+export interface ReadSessionTurnQueueWire {
+  session_id: string;
+  lookup_turn_id: string | null;
+  request_id: string | null;
+}
+export interface MutateSessionTurnQueueCommand {
+  command: "mutate-session-turn-queue";
+  request: MutateSessionTurnQueueWire;
+}
+export interface MutateSessionTurnQueueWire {
+  session_id: string;
+  turn_id: string;
+  input_id: string;
+  job_id: string;
+  expected_revision: number;
+  request_id: string;
+  action: "edit" | "remove" | "steer";
+  text: NullableString;
+  expected_turn_id: NullableString;
+  expected_attempt_id: NullableString;
+  request_fingerprint: string;
+}
 export interface ListSessionTurnControlsCommand {
   command: "list-session-turn-controls";
   request: ListSessionTurnControlsWire;
@@ -1055,6 +1085,7 @@ export interface ListSessionInputsCommand {
   command: "list-session-inputs";
   session_id: string;
   status: NullableSessionInputStateWire;
+  transcript_inputs_only: boolean;
   limit: number | null;
 }
 export interface ListSessionMessagesCommand {
@@ -1370,6 +1401,23 @@ export interface ToolActivityEvidenceWire {
   result: ToolActivityPresentationWire | null;
 }
 export interface ToolActivityPresentationWire {
+  action?:
+    | (
+        | "read"
+        | "list"
+        | "search"
+        | "execute"
+        | "edit"
+        | "undo"
+        | "review"
+        | "access"
+        | "inspect"
+        | "generate"
+        | "analyze"
+        | "activate"
+      )
+    | null;
+  targets?: [string, ...string[]] | null;
   summary: string;
   details:
     | []
@@ -3272,4 +3320,4 @@ export interface StorageRpcError {
   message: string;
 }
 
-export const STORAGE_RPC_SCHEMA_SHA256 = "beb1c08b8a3ea9760f28fe3ed4d6060607d288cc7fe72b375642fe0a392be927" as const
+export const STORAGE_RPC_SCHEMA_SHA256 = "39b3a82d31294f3f4a43fcfc00db2a10471638aa8ecf1e7fb94a44aa0923234c" as const

@@ -31,6 +31,9 @@ export interface ArtifactBundle {
 // @public (undocumented)
 export function assertTurnResourcesMatchBinding(content: readonly MessagePart[], resources: readonly ResourceInputEvidence[]): void;
 
+// @public (undocumented)
+type AssistantOutputPhase = "commentary" | "partial_answer" | "final_answer";
+
 // @public
 export function canonicalizeUserMessageInput(storage: Pick<CoreStore, "getResource">, input: readonly UserMessageInputPart[]): Promise<AdmittedUserMessage>;
 
@@ -633,6 +636,8 @@ export function stableResourceLogicalPath(kind: ResourceKind, bytes: Uint8Array,
 
 // @public (undocumented)
 interface TextMessagePart extends MessagePartBase {
+    // (undocumented)
+    readonly outputPhase?: AssistantOutputPhase;
     // (undocumented)
     readonly text: string;
     // (undocumented)

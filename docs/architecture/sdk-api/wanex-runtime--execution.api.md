@@ -62,7 +62,7 @@ interface AdmitSessionInputRequest {
 }
 
 // @public
-export type AgentRuntimeExecutionStage = "worker_claimed" | "turn_attempt_started" | "input_loaded" | "context_resolved" | "provider_resolved" | "recovery_checkpoint_read" | "provider_request_prepared" | "provider_invocation_started" | "provider_invocation_succeeded" | "tool_batch_preflight_started" | "tool_batch_preflight_completed" | "tool_execution_begin_requested" | "tool_execution_begin_completed" | "tool_execution_settled" | "tool_result_persisted" | "turn_settlement_started" | "turn_settled";
+export type AgentRuntimeExecutionStage = "worker_claimed" | "turn_attempt_started" | "input_loaded" | "context_resolved" | "provider_resolved" | "recovery_checkpoint_read" | "provider_request_prepared" | "context_compaction_applied" | "provider_invocation_started" | "provider_invocation_succeeded" | "tool_batch_preflight_started" | "tool_batch_preflight_completed" | "tool_execution_begin_requested" | "tool_execution_begin_completed" | "tool_execution_settled" | "tool_result_persisted" | "turn_settlement_started" | "turn_settled";
 
 // @public (undocumented)
 export interface AgentRuntimeExecutionStageEvent {
@@ -172,6 +172,9 @@ export function assertExecutionEnvironmentBindingValid(binding: ExecutionEnviron
 
 // @public
 export function assertExecutionPolicySupported(policy: ExecutionPolicySnapshot, capabilities: ExecutionCapabilitySnapshot): void;
+
+// @public (undocumented)
+type AssistantOutputPhase = "commentary" | "partial_answer" | "final_answer";
 
 // @public (undocumented)
 interface BeginProviderInvocationRequest {
@@ -1604,6 +1607,7 @@ interface ListSessionInputsRequest {
     readonly sessionId: SessionId;
     // (undocumented)
     readonly status?: SessionInputState;
+    readonly transcriptInputsOnly?: boolean;
 }
 
 // @public (undocumented)
@@ -2633,6 +2637,8 @@ interface ProviderRunEvent {
     // (undocumented)
     readonly inputId: string;
     // (undocumented)
+    readonly invocationId: string;
+    // (undocumented)
     readonly jobId: string;
     // (undocumented)
     readonly modelId: string;
@@ -2672,6 +2678,8 @@ interface ProviderStateEvent {
 interface ProviderTextDeltaEvent {
     // (undocumented)
     readonly delta: string;
+    // (undocumented)
+    readonly outputPhase?: AssistantOutputPhase;
     // (undocumented)
     readonly partId: string;
     // (undocumented)
@@ -3372,6 +3380,8 @@ interface SessionMessageRecord {
     // (undocumented)
     readonly inputId?: SessionInputId;
     // (undocumented)
+    readonly outputPhase?: AssistantOutputPhase;
+    // (undocumented)
     readonly providerState?: readonly ProviderState[];
     // (undocumented)
     readonly role: "user" | "assistant" | "tool" | "system";
@@ -3983,10 +3993,15 @@ interface TeamDelegationTaskRecord {
 // @public (undocumented)
 interface TextMessagePart extends MessagePartBase {
     // (undocumented)
+    readonly outputPhase?: AssistantOutputPhase;
+    // (undocumented)
     readonly text: string;
     // (undocumented)
     readonly type: "text";
 }
+
+// @public (undocumented)
+type ToolActivityAction = "read" | "list" | "search" | "execute" | "edit" | "undo" | "review" | "access" | "inspect" | "generate" | "analyze" | "activate";
 
 // @public (undocumented)
 interface ToolActivityEvidence {
@@ -3999,9 +4014,13 @@ interface ToolActivityEvidence {
 // @public (undocumented)
 interface ToolActivityPresentation {
     // (undocumented)
+    readonly action?: ToolActivityAction;
+    // (undocumented)
     readonly details?: readonly ToolActivityPresentationDetail[];
     // (undocumented)
     readonly summary: string;
+    // (undocumented)
+    readonly targets?: readonly string[];
 }
 
 // @public (undocumented)

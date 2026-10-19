@@ -263,7 +263,7 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
             type: "reasoning_delta",
             partId: "reasoning_0",
             delta: reasoningDelta,
-            visibility: "provider_replay_only"
+            visibility: "assistant"
           }
         }
         const toolDeltas = Array.isArray(delta.tool_calls) ? delta.tool_calls : []

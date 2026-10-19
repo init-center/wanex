@@ -33,6 +33,33 @@ afterEach(async () => {
 })
 
 describe("provider runtime integration", () => {
+  it.each([false, true])("settles timeout durably with outputObserved=%s without retrying", async outputObserved => {
+    const storage = await createStore()
+    let calls = 0
+    const provider = new TextProvider("unused")
+    provider.stream = async function* (): AsyncIterable<ProviderEvent> {
+      calls += 1
+      if (outputObserved) yield { type: "text_delta", partId: "partial", delta: "partial response" }
+      yield { type: "error", error: { category: "timeout", message: "provider response deadline",
+        retryable: false, providerId: provider.providerId, modelId: provider.model.id,
+        phase: outputObserved ? "stream" : "request" } }
+    }
+    const runtime = new WanexAgentRuntime({ storage, provider })
+    const result = await runtime.submitAndRunUserTurn({
+      sessionId: "ses_timeout", inputId: "inp_timeout", turnId: "turn_timeout", jobId: "job_timeout",
+      principalId: "principal_timeout", content: [{ type: "text", text: "keep my question" }]
+    })
+    expect(calls).toBe(1)
+    const [turn] = await runtime.session.listTurns({ sessionId: result.session.id })
+    expect(turn?.state).toBe(outputObserved ? "recovery_required" : "failed")
+    expect(turn?.error).toMatchObject({ name: "ProviderStreamError", provider: { category: "timeout", outputObserved } })
+    const invocations = await storage.listProviderInvocations({ turnId: "turn_timeout" })
+    expect(invocations).toHaveLength(1)
+    expect(invocations[0]).toMatchObject({ state: outputObserved ? "ambiguous" : "failed_before_output", outputObserved })
+    expect(result.messages.filter(message => message.role === "assistant" && message.status === "completed")).toEqual([])
+    expect(JSON.stringify(result.messages.filter(message => message.role === "user"))).toContain("keep my question")
+  })
+
   it("journals unexpected image output as ambiguous without publishing or retrying it", async () => {
     const storage = await createStore()
     let calls = 0

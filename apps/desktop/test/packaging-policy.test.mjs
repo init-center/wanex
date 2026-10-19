@@ -68,7 +68,7 @@ it("requires external installed-chat evidence without weakening window security"
       conversationSubmitted: true, userVisible: true, assistantVisible: true,
       responseVisible: true, followUpSessionPreserved: true, followUpResponseVisible: true,
       directImageRestored: true, directImagePreviewVisible: true,
-      workspaceFoldersGranted: true, workspaceFilesApplied: true, workspaceDiffReviewed: true,
+      defaultWorkspaceVerified: true, workspaceFoldersGranted: true, workspaceFilesApplied: true, workspaceDiffReviewed: true,
       workspaceUndoReapplyVerified: true, workspaceConflictProtected: true, workspaceHistoryRestored: true },
     privacy: { exposesStorePath: false, exposesServiceBinaryPath: false,
       exposesSecrets: false, exposesRawStorageClient: false, exposesElectronApi: false },
@@ -79,7 +79,7 @@ it("requires external installed-chat evidence without weakening window security"
       security: { ...runtime.security, [field]: !value } }, "relaunch-chat")).toThrow();
   }
   for (const field of ["initialTranscriptVisible", "followUpSessionPreserved", "responseVisible", "directImageRestored", "directImagePreviewVisible",
-    "workspaceFoldersGranted", "workspaceFilesApplied", "workspaceDiffReviewed", "workspaceUndoReapplyVerified", "workspaceConflictProtected", "workspaceHistoryRestored"]) {
+    "defaultWorkspaceVerified", "workspaceFoldersGranted", "workspaceFilesApplied", "workspaceDiffReviewed", "workspaceUndoReapplyVerified", "workspaceConflictProtected", "workspaceHistoryRestored"]) {
     expect(() => assertRelaunchJourneyRuntimeReceipt({ ...runtime,
       renderer: { ...runtime.renderer, [field]: false } }, "relaunch-chat")).toThrow();
   }
@@ -879,7 +879,7 @@ describe("Desktop packaging policy", () => {
     ).not.toThrow();
     expect(() =>
       assertRelaunchJourneyFixtureRequests(
-        [undefined, "folders", "apply", "final"].map(workspacePhase => ({
+        [undefined, "default-list", "default-final", "folders", "apply", "final"].map(workspacePhase => ({
           path: "/v1/relaunch/chat/completions",
           model: "desktop-proof-relaunch-model",
           authorized: true,

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type {
+  SessionInputRecord,
   SessionMessageRecord,
   SessionTurnRecord,
   ToolActivityRecord,
@@ -27,6 +28,105 @@ const capabilityEvidence = {
 } as const;
 
 describe("Wanex App transcript projection", () => {
+  it("places only applied compactions at exact source boundaries, deduplicates epochs and omits private evidence", () => {
+    const source = message({id:"source",sequence:1,turnId:"turn",role:"assistant",content:[{id:"text",type:"text",text:"Working"}]});
+    const makeEvent = (id:string, type="context.compaction.applied", sessionId="session", messageId="source") => ({id,protocolVersion:1 as const,type,scope:{sessionId,messageId},payload:{detail:{epochId:"epoch-private",activatedAt:1234,summary:"SECRET",modelEndpoint:"PRIVATE"}},occurredAt:9000});
+    const events = [makeEvent("planned","context.compaction.planned"),makeEvent("applied"),makeEvent("repeated"),makeEvent("foreign","context.compaction.applied","other"),makeEvent("wrong-boundary","context.compaction.applied","session","other-message")];
+    const project = () => projectWanexAppSessionTranscriptReadModel("session",{inputs:[],messages:[source],contextEvents:events});
+    const rows = project().rows;
+    expect(rows.map(row=>row.id)).toEqual(["message:source","context:epoch-private"]);
+    expect(rows[1]).toMatchObject({role:"system",createdAt:1234,updatedAt:1234,parts:[{type:"context_compaction",occurredAt:1234}]});
+    expect(JSON.stringify(rows)).not.toMatch(/SECRET|PRIVATE|modelEndpoint/);
+    expect(project()).toEqual(project());
+    expect(projectWanexAppSessionTranscriptReadModel("session",{inputs:[],messages:[],contextEvents:events}).rows).toEqual([]);
+  });
+  it("keeps background compaction outside settled reply timing and attributes inline work only by explicit turn scope",()=>{
+    const source = message({id:"source",sequence:1,turnId:"turn",role:"assistant",content:[]});
+    const turn = {id:"turn",state:"succeeded",createdAt:1,finishedAt:10} as SessionTurnRecord;
+    const event = {id:"event",protocolVersion:1 as const,type:"context.compaction.applied",scope:{sessionId:"session",messageId:"source"},payload:{detail:{epochId:"epoch",activatedAt:20}},occurredAt:30};
+    const project = (scope:typeof event.scope & {turnId?:string}) => projectWanexAppSessionTranscriptReadModel("session",{inputs:[],messages:[source],turns:[turn],contextEvents:[{...event,scope}]}).rows[1]!;
+    expect(project(event.scope).process).toBeUndefined();
+    expect(project({...event.scope,turnId:"other-turn"}).process).toBeUndefined();
+    expect(project({...event.scope,turnId:"turn"}).process).toEqual({key:"turn",state:"succeeded",createdAt:1,finishedAt:10});
+    expect(project(event.scope).createdAt).toBe(20);
+  });
+  it("projects durable phases but preserves explicit per-part answers and unknown output", () => {
+    const source = message({id:"classified",sequence:1,turnId:"turn",role:"assistant",content:[
+      {type:"text",id:"comment",text:"Working"},
+      {type:"text",id:"partial",text:"Known answer",outputPhase:"partial_answer"},
+      {type:"reasoning",id:"hidden",text:"private",visibility:"internal"},
+    ]});
+    const rows = projectWanexAppSessionTranscriptReadModel("session", {inputs:[],messages:[
+      {...source,outputPhase:"commentary"}, {...source,id:"unknown",sequence:2},
+    ]}).rows;
+    expect(rows[0]?.parts).toMatchObject([{outputPhase:"commentary"},{outputPhase:"partial_answer"},{hidden:true}]);
+    expect(rows[1]?.parts[0]).not.toHaveProperty("outputPhase");
+    expect(rows[0]?.text).not.toContain("private");
+  });
+  it("preserves admission time across delayed publication and projects durable completion", () => {
+    const turn = {
+      id: "turn-a", primaryInputId: "input-a", state: "succeeded",
+      createdAt: 1_000, updatedAt: 24_000, finishedAt: 24_000,
+    } as SessionTurnRecord;
+    const user = {
+      ...message({ id: "user-a", sequence: 1, turnId: turn.id, role: "user",
+        content: [{ id: "text", type: "text", text: "hello" }] }),
+      inputId: turn.primaryInputId, createdAt: 12_000,
+    };
+    const reply = {
+      ...message({ id: "assistant-a", sequence: 3, turnId: turn.id, role: "assistant",
+        content: [{ id: "reply", type: "text", text: "answer" }] }),
+      createdAt: 23_000,
+    };
+    const transcript = projectWanexAppSessionTranscriptReadModel("session", {
+      inputs: [], turns: [turn], messages: [user, {
+        ...user, id: "guidance", sequence: 2, inputId: "input-b", createdAt: 15_000,
+      }, reply, { ...reply, id: "unbound", sequence: 4, turnId: "other-turn", createdAt: 30_000 }],
+    });
+    expect(transcript.rows.map(row => row.createdAt)).toEqual([1_000, 15_000, 23_000, 30_000]);
+    expect(transcript.rows[0]?.process).toEqual({
+      key: "turn-a", state: "succeeded", createdAt: 1_000, finishedAt: 24_000,
+    });
+    expect(transcript.rows[2]?.process).toEqual(transcript.rows[0]?.process);
+    expect(transcript.rows[3]?.process).toBeUndefined();
+  });
+
+  it.each(["failed", "cancelled", "admitted"] as const)("shows a materialized %s input only once by identity", (status) => {
+    const input: SessionInputRecord = {
+      id: "input-a", sessionId: "session", principalId: "user",
+      idempotencyKey: "submit-a", inputType: "user", status,
+      content: [{ id: "input-text", type: "text", text: "hello" }],
+      createdAt: 1, updatedAt: 3,
+    };
+    const transcript = projectWanexAppSessionTranscriptReadModel("session", {
+      inputs: [input, { ...input, id: "input-b", idempotencyKey: "submit-b" }],
+      messages: [{
+        ...message({ id: "user-a", sequence: 1, turnId: "turn-a", role: "user",
+          content: input.content }),
+        inputId: input.id,
+      }],
+    });
+    expect(transcript.rows.map(row => [row.kind, row.inputId, row.text])).toEqual([
+      ["message", "input-a", "hello"], ["input", "input-b", "hello"],
+    ]);
+  });
+
+  it("does not hide an input merely because an assistant message references it", () => {
+    const input: SessionInputRecord = {
+      id: "input-a", sessionId: "session", principalId: "user",
+      idempotencyKey: "submit-a", inputType: "user", status: "failed",
+      content: [{ id: "input-text", type: "text", text: "hello" }],
+      createdAt: 1, updatedAt: 3,
+    };
+    const transcript = projectWanexAppSessionTranscriptReadModel("session", {
+      inputs: [input],
+      messages: [{ ...message({ id: "assistant-a", sequence: 1, turnId: "turn-a",
+        role: "assistant", content: [{ id: "reply", type: "text", text: "partial" }] }),
+        inputId: input.id }],
+    });
+    expect(transcript.rows.some(row => row.kind === "input" && row.inputId === input.id)).toBe(true);
+  });
+
   it("projects only a validated bounded capability interaction", () => {
     const transcript = projectWanexAppSessionTranscriptReadModel("session", {
       inputs: [],

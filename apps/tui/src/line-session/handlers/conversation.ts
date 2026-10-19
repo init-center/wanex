@@ -1,3 +1,5 @@
+import { LinePresentationError } from "../../i18n/line.js"
+import { sessionLocalization, synchronizeLineLocalization } from "../../i18n/line.js"
 import { randomUUID } from "node:crypto"
 import { renderTuiConversationOperation } from "../../presentation/conversation.js"
 import { renderTuiFrame } from "../../presentation/frame.js"
@@ -13,9 +15,10 @@ export async function runAttachCommand(options: {
   readonly state: TuiLineSessionState
   readonly path: string
 }): Promise<void> {
+  const localization = sessionLocalization(options.sessionOptions)
   const host = options.sessionOptions.attachmentHost
   if (host === undefined) {
-    throw new Error("attach is unavailable without a trusted TUI host")
+    throw new LinePresentationError("line_attachIsUnavailableWithoutATrustedTUIHost")
   }
   const result = await host.attachPath({
     path: options.path,
@@ -34,16 +37,18 @@ export async function runAttachCommand(options: {
 export async function runRefreshCommand(
   sessionOptions: TuiLineSessionOptions
 ): Promise<void> {
+  const localization = sessionLocalization(sessionOptions)
   const snapshot = await sessionOptions.surface.refresh()
-  await writeLine(sessionOptions, "refreshed")
+  await synchronizeLineLocalization(sessionOptions, snapshot)
+  await writeLine(sessionOptions, localization.t("line_refreshed", { ns: "terminalLine" }))
   await writeLine(
     sessionOptions,
-    renderTuiFrame(snapshot).text
+    renderTuiFrame(snapshot, localization).text
   )
   if (snapshot.conversation.ok) {
     await writeLine(
       sessionOptions,
-      renderTuiConversationOperation(snapshot.conversation.value).text
+      renderTuiConversationOperation(snapshot.conversation.value, localization).text
     )
   }
 }
@@ -53,6 +58,7 @@ export async function runAskCommand(options: {
   readonly state: TuiLineSessionState
   readonly text: string
 }): Promise<void> {
+  const localization = sessionLocalization(options.sessionOptions)
   const { sessionOptions, state, text } = options
   state.askCommandCount += 1
   const result =
@@ -71,7 +77,7 @@ export async function runAskCommand(options: {
   await sessionOptions.surface.refresh()
   await writeLine(
     sessionOptions,
-    renderTuiConversationOperation(value).text
+    renderTuiConversationOperation(value, localization).text
   )
 }
 
@@ -80,6 +86,7 @@ export async function runSteerCommand(options: {
   readonly state: TuiLineSessionState
   readonly text: string
 }): Promise<void> {
+  const localization = sessionLocalization(options.sessionOptions)
   const { sessionOptions, state } = options
   state.steerCommandCount += 1
   const current = expectSurfaceValue(
@@ -94,7 +101,7 @@ export async function runSteerCommand(options: {
     state.blockedCommandCount += 1
     await writeLine(
       sessionOptions,
-      renderTuiConversationOperation(current).text
+      renderTuiConversationOperation(current, localization).text
     )
     return
   }
@@ -116,7 +123,7 @@ export async function runSteerCommand(options: {
   await sessionOptions.surface.refresh()
   await writeLine(
     sessionOptions,
-    renderTuiConversationOperation(value).text
+    renderTuiConversationOperation(value, localization).text
   )
 }
 
@@ -125,6 +132,7 @@ export async function runSelectCommand(options: {
   readonly state: TuiLineSessionState
   readonly sessionId: string
 }): Promise<void> {
+  const localization = sessionLocalization(options.sessionOptions)
   const { sessionOptions, state, sessionId } = options
   const result = await sessionOptions.surface.client.selectSession({
     sessionId
@@ -138,7 +146,7 @@ export async function runSelectCommand(options: {
   state.goalRevision = undefined
   state.goalState = undefined
   await sessionOptions.surface.refresh()
-  await writeLine(sessionOptions, `selected:${sessionId}`)
+  await writeLine(sessionOptions, localization.t("line_selected", { ns: "terminalLine", sessionId: sessionId }))
 }
 
 export async function runWorkbenchCommand(options: {
@@ -146,6 +154,7 @@ export async function runWorkbenchCommand(options: {
   readonly state: TuiLineSessionState
   readonly sessionId?: string
 }): Promise<void> {
+  const localization = sessionLocalization(options.sessionOptions)
   const { sessionOptions, state } = options
   const sessionId = options.sessionId ?? state.activeSessionId
   const result = await sessionOptions.surface.client.openWorkbench(
@@ -162,7 +171,7 @@ export async function runWorkbenchCommand(options: {
   }
   state.workbenchCommandCount += 1
   await sessionOptions.surface.refresh()
-  await writeLine(sessionOptions, renderTuiWorkbench(value).text)
+  await writeLine(sessionOptions, renderTuiWorkbench(value, localization).text)
 }
 
 export async function runOperationCommand(options: {
@@ -170,6 +179,7 @@ export async function runOperationCommand(options: {
   readonly state: TuiLineSessionState
   readonly sessionId?: string
 }): Promise<void> {
+  const localization = sessionLocalization(options.sessionOptions)
   const { sessionOptions, state } = options
   const sessionId = options.sessionId ?? state.activeSessionId
   const result =
@@ -185,7 +195,7 @@ export async function runOperationCommand(options: {
   await sessionOptions.surface.refresh()
   await writeLine(
     sessionOptions,
-    renderTuiConversationOperation(value).text
+    renderTuiConversationOperation(value, localization).text
   )
 }
 
@@ -194,9 +204,13 @@ export async function runCancelCommand(options: {
   readonly state: TuiLineSessionState
   readonly reason?: string
 }): Promise<void> {
+  const localization = sessionLocalization(options.sessionOptions)
   const { sessionOptions, state } = options
+  const current = expectSurfaceValue(await sessionOptions.surface.client.readTrackedConversationOperation(
+    state.activeSessionId === undefined ? {} : {sessionId:state.activeSessionId}),"readTrackedConversationOperation")
   const result =
     await sessionOptions.surface.client.cancelTrackedConversationOperation({
+      operationId:current.kind === "assistant.conversation-operation.found" ? current.operation.operationId : "untracked",
       reason: options.reason ?? "user requested cancellation",
       ...(state.activeSessionId === undefined
         ? {}
@@ -211,7 +225,7 @@ export async function runCancelCommand(options: {
   await sessionOptions.surface.refresh()
   await writeLine(
     sessionOptions,
-    renderTuiConversationOperation(value).text
+    renderTuiConversationOperation(value, localization).text
   )
 }
 
@@ -220,11 +234,17 @@ export async function runRegenerateCommand(options: {
   readonly state: TuiLineSessionState
   readonly sessionId?: string
 }): Promise<void> {
+  const localization = sessionLocalization(options.sessionOptions)
   const { sessionOptions, state } = options
   const sessionId = options.sessionId ?? state.activeSessionId
+  const source = expectSurfaceValue(await sessionOptions.surface.client.readTrackedConversationOperation(
+    sessionId === undefined ? undefined : { sessionId }
+  ), "readTrackedConversationOperation")
+  if (source.kind !== "assistant.conversation-operation.found") throw new LinePresentationError("line_noResponseIsAvailableToRetry")
   const result =
     await sessionOptions.surface.client.regenerateTrackedConversationOperation(
-      sessionId === undefined ? undefined : { sessionId }
+      { sessionId: source.operation.sessionId, operationId: source.operation.operationId },
+      { requestId: `tui-retry-${randomUUID()}` }
     )
   const value = expectSurfaceValue(
     result,
@@ -239,7 +259,7 @@ export async function runRegenerateCommand(options: {
   await sessionOptions.surface.refresh()
   await writeLine(
     sessionOptions,
-    renderTuiConversationOperation(value).text
+    renderTuiConversationOperation(value, localization).text
   )
 }
 
@@ -247,6 +267,7 @@ export async function runModelCommand(options: {
   readonly sessionOptions: TuiLineSessionOptions
   readonly endpointId: string
 }): Promise<void> {
+  const localization = sessionLocalization(options.sessionOptions)
   const result = await options.sessionOptions.surface.client.setActiveModelEndpoint({
     endpointId: options.endpointId
   })
@@ -265,6 +286,7 @@ export async function runApprovalDecisionCommand(options: {
   readonly decision: "approve_once" | "deny"
   readonly reason: string
 }): Promise<void> {
+  const localization = sessionLocalization(options.sessionOptions)
   const current = expectSurfaceValue(
     await options.sessionOptions.surface.client.readTrackedConversationOperation(
       options.state.activeSessionId === undefined
@@ -274,16 +296,16 @@ export async function runApprovalDecisionCommand(options: {
     "readTrackedConversationOperation"
   )
   if (current.kind !== "assistant.conversation-operation.found") {
-    throw new Error("no tracked conversation approval is available")
+    throw new LinePresentationError("line_noTrackedConversationApprovalIsAvailable")
   }
   const approval = current.operation.approvals?.items.find(
     (item) => item.approvalId === options.approvalId
   )
   if (approval === undefined) {
-    throw new Error(`approval is not current: ${options.approvalId}`)
+    throw new LinePresentationError("line_approvalIsNotCurrent", { approvalId: options.approvalId })
   }
   if (!approval.availableDecisions.includes(options.decision)) {
-    throw new Error(`approval decision is not available: ${options.decision}`)
+    throw new LinePresentationError("line_approvalDecisionIsNotAvailable", { decision: options.decision })
   }
   const resolved = expectSurfaceValue(
     await options.sessionOptions.surface.client.resolveTrackedConversationApproval({
@@ -303,8 +325,8 @@ export async function runApprovalDecisionCommand(options: {
   await writeLine(
     options.sessionOptions,
     resolved.kind === "assistant.conversation-approval.resolved"
-      ? renderTuiConversationOperation(resolved.operation).text
-      : renderTuiConversationOperation(resolved).text
+      ? renderTuiConversationOperation(resolved.operation, localization).text
+      : renderTuiConversationOperation(resolved, localization).text
   )
 }
 
@@ -314,6 +336,7 @@ export async function reconcileTuiConversationInvalidation(options: {
   readonly operationId: string
   readonly sessionId: string
 }): Promise<void> {
+  const localization = sessionLocalization(options.sessionOptions)
   if (options.state.activeSessionId !== options.sessionId) return
   const current = expectSurfaceValue(
     await options.sessionOptions.surface.client.readTrackedConversationOperation({
@@ -330,7 +353,7 @@ export async function reconcileTuiConversationInvalidation(options: {
   await options.sessionOptions.surface.refresh()
   await writeLine(
     options.sessionOptions,
-    renderTuiConversationOperation(current).text
+    renderTuiConversationOperation(current, localization).text
   )
 }
 

@@ -1,3 +1,4 @@
+import { useAppTranslation } from "../../i18n/provider.js";
 import {
   AudioLines,
   File,
@@ -15,6 +16,7 @@ import type { Client } from "../../client/contracts.js";
 import { ResourceMediaPlayback } from "./media.js";
 import { ResourceImagePreview } from "./preview.js";
 import { classes } from "../classes.js";
+import type { AppLocale } from "@wanex/assistant/localization";
 
 type ConversationResourcePart = Extract<
   ConversationHistoryRow["parts"][number],
@@ -37,8 +39,8 @@ export function ResourceCard({
   readonly label?: string;
   readonly sessionId?: string;
 }): ReactNode {
-  const presentation = resourcePresentation(resource.kind);
-  const resourceLabel = label ?? presentation.label;
+  const { t, i18n } = useAppTranslation("controls");
+  const resourceLabel = label ?? t(`resourceKind.${resource.kind}`);
   const previewable = resource.kind === "image";
   const playable = resource.kind === "audio" || resource.kind === "video";
 
@@ -76,20 +78,22 @@ export function ResourceCard({
         </span>
         <span className={classes("resource-copy")}>
           <strong>{resourceLabel}</strong>
-          <small>{resource.mediaType ?? presentation.fallbackMediaType} · {formatResourceSize(resource.sizeBytes)}</small>
+          <small>{resource.mediaType ?? resource.kind} · {formatResourceSize(resource.sizeBytes, i18n.language === "zh-CN" ? "zh-CN" : "en")}</small>
         </span>
         {previewable || playable ? null : (
-          <span className={classes("resource-availability")}>No preview</span>
+          <span className={classes("resource-availability")}>{t("noPreview")}</span>
         )}
       </div>
     </div>
   );
 }
 
-export function formatResourceSize(size: number): string {
-  if (size < 1_024) return `${size} B`;
-  if (size < 1_048_576) return `${(size / 1_024).toFixed(1)} KB`;
-  return `${(size / 1_048_576).toFixed(1)} MB`;
+export function formatResourceSize(size: number, locale: AppLocale = "en"): string {
+  const decimals = size < 1_024 ? 0 : 1;
+  const number = new Intl.NumberFormat(locale, { minimumFractionDigits: decimals, maximumFractionDigits: decimals, useGrouping: false });
+  if (size < 1_024) return `${number.format(size)} B`;
+  if (size < 1_048_576) return `${number.format(size / 1_024)} KB`;
+  return `${number.format(size / 1_048_576)} MB`;
 }
 
 function ResourceKindIcon({ kind }: { readonly kind: ResourcePresentation["kind"] }): ReactNode {
@@ -112,31 +116,5 @@ function ResourceKindIcon({ kind }: { readonly kind: ResourcePresentation["kind"
       return <Globe2 size={15} />;
     case "file":
       return <File size={15} />;
-  }
-}
-
-function resourcePresentation(kind: ResourcePresentation["kind"]): {
-  readonly label: string;
-  readonly fallbackMediaType: string;
-} {
-  switch (kind) {
-    case "image":
-      return { label: "Image", fallbackMediaType: "image" };
-    case "video":
-      return { label: "Video", fallbackMediaType: "video" };
-    case "audio":
-      return { label: "Audio", fallbackMediaType: "audio" };
-    case "document":
-      return { label: "Document", fallbackMediaType: "document" };
-    case "artifact":
-      return { label: "Artifact", fallbackMediaType: "artifact" };
-    case "log":
-      return { label: "Log", fallbackMediaType: "log" };
-    case "patch":
-      return { label: "Patch", fallbackMediaType: "patch" };
-    case "url":
-      return { label: "Link", fallbackMediaType: "url" };
-    case "file":
-      return { label: "File", fallbackMediaType: "file" };
   }
 }

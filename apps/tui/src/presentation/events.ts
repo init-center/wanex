@@ -1,3 +1,4 @@
+import { createLineLocalization, type LineLocalization } from "../i18n/line.js"
 import type {
   SurfaceClientEventsResult
 } from "@wanex/assistant/surface"
@@ -8,12 +9,13 @@ import type {
 export function renderTuiEvents(options: {
   readonly result: SurfaceClientEventsResult
   readonly limit?: number
-}): TuiRenderedEvents {
+},
+  localization: LineLocalization = createLineLocalization()): TuiRenderedEvents {
   if (!options.result.ok) {
     const lines = [
-      "Events",
-      "status:error",
-      `error:${options.result.error.message}`
+      localization.t("events_events", { ns: "terminalLine" }),
+      localization.t("events_statusError", { ns: "terminalLine" }),
+      localization.t("events_error", { ns: "terminalLine", message: options.result.error.message })
     ]
     return {
       kind: "tui.events",
@@ -25,11 +27,11 @@ export function renderTuiEvents(options: {
     }
   }
   const lines = [
-    "Events",
-    `events:${options.result.events.length}`,
+    localization.t("events_events", { ns: "terminalLine" }),
+    localization.t("events_events2", { ns: "terminalLine", length: options.result.events.length }),
     ...options.result.events.map(
       (event) =>
-        `  ${event.sequence}. ${event.type} command:${event.command}`
+        localization.t("events_command", { ns: "terminalLine", sequence: event.sequence, type: event.type, command: event.command })
     )
   ]
   return {

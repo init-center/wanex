@@ -1,3 +1,5 @@
+import { settingsMessage, settingsError, SettingsDisplayError, renderSettingsMessage, type SettingsFeedback } from "./messages.js";
+import { useAppTranslation } from "../../i18n/provider.js";
 import {
   Pencil,
   PlugZap,
@@ -24,6 +26,7 @@ import type {
 import { classes } from "../classes.js";
 import { Select } from "../primitives/select.js";
 import { ConfirmDialog } from "../primitives/confirm-dialog.js";
+import type { TFunction } from "i18next";
 
 type FormMode =
   | { readonly kind: "create" }
@@ -33,13 +36,14 @@ type FormMode =
 export function McpSection({ settings }: {
   readonly settings: McpSettingsClient | undefined;
 }): ReactNode {
+  const { t } = useAppTranslation("settings");
   const [servers, setServers] = useState<McpServerList>();
   const [form, setForm] = useState<FormMode>();
   const [transport, setTransport] = useState<McpTransportKind>("streamable_http");
   const [busy, setBusy] = useState(false);
   const [removing, setRemoving] = useState<McpServer>();
-  const [error, setError] = useState<string>();
-  const [status, setStatus] = useState<string>();
+  const [error, setError] = useState<SettingsFeedback>();
+  const [status, setStatus] = useState<SettingsFeedback>();
 
   useEffect(() => {
     if (settings === undefined) return;
@@ -78,12 +82,12 @@ export function McpSection({ settings }: {
         settle(await client.updateServer({
           ...identity,
           label: requiredText(data, "label"),
-        }), "Server renamed");
+        }), settingsMessage("serverRenamed"));
         return;
       }
       const request = await saveRequest(client, data, transport, form);
       settle(await client.saveServer(request),
-        form.kind === "create" ? "Server added" : "Connection replaced");
+        form.kind === "create" ? settingsMessage("serverAdded") : settingsMessage("connectionReplaced"));
     } catch (reason) {
       setError(message(reason));
     } finally {
@@ -99,7 +103,7 @@ export function McpSection({ settings }: {
       settle(await client.setServerEnabled({
         ...actionable(server),
         enabled,
-      }), enabled ? "Server enabled" : "Server disabled", false);
+      }), enabled ? settingsMessage("serverEnabled") : settingsMessage("serverDisabled"), false);
     } catch (reason) {
       setError(message(reason));
     } finally {
@@ -114,7 +118,7 @@ export function McpSection({ settings }: {
     setBusy(true);
     clearFeedback();
     try {
-      settle(await client.removeServer(identity), "Server removed");
+      settle(await client.removeServer(identity), settingsMessage("serverRemoved"));
     } catch (reason) {
       setError(message(reason));
     } finally {
@@ -139,21 +143,21 @@ export function McpSection({ settings }: {
 
   function settle(
     result: McpServerMutationResult,
-    success: string,
+    success: SettingsFeedback,
     closeForm = true,
   ): void {
     setServers(result.servers);
     if (result.kind === "conflict") {
-      setError("This server changed elsewhere. Review the refreshed details and try again.");
+      setError(settingsMessage("serverConflict"));
       return;
     }
     if (closeForm) setForm(undefined);
     if (result.reloadOutcome === "rejected") {
-      setError("Settings were saved, but the server could not be connected.");
+      setError(settingsMessage("serverConnectFailed"));
       return;
     }
     setStatus(result.credentialCleanupPending
-      ? `${success}. Secure cleanup will retry.`
+      ? settingsMessage("secureCleanup", { success })
       : success);
   }
 
@@ -165,15 +169,15 @@ export function McpSection({ settings }: {
   return (
     <section className={classes("settings-section mcp-section")} data-ui-mcp-settings>
       <div className={classes("settings-heading mcp-heading")}>
-        <div><PlugZap size={15} /><strong>Tool servers</strong></div>
+        <div><PlugZap size={15} /><strong>{t("toolServers")}</strong></div>
         <div className={classes("mcp-heading-actions")}>
           <button
             type="button"
             className={classes("icon-button")}
             disabled={busy}
             onClick={() => void reconnect()}
-            aria-label="Reconnect tool servers"
-            title="Reconnect tool servers"
+            aria-label={t("reconnectServers")}
+            title={t("reconnectServers")}
           >
             <RefreshCw size={14} />
           </button>
@@ -185,21 +189,21 @@ export function McpSection({ settings }: {
             data-ui-mcp-add
           >
             <Plus size={14} />
-            Add server
+            {t("addServer")}
           </button>
         </div>
       </div>
 
       {servers === undefined && error === undefined ? (
         <p className={classes("settings-loading")} role="status">
-          Loading tool servers...
+          {t("loadingServers")}
         </p>
       ) : servers?.servers.length === 0 ? (
         <p className={classes("muted mcp-empty")}>
-          Connect a tool server when a conversation needs external capabilities.
+          {t("serversEmpty")}
         </p>
       ) : (
-        <ul className={classes("mcp-list")} aria-label="Configured tool servers">
+        <ul className={classes("mcp-list")} aria-label={t("configuredServers")}>
           {servers?.servers.map((server, index) => (
             <ServerRow
               key={server.serverId ?? `invalid-${index}`}
@@ -226,19 +230,19 @@ export function McpSection({ settings }: {
       )}
       {error === undefined ? null : (
         <p className={classes("settings-error")} role="alert" data-ui-mcp-error>
-          {error}
+          {renderSettingsMessage(t, error)}
         </p>
       )}
       {status === undefined ? null : (
         <p className={classes("success")} role="status" data-ui-mcp-status>
-          {status}
+          {renderSettingsMessage(t, status)}
         </p>
       )}
       <ConfirmDialog
         open={removing !== undefined}
-        title={`Remove ${removing?.label ?? "this server"}?`}
-        description="Its tools stop being available to new conversations. Conversations already running keep the tools they started with."
-        confirmLabel="Remove server"
+        title={t("removeNameQuestion", { name: removing?.label ?? t("thisServer") })}
+        description={t("removeServerDescription")}
+        confirmLabel={t("removeServer")}
         busy={busy}
         qa="mcp-remove"
         onCancel={() => setRemoving(undefined)}
@@ -263,43 +267,44 @@ function ServerRow({
   readonly setEnabled: (server: McpServer, enabled: boolean) => Promise<void>;
   readonly requestRemoval: () => void;
 }): ReactNode {
+  const { t } = useAppTranslation("settings");
   const actionableServer = server.serverId !== undefined && server.revision !== undefined;
   return (
     <li data-ui-mcp-server={server.serverId ?? "invalid"}>
       <div className={classes("mcp-summary")}>
         <div>
-          <strong>{server.label ?? server.serverId ?? "Invalid server"}</strong>
-          <span>{transportLabel(server.transport)}</span>
+          <strong>{server.label ?? server.serverId ?? t("invalidServer")}</strong>
+          <span>{transportLabel(server.transport, t)}</span>
         </div>
-        <small>{server.serverId ?? "Configuration needs repair"}</small>
+        <small>{server.serverId ?? t("configurationRepair")}</small>
       </div>
       <div className={classes("mcp-states")}>
         <span data-state={server.configurationState}>
-          {configurationLabel(server.configurationState)}
+          {configurationLabel(server.configurationState, t)}
         </span>
         <span data-state={server.runtimeState}>
-          {connectionLabel(server.runtimeState)}
+          {connectionLabel(server.runtimeState, t)}
         </span>
-        {server.toolCount <= 0 ? null : <small>{server.toolCount} tools</small>}
+        {server.toolCount <= 0 ? null : <small>{t("tools", { count: server.toolCount })}</small>}
       </div>
       <div className={classes("mcp-controls")}>
-        <label className={classes("extension-toggle")} title={server.enabled ? "Disable server" : "Enable server"}>
+        <label className={classes("extension-toggle")} title={server.enabled ? t("disableServer") : t("enableServer")}>
           <input
             type="checkbox"
             checked={server.enabled === true}
             disabled={busy || !actionableServer}
             onChange={(event) => void setEnabled(server, event.target.checked)}
-            aria-label={`${server.enabled ? "Disable" : "Enable"} ${server.label ?? "server"}`}
+            aria-label={t(server.enabled ? "disableName" : "enableName", { name: server.label ?? t("server") })}
           />
           <span />
         </label>
-        <button type="button" className={classes("icon-button")} disabled={busy || !actionableServer} onClick={rename} aria-label={`Rename ${server.label ?? "server"}`} title="Rename">
+        <button type="button" className={classes("icon-button")} disabled={busy || !actionableServer} onClick={rename} aria-label={t("renameName", { name: server.label ?? t("server") })} title={t("rename")}>
           <Pencil size={13} />
         </button>
-        <button type="button" className={classes("icon-button")} disabled={busy || !actionableServer} onClick={replace} aria-label={`Replace ${server.label ?? "server"} connection`} title="Replace connection">
+        <button type="button" className={classes("icon-button")} disabled={busy || !actionableServer} onClick={replace} aria-label={t("replaceNameConnection", { name: server.label ?? t("server") })} title={t("replaceConnection")}>
           <RotateCcw size={13} />
         </button>
-        <button type="button" className={classes("icon-button danger-icon")} disabled={busy || !actionableServer} onClick={requestRemoval} aria-label={`Remove ${server.label ?? "server"}`} title="Remove server">
+        <button type="button" className={classes("icon-button danger-icon")} disabled={busy || !actionableServer} onClick={requestRemoval} aria-label={t("removeName", { name: server.label ?? t("server") })} title={t("removeServer")}>
           <Trash2 size={13} />
         </button>
       </div>
@@ -322,73 +327,74 @@ function ServerForm({
   readonly submit: (event: FormEvent<HTMLFormElement>) => Promise<void>;
   readonly cancel: () => void;
 }): ReactNode {
+  const { t } = useAppTranslation("settings");
   const server = mode.kind === "create" ? undefined : mode.server;
   return (
     <form className={classes("settings-form mcp-form")} onSubmit={(event) => void submit(event)} autoComplete="off" data-ui-mcp-form={mode.kind}>
       <div className={classes("mcp-form-heading")}>
-        <strong>{mode.kind === "create" ? "Add tool server" : mode.kind === "rename" ? "Rename server" : "Replace connection"}</strong>
-        <button type="button" className={classes("icon-button")} onClick={cancel} aria-label="Close server form" title="Close">
+        <strong>{mode.kind === "create" ? t("addToolServer") : mode.kind === "rename" ? t("renameServer") : t("replaceConnection")}</strong>
+        <button type="button" className={classes("icon-button")} onClick={cancel} aria-label={t("closeServerForm")} title={t("close")}>
           <X size={14} />
         </button>
       </div>
       <label>
-        <span>Server ID</span>
+        <span>{t("serverId")}</span>
         <input name="serverId" required maxLength={64} readOnly={mode.kind !== "create"} defaultValue={server?.serverId ?? ""} pattern="[a-z0-9][a-z0-9._-]{0,63}" />
       </label>
       <label>
-        <span>Name</span>
+        <span>{t("name")}</span>
         <input name="label" required maxLength={256} defaultValue={server?.label ?? ""} />
       </label>
       {mode.kind === "rename" ? null : (
         <>
           <label>
-            <span>Connection</span>
-            <Select name="transport" label="Connection" value={transport} disabled={busy}
+            <span>{t("connection")}</span>
+            <Select name="transport" label={t("connection")} value={transport} disabled={busy}
               onValueChange={(value) => setTransport(value as McpTransportKind)}
-              options={[{ value: "streamable_http", label: "HTTP" }, { value: "stdio", label: "Local process" }]} />
+              options={[{ value: "streamable_http", label: t("http") }, { value: "stdio", label: t("localProcess") }]} />
           </label>
           {transport === "streamable_http" ? (
             <label>
-              <span>URL</span>
+              <span>{t("url")}</span>
               <input name="url" type="url" required maxLength={8192} placeholder="https://example.com/mcp" />
             </label>
           ) : (
             <>
               <label>
-                <span>Command</span>
+                <span>{t("command")}</span>
                 <input name="command" required maxLength={8192} placeholder="node" />
               </label>
               <label>
-                <span>Working directory</span>
+                <span>{t("workingDirectory")}</span>
                 <input name="cwd" required maxLength={8192} placeholder="/path/to/project" />
               </label>
               <label className={classes("mcp-form-wide")}>
-                <span>Arguments</span>
-                <textarea name="args" placeholder="One argument per line" rows={3} />
+                <span>{t("arguments")}</span>
+                <textarea name="args" placeholder={t("argumentHint")} rows={3} />
               </label>
             </>
           )}
           <label>
-            <span>{transport === "stdio" ? "Credential variable" : "Credential header"}</span>
+            <span>{transport === "stdio" ? t("credentialVariable") : t("credentialHeader")}</span>
             <input name="credentialName" maxLength={256} defaultValue={transport === "stdio" ? "MCP_TOKEN" : "Authorization"} />
           </label>
           <label>
-            <span>Credential (optional)</span>
+            <span>{t("optionalCredential")}</span>
             <input name="credential" type="password" maxLength={16384} autoComplete="new-password" />
           </label>
           <details className={classes("settings-advanced")}>
-            <summary>Connection limits</summary>
+            <summary>{t("connectionLimits")}</summary>
             <div className={classes("advanced-fields")}>
-              <label><span>Connect timeout (ms)</span><input name="connectTimeoutMs" type="number" min={10} max={120000} defaultValue={10000} required /></label>
-              <label><span>Request timeout (ms)</span><input name="requestTimeoutMs" type="number" min={10} max={120000} defaultValue={30000} required /></label>
+              <label><span>{t("connectTimeout")}</span><input name="connectTimeoutMs" type="number" min={10} max={120000} defaultValue={10000} required /></label>
+              <label><span>{t("requestTimeout")}</span><input name="requestTimeoutMs" type="number" min={10} max={120000} defaultValue={30000} required /></label>
             </div>
           </details>
-          <label className={classes("checkbox")}><input name="enabled" type="checkbox" defaultChecked={server?.enabled ?? true} /> Enable after saving</label>
+          <label className={classes("checkbox")}><input name="enabled" type="checkbox" defaultChecked={server?.enabled ?? true} /> {t("enableAfterSaving")}</label>
         </>
       )}
       <div className={classes("inline-actions")}>
-        <button type="submit" disabled={busy}>{busy ? "Saving..." : mode.kind === "create" ? "Add server" : "Save changes"}</button>
-        <button type="button" disabled={busy} onClick={cancel}>Cancel</button>
+        <button type="submit" disabled={busy}>{busy ? t("saving") : mode.kind === "create" ? t("addServer") : t("saveChanges")}</button>
+        <button type="button" disabled={busy} onClick={cancel}>{t("cancel")}</button>
       </div>
     </form>
   );
@@ -404,7 +410,7 @@ async function saveRequest(
   const credential = optionalText(data, "credential");
   const credentialName = optionalText(data, "credentialName");
   if (credential !== undefined && credentialName === undefined) {
-    throw new Error("Credential name is required when a credential is provided");
+    throw new SettingsDisplayError({ key: "credentialNameRequired" });
   }
   const setup = credential === undefined ? undefined : await settings.stageCredential({
     serverId,
@@ -446,20 +452,20 @@ function actionable(server: McpServer): {
   readonly expectedRevision: number;
 } {
   if (server.serverId === undefined || server.revision === undefined) {
-    throw new Error("This server cannot be changed until its configuration is repaired");
+    throw new SettingsDisplayError({ key: "serverRepairRequired" });
   }
   return { serverId: server.serverId, expectedRevision: server.revision };
 }
 
 function requiredInteger(data: FormData, field: string): number {
   const value = Number(requiredText(data, field));
-  if (!Number.isSafeInteger(value)) throw new Error(`${field} must be an integer`);
+  if (!Number.isSafeInteger(value)) throw new SettingsDisplayError({ key: "integerField", values: { field } });
   return value;
 }
 
 function requiredText(data: FormData, field: string): string {
   const value = optionalText(data, field);
-  if (value === undefined) throw new Error(`${field} is required`);
+  if (value === undefined) throw new SettingsDisplayError({ key: "requiredField", values: { field } });
   return value;
 }
 
@@ -473,32 +479,32 @@ function rawText(data: FormData, field: string): string {
   return typeof value === "string" ? value : "";
 }
 
-function transportLabel(transport: McpTransportKind | undefined): string {
-  return transport === "stdio" ? "Local process" : transport === "streamable_http" ? "HTTP" : "Unknown connection";
+function transportLabel(transport: McpTransportKind | undefined, t: TFunction<"settings">): string {
+  return t(transport === "stdio" ? "localProcess" : transport === "streamable_http" ? "http" : "unknownConnection");
 }
 
-function configurationLabel(state: McpServer["configurationState"]): string {
-  if (state === "valid") return "Saved";
-  if (state === "rejected") return "Connection rejected";
-  if (state === "invalid") return "Needs repair";
-  return "Missing";
+function configurationLabel(state: McpServer["configurationState"], t: TFunction<"settings">): string {
+  if (state === "valid") return t("saved");
+  if (state === "rejected") return t("connectionRejected");
+  if (state === "invalid") return t("needsRepair");
+  return t("missing");
 }
 
-function connectionLabel(state: McpServer["runtimeState"]): string {
-  if (state === "ready") return "Connected";
-  if (state === "degraded") return "Limited";
-  if (state === "failed") return "Unavailable";
-  if (state === "stopped") return "Off";
-  return "Not running";
+function connectionLabel(state: McpServer["runtimeState"], t: TFunction<"settings">): string {
+  if (state === "ready") return t("connected");
+  if (state === "degraded") return t("limited");
+  if (state === "failed") return t("unavailable");
+  if (state === "stopped") return t("off");
+  return t("notRunning");
 }
 
-function reloadMessage(outcome: "unchanged" | "published" | "rejected" | "failed"): string {
-  if (outcome === "published") return "Tool servers reconnected";
-  if (outcome === "unchanged") return "Tool servers are up to date";
-  if (outcome === "rejected") return "Some saved servers could not be connected";
-  return "Tool servers could not be reconnected";
+function reloadMessage(outcome: "unchanged" | "published" | "rejected" | "failed"): SettingsFeedback {
+  if (outcome === "published") return settingsMessage("serversReconnected");
+  if (outcome === "unchanged") return settingsMessage("serversUpToDate");
+  if (outcome === "rejected") return settingsMessage("someServersFailed");
+  return settingsMessage("serversReconnectFailed");
 }
 
-function message(reason: unknown): string {
-  return reason instanceof Error ? reason.message : "Tool server request failed";
+function message(reason: unknown): SettingsFeedback {
+  return settingsError(reason, "serverRequestFailed");
 }

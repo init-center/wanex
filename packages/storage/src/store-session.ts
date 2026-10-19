@@ -82,8 +82,21 @@ import {
 import { toRpcJsonValueFromUnknown } from "./codec-common.js"
 import { RpcStoreFacetBase } from "./rpc-store-base.js"
 import type { SessionsStorageRpcCommand } from "./generated/storage-rpc.js"
+import { fromRpcSessionTurnQueueSnapshot, fromRpcMutateSessionTurnQueueReceipt } from "./codec-turn-queue.js"
 
 export class SessionStoreMethods extends RpcStoreFacetBase {
+  async readSessionTurnQueue(request: import("@wanex/protocol").ReadSessionTurnQueueRequest): Promise<import("@wanex/protocol").SessionTurnQueueSnapshot> {
+    const value = await this.callSession({ command: "read-session-turn-queue", request: { session_id: request.sessionId,lookup_turn_id:request.lookupTurnId ?? null,request_id:request.requestId ?? null } })
+    return fromRpcSessionTurnQueueSnapshot(value)
+  }
+  async mutateSessionTurnQueue(request: import("@wanex/protocol").MutateSessionTurnQueueRequest): Promise<import("@wanex/protocol").MutateSessionTurnQueueReceipt> {
+    return fromRpcMutateSessionTurnQueueReceipt(await this.callSession({ command: "mutate-session-turn-queue", request: {
+      session_id: request.sessionId, turn_id: request.turnId, input_id: request.inputId, job_id: request.jobId,
+      expected_revision: request.expectedRevision, request_id: request.requestId, action: request.action,
+      request_fingerprint: request.requestFingerprint,
+      text: request.text ?? null, expected_turn_id: request.expectedTurnId ?? null, expected_attempt_id: request.expectedAttemptId ?? null,
+    } }))
+  }
   async checkpointProviderInvocation(request: CheckpointProviderInvocationRequest): Promise<ProviderInvocationRecord | null> {
     const value = await this.callSession({ command: "checkpoint-provider-invocation", request: toRpcCheckpointProviderInvocationRequest(request) })
     return value === null ? null : fromRpcProviderInvocationRecord(value)
@@ -285,7 +298,8 @@ export class SessionStoreMethods extends RpcStoreFacetBase {
       command: "list-session-inputs",
       session_id: request.sessionId,
       status: request.status ?? null,
-      limit: request.limit ?? null
+      limit: request.limit ?? null,
+      transcript_inputs_only: request.transcriptInputsOnly ?? false
     })
     assertArray(value, "session inputs")
     return value.map(fromRpcSessionInputRecord)

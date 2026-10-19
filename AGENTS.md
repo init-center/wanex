@@ -26,6 +26,55 @@ Do not pull upper-layer concerns into lower-layer packages.
 
 ## Authoritative Current Route (Revised 2026-10-19)
 
+Implementation/1847 model Settings polish and candidate governance is complete;
+see external1848. Full verify passes (Host487/UI560/Desktop221/Rust212), then
+serial installed main46 authorized requests, selection one models GET/zero
+inference, and bilingual zero Provider requests pass. Final source seal2297 and
+native238/protected artifacts match. Keep Lucide1.75 and traceable bundled brand
+marks, including full MIT banner inside the distributed CLIENT_SCRIPT. Controls
+use10px radius, compact12px notices and coarse-pointer44px targets. Preserve all
+1845 draft/focus/locale contracts. Candidate metadata/exact official evidence
+filters suggestions only; valid cache replaces bundled suggestions, while actual
+descriptor fallback remains unchanged. Keep custom unknown aliases/manual input,
+credential/authority/recovery/idempotency boundaries and all earlier dirty files.
+Initial verify was interrupted solely to add the production license banner; final
+1847-verify-accepted.log reran from scratch. No new dependency, paid call or commit.
+
+Implementation/1845 model Settings management structure and technical acceptance
+are complete; see1846. Full verify passes (Host472/UI553/Desktop221/Rust212),
+serial installed Desktop46 authorized requests, selection one models GET/zero
+inference, and native bilingual zero Provider requests pass. Two external proof
+specs required old-Page locator and detail-delete scope corrections after the
+full gate; both reran successfully with unchanged production artifacts. Preserve
+list/detail/add/edit, dirty draft, locale/focus, exact payload/reset/cleanup and
+authority/recovery/idempotency contracts. User review still rejects final visual
+polish: density/repeated hierarchy and candidate quality need further work.
+Catalog text/text/context filtering loses purpose/lifecycle; cache+bundled union
+can reintroduce old IDs. Do not call1845 the final visual standard or treat catalog
+membership as capability/account access. Findings and next priorities are in1846;
+no production candidate changes were made during this audit. No new dependency,
+schema/profile/native/paid request/commit/push. Preserve prior1843 work and CSS-E.
+
+Implementation/1843 provider Settings UX is complete; see1844 and
+docs/architecture/model-configuration.md. Grouped single-page setup, conditional
+explicit discovery, independent inline catalog progress, optional image selection
+and explicit default choice preserve original mutation/authority owners. Image IDs
+are Host projections from Runtime's existing exact-ID option catalog, not inferred
+from discovery or names. Preserve collapsed image siblings, explicit removal,
+draft-preserving list retry and save blocking before provider-list admission.
+Disable only the optional disclosure animation so immediate keyboard traversal
+works. Final1843-verify-accepted.log passes (Host472/UI530/Desktop221/Rust212/
+Eval64/SDK31/four consumers/installed Server and TUI). Serial installed Desktop
+proof passes46 authorized requests/nonblank screenshots/no owned process; added
+selection proof passes image selection/search/save/restart/cleanup with one local
+models GET and zero inference. Bilingual Desktop passes with zero Provider calls.
+Six model browser cases/96 screenshots/48 reset checks and six inherited bilingual
+cases/144 screenshots pass under Host CSP.2290 sealed sources, native238/protected
+artifacts and dependency security checks pass. Preserve Client generations,
+credential isolation, reader/stream/recovery/permission/idempotency owners. No new
+dependencies/schema/profile/paid requests/commit/push. The first full-gate failure
+was an old raw-error-text expectation; keep new safe-copy/nonleak/retry assertions.
+
 Implementation/1841 unified searchable model selector is complete; see1842 and
 docs/architecture/model-configuration.md. Only the model field uses Base UI1.9.0
 Combobox/CSP-provider subpaths; other Radix selects and all1839 configuration/

@@ -19,6 +19,11 @@ export const LOCAL_CATALOG_PROVIDER_IDS = [
 export type LocalCatalogProviderId =
   typeof LOCAL_CATALOG_PROVIDER_IDS[number]
 
+export interface LocalModelCandidateMetadata {
+  readonly purpose?: "non-conversation"
+  readonly lifecycle?: "deprecated" | "retired"
+}
+
 export interface LocalModelCatalogEntry {
   readonly id: string
   readonly inputModalities: readonly ModelInputModality[]
@@ -26,6 +31,7 @@ export interface LocalModelCatalogEntry {
   readonly features: readonly ModelFeature[]
   readonly limits?: ModelLimits
   readonly behavior?: ModelBehavior
+  readonly candidate?: LocalModelCandidateMetadata
 }
 
 export interface LocalModelCatalog {

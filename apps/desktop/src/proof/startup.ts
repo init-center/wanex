@@ -87,6 +87,13 @@ export async function waitForDesktopInteractive(
       const settings = shell.querySelector("[data-ui-settings-panel]")
       if (settings !== null) {
         const form = settings.querySelector("[data-ui-provider-form]")
+        if (form === null) {
+          return settings.querySelector("[data-ui-provider-loading]") === null &&
+            settings.querySelector("[data-ui-provider-details]") !== null &&
+            usable(settings.querySelector('[data-ui-action="add-provider"]')) &&
+            (usable(settings.querySelector("[data-ui-provider-edit]")) ||
+              usable(settings.querySelector("[data-ui-provider-select][aria-current]")))
+        }
         return settings.querySelector("[data-ui-provider-loading]") === null &&
           form?.getAttribute("data-ui-provider-saving") === "false" &&
           (usable(form?.querySelector('[data-ui-select="conversationModelId"]') ?? null) ||

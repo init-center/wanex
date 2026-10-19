@@ -140,6 +140,7 @@ export async function runWanexDesktopProviderRelaunchProof(
       providerReady() &&
       providerModelVisible() &&
       imageGenerationModelVisible() &&
+      document.querySelector("[data-ui-provider-form]") === null &&
       providerStatus() === "Provider saved"
     )
     await addReaderProvider(providerBaseUrl, credentialValue)
@@ -195,13 +196,19 @@ export async function runWanexDesktopProviderRelaunchProof(
     }, 10_000, "provider_list")
     while (configuredProviderCount() > 0) {
       const previousCount = configuredProviderCount()
-      const remove = document.querySelector("[data-ui-provider-remove]")
-      if (!(remove instanceof HTMLButtonElement)) {
+      const select = document.querySelector("[data-ui-provider-select]")
+      if (!(select instanceof HTMLButtonElement)) {
         return result({ initialConfiguredProviderCount })
       }
+      const connectionId = select.getAttribute("data-ui-provider-select")
+      select.click()
+      const remove = await waitFor(() => {
+        const candidate = document.querySelector(`[data-ui-provider-remove="${connectionId}"]`)
+        return candidate instanceof HTMLButtonElement && !candidate.disabled ? candidate : undefined
+      }, 10_000, "provider_removal_action", providerRemovalDiagnostic)
       remove.click()
       const confirmRemove = await waitFor(() => {
-        const candidate = document.querySelector("[data-ui-provider-remove-confirm]")
+        const candidate = document.querySelector(`[data-ui-provider-remove-confirm="${connectionId}"]`)
         return candidate instanceof HTMLButtonElement && !candidate.disabled
           ? candidate
           : undefined
@@ -706,6 +713,13 @@ export async function runWanexDesktopProviderRelaunchProof(
     providerBaseUrl: string,
     credentialValue: string
   ): Promise<void> {
+    await waitFor(() => document.querySelector("[data-ui-provider-form]") === null
+      ? true : undefined, 10_000, "primary_provider_details")
+    const add = await waitFor(() => {
+      const candidate = document.querySelector('[data-ui-action="add-provider"]')
+      return candidate instanceof HTMLButtonElement && !candidate.disabled ? candidate : undefined
+    }, 10_000, "reader_provider_add")
+    add.click()
     const initialForm = await waitFor(() => {
       const candidate = document.querySelector("[data-ui-provider-form]")
       return editableProviderForm(candidate) ? candidate : undefined
@@ -745,6 +759,7 @@ export async function runWanexDesktopProviderRelaunchProof(
     await submit(form)
     await waitFor(() =>
       configuredProviderCount() === 2 &&
+      document.querySelector("[data-ui-provider-form]") === null &&
       [...document.querySelectorAll("[data-ui-provider]")].some((candidate) =>
         candidate.getAttribute("data-ui-conversation-model-id") === expected.visionModelId
       )

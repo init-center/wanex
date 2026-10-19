@@ -1715,7 +1715,7 @@ describe("Web client", () => {
     const page = requiredElement<HTMLElement>('[data-ui-settings-panel][aria-label="Settings"]');
     expect(page.getAttribute("role")).toBeNull();
     expect(page.getAttribute("data-ui-settings-section")).toBe("models");
-    expect(page.querySelector("[data-ui-provider-settings] strong")?.textContent).toBe("Models");
+    expect(page.querySelector("[data-ui-provider-settings] h1")?.textContent).toBe("Models and providers");
     expect(page.textContent).not.toMatch(/Assistant setup|trusted host|renderer|redacted/u);
     expect(document.querySelector("[data-ui-layout] [data-ui-settings-panel]")).toBeNull();
     const current = requiredElement<HTMLButtonElement>('[data-ui-settings-nav="models"]');
@@ -3241,6 +3241,9 @@ describe("Web client", () => {
     }]);
     expect(document.body.textContent).toContain("OpenAI");
     expect(document.body.textContent).not.toContain("secret-provider-key");
+    expect(document.querySelector("[data-ui-provider-form]")).toBeNull();
+    expect(document.querySelector('[data-ui-provider-edit="openai"]')).not.toBeNull();
+    await act(async () => requiredElement<HTMLButtonElement>('[data-ui-action="add-provider"]').click());
     expect(requiredElement<HTMLInputElement>('input[name="credential"]').value).toBe("");
   });
 
@@ -3380,7 +3383,9 @@ describe("Web client", () => {
     await waitFor(() => dialog.querySelector("[role=alert]") !== null);
 
     expect(dialog.querySelector("[role=alert]")?.textContent)
-      .toContain("Provider list is unavailable");
+      .toContain("Configured providers could not be loaded.");
+    expect(dialog.textContent).not.toContain("Provider list is unavailable");
+    expect(dialog.querySelector<HTMLButtonElement>('[data-ui-action="retry-load-providers"]')?.disabled).toBe(false);
     expect(dialog.textContent).not.toContain("Loading providers");
   });
 

@@ -5,7 +5,7 @@ import { I18nextProvider } from "react-i18next";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { AppLocale } from "@wanex/assistant/localization";
 import type { Snapshot } from "../src/application/model.js";
-import type { Client, McpServerList, McpServerMutationResult, McpSettingsClient, ProviderList } from "../src/client/contracts.js";
+import type { Client, McpServerList, McpServerMutationResult, McpSettingsClient, ProviderList, ProviderModelList } from "../src/client/contracts.js";
 import { createAppI18n } from "../src/i18n/instance.js";
 import { settingsEn, settingsZhCN } from "../src/i18n/settings.js";
 import { workflowsEn, workflowsZhCN } from "../src/i18n/workflows.js";
@@ -133,10 +133,56 @@ it("keeps provider loads, drafts and focus stable while language changes during 
   expect(document.body.textContent).toContain("正在加载服务商");
   await act(async () => pending.resolve({ kind: "assistant-host.configured-provider-list", providers: [] }));
   await act(async () => element<HTMLButtonElement>('button[title="获取最新的已知模型列表"]').click());
-  expect(element('[data-ui-provider-status]').textContent).toBe("已更新模型列表 · 2 个模型");
+  expect(element('[data-ui-catalog-feedback]').textContent).toBe("已更新模型列表 · 2 个模型");
   await mounted.switchLanguage("en");
-  expect(element('[data-ui-provider-status]').textContent).toBe("Model list updated · 2 models");
+  expect(element('[data-ui-catalog-feedback]').textContent).toBe("Model list updated · 2 models");
   expect(client.refreshModelCatalog).toHaveBeenCalledTimes(1);
+});
+
+it("preserves an edited provider and pending discovery while translating its dirty-navigation prompt", async () => {
+  const providers: ProviderList = { kind: "assistant-host.configured-provider-list", providers: [{
+    connectionId: "openai", providerId: "openai", presetId: "openai", active: true, credentialConfigured: true,
+    endpoints: [{ id: "openai", active: true, protocol: { id: "openai-chat-completions" }, model: {
+      id: "vendor/model-do-not-translate", operations: ["conversation"], inputModalities: ["text"], outputModalities: ["text"], features: [],
+    } }],
+  }] };
+  const pending = deferred<ProviderModelList>();
+  const client: Client = {
+    readSnapshot: vi.fn(), dispatchAction: vi.fn(), listProviders: vi.fn(async () => providers), removeProvider: vi.fn(),
+    discoverProviderModels: vi.fn(() => pending.promise),
+    saveProvider: vi.fn<NonNullable<Client["saveProvider"]>>(async () => ({ kind: "web.provider-mutated", providers, snapshot: {} as Snapshot })),
+  };
+  const mounted = await render(<ModelsSection client={client} onboarding={false} onSnapshot={vi.fn()} onError={vi.fn()} />);
+  expect(document.querySelector('[data-ui-provider-form]')).toBeNull();
+  await act(async () => element<HTMLButtonElement>('[data-ui-provider-edit="openai"]').click());
+  const form = element<HTMLFormElement>('[data-ui-provider-form]');
+  const credential = element<HTMLInputElement>('input[name="credential"]');
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(credential, "edited-private-key");
+    credential.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(async () => element<HTMLButtonElement>('[data-ui-action="discover-models"]').click());
+  await act(async () => element<HTMLButtonElement>('[data-ui-action="cancel-provider-edit"]').click());
+  const prompt = element('[role="alertdialog"]'), englishLabel = prompt.getAttribute("aria-label");
+  await mounted.switchLanguage("zh-CN");
+  expect(element('[role="alertdialog"]')).toBe(prompt);
+  expect(prompt.getAttribute("aria-label")).not.toBe(englishLabel);
+  expect(element('[data-ui-provider-form]')).toBe(form);
+  expect(element('input[name="credential"]')).toBe(credential);
+  expect(credential.value).toBe("edited-private-key");
+  expect(element<HTMLInputElement>('input[name="conversationModelId"]').value).toBe("vendor/model-do-not-translate");
+  await act(async () => pending.resolve({ kind: "assistant-host.provider-model-list", source: "provider", models: [{ id: "listed-raw-model" }] }));
+  await act(async () => element<HTMLButtonElement>('[data-ui-action="keep-provider-draft"]').click());
+  expect(document.activeElement).toBe(credential);
+  expect(client.discoverProviderModels).toHaveBeenCalledExactlyOnceWith({ presetId: "openai", connectionId: "openai", credential: "edited-private-key" });
+  expect(client.saveProvider).not.toHaveBeenCalled();
+  await act(async () => form.dispatchEvent(new SubmitEvent("submit", { bubbles: true, cancelable: true })));
+  expect(client.saveProvider).toHaveBeenCalledExactlyOnceWith({ connectionId: "openai", presetId: "openai", conversationModelId: "vendor/model-do-not-translate", credential: "edited-private-key", makeConversationActive: true });
+  expect(document.querySelector('[data-ui-provider-form]')).toBeNull();
+  expect(document.body.textContent).not.toContain("edited-private-key");
+  expect(client.listProviders).toHaveBeenCalledTimes(1);
+  expect(client.removeProvider).not.toHaveBeenCalled();
+  expect(client.dispatchAction).not.toHaveBeenCalled();
 });
 
 it("keeps MCP request identity, open forms and pending conflict feedback across language changes", async () => {

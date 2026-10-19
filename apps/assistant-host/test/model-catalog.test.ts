@@ -100,9 +100,9 @@ describe("Assistant Host model catalog", () => {
     )
     expect(resolver.listConversationModelIds("openai")).toContain("gpt-5.2")
     expect(resolver.listConversationModelIds("anthropic"))
-      .toContain("claude-sonnet-4-5")
+      .not.toContain("claude-sonnet-4-5")
     expect(resolver.listConversationModelIds("deepseek"))
-      .toContain("deepseek-reasoner")
+      .not.toContain("deepseek-reasoner")
   })
 
   it("bounds suggestions while preferring validated cache models", () => {
@@ -225,7 +225,8 @@ describe("Assistant Host model catalog", () => {
         catalog: { source: "provider" }
       })
     expect(first.readConversationModelSuggestions().providers.openai)
-      .toEqual(expect.arrayContaining(["new-exact-model", "gpt-5.2"]))
+      .toEqual(["new-exact-model"])
+    expect(first.resolver.resolveConversationModel("openai", "gpt-5.2")).toEqual(existing)
     expect(existing.catalog.source).toBe("builtin")
 
     await firstStore.dispose()

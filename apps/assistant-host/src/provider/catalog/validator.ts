@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto"
+import { projectCandidateMetadata } from "./candidate-evidence.js"
 import type {
   JsonValue,
   ModelBehavior,
@@ -12,6 +13,7 @@ import {
   LOCAL_MODEL_CATALOG_ID,
   type LocalCatalogProviderId,
   type LocalModelCatalog,
+  type LocalModelCandidateMetadata,
   type LocalModelCatalogEntry
 } from "./types.js"
 
@@ -198,13 +200,15 @@ function projectModel(
   const features: ModelFeature[] = []
   if (toolCall) features.push("tool_calling")
   if (reasoning) features.push("reasoning")
+  const candidate = projectCandidateMetadata(model)
   return {
     id: modelId,
     inputModalities,
     outputModalities,
     features,
     limits,
-    ...(behavior === undefined ? {} : { behavior })
+    ...(behavior === undefined ? {} : { behavior }),
+    ...(candidate === undefined ? {} : { candidate })
   }
 }
 
@@ -232,7 +236,7 @@ function parseCachedEntry(
   const entry = record(value, `cached catalog ${providerId}/${modelId}`)
   exactKeys(
     entry,
-    ["id", "inputModalities", "outputModalities", "features", "limits", "behavior"],
+    ["id", "inputModalities", "outputModalities", "features", "limits", "behavior", "candidate"],
     `cached catalog ${providerId}/${modelId}`,
     4
   )
@@ -270,13 +274,32 @@ function parseCachedEntry(
     features,
     `${providerId}/${modelId}.behavior`
   )
+  const candidate = parseCachedCandidate(entry.candidate)
   return {
     id: modelId,
     inputModalities,
     outputModalities,
     features,
     ...(limits === undefined ? {} : { limits }),
-    ...(behavior === undefined ? {} : { behavior })
+    ...(behavior === undefined ? {} : { behavior }),
+    ...(candidate === undefined ? {} : { candidate })
+  }
+}
+
+function parseCachedCandidate(value: unknown): LocalModelCandidateMetadata | undefined {
+  if (value === undefined) return undefined
+  const candidate = record(value, "cached candidate metadata")
+  exactKeys(candidate, ["purpose", "lifecycle"], "cached candidate metadata", 1)
+  if (candidate.purpose !== undefined && candidate.purpose !== "non-conversation") {
+    invalid("cached candidate purpose is invalid")
+  }
+  if (candidate.lifecycle !== undefined && candidate.lifecycle !== "deprecated" &&
+    candidate.lifecycle !== "retired") {
+    invalid("cached candidate lifecycle is invalid")
+  }
+  return {
+    ...(candidate.purpose === undefined ? {} : { purpose: candidate.purpose }),
+    ...(candidate.lifecycle === undefined ? {} : { lifecycle: candidate.lifecycle })
   }
 }
 

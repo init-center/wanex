@@ -133,10 +133,7 @@ export async function runWanexDesktopProviderMediaRoutingProof(
         candidate.getAttribute("data-ui-conversation-model-id") === expected.modelId
       ) as HTMLElement | undefined
     , 10_000, "primary_provider")
-    const edit = row.querySelector("[data-ui-provider-edit]")
-    if (!(edit instanceof HTMLButtonElement)) {
-      throw new Error("Media routing proof primary provider edit action is unavailable")
-    }
+    const edit = await selectProviderForEdit(row, "primary_provider_edit")
     const previousForm = document.querySelector("[data-ui-provider-form]")
     edit.click()
     const form = await providerForm("primary_provider_form", previousForm)
@@ -144,12 +141,13 @@ export async function runWanexDesktopProviderMediaRoutingProof(
     if (!(imageInput instanceof HTMLInputElement)) {
       throw new Error("Media routing proof image capability control is unavailable")
     }
-    imageInput.checked = false
+    if (imageInput.checked) imageInput.click()
     const active = form.elements.namedItem("makeConversationActive")
     if (active instanceof HTMLInputElement) active.checked = true
-    submit(form)
+    await submit(form)
     await context.waitFor(() =>
       document.querySelectorAll("[data-ui-provider]").length === 2 &&
+      document.querySelector("[data-ui-provider-form]") === null &&
       document.querySelector("[data-ui-provider-status]")?.textContent?.trim() === "Provider saved"
         ? true
         : undefined
@@ -187,10 +185,7 @@ export async function runWanexDesktopProviderMediaRoutingProof(
         candidate.getAttribute("data-ui-conversation-model-id") === expected.modelId
       ) as HTMLElement | undefined
     , 10_000, "restore_primary_provider")
-    const edit = row.querySelector("[data-ui-provider-edit]")
-    if (!(edit instanceof HTMLButtonElement)) {
-      throw new Error("Media routing proof primary provider restore action is unavailable")
-    }
+    const edit = await selectProviderForEdit(row, "restore_primary_provider_edit")
     const previousForm = document.querySelector("[data-ui-provider-form]")
     edit.click()
     const form = await providerForm("restore_primary_provider_form", previousForm)
@@ -198,14 +193,15 @@ export async function runWanexDesktopProviderMediaRoutingProof(
     if (!(imageGenerationInput instanceof HTMLInputElement)) {
       throw new Error("Media routing proof image generation reference control is unavailable")
     }
-    imageGenerationInput.checked = true
+    if (!imageGenerationInput.checked) imageGenerationInput.click()
     const imageInput = form.elements.namedItem("conversationInputImage")
     if (!(imageInput instanceof HTMLInputElement)) {
       throw new Error("Media routing proof primary image capability restore is unavailable")
     }
-    imageInput.checked = true
-    submit(form)
+    if (!imageInput.checked) imageInput.click()
+    await submit(form)
     await context.waitFor(() =>
+      document.querySelector("[data-ui-provider-form]") === null &&
       document.querySelector("[data-ui-provider-status]")?.textContent?.trim() === "Provider saved"
         ? true
         : undefined
@@ -324,17 +320,41 @@ export async function runWanexDesktopProviderMediaRoutingProof(
     }, 20_000, "image_reference_settlement")
   }
 
-  async function providerForm(stage: string, previousForm: Element | null): Promise<HTMLFormElement> {
+  async function selectProviderForEdit(row: Element, stage: string): Promise<HTMLButtonElement> {
+    const select = row.querySelector("[data-ui-provider-select]")
+    if (!(select instanceof HTMLButtonElement) || select.disabled) {
+      throw new Error("Media routing proof provider selection action is unavailable")
+    }
+    const connectionId = row.getAttribute("data-ui-provider")
+    select.click()
     return context.waitFor(() => {
-      const form = document.querySelector("[data-ui-provider-form]")
-      const submit = form?.querySelector('button[type="submit"]')
-      return form instanceof HTMLFormElement && form !== previousForm &&
-        form.getAttribute("data-ui-provider-saving") === "false" &&
-        submit instanceof HTMLButtonElement && !submit.disabled ? form : undefined
+      const edit = document.querySelector(`[data-ui-provider-edit="${connectionId}"]`)
+      return document.querySelector("[data-ui-provider-form]") === null &&
+        edit instanceof HTMLButtonElement && !edit.disabled ? edit : undefined
     }, 10_000, stage)
   }
 
-  function submit(form: HTMLFormElement): void {
+  async function providerForm(stage: string, previousForm: Element | null): Promise<HTMLFormElement> {
+    const form = await context.waitFor(() => {
+      const form = document.querySelector("[data-ui-provider-form]")
+      const credential = form?.querySelector('input[name="credential"]')
+      const model = form?.querySelector('[data-ui-model-picker="conversationModelId"] [data-ui-action="enter-model-id"]')
+      return form instanceof HTMLFormElement && form !== previousForm &&
+        form.getAttribute("data-ui-provider-saving") === "false" &&
+        credential instanceof HTMLInputElement && !credential.disabled &&
+        model instanceof HTMLButtonElement && !model.disabled ? form : undefined
+    }, 10_000, stage)
+    const advanced = form.querySelector("[data-ui-provider-advanced]")
+    const summary = advanced?.querySelector("summary")
+    if (advanced instanceof HTMLDetailsElement && !advanced.open && summary instanceof HTMLElement) summary.click()
+    return form
+  }
+
+  async function submit(form: HTMLFormElement): Promise<void> {
+    await context.waitFor(() => {
+      const button = form.querySelector('button[type="submit"]')
+      return form.isConnected && button instanceof HTMLButtonElement && !button.disabled ? true : undefined
+    }, 10_000, "media_provider_ready_to_save")
     const event = new Event("submit", { bubbles: true, cancelable: true })
     form.dispatchEvent(event)
     if (!event.defaultPrevented) throw new Error("Media routing provider form was not submitted")

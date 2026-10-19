@@ -936,6 +936,9 @@ interface ImageDescriptionResourceProvenanceCause {
 // @public
 export function imageGenerationOptionCatalog(protocolId: string, modelId: string): readonly ModelOptionDescriptor[];
 
+// @public
+export function imageGenerationOptionModelIds(protocolId: string): readonly string[];
+
 // @public (undocumented)
 interface ImageNormalizationResourceProvenanceCause {
     // (undocumented)

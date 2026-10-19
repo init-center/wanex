@@ -1,6 +1,6 @@
 import { settingsMessage, settingsError, SettingsDisplayError, renderSettingsMessage, type SettingsFeedback } from "./messages.js";
 import { useAppTranslation } from "../../i18n/provider.js";
-import { Download, RefreshCw, Settings2, Trash2 } from "lucide-react";
+import { ArrowLeft, LoaderCircle, Plus, RefreshCw } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import type { Snapshot } from "../../application/model.js";
 import type {
@@ -13,17 +13,11 @@ import type {
 } from "../../client/contracts.js";
 import { ProviderModelDiscoveryError } from "../../client/model-discovery.js";
 import { classes } from "../classes.js";
-import { Select } from "../primitives/select.js";
-import type { TFunction } from "i18next";
-import { ModelPicker } from "./model-picker.js";
-import modelStyles from "./model-picker.module.css";
+import styles from "./provider-form.module.css";
+import { ProviderEditor } from "./provider-editor.js";
+import { ProviderNavigation, ProviderSummary, providerName, conversationEndpoint } from "./provider-summary.js";
 
-const providerLabels: Readonly<Record<ProviderPresetId, string>> = {
-  openai: "OpenAI",
-  anthropic: "Anthropic",
-  deepseek: "DeepSeek",
-  "openai-compatible": "openai-compatible",
-};
+type Navigation = { readonly kind: "new" | "list" } | { readonly kind: "detail"; readonly id: string };
 
 /**
  * Providers and their models. During first run the same form is the whole
@@ -42,12 +36,31 @@ export function ModelsSection({
 }): ReactNode {
   const { t } = useAppTranslation("settings");
   const [providers, setProviders] = useState<ProviderList>();
+  const [providersLoading, setProvidersLoading] = useState(false);
+  const [providersLoadFailed, setProvidersLoadFailed] = useState(false);
+  const providerLoadRequest = useRef<object | undefined>(undefined);
   const [editing, setEditing] = useState<Provider>();
+  const [mode, setMode] = useState<"new" | "detail" | "edit">("new");
+  const [selectedId, setSelectedId] = useState<string>();
+  const [showDetail, setShowDetail] = useState(false);
+  const [dirty, setDirty] = useState(false);
+  const dirtyRef = useRef(false);
+  const initialized = useRef(false);
+  const [pendingNavigation, setPendingNavigation] = useState<Navigation>();
+  const [confirmingRemoval, setConfirmingRemoval] = useState(false);
+  const sectionRef = useRef<HTMLElement>(null);
+  const focusRequested = useRef(false);
+  const [narrow, setNarrow] = useState(() => typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(max-width: 760px)").matches);
   const [presetId, setPresetId] = useState<ProviderPresetId>("openai");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<SettingsFeedback>();
   const [status, setStatus] = useState<SettingsFeedback>();
   const [catalog, setCatalog] = useState<Readonly<Record<string, readonly string[]>>>({});
+  const [imageCatalog, setImageCatalog] = useState<Readonly<Record<string, readonly string[]>>>({});
+  const [catalogRefreshing, setCatalogRefreshing] = useState(false);
+  const [catalogFeedback, setCatalogFeedback] = useState<{ message: SettingsFeedback; failed: boolean }>();
+  const refreshPending = useRef(false);
+  const [discoveryReady, setDiscoveryReady] = useState(false);
   const [catalogLoading, setCatalogLoading] = useState(client.readModelCatalog !== undefined);
   const [catalogFailed, setCatalogFailed] = useState(false);
   const catalogRevision = useRef(0);
@@ -56,6 +69,7 @@ export function ModelsSection({
   const [formGeneration, setFormGeneration] = useState(0);
   const modelFieldGeneration = useRef(0);
   const discoveryRequest = useRef(0);
+  const discoveryInFlight = useRef<{ client: Client; epoch: number; request: number } | undefined>(undefined);
   const mounted = useRef(false);
   const committedClient = useRef(client);
   const clientGeneration = useRef(0);
@@ -74,12 +88,28 @@ export function ModelsSection({
     clearDraftCredential();
     resetModelField(client.readModelCatalog === undefined);
     setEditing(undefined);
+    setMode("new");
+    setSelectedId(undefined);
+    setShowDetail(false);
+    setDirty(false);
+    dirtyRef.current = false;
+    initialized.current = false;
+    setPendingNavigation(undefined);
+    setConfirmingRemoval(false);
+    focusRequested.current = false;
     setPresetId("openai");
     setProviders(undefined);
+    setProvidersLoading(false);
+    setProvidersLoadFailed(false);
+    providerLoadRequest.current = undefined;
     setDiscovered(undefined);
     setPendingDiscovery(undefined);
     setDiscoveryFeedback(undefined);
     setCatalog({});
+    setImageCatalog({});
+    setCatalogRefreshing(false);
+    setCatalogFeedback(undefined);
+    refreshPending.current = false;
     setCatalogLoading(client.readModelCatalog !== undefined);
     setCatalogFailed(false);
     setBusy(false);
@@ -93,14 +123,32 @@ export function ModelsSection({
   }, []);
 
   useEffect(() => {
+    if (typeof window.matchMedia !== "function") return;
+    const media = window.matchMedia("(max-width: 760px)");
+    const update = () => {
+      if (media.matches) {
+        if (sectionRef.current?.querySelector("[data-ui-provider-list]")?.contains(document.activeElement)) setShowDetail(false);
+        else if (sectionRef.current?.querySelector("[data-ui-provider-detail-pane]")?.contains(document.activeElement)) setShowDetail(true);
+      }
+      setNarrow(media.matches);
+    };
+    media.addEventListener("change", update);
+    return () => media.removeEventListener("change", update);
+  }, []);
+
+  useEffect(() => {
     let active = true;
     const revision = ++catalogRevision.current;
     setCatalog({});
+    setImageCatalog({});
     setCatalogLoading(client.readModelCatalog !== undefined);
     setCatalogFailed(false);
     if (client.readModelCatalog === undefined) return;
     void client.readModelCatalog().then(result => {
-      if (active && revision === catalogRevision.current) setCatalog(result.suggestions);
+      if (active && revision === catalogRevision.current) {
+        setCatalog(result.suggestions);
+        setImageCatalog(result.imageGenerationSuggestions ?? {});
+      }
     }, () => {
       if (active && revision === catalogRevision.current) setCatalogFailed(true);
     }).finally(() => {
@@ -112,6 +160,7 @@ export function ModelsSection({
   function invalidateDiscovery(): void {
     draftRevision.current += 1;
     discoveryRequest.current += 1;
+    discoveryInFlight.current = undefined;
     setDraftEpoch(draftRevision.current);
   }
 
@@ -122,6 +171,61 @@ export function ModelsSection({
   function clearDraftCredential(): void {
     const input = formRef.current?.elements.namedItem("credential");
     if (input instanceof HTMLInputElement) input.value = "";
+    setDiscoveryReady(false);
+  }
+
+  function canDiscover(form: HTMLFormElement | null): boolean {
+    if (!form) return false;
+    const data = new FormData(form);
+    if (presetId === "openai-compatible") {
+      const input = form.elements.namedItem("baseUrl");
+      return input instanceof HTMLInputElement && input.value.trim().length > 0 && input.validity.valid;
+    }
+    return Boolean(optionalFormText(data, "credential") || editing?.credentialConfigured);
+  }
+
+  useLayoutEffect(() => { setDiscoveryReady(canDiscover(formRef.current)); }, [formGeneration, presetId, editing, mode]);
+
+  useLayoutEffect(() => {
+    if (!focusRequested.current) return;
+    focusRequested.current = false;
+    const target = narrow && !showDetail && configured.length > 0
+      ? sectionRef.current?.querySelector<HTMLElement>('[data-ui-provider-select][aria-current]')
+        ?? sectionRef.current?.querySelector<HTMLElement>('[data-ui-provider-select]')
+      : mode === "detail" ? sectionRef.current?.querySelector<HTMLElement>("[data-ui-provider-heading]")
+      : formRef.current?.querySelector<HTMLElement>('button:not(:disabled), input:not(:disabled):not([type="hidden"])');
+    target?.focus();
+  }, [mode, selectedId, formGeneration, pendingNavigation, narrow, showDetail]);
+
+  function markDirty(): void { dirtyRef.current = true; setDirty(true); }
+
+  function keepDraft(): void {
+    focusRequested.current = true;
+    setPendingNavigation(undefined);
+  }
+
+  function navigate(target: Navigation): void {
+    if (busy) return;
+    if (dirtyRef.current && mode !== "detail") { setPendingNavigation(target); return; }
+    applyNavigation(target);
+  }
+
+  function applyNavigation(target: Navigation): void {
+    clearDraftCredential();
+    invalidateDiscovery();
+    setDirty(false);
+    dirtyRef.current = false;
+    setEditing(undefined);
+    setPendingNavigation(undefined);
+    setConfirmingRemoval(false);
+    setError(undefined);
+    setStatus(undefined);
+    setPresetId("openai");
+    resetModelField(client.readModelCatalog === undefined);
+    if (target.kind === "detail") setSelectedId(target.id);
+    setMode(target.kind === "new" || configured.length === 0 ? "new" : "detail");
+    setShowDetail(target.kind !== "list");
+    focusRequested.current = true;
   }
 
   function resetModelField(ready: boolean): void {
@@ -133,13 +237,14 @@ export function ModelsSection({
 
   async function discoverModels(): Promise<void> {
     const form = formRef.current;
-    if (!form || !client.discoverProviderModels || busy) return;
+    if (!form || !client.discoverProviderModels || busy || !canDiscover(form) || discoveryInFlight.current) return;
     const epoch = draftRevision.current;
     const request = ++discoveryRequest.current;
     const data = new FormData(form);
     const credential = optionalFormText(data, "credential");
     const baseUrl = optionalFormText(data, "baseUrl");
-    setPendingDiscovery({ client, epoch, request });
+    discoveryInFlight.current = { client, epoch, request };
+    setPendingDiscovery(discoveryInFlight.current);
     setDiscoveryFeedback(undefined);
     const current = () => mounted.current && committedClient.current === client && epoch === draftRevision.current && request === discoveryRequest.current;
     try {
@@ -153,22 +258,48 @@ export function ModelsSection({
     } catch (reason) {
       if (current()) setDiscoveryFeedback({ client, epoch, message: discoveryError(reason) });
     } finally {
-      if (current()) setPendingDiscovery(undefined);
+      if (current()) {
+        discoveryInFlight.current = undefined;
+        setPendingDiscovery(undefined);
+      }
+    }
+  }
+
+  async function loadProviders(): Promise<void> {
+    if (client.listProviders === undefined || providerLoadRequest.current) return;
+    const generation = clientGeneration.current;
+    const request = {};
+    providerLoadRequest.current = request;
+    setProvidersLoading(true);
+    const current = () => isCurrentClient(generation) && providerLoadRequest.current === request;
+    try {
+      const list = await client.listProviders();
+      if (current()) {
+        setProviders(list);
+        setProvidersLoadFailed(false);
+        if (!initialized.current) {
+          initialized.current = true;
+          if (list.providers.length > 0 && !dirtyRef.current) {
+            setSelectedId((list.providers.find(provider => provider.active) ?? list.providers[0])?.connectionId);
+            setMode("detail");
+          }
+        }
+      }
+    } catch {
+      if (current()) setProvidersLoadFailed(true);
+    } finally {
+      if (current()) {
+        providerLoadRequest.current = undefined;
+        setProvidersLoading(false);
+      }
     }
   }
 
   useEffect(() => {
-    if (client.listProviders === undefined) return;
-    let active = true;
     const generation = clientGeneration.current;
-    setError(undefined);
-    void client.listProviders().then((list) => {
-      if (active && isCurrentClient(generation)) setProviders(list);
-    }).catch((reason: unknown) => {
-      if (active && isCurrentClient(generation)) setError(errorMessage(reason));
-    });
+    void loadProviders();
     return () => {
-      active = false;
+      if (clientGeneration.current === generation) providerLoadRequest.current = undefined;
     };
   }, [client]);
 
@@ -177,12 +308,14 @@ export function ModelsSection({
     client.saveProvider !== undefined &&
     client.removeProvider !== undefined;
   const configured = providers?.providers ?? [];
+  const selected = configured.find(provider => provider.connectionId === selectedId)
+    ?? configured.find(provider => provider.active) ?? configured[0];
   // A default only needs choosing once there is something to choose between.
-  const offerDefaultChoice = configured.some((provider) => provider.connectionId !== editing?.connectionId);
+  const offerDefaultChoice = !editing?.active && configured.some((provider) => provider.active && provider.connectionId !== editing?.connectionId);
 
   async function save(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
-    if (client.saveProvider === undefined || busy) return;
+    if (client.saveProvider === undefined || busy || providers === undefined) return;
     const generation = clientGeneration.current;
     const form = event.currentTarget;
     setBusy(true);
@@ -195,6 +328,17 @@ export function ModelsSection({
       if (!isCurrentClient(generation)) return;
       setProviders(result.providers);
       onSnapshot(result.snapshot);
+      const saved = result.providers.providers.find(provider => request.connectionId === provider.connectionId)
+        ?? result.providers.providers.find(provider => !configured.some(previous => previous.connectionId === provider.connectionId))
+        ?? result.providers.providers.find(provider => provider.presetId === request.presetId && conversationEndpoint(provider)?.model.id === request.conversationModelId)
+        ?? result.providers.providers[0];
+      setSelectedId(saved?.connectionId);
+      setMode(saved ? "detail" : "new");
+      setShowDetail(true);
+      setPendingNavigation(undefined);
+      setDirty(false);
+      dirtyRef.current = false;
+      focusRequested.current = true;
       setEditing(undefined);
       setPresetId("openai");
       invalidateDiscovery();
@@ -220,8 +364,17 @@ export function ModelsSection({
       if (!isCurrentClient(generation)) return;
       setProviders(result.providers);
       onSnapshot(result.snapshot);
-      if (editing?.connectionId === provider.connectionId) {
+      setConfirmingRemoval(false);
+      if (selected?.connectionId === provider.connectionId) {
+        const next = result.providers.providers.find(candidate => candidate.active) ?? result.providers.providers[0];
+        setSelectedId(next?.connectionId);
+        setMode(next ? "detail" : "new");
+        setShowDetail(false);
+        setDirty(false);
+        dirtyRef.current = false;
+        focusRequested.current = true;
         setEditing(undefined);
+        setPresetId("openai");
         invalidateDiscovery();
         clearDraftCredential();
         resetModelField(client.readModelCatalog === undefined);
@@ -235,32 +388,43 @@ export function ModelsSection({
   }
 
   async function refreshCatalog(): Promise<void> {
-    if (client.refreshModelCatalog === undefined || busy) return;
+    if (client.refreshModelCatalog === undefined || refreshPending.current) return;
     const generation = clientGeneration.current;
-    setBusy(true);
-    setError(undefined);
-    setStatus(undefined);
-    onError(undefined);
+    refreshPending.current = true;
+    setCatalogRefreshing(true);
+    setCatalogFeedback(undefined);
     const revision = ++catalogRevision.current;
     try {
       const result = await client.refreshModelCatalog();
       if (revision !== catalogRevision.current || !isCurrentClient(generation)) return;
       setCatalog(result.suggestions);
+      setImageCatalog(result.imageGenerationSuggestions ?? {});
       setCatalogFailed(false);
-      setStatus(settingsMessage("modelsUpdated", { count: result.modelCount }));
+      setCatalogFeedback({ message: settingsMessage("modelsUpdated", { count: result.modelCount }), failed: false });
     } catch (reason) {
-      if (revision === catalogRevision.current && isCurrentClient(generation)) setError(errorMessage(reason));
+      if (revision === catalogRevision.current && isCurrentClient(generation)) {
+        setCatalogFeedback({ message: settingsMessage("modelCatalogRefreshFailed"), failed: true });
+      }
     } finally {
       if (revision === catalogRevision.current && isCurrentClient(generation)) {
         setCatalogLoading(false);
-        setBusy(false);
+        refreshPending.current = false;
+        setCatalogRefreshing(false);
       }
     }
   }
 
   function beginEdit(provider: Provider): void {
-    if (provider.presetId === undefined) return;
+    if (provider.presetId === undefined || busy) return;
     setEditing(provider);
+    setSelectedId(provider.connectionId);
+    setMode("edit");
+    setShowDetail(true);
+    setDirty(false);
+    dirtyRef.current = false;
+    setConfirmingRemoval(false);
+    setError(undefined);
+    focusRequested.current = true;
     setPresetId(provider.presetId);
     setStatus(undefined);
     invalidateDiscovery();
@@ -273,153 +437,109 @@ export function ModelsSection({
     ? discovered.models : (catalog[presetId] ?? []).map(id => ({ id }));
   const discovering = pendingDiscovery?.client === client && pendingDiscovery.epoch === draftEpoch && pendingDiscovery.request === discoveryRequest.current;
 
+  const editingForm = mode !== "detail" || configured.length === 0;
   return (
-    <section
-      className={classes("settings-section models-section")}
-      data-ui-provider-settings
+    <section ref={sectionRef} className={styles.root} data-ui-provider-settings
       data-ui-provider-count={providers === undefined ? undefined : configured.length}
-    >
-      {onboarding ? null : (
-        <div className={classes("settings-heading")}>
-          <div><Settings2 size={15} /><strong>{t("models")}</strong></div>
-          {client.refreshModelCatalog === undefined ? null : (
-            <button
-              type="button"
-              className={classes("settings-quiet-action")}
-              disabled={busy}
-              onClick={() => void refreshCatalog()}
-              title={t("updateModelsHint")}
-            >
-              <RefreshCw size={14} aria-hidden="true" /> {t("updateModels")}
-            </button>
-          )}
+      data-ui-provider-mobile-detail={showDetail || configured.length === 0 ? "true" : "false"}
+      data-ui-provider-view={editingForm ? mode === "edit" ? "edit" : "new" : "detail"}
+      onKeyDown={event => {
+        if (event.key !== "Escape" || event.defaultPrevented) return;
+        if (pendingNavigation) { event.stopPropagation(); keepDraft(); }
+        else if (dirty && editingForm) {
+          event.stopPropagation();
+          navigate(selected ? { kind: "detail", id: selected.connectionId } : { kind: "new" });
+        }
+      }}>
+      {onboarding ? null : <header className={styles.header}>
+        <div className={styles.titleRow}><h1>{t("modelsAndProviders")}</h1>
+          <div className={styles.toolbar}>
+          {client.refreshModelCatalog ? <button type="button" className={styles.refreshButton} disabled={catalogRefreshing}
+            aria-busy={catalogRefreshing} data-ui-action="refresh-model-catalog"
+            aria-label={t(catalogRefreshing ? "updatingModels" : "updateModels")}
+            onClick={() => void refreshCatalog()} title={t("updateModelsHint")}>
+            {catalogRefreshing ? <LoaderCircle className={styles.spinning} size={17} aria-hidden="true" /> : <RefreshCw size={17} aria-hidden="true" />}
+          </button> : null}
+          {providerManagementAvailable ? <button type="button" className={styles.primaryButton}
+            data-ui-action="add-provider" disabled={busy} onClick={() => navigate({ kind: "new" })}>
+            <Plus size={16} aria-hidden="true" />{t("addProvider")}
+          </button> : null}
+          </div>
         </div>
-      )}
-      {!providerManagementAvailable ? (
-        <p className={classes("muted")}>{t("managedProviders")}</p>
-      ) : (
-        <>
-          {providers === undefined && error === undefined ? (
-            <p className={classes("settings-loading")} role="status" data-ui-provider-loading>
-              {t("loadingProviders")}
-            </p>
-          ) : configured.length === 0 ? null : (
-            <ProviderList providers={configured} busy={busy} beginEdit={beginEdit} remove={remove} />
-          )}
-          {onboarding ? null : (
-            <h3 className={classes("settings-subheading")}>
-              {editing === undefined
-                ? configured.length === 0 ? t("addAProvider") : t("addAnotherProvider")
-                : t("editName", { name: providerName(editing, t) })}
-            </h3>
-          )}
-          <form key={formGeneration} ref={formRef} className={classes("settings-form")} data-ui-provider-form data-ui-provider-saving={busy ? "true" : "false"}
-            onChange={event => {
-              const target = event.target;
-              if (target instanceof HTMLInputElement && (target.name === "baseUrl" || target.name === "credential")) {
-                invalidateDiscovery();
-                if (target.name === "baseUrl") clearDraftCredential();
-              }
-            }} onSubmit={(event) => void save(event)} autoComplete="off">
-            <label>
-              <span>{t("provider")}</span>
-              <Select
-                name="presetId"
-                label={t("provider")}
-                value={presetId}
-                disabled={busy || editing !== undefined}
-                onValueChange={(value) => {
-                  invalidateDiscovery();
-                  clearDraftCredential();
-                  setPresetId(value as ProviderPresetId);
-                  resetModelField(client.readModelCatalog === undefined);
+        {client.refreshModelCatalog ? <div className={styles.catalogRow}>
+          <span className={styles.catalogFeedback} role={catalogRefreshing || catalogFeedback ? "status" : undefined}
+            aria-live="polite" data-ui-catalog-feedback data-failed={catalogFeedback?.failed || undefined}>
+            {catalogRefreshing ? t("updatingModels") : catalogFeedback ? renderSettingsMessage(t, catalogFeedback.message) : null}
+          </span>
+        </div> : null}
+      </header>}
+      {!providerManagementAvailable ? <p className={styles.hint}>{t("managedProviders")}</p> : <>
+        {providers === undefined && !providersLoadFailed ? <p className={styles.hint} role="status" data-ui-provider-loading>{t("loadingProviders")}</p> : null}
+        {providers === undefined && providersLoadFailed ? <div className={styles.loadError} data-ui-provider-load-error>
+          <p className={classes("settings-error")} role="alert">{t("providersLoadFailed")}</p>
+          <button type="button" className={styles.quietButton} data-ui-action="retry-load-providers"
+            disabled={providersLoading} aria-busy={providersLoading} onClick={() => void loadProviders()}>
+            {providersLoading ? <LoaderCircle className={styles.spinning} size={14} aria-hidden="true" /> : <RefreshCw size={14} aria-hidden="true" />}
+            {t(providersLoading ? "loadingProviders" : "retryLoadingProviders")}
+          </button>
+        </div> : null}
+        <div className={styles.workspace} data-has-providers={configured.length > 0 || undefined}>
+          {configured.length > 0 ? <ProviderNavigation providers={configured} selectedId={mode === "new" ? undefined : selected?.connectionId}
+            hidden={narrow && showDetail} busy={busy} onSelect={provider => navigate({ kind: "detail", id: provider.connectionId })} /> : null}
+          <div className={styles.detail} data-ui-provider-detail-pane hidden={narrow && !showDetail && configured.length > 0}>
+            {configured.length > 0 ? <button type="button" className={styles.backButton} data-ui-action="back-to-providers" disabled={busy}
+              onClick={() => navigate({ kind: "list" })}><ArrowLeft size={15} aria-hidden="true" />{t("allProviders")}</button> : null}
+            {pendingNavigation ? <div className={styles.confirmation} role="alertdialog" aria-modal="false" aria-label={t("unsavedProviderChanges")}>
+              <div className={styles.confirmationCopy}><strong>{t("unsavedProviderChanges")}</strong><p>{t("discardProviderChangesHint")}</p></div>
+              <div className={styles.detailActions}>
+                <button type="button" className={styles.quietButton} data-ui-action="keep-provider-draft" autoFocus
+                  onClick={keepDraft}>{t("keepEditing")}</button>
+                <button type="button" className={styles.dangerButton} data-ui-action="discard-provider-draft"
+                  onClick={() => applyNavigation(pendingNavigation)}>{t("discardChanges")}</button>
+              </div>
+            </div> : null}
+            {editingForm ? <>
+              {onboarding ? null : <header className={styles.editorHeader}>
+                <h2 tabIndex={-1}>{editing ? t("editName", { name: providerName(editing, t) }) : t("addAProvider")}</h2>
+              </header>}
+              <ProviderEditor key={formGeneration} formRef={formRef} generation={formGeneration}
+                presetId={presetId} editing={editing} busy={busy} blocked={pendingNavigation !== undefined} onboarding={onboarding}
+                providersReady={providers !== undefined} dirty={dirty} modelReady={modelReady}
+                models={providerModels} imageModels={imageCatalog[presetId] ?? []}
+                catalogAvailable={client.readModelCatalog !== undefined} catalogLoading={catalogLoading}
+                catalogFailed={catalogFailed} hasDiscoveredModels={hasDiscoveredModels}
+                canDiscover={client.discoverProviderModels !== undefined && discoveryReady}
+                discovering={discovering} offerDefaultChoice={offerDefaultChoice}
+                discoveryFeedback={discoveryFeedback?.client === client && discoveryFeedback.epoch === draftEpoch
+                  ? <small role="status" data-ui-discovery-status>{renderSettingsMessage(t, discoveryFeedback.message)}</small> : null}
+                onDirty={markDirty} onModelReady={ready => {
+                  if (formGeneration === modelFieldGeneration.current) { setModelReady(ready); markDirty(); }
                 }}
-                options={Object.entries(providerLabels).map(([value, label]) => ({ value, label: value === "openai-compatible" ? t("customProvider") : label }))}
-              />
-            </label>
-            {presetId === "openai-compatible" ? (
-              <label>
-                <span>{t("baseUrl")}</span>
-                <input name="baseUrl" type="url" required maxLength={2048} defaultValue={editing?.baseUrl ?? ""} />
-              </label>
-            ) : null}
-            <label>
-              <span>{editing === undefined ? t("apiKey") : t("newApiKey")}</span>
-              <input
-                name="credential"
-                type="password"
-                data-ui-initial-focus={onboarding ? "true" : undefined}
-                required={editing === undefined}
-                maxLength={16384}
-                autoComplete="new-password"
-              />
-              <small className={classes("field-hint")}>{t("secureStorage")}</small>
-            </label>
-            <ModelPicker key={`${presetId}:${editing?.connectionId ?? "new"}:${formGeneration}`}
-              models={providerModels} initialValue={conversationEndpoint(editing)?.model.id ?? ""}
-              disabled={busy} manualFallback={client.readModelCatalog === undefined}
-              onReady={ready => {
-                if (formGeneration === modelFieldGeneration.current) setModelReady(ready);
-              }} />
-            <div className={modelStyles.discovery}>
-              {client.discoverProviderModels === undefined ? null : (
-                <button type="button" className={classes("settings-quiet-action")} data-ui-action="discover-models" disabled={busy || discovering}
-                  onClick={() => void discoverModels()}>
-                  {discovering ? <RefreshCw size={14} aria-hidden="true" /> : <Download size={14} aria-hidden="true" />}
-                  {t(discovering ? "loadingProviderModels" : "loadProviderModels")}
-                </button>
-              )}
-              {catalogLoading ? <small role="status">{t("loadingModelCatalog")}</small> :
-                catalogFailed ? <small>{t("modelCatalogUnavailable")}</small> :
-                <small>{t(hasDiscoveredModels ? "providerModelSource" : "catalogModelSource")}</small>}
-              {discoveryFeedback?.client === client && discoveryFeedback.epoch === draftEpoch ? <small role="status" data-ui-discovery-status>{renderSettingsMessage(t, discoveryFeedback.message)}</small> : null}
-            </div>
-            {presetId === "openai" || presetId === "openai-compatible" ? (
-              <details className={classes("settings-advanced")} data-ui-provider-advanced>
-                <summary>{t("advanced")}</summary>
-                <div className={classes("advanced-fields")}>
-                  {presetId === "openai-compatible" ? (
-                    <>
-                      <label className={classes("checkbox")}><input name="conversationInputImage" type="checkbox" defaultChecked={conversationEndpoint(editing)?.model.inputModalities.includes("image")} /> {t("acceptsImages")}</label>
-                      <label className={classes("checkbox")}><input name="conversationToolCalling" type="checkbox" defaultChecked={conversationEndpoint(editing)?.model.features.includes("tool_calling")} /> {t("toolCalling")}</label>
-                    </>
-                  ) : null}
-                  <label>
-                    <span>{t("imageModel")}</span>
-                    <input name="imageGenerationModelId" maxLength={256} defaultValue={imageEndpoint(editing)?.model.id ?? ""} />
-                  </label>
-                  {presetId === "openai-compatible" ? (
-                    <label className={classes("checkbox")}><input name="imageGenerationAcceptsImages" type="checkbox" defaultChecked={imageEndpoint(editing)?.model.inputModalities.includes("image")} /> {t("referenceImages")}</label>
-                  ) : null}
-                </div>
-              </details>
-            ) : null}
-            {offerDefaultChoice ? (
-              <label className={classes("checkbox")}><input name="makeConversationActive" type="checkbox" defaultChecked={editing === undefined || editing.active} /> {t("useForMessages")}</label>
-            ) : (
-              <input name="makeConversationActive" type="hidden" value="on" />
-            )}
-            <div className={classes("inline-actions")}>
-              <button type="submit" disabled={busy || !modelReady}>{editing === undefined ? (onboarding ? t("connect") : t("addProvider")) : t("saveChanges")}</button>
-              {editing === undefined ? null : (
-                <button type="button" disabled={busy} onClick={() => {
-                  setEditing(undefined);
-                  setPresetId("openai");
-                  invalidateDiscovery();
-                  clearDraftCredential();
-                  resetModelField(client.readModelCatalog === undefined);
-                }}>{t("cancel")}</button>
-              )}
-            </div>
-          </form>
-        </>
-      )}
-      {error === undefined ? null : <p className={classes("settings-error")} role="alert">{renderSettingsMessage(t, error)}</p>}
-      {status === undefined ? null : <p className={classes("success")} role="status" data-ui-provider-status>{renderSettingsMessage(t, status)}</p>}
+                onPreset={value => {
+                  invalidateDiscovery(); clearDraftCredential(); setPresetId(value);
+                  resetModelField(client.readModelCatalog === undefined); markDirty();
+                }}
+                onChange={event => {
+                  markDirty();
+                  const target = event.target;
+                  if (target instanceof HTMLInputElement && (target.name === "baseUrl" || target.name === "credential")) {
+                    invalidateDiscovery();
+                    if (target.name === "baseUrl") clearDraftCredential();
+                    setDiscoveryReady(canDiscover(event.currentTarget));
+                  }
+                }} onSubmit={event => void save(event)} onDiscover={() => void discoverModels()}
+                onCancel={configured.length > 0 ? () => navigate(selected ? { kind: "detail", id: selected.connectionId } : { kind: "list" }) : undefined} />
+            </> : selected ? <ProviderSummary key={selected.connectionId} provider={selected} busy={busy} confirming={confirmingRemoval}
+              onEdit={() => beginEdit(selected)} onRemove={() => setConfirmingRemoval(true)}
+              onConfirm={() => void remove(selected)} onKeep={() => setConfirmingRemoval(false)} /> : null}
+            {error === undefined ? null : <p className={classes("settings-error")} role="alert">{renderSettingsMessage(t, error)}</p>}
+            {status === undefined ? null : <p className={classes("success")} role="status" data-ui-provider-status>{renderSettingsMessage(t, status)}</p>}
+          </div>
+        </div>
+      </>}
     </section>
   );
 }
-
 function discoveryError(reason: unknown): SettingsFeedback {
   const code = reason instanceof ProviderModelDiscoveryError ? reason.code.replace(/^provider_model_discovery_/, "") : "failed";
   if (code === "credential_required") return settingsMessage("modelDiscoveryCredentialRequired");
@@ -430,87 +550,6 @@ function discoveryError(reason: unknown): SettingsFeedback {
   if (code === "unsupported" || code === "unavailable") return settingsMessage("modelDiscoveryUnsupported");
   return settingsMessage("modelDiscoveryFailed");
 }
-
-
-function ProviderList({
-  providers,
-  busy,
-  beginEdit,
-  remove,
-}: {
-  readonly providers: readonly Provider[];
-  readonly busy: boolean;
-  readonly beginEdit: (provider: Provider) => void;
-  readonly remove: (provider: Provider) => Promise<void>;
-}): ReactNode {
-  const { t } = useAppTranslation("settings");
-  const [confirming, setConfirming] = useState<string>();
-  return (
-    <ul className={classes("provider-list")} aria-label={t("configuredProviders")} data-ui-provider-list>
-      {providers.map((provider) => (
-        <li
-          key={provider.connectionId}
-          data-ui-provider={provider.connectionId}
-          data-ui-provider-base-url={provider.baseUrl ?? ""}
-          data-ui-conversation-endpoint-id={conversationEndpoint(provider)?.id ?? ""}
-          data-ui-conversation-model-id={conversationEndpoint(provider)?.model.id ?? ""}
-          data-ui-image-generation-model-id={imageEndpoint(provider)?.model.id ?? ""}
-        >
-          <span className={classes("provider-copy")}>
-            <strong>{providerName(provider, t)}</strong>
-            <small>{conversationEndpoint(provider)?.model.id ?? provider.connectionId}</small>
-          </span>
-          {provider.active ? <em>{t("default")}</em> : null}
-          {confirming === provider.connectionId ? (
-            <div className={classes("provider-confirm")} role="group" aria-label={t("removeNameQuestion", { name: provider.providerId })}>
-              <span>{t("removeQuestion")}</span>
-              <button type="button" disabled={busy} onClick={() => setConfirming(undefined)}>
-                {t("keep")}
-              </button>
-              <button
-                type="button"
-                className={classes("danger-action")}
-                disabled={busy}
-                data-ui-provider-remove-confirm={provider.connectionId}
-                onClick={() => {
-                  setConfirming(undefined);
-                  void remove(provider);
-                }}
-              >
-                {t("remove")}
-              </button>
-            </div>
-          ) : (
-            <div>
-              {provider.presetId === undefined ? null : (
-                <button
-                  type="button"
-                  disabled={busy}
-                  data-ui-provider-edit={provider.connectionId}
-                  onClick={() => beginEdit(provider)}
-                >
-                  {t("edit")}
-                </button>
-              )}
-              <button
-                type="button"
-                className={classes("provider-remove")}
-                disabled={busy}
-                data-ui-provider-remove={provider.connectionId}
-                onClick={() => setConfirming(provider.connectionId)}
-                aria-label={t("removeName", { name: provider.providerId })}
-                title={t("removeName", { name: provider.providerId })}
-              >
-                <Trash2 size={14} />
-              </button>
-            </div>
-          )}
-        </li>
-      ))}
-    </ul>
-  );
-}
-
 function providerRequest(
   data: FormData,
   presetId: ProviderPresetId,
@@ -540,21 +579,6 @@ function providerRequest(
     makeConversationActive: data.get("makeConversationActive") !== null,
   };
 }
-
-function providerName(provider: Provider, t: TFunction<"settings">): string {
-  return provider.presetId === undefined
-    ? provider.providerId
-    : provider.presetId === "openai-compatible" ? t("customProvider") : providerLabels[provider.presetId];
-}
-
-function conversationEndpoint(provider: Provider | undefined) {
-  return provider?.endpoints.find((endpoint) => endpoint.model.operations.includes("conversation"));
-}
-
-function imageEndpoint(provider: Provider | undefined) {
-  return provider?.endpoints.find((endpoint) => endpoint.model.operations.includes("image.generate"));
-}
-
 function requiredFormText(data: FormData, field: string): string {
   const value = optionalFormText(data, field);
   if (value === undefined) throw new SettingsDisplayError({ key: "requiredField", values: { field } });

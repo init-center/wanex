@@ -283,6 +283,9 @@ describe("@wanex/assistant-host Web host", () => {
   })
 
   it("exposes authenticated network-free catalog reads and parameterless refresh", async () => {
+    const imageGenerationSuggestions = {
+      openai: ["dall-e-2", "dall-e-3", "gpt-image-1", "gpt-image-1-mini", "gpt-image-1.5"]
+    }
     let refreshes = 0
     let suggestions = {
       kind: "assistant-host.conversation-model-suggestions" as const,
@@ -334,7 +337,7 @@ describe("@wanex/assistant-host Web host", () => {
       const token = await readHostSessionToken(host.url)
       const read = await fetch(path, { headers: { "x-wanex-host-session": token } })
       expect(read.status).toBe(200)
-      await expect(read.json()).resolves.toEqual({ ok: true, suggestions })
+      await expect(read.json()).resolves.toEqual({ ok: true, suggestions, imageGenerationSuggestions })
       expect(refreshes).toBe(0)
       const forged = await fetch(path, {
         method: "POST",
@@ -363,6 +366,7 @@ describe("@wanex/assistant-host Web host", () => {
       await expect(refreshed.json()).resolves.toMatchObject({
         ok: true,
         kind: "web.model-catalog-refresh-response",
+        imageGenerationSuggestions,
         refresh: {
           kind: "assistant-host.model-catalog.refreshed",
           modelCount: 74
@@ -377,7 +381,7 @@ describe("@wanex/assistant-host Web host", () => {
       expect(refreshes).toBe(1)
       await expect((await fetch(path, {
         headers: { "x-wanex-host-session": token }
-      })).json()).resolves.toEqual({ ok: true, suggestions })
+      })).json()).resolves.toEqual({ ok: true, suggestions, imageGenerationSuggestions })
       expect(refreshes).toBe(1)
     }, { modelCatalog })
   })

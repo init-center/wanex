@@ -29,6 +29,7 @@ test('installed Desktop discovers, selects and restores an exact model across la
   let cleanupAttempted = false
   const forbiddenRequests = []
   const modelId = selectableModelIds[0]
+  const conversationSearch = '[aria-label="Model"] [data-ui-model-search], [aria-label="模型"] [data-ui-model-search]'
   async function launch() {
     application = await electron.launch({ executablePath,
       env: { ...env, WANEX_DESKTOP_PROOF_USER_DATA: userDataDir, WANEX_DESKTOP_PROFILE_ID: profileId },
@@ -71,10 +72,23 @@ test('installed Desktop discovers, selects and restores an exact model across la
   async function saved(endpointId) {
     const provider = page.locator(`[data-ui-provider][data-ui-conversation-model-id="${modelId}"]`)
     await expect(page.locator('[data-ui-provider]')).toHaveCount(1)
-    await expect(provider).toBeVisible()
+    await expect(provider).toHaveCount(1)
+    const connectionId = await provider.getAttribute('data-ui-provider')
+    await expect(page.locator('[data-ui-provider-form]')).toHaveCount(0)
+    if (!await page.locator(`[data-ui-provider-details="${connectionId}"]`).isVisible()) await selectProvider(connectionId)
+    await expect(page.locator(`[data-ui-provider-details="${connectionId}"]`)).toBeVisible()
+    await expect(page.locator(`[data-ui-provider-details="${connectionId}"]`)).toContainText(modelId)
     if (endpointId) await expect(provider).toHaveAttribute('data-ui-conversation-endpoint-id', endpointId)
     await expect(page.locator('[data-ui-provider-state]')).toHaveAttribute('data-ui-provider-state', 'ready')
     return provider
+  }
+  async function selectProvider(connectionId) {
+    const select = page.locator(`[data-ui-provider-select="${connectionId}"]`)
+    if (!await select.isVisible()) await page.locator('[data-ui-action="back-to-providers"]').click()
+    await expect(select).toBeVisible()
+    await select.click()
+    await expect(page.locator('[data-ui-provider-form]')).toHaveCount(0)
+    await expect(page.locator(`[data-ui-provider-details="${connectionId}"]`)).toBeVisible()
   }
   async function removeFixtureProvider() {
     cleanupAttempted = true
@@ -84,13 +98,21 @@ test('installed Desktop discovers, selects and restores an exact model across la
     if (!await page.locator('[data-ui-provider-settings]').isVisible()) {
       await page.locator('[data-ui-settings-nav="models"]').click()
     }
-    const provider = page.locator(`[data-ui-provider="${savedConnectionId}"]`)
+    const form = page.locator('[data-ui-provider-form]')
+    if (await form.count()) {
+      await form.locator('[data-ui-action="cancel-provider-edit"]').click()
+      await page.waitForFunction(() => !document.querySelector('[data-ui-provider-form]') ||
+        document.querySelector('[data-ui-action="discard-provider-draft"]'))
+      const discard = page.locator('[data-ui-action="discard-provider-draft"]')
+      if (await discard.isVisible()) await discard.click()
+    }
+    await selectProvider(savedConnectionId)
     const path = await page.locator('script[data-app-client]').getAttribute('data-provider-management-path')
     expect(path).toBeTruthy()
-    await provider.locator('[data-ui-provider-remove]').click()
+    await page.locator(`[data-ui-provider-remove="${savedConnectionId}"]`).click()
     const removed = page.waitForResponse(response => response.request().method() === 'DELETE' &&
       new URL(response.url()).pathname === new URL(path, page.url()).pathname)
-    await provider.locator('[data-ui-provider-remove-confirm]').click()
+    await page.locator(`[data-ui-provider-remove-confirm="${savedConnectionId}"]`).click()
     const response = await removed
     expect(response.ok()).toBe(true)
     expect((await response.json()).result).toMatchObject({
@@ -102,21 +124,38 @@ test('installed Desktop discovers, selects and restores an exact model across la
   }
   try {
     await launch()
-    const form = page.locator('[data-ui-provider-form]')
+    let form = page.locator('[data-ui-provider-form]')
     await expect(form).toBeVisible()
     await expect(page.locator('[data-ui-provider]')).toHaveCount(0)
+    await expect(form.locator('[data-ui-action="discover-models"]')).toHaveCount(0)
+    await form.locator('[data-ui-provider-advanced] > summary').click()
+    const imageSelector = form.locator('[data-ui-select="imageGenerationModelId"]')
+    await expect(imageSelector).toBeEnabled()
+    await imageSelector.click()
+    const imageSearch = page.locator('[data-ui-model-search]:visible')
+    await expect(imageSearch).toBeFocused()
+    await expect(imageSearch.locator('..').locator('svg')).toHaveCount(0)
+    await imageSearch.fill('gpt-image-1')
+    await page.locator('[data-ui-select-option="gpt-image-1"]').click()
+    await expect(imageSelector).toContainText('gpt-image-1')
+    await expect(page.locator('[data-ui-provider]')).toHaveCount(0)
+    await page.screenshot({ path: join(screenshots, 'optional-image-model.png') })
+    await form.locator('[data-ui-action="clear-image-model"]').click()
+    await expect(imageSelector).not.toContainText('gpt-image-1')
     await form.locator('[data-ui-select="presetId"]').click()
     await page.locator('[data-ui-select-option="openai-compatible"]').click()
+    await expect(form.locator('[data-ui-action="discover-models"]')).toHaveCount(0)
     await form.locator('[name="baseUrl"]').fill(baseUrl)
+    await expect(form.locator('[data-ui-action="discover-models"]')).toBeVisible()
     await form.locator('[name="credential"]').fill(credential)
     await expect(form.locator('input:not([aria-hidden="true"])[name="conversationModelId"]')).toHaveCount(0)
-    await expect(page.locator('[data-ui-model-search]')).toBeHidden()
+    await expect(page.locator(conversationSearch)).toBeHidden()
     await form.locator('[data-ui-action="discover-models"]').click()
     const selector = form.locator('[data-ui-select="conversationModelId"]')
     await expect(selector).toBeEnabled()
     await selector.press('ArrowDown')
     await expect(page.locator(`[data-ui-select-option="${selectableModelIds[1]}"]`)).toBeVisible()
-    const search = page.locator('[data-ui-model-search]')
+    const search = page.locator(conversationSearch)
     await expect(search).toBeFocused()
     await search.fill(modelId)
     await expect(page.locator(`[data-ui-select-option="${selectableModelIds[1]}"]`)).toHaveCount(0)
@@ -140,6 +179,16 @@ test('installed Desktop discovers, selects and restores an exact model across la
     await expect(provider).toHaveAttribute('data-ui-provider', savedConnectionId)
     const endpointId = await provider.getAttribute('data-ui-conversation-endpoint-id')
     expect(endpointId).toBeTruthy()
+    await page.locator('[data-ui-action="add-provider"]').click()
+    await expect(form).toHaveAttribute('data-ui-provider-saving', 'false')
+    await expect(form.locator('[name="credential"]')).toHaveValue('')
+    await expect(form.locator('[name="conversationModelId"]')).toHaveValue('')
+    await expect(form.locator('[name="imageGenerationModelId"]')).toHaveValue('')
+    await expect(form.locator('button[type="submit"]')).toBeDisabled()
+    await page.screenshot({ path: join(screenshots, 'blank-explicit-add.png') })
+    await form.locator('[data-ui-action="cancel-provider-edit"]').click()
+    await expect(form).toHaveCount(0)
+    await saved(endpointId)
     await language('en')
     await saved(endpointId)
     await page.screenshot({ path: join(screenshots, 'english-saved.png') })
@@ -149,18 +198,21 @@ test('installed Desktop discovers, selects and restores an exact model across la
     await page.screenshot({ path: join(screenshots, 'chinese-saved.png') })
     await close()
     await launch()
+    form = page.locator('[data-ui-provider-form]')
     await expect(page.locator('[data-ui-product-renderer]')).toHaveAttribute('lang', 'zh-CN')
     await expect(page.locator('[data-ui-model-selector]')).toContainText(modelId)
     await page.locator('[data-ui-action="open-settings"]').click()
     await page.locator('[data-ui-settings-nav="models"]').click()
     const restored = await saved(endpointId)
-    await restored.locator('[data-ui-provider-edit]').click()
+    await expect(restored).toHaveAttribute('data-ui-provider', savedConnectionId)
+    await selectProvider(savedConnectionId)
+    await page.locator(`[data-ui-provider-edit="${savedConnectionId}"]`).click()
     await expect(page.locator('[data-ui-provider-form] [data-ui-select="conversationModelId"]')).toContainText(modelId)
     await expect(page.locator('[data-ui-provider-form] input:not([aria-hidden="true"])[name="conversationModelId"]')).toHaveCount(0)
     await expect(page.locator('[data-ui-provider-form] [name="credential"]')).toHaveValue('')
     const restoredSelector = page.locator('[data-ui-provider-form] [data-ui-select="conversationModelId"]')
     await restoredSelector.click()
-    const restoredSearch = page.locator('[data-ui-model-search]')
+    const restoredSearch = page.locator(conversationSearch)
     await expect(restoredSearch).toBeFocused()
     await restoredSearch.fill('no-such-model')
     await expect(page.getByText('没有匹配的模型。', { exact: true })).toBeVisible()
@@ -186,6 +238,16 @@ test('installed Desktop discovers, selects and restores an exact model across la
     await expect(restoredSelector).toHaveAttribute('aria-expanded', 'false')
     await expect(page.locator('[data-ui-settings-panel]')).toBeVisible()
     await page.screenshot({ path: join(screenshots, 'chinese-restored-selection.png') })
+    await form.locator('[name="credential"]').fill(credential)
+    await form.locator('[data-ui-action="cancel-provider-edit"]').click()
+    await expect(page.locator('[data-ui-action="discard-provider-draft"]')).toBeVisible()
+    await page.locator('[data-ui-action="keep-provider-draft"]').click()
+    await expect(form.locator('[name="credential"]')).toHaveValue(credential)
+    await expect(restoredSelector).toContainText(modelId)
+    await form.locator('[data-ui-action="cancel-provider-edit"]').click()
+    await page.locator('[data-ui-action="discard-provider-draft"]').click()
+    await expect(form).toHaveCount(0)
+    await saved(endpointId)
     expect(forbiddenRequests).toEqual([])
     // Canonical removal owns credential cleanup; deleting the profile cannot clean Keychain.
     await removeFixtureProvider()

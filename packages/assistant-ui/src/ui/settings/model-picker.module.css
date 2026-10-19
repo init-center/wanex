@@ -3,6 +3,7 @@
 .picker > small { color: var(--color-text-muted); line-height: 1.5; }
 .manual { justify-self: start; display: inline-flex; align-items: center; gap: 6px; padding: 2px 0; border: 0; background: transparent; color: var(--color-text-secondary); font-size: var(--font-size-xs); text-align: left; }
 .manual:hover:not(:disabled) { color: var(--color-text); }
+.tools { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; }
 .discovery { display: grid; gap: 8px; min-width: 0; }
 .discovery > button { justify-self: start; display: inline-flex; align-items: center; gap: 6px; }
 .discovery > small { color: var(--color-text-muted); line-height: 1.5; }

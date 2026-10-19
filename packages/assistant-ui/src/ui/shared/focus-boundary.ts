@@ -87,6 +87,7 @@ function focusableElements(container: HTMLElement): HTMLElement[] {
   return [...container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)].filter(
     (element) =>
       !element.hasAttribute("disabled") &&
+      !element.matches(":disabled") &&
       element.getAttribute("aria-hidden") !== "true" &&
       element.closest("[hidden]") === null,
   );

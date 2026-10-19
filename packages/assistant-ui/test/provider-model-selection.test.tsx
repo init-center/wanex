@@ -44,7 +44,11 @@ async function input(name: string, value: string) {
 async function preset(id: string) { await chooseOption(el<HTMLButtonElement>('[data-ui-select="presetId"]'), id); }
 async function select(id: string) { await chooseOption(el<HTMLButtonElement>('[data-ui-select="conversationModelId"]'), id); }
 async function submit() { await act(async () => el<HTMLFormElement>("[data-ui-provider-form]").dispatchEvent(new SubmitEvent("submit", { bubbles: true, cancelable: true }))); }
-function deferred<T>() { let resolve!: (value: T) => void; const promise = new Promise<T>(done => { resolve = done; }); return { promise, resolve }; }
+async function cancelDraft() {
+  await act(async () => [...el<HTMLFormElement>("[data-ui-provider-form]").querySelectorAll("button")]
+    .find(button => button.textContent === "Cancel")!.click());
+}
+function deferred<T>() { let resolve!: (value: T) => void; let reject!: (reason: Error) => void; const promise = new Promise<T>((done, fail) => { resolve = done; reject = fail; }); return { promise, resolve, reject }; }
 
 it.each(["en", "zh-CN"] as const)("selects a catalog model and saves exact values in %s without discovery", async locale => {
   const owner = client();
@@ -112,12 +116,12 @@ it.each(["credential", "baseUrl"])("discards a pending old result when %s change
 
 it("discards a pending result after switching preset or Client", async () => {
   const pending = deferred<ProviderModelList>(); const owner = client({ discoverProviderModels: () => pending.promise });
-  const mounted = await mount(owner); await click('[data-ui-action="discover-models"]'); await preset("deepseek");
+  const mounted = await mount(owner); await input("credential", "first-key"); await click('[data-ui-action="discover-models"]'); await preset("deepseek");
   await act(async () => pending.resolve(listed("old-openai"))); await select("deepseek-flash");
   const secondPending = deferred<ProviderModelList>(); const second = client({ discoverProviderModels: () => secondPending.promise });
-  await mounted.render(second); await click('[data-ui-action="discover-models"]');
+  await mounted.render(second); await input("credential", "second-key"); await click('[data-ui-action="discover-models"]');
   const third = client(); await mounted.render(third); await act(async () => secondPending.resolve(listed("old-host")));
-  expect(el<HTMLButtonElement>('[data-ui-action="discover-models"]').disabled).toBe(false);
+  expect(document.querySelector('[data-ui-action="discover-models"]')).toBeNull();
   expect(document.body.textContent).not.toContain("old-host");
   expect(third.saveProvider).not.toHaveBeenCalled();
 });
@@ -127,7 +131,7 @@ it.each(["empty", "failed"])("preserves selected models after %s discovery", asy
     if (state === "failed") throw new ProviderModelDiscoveryError("provider_model_discovery_timeout");
     return listed();
   }) });
-  const mounted = await mount(owner); await select("model-a"); await click('[data-ui-action="discover-models"]');
+  const mounted = await mount(owner); await select("model-a"); await input("credential", "test-key"); await click('[data-ui-action="discover-models"]');
   expect(el('[data-ui-select="conversationModelId"]').textContent).toContain("model-a");
   expect(document.body.textContent).toContain("Your selection is unchanged");
   await mounted.language("zh-CN");
@@ -178,9 +182,12 @@ it("keeps manual escape available when catalog loading fails", async () => {
 
 it("does not transmit a previous provider's draft credential after changing preset", async () => {
   const owner = client(); await mount(owner); await input("credential", "openai-draft-key");
-  await preset("anthropic"); await click('[data-ui-action="discover-models"]');
+  await preset("anthropic");
   expect(el<HTMLInputElement>('input[name="credential"]').value).toBe("");
-  expect(owner.discoverProviderModels).toHaveBeenCalledExactlyOnceWith({ presetId: "anthropic" });
+  expect(document.querySelector('[data-ui-action="discover-models"]')).toBeNull();
+  expect(owner.discoverProviderModels).not.toHaveBeenCalled();
+  await input("credential", "anthropic-key"); await click('[data-ui-action="discover-models"]');
+  expect(owner.discoverProviderModels).toHaveBeenCalledExactlyOnceWith({ presetId: "anthropic", credential: "anthropic-key" });
 });
 
 it("does not transmit a draft credential to a changed custom endpoint", async () => {
@@ -204,18 +211,29 @@ it("rejects old discovery after Client A to B to A and clears credentials on eac
 it("clears credential drafts when opening and cancelling an edited connection", async () => {
   const provider: Provider = { connectionId: "deepseek", providerId: "deepseek", presetId: "deepseek", credentialConfigured: true, active: true, endpoints: [] };
   const owner = client({ listProviders: vi.fn(async () => ({ ...empty, providers: [provider] })) });
-  await mount(owner); await input("credential", "new-provider-key"); await click('[data-ui-provider-edit="deepseek"]');
+  await mount(owner); await click('[data-ui-action="add-provider"]'); await input("credential", "new-provider-key");
+  await click('[data-ui-provider-select="deepseek"]'); await click('[data-ui-action="discard-provider-draft"]');
+  await click('[data-ui-provider-edit="deepseek"]');
   expect(el<HTMLInputElement>('input[name="credential"]').value).toBe("");
   await input("credential", "edited-provider-key");
-  await act(async () => [...el<HTMLFormElement>("[data-ui-provider-form]").querySelectorAll("button")].find(button => button.textContent === "Cancel")!.click());
+  await cancelDraft(); await click('[data-ui-action="discard-provider-draft"]');
+  expect(document.querySelector('[data-ui-provider-form]')).toBeNull();
+  await click('[data-ui-action="add-provider"]');
   expect(el<HTMLInputElement>('input[name="credential"]').value).toBe("");
+  expect(owner.saveProvider).not.toHaveBeenCalled();
 });
 
 it("disables submit after an edit-save resets the selected model", async () => {
   const provider: Provider = { connectionId: "openai", providerId: "openai", presetId: "openai", credentialConfigured: true, active: true,
     endpoints: [{ id: "openai", active: true, protocol: { id: "openai-chat-completions" }, model: { id: "model-a", operations: ["conversation"], inputModalities: ["text"], outputModalities: ["text"], features: [] } }] };
-  const owner = client({ listProviders: vi.fn(async () => ({ ...empty, providers: [provider] })) });
+  const saved = { ...provider, endpoints: [{ ...provider.endpoints[0]!, model: { ...provider.endpoints[0]!.model, id: "model-b" } }] };
+  const owner = client({ listProviders: vi.fn(async () => ({ ...empty, providers: [provider] })),
+    saveProvider: vi.fn(async () => ({ kind: "web.provider-mutated" as const, providers: { ...empty, providers: [saved] }, snapshot: {} as Snapshot })) });
   await mount(owner); await click('[data-ui-provider-edit="openai"]'); await select("model-b"); await submit();
+  expect(owner.saveProvider).toHaveBeenCalledExactlyOnceWith({ connectionId: "openai", presetId: "openai", conversationModelId: "model-b", makeConversationActive: true });
+  expect(document.querySelector('[data-ui-provider-form]')).toBeNull();
+  expect(el('[data-ui-provider-edit="openai"]')).not.toBeNull();
+  await click('[data-ui-action="add-provider"]');
   expect(el('[data-ui-select="conversationModelId"]').textContent).toContain("Choose a model");
   expect(el<HTMLButtonElement>('button[type="submit"]').disabled).toBe(true);
 });
@@ -232,7 +250,7 @@ it("settles discovery for the committed Client during an abandoned suspended tra
       <Suspend active={current === next} />
     </Suspense></I18nextProvider>;
   }
-  await act(async () => root.render(<Fixture />)); await click('[data-ui-action="discover-models"]');
+  await act(async () => root.render(<Fixture />)); await input("credential", "committed-key"); await click('[data-ui-action="discover-models"]');
   await act(async () => replace());
   await act(async () => pending.resolve(listed("committed-model")));
   expect(el<HTMLButtonElement>('[data-ui-action="discover-models"]').disabled).toBe(false);
@@ -248,7 +266,7 @@ it("clears candidates and loading state when the new Client has no catalog capab
 });
 
 it("does not save another Client's uncontrolled advanced draft", async () => {
-  const mounted = await mount(client()); await input("imageGenerationModelId", "client-a-image");
+  const mounted = await mount(client()); await click('[data-ui-action="enter-image-model-id"]'); await input("imageGenerationModelId", "client-a-image");
   const next = client(); await mounted.render(next); await select("model-b"); await input("credential", "client-b-key"); await submit();
   expect(next.saveProvider).toHaveBeenCalledExactlyOnceWith({ presetId: "openai", conversationModelId: "model-b", credential: "client-b-key", makeConversationActive: true });
 });
@@ -256,9 +274,172 @@ it("does not save another Client's uncontrolled advanced draft", async () => {
 it("clears advanced drafts when changing preset or opening an edit target", async () => {
   const provider: Provider = { connectionId: "openai", providerId: "openai", presetId: "openai", credentialConfigured: true, active: true, endpoints: [] };
   const owner = client({ listProviders: async () => ({ ...empty, providers: [provider] }) });
-  await mount(owner); await input("imageGenerationModelId", "new-image-draft"); await click('[data-ui-provider-edit="openai"]');
+  await mount(owner); await click('[data-ui-action="add-provider"]'); await click('[data-ui-action="enter-image-model-id"]'); await input("imageGenerationModelId", "new-image-draft");
+  await click('[data-ui-provider-select="openai"]'); await click('[data-ui-action="discard-provider-draft"]'); await click('[data-ui-provider-edit="openai"]');
+  expect(el('[data-ui-select="imageGenerationModelId"]').textContent).toContain("Not configured");
+  await cancelDraft(); await click('[data-ui-action="add-provider"]');
+  await click('[data-ui-action="enter-image-model-id"]'); await input("imageGenerationModelId", "openai-image-draft"); await preset("openai-compatible");
   expect(el<HTMLInputElement>('input[name="imageGenerationModelId"]').value).toBe("");
-  await act(async () => [...el<HTMLFormElement>("[data-ui-provider-form]").querySelectorAll("button")].find(button => button.textContent === "Cancel")!.click());
-  await input("imageGenerationModelId", "openai-image-draft"); await preset("openai-compatible");
+});
+
+it("reveals standard discovery only with credentials and keeps custom no-auth discovery", async () => {
+  const owner = client(); await mount(owner);
+  expect(document.querySelector('[data-ui-action="discover-models"]')).toBeNull();
+  await input("credential", "   ");
+  expect(document.querySelector('[data-ui-action="discover-models"]')).toBeNull();
+  await input("credential", "test-key");
+  expect(el<HTMLButtonElement>('[data-ui-action="discover-models"]').disabled).toBe(false);
+  await input("credential", "");
+  expect(document.querySelector('[data-ui-action="discover-models"]')).toBeNull();
+  await preset("openai-compatible");
+  expect(document.querySelector('[data-ui-action="discover-models"]')).toBeNull();
+  await input("baseUrl", "http://localhost:1234/v1");
+  await click('[data-ui-action="discover-models"]');
+  expect(owner.discoverProviderModels).toHaveBeenCalledExactlyOnceWith({ presetId: "openai-compatible", baseUrl: "http://localhost:1234/v1" });
+});
+
+it("keeps catalog progress and errors beside refresh while the draft remains editable", async () => {
+  let reject!: (reason: Error) => void;
+  const pending = new Promise<never>((_, fail) => { reject = fail; });
+  const owner = client({ refreshModelCatalog: vi.fn(() => pending) });
+  const mounted = await mount(owner); await select("model-a");
+  await act(async () => {
+    el<HTMLButtonElement>('[data-ui-action="refresh-model-catalog"]').click();
+    el<HTMLButtonElement>('[data-ui-action="refresh-model-catalog"]').click();
+  });
+  expect(owner.refreshModelCatalog).toHaveBeenCalledTimes(1);
+  expect(el('[data-ui-catalog-feedback]').textContent).toContain("Updating catalog");
+  expect(el<HTMLButtonElement>('[data-ui-select="conversationModelId"]').disabled).toBe(false);
+  await input("credential", "still-editable");
+  await mounted.language("zh-CN");
+  expect(el('[data-ui-catalog-feedback]').textContent).toContain("正在更新目录");
+  await act(async () => reject(new Error("private upstream diagnostic")));
+  expect(el('[data-ui-catalog-feedback]').textContent).toContain("目录更新失败");
+  expect(el('[data-ui-catalog-feedback]').closest("header")).not.toBeNull();
+  expect(document.body.textContent).not.toContain("private upstream diagnostic");
+  expect(el('[data-ui-select="conversationModelId"]').textContent).toContain("model-a");
+  expect(el<HTMLInputElement>('input[name="credential"]').value).toBe("still-editable");
+  expect(owner.saveProvider).not.toHaveBeenCalled();
+});
+
+it("does not switch an existing default when adding a provider unless explicitly chosen", async () => {
+  const existing: Provider = { connectionId: "deepseek", providerId: "deepseek", presetId: "deepseek", credentialConfigured: true, active: true, endpoints: [] };
+  const owner = client({ listProviders: vi.fn(async () => ({ ...empty, providers: [existing] })) });
+  await mount(owner); await click('[data-ui-action="add-provider"]'); await select("model-a"); await input("credential", "key");
+  const toggle = el<HTMLInputElement>('input[name="makeConversationActive"]');
+  expect(toggle.checked).toBe(false);
+  expect(toggle.getAttribute("role")).toBe("switch");
+  await submit();
+  expect(owner.saveProvider).toHaveBeenLastCalledWith({ presetId: "openai", conversationModelId: "model-a", credential: "key", makeConversationActive: false });
+});
+
+it("waits for configured providers before offering or saving a default choice", async () => {
+  const pending = deferred<ProviderList>();
+  const owner = client({ listProviders: () => pending.promise });
+  await mount(owner); await select("model-a"); await input("credential", "key");
+  expect(el<HTMLButtonElement>('button[type="submit"]').disabled).toBe(true);
+  await submit(); expect(owner.saveProvider).not.toHaveBeenCalled();
+  await act(async () => pending.resolve({ ...empty, providers: [{ connectionId: "deepseek", providerId: "deepseek", presetId: "deepseek", active: true, credentialConfigured: true, endpoints: [] }] }));
+  expect(el<HTMLInputElement>('input[name="makeConversationActive"]').checked).toBe(false);
+  await click('input[name="makeConversationActive"]'); await submit();
+  expect(owner.saveProvider).toHaveBeenCalledExactlyOnceWith({ presetId: "openai", conversationModelId: "model-a", credential: "key", makeConversationActive: true });
+});
+
+it.each(["en", "zh-CN"] as const)("retries provider loading explicitly while retaining the draft and existing default in %s", async locale => {
+  const pending = deferred<ProviderList>();
+  const listProviders = vi.fn<NonNullable<Client["listProviders"]>>()
+    .mockRejectedValueOnce(new Error("private initial diagnostic"))
+    .mockImplementationOnce(() => pending.promise);
+  const owner = client({ listProviders });
+  await mount(owner, locale);
+  expect(el('[data-ui-provider-load-error]').textContent).toContain(locale === "en" ? "Configured providers could not be loaded" : "无法加载已配置的服务商");
+  expect(document.body.textContent).not.toContain("private initial diagnostic");
+  await select("model-a"); await input("credential", "draft-key");
+  await click('[data-ui-action="enter-image-model-id"]'); await input("imageGenerationModelId", "draft-image");
+  const form = el<HTMLFormElement>('[data-ui-provider-form]');
+  expect(listProviders).toHaveBeenCalledTimes(1);
+  await submit(); expect(owner.saveProvider).not.toHaveBeenCalled();
+  await act(async () => {
+    el<HTMLButtonElement>('[data-ui-action="retry-load-providers"]').click();
+    el<HTMLButtonElement>('[data-ui-action="retry-load-providers"]').click();
+  });
+  expect(listProviders).toHaveBeenCalledTimes(2);
+  expect(el<HTMLButtonElement>('[data-ui-action="retry-load-providers"]').disabled).toBe(true);
+  expect(el<HTMLButtonElement>('button[type="submit"]').disabled).toBe(true);
+  await input("credential", "updated-draft-key");
+  await submit(); expect(owner.saveProvider).not.toHaveBeenCalled();
+  await act(async () => pending.resolve({ ...empty, providers: [{ connectionId: "deepseek", providerId: "deepseek", presetId: "deepseek", active: true, credentialConfigured: true, endpoints: [] }] }));
+  expect(el('[data-ui-provider-form]')).toBe(form);
+  expect(document.querySelector('[data-ui-provider-load-error]')).toBeNull();
+  expect(el<HTMLInputElement>('input[name="credential"]').value).toBe("updated-draft-key");
+  expect(el<HTMLInputElement>('input[name="imageGenerationModelId"]').value).toBe("draft-image");
+  expect(el<HTMLInputElement>('input[name="makeConversationActive"]').checked).toBe(false);
+  expect(el<HTMLButtonElement>('button[type="submit"]').disabled).toBe(false);
+  await submit();
+  expect(owner.saveProvider).toHaveBeenCalledExactlyOnceWith({ presetId: "openai", conversationModelId: "model-a", credential: "updated-draft-key", imageGenerationModelId: "draft-image", makeConversationActive: false });
+  expect(owner.discoverProviderModels).not.toHaveBeenCalled();
+  expect(listProviders).toHaveBeenCalledTimes(2);
+});
+
+it.each(["success", "failure"] as const)("ignores stale Client retry %s without releasing the current retry lock", async outcome => {
+  const stale = deferred<ProviderList>();
+  const first = client({ listProviders: vi.fn<NonNullable<Client["listProviders"]>>()
+    .mockRejectedValueOnce(new Error("first failure")).mockImplementationOnce(() => stale.promise) });
+  const mounted = await mount(first); await click('[data-ui-action="retry-load-providers"]');
+  const current = deferred<ProviderList>();
+  const second = client({ listProviders: vi.fn<NonNullable<Client["listProviders"]>>()
+    .mockRejectedValueOnce(new Error("second failure")).mockImplementationOnce(() => current.promise) });
+  await mounted.render(second); await click('[data-ui-action="retry-load-providers"]');
+  await act(async () => {
+    if (outcome === "success") stale.resolve(empty);
+    else stale.reject(new Error("stale private diagnostic"));
+  });
+  expect(el<HTMLButtonElement>('[data-ui-action="retry-load-providers"]').disabled).toBe(true);
+  expect(el<HTMLButtonElement>('button[type="submit"]').disabled).toBe(true);
+  expect(document.body.textContent).not.toContain("stale private diagnostic");
+  await click('[data-ui-action="retry-load-providers"]');
+  expect(second.listProviders).toHaveBeenCalledTimes(2);
+  await act(async () => current.resolve(empty));
+  expect(document.querySelector('[data-ui-provider-load-error]')).toBeNull();
+  expect(el('[data-ui-provider-settings]').getAttribute('data-ui-provider-count')).toBe("0");
+});
+
+it("ignores an old provider retry after returning to the same Client", async () => {
+  const stale = deferred<ProviderList>();
+  const owner = client({ listProviders: vi.fn<NonNullable<Client["listProviders"]>>()
+    .mockRejectedValueOnce(new Error("initial failure")).mockImplementationOnce(() => stale.promise).mockResolvedValue(empty) });
+  const mounted = await mount(owner); await click('[data-ui-action="retry-load-providers"]');
+  await mounted.render(client()); await mounted.render(owner);
+  await act(async () => stale.resolve({ ...empty, providers: [{ connectionId: "old-default", providerId: "deepseek", presetId: "deepseek", active: true, credentialConfigured: true, endpoints: [] }] }));
+  expect(el('[data-ui-provider-settings]').getAttribute('data-ui-provider-count')).toBe("0");
+  expect(document.querySelector('[data-ui-provider="old-default"]')).toBeNull();
+  expect(owner.listProviders).toHaveBeenCalledTimes(3);
+});
+
+it("preserves a saved image sibling even with collapsed options and allows explicit removal", async () => {
+  const image: Provider["endpoints"][number] = { id: "openai.image", active: false, protocol: { id: "openai-images" }, model: { id: "private-image", operations: ["image.generate"], inputModalities: ["text", "image"], outputModalities: ["image"], features: [] } };
+  const chat: Provider["endpoints"][number] = { ...image, id: "openai", active: true, model: { ...image.model, id: "model-a", operations: ["conversation"] } };
+  const existing: Provider = { connectionId: "openai", providerId: "openai", presetId: "openai", credentialConfigured: true, active: true, endpoints: [chat, image] };
+  const owner = client({ listProviders: vi.fn(async () => ({ ...empty, providers: [existing] })),
+    readModelCatalog: async () => ({ ...catalog(), imageGenerationSuggestions: { openai: ["known-image"] } }) });
+  const mounted = await mount(owner); await click('[data-ui-provider-edit="openai"]');
+  expect(el<HTMLDetailsElement>('[data-ui-provider-advanced]').open).toBe(false);
+  expect(el('[data-ui-select="imageGenerationModelId"]').textContent).toContain("private-image");
+  await submit();
+  expect(owner.saveProvider).toHaveBeenLastCalledWith({ connectionId: "openai", presetId: "openai", conversationModelId: "model-a", imageGenerationModelId: "private-image", makeConversationActive: true });
+  await mounted.render({ ...owner }); await click('[data-ui-provider-edit="openai"]');
+  await click('[data-ui-action="clear-image-model"]'); await submit();
+  expect(owner.saveProvider).toHaveBeenLastCalledWith({ connectionId: "openai", presetId: "openai", conversationModelId: "model-a", makeConversationActive: true });
+});
+
+it("keeps image suggestions separate from untyped provider models and preset capabilities", async () => {
+  const owner = client({ readModelCatalog: async () => ({ ...catalog(), imageGenerationSuggestions: { openai: ["known-image"] } }) });
+  await mount(owner); await input("credential", "key"); await click('[data-ui-action="discover-models"]');
+  await chooseOption(el<HTMLButtonElement>('[data-ui-select="imageGenerationModelId"]'), "known-image");
+  await select("listed-a"); await submit();
+  expect(owner.saveProvider).toHaveBeenLastCalledWith({ presetId: "openai", conversationModelId: "listed-a", imageGenerationModelId: "known-image", credential: "key", makeConversationActive: true });
+  await preset("deepseek"); expect(document.querySelector('[data-ui-provider-advanced]')).toBeNull();
+  await preset("openai-compatible");
   expect(el<HTMLInputElement>('input[name="imageGenerationModelId"]').value).toBe("");
+  expect(document.querySelector('[data-ui-select-option="known-image"]')).toBeNull();
 });

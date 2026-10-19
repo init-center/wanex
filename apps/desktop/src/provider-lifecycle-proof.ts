@@ -66,15 +66,15 @@ function createWanexDesktopProviderLifecycleProof(
         document.querySelectorAll("[data-ui-provider]").length === 2
       )
       await openProviderSettings()
-      const edit = await waitFor(() => {
-        const selectedProvider = [...document.querySelectorAll(
-          "[data-ui-provider]"
-        )].find((provider) =>
-          provider.getAttribute("data-ui-conversation-model-id") ===
-            expected.selectedDraftModelId
+      const selectedProvider = await waitFor(() =>
+        [...document.querySelectorAll("[data-ui-provider]")].find((provider) =>
+          provider.getAttribute("data-ui-conversation-model-id") === expected.selectedDraftModelId
         )
-        const candidate = selectedProvider?.querySelector(
-          "[data-ui-provider-edit]"
+      )
+      await selectProvider(selectedProvider)
+      const edit = await waitFor(() => {
+        const candidate = document.querySelector(
+          `[data-ui-provider-edit="${selectedProvider.getAttribute("data-ui-provider")}"]`
         )
         return candidate instanceof HTMLButtonElement && !candidate.disabled
           ? candidate
@@ -108,8 +108,9 @@ function createWanexDesktopProviderLifecycleProof(
         const candidate = document.querySelector(
           `[data-ui-provider][data-ui-conversation-model-id="${expected.selectedModelId}"]`
         )
-        const remove = candidate?.querySelector("[data-ui-provider-remove]")
+        const remove = document.querySelector(`[data-ui-provider-remove="${candidate?.getAttribute("data-ui-provider")}"]`)
         return candidate !== null &&
+          document.querySelector("[data-ui-provider-form]") === null &&
           remove instanceof HTMLButtonElement &&
           !remove.disabled
           ? candidate
@@ -132,11 +133,12 @@ function createWanexDesktopProviderLifecycleProof(
       const sessionId = previous.timeline.getAttribute("data-ui-session-id")
       const operationId = previous.timeline.getAttribute("data-ui-operation-id")
       await openProviderSettings()
+      const selected = await waitFor(() => document.querySelector(
+        `[data-ui-provider][data-ui-conversation-model-id="${expected.selectedModelId}"]`
+      ) ?? undefined)
+      await selectProvider(selected)
       const remove = await waitFor(() => {
-        const selected = document.querySelector(
-          `[data-ui-provider][data-ui-conversation-model-id="${expected.selectedModelId}"]`
-        )
-        const candidate = selected?.querySelector("[data-ui-provider-remove]")
+        const candidate = document.querySelector(`[data-ui-provider-remove="${selected.getAttribute("data-ui-provider")}"]`)
         return candidate instanceof HTMLButtonElement && !candidate.disabled
           ? candidate
           : undefined
@@ -277,6 +279,13 @@ function createWanexDesktopProviderLifecycleProof(
     readonly active: boolean
     readonly credential: string
   }): Promise<void> {
+    if (document.querySelector("[data-ui-provider-form]") === null) {
+      const add = await waitFor(() => {
+        const candidate = document.querySelector('[data-ui-action="add-provider"]')
+        return candidate instanceof HTMLButtonElement && !candidate.disabled ? candidate : undefined
+      })
+      add.click()
+    }
     const initialForm = await waitFor(() => {
       const candidate = document.querySelector("[data-ui-provider-form]")
       return editableProviderForm(candidate) ? candidate : undefined
@@ -303,11 +312,26 @@ function createWanexDesktopProviderLifecycleProof(
     if (active instanceof HTMLInputElement) active.checked = request.active
     await submitProviderFormElement(form)
     await waitFor(() => {
-      return editableProviderForm(document.querySelector("[data-ui-provider-form]"))
+      const saved = [...document.querySelectorAll("[data-ui-provider]")].find(provider =>
+        provider.getAttribute("data-ui-conversation-model-id") === request.modelId)
+      return document.querySelector("[data-ui-provider-form]") === null && saved !== undefined &&
+        document.querySelector(`[data-ui-provider-details="${saved.getAttribute("data-ui-provider")}"]`) !== null
     })
   }
 
+  async function selectProvider(provider: Element): Promise<void> {
+    const connectionId = provider.getAttribute("data-ui-provider")
+    const select = await waitFor(() => {
+      const candidate = document.querySelector(`[data-ui-provider-select="${connectionId}"]`)
+      return candidate instanceof HTMLButtonElement && !candidate.disabled ? candidate : undefined
+    })
+    select.click()
+    await waitFor(() => document.querySelector(`[data-ui-provider-details="${connectionId}"]`) !== null &&
+      document.querySelector("[data-ui-provider-form]") === null)
+  }
+
   async function openProviderSettings(): Promise<void> {
+    if (document.querySelector("[data-ui-settings-panel]") !== null) return
     const trigger = await waitFor(() => {
       const candidate = document.querySelector(
         '[data-ui-action="open-settings"]'

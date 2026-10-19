@@ -18,10 +18,12 @@ import type {
 import { normalizeLocalModelEndpoint } from "./endpoints.js"
 import { createProviderModelDiscovery } from "./model-discovery.js"
 import type { ProviderModelDiscoveryIdentityOwner } from "./model-discovery-connection.js"
+import type { LocalModelCatalogResolver } from "./catalog/resolver.js"
 
 export function createLocalProviderCommands(options: {
   readonly shell: Shell
-  readonly modelResolver: ConversationModelResolver
+  readonly modelResolver: ConversationModelResolver &
+    Partial<Pick<LocalModelCatalogResolver, "isConversationModelCandidate">>
   readonly mutationCoordinator: WanexAppProviderMutationCoordinator
   readonly discovery?: Pick<ProviderModelDiscoveryIdentityOwner, "storage" | "secretResolver">
 }): LocalProviderCommands {
@@ -36,7 +38,13 @@ export function createLocalProviderCommands(options: {
     ...(options.discovery === undefined ? {} : {
       discoverModels: createProviderModelDiscovery({
         ...options.discovery,
-        modelEndpoints: options.shell.modelEndpoints
+        modelEndpoints: options.shell.modelEndpoints,
+        ...(options.modelResolver.isConversationModelCandidate === undefined ? {} : {
+          candidateCatalog: {
+            isConversationModelCandidate:
+              options.modelResolver.isConversationModelCandidate.bind(options.modelResolver)
+          }
+        })
       })
     }),
     listProviders,

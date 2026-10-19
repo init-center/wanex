@@ -5,7 +5,7 @@ import type { ModelEndpoint } from "@wanex/protocol"
 import { modelEndpointConfigKey, modelEndpointToJson } from "@wanex/runtime/provider"
 import { InMemoryResolvedSecret } from "@wanex/runtime/secrets"
 import type { ConfigEntryRecord } from "@wanex/storage"
-import { LocalModelCatalogResolver } from "../src/provider/catalog/index.js"
+import { LocalModelCatalogResolver, projectModelsDevCatalog } from "../src/provider/catalog/index.js"
 import {
   createProviderModelDiscovery,
   PROVIDER_MODEL_DISCOVERY_MAX_BYTES,
@@ -20,6 +20,111 @@ import {
 } from "../src/provider/model-discovery-input.js"
 
 describe("Host provider model discovery", () => {
+  it("filters official purpose and lifecycle evidence with no extra request or mutation", async () => {
+    const fixture = ownerFixture()
+    const before = [...fixture.entries.values()]
+    const fetch = vi.fn<ProviderModelDiscoveryFetch>(async () => response({ data: [
+      { id: "text-embedding-3-small" }, { id: "gpt-image-1-mini" },
+      { id: "omni-moderation-latest" }, { id: "gpt-realtime-2.1" },
+      { id: "o3-mini" }, { id: "o4-mini-2025-04-16" },
+      { id: "o3-deep-research-2025-06-26" }, { id: "o4-mini-deep-research" },
+      { id: "opaque-embedding", family: "text-embedding" },
+      { id: "opaque-image", modalities: { input: ["text"], output: ["image"] } },
+      { id: "opaque-ranker", purpose: "reranking" },
+      { id: "retired", status: "retired" },
+      { id: "scheduled", shutdown_date: "2027-01-14" },
+      { id: "ordinary-chat", name: "Chat without tools", tool_call: false },
+      { id: "embedding-discussion", name: "Image research", family: "unknown-family" },
+      { id: "unknown-new-model", shutdown_date: null },
+      { id: "o3-mini-private-alias" }
+    ] }))
+    const result = await createProviderModelDiscovery({ ...fixture.owner, fetch })({
+      presetId: "openai", connectionId: "saved-openai"
+    })
+    expect(result.models).toEqual([
+      { id: "embedding-discussion", name: "Image research" },
+      { id: "o3-mini-private-alias" },
+      { id: "ordinary-chat", name: "Chat without tools" },
+      { id: "unknown-new-model" }
+    ])
+    expect(fetch).toHaveBeenCalledTimes(1)
+    expect(fetch.mock.calls[0]?.[1]).toMatchObject({ method: "GET", redirect: "error" })
+    expect(fetch.mock.calls[0]?.[1]).not.toHaveProperty("body")
+    expect([...fixture.entries.values()]).toEqual(before)
+    expect(fixture.secret.disposed).toBe(true)
+  })
+
+  it("keeps custom aliases even when identical to excluded official IDs", async () => {
+    const fetch = vi.fn<ProviderModelDiscoveryFetch>(async () => response({ data: [
+      { id: "o3-mini" }, { id: "text-embedding-3-small" }, { id: "gpt-4.1-nano" },
+      { id: "claude-sonnet-4-5" }, { id: "deepseek-chat" },
+      { id: "private-embedding-conversation", tool_call: false },
+      { id: "explicit-nonchat", purpose: "embedding" },
+      { id: "explicit-retired", status: "deprecated" }
+    ] }))
+    const result = await createProviderModelDiscovery({ ...ownerFixture().owner, fetch })({
+      presetId: "openai-compatible", baseUrl: "https://custom.example.test/v1"
+    })
+    expect(result.models.map((model) => model.id)).toEqual([
+      "claude-sonnet-4-5", "deepseek-chat", "gpt-4.1-nano", "o3-mini",
+      "private-embedding-conversation", "text-embedding-3-small"
+    ])
+    expect(fetch).toHaveBeenCalledTimes(1)
+  })
+
+  it("uses current catalog metadata for discovered IDs without changing its descriptors", async () => {
+    const candidateCatalog = new LocalModelCatalogResolver()
+    const models = Object.fromEntries(["catalog-only-old", "ordinary-chat"].map((id) => [id, {
+      id, attachment: false, reasoning: false, tool_call: false,
+      modalities: { input: ["text"], output: ["text"] }, limit: { context: 8_000 },
+      ...(id === "catalog-only-old" ? { status: "deprecated" } : {})
+    }]))
+    const fetch = vi.fn<ProviderModelDiscoveryFetch>(async () => response({
+      data: [{ id: "catalog-only-old" }, { id: "ordinary-chat" }]
+    }))
+    const discover = createProviderModelDiscovery({ ...ownerFixture().owner, fetch, candidateCatalog })
+    candidateCatalog.replaceCache(projectModelsDevCatalog({
+      openai: { id: "openai", models }, anthropic: { id: "anthropic", models: {} },
+      deepseek: { id: "deepseek", models: {} }
+    }, "provider"))
+    const descriptor = candidateCatalog.resolveConversationModel("openai", "catalog-only-old")
+    await expect(discover({ presetId: "openai", credential: "draft-secret" }))
+      .resolves.toMatchObject({ models: [{ id: "ordinary-chat" }] })
+    expect(candidateCatalog.resolveConversationModel("openai", "catalog-only-old")).toEqual(descriptor)
+    expect(descriptor.catalog.source).toBe("provider")
+  })
+
+  it("does not let duplicate pages restore explicitly excluded candidates", async () => {
+    const fetch = vi.fn<ProviderModelDiscoveryFetch>()
+      .mockResolvedValueOnce(response({ data: [
+        { id: "ambiguous" }, { id: "first", status: "deprecated" }
+      ], has_more: true, last_id: "first" }))
+      .mockResolvedValueOnce(response({ data: [
+        { id: "ambiguous", purpose: "embedding" }, { id: "first" },
+        { id: "claude-sonnet-4-5" }, { id: "ordinary-chat" }
+      ], has_more: false }))
+    const result = await createProviderModelDiscovery({ ...ownerFixture().owner, fetch })({
+      presetId: "anthropic", credential: "draft-secret"
+    })
+    expect(result.models).toEqual([{ id: "ordinary-chat" }])
+    expect(fetch).toHaveBeenCalledTimes(2)
+    expect(fetch.mock.calls[1]?.[0]).toContain("after_id=first")
+  })
+
+  it("still validates private names and counts excluded entries against the response limit", async () => {
+    const fetch = vi.fn<ProviderModelDiscoveryFetch>()
+      .mockResolvedValueOnce(response({ data: [{ id: "o3-mini", name: "draft-secret" }] }))
+      .mockResolvedValueOnce(response({ data: Array.from(
+        { length: PROVIDER_MODEL_DISCOVERY_MAX_MODELS + 1 },
+        () => ({ id: "o3-mini", status: "deprecated" })
+      ) }))
+    const discover = createProviderModelDiscovery({ ...ownerFixture().owner, fetch })
+    await expect(discover({ presetId: "openai", credential: "draft-secret" }))
+      .rejects.toMatchObject({ code: "provider_model_discovery_malformed_response" })
+    await expect(discover({ presetId: "openai", credential: "draft-secret" }))
+      .rejects.toMatchObject({ code: "provider_model_discovery_model_limit_exceeded" })
+  })
+
   it.each(["openai", "deepseek", "anthropic"] as const)(
     "uses only the fixed %s GET list API and provider auth headers", async (presetId) => {
       const fetch = vi.fn<ProviderModelDiscoveryFetch>(async () => response({

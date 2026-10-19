@@ -4,7 +4,7 @@ import { createRoot } from "react-dom/client";
 import type { Snapshot } from "../../src/application/model.js";
 import type {
   Client, DiscoverProviderModelsRequest, Provider, ProviderList,
-  ProviderModelList, SaveProviderRequest,
+  ProviderModelList, SaveProviderRequest, ModelCatalogRefreshResult,
 } from "../../src/client/contracts.js";
 import { AppLanguageProvider } from "../../src/i18n/provider.js";
 import type { AppLocale } from "../../src/i18n/locale.js";
@@ -24,15 +24,19 @@ const parameters = new URLSearchParams(location.search);
 const theme = parameters.get("theme") === "dark" ? "dark" : "light";
 const ledger: Entry[] = [];
 const pending = new Map<number, Pending>();
+const pendingRefreshes = new Map<number, { source: number;
+  resolve: (result: ModelCatalogRefreshResult) => void; reject: (error: Error) => void }>();
 const references = new Map<string, Element | null>();
 let providers: Provider[] = [];
 let source = 0;
 let nextDiscovery = 0;
+let nextRefresh = 0;
 let nextConnection = 0;
 let snapshotNotifications = 0;
 let failure: string | undefined;
 let switchLocale: ((locale: AppLocale) => void) | undefined;
 let switchClient: (() => void) | undefined;
+let switchOnboarding: ((onboarding: boolean) => void) | undefined;
 let refreshed = false;
 
 function record(method: string, generation: number, input?: unknown, id?: number): void {
@@ -58,6 +62,18 @@ function suggestions(generation: number): Readonly<Record<string, readonly strin
     : ["gpt-test", "gpt-test-alternative", "gpt-unrelated", ...Array.from({ length: 9 }, (_, index) => `gpt-extra-${index}`)] };
 }
 
+function imageSuggestions(): Readonly<Record<string, readonly string[]>> {
+  return { openai: refreshed ? ["gpt-image-refreshed", "gpt-image-alternative"] : ["gpt-image-fixture"] };
+}
+
+function refreshedCatalog(generation: number): ModelCatalogRefreshResult {
+  const candidates = suggestions(generation);
+  return { kind: "web.model-catalog-refreshed", revision: "browser-catalog-refreshed",
+    providerCount: Object.keys(candidates).length,
+    modelCount: Object.values(candidates).reduce((count, models) => count + models.length, 0),
+    suggestions: candidates, imageGenerationSuggestions: imageSuggestions() };
+}
+
 function configured(request: SaveProviderRequest): Provider {
   const connectionId = request.connectionId ?? `browser-connection-${++nextConnection}`;
   const active = request.makeConversationActive === true;
@@ -69,7 +85,11 @@ function configured(request: SaveProviderRequest): Provider {
     endpoints: [{ id: `endpoint-${connectionId}`, protocol: { id: "openai-chat-completions" },
       model: { id: request.conversationModelId, operations: ["conversation"],
         inputModalities: request.conversationInputModalities ?? ["text"], outputModalities: ["text"],
-        features: request.conversationFeatures ?? [] }, active }],
+        features: request.conversationFeatures ?? [] }, active },
+      ...(request.imageGenerationModelId === undefined ? [] : [{ id: `image-${connectionId}`,
+        protocol: { id: "openai-images" }, model: { id: request.imageGenerationModelId,
+          operations: ["image.generate"], inputModalities: request.imageGenerationAcceptsImages ? ["text", "image"] : ["text"],
+          outputModalities: ["image"], features: [] }, active: false }])],
   };
 }
 
@@ -85,16 +105,12 @@ function createClient(generation: number): Client {
     async listProviders() { record("listProviders", generation); return providerList(); },
     async readModelCatalog() {
       record("readModelCatalog", generation);
-      return { kind: "web.model-catalog", suggestions: suggestions(generation) };
+      return { kind: "web.model-catalog", suggestions: suggestions(generation), imageGenerationSuggestions: imageSuggestions() };
     },
-    async refreshModelCatalog() {
-      record("refreshModelCatalog", generation);
-      refreshed = true;
-      const candidates = suggestions(generation);
-      return { kind: "web.model-catalog-refreshed", revision: "browser-catalog-refreshed",
-        providerCount: Object.keys(candidates).length,
-        modelCount: Object.values(candidates).reduce((count, models) => count + models.length, 0),
-        suggestions: candidates };
+    refreshModelCatalog() {
+      const id = ++nextRefresh;
+      record("refreshModelCatalog", generation, undefined, id);
+      return new Promise((resolve, reject) => pendingRefreshes.set(id, { source: generation, resolve, reject }));
     },
     discoverProviderModels(request) {
       const id = ++nextDiscovery;
@@ -123,20 +139,26 @@ function createClient(generation: number): Client {
 
 function Fixture() {
   const [locale, setLocale] = useState<AppLocale>("en");
+  const [onboarding, setOnboarding] = useState(false);
   const [client, setClient] = useState(() => createClient(source));
   const [container, setContainer] = useState<HTMLElement | null>(null);
   switchLocale = setLocale;
+  switchOnboarding = setOnboarding;
   switchClient = () => { source += 1; setClient(createClient(source)); };
   useLayoutEffect(() => { document.documentElement.lang = locale; }, [locale]);
   return <AppLanguageProvider locale={locale}>
     <div ref={setContainer} className={classes("shell")} data-ui-assistant-shell data-theme={theme} lang={locale}>
       <PortalContainerProvider value={container}>
-        <main className={classes("settings-content")} data-ui-settings-panel>
+        <section className={classes(`settings-page ${onboarding ? "is-onboarding" : ""}`)}
+          data-ui-settings-panel data-ui-settings-section="models">
+        <div aria-hidden="true" hidden={onboarding} data-ui-proof-settings-nav-space />
+        <main className={classes("settings-content")}>
           <div className={classes("settings-content-inner")}>
-            <ModelsSection client={client} onboarding={false}
+            <ModelsSection client={client} onboarding={onboarding}
               onSnapshot={() => { snapshotNotifications += 1; }} onError={() => {}} />
           </div>
         </main>
+        </section>
       </PortalContainerProvider>
     </div>
   </AppLanguageProvider>;
@@ -147,6 +169,7 @@ root.render(<Fixture />);
 Object.assign(window, { modelSelectionProof: {
   inspect: () => ({ ledger: structuredClone(ledger), providers: structuredClone(providers),
     pending: [...pending.values()].map(({ id, source, request }) => ({ id, source, request })),
+    pendingRefreshes: [...pendingRefreshes].map(([id, request]) => ({ id, source: request.source })),
     source, snapshotNotifications, failure, locale: document.documentElement.lang }),
   locale: (locale: AppLocale) => {
     if (!switchLocale || !["en", "zh-CN"].includes(locale)) throw new Error("Fixture locale is unavailable");
@@ -155,6 +178,19 @@ Object.assign(window, { modelSelectionProof: {
   replaceClient: () => {
     if (!switchClient) throw new Error("Fixture client is unavailable");
     switchClient();
+  },
+  onboarding: (onboarding: boolean) => {
+    if (!switchOnboarding) throw new Error("Fixture onboarding composition is unavailable");
+    switchOnboarding(onboarding);
+  },
+  settleRefresh: (id: number, success: boolean) => {
+    const request = pendingRefreshes.get(id);
+    if (!request) throw new Error(`Missing deferred refresh: ${id}`);
+    pendingRefreshes.delete(id);
+    if (success) {
+      refreshed = true;
+      request.resolve(refreshedCatalog(request.source));
+    } else request.reject(new Error("Isolated read-only catalog refresh failed"));
   },
   resolve: (id: number, ids: readonly string[]) => {
     const request = pending.get(id);
@@ -177,8 +213,11 @@ Object.assign(window, { modelSelectionProof: {
       kind: "assistant-host.provider-model-list", source: "provider", models: [],
     });
     pending.clear();
+    for (const request of pendingRefreshes.values()) request.resolve(refreshedCatalog(request.source));
+    pendingRefreshes.clear();
     references.clear();
     switchLocale = undefined;
     switchClient = undefined;
+    switchOnboarding = undefined;
   },
 } });

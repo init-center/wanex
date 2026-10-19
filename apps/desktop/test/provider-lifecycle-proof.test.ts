@@ -54,20 +54,37 @@ function start() {
   const opened = vi.fn(() => {
     element("main").insertAdjacentHTML("beforeend", `<section data-ui-settings-panel>
       <button data-ui-action="close-settings">Close</button>
-      <div data-ui-provider="primary"></div>
-      <div data-ui-provider="selected" data-ui-conversation-model-id="selected">
-        <button data-ui-provider-remove="selected">Remove</button>
-      </div>
+      <ul><li data-ui-provider="primary" data-ui-conversation-model-id="primary">
+        <button data-ui-provider-select="primary" aria-current="true">Primary</button></li>
+      <li data-ui-provider="selected" data-ui-conversation-model-id="selected">
+        <button data-ui-provider-select="selected">Selected</button></li></ul>
     </section>`)
-    element('[data-ui-provider-remove]').addEventListener("click", () => {
-      element('[data-ui-provider="selected"]').insertAdjacentHTML(
-        "beforeend",
-        '<button data-ui-provider-remove-confirm="selected">Remove</button>'
-      )
-      element('[data-ui-provider-remove-confirm]').addEventListener("click", () => {
-        element('[data-ui-provider="selected"]').remove()
+    function details(connectionId: string): void {
+      document.querySelector('[data-ui-provider-details]')?.remove()
+      element('[data-ui-settings-panel]').insertAdjacentHTML("beforeend", `<div data-ui-provider-details="${connectionId}">
+        <header><button data-ui-provider-edit="${connectionId}">Edit</button>
+        <button data-ui-provider-remove="${connectionId}">Remove</button></header></div>`)
+      element('[data-ui-provider-remove]').addEventListener("click", () => {
+        expect(connectionId).toBe("selected")
+        expect(element('[data-ui-provider-select="selected"]').getAttribute("aria-current")).toBe("true")
+        expect(document.querySelector('[data-ui-provider-form]')).toBeNull()
+        element('[data-ui-provider-details]').insertAdjacentHTML(
+          "beforeend", '<button data-ui-provider-remove-confirm="selected">Remove</button>'
+        )
+        element('[data-ui-provider-remove-confirm]').addEventListener("click", () => {
+          element('[data-ui-provider="selected"]').remove()
+          details("primary")
+        })
       })
-    })
+    }
+    for (const button of document.querySelectorAll<HTMLButtonElement>('[data-ui-provider-select]')) {
+      button.addEventListener("click", () => {
+        document.querySelector('[data-ui-provider-select][aria-current]')?.removeAttribute("aria-current")
+        button.setAttribute("aria-current", "true")
+        details(button.getAttribute("data-ui-provider-select")!)
+      })
+    }
+    details("primary")
     element('[data-ui-action="close-settings"]').addEventListener("click", () => {
       element('[data-ui-settings-panel]').remove()
     })

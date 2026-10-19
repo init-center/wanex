@@ -30,6 +30,12 @@ button {
   cursor: pointer;
 }
 
+svg.lucide {
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
 button:disabled,
 input:disabled,
 select:disabled,

@@ -1,4 +1,6 @@
 import type { LocalProviderModelDiscoveryRequest, LocalProviderModelList } from "../model.js"
+import { LocalModelCatalogResolver } from "./catalog/resolver.js"
+import { projectCandidateMetadata } from "./catalog/candidate-evidence.js"
 import {
   resolveModelDiscoveryIdentity,
   type ProviderModelDiscoveryIdentityOwner
@@ -27,7 +29,9 @@ export type ProviderModelDiscoveryFetch = (
 export function createProviderModelDiscovery(options: ProviderModelDiscoveryIdentityOwner & {
   readonly fetch?: ProviderModelDiscoveryFetch
   readonly timeoutMs?: number
+  readonly candidateCatalog?: Pick<LocalModelCatalogResolver, "isConversationModelCandidate">
 }): (request: LocalProviderModelDiscoveryRequest) => Promise<LocalProviderModelList> {
+  const candidateCatalog = options.candidateCatalog ?? new LocalModelCatalogResolver()
   const timeoutMs = options.timeoutMs ?? PROVIDER_MODEL_DISCOVERY_TIMEOUT_MS
   if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1 ||
     timeoutMs > PROVIDER_MODEL_DISCOVERY_TIMEOUT_MS) {
@@ -45,7 +49,7 @@ export function createProviderModelDiscovery(options: ProviderModelDiscoveryIden
     })
     try {
       return await Promise.race([
-        discover({ owner: options, request, signal: controller.signal }),
+        discover({ owner: options, request, signal: controller.signal, candidateCatalog }),
         deadline
       ])
     } catch (error) {
@@ -64,6 +68,7 @@ async function discover(options: {
   readonly owner: ProviderModelDiscoveryIdentityOwner & { readonly fetch?: ProviderModelDiscoveryFetch }
   readonly request: LocalProviderModelDiscoveryRequest & { readonly baseUrl: string }
   readonly signal: AbortSignal
+  readonly candidateCatalog: Pick<LocalModelCatalogResolver, "isConversationModelCandidate">
 }): Promise<LocalProviderModelList> {
   const identity = await resolveModelDiscoveryIdentity(
     options.owner, options.request, options.signal
@@ -76,6 +81,7 @@ async function discover(options: {
     else headers.authorization = `Bearer ${identity.credential}`
   }
   const models = new Map<string, LocalProviderModelList["models"][number]>()
+  const excluded = new Set<string>()
   const seenCursors = new Set<string>()
   let cursor: string | undefined
   let totalBytes = 0
@@ -136,6 +142,15 @@ async function discover(options: {
           /[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/.test(rawName) ||
           privateValues.some((value) => rawName.includes(value))
         )) throw malformed()
+        // Validate and count every entry before filtering. A later duplicate
+        // cannot restore an ID carrying explicit negative metadata on any page.
+        if (projectCandidateMetadata(entry) !== undefined ||
+          options.request.presetId !== "openai-compatible" &&
+          !options.candidateCatalog.isConversationModelCandidate(options.request.presetId, id)) {
+          excluded.add(id)
+          models.delete(id)
+        }
+        if (excluded.has(id)) continue
         if (!models.has(entry.id)) {
           models.set(entry.id, {
             id: entry.id,

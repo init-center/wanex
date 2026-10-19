@@ -1,6 +1,6 @@
 import { Combobox } from "@base-ui/react/combobox";
 import { CSPProvider } from "@base-ui/react/csp-provider";
-import { Check, ChevronDown, Search } from "lucide-react";
+import { Check, ChevronDown } from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { usePortalContainer } from "../primitives/portal.js";
 import selectStyles from "../primitives/select.module.css";
@@ -70,7 +70,6 @@ export function ModelSelect({ name, label, options, value, placeholder, searchLa
               if (event.key === "Enter") event.preventDefault();
             }}>
             <div className={styles.search}>
-              <Search size={14} aria-hidden="true" />
               <Combobox.Input data-ui-model-search className={styles.input} aria-label={searchLabel}
                 placeholder={searchLabel} autoComplete="off" maxLength={256}
                 onKeyDownCapture={event => {

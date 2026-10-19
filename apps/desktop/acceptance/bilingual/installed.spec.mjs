@@ -165,7 +165,7 @@ test('installed Desktop restores Chinese and localizes native and renderer contr
     // Remove this proof's credential through its existing owner before cleanup.
     await page.locator('[data-ui-settings-nav="models"]').click()
     await page.locator('[data-ui-provider-remove]').click()
-    await page.locator('[data-ui-provider]').getByRole('button', { name: expectedSystem === 'zh-CN' ? '移除' : 'Remove', exact: true }).click()
+    await page.locator('[data-ui-provider-details]').getByRole('button', { name: expectedSystem === 'zh-CN' ? '移除' : 'Remove', exact: true }).click()
     await expect(page.locator('[data-ui-provider]')).toHaveCount(0)
   } finally { await close() }
 })

@@ -201,6 +201,7 @@ export function createHttpClient(
         providerCount: payload.refresh.providerCount,
         modelCount: payload.refresh.modelCount,
         suggestions: modelSuggestions(payload.suggestions.providers),
+        imageGenerationSuggestions: modelSuggestions(payload.imageGenerationSuggestions === undefined ? {} : payload.imageGenerationSuggestions),
       };
     },
     ...(options.modelCatalogRefreshPath === undefined ? {} : {
@@ -210,7 +211,11 @@ export function createHttpClient(
         if (!response.ok || payload.ok !== true || payload.suggestions === undefined) {
           throw new Error("Model catalog could not be loaded");
         }
-        return { kind: "web.model-catalog" as const, suggestions: modelSuggestions(payload.suggestions.providers) };
+        return {
+          kind: "web.model-catalog" as const,
+          suggestions: modelSuggestions(payload.suggestions.providers),
+          imageGenerationSuggestions: modelSuggestions(payload.imageGenerationSuggestions === undefined ? {} : payload.imageGenerationSuggestions),
+        };
       },
     }),
     ...(options.providerManagementPath === undefined ? {} : {
@@ -617,6 +622,7 @@ interface ProviderMutationPayload extends HostPayload {
 }
 
 interface ModelCatalogRefreshPayload extends HostPayload {
+  readonly imageGenerationSuggestions?: unknown;
   readonly refresh?: {
     readonly kind?: string;
     readonly revision: string;

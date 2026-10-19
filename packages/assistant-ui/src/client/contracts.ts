@@ -83,11 +83,13 @@ export interface ModelCatalogRefreshResult {
   readonly providerCount: number;
   readonly modelCount: number;
   readonly suggestions: Readonly<Record<string, readonly string[]>>;
+  readonly imageGenerationSuggestions?: Readonly<Record<string, readonly string[]>>;
 }
 
 export interface ModelCatalogReadResult {
   readonly kind: "web.model-catalog";
   readonly suggestions: Readonly<Record<string, readonly string[]>>;
+  readonly imageGenerationSuggestions?: Readonly<Record<string, readonly string[]>>;
 }
 
 export interface DiscoverProviderModelsRequest {

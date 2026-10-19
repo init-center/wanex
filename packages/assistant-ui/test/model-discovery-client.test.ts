@@ -5,11 +5,45 @@ import { modelSuggestions, providerModelList, ProviderModelDiscoveryError } from
 it("reads existing catalog suggestions using an authenticated GET with no body", async () => {
   const fetch = vi.fn<typeof globalThis.fetch>(async () => Response.json({ ok: true, suggestions: { providers: { openai: ["gpt-test", "gpt-test"] } } }));
   const client = createHttpClient({ requestPath: "/request", modelCatalogRefreshPath: "/catalog", hostSessionToken: "host-token", fetch });
-  expect(await client.readModelCatalog!()).toEqual({ kind: "web.model-catalog", suggestions: { openai: ["gpt-test"] } });
+  expect(await client.readModelCatalog!()).toEqual({ kind: "web.model-catalog", suggestions: { openai: ["gpt-test"] }, imageGenerationSuggestions: {} });
   expect(fetch).toHaveBeenCalledTimes(1);
   const [url, init] = fetch.mock.calls[0]!;
   expect(url).toBe("/catalog"); expect(init?.method).toBe("GET"); expect(init?.body).toBeUndefined();
   expect(init?.headers).toMatchObject({ "x-wanex-host-session": "host-token" });
+});
+
+it.each(["read", "refresh"] as const)("parses optional top-level image suggestions on catalog %s without additional requests", async operation => {
+  const payload = {
+    ok: true,
+    suggestions: { providers: { openai: ["conversation-model"] } },
+    refresh: { kind: "assistant-host.model-catalog.refreshed", revision: "test", providerCount: 1, modelCount: 1 },
+  };
+  const fetch = vi.fn<typeof globalThis.fetch>();
+  const client = createHttpClient({ requestPath: "/request", modelCatalogRefreshPath: "/catalog", hostSessionToken: "host-token", fetch });
+  const request = () => operation === "read" ? client.readModelCatalog!() : client.refreshModelCatalog!();
+  fetch.mockResolvedValueOnce(Response.json(payload));
+  expect((await request()).imageGenerationSuggestions).toEqual({});
+  fetch.mockResolvedValueOnce(Response.json({ ...payload, imageGenerationSuggestions: { openai: ["gpt-image-1", "gpt-image-1"] } }));
+  expect(await request()).toMatchObject({ suggestions: { openai: ["conversation-model"] }, imageGenerationSuggestions: { openai: ["gpt-image-1"] } });
+  expect(fetch).toHaveBeenCalledTimes(2);
+  for (const [url, init] of fetch.mock.calls) {
+    expect(url).toBe("/catalog");
+    expect(init?.method).toBe(operation === "read" ? "GET" : "POST");
+    expect(init?.body).toBe(operation === "read" ? undefined : "{}");
+    expect(init?.headers).toMatchObject({ "x-wanex-host-session": "host-token" });
+  }
+});
+
+it.each(["read", "refresh"] as const)("rejects malformed image suggestions on catalog %s", async operation => {
+  const fetch = vi.fn<typeof globalThis.fetch>();
+  const client = createHttpClient({ requestPath: "/request", modelCatalogRefreshPath: "/catalog", hostSessionToken: "host-token", fetch });
+  for (const imageGenerationSuggestions of [null, [], { openai: "model" }, { openai: ["bad\u0000id"] }, { openai: Array(513).fill("model") }]) {
+    fetch.mockResolvedValueOnce(Response.json({
+      ok: true, suggestions: { providers: {} }, imageGenerationSuggestions,
+      refresh: { kind: "assistant-host.model-catalog.refreshed", revision: "test", providerCount: 0, modelCount: 0 },
+    }));
+    await expect(operation === "read" ? client.readModelCatalog!() : client.refreshModelCatalog!()).rejects.toThrow("Invalid model catalog response");
+  }
 });
 
 it("discovers models through the Host provider route without dispatch or snapshot adoption", async () => {

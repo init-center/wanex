@@ -11,6 +11,7 @@ const stylesheetGenerated = join(packageRoot, "src/generated/stylesheet.ts");
 const browserOutput = join(packageRoot, "target/app.js");
 const stylesheetOutput = join(packageRoot, "target/app.css");
 const check = process.argv.includes("--check");
+const providerMarkLicense = await readFile(join(packageRoot, "src/assets/provider-marks/LICENSE"), "utf8");
 
 await build({
   absWorkingDir: packageRoot,
@@ -22,6 +23,7 @@ await build({
   target: "es2022",
   minify: true,
   legalComments: "none",
+  banner: { js: `/*! Bundled provider marks: LobeHub lobe-icons v6.0.0\n${providerMarkLicense.trim()}\n*/` },
 });
 const [bundle, stylesheet] = await Promise.all([
   readFile(browserOutput, "utf8"),

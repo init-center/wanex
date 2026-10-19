@@ -1,4 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http"
+import { imageGenerationOptionModelIds } from "@wanex/runtime/media-generation"
 import type { LocalModelCatalogCommands } from "../model.js"
 import { readJsonBody } from "./request-body.js"
 import { sendJson } from "./response.js"
@@ -12,7 +13,8 @@ export async function handleLocalModelCatalogRefresh(request: {
   if (request.request.method === "GET") {
     sendJson(request.response, 200, {
       ok: true,
-      suggestions: request.commands.readConversationModelSuggestions()
+      suggestions: request.commands.readConversationModelSuggestions(),
+      imageGenerationSuggestions: { openai: imageGenerationOptionModelIds("openai-images") }
     })
     return
   }
@@ -41,7 +43,8 @@ export async function handleLocalModelCatalogRefresh(request: {
     ok: true,
     kind: "web.model-catalog-refresh-response",
     refresh,
-    suggestions: request.commands.readConversationModelSuggestions()
+    suggestions: request.commands.readConversationModelSuggestions(),
+    imageGenerationSuggestions: { openai: imageGenerationOptionModelIds("openai-images") }
   })
 }
 

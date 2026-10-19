@@ -4,6 +4,7 @@ import {
   type ConversationModelResolver
 } from "@wanex/assistant"
 import { BUNDLED_LOCAL_MODEL_CATALOG } from "./snapshot.generated.js"
+import { hasOfficialCandidateExclusion } from "./candidate-evidence.js"
 import type {
   LocalCatalogProviderId,
   LocalModelCatalog
@@ -55,16 +56,25 @@ export class LocalModelCatalogResolver
   listConversationModelIds(
     providerId: LocalCatalogProviderId
   ): readonly string[] {
-    const preferred = this.cached === undefined
-      ? []
-      : Object.keys(this.cached.providers[providerId]).sort()
-    const fallback = Object.keys(this.bundled.providers[providerId]).sort()
-    const selected = new Set<string>()
-    for (const modelId of [...preferred, ...fallback]) {
-      if (selected.size >= LOCAL_MODEL_SUGGESTION_LIMIT) break
-      selected.add(modelId)
-    }
-    return [...selected].sort()
+    // A validated refresh replaces suggestions, even when its provider is empty.
+    // Descriptor resolution above deliberately retains its bundled fallback.
+    const source = this.cached ?? this.bundled
+    return Object.keys(source.providers[providerId]).sort()
+      .filter((modelId) => this.isConversationModelCandidate(providerId, modelId))
+      .slice(0, LOCAL_MODEL_SUGGESTION_LIMIT)
+  }
+
+  isConversationModelCandidate(
+    providerId: LocalCatalogProviderId,
+    modelId: string
+  ): boolean {
+    if (hasOfficialCandidateExclusion(providerId, modelId)) return false
+    // Missing metadata in an older cache is not evidence against a bundled
+    // exclusion. This affects suggestions only, never descriptor precedence.
+    return [this.cached, this.bundled].every((catalog) => {
+      const candidate = catalog?.providers[providerId][modelId]?.candidate
+      return candidate?.purpose === undefined && candidate?.lifecycle === undefined
+    })
   }
 }
 

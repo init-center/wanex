@@ -1,10 +1,31 @@
 import { describe, expect, it } from "vitest"
 import type { MediaGenerationModelEndpoint } from "@wanex/protocol"
 import { validateModelOptionValues } from "@wanex/protocol"
-import { imageGenerationOptionCatalog, prepareMediaGenerationOperationBinding } from "../src/media-generation/index.js"
+import { imageGenerationOptionCatalog, imageGenerationOptionModelIds, prepareMediaGenerationOperationBinding } from "../src/media-generation/index.js"
 import { modelEndpointDigest, modelEndpointToJson, modelEndpointFromJson, modelEndpointExecutionBinding, modelEndpointFromExecutionBinding } from "../src/provider/index.js"
 
 describe("image generation option catalog", () => {
+  it.each([
+    ["openai-images", ["dall-e-2", "dall-e-3", "gpt-image-1", "gpt-image-1-mini", "gpt-image-1.5"]],
+    ["gemini-image", ["gemini-2.5-flash-image", "gemini-3-pro-image", "gemini-3.1-flash-image", "gemini-nano-banana-2.1"]],
+    ["volcengine-seedream", ["doubao-seedream-4-0-250828", "doubao-seedream-4-5-251128"]],
+    ["openrouter-images", []],
+    ["openai-compatible", []],
+    ["unknown", []]
+  ] as const)("lists only exact declared option models for %s", (protocolId, expected) => {
+    const ids = imageGenerationOptionModelIds(protocolId)
+    expect(ids).toEqual(expected)
+    expect(new Set(ids).size).toBe(ids.length)
+    for (const id of ids) {
+      expect(imageGenerationOptionCatalog(protocolId, id).length).toBeGreaterThan(0)
+      expect(imageGenerationOptionCatalog(protocolId, `${id}-future`)).toEqual([])
+      expect(imageGenerationOptionCatalog("unknown", id)).toEqual([])
+    }
+    // Returned candidates must not expose mutable owner data.
+    ;(ids as string[]).push("injected")
+    expect(imageGenerationOptionModelIds(protocolId)).toEqual(expected)
+  })
+
   it("is model-specific and conservative for unknown or endpoint-routed models", () => {
     const gpt = imageGenerationOptionCatalog("openai-images", "gpt-image-1")
     expect(validateModelOptionValues(gpt, { quality: "high", n: 10 })).toMatchObject({ n: 10 })

@@ -17,6 +17,7 @@ html[data-window-chrome="integrated-macos"] .settings-nav { padding-top: 48px; }
 
 .settings-content { min-width: 0; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; scrollbar-width: thin; }
 .settings-content-inner { width: min(720px, 100%); margin: 0 auto; padding: 44px 32px 72px; }
+.settings-page:not(.is-onboarding)[data-ui-settings-section="models"] .settings-content-inner { width: min(1120px, 100%); }
 html[data-window-chrome="integrated-macos"] .settings-content-inner { padding-top: 56px; }
 
 /* A section's own heading is the page title; its icon only helps in the navigation. */

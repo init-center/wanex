@@ -154,28 +154,7 @@ describe("Assistant Host durable workspace", () => {
   });
 
   it("serves a retained worktree preview and releases it when stopped", async () => {
-    const { started, first } = await setup({
-      writable: true,
-      isolation: true,
-      taskProfilePolicy: {
-        allowedPrograms: new Set(["node"]),
-        authorize: async () => true
-      }
-    });
-    await initializeRepository(first);
-    await mkdir(join(first, ".wanex"), { recursive: true });
-    await writeFile(join(first, ".wanex/task-profile.json"), JSON.stringify({
-      version: 1,
-      preview: {
-        provider: "web",
-        launch: {
-          program: "node",
-          args: ["-e", "const http=require('node:http');http.createServer((_q,r)=>r.end('PREVIEW')).listen(Number(process.env.PORT),process.env.HOST)"],
-          timeoutMs: 10_000
-        },
-        readinessPath: "/"
-      }
-    }));
+    const { started, first } = await setupPreviewProject();
     const turn = await submit(started, "preview-session", isolated([{ path: "same.txt", kind: "update", baseText: "FIRST_FILE", targetText: "PREVIEW_EDIT" }]));
     const execution = (await started.runtime.storage.listToolExecutions({ turnId: turn.id }))[0]!;
     const result = execution.content?.find(part => part.type === "json")?.value as any;
@@ -200,6 +179,59 @@ describe("Assistant Host durable workspace", () => {
     expect(stopExecution.state, JSON.stringify(stopExecution.content)).toBe("succeeded");
     expect((await workspace.listWorkspaceTaskRuns({}))[0]?.run.state).toBe("released");
     expect(await isolatedWorktreePaths(first)).toHaveLength(0);
+    await expect.poll(async () => await httpText(result.preview.url)).toBe("unavailable");
+  });
+
+  it("stops a retained preview when its proposal is rejected", async () => {
+    const { started, first } = await setupPreviewProject();
+    const sessionId = "preview-reject";
+    const turn = await submit(started, sessionId, isolated([{ path: "same.txt", kind: "update", baseText: "FIRST_FILE", targetText: "REJECT_EDIT" }]));
+    const execution = (await started.runtime.storage.listToolExecutions({ turnId: turn.id }))[0]!;
+    const result = execution.content?.find(part => part.type === "json")?.value as any;
+    expect(await httpText(result.preview.url)).toBe("PREVIEW");
+    const changes = await started.workspace!.review.listChanges({
+      sessionId,
+      toolCalls: [{
+        key: "preview-reject",
+        turnId: execution.turnId,
+        sourceMessageId: execution.sourceMessageId,
+        toolCallId: execution.toolCallId,
+        toolName: execution.toolName
+      }]
+    });
+    await started.workspace!.review.decideChange({
+      sessionId,
+      changeRef: changes[0]!.changes[0]!.changeRef,
+      decision: "reject",
+      idempotencyKey: "reject-preview"
+    });
+    expect((await createWorkspaceStore(started.runtime.transport).listWorkspaceTaskRuns({}))[0]?.run.state).toBe("released");
+    await expect.poll(async () => await httpText(result.preview.url)).toBe("unavailable");
+    expect(await readFile(join(first, "same.txt"), "utf8")).toBe("FIRST_FILE");
+  });
+
+  it("applies an approved preview candidate and releases its retained worktree", async () => {
+    const { started, first } = await setupPreviewProject();
+    const sessionId = "preview-apply";
+    const turn = await submit(started, sessionId, isolated([{ path: "same.txt", kind: "update", baseText: "FIRST_FILE", targetText: "APPLIED_PREVIEW" }]));
+    const execution = (await started.runtime.storage.listToolExecutions({ turnId: turn.id }))[0]!;
+    const result = execution.content?.find(part => part.type === "json")?.value as any;
+    const changes = await started.workspace!.review.listChanges({
+      sessionId,
+      toolCalls: [{
+        key: "preview-apply",
+        turnId: execution.turnId,
+        sourceMessageId: execution.sourceMessageId,
+        toolCallId: execution.toolCallId,
+        toolName: execution.toolName
+      }]
+    });
+    const reference = { sessionId, changeRef: changes[0]!.changes[0]!.changeRef };
+    await started.workspace!.review.decideChange({ ...reference, decision: "approve", idempotencyKey: "approve-preview" });
+    await expect.poll(async () => await httpText(result.preview.url)).toBe("PREVIEW");
+    await started.workspace!.review.applyChange({ ...reference, idempotencyKey: "apply-preview" });
+    expect(await readFile(join(first, "same.txt"), "utf8")).toBe("APPLIED_PREVIEW");
+    expect((await createWorkspaceStore(started.runtime.transport).listWorkspaceTaskRuns({}))[0]?.run.state).toBe("released");
     await expect.poll(async () => await httpText(result.preview.url)).toBe("unavailable");
   });
 
@@ -1725,6 +1757,32 @@ async function initializeRepository(root: string): Promise<void> {
   for (const args of [["init"], ["config", "user.name", "Wanex Test"], ["config", "user.email", "test@wanex.local"], ["config", "core.autocrlf", "false"], ["add", "."], ["commit", "-m", "initial"]]) {
     await execFileAsync("git", ["-C", root, ...args])
   }
+}
+
+async function setupPreviewProject() {
+  const context = await setup({
+    writable: true,
+    isolation: true,
+    taskProfilePolicy: {
+      allowedPrograms: new Set(["node"]),
+      authorize: async () => true
+    }
+  });
+  await initializeRepository(context.first);
+  await mkdir(join(context.first, ".wanex"), { recursive: true });
+  await writeFile(join(context.first, ".wanex/task-profile.json"), JSON.stringify({
+    version: 1,
+    preview: {
+      provider: "web",
+      launch: {
+        program: "node",
+        args: ["-e", "const http=require('node:http');http.createServer((_q,r)=>r.end('PREVIEW')).listen(Number(process.env.PORT),process.env.HOST)"],
+        timeoutMs: 10_000
+      },
+      readinessPath: "/"
+    }
+  }));
+  return context;
 }
 
 async function isolatedWorktreePaths(root: string): Promise<string[]> {

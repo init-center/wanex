@@ -11,6 +11,7 @@ import { writablePolicy, type RootIdentity, type WorkspaceGeneration } from "./m
 import type { WorkspaceAccessStore } from "./access.js"
 import type { WorkspaceAccessCoordinator } from "./access-coordinator.js"
 import { digest } from "./store.js"
+import type { WorkspacePreviewManager } from "./previews/manager.js"
 
 const MAX_FILES = 16
 const MAX_TOOL_CALLS = 64
@@ -53,6 +54,7 @@ export function createWorkspaceReviewPort(options: {
   readonly assertGeneration: (generation: WorkspaceGeneration) => Promise<void>
   readonly assertMutation?: (execution: Pick<import("@wanex/runtime/tools").ToolInvocation, "sessionId" | "turnId">) => Promise<void>
   readonly runMutation?: WorkspaceAccessCoordinator["runMutation"]
+  readonly previews?: WorkspacePreviewManager
 }): WorkspaceReviewPort {
   const proposals = new WorkspaceProposalRuntime({ storage: options.workspaceStore })
 
@@ -76,6 +78,12 @@ export function createWorkspaceReviewPort(options: {
         await proposals.approveProposal({ proposalId: source.proposal.id, actorId: "assistant-user", operationId, reason: "user approved workspace change" })
       } else {
         await proposals.rejectProposal({ proposalId: source.proposal.id, actorId: "assistant-user", operationId, reason: "user rejected workspace change" })
+        if (source.run !== undefined) {
+          await options.previews?.stopByRunId(source.run.run.id, {
+            sessionId: request.sessionId,
+            principalId: source.execution.principalId
+          }).catch(() => {})
+        }
       }
       const history = await requireHistory(source.proposal.id, options.workspaceStore)
       if (history === null || history.changeSet === null) throw unavailable()
@@ -90,7 +98,14 @@ export function createWorkspaceReviewPort(options: {
         if (source.proposal.state === "approved") {
           await proposals.requestApply({ proposalId: source.proposal.id, actorId: "assistant-user", operationId: reviewOperationId(source.proposal.id, "request_apply", request.idempotencyKey), reason: "user requested apply" })
         }
-        return mutationResult(source, await applyProposal(source, request, options), request.sessionId)
+        const operation = await applyProposal(source, request, options)
+        if (operation.status === "applied" && source.run !== undefined) {
+          await options.previews?.stopByRunId(source.run.run.id, {
+            sessionId: request.sessionId,
+            principalId: source.execution.principalId
+          }).catch(() => {})
+        }
+        return mutationResult(source, operation, request.sessionId)
       })
     },
     async undoChange(request) { return await mutateChange(request, "undo") },

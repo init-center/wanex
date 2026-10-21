@@ -161,17 +161,18 @@ export async function createWorkspaceController(storage: CoreStore, options: Wor
     }
   }
   const review = createWorkspaceReviewPort({
-      coreStore: storage,
-      workspaceStore: dependencies.workspaceStore,
-      accessStore,
-      requireGrant: (invocation, grantId, effects) => accessCoordinator.requireGrant(invocation, grantId, effects),
-      environment,
-      serviceBin: dependencies.serviceBin,
-      loadGeneration: load,
-      assertGeneration: assertAuthority,
-      assertMutation: (execution) => accessCoordinator.assertMutation(execution),
-      runMutation: (execution, action) => accessCoordinator.runMutation(execution, action)
-    })
+    coreStore: storage,
+    workspaceStore: dependencies.workspaceStore,
+    accessStore,
+    requireGrant: (invocation, grantId, effects) => accessCoordinator.requireGrant(invocation, grantId, effects),
+    environment,
+    previews,
+    serviceBin: dependencies.serviceBin,
+    loadGeneration: load,
+    assertGeneration: assertAuthority,
+    assertMutation: (execution) => accessCoordinator.assertMutation(execution),
+    runMutation: (execution, action) => accessCoordinator.runMutation(execution, action)
+  })
   return {
     port,
     review,

@@ -135,7 +135,9 @@ placeholders in arguments, and polls `readinessPath` until the command responds
 or its bounded readiness timeout expires. A ready preview returns an opaque
 preview ID and short-lived URL while keeping the proposed task lease alive.
 `workspace_stop_preview`, process exit, the 10-minute TTL, or graceful Host close
-terminates the process and exactly releases the worktree. Preview ownership is
+terminates the process and exactly releases the worktree. Rejecting a proposal
+or successfully applying an approved candidate also closes its preview;
+approval alone keeps it available for continued review. Preview ownership is
 process-local: a Host crash leaves recovery to the existing task lease/review
 path rather than inventing a replacement process or silently applying changes.
 Only HTTP web launch previews are implemented; document/desktop providers fail

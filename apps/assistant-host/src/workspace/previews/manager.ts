@@ -103,6 +103,14 @@ export class WorkspacePreviewManager {
     return true
   }
 
+  async stopByRunId(runId: string, owner?: {
+    readonly sessionId: string
+    readonly principalId: string
+  }): Promise<boolean> {
+    const preview = [...this.#previews.values()].find((entry) => entry.runId === runId)
+    return preview === undefined ? false : await this.stop(preview.id, owner)
+  }
+
   async close(): Promise<void> {
     await Promise.allSettled([...this.#previews.keys()].map((id) => this.stop(id)))
   }

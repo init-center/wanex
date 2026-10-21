@@ -50,7 +50,7 @@ function Selector({ permissions, snapshot, busy, dispatch }: {
           if (preset === "full_access") setConfirmation(permissions);
           else void configure(preset);
         }}>
-          {(["read_only", "workspace_edit", "full_access"] as const).map((preset) => <MenuRadioItem key={preset} value={preset} title={t(`presets.${preset}`)} disabled={!permissions.allowedPresets.includes(preset)} />)}
+          {(["read_only", "workspace_edit", "full_access"] as const).map((preset) => <MenuRadioItem key={preset} value={preset} title={t(`presets.${preset}`)} description={t(`presetDescriptions.${preset}`)} disabled={!permissions.allowedPresets.includes(preset)} />)}
         </MenuRadioGroup>
       </MenuContent>
     </Menu>

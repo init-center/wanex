@@ -38,6 +38,19 @@ StoreLocator. There is no automatic reset or fallback on schema rejection. Use
 the same variable on subsequent launches to reopen that profile. This selects a
 local Store, not a remote Server connection or user account.
 
+Project task profiles remain opt-in. When a prepared or verified isolated task
+first uses `.wanex/task-profile.json`, Desktop shows one native review dialog
+with the project path, bounded command list, materialized paths, and profile
+digest. Approval is persisted under the Desktop user-data directory and is
+bound to the root path/device/inode plus exact digest. Any project or profile
+change requires confirmation again. The Host still enforces the code-owned
+program allowlist before the dialog is shown.
+
+When a ready isolated preview appears in operation details, Desktop offers an
+explicit **Open preview** action. The URL must be an exact `127.0.0.1` HTTP URL
+with a port and no credentials or fragment; Electron opens it through the
+system browser. The preview page is not embedded in the privileged Renderer.
+
 From the repository root, build and prove the packaged Desktop:
 
 ```bash

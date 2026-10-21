@@ -9,6 +9,7 @@ import {
   ipcMain,
   Menu,
   protocol,
+  shell,
   type Event as ElectronEvent,
 } from "electron";
 import {
@@ -83,6 +84,10 @@ import {
 import { createDesktopNativeLocalization } from "./localization/native.js";
 import { installDesktopLocalizationIpc } from "./localization/ipc.js";
 import { desktopProofClientLanguages, prepareDesktopProofLanguage } from "./proof/localization.js";
+import {
+  createDesktopWorkspaceTaskProfilePolicy,
+  formatWorkspaceTaskProfileTrustDetail,
+} from "./workspace-task-profile-trust.js";
 
 const processStartedAt = performance.now();
 const proofReceiptPath = process.env.WANEX_DESKTOP_PROOF_RECEIPT;
@@ -331,7 +336,38 @@ async function start(): Promise<void> {
     serviceBin: service.path,
     credentialStore,
     pluginComposition,
-    workspace: { hostId: LOCAL_WORKSPACE_HOST_ID, selectDirectory: selectConversationFolder, fullAccessRoots: [parse(homedir()).root] },
+    workspace: {
+      hostId: LOCAL_WORKSPACE_HOST_ID,
+      selectDirectory: selectConversationFolder,
+      fullAccessRoots: [parse(homedir()).root],
+      taskProfilePolicy: createDesktopWorkspaceTaskProfilePolicy({
+        filePath: join(
+          app.getPath("userData"),
+          "workspace-task-profile-trust-v1.json",
+        ),
+        confirm: async (request) => {
+          const labels = requiredNativeLocalization().taskProfileTrustText();
+          const message = {
+            type: "warning" as const,
+            title: labels.title,
+            message: labels.message,
+            detail: formatWorkspaceTaskProfileTrustDetail(
+              request,
+              labels.detail,
+            ),
+            buttons: [labels.trustButton, labels.cancelButton],
+            defaultId: 1,
+            cancelId: 1,
+            noLink: true,
+          };
+          const owner = window;
+          const result = owner === undefined || owner.isDestroyed()
+            ? await dialog.showMessageBox(message)
+            : await dialog.showMessageBox(owner, message);
+          return result.response === 0;
+        },
+      }),
+    },
     web: {
       hostname: "127.0.0.1",
       port: 0,
@@ -397,6 +433,9 @@ async function start(): Promise<void> {
     ipcMain,
     owner: assistantLocations,
     getWindow: () => window,
+    openExternalUrl: async (url) => {
+      await shell.openExternal(url);
+    },
   });
   removeServerIpc = installDesktopServerIpc({
     ipcMain,

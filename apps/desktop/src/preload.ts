@@ -28,6 +28,7 @@ import {
   isDesktopAssistantActivation,
   isDesktopAssistantEvent,
   isDesktopAssistantLocalActivation,
+  isDesktopLoopbackPreviewUrl,
   isDesktopAssistantSnapshot,
   isDesktopAssistantState,
   isDesktopPreparedResourceDelivery,
@@ -136,6 +137,12 @@ const assistantBridge: DesktopAssistantRendererBridge = {
       DESKTOP_ASSISTANT_IPC.releaseResourceDelivery,
       request,
     );
+  },
+  async openExternalUrl(url) {
+    if (!isDesktopLoopbackPreviewUrl(url)) {
+      throw new Error("Desktop external URL is not a loopback preview");
+    }
+    await ipcRenderer.invoke(DESKTOP_ASSISTANT_IPC.openExternalUrl, url);
   },
   subscribe(listener) {
     return assistantEventRelay.subscribe(listener);

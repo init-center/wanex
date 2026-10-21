@@ -30,6 +30,7 @@ export * from "./provider/tool-permission.js"
 export * from "./provider/capability.js"
 export * from "./agent-host/index.js"
 export type { WorkspaceHostOptions, WorkspaceHostPort, WorkspaceRoot, WorkspaceTaskProfilePolicy, WorkspaceContext, WorkspaceContextEntry, WorkspaceAuthorityEntry } from "./workspace/model.js"
+export type { WorkspaceTaskProfile } from "@wanex/workspace/tasks"
 export {
   createWorkspaceAccessStore,
   type CreateWorkspaceAccessRequestInput,

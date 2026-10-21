@@ -33,3 +33,14 @@ it("accepts only typed notices and bounded folder names, never free-form diagnos
   expect(valid({ type: "folders", entries: [{ name: "project", grantId: "private" }], truncated: false })).toBe(false);
   expect(valid({ type: "folders", entries: Array.from({ length: 129 }, () => ({ name: "project" })), truncated: false })).toBe(false);
 });
+it("accepts only exact loopback previews with no navigation credentials", () => {
+  const valid = (url: string) => isOperationDetailReadModel({
+    ...detail,
+    blocks: [{ type: "preview", id: `wprev_${"a".repeat(64)}`, url, expiresAt: 10_000 }]
+  });
+  expect(valid("http://127.0.0.1:4321/ready")).toBe(true);
+  expect(valid("http://localhost:4321/ready")).toBe(false);
+  expect(valid("https://127.0.0.1:4321/ready")).toBe(false);
+  expect(valid("http://user:pass@127.0.0.1:4321/ready")).toBe(false);
+  expect(valid("http://127.0.0.1:4321/ready#private")).toBe(false);
+});

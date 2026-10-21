@@ -12,10 +12,12 @@ describe("Desktop Assistant IPC", () => {
     const ipcMain = new TestIpcMain();
     const window = new TestWindow();
     const owner = testOwner();
+    const opened: string[] = [];
     const remove = installDesktopAssistantIpc({
       ipcMain,
       owner,
       getWindow: () => window,
+      openExternalUrl: async (url) => { opened.push(url); },
     });
 
     await expect(ipcMain.invoke(
@@ -47,6 +49,12 @@ describe("Desktop Assistant IPC", () => {
       attachment: { resourceId: "res_ipc_upload" },
     });
     expect(owner.observedUploads).toHaveLength(1);
+    await ipcMain.invoke(
+      DESKTOP_ASSISTANT_IPC.openExternalUrl,
+      window.webContents,
+      "http://127.0.0.1:4321/",
+    );
+    expect(opened).toEqual(["http://127.0.0.1:4321/"]);
 
     owner.publish({ generation: 1, event: { kind: "snapshot-invalidated" } });
     expect(window.sent).toEqual([{
@@ -64,6 +72,7 @@ describe("Desktop Assistant IPC", () => {
       ipcMain,
       owner: testOwner(),
       getWindow: () => window,
+      openExternalUrl: async () => { throw new Error("unexpected external URL"); },
     });
 
     await expect(ipcMain.invoke(
@@ -86,6 +95,16 @@ describe("Desktop Assistant IPC", () => {
       window.webContents,
       { expectedGeneration: 0, profileId: "../office" },
     )).rejects.toThrow("profile ID is invalid");
+    await expect(ipcMain.invoke(
+      DESKTOP_ASSISTANT_IPC.openExternalUrl,
+      window.webContents,
+      "https://example.com/",
+    )).rejects.toThrow("loopback preview");
+    await expect(ipcMain.invoke(
+      DESKTOP_ASSISTANT_IPC.openExternalUrl,
+      window.webContents,
+      "http://localhost:4321/",
+    )).rejects.toThrow("loopback preview");
     await expect(ipcMain.invoke(
       DESKTOP_ASSISTANT_IPC.uploadAttachment,
       window.webContents,

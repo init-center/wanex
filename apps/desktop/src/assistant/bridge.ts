@@ -20,6 +20,7 @@ export const DESKTOP_ASSISTANT_IPC = Object.freeze({
   uploadAttachment: "wanex.desktop.assistant.upload-attachment",
   prepareResourceDelivery: "wanex.desktop.assistant.prepare-resource-delivery",
   releaseResourceDelivery: "wanex.desktop.assistant.release-resource-delivery",
+  openExternalUrl: "wanex.desktop.assistant.open-external-url",
   event: "wanex.desktop.assistant.event",
 });
 
@@ -82,6 +83,7 @@ export interface DesktopAssistantRendererBridge {
     readonly generation: number;
     readonly delivery: Pick<PreparedResourceDelivery, "kind" | "url">;
   }): Promise<void>;
+  openExternalUrl(url: string): Promise<void>;
   subscribe(listener: (event: DesktopAssistantEvent) => void): () => void;
 }
 
@@ -176,6 +178,26 @@ export function isDesktopAssistantEvent(
   return isRecord(value) &&
     validGeneration(value.generation) &&
     isClientEvent(value.event);
+}
+
+export function isDesktopLoopbackPreviewUrl(value: unknown): value is string {
+  if (
+    typeof value !== "string" ||
+    value.length === 0 ||
+    Buffer.byteLength(value, "utf8") > 2048 ||
+    /[\u0000-\u001f\u007f]/u.test(value)
+  ) return false;
+  try {
+    const url = new URL(value);
+    return url.protocol === "http:" &&
+      url.hostname === "127.0.0.1" &&
+      url.port.length > 0 &&
+      url.username.length === 0 &&
+      url.password.length === 0 &&
+      url.hash.length === 0;
+  } catch {
+    return false;
+  }
 }
 
 export function isDesktopAssistantActionResult(

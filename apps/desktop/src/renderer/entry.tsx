@@ -25,8 +25,9 @@ if (root === null || script === null) {
   throw new Error("Desktop renderer bootstrap elements are missing");
 }
 
-const createLocalAssistantClient = (): AssistantClient =>
-  observeDesktopInitialSnapshot(createHttpClient({
+const createLocalAssistantClient = (): AssistantClient => {
+  const bridge = readAssistantBridge();
+  const client = observeDesktopInitialSnapshot(createHttpClient({
     requestPath: requiredDataset(script, "requestPath"),
     hostSessionToken: requiredDataset(script, "hostSessionToken"),
     ...(script.dataset.eventStreamPath === undefined
@@ -48,6 +49,13 @@ const createLocalAssistantClient = (): AssistantClient =>
       ? {}
       : { capabilitySetupPath: script.dataset.capabilitySetupPath }),
   }));
+  return bridge === undefined ? client : {
+    ...client,
+    async openExternalUrl(url) {
+      await bridge.openExternalUrl(url);
+    },
+  };
+};
 const serverProfileClient = readServerBridge();
 const assistantLocationClient = readAssistantBridge();
 const localizationClient = (globalThis as typeof globalThis & {

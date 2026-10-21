@@ -24,6 +24,9 @@ export interface WorkspaceTaskProfilePolicy {
     readonly profile: WorkspaceTaskProfile
     readonly digest: string
     readonly rootId: string
+    readonly rootPath: string
+    readonly device: string
+    readonly inode: string
   }) => Promise<boolean>
 }
 

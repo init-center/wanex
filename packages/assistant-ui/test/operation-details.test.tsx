@@ -190,3 +190,20 @@ it("preserves every notice's exact bilingual meaning and severity without adding
     if (!["target_directory_invalid", "tool_input_invalid"].includes(code)) expect(host.textContent).not.toMatch(/未修改|未执行|No files were changed|Nothing was executed/);
   }
 });
+it("opens only the projected loopback preview through the client boundary", async () => {
+  const open = vi.fn(async () => {});
+  const preview = {
+    type: "preview" as const,
+    id: `wprev_${"a".repeat(64)}`,
+    url: "http://127.0.0.1:4321/ready",
+    expiresAt: Date.now() + 60_000
+  };
+  await render({
+    ...client(async () => response(model([preview]))),
+    openExternalUrl: open
+  });
+  expect(host.textContent).toContain("http://127.0.0.1:4321/ready");
+  await act(async () => host.querySelector<HTMLButtonElement>("[data-ui-workspace-preview] button")!.click());
+  expect(open).toHaveBeenCalledWith("http://127.0.0.1:4321/ready");
+  expect(host.querySelector("iframe, a")).toBeNull();
+});

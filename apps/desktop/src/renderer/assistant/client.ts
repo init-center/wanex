@@ -58,6 +58,9 @@ export function createDesktopRemoteAssistantClient(
         },
       });
     },
+    async openExternalUrl(url: string) {
+      await bridge.openExternalUrl(url);
+    },
     subscribe(listener: (event: ClientEvent) => void) {
       return bridge.subscribe((envelope) => {
         if (envelope.generation === activation.generation) {

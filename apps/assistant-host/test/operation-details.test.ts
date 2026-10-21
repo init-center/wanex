@@ -155,4 +155,40 @@ describe("trusted captured projections", () => {
     expect(block).toMatchObject({ type: "command", truncated: true });
     expect(JSON.stringify(block)).not.toContain("PRIVATE");
   });
+  it("projects only exact loopback previews from isolated task results", () => {
+    const id = `wprev_${"a".repeat(64)}`;
+    const value = execution({
+      content: [{
+        type: "json",
+        value: {
+          preview: {
+            status: "ready",
+            id,
+            url: "http://127.0.0.1:4321/ready",
+            expiresAt: 10_000
+          }
+        }
+      }]
+    });
+    expect(projectCapturedDetail(value, "wanex.assistant.workspace.prepare-isolated-changes")).toEqual([{
+      type: "preview",
+      id,
+      url: "http://127.0.0.1:4321/ready",
+      expiresAt: 10_000
+    }]);
+    expect(projectCapturedDetail({
+      ...value,
+      content: [{
+        type: "json",
+        value: {
+          preview: {
+            status: "ready",
+            id,
+            url: "http://localhost:4321/ready",
+            expiresAt: 10_000
+          }
+        }
+      }]
+    }, "wanex.assistant.workspace.prepare-isolated-changes")).toEqual([]);
+  });
 });

@@ -23,6 +23,12 @@ export function projectCapturedDetail(execution: ToolExecutionRecord, implementa
     const args = Array.isArray(input.args) ? input.args.filter((arg): arg is string => typeof arg === "string") : [];
     blocks.push({ type: "command", command: commandPreview(typeof input.program === "string" ? input.program : "Command", args), cwd: typeof input.cwd === "string" && !/^([/\\]|[A-Za-z]:)/.test(input.cwd) ? label(input.cwd) : "Workspace", output, truncated: stdout.truncated === true || stderr.truncated === true || output !== redacted,
       ...(typeof data.exitCode === "number" ? { exitCode: data.exitCode } : {}), ...(typeof data.durationMs === "number" ? { durationMs: data.durationMs } : {}) });
+  } else if (implementation === "wanex.assistant.workspace.prepare-isolated-changes") {
+    const preview = record(data.preview);
+    if (preview.status === "ready" && typeof preview.id === "string" && /^wprev_[a-f0-9]{64}$/u.test(preview.id) &&
+        loopbackPreviewUrl(preview.url) && typeof preview.expiresAt === "number" && Number.isSafeInteger(preview.expiresAt)) {
+      blocks.push({ type: "preview", id: preview.id, url: preview.url, expiresAt: preview.expiresAt });
+    }
   }
   for (const part of execution.content ?? []) {
     if (blocks.length >= 8) break;
@@ -71,4 +77,11 @@ export function commandPreview(program: string, args: readonly string[]): string
   });
   const command = redact([program, ...words.map(word => /^[A-Za-z0-9_./:=+-]+$/.test(word) ? word : JSON.stringify(word))].join(" ")).replace(/[\p{Cc}]/gu, " ");
   return Buffer.byteLength(command) > 8192 ? bounded(command, 8150) + " [command preview shortened]" : command || "Command";
+}
+function loopbackPreviewUrl(value: unknown): value is string {
+  if (typeof value !== "string" || Buffer.byteLength(value, "utf8") > 2048 || /[\u0000-\u001f\u007f]/u.test(value)) return false;
+  try {
+    const url = new URL(value);
+    return url.protocol === "http:" && url.hostname === "127.0.0.1" && url.port.length > 0 && url.username.length === 0 && url.password.length === 0 && url.hash.length === 0;
+  } catch { return false; }
 }

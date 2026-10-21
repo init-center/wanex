@@ -58,13 +58,12 @@ export class WorkspaceTaskProfileError extends Error {
 
 export async function loadAuthorizedWorkspaceTaskProfile(options: {
   readonly taskOptions: WorkspaceToolFactoryOptions
-  readonly rootId: string
-  readonly rootDir: string
+  readonly root: import("../model.js").RootIdentity
   readonly fileSystem: ExecutionFileSystem
 }): Promise<{ readonly profile?: WorkspaceTaskProfile; readonly digest?: string }> {
   let profile: WorkspaceTaskProfile | undefined
   try {
-    profile = await loadWorkspaceTaskProfile(options.fileSystem, options.rootDir)
+    profile = await loadWorkspaceTaskProfile(options.fileSystem, options.root.path)
   } catch {
     throw new WorkspaceTaskProfileError("profile_invalid", "task profile is invalid")
   }
@@ -80,7 +79,7 @@ export async function loadAuthorizedWorkspaceTaskProfile(options: {
     )
   }
   if (materializeCount > 0 || commandCount > 0 || preview !== undefined) {
-    await authorizeProfile(options.taskOptions.taskProfilePolicy, options.rootId, profile, digest)
+    await authorizeProfile(options.taskOptions.taskProfilePolicy, options.root, profile, digest)
   }
   if (commandCount > 0 || preview !== undefined) {
     assertAllowedPrograms(options.taskOptions.taskProfilePolicy, profile)
@@ -140,11 +139,18 @@ export async function runWorkspaceTaskProfileStage(options: {
 
 async function authorizeProfile(
   policy: WorkspaceControllerDependencies["taskProfilePolicy"],
-  rootId: string,
+  root: import("../model.js").RootIdentity,
   profile: WorkspaceTaskProfile,
   digest: string
 ): Promise<void> {
-  if (policy === undefined || !(await policy.authorize({ profile, digest, rootId }))) {
+  if (policy === undefined || !(await policy.authorize({
+    profile,
+    digest,
+    rootId: root.id,
+    rootPath: root.path,
+    device: root.device,
+    inode: root.inode
+  }))) {
     throw new WorkspaceTaskProfileError("profile_not_authorized", "task profile is not authorized")
   }
 }

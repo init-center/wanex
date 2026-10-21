@@ -2,6 +2,7 @@ import { isDesktopServerProfileId } from "../server/profile.js";
 import {
   DESKTOP_ASSISTANT_IPC,
   isDesktopAssistantAttachmentUploadRequest,
+  isDesktopLoopbackPreviewUrl,
   type DesktopAssistantEvent,
 } from "./bridge.js";
 import type { DesktopAssistantLocationOwner } from "./owner.js";
@@ -29,6 +30,7 @@ export function installDesktopAssistantIpc(options: {
   readonly ipcMain: DesktopAssistantIpcMain;
   readonly owner: DesktopAssistantLocationOwner;
   readonly getWindow: () => DesktopAssistantIpcWindow | undefined;
+  readonly openExternalUrl: (url: string) => Promise<void>;
 }): () => void {
   options.ipcMain.handle(DESKTOP_ASSISTANT_IPC.readState, async (event) => {
     assertActiveRenderer(options.getWindow(), event.sender);
@@ -108,6 +110,13 @@ export function installDesktopAssistantIpc(options: {
       delivery: { kind: "web.resource-delivery", url: delivery.url },
     });
   });
+  options.ipcMain.handle(DESKTOP_ASSISTANT_IPC.openExternalUrl, async (event, value) => {
+    assertActiveRenderer(options.getWindow(), event.sender);
+    if (!isDesktopLoopbackPreviewUrl(value)) {
+      throw new Error("Assistant external URL is not a loopback preview");
+    }
+    await options.openExternalUrl(value);
+  });
 
   const removeOwnerListener = options.owner.subscribe((event) => {
     const owner = options.getWindow();
@@ -125,6 +134,7 @@ export function installDesktopAssistantIpc(options: {
     options.ipcMain.removeHandler(DESKTOP_ASSISTANT_IPC.uploadAttachment);
     options.ipcMain.removeHandler(DESKTOP_ASSISTANT_IPC.prepareResourceDelivery);
     options.ipcMain.removeHandler(DESKTOP_ASSISTANT_IPC.releaseResourceDelivery);
+    options.ipcMain.removeHandler(DESKTOP_ASSISTANT_IPC.openExternalUrl);
   };
 }
 

@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
-import { CircleAlert, Folder, FileText, LoaderCircle, RotateCcw } from "lucide-react";
+import { CircleAlert, ExternalLink, Folder, FileText, LoaderCircle, RotateCcw } from "lucide-react";
 import { isOperationDetailReadModel } from "@wanex/assistant/surface";
 import type { OperationDetailBlock, OperationDetailReadModel, OperationDetailBlockMessage } from "@wanex/assistant";
 import type { Client } from "../../client/contracts.js";
@@ -69,8 +69,24 @@ function DetailBlock({ block, message, client, sessionId }: { readonly block: Op
     case "changes": return <section aria-label={t("changes")}><div className={classes("operation-output-title")}>{t(block.change.status === "applied" ? "appliedChanges" : "changePreview")}<span>{t(`statuses.${block.change.status}`)}</span></div>{block.change.files.map((file, index) => <FileDiffView key={`${index}:${file.path}`} path={file.path} before={file.before} after={file.after} />)}{block.change.files.length < block.change.totalFileCount ? <p className={classes("operation-notice")}>{t("filesTruncated")}</p> : null}</section>;
     case "folders": return <section aria-label={t("conversationFolders")}>{block.entries.length === 0 ? <p className={classes("operation-notice")}>{t(block.truncated ? "foldersUnavailable" : "foldersEmpty")}</p> : <ul className={classes("operation-entry-list")}>{block.entries.map((entry, index) => <li key={`${index}:${entry.name}`}><Folder size={14} /><span>{entry.name}</span></li>)}</ul>}{block.truncated && block.entries.length > 0 ? <p className={classes("operation-notice")}>{t("foldersTruncated")}</p> : null}</section>;
     case "image": return <OperationImage block={block} label={title ?? block.label} client={client} sessionId={sessionId} />;
+    case "preview": return <OperationPreview block={block} client={client} />;
     case "notice": { const notice = operationNotices[block.code]; return <p className={classes(`operation-notice is-${notice.tone}`)} role={notice.tone === "error" ? "alert" : undefined}>{t(`notices.${block.code}`)}</p>; }
   }
+}
+
+function OperationPreview({ block, client }: { readonly block: Extract<OperationDetailBlock, { type: "preview" }>; readonly client: Client }): ReactNode {
+  const { t, i18n } = useAppTranslation("operations");
+  const [error, setError] = useState(false);
+  const open = client.openExternalUrl;
+  return <section className={classes("operation-preview")} aria-label={t("openPreview")} data-ui-workspace-preview={block.id}>
+    <div>
+      <strong>{t("openPreview")}</strong>
+      <code>{block.url}</code>
+    </div>
+    <p>{t("previewExpires", { time: new Intl.DateTimeFormat(i18n.language, { hour: "2-digit", minute: "2-digit" }).format(block.expiresAt) })}</p>
+    {open === undefined ? <p className={classes("operation-notice")}>{t("previewUnavailable")}</p> : <button type="button" onClick={() => { setError(false); void open.call(client, block.url).catch(() => setError(true)); }}><ExternalLink size={14} /><span>{t("openPreview")}</span></button>}
+    {error ? <p className={classes("operation-notice is-error")} role="alert">{t("previewUnavailable")}</p> : null}
+  </section>;
 }
 
 function OperationImage({ block, label, client, sessionId }: { readonly block: Extract<OperationDetailBlock, { type: "image" }>; readonly label: string; readonly client: Client; readonly sessionId: string }): ReactNode {

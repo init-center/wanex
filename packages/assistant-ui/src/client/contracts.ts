@@ -282,6 +282,7 @@ export interface Client {
   releaseResourceDelivery?(
     delivery: Pick<PreparedResourceDelivery, "kind" | "url">,
   ): Promise<void>;
+  openExternalUrl?(url: string): Promise<void>;
   listProviders?(): Promise<ProviderList>;
   saveProvider?(
     request: SaveProviderRequest,

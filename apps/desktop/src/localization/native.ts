@@ -23,6 +23,23 @@ export function createDesktopNativeLocalization(clientLanguages: readonly string
         properties: ["openDirectory", "dontAddToRecent"],
       };
     },
+    taskProfileTrustText() {
+      const t = instance.getFixedT(null, "desktop");
+      return {
+        title: t("taskProfileTrustTitle"),
+        message: t("taskProfileTrustMessage"),
+        trustButton: t("taskProfileTrustButton"),
+        cancelButton: t("cancel"),
+        detail: {
+          project: t("taskProfileTrustProject"),
+          commands: t("taskProfileTrustCommands"),
+          copy: t("taskProfileTrustCopy"),
+          reuse: t("taskProfileTrustReuse"),
+          digest: t("taskProfileTrustDigest"),
+          invalidation: t("taskProfileTrustInvalidation"),
+        },
+      };
+    },
     menuTemplate(platform: NodeJS.Platform): MenuItemConstructorOptions[] {
       const t = instance.getFixedT(null, "desktop");
       const item = (role: NonNullable<MenuItemConstructorOptions["role"]>, key: keyof typeof desktopResources.en.desktop): MenuItemConstructorOptions => ({ role, label: t(key) });

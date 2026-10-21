@@ -75,8 +75,7 @@ export function createIsolatedChangeTools(options: WorkspaceToolFactoryOptions):
       try {
         loadedProfile = await loadAuthorizedWorkspaceTaskProfile({
           taskOptions: options,
-          rootId: root.id,
-          rootDir: root.path,
+          root,
           fileSystem: profileScope.fileSystem
         })
         await preflightWorkspaceTaskProfileMaterialization({

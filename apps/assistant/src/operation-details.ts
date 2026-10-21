@@ -15,6 +15,7 @@ export type OperationDetailBlock =
   | { readonly type: "folders"; readonly entries: readonly { readonly name: string }[]; readonly truncated: boolean }
   | { readonly type: "command"; readonly command: string; readonly cwd: string; readonly output: string; readonly truncated: boolean; readonly exitCode?: number; readonly durationMs?: number }
   | { readonly type: "image"; readonly resourceId: string; readonly sha256: string; readonly label: string }
+  | { readonly type: "preview"; readonly id: string; readonly url: string; readonly expiresAt: number }
   | { readonly type: "changes"; readonly change: Pick<WorkspaceChangeReadModel, "status" | "files" | "totalFileCount"> }
   | { readonly type: "notice"; readonly code: OperationDetailNoticeCode };
 export interface OperationDetailReadModel {
@@ -63,12 +64,20 @@ export function isOperationDetailReadModel(value: unknown): value is OperationDe
       case "list": return keys(block, ["type", "title", "entries", "truncated"]) && text(block.title, 1024) && typeof block.truncated === "boolean" && Array.isArray(block.entries) && block.entries.length <= OPERATION_DETAIL_LIMITS.entries && block.entries.every(entry => record(entry) && keys(entry, ["name", "kind"]) && text(entry.name, 1024) && ["file", "directory", "symlink", "other"].includes(String(entry.kind)));
       case "command": return keys(block, ["type", "command", "cwd", "output", "truncated", "exitCode", "durationMs"]) && text(block.command, 8192) && text(block.cwd, 1024) && body(block.output) && typeof block.truncated === "boolean" && (block.exitCode === undefined || Number.isSafeInteger(block.exitCode)) && (block.durationMs === undefined || typeof block.durationMs === "number" && Number.isFinite(block.durationMs) && block.durationMs >= 0);
       case "image": return keys(block, ["type", "resourceId", "sha256", "label"]) && text(block.resourceId, 512) && typeof block.sha256 === "string" && /^[a-f0-9]{64}$/.test(block.sha256) && text(block.label, 1024);
+      case "preview": return keys(block, ["type", "id", "url", "expiresAt"]) && typeof block.id === "string" && /^wprev_[a-f0-9]{64}$/u.test(block.id) && loopbackPreviewUrl(block.url) && typeof block.expiresAt === "number" && Number.isSafeInteger(block.expiresAt) && block.expiresAt > 0;
       case "folders": return keys(block, ["type", "entries", "truncated"]) && typeof block.truncated === "boolean" && Array.isArray(block.entries) && block.entries.length <= OPERATION_DETAIL_LIMITS.entries && block.entries.every(entry => record(entry) && keys(entry, ["name"]) && text(entry.name, 1024));
       case "notice": return keys(block, ["type", "code"]) && OPERATION_DETAIL_NOTICE_CODES.some(code => code === block.code);
       case "changes": return keys(block, ["type", "change"]) && validChange(block.change);
       default: return false;
     }
   });
+}
+function loopbackPreviewUrl(value: unknown): value is string {
+  if (typeof value !== "string" || new TextEncoder().encode(value).length > 2048 || /[\u0000-\u001f\u007f]/.test(value)) return false;
+  try {
+    const url = new URL(value);
+    return url.protocol === "http:" && url.hostname === "127.0.0.1" && url.port.length > 0 && url.username.length === 0 && url.password.length === 0 && url.hash.length === 0;
+  } catch { return false; }
 }
 function validChange(value: unknown): boolean {
   if (!record(value) || !keys(value, ["status", "files", "totalFileCount"]) || !["applied", "undone", "conflicted", "proposed", "approved", "rejected", "failed", "needs_attention"].includes(String(value.status)) || !Number.isSafeInteger(value.totalFileCount) || (value.totalFileCount as number) < 0 || !Array.isArray(value.files) || value.files.length > 16 || (value.totalFileCount as number) < value.files.length) return false;

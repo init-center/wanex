@@ -35,6 +35,7 @@ describe("Desktop remote Assistant Renderer client", () => {
     });
     if (delivery === undefined) throw new Error("resource delivery is unavailable");
     await client.releaseResourceDelivery?.(delivery);
+    await client.openExternalUrl?.("http://127.0.0.1:4321/");
     expect(fixture.readGenerations).toEqual([4]);
     expect(fixture.actions).toEqual([{
       generation: 4,
@@ -54,6 +55,7 @@ describe("Desktop remote Assistant Renderer client", () => {
       mediaType: "image/png",
       kind: "image",
     }]);
+    expect(fixture.openedExternalUrls).toEqual(["http://127.0.0.1:4321/"]);
 
     fixture.publish({ generation: 3, event: { kind: "stream-state", state: "unavailable" } });
     fixture.publish({ generation: 4, event: { kind: "snapshot-invalidated" } });
@@ -112,12 +114,14 @@ function bridge(): {
   readonly actions: unknown[];
   readonly resourceReleases: unknown[];
   readonly attachmentUploads: unknown[];
+  readonly openedExternalUrls: string[];
   publish(event: DesktopAssistantEvent): void;
 } {
   const readGenerations: number[] = [];
   const actions: unknown[] = [];
   const resourceReleases: unknown[] = [];
   const attachmentUploads: unknown[] = [];
+  const openedExternalUrls: string[] = [];
   const listeners = new Set<(event: DesktopAssistantEvent) => void>();
   const current = snapshot(2);
   return {
@@ -125,6 +129,7 @@ function bridge(): {
     actions,
     resourceReleases,
     attachmentUploads,
+    openedExternalUrls,
     publish(event) { for (const listener of listeners) listener(event); },
     bridge: {
       async readState() { return { generation: 0, location: { kind: "local" } }; },
@@ -168,6 +173,7 @@ function bridge(): {
       async releaseResourceDelivery(request) {
         resourceReleases.push(request);
       },
+      async openExternalUrl(url) { openedExternalUrls.push(url); },
       subscribe(listener) {
         listeners.add(listener);
         return () => listeners.delete(listener);

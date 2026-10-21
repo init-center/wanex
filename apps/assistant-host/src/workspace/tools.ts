@@ -29,6 +29,7 @@ export function workspaceTools(options: {
   readonly serviceBin: string
   readonly workspaceStore: WorkspaceStore
   readonly taskProfilePolicy?: import("./model.js").WorkspaceControllerDependencies["taskProfilePolicy"]
+  readonly previews?: import("./previews/manager.js").WorkspacePreviewManager
   readonly accessStore: WorkspaceAccessStore
   readonly accessCoordinator: WorkspaceAccessCoordinator
   readonly assertAuthority: () => Promise<void>

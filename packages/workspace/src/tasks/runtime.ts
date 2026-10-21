@@ -56,6 +56,12 @@ export class WorkspaceTaskRuntime {
   private readonly defaultWorkspaceId: string
   private readonly defaultPrincipalId: string
   private readonly executionEnvironment: WorkspaceTaskRuntimeOptions["executionEnvironment"]
+  private readonly retained = new Map<string, {
+    readonly identity: { readonly runId: string; readonly attemptId: string; readonly claimToken: string }
+    readonly isolation: WorkspaceIsolationAdapter
+    readonly lease: WorkspaceIsolationLease
+    readonly renewal: WorkspaceTaskLeaseRenewal
+  }>()
 
   constructor(options: WorkspaceTaskRuntimeOptions) {
     this.storage = options.storage
@@ -518,7 +524,9 @@ export class WorkspaceTaskRuntime {
                   }
                 })
           })
-          await this.storage.beginWorkspaceTaskRelease(identity)
+          if (request.retainProposedTask !== true || handlerError !== undefined) {
+            await this.storage.beginWorkspaceTaskRelease(identity)
+          }
         } else {
           await this.storage.finalizeWorkspaceTaskCollection({
             ...identity,
@@ -567,6 +575,25 @@ export class WorkspaceTaskRuntime {
               : combineWorkspaceTaskErrors(handlerError, finalError)
         }
       )
+    }
+
+    if (request.retainProposedTask === true && handlerError === undefined && request.strategy === "git_worktree") {
+      const snapshot = await this.storage.getWorkspaceTaskRun({ runId: taskId })
+      if (snapshot?.run.state === "proposed") {
+        this.retained.set(taskId, { identity, isolation, lease, renewal })
+        const records = await this.linkedRecords(snapshot)
+        return withOptionalReceiptFields(
+          {
+            taskId,
+            status: "succeeded",
+            access: request.access,
+            workspaceId,
+            principalId,
+            resources
+          },
+          { ...records, summary }
+        )
+      }
     }
 
     const release = await releaseWorkspaceTaskLease(isolation, lease)
@@ -619,6 +646,28 @@ export class WorkspaceTaskRuntime {
       },
       request
     )
+  }
+
+  async releaseRetainedTask(runId: string): Promise<void> {
+    const retained = this.retained.get(runId)
+    if (retained === undefined) throw new Error(`workspace task is not retained: ${runId}`)
+    try {
+      await this.storage.beginWorkspaceTaskRelease(retained.identity)
+      const release = await releaseWorkspaceTaskLease(retained.isolation, retained.lease)
+      if (release.error !== undefined) throw new Error(release.error.message)
+      retained.renewal.assertHealthy()
+      await this.storage.finalizeWorkspaceTaskRelease(retained.identity)
+    } catch (error) {
+      await markAttentionBestEffort(
+        this.storage,
+        retained.identity,
+        serializeWorkspaceTaskError(error, [retained.lease.rootDir])
+      )
+      throw error
+    } finally {
+      this.retained.delete(runId)
+      await retained.renewal.stop()
+    }
   }
 
   async recoverExpiredTasks(

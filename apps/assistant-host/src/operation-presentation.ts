@@ -13,6 +13,7 @@ const owners: Readonly<Record<string, { readonly name: string; readonly summary:
   "wanex.assistant.workspace.propose-changes": { name: "workspace_propose_changes", summary: "review_changes", workspace: true },
   "wanex.assistant.workspace.apply-changeset": { name: "workspace_apply_changeset", summary: "apply_changes", workspace: true, detailBody: true },
   "wanex.assistant.workspace.prepare-isolated-changes": { name: "workspace_prepare_isolated_changes", summary: "prepare_changes", workspace: true, detailBody: true },
+  "wanex.assistant.workspace.stop-preview": { name: "workspace_stop_preview", summary: "stop_preview", workspace: true },
   "wanex.assistant.workspace.undo-changeset": { name: "workspace_undo_changeset", summary: "undo_changes", workspace: true },
   "wanex.assistant.workspace.reapply-changeset": { name: "workspace_reapply_changeset", summary: "reapply_changes", workspace: true },
   "wanex.assistant.workspace.review-changeset": { name: "workspace_review_changeset", summary: "review_changes", workspace: true },

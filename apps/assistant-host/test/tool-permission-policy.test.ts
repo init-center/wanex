@@ -52,6 +52,13 @@ describe("LocalToolPermissionPolicy", () => {
         reason: "assistant_local_workspace_changeset_tool"
       })
     }
+    await expect(policy.authorize(permissionRequest({
+      ...descriptor("workspace_stop_preview", "mutating"),
+      idempotent: true
+    }))).resolves.toEqual({
+      status: "allow",
+      reason: "assistant_local_workspace_preview_tool"
+    })
   })
 
   it("denies other effects and lookalike image tools", async () => {
@@ -63,6 +70,9 @@ describe("LocalToolPermissionPolicy", () => {
     }
     await expect(policy.authorize(permissionRequest(
       descriptor("shell_exec", "mutating")
+    ))).resolves.toMatchObject({ status: "deny" })
+    await expect(policy.authorize(permissionRequest(
+      descriptor("workspace_stop_preview", "mutating")
     ))).resolves.toMatchObject({ status: "deny" })
     await expect(policy.authorize(permissionRequest({
       ...descriptor("image_generate", "external"),

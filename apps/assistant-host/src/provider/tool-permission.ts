@@ -10,7 +10,7 @@ export class LocalToolPermissionPolicy
   snapshot() {
     return createToolRuntimeBinding({
       implementationId: "wanex.assistant-host.tool-policy",
-      implementationRevision: "3",
+      implementationRevision: "4",
       configuration: {
         readOnly: "allow",
         workspaceChanges: "allow_exact_builtin_contract",
@@ -40,6 +40,18 @@ export class LocalToolPermissionPolicy
       return {
         status: "allow",
         reason: "assistant_local_workspace_changeset_tool"
+      }
+    }
+    if (
+      request.descriptor.name === "workspace_stop_preview" &&
+      request.descriptor.risk === "mutating" &&
+      request.descriptor.idempotent === true &&
+      request.descriptor.concurrency === "exclusive" &&
+      request.descriptor.resultMode === "immediate"
+    ) {
+      return {
+        status: "allow",
+        reason: "assistant_local_workspace_preview_tool"
       }
     }
     if (

@@ -48,7 +48,8 @@ describe("Workspace task profile", () => {
     expect(() => parseWorkspaceTaskProfile({ version: 1, prepare: [{ program: "pnpm", args: ["bad\narg"] }] })).toThrow("control characters")
     expect(() => parseWorkspaceTaskProfile({ version: 1, verify: Array.from({ length: 33 }, () => ({ program: "pnpm" })) })).toThrow("at most 32")
     expect(() => parseWorkspaceTaskProfile({ version: 1, preview: { provider: "none", launch: { program: "pnpm" } } })).toThrow("requires a preview provider")
-    expect(() => parseWorkspaceTaskProfile({ version: 1, preview: { provider: "web", readinessPath: "health" } })).toThrow("must start with /")
+    expect(() => parseWorkspaceTaskProfile({ version: 1, preview: { provider: "web", readinessPath: "health" } })).toThrow("single-slash HTTP path")
+    expect(() => parseWorkspaceTaskProfile({ version: 1, preview: { provider: "web", readinessPath: "//outside" } })).toThrow("single-slash HTTP path")
   })
 
   it("validates JSON size, syntax and UTF-8 surrogate handling", () => {

@@ -26,6 +26,11 @@ export interface WorkspaceTaskMaterializationStage extends WorkspaceTaskMaterial
   readonly failureCode?: WorkspaceTaskProfileError["code"]
 }
 
+export interface WorkspaceTaskPreviewStage {
+  readonly status: "not_configured" | "ready" | "failed" | "cancelled"
+  readonly failureCode?: WorkspaceTaskProfileError["code"]
+}
+
 export type WorkspaceTaskProfileErrorCode =
   | "profile_invalid"
   | "profile_not_authorized"
@@ -33,6 +38,7 @@ export type WorkspaceTaskProfileErrorCode =
   | "profile_materialization_failed"
   | "profile_materialization_unsafe"
   | "profile_materialization_limit"
+  | "profile_preview_failed"
   | "profile_command_failed"
 
 export class WorkspaceTaskProfileError extends Error {
@@ -66,10 +72,17 @@ export async function loadAuthorizedWorkspaceTaskProfile(options: {
   const digest = workspaceTaskProfileDigest(profile)
   const materializeCount = (profile.materialize?.copy?.length ?? 0) + (profile.materialize?.reuse?.length ?? 0)
   const commandCount = (profile.prepare?.length ?? 0) + (profile.verify?.length ?? 0)
-  if (materializeCount > 0 || commandCount > 0) {
+  const preview = profile.preview?.provider === "none" ? undefined : profile.preview
+  if (preview !== undefined && (preview.provider !== "web" || preview.launch === undefined)) {
+    throw new WorkspaceTaskProfileError(
+      "profile_preview_failed",
+      "task profile preview requires a supported launch command"
+    )
+  }
+  if (materializeCount > 0 || commandCount > 0 || preview !== undefined) {
     await authorizeProfile(options.taskOptions.taskProfilePolicy, options.rootId, profile, digest)
   }
-  if (commandCount > 0) {
+  if (commandCount > 0 || preview !== undefined) {
     assertAllowedPrograms(options.taskOptions.taskProfilePolicy, profile)
   }
   return { profile, digest }
@@ -91,6 +104,16 @@ export function failedWorkspaceTaskMaterializationStage(
     reusedFiles: progress?.reusedFiles ?? 0,
     skippedFiles: progress?.skippedFiles ?? 0,
     bytes: progress?.bytes ?? 0,
+    ...(error instanceof WorkspaceTaskProfileError ? { failureCode: error.code } : {})
+  }
+}
+
+export function failedWorkspaceTaskPreviewStage(
+  error: unknown,
+  cancelled: boolean
+): WorkspaceTaskPreviewStage {
+  return {
+    status: cancelled || isAbortError(error) ? "cancelled" : "failed",
     ...(error instanceof WorkspaceTaskProfileError ? { failureCode: error.code } : {})
   }
 }
@@ -194,7 +217,8 @@ function assertAllowedPrograms(
   policy: WorkspaceControllerDependencies["taskProfilePolicy"],
   profile: WorkspaceTaskProfile
 ): void {
-  for (const command of [...(profile.prepare ?? []), ...(profile.verify ?? [])]) {
+  const preview = profile.preview?.provider === "none" ? undefined : profile.preview?.launch
+  for (const command of [...(profile.prepare ?? []), ...(profile.verify ?? []), ...(preview === undefined ? [] : [preview])]) {
     if (policy === undefined || !policy.allowedPrograms.has(command.program)) {
       throw new WorkspaceTaskProfileError(
         "profile_program_not_allowed",

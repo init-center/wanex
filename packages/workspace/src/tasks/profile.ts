@@ -171,8 +171,9 @@ function previewProfile(value: unknown): WorkspaceTaskPreviewProfile {
   const readinessPath = record.readinessPath === undefined
     ? undefined
     : text(record.readinessPath, "task profile.preview.readinessPath", 2048)
-  if (readinessPath !== undefined && !readinessPath.startsWith("/")) {
-    throw new Error("task profile.preview.readinessPath must start with /")
+  if (readinessPath !== undefined &&
+      (!readinessPath.startsWith("/") || readinessPath.startsWith("//") || readinessPath.includes("\\"))) {
+    throw new Error("task profile.preview.readinessPath must be a single-slash HTTP path")
   }
   return Object.freeze({
     provider,

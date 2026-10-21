@@ -7,6 +7,7 @@ import type { WorkspaceTaskProfile } from "@wanex/workspace/tasks"
 import type { ExecutionEnvironment } from "@wanex/runtime/execution"
 import type { WorkspaceAccessStore } from "./access.js"
 import type { WorkspaceAccessCoordinator } from "./access-coordinator.js"
+import type { WorkspacePreviewManager } from "./previews/manager.js"
 
 export interface WorkspaceRoot {
   readonly id: string
@@ -61,6 +62,7 @@ export interface WorkspaceToolFactoryOptions {
   readonly serviceBin: string
   readonly workspaceStore: WorkspaceStore
   readonly taskProfilePolicy?: WorkspaceControllerDependencies["taskProfilePolicy"]
+  readonly previews?: WorkspacePreviewManager
   readonly accessStore: WorkspaceAccessStore
   readonly accessCoordinator: WorkspaceAccessCoordinator
   readonly assertAuthority: () => Promise<void>

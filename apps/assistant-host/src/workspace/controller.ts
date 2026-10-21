@@ -18,6 +18,7 @@ import { createWorkspaceFolderPort } from "./folders.js"
 import { createWorkspaceAccessStore } from "./access.js"
 import { WorkspaceAccessCoordinator } from "./access-coordinator.js"
 import { createTaskDirectoryManager } from "./task-directory.js"
+import { WorkspacePreviewManager } from "./previews/manager.js"
 import { createWorkspacePermissions } from "./permissions.js"
 
 const MAX_GENERATION_BYTES = 524_288
@@ -49,6 +50,7 @@ export async function createWorkspaceController(storage: CoreStore, options: Wor
       childSupervisor: new NativeChildSupervisor({ serviceBin: dependencies.serviceBin })
     }
   })
+  const previews = new WorkspacePreviewManager()
   const accessStore = createWorkspaceAccessStore(storage, { hostId })
   const permissions = await createWorkspacePermissions({ storage, hostId, ...(options.fullAccessRoots === undefined ? {} : { fullAccessRoots: options.fullAccessRoots }), ...(options.permissionCeiling === undefined ? {} : { permissionCeiling: options.permissionCeiling }) })
   const taskDirectory = options.taskDirectory === undefined ? undefined : createTaskDirectoryManager({ storage, accessStore, hostId, directory: options.taskDirectory })
@@ -266,6 +268,7 @@ export async function createWorkspaceController(storage: CoreStore, options: Wor
           serviceBin: dependencies.serviceBin,
           workspaceStore: dependencies.workspaceStore,
           ...(dependencies.taskProfilePolicy === undefined ? {} : { taskProfilePolicy: dependencies.taskProfilePolicy }),
+          previews,
           accessStore,
           accessCoordinator,
           ...(taskDirectory === undefined ? {} : { isOwnedGrant: taskDirectory.ownsGrant }),
@@ -281,6 +284,7 @@ export async function createWorkspaceController(storage: CoreStore, options: Wor
                   serviceBin: dependencies.serviceBin,
                   workspaceStore: dependencies.workspaceStore,
                   ...(dependencies.taskProfilePolicy === undefined ? {} : { taskProfilePolicy: dependencies.taskProfilePolicy }),
+                  previews,
                   accessStore,
                   accessCoordinator,
                   assertAuthority: () => assertAuthority(generation)
@@ -323,6 +327,7 @@ export async function createWorkspaceController(storage: CoreStore, options: Wor
     async close() {
       closed = true
       await Promise.allSettled([...pending])
+      await previews.close()
       await environment.close()
     }
   }

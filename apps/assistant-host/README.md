@@ -126,7 +126,20 @@ fail closed before or during materialization. Materialization is authorized by
 the same exact profile digest policy as commands. Proposal collection is
 restricted to the declared ChangeSet paths, so copied credentials, dependency
 trees, test output and build artifacts cannot enter a Proposal, and a ChangeSet
-cannot modify a materialized path. Profile preview remains a separate stage.
+cannot modify a materialized path.
+
+An authorized `preview.provider: "web"` launch runs as a managed process against
+the retained worktree after verification. The Host binds an ephemeral loopback
+port, supplies `HOST`/`PORT`, replaces the literal `{host}` and `{port}`
+placeholders in arguments, and polls `readinessPath` until the command responds
+or its bounded readiness timeout expires. A ready preview returns an opaque
+preview ID and short-lived URL while keeping the proposed task lease alive.
+`workspace_stop_preview`, process exit, the 10-minute TTL, or graceful Host close
+terminates the process and exactly releases the worktree. Preview ownership is
+process-local: a Host crash leaves recovery to the existing task lease/review
+path rather than inventing a replacement process or silently applying changes.
+Only HTTP web launch previews are implemented; document/desktop providers fail
+closed rather than returning a misleading URL.
 
 Turns reference immutable, content-addressed context generations. Context changes
 affect future admissions; authority changes fence old work before/after protected

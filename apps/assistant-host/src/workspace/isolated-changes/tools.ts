@@ -9,20 +9,28 @@ import { digest } from "../store.js"
 import { openIsolatedTask } from "./runtime.js"
 import {
   failedWorkspaceTaskMaterializationStage,
+  failedWorkspaceTaskPreviewStage,
   loadAuthorizedWorkspaceTaskProfile,
   runWorkspaceTaskProfileStage,
   WorkspaceTaskProfileError,
   type WorkspaceTaskMaterializationStage,
   type WorkspaceTaskProfileErrorCode,
+  type WorkspaceTaskPreviewStage,
   type WorkspaceTaskProfileStage
 } from "./profile.js"
 import {
   materializeWorkspaceTaskProfile,
   preflightWorkspaceTaskProfileMaterialization
 } from "./materialize.js"
+import {
+  launchWorkspaceTaskPreview,
+  type RunningWorkspacePreview
+} from "./preview.js"
 
 export function createIsolatedChangeTools(options: WorkspaceToolFactoryOptions): readonly ToolDefinition[] {
+  const previews = options.previews
   if (
+    previews === undefined ||
     options.generation.worktreeDirectory === undefined ||
     !options.generation.roots.some(({ root }) =>
       root.effects.some((effect) => effect !== "read")
@@ -96,7 +104,10 @@ export function createIsolatedChangeTools(options: WorkspaceToolFactoryOptions):
       }
       let preparationStage: WorkspaceTaskProfileStage = { status: "not_configured", commandCount: 0, optionalFailures: 0 }
       let verificationStage: WorkspaceTaskProfileStage = { status: "not_configured", commandCount: 0, optionalFailures: 0 }
+      let previewStage: WorkspaceTaskPreviewStage = { status: "not_configured" }
       let profileFailureCode: WorkspaceTaskProfileErrorCode | undefined
+      let runningPreview: RunningWorkspacePreview | undefined
+      let taskHandedOff = false
       try {
         const isolatedTask = await openIsolatedTask(options, root, invocation.principalId)
         task = isolatedTask
@@ -108,6 +119,7 @@ export function createIsolatedChangeTools(options: WorkspaceToolFactoryOptions):
         const receipt = await isolatedTask.tasks.runTask({
           id: taskId, strategy: "git_worktree", access: "writable", input,
           collectionPaths: changeSet.changes.map(({ path }) => path),
+          ...(loadedProfile.profile?.preview?.provider === "web" ? { retainProposedTask: true } : {}),
           ...(invocation.signal === undefined ? {} : { signal: invocation.signal }),
           handler: async (context) => {
             await options.assertAuthority()
@@ -176,12 +188,51 @@ export function createIsolatedChangeTools(options: WorkspaceToolFactoryOptions):
               if (context.signal?.aborted === true || isAbortError(error)) throw error
               throw profileAttention(error)
             }
+            try {
+              runningPreview = await launchWorkspaceTaskPreview({
+                preview: loadedProfile.profile?.preview,
+                environment: options.environment,
+                rootDir: context.rootDir,
+                ...(context.signal === undefined ? {} : { signal: context.signal })
+              })
+              previewStage = runningPreview === undefined ? { status: "not_configured" } : { status: "ready" }
+            } catch (error) {
+              previewStage = failedWorkspaceTaskPreviewStage(error, context.signal?.aborted === true)
+              profileFailureCode = profileErrorCode(error)
+              if (context.signal?.aborted === true || isAbortError(error)) throw error
+              throw profileAttention(error)
+            }
             try { await options.assertAuthority() }
             catch { throw new WorkspaceTaskAttentionError({ message: "workspace authority changed during isolated preparation" }) }
             return { ...(changeSet.title === undefined ? {} : { summary: changeSet.title }) }
           }
         })
         const snapshot = await options.workspaceStore.getWorkspaceTaskRun({ runId: taskId })
+        let preview: JsonValue = previewStageJson(previewStage)
+        if (
+          runningPreview !== undefined &&
+          receipt.status === "succeeded" &&
+          snapshot?.run.state === "proposed"
+        ) {
+          const registered = previews.register({
+            id: `wprev_${digest(taskId)}`,
+            url: runningPreview.url,
+            process: runningPreview.process,
+            scope: runningPreview.scope,
+            task: isolatedTask,
+            runId: taskId,
+            sessionId: invocation.sessionId,
+            principalId: invocation.principalId
+          })
+          runningPreview = undefined
+          taskHandedOff = true
+          preview = {
+            status: "ready",
+            id: registered.id,
+            url: registered.url,
+            expiresAt: registered.expiresAt
+          }
+        }
         const result: JsonValue = {
           rootId, taskId, status: receipt.status, state: snapshot?.run.state ?? "unknown",
           outcome: snapshot?.run.outcome ?? null,
@@ -193,6 +244,7 @@ export function createIsolatedChangeTools(options: WorkspaceToolFactoryOptions):
             preparation: profileStageJson(preparationStage),
             verification: profileStageJson(verificationStage)
           },
+          preview,
           ...(receipt.error === undefined ? {} : { code: profileFailureCode ?? "isolated_change_failed" })
         }
         return { outcome: receipt.status === "succeeded" ? "succeeded" : "failed", toolCallId: invocation.toolCallId, content: jsonToolResultContent(result) }
@@ -201,8 +253,46 @@ export function createIsolatedChangeTools(options: WorkspaceToolFactoryOptions):
         const code = error instanceof WorkspaceTaskProfileError ? error.code : "isolated_change_unavailable"
         return { outcome: "failed", toolCallId: invocation.toolCallId, content: jsonToolResultContent({ rootId, taskId, code }) }
       } finally {
-        try { await task?.close() }
+        if (runningPreview !== undefined) {
+          await runningPreview.process.terminate("cancelled").catch(() => {})
+          await runningPreview.process.wait().catch(() => {})
+          await runningPreview.scope.close().catch(() => {})
+          if (task !== undefined) await task.tasks.releaseRetainedTask(taskId).catch(() => {})
+        }
+        try { if (!taskHandedOff) await task?.close() }
         catch { throw new Error("workspace isolation scope cleanup failed") }
+      }
+    }
+  }, {
+    name: "workspace_stop_preview",
+    description: "Stop a Host-managed isolated preview and release its worktree.",
+    inputSchema: {
+      type: "object",
+      properties: { previewId: { type: "string", minLength: 7, maxLength: 128 } },
+      required: ["previewId"],
+      additionalProperties: false
+    },
+    runtimeBinding: createToolRuntimeBinding({
+      implementationId: "wanex.assistant.workspace.stop-preview",
+      implementationRevision: "1",
+      configuration: { generationKey: options.generationKey }
+    }),
+    risk: "mutating", idempotent: true, concurrency: "exclusive", resultMode: "immediate",
+    annotations: { destructiveHint: false, openWorldHint: false },
+    async invoke(invocation) {
+      await options.assertAuthority()
+      if (invocation.signal?.aborted) throw new Error("workspace operation cancelled")
+      const input = workspaceInput(invocation.input)
+      if (Object.keys(input).some((key) => key !== "previewId")) throw new Error("unsupported preview stop field")
+      const previewId = requiredWorkspaceString(input, "previewId")
+      const stopped = await previews.stop(previewId, {
+        sessionId: invocation.sessionId,
+        principalId: invocation.principalId
+      })
+      return {
+        outcome: "succeeded",
+        toolCallId: invocation.toolCallId,
+        content: jsonToolResultContent({ previewId, stopped })
       }
     }
   }]
@@ -239,6 +329,13 @@ function materializationStageJson(stage: WorkspaceTaskMaterializationStage): Jso
     reusedFiles: stage.reusedFiles,
     skippedFiles: stage.skippedFiles,
     bytes: stage.bytes,
+    ...(stage.failureCode === undefined ? {} : { failureCode: stage.failureCode })
+  }
+}
+
+function previewStageJson(stage: WorkspaceTaskPreviewStage): JsonValue {
+  return {
+    status: stage.status,
     ...(stage.failureCode === undefined ? {} : { failureCode: stage.failureCode })
   }
 }

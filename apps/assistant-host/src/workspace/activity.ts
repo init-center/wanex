@@ -9,6 +9,7 @@ const operations: Readonly<Record<string, { readonly action: ToolActivityAction;
   workspace_propose_changes: { action: "review", summary: "Propose changes" },
   workspace_apply_changeset: { action: "edit", summary: "Apply text changes" },
   workspace_prepare_isolated_changes: { action: "edit", summary: "Prepare isolated changes" },
+  workspace_stop_preview: { action: "edit", summary: "Stop isolated preview" },
   workspace_undo_changeset: { action: "undo", summary: "Undo changes" },
   workspace_reapply_changeset: { action: "edit", summary: "Reapply changes" },
   workspace_review_changeset: { action: "review", summary: "Review changes" },
@@ -87,6 +88,17 @@ export function workspaceActivity(name: string, generation: {
           summary = "Changes need review"
           details[0] = {label:"Outcome",value:"Baseline conflict; not applied"}
         } else if (receipt.status === "applied") details[0] = {label:"Outcome",value:name === "workspace_undo_changeset" ? "Undone" : "Reapplied"}
+      } else if (name === "workspace_stop_preview") {
+        summary = data.stopped === true ? "Stopped isolated preview" : "Preview already stopped"
+        details[0] = { label: "Outcome", value: data.stopped === true ? "Stopped" : "Already stopped" }
+      }
+      const preview = object(data.preview)
+      if (preview.status === "ready" && typeof preview.url === "string") {
+        summary = "Preview ready"
+        details.push({ label: "Preview URL", value: safeText(preview.url) })
+        if (typeof preview.expiresAt === "number") {
+          details.push({ label: "Expires", value: new Date(preview.expiresAt).toISOString() })
+        }
       }
       return { ...present(input, summary), details }
     },

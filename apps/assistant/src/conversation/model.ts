@@ -133,7 +133,7 @@ export interface ConversationToolPart extends ConversationPresentationPartBase {
 export type ConversationActivityMessage =
   | { readonly code:
       | "read_file" | "list_directory" | "list_folders"
-      | "apply_changes" | "applied_changes" | "review_changes" | "prepare_changes"
+      | "apply_changes" | "applied_changes" | "review_changes" | "prepare_changes" | "stop_preview"
       | "undo_changes" | "reapply_changes" | "activate_skill" | "request_access"
       | "changes_need_review" | "analyze_image" | "generate_image" | "check_capability"
       | "capability_checked" | "capability_setup" | "delegate_work" | "run_command"

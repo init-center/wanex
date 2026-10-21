@@ -1,5 +1,5 @@
 import { browserAssets } from "./support/browser-assets.js"
-import { createServer } from "node:http"
+import { createServer, request as httpRequest } from "node:http"
 import { execFile } from "node:child_process"
 import { mkdir, mkdtemp, readFile, readdir, realpath, rm, stat, symlink, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
@@ -150,6 +150,88 @@ describe("Assistant Host durable workspace", () => {
     expect(execution.state).toBe("failed");
     expect(JSON.stringify(execution.content)).toContain("profile_not_authorized");
     expect((await execFileAsync("git", ["-C", first, "worktree", "list", "--porcelain"])).stdout).toBe(before);
+    expect(await readFile(join(first, "same.txt"), "utf8")).toBe("FIRST_FILE");
+  });
+
+  it("serves a retained worktree preview and releases it when stopped", async () => {
+    const { started, first } = await setup({
+      writable: true,
+      isolation: true,
+      taskProfilePolicy: {
+        allowedPrograms: new Set(["node"]),
+        authorize: async () => true
+      }
+    });
+    await initializeRepository(first);
+    await mkdir(join(first, ".wanex"), { recursive: true });
+    await writeFile(join(first, ".wanex/task-profile.json"), JSON.stringify({
+      version: 1,
+      preview: {
+        provider: "web",
+        launch: {
+          program: "node",
+          args: ["-e", "const http=require('node:http');http.createServer((_q,r)=>r.end('PREVIEW')).listen(Number(process.env.PORT),process.env.HOST)"],
+          timeoutMs: 10_000
+        },
+        readinessPath: "/"
+      }
+    }));
+    const turn = await submit(started, "preview-session", isolated([{ path: "same.txt", kind: "update", baseText: "FIRST_FILE", targetText: "PREVIEW_EDIT" }]));
+    const execution = (await started.runtime.storage.listToolExecutions({ turnId: turn.id }))[0]!;
+    const result = execution.content?.find(part => part.type === "json")?.value as any;
+    expect(execution.state, JSON.stringify(execution.content)).toBe("succeeded");
+    expect(result.preview).toMatchObject({
+      status: "ready",
+      id: expect.stringMatching(/^wprev_[0-9a-f]{64}$/),
+      url: expect.stringMatching(/^http:\/\/127\.0\.0\.1:\d+\/$/)
+    });
+    expect(await httpText(result.preview.url)).toBe("PREVIEW");
+    const workspace = createWorkspaceStore(started.runtime.transport);
+    expect(await workspace.listWorkspaceTaskRuns({})).toMatchObject([
+      { run: { state: "proposed", outcome: "proposed" } }
+    ]);
+    expect(await isolatedWorktreePaths(first)).toHaveLength(1);
+
+    const stopped = await submit(started, "preview-session", `CALL:${JSON.stringify({
+      name: "workspace_stop_preview",
+      input: { previewId: result.preview.id }
+    })}`);
+    const stopExecution = (await started.runtime.storage.listToolExecutions({ turnId: stopped.id }))[0]!;
+    expect(stopExecution.state, JSON.stringify(stopExecution.content)).toBe("succeeded");
+    expect((await workspace.listWorkspaceTaskRuns({}))[0]?.run.state).toBe("released");
+    expect(await isolatedWorktreePaths(first)).toHaveLength(0);
+    await expect.poll(async () => await httpText(result.preview.url)).toBe("unavailable");
+  });
+
+  it("keeps preview failure in attention without publishing a proposal", async () => {
+    const { started, first } = await setup({
+      writable: true,
+      isolation: true,
+      taskProfilePolicy: {
+        allowedPrograms: new Set(["node"]),
+        authorize: async () => true
+      }
+    });
+    await initializeRepository(first);
+    await mkdir(join(first, ".wanex"), { recursive: true });
+    await writeFile(join(first, ".wanex/task-profile.json"), JSON.stringify({
+      version: 1,
+      preview: {
+        provider: "web",
+        launch: { program: "node", args: ["-e", "process.exit(1)"], timeoutMs: 2_000 }
+      }
+    }));
+    const turn = await submit(started, "preview-failure", isolated([{ path: "same.txt", kind: "update", baseText: "FIRST_FILE", targetText: "WRONG" }]));
+    const execution = (await started.runtime.storage.listToolExecutions({ turnId: turn.id }))[0]!;
+    const result = execution.content?.find(part => part.type === "json")?.value as any;
+    expect(execution.state).toBe("failed");
+    expect(result).toMatchObject({
+      state: "attention",
+      code: "profile_preview_failed",
+      preview: { status: "failed", failureCode: "profile_preview_failed" }
+    });
+    expect(await createWorkspaceStore(started.runtime.transport).listWorkspaceChangeProposals({})).toHaveLength(0);
+    expect(await isolatedWorktreePaths(first)).toHaveLength(1);
     expect(await readFile(join(first, "same.txt"), "utf8")).toBe("FIRST_FILE");
   });
 
@@ -1653,6 +1735,22 @@ async function isolatedWorktreePaths(root: string): Promise<string[]> {
     .filter((entry) => entry.startsWith("worktree "))
     .map((entry) => entry.slice(9))
     .filter((path) => path !== root && path !== canonicalRoot)
+}
+
+async function httpText(url: string): Promise<string> {
+  return await new Promise<string>((resolveText) => {
+    const request = httpRequest(url, { method: "GET", timeout: 1_000 }, (response) => {
+      const chunks: Buffer[] = []
+      response.on("data", (chunk) => chunks.push(Buffer.from(chunk)))
+      response.on("end", () => resolveText(Buffer.concat(chunks).toString("utf8")))
+    })
+    request.once("timeout", () => {
+      request.destroy()
+      resolveText("unavailable")
+    })
+    request.once("error", () => resolveText("unavailable"))
+    request.end()
+  })
 }
 
 async function submit(started: StartedAssistantHost, sessionId: string, text: string) {

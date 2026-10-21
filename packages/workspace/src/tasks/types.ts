@@ -44,6 +44,7 @@ export interface WorkspaceTaskRequest {
   readonly strategy: WorkspaceTaskStrategy
   readonly input: JsonValue
   readonly collectionPaths?: readonly string[]
+  readonly retainProposedTask?: boolean
   readonly id?: string
   readonly workspaceId?: string
   readonly principalId?: PrincipalId

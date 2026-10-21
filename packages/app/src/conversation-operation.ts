@@ -281,7 +281,14 @@ export class WanexAppConversationOperationController {
       job.state,
       turn.state
     )
-    const statistics = projectConversationStatistics(reference, await this.#storage.listProviderInvocations({ turnId: reference.turnId }))
+    const sessionTurns = await this.#storage.listSessionTurns({ sessionId: reference.sessionId })
+    const [sessionInvocations, sessionTools] = await Promise.all([
+      Promise.all(sessionTurns.map(turn =>
+        this.#storage.listProviderInvocations({ turnId: turn.id })
+      )),
+      this.#storage.listToolExecutions({ sessionId: reference.sessionId }),
+    ])
+    const statistics = projectConversationStatistics(reference, sessionInvocations.flat(), sessionTools)
     if (!isTerminalOperationState(state)) {
       const [approvalExecutions, pendingSteeringControls, messages] = await Promise.all([
         state === "waiting"

@@ -59,6 +59,12 @@ describe("LocalToolPermissionPolicy", () => {
       status: "allow",
       reason: "assistant_local_workspace_preview_tool"
     })
+    await expect(policy.authorize(permissionRequest(
+      descriptor("workspace_exec", "external")
+    ))).resolves.toEqual({
+      status: "allow",
+      reason: "assistant_local_workspace_command_tool"
+    })
   })
 
   it("denies other effects and lookalike image tools", async () => {

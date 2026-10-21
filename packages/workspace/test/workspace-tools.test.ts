@@ -25,6 +25,7 @@ import {
   ExactWorkspaceProgramPolicy,
   WorkspaceApplyChangeSetTool,
   WorkspaceExecTool,
+  WorkspaceReadImageTool,
   WorkspaceReadTextTool,
   registerWorkspaceCodingTools
 } from "../src/tools/index.js"
@@ -69,6 +70,7 @@ describe("@wanex/workspace/tools", () => {
     expect(registry.list().map((tool) => [tool.name, tool.risk])).toEqual([
       ["workspace_apply_changeset", "mutating"],
       ["workspace_exec", "external"],
+      ["workspace_read_image", "read_only"],
       ["workspace_read_text", "read_only"]
     ])
   })
@@ -285,6 +287,76 @@ describe("@wanex/workspace/tools", () => {
     await expect(environment.client.listToolExecutions({})).resolves.toMatchObject([
       { state: "succeeded", content: [{ value: { path: "notes.txt", truncated: true } }] }
     ])
+  })
+
+  it("publishes a validated local image as a conversation resource", async () => {
+    const environment = await createEnvironment()
+    const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=", "base64")
+    await writeFile(join(environment.rootDir, "preview.png"), png)
+    const registry = new ToolRegistry()
+    registry.register(new WorkspaceReadImageTool({
+      scopeId: "workspace_tools_read_image",
+      rootDir: environment.rootDir,
+      fileSystem: environment.executionScope.fileSystem
+    }))
+
+    const outcome = await registry.execute(executionRequest({
+      storage: environment.client,
+      identity: environment.identity,
+      toolCallId: "call_read_image",
+      toolName: "workspace_read_image",
+      input: { path: "preview.png" },
+      permissionPolicy: new AllowAllToolsPolicy()
+    }))
+
+    expect(outcome).toMatchObject({
+      invoked: true,
+      result: {
+        isError: false,
+        content: [
+          { type: "json", value: { path: "preview.png", mediaType: "image/png", sizeBytes: png.length } },
+          { type: "resource", kind: "image", mediaType: "image/png", sizeBytes: png.length }
+        ]
+      }
+    })
+    if (!("result" in outcome) || outcome.result === undefined) throw new Error("missing image result")
+    const resource = outcome.result.content.find(part => part.type === "resource")
+    if (resource?.type !== "resource") throw new Error("missing published image")
+    const read = await environment.client.readResourceContent({
+      resourceId: resource.resourceId,
+      expectedSha256: resource.sha256,
+      offset: 0,
+      limit: png.length
+    })
+    expect(read?.eof).toBe(true)
+    expect(Buffer.from(read!.content)).toEqual(png)
+  })
+
+  it("rejects a file whose bytes are not a supported image", async () => {
+    const environment = await createEnvironment()
+    await writeFile(join(environment.rootDir, "fake.png"), "not an image", "utf8")
+    const registry = new ToolRegistry()
+    registry.register(new WorkspaceReadImageTool({
+      scopeId: "workspace_tools_read_fake_image",
+      rootDir: environment.rootDir,
+      fileSystem: environment.executionScope.fileSystem
+    }))
+
+    const outcome = await registry.execute(executionRequest({
+      storage: environment.client,
+      identity: environment.identity,
+      toolCallId: "call_read_fake_image",
+      toolName: "workspace_read_image",
+      input: { path: "fake.png" },
+      permissionPolicy: new AllowAllToolsPolicy()
+    }))
+
+    expect(outcome).toMatchObject({
+      result: {
+        isError: true,
+        content: [{ value: { error: "tool_exception", message: expect.stringContaining("supported PNG, JPEG, GIF or WebP") } }]
+      }
+    })
   })
 
   it("applies through WorkspaceRuntime and remains undoable", async () => {
@@ -580,6 +652,8 @@ function workspaceToolCalls(): import("@wanex/protocol").ToolCallMessagePart[] {
       cwd: "../outside"
     }),
     toolCall("call_read", "workspace_read_text", { path: "notes.txt" }),
+    toolCall("call_read_image", "workspace_read_image", { path: "preview.png" }),
+    toolCall("call_read_fake_image", "workspace_read_image", { path: "fake.png" }),
     toolCall("call_apply", "workspace_apply_changeset", {
       changes: [{
         path: "app.ts",

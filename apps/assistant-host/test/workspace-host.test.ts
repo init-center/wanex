@@ -36,6 +36,195 @@ afterEach(async () => {
 })
 
 describe("Assistant Host durable workspace", () => {
+  it.runIf(process.platform === "darwin")("runs structured commands under the selected access preset and OS sandbox", async () => {
+    const { started, first } = await setup({
+      writable: true,
+      executionEnvironment: "macos-seatbelt",
+      commandPrograms: ["node"],
+    })
+    const turn = await submit(started, "exec-command", `CALL:${JSON.stringify({
+      name: "workspace_exec",
+      input: {
+        rootId: "first",
+        program: "node",
+        args: ["-e", "process.stdout.write(require('node:fs').readFileSync('same.txt','utf8'))"],
+      },
+    })}`)
+    const execution = (await started.runtime.storage.listToolExecutions({ turnId: turn.id }))[0]!
+    const result = execution.content?.find(part => part.type === "json")?.value as any
+    expect(execution.state, JSON.stringify(execution.content)).toBe("succeeded")
+    expect(result.stdout.text).toBe("FIRST_FILE")
+    expect(result.exitCode).toBe(0)
+    expect(await readFile(join(first, "same.txt"), "utf8")).toBe("FIRST_FILE")
+
+    const denied = await submit(started, "exec-command", `CALL:${JSON.stringify({
+      name: "workspace_exec",
+      input: { rootId: "first", program: "sh", args: ["-c", "touch shell.txt"] },
+    })}`)
+    const deniedExecution = (await started.runtime.storage.listToolExecutions({ turnId: denied.id }))[0]!
+    expect(deniedExecution.state).toBe("failed")
+    expect(JSON.stringify(deniedExecution.content)).toContain("program_not_allowed")
+    await expect(readFile(join(first, "shell.txt"), "utf8")).rejects.toMatchObject({ code: "ENOENT" })
+  })
+
+  it.runIf(process.platform === "darwin")("denies command writes under a read-only preset", async () => {
+    const { started, first } = await setup({
+      writable: true,
+      executionEnvironment: "macos-seatbelt",
+      commandPrograms: ["node"],
+    })
+    await started.workspace!.port.setAuthority({
+      expectedRevision: (await started.workspace!.port.readAuthority()).revision,
+      roots: [{ id: "first", path: first }],
+    })
+    await started.shell.workspaceFolders.configureWorkspacePermissions({
+      sessionId: "exec-read-only",
+      hostId: "test",
+      expectedRevision: null,
+      preset: "read_only",
+    })
+    const turn = await submit(started, "exec-read-only", `CALL:${JSON.stringify({
+      name: "workspace_exec",
+      input: {
+        rootId: "first",
+        program: "node",
+        args: ["-e", "require('node:fs').writeFileSync('created.txt','blocked')"],
+      },
+    })}`)
+    const execution = (await started.runtime.storage.listToolExecutions({ turnId: turn.id }))[0]!
+    expect(execution.state).toBe("failed")
+    await expect(readFile(join(first, "created.txt"), "utf8")).rejects.toMatchObject({ code: "ENOENT" })
+  })
+
+  it.runIf(process.platform === "darwin")("allows workspace-edit network and denies it after narrowing to read-only", async () => {
+    let reached = false
+    const server = createServer((_request, response) => {
+      reached = true
+      response.end("WORKSPACE_EDIT_NETWORK")
+    })
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve))
+    closers.push(() => new Promise<void>((resolve, reject) => {
+      server.close((error) => error ? reject(error) : resolve())
+      server.closeAllConnections()
+    }))
+    const address = server.address()
+    if (address === null || typeof address === "string") throw new Error("network fixture did not start")
+    const { started } = await setup({
+      writable: true,
+      executionEnvironment: "macos-seatbelt",
+      commandPrograms: ["node"],
+    })
+    const url = `http://127.0.0.1:${address.port}/`
+    const command = `CALL:${JSON.stringify({
+      name: "workspace_exec",
+      input: {
+        rootId: "first",
+        program: "node",
+        args: ["-e", `fetch(${JSON.stringify(url)}).then(r=>r.text()).then(t=>process.exit(t==="WORKSPACE_EDIT_NETWORK"?0:7),()=>process.exit(7))`],
+      },
+    })}`
+    const allowed = await submit(started, "exec-network", command)
+    const allowedExecution = (await started.runtime.storage.listToolExecutions({ turnId: allowed.id }))[0]!
+    expect(allowedExecution.state, JSON.stringify(allowedExecution.content)).toBe("succeeded")
+    expect(reached).toBe(true)
+    await started.shell.workspaceFolders.configureWorkspacePermissions({
+      sessionId: "exec-network",
+      hostId: "test",
+      expectedRevision: null,
+      preset: "read_only",
+    })
+    reached = false
+    const denied = await submit(started, "exec-network", command)
+    const deniedExecution = (await started.runtime.storage.listToolExecutions({ turnId: denied.id }))[0]!
+    expect(deniedExecution.state).toBe("failed")
+    expect(reached).toBe(false)
+  })
+
+  it.runIf(process.platform === "darwin")("lets fully confirmed commands use the complete program profile and network", async () => {
+    let reached = false
+    const server = createServer((_request, response) => {
+      reached = true
+      response.end("FULL_ACCESS_NETWORK")
+    })
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve))
+    closers.push(() => new Promise<void>((resolve, reject) => {
+      server.close((error) => error ? reject(error) : resolve())
+      server.closeAllConnections()
+    }))
+    const address = server.address()
+    if (address === null || typeof address === "string") throw new Error("network fixture did not start")
+    const { started, first } = await setup({
+      writable: true,
+      fullAccess: true,
+      executionEnvironment: "macos-seatbelt",
+      commandPrograms: ["node"],
+    })
+    await started.shell.workspaceFolders.configureWorkspacePermissions({
+      sessionId: "exec-full",
+      hostId: "test",
+      expectedRevision: null,
+      preset: "full_access",
+      confirmFullAccess: true,
+    })
+    const url = `http://127.0.0.1:${address.port}/`
+    const turn = await submit(started, "exec-full", `CALL:${JSON.stringify({
+      name: "workspace_exec",
+      input: {
+        rootId: "first",
+        program: "node",
+        args: ["-e", `fetch(${JSON.stringify(url)}).then(r=>r.text()).then(t=>require('node:fs').writeFileSync('full.txt',t),()=>process.exit(7))`],
+      },
+    })}`)
+    const execution = (await started.runtime.storage.listToolExecutions({ turnId: turn.id }))[0]!
+    expect(execution.state, JSON.stringify(execution.content)).toBe("succeeded")
+    expect(reached).toBe(true)
+    expect(await readFile(join(first, "full.txt"), "utf8")).toBe("FULL_ACCESS_NETWORK")
+  })
+
+  it("directs unapproved absolute image reads through scoped access approval", async () => {
+    const { started, storeDir } = await setup()
+    const outside = join(storeDir, "outside.png")
+    await writeFile(outside, Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=", "base64"))
+    const turn = await submit(started, "image-outside", `CALL:${JSON.stringify({
+      name: "workspace_read_image",
+      input: { path: outside },
+    })}`)
+    const execution = (await started.runtime.storage.listToolExecutions({ turnId: turn.id }))[0]!
+    expect(execution.state).toBe("failed")
+    expect(JSON.stringify(execution.content)).toContain("workspace_request_access")
+  })
+
+  it.runIf(process.platform === "darwin")("keeps a per-folder read-only lock under full access", async () => {
+    const { started, first } = await setup({
+      writable: true,
+      fullAccess: true,
+      executionEnvironment: "macos-seatbelt",
+      commandPrograms: ["node"],
+    })
+    await started.workspace!.port.setAuthority({
+      expectedRevision: (await started.workspace!.port.readAuthority()).revision,
+      roots: [{ id: "first", path: first }],
+    })
+    await started.shell.workspaceFolders.configureWorkspacePermissions({
+      sessionId: "exec-locked",
+      hostId: "test",
+      expectedRevision: null,
+      preset: "full_access",
+      confirmFullAccess: true,
+    })
+    const turn = await submit(started, "exec-locked", `CALL:${JSON.stringify({
+      name: "workspace_exec",
+      input: {
+        rootId: "first",
+        program: "sh",
+        args: ["-c", "printf 'MUST_NOT_WRITE' > locked.txt"],
+      },
+    })}`)
+    const execution = (await started.runtime.storage.listToolExecutions({ turnId: turn.id }))[0]!
+    expect(execution.state).toBe("failed")
+    await expect(readFile(join(first, "locked.txt"), "utf8")).rejects.toMatchObject({ code: "ENOENT" })
+  })
+
   it("creates a Git-free proposal without modifying the original workspace", async () => {
     const { started, first } = await setup({ writable: true });
     const sessionId = "proposal-without-git";
@@ -705,10 +894,21 @@ describe("Assistant Host durable workspace", () => {
 
   it("allows exact directory requests inside full-access ceilings but still asks outside", async () => {
     const storeDir = await directory(), inside = await directory(), outside = await directory(), provider = await providerFixture()
+    await writeFile(join(inside, "inside.txt"), "INSIDE_WITHOUT_ACCESS_TOOL")
+    await writeFile(join(inside, "inside.png"), Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=", "base64"))
     const started = await start(storeDir, provider.endpoint, { hostId: "full-host", fullAccessRoots: [inside] })
     const sessionId = "ses_full"
     await started.shell.workspaceFolders.configureWorkspacePermissions({ sessionId, hostId: "full-host", expectedRevision: null, preset: "full_access", confirmFullAccess: true })
     const call = (path: string) => `CALL:${JSON.stringify({ name: "workspace_request_access", input: { path, effects: ["read"], scope: "session" } })}`
+    const direct = await submit(started, sessionId, read([join(inside, "inside.txt")]))
+    const directExecutions = await started.runtime.storage.listToolExecutions({ turnId: direct.id })
+    expect(directExecutions.map(execution => execution.toolName)).toEqual(["workspace_read_text"])
+    expect(JSON.stringify(directExecutions[0]?.content)).toContain("INSIDE_WITHOUT_ACCESS_TOOL")
+    expect((await createWorkspaceAccessStore(started.runtime.storage, { hostId: "full-host" }).listRequests({ sessionId }))[0]).toMatchObject({ state: "approved", decision: { actorId: "full-host:automatic-full-access", reason: "automatic full access inside the Host ceiling" } })
+    const image = await submit(started, sessionId, `CALL:${JSON.stringify({ name: "workspace_read_image", input: { path: join(inside, "inside.png") } })}`)
+    const imageExecutions = await started.runtime.storage.listToolExecutions({ turnId: image.id })
+    expect(imageExecutions.map(execution => execution.toolName)).toEqual(["workspace_read_image"])
+    expect(imageExecutions[0]?.content).toContainEqual(expect.objectContaining({ type: "resource", kind: "image", mediaType: "image/png" }))
     await submit(started, sessionId, call(inside))
     const access = createWorkspaceAccessStore(started.runtime.storage, { hostId: "full-host" })
     const original = (await access.listGrants({ sessionId }))[0]!
@@ -1669,7 +1869,10 @@ describe("Assistant Host durable workspace", () => {
 async function setup(options: {
   readonly writable?: boolean
   readonly isolation?: boolean
+  readonly fullAccess?: boolean
   readonly taskProfilePolicy?: WorkspaceControllerDependencies["taskProfilePolicy"]
+  readonly executionEnvironment?: WorkspaceHostOptions["executionEnvironment"]
+  readonly commandPrograms?: readonly string[]
 } = {}) {
   const storeDir = await directory()
   const first = await directory()
@@ -1686,6 +1889,9 @@ async function setup(options: {
   const effects = options.writable ? ["read", "write", "create", "remove"] as const : undefined
   const workspace = {
     hostId: "test",
+    ...(options.fullAccess === true ? { fullAccessRoots: [first] } : {}),
+    ...(options.executionEnvironment === undefined ? {} : { executionEnvironment: options.executionEnvironment }),
+    ...(options.commandPrograms === undefined ? {} : { commandPrograms: options.commandPrograms }),
     initialRoots: [
       { id: "first", path: first, ...(effects === undefined ? {} : { effects }) },
       { id: "second", path: second, ...(effects === undefined ? {} : { effects }) }

@@ -12,6 +12,8 @@ export type ContextCapacityStatus = "fits" | "exceeds" | "unknown"
 
 export interface ContextCapacityEstimate {
   readonly replayTokens: number
+  readonly systemPromptTokens: number
+  readonly conversationTokens: number
   readonly toolDefinitionTokens: number
   readonly inputTokens: number
   readonly inputResources: number

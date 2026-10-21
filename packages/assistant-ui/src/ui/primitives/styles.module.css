@@ -2,12 +2,14 @@
 .menu { z-index: 60; min-width: 232px; max-width: 320px; display: grid; gap: 2px; padding: 6px; background: var(--color-overlay-solid); border: 1px solid var(--color-line); border-radius: 14px; box-shadow: var(--shadow-float); transform-origin: var(--radix-dropdown-menu-content-transform-origin); animation: layer-in 120ms ease-out; }
 .menuItem { min-height: 36px; display: flex; align-items: center; gap: 10px; padding: 6px 10px; color: var(--color-text); border-radius: 9px; outline: 0; cursor: default; user-select: none; }
 .menuItem[data-highlighted] { background: var(--color-control-hover); }
+.menuItem[data-state="checked"] { background: var(--color-control-hover); }
 .menuItem[data-disabled] { opacity: .45; pointer-events: none; }
 .menuItem[data-tone="danger"] { color: var(--color-danger); }
 .menuIcon { width: 18px; flex: 0 0 auto; display: grid; place-items: center; color: var(--color-text-muted); }
-.menuText { min-width: 0; display: grid; gap: 1px; }
+.menuText { min-width: 0; flex: 1; display: grid; gap: 1px; }
 .menuTitle { overflow: hidden; font-size: var(--font-size-md); font-weight: 520; text-overflow: ellipsis; white-space: nowrap; }
 .menuDescription { color: var(--color-text-muted); font-size: var(--font-size-xs); line-height: 1.4; }
+.menuIndicator { width: 16px; flex: 0 0 auto; display: grid; place-items: center; color: var(--color-text); }
 .menuLabel { margin: 6px 10px 2px; color: var(--color-text-muted); font-size: var(--font-size-xs); font-weight: 600; }
 .menuSeparator { height: 1px; margin: 4px 6px; background: var(--color-line); }
 .menu[data-ui-add-menu] { width: min(288px, calc(100vw - 24px)); min-width: min(288px, calc(100vw - 24px)); max-height: var(--radix-dropdown-menu-content-available-height); overflow-y: auto; overscroll-behavior: contain; border-radius: 8px; box-shadow: var(--shadow-soft); animation-duration: 140ms; }
@@ -16,12 +18,24 @@
 .menu[data-ui-add-menu] .menuTitle { white-space: normal; overflow-wrap: anywhere; line-height: var(--line-height-ui); }
 .menu[data-ui-add-menu] .menuDescription { line-height: var(--line-height-caption); }
 .menu[data-ui-add-menu] .menuSeparator { height: 10px; margin: 0; background: transparent; }
+.menu[data-ui-permission-menu] { width: 248px; min-width: 248px; gap: 3px; padding: 7px; border-radius: 16px; }
+.menu[data-ui-permission-menu] .menuItem { min-height: 44px; gap: 12px; padding: 9px 11px; border-radius: 11px; }
+.menu[data-ui-permission-menu] .menuIcon { width: 18px; color: var(--color-text-secondary); }
+.menu[data-ui-permission-menu] .menuTitle { font-size: var(--font-size-lg); font-weight: 500; }
+.menu[data-ui-permission-menu] .menuIndicator { color: var(--color-text); }
 @media (pointer: coarse) { .menuItem { min-height: 44px; } }
 
 .overlay { position: fixed; inset: 0; z-index: 70; background: var(--color-backdrop); animation: fade-in 120ms ease-out; }
-.dialog { position: fixed; z-index: 71; top: 50%; left: 50%; width: min(420px, calc(100vw - 32px)); display: grid; gap: 8px; padding: 20px; color: var(--color-text); background: var(--color-overlay-solid); border: 1px solid var(--color-line); border-radius: var(--radius-dialog); box-shadow: var(--shadow-float); transform: translate(-50%, -50%); animation: dialog-in 140ms ease-out; }
+.dialog { position: fixed; z-index: 71; top: 50%; left: 50%; width: min(440px, calc(100vw - 32px)); display: grid; gap: 10px; padding: 20px; color: var(--color-text); background: var(--color-overlay-solid); border: 1px solid var(--color-line); border-radius: var(--radius-dialog); box-shadow: var(--shadow-float); transform: translate(-50%, -50%); animation: dialog-in 140ms ease-out; }
 .dialogTitle { margin: 0; font-size: var(--font-size-xl); font-weight: 620; }
 .dialogDescription { margin: 0; color: var(--color-text-secondary); font-size: var(--font-size-md); line-height: 1.55; }
+.dialogWarning { display: grid; grid-template-columns: 18px minmax(0, 1fr); align-items: start; gap: 10px; }
+.dialogWarning > svg { margin-top: 2px; color: var(--color-danger); }
+.dialogAcknowledgement { display: flex; align-items: flex-start; gap: 10px; margin-top: 8px; color: var(--color-text); font-size: var(--font-size-md); line-height: 1.55; cursor: pointer; }
+.dialogAcknowledgement input { width: 16px; height: 16px; flex: 0 0 auto; margin: 3px 0 0; accent-color: var(--color-ink); cursor: pointer; }
+.dialogAcknowledgement input:disabled { cursor: default; }
+.dialogClose { position: absolute; top: 14px; right: 14px; width: 30px; height: 30px; display: grid; place-items: center; padding: 0; color: var(--color-text-muted); background: transparent; border: 0; border-radius: 50%; }
+.dialogClose:hover:not(:disabled) { color: var(--color-text); background: var(--color-control-hover); }
 .dialogActions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
 
 .button { min-height: 32px; padding: 0 14px; color: var(--color-text); background: var(--color-surface); border: 1px solid var(--color-line-strong); border-radius: var(--radius-control); font-size: var(--font-size-md); font-weight: 540; }
@@ -36,3 +50,12 @@
 @keyframes layer-in { from { opacity: 0; transform: translateY(4px) scale(.98); } }
 @keyframes fade-in { from { opacity: 0; } }
 @keyframes dialog-in { from { opacity: 0; transform: translate(-50%, calc(-50% + 6px)) scale(.98); } }
+
+@media (pointer: coarse) {
+  .dialogClose { width: 44px; height: 44px; top: 8px; right: 8px; }
+  .dialogAcknowledgement input { width: 18px; height: 18px; }
+}
+
+@media (forced-colors: active) {
+  .dialogAcknowledgement input { accent-color: auto; }
+}

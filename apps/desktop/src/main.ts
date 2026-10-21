@@ -88,6 +88,7 @@ import {
   createDesktopWorkspaceTaskProfilePolicy,
   formatWorkspaceTaskProfileTrustDetail,
 } from "./workspace-task-profile-trust.js";
+import { DESKTOP_WORKSPACE_COMMAND_PROGRAMS } from "./workspace-command-profile.js";
 
 const processStartedAt = performance.now();
 const proofReceiptPath = process.env.WANEX_DESKTOP_PROOF_RECEIPT;
@@ -340,6 +341,12 @@ async function start(): Promise<void> {
       hostId: LOCAL_WORKSPACE_HOST_ID,
       selectDirectory: selectConversationFolder,
       fullAccessRoots: [parse(homedir()).root],
+      ...(process.platform === "darwin"
+        ? {
+            executionEnvironment: "macos-seatbelt" as const,
+            commandPrograms: [...DESKTOP_WORKSPACE_COMMAND_PROGRAMS],
+          }
+        : {}),
       taskProfilePolicy: createDesktopWorkspaceTaskProfilePolicy({
         filePath: join(
           app.getPath("userData"),

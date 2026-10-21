@@ -10,6 +10,8 @@ describe("Runtime Provider request capacity projection", () => {
     const error = durableContextCapacityError({
       estimate: {
         replayTokens: 900,
+        systemPromptTokens: 800,
+        conversationTokens: 100,
         toolDefinitionTokens: 1,
         inputTokens: 901,
         inputResources: 0,

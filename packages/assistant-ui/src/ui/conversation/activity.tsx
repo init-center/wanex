@@ -52,7 +52,6 @@ export function ConversationActivity({ conversation, dispatch, parts: suppliedPa
     aria-label={t("activity")}>
     <ProcessSummary state={state} hasDetails={processParts.length > 0}
       {...(activityLabel === undefined ? {} : {activityLabel})} activityKind={activityKind}
-      needsAttention={parts.some(part => part.type === "tool" && ["failed", "needs_attention", "waiting"].includes(part.state))}
       {...(timing?.createdAt === undefined ? {} : {createdAt:timing.createdAt})}
       {...(timing?.finishedAt === undefined ? {} : {finishedAt:timing.finishedAt})}>
       {visible => <OrderedProcess parts={parts} visible={visible} {...(activeReasoningKey === undefined ? {} : {activeReasoningKey})} />}

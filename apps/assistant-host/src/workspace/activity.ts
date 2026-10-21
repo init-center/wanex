@@ -4,6 +4,7 @@ import type { ToolDefinition, ToolExecutionResult } from "@wanex/runtime/tools"
 
 const operations: Readonly<Record<string, { readonly action: ToolActivityAction; readonly summary: string }>> = {
   workspace_read_text: { action: "read", summary: "Read file" },
+  workspace_read_image: { action: "read", summary: "Read image" },
   workspace_list_directory: { action: "list", summary: "List directory" },
   workspace_list_folders: { action: "list", summary: "List conversation folders" },
   workspace_propose_changes: { action: "review", summary: "Propose changes" },
@@ -42,11 +43,18 @@ export function workspaceActivity(name: string, generation: {
       const data = resultObject(result)
       const details: { label: string; value: string }[] = [{ label: "Outcome", value: result.outcome === "succeeded" ? "Completed" : result.outcome === "ambiguous" ? "Needs recovery review" : "Not completed" }]
       let summary = operation.summary
-      if (name === "workspace_read_text") {
+      if (name === "workspace_request_access") {
+        summary = data.authorization === "automatic_full_access"
+          ? "Access granted automatically"
+          : "Folder access granted"
+      } else if (name === "workspace_read_text") {
         for (const [field, label] of [["totalBytes", "File bytes"], ["retainedBytes", "Returned bytes"]] as const) {
           if (typeof data[field] === "number") details.push({ label, value: String(data[field]) })
         }
         if (data.truncated === true) details.push({ label: "Output", value: "Truncated" })
+      } else if (name === "workspace_read_image") {
+        if (typeof data.mediaType === "string") details.push({ label: "Format", value: safeText(data.mediaType) })
+        if (typeof data.sizeBytes === "number") details.push({ label: "Image bytes", value: String(data.sizeBytes) })
       } else if (name === "workspace_list_directory" || name === "workspace_list_folders") {
         const entries = Array.isArray(data.entries) ? data.entries : Array.isArray(data.folders) ? data.folders : []
         details.push({ label: "Entries", value: `${entries.length}${data.truncated === true ? "+ (truncated)" : ""}` })

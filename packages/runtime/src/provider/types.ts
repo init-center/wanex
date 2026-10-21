@@ -220,7 +220,20 @@ export interface ProviderTurnResult {
   readonly parts: readonly ProviderOutputMessagePart[]
   readonly providerState: readonly ProviderState[]
   readonly usage?: ProviderUsage
+  readonly contextUsage?: ProviderContextUsage
+  readonly metrics?: {
+    readonly timeToFirstTokenMs?: number
+  }
   readonly finish: ProviderFinishEvent
+}
+
+export interface ProviderContextUsage {
+  readonly systemPromptTokens: number
+  readonly toolDefinitionTokens: number
+  readonly conversationTokens: number
+  readonly inputTokens: number
+  readonly contextWindowTokens?: number
+  readonly inputTokenCeiling?: number
 }
 
 export type ProviderOutputMessagePart = Extract<

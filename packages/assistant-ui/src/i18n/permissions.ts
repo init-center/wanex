@@ -1,26 +1,42 @@
 export const permissionsEn = {
-  title: "File access", hostTitle: "File access for this conversation", fileAccess: "Access level",
-  presets: { read_only: "Read only", workspace_edit: "Edit added folders", full_access: "Full access" },
+  title: "Access mode", mode: "Access mode, current: {{name}}",
+  presets: { read_only: "View only", workspace_edit: "Edit workspace", full_access: "Full access" },
   presetDescriptions: {
-    read_only: "Can only read files",
-    workspace_edit: "Can read and edit; asks before other folders",
-    full_access: "Can read or edit device files; no prompts for new folders",
+    read_only: "Read files in added folders without changing them",
+    workspace_edit: "Edit added folders; ask before accessing other folders",
+    full_access: "Read or edit files in allowed locations with fewer confirmations",
   },
-  confirmTitle: "Allow full access?",
-  confirmDescription: "Wanex can read or edit files on this device and will not ask before accessing new folders. External services remain separate.",
-  confirm: "Allow full access",
+  presetDescriptionsWithCommands: {
+    read_only: "Read files and run read-only commands without changing them",
+    workspace_edit: "Edit added folders, run workspace commands with network access, and ask before accessing other folders",
+    full_access: "Read and edit files, run any program, and use the network without further confirmations",
+  },
+  confirmTitle: "Enable full access?",
+  confirmDescription: "Full access lets Wanex read and edit any files the app can access, run any program, and use the network without further confirmations. This can include sensitive files, destructive actions, and external data transfers. Only use it when you trust this task.",
+  confirmAcknowledge: "I understand the risks and want to continue",
+  confirmCancel: "Cancel",
+  confirmEnable: "Enable full access",
+  close: "Close",
 } as const;
 export const permissionsZhCN = {
-  title: "文件访问", hostTitle: "此对话的文件访问权限", fileAccess: "访问级别",
-  presets: { read_only: "只读", workspace_edit: "修改已添加文件夹", full_access: "完全访问权限" },
+  title: "访问模式", mode: "访问模式，当前：{{name}}",
+  presets: { read_only: "仅可查看", workspace_edit: "工作区内修改", full_access: "完全权限" },
   presetDescriptions: {
-    read_only: "只能读取文件",
-    workspace_edit: "可读取和修改；访问其他文件夹时询问",
-    full_access: "可读取或修改电脑上的文件；访问新文件夹不再询问",
+    read_only: "只能读取已添加的文件夹，不能修改",
+    workspace_edit: "可修改已添加的文件夹；访问其他文件夹时询问",
+    full_access: "减少文件确认，可读取或修改允许范围内的更多文件",
   },
-  confirmTitle: "允许完全访问权限吗？",
-  confirmDescription: "Wanex 可以读取或修改此设备上的文件，访问新文件夹时不再询问。外部服务仍需单独授权。",
-  confirm: "允许完全访问",
+  presetDescriptionsWithCommands: {
+    read_only: "只能读取已添加的文件夹和运行只读命令，不能修改",
+    workspace_edit: "可修改已添加文件夹，运行工作区内命令并访问网络；访问其他文件夹时询问",
+    full_access: "无需进一步确认，即可读写文件、运行任意程序并访问网络",
+  },
+  confirmTitle: "确认启用完全权限？",
+  confirmDescription: "启用完全权限后，Wanex 可读取和修改应用有权访问的文件、运行任意程序并访问网络，不再逐项确认。这可能涉及敏感文件、破坏性操作和外部数据传输。仅在你信任当前任务时使用。",
+  confirmAcknowledge: "我已了解风险，并愿意继续",
+  confirmCancel: "取消",
+  confirmEnable: "启用完全权限",
+  close: "关闭",
 } as const;
 declare module "@wanex/assistant/localization" {
   interface TranslationNamespaces { permissions: typeof permissionsEn }

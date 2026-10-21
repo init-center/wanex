@@ -83,6 +83,9 @@ describe("Workspace dynamic access tools", () => {
     } as unknown as ToolPermissionRequest)
     expect(permission.status).toBe("approval_required")
     if (permission.status !== "approval_required") throw new Error("expected approval")
+    const directory = permission.presentation?.details?.[0]?.value
+    expect(directory).toContain("wanex-dynamic-access-root-")
+    expect(directory).not.toMatch(/^access_/)
     const request = (await accessStore.listRequests({ sessionId: identity.sessionId }))[0]!
     const decision = await accessStore.decideRequest({
       requestId: request.id,

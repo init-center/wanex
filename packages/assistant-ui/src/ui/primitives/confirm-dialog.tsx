@@ -1,4 +1,5 @@
 import * as AlertDialog from "@radix-ui/react-alert-dialog";
+import { CircleAlert, X } from "lucide-react";
 import type { ReactNode } from "react";
 import { usePortalContainer } from "./portal.js";
 import styles from "./styles.module.css";
@@ -14,9 +15,12 @@ export function ConfirmDialog({
   description,
   confirmLabel,
   cancelLabel,
+  closeLabel,
+  showClose = false,
   tone = "danger",
   busy = false,
   qa,
+  acknowledgement,
   onConfirm,
   onCancel,
 }: {
@@ -25,9 +29,16 @@ export function ConfirmDialog({
   readonly description: string;
   readonly confirmLabel: string;
   readonly cancelLabel?: string;
+  readonly closeLabel?: string;
+  readonly showClose?: boolean;
   readonly tone?: "danger" | "default";
   readonly busy?: boolean;
   readonly qa?: string;
+  readonly acknowledgement?: {
+    readonly label: string;
+    readonly checked: boolean;
+    readonly onChange: (checked: boolean) => void;
+  };
   readonly onConfirm: () => void;
   readonly onCancel: () => void;
 }): ReactNode {
@@ -39,8 +50,31 @@ export function ConfirmDialog({
         <AlertDialog.Content className={styles.dialog}
           onEscapeKeyDown={(event) => { event.stopPropagation(); if (busy) event.preventDefault(); }}
           {...(qa === undefined ? {} : { "data-ui-confirm-dialog": qa })}>
+          {showClose ? (
+            <AlertDialog.Cancel className={styles.dialogClose} aria-label={closeLabel ?? cancelLabel ?? t("cancel")} disabled={busy}>
+              <X size={16} />
+            </AlertDialog.Cancel>
+          ) : null}
           <AlertDialog.Title className={styles.dialogTitle}>{title}</AlertDialog.Title>
-          <AlertDialog.Description className={styles.dialogDescription}>{description}</AlertDialog.Description>
+          {acknowledgement === undefined ? (
+            <AlertDialog.Description className={styles.dialogDescription}>{description}</AlertDialog.Description>
+          ) : (
+            <div className={styles.dialogWarning}>
+              <CircleAlert size={18} aria-hidden="true" />
+              <AlertDialog.Description className={styles.dialogDescription}>{description}</AlertDialog.Description>
+            </div>
+          )}
+          {acknowledgement === undefined ? null : (
+            <label className={styles.dialogAcknowledgement} data-ui-confirm-acknowledgement={qa}>
+              <input
+                type="checkbox"
+                checked={acknowledgement.checked}
+                disabled={busy}
+                onChange={(event) => acknowledgement.onChange(event.currentTarget.checked)}
+              />
+              <span>{acknowledgement.label}</span>
+            </label>
+          )}
           <div className={styles.dialogActions}>
             <AlertDialog.Cancel className={styles.button} data-variant="quiet" disabled={busy}>
               {cancelLabel ?? t("cancel")}
@@ -48,7 +82,7 @@ export function ConfirmDialog({
             <AlertDialog.Action
               className={styles.button}
               data-variant={tone === "danger" ? "danger" : "primary"}
-              disabled={busy}
+              disabled={busy || (acknowledgement !== undefined && !acknowledgement.checked)}
               {...(qa === undefined ? {} : { "data-ui-confirm-action": qa })}
               onClick={(event) => { event.preventDefault(); onConfirm(); }}
             >

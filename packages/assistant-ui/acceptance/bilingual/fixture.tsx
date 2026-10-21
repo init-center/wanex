@@ -55,7 +55,7 @@ function makeSnapshot(): Snapshot {
     team: { ...base.team, conversations: team.team.conversations },
     conversation: {
       ...base.conversation,
-      operation: { ...operation, statistics: { scope: "turn", providerInvocations: 3, reportedInvocations: 3, inputTokens: 22022, outputTokens: 450, cacheReadTokens: 13440, durationMs: 12700 }, createdAt: start, updatedAt: start, transcript: { rows: [{ key: "row_assistant", kind: "message", role: "assistant", status: "streaming", createdAt: start, updatedAt: start, parts: [], capabilityRequests: [] }], totalRows: 1, truncated: false } },
+      operation: { ...operation, statistics: { scope: "session", turns: 1, steps: 3, providerInvocations: 3, reportedInvocations: 3, inputTokens: 22022, outputTokens: 450, cacheReadTokens: 13440, durationMs: 12700 }, createdAt: start, updatedAt: start, transcript: { rows: [{ key: "row_assistant", kind: "message", role: "assistant", status: "streaming", createdAt: start, updatedAt: start, parts: [], capabilityRequests: [] }], totalRows: 1, truncated: false } },
       historyRows: [
         ...Array.from({ length: 24 }, (_, index) => ({
           id: `reader-${index}`, kind: "message" as const, role: index % 2 === 0 ? "user" as const : "assistant" as const,

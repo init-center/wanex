@@ -9,6 +9,7 @@ export const operationNotices: Record<OperationDetailNoticeCode, { readonly tone
   tool_input_invalid: { tone: "error", message: en.operations.notices.tool_input_invalid },
   directory_access_unavailable: { tone: "error", message: en.operations.notices.directory_access_unavailable },
   file_unavailable: { tone: "error", message: en.operations.notices.file_unavailable },
+  file_too_large: { tone: "error", message: en.operations.notices.file_too_large },
   operation_timed_out: { tone: "error", message: en.operations.notices.operation_timed_out },
   operation_failed: { tone: "error", message: en.operations.notices.operation_failed },
   operation_denied: { tone: "error", message: en.operations.notices.operation_denied },

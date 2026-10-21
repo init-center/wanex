@@ -17,12 +17,11 @@ export function isProcessTerminal(state: string): boolean {
   return ["succeeded", "failed", "cancelled", "interrupted", "recovery_required"].includes(state);
 }
 
-export function ProcessSummary({ state, createdAt, finishedAt, hasDetails, needsAttention = false, activityLabel, activityKind = "model", children }: {
+export function ProcessSummary({ state, createdAt, finishedAt, hasDetails, activityLabel, activityKind = "model", children }: {
   readonly state: string;
   readonly createdAt?: number;
   readonly finishedAt?: number;
   readonly hasDetails: boolean;
-  readonly needsAttention?: boolean;
   readonly activityLabel?: string;
   readonly activityKind?: "model" | "tools" | "waiting";
   readonly children: ReactNode | ((visible: boolean) => ReactNode);
@@ -45,10 +44,10 @@ export function ProcessSummary({ state, createdAt, finishedAt, hasDetails, needs
   }, []);
   const terminal = isProcessTerminal(state) || state === "recovery_required";
   const active = ["running", "queued", "cancel_requested"].includes(state);
-  const attention = needsAttention || state === "failed" || state === "cancelled" || state === "interrupted" || state === "recovery_required";
+  const attention = state === "failed" || state === "cancelled" || state === "interrupted" || state === "recovery_required";
   const open = readerOpen ?? attention;
   const duration = elapsedLabel(createdAt, finishedAt, t, i18n.language);
-  const status = state === "failed" ? t("responseFailed") : state === "cancelled" || state === "interrupted" ? t("stopped") : state === "recovery_required" ? t("recoveryRequired") : needsAttention ? t("stepsAttention") : undefined;
+  const status = state === "failed" ? t("responseFailed") : state === "cancelled" || state === "interrupted" ? t("stopped") : state === "recovery_required" ? t("recoveryRequired") : undefined;
   const label = terminal ? [status, duration].filter(Boolean).join(" · ") || t("responseDetails")
     : activityLabel ?? t(active ? "working" : "responseDetails");
   const Icon = activityKind === "waiting" || attention ? Clock3

@@ -174,7 +174,7 @@ function projectSessionInputTranscriptRow(
   input: SessionInputRecord,
 ): WanexAppSessionTranscriptRow {
   const parts = input.content.flatMap((part) =>
-    projectTranscriptParts(part, undefined),
+    projectTranscriptParts(part, undefined, undefined, undefined, "user"),
   );
   return {
     id: `input:${input.id}`,
@@ -207,6 +207,7 @@ function projectSessionMessageTranscriptRow(
         ? toolActivities.get(toolActivityKey(message.id, part.toolCallId))
         : undefined,
       message.role === "assistant" ? message.outputPhase : undefined,
+      message.role,
     ),
   );
   const regeneratesTurnId =
@@ -313,8 +314,18 @@ function projectTranscriptParts(
   toolName: string | undefined,
   toolActivity?: ToolActivityRecord,
   outputPhase?: SessionMessageRecord["outputPhase"],
+  sourceRole?: "user" | "assistant" | "tool" | "system",
 ): readonly WanexAppSessionTranscriptPart[] {
-  const projected = projectTranscriptPart(part, toolActivity, outputPhase);
+  let projected = projectTranscriptPart(part, toolActivity, outputPhase);
+  if (part.type === "resource" && projected.type === "resource") {
+    projected = {
+      ...projected,
+      ...(sourceRole === "user" ? { origin: "user_attachment" as const }
+        : sourceRole === "assistant" ? { origin: "model_output" as const }
+          : sourceRole === "tool" ? { origin: "tool_output" as const }
+            : {}),
+    };
+  }
   if (part.type !== "tool_result") return [projected];
   const capabilityRequest = projectCapabilityRequestPart(part, toolName);
   return [
@@ -331,6 +342,8 @@ function projectTranscriptParts(
               sha256: content.sha256,
               sizeBytes: content.sizeBytes,
               kind: content.kind,
+              origin: "tool_output" as const,
+              ...(toolName === undefined ? {} : { sourceToolName: toolName }),
               ...(content.mediaType === undefined
                 ? {}
                 : { mediaType: content.mediaType }),

@@ -54,6 +54,35 @@ describe("DeepSeek provider fidelity", () => {
     ).toThrow(MissingRequiredProviderStateError)
   })
 
+  it("records and replays explicit reasoning absence for a tool-only response", async () => {
+    const adapter = new OpenAICompatibleAdapter({
+      providerId: "deepseek",
+      model: testConversationModel("deepseek-v4", {
+        behavior: { reasoningReplay: "required" }
+      }),
+      baseUrl: "https://api.deepseek.example/v1",
+      apiKey: "secret",
+      fetch: toolOnlyFetch()
+    })
+    const result = await consumeTextProviderStream({
+      provider: adapter,
+      request: { messages: [] }
+    })
+    expect(result.providerState).toContainEqual({
+      providerId: "deepseek",
+      modelId: "deepseek-v4",
+      stateKind: "reasoning",
+      replayPolicy: "required",
+      payload: { reasoning_content: "" }
+    })
+    const [replay] = adapter.buildReplayMessages([{
+      role: "assistant",
+      content: result.parts,
+      providerState: result.providerState
+    }])
+    expect(replay).not.toHaveProperty("reasoning_content")
+  })
+
   it("reconstructs required reasoning replay after storage process replacement", async () => {
     const storeDir = await mkdtemp(join(tmpdir(), "wanex-llm-fidelity-"))
     tempDirs.push(storeDir)
@@ -232,6 +261,21 @@ function fixtureFetch(): ProviderFetch {
     statusText: "OK",
     body: chunks(
       'data: {"choices":[{"delta":{"reasoning_content":"durable reasoning","content":"Calling tool.","tool_calls":[{"index":0,"id":"call_1","function":{"name":"lookup","arguments":"{}"}}]},"finish_reason":"tool_calls"}]}\n\n' +
+        "data: [DONE]\n\n"
+    ),
+    async text() {
+      return ""
+    }
+  })
+}
+
+function toolOnlyFetch(): ProviderFetch {
+  return async () => ({
+    ok: true,
+    status: 200,
+    statusText: "OK",
+    body: chunks(
+      'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_1","function":{"name":"lookup","arguments":"{}"}}]},"finish_reason":"tool_calls"}]}\n\n' +
         "data: [DONE]\n\n"
     ),
     async text() {

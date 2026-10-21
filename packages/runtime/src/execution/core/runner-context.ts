@@ -138,13 +138,14 @@ export class AgentRunnerExecutionContext {
       return { invocationId: latestForStep.id, response: latestForStep.responseCheckpoint }
     }
     const providerTools = this.providerTools()
-    const messages = await this.ensureProviderCapacity(
+    const prepared = await this.ensureProviderCapacity(
       await loadMessages(),
       providerTools,
       signal,
       execution,
       heartbeat
     )
+    const messages = prepared.messages
     const toolsSupported = this.provider.model.features.includes("tool_calling")
     const providerRequest = {
       messages,
@@ -185,6 +186,7 @@ export class AgentRunnerExecutionContext {
       })
       this.observeStage("provider_invocation_started", execution, { step })
       let outputMarked = invocation.outputObserved
+      let firstOutputAt: number | undefined
       try {
         const candidate = await runProviderCompletion(this.provider, {
           ...providerRequest,
@@ -201,6 +203,7 @@ export class AgentRunnerExecutionContext {
           }),
           checkpoint: async (event) => {
             if (outputMarked || !isProviderOutput(event)) return
+            firstOutputAt ??= Date.now()
             const marked = await this.session.markProviderInvocationOutput({
               ...executionIdentity(execution),
               invocationId: invocation.id
@@ -212,7 +215,28 @@ export class AgentRunnerExecutionContext {
           }
         })
         await this.recordProviderUsage(candidate, execution, invocation.id)
-        const response = await persistProviderResponse(this.session, candidate, execution, invocation.id, signal)
+        const response = await persistProviderResponse(
+          this.session,
+          candidate,
+          execution,
+          invocation.id,
+          signal,
+          {
+            systemPromptTokens: prepared.estimate.systemPromptTokens,
+            toolDefinitionTokens: prepared.estimate.toolDefinitionTokens,
+            conversationTokens: prepared.estimate.conversationTokens,
+            inputTokens: prepared.estimate.inputTokens,
+            ...(prepared.estimate.contextWindowTokens === undefined
+              ? {}
+              : { contextWindowTokens: prepared.estimate.contextWindowTokens }),
+            ...(prepared.estimate.inputTokenCeiling === undefined
+              ? {}
+              : { inputTokenCeiling: prepared.estimate.inputTokenCeiling }),
+          },
+          firstOutputAt === undefined
+            ? undefined
+            : { timeToFirstTokenMs: Math.max(0, firstOutputAt - invocation.startedAt) }
+        )
         this.observeStage("provider_invocation_succeeded", execution, { step })
         return { invocationId: invocation.id, response }
       } catch (error) {
@@ -254,14 +278,14 @@ export class AgentRunnerExecutionContext {
     signal: RuntimeAbortSignal | undefined,
     execution: ActiveTurnAttempt,
     heartbeat: () => Promise<void>
-  ): Promise<RunnerReplayMessages> {
+  ): Promise<{ readonly messages: RunnerReplayMessages; readonly estimate: import("../../context/capacity/index.js").ContextCapacityEstimate }> {
     const initial = estimateContextCapacity({
       messages: initialMessages,
       tools,
       model: this.provider.model,
       maxOutputTokens: execution.maxOutputTokens
     })
-    if (initial.decision === "dispatch") return initialMessages
+    if (initial.decision === "dispatch") return { messages: initialMessages, estimate: initial }
     const compaction =
       this.compactContext === undefined
         ? { status: "skipped" as const, reason: "inline compactor unavailable" }
@@ -279,7 +303,7 @@ export class AgentRunnerExecutionContext {
         model: this.provider.model,
         maxOutputTokens: execution.maxOutputTokens
       })
-      if (rechecked.decision === "dispatch") return rebuilt
+      if (rechecked.decision === "dispatch") return { messages: rebuilt, estimate: rechecked }
       throw new ContextCapacityError({
         estimate: rechecked,
         compactionAttempted: true,

@@ -199,7 +199,7 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
       })
     }
     const storedReasoningContent = findReasoningContent(
-      message.content,
+      message,
       this.providerId,
       this.model.id
     )
@@ -216,7 +216,8 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
     const reasoningContent =
       message.role === "assistant" &&
       toolCalls.length > 0 &&
-      this.reasoningReplay !== "forbidden"
+      this.reasoningReplay !== "forbidden" &&
+      storedReasoningContent !== ""
         ? storedReasoningContent
         : undefined
     return [{
@@ -320,6 +321,19 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
         payload: { reasoning_content: reasoning }
       }
       yield { type: "provider_state", partId: "reasoning_0", state }
+    } else if (finish.reason === "tool_calls" && this.reasoningReplay === "required") {
+      // Some reasoning models emit tool calls without any reasoning tokens.
+      // Record that explicit absence so replay can distinguish it from lost state.
+      yield {
+        type: "provider_state",
+        state: {
+          providerId: this.providerId,
+          modelId: this.model.id,
+          stateKind: "reasoning",
+          replayPolicy: this.reasoningReplay,
+          payload: { reasoning_content: "" }
+        }
+      }
     }
     yield finish
   }
@@ -452,16 +466,23 @@ function normalizeFinish(rawReason: string): ProviderFinishEvent {
 }
 
 function findReasoningContent(
-  parts: readonly MessagePart[],
+  message: PreparedProviderReplayMessage,
   providerId: string,
   modelId: string
 ): string | undefined {
-  for (const part of parts) {
+  for (const part of message.content) {
     if (part.type !== "reasoning") {
       continue
     }
     const state = part.providerState
     if (state?.providerId !== providerId || state.modelId !== modelId) {
+      continue
+    }
+    const payload = expectRecord(state.payload, "provider reasoning state")
+    return expectString(payload.reasoning_content, "reasoning_content")
+  }
+  for (const state of message.providerState ?? []) {
+    if (state.providerId !== providerId || state.modelId !== modelId || state.stateKind !== "reasoning") {
       continue
     }
     const payload = expectRecord(state.payload, "provider reasoning state")

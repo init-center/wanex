@@ -92,13 +92,30 @@ describe("one assistant activity area", () => {
   it("keeps reader-open tool details visible when the enclosing response settles", async () => {
     const parts = [{key:"read",type:"tool" as const,name:"workspace_read_text",state:"running" as const,presentation:{summary:"Read file",action:"read" as const,targets:["README.md"],details:[{label:"Current activity",value:"Scanning README.md"}]}}];
     await act(async()=>root.render(<ConversationActivity conversation={running()} dispatch={async()=>true} parts={parts}/>));
-    await act(async()=>container.querySelector<HTMLButtonElement>('[data-ui-process-summary] > button')!.click());
-    const details = container.querySelector<HTMLDetailsElement>('[data-ui-tool-details]')!;
-    await act(async()=>{details.open=true;details.dispatchEvent(new Event("toggle"));});
+    const toggle = container.querySelector<HTMLButtonElement>('[data-ui-process-summary] > button')!;
+    await act(async()=>toggle.click());
+    expect(container.textContent).toContain("Scanning README.md");
     await act(async()=>root.render(<ConversationActivity conversation={{...running(),state:"succeeded"}} dispatch={async()=>true} parts={[{...parts[0]!,state:"succeeded"}]} process={{state:"succeeded",createdAt:1000,finishedAt:2000}}/>));
-    expect(container.querySelector('[data-ui-process-summary] > button')?.getAttribute("aria-expanded")).toBe("true");
-    expect(details.open).toBe(true);
-    expect(details.closest('[hidden]')).toBeNull();
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    expect(container.textContent).toContain("Scanning README.md");
+    expect(toggle.closest("[hidden]")).toBeNull();
+  });
+  it("does not promote recovered or historical tool failures to whole-response attention", async () => {
+    const parts = [
+      { key: "failed", type: "tool" as const, name: "workspace_request_access", state: "failed" as const },
+      { key: "waiting", type: "tool" as const, name: "workspace_request_access", state: "waiting" as const },
+      { key: "succeeded", type: "tool" as const, name: "workspace_request_access", state: "succeeded" as const },
+    ];
+    await act(async () => root.render(<ConversationActivity
+      conversation={{ ...running(), state: "succeeded" }}
+      dispatch={async () => true}
+      parts={parts}
+      process={{ state: "succeeded", createdAt: 1000, finishedAt: 24000 }}
+    />));
+    const toggle = container.querySelector<HTMLButtonElement>('[data-ui-process-summary] > button')!;
+    expect(toggle.textContent).toBe("Total time 23s");
+    expect(toggle.textContent).not.toContain("Some steps need attention");
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
   });
   it("transitions from waiting to real reasoning without an empty disclosure or duplicate loader", async () => {
     await render(running());

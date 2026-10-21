@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto"
 import type { ResourceInputEvidence, RuntimeAbortSignal } from "@wanex/protocol"
 import { canonicalJson } from "../../provider/replay.js"
-import type { ProviderResponseCandidate, ProviderTurnResult, PreparedProviderReplayMessage } from "../../provider/types.js"
+import type { ProviderContextUsage, ProviderResponseCandidate, ProviderTurnResult, PreparedProviderReplayMessage } from "../../provider/types.js"
 import type { WanexSessionCore } from "../../sessions/core.js"
 import type { ActiveTurnAttempt } from "./types.js"
 import { throwIfAborted } from "./cancellable.js"
@@ -38,7 +38,9 @@ export async function persistProviderResponse(
   candidate: ProviderResponseCandidate,
   execution: ActiveTurnAttempt,
   invocationId: string,
-  signal: RuntimeAbortSignal | undefined
+  signal: RuntimeAbortSignal | undefined,
+  contextUsage?: ProviderContextUsage,
+  metrics?: ProviderTurnResult["metrics"]
 ): Promise<ProviderTurnResult> {
   const parts: ProviderTurnResult["parts"][number][] = []
   for (const part of candidate.parts) {
@@ -52,7 +54,12 @@ export async function persistProviderResponse(
       sha256: resource.sha256, sizeBytes: resource.sizeBytes, kind: resource.kind,
       ...(resource.mediaType === undefined ? {} : { mediaType: resource.mediaType }) })
   }
-  const response: ProviderTurnResult = { ...candidate, parts }
+  const response: ProviderTurnResult = {
+    ...candidate,
+    parts,
+    ...(contextUsage === undefined ? {} : { contextUsage }),
+    ...(metrics === undefined ? {} : { metrics }),
+  }
   if (parts.length === 0 || (response.finish.reason !== "stop" && response.finish.reason !== "tool_calls")) return response
   throwIfAborted(signal, "provider response checkpoint")
   const checkpoint = await session.checkpointProviderInvocation({

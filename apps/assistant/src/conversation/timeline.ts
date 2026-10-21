@@ -94,6 +94,8 @@ export function projectConversationTimelineParts(
               sha256: part.sha256,
               sizeBytes: part.sizeBytes,
               kind: part.kind,
+              ...(part.origin === undefined ? {} : { origin: part.origin }),
+              ...(part.sourceToolName === undefined ? {} : { sourceToolName: part.sourceToolName }),
               ...(part.mediaType === undefined
                 ? {}
                 : { mediaType: part.mediaType }),

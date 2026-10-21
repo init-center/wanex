@@ -1,5 +1,12 @@
 import { basename, dirname, isAbsolute, relative, resolve } from "node:path"
+import { realpath } from "node:fs/promises"
+import { WorkspaceReadImageTool } from "@wanex/workspace/tools/image"
 import { WorkspaceReadTextTool } from "@wanex/workspace/tools/read"
+import {
+  ExactWorkspaceProgramPolicy,
+  WorkspaceExecTool,
+  type WorkspaceProgramPolicy,
+} from "@wanex/workspace/tools"
 import type { WorkspaceStore } from "@wanex/storage/workspace"
 import { SkillActivationTool, renderInstructionSnapshot } from "@wanex/runtime/context"
 import type { ExecutionEnvironment } from "@wanex/runtime/execution"
@@ -20,6 +27,7 @@ import {
 import type { WorkspaceAccessStore, WorkspaceAccessGrantRecord } from "./access.js"
 
 export const WORKSPACE_READ_IMPLEMENTATION = "wanex.assistant.workspace.read"
+export const WORKSPACE_READ_IMAGE_IMPLEMENTATION = "wanex.assistant.workspace.read-image"
 export const WORKSPACE_LIST_FOLDERS_TOOL = "workspace_list_folders"
 
 export function workspaceTools(options: {
@@ -32,6 +40,7 @@ export function workspaceTools(options: {
   readonly previews?: import("./previews/manager.js").WorkspacePreviewManager
   readonly accessStore: WorkspaceAccessStore
   readonly accessCoordinator: WorkspaceAccessCoordinator
+  readonly commandPrograms?: readonly string[]
   readonly assertAuthority: () => Promise<void>
   readonly mutationTools?: readonly ToolDefinition[]
   readonly isOwnedGrant?: (grant: WorkspaceAccessGrantRecord) => boolean
@@ -41,6 +50,10 @@ export function workspaceTools(options: {
   const common = {
     risk: "read_only", idempotent: true, concurrency: "parallel_safe", resultMode: "immediate"
   } as const
+  const commandPrograms = [...new Set(options.commandPrograms ?? [])].sort()
+  const exactCommandPolicy = commandPrograms.length === 0
+    ? undefined
+    : new ExactWorkspaceProgramPolicy(Object.fromEntries(commandPrograms.map(program => [program, program])))
   async function run(invocation: ToolInvocation, action: (fs: import("@wanex/runtime/execution").ExecutionFileSystem) => Promise<import("@wanex/runtime/tools").ToolExecutionResult>, extraRoots: readonly import("./model.js").RootIdentity[] = []) {
     if (invocation.signal?.aborted) throw new Error("workspace operation cancelled")
     await assertAuthority()
@@ -65,13 +78,25 @@ export function workspaceTools(options: {
     if (entry === undefined || !contains(entry.path, canonical)) throw new Error("workspace path is not authorized")
     return { canonical, entry, selectedEntry }
   }
+  async function absoluteReadRoot(invocation: ToolInvocation, input: Record<string, JsonValue>) {
+    if (input.rootId !== undefined || input.grantId !== undefined) return undefined
+    const path = requiredWorkspaceString(input, "path")
+    if (!isAbsolute(path)) return undefined
+    const canonical = await realpath(path).catch(() => resolve(path))
+    if (generation.roots.some(({ root }) => contains(root.path, canonical))) return undefined
+    const root = await options.accessCoordinator.readRootForPath(invocation, path)
+    if (root === undefined) {
+      throw new Error("workspace path is outside the current access grants; request its directory with workspace_request_access before retrying")
+    }
+    return root
+  }
   registry.register({
     risk: "mutating",
     idempotent: true,
     concurrency: "exclusive",
     resultMode: "immediate",
     name: WORKSPACE_ACCESS_TOOL,
-    description: "Request explicit, scoped access to a workspace directory before reading or modifying it.",
+    description: "Request explicit, scoped access to a workspace directory and its descendants before reading or modifying it. The path must be an absolute directory, never a file; for a file, request its containing directory.",
     inputSchema: {
       type: "object",
       properties: {
@@ -104,6 +129,13 @@ export function workspaceTools(options: {
         throw new Error(`workspace access request is ${request.state}`)
       }
       const root = await options.accessCoordinator.requireGrant(invocation, request.grantId, input.effects)
+      const grant = await options.accessStore.getGrant(request.grantId)
+      if (grant === null) throw new Error("workspace access grant is missing")
+      const authorization = request.decision?.reason === "automatic full access inside the Host ceiling"
+        ? "automatic_full_access"
+        : request.decision?.reason === "existing exact directory authority"
+          ? "existing_grant"
+          : "user_approval"
       return {
         outcome: "succeeded",
         toolCallId: invocation.toolCallId,
@@ -111,7 +143,8 @@ export function workspaceTools(options: {
           grantId: request.grantId,
           rootId: root.id,
           effects: root.effects,
-          scope: (await options.accessStore.getGrant(request.grantId))!.scope
+          scope: grant.scope,
+          authorization
         })
       }
     }
@@ -148,17 +181,19 @@ export function workspaceTools(options: {
     async invoke(invocation) {
       const input = workspaceInput(invocation.input)
       const dynamicRoot = input.grantId === undefined ? undefined : await options.accessCoordinator.requireGrant(invocation, requiredWorkspaceString(input, "grantId"), ["read"])
+      const inheritedRoot = await absoluteReadRoot(invocation, input)
+      const extraRoot = dynamicRoot ?? inheritedRoot
       return await run(invocation, async fs => {
-        const { canonical } = await resolveTarget(input, fs, dynamicRoot)
+        const { canonical } = await resolveTarget(input, fs, extraRoot)
         const entries = (await fs.list(canonical)).filter(entry => canonical !== generation.taskDirectory?.root.path || entry.name !== ".wanex-task-owner").sort((a, b) => a.name.localeCompare(b.name))
         return { outcome: "succeeded", toolCallId: invocation.toolCallId, content: jsonToolResultContent({ entries: entries.slice(0, 256).map(({ name, kind }) => ({ name, kind })), truncated: entries.length > 256 }) }
-      }, dynamicRoot === undefined ? [] : [dynamicRoot])
+      }, extraRoot === undefined ? [] : [extraRoot])
     }
   } satisfies ToolDefinition)
   registry.register({
     ...common,
     name: "workspace_read_text",
-    description: "Read UTF-8 text within existing Host authority. Absolute paths need no project registration. For relative paths supply rootId, a grantId from workspace_list_folders, or use the selected cwd. Results include applicable scoped project instructions and skills; apply them only within that root. Available root IDs: " + generation.roots.map(({ root }) => root.id).join(", "),
+    description: "Read UTF-8 text within existing Host authority. For an absolute path outside the listed roots, call workspace_request_access for its directory first. For relative paths supply rootId, a grantId from workspace_list_folders, or use the selected cwd. Results include applicable scoped project instructions and skills; apply them only within that root. Available root IDs: " + generation.roots.map(({ root }) => root.id).join(", "),
     inputSchema: {
       type: "object", properties: { path: { type: "string", minLength: 1, maxLength: 4096 }, rootId: { type: "string", minLength: 1, maxLength: 128 }, grantId: { type: "string", minLength: 1, maxLength: 128 } }, required: ["path"], additionalProperties: false
     },
@@ -169,9 +204,11 @@ export function workspaceTools(options: {
       const dynamicRoot = grantId === undefined
         ? undefined
         : await options.accessCoordinator.requireGrant(invocation, grantId, ["read"])
+      const inheritedRoot = await absoluteReadRoot(invocation, rawInput)
+      const extraRoot = dynamicRoot ?? inheritedRoot
       return await run(invocation, async (fs) => {
         const input = workspaceInput(invocation.input)
-        const { canonical, selectedEntry, entry } = await resolveTarget(input, fs, dynamicRoot)
+        const { canonical, selectedEntry, entry } = await resolveTarget(input, fs, extraRoot)
         const tool = new WorkspaceReadTextTool({
           scopeId: generationKey.replace(/[^A-Za-z0-9_.:-]/gu, "_"),
           rootDir: entry.path, fileSystem: fs,
@@ -179,7 +216,7 @@ export function workspaceTools(options: {
         })
         const result = await tool.invoke({ ...invocation, input: { path: relative(entry.path, canonical) } })
         if (result.outcome !== "succeeded") return result
-        if (dynamicRoot !== undefined) return result
+        if (extraRoot !== undefined) return result
         const contextual = await contextForPath(
           selectedEntry ?? { root: entry, instructions: generation.instructions, skills: generation.skills },
           dirname(canonical),
@@ -196,9 +233,38 @@ export function workspaceTools(options: {
           ...result,
           content: [...result.content, ...jsonToolResultContent(context)]
         }
-      }, dynamicRoot === undefined ? [] : [dynamicRoot])
+      }, extraRoot === undefined ? [] : [extraRoot])
     }
   } satisfies ToolDefinition)
+  registry.register({
+    ...common,
+    name: "workspace_read_image",
+    description: "Read a PNG, JPEG, GIF or WebP image within existing Host authority and return its actual pixels to an image-capable model. Use this for local images instead of workspace_read_text or command-line metadata inspection. For an absolute path outside the listed roots, call workspace_request_access for its directory first. For relative paths supply rootId, a grantId from workspace_list_folders, or use the selected cwd. Available root IDs: " + generation.roots.map(({ root }) => root.id).join(", "),
+    inputSchema: {
+      type: "object", properties: { path: { type: "string", minLength: 1, maxLength: 4096 }, rootId: { type: "string", minLength: 1, maxLength: 128 }, grantId: { type: "string", minLength: 1, maxLength: 128 } }, required: ["path"], additionalProperties: false
+    },
+    runtimeBinding: createToolRuntimeBinding({ implementationId: WORKSPACE_READ_IMAGE_IMPLEMENTATION, implementationRevision: "1", configuration: { generationKey } }),
+    async invoke(invocation) {
+      const rawInput = workspaceInput(invocation.input)
+      const grantId = rawInput.grantId === undefined ? undefined : requiredWorkspaceString(rawInput, "grantId")
+      const dynamicRoot = grantId === undefined
+        ? undefined
+        : await options.accessCoordinator.requireGrant(invocation, grantId, ["read"])
+      const inheritedRoot = await absoluteReadRoot(invocation, rawInput)
+      const extraRoot = dynamicRoot ?? inheritedRoot
+      return await run(invocation, async (fs) => {
+        const input = workspaceInput(invocation.input)
+        const { canonical, entry } = await resolveTarget(input, fs, extraRoot)
+        const tool = new WorkspaceReadImageTool({
+          scopeId: generationKey.replace(/[^A-Za-z0-9_.:-]/gu, "_"),
+          rootDir: entry.path,
+          fileSystem: fs
+        })
+        return await tool.invoke({ ...invocation, input: { path: relative(entry.path, canonical) } })
+      }, extraRoot === undefined ? [] : [extraRoot])
+    }
+  } satisfies ToolDefinition)
+  if (exactCommandPolicy !== undefined) registry.register(createCommandTool(exactCommandPolicy))
   for (const tool of options.mutationTools ?? []) registry.register(tool)
   registry.register(createReviewTool({ generation, generationKey, workspaceStore: options.workspaceStore }))
   registry.register({
@@ -217,12 +283,107 @@ export function workspaceTools(options: {
       })
     }
   } satisfies ToolDefinition)
+  function createCommandTool(exactPolicy: WorkspaceProgramPolicy): ToolDefinition {
+    return {
+      name: "workspace_exec",
+      description: "Run one approved executable with structured arguments inside an authorized workspace directory. Commands remain subject to the current access preset and an OS sandbox; shell strings are not accepted.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          rootId: { type: "string", minLength: 1, maxLength: 128 },
+          grantId: { type: "string", minLength: 1, maxLength: 128 },
+          program: { type: "string", minLength: 1, maxLength: 64 },
+          args: {
+            type: "array",
+            items: { type: "string", maxLength: 16_384 },
+            maxItems: 256,
+          },
+          cwd: { type: "string", minLength: 1, maxLength: 4_096 },
+          timeoutMs: { type: "integer", minimum: 1, maximum: 300_000 },
+        },
+        required: ["program", "args"],
+        oneOf: [
+          { type: "object", properties: { rootId: {} }, required: ["rootId"] },
+          { type: "object", properties: { grantId: {} }, required: ["grantId"] },
+        ],
+        additionalProperties: false,
+      },
+      runtimeBinding: createToolRuntimeBinding({
+        implementationId: "wanex.workspace.tool.exec",
+        implementationRevision: "1",
+        configuration: { generationKey, programs: commandPrograms },
+      }),
+      risk: "external",
+      idempotent: false,
+      concurrency: "exclusive",
+      resultMode: "immediate",
+      annotations: { destructiveHint: true, openWorldHint: true },
+      async invoke(invocation) {
+        await assertAuthority()
+        if (invocation.signal?.aborted) throw new Error("workspace operation cancelled")
+        const input = workspaceInput(invocation.input)
+        const rootId = input.rootId === undefined ? undefined : requiredWorkspaceString(input, "rootId")
+        const grantId = input.grantId === undefined ? undefined : requiredWorkspaceString(input, "grantId")
+        if ((rootId === undefined) === (grantId === undefined)) throw new Error("workspace command requires exactly one of rootId or grantId")
+        const root = grantId === undefined
+          ? generation.roots.find(({ root: candidate }) => candidate.id === rootId)?.root
+          : await options.accessCoordinator.requireGrant(invocation, grantId, ["read"])
+        if (root === undefined) throw new Error("workspace command root is not authorized")
+        const preset = generation.permissions?.preset ?? "read_only"
+        const effects = preset === "read_only" ? ["read"] as const : root.effects
+        const scope = await environment.bind({
+          scopeId: `${generationKey}:exec:${root.id}:${invocation.idempotencyKey}`.replace(/[^A-Za-z0-9_.:-]/gu, "_"),
+          policy: {
+            revision: 1,
+            filesystem: {
+              roots: [{ id: root.id, effects }],
+              maxReadBytes: 1_048_576,
+              maxDirectoryEntries: 4_096,
+            },
+            process: {
+              oneShot: true,
+              managed: true,
+              cleanup: environment.capabilities.process.cleanup,
+              environmentVariables: [],
+            },
+            network: preset === "read_only" ? "denied" : "unrestricted",
+            isolation: "os",
+            pty: false,
+          },
+          fileSystemRoots: [{ id: root.id, path: root.path }],
+        })
+        try {
+          await assertAuthority()
+          if (invocation.signal?.aborted) throw new Error("workspace operation cancelled")
+          const command = new WorkspaceExecTool({
+            scopeId: `${generationKey}:exec`,
+            rootDir: root.path,
+            fileSystem: scope.fileSystem,
+            executionProcess: scope.process,
+            programPolicy: preset === "full_access" ? unrestrictedCommandPolicy : exactPolicy,
+          })
+          const result = await command.invoke(invocation)
+          await assertAuthority()
+          return result
+        } finally {
+          await scope.close()
+        }
+      },
+    }
+  }
   const guarded = new ToolRegistry()
   for (const descriptor of registry.list()) {
     const tool = registry.get(descriptor.name)!
     guarded.register({ ...tool, ...workspaceActivity(tool.name, generation), invoke: (invocation) => options.accessCoordinator.runTool(generation, tool, invocation, () => tool.invoke(invocation)) })
   }
   return guarded
+}
+
+const unrestrictedCommandPolicy: WorkspaceProgramPolicy = {
+  snapshot: () => ({ kind: "unrestricted" }),
+  authorize: ({ program }) => /^[^\u0000-\u001f\u007f]{1,64}$/u.test(program)
+    ? { status: "allow", executable: program, reason: "full access allows the selected executable" }
+    : { status: "deny", reason: "workspace program is invalid" },
 }
 
 function createReviewTool(options: {

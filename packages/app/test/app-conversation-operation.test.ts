@@ -36,14 +36,21 @@ describe("@wanex/app durable conversation operations", () => {
       receipt = await app.commands.submitConversationOperation({ sessionId: "usage-session", content: [{ type: "text", text: "Answer once" }] });
       await eventually(async () => {
         expect(await app.commands.readConversationOperation(receipt)).toMatchObject({ kind: "found", operation: { state: "succeeded", statistics: {
-          scope: "turn", providerInvocations: 1, reportedInvocations: 1, inputTokens: 120, outputTokens: 24, cacheReadTokens: 60, durationMs: expect.any(Number),
+          scope: "session", turns: 1, steps: 1, providerInvocations: 1, reportedInvocations: 1, inputTokens: 120, outputTokens: 24, cacheReadTokens: 60, durationMs: expect.any(Number),
+          contextUsage: expect.objectContaining({ inputTokens: expect.any(Number), systemPromptTokens: expect.any(Number), toolDefinitionTokens: expect.any(Number), conversationTokens: expect.any(Number) }),
+        } } });
+      });
+      const second = await app.commands.submitConversationOperation({ sessionId: "usage-session", content: [{ type: "text", text: "Answer again" }] });
+      await eventually(async () => {
+        expect(await app.commands.readConversationOperation(second)).toMatchObject({ kind: "found", operation: { state: "succeeded", statistics: {
+          scope: "session", turns: 2, steps: 2, providerInvocations: 2, reportedInvocations: 2, inputTokens: 240, outputTokens: 48, cacheReadTokens: 120,
         } } });
       });
     } finally { await app.dispose(); }
     const reopened = await createRealProviderApp(storeDir, { WANEX_APP_OPERATION_PROVIDER_KEY: secretValue });
     try {
-      expect(await reopened.commands.readConversationOperation(receipt!)).toMatchObject({ kind: "found", operation: { statistics: { inputTokens: 120, outputTokens: 24, providerInvocations: 1 } } });
-      expect(fetch).toHaveBeenCalledTimes(1);
+      expect(await reopened.commands.readConversationOperation(receipt!)).toMatchObject({ kind: "found", operation: { statistics: { turns: 2, steps: 2, inputTokens: 240, outputTokens: 48, providerInvocations: 2, contextUsage: expect.objectContaining({ inputTokens: expect.any(Number) }) } } });
+      expect(fetch).toHaveBeenCalledTimes(2);
     } finally { await reopened.dispose(); }
   });
   it("streams public reasoning before completion and reports a real running tool before its result", async () => {
@@ -776,7 +783,8 @@ describe("@wanex/app durable conversation operations", () => {
         sha256: resource.sha256,
         sizeBytes: resource.sizeBytes,
         kind: "image",
-        mediaType: "image/png"
+        mediaType: "image/png",
+        origin: "user_attachment"
       })
       expect(JSON.stringify(completed.operation)).not.toContain("logicalPath")
       expect(JSON.stringify(completed.operation)).not.toContain("bytes")

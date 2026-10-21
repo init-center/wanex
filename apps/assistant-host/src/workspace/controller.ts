@@ -3,7 +3,14 @@ import { isAbsolute, relative, resolve } from "node:path"
 import type { CoreStore, ConfigEntryRecord } from "@wanex/storage"
 import type { WorkspaceStore } from "@wanex/storage/workspace"
 import type { SessionTurnExecutionBinding, ToolExecutionRecord } from "@wanex/protocol"
-import { NativeChildSupervisor, NativeExecutionEnvironment, type ResolveSessionTurnAgentContextRequest, type ResolvedSessionTurnAgentContext } from "@wanex/runtime/execution"
+import {
+  MacosSeatbeltExecutionEnvironment,
+  NativeChildSupervisor,
+  NativeExecutionEnvironment,
+  type ExecutionEnvironment,
+  type ResolveSessionTurnAgentContextRequest,
+  type ResolvedSessionTurnAgentContext,
+} from "@wanex/runtime/execution"
 import { SkillActivationTool, type PreparedAgentContext } from "@wanex/runtime/context"
 import { ToolRegistry, type ToolPermissionPolicy } from "@wanex/runtime/tools"
 import type { RuntimeHostToolApprovalContinuation } from "@wanex/runtime/host"
@@ -42,24 +49,33 @@ export async function createWorkspaceController(storage: CoreStore, options: Wor
   }
   const prefix = `assistant.workspace.${hostId}.`
   const authorityKey = `${prefix}authority`
-  const environment = new NativeExecutionEnvironment({
-    environmentId: `workspace:${hostId}`,
-    managedProcess: true,
-    strategy: {
-      kind: "supervised",
-      childSupervisor: new NativeChildSupervisor({ serviceBin: dependencies.serviceBin })
-    }
-  })
+  const environment = createExecutionEnvironment(hostId, dependencies.serviceBin, options.executionEnvironment)
+  const commandPrograms = normalizeCommandPrograms(options.commandPrograms)
+  if (commandPrograms.length > 0 && (
+    environment.capabilities.isolation.enforcement !== "os" ||
+    environment.capabilities.filesystem.enforcement !== "os" ||
+    environment.capabilities.network.enforcement !== "os"
+  )) {
+    await environment.close()
+    throw new Error("workspace command execution requires an OS-isolated execution environment")
+  }
   const previews = new WorkspacePreviewManager()
   const accessStore = createWorkspaceAccessStore(storage, { hostId })
-  const permissions = await createWorkspacePermissions({ storage, hostId, ...(options.fullAccessRoots === undefined ? {} : { fullAccessRoots: options.fullAccessRoots }), ...(options.permissionCeiling === undefined ? {} : { permissionCeiling: options.permissionCeiling }) })
+  const permissions = await createWorkspacePermissions({
+    storage,
+    hostId,
+    ...(options.fullAccessRoots === undefined ? {} : { fullAccessRoots: options.fullAccessRoots }),
+    ...(options.permissionCeiling === undefined ? {} : { permissionCeiling: options.permissionCeiling }),
+    filesystemEnforcement: "library_guard",
+    ...(commandPrograms.length === 0 ? {} : { commandExecution: "os" as const }),
+  })
   const taskDirectory = options.taskDirectory === undefined ? undefined : createTaskDirectoryManager({ storage, accessStore, hostId, directory: options.taskDirectory })
   const accessCoordinator = new WorkspaceAccessCoordinator({
     hostId,
     storage,
     accessStore,
-    basePolicy: new LocalToolPermissionPolicy()
-    ,permissions
+    basePolicy: new LocalToolPermissionPolicy(),
+    permissions,
   })
   let closed = false
   const pending = new Set<Promise<unknown>>()
@@ -272,6 +288,7 @@ export async function createWorkspaceController(storage: CoreStore, options: Wor
           previews,
           accessStore,
           accessCoordinator,
+          ...(commandPrograms.length === 0 ? {} : { commandPrograms }),
           ...(taskDirectory === undefined ? {} : { isOwnedGrant: taskDirectory.ownsGrant }),
           assertAuthority: () => assertAuthority(generation),
           ...(dependencies.createMutationTools === undefined
@@ -312,7 +329,15 @@ export async function createWorkspaceController(storage: CoreStore, options: Wor
             ...(generation.taskDirectory === undefined ? {} : { defaultWorkspace: { rootId: generation.taskDirectory.root.id, kind: "session_owned" as const } }),
             cwd: selectedWorkingDirectory(generation),
             roots: generation.roots.map(({ root }) => ({ rootId: root.id, effects: generation.permissions?.preset === "read_only" ? ["read"] as const : root.effects })),
-            ...(generation.permissions === undefined ? {} : { permissions: { preset: generation.permissions.preset, network: generation.permissions.network, reviewer: "user" as const, filesystemEnforcement: "library_guard" as const } }),
+            ...(generation.permissions === undefined ? {} : {
+              permissions: {
+                preset: generation.permissions.preset,
+                network: generation.permissions.network,
+                reviewer: "user" as const,
+                filesystemEnforcement: "library_guard",
+                execution: permissions.execution(generation.permissions.preset),
+              },
+            }),
           },
           context: {
             ...base, tools,
@@ -332,6 +357,37 @@ export async function createWorkspaceController(storage: CoreStore, options: Wor
       await environment.close()
     }
   }
+}
+
+function createExecutionEnvironment(
+  hostId: string,
+  serviceBin: string,
+  selection: WorkspaceHostOptions["executionEnvironment"],
+): ExecutionEnvironment {
+  if (selection === "macos-seatbelt") {
+    if (process.platform !== "darwin") throw new Error("macOS Seatbelt execution is unavailable on this Host")
+    return new MacosSeatbeltExecutionEnvironment({
+      environmentId: `workspace:${hostId}:seatbelt`,
+      childSupervisor: new NativeChildSupervisor({ serviceBin }),
+      nativeEnvironmentFactory: (options) => new NativeExecutionEnvironment(options),
+    })
+  }
+  return new NativeExecutionEnvironment({
+    environmentId: `workspace:${hostId}`,
+    managedProcess: true,
+    strategy: {
+      kind: "supervised",
+      childSupervisor: new NativeChildSupervisor({ serviceBin }),
+    },
+  })
+}
+
+function normalizeCommandPrograms(programs: readonly string[] | undefined): readonly string[] {
+  const normalized = [...new Set(programs ?? [])].sort()
+  for (const program of normalized) {
+    if (!/^[A-Za-z0-9_.-]{1,64}$/u.test(program)) throw new Error(`workspace command program alias is invalid: ${program}`)
+  }
+  return normalized
 }
 
 function selectedWorkingDirectory(generation: WorkspaceGeneration): WorkspaceEnvironmentContext["cwd"] {

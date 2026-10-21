@@ -132,13 +132,14 @@ export interface ConversationToolPart extends ConversationPresentationPartBase {
 
 export type ConversationActivityMessage =
   | { readonly code:
-      | "read_file" | "list_directory" | "list_folders"
+      | "read_file" | "read_image" | "list_directory" | "list_folders"
       | "apply_changes" | "applied_changes" | "review_changes" | "prepare_changes" | "stop_preview"
       | "undo_changes" | "reapply_changes" | "activate_skill" | "request_access"
+      | "access_granted" | "access_granted_automatically"
       | "changes_need_review" | "analyze_image" | "generate_image" | "check_capability"
       | "capability_checked" | "capability_setup" | "delegate_work" | "run_command"
       | "outcome" | "file_bytes" | "returned_bytes" | "output" | "entries" | "preview"
-      | "capability" | "images" | "reference_images" | "exit_code" | "duration"
+      | "capability" | "images" | "reference_images" | "format" | "image_bytes" | "exit_code" | "duration"
       | "completed" | "not_completed" | "needs_recovery" | "failed" | "stopped" | "denied"
       | "truncated" | "not_applied" | "baseline_conflict" | "undone" | "reapplied"
       | "create" | "update" | "delete"
@@ -202,6 +203,8 @@ export interface ConversationResourcePart extends ConversationPresentationPartBa
   readonly sizeBytes: number;
   readonly kind: ResourceKind;
   readonly mediaType?: string;
+  readonly origin?: "user_attachment" | "model_output" | "tool_output";
+  readonly sourceToolName?: string;
 }
 
 export interface CapabilityRequestInteraction {

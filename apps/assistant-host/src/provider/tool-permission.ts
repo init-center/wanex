@@ -55,6 +55,18 @@ export class LocalToolPermissionPolicy
       }
     }
     if (
+      request.descriptor.name === "workspace_exec" &&
+      request.descriptor.risk === "external" &&
+      request.descriptor.idempotent === false &&
+      request.descriptor.concurrency === "exclusive" &&
+      request.descriptor.resultMode === "immediate"
+    ) {
+      return {
+        status: "allow",
+        reason: "assistant_local_workspace_command_tool"
+      }
+    }
+    if (
       request.descriptor.risk === "mutating" &&
       request.descriptor.idempotent === false &&
       request.descriptor.concurrency === "exclusive" &&

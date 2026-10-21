@@ -146,6 +146,38 @@ describe("first-party activity display semantics", () => {
     }
   });
 
+  it("presents image reads and distinguishes automatic access from a fresh user approval", async () => {
+    const image = fixture(execution({
+      toolName: "workspace_read_image",
+      descriptor: { runtimeBinding: { implementationId: "wanex.assistant.workspace.read-image" } },
+      content: [
+        { type: "json", value: { path: "/private/image.png", mediaType: "image/png", sizeBytes: 68 } },
+        { type: "resource", resourceId: "image", sha256: "a".repeat(64), sizeBytes: 68, kind: "image", mediaType: "image/png" }
+      ]
+    }));
+    const imagePresentation = (await image.port.listPresentations(image.request))[0]?.presentation;
+    expect(imagePresentation?.summary).toEqual({ code: "read_image" });
+    expect(imagePresentation?.details).toContainEqual({
+      label: { type: "message", message: { code: "format" } },
+      value: { type: "text", text: "image/png" }
+    });
+    expect(JSON.stringify(imagePresentation)).not.toContain("/private/");
+
+    for (const [authorization, summary] of [
+      ["automatic_full_access", "access_granted_automatically"],
+      ["existing_grant", "access_granted"],
+      ["user_approval", "access_granted"]
+    ] as const) {
+      const access = fixture(execution({
+        toolName: "workspace_request_access",
+        descriptor: { runtimeBinding: { implementationId: "wanex.assistant.workspace.access" } },
+        permission: { status: "allow", reason: authorization === "automatic_full_access" ? "workspace_full_access_ceiling" : "workspace_existing_grant" },
+        content: [{ type: "json", value: { grantId: "grant", rootId: "root", effects: ["read"], scope: "turn", authorization } }]
+      }));
+      expect((await access.port.listPresentations(access.request))[0]?.presentation.summary).toEqual({ code: summary });
+    }
+  });
+
   it("bounds batches at 64, deduplicates references and keeps storage exceptions private", async () => {
     const f = fixture();
     expect(await f.port.listPresentations({ ...f.request, tools: Array.from({ length: 65 }, () => f.request.tools[0]!) })).toEqual([]);
@@ -157,9 +189,10 @@ describe("first-party activity display semantics", () => {
   });
 
   it("adds title/approval semantics only with trusted owners and canonical permission reasons", async () => {
-    const value = execution({ toolName: "workspace_request_access", state: "approval_required", approvalRevision: 7, descriptor: { runtimeBinding: { implementationId: "wanex.assistant.workspace.access" } }, input: { path: "/PRIVATE/PATH", effects: ["read", "write"], scope: "session", reason: "User-owned reason" }, permission: { reason: "workspace_access_requires_user_approval", presentation: { summary: "Allow access?", details: [{ label: "Directory", value: "root-opaque" }] } } });
+    const value = execution({ toolName: "workspace_request_access", state: "approval_required", approvalRevision: 7, descriptor: { runtimeBinding: { implementationId: "wanex.assistant.workspace.access" } }, input: { path: "/PRIVATE/PATH", effects: ["read", "write"], scope: "session", reason: "User-owned reason" }, permission: { reason: "workspace_access_requires_user_approval", presentation: { summary: "Allow access?", details: [{ label: "Directory", value: "/Users/example/Downloads" }] } } });
     const f = fixture(value, { state: "waiting" }), result = await f.port.listPresentations(f.request);
     expect(result[0]?.review).toMatchObject({ executionId: "execution", revision: 7, kind: "approval", title: { code: "request_access" }, presentation: { summary: { code: "allow_access_session" } } });
+    expect(result[0]?.review?.presentation?.details[0]?.value).toEqual({ type: "text", text: "/Users/example/Downloads" });
     expect(JSON.stringify(result[0]?.review)).toContain("User-owned reason");
     expect(JSON.stringify(result[0]?.review)).not.toContain("PRIVATE");
     const otherPolicy = fixture({ ...value, permission: { reason: "custom_policy" } }, { state: "waiting" });

@@ -370,6 +370,17 @@ export interface ProviderResponseCheckpoint {
     readonly cacheWriteTokens?: number
     readonly metadata?: Readonly<Record<string, JsonValue>>
   }
+  readonly contextUsage?: {
+    readonly systemPromptTokens: number
+    readonly toolDefinitionTokens: number
+    readonly conversationTokens: number
+    readonly inputTokens: number
+    readonly contextWindowTokens?: number
+    readonly inputTokenCeiling?: number
+  }
+  readonly metrics?: {
+    readonly timeToFirstTokenMs?: number
+  }
   readonly finish: {
     readonly type: "finish"
     readonly reason: "stop" | "length" | "tool_calls" | "content_filter" | "other"

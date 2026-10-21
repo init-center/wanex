@@ -167,11 +167,40 @@ function isWorkspaceFoldersReadModel(value: unknown): boolean {
 
 function isWorkspacePermissions(value: unknown): boolean {
   const preset = (item: unknown) => item === "read_only" || item === "workspace_edit" || item === "full_access";
+  const fileMode = (item: unknown) => item === "read_only" || item === "workspace_write";
+  const commandMode = (item: unknown) => item === "unavailable" || item === "read_only" || item === "workspace_write";
+  const programPolicy = (item: unknown) => item === "unavailable" || item === "exact" || item === "unrestricted";
   return isRecord(value) && typeof value.hostId === "string" &&
     (value.revision === null || (Number.isSafeInteger(value.revision) && (value.revision as number) >= 0)) &&
     preset(value.preset) && value.network === "selected_routes" &&
     Array.isArray(value.allowedPresets) && value.allowedPresets.length > 0 && value.allowedPresets.every(preset) && value.allowedPresets.includes(value.preset) &&
-    value.reviewer === "user" && value.enforcement === "library_guard";
+    value.reviewer === "user" && (value.enforcement === "library_guard" || value.enforcement === "os") &&
+    isRecord(value.execution) &&
+    isRecord(value.execution.fileSystem) &&
+    fileMode(value.execution.fileSystem.mode) &&
+    value.execution.fileSystem.scope === "authorized_roots" &&
+    (value.execution.fileSystem.enforcement === "library_guard" || value.execution.fileSystem.enforcement === "os") &&
+    isRecord(value.execution.commands) &&
+    typeof value.execution.commands.available === "boolean" &&
+    commandMode(value.execution.commands.mode) &&
+    value.execution.commands.scope === "selected_root" &&
+    programPolicy(value.execution.commands.programPolicy) &&
+    (value.execution.commands.enforcement === "none" || value.execution.commands.enforcement === "os") &&
+    (value.execution.commands.available
+      ? value.execution.commands.mode !== "unavailable" &&
+        value.execution.commands.programPolicy !== "unavailable" &&
+        value.execution.commands.enforcement === "os"
+      : value.execution.commands.mode === "unavailable" &&
+        value.execution.commands.programPolicy === "unavailable" &&
+        value.execution.commands.enforcement === "none") &&
+    isRecord(value.execution.network) &&
+    (value.execution.network.approval === "selected_routes" || value.execution.network.approval === "unrestricted") &&
+    value.execution.network.approval === (value.execution.commands.available && value.preset !== "read_only" ? "unrestricted" : "selected_routes") &&
+    (value.execution.network.commandAccess === "denied" || value.execution.network.commandAccess === "unrestricted") &&
+    value.execution.network.commandAccess === (value.execution.commands.available && value.preset !== "read_only" ? "unrestricted" : "denied") &&
+    isRecord(value.execution.approval) &&
+    value.execution.approval.reviewer === "user" &&
+    (value.execution.approval.outOfScope === "ask" || value.execution.approval.outOfScope === "auto_within_host_ceiling");
 }
 
 function isGoalReadResult(value: unknown): boolean {

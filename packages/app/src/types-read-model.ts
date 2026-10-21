@@ -192,6 +192,8 @@ export interface WanexAppSessionTranscriptResourcePart extends WanexAppSessionTr
   readonly sizeBytes: number;
   readonly kind: ResourceKind;
   readonly mediaType?: string;
+  readonly origin?: "user_attachment" | "model_output" | "tool_output";
+  readonly sourceToolName?: string;
 }
 
 export interface WanexAppSessionTranscriptHiddenPart extends WanexAppSessionTranscriptPartBase {

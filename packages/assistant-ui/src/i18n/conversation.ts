@@ -45,6 +45,7 @@ export const conversationEn = {
   planPrompt: "Help me turn this idea into a concrete implementation plan with scope, steps, and verification.",
   summarizePrompt: "Summarize the attached document. List the key points, decisions, and open questions.",
   assistant: "Assistant", system: "System", tool: "Tool", failed: "Failed", generatedImage: "Generated image",
+  attachedImage: "Attached image", readImage: "Read image", toolImage: "Tool image",
   toolStates: { running: "Running", waiting: "Waiting for approval or continuation", succeeded: "Completed", failed: "Failed", cancelled: "Stopped", needs_attention: "Needs recovery review" },
   counts: {
     read_one: "{{count}} file read", read_other: "{{count}} file reads", list_one: "{{count}} listing", list_other: "{{count}} listings",
@@ -107,6 +108,7 @@ export const conversationZhCN = {
   planPrompt: "请帮我把这个想法整理成具体实施计划，包括范围、步骤和验证方式。",
   summarizePrompt: "请总结所附文档，列出要点、决策和待解决的问题。",
   assistant: "助手", system: "系统", tool: "工具", failed: "失败", generatedImage: "生成的图像",
+  attachedImage: "附加的图像", readImage: "读取的图像", toolImage: "工具图像",
   toolStates: { running: "执行中", waiting: "等待批准或继续", succeeded: "已完成", failed: "失败", cancelled: "已停止", needs_attention: "需要检查恢复信息" },
   counts: {
     read_other: "读取 {{count}} 次文件", list_other: "列举 {{count}} 次", search_other: "搜索 {{count}} 次", execute_other: "运行 {{count}} 条命令",

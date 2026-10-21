@@ -26,7 +26,19 @@ async function fixture(full = false, readOnly = false) {
 it("defaults to scoped editing, separates service approval, and persists exact Host settings", async () => {
   const { options, permissions } = await fixture()
   const initial = await permissions.read("session")
-  expect(initial).toMatchObject({ revision: null, preset: "workspace_edit", allowedPresets: ["read_only", "workspace_edit"], reviewer: "user", enforcement: "library_guard" })
+  expect(initial).toMatchObject({
+    revision: null,
+    preset: "workspace_edit",
+    allowedPresets: ["read_only", "workspace_edit"],
+    reviewer: "user",
+    enforcement: "library_guard",
+    execution: {
+      fileSystem: { mode: "workspace_write", scope: "authorized_roots", enforcement: "library_guard" },
+      commands: { available: false, mode: "unavailable", scope: "selected_root", programPolicy: "unavailable", enforcement: "none" },
+      network: { approval: "selected_routes", commandAccess: "denied" },
+      approval: { reviewer: "user", outOfScope: "ask" },
+    },
+  })
   await permissions.configure({ hostId: initial.hostId, sessionId: "session", expectedRevision: null, preset: "read_only" })
   expect(await (await createWorkspacePermissions(options)).read("session")).toMatchObject({ revision: 1, preset: "read_only", network: "selected_routes" })
   expect((await permissions.read("other-session")).preset).toBe("workspace_edit")
@@ -40,6 +52,34 @@ it("rejects forged Host, unsupported full access, stale revisions and missing co
   await expect(permissions.configure({ ...request, preset: "read_only" })).rejects.toThrow("conflict")
   const limited = await fixture()
   await expect(limited.permissions.configure({ ...request, confirmFullAccess: true })).rejects.toThrow("Host support")
+})
+it("projects the selected preset into separate file, command, network and approval rules", async () => {
+  const { options } = await fixture(true)
+  const permissions = await createWorkspacePermissions({
+    ...options,
+    filesystemEnforcement: "os",
+    commandExecution: "os",
+  })
+  const initial = await permissions.read("session")
+  expect(initial.execution).toEqual({
+    fileSystem: { mode: "workspace_write", scope: "authorized_roots", enforcement: "os" },
+    commands: { available: true, mode: "workspace_write", scope: "selected_root", programPolicy: "exact", enforcement: "os" },
+    network: { approval: "unrestricted", commandAccess: "unrestricted" },
+    approval: { reviewer: "user", outOfScope: "ask" },
+  })
+  await permissions.configure({
+    hostId: options.hostId,
+    sessionId: "session",
+    expectedRevision: null,
+    preset: "full_access",
+    confirmFullAccess: true,
+  })
+  expect((await permissions.read("session")).execution).toEqual({
+    fileSystem: { mode: "workspace_write", scope: "authorized_roots", enforcement: "os" },
+    commands: { available: true, mode: "workspace_write", scope: "selected_root", programPolicy: "unrestricted", enforcement: "os" },
+    network: { approval: "unrestricted", commandAccess: "unrestricted" },
+    approval: { reviewer: "user", outOfScope: "auto_within_host_ceiling" },
+  })
 })
 it("never widens an admitted snapshot, applies narrowing, and fails closed on changed ceilings", async () => {
   const { options, permissions } = await fixture(true)

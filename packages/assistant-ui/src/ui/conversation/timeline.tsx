@@ -358,6 +358,7 @@ function TimelineRow({
     : row.role === "assistant"
       ? "assistant"
       : "system";
+  const isToolRow = row.role === "tool";
   const status = messageStatusLabel(row.status);
   const clipboardText = projectMessageClipboardText(row);
   const visibleParts = hideProcess ? row.parts.filter(part => part.type !== "reasoning" && part.type !== "tool") : row.parts;
@@ -369,9 +370,9 @@ function TimelineRow({
       data-ui-conversation-row={row.id}
       data-ui-role={role}
     >
-      {role === "user" || (role === "assistant" && status === undefined) ? null : (
+      {role === "user" || isToolRow || (role === "assistant" && status === undefined) ? null : (
         <MessageHeader
-          label={row.role === "assistant" ? t("assistant") : row.role === "system" ? t("system") : row.role === "tool" ? t("tool") : row.role}
+          label={role === "assistant" ? t("assistant") : t("system")}
           meta={status === "working" || status === "failed" ? t(status) : status}
           working={status === "working"}
           role={role}
@@ -396,7 +397,7 @@ function TimelineRow({
               client={client}
               resource={part}
               {...(sessionId === undefined ? {} : { sessionId })}
-              {...(part.kind === "image" ? { label: t("generatedImage") } : {})}
+              {...(part.kind === "image" ? { label: resourceImageLabel(part, row.role, t) } : {})}
             />
           );
         })}
@@ -526,4 +527,16 @@ function messageStatusLabel(value: string): string | undefined {
   if (normalized.includes("run") || normalized.includes("stream")) return "working";
   if (normalized.includes("fail") || normalized.includes("error")) return "failed";
   return stateLabel(value);
+}
+
+function resourceImageLabel(
+  part: Extract<ConversationHistoryRow["parts"][number], { readonly type: "resource" }>,
+  role: ConversationHistoryRow["role"],
+  t: (key: "attachedImage" | "generatedImage" | "readImage" | "toolImage") => string,
+): string {
+  if (part.origin === "user_attachment" || (part.origin === undefined && role === "user")) return t("attachedImage");
+  if (part.origin === "model_output" || (part.origin === undefined && role === "assistant")) return t("generatedImage");
+  if (part.sourceToolName === "workspace_read_image") return t("readImage");
+  if (part.sourceToolName === "image_generate") return t("generatedImage");
+  return t("toolImage");
 }

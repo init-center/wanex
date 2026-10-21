@@ -187,7 +187,7 @@ it("preserves every notice's exact bilingual meaning and severity without adding
     expect(host.textContent).toBe((locale === "en" ? en : zhCN).operations.notices[code]);
     expect(host.querySelector('[role="alert"]') !== null).toBe(operationNotices[code].tone === "error");
     expect(host.querySelector("button")).toBeNull();
-    if (!["target_directory_invalid", "tool_input_invalid"].includes(code)) expect(host.textContent).not.toMatch(/未修改|未执行|No files were changed|Nothing was executed/);
+    if (!["target_directory_invalid", "tool_input_invalid", "file_too_large"].includes(code)) expect(host.textContent).not.toMatch(/未修改|未执行|No files were changed|Nothing was executed/);
   }
 });
 it("opens only the projected loopback preview through the client boundary", async () => {

@@ -47,6 +47,7 @@ export const en = {
       tool_input_invalid: "This operation could not start because its inputs were invalid. Nothing was executed by this call.",
       directory_access_unavailable: "This directory is not accessible. Check its access settings.",
       file_unavailable: "The requested file is unavailable.",
+      file_too_large: "This file is larger than the tool's safe reading limit. No file was changed.",
       operation_timed_out: "This operation timed out. Changes already made may need review.",
       operation_failed: "This operation failed. No further details are available.",
       operation_denied: "Permission to run this operation was not granted.",

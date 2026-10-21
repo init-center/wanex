@@ -8,6 +8,7 @@ type StaticMessage = Exclude<ConversationActivityMessage, { readonly index: numb
 type SummaryCode = StaticMessage["code"];
 const owners: Readonly<Record<string, { readonly name: string; readonly summary: SummaryCode; readonly workspace?: true; readonly detailBody?: true }>> = {
   "wanex.assistant.workspace.read": { name: "workspace_read_text", summary: "read_file", workspace: true, detailBody: true },
+  "wanex.assistant.workspace.read-image": { name: "workspace_read_image", summary: "read_image", workspace: true, detailBody: true },
   "wanex.assistant.workspace.list-directory": { name: "workspace_list_directory", summary: "list_directory", workspace: true, detailBody: true },
   "wanex.assistant.workspace.folders": { name: "workspace_list_folders", summary: "list_folders", workspace: true, detailBody: true },
   "wanex.assistant.workspace.propose-changes": { name: "workspace_propose_changes", summary: "review_changes", workspace: true },
@@ -123,7 +124,9 @@ function project(execution: ToolExecutionRecord, summaryCode: SummaryCode, detai
   });
   const detail = (label: ConversationActivityMessage, value: ConversationActivityDisplayValue) => { details.push({ label: message(label), value }); };
   const numeric = (label: ConversationActivityMessage, value: unknown) => { if (count(value)) detail(label, { type: "number", value }); };
-  if (summaryCode === "analyze_image" || summaryCode === "generate_image") {
+  if (summaryCode === "request_access" && execution.state === "succeeded") {
+    summary = simple(data.authorization === "automatic_full_access" ? "access_granted_automatically" : "access_granted")
+  } else if (summaryCode === "analyze_image" || summaryCode === "generate_image") {
     detail(simple("capability"), message(simple(summaryCode === "analyze_image" ? "image_understanding" : "image_generation")));
     if (Array.isArray(input.images)) numeric(simple(summaryCode === "analyze_image" ? "images" : "reference_images"), input.images.length);
   } else if (summaryCode === "check_capability") {
@@ -143,7 +146,10 @@ function project(execution: ToolExecutionRecord, summaryCode: SummaryCode, detai
       return result();
     }
     if (execution.state !== "succeeded") return result();
-    if (summaryCode === "read_file") {
+    if (summaryCode === "read_image") {
+      if (typeof data.mediaType === "string" && /^image\/(?:png|jpeg|gif|webp)$/u.test(data.mediaType)) detail(simple("format"), { type: "text", text: data.mediaType });
+      numeric(simple("image_bytes"), data.sizeBytes);
+    } else if (summaryCode === "read_file") {
       numeric(simple("file_bytes"), data.totalBytes);
       numeric(simple("returned_bytes"), data.retainedBytes);
       if (data.truncated === true) detail(simple("output"), message(simple("truncated")));

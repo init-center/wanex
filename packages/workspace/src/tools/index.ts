@@ -7,10 +7,12 @@ import type { WorkspaceRuntime } from "../runtime.js"
 import { WorkspaceApplyChangeSetTool } from "./apply-tool.js"
 import { WorkspaceExecTool } from "./exec-tool.js"
 import type { WorkspaceProgramPolicy } from "./program-policy.js"
+import { WorkspaceReadImageTool } from "./read-image-tool.js"
 import { WorkspaceReadTextTool } from "./read-tool.js"
 
 export { WorkspaceApplyChangeSetTool } from "./apply-tool.js"
 export { WorkspaceExecTool } from "./exec-tool.js"
+export { WorkspaceReadImageTool } from "./read-image-tool.js"
 export {
   ExactWorkspaceProgramPolicy,
   type WorkspaceProgramDecision,
@@ -32,6 +34,11 @@ export function registerWorkspaceCodingTools(
   options: RegisterWorkspaceCodingToolsOptions
 ): void {
   registry.register(new WorkspaceReadTextTool({
+    scopeId: options.scopeId,
+    rootDir: options.rootDir,
+    fileSystem: options.fileSystem
+  }))
+  registry.register(new WorkspaceReadImageTool({
     scopeId: options.scopeId,
     rootDir: options.rootDir,
     fileSystem: options.fileSystem

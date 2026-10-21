@@ -1,5 +1,6 @@
 import { realpath, stat } from "node:fs/promises"
-import { isAbsolute } from "node:path"
+import { homedir } from "node:os"
+import { dirname, isAbsolute, relative, resolve, sep } from "node:path"
 import type { WorkspaceApprovalScopeRequest } from "@wanex/assistant"
 import type {
   JsonValue,
@@ -143,7 +144,7 @@ export class WorkspaceAccessCoordinator {
     const revoked = (await this.#accessStore.listGrants({ sessionId: request.sessionId, state: "revoked" })).some((grant) => grant.root.path === root.path)
     const automatic = effective?.preset === "full_access" && !revoked && await this.withinFullAccessCeiling(root)
     if (reusable !== undefined || automatic) {
-      await this.#accessStore.decideRequest({ requestId, expectedRevision: accessRequest.revision, actorId: request.principalId, decision: "approve", ...(reusable === undefined ? {} : { reuseGrantId: reusable.id }), reason: reusable === undefined ? "user selected full access inside the Host ceiling" : "existing exact directory authority", idempotencyKey: `reuse:${requestId}`, now })
+      await this.#accessStore.decideRequest({ requestId, expectedRevision: accessRequest.revision, actorId: `${this.#hostId}:${reusable === undefined ? "automatic-full-access" : "existing-grant"}`, decision: "approve", ...(reusable === undefined ? {} : { reuseGrantId: reusable.id }), reason: reusable === undefined ? "automatic full access inside the Host ceiling" : "existing exact directory authority", idempotencyKey: `reuse:${requestId}`, now })
       return { status: "allow", reason: reusable === undefined ? "workspace_full_access_ceiling" : "workspace_existing_grant" }
     }
     return {
@@ -152,7 +153,7 @@ export class WorkspaceAccessCoordinator {
       presentation: {
         summary: `Allow access to a workspace directory (${input.scope})?`,
         details: [
-          { label: "Directory", value: root.id },
+          { label: "Directory", value: displayDirectory(root.path) },
           { label: "Effects", value: input.effects.join(", ") },
           { label: "Reason", value: accessRequest.reason },
           { label: "Scope", value: accessRequest.scope }
@@ -344,6 +345,71 @@ export class WorkspaceAccessCoordinator {
     }
     return grant.root
   }
+
+  /**
+   * Resolves an absolute read target against active conversation grants. Under
+   * full access, the Host creates an exact temporary grant when the target is
+   * inside its configured ceiling, without presenting a manual approval step.
+   */
+  async readRootForPath(
+    invocation: Pick<ToolInvocation, "principalId" | "sessionId" | "turnId" | "attemptId" | "inputId" | "toolCallId">,
+    path: string
+  ): Promise<RootIdentity | undefined> {
+    if (!isAbsolute(path)) return undefined
+    const candidate = await realpath(resolve(path)).catch(() => resolve(path))
+    for (const grant of await this.#accessStore.listGrants({ sessionId: invocation.sessionId, state: "active" })) {
+      if (grant.expiresAt !== undefined && grant.expiresAt <= Date.now()) continue
+      if (!contains(grant.root.path, candidate)) continue
+      const root = await this.requireGrant(invocation, grant.id, ["read"])
+      if (contains(root.path, candidate)) return root
+    }
+    const effective = await this.effective(invocation)
+    if (effective?.preset !== "full_access") return undefined
+    const metadata = await stat(candidate).catch(() => undefined)
+    const directory = metadata?.isDirectory() ? candidate : dirname(candidate)
+    const root = await inspectWorkspaceRoot(directory, ["read"])
+    const revoked = (await this.#accessStore.listGrants({ sessionId: invocation.sessionId, state: "revoked" })).some((grant) => grant.root.path === root.path)
+    if (revoked || !await this.withinFullAccessCeiling(root)) return undefined
+    const input: WorkspaceAccessRequestInput = {
+      path: root.path,
+      effects: ["read"],
+      scope: "session",
+      reason: "Automatic read access inside the selected full-access Host ceiling"
+    }
+    const requestId = workspaceAccessRequestId({
+      hostId: this.#hostId,
+      sessionId: invocation.sessionId,
+      turnId: invocation.turnId,
+      inputId: invocation.inputId,
+      toolCallId: invocation.toolCallId,
+      input
+    })
+    const now = Date.now()
+    const request = await this.#accessStore.createRequest({
+      id: requestId,
+      hostId: this.#hostId,
+      principalId: invocation.principalId,
+      sessionId: invocation.sessionId,
+      turnId: invocation.turnId,
+      attemptId: invocation.attemptId,
+      scope: input.scope,
+      root,
+      reason: input.reason,
+      idempotencyKey: requestId,
+      expiresAt: now + DEFAULT_SESSION_EXPIRY_MS,
+      now
+    })
+    await this.#accessStore.decideRequest({
+      requestId,
+      expectedRevision: request.revision,
+      actorId: `${this.#hostId}:automatic-full-access`,
+      decision: "approve",
+      reason: "automatic full access inside the Host ceiling",
+      idempotencyKey: `automatic:${requestId}`,
+      now
+    })
+    return root
+  }
 }
 
 export function parseWorkspaceAccessRequestInput(
@@ -473,4 +539,14 @@ function validateGrantSubject(
   ) {
     throw new Error("workspace access grant does not belong to this invocation")
   }
+}
+
+function displayDirectory(path: string): string {
+  const home = resolve(homedir())
+  const child = relative(home, path)
+  if (child === "") return "~"
+  if (!isAbsolute(child) && child !== ".." && !child.startsWith(`..${sep}`)) {
+    return `~/${child.split(sep).join("/")}`
+  }
+  return path
 }

@@ -14,7 +14,7 @@ describe("Assistant conversation operation projection", () => {
   it("preserves optional turn statistics and reported zero without inventing missing metrics", () => {
     const operation = { state: "succeeded", transcript: { rows: [], totalRows: 0, truncated: false } } as const;
     expect(projectConversationOperation(foundOperation(operation)).operation).not.toHaveProperty("statistics");
-    const statistics = { scope: "turn", providerInvocations: 2, reportedInvocations: 1, cacheReadTokens: 0 } as const;
+    const statistics = { scope: "session", turns: 1, steps: 2, providerInvocations: 2, reportedInvocations: 1, cacheReadTokens: 0 } as const;
     const projected = projectConversationOperation(foundOperation({ ...operation, statistics }));
     expect(projected.operation.statistics).toEqual(statistics);
     expect(projected.operation.statistics).not.toHaveProperty("inputTokens");

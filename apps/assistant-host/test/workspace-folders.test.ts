@@ -33,7 +33,21 @@ describe("User-granted conversation folders", () => {
 
     expect(await folders.listWorkspaceFolders()).toEqual({
       kind: "assistant.workspace-folders", available: true, canPick: true, folders: [], recent: [],
-      permissions: { hostId: "folders", revision: null, preset: "workspace_edit", network: "selected_routes", allowedPresets: ["read_only", "workspace_edit"], reviewer: "user", enforcement: "library_guard" }
+      permissions: {
+        hostId: "folders",
+        revision: null,
+        preset: "workspace_edit",
+        network: "selected_routes",
+        allowedPresets: ["read_only", "workspace_edit"],
+        reviewer: "user",
+        enforcement: "library_guard",
+        execution: {
+          fileSystem: { mode: "workspace_write", scope: "authorized_roots", enforcement: "library_guard" },
+          commands: { available: false, mode: "unavailable", scope: "selected_root", programPolicy: "unavailable", enforcement: "none" },
+          network: { approval: "selected_routes", commandAccess: "denied" },
+          approval: { reviewer: "user", outOfScope: "ask" },
+        },
+      }
     })
 
     // A new conversation has no Session yet; the first folder reserves one.

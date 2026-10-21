@@ -10,7 +10,11 @@ export function estimateContextCapacity(
   request: EstimateContextCapacityRequest
 ): ContextCapacityEstimate {
   const estimator = request.tokenEstimator ?? DEFAULT_CONTEXT_TOKEN_ESTIMATOR
-  const replayTokens = estimator.estimateMessagesTokens(request.messages)
+  const systemMessages = request.messages.filter(message => message.role === "system")
+  const conversationMessages = request.messages.filter(message => message.role !== "system")
+  const systemPromptTokens = estimator.estimateMessagesTokens(systemMessages)
+  const conversationTokens = estimator.estimateMessagesTokens(conversationMessages)
+  const replayTokens = systemPromptTokens + conversationTokens
   const toolDefinitionTokens = request.tools.reduce(
     (total, tool, index) =>
       total + 4 + estimator.estimatePartsTokens([{
@@ -51,6 +55,8 @@ export function estimateContextCapacity(
   ]
   return {
     replayTokens,
+    systemPromptTokens,
+    conversationTokens,
     toolDefinitionTokens,
     inputTokens,
     inputResources,

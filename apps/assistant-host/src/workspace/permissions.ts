@@ -1,5 +1,5 @@
 import { isAbsolute } from "node:path"
-import type { ConfigureWorkspacePermissionsRequest, WorkspacePermissionsReadModel, WorkspacePermissionPreset, WorkspaceNetworkApproval } from "@wanex/assistant"
+import type { ConfigureWorkspacePermissionsRequest, WorkspaceExecutionPermissionsReadModel, WorkspacePermissionsReadModel, WorkspacePermissionPreset, WorkspaceNetworkApproval } from "@wanex/assistant"
 import type { ConfigEntryRecord, CoreStore } from "@wanex/storage"
 import type { SessionTurnAdmissionCondition } from "@wanex/protocol"
 import { condition, digest, json, normalizeRoots, opaque, putChecked } from "./store.js"
@@ -16,6 +16,8 @@ export async function createWorkspacePermissions(options: {
   readonly hostId: string
   readonly fullAccessRoots?: readonly string[]
   readonly permissionCeiling?: WorkspacePermissionPreset
+  readonly filesystemEnforcement?: "library_guard" | "os"
+  readonly commandExecution?: "os"
 }) {
   const hostId = opaque(options.hostId)
   const paths = [...(options.fullAccessRoots ?? [])]
@@ -26,6 +28,8 @@ export async function createWorkspacePermissions(options: {
   if (!presets.includes(ceiling) || (ceiling === "full_access" && paths.length === 0)) throw new Error("workspace permission ceiling is invalid")
   const allowedPresets = presets.slice(0, presets.indexOf(ceiling) + 1)
   const ceilingDigest = digest({ hostId, fullAccessRoots, ceiling })
+  const filesystemEnforcement = options.filesystemEnforcement ?? "library_guard"
+  const commandExecution = options.commandExecution
   const tails = new Map<string, Promise<void>>()
   const key = (sessionId: string) => `assistant.workspace.${hostId}.permissions.${digest(opaque(sessionId))}`
   const contextPrefix = `assistant.workspace.${hostId}.permission-context.`
@@ -36,6 +40,31 @@ export async function createWorkspacePermissions(options: {
     const value = input as unknown as WorkspacePermissionSnapshot
     if (!allowedPresets.includes(value.preset) || value.network !== "selected_routes" || value.ceilingDigest !== ceilingDigest) throw new Error("workspace permission configuration is invalid or Host ceiling changed")
     return value
+  }
+  function execution(preset: WorkspacePermissionPreset): WorkspaceExecutionPermissionsReadModel {
+    const commandsAvailable = commandExecution === "os"
+    return {
+      fileSystem: {
+        mode: preset === "read_only" ? "read_only" : "workspace_write",
+        scope: "authorized_roots",
+        enforcement: filesystemEnforcement,
+      },
+      commands: {
+        available: commandsAvailable,
+        mode: commandsAvailable ? preset === "read_only" ? "read_only" : "workspace_write" : "unavailable",
+        scope: "selected_root",
+        programPolicy: commandsAvailable ? preset === "full_access" ? "unrestricted" : "exact" : "unavailable",
+        enforcement: commandsAvailable ? "os" : "none",
+      },
+      network: {
+        approval: commandsAvailable && preset !== "read_only" ? "unrestricted" : "selected_routes",
+        commandAccess: commandsAvailable && preset !== "read_only" ? "unrestricted" : "denied",
+      },
+      approval: {
+        reviewer: "user",
+        outOfScope: preset === "full_access" ? "auto_within_host_ceiling" : "ask",
+      },
+    }
   }
   async function snapshot(sessionId: string): Promise<{ snapshot: WorkspacePermissionSnapshot; condition: SessionTurnAdmissionCondition }> {
     const entry = await options.storage.getConfigEntry(key(sessionId))
@@ -83,7 +112,7 @@ export async function createWorkspacePermissions(options: {
     return { sessionId, preset: limits.sort((a, b) => rank(a) - rank(b))[0]!, network: "selected_routes", ceilingDigest }
   }
   return {
-    ceilingDigest, fullAccessRoots, snapshot, run, boundSnapshots, effectiveMany,
+    ceilingDigest, fullAccessRoots, snapshot, run, boundSnapshots, effectiveMany, execution,
     async inherit(sessionId: string, conditions: readonly SessionTurnAdmissionCondition[] | undefined, fallback: WorkspacePermissionSnapshot): Promise<readonly SessionTurnAdmissionCondition[]> {
       const parents = await boundSnapshots(conditions, fallback)
       const child = parents.some(item => item.sessionId === sessionId) ? undefined : await snapshot(sessionId)
@@ -98,7 +127,16 @@ export async function createWorkspacePermissions(options: {
     async read(sessionId?: string): Promise<WorkspacePermissionsReadModel> {
       const entry = sessionId === undefined ? null : await options.storage.getConfigEntry(key(sessionId))
       const settings = parse(entry?.value)
-      return { hostId, revision: entry?.revision ?? null, preset: settings.preset, network: settings.network, allowedPresets, reviewer: "user", enforcement: "library_guard" }
+      return {
+        hostId,
+        revision: entry?.revision ?? null,
+        preset: settings.preset,
+        network: settings.network,
+        allowedPresets,
+        reviewer: "user",
+        enforcement: filesystemEnforcement,
+        execution: execution(settings.preset),
+      }
     },
     async configure(request: ConfigureWorkspacePermissionsRequest & { sessionId: string }): Promise<void> {
       if (request.hostId !== hostId) throw new Error("workspace permission Host mismatch")

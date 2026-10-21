@@ -149,7 +149,10 @@ fn validate_response_tx(
     if serde_json::to_vec(response)?.len() > MAX_CHECKPOINT_BYTES {
         return Err(invalid("provider checkpoint exceeds its byte limit"));
     }
-    object_keys(response, &["parts", "providerState", "usage", "finish"])?;
+    object_keys(
+        response,
+        &["parts", "providerState", "usage", "contextUsage", "metrics", "finish"],
+    )?;
     let endpoint = &binding["modelEndpoint"];
     let finish = &response["finish"];
     object_keys(finish, &["type", "reason", "rawReason"])?;
@@ -187,6 +190,42 @@ fn validate_response_tx(
             return Err(invalid(
                 "checkpoint provider state has an invalid scope or shape",
             ));
+        }
+    }
+    if let Some(context) = response.get("contextUsage") {
+        object_keys(
+            context,
+            &[
+                "systemPromptTokens",
+                "toolDefinitionTokens",
+                "conversationTokens",
+                "inputTokens",
+                "contextWindowTokens",
+                "inputTokenCeiling",
+            ],
+        )?;
+        for field in [
+            "systemPromptTokens",
+            "toolDefinitionTokens",
+            "conversationTokens",
+            "inputTokens",
+        ] {
+            if context.get(field).and_then(Value::as_u64).is_none() {
+                return Err(invalid("provider context usage count is invalid"));
+            }
+        }
+        for field in ["contextWindowTokens", "inputTokenCeiling"] {
+            if context.get(field).is_some() && context.get(field).and_then(Value::as_u64).is_none() {
+                return Err(invalid("provider context usage limit is invalid"));
+            }
+        }
+    }
+    if let Some(metrics) = response.get("metrics") {
+        object_keys(metrics, &["timeToFirstTokenMs"])?;
+        if let Some(value) = metrics.get("timeToFirstTokenMs") {
+            if value.as_u64().is_none() {
+                return Err(invalid("provider TTFT metric is invalid"));
+            }
         }
     }
     if let Some(usage) = response.get("usage") {

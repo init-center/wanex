@@ -10,18 +10,33 @@ import type {
 } from "@wanex/protocol";
 import type { WanexAppSessionTranscriptPart } from "./types-read-model.js";
 
-/** Provider-reported turn categories retain their original semantics, not a billing total. */
+/** Whole-session activity and provider-reported usage plus the latest context estimate. */
 export interface WanexAppConversationStatistics {
-  readonly scope: "turn";
+  readonly scope: "session";
+  readonly turns: number;
+  readonly steps: number;
   readonly providerInvocations: number;
   readonly reportedInvocations: number;
   /** Sum of completed request times, including waiting; not generation-only time. */
   readonly durationMs?: number;
+  readonly toolDurationMs?: number;
+  readonly ttftDurationMs?: number;
+  readonly ttftSteps?: number;
+  readonly decodeDurationMs?: number;
+  readonly decodeTokens?: number;
   readonly inputTokens?: number;
   readonly outputTokens?: number;
   readonly reasoningTokens?: number;
   readonly cacheReadTokens?: number;
   readonly cacheWriteTokens?: number;
+  readonly contextUsage?: {
+    readonly systemPromptTokens: number;
+    readonly toolDefinitionTokens: number;
+    readonly conversationTokens: number;
+    readonly inputTokens: number;
+    readonly contextWindowTokens?: number;
+    readonly inputTokenCeiling?: number;
+  };
 }
 
 export interface WanexAppConversationOperationCommands {

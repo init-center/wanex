@@ -108,6 +108,9 @@ describe("trusted captured projections", () => {
     const impl = "wanex.assistant.workspace.apply-changeset";
     expect(projectCapturedDetail(value, impl)).toEqual([{ type: "notice", code: "target_directory_invalid" }]);
     expect(projectCapturedDetail(value, "custom.tool")).toEqual([{ type: "notice", code: "operation_failed" }]);
+    expect(projectCapturedDetail(execution({ state: "failed", content: [{ type: "json", value: { error: "tool_exception", message: "workspace read file exceeds limit: 2717260 > 262144" } }] }), "wanex.assistant.workspace.read")).toEqual([{ type: "notice", code: "file_too_large" }]);
+    expect(projectCapturedDetail(execution({ state: "failed", content: [{ type: "json", value: { error: "tool_exception", message: "workspace path is outside the current access grants; request its directory with workspace_request_access before retrying" } }] }), "wanex.assistant.workspace.read-image")).toEqual([{ type: "notice", code: "directory_access_unavailable" }]);
+    expect(projectCapturedDetail(execution({ state: "denied", permission: { status: "deny", reason: "permission_policy_error:workspace access path is not a directory" }, content: [] }), "wanex.assistant.workspace.access")).toEqual([{ type: "notice", code: "tool_input_invalid" }]);
     for (const [state, code] of [["cancelled", "operation_cancelled"], ["recovery_required", "recovery_required"], ["denied", "operation_denied"]] as const) {
       expect(projectCapturedDetail({ ...value, state }, impl)).toEqual([{ type: "notice", code }]);
     }

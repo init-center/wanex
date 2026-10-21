@@ -167,12 +167,48 @@ function readCheckpoint(value: JsonValue): ProviderResponseCheckpoint {
     }
     return part
   })
+  const contextUsage = value.contextUsage === undefined
+    ? undefined
+    : readContextUsage(value.contextUsage)
+  const metrics = value.metrics === undefined ? undefined : readProviderMetrics(value.metrics)
   return {
     parts, providerState: value.providerState.map(expectProviderState),
     finish: { type: "finish", reason: value.finish.reason,
       ...(value.finish.rawReason === undefined ? {} : { rawReason: expectString(value.finish.rawReason, "provider finish raw reason") }) },
-    ...(usage === undefined ? {} : { usage: usage as NonNullable<ProviderResponseCheckpoint["usage"]> })
+    ...(usage === undefined ? {} : { usage: usage as NonNullable<ProviderResponseCheckpoint["usage"]> }),
+    ...(contextUsage === undefined ? {} : { contextUsage }),
+    ...(metrics === undefined ? {} : { metrics })
   }
+}
+
+function readProviderMetrics(value: JsonValue): NonNullable<ProviderResponseCheckpoint["metrics"]> {
+  if (!isRecord(value) || Object.keys(value).some(key => key !== "timeToFirstTokenMs")) {
+    throw new Error("provider checkpoint metrics are invalid")
+  }
+  if (value.timeToFirstTokenMs !== undefined &&
+      (typeof value.timeToFirstTokenMs !== "number" || !Number.isFinite(value.timeToFirstTokenMs) || value.timeToFirstTokenMs < 0)) {
+    throw new Error("provider checkpoint TTFT is invalid")
+  }
+  return value as NonNullable<ProviderResponseCheckpoint["metrics"]>
+}
+
+function readContextUsage(value: JsonValue): NonNullable<ProviderResponseCheckpoint["contextUsage"]> {
+  if (!isRecord(value)) throw new Error("provider context usage must be an object")
+  const keys = Object.keys(value)
+  const allowed = ["systemPromptTokens", "toolDefinitionTokens", "conversationTokens", "inputTokens", "contextWindowTokens", "inputTokenCeiling"]
+  if (keys.some(key => !allowed.includes(key))) throw new Error("provider context usage contains an unknown field")
+  const count = (field: string) => {
+    const item = value[field]
+    if (typeof item !== "number" || !Number.isSafeInteger(item) || item < 0) {
+      throw new Error(`provider context usage ${field} must be a non-negative safe integer`)
+    }
+    return item
+  }
+  for (const field of ["systemPromptTokens", "toolDefinitionTokens", "conversationTokens", "inputTokens"]) count(field)
+  for (const field of ["contextWindowTokens", "inputTokenCeiling"]) {
+    if (value[field] !== undefined) count(field)
+  }
+  return value as NonNullable<ProviderResponseCheckpoint["contextUsage"]>
 }
 
 export function toRpcMarkProviderInvocationOutputRequest(

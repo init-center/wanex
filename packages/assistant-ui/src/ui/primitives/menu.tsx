@@ -91,24 +91,29 @@ export function MenuRadioGroup({
 
 export function MenuRadioItem({
   value,
+  icon,
   title,
+  hint,
   description,
   tone = "default",
   ...rest
 }: {
   readonly value: string;
+  readonly icon?: ReactNode;
   readonly title: string;
+  readonly hint?: string;
   readonly description?: string;
   readonly tone?: "default" | "danger";
 } & Omit<ComponentProps<typeof Dropdown.RadioItem>, "children" | "value" | "className">): ReactNode {
   return (
-    <Dropdown.RadioItem className={styles.menuItem} data-tone={tone} value={value} {...rest}>
-      <span className={styles.menuIcon} aria-hidden="true">
-        <Dropdown.ItemIndicator><Check size={15} /></Dropdown.ItemIndicator>
-      </span>
+    <Dropdown.RadioItem className={styles.menuItem} data-tone={tone} value={value} title={hint} {...rest}>
+      {icon === undefined ? null : <span className={styles.menuIcon} aria-hidden="true">{icon}</span>}
       <span className={styles.menuText}>
         <span className={styles.menuTitle}>{title}</span>
         {description === undefined ? null : <span className={styles.menuDescription}>{description}</span>}
+      </span>
+      <span className={styles.menuIndicator} aria-hidden="true">
+        <Dropdown.ItemIndicator><Check size={16} /></Dropdown.ItemIndicator>
       </span>
     </Dropdown.RadioItem>
   );

@@ -46,6 +46,7 @@ export const zhCN = {
       tool_input_invalid: "操作参数有误，本次调用未执行任何操作。",
       directory_access_unavailable: "目前无法访问此目录，请检查文件夹访问设置。",
       file_unavailable: "所请求的文件不可用。",
+      file_too_large: "文件超过当前工具的安全读取上限，未修改任何文件。",
       operation_timed_out: "操作已超时，已执行的更改可能仍需检查。",
       operation_failed: "操作失败，暂无更多详情。",
       operation_denied: "此次操作未获授权。",

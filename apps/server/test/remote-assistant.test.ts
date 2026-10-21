@@ -237,6 +237,7 @@ describe("Wanex Server Remote Assistant", () => {
     expect(names).not.toContain("workspace_git_capability")
     expect(names).toContain("workspace_list_directory")
     expect(names).not.toContain("workspace_prepare_task_directory")
+    expect(names).not.toContain("workspace_exec")
     prepared.context.rollback()
     const composition = await createRemoteAssistantAgentHostComposition({
       messageUrl: server.endpoint.messageUrl, getBearerToken: () => "valid-server-token",

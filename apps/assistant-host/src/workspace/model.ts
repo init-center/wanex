@@ -32,6 +32,10 @@ export interface WorkspaceTaskProfilePolicy {
 
 export interface WorkspaceHostOptions {
   readonly hostId: string
+  /** Trusted Host execution backend. Command execution requires macOS Seatbelt. */
+  readonly executionEnvironment?: "native" | "macos-seatbelt"
+  /** Exact command aliases available outside full access. Empty disables command execution. */
+  readonly commandPrograms?: readonly string[]
   /** Host-local persistent isolation directory; never supplied by a remote client. */
   readonly worktreeDirectory?: string
   /** Host-owned default workspace, prepared at first admission, never by a client. */
@@ -78,7 +82,13 @@ export interface WorkspaceContext {
 
 export interface WorkspaceEnvironmentContext {
   readonly defaultWorkspace?: { readonly rootId: string; readonly kind: "session_owned" }
-  readonly permissions?: { readonly preset: import("@wanex/assistant").WorkspacePermissionPreset; readonly network: import("@wanex/assistant").WorkspaceNetworkApproval; readonly reviewer: "user"; readonly filesystemEnforcement: "library_guard" }
+  readonly permissions?: {
+    readonly preset: import("@wanex/assistant").WorkspacePermissionPreset
+    readonly network: import("@wanex/assistant").WorkspaceNetworkApproval
+    readonly reviewer: "user"
+    readonly filesystemEnforcement: "library_guard" | "os"
+    readonly execution: import("@wanex/assistant").WorkspaceExecutionPermissionsReadModel
+  }
   readonly hostId: string
   readonly cwd: { readonly rootId: string; readonly relativePath: string } | null
   readonly roots: readonly { readonly rootId: string; readonly effects: readonly WorkspaceFileEffect[] }[]

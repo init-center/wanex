@@ -36,10 +36,16 @@ export function projectCapturedDetail(execution: ToolExecutionRecord, implementa
   }
   if (["failed", "denied", "cancelled", "recovery_required"].includes(execution.state)) {
     const error = record(execution.error);
-    const reason = typeof error.message === "string" ? error.message : "";
-    const mutation = ["wanex.assistant.workspace.apply-changeset", "wanex.assistant.workspace.undo-changeset", "wanex.assistant.workspace.reapply-changeset"].includes(implementation);
     const permission = record(execution.permission);
+    const capturedReason = typeof data.message === "string"
+      ? data.message.slice(0, 4096)
+      : typeof data.reason === "string"
+        ? data.reason.slice(0, 4096)
+        : typeof permission.reason === "string" ? permission.reason.slice(0, 4096) : "";
+    const reason = typeof error.message === "string" ? error.message : capturedReason;
+    const mutation = ["wanex.assistant.workspace.apply-changeset", "wanex.assistant.workspace.undo-changeset", "wanex.assistant.workspace.reapply-changeset"].includes(implementation);
     const inputRejected = execution.state === "denied" && execution.attemptCount === 0 && permission.status === "deny" && permission.reason === "invalid_tool_input";
+    const invalidDirectoryRequest = implementation === "wanex.assistant.workspace.access" && execution.state === "denied" && /workspace access path is not a directory/.test(reason);
     const input = record(execution.input);
     const targets = implementation === "wanex.assistant.workspace.apply-changeset" && Array.isArray(input.changes) ? input.changes.map(record) : [input];
     const invalidSelection = targets.some(target => (target.rootId === undefined) === (target.grantId === undefined));
@@ -47,11 +53,12 @@ export function projectCapturedDetail(execution: ToolExecutionRecord, implementa
     const invalidTarget = mutation && (data.code === "workspace_target_directory_invalid" && data.effects === "none" || ["workspace change requires exactly one of rootId or grantId", "workspace mutation requires exactly one of rootId or grantId"].includes(reason));
     const workspace = implementation.startsWith("wanex.assistant.workspace.") || implementation.startsWith("wanex.workspace.tool.");
     const code: OperationDetailNoticeCode = execution.state === "recovery_required" ? "recovery_required"
-      : inputRejected ? mutation && invalidSelection ? "target_directory_invalid" : "tool_input_invalid"
+      : inputRejected || invalidDirectoryRequest ? mutation && invalidSelection ? "target_directory_invalid" : "tool_input_invalid"
       : execution.state === "denied" ? "operation_denied"
       : execution.state === "cancelled" ? "operation_cancelled"
       : invalidTarget ? "target_directory_invalid"
-      : workspace && /not authorized|grant.*(revoked|expired|missing)/.test(reason) ? "directory_access_unavailable"
+      : workspace && /workspace (?:read|image) file exceeds limit/.test(reason) ? "file_too_large"
+      : workspace && /not authorized|outside the current access grants|grant.*(revoked|expired|missing)/.test(reason) ? "directory_access_unavailable"
       : workspace && /not a file|does not exist/.test(reason) ? "file_unavailable"
       : /timed out|timeout/.test(reason) ? "operation_timed_out"
       : "operation_failed";

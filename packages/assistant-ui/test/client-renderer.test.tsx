@@ -90,7 +90,21 @@ describe("Web client", () => {
     const base = baseSnapshot();
     const snapshot: Snapshot = { ...base, view: { ...base.view, workspaceFolders: {
       available: true, canPick: true, folders: [],
-      permissions: { hostId: 'local', revision: 1, preset: 'read_only', network: 'selected_routes', allowedPresets: ['read_only', 'workspace_edit'], reviewer: 'user', enforcement: 'library_guard' },
+      permissions: {
+        hostId: 'local',
+        revision: 1,
+        preset: 'read_only',
+        network: 'selected_routes',
+        allowedPresets: ['read_only', 'workspace_edit'],
+        reviewer: 'user',
+        enforcement: 'library_guard',
+        execution: {
+          fileSystem: { mode: 'read_only', scope: 'authorized_roots', enforcement: 'library_guard' },
+          commands: { available: false, mode: 'unavailable', scope: 'selected_root', programPolicy: 'unavailable', enforcement: 'none' },
+          network: { approval: 'selected_routes', commandAccess: 'denied' },
+          approval: { reviewer: 'user', outOfScope: 'ask' },
+        },
+      },
       recent: [{ recentRef: 'writable', name: 'Project', access: 'read_write' }, { recentRef: 'readable', name: 'Docs', access: 'read' }],
     } } };
     const client = createClient(snapshot), requests = vi.spyOn(client, 'dispatchAction');
@@ -1773,16 +1787,36 @@ describe("Web client", () => {
     const initial = baseSnapshot();
     const snapshot: Snapshot = { ...initial, view: { ...initial.view, workspaceFolders: {
       available: true, canPick: true, folders: [], recent: [], sessionId: "session_react",
-      permissions: { hostId: "local-host", revision: 7, preset: "workspace_edit", network: "selected_routes", allowedPresets: ["read_only", "workspace_edit", "full_access"], reviewer: "user", enforcement: "library_guard" },
+      permissions: {
+        hostId: "local-host",
+        revision: 7,
+        preset: "workspace_edit",
+        network: "selected_routes",
+        allowedPresets: ["read_only", "workspace_edit", "full_access"],
+        reviewer: "user",
+        enforcement: "library_guard",
+        execution: {
+          fileSystem: { mode: "workspace_write", scope: "authorized_roots", enforcement: "library_guard" },
+          commands: { available: true, mode: "workspace_write", scope: "selected_root", programPolicy: "exact", enforcement: "os" },
+          network: { approval: "unrestricted", commandAccess: "unrestricted" },
+          approval: { reviewer: "user", outOfScope: "ask" },
+        },
+      },
     } } };
     const actions: Action[] = [];
     await mount(createClient(snapshot, async action => { actions.push(action); return { ok: true, action: action.type, snapshot }; }), snapshot);
-    await act(async () => openMenu(requiredButton("File access")));
+    await act(async () => openMenu(requiredButton("Access mode, current: Edit workspace")));
+    const workspaceEdit = [...document.querySelectorAll<HTMLElement>('[role="menuitemradio"]')].find(item => item.textContent?.includes("Edit workspace"))!;
+    expect(workspaceEdit.title).toContain("run workspace commands with network access");
     const full = [...document.querySelectorAll<HTMLElement>('[role="menuitemradio"]')].find(item => item.textContent?.includes("Full access"))!;
     await act(async () => full.click());
     expect(actions).toHaveLength(0);
-    expect(document.querySelector('[data-ui-confirm-dialog="full-access"]')?.textContent).toContain("new folders");
+    expect(document.querySelector('[data-ui-confirm-dialog="full-access"]')?.textContent).toContain("use the network without further confirmations");
+    expect(document.querySelector('[data-ui-confirm-dialog="full-access"]')?.textContent).toContain("I understand the risks");
     expect(document.activeElement?.textContent).toBe("Cancel");
+    expect(requiredElement<HTMLButtonElement>('[data-ui-confirm-action="full-access"]').disabled).toBe(true);
+    const acknowledgement = requiredElement<HTMLInputElement>('[data-ui-confirm-acknowledgement="full-access"] input');
+    await act(async () => acknowledgement.click());
     await act(async () => requiredElement<HTMLButtonElement>('[data-ui-confirm-action="full-access"]').click());
     expect(actions).toEqual([{ type: "configure-workspace-permissions", input: { sessionId: "session_react", hostId: "local-host", expectedRevision: 7, preset: "full_access", confirmFullAccess: true } }]);
   });
@@ -1791,10 +1825,24 @@ describe("Web client", () => {
     const initial = baseSnapshot();
     const snapshot: Snapshot = { ...initial, view: { ...initial.view, workspaceFolders: {
       available: true, canPick: false, folders: [], recent: [],
-      permissions: { hostId: "server-host", revision: null, preset: "workspace_edit", network: "selected_routes", allowedPresets: ["read_only", "workspace_edit"], reviewer: "user", enforcement: "library_guard" },
+      permissions: {
+        hostId: "server-host",
+        revision: null,
+        preset: "workspace_edit",
+        network: "selected_routes",
+        allowedPresets: ["read_only", "workspace_edit"],
+        reviewer: "user",
+        enforcement: "library_guard",
+        execution: {
+          fileSystem: { mode: "workspace_write", scope: "authorized_roots", enforcement: "library_guard" },
+          commands: { available: false, mode: "unavailable", scope: "selected_root", programPolicy: "unavailable", enforcement: "none" },
+          network: { approval: "selected_routes", commandAccess: "denied" },
+          approval: { reviewer: "user", outOfScope: "ask" },
+        },
+      },
     } } };
     await mount(createClient(snapshot), snapshot);
-    await act(async () => openMenu(requiredButton("File access")));
+    await act(async () => openMenu(requiredButton("Access mode, current: Edit workspace")));
     const full = [...document.querySelectorAll<HTMLElement>('[role="menuitemradio"]')].find(item => item.textContent?.includes("Full access"))!;
     expect(full.getAttribute("aria-disabled")).toBe("true");
     await act(async () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
@@ -3084,6 +3132,53 @@ describe("Web client", () => {
     expect(document.querySelector(
       '[data-ui-resource="generated_resource_react"]',
     )?.textContent).toContain("Preview unavailable");
+  });
+
+  it("labels tool-read images as read images without rendering a tool alert header", async () => {
+    const initial = baseSnapshot();
+    const snapshot: Snapshot = {
+      ...initial,
+      conversation: {
+        ...initial.conversation,
+        historyRows: [
+          ...initial.conversation.historyRows,
+          {
+            ...initial.conversation.historyRows.find(row => row.id === "row_assistant")!,
+            id: "row_read_image",
+            role: "tool" as const,
+            status: "completed",
+            parts: [{
+              key: "read-image-resource",
+              type: "resource" as const,
+              resourceId: "read_image_resource",
+              sha256: "d".repeat(64),
+              sizeBytes: 2_717_260,
+              kind: "image" as const,
+              mediaType: "image/png",
+              origin: "tool_output" as const,
+              sourceToolName: "workspace_read_image",
+            }],
+          },
+        ],
+      },
+    };
+    const client: Client = {
+      async readSnapshot() {
+        return snapshot;
+      },
+      async dispatchAction(action) {
+        return { ok: true, action: action.type, snapshot };
+      },
+      async prepareResourceDelivery() {
+        throw new Error("Read image preview failed");
+      },
+    };
+    await mount(client, snapshot);
+    const row = requiredElement<HTMLElement>("[data-ui-conversation-row=row_read_image]");
+    expect(row.querySelector("[data-ui-message-header]")).toBeNull();
+    expect(row.textContent).toContain("Read image");
+    expect(row.textContent).not.toContain("Generated image");
+    expect(requiredButton("Retry Read image")).not.toBeNull();
   });
 
   it("presents non-image resources without eagerly preparing media delivery", async () => {
@@ -6857,6 +6952,7 @@ function generatedResourceSnapshot(snapshot: Snapshot): Snapshot {
               sizeBytes: 4,
               kind: "image" as const,
               mediaType: "image/png",
+              origin: "model_output" as const,
             },
           ],
         }

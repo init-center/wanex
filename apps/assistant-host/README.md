@@ -56,8 +56,10 @@ Electron app, Tauri app, or renderer framework.
 Trusted startup can pass `workspace: { hostId, initialRoots: [{ id, path }] }`.
 The same Assistant Session can then read text in multiple authorized directories
 without a Chat/Coding switch, project registration, Git, or another conversation.
-Omitting `workspace` keeps the deployment file-free. This option does not enable
-shell execution, project hooks, file editing, or OS sandboxing.
+Omitting `workspace` keeps the deployment file-free. The base Workspace option
+does not enable shell execution, project hooks, file editing, or OS sandboxing.
+Command execution is a separate trusted composition requiring an OS-confined
+execution environment and an explicit program profile.
 
 The trusted `workspace` port provides `readAuthority`/`setAuthority` and
 `readContext`/`setContext`. Mutations require the observed revision. Authority
@@ -93,6 +95,16 @@ read-only mode without silently granting edits. A folder may additionally be
 locked read-only as an explicit per-root exception; unlocking it does not
 override a read-only conversation. This keeps scope, conversation policy and
 per-root exceptions separate in the product surface.
+
+On macOS, the Desktop composition enables structured `workspace_exec` through
+Seatbelt. Commands use `program + args` rather than a model-composed shell
+string. Outside full access the Host admits an exact executable profile;
+read-only presets expose only read effects. Read-only commands deny network
+egress. Workspace-edit commands can use the network while their file writes
+remain scoped to the selected roots. The explicitly confirmed full-access
+preset opens the program profile and command network without overriding
+another conversation's authority. Hosts without an OS-confined environment do
+not receive the command tool.
 
 For explicitly writable roots, the Web composition uses
 `@wanex/assistant-host/application/workspace`. Direct bounded text changes remain

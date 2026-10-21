@@ -7,7 +7,7 @@ export interface OperationDetailRequest {
 export interface OperationDetailPort {
   readDetail(request: OperationDetailRequest): Promise<OperationDetailReadModel>;
 }
-export const OPERATION_DETAIL_NOTICE_CODES = ["output_pending", "details_unavailable", "target_directory_invalid", "tool_input_invalid", "directory_access_unavailable", "file_unavailable", "operation_timed_out", "operation_failed", "operation_denied", "operation_cancelled", "recovery_required", "additional_change_groups"] as const;
+export const OPERATION_DETAIL_NOTICE_CODES = ["output_pending", "details_unavailable", "target_directory_invalid", "tool_input_invalid", "directory_access_unavailable", "file_unavailable", "file_too_large", "operation_timed_out", "operation_failed", "operation_denied", "operation_cancelled", "recovery_required", "additional_change_groups"] as const;
 export type OperationDetailNoticeCode = typeof OPERATION_DETAIL_NOTICE_CODES[number];
 export type OperationDetailBlock =
   | { readonly type: "text"; readonly title: string; readonly text: string; readonly truncated: boolean }

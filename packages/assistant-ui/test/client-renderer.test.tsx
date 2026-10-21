@@ -1778,7 +1778,7 @@ describe("Web client", () => {
     const actions: Action[] = [];
     await mount(createClient(snapshot, async action => { actions.push(action); return { ok: true, action: action.type, snapshot }; }), snapshot);
     await act(async () => openMenu(requiredButton("File access")));
-    const full = [...document.querySelectorAll<HTMLElement>('[role="menuitemradio"]')].find(item => item.textContent?.includes("Allow more folders"))!;
+    const full = [...document.querySelectorAll<HTMLElement>('[role="menuitemradio"]')].find(item => item.textContent?.includes("Auto-allow other folders"))!;
     await act(async () => full.click());
     expect(actions).toHaveLength(0);
     expect(document.querySelector('[data-ui-confirm-dialog="full-access"]')?.textContent).toContain("other folders");
@@ -1795,7 +1795,7 @@ describe("Web client", () => {
     } } };
     await mount(createClient(snapshot), snapshot);
     await act(async () => openMenu(requiredButton("File access")));
-    const full = [...document.querySelectorAll<HTMLElement>('[role="menuitemradio"]')].find(item => item.textContent?.includes("Allow more folders"))!;
+    const full = [...document.querySelectorAll<HTMLElement>('[role="menuitemradio"]')].find(item => item.textContent?.includes("Auto-allow other folders"))!;
     expect(full.getAttribute("aria-disabled")).toBe("true");
     await act(async () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
   });

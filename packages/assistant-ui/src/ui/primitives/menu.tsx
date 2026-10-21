@@ -93,14 +93,16 @@ export function MenuRadioItem({
   value,
   title,
   description,
+  tone = "default",
   ...rest
 }: {
   readonly value: string;
   readonly title: string;
   readonly description?: string;
+  readonly tone?: "default" | "danger";
 } & Omit<ComponentProps<typeof Dropdown.RadioItem>, "children" | "value" | "className">): ReactNode {
   return (
-    <Dropdown.RadioItem className={styles.menuItem} value={value} {...rest}>
+    <Dropdown.RadioItem className={styles.menuItem} data-tone={tone} value={value} {...rest}>
       <span className={styles.menuIcon} aria-hidden="true">
         <Dropdown.ItemIndicator><Check size={15} /></Dropdown.ItemIndicator>
       </span>

@@ -35,6 +35,7 @@ export async function startWorkspaceAssistantHostInternal(
       await createWorkspaceController(runtime.storage, workspace, {
         serviceBin,
         workspaceStore: createWorkspaceStore(runtime.transport),
+        ...(workspace.taskProfilePolicy === undefined ? {} : { taskProfilePolicy: workspace.taskProfilePolicy }),
         createMutationTools: (context) => [
           ...createWorkspaceMutationTools(context),
           ...(context.generation.roots.some(({ root }) =>

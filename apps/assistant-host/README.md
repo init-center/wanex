@@ -106,6 +106,17 @@ clean/smudge/process filters actually selected by file attributes (including Git
 controlled worktree strategy unavailable; it does not execute them or silently
 fall back to direct writes. A worktree is not an OS sandbox.
 
+Projects may opt into structured preparation and verification with
+`.wanex/task-profile.json`. Missing or empty profiles preserve the zero-config
+path; configured `prepare` commands run in the worktree before the ChangeSet is
+applied, and `verify` commands run after it. The file never grants execution
+authority: `WorkspaceHostOptions.taskProfilePolicy` must authorize the exact
+profile digest and allowlist each executable alias. Otherwise the task fails
+before a worktree is created. Results include the profile digest and bounded
+stage evidence. A failed required command leaves the worktree in attention for
+inspection and never publishes a successful Proposal. Profile materialization
+and preview are not part of this stage.
+
 Turns reference immutable, content-addressed context generations. Context changes
 affect future admissions; authority changes fence old work before/after protected
 reads and before Provider context compilation. Missing generations, directory

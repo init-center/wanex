@@ -84,7 +84,11 @@ export async function loadWorkspaceTaskProfile(
   rootDir: string
 ): Promise<WorkspaceTaskProfile | undefined> {
   const root = await fileSystem.canonicalize(rootDir)
-  const path = await fileSystem.canonicalize(join(root, WORKSPACE_TASK_PROFILE_PATH))
+  const candidate = join(root, WORKSPACE_TASK_PROFILE_PATH)
+  const metadata = await fileSystem.metadata(candidate)
+  if (metadata === null) return undefined
+  if (metadata.kind !== "file") throw new Error("task profile must be a regular file")
+  const path = await fileSystem.canonicalize(candidate)
   let bytes: Uint8Array
   try {
     bytes = await fileSystem.read(path)

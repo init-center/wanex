@@ -3,10 +3,17 @@ import { createToolRuntimeBinding, jsonToolResultContent, type ToolDefinition } 
 import { WorkspaceRuntime, WorkspaceTransactionCleanupRequiredError, WorkspaceTransactionRecoveryRequiredError } from "@wanex/workspace"
 import { WorkspaceTaskAttentionError } from "@wanex/workspace/tasks"
 import { parseChangeSet, WORKSPACE_CHANGESET_INPUT_SCHEMA } from "@wanex/workspace/tools/apply"
-import type { WorkspaceToolFactoryOptions } from "../model.js"
+import { readOnlyPolicy, type WorkspaceToolFactoryOptions } from "../model.js"
 import { workspaceInput, requiredWorkspaceString } from "../input.js"
 import { digest } from "../store.js"
 import { openIsolatedTask } from "./runtime.js"
+import {
+  loadAuthorizedWorkspaceTaskProfile,
+  runWorkspaceTaskProfileStage,
+  WorkspaceTaskProfileError,
+  type WorkspaceTaskProfileErrorCode,
+  type WorkspaceTaskProfileStage
+} from "./profile.js"
 
 export function createIsolatedChangeTools(options: WorkspaceToolFactoryOptions): readonly ToolDefinition[] {
   if (
@@ -45,7 +52,29 @@ export function createIsolatedChangeTools(options: WorkspaceToolFactoryOptions):
         if (!root.effects.includes(effect)) throw new Error(`workspace root does not allow ${change.kind}`)
       }
       const taskId = `wtsk_${digest([options.generationKey, rootId, invocation.principalId, invocation.sessionId, invocation.turnId, invocation.toolCallId, input])}`
+      const profileScope = await options.environment.bind({
+        scopeId: `${options.generationKey.replace(/[^A-Za-z0-9_.:-]/gu, "_")}:profile:${root.id}:${invocation.idempotencyKey}`,
+        policy: readOnlyPolicy([root]),
+        fileSystemRoots: [{ id: root.id, path: root.path }]
+      })
+      let loadedProfile
+      try {
+        loadedProfile = await loadAuthorizedWorkspaceTaskProfile({
+          taskOptions: options,
+          rootId: root.id,
+          rootDir: root.path,
+          fileSystem: profileScope.fileSystem
+        })
+      } catch (error) {
+        const code = error instanceof WorkspaceTaskProfileError ? error.code : "isolated_change_unavailable"
+        return { outcome: "failed", toolCallId: invocation.toolCallId, content: jsonToolResultContent({ rootId, taskId, code }) }
+      } finally {
+        await profileScope.close()
+      }
       let task: Awaited<ReturnType<typeof openIsolatedTask>> | undefined
+      let preparationStage: WorkspaceTaskProfileStage = { status: "not_configured", commandCount: 0, optionalFailures: 0 }
+      let verificationStage: WorkspaceTaskProfileStage = { status: "not_configured", commandCount: 0, optionalFailures: 0 }
+      let profileFailureCode: WorkspaceTaskProfileErrorCode | undefined
       try {
         task = await openIsolatedTask(options, root, invocation.principalId)
         const previous = await options.workspaceStore.getWorkspaceTaskRun({ runId: taskId })
@@ -58,6 +87,21 @@ export function createIsolatedChangeTools(options: WorkspaceToolFactoryOptions):
           ...(invocation.signal === undefined ? {} : { signal: invocation.signal }),
           handler: async (context) => {
             await options.assertAuthority()
+            try {
+              preparationStage = await runWorkspaceTaskProfileStage({
+                profile: loadedProfile.profile,
+                phase: "prepare",
+                taskOptions: options,
+                rootDir: context.rootDir,
+                process: context.executionScope.process,
+                ...(context.signal === undefined ? {} : { signal: context.signal })
+              })
+            } catch (error) {
+              preparationStage = failedProfileStage(loadedProfile.profile, "prepare", error, context.signal?.aborted === true)
+              profileFailureCode = profileErrorCode(error)
+              if (context.signal?.aborted === true || isAbortError(error)) throw error
+              throw profileAttention(error)
+            }
             const runtime = new WorkspaceRuntime({
               storage: options.workspaceStore, rootDir: context.rootDir, serviceBin: options.serviceBin,
               executionScope: context.executionScope, workspaceId: `isolated:${digest(taskId)}`, principalId: invocation.principalId
@@ -73,6 +117,21 @@ export function createIsolatedChangeTools(options: WorkspaceToolFactoryOptions):
               throw error
             })
             if (applied.receipt.status === "conflicted") throw new Error("workspace text baseline conflict")
+            try {
+              verificationStage = await runWorkspaceTaskProfileStage({
+                profile: loadedProfile.profile,
+                phase: "verify",
+                taskOptions: options,
+                rootDir: context.rootDir,
+                process: context.executionScope.process,
+                ...(context.signal === undefined ? {} : { signal: context.signal })
+              })
+            } catch (error) {
+              verificationStage = failedProfileStage(loadedProfile.profile, "verify", error, context.signal?.aborted === true)
+              profileFailureCode = profileErrorCode(error)
+              if (context.signal?.aborted === true || isAbortError(error)) throw error
+              throw profileAttention(error)
+            }
             try { await options.assertAuthority() }
             catch { throw new WorkspaceTaskAttentionError({ message: "workspace authority changed during isolated preparation" }) }
             return { ...(changeSet.title === undefined ? {} : { summary: changeSet.title }) }
@@ -82,18 +141,65 @@ export function createIsolatedChangeTools(options: WorkspaceToolFactoryOptions):
         const result: JsonValue = {
           rootId, taskId, status: receipt.status, state: snapshot?.run.state ?? "unknown",
           outcome: snapshot?.run.outcome ?? null,
+          ...(loadedProfile.digest === undefined ? {} : { profileDigest: loadedProfile.digest }),
           proposalId: receipt.proposal?.id ?? null,
           changeSetId: receipt.changeSet?.id ?? null,
-          ...(receipt.error === undefined ? {} : { code: "isolated_change_failed" })
+          profile: {
+            preparation: profileStageJson(preparationStage),
+            verification: profileStageJson(verificationStage)
+          },
+          ...(receipt.error === undefined ? {} : { code: profileFailureCode ?? "isolated_change_failed" })
         }
         return { outcome: receipt.status === "succeeded" ? "succeeded" : "failed", toolCallId: invocation.toolCallId, content: jsonToolResultContent(result) }
-      } catch {
+      } catch (error) {
         // Native diagnostics can contain Host-local paths. Keep them out of the remote tool result.
-        return { outcome: "failed", toolCallId: invocation.toolCallId, content: jsonToolResultContent({ rootId, taskId, code: "isolated_change_unavailable" }) }
+        const code = error instanceof WorkspaceTaskProfileError ? error.code : "isolated_change_unavailable"
+        return { outcome: "failed", toolCallId: invocation.toolCallId, content: jsonToolResultContent({ rootId, taskId, code }) }
       } finally {
         try { await task?.close() }
         catch { throw new Error("workspace isolation scope cleanup failed") }
       }
     }
   }]
+}
+
+function failedProfileStage(
+  profile: Awaited<ReturnType<typeof loadAuthorizedWorkspaceTaskProfile>>["profile"],
+  phase: "prepare" | "verify",
+  error: unknown,
+  cancelled: boolean
+): WorkspaceTaskProfileStage {
+  const progress = error instanceof WorkspaceTaskProfileError ? error.progress : undefined
+  const commandCount = progress?.commandCount ?? profile?.[phase]?.length ?? 0
+  const failureCode = profileErrorCode(error)
+  return {
+    status: cancelled || isAbortError(error) ? "cancelled" : "failed",
+    commandCount,
+    optionalFailures: progress?.optionalFailures ?? 0,
+    ...(failureCode === undefined ? {} : { failureCode })
+  }
+}
+
+function profileErrorCode(error: unknown): WorkspaceTaskProfileErrorCode | undefined {
+  return error instanceof WorkspaceTaskProfileError ? error.code : undefined
+}
+
+function profileStageJson(stage: WorkspaceTaskProfileStage): JsonValue {
+  return {
+    status: stage.status,
+    commandCount: stage.commandCount,
+    optionalFailures: stage.optionalFailures,
+    ...(stage.failureCode === undefined ? {} : { failureCode: stage.failureCode })
+  }
+}
+
+function isAbortError(error: unknown): boolean {
+  return error instanceof Error && error.name === "AbortError"
+}
+
+function profileAttention(error: unknown): WorkspaceTaskAttentionError {
+  if (error instanceof WorkspaceTaskProfileError) {
+    return new WorkspaceTaskAttentionError({ message: error.message, details: { code: error.code } })
+  }
+  return new WorkspaceTaskAttentionError({ message: "workspace task profile failed" })
 }

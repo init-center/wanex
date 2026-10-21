@@ -265,6 +265,7 @@ export async function createWorkspaceController(storage: CoreStore, options: Wor
           environment,
           serviceBin: dependencies.serviceBin,
           workspaceStore: dependencies.workspaceStore,
+          ...(dependencies.taskProfilePolicy === undefined ? {} : { taskProfilePolicy: dependencies.taskProfilePolicy }),
           accessStore,
           accessCoordinator,
           ...(taskDirectory === undefined ? {} : { isOwnedGrant: taskDirectory.ownsGrant }),
@@ -279,6 +280,7 @@ export async function createWorkspaceController(storage: CoreStore, options: Wor
                   environment,
                   serviceBin: dependencies.serviceBin,
                   workspaceStore: dependencies.workspaceStore,
+                  ...(dependencies.taskProfilePolicy === undefined ? {} : { taskProfilePolicy: dependencies.taskProfilePolicy }),
                   accessStore,
                   accessCoordinator,
                   assertAuthority: () => assertAuthority(generation)

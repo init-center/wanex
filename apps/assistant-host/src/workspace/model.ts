@@ -3,6 +3,7 @@ import type { ConfigEntryRecord, CoreStore } from "@wanex/storage"
 import type { InstructionSnapshot, SkillSnapshot } from "@wanex/runtime/context"
 import type { ToolDefinition } from "@wanex/runtime/tools"
 import type { WorkspaceStore } from "@wanex/storage/workspace"
+import type { WorkspaceTaskProfile } from "@wanex/workspace/tasks"
 import type { ExecutionEnvironment } from "@wanex/runtime/execution"
 import type { WorkspaceAccessStore } from "./access.js"
 import type { WorkspaceAccessCoordinator } from "./access-coordinator.js"
@@ -16,6 +17,15 @@ export interface WorkspaceRoot {
 
 export type WorkspaceFileEffect = "read" | "write" | "create" | "remove"
 
+export interface WorkspaceTaskProfilePolicy {
+  readonly allowedPrograms: ReadonlySet<string>
+  readonly authorize: (request: {
+    readonly profile: WorkspaceTaskProfile
+    readonly digest: string
+    readonly rootId: string
+  }) => Promise<boolean>
+}
+
 export interface WorkspaceHostOptions {
   readonly hostId: string
   /** Host-local persistent isolation directory; never supplied by a remote client. */
@@ -25,6 +35,8 @@ export interface WorkspaceHostOptions {
   /** Trusted Host ceiling for automatic exact directory grants in full-access mode. */
   readonly fullAccessRoots?: readonly string[]
   readonly permissionCeiling?: import("@wanex/assistant").WorkspacePermissionPreset
+  /** Code-owned trust policy for optional project task profile commands. */
+  readonly taskProfilePolicy?: WorkspaceTaskProfilePolicy
   /** Used only to initialize an absent authority record. Never reapplied on restart. */
   readonly initialRoots?: readonly WorkspaceRoot[]
   /**
@@ -37,6 +49,7 @@ export interface WorkspaceHostOptions {
 export interface WorkspaceControllerDependencies {
   readonly serviceBin: string
   readonly workspaceStore: WorkspaceStore
+  readonly taskProfilePolicy?: WorkspaceTaskProfilePolicy
   readonly createMutationTools?: (options: WorkspaceToolFactoryOptions) => readonly ToolDefinition[]
 }
 
@@ -47,6 +60,7 @@ export interface WorkspaceToolFactoryOptions {
   readonly environment: ExecutionEnvironment
   readonly serviceBin: string
   readonly workspaceStore: WorkspaceStore
+  readonly taskProfilePolicy?: WorkspaceControllerDependencies["taskProfilePolicy"]
   readonly accessStore: WorkspaceAccessStore
   readonly accessCoordinator: WorkspaceAccessCoordinator
   readonly assertAuthority: () => Promise<void>

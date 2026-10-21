@@ -11,7 +11,8 @@ import { WorkspaceReadTextTool } from "@wanex/workspace/tools/read"
 import { WorkspaceRuntime, WorkspaceTransactionCleanupRequiredError, WorkspaceTransactionRecoveryRequiredError } from "@wanex/workspace"
 import { EnvSecretProvider, SecretResolver } from "@wanex/runtime/secrets"
 import { createAssistantHostHandle, startAssistantHostInternal, type StartedAssistantHost } from "../src/application/assistant.js"
-import type { WorkspaceHostOptions } from "../src/workspace/model.js"
+import { startWorkspaceAssistantHostInternal } from "../src/application/workspace.js"
+import type { WorkspaceControllerDependencies, WorkspaceHostOptions } from "../src/workspace/model.js"
 import { parseLocalCliOptions } from "../src/cli/options.js"
 import { startAssistantWebApp } from "../src/index.js"
 import { digest } from "../src/workspace/store.js"
@@ -68,6 +69,162 @@ describe("Assistant Host durable workspace", () => {
     await started.workspace!.review.decideChange({ ...reference, decision: "approve", idempotencyKey: "approve-proposal" });
     await started.workspace!.review.applyChange({ ...reference, idempotencyKey: "apply-proposal" });
     expect(await readFile(join(first, "same.txt"), "utf8")).toBe("PROPOSED_FILE");
+  });
+
+  it("runs an authorized structured task profile before and after isolated editing", async () => {
+    const authorize = vi.fn(async (
+      _request: Parameters<NonNullable<WorkspaceControllerDependencies["taskProfilePolicy"]>["authorize"]>[0]
+    ) => true);
+    const { started, first } = await setup({
+      writable: true,
+      isolation: true,
+      taskProfilePolicy: {
+        allowedPrograms: new Set(["node"]),
+        authorize
+      }
+    });
+    await initializeRepository(first);
+    await mkdir(join(first, ".wanex"), { recursive: true });
+    await writeFile(join(first, ".wanex/task-profile.json"), JSON.stringify({
+      version: 1,
+      prepare: [{ program: "node", args: ["-e", "process.exit(0)"] }],
+      verify: [{ program: "node", args: ["-e", "const fs=require('node:fs');if(fs.readFileSync('same.txt','utf8')!=='PROFILE_EDIT')process.exit(1)"] }]
+    }));
+    const turn = await submit(started, "task-profile", isolated([{ path: "same.txt", kind: "update", baseText: "FIRST_FILE", targetText: "PROFILE_EDIT" }]));
+    const execution = (await started.runtime.storage.listToolExecutions({ turnId: turn.id }))[0]!;
+    const result = execution.content?.find(part => part.type === "json")?.value as any;
+    expect(execution.state, JSON.stringify(execution.content)).toBe("succeeded");
+    expect(result.profile).toEqual({
+      preparation: { status: "passed", commandCount: 1, optionalFailures: 0 },
+      verification: { status: "passed", commandCount: 1, optionalFailures: 0 }
+    });
+    expect(result.profileDigest).toMatch(/^[0-9a-f]{64}$/);
+    expect(authorize).toHaveBeenCalledTimes(1);
+    expect(authorize.mock.calls[0]?.[0]).toMatchObject({ rootId: "first", digest: expect.stringMatching(/^[0-9a-f]{64}$/) });
+    expect(await readFile(join(first, "same.txt"), "utf8")).toBe("FIRST_FILE");
+    const workspace = createWorkspaceStore(started.runtime.transport);
+    expect(await workspace.listWorkspaceChangeProposals({})).toHaveLength(1);
+  });
+
+  it("fails closed before creating a worktree when a profile is not authorized", async () => {
+    const { started, first } = await setup({ writable: true, isolation: true });
+    await initializeRepository(first);
+    await mkdir(join(first, ".wanex"), { recursive: true });
+    await writeFile(join(first, ".wanex/task-profile.json"), JSON.stringify({
+      version: 1,
+      prepare: [{ program: "node", args: ["-e", "process.exit(0)"] }]
+    }));
+    const before = (await execFileAsync("git", ["-C", first, "worktree", "list", "--porcelain"])).stdout;
+    const turn = await submit(started, "unauthorized-profile", isolated([{ path: "same.txt", kind: "update", baseText: "FIRST_FILE", targetText: "WRONG" }]));
+    const execution = (await started.runtime.storage.listToolExecutions({ turnId: turn.id }))[0]!;
+    expect(execution.state).toBe("failed");
+    expect(JSON.stringify(execution.content)).toContain("profile_not_authorized");
+    expect((await execFileAsync("git", ["-C", first, "worktree", "list", "--porcelain"])).stdout).toBe(before);
+    expect(await readFile(join(first, "same.txt"), "utf8")).toBe("FIRST_FILE");
+  });
+
+  it("rejects disallowed profile programs before creating a worktree", async () => {
+    const { started, first } = await setup({
+      writable: true,
+      isolation: true,
+      taskProfilePolicy: {
+        allowedPrograms: new Set(["git"]),
+        authorize: async () => true
+      }
+    });
+    await initializeRepository(first);
+    await mkdir(join(first, ".wanex"), { recursive: true });
+    await writeFile(join(first, ".wanex/task-profile.json"), JSON.stringify({
+      version: 1,
+      prepare: [{ program: "node", args: ["-e", "process.exit(0)"] }]
+    }));
+    const before = await isolatedWorktreePaths(first);
+    const turn = await submit(started, "disallowed-profile-program", isolated([{ path: "same.txt", kind: "update", baseText: "FIRST_FILE", targetText: "WRONG" }]));
+    const execution = (await started.runtime.storage.listToolExecutions({ turnId: turn.id }))[0]!;
+    expect(execution.state).toBe("failed");
+    expect(JSON.stringify(execution.content)).toContain("profile_program_not_allowed");
+    expect(await isolatedWorktreePaths(first)).toEqual(before);
+    expect(await readFile(join(first, "same.txt"), "utf8")).toBe("FIRST_FILE");
+  });
+
+  it("does not apply changes when profile preparation fails", async () => {
+    const { started, first } = await setup({
+      writable: true,
+      isolation: true,
+      taskProfilePolicy: {
+        allowedPrograms: new Set(["node"]),
+        authorize: async () => true
+      }
+    });
+    await initializeRepository(first);
+    await mkdir(join(first, ".wanex"), { recursive: true });
+    await writeFile(join(first, ".wanex/task-profile.json"), JSON.stringify({
+      version: 1,
+      prepare: [
+        { program: "node", args: ["-e", "process.exit(1)"], required: false },
+        { program: "node", args: ["-e", "process.exit(1)"] }
+      ]
+    }));
+    const turn = await submit(started, "prepare-failure", isolated([{ path: "same.txt", kind: "update", baseText: "FIRST_FILE", targetText: "MUST_NOT_APPLY" }]));
+    const execution = (await started.runtime.storage.listToolExecutions({ turnId: turn.id }))[0]!;
+    const result = execution.content?.find(part => part.type === "json")?.value as any;
+    expect(execution.state).toBe("failed");
+    expect(result).toMatchObject({
+      state: "attention",
+      code: "profile_command_failed",
+      profile: {
+        preparation: {
+          status: "failed",
+          commandCount: 2,
+          optionalFailures: 1,
+          failureCode: "profile_command_failed"
+        },
+        verification: { status: "not_configured" }
+      }
+    });
+    const workspace = createWorkspaceStore(started.runtime.transport);
+    expect(await workspace.listWorkspaceChangeProposals({})).toHaveLength(0);
+    expect(await readFile(join(first, "same.txt"), "utf8")).toBe("FIRST_FILE");
+    expect(await isolatedWorktreePaths(first)).toHaveLength(1);
+  });
+
+  it("retains applied worktree evidence when profile verification fails", async () => {
+    const { started, first } = await setup({
+      writable: true,
+      isolation: true,
+      taskProfilePolicy: {
+        allowedPrograms: new Set(["node"]),
+        authorize: async () => true
+      }
+    });
+    await initializeRepository(first);
+    await mkdir(join(first, ".wanex"), { recursive: true });
+    await writeFile(join(first, ".wanex/task-profile.json"), JSON.stringify({
+      version: 1,
+      verify: [{ program: "node", args: ["-e", "process.exit(1)"] }]
+    }));
+    const turn = await submit(started, "verify-failure", isolated([{ path: "same.txt", kind: "update", baseText: "FIRST_FILE", targetText: "APPLIED_IN_WORKTREE" }]));
+    const execution = (await started.runtime.storage.listToolExecutions({ turnId: turn.id }))[0]!;
+    const result = execution.content?.find(part => part.type === "json")?.value as any;
+    expect(execution.state).toBe("failed");
+    expect(result).toMatchObject({
+      state: "attention",
+      code: "profile_command_failed",
+      profile: {
+        preparation: { status: "not_configured" },
+        verification: {
+          status: "failed",
+          commandCount: 1,
+          failureCode: "profile_command_failed"
+        }
+      }
+    });
+    const workspace = createWorkspaceStore(started.runtime.transport);
+    expect(await workspace.listWorkspaceChangeProposals({})).toHaveLength(0);
+    const worktrees = await isolatedWorktreePaths(first);
+    expect(worktrees).toHaveLength(1);
+    expect(await readFile(join(worktrees[0]!, "same.txt"), "utf8")).toBe("APPLIED_IN_WORKTREE");
+    expect(await readFile(join(first, "same.txt"), "utf8")).toBe("FIRST_FILE");
   });
 
   it("persists a directory-input rejection without applying earlier changes or replaying the call", async () => {
@@ -473,6 +630,8 @@ describe("Assistant Host durable workspace", () => {
     await initializeRepository(first)
     await submit(started, "ses_isolated", "hello")
     await submit(started, "ses_isolated", isolated([{ path: "same.txt", kind: "update", baseText: "FIRST_FILE", targetText: "ISOLATED_EDIT" }]))
+    const execution = (await started.runtime.storage.listToolExecutions({ turnId: (await started.runtime.storage.listSessionTurns({ sessionId: "ses_isolated" })).at(-1)!.id }))[0]!
+    expect(execution.state, JSON.stringify(execution.content)).toBe("succeeded")
     const workspace = createWorkspaceStore(started.runtime.transport)
     const runs = await workspace.listWorkspaceTaskRuns({})
     expect(runs).toHaveLength(1)
@@ -1276,6 +1435,7 @@ describe("Assistant Host durable workspace", () => {
 async function setup(options: {
   readonly writable?: boolean
   readonly isolation?: boolean
+  readonly taskProfilePolicy?: WorkspaceControllerDependencies["taskProfilePolicy"]
 } = {}) {
   const storeDir = await directory()
   const first = await directory()
@@ -1297,7 +1457,7 @@ async function setup(options: {
       { id: "second", path: second, ...(effects === undefined ? {} : { effects }) }
     ]
   }
-  const started = await start(storeDir, provider.endpoint, workspace, options.isolation === true)
+  const started = await start(storeDir, provider.endpoint, workspace, options.isolation === true, options.taskProfilePolicy)
   return { started, storeDir, first, second, outside, workspace, provider }
 }
 
@@ -1314,7 +1474,8 @@ async function start(
   storeDir: string,
   endpoint: ModelEndpoint,
   workspace?: WorkspaceHostOptions,
-  isolation = false
+  isolation = false,
+  taskProfilePolicy?: WorkspaceControllerDependencies["taskProfilePolicy"]
 ) {
   const baseOptions = { storage: { kind: "store-dir", storeDir }, serviceBin, modelEndpoint: endpoint,
     secretResolver: new SecretResolver([new EnvSecretProvider({ WORKSPACE_TEST_KEY: "test-only" })]),
@@ -1328,6 +1489,15 @@ async function start(
   const configuredWorkspace = workspace.worktreeDirectory !== undefined || !isolation
     ? workspace
     : { ...workspace, worktreeDirectory: join(storeDir, "workspace-worktrees") }
+  if (taskProfilePolicy !== undefined) {
+    const started = await startWorkspaceAssistantHostInternal({
+      ...baseOptions,
+      workspace: { ...configuredWorkspace, taskProfilePolicy }
+    })
+    const handle = createAssistantHostHandle(started)
+    closers.push(() => handle.close())
+    return started
+  }
   const started = await startAssistantHostInternal({ ...baseOptions, workspace: configuredWorkspace }, {
     create: async ({ runtime, workspace: configuredWorkspace, serviceBin: configuredServiceBin }) =>
       await createWorkspaceController(runtime.storage, configuredWorkspace, {
@@ -1353,6 +1523,16 @@ async function initializeRepository(root: string): Promise<void> {
   for (const args of [["init"], ["config", "user.name", "Wanex Test"], ["config", "user.email", "test@wanex.local"], ["config", "core.autocrlf", "false"], ["add", "."], ["commit", "-m", "initial"]]) {
     await execFileAsync("git", ["-C", root, ...args])
   }
+}
+
+async function isolatedWorktreePaths(root: string): Promise<string[]> {
+  const value = (await execFileAsync("git", ["-C", root, "worktree", "list", "--porcelain", "-z"])).stdout
+  const canonicalRoot = await realpath(root)
+  return value
+    .split("\0")
+    .filter((entry) => entry.startsWith("worktree "))
+    .map((entry) => entry.slice(9))
+    .filter((path) => path !== root && path !== canonicalRoot)
 }
 
 async function submit(started: StartedAssistantHost, sessionId: string, text: string) {

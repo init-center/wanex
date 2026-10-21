@@ -29,7 +29,7 @@ export * from "./resources/delivery.js"
 export * from "./provider/tool-permission.js"
 export * from "./provider/capability.js"
 export * from "./agent-host/index.js"
-export type { WorkspaceHostOptions, WorkspaceHostPort, WorkspaceRoot, WorkspaceContext, WorkspaceContextEntry, WorkspaceAuthorityEntry } from "./workspace/model.js"
+export type { WorkspaceHostOptions, WorkspaceHostPort, WorkspaceRoot, WorkspaceTaskProfilePolicy, WorkspaceContext, WorkspaceContextEntry, WorkspaceAuthorityEntry } from "./workspace/model.js"
 export {
   createWorkspaceAccessStore,
   type CreateWorkspaceAccessRequestInput,

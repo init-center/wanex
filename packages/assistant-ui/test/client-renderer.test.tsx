@@ -1778,10 +1778,10 @@ describe("Web client", () => {
     const actions: Action[] = [];
     await mount(createClient(snapshot, async action => { actions.push(action); return { ok: true, action: action.type, snapshot }; }), snapshot);
     await act(async () => openMenu(requiredButton("File access")));
-    const full = [...document.querySelectorAll<HTMLElement>('[role="menuitemradio"]')].find(item => item.textContent?.includes("Auto-allow other folders"))!;
+    const full = [...document.querySelectorAll<HTMLElement>('[role="menuitemradio"]')].find(item => item.textContent?.includes("Full access"))!;
     await act(async () => full.click());
     expect(actions).toHaveLength(0);
-    expect(document.querySelector('[data-ui-confirm-dialog="full-access"]')?.textContent).toContain("other folders");
+    expect(document.querySelector('[data-ui-confirm-dialog="full-access"]')?.textContent).toContain("new folders");
     expect(document.activeElement?.textContent).toBe("Cancel");
     await act(async () => requiredElement<HTMLButtonElement>('[data-ui-confirm-action="full-access"]').click());
     expect(actions).toEqual([{ type: "configure-workspace-permissions", input: { sessionId: "session_react", hostId: "local-host", expectedRevision: 7, preset: "full_access", confirmFullAccess: true } }]);
@@ -1795,7 +1795,7 @@ describe("Web client", () => {
     } } };
     await mount(createClient(snapshot), snapshot);
     await act(async () => openMenu(requiredButton("File access")));
-    const full = [...document.querySelectorAll<HTMLElement>('[role="menuitemradio"]')].find(item => item.textContent?.includes("Auto-allow other folders"))!;
+    const full = [...document.querySelectorAll<HTMLElement>('[role="menuitemradio"]')].find(item => item.textContent?.includes("Full access"))!;
     expect(full.getAttribute("aria-disabled")).toBe("true");
     await act(async () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
   });

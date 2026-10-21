@@ -6,7 +6,7 @@ import type {
   WorkspaceTaskProfilePolicy,
 } from "@wanex/assistant-host";
 
-const TRUST_VERSION = 1;
+const TRUST_VERSION = 2;
 const MAX_TRUST_BYTES = 64 * 1024;
 
 export type WorkspaceTaskProfileTrustRequest =
@@ -17,12 +17,11 @@ interface TrustEntry {
   readonly rootPath: string;
   readonly device: string;
   readonly inode: string;
-  readonly digest: string;
   readonly approvedAt: number;
 }
 
 interface TrustDocument {
-  readonly version: 1;
+  readonly version: 2;
   readonly entries: readonly TrustEntry[];
 }
 
@@ -56,7 +55,7 @@ export const DESKTOP_TASK_PROFILE_PROGRAMS: ReadonlySet<string> = new Set([
   "yarn",
 ]);
 
-/** A trust record is scoped to the exact project identity and profile digest. */
+/** Trust is scoped to the canonical project identity, not one profile revision. */
 export function createDesktopWorkspaceTaskProfilePolicy(options: {
   readonly filePath: string;
   readonly confirm: (request: WorkspaceTaskProfileTrustRequest) => Promise<boolean>;
@@ -68,11 +67,9 @@ export function createDesktopWorkspaceTaskProfilePolicy(options: {
     async authorize(request: WorkspaceTaskProfileTrustRequest) {
       if (await trust.matches(request)) return true;
       const key = JSON.stringify([
-        request.rootId,
         request.rootPath,
         request.device,
         request.inode,
-        request.digest,
       ]);
       const existing = pending.get(key);
       if (existing !== undefined) return await existing;
@@ -140,12 +137,10 @@ class ProfileTrustStore {
 
   async matches(request: WorkspaceTaskProfileTrustRequest): Promise<boolean> {
     const document = await this.#load();
-    const entry = document.entries.find((candidate) => candidate.rootId === request.rootId);
+    const entry = document.entries.find((candidate) => candidate.rootPath === request.rootPath);
     return entry !== undefined &&
-      entry.rootPath === request.rootPath &&
       entry.device === request.device &&
-      entry.inode === request.inode &&
-      entry.digest === request.digest;
+      entry.inode === request.inode;
   }
 
   async approve(request: WorkspaceTaskProfileTrustRequest): Promise<void> {
@@ -156,11 +151,10 @@ class ProfileTrustStore {
         rootPath: request.rootPath,
         device: request.device,
         inode: request.inode,
-        digest: request.digest,
         approvedAt: Date.now(),
       };
       const entries = [
-        ...current.entries.filter((entry) => entry.rootId !== request.rootId),
+        ...current.entries.filter((entry) => entry.rootPath !== request.rootPath),
         next,
       ].slice(-128);
       const document: TrustDocument = { version: TRUST_VERSION, entries };
@@ -199,20 +193,17 @@ function parseDocument(value: unknown): TrustDocument | undefined {
   const entries: TrustEntry[] = [];
   for (const candidate of value.entries) {
     if (!record(candidate) ||
-        Object.keys(candidate).some((key) => !["rootId", "rootPath", "device", "inode", "digest", "approvedAt"].includes(key)) ||
+        Object.keys(candidate).some((key) => !["rootId", "rootPath", "device", "inode", "approvedAt"].includes(key)) ||
         !bounded(candidate.rootId) ||
         !bounded(candidate.rootPath) ||
         !bounded(candidate.device) ||
         !bounded(candidate.inode) ||
-        typeof candidate.digest !== "string" ||
-        !/^[a-f0-9]{64}$/u.test(candidate.digest) ||
         !Number.isSafeInteger(candidate.approvedAt)) return undefined;
     entries.push({
       rootId: candidate.rootId,
       rootPath: candidate.rootPath,
       device: candidate.device,
       inode: candidate.inode,
-      digest: candidate.digest,
       approvedAt: candidate.approvedAt as number,
     });
   }

@@ -16,7 +16,7 @@ afterEach(async () => {
 })
 
 describe("Desktop Workspace task profile trust", () => {
-  it("persists one exact root and profile-digest approval", async () => {
+  it("persists one project identity trust across profile and root-ID changes", async () => {
     const directory = await temporary()
     const filePath = join(directory, "trust.json")
     const confirm = vi.fn()
@@ -30,23 +30,31 @@ describe("Desktop Workspace task profile trust", () => {
     await expect(policy.authorize(request)).resolves.toBe(true)
     expect(confirm).toHaveBeenCalledTimes(2)
     expect(JSON.parse(await readFile(filePath, "utf8"))).toMatchObject({
-      version: 1,
+      version: 2,
       entries: [{
         rootId: "root-project",
         rootPath: "/workspace/project",
         device: "10",
-        inode: "20",
-        digest: request.digest
+        inode: "20"
       }]
     })
 
     const changedProfile = trustRequest(profile({ verify: [{ program: "node", args: ["test.js"] }] }), "b".repeat(64))
     await expect(policy.authorize(changedProfile)).resolves.toBe(true)
-    expect(confirm).toHaveBeenCalledTimes(3)
-    expect(confirm.mock.calls.at(-1)?.[0]).toMatchObject({ digest: changedProfile.digest })
+    expect(confirm).toHaveBeenCalledTimes(2)
+    await expect(policy.authorize({
+      ...changedProfile,
+      rootId: "root-renamed"
+    })).resolves.toBe(true)
+    expect(confirm).toHaveBeenCalledTimes(2)
     await expect(policy.authorize({
       ...changedProfile,
       rootPath: "/workspace/other"
+    })).resolves.toBe(true)
+    expect(confirm).toHaveBeenCalledTimes(3)
+    await expect(policy.authorize({
+      ...changedProfile,
+      inode: "21"
     })).resolves.toBe(true)
     expect(confirm).toHaveBeenCalledTimes(4)
   })
@@ -55,8 +63,8 @@ describe("Desktop Workspace task profile trust", () => {
     const directory = await temporary()
     const filePath = join(directory, "trust.json")
     await writeFile(filePath, JSON.stringify({
-      version: 1,
-      entries: [{ rootId: "root-project", rootPath: "/workspace/project", device: "10", inode: "20", digest: "bad", approvedAt: 1 }]
+      version: 2,
+      entries: [{ rootId: "root-project", rootPath: "/workspace/project", device: "10", inode: "20", approvedAt: "bad" }]
     }))
     const confirm = vi.fn(async () => false)
     const policy = createDesktopWorkspaceTaskProfilePolicy({ filePath, confirm })

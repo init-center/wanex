@@ -42,9 +42,11 @@ Project task profiles remain opt-in. When a prepared or verified isolated task
 first uses `.wanex/task-profile.json`, Desktop shows one native review dialog
 with the project path, bounded command list, materialized paths, and profile
 digest. Approval is persisted under the Desktop user-data directory and is
-bound to the root path/device/inode plus exact digest. Any project or profile
-change requires confirmation again. The Host still enforces the code-owned
-program allowlist before the dialog is shown.
+bound to the canonical project path and device/inode. The trust decision applies
+to later task-profile revisions and root-ID changes for that same project until
+the user revokes it; the digest remains audit evidence, not a repeated
+authorization key. The Host still enforces the code-owned program allowlist
+before the dialog is shown.
 
 When a ready isolated preview appears in operation details, Desktop offers an
 explicit **Open preview** action. The URL must be an exact `127.0.0.1` HTTP URL

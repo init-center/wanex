@@ -343,7 +343,7 @@ async function start(): Promise<void> {
       taskProfilePolicy: createDesktopWorkspaceTaskProfilePolicy({
         filePath: join(
           app.getPath("userData"),
-          "workspace-task-profile-trust-v1.json",
+          "workspace-task-profile-trust-v2.json",
         ),
         confirm: async (request) => {
           const labels = requiredNativeLocalization().taskProfileTrustText();

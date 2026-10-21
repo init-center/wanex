@@ -14,6 +14,14 @@ export {
   submitWorkspaceTaskJob
 } from "./job.js"
 export { recoverExpiredWorkspaceTasks } from "./recovery-admission.js"
+export {
+  loadWorkspaceTaskProfile,
+  parseWorkspaceTaskProfile,
+  parseWorkspaceTaskProfileJson,
+  WORKSPACE_TASK_PROFILE_MAX_BYTES,
+  WORKSPACE_TASK_PROFILE_PATH,
+  workspaceTaskProfileDigest
+} from "./profile.js"
 export type {
   SubmitWorkspaceTaskJobRequest,
   RecoverWorkspaceTaskRequest,
@@ -36,6 +44,11 @@ export type {
   WorkspaceTaskRecoveryAdmissionResult,
   WorkspaceTaskStatus
 } from "./types.js"
+export type {
+  WorkspaceTaskCommand,
+  WorkspaceTaskPreviewProfile,
+  WorkspaceTaskProfile
+} from "./profile.js"
 export type { WorkspaceTaskAccess } from "@wanex/protocol"
 export {
   WorkspaceTaskAttentionError,

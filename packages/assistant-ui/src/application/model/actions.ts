@@ -2,6 +2,7 @@ import type {
   GrantWorkspaceFolderRequest,
   ConfigureWorkspacePermissionsRequest,
   RegrantWorkspaceFolderRequest,
+  SetWorkspaceFolderAccessRequest,
   RevokeWorkspaceFolderRequest,
   CancelTrackedConversationOperationRequest,
   OpenWorkbenchRequest,
@@ -229,6 +230,10 @@ export type Action =
   | {
       readonly type: "regrant-workspace-folder"
       readonly input: RegrantWorkspaceFolderRequest
+    }
+  | {
+      readonly type: "set-workspace-folder-access"
+      readonly input: SetWorkspaceFolderAccessRequest
     }
   | {
       readonly type: "revoke-workspace-folder"

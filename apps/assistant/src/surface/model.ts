@@ -166,6 +166,7 @@ export const SURFACE_COMMANDS = {
   ,configureWorkspacePermissions: "configureWorkspacePermissions"
   ,grantWorkspaceFolder: "grantWorkspaceFolder"
   ,regrantWorkspaceFolder: "regrantWorkspaceFolder"
+  ,setWorkspaceFolderAccess: "setWorkspaceFolderAccess"
   ,revokeWorkspaceFolder: "revokeWorkspaceFolder"
 } as const
 
@@ -273,6 +274,7 @@ export type SurfaceCommandInputKind =
   | "workspace-permissions"
   | "workspace-folder-grant"
   | "workspace-folder-regrant"
+  | "workspace-folder-access"
   | "workspace-folder-revoke"
 
 export interface SurfaceCommandRequest {

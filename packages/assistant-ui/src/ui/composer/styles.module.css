@@ -65,6 +65,7 @@
 .folder-chip small { flex: 0 0 auto; color: var(--color-text-muted); font-size: var(--font-size-2xs); }
 .folder-chip button { width: 22px; height: 22px; flex: 0 0 auto; display: grid; place-items: center; padding: 0; color: var(--color-text-muted); background: transparent; border: 0; border-radius: 999px; }
 .folder-chip button:hover:not(:disabled) { color: var(--color-text); background: var(--color-control-hover); }
+@media(pointer:coarse) { .folder-chip { height: 44px; } .folder-chip button { width: 44px; height: 44px; } }
 .folder-menu-anchor { position: relative; display: inline-flex; }
 .folder-menu { position: absolute; z-index: 40; bottom: calc(100% + 8px); left: -4px; width: 280px; display: grid; gap: 2px; padding: 6px; background: var(--color-overlay-solid); border: 1px solid var(--color-line); border-radius: 14px; box-shadow: var(--shadow-float); }
 .folder-menu button { min-height: 44px; display: grid; grid-template-columns: 18px minmax(0, 1fr); align-items: center; gap: 10px; padding: 6px 10px; color: var(--color-text); text-align: left; background: transparent; border: 0; border-radius: 9px; }

@@ -87,6 +87,7 @@ export {
   parseGrantWorkspaceFolder,
   parseRegrantWorkspaceFolder,
   parseRevokeWorkspaceFolder,
+  parseSetWorkspaceFolderAccess,
 } from "./input/workspace-folders.js";
 export {
   expectSurfaceNoInput,

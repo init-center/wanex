@@ -18,6 +18,7 @@ export function FolderTray({
 }): ReactNode {
   const { t } = useAppTranslation("controls");
   const { folders } = snapshot.view.workspaceFolders;
+  const permissions = snapshot.view.workspaceFolders.permissions;
   if (folders.length === 0) return null;
   const sessionId = snapshot.conversation.sessionId;
   return (
@@ -26,7 +27,25 @@ export function FolderTray({
         <li key={folder.grantId} className={classes("folder-chip")} data-ui-workspace-folder={folder.access}>
           {folder.access === "read" ? <FolderLock size={14} aria-hidden="true" /> : <FolderOpen size={14} aria-hidden="true" />}
           <span className={classes("folder-chip-name")}>{folder.name}</span>
-          <small>{t(folder.access === "read" ? "readOnly" : "canEdit")}</small>
+          <small>{t(folder.access === "read" ? "readOnly" : permissions?.preset === "read_only" ? "folderWriteUnavailable" : "canEdit")}</small>
+          <button
+            type="button"
+            aria-label={t(folder.access === "read" ? "allowFolderEdits" : "lockFolderReadOnly", { name: folder.name })}
+            title={t(folder.access === "read" ? "allowFolderEdits" : "lockFolderReadOnly", { name: folder.name })}
+            disabled={busy}
+            data-ui-folder-access={folder.access === "read" ? "locked" : "inherit"}
+            onClick={() => void dispatch({
+              type: "set-workspace-folder-access",
+              input: {
+                ...(sessionId === undefined ? {} : { sessionId }),
+                grantId: folder.grantId,
+                access: folder.access === "read" ? "read_write" : "read",
+                idempotencyKey: requestKey("folder-access"),
+              },
+            })}
+          >
+            {folder.access === "read" ? <FolderOpen size={13} aria-hidden="true" /> : <FolderLock size={13} aria-hidden="true" />}
+          </button>
           <button
             type="button"
             aria-label={t("removeNamedFolder", { name: folder.name })}

@@ -86,7 +86,7 @@ describe("Web client", () => {
       .toBe(new Date(user.createdAt).toISOString());
   });
 
-  it("blocks recent writable folders in read-only mode without dispatching a grant", async () => {
+  it("adds a recent writable folder scope in read-only mode while showing conversation-limited access", async () => {
     const base = baseSnapshot();
     const snapshot: Snapshot = { ...base, view: { ...base.view, workspaceFolders: {
       available: true, canPick: true, folders: [],
@@ -96,11 +96,17 @@ describe("Web client", () => {
     const client = createClient(snapshot), requests = vi.spyOn(client, 'dispatchAction');
     await mount(client, snapshot);
     await act(async () => openMenu(requiredButton('Add')));
+    expect(requiredElement<HTMLElement>('[data-ui-action="grant-workspace-folder"]').hasAttribute('data-disabled')).toBe(false);
+    expect(document.querySelector('[data-ui-action="grant-workspace-folder-read"]')).toBeNull();
     const recent = [...document.querySelectorAll<HTMLElement>('[data-ui-action="regrant-workspace-folder"]')];
-    expect(recent[0]?.hasAttribute('data-disabled')).toBe(true);
-    expect(recent[0]?.textContent).toContain('Current permissions are read only');
+    expect(recent[0]?.hasAttribute('data-disabled')).toBe(false);
+    expect(recent[0]?.textContent).toContain('Read only by conversation access');
     expect(recent[1]?.hasAttribute('data-disabled')).toBe(false);
-    expect(requests).not.toHaveBeenCalled();
+    await act(async () => recent[0]!.click());
+    expect(requests).toHaveBeenCalledWith({
+      type: "regrant-workspace-folder",
+      input: { sessionId: "session_react", recentRef: "writable", idempotencyKey: expect.stringMatching(/^folder-reuse:/) }
+    }, expect.objectContaining({ requestId: expect.any(String) }));
   });
 
   it("searches configured composer models without changing the draft or making requests", async () => {
@@ -1738,25 +1744,29 @@ describe("Web client", () => {
     const chip = requiredElement<HTMLElement>('[data-ui-workspace-folder="read"]');
     expect(chip.textContent).toContain("notes");
     expect(chip.textContent).toContain("Read only");
+    await act(async () => chip.querySelector<HTMLButtonElement>("[data-ui-folder-access]")!.click());
 
     await act(async () => openMenu(requiredButton("Add")));
     expect(document.querySelector("[data-ui-add-menu]")).not.toBeNull();
+    expect(document.querySelector('[data-ui-action="grant-workspace-folder-read"]')).toBeNull();
     await act(async () => requiredElement<HTMLElement>('[data-ui-action="grant-workspace-folder"]').click());
     expect(document.querySelector("[data-ui-add-menu]")).toBeNull();
 
     await act(async () => openMenu(requiredButton("Add")));
     await act(async () => requiredElement<HTMLElement>('[data-ui-action="regrant-workspace-folder"]').click());
     await act(async () => requiredButton("Remove folder notes").click());
-    await waitFor(() => actions.length === 3);
+    await waitFor(() => actions.length === 4);
 
     expect(actions.map((action) => action.type)).toEqual([
+      "set-workspace-folder-access",
       "grant-workspace-folder",
       "regrant-workspace-folder",
       "revoke-workspace-folder",
     ]);
-    expect(actions[0]).toMatchObject({ input: { sessionId: "session_react", access: "read_write" } });
-    expect(actions[1]).toMatchObject({ input: { recentRef: "wgrant_old" } });
-    expect(actions[2]).toMatchObject({ input: { grantId: "wgrant_notes" } });
+    expect(actions[0]).toMatchObject({ input: { grantId: "wgrant_notes", access: "read_write" } });
+    expect(actions[1]).toMatchObject({ input: { sessionId: "session_react", access: "read_write" } });
+    expect(actions[2]).toMatchObject({ input: { recentRef: "wgrant_old" } });
+    expect(actions[3]).toMatchObject({ input: { grantId: "wgrant_notes" } });
   });
 
   it("confirms full access on the rendered Host and binds the permission action to its Session and revision", async () => {
@@ -1767,8 +1777,8 @@ describe("Web client", () => {
     } } };
     const actions: Action[] = [];
     await mount(createClient(snapshot, async action => { actions.push(action); return { ok: true, action: action.type, snapshot }; }), snapshot);
-    await act(async () => openMenu(requiredButton("Permissions")));
-    const full = [...document.querySelectorAll<HTMLElement>('[role="menuitemradio"]')].find(item => item.textContent === "Full access")!;
+    await act(async () => openMenu(requiredButton("Conversation access")));
+    const full = [...document.querySelectorAll<HTMLElement>('[role="menuitemradio"]')].find(item => item.textContent === "Host-approved scope")!;
     await act(async () => full.click());
     expect(actions).toHaveLength(0);
     expect(document.querySelector('[data-ui-confirm-dialog="full-access"]')?.textContent).toContain("local-host");
@@ -1784,8 +1794,8 @@ describe("Web client", () => {
       permissions: { hostId: "server-host", revision: null, preset: "workspace_edit", network: "selected_routes", allowedPresets: ["read_only", "workspace_edit"], reviewer: "user", enforcement: "library_guard" },
     } } };
     await mount(createClient(snapshot), snapshot);
-    await act(async () => openMenu(requiredButton("Permissions")));
-    const full = [...document.querySelectorAll<HTMLElement>('[role="menuitemradio"]')].find(item => item.textContent === "Full access")!;
+    await act(async () => openMenu(requiredButton("Conversation access")));
+    const full = [...document.querySelectorAll<HTMLElement>('[role="menuitemradio"]')].find(item => item.textContent === "Host-approved scope")!;
     expect(full.getAttribute("aria-disabled")).toBe("true");
     await act(async () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
   });

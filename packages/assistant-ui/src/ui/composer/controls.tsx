@@ -2,7 +2,6 @@ import { useAppTranslation } from "../../i18n/provider.js";
 import {
   Command,
   FilePlus2,
-  FolderLock,
   FolderOpen,
   History,
   Paperclip,
@@ -141,10 +140,10 @@ export function ComposerAddMenu({
   const hasFolderSection = canAddFolder || (folders.available && folders.recent.length > 0);
   const commandsReady = state.commandPalette.state === "ready" && state.commandPalette.rows.length > 0;
 
-  function grant(access: "read" | "read_write"): void {
+  function grant(): void {
     void dispatch({
       type: "grant-workspace-folder",
-      input: { ...session, access, idempotencyKey: requestKey("folder-add") },
+      input: { ...session, access: "read_write", idempotencyKey: requestKey("folder-add") },
     });
   }
 
@@ -192,24 +191,14 @@ export function ComposerAddMenu({
           {hasFolderSection ? (
             <>
               {canAddFolder ? (
-                <>
-                  <MenuItem
-                    icon={<FolderOpen size={16} />}
-                    title={t("addFolder")}
-                    description={t(folders.permissions?.preset === "read_only" ? "folderWriteUnavailable" : "folderReadWrite")}
-                    disabled={folderBusy || folders.permissions?.preset === "read_only"}
-                    data-ui-action="grant-workspace-folder"
-                    onSelect={() => grant("read_write")}
-                  />
-                  <MenuItem
-                    icon={<FolderLock size={16} />}
-                    title={t("addReadOnlyFolder")}
-                    description={t("folderReadOnly")}
-                    disabled={folderBusy}
-                    data-ui-action="grant-workspace-folder-read"
-                    onSelect={() => grant("read")}
-                  />
-                </>
+                <MenuItem
+                  icon={<FolderOpen size={16} />}
+                  title={t("addFolder")}
+                  description={t("folderScope")}
+                  disabled={folderBusy}
+                  data-ui-action="grant-workspace-folder"
+                  onSelect={grant}
+                />
               ) : null}
               {folders.recent.length === 0 ? null : (
                 <>
@@ -220,7 +209,7 @@ export function ComposerAddMenu({
                       icon={<History size={16} />}
                       title={folder.name}
                       description={t(folder.access === "read_write" && folders.permissions?.preset === "read_only" ? "folderWriteUnavailable" : folder.access === "read" ? "readOnly" : "canEdit")}
-                      disabled={folderBusy || folder.access === "read_write" && folders.permissions?.preset === "read_only"}
+                      disabled={folderBusy}
                       data-ui-action="regrant-workspace-folder"
                       onSelect={() => void dispatch({
                         type: "regrant-workspace-folder",

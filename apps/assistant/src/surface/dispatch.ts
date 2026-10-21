@@ -70,6 +70,7 @@ import {
   ,parseConfigureWorkspacePermissions
   ,parseGrantWorkspaceFolder
   ,parseRegrantWorkspaceFolder
+  ,parseSetWorkspaceFolderAccess
   ,parseRevokeWorkspaceFolder
 } from "./input.js"
 import type {
@@ -431,6 +432,8 @@ export async function runSurfaceCommand(
       return await app.workspaceFolders.grantWorkspaceFolder(parseGrantWorkspaceFolder(request.input))
     case "regrantWorkspaceFolder":
       return await app.workspaceFolders.regrantWorkspaceFolder(parseRegrantWorkspaceFolder(request.input))
+    case "setWorkspaceFolderAccess":
+      return await app.workspaceFolders.setWorkspaceFolderAccess(parseSetWorkspaceFolderAccess(request.input))
     case "revokeWorkspaceFolder":
       return await app.workspaceFolders.revokeWorkspaceFolder(parseRevokeWorkspaceFolder(request.input))
   }

@@ -46,6 +46,7 @@ export function isSurfaceCommandValue(
     case "configureWorkspacePermissions":
     case "grantWorkspaceFolder":
     case "regrantWorkspaceFolder":
+    case "setWorkspaceFolderAccess":
     case "revokeWorkspaceFolder":
       return isWorkspaceFoldersReadModel(value)
     case "readPluginManagement":

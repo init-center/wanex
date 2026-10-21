@@ -338,6 +338,7 @@ const ACTION_TYPES = {
   "grant-workspace-folder": true,
   "configure-workspace-permissions": true,
   "regrant-workspace-folder": true,
+  "set-workspace-folder-access": true,
   "revoke-workspace-folder": true,
   "read-workspace-change": true,
   "read-operation-detail": true,

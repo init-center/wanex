@@ -112,6 +112,8 @@ export async function dispatchAction(
       return await options.client.configureWorkspacePermissions(action.input, requestOptions)
     case "regrant-workspace-folder":
       return await options.client.regrantWorkspaceFolder(action.input, requestOptions)
+    case "set-workspace-folder-access":
+      return await options.client.setWorkspaceFolderAccess(action.input, requestOptions)
     case "revoke-workspace-folder":
       return await options.client.revokeWorkspaceFolder(action.input, requestOptions)
     case "read-workspace-change":

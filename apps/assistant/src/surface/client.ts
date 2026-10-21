@@ -181,6 +181,7 @@ export type {
   RecentWorkspaceFolderReadModel,
   RegrantWorkspaceFolderRequest,
   RevokeWorkspaceFolderRequest,
+  SetWorkspaceFolderAccessRequest,
   WorkspaceFolderAccess,
   WorkspaceFolderReadModel,
   WorkspaceFoldersReadModel,

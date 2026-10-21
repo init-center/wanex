@@ -160,7 +160,9 @@ it("keeps raw folder authority and names in Chinese controls", async () => {
   await render(<FolderTray snapshot={snapshot} busy={false} dispatch={dispatch} />, "zh-CN");
   expect(container.textContent).toContain("Read only");
   expect(container.textContent).toContain("只读");
-  await click("button");
+  await click("[data-ui-folder-access]");
+  expect(dispatch).toHaveBeenCalledWith({ type: "set-workspace-folder-access", input: { sessionId: "session_raw", grantId: "grant_raw", access: "read_write", idempotencyKey: expect.stringMatching(/^folder-access:/) } });
+  await click('[title="移除文件夹"]');
   expect(dispatch).toHaveBeenCalledWith({ type: "revoke-workspace-folder", input: { sessionId: "session_raw", grantId: "grant_raw", idempotencyKey: expect.stringMatching(/^folder-remove:/) } });
 });
 

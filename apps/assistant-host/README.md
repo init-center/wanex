@@ -87,6 +87,13 @@ API keys in CLI flags; use the existing secret-reference or credential settings.
 flags does not overwrite later authorization decisions; use the trusted CAS
 port for changes. A different store is a separate preview, not a migration.
 
+Adding a conversation folder establishes path scope only. Effective file writes
+are controlled by the conversation access preset, so adding a scope succeeds in
+read-only mode without silently granting edits. A folder may additionally be
+locked read-only as an explicit per-root exception; unlocking it does not
+override a read-only conversation. This keeps scope, conversation policy and
+per-root exceptions separate in the product surface.
+
 For explicitly writable roots, the Web composition uses
 `@wanex/assistant-host/application/workspace`. Direct bounded text changes remain
 Git-free. Its `workspace_prepare_isolated_changes` tool can instead prepare

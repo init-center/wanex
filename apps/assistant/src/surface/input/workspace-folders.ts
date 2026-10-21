@@ -3,6 +3,7 @@ import type {
   ListWorkspaceFoldersRequest,
   RegrantWorkspaceFolderRequest,
   RevokeWorkspaceFolderRequest,
+  SetWorkspaceFolderAccessRequest,
   WorkspaceFolderAccess
 } from "../../workspace-folders.js"
 import { record, requiredString, SurfaceValidationError } from "./common.js"
@@ -12,6 +13,7 @@ const FIELDS = {
   list: new Set(["sessionId"]),
   grant: new Set(["sessionId", "access", "idempotencyKey"]),
   regrant: new Set(["sessionId", "recentRef", "idempotencyKey"]),
+  setAccess: new Set(["sessionId", "grantId", "access", "idempotencyKey"]),
   revoke: new Set(["sessionId", "grantId", "idempotencyKey"])
 } as const
 
@@ -42,6 +44,16 @@ export function parseRegrantWorkspaceFolder(value: unknown): RegrantWorkspaceFol
 export function parseRevokeWorkspaceFolder(value: unknown): RevokeWorkspaceFolderRequest {
   const input = strict(value, "workspace folder removal", FIELDS.revoke)
   return { ...optionalSession(input), grantId: requiredString(input, "grantId"), idempotencyKey: requiredString(input, "idempotencyKey") }
+}
+
+export function parseSetWorkspaceFolderAccess(value: unknown): SetWorkspaceFolderAccessRequest {
+  const input = strict(value, "workspace folder access", FIELDS.setAccess)
+  return {
+    ...optionalSession(input),
+    grantId: requiredString(input, "grantId"),
+    access: access(input.access),
+    idempotencyKey: requiredString(input, "idempotencyKey")
+  }
 }
 
 function strict(value: unknown, label: string, allowed: ReadonlySet<string>): Record<string, unknown> {

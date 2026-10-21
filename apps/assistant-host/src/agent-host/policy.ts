@@ -101,6 +101,7 @@ const REMOTE_COMMAND_POLICY = {
   // Directory selection is a trusted local Host dialog; a remote client cannot open it.
   [SURFACE_COMMANDS.grantWorkspaceFolder]: "unavailable",
   [SURFACE_COMMANDS.regrantWorkspaceFolder]: "command",
+  [SURFACE_COMMANDS.setWorkspaceFolderAccess]: "command",
   [SURFACE_COMMANDS.revokeWorkspaceFolder]: "command",
 } as const satisfies Record<SurfaceCommand, RemoteAssistantSurfaceCommandKind>;
 

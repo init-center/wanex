@@ -59,6 +59,12 @@ export const surfaceCommandDescriptors: readonly SurfaceCommandDescriptor[] =
       mutatesState: false
     },
     {
+      command: SURFACE_COMMANDS.setWorkspaceFolderAccess,
+      title: "Set folder modification access",
+      input: "workspace-folder-access",
+      mutatesState: true
+    },
+    {
       command: SURFACE_COMMANDS.revokeWorkspaceFolder,
       title: "Remove a folder from the conversation",
       input: "workspace-folder-revoke",

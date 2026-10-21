@@ -1855,6 +1855,7 @@ describe("@wanex/assistant", () => {
         "configureWorkspacePermissions",
         "grantWorkspaceFolder",
         "regrantWorkspaceFolder",
+        "setWorkspaceFolderAccess",
         "revokeWorkspaceFolder",
         "status",
         "readHome",
@@ -2811,7 +2812,7 @@ describe("@wanex/assistant", () => {
         ok: true,
         value: {
           kind: "assistant.surface-descriptor",
-          commandCount: 86
+          commandCount: 87
         }
       })
       const commandCatalog = await client.readAssistantCommands({
@@ -3048,7 +3049,7 @@ describe("@wanex/assistant", () => {
         ok: true,
         value: {
           kind: "assistant.surface-descriptor",
-          commandCount: 86
+          commandCount: 87
         }
       })
 
@@ -3191,7 +3192,7 @@ describe("@wanex/assistant", () => {
         ok: true,
         value: {
           kind: "assistant.surface-descriptor",
-          commandCount: 86
+          commandCount: 87
         }
       })
       expect(selected).toMatchObject({

@@ -75,6 +75,7 @@ import type {
   GrantWorkspaceFolderRequest,
   ListWorkspaceFoldersRequest,
   RegrantWorkspaceFolderRequest,
+  SetWorkspaceFolderAccessRequest,
   RevokeWorkspaceFolderRequest,
   WorkspaceFoldersReadModel,
 } from "../../workspace-folders.js";
@@ -237,6 +238,7 @@ export interface SurfaceClient {
   configureWorkspacePermissions(input: ConfigureWorkspacePermissionsRequest, options?: SurfaceClientRequestOptions): Promise<SurfaceClientCommandEnvelope<WorkspaceFoldersReadModel>>;
   grantWorkspaceFolder(input: GrantWorkspaceFolderRequest, options?: SurfaceClientRequestOptions): Promise<SurfaceClientCommandEnvelope<WorkspaceFoldersReadModel>>;
   regrantWorkspaceFolder(input: RegrantWorkspaceFolderRequest, options?: SurfaceClientRequestOptions): Promise<SurfaceClientCommandEnvelope<WorkspaceFoldersReadModel>>;
+  setWorkspaceFolderAccess(input: SetWorkspaceFolderAccessRequest, options?: SurfaceClientRequestOptions): Promise<SurfaceClientCommandEnvelope<WorkspaceFoldersReadModel>>;
   revokeWorkspaceFolder(input: RevokeWorkspaceFolderRequest, options?: SurfaceClientRequestOptions): Promise<SurfaceClientCommandEnvelope<WorkspaceFoldersReadModel>>;
   readSurfaceEvents(request?: ReadSurfaceEventsRequest): Promise<SurfaceClientEventsResult>;
   subscribeSurfaceEvents(listener: SurfaceEventListener): SurfaceEventUnsubscribe;

@@ -502,7 +502,7 @@ function AppView({
         />
         <FolderTray
           snapshot={snapshot}
-          busy={pendingActionTypes.has("revoke-workspace-folder")}
+          busy={pendingActionTypes.has("revoke-workspace-folder") || pendingActionTypes.has("set-workspace-folder-access")}
           dispatch={dispatch}
         />
         <form

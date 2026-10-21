@@ -95,6 +95,59 @@ describe("User-granted conversation folders", () => {
       .rejects.toThrow("cannot open a folder picker")
   })
 
+  it("separates workspace scope from conversation modification policy and folder read-only locks", async () => {
+    const notes = await directory()
+    await writeFile(join(notes, "todo.txt"), "draft\n")
+    const started = await start(async () => notes)
+    const folders = started.shell.workspaceFolders
+    const sessionId = "ses_policy"
+    const readOnly = await folders.configureWorkspacePermissions({
+      sessionId,
+      hostId: "folders",
+      expectedRevision: null,
+      preset: "read_only"
+    })
+    expect(readOnly.permissions).toMatchObject({ preset: "read_only" })
+
+    // Scope is independent from the current write policy.
+    const granted = await folders.grantWorkspaceFolder({
+      sessionId,
+      access: "read_write",
+      idempotencyKey: "scope-under-read-only"
+    })
+    expect(granted.folders[0]).toMatchObject({ access: "read_write" })
+    const denied = await submit(started, sessionId, sessionId, call("workspace_apply_changeset", {
+      changes: [{ grantId: granted.folders[0]!.grantId, path: "todo.txt", kind: "update", baseText: "draft\n", targetText: "blocked\n" }]
+    }))
+    expect(denied.map((execution) => execution.state)).toEqual(["denied"])
+    expect(await readFile(join(notes, "todo.txt"), "utf8")).toBe("draft\n")
+
+    const editable = await folders.configureWorkspacePermissions({
+      sessionId,
+      hostId: "folders",
+      expectedRevision: granted.permissions!.revision,
+      preset: "workspace_edit"
+    })
+    expect(editable.permissions).toMatchObject({ preset: "workspace_edit" })
+    await submit(started, sessionId, sessionId, call("workspace_apply_changeset", {
+      changes: [{ grantId: granted.folders[0]!.grantId, path: "todo.txt", kind: "update", baseText: "draft\n", targetText: "edited\n" }]
+    }))
+    expect(await readFile(join(notes, "todo.txt"), "utf8")).toBe("edited\n")
+
+    const locked = await folders.setWorkspaceFolderAccess({
+      sessionId,
+      grantId: granted.folders[0]!.grantId,
+      access: "read",
+      idempotencyKey: "lock-reference-folder"
+    })
+    expect(locked.folders[0]).toMatchObject({ access: "read" })
+    const lockedWrite = await submit(started, sessionId, sessionId, call("workspace_apply_changeset", {
+      changes: [{ grantId: locked.folders[0]!.grantId, path: "todo.txt", kind: "update", baseText: "edited\n", targetText: "must-not-write\n" }]
+    }))
+    expect(lockedWrite.map((execution) => execution.state)).toEqual(["failed"])
+    expect(await readFile(join(notes, "todo.txt"), "utf8")).toBe("edited\n")
+  })
+
   it.each(["undo", "reapply"] as const)("rejects review %s after a granted directory is replaced, even with matching file content", async (operation) => {
     const fixture = await reviewFixture()
     const { started, notes, reference } = fixture

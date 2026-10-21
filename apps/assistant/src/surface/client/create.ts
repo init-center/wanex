@@ -199,6 +199,7 @@ export function createSurfaceClient(
     configureWorkspacePermissions: (input, options) => send<WorkspaceFoldersReadModel>(SURFACE_COMMANDS.configureWorkspacePermissions, input, options),
     grantWorkspaceFolder: (input, options) => send<WorkspaceFoldersReadModel>(SURFACE_COMMANDS.grantWorkspaceFolder, input, options),
     regrantWorkspaceFolder: (input, options) => send<WorkspaceFoldersReadModel>(SURFACE_COMMANDS.regrantWorkspaceFolder, input, options),
+    setWorkspaceFolderAccess: (input, options) => send<WorkspaceFoldersReadModel>(SURFACE_COMMANDS.setWorkspaceFolderAccess, input, options),
     revokeWorkspaceFolder: (input, options) => send<WorkspaceFoldersReadModel>(SURFACE_COMMANDS.revokeWorkspaceFolder, input, options),
     async readSurfaceEvents(request) {
       try {

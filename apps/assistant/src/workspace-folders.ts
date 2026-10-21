@@ -20,6 +20,7 @@ export interface WorkspaceFolderPort {
   /** Returns undefined when the user dismissed the picker. */
   grantFolder(request: WorkspaceFolderGrantRequest): Promise<WorkspaceFolderReadModel | undefined>
   regrantFolder(request: WorkspaceFolderRegrantRequest): Promise<WorkspaceFolderReadModel>
+  setFolderAccess(request: WorkspaceFolderAccessRequest): Promise<WorkspaceFolderReadModel>
   revokeFolder(request: WorkspaceFolderRevokeRequest): Promise<void>
 }
 
@@ -38,6 +39,13 @@ export interface WorkspaceFolderRegrantRequest {
 export interface WorkspaceFolderRevokeRequest {
   readonly sessionId: string
   readonly grantId: string
+  readonly idempotencyKey: string
+}
+
+export interface WorkspaceFolderAccessRequest {
+  readonly sessionId: string
+  readonly grantId: string
+  readonly access: WorkspaceFolderAccess
   readonly idempotencyKey: string
 }
 
@@ -93,7 +101,15 @@ export interface WorkspaceFolderCommands {
   listWorkspaceFolders(request?: ListWorkspaceFoldersRequest): Promise<WorkspaceFoldersReadModel>
   grantWorkspaceFolder(request: GrantWorkspaceFolderRequest): Promise<WorkspaceFoldersReadModel>
   regrantWorkspaceFolder(request: RegrantWorkspaceFolderRequest): Promise<WorkspaceFoldersReadModel>
+  setWorkspaceFolderAccess(request: SetWorkspaceFolderAccessRequest): Promise<WorkspaceFoldersReadModel>
   revokeWorkspaceFolder(request: RevokeWorkspaceFolderRequest): Promise<WorkspaceFoldersReadModel>
+}
+
+export interface SetWorkspaceFolderAccessRequest {
+  readonly sessionId?: string
+  readonly grantId: string
+  readonly access: WorkspaceFolderAccess
+  readonly idempotencyKey: string
 }
 
 /**
@@ -163,6 +179,13 @@ export function createWorkspaceFolderService(options: {
       const port = requirePort()
       const sessionId = await reserved(request.sessionId)
       await port.regrantFolder({ sessionId, recentRef: request.recentRef, idempotencyKey: request.idempotencyKey })
+      return await listing(sessionId)
+    },
+    async setWorkspaceFolderAccess(request) {
+      const port = requirePort()
+      const sessionId = conversationSessionId(options.state.state, request.sessionId)
+      if (sessionId === undefined) throw new Error("this conversation has no folders")
+      await port.setFolderAccess({ ...request, sessionId })
       return await listing(sessionId)
     },
     async revokeWorkspaceFolder(request) {

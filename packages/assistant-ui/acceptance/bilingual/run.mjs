@@ -96,7 +96,7 @@ try {
     const response = await page.goto(`${origin}/?theme=${theme}`);
     assert.ok(response.ok());
     const headers = response.headers();
-    assert.equal(headers["content-security-policy"], "default-src 'none'; base-uri 'none'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; img-src 'self' data: blob:; media-src 'self' blob:; script-src 'self'; style-src 'self'");
+    assert.equal(headers["content-security-policy"], "default-src 'none'; base-uri 'none'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; frame-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; script-src 'self'; style-src 'self'");
     for (const [key, expected] of Object.entries({ "x-content-type-options": "nosniff", "referrer-policy": "no-referrer", "x-frame-options": "DENY", "cross-origin-resource-policy": "same-origin", "permissions-policy": "camera=(), microphone=(), geolocation=()" })) assert.equal(headers[key], expected);
     result.headers = headers;
     await page.locator('[data-ui-assistant-shell][lang="en"]').waitFor();

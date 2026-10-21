@@ -1,0 +1,14 @@
+.map { position: absolute; z-index: 3; right: 7px; top: 50%; transform: translateY(-50%); width: 28px; height: min(calc(var(--map-count) * 10px), 40vh); display: grid; grid-template-rows: repeat(var(--map-count), minmax(0, 1fr)); }
+.marker { display: flex; align-items: center; justify-content: flex-end; width: 28px; min-height: 0; padding: 0 3px; border: 0; border-radius: 0; color: var(--color-line-strong); background: transparent; }
+.marker > span { width: 10px; height: 2px; flex-shrink: 0; border-radius: 999px; background: currentColor; transition: width 140ms ease, color 140ms ease; }
+.marker[data-long="true"] > span { width: 14px; }
+.marker[aria-current] { color: var(--color-text-secondary); }
+.marker:hover, .marker:focus-visible { color: var(--color-text); outline: none; }
+.marker:hover > span, .marker:focus-visible > span { width: 20px; }
+.preview { position: absolute; right: 36px; top: 50%; transform: translateY(-50%); width: min(300px, calc(100vw - 64px)); display: grid; gap: 7px; padding: 13px 15px; color: var(--color-text-secondary); background: var(--color-surface); border: 1px solid var(--color-line-muted); border-radius: 8px; box-shadow: var(--shadow-soft); pointer-events: none; overflow-wrap: anywhere; }
+.preview small { font-size: 12px; line-height: 18px; color: var(--color-text-muted); }
+.preview strong, .preview > span { display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; font-size: 13px; line-height: 22px; }
+.preview strong { -webkit-line-clamp: 2; color: var(--color-text); font-weight: 600; }
+.preview > span { -webkit-line-clamp: 3; }
+@media (max-width: 780px), (pointer: coarse) { .map { display: none; } }
+@media (prefers-reduced-motion: reduce) { .marker > span { transition: none; } }

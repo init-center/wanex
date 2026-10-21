@@ -51,6 +51,7 @@ export type {
   WanexAppConversationOperationState,
   WanexAppConversationOperationTranscript,
   WanexAppConversationOperationTranscriptRow,
+  WanexAppConversationStatistics,
   WanexAppListConversationOperationApprovalsRequest,
   WanexAppDiagnosticsCommands,
   WanexAppDiagnosticsOptions,

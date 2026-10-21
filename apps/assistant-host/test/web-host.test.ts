@@ -47,12 +47,13 @@ describe("@wanex/assistant-host Web host", () => {
     null,
     {},
     { clientScript: "", stylesheet: "body{}" },
-    { clientScript: "console.log('ok')", stylesheet: " " }
+    { clientScript: "console.log('ok')", stylesheet: " " },
+    { clientScript: "ok", stylesheet: "body{}", diagramScript: " " }
   ])("rejects missing or empty caller-owned browser assets (%j)", async (invalid) => {
     await expect(withNodeHost(async () => {
       throw new Error("invalid assets must not start the HTTP Host")
     }, { browserAssets: invalid as unknown as typeof browserAssets }))
-      .rejects.toThrow("browser assets must contain non-empty clientScript and stylesheet")
+      .rejects.toThrow("browser assets must contain non-empty clientScript, stylesheet and diagramScript")
   })
 
   it("serves the sole browser shell and typed request envelopes over Node HTTP", async () => {
@@ -264,20 +265,30 @@ describe("@wanex/assistant-host Web host", () => {
     )
   })
 
-  it("serves only the fixed caller-supplied browser asset pair", async () => {
+  it("serves only the fixed caller-supplied browser assets, including the lazy diagram module", async () => {
     await withNodeHost(async ({ host }) => {
       const script = await fetchText(`${host.url}/assets/app.js`)
       const stylesheet = await fetchText(`${host.url}/assets/app.css`)
+      const diagram = await fetch(`${host.url}/assets/diagram.js`)
 
       expect(script).toBe("custom-client")
       expect(stylesheet).toBe("custom-stylesheet")
+      expect(diagram.status).toBe(200)
+      expect(await diagram.text()).toBe("custom-diagram")
+      expect(diagram.headers.get("access-control-allow-origin")).toBe("null")
+      const sandbox = await fetch(`${host.url}/assets/diagram.html`)
+      expect(sandbox.status).toBe(200)
+      expect(sandbox.headers.get("content-security-policy")).toBe("default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'; script-src 'self'; style-src 'unsafe-inline'; sandbox allow-scripts")
+      expect(sandbox.headers.get("content-security-policy")).not.toContain("allow-same-origin")
+      expect(await sandbox.text()).toContain('type="module" src="/assets/diagram.js"')
       await expect(fetch(`${host.url}/assets/other.js`)).resolves.toMatchObject({
         status: 404
       })
     }, {
       browserAssets: {
         clientScript: "custom-client",
-        stylesheet: "custom-stylesheet"
+        stylesheet: "custom-stylesheet",
+        diagramScript: "custom-diagram"
       }
     })
   })
@@ -1451,6 +1462,7 @@ async function withNodeHost(
     readonly browserAssets?: {
       readonly clientScript: string
       readonly stylesheet: string
+      readonly diagramScript: string
     }
     readonly windowChrome?: WebWindowChrome
   } = {}

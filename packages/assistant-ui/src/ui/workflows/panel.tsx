@@ -1,6 +1,6 @@
 import { useAppTranslation } from "../../i18n/provider.js";
 import { CheckCircle2, CirclePause, Play, Send, X } from "lucide-react";
-import { useState, type FormEvent, type ReactNode } from "react";
+import { createContext, useContext, useId, useLayoutEffect, useRef, type ChangeEvent, type FormEvent, type ReactNode } from "react";
 import type { Snapshot } from "../../application/model.js";
 import { classes } from "../classes.js";
 import type { DispatchAction } from "../shared/action.js";
@@ -12,47 +12,82 @@ function workflowState(value: string, t: TFunction<"workflows">): string {
 }
 
 type WorkflowTab = "plan" | "goal" | "aside";
+interface WorkflowDraftContextValue {
+  readonly values: Readonly<Record<string, string>>;
+  readonly change: (field: string, value: string, expected?: string) => void;
+}
+const WorkflowDraftContext = createContext<WorkflowDraftContextValue | undefined>(undefined);
+
+function useWorkflowDraft() {
+  const context = useContext(WorkflowDraftContext);
+  if (context === undefined) throw new Error("Workflow fields require their draft owner");
+  return context;
+}
+
+function useWorkflowFields(prefix: string) {
+  const context = useWorkflowDraft();
+  return (field: string, initial = "") => ({
+    value: context.values[`${prefix}.${field}`] ?? initial,
+    onChange: (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => context.change(`${prefix}.${field}`, event.currentTarget.value),
+  });
+}
 
 export function WorkflowsPanel({
   snapshot,
   busy,
   dispatch,
   onClose,
+  draft,
+  changeDraft,
 }: {
   readonly snapshot: Snapshot;
   readonly busy: boolean;
   readonly dispatch: DispatchAction;
   readonly onClose: () => void;
+  readonly draft: Readonly<Record<string, string>>;
+  readonly changeDraft: (field: string, value: string, expected?: string) => void;
 }): ReactNode {
   const { t } = useAppTranslation("workflows");
-  const [tab, setTab] = useState<WorkflowTab>(preferredTab(snapshot));
+  const prefix = useId();
+  const panel = useRef<HTMLElement>(null);
+  const tab: WorkflowTab = draft.selectedTab === "plan" || draft.selectedTab === "goal" || draft.selectedTab === "aside" ? draft.selectedTab : preferredTab(snapshot);
+  const setTab = (value: WorkflowTab) => changeDraft("selectedTab", value);
+  useLayoutEffect(() => { panel.current?.querySelector<HTMLButtonElement>('[role="tab"][aria-selected="true"]')?.focus(); }, []);
   return (
-    <aside className={classes("context-panel workflows-panel")} aria-label={t("workflows")} data-ui-workflows-panel>
+    <WorkflowDraftContext.Provider value={{ values: draft, change: changeDraft }}><aside ref={panel} className={classes("context-panel workflows-panel")} aria-label={t("workflows")} data-ui-workflows-panel
+      onKeyDown={event => { if (event.key === "Escape" && !event.defaultPrevented) { event.preventDefault(); onClose(); } }}>
       <div className={classes("context-panel-header")}>
         <div><span className={classes("eyebrow")}>{t("workflows")}</span><h2>{t("title")}</h2><p className={classes("workflow-intro")}>{t("intro")}</p></div>
         <button type="button" className={classes("icon-button")} onClick={onClose} aria-label={t("closeWorkflows")} title={t("closeWorkflows")}><X size={17} /></button>
       </div>
-      <div className={classes("workflow-tabs")} role="tablist" aria-label={t("workflow")}>
-        <WorkflowTabButton id="plan" selected={tab === "plan"} state={planState(snapshot)} select={setTab}>{t("plan")}</WorkflowTabButton>
-        <WorkflowTabButton id="goal" selected={tab === "goal"} state={snapshot.goal.state} select={setTab}>{t("goal")}</WorkflowTabButton>
-        <WorkflowTabButton id="aside" selected={tab === "aside"} state={snapshot.sideQuery.state} select={setTab}>{t("askAside")}</WorkflowTabButton>
+      <div className={classes("workflow-tabs")} role="tablist" aria-label={t("workflow")} onKeyDown={event => {
+        const tabs = ["plan", "goal", "aside"] as const;
+        const index = tabs.indexOf(tab);
+        const next = event.key === "Home" ? 0 : event.key === "End" ? 2 : event.key === "ArrowLeft" ? (index + 2) % 3 : event.key === "ArrowRight" ? (index + 1) % 3 : undefined;
+        if (next !== undefined) { event.preventDefault(); const chosen = tabs[next]!; setTab(chosen); document.getElementById(`${prefix}-${chosen}-tab`)?.focus(); }
+      }}>
+        <WorkflowTabButton prefix={prefix} id="plan" selected={tab === "plan"} state={planState(snapshot)} select={setTab}>{t("plan")}</WorkflowTabButton>
+        <WorkflowTabButton prefix={prefix} id="goal" selected={tab === "goal"} state={snapshot.goal.state} select={setTab}>{t("goal")}</WorkflowTabButton>
+        <WorkflowTabButton prefix={prefix} id="aside" selected={tab === "aside"} state={snapshot.sideQuery.state} select={setTab}>{t("askAside")}</WorkflowTabButton>
       </div>
       <div className={classes("workflow-content")}>
-        {tab === "plan" ? <PlanJourney snapshot={snapshot} busy={busy} dispatch={dispatch} /> : null}
-        {tab === "goal" ? <GoalJourney snapshot={snapshot} busy={busy} dispatch={dispatch} /> : null}
-        {tab === "aside" ? <SideQueryJourney snapshot={snapshot} busy={busy} dispatch={dispatch} /> : null}
+        <div role="tabpanel" id={`${prefix}-plan-panel`} aria-labelledby={`${prefix}-plan-tab`} hidden={tab !== "plan"}><PlanJourney snapshot={snapshot} busy={busy} dispatch={dispatch} /></div>
+        <div role="tabpanel" id={`${prefix}-goal-panel`} aria-labelledby={`${prefix}-goal-tab`} hidden={tab !== "goal"}><GoalJourney snapshot={snapshot} busy={busy} dispatch={dispatch} /></div>
+        <div role="tabpanel" id={`${prefix}-aside-panel`} aria-labelledby={`${prefix}-aside-tab`} hidden={tab !== "aside"}><SideQueryJourney snapshot={snapshot} busy={busy} dispatch={dispatch} /></div>
       </div>
-    </aside>
+    </aside></WorkflowDraftContext.Provider>
   );
 }
 
 function WorkflowTabButton({
+  prefix,
   id,
   selected,
   state,
   select,
   children,
 }: {
+  readonly prefix: string;
   readonly id: WorkflowTab;
   readonly selected: boolean;
   readonly state: string;
@@ -61,7 +96,7 @@ function WorkflowTabButton({
 }): ReactNode {
   const { t } = useAppTranslation("workflows");
   return (
-    <button type="button" role="tab" aria-selected={selected} data-ui-workflow-tab={id} className={classes(selected ? "is-active" : "")} onClick={() => select(id)}>
+    <button type="button" role="tab" id={`${prefix}-${id}-tab`} aria-controls={`${prefix}-${id}-panel`} aria-selected={selected} tabIndex={selected ? 0 : -1} data-ui-workflow-tab={id} className={classes(selected ? "is-active" : "")} onClick={() => select(id)}>
       <span>{children}</span><small>{workflowState(state, t)}</small>
     </button>
   );
@@ -77,6 +112,8 @@ function PlanJourney({
   const proposal = snapshot.plan.proposal.kind === "assistant.plan-proposal.found"
     ? snapshot.plan.proposal.proposal
     : undefined;
+  const field = useWorkflowFields("plan");
+  const edit = useWorkflowFields(`proposal:${proposal?.proposalId ?? "none"}:${proposal?.revision ?? 0}`);
 
   function generate(event: FormEvent<HTMLFormElement>): void {
     event.preventDefault();
@@ -130,7 +167,7 @@ function PlanJourney({
         </WorkflowStatus>
       ) : (
         <form className={classes("workflow-form")} data-ui-plan-form onSubmit={generate}>
-          <label><span>{t("planPrompt")}</span><textarea name="text" required maxLength={32768} disabled={!snapshot.view.planCanGenerate || busy} /></label>
+          <label><span>{t("planPrompt")}</span><textarea name="text" {...field("text")} required maxLength={32768} disabled={!snapshot.view.planCanGenerate || busy} /></label>
           <button type="submit" disabled={!snapshot.view.planCanGenerate || busy}><Send size={14} /> {t("generatePlan")}</button>
         </form>
       )}
@@ -157,9 +194,9 @@ function PlanJourney({
               <details>
                 <summary>{t("editProposal")}</summary>
                 <form className={classes("workflow-form")} onSubmit={revise}>
-                  <label><span>{t("proposalTitle")}</span><input name="title" defaultValue={proposal.title} required maxLength={500} /></label>
-                  <label><span>{t("summary")}</span><textarea name="summary" defaultValue={proposal.summary} required maxLength={20000} /></label>
-                  <label><span>{t("steps")}</span><textarea name="steps" defaultValue={proposal.steps.map((step) => step.title).join("\n")} required /></label>
+                  <label><span>{t("proposalTitle")}</span><input name="title" {...edit("title", proposal.title)} required maxLength={500} /></label>
+                  <label><span>{t("summary")}</span><textarea name="summary" {...edit("summary", proposal.summary)} required maxLength={20000} /></label>
+                  <label><span>{t("steps")}</span><textarea name="steps" {...edit("steps", proposal.steps.map((step) => step.title).join("\n"))} required /></label>
                   <button type="submit" disabled={busy}>{t("saveRevision")}</button>
                 </form>
               </details>
@@ -183,6 +220,7 @@ function PlanJourney({
 function GoalJourney({ snapshot, busy, dispatch }: JourneyProps): ReactNode {
   const { t } = useAppTranslation("workflows");
   const goal = snapshot.goal.goal;
+  const field = useWorkflowFields("goal");
   function start(event: FormEvent<HTMLFormElement>): void {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
@@ -212,13 +250,13 @@ function GoalJourney({ snapshot, busy, dispatch }: JourneyProps): ReactNode {
   if (goal === undefined) {
     return (
       <form className={classes("workflow-form")} onSubmit={start} data-ui-goal-form>
-        <label><span>{t("objective")}</span><textarea name="objective" required maxLength={32768} /></label>
-        <label><span>{t("successCriteriaLines")}</span><textarea name="successCriteria" required maxLength={65536} /></label>
-        <label><span>{t("boundaries")}</span><textarea name="boundaries" maxLength={65536} /></label>
-        <label><span>{t("constraints")}</span><textarea name="constraints" maxLength={65536} /></label>
+        <label><span>{t("objective")}</span><textarea name="objective" {...field("objective")} required maxLength={32768} /></label>
+        <label><span>{t("successCriteriaLines")}</span><textarea name="successCriteria" {...field("successCriteria")} required maxLength={65536} /></label>
+        <label><span>{t("boundaries")}</span><textarea name="boundaries" {...field("boundaries")} maxLength={65536} /></label>
+        <label><span>{t("constraints")}</span><textarea name="constraints" {...field("constraints")} maxLength={65536} /></label>
         <div className={classes("form-grid")}>
-          <label><span>{t("maximumAttempts")}</span><input name="maxAttempts" type="number" min={1} max={100} defaultValue={5} /></label>
-          <label><span>{t("blockedLimit")}</span><input name="maxConsecutiveBlockedAttempts" type="number" min={1} max={100} defaultValue={2} /></label>
+          <label><span>{t("maximumAttempts")}</span><input name="maxAttempts" {...field("maxAttempts", "5")} type="number" min={1} max={100} /></label>
+          <label><span>{t("blockedLimit")}</span><input name="maxConsecutiveBlockedAttempts" {...field("maxConsecutiveBlockedAttempts", "2")} type="number" min={1} max={100} /></label>
         </div>
         <button type="submit" disabled={!snapshot.view.goalCanStart || busy}>{t("startGoal")}</button>
       </form>
@@ -257,6 +295,15 @@ function GoalJourney({ snapshot, busy, dispatch }: JourneyProps): ReactNode {
 function SideQueryJourney({ snapshot, busy, dispatch }: JourneyProps): ReactNode {
   const { t } = useAppTranslation("workflows");
   const query = snapshot.sideQuery;
+  const field = useWorkflowFields("aside");
+  const draft = useWorkflowDraft();
+  async function dismiss(): Promise<void> {
+    if (query.queryId === undefined) return;
+    const question = draft.values["aside.question"] ?? "";
+    if (await dispatch({ type: "dismiss-side-query", input: { queryId: query.queryId } })) {
+      draft.change("aside.question", "", question);
+    }
+  }
   function start(event: FormEvent<HTMLFormElement>): void {
     event.preventDefault();
     void dispatch({ type: "start-side-query", input: { question: requiredText(new FormData(event.currentTarget), "question") } });
@@ -265,7 +312,7 @@ function SideQueryJourney({ snapshot, busy, dispatch }: JourneyProps): ReactNode
     return (
       <form className={classes("workflow-form")} onSubmit={start} data-ui-side-query-form>
         <p className={classes("muted")}>{t("asideIntro")}</p>
-        <label><span>{t("question")}</span><textarea name="question" required maxLength={16384} /></label>
+        <label><span>{t("question")}</span><textarea name="question" {...field("question")} required maxLength={16384} /></label>
         <button type="submit" disabled={!snapshot.view.sideQueryCanStart || busy}>{t("askAside")}</button>
       </form>
     );
@@ -280,7 +327,7 @@ function SideQueryJourney({ snapshot, busy, dispatch }: JourneyProps): ReactNode
       {query.state === "running" ? (
         <button type="button" data-ui-action="cancel-side-query" disabled={busy} onClick={() => void dispatch({ type: "cancel-side-query", input: { queryId: query.queryId! } })}>{t("cancel")}</button>
       ) : (
-        <button type="button" data-ui-action="dismiss-side-query" disabled={busy} onClick={() => void dispatch({ type: "dismiss-side-query", input: { queryId: query.queryId! } })}>{t("dismiss")}</button>
+        <button type="button" data-ui-action="dismiss-side-query" disabled={busy} onClick={() => void dismiss()}>{t("dismiss")}</button>
       )}
     </article>
   );

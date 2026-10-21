@@ -29,6 +29,7 @@ import type {
 import { SettingsPage } from "../settings/page.js";
 import { WorkflowsPanel } from "../workflows/panel.js";
 import { CommandPalette } from "../commands/palette.js";
+import { ConversationStatistics } from "../conversation/statistics.js";
 import { useFocusBoundary } from "../shared/focus-boundary.js";
 import {
   AvailabilityNotice,
@@ -157,6 +158,7 @@ function AppView({
   const [showSessions, setShowSessions] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [showWorkflows, setShowWorkflows] = useState(false);
+  const [workflowDrafts, setWorkflowDrafts] = useState<ReadonlyMap<string, Readonly<Record<string, string>>>>(() => new Map());
   const [showCommands, setShowCommands] = useState(false);
   const providerSetupPrompted = useRef(false);
   const handledSettingsRequest = useRef<number | undefined>(undefined);
@@ -244,6 +246,13 @@ function AppView({
     returnFocusRef: settingsReturnFocusRef,
     initialFocusSelector: "[data-ui-initial-focus]",
   });
+
+  useEffect(() => {
+    const mobile = window.matchMedia('(max-width: 780px)');
+    const closeDesktopDrawer = () => { if (!mobile.matches) setShowSessions(false); };
+    mobile.addEventListener('change', closeDesktopDrawer);
+    return () => mobile.removeEventListener('change', closeDesktopDrawer);
+  }, []);
 
   const endpoints = useMemo(
     () => snapshot === undefined ? [] : conversationModelEndpoints(snapshot, false),
@@ -515,6 +524,7 @@ function AppView({
             disabled={!draftEnabled}
           />
           <div className={classes("composer-toolbar")}>
+            <div className={classes("composer-tools")}>
             <ComposerAddMenu
               snapshot={snapshot}
               busy={uploading}
@@ -524,7 +534,6 @@ function AppView({
               }
               uploadFiles={uploadFiles}
               dispatch={dispatch}
-              {...(conversation.canCancel && hasDraft ? {stopResponse,stopDisabled:pendingActionTypes.has("cancel-conversation")} : {})}
               openCommands={(returnTarget) => openCommandPalette(returnTarget)}
               openWorkflows={() => {
                 setShowSessions(false);
@@ -534,8 +543,6 @@ function AppView({
                 setShowWorkflows(true);
               }}
             />
-            <div className={classes("composer-submit")}>
-              <PermissionSelector snapshot={snapshot} busy={pendingActionTypes.has("configure-workspace-permissions")} dispatch={dispatch} />
               <ComposerModelPicker
                 snapshot={snapshot}
                 endpoints={endpoints}
@@ -543,6 +550,9 @@ function AppView({
                 dispatch={dispatch}
                 openSettings={() => openSettingsPanel()}
               />
+              <PermissionSelector snapshot={snapshot} busy={pendingActionTypes.has("configure-workspace-permissions")} dispatch={dispatch} />
+            </div>
+            <div className={classes("composer-submit")}>
               {showStop ? (
                 <button
                   type="button"
@@ -571,6 +581,7 @@ function AppView({
       {composerContext === undefined ? null : (
         <div className={classes("composer-context")} data-ui-composer-context>{composerContext}</div>
       )}
+      <ConversationStatistics key={conversation.operationId ?? "new"} statistics={conversation.operation?.statistics} />
     </div>
   );
 
@@ -597,6 +608,25 @@ function AppView({
         data-ui-sidebar-collapsed={sidebarCollapsed ? "true" : "false"}
         inert={showSettings ? true : undefined}
       >
+        <Topbar
+          snapshot={snapshot}
+          streamAvailable={streamAvailable}
+          streamReconnecting={snapshotRetrying}
+          sessionsOpen={showSessions}
+          sidebarCollapsed={sidebarCollapsed}
+          inactive={showSessions || showSettings}
+          openSessions={openSessionNavigation}
+          toggleSidebar={() => setSidebarCollapsed((current) => !current)}
+          reconnectStream={retrySnapshot}
+          {...(teamSelected ? {
+            groupDetailsOpen: showContext,
+            toggleGroupDetails: () => {
+              setShowWorkflows(false);
+              setShowContext((current) => !current);
+            },
+          } : {})}
+          actions={headerActions}
+        />
         {showSessions ? (
           <button
             type="button"
@@ -611,6 +641,8 @@ function AppView({
           dispatch={dispatch}
           pendingActionTypes={pendingActionTypes}
           drawerOpen={showSessions}
+          collapsed={sidebarCollapsed}
+          expandSidebar={() => setSidebarCollapsed(false)}
           navigationRef={sessionDrawerRef}
           onKeyDown={sessionFocusBoundary.handleKeyDown}
           onNavigate={() => {
@@ -633,25 +665,6 @@ function AppView({
           aria-label={t(teamSelected ? "groupConversation" : "conversation")}
           inert={showSessions ? true : undefined}
         >
-          <Topbar
-            snapshot={snapshot}
-            streamAvailable={streamAvailable}
-            streamReconnecting={snapshotRetrying}
-            sessionsOpen={showSessions}
-            sidebarCollapsed={sidebarCollapsed}
-            inactive={showSessions || showSettings}
-            openSessions={openSessionNavigation}
-            toggleSidebar={() => setSidebarCollapsed((current) => !current)}
-            reconnectStream={retrySnapshot}
-            {...(teamSelected ? {
-              groupDetailsOpen: showContext,
-              toggleGroupDetails: () => {
-                setShowWorkflows(false);
-                setShowContext((current) => !current);
-              },
-            } : {})}
-            actions={headerActions}
-          />
           {snapshotError === undefined ? null : (
             <AvailabilityNotice
               message={snapshotError}
@@ -697,10 +710,24 @@ function AppView({
         </section>
         {showWorkflows ? (
           <WorkflowsPanel
+            key={conversation.sessionId ?? "new"}
             snapshot={snapshot}
             busy={workflowBusy || uploading}
             dispatch={dispatch}
-            onClose={() => setShowWorkflows(false)}
+            draft={workflowDrafts.get(conversation.sessionId ?? "new") ?? {}}
+            changeDraft={(field, value, expected) => {
+              const scope = conversation.sessionId ?? "new";
+              setWorkflowDrafts(previous => {
+                const draft = previous.get(scope);
+                // An accepted asynchronous dismissal must not erase a newer question.
+                if (expected !== undefined && (draft?.[field] ?? "") !== expected) return previous;
+                return new Map(previous).set(scope, { ...draft, [field]: value });
+              });
+            }}
+            onClose={() => {
+              setShowWorkflows(false);
+              shellElement?.querySelector<HTMLButtonElement>('[data-ui-action="open-add-menu"]')?.focus();
+            }}
           />
         ) : showContext && teamSelected ? (
           <TeamContext

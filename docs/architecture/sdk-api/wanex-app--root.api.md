@@ -2376,6 +2376,8 @@ export interface WanexAppConversationOperationReadModel extends WanexAppConversa
     // (undocumented)
     readonly state: WanexAppConversationOperationState;
     // (undocumented)
+    readonly statistics?: WanexAppConversationStatistics;
+    // (undocumented)
     readonly steering?: WanexAppConversationOperationSteeringReview;
     // (undocumented)
     readonly transcript: WanexAppConversationOperationTranscript;
@@ -2549,6 +2551,27 @@ export interface WanexAppConversationOperationTranscriptRow {
     readonly turnId?: string;
     // (undocumented)
     readonly updatedAt: number;
+}
+
+// @public
+export interface WanexAppConversationStatistics {
+    // (undocumented)
+    readonly cacheReadTokens?: number;
+    // (undocumented)
+    readonly cacheWriteTokens?: number;
+    readonly durationMs?: number;
+    // (undocumented)
+    readonly inputTokens?: number;
+    // (undocumented)
+    readonly outputTokens?: number;
+    // (undocumented)
+    readonly providerInvocations: number;
+    // (undocumented)
+    readonly reasoningTokens?: number;
+    // (undocumented)
+    readonly reportedInvocations: number;
+    // (undocumented)
+    readonly scope: "turn";
 }
 
 // @public (undocumented)

@@ -24,7 +24,69 @@ The implementation must proceed from the bottom of the architecture upward:
 
 Do not pull upper-layer concerns into lower-layer packages.
 
-## Authoritative Current Route (Revised 2026-10-19)
+## Authoritative Current Route (Revised 2026-10-20)
+
+User review rejected1858 as proof of full visual fidelity: navigation retained
+old glyphs and window title placement. External1859 corrects these against the
+actual approved HTML prototype. Keep Plus new-conversation/new-group actions,
+Settings2, UsersRound group rows/details, collapsible group heading, and the
+16px/1.6px rounded window icon inside a30px circle (44px coarse target).
+Window title starts at the main column on desktop; toggle/title slots stay
+fixed on collapse, with compact mobile placement. Existing capabilities, Team
+mode/authority, drafts, reader and native window ownership stay unchanged.
+1859 full/installed acceptance passed with2339 unchanged sealed sources. User
+review then found native vertical alignment and opaque toolbar discontinuity;
+external1860 owns that CSS-only correction. Do not treat1859 as validation of
+1860 or call functional tests pixel-perfect visual approval.
+1860 moved integrated fine-pointer content to an assumed16px center, rejected
+by user review.1861 calibrates against the actual2x screenshot: native centers
+35.5 image pixels vs toggle31.5, requiring a2 CSS-pixel downward correction to
+an18px toolbar content center. Keep0/8px integrated fine-pointer padding,
+fixed collapse slots/44px toolbar and all existing native ownership,
+and exactly the two original empty-state light sources behind toolbar
+and main. Toolbar uses theme-aware24% surface/12px blur with solid accessibility
+fallback. No OS wallpaper transparency or native controls changed.1860 UI checks,
+167 focused tests, real-CSP bilingual/theme/390px design checks and installed
+Desktop46 authorized controlled requests pass;2339 sealed sources match.
+No new full Runtime/SDK/Rust run is claimed for this CSS-only correction.
+1861 fresh UI generation/type and real-CSP geometry/theme/390px checks pass;
+only navigation CSS/generated stylesheet/center expectations changed. Native
+baseline evidence is the measured user screenshot, not headless browser chrome.
+1860's installed proof is historical, not proof of1861 native pixel alignment.
+1862 fixes the omitted conversation glyphs against the actual prototype:
+stationary Atom/model-label sweep, FolderOpen tool summary and Clock3 waiting,
+fixed16px leading disclosure slot with hover/focus/down-arrow and expanded-up
+state, no Brain or model-response spinner. Keep clock/reader/status and actual
+phase ownership; only model labels sweep, never icons or elapsed timers. Reduced
+motion/forced colors preserve static readable labels. UI checks/222 focused tests
+and real-CSP bilingual/theme/390px visual checks pass. Other operation loaders,
+native chrome and execution authority are unchanged; no new full/installed gate
+is claimed by1862.
+
+Implementation/1849 design-to-production phases P0-P7, P8A and P9 are complete;
+see external1858 and
+docs/architecture/assistant-reading-and-composer.md. Keep the original empty-page
+double light sources, fixed topbar toggle, desktop rail/mobile drawer, exact
+reader and IME ownership, session drafts, Host authority and recovery CAS.
+Markdown uses safe AST/GFM/MathML; Mermaid is lazy and confined to its fixed
+opaque-origin sandbox, never inline styles or remote content in the parent.
+Complete text/tool Provider responses use the existing fenced immutable response
+checkpoint; partial output, cancellation, image provenance and publication
+checks remain required. Turn statistics expose safe reported numbers only.
+P8B TTFT, whole-session totals, normalized cache ratios and live context breakdown
+remain unimplemented. Do not manufacture them from timings or compression epochs.
+Retain scoped security overrides until upstream admits safe KaTeX, generated
+diagram asset and production license banners. Control/card radii are now8px,
+dialogs12px/composer20px; earlier10px control records are historical.
+1858-verify-final-snapshot.log passes the full frozen gate (Host488/UI585/
+Assistant146/App153/Desktop221/Rust212/Eval64/SDK31/four consumers/installed
+Server and TUI). Runtime592 pass with one pre-existing skipped test. Installed
+Desktop passes46 authorized controlled requests, real nonblank screenshots,
+immutable resources and no owned process; the accepted side-query dismissal fix
+clears only an accepted unchanged draft, never a newer question. Keep its tests
+and original installed assertions/deadlines. Final bilingual six configurations
+pass, JS/Rust audits pass, and2339 sealed sources/tests/configs match. No new
+package/schema/paid request/commit/push. Preserve user CSS-E file.
 
 Implementation/1847 model Settings polish and candidate governance is complete;
 see external1848. Full verify passes (Host487/UI560/Desktop221/Rust212), then

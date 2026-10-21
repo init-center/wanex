@@ -12,6 +12,7 @@ import type {
 } from "@wanex/protocol";
 import { projectWanexAppSessionTranscriptReadModel } from "./read-model.js";
 import { projectWanexAppConversationOperationError } from "./conversation-operation-error.js";
+import type { WanexAppConversationStatistics } from "./types-conversation-operation.js";
 import type {
   WanexAppConversationOperationFoundResult,
   WanexAppConversationOperationApprovalReview,
@@ -98,6 +99,7 @@ export function normalizeWanexAppConversationOperationState(
 }
 
 export function projectWanexAppConversationOperation(request: {
+  readonly statistics?: WanexAppConversationStatistics;
   readonly job: SchedulerJobRecord;
   readonly turn: SessionTurnRecord;
   readonly reference: WanexAppConversationOperationReference;
@@ -125,6 +127,7 @@ export function projectWanexAppConversationOperation(request: {
     reference: request.reference,
     operation: {
       ...request.reference,
+      ...(request.statistics === undefined ? {} : { statistics: request.statistics }),
       state,
       createdAt: request.job.createdAt,
       updatedAt: request.job.updatedAt,
@@ -378,6 +381,7 @@ function boundedNonEmptyString(
 }
 
 export function projectWanexAppConversationOperationProgress(request: {
+  readonly statistics?: WanexAppConversationStatistics;
   readonly job: SchedulerJobRecord;
   readonly turn: SessionTurnRecord;
   readonly reference: WanexAppConversationOperationReference;
@@ -392,6 +396,7 @@ export function projectWanexAppConversationOperationProgress(request: {
     reference: request.reference,
     operation: {
       ...request.reference,
+      ...(request.statistics === undefined ? {} : { statistics: request.statistics }),
       state: normalizeWanexAppConversationOperationState(
         request.job.state,
         request.turn.state,

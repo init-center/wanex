@@ -1,4 +1,4 @@
-import { AlertTriangle, RotateCcw } from "lucide-react";
+import { AlertTriangle, ChevronDown, RotateCcw } from "lucide-react";
 import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import type { ConversationRecoveryDecision, ConversationRecoveryItem } from "@wanex/assistant";
 import type { ConversationViewModel } from "../../application/model.js";
@@ -6,36 +6,28 @@ import { classes } from "../classes.js";
 import { Select } from "../primitives/select.js";
 import type { DispatchAction } from "../shared/action.js";
 import { useAppTranslation } from "../../i18n/provider.js";
-import type { TFunction } from "i18next";
 import { activityMessage } from "../../i18n/activity-message.js";
 
-export function RecoveryPanel({
-  conversation,
-  dispatch,
-}: {
+const reasonKeys = {
+  retry: "reasonRetry",
+  abandon_turn: "reasonAbandon",
+  confirm_succeeded: "reasonConfirmSucceeded",
+  confirm_failed: "reasonConfirmFailed",
+} as const;
+
+export function RecoveryPanel({ conversation, dispatch }: {
   readonly conversation: ConversationViewModel;
   readonly dispatch: DispatchAction;
 }): ReactNode {
   const { t } = useAppTranslation("conversation");
   const recovery = conversation.operation?.recovery;
   if (conversation.state !== "recovery_required" || recovery === undefined) return null;
-  return (
-    <section className={classes("recovery-panel")} data-ui-recovery>
-      <div className={classes("card-heading")}>
-        <div><span className={classes("eyebrow")}>{t("recoveryEyebrow")}</span><h2>{t("recoveryTitle")}</h2></div>
-        <AlertTriangle size={17} />
-      </div>
-      <p className={classes("recovery-intro")}>{t("recoveryIntro")}</p>
-      {recovery.items.map((item) => (
-        <RecoveryItem
-          key={item.recoveryId}
-          item={item}
-          {...(conversation.sessionId === undefined ? {} : { sessionId: conversation.sessionId })}
-          dispatch={dispatch}
-        />
-      ))}
-    </section>
-  );
+  return <section className={classes("recovery-panel")} data-ui-recovery aria-label={t("recoveryTitle")}>
+    <div className={classes("recovery-heading")}><AlertTriangle size={14} aria-hidden="true" /><h2>{t("recoveryTitle")}</h2></div>
+    <p className={classes("recovery-intro")}>{t("recoveryIntro")}</p>
+    {recovery.items.map(item => <RecoveryItem key={`${conversation.sessionId}:${item.recoveryId}:${item.recoveryRevision}`}
+      item={item} dispatch={dispatch} {...(conversation.sessionId === undefined ? {} : { sessionId: conversation.sessionId })} />)}
+  </section>;
 }
 
 function RecoveryItem({ item, sessionId, dispatch }: {
@@ -45,82 +37,78 @@ function RecoveryItem({ item, sessionId, dispatch }: {
 }): ReactNode {
   const { t } = useAppTranslation("conversation");
   const { t: activityT, i18n } = useAppTranslation("activity");
-  const [decision, setDecision] = useState<ConversationRecoveryDecision | undefined>(item.availableDecisions[0]);
-  const [reason, setReason] = useState<string>(() => t("reviewedReason"));
-  const [observation, setObservation] = useState(() => defaultObservation(item.availableDecisions[0], t));
-  const automaticObservation = useRef(observation);
+  const [decision, setDecision] = useState<ConversationRecoveryDecision>();
+  const [observation, setObservation] = useState("");
   const [busy, setBusy] = useState(false);
-  const confirms = decision === "confirm_succeeded" || decision === "confirm_failed";
-  const observationRequired = confirms;
+  const [error, setError] = useState(false);
+  const [advancedOpen, setAdvancedOpen] = useState(false);
+  const inFlight = useRef(false);
+  const confirmations = item.availableDecisions.filter(value => value === "confirm_succeeded" || value === "confirm_failed");
+
+  async function resolve(next: ConversationRecoveryDecision): Promise<void> {
+    const confirms = next === "confirm_succeeded" || next === "confirm_failed";
+    if (inFlight.current || !item.availableDecisions.includes(next) || confirms && observation.trim().length === 0) return;
+    inFlight.current = true;
+    setBusy(true);
+    setError(false);
+    let accepted = false;
+    try {
+      accepted = await dispatch({ type: "resolve-conversation-recovery", input: {
+        recoveryId: item.recoveryId,
+        expectedRecoveryRevision: item.recoveryRevision,
+        decision: next,
+        reason: t(reasonKeys[next]),
+        ...(sessionId === undefined ? {} : { sessionId }),
+        ...(confirms ? { content: [{ type: "text", text: observation.trim() }] } : {}),
+      } });
+    } catch { accepted = false; }
+    if (!accepted) { inFlight.current = false; setBusy(false); setError(true); }
+  }
 
   function submit(event: FormEvent<HTMLFormElement>): void {
     event.preventDefault();
-    if (decision === undefined || busy || (observationRequired && observation.trim().length === 0)) return;
-    setBusy(true);
-    void resolve();
+    if (decision !== undefined) void resolve(decision);
   }
 
-  async function resolve(): Promise<void> {
-    if (decision === undefined) return;
-    const succeeded = await dispatch({
-      type: "resolve-conversation-recovery",
-      input: {
-        recoveryId: item.recoveryId,
-        expectedRecoveryRevision: item.recoveryRevision,
-        decision,
-        reason,
-        ...(sessionId === undefined ? {} : { sessionId }),
-        ...(confirms ? { content: [{ type: "text", text: observation.trim() }] } : {}),
-      },
-    });
-    if (!succeeded) setBusy(false);
-  }
-
-  function changeDecision(next: ConversationRecoveryDecision): void {
-    setDecision(next);
-    if (observation.trim().length === 0 || observation === automaticObservation.current) {
-      automaticObservation.current = defaultObservation(next, t);
-      setObservation(automaticObservation.current);
-    }
-  }
-
-  return (
-    <article className={classes("recovery-item")} data-ui-recovery-item={item.recoveryId}>
-      <h3>{item.tool.titleMessage === undefined ? item.tool.title : activityMessage(item.tool.titleMessage, activityT, i18n.language)}</h3>
+  return <article className={classes("recovery-item")} data-ui-recovery-item={item.recoveryId} aria-busy={busy}>
+    <h3>{item.tool.titleMessage === undefined ? item.tool.title : activityMessage(item.tool.titleMessage, activityT, i18n.language)}</h3>
+    <p className={classes("recovery-evidence")}>{item.evidence.message}</p>
+    <div className={classes("recovery-actions")}>
+      {item.availableDecisions.includes("retry") ? <button type="button" disabled={busy} data-ui-recovery-decision="retry" onClick={() => void resolve("retry")}>
+        <RotateCcw size={14} aria-hidden="true" />{t("decisions.retry")}
+      </button> : null}
+      {item.availableDecisions.includes("abandon_turn") ? <button type="button" disabled={busy} data-ui-recovery-decision="abandon_turn" onClick={() => void resolve("abandon_turn")}>
+        {t("decisions.abandon_turn")}
+      </button> : null}
+    </div>
+    <details className={classes("recovery-details")} data-ui-recovery-details>
+      <summary>{t("details")}<ChevronDown size={14} aria-hidden="true" /></summary>
       <div className={classes("recovery-meta")}>
-        <span>{t(`risks.${item.tool.risk === "read_only" || item.tool.risk === "mutating" ? item.tool.risk : "external"}`)}</span>
-        <span>{t(item.tool.idempotent ? "supportsRetry" : "retryReview")}</span>
+        <span>{t(`risks.${item.tool.risk}`)}</span><span>{t(item.tool.idempotent ? "supportsRetry" : "retryReview")}</span>
       </div>
-      <p className={classes("recovery-evidence")}>{item.evidence.message}</p>
-      {item.attempts.length === 0 ? null : (
-        <details className={classes("recovery-attempts")} data-ui-recovery-attempts>
-          <summary>{t("previousAttempts")}</summary>
-          <ol>
-            {item.attempts.map((attempt) => (
-              <li key={attempt.attemptNumber}>
-                <span>{t("attempt", { count: attempt.attemptNumber })}</span>
-                <strong>{t(`attempts.${attempt.state}`)}</strong>
-              </li>
-            ))}
-          </ol>
-        </details>
-      )}
-      {decision === undefined ? (
-        <p className={classes("recovery-unavailable")}>{t("noRecoveryAction")}</p>
-      ) : (
-        <form className={classes("workflow-form recovery-form")} onSubmit={submit} aria-busy={busy}>
-          <label><span>{t("nextAction")}</span><Select label={t("nextAction")} value={decision} disabled={busy} onValueChange={(value) => changeDecision(value as ConversationRecoveryDecision)} options={item.availableDecisions.map((value) => ({ value, label: t(`decisions.${value}`) }))} /></label>
-          <label><span>{t("reviewReason")}</span><input value={reason} disabled={busy} onChange={(event) => setReason(event.target.value)} maxLength={1024} required /></label>
-          {confirms ? <label><span>{t("observation")}</span><textarea value={observation} disabled={busy} onChange={(event) => setObservation(event.target.value)} placeholder={t("observationPlaceholder")} required /></label> : null}
-          <button type="submit" disabled={busy || reason.trim().length === 0 || (observationRequired && observation.trim().length === 0)}><RotateCcw size={14} /> {t(`decisions.${decision}`)}</button>
-        </form>
-      )}
-    </article>
-  );
-}
-
-function defaultObservation(value: ConversationRecoveryDecision | undefined, t: TFunction<"conversation">): string {
-  if (value === "confirm_succeeded") return t("verifiedSuccess");
-  if (value === "confirm_failed") return t("verifiedFailure");
-  return "";
+      {item.attempts.length === 0 ? null : <details className={classes("recovery-attempts")} data-ui-recovery-attempts>
+        <summary>{t("previousAttempts")}</summary>
+        <ol>{item.attempts.map(attempt => <li key={attempt.attemptNumber}><span>{t("attempt", { count: attempt.attemptNumber })}</span><strong>{t(`attempts.${attempt.state}`)}</strong></li>)}</ol>
+      </details>}
+      <p className={classes("recovery-record-note")}>{t("automaticReason")}</p>
+      {confirmations.length === 0 ? null : <details className={classes("recovery-advanced")} data-ui-recovery-advanced
+        open={advancedOpen} onToggle={event => setAdvancedOpen(event.currentTarget.open)}>
+        <summary>{t("advancedRecovery")}</summary>
+        {advancedOpen ? <form className={classes("workflow-form recovery-form")} onSubmit={submit}>
+          <label><span>{t("nextAction")}</span><Select label={t("nextAction")} value={decision ?? ""} disabled={busy}
+            onValueChange={value => { if ((value === "confirm_succeeded" || value === "confirm_failed") && confirmations.includes(value)) setDecision(value); }}
+            options={confirmations.map(value => ({ value, label: t(`decisions.${value}`) }))} /></label>
+          <label><span>{t("observation")}</span><textarea value={observation} disabled={busy} onChange={event => setObservation(event.target.value)}
+            placeholder={t("observationPlaceholder")} required maxLength={65536} /></label>
+          {decision === undefined ? null : <dl className={classes("recovery-record")}><dt>{t("reviewReason")}</dt><dd>{t(reasonKeys[decision])}</dd></dl>}
+          <button type="submit" disabled={busy || decision === undefined || observation.trim().length === 0}>
+            {t("submitRecovery")}
+          </button>
+        </form> : null}
+      </details>}
+    </details>
+    {item.availableDecisions.length === 0 ? <p className={classes("recovery-unavailable")}>{t("noRecoveryAction")}</p> : null}
+    {item.availableDecisions.includes("abandon_turn") && item.tool.risk !== "read_only" ? <p className={classes("recovery-record-note")}>{t("abandonKeepsEffects")}</p> : null}
+    {error ? <p role="alert" className={classes("recovery-action-error")}>{t("recoveryActionFailed")}</p> : null}
+  </article>;
 }

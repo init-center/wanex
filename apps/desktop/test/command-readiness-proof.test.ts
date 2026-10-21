@@ -90,7 +90,7 @@ function startProof(executeInitiallyEnabled = false) {
     required('[data-ui-settings-panel]').remove();
   });
   const model = required<HTMLButtonElement>('[data-ui-model-selector]');
-  model.addEventListener("pointerdown", () => {
+  model.addEventListener("click", () => {
     const item = document.createElement("button");
     item.dataset.uiEndpoint = "selected";
     item.addEventListener("click", () => {

@@ -9,6 +9,7 @@ import { OperationDetailContext } from "../src/ui/conversation/operation-details
 import { ApprovalPanel } from "../src/ui/conversation/approval.js";
 import { RecoveryPanel } from "../src/ui/conversation/recovery.js";
 import type { ConversationViewModel, Snapshot } from "../src/application/model.js";
+import { chooseOption } from "./support/select.js";
 
 it("changes trusted semantic labels without changing evidence, target, disclosures or detail reads", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -32,13 +33,12 @@ it("changes trusted semantic labels without changing evidence, target, disclosur
     await act(async () => { details.open = true; details.dispatchEvent(new Event("toggle")); });
     expect(dispatchAction).toHaveBeenCalledExactlyOnceWith({ type: "read-operation-detail", input: { sessionId: "session", detailRef: "call:exact" } });
     const content = node.querySelector("code");
-    const metadataLabel = node.querySelector("dt");
     await render("zh-CN");
     expect(node.textContent).toContain("读取文件"); expect(node.textContent).toContain("返回的文件内容");
     expect(node.textContent).toContain("README.md"); expect(node.textContent).toContain("Original content / 原始内容");
     expect(node.querySelector('[data-ui-tool-details]')).toBe(details); expect(details.open).toBe(true);
     expect(node.querySelector("code")).toBe(content); expect(dispatchAction).toHaveBeenCalledTimes(1);
-    expect(node.querySelector("dt")).toBe(metadataLabel); expect(metadataLabel?.textContent).toBe("执行结果");
+    expect(node.querySelector(".operation-metadata")).toBeNull();
     expect(tool.presentation?.summary).toBe("Read file"); expect(tool.presentation?.details?.[0]?.label).toBe("Outcome");
   } finally { await act(async () => root.unmount()); node.remove(); vi.unstubAllGlobals(); }
 });
@@ -47,9 +47,21 @@ it("leaves custom tool names, targets and authored summaries verbatim", async ()
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const node = document.createElement("div"); document.body.append(node); const root = createRoot(node);
   try {
-    await act(async () => root.render(<AppLanguageProvider locale="zh-CN"><ToolActivity tools={[{ key: "custom", type: "tool", name: "workspace_read_text", state: "succeeded", presentation: { summary: "Read file", targets: ["My 文件.txt"], details: [{ label: "User label", value: "Completed" }] } }]} /></AppLanguageProvider>));
-    expect(node.textContent).toContain("Read file"); expect(node.textContent).toContain("User label"); expect(node.textContent).toContain("Completed"); expect(node.textContent).toContain("My 文件.txt");
+    await act(async () => root.render(<AppLanguageProvider locale="zh-CN"><ToolActivity tools={[{ key: "custom", type: "tool", name: "workspace_read_text", state: "succeeded", presentation: { summary: "Read file", targets: ["My 文件.txt"], details: [{ label: "User label", value: "3 parsed rows" }] } }]} /></AppLanguageProvider>));
+    expect(node.textContent).toContain("Read file"); expect(node.textContent).toContain("User label"); expect(node.textContent).toContain("3 parsed rows"); expect(node.textContent).toContain("My 文件.txt");
     expect(node.textContent).not.toContain("读取文件");
+  } finally { await act(async () => root.unmount()); node.remove(); vi.unstubAllGlobals(); }
+});
+
+it("omits a summary that only repeats the row state", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const node = document.createElement("div"); document.body.append(node); const root = createRoot(node);
+  try {
+    await act(async () => root.render(<AppLanguageProvider locale="zh-CN"><ToolActivity tools={[{ key: "failed", type: "tool", name: "workspace_read_text", state: "failed", presentation: { action: "read", summary: "读取文件", targets: ["README.md"], details: [{ label: "执行结果", value: "失败" }] } }]} /></AppLanguageProvider>));
+    expect(node.textContent).toContain("读取文件");
+    expect(node.textContent).toContain("失败");
+    expect(node.querySelector('[data-ui-tool-details]')).toBeNull();
+    expect(node.textContent).not.toContain("摘要");
   } finally { await act(async () => root.unmount()); node.remove(); vi.unstubAllGlobals(); }
 });
 
@@ -89,20 +101,24 @@ it("does not replace recovery observations or dispatch a review on language chan
   const render = async (locale: "en" | "zh-CN") => act(async () => root.render(<AppLanguageProvider locale={locale}><RecoveryPanel conversation={conversation} dispatch={dispatch} /></AppLanguageProvider>));
   try {
     await render("en");
-    const reason = node.querySelector("input")!, observation = node.querySelector("textarea")!;
+    expect(node.querySelector('form')).toBeNull();
+    await act(async () => node.querySelector<HTMLElement>('[data-ui-recovery-details] > summary')!.click());
+    await act(async () => node.querySelector<HTMLElement>('[data-ui-recovery-advanced] > summary')!.click());
+    await chooseOption(node.querySelector<HTMLButtonElement>('[role="combobox"]')!, 'confirm_succeeded');
+    const observation = node.querySelector("textarea")!;
+    expect(node.querySelector('input')).toBeNull();
     await act(async () => {
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(reason, "My reason / 我的理由");
-      reason.dispatchEvent(new Event("input", { bubbles: true }));
       Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(observation, "Actually observed / 已核实");
       observation.dispatchEvent(new Event("input", { bubbles: true }));
     });
     observation.focus();
     await render("zh-CN");
     expect(node.querySelector("textarea")).toBe(observation); expect(document.activeElement).toBe(observation);
-    expect(reason.value).toBe("My reason / 我的理由"); expect(observation.value).toBe("Actually observed / 已核实");
+    expect(observation.value).toBe("Actually observed / 已核实");
+    expect(node.querySelector('input')).toBeNull();
     expect(node.textContent).toContain("应用文本更改"); expect(node.textContent).toContain("Original execution diagnostic");
     expect(dispatch).not.toHaveBeenCalled();
     await act(async () => node.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
-    expect(dispatch).toHaveBeenCalledExactlyOnceWith({ type: "resolve-conversation-recovery", input: { recoveryId: "review", expectedRecoveryRevision: 9, decision: "confirm_succeeded", reason: "My reason / 我的理由", sessionId: "session", content: [{ type: "text", text: "Actually observed / 已核实" }] } });
+    expect(dispatch).toHaveBeenCalledExactlyOnceWith({ type: "resolve-conversation-recovery", input: { recoveryId: "review", expectedRecoveryRevision: 9, decision: "confirm_succeeded", reason: "用户人工确认此操作已成功。", sessionId: "session", content: [{ type: "text", text: "Actually observed / 已核实" }] } });
   } finally { await act(async () => root.unmount()); node.remove(); vi.unstubAllGlobals(); }
 });

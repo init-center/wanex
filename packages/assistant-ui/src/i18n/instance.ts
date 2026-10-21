@@ -12,12 +12,15 @@ import { workflowsEn, workflowsZhCN } from "./workflows.js";
 import { commandsEn, commandsZhCN } from "./commands.js";
 import { controlsEn, controlsZhCN } from "./controls.js";
 import { activityEn, activityZhCN } from "./activity.js";
+import { markdownEn, markdownZhCN } from "./markdown.js";
+import { resourcesEn, resourcesZhCN } from "./resources.js";
+import { statisticsEn, statisticsZhCN } from "./statistics.js";
 
 export const appResources = {
   en: { ...en, conversation: conversationEn, permissions: permissionsEn, changes: changesEn, shell: shellEn,
-    settings: settingsEn, workflows: workflowsEn, commands: commandsEn, controls: controlsEn, activity: activityEn },
+    settings: settingsEn, workflows: workflowsEn, commands: commandsEn, controls: controlsEn, activity: activityEn, markdown: markdownEn, resources: resourcesEn, statistics: statisticsEn },
   "zh-CN": { ...zhCN, conversation: conversationZhCN, permissions: permissionsZhCN, changes: changesZhCN, shell: shellZhCN,
-    settings: settingsZhCN, workflows: workflowsZhCN, commands: commandsZhCN, controls: controlsZhCN, activity: activityZhCN },
+    settings: settingsZhCN, workflows: workflowsZhCN, commands: commandsZhCN, controls: controlsZhCN, activity: activityZhCN, markdown: markdownZhCN, resources: resourcesZhCN, statistics: statisticsZhCN },
 };
 
 declare module "@wanex/assistant/localization" {

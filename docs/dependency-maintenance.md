@@ -76,6 +76,17 @@ For each changed graph:
    limits in the implementation log. Consolidate authorized remote acceptance
    after local checks; an update review does not authorize Actions by itself.
 
+## Math Renderer Security Override
+
+`rehype-katex@7.0.1` and `micromark-extension-math@3.1.0` declare KaTeX
+`^0.16`, which excludes the fix for
+[GHSA-238p-pmpm-9mq7](https://github.com/advisories/GHSA-238p-pmpm-9mq7).
+Version-scoped overrides select compatible patch updates within KaTeX `^0.18.2`.
+Their `renderToString` calls, MathML output, bounded expansion and untrusted
+commands are covered by production-component and strict-CSP browser checks.
+Remove each override when its upstream range admits the fixed version; review
+the selector rather than broadening it when the plugin changes version.
+
 ## API Extractor Exception
 
 Wanex uses API Extractor's programmatic library for SDK reports. Version 7.59.4

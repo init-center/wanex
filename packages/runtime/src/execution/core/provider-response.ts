@@ -41,10 +41,8 @@ export async function persistProviderResponse(
   signal: RuntimeAbortSignal | undefined
 ): Promise<ProviderTurnResult> {
   const parts: ProviderTurnResult["parts"][number][] = []
-  let hasImages = false
   for (const part of candidate.parts) {
     if (part.type !== "image_candidate") { parts.push(part); continue }
-    hasImages = true
     throwIfAborted(signal, "provider image materialization")
     const resource = await session.ingestResource({
       content: part.bytes, kind: "image", origin: "model_output", mediaType: part.mimeType,
@@ -55,8 +53,8 @@ export async function persistProviderResponse(
       ...(resource.mediaType === undefined ? {} : { mediaType: resource.mediaType }) })
   }
   const response: ProviderTurnResult = { ...candidate, parts }
-  if (!hasImages) return response
-  throwIfAborted(signal, "provider image checkpoint")
+  if (parts.length === 0 || (response.finish.reason !== "stop" && response.finish.reason !== "tool_calls")) return response
+  throwIfAborted(signal, "provider response checkpoint")
   const checkpoint = await session.checkpointProviderInvocation({
     sessionId: execution.sessionId, turnId: execution.turnId, attemptId: execution.attemptId,
     inputId: execution.inputId, jobId: execution.jobId, workerId: execution.workerId,
@@ -64,7 +62,7 @@ export async function persistProviderResponse(
     responseDigest: digestCanonicalJson(response)
   })
   if (checkpoint?.responseCheckpoint === undefined) {
-    throw new Error("turn lost its lease while checkpointing provider images")
+    throw new Error("turn lost its lease while checkpointing provider response")
   }
   return checkpoint.responseCheckpoint
 }

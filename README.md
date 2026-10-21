@@ -81,6 +81,10 @@ part of the default application closure. Assistant's dynamic command catalog is
 its only generic command authority.
 
 `@wanex/assistant-ui` is the shared browser-safe Assistant UI capability.
+Its [reading and composer interface](docs/architecture/assistant-reading-and-composer.md)
+includes the compact desktop rail, capability-aware add menu, safe rich Markdown,
+authorized image viewing, long-conversation navigation and optional real turn
+statistics. Missing telemetry is not replaced by demonstration values.
 Its [bilingual interface](docs/architecture/internationalization.md) supports
 English, Simplified Chinese and system language through Settings > Appearance >
 Language, including Desktop-owned menus and dialogs. TUI offers F9 or the line

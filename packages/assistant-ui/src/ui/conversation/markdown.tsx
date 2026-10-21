@@ -1,0 +1,88 @@
+import Markdown, { type Components, type ExtraProps } from "react-markdown";
+import remarkGfm from "remark-gfm";
+import remarkMath from "remark-math";
+import rehypeKatex from "rehype-katex";
+import { memo, useRef, type ComponentProps, type ReactNode } from "react";
+import { useAppTranslation } from "../../i18n/provider.js";
+import { ContentCopyButton } from "./content-copy.js";
+import { MarkdownCodeBlock } from "./markdown-code.js";
+import styles from "./markdown.module.css";
+
+type Element = NonNullable<ExtraProps["node"]>;
+type Node = Element["children"][number];
+
+function textOf(node: Node): string {
+  return "value" in node ? node.value : "children" in node ? node.children.map(textOf).join("") : "";
+}
+
+function headingSlug(text: string): string {
+  return text.normalize("NFKD")
+    .replace(/\p{Mark}+/gu, "")
+    .toLocaleLowerCase()
+    .trim()
+    .replace(/[^\p{Letter}\p{Number}]+/gu, "-")
+    .replace(/^-+|-+$/gu, "") || "section";
+}
+
+// Stable positional identities keep local controls mounted while the last block streams.
+function prepareBlocks() {
+  return (tree: { children: Node[] }) => {
+    let index = 0;
+    const seenHeadings = new Map<string, number>();
+    const visit = (node: Node | typeof tree) => {
+      if ("tagName" in node && node.tagName === "pre") node.properties.dataCodeIndex = index++;
+      if ("tagName" in node && /^h[1-6]$/u.test(node.tagName)) {
+        const base = headingSlug(textOf(node));
+        const occurrence = (seenHeadings.get(base) ?? 0) + 1;
+        seenHeadings.set(base, occurrence);
+        node.properties = {
+          ...(node.properties ?? {}),
+          id: occurrence === 1 ? base : `${base}-${occurrence}`,
+        };
+      }
+      if ("tagName" in node && node.tagName === "code" && textOf(node).length > 8192) {
+        const names = node.properties.className;
+        if (Array.isArray(names)) node.properties.className = names.filter(name => name !== "language-math" && name !== "math-inline" && name !== "math-display");
+      }
+      if ("children" in node) for (const child of node.children) visit(child);
+    };
+    visit(tree);
+  };
+}
+
+function Code({ node }: ComponentProps<"pre"> & ExtraProps): ReactNode {
+  const code = node?.children.find((child): child is Element => child.type === "element" && child.tagName === "code");
+  const language = Array.isArray(code?.properties.className)
+    ? code.properties.className.find(name => typeof name === "string" && name.startsWith("language-"))?.toString().slice(9) ?? ""
+    : "";
+  return <MarkdownCodeBlock source={code === undefined ? "" : textOf(code)} language={language} index={String(node?.properties.dataCodeIndex ?? 0)} />;
+}
+
+function Table({ children, node: _node, ...props }: ComponentProps<"table"> & ExtraProps): ReactNode {
+  const { t } = useAppTranslation("markdown");
+  const table = useRef<HTMLTableElement>(null);
+  return <div className={styles.table}>
+    <div className={styles.toolbar}><span>{t("table")}</span><ContentCopyButton kind="code" label={t("copyTable")} qaValue="table" getText={() =>
+      Array.from(table.current?.rows ?? []).map(row => Array.from(row.cells).map(cell => cell.innerText ?? cell.textContent ?? "").join("\t")).join("\n")
+    } /></div>
+    <div className={styles.tableScroll} tabIndex={0} role="region" aria-label={t("table")}><table ref={table} {...props}>{children}</table></div>
+  </div>;
+}
+
+function Image({ alt }: ComponentProps<"img">): ReactNode {
+  const { t } = useAppTranslation("markdown");
+  // Transcript Markdown cannot bypass the authorized resource-delivery path.
+  return <span className={styles.imageAlt}>{t("image", { alt: alt ?? "" })}</span>;
+}
+
+const components: Components = { pre: Code, table: Table, img: Image };
+const remarkPlugins = [remarkGfm, remarkMath];
+const rehypePlugins: NonNullable<ComponentProps<typeof Markdown>["rehypePlugins"]> = [prepareBlocks, [rehypeKatex, {
+  output: "mathml", trust: false, maxExpand: 1000, maxSize: 10, throwOnError: false, strict: "ignore",
+}]];
+
+export const ConversationRichText = memo(function ConversationRichText({ source }: { readonly source: string }): ReactNode {
+  return <div data-ui-rich-text className={styles.markdown}>
+    <Markdown remarkPlugins={remarkPlugins} rehypePlugins={rehypePlugins} components={components} skipHtml>{source}</Markdown>
+  </div>;
+});

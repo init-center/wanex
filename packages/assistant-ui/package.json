@@ -10,6 +10,7 @@
     "./client/contracts": "./src/client/contracts.ts",
     "./localization": "./src/i18n/shared.ts",
     "./generated/client-script": "./src/generated/client-script.ts",
+    "./generated/diagram-script": "./src/generated/diagram-script.ts",
     "./generated/stylesheet": "./src/generated/stylesheet.ts",
     "./styles.css": "./src/assets/styles.css"
   },
@@ -25,12 +26,17 @@
     "@radix-ui/react-scroll-area": "^1.4.0",
     "@radix-ui/react-select": "^2.3.8",
     "@wanex/assistant": "workspace:*",
+    "highlight.js": "^11.12.0",
     "i18next": "26.4.2",
     "lucide-react": "^1.28.0",
-    "micromark": "^4.0.2",
+    "mermaid": "^12.2.0",
     "react": "^19.2.8",
     "react-dom": "^19.2.8",
-    "react-i18next": "17.0.15"
+    "react-i18next": "17.0.15",
+    "react-markdown": "^10.1.0",
+    "rehype-katex": "^7.0.1",
+    "remark-gfm": "^4.0.1",
+    "remark-math": "^6.0.0"
   },
   "devDependencies": {
     "@types/react": "^19.2.18",

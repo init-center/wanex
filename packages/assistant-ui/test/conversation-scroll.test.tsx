@@ -50,6 +50,19 @@ const scroll = () => viewport.dispatchEvent(new Event("scroll", { bubbles: true 
 async function grow(revision = "2") { geometry.height += 200; await render(revision); }
 
 describe("reader-owned conversation scrolling", () => {
+  it("moves explicitly to a message and preserves that reading position as content grows", async () => {
+    await render("1", "session", <article data-target />);
+    const target = host.querySelector<HTMLElement>("[data-target]")!;
+    vi.spyOn(viewport, "getBoundingClientRect").mockReturnValue({ top: 100 } as DOMRect);
+    vi.spyOn(target, "getBoundingClientRect").mockReturnValue({ top: -200 } as DOMRect);
+    await act(async () => ownership.navigateToElement(target));
+    expect(geometry.top).toBe(288);
+    expect(ownership.showJumpToLatest).toBe(true);
+    await grow(); expect(geometry.top).toBe(288);
+    await act(async () => ownership.jumpToLatest());
+    expect(geometry.top).toBe(800);
+    await grow("3"); expect(geometry.top).toBe(1000);
+  });
   it("releases on a one-pixel upward intent before scroll or a stream commit", async () => {
     await render();
     await act(async () => { wheel(-1); });

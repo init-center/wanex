@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { act, useState, type ReactNode } from "react";
+import { act, useState, type ComponentProps, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { I18nextProvider } from "react-i18next";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -275,9 +275,9 @@ it("keeps schedule create identity, controlled drafts and selections across loca
 
 it("keeps workflow draft and exact dispatch independent of display language", async () => {
   const dispatch = vi.fn(async () => true);
-  const mounted = await render(<WorkflowsPanel snapshot={partialSnapshot()} busy={false} dispatch={dispatch} onClose={vi.fn()} />);
+  const mounted = await render(<WorkflowFixture snapshot={partialSnapshot()} busy={false} dispatch={dispatch} onClose={vi.fn()} />);
   const draft = element<HTMLTextAreaElement>('[data-ui-plan-form] textarea');
-  draft.value = "Raw plan request /tmp/a.ts";
+  await editWorkflowField(draft, "Raw plan request /tmp/a.ts");
   draft.focus();
   await mounted.switchLanguage("zh-CN");
   expect(element('[data-ui-plan-form] textarea')).toBe(draft);
@@ -300,7 +300,7 @@ it("translates canonical goal reasons and verification states without changing c
     canPause: true, canResume: false, canCancel: true, createdAt: 1, updatedAt: 2,
   };
   const dispatch = vi.fn(async () => true);
-  const mounted = await render(<WorkflowsPanel snapshot={partialSnapshot({ goal: { kind: "web.goal", state: "active", goal } })} busy={false} dispatch={dispatch} onClose={vi.fn()} />);
+  const mounted = await render(<WorkflowFixture snapshot={partialSnapshot({ goal: { kind: "web.goal", state: "active", goal } })} busy={false} dispatch={dispatch} onClose={vi.fn()} />);
   const article = element('[data-ui-goal="goal-raw"]');
   await mounted.switchLanguage("zh-CN");
   expect(element('[data-ui-goal="goal-raw"]')).toBe(article);
@@ -323,11 +323,11 @@ it("keeps open plan revisions and user-edited default values during language cha
     generation: { endpointId: "endpoint-raw", providerId: "provider-raw", modelId: "model-raw", generatedAt: 1 }, createdAt: 1, updatedAt: 2,
   };
   const dispatch = vi.fn(async () => true);
-  const mounted = await render(<WorkflowsPanel snapshot={partialSnapshot({ plan: { kind: "web.plan", proposal: { kind: "assistant.plan-proposal.found", proposal } } })} busy={false} dispatch={dispatch} onClose={vi.fn()} />);
+  const mounted = await render(<WorkflowFixture snapshot={partialSnapshot({ plan: { kind: "web.plan", proposal: { kind: "assistant.plan-proposal.found", proposal } } })} busy={false} dispatch={dispatch} onClose={vi.fn()} />);
   const details = element<HTMLDetailsElement>('[data-ui-plan-proposal] details');
   details.open = true;
   const title = element<HTMLInputElement>('[data-ui-plan-proposal] input[name="title"]');
-  title.value = "Edited proposal stays raw";
+  await editWorkflowField(title, "Edited proposal stays raw");
   title.focus();
   await mounted.switchLanguage("zh-CN");
   expect(element('[data-ui-plan-proposal] details')).toBe(details);
@@ -343,7 +343,7 @@ it("keeps open plan revisions and user-edited default values during language cha
 
 it("retranslates a failed aside fallback while retaining its question and dismiss identity", async () => {
   const dispatch = vi.fn(async () => true);
-  const mounted = await render(<WorkflowsPanel snapshot={partialSnapshot({ sideQuery: { kind: "web.side-query", state: "failed", queryId: "query-raw", question: "Raw side question" } })} busy={false} dispatch={dispatch} onClose={vi.fn()} />);
+  const mounted = await render(<WorkflowFixture snapshot={partialSnapshot({ sideQuery: { kind: "web.side-query", state: "failed", queryId: "query-raw", question: "Raw side question" } })} busy={false} dispatch={dispatch} onClose={vi.fn()} />);
   const article = element('[data-ui-side-query="query-raw"]');
   expect(element('[role="alert"]').textContent).toBe("Side question failed");
   await mounted.switchLanguage("zh-CN");
@@ -444,4 +444,16 @@ async function render(node: ReactNode, locale: AppLocale = "en") {
   const i18n = createAppI18n(locale);
   await act(async () => root.render(<I18nextProvider i18n={i18n}>{node}</I18nextProvider>));
   return { switchLanguage: async (next: AppLocale) => { await act(async () => { await i18n.changeLanguage(next); }); } };
+}
+
+function WorkflowFixture(props: Omit<ComponentProps<typeof WorkflowsPanel>, "draft" | "changeDraft">): ReactNode {
+  const [draft, setDraft] = useState<Readonly<Record<string, string>>>({});
+  return <WorkflowsPanel {...props} draft={draft} changeDraft={(field, value, expected) => setDraft(previous => expected !== undefined && (previous[field] ?? "") !== expected ? previous : ({ ...previous, [field]: value }))} />;
+}
+async function editWorkflowField(field: HTMLInputElement | HTMLTextAreaElement, value: string): Promise<void> {
+  await act(async () => {
+    const prototype = field instanceof HTMLInputElement ? HTMLInputElement.prototype : HTMLTextAreaElement.prototype;
+    Object.getOwnPropertyDescriptor(prototype, "value")!.set!.call(field, value);
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
 }

@@ -103,6 +103,7 @@ describe("Runtime exact turn runner", () => {
       heartbeat: async () => {}
     })
 
+    expect("error" in result ? result.error : undefined).toBeUndefined()
     expect(result).toMatchObject({ outcome: "succeeded", steps: 1 })
     expectSettled(result)
     expect(result.settlement.turn.state).toBe("succeeded")

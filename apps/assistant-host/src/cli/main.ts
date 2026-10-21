@@ -1,3 +1,4 @@
+import { DIAGRAM_SCRIPT } from "@wanex/assistant-ui/generated/diagram-script"
 import { fileURLToPath } from "node:url"
 import { CLIENT_SCRIPT } from "@wanex/assistant-ui/generated/client-script"
 import { STYLESHEET } from "@wanex/assistant-ui/generated/stylesheet"
@@ -37,7 +38,7 @@ const options = parseLocalCliOptions({
   env: process.env
 })
 const app = await startAssistantWebApp({
-  browserAssets: { clientScript: CLIENT_SCRIPT, stylesheet: STYLESHEET },
+  browserAssets: { clientScript: CLIENT_SCRIPT, stylesheet: STYLESHEET, diagramScript: DIAGRAM_SCRIPT },
   storage: options.storage,
   serviceBin: options.serviceBin,
   modelEndpoints: options.modelEndpoints,

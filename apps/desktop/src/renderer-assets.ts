@@ -5,4 +5,5 @@ import type { WebBrowserAssets } from "@wanex/assistant-host/web-host";
 export const desktopRendererAssets: WebBrowserAssets = Object.freeze({
   clientScript: "",
   stylesheet: "",
+  diagramScript: "",
 });

@@ -1,4 +1,5 @@
 export const conversationEn = {
+  mapTitle: "Conversation map", mapJump: "Jump to message {{number}}: {{question}}", mapAttachment: "Attachment message",
   activity: "Assistant activity", stopping: "Stopping the current response", queued: "Queued",
   waitingApproval: "Waiting for approval", executing: "Executing tools", thinking: "Thinking",
   responding: "Responding", waitingResponse: "Waiting for response", working: "Working",
@@ -18,7 +19,11 @@ export const conversationEn = {
   retryBlocked: "This response may have changed files or external systems. Send a new instruction to continue.",
   recoveryEyebrow: "Needs your review", recoveryTitle: "This tool needs a quick review",
   recoveryIntro: "The tool stopped before its result could be verified. Review what happened before the conversation continues.",
-  reviewedReason: "Reviewed the interrupted step", verifiedSuccess: "I verified that the tool finished successfully.",
+  advancedRecovery: "Advanced handling", submitRecovery: "Confirm result", automaticReason: "Your reason is recorded automatically from the action you choose.",
+  reasonRetry: "User chose to retry this operation.", reasonAbandon: "User ended the interrupted turn.",
+  reasonConfirmSucceeded: "User confirmed that this operation succeeded.", reasonConfirmFailed: "User confirmed that this operation failed.",
+  abandonKeepsEffects: "Ending this turn does not undo actions that may have taken effect.", recoveryActionFailed: "Could not record this decision. Your observations are kept. Refresh to check the latest state.",
+  interrupted: "Connection interrupted",
   verifiedFailure: "The tool did not finish successfully.", supportsRetry: "Supports retry",
   retryReview: "Retry needs review", previousAttempts: "Previous attempts", attempt: "Attempt {{count}}",
   noRecoveryAction: "No review action is available for this step.", nextAction: "What should happen next?",
@@ -40,7 +45,7 @@ export const conversationEn = {
   planPrompt: "Help me turn this idea into a concrete implementation plan with scope, steps, and verification.",
   summarizePrompt: "Summarize the attached document. List the key points, decisions, and open questions.",
   assistant: "Assistant", system: "System", tool: "Tool", failed: "Failed", generatedImage: "Generated image",
-  toolSummary: "Summary", toolStates: { running: "Running", waiting: "Waiting for approval or continuation", succeeded: "Completed", failed: "Failed", cancelled: "Stopped", needs_attention: "Needs recovery review" },
+  toolStates: { running: "Running", waiting: "Waiting for approval or continuation", succeeded: "Completed", failed: "Failed", cancelled: "Stopped", needs_attention: "Needs recovery review" },
   counts: {
     read_one: "{{count}} file read", read_other: "{{count}} file reads", list_one: "{{count}} listing", list_other: "{{count}} listings",
     search_one: "{{count}} search", search_other: "{{count}} searches", execute_one: "{{count}} command", execute_other: "{{count}} commands",
@@ -58,6 +63,7 @@ export const conversationEn = {
 } as const;
 
 export const conversationZhCN = {
+  mapTitle: "对话导航", mapJump: "跳转到第{{number}}条消息：{{question}}", mapAttachment: "附件消息",
   activity: "助手处理过程", stopping: "正在停止当前回复", queued: "已排队",
   waitingApproval: "等待批准", executing: "正在执行工具", thinking: "正在思考",
   responding: "正在回复", waitingResponse: "等待回复", working: "处理中",
@@ -75,7 +81,11 @@ export const conversationZhCN = {
   retryBlocked: "本次回复可能已修改文件或外部系统，请发送新指令以继续。",
   recoveryEyebrow: "需要你检查", recoveryTitle: "请检查中断的操作",
   recoveryIntro: "工具在结果得到确认前已停止。请先核实实际执行情况，再继续对话。",
-  reviewedReason: "已检查中断的步骤", verifiedSuccess: "我已确认工具成功执行完毕。",
+  advancedRecovery: "高级处理", submitRecovery: "确认结果", automaticReason: "处理原因会根据你选择的操作自动记录。",
+  reasonRetry: "用户选择重试此操作。", reasonAbandon: "用户结束了中断的本轮处理。",
+  reasonConfirmSucceeded: "用户人工确认此操作已成功。", reasonConfirmFailed: "用户人工确认此操作未成功。",
+  abandonKeepsEffects: "结束本轮不会撤销可能已生效的操作。", recoveryActionFailed: "未能记录处理决定。已保留填写内容，请刷新检查最新状态。",
+  interrupted: "连接已中断",
   verifiedFailure: "工具未能成功执行完毕。", supportsRetry: "支持重试",
   retryReview: "重试前需检查", previousAttempts: "此前的执行尝试", attempt: "第{{count}}次尝试",
   noRecoveryAction: "此步骤暂无可用的恢复操作。", nextAction: "接下来如何处理？",
@@ -97,7 +107,7 @@ export const conversationZhCN = {
   planPrompt: "请帮我把这个想法整理成具体实施计划，包括范围、步骤和验证方式。",
   summarizePrompt: "请总结所附文档，列出要点、决策和待解决的问题。",
   assistant: "助手", system: "系统", tool: "工具", failed: "失败", generatedImage: "生成的图像",
-  toolSummary: "摘要", toolStates: { running: "执行中", waiting: "等待批准或继续", succeeded: "已完成", failed: "失败", cancelled: "已停止", needs_attention: "需要检查恢复信息" },
+  toolStates: { running: "执行中", waiting: "等待批准或继续", succeeded: "已完成", failed: "失败", cancelled: "已停止", needs_attention: "需要检查恢复信息" },
   counts: {
     read_other: "读取 {{count}} 次文件", list_other: "列举 {{count}} 次", search_other: "搜索 {{count}} 次", execute_other: "运行 {{count}} 条命令",
     edit_other: "修改 {{count}} 次", undo_other: "撤销 {{count}} 次", review_other: "审查 {{count}} 次", access_other: "申请 {{count}} 次访问",

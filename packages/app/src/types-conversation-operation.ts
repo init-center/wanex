@@ -10,6 +10,20 @@ import type {
 } from "@wanex/protocol";
 import type { WanexAppSessionTranscriptPart } from "./types-read-model.js";
 
+/** Provider-reported turn categories retain their original semantics, not a billing total. */
+export interface WanexAppConversationStatistics {
+  readonly scope: "turn";
+  readonly providerInvocations: number;
+  readonly reportedInvocations: number;
+  /** Sum of completed request times, including waiting; not generation-only time. */
+  readonly durationMs?: number;
+  readonly inputTokens?: number;
+  readonly outputTokens?: number;
+  readonly reasoningTokens?: number;
+  readonly cacheReadTokens?: number;
+  readonly cacheWriteTokens?: number;
+}
+
 export interface WanexAppConversationOperationCommands {
   readConversationQueue(request: import("@wanex/protocol").ReadSessionTurnQueueRequest): Promise<import("@wanex/protocol").SessionTurnQueueSnapshot>;
   mutateConversationQueue(request: import("@wanex/protocol").MutateSessionTurnQueueRequest): Promise<import("@wanex/protocol").MutateSessionTurnQueueReceipt>;
@@ -140,6 +154,7 @@ export type WanexAppConversationOperationState =
   | "recovery_required";
 
 export interface WanexAppConversationOperationReadModel extends WanexAppConversationOperationReference {
+  readonly statistics?: WanexAppConversationStatistics;
   readonly restartBlocked?: boolean;
   readonly state: WanexAppConversationOperationState;
   readonly createdAt: number;

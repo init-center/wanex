@@ -34,6 +34,9 @@ describe("one assistant activity area", () => {
     await act(async () => root.render(<ConversationActivity conversation={{ ...running(), transientAssistant: stream("Earlier thought", "reasoning") }} dispatch={async () => true} parts={parts} />));
     const toggle = container.querySelector<HTMLButtonElement>('[data-ui-process-summary] > button')!;
     expect(toggle.textContent).toContain(state === "running" ? "Executing tools" : "Waiting for approval");
+    expect(toggle.querySelector(state === "running" ? '.lucide-folder-open' : '.lucide-clock3')).not.toBeNull();
+    expect(toggle.querySelector('.lucide-brain, .lucide-loader-circle')).toBeNull();
+    expect(toggle.querySelector('[role="status"]')?.className).toBe("");
     if (toggle.getAttribute("aria-expanded") === "false") await act(async () => toggle.click());
     expect(container.querySelector('[data-ui-reasoning]')?.getAttribute("aria-busy")).toBe("false");
     expect(container.querySelectorAll('details[data-ui-reasoning]')).toHaveLength(0);
@@ -87,7 +90,7 @@ describe("one assistant activity area", () => {
     expect([...reasoning].map(node => node.getAttribute("aria-busy"))).toEqual(["false", "true"]);
   });
   it("keeps reader-open tool details visible when the enclosing response settles", async () => {
-    const parts = [{key:"read",type:"tool" as const,name:"workspace_read_text",state:"running" as const,presentation:{summary:"Read file",action:"read" as const,targets:["README.md"],details:[{label:"Outcome",value:"Running"}]}}];
+    const parts = [{key:"read",type:"tool" as const,name:"workspace_read_text",state:"running" as const,presentation:{summary:"Read file",action:"read" as const,targets:["README.md"],details:[{label:"Current activity",value:"Scanning README.md"}]}}];
     await act(async()=>root.render(<ConversationActivity conversation={running()} dispatch={async()=>true} parts={parts}/>));
     await act(async()=>container.querySelector<HTMLButtonElement>('[data-ui-process-summary] > button')!.click());
     const details = container.querySelector<HTMLDetailsElement>('[data-ui-tool-details]')!;
@@ -102,10 +105,15 @@ describe("one assistant activity area", () => {
     expect(container.querySelectorAll('[data-ui-conversation-activity]')).toHaveLength(1);
     expect(container.textContent).toContain("Waiting for response");
     expect(container.querySelector('[data-ui-reasoning]')).toBeNull();
+    expect(container.querySelector('[data-ui-process-indicator="model"] .lucide-atom')).not.toBeNull();
+    expect(container.querySelector('.lucide-brain, .lucide-loader-circle')).toBeNull();
     await render({ ...running(), transientAssistant: stream("Actual returned reasoning", "reasoning") });
     const disclosure = container.querySelector<HTMLButtonElement>('[data-ui-process-summary] > button')!;
     expect(disclosure.getAttribute("aria-expanded")).toBe("false");
     expect(disclosure.textContent).toContain("Thinking");
+    expect(disclosure.querySelector('[data-ui-process-indicator="model"] .lucide-atom')).not.toBeNull();
+    expect(disclosure.querySelectorAll('[data-ui-process-indicator] .lucide-chevron-down')).toHaveLength(1);
+    expect(disclosure.querySelector(':scope > svg')).toBeNull();
     expect(container.querySelector('[data-ui-conversation-progress]')).toBeNull();
     await act(async () => disclosure.click());
     expect(container.querySelector('[data-ui-reasoning]')?.textContent).toContain("Actual returned reasoning");
@@ -114,6 +122,15 @@ describe("one assistant activity area", () => {
     } });
     expect(disclosure.getAttribute("aria-expanded")).toBe("true");
     expect(container.querySelector('[data-ui-conversation-progress]')).toBeNull();
+    expect(disclosure.querySelector('.lucide-brain, .lucide-loader-circle')).toBeNull();
+  });
+
+  it.each(["queued", "cancel_requested"] as const)("keeps %s distinct from model thinking without a rotating loader", async state => {
+    await render({ ...running(), state });
+    const indicator = container.querySelector('[data-ui-process-indicator="waiting"]');
+    expect(indicator?.querySelector('.lucide-clock3')).not.toBeNull();
+    expect(container.querySelector('.lucide-atom, .lucide-brain, .lucide-loader-circle')).toBeNull();
+    expect(container.querySelector('[data-ui-process-summary] > button')).toBeNull();
   });
 
   it("stops auto-scrolling reasoning when the reader scrolls up", async () => {

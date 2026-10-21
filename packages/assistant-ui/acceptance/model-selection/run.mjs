@@ -113,7 +113,7 @@ try {
     const response = await page.goto(`${origin}/?theme=${theme}`)
     assert.ok(response.ok())
     const headers = response.headers()
-    assert.equal(headers['content-security-policy'], "default-src 'none'; base-uri 'none'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; img-src 'self' data: blob:; media-src 'self' blob:; script-src 'self'; style-src 'self'")
+    assert.equal(headers['content-security-policy'], "default-src 'none'; base-uri 'none'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; frame-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; script-src 'self'; style-src 'self'")
     for (const [name, value] of Object.entries({ 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer',
       'x-frame-options': 'DENY', 'cross-origin-resource-policy': 'same-origin',
       'permissions-policy': 'camera=(), microphone=(), geolocation=()' })) assert.equal(headers[name], value)
@@ -140,7 +140,7 @@ try {
     const advanced = form.locator('[data-ui-provider-advanced]')
     const imageModel = form.locator('[data-ui-select="imageGenerationModelId"]')
     await refreshAppearance(page, result, 'en-refresh-idle', false)
-    await expect(form.locator('[name="credential"]')).toHaveCSS('border-radius', '10px')
+    await expect(form.locator('[name="credential"]')).toHaveCSS('border-radius', '8px')
     await expect(discovery).toBeHidden()
     await expect(model).toBeVisible()
     await expect(form.locator('input:not([aria-hidden="true"])[name="conversationModelId"]')).toHaveCount(0)
@@ -878,7 +878,7 @@ async function refreshAppearance(page, result, label, pending) {
   await expect(refresh.locator('svg')).toHaveAttribute('aria-hidden', 'true')
   await expect(refresh.locator(pending ? '.lucide-loader-circle' : '.lucide-refresh-cw')).toHaveCount(1)
   await expect(refresh.locator('svg')).toHaveCSS('stroke-width', '1.75px')
-  await expect(refresh).toHaveCSS('border-radius', '10px')
+  await expect(refresh).toHaveCSS('border-radius', '8px')
   const geometry = await refresh.evaluate(element => {
     const rect = element.getBoundingClientRect()
     return { width: rect.width, height: rect.height, coarse: matchMedia('(pointer: coarse)').matches }
@@ -891,7 +891,7 @@ async function refreshAppearance(page, result, label, pending) {
 }
 async function searchAppearance(page, result, search, label) {
   await expect(search).toBeFocused()
-  await expect(search).toHaveCSS('border-radius', '10px')
+  await expect(search).toHaveCSS('border-radius', '8px')
   await expect(search).toHaveCSS('outline-style', 'solid')
   await expect(search).toHaveCSS('outline-width', '2px')
   await expect(search).toHaveCSS('outline-offset', '-2px')
@@ -923,7 +923,7 @@ async function draftAppearance(page, result, label, language) {
   await expect(notice.getByRole('button', { name: language === 'en' ? 'Discard changes' : '放弃修改', exact: true })).toBeEnabled()
   await expect(page.locator('[data-ui-provider-form] button[type="submit"]')).toBeDisabled()
   await expect(page.locator('[data-ui-provider-form] input[name="credential"]')).toBeDisabled()
-  for (const button of await notice.locator('button').all()) await expect(button).toHaveCSS('border-radius', '10px')
+  for (const button of await notice.locator('button').all()) await expect(button).toHaveCSS('border-radius', '8px')
   const geometry = await notice.evaluate(element => {
     const box = node => {
       const rect = node.getBoundingClientRect()

@@ -54,6 +54,7 @@ export function projectConversationOperation(
       operationId: conversationOperationId(source.reference),
       sessionId: source.reference.sessionId,
       state: operation.state,
+      ...(operation.statistics === undefined ? {} : { statistics: operation.statistics }),
       ...(operation.restartBlocked === undefined ? {} : { restartBlocked: operation.restartBlocked }),
       createdAt: operation.createdAt,
       updatedAt: operation.updatedAt,

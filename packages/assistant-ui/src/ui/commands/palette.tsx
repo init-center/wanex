@@ -52,6 +52,10 @@ export function CommandPalette({
   const [activeIndex, setActiveIndex] = useState(0);
   const [selectedId, setSelectedId] = useState<string>();
   const [input, setInput] = useState<CommandInputDraft>();
+  const drafts = useRef(new Map<string, { readonly schema: string; readonly value: CommandInputDraft }>());
+  const scope = snapshot.conversation.sessionId ?? "new";
+  const epoch = useRef(0);
+  const selectedDefinition = useRef<string | undefined>(undefined);
   const [submittedInput, setSubmittedInput] = useState<unknown>();
   const [previewBaseline, setPreviewBaseline] = useState<number>();
   const [executionBaseline, setExecutionBaseline] = useState<number>();
@@ -77,6 +81,8 @@ export function CommandPalette({
 
   useEffect(() => {
     if (open) return;
+    epoch.current++;
+    selectedDefinition.current = undefined;
     setStage("catalog");
     setSearch("");
     setActiveIndex(0);
@@ -86,6 +92,13 @@ export function CommandPalette({
     setPreviewBaseline(undefined);
     setExecutionBaseline(undefined);
   }, [open]);
+
+  useEffect(() => {
+    if (selectedId === undefined || selectedDefinition.current === JSON.stringify([scope, selected?.id, selected?.input])) return;
+    epoch.current++;
+    selectedDefinition.current = undefined;
+    setStage("catalog"); setSelectedId(undefined); setInput(undefined); setSubmittedInput(undefined);
+  }, [scope, selectedId, selected]);
 
   useEffect(() => {
     setActiveIndex((current) => Math.min(current, Math.max(0, filtered.length - 1)));
@@ -115,11 +128,14 @@ export function CommandPalette({
   }
 
   function selectCommand(command: CommandPaletteItem): void {
+    epoch.current++;
+    selectedDefinition.current = JSON.stringify([scope, command.id, command.input]);
     setSelectedId(command.id);
     setPreviewBaseline(snapshot.view.commandPreview.updatedAt);
     setExecutionBaseline(snapshot.view.commandExecution.updatedAt);
     if (command.input.mode === "generated") {
-      setInput(createCommandInputDraft(command.input.root));
+      const saved = drafts.current.get(JSON.stringify([scope, command.id]));
+      setInput(saved?.schema === JSON.stringify(command.input) ? saved.value : createCommandInputDraft(command.input.root));
       setStage("input");
       return;
     }
@@ -131,6 +147,7 @@ export function CommandPalette({
   }
 
   async function previewCommand(command: CommandPaletteItem, commandInput: unknown): Promise<void> {
+    const requestEpoch = epoch.current;
     setSubmittedInput(commandInput);
     setPreviewBaseline(snapshot.view.commandPreview.updatedAt);
     setStage("previewing");
@@ -141,11 +158,12 @@ export function CommandPalette({
         ...(commandInput === undefined ? {} : { input: commandInput }),
       },
     });
-    setStage(accepted ? "review" : command.input.mode === "generated" ? "input" : "catalog");
+    if (requestEpoch === epoch.current) setStage(accepted ? "review" : command.input.mode === "generated" ? "input" : "catalog");
   }
 
   async function executeCommand(): Promise<void> {
     if (selected === undefined || currentPreview?.state !== "runnable") return;
+    const requestEpoch = epoch.current;
     setExecutionBaseline(snapshot.view.commandExecution.updatedAt);
     setStage("executing");
     const accepted = await dispatch({
@@ -155,10 +173,12 @@ export function CommandPalette({
         ...(submittedInput === undefined ? {} : { input: submittedInput }),
       },
     });
-    setStage(accepted ? "result" : "review");
+    if (requestEpoch === epoch.current) setStage(accepted ? "result" : "review");
   }
 
   function backToCatalog(): void {
+    epoch.current++;
+    selectedDefinition.current = undefined;
     setStage("catalog");
     setSelectedId(undefined);
     setInput(undefined);
@@ -200,7 +220,10 @@ export function CommandPalette({
           command={selected}
           value={input}
           busy={busy}
-          onChange={setInput}
+          onChange={value => {
+            drafts.current.set(JSON.stringify([scope, selected.id]), { schema: JSON.stringify(selected.input), value });
+            setInput(value);
+          }}
           onSubmit={(value) => void previewCommand(selected, value)}
         />
       ) : stage === "previewing" ? (

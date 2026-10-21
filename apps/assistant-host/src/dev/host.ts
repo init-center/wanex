@@ -1,3 +1,4 @@
+import { DIAGRAM_SCRIPT } from "@wanex/assistant-ui/generated/diagram-script"
 import { rm } from "node:fs/promises"
 import { CLIENT_SCRIPT } from "@wanex/assistant-ui/generated/client-script"
 import { STYLESHEET } from "@wanex/assistant-ui/generated/stylesheet"
@@ -33,7 +34,7 @@ export async function startAssistantDemoHost(
   const storeDir = await ensureLocalDemoStoreDir(options.storeDir)
   const cleanupDir = options.storeDir === undefined ? storeDir : undefined
   const assistantApp = await startAssistantWebApp({
-    browserAssets: { clientScript: CLIENT_SCRIPT, stylesheet: STYLESHEET },
+    browserAssets: { clientScript: CLIENT_SCRIPT, stylesheet: STYLESHEET, diagramScript: DIAGRAM_SCRIPT },
     storage: {
       kind: "store-dir",
       storeDir

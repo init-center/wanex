@@ -34,6 +34,125 @@ afterEach(async () => {
 });
 
 describe("Web client", () => {
+  it("uses the approved Plus and Settings2 navigation symbols in expanded and compact navigation", async () => {
+    const snapshot = baseSnapshot();
+    const client = createClient(snapshot);
+    await mount(client, snapshot);
+    const navigation = requiredElement('[data-ui-session-drawer]');
+    expect(navigation.querySelector('[data-ui-initial-focus] svg')?.classList.contains('lucide-plus')).toBe(true);
+    expect(navigation.querySelector('[data-ui-initial-focus] svg')?.getAttribute('width')).toBe('18');
+    expect(navigation.querySelector('[aria-label="New group"] svg')?.classList.contains('lucide-plus')).toBe(true);
+    expect(navigation.querySelector('[aria-label="Open settings"] svg')?.classList.contains('lucide-settings2')).toBe(true);
+    await act(async () => requiredElement<HTMLButtonElement>('[data-ui-action="toggle-sidebar"]').click());
+    const rail = requiredElement('[data-ui-sidebar-rail]');
+    expect(rail.querySelector('[aria-label="New conversation"] svg')?.classList.contains('lucide-plus')).toBe(true);
+    expect(rail.querySelector('[aria-label="Open settings"] svg')?.classList.contains('lucide-settings2')).toBe(true);
+    expect(navigation.querySelector('.lucide-square-pen')).toBeNull();
+  });
+
+  it("keeps group identities and creation behind the approved collapsible group heading", async () => {
+    const snapshot = teamSnapshot({ mode: "coordinated" });
+    const client = createClient(snapshot), dispatch = vi.spyOn(client, 'dispatchAction');
+    await mount(client, snapshot);
+    const disclosure = requiredElement<HTMLButtonElement>('[data-ui-action="toggle-groups"]');
+    expect(document.querySelector('[data-ui-action="toggle-group-details"] .lucide-users-round')).not.toBeNull();
+    const rows = requiredElement<HTMLUListElement>('#sidebar-group-list');
+    expect(disclosure.getAttribute('aria-expanded')).toBe('true');
+    expect(rows.querySelector('svg')?.classList.contains('lucide-users-round')).toBe(true);
+    expect(rows.querySelector('svg')?.getAttribute('aria-label')).toBe('Coordinated group');
+    const row = rows.querySelector('[data-ui-team-row]');
+    await act(async () => disclosure.click());
+    expect(rows.hidden).toBe(true);
+    await setInput(requiredElement('[data-ui-session-search]'), 'Review');
+    expect(rows.hidden).toBe(false);
+    await setInput(requiredElement('[data-ui-session-search]'), '');
+    expect(rows.hidden).toBe(true);
+    await act(async () => disclosure.click());
+    expect(rows.querySelector('[data-ui-team-row]')).toBe(row);
+    expect(rows.hidden).toBe(false);
+    await act(async () => disclosure.click());
+    await act(async () => requiredButton('New group').click());
+    expect(rows.hidden).toBe(false);
+    expect(disclosure.getAttribute('aria-expanded')).toBe('true');
+    expect(document.querySelector('input[aria-label="Group name"]')).not.toBeNull();
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it("uses the user message admission time rather than the response completion time", async () => {
+    const snapshot = completedSnapshot();
+    await mount(createClient(snapshot), snapshot);
+    const user = snapshot.conversation.historyRows.find(row => row.role === 'user')!;
+    expect(requiredElement('[data-ui-role="user"] [data-ui-message-actions] time').getAttribute('datetime'))
+      .toBe(new Date(user.createdAt).toISOString());
+  });
+
+  it("blocks recent writable folders in read-only mode without dispatching a grant", async () => {
+    const base = baseSnapshot();
+    const snapshot: Snapshot = { ...base, view: { ...base.view, workspaceFolders: {
+      available: true, canPick: true, folders: [],
+      permissions: { hostId: 'local', revision: 1, preset: 'read_only', network: 'selected_routes', allowedPresets: ['read_only', 'workspace_edit'], reviewer: 'user', enforcement: 'library_guard' },
+      recent: [{ recentRef: 'writable', name: 'Project', access: 'read_write' }, { recentRef: 'readable', name: 'Docs', access: 'read' }],
+    } } };
+    const client = createClient(snapshot), requests = vi.spyOn(client, 'dispatchAction');
+    await mount(client, snapshot);
+    await act(async () => openMenu(requiredButton('Add')));
+    const recent = [...document.querySelectorAll<HTMLElement>('[data-ui-action="regrant-workspace-folder"]')];
+    expect(recent[0]?.hasAttribute('data-disabled')).toBe(true);
+    expect(recent[0]?.textContent).toContain('Current permissions are read only');
+    expect(recent[1]?.hasAttribute('data-disabled')).toBe(false);
+    expect(requests).not.toHaveBeenCalled();
+  });
+
+  it("searches configured composer models without changing the draft or making requests", async () => {
+    const snapshot = baseSnapshot(), client = createClient(snapshot);
+    const requests = vi.spyOn(client, 'dispatchAction');
+    await mount(client, snapshot);
+    const composer = requiredElement<HTMLTextAreaElement>('[data-ui-composer] textarea');
+    await setTextarea(composer, 'Model search draft');
+    const trigger = requiredElement<HTMLButtonElement>('[data-ui-model-selector]');
+    await act(async () => trigger.click());
+    const search = requiredElement<HTMLInputElement>('[data-ui-composer-model-search]');
+    await setInput(search, 'no matching configured model');
+    expect(document.querySelector('[data-ui-composer-model-empty]')?.textContent).toContain('No matching models');
+    expect(requests).not.toHaveBeenCalled();
+    expect(composer.value).toBe('Model search draft');
+    await act(async () => search.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })));
+    expect(document.activeElement).toBe(trigger);
+    expect(document.querySelector('[data-ui-composer-model-popup]')?.closest('[hidden]')).not.toBeNull();
+  });
+
+  it("owns one full-width window bar above the conversation and navigation columns", async () => {
+    await mount(createClient(baseSnapshot()));
+    const layout = requiredElement('[data-ui-layout]');
+    const topbar = requiredElement('[data-ui-topbar]');
+    expect(topbar.parentElement).toBe(layout);
+    expect(layout.firstElementChild).toBe(topbar);
+    expect(requiredElement('[data-ui-conversation-main]').contains(topbar)).toBe(false);
+  });
+
+  it("expands collapsed navigation into the same search, draft and reading owners", async () => {
+    const snapshot = runningSnapshot();
+    const client = createClient(snapshot);
+    const requests = vi.spyOn(client, 'dispatchAction');
+    await mount(client, snapshot);
+    const drawer = requiredElement('[data-ui-session-drawer]');
+    const search = requiredElement<HTMLInputElement>('[data-ui-session-search]');
+    const composer = requiredElement<HTMLTextAreaElement>('[data-ui-composer] textarea');
+    const reader = requiredElement('[data-ui-conversation-timeline]');
+    await setTextarea(composer, 'Keep this draft / 保留这份草稿');
+    await act(async () => requiredElement<HTMLButtonElement>('[data-ui-action="toggle-sidebar"]').click());
+    const rail = requiredElement('[data-ui-sidebar-rail]');
+    expect(rail.querySelectorAll('button')).toHaveLength(3);
+    await act(async () => requiredElement<HTMLButtonElement>('[data-ui-action="expand-sidebar-search"]').click());
+    expect(requiredElement('[data-ui-layout]').getAttribute('data-ui-sidebar-collapsed')).toBe('false');
+    expect(requiredElement('[data-ui-session-drawer]')).toBe(drawer);
+    expect(requiredElement('[data-ui-session-search]')).toBe(search);
+    expect(requiredElement('[data-ui-conversation-timeline]')).toBe(reader);
+    expect(document.activeElement).toBe(search);
+    expect(composer.value).toBe('Keep this draft / 保留这份草稿');
+    expect(requests).not.toHaveBeenCalled();
+  });
+
   it("does not fabricate an empty response or move reply actions when background compaction follows completion", async () => {
     const source=completedSnapshot();
     const background:Snapshot["conversation"]["historyRows"][number]={id:"background-context",kind:"message",role:"system",status:"completed",createdAt:30000,updatedAt:30000,parts:[{key:"compact",type:"context_compaction",occurredAt:30000}],capabilityRequests:[]};
@@ -304,7 +423,7 @@ describe("Web client", () => {
       select.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0, pointerType: "mouse" }));
     });
     const option = [...document.querySelectorAll<HTMLElement>("[role=option]")]
-      .find((item) => item.textContent === "vision-react");
+      .find((item) => item.textContent === "vision-react" && item.closest("[hidden]") === null);
     await act(async () => option?.click());
     expect(actions).toEqual([{
       type: "set-image-understanding-endpoint",
@@ -3506,6 +3625,92 @@ describe("Web client", () => {
     ]);
   });
 
+  it("preserves workflow drafts across tabs and close/reopen with keyboard focus return", async () => {
+    const snapshot = { ...baseSnapshot(), view: { ...baseSnapshot().view, sideQueryCanStart: true } };
+    const client = createClient(snapshot);
+    await mount(client, snapshot);
+    await chooseFromAddMenu("Workflows");
+    const plan = requiredElement<HTMLTextAreaElement>('[data-ui-plan-form] textarea[name="text"]');
+    await setTextarea(plan, "保留计划 / Keep the plan");
+    await act(async () => requiredButton("Goal").click());
+    const goal = requiredElement<HTMLTextAreaElement>('[data-ui-goal-form] textarea[name="objective"]');
+    await setTextarea(goal, "Keep the goal");
+    await act(async () => requiredButton("Close workflows").click());
+    expect(document.activeElement).toBe(requiredElement('[data-ui-action="open-add-menu"]'));
+    await chooseFromAddMenu("Workflows");
+    expect(requiredElement<HTMLTextAreaElement>('[data-ui-goal-form] textarea[name="objective"]').value).toBe("Keep the goal");
+    const goalTab = requiredElement<HTMLButtonElement>('[data-ui-workflow-tab="goal"]');
+    await act(async () => goalTab.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true, cancelable: true })));
+    const planTab = requiredElement<HTMLButtonElement>('[data-ui-workflow-tab="plan"]');
+    expect(planTab.getAttribute("aria-selected")).toBe("true");
+    expect(document.activeElement).toBe(planTab);
+    expect(requiredElement<HTMLTextAreaElement>('[data-ui-plan-form] textarea[name="text"]').value).toBe("保留计划 / Keep the plan");
+    expect(document.getElementById(planTab.getAttribute("aria-controls")!)?.getAttribute("role")).toBe("tabpanel");
+  });
+
+  it.each(["accepted", "rejected", "newer draft"] as const)("clears an explicitly dismissed aside only when accepted and unchanged (%s)", async disposition => {
+    const initial = { ...baseSnapshot(), view: { ...baseSnapshot().view, sideQueryCanStart: true } };
+    const idle = { ...initial, generatedAt: 3, eventCursor: 2 };
+    let current: Snapshot = initial;
+    let listener: ((event: ClientEvent) => void) | undefined;
+    const pending = deferred<ActionResult>();
+    const actions: Action[] = [];
+    await mount({
+      async readSnapshot() { return current; },
+      subscribe(callback) { listener = callback; return () => {}; },
+      async dispatchAction(action) {
+        actions.push(action);
+        if (action.type === "start-side-query") {
+          current = { ...initial, generatedAt: 2, eventCursor: 1, sideQuery: { kind: "web.side-query", state: "succeeded", queryId: "query-draft", question: action.input.question, answerText: "Processed answer" } };
+          return { ok: true, action: action.type, snapshot: current };
+        }
+        if (action.type === "dismiss-side-query") {
+          if (disposition === "newer draft") return pending.promise;
+          current = idle;
+          return disposition === "accepted" ? { ok: true, action: action.type, snapshot: idle }
+            : { ok: false, action: action.type, message: "Dismiss rejected", snapshot: idle };
+        }
+        throw new Error(`Unexpected action ${action.type}`);
+      },
+    }, initial);
+    await chooseFromAddMenu("Workflows");
+    await act(async () => requiredButton("Ask aside").click());
+    await setTextarea(requiredElement('[data-ui-side-query-form] textarea[name="question"]'), "Processed question");
+    await submitForm(requiredElement('[data-ui-side-query-form]'));
+    await waitFor(() => document.querySelector('[data-ui-side-query="query-draft"]') !== null);
+    await act(async () => requiredElement<HTMLButtonElement>('[data-ui-action="dismiss-side-query"]').click());
+    if (disposition === "newer draft") {
+      current = idle;
+      await act(async () => listener?.({ kind: "snapshot-invalidated" }));
+      await waitFor(() => document.querySelector('[data-ui-side-query-form]') !== null);
+      await setTextarea(requiredElement('[data-ui-side-query-form] textarea[name="question"]'), "New unsent question");
+      await act(async () => pending.resolve({ ok: true, action: "dismiss-side-query", snapshot: idle }));
+    }
+    await waitFor(() => document.querySelector('[data-ui-side-query-form]') !== null);
+    expect(requiredElement<HTMLTextAreaElement>('[data-ui-side-query-form] textarea[name="question"]').value)
+      .toBe(disposition === "accepted" ? "" : disposition === "rejected" ? "Processed question" : "New unsent question");
+    expect(actions).toEqual([
+      { type: "start-side-query", input: { question: "Processed question" } },
+      { type: "dismiss-side-query", input: { queryId: "query-draft" } },
+    ]);
+    expect(document.querySelector('[data-ui-side-query="query-draft"]')).toBeNull();
+  });
+
+  it("restores a command parameter draft after closing without previewing or executing", async () => {
+    const snapshot = commandPaletteSnapshot();
+    const actions: Action[] = [];
+    await mount(createClient(snapshot, async action => { actions.push(action); return { ok: true, action: action.type, snapshot }; }), snapshot);
+    await chooseFromAddMenu("Commands");
+    await act(async () => requiredElement<HTMLButtonElement>('[data-ui-command="assistant.memory.inspect"]').click());
+    const input = requiredElement<HTMLInputElement>('[data-ui-command-field="/query"] input');
+    await setInput(input, "Keep these parameters");
+    await act(async () => requiredButton("Close commands").click());
+    await chooseFromAddMenu("Commands");
+    await act(async () => requiredElement<HTMLButtonElement>('[data-ui-command="assistant.memory.inspect"]').click());
+    expect(requiredElement<HTMLInputElement>('[data-ui-command-field="/query"] input').value).toBe("Keep these parameters");
+    expect(actions).toEqual([]);
+  });
+
   it("dispatches regeneration as a fresh Assistant conversation operation", async () => {
     const snapshot = completedSnapshot();
     const actions: Action[] = [];
@@ -3613,11 +3818,21 @@ describe("Web client", () => {
     expect(attempts.textContent).toContain("Attempt 1");
     expect(attempts.textContent).toContain("Needs review");
     expect(document.body.textContent).toContain("This tool needs a quick review");
-    expect(document.body.textContent).toContain("I saw it finish");
+    expect(document.body.textContent).not.toContain("I saw it finish");
     expect(document.body.textContent).not.toContain("Wanex");
     expect(document.body.textContent).not.toContain("Observed result JSON");
     expect(document.body.textContent).not.toContain("operator recovery decision");
+    expect(document.querySelector('[data-ui-recovery-item] form')).toBeNull();
+    await act(async () => requiredElement<HTMLElement>('[data-ui-recovery-details] > summary').click());
+    await act(async () => requiredElement<HTMLElement>('[data-ui-recovery-advanced] > summary').click());
     const form = requiredElement<HTMLFormElement>("[data-ui-recovery-item] form");
+    await chooseOption(requiredElement<HTMLButtonElement>('[data-ui-recovery-item] [role="combobox"]'), 'confirm_succeeded');
+    expect(form.querySelector('input')).toBeNull();
+    const observation = form.querySelector<HTMLTextAreaElement>('textarea')!;
+    expect(observation.value).toBe('');
+    await submitForm(form);
+    expect(actions).toEqual([]);
+    await setTextarea(observation, 'I verified that the tool finished successfully.');
     await submitForm(form);
 
     expect(actions).toEqual([{
@@ -3627,13 +3842,29 @@ describe("Web client", () => {
         recoveryId: "recovery_react",
         expectedRecoveryRevision: 2,
         decision: "confirm_succeeded",
-        reason: "Reviewed the interrupted step",
+        reason: "User confirmed that this operation succeeded.",
         content: [{
           type: "text",
           text: "I verified that the tool finished successfully.",
         }],
       },
     }]);
+  });
+
+  it("never invents retry for an unknown side effect or duplicates an accepted recovery decision", async () => {
+    const snapshot = recoverySnapshot(baseSnapshot());
+    const actions: Action[] = [];
+    let finish: ((result: ActionResult) => void) | undefined;
+    const response = new Promise<ActionResult>(resolve => { finish = resolve; });
+    await mount(createClient(snapshot, action => { actions.push(action); return response; }), snapshot);
+    expect(document.querySelector('[data-ui-recovery-decision="retry"]')).toBeNull();
+    const end = requiredElement<HTMLButtonElement>('[data-ui-recovery-decision="abandon_turn"]');
+    await act(async () => { end.click(); end.click(); });
+    expect(actions).toHaveLength(1);
+    expect(actions[0]).toMatchObject({ type: 'resolve-conversation-recovery', input: { expectedRecoveryRevision: 2, decision: 'abandon_turn', reason: 'User ended the interrupted turn.' } });
+    await act(async () => finish?.({ ok: true, action: 'resolve-conversation-recovery', snapshot }));
+    await act(async () => end.click());
+    expect(actions).toHaveLength(1);
   });
 
   it("does not attach observed content to retry or end-turn recovery decisions", async () => {
@@ -3661,9 +3892,8 @@ describe("Web client", () => {
       actions.push(action);
       return { ok: true, action: action.type, snapshot: baseSnapshot() };
     }));
-    const form = requiredElement<HTMLFormElement>("[data-ui-recovery-item] form");
-    await chooseOption(requiredElement<HTMLButtonElement>('[data-ui-recovery-item] [role="combobox"]'), "retry");
-    await submitForm(form);
+    expect(document.querySelector('[data-ui-recovery-item] form')).toBeNull();
+    await act(async () => requiredElement<HTMLButtonElement>('[data-ui-recovery-decision="retry"]').click());
 
     expect(actions).toEqual([{
       type: "resolve-conversation-recovery",
@@ -3672,7 +3902,7 @@ describe("Web client", () => {
         recoveryId: "recovery_react",
         expectedRecoveryRevision: 2,
         decision: "retry",
-        reason: "Reviewed the interrupted step",
+        reason: "User chose to retry this operation.",
       },
     }]);
   });

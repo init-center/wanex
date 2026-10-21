@@ -2,6 +2,7 @@ import type { IncomingMessage, ServerResponse } from "node:http"
 import { handleRequest, type Controller } from "@wanex/assistant-ui"
 import {
   CLIENT_SCRIPT_PATH,
+  DIAGRAM_SCRIPT_PATH,
   STYLESHEET_PATH,
   renderDocument
 } from "./browser-client.js"
@@ -17,7 +18,7 @@ import {
   handleResourceDelivery,
   handleResourceDeliveryPrepare
 } from "./resource-delivery.js"
-import { sendCss, sendHtml, sendJavascript, sendJson } from "./response.js"
+import { sendCss, sendDiagramDocument, sendDiagramScript, sendHtml, sendJavascript, sendJson } from "./response.js"
 import {
   requireWebHostSessionToken,
   webHostSessionCookie
@@ -107,6 +108,14 @@ export async function routeWebRequest(request: WebRequestContext): Promise<void>
     }
     if (request.request.method === "GET" && path === STYLESHEET_PATH) {
       sendCss(request.response, request.browserAssets.stylesheet)
+      return
+    }
+    if (request.request.method === "GET" && path === DIAGRAM_SCRIPT_PATH) {
+      sendDiagramScript(request.response, request.browserAssets.diagramScript)
+      return
+    }
+    if (request.request.method === "GET" && path === "/assets/diagram.html") {
+      sendDiagramDocument(request.response)
       return
     }
     if (path === request.eventStreamPath) {

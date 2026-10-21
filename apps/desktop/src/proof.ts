@@ -493,18 +493,13 @@ export async function runWanexDesktopRendererProof(
   }
 
   async function chooseModel(trigger: HTMLElement, endpointId: string): Promise<void> {
-    // The model picker is a menu: open it as a pointer would, then choose the item.
-    trigger.dispatchEvent(new PointerEvent("pointerdown", {
-      button: 0,
-      bubbles: true,
-      cancelable: true,
-      pointerType: "mouse",
-    }))
+    // The searchable model selector activates through its button click.
+    trigger.click()
     const deadline = performance.now() + 5_000
     let item: Element | null = null
     while (performance.now() < deadline) {
       item = [...document.querySelectorAll("[data-ui-endpoint]")]
-        .find((candidate) => candidate.getAttribute("data-ui-endpoint") === endpointId) ?? null
+        .find((candidate) => candidate.getAttribute("data-ui-endpoint") === endpointId && candidate.closest("[hidden]") === null) ?? null
       if (item !== null) break
       await new Promise((resolve) => setTimeout(resolve, 25))
     }

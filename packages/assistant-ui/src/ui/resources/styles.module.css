@@ -4,7 +4,33 @@
 .resource-copy strong { color: var(--color-text); font-weight: 600; }
 .resource-copy small { margin-left: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .resource-availability { margin-left: auto; flex: 0 0 auto; color: var(--color-text-muted); font-size: var(--font-size-2xs); white-space: nowrap; }
-.resource-preview { width: 100%; max-height: 420px; display: block; object-fit: contain; background: var(--color-surface-subtle); border: 1px solid var(--color-line); border-radius: 8px; }
+.resource-preview { width: auto; max-width: 100%; max-height: 480px; display: block; object-fit: contain; background: transparent; border: 0; border-radius: 8px; }
+.image-shell { display: flex; flex-direction: column; align-items: flex-start; width: fit-content; max-width: 100%; gap: 8px; }
+.image-shell:not(.is-compact) > .resource-preview { cursor: zoom-in; }
+.image-shell:not(.is-compact) > .resource-preview-placeholder { width: min(320px, 70vw); height: auto; aspect-ratio: 1; border-radius: 8px; }
+.image-caption { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; color: var(--color-text-secondary); font-size: 13px; line-height: 22px; }
+.image-caption > span:first-child { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; min-width: 0; overflow-wrap: anywhere; }
+.image-caption small { color: var(--color-text-muted); font-size: 12px; white-space: nowrap; }
+.image-actions { display: inline-flex; gap: 3px; flex-shrink: 0; }
+.image-actions button { width: 30px; height: 30px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 999px; color: var(--color-text-secondary); background: transparent; }
+.image-actions button:hover:not(:disabled) { color: var(--color-text); background: var(--color-control-hover); }
+.image-actions button:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 1px; }
+.image-save-error { color: var(--color-danger); font-size: 13px; }
+.image-viewer { width: min(1200px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); padding: 12px; border: 0; border-radius: 12px; color: var(--color-text); background: var(--color-surface); }
+.image-viewer::backdrop { background: rgb(0 0 0 / 65%); }
+.image-viewer > header { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 0 0 12px; color: var(--color-text-secondary); font-size: 13px; line-height: 22px; }
+.image-viewer > header > span:first-child { min-width: 0; overflow-wrap: anywhere; }
+.image-viewer > div { overflow: auto; max-height: calc(100dvh - 110px); text-align: center; }
+.image-viewer img { display: block; max-width: 100%; max-height: calc(100dvh - 110px); margin: auto; object-fit: contain; }
+.generation-preview { width: min(360px, 100%); margin: 12px 0 0; color: var(--color-text-muted); }
+.generation-frame { position: relative; aspect-ratio: 1; display: grid; place-items: center; overflow: hidden; background: color-mix(in srgb, var(--color-control-hover) 55%, transparent); border-radius: 12px; }
+.generation-size { position: absolute; top: 12px; right: 14px; font-size: 12px; line-height: 18px; font-variant-numeric: tabular-nums; }
+.generation-dots { width: 68%; aspect-ratio: 1; display: grid; grid-template-columns: repeat(8, 1fr); place-items: center; }
+.generation-dots > span { width: 4px; height: 4px; border-radius: 50%; background: currentColor; opacity: .22; animation: generation-wave 1.8s ease-in-out infinite; }
+.generation-status { margin-top: 8px; color: var(--color-text-secondary); font-size: 13px; line-height: 22px; }
+@keyframes generation-wave { 50% { opacity: .58; } }
+@media (prefers-reduced-motion: reduce) { .generation-dots > span { animation: none; opacity: .38; } }
+@media (pointer: coarse) { .image-actions button { width: 44px; height: 44px; } }
 .resource-preview-placeholder, .attachment-icon { width: 40px; height: 40px; display: grid; place-items: center; color: var(--color-text-muted); background: var(--color-surface-subtle); border-radius: 7px; }
 .resource-preview-failed { min-height: 40px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 0 9px; color: var(--color-danger); background: var(--color-danger-soft); border: 1px solid var(--color-danger-line); border-radius: 7px; font-size: var(--font-size-2xs); }
 .resource-preview-failed:hover { background: var(--color-surface); border-color: var(--color-danger-line); }

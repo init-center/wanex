@@ -72,7 +72,7 @@ export function ResourceCard({
           {...(sessionId === undefined ? {} : { sessionId })}
         />
       ) : null}
-      <div className={classes("resource")} data-ui-resource-presentation={resource.kind}>
+      {previewable ? null : <div className={classes("resource")} data-ui-resource-presentation={resource.kind}>
         <span className={classes("resource-kind-icon")} data-ui-resource-icon aria-hidden="true">
           <ResourceKindIcon kind={resource.kind} />
         </span>
@@ -83,7 +83,7 @@ export function ResourceCard({
         {previewable || playable ? null : (
           <span className={classes("resource-availability")}>{t("noPreview")}</span>
         )}
-      </div>
+      </div>}
     </div>
   );
 }

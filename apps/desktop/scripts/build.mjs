@@ -19,6 +19,7 @@ import { extractFile, listPackage } from "@electron/asar"
 import { packager } from "@electron/packager"
 import { build } from "esbuild"
 import { resolvePackageBinary } from "../../../scripts/process-step.mjs"
+import { browserLicenseNotices } from "../../../scripts/browser-license-notices.mjs"
 import {
   electronVersion,
   electronZipDir,
@@ -331,7 +332,8 @@ async function bundleDesktopRenderer() {
   await rm(rendererBuildDir, { recursive: true, force: true })
   await mkdir(rendererBuildDir, { recursive: true })
   const javascriptPath = join(rendererBuildDir, "renderer.js")
-  await build({
+  const providerMarkLicense = await readFile(join(workspaceRoot, "packages/assistant-ui/src/assets/provider-marks/LICENSE"), "utf8")
+  const rendererBuild = await build({
     absWorkingDir: workspaceRoot,
     entryPoints: [join(packageRoot, "src/renderer/entry.tsx")],
     outfile: javascriptPath,
@@ -344,17 +346,27 @@ async function bundleDesktopRenderer() {
     minifySyntax: true,
     minifyWhitespace: true,
     minifyIdentifiers: true,
-    legalComments: "none",
+    legalComments: "inline",
+    metafile: true,
+    banner: { js: `/*! Bundled provider marks: LobeHub lobe-icons v6.0.0\n${providerMarkLicense.trim()}\n*/` },
     logLevel: "silent"
   })
   const [clientScript, stylesheet] = await Promise.all([
     readFile(javascriptPath, "utf8"),
     readFile(javascriptPath.replace(/\.js$/, ".css"), "utf8")
   ])
+  const diagramPath = join(rendererBuildDir, "diagram.js")
+  const diagramBuild = await build({
+    absWorkingDir: workspaceRoot,
+    entryPoints: [join(workspaceRoot, "packages/assistant-ui/src/client/diagram-entry.ts")],
+    outfile: diagramPath, bundle: true, format: "esm", platform: "browser", target: "es2022",
+    minify: true, legalComments: "inline", metafile: true, logLevel: "silent"
+  })
+  const diagramScript = await browserLicenseNotices(diagramBuild.metafile, workspaceRoot) + await readFile(diagramPath, "utf8")
   if (clientScript.length === 0 || stylesheet.length === 0) {
     throw new Error("Desktop Renderer bundle is empty")
   }
-  return { clientScript, stylesheet }
+  return { clientScript: await browserLicenseNotices(rendererBuild.metafile, workspaceRoot) + clientScript, stylesheet, diagramScript }
 }
 
 async function bundleDesktopMain(rendererAssets) {

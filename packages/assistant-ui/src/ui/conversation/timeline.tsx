@@ -43,6 +43,7 @@ import { ConversationScrollArea } from "../primitives/scroll-area.js";
 import { groupResponses, isContextRow, isProcessPart } from "./response-groups.js";
 import { assistantStreamText } from "../../application/conversation/stream.js";
 import { useConversationScrollOwnership } from "./scroll.js";
+import { ConversationMap } from "./conversation-map.js";
 import { useAppTranslation } from "../../i18n/provider.js";
 import {
   ToolActivity,
@@ -80,6 +81,7 @@ export function ConversationTimeline({
     showJumpToLatest,
     handleScroll,
     jumpToLatest,
+    navigateToElement,
     prepareForHistoryPrepend,
     cancelHistoryPrepend,
   } = useConversationScrollOwnership({
@@ -178,6 +180,7 @@ export function ConversationTimeline({
   if (units.length === 0) rows.push(<ConversationActivity key="activity" conversation={conversation} dispatch={dispatch} />);
   return (
     <OperationDetailContext.Provider value={{ client, sessionId: conversation.sessionId, accessKey: JSON.stringify(snapshot.workspaceFolders) }}><ConversationScrollArea
+        overlay={<ConversationMap key={conversation.sessionId ?? "new"} rows={conversation.historyRows} viewportRef={viewportRef} contentRef={contentRef} navigate={navigateToElement} />}
         ref={viewportRef}
         className={classes("timeline")}
         role="log"
@@ -422,7 +425,7 @@ function TimelineRow({
       ))}
       {!grouped && (role === "assistant" || role === "user") ? <MessageActions rowId={row.id}
         {...(clipboardText === undefined ? {} : {text:clipboardText})}
-        timestamp={conversation?.operation?.finishedAt ?? timestamp}
+        timestamp={role === "user" ? timestamp : conversation?.operation?.finishedAt ?? timestamp}
         {...(conversation === undefined ? {} : {conversation})} dispatch={dispatch} /> : null}
     </article>
   );

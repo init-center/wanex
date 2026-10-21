@@ -11,6 +11,7 @@ import {
   projectWanexAppConversationOperationSteering
 } from "./conversation-operation-read-model.js"
 import type { AppStore } from "./storage.js"
+import { projectConversationStatistics } from "./conversation-statistics.js"
 import type {
   WanexAppCancelConversationOperationReceipt,
   WanexAppCancelConversationOperationRequest,
@@ -280,6 +281,7 @@ export class WanexAppConversationOperationController {
       job.state,
       turn.state
     )
+    const statistics = projectConversationStatistics(reference, await this.#storage.listProviderInvocations({ turnId: reference.turnId }))
     if (!isTerminalOperationState(state)) {
       const [approvalExecutions, pendingSteeringControls, messages] = await Promise.all([
         state === "waiting"
@@ -308,6 +310,7 @@ export class WanexAppConversationOperationController {
         ? undefined
         : projectWanexAppConversationOperationSteering(pendingSteeringControls)
       return projectWanexAppConversationOperationProgress({
+        ...(statistics === undefined ? {} : { statistics }),
         job,
         turn,
         reference,
@@ -353,6 +356,7 @@ export class WanexAppConversationOperationController {
         : undefined
     const executions = await this.#storage.listToolExecutions({ turnId: reference.turnId, limit: 1000 })
     const projected = projectWanexAppConversationOperation({
+      ...(statistics === undefined ? {} : { statistics }),
       job,
       turn,
       reference,

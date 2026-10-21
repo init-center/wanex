@@ -19,8 +19,8 @@ const response = (value: OperationDetailReadModel): ActionResult => ({ ok: true,
 beforeEach(() => { vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true); host = document.createElement("div"); document.body.append(host); root = createRoot(host); });
 afterEach(async () => { await act(async () => root.unmount()); host.remove(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 function client(dispatchAction: Client["dispatchAction"]): Client { return { dispatchAction, readSnapshot: async () => { throw new Error("unexpected snapshot read"); } }; }
-async function render(value: Client, active = true, sessionId = "session", accessKey = "access") {
-  await act(async () => root.render(<OperationDetailContext.Provider value={{ client: value, sessionId, accessKey }}><OperationDetails tool={tool} active={active} /></OperationDetailContext.Provider>));
+async function render(value: Client, active = true, sessionId = "session", accessKey = "access", prefetch = false) {
+  await act(async () => root.render(<OperationDetailContext.Provider value={{ client: value, sessionId, accessKey }}><OperationDetails tool={tool} active={active} prefetch={prefetch} /></OperationDetailContext.Provider>));
 }
 
 it("renders captured text as inert code and copies the original text without Markdown interpretation", async () => {
@@ -45,7 +45,7 @@ it("distinguishes an empty folder list, a directory and unavailable details with
   expect(host.textContent).toContain("Additional folders are not shown.");
   expect(host.querySelector("script")).toBeNull();
   await render(client(async () => response(model([]))));
-  expect(host.textContent).toBe("");
+  expect(host.textContent).toBe("No additional details are available for this operation.");
   await render(client(async () => response(model([{ type: "notice", code: "details_unavailable" }]))));
   expect(host.textContent).toBe("Details for this operation are unavailable.");
 });
@@ -116,21 +116,33 @@ it("lazily loads only the visible open step and retains reader choices when a si
   expect(host.querySelector<HTMLDetailsElement>('[data-ui-tool-key="tool"] details')!.open).toBe(true);
   expect(dispatch).toHaveBeenCalledTimes(1);
   await show([tool], false); expect(host.querySelector("[data-ui-operation-detail]")).toBeNull();
-  await show([tool]); expect(dispatch).toHaveBeenCalledTimes(2);
+  await show([tool]); expect(dispatch).toHaveBeenCalledTimes(1);
+  expect(host.textContent).toContain("captured");
 });
-it("uses authorized image deliveries and releases thumbnails and enlarged previews on close/unmount", async () => {
+
+it("prefetches only after reader intent and opens the cached detail instantly", async () => {
+  const dispatch = vi.fn(async () => response(model([{ type: "text", title: "Text", text: "prefetched", truncated: false }])));
+  const value = client(dispatch);
+  await render(value, false, "session", "access", true);
+  expect(dispatch).toHaveBeenCalledTimes(1);
+  await render(value);
+  expect(dispatch).toHaveBeenCalledTimes(1);
+  expect(host.querySelector('[data-ui-operation-detail="ready"]')?.textContent).toContain("prefetched");
+});
+it("shares authorized image delivery with the viewer and releases it on unmount", async () => {
   const prepare = vi.fn(async () => ({ kind: "web.resource-delivery" as const, resourceId: "image", sha256: "a".repeat(64), resourceKind: "image" as const, mediaType: "image/png", sizeBytes: 10, purpose: "preview" as const, url: "/authorized.png", expiresAt: 100 }));
   const release = vi.fn(async () => {});
   const value: Client = { ...client(async () => response(model([{ type: "image", resourceId: "image", sha256: "a".repeat(64), label: "Captured image" }]))), prepareResourceDelivery: prepare, releaseResourceDelivery: release };
   await render(value);
   expect(prepare).toHaveBeenCalledWith({ sessionId: "session", resourceId: "image", sha256: "a".repeat(64), purpose: "preview" });
   expect(host.querySelector("button button")).toBeNull();
+  await act(async () => host.querySelector("img")!.dispatchEvent(new Event("load")));
   await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="Enlarge Captured image"]')!.click());
   expect(host.querySelector("dialog")?.open).toBe(true);
-  expect(prepare).toHaveBeenCalledTimes(2);
+  expect(prepare).toHaveBeenCalledTimes(1);
   await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="Close image"]')!.click());
-  expect(release).toHaveBeenCalledTimes(1);
-  await render(value, false); expect(release).toHaveBeenCalledTimes(2);
+  expect(release).not.toHaveBeenCalled();
+  await render(value, false); expect(release).toHaveBeenCalledTimes(1);
 });
 
 it("translates open read-only details without refetching, replacing the reader or releasing image authority", async () => {
@@ -148,21 +160,22 @@ it("translates open read-only details without refetching, replacing the reader o
   const show = async (locale: "en" | "zh-CN") => act(async () => root.render(<AppLanguageProvider locale={locale}><OperationDetailContext.Provider value={{ client: value, sessionId: "session", accessKey: "access" }}><ToolActivity tools={[tool]} /></OperationDetailContext.Provider></AppLanguageProvider>));
   await show("en");
   await act(async () => { const details = host.querySelector("details")!; details.open = true; details.dispatchEvent(new Event("toggle")); });
+  await act(async () => host.querySelector("img")!.dispatchEvent(new Event("load")));
   await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="Enlarge original image"]')!.click());
   const detail = host.querySelector("details"), dialog = host.querySelector("dialog")!, image = dialog.querySelector("img"), code = host.querySelector("pre code");
-  const close = dialog.querySelector("button")!; close.focus();
+  const close = dialog.querySelector<HTMLButtonElement>('[aria-label="Close image"]')!; close.focus();
   await show("zh-CN");
   expect(host.textContent).toContain("当前对话未添加文件夹。");
   expect(host.textContent).toContain("退出码 0"); expect(host.textContent).toContain("1.2秒");
   expect(host.querySelector("details")).toBe(detail); expect(detail?.open).toBe(true);
   expect(dialog.open).toBe(true); expect(dialog.querySelector("img")).toBe(image);
-  expect(close.getAttribute("aria-label")).toBe("关闭图像"); expect(document.activeElement).toBe(close);
+  expect(close.getAttribute("aria-label")).toBe("关闭图片"); expect(document.activeElement).toBe(close);
   expect(host.querySelector("pre code")).toBe(code); expect(code?.textContent).toBe("<script>原始 bytes</script>");
   expect(host.textContent).toContain("UNCHANGED_SOURCE"); expect(host.querySelector("script")).toBeNull();
   await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="复制返回文本"]')!.click());
   expect(write).toHaveBeenCalledWith("<script>原始 bytes</script>");
-  expect(dispatch).toHaveBeenCalledTimes(1); expect(prepare).toHaveBeenCalledTimes(2); expect(release).not.toHaveBeenCalled();
-  await show("en"); expect(dispatch).toHaveBeenCalledTimes(1); expect(prepare).toHaveBeenCalledTimes(2);
+  expect(dispatch).toHaveBeenCalledTimes(1); expect(prepare).toHaveBeenCalledTimes(1); expect(release).not.toHaveBeenCalled();
+  await show("en"); expect(dispatch).toHaveBeenCalledTimes(1); expect(prepare).toHaveBeenCalledTimes(1);
 });
 
 it("preserves every notice's exact bilingual meaning and severity without adding execution controls", async () => {

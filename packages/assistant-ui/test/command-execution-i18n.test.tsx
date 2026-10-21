@@ -136,8 +136,31 @@ function runningActivity() {
   } }, 12);
 }
 
+it("invalidates open parameter drafts when their scope or input definition changes", async () => {
+  const input = projectCommandInput({ type: "object", additionalProperties: false, properties: { value: { type: "string", default: "original" } }, required: ["value"] });
+  const initial = snapshot(input);
+  const dispatch = vi.fn(async () => true);
+  const mounted = await mount(initial, dispatch);
+  await act(async () => required<HTMLButtonElement>('[data-ui-command="raw.command"]').click());
+  const draft = required<HTMLInputElement>('[data-ui-command-input] input');
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(draft, "private draft");
+    draft.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  const other = { ...initial, conversation: { ...initial.conversation, sessionId: "another-session" } };
+  await mounted.render(other);
+  expect(document.querySelector('[data-ui-command-input]')).toBeNull();
+  await act(async () => required<HTMLButtonElement>('[data-ui-command="raw.command"]').click());
+  expect(required<HTMLInputElement>('[data-ui-command-input] input').value).toBe("original");
+  await mounted.render(snapshot(projectCommandInput({ type: "object", additionalProperties: false, properties: { value: { type: "string", default: "new definition" } }, required: ["value"] })));
+  expect(document.querySelector('[data-ui-command-input]')).toBeNull();
+  await act(async () => required<HTMLButtonElement>('[data-ui-command="raw.command"]').click());
+  expect(required<HTMLInputElement>('[data-ui-command-input] input').value).toBe("new definition");
+  expect(dispatch).not.toHaveBeenCalled();
+});
+
 function snapshot(input: Snapshot["view"]["commandPalette"]["rows"][number]["input"] = { mode: "none" }): Snapshot {
-  return { view: {
+  return { conversation: { sessionId: "session-command" }, view: {
     commandPalette: { kind: "web.command-palette", state: "ready", message: "raw", diagnostics: [], rows: [{
       id: "raw.command", name: "raw", title: "Raw title", sourceKind: "plugin", sourceId: "raw.plugin", trust: "trusted", handlerRef: "raw.handler", input,
     }] },

@@ -1,11 +1,21 @@
 import { describe, expect, it } from "vitest";
-import { groupByRecency } from "../src/ui/navigation/recency.js";
+import { groupByRecency, groupSidebarSessions } from "../src/ui/navigation/recency.js";
 import { conversationModelLabels } from "../src/application/conversation/endpoints.js";
 
 const NOW = new Date(2026, 9, 7, 15, 30).getTime();
 const at = (daysAgo: number, hour = 12): number => new Date(2026, 9, 7 - daysAgo, hour).getTime();
 
 describe("groupByRecency", () => {
+  it("puts the latest two in an independent recent group without duplicating date buckets", () => {
+    const rows = Array.from({ length: 7 }, (_, index) => ({ id: String(index), updatedAt: at(index < 4 ? 0 : index) }));
+    const groups = groupSidebarSessions(rows, NOW);
+    expect(groups.map(({ group, rows }) => [group, rows.map(row => row.id)])).toEqual([
+      ["recent", ["0", "1"]], ["today", ["2", "3"]], ["week", ["4", "5", "6"]],
+    ]);
+    expect(groups.flatMap(group => group.rows)).toHaveLength(rows.length);
+    expect(groupSidebarSessions([], NOW)).toEqual([]);
+    expect(groupSidebarSessions(rows.slice(0, 1), NOW).map(group => group.group)).toEqual(["recent"]);
+  });
   it("buckets by calendar day, keeps order, and drops empty buckets", () => {
     const rows = [
       { id: "a", updatedAt: at(0, 9) },

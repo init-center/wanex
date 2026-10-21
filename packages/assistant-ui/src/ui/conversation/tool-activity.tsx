@@ -1,5 +1,5 @@
 import {
-  ChevronRight, CircleAlert, CircleCheck, CircleMinus, Clock3, FilePen,
+  CheckCheck, ChevronDown, CircleAlert, CircleCheck, CircleMinus, Clock3, FilePen,
   FileText, FolderOpen, Image, LoaderCircle, ScanEye, Search,
   ShieldCheck, Sparkles, Terminal, Undo2, Wrench,
 } from "lucide-react";
@@ -34,9 +34,11 @@ export function ToolActivity({ tools, visible = true }: { readonly tools: readon
   return <div className={classes(`tool-activity is-${state}${tools.length === 1 ? " is-single" : " is-group"}`)} data-ui-tool-activity={tools.length === 1 ? "single" : "group"} data-ui-tool-count={String(tools.length)}>
     {tools.length === 1 ? null :
       <button type="button" data-ui-tool-group-toggle className={classes("tool-group-toggle")} aria-label={`${groupLabel(tools, t, i18n.language)}. ${t(`toolStates.${state}`)}`} aria-expanded={expanded} onClick={() => { userInteracted.current = true; setExpanded(value => !value); }}>
-        <span className={classes("tool-activity-summary-icon")} aria-hidden="true"><ActivityIcon state={state} /></span>
-        <span>{groupLabel(tools, t, i18n.language)}</span>
-        <ChevronRight size={14} className={classes("tool-activity-chevron")} aria-hidden="true" />
+        <span className={classes("tool-group-leading")} aria-hidden="true">
+          <span className={classes("tool-group-symbol")}><GroupIcon state={state} /></span>
+          <span className={classes("tool-group-arrow")}><ChevronDown size={14} /></span>
+        </span>
+        <span className={classes("tool-group-label")}>{groupLabel(tools, t, i18n.language)}</span>
       </button>
     }
     <div hidden={tools.length > 1 && !expanded}>{list}</div>
@@ -47,30 +49,81 @@ function StepRow({ tool, open, visible, onToggle }: { readonly tool: Conversatio
   const { t } = useAppTranslation("conversation");
   const { t: activityT, i18n } = useAppTranslation("activity");
   const context = useContext(OperationDetailContext);
-  const rich = tool.detailRef !== undefined && context?.sessionId !== undefined;
+  const rich = supportsRichDetails(tool) && context?.sessionId !== undefined;
   const presentation = tool.presentation;
   const details = tool.activityMessages === undefined ? presentation?.details ?? [] : tool.activityMessages.details.map(detail => ({
     label: activityValue(detail.label, activityT, i18n.language), value: activityValue(detail.value, activityT, i18n.language),
   }));
+  const additionalDetails = details.filter(detail => !isRedundantToolDetail(tool.state, detail.value, t));
   const targets = presentation?.targets ?? [];
   const summary = tool.activityMessages === undefined ? presentation?.summary ?? humanizeToolName(tool.name, t("tool")) : activityMessage(tool.activityMessages.summary, activityT, i18n.language);
-  const hasDetails = details.length > 0 || targets.length > 1 || rich;
+  const expandable = targets.length > 1 || rich;
+  const hasInlineDetails = !expandable && additionalDetails.length > 0;
+  const generatingImage = tool.activityMessages?.summary.code === "generate_image" && tool.state === "running";
+  const [prefetch, setPrefetch] = useState(false);
   const header = <>
-    <span className={classes("step-icon")} data-ui-tool-action={presentation?.action ?? "tool"} aria-hidden="true"><SemanticIcon action={presentation?.action} /></span>
+    <span className={classes("step-leading")} data-ui-tool-action={presentation?.action ?? "tool"} aria-hidden="true">
+      <span className={classes("step-symbol")}><SemanticIcon action={presentation?.action} /></span>
+      {expandable ? <span className={classes("step-arrow")}><ChevronDown size={14} /></span> : null}
+    </span>
     <span className={classes("step-verb")}>{summary}</span>
-    {targets.length > 0 ? <span className={classes("step-target")} title={targets.join("\n")}>{targets[0]}{targets.length > 1 ? ` +${targets.length - 1}` : ""}</span> : null}
+    {targets.length > 0 ? <span className={classes("step-target")} title={targets.join("\n")}><code className={classes("step-target-value")}>{targets[0]}</code>{targets.length > 1 ? <span>+{targets.length - 1}</span> : null}</span> : null}
     {tool.state !== "succeeded" ? <span className={classes("step-state")} role="status"><ActivityIcon state={tool.state} /><span>{t(`toolStates.${tool.state}`)}</span></span> : null}
-    {hasDetails ? <ChevronRight size={14} className={classes("tool-activity-chevron")} aria-hidden="true" /> : null}
   </>;
   return <div className={classes("step")} data-ui-tool={tool.name} data-ui-tool-key={tool.key} data-ui-tool-state={tool.state}>
-    {hasDetails ? <details open={open} data-ui-tool-details onToggle={event => { if (event.currentTarget.open !== open) onToggle(event.currentTarget.open); }}>
-      <summary className={classes("step-heading")}>{header}</summary>
+    {expandable ? <details open={open} data-ui-tool-details onToggle={event => { if (event.currentTarget.open !== open) onToggle(event.currentTarget.open); }}>
+      <summary className={classes("step-heading")} onPointerEnter={() => { if (rich) setPrefetch(true); }} onFocus={() => { if (rich) setPrefetch(true); }}>{header}</summary>
       <div className={classes("step-details")}>
         {targets.length > 1 ? <ul className={classes("step-target-list")}>{targets.map((target, index) => <li key={`${index}:${target}`}>{target}</li>)}</ul> : null}
-        {rich ? <><OperationDetails tool={tool} active={open && visible} />{details.length > 0 ? <details className={classes("operation-metadata")}><summary>{t("toolSummary")}</summary><dl>{details.map((detail, index) => <div key={index}><dt>{detail.label}</dt><dd>{detail.value}</dd></div>)}</dl></details> : null}</> : <dl>{details.map((detail, index) => <div key={index}><dt>{detail.label}</dt><dd>{detail.value}</dd></div>)}</dl>}
+        {rich ? <OperationDetails tool={tool} active={open && visible} prefetch={prefetch} /> : <dl>{additionalDetails.map((detail, index) => <div key={index}><dt>{detail.label}</dt><dd>{detail.value}</dd></div>)}</dl>}
       </div>
     </details> : <div className={classes("step-heading")}>{header}</div>}
+    {hasInlineDetails ? <dl className={classes("step-inline-details")}>{additionalDetails.map((detail, index) => <div key={index}><dt>{detail.label}</dt><dd>{detail.value}</dd></div>)}</dl> : null}
+    {generatingImage && visible ? <ImageGenerationPreview /> : null}
   </div>;
+}
+
+/** Only operations with a typed OperationDetailBlock projection get a disclosure. */
+function supportsRichDetails(tool: ConversationToolPart): boolean {
+  if (tool.detailRef === undefined) return false;
+  return [
+    "workspace_read_text",
+    "workspace_list_directory",
+    "workspace_list_folders",
+    "workspace_exec",
+    "workspace_apply_changeset",
+    "workspace_prepare_isolated_changes",
+    "workspace_undo_changeset",
+    "workspace_reapply_changeset",
+    "image_generate",
+    "image_analyze",
+  ].includes(tool.name);
+}
+
+function isRedundantToolDetail(state: ToolActivityState, value: string, t: TFunction<"conversation">): boolean {
+  const normalized = value.trim().toLocaleLowerCase();
+  return t(`toolStates.${state}`).trim().toLocaleLowerCase() === normalized;
+}
+
+function ImageGenerationPreview(): ReactNode {
+  const { t } = useAppTranslation("resources");
+  const dots = Array.from({ length: 64 }, (_, index) => {
+    const delay = ((index % 8) + Math.floor(index / 8)) * -90;
+    return <span key={index} style={{ animationDelay: `${delay}ms` }} />;
+  });
+  return <figure className={classes("generation-preview")} data-ui-image-generating>
+    <div className={classes("generation-frame")} aria-busy="true">
+      <span className={classes("generation-size")} aria-hidden="true">1:1</span>
+      <span className={classes("generation-dots")} aria-hidden="true">{dots}</span>
+    </div>
+    <figcaption className={classes("generation-status")} role="status">{t("generating")}</figcaption>
+  </figure>;
+}
+
+function GroupIcon({ state }: { readonly state: ToolActivityState }): ReactNode {
+  if (state === "succeeded") return <CheckCheck size={14} />;
+  if (state === "running") return <FolderOpen size={14} />;
+  return <ActivityIcon state={state} />;
 }
 
 function SemanticIcon({ action }: { readonly action: Action | undefined }): ReactNode {

@@ -151,20 +151,12 @@ fn validate_response_tx(
     }
     object_keys(response, &["parts", "providerState", "usage", "finish"])?;
     let endpoint = &binding["modelEndpoint"];
-    if !endpoint["model"]["outputModalities"]
-        .as_array()
-        .is_some_and(|values| values.iter().any(|value| value == "image"))
-    {
-        return Err(invalid("frozen model does not support image output"));
-    }
     let finish = &response["finish"];
     object_keys(finish, &["type", "reason", "rawReason"])?;
     if finish["type"] != "finish"
         || !matches!(finish["reason"].as_str(), Some("stop" | "tool_calls"))
     {
-        return Err(invalid(
-            "image checkpoint requires a complete provider response",
-        ));
+        return Err(invalid("checkpoint requires a complete provider response"));
     }
     let states = response["providerState"]
         .as_array()
@@ -241,6 +233,12 @@ fn validate_response_tx(
         }
         match part["type"].as_str() {
             Some("resource") => {
+                if !endpoint["model"]["outputModalities"]
+                    .as_array()
+                    .is_some_and(|values| values.iter().any(|value| value == "image"))
+                {
+                    return Err(invalid("frozen model does not support image output"));
+                }
                 object_keys(
                     part,
                     &[
@@ -314,13 +312,17 @@ fn validate_response_tx(
             _ => return Err(invalid("checkpoint contains an unsupported provider part")),
         }
     }
-    if resources.is_empty()
+    if parts.is_empty()
+        || (resources.is_empty()
+            && !endpoint["model"]["outputModalities"]
+                .as_array()
+                .is_some_and(|values| values.iter().any(|value| value == "text")))
         || resources.len() > 16
         || total > 50 * 1024 * 1024
         || (finish["reason"] == "tool_calls") != !tools.is_empty()
     {
         return Err(invalid(
-            "checkpoint image bounds or tool finish evidence is invalid",
+            "checkpoint content bounds, modality or tool finish evidence is invalid",
         ));
     }
     Ok(resources)

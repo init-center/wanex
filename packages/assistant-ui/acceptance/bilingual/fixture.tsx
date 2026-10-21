@@ -3,7 +3,7 @@ import { mountClient } from "../../src/client/mount.js";
 import type { Snapshot } from "../../src/application/model.js";
 import type { Client, ClientEvent, McpSettingsClient } from "../../src/client/contracts.js";
 import type { OperationDetailReadModel } from "@wanex/assistant";
-import { runningSnapshot, reasoningSnapshot, scheduleSnapshot, extensionSnapshot, teamSnapshot } from "./fixture-source.js";
+import { baseSnapshot, runningSnapshot, reasoningSnapshot, scheduleSnapshot, extensionSnapshot, teamSnapshot } from "./fixture-source.js";
 
 type Language = "system" | "en" | "zh-CN";
 type RecordedRequest = { method: string; input?: unknown; requestId?: string };
@@ -30,6 +30,20 @@ function preferences(source: Snapshot, language: Language): Snapshot {
 }
 
 function makeSnapshot(): Snapshot {
+  if (parameters.get("activity") === "1") {
+    const base = runningSnapshot();
+    return preferences({ ...base,
+      conversation: { ...base.conversation, historyRows: base.conversation.historyRows.filter(row => row.role === "user"),
+        operation: { ...base.conversation.operation!, createdAt: start, updatedAt: start } },
+    }, parameters.get("lang") === "zh-CN" ? "zh-CN" : "en");
+  }
+  if (parameters.get("empty") === "1") {
+    const base = baseSnapshot();
+    return preferences({ ...base,
+      conversation: { ...base.conversation, historyRows: [], canRegenerate: false },
+      view: { ...base.view, title: "", titleMessage: "newConversation" },
+    }, parameters.get("lang") === "zh-CN" ? "zh-CN" : "en");
+  }
   const base = extensionSnapshot(reasoningSnapshot(runningSnapshot()));
   const schedules = scheduleSnapshot();
   const team = teamSnapshot({ mode: "coordinated", coordinatorParticipantId: "participant_reviewer", secondAgent: true });
@@ -41,7 +55,7 @@ function makeSnapshot(): Snapshot {
     team: { ...base.team, conversations: team.team.conversations },
     conversation: {
       ...base.conversation,
-      operation: { ...operation, createdAt: start, updatedAt: start, transcript: { rows: [{ key: "row_assistant", kind: "message", role: "assistant", status: "streaming", createdAt: start, updatedAt: start, parts: [], capabilityRequests: [] }], totalRows: 1, truncated: false } },
+      operation: { ...operation, statistics: { scope: "turn", providerInvocations: 3, reportedInvocations: 3, inputTokens: 22022, outputTokens: 450, cacheReadTokens: 13440, durationMs: 12700 }, createdAt: start, updatedAt: start, transcript: { rows: [{ key: "row_assistant", kind: "message", role: "assistant", status: "streaming", createdAt: start, updatedAt: start, parts: [], capabilityRequests: [] }], totalRows: 1, truncated: false } },
       historyRows: [
         ...Array.from({ length: 24 }, (_, index) => ({
           id: `reader-${index}`, kind: "message" as const, role: index % 2 === 0 ? "user" as const : "assistant" as const,
@@ -132,6 +146,10 @@ Object.assign(window, { bilingualProof: {
   stream: (text: string) => {
     if (!listener) throw new Error("No live subscription");
     listener({ kind: "assistant-part-delta", operationId: "operation_react", sessionId: "session_react", attemptId: "attempt_react", invocationId: "invocation_live", partId: "part_live", partType: "text", outputPhase: "final_answer", text, at: Date.now(), sequence: ++sequence });
+  },
+  reason: (text: string) => {
+    if (!listener) throw new Error("No live subscription");
+    listener({ kind: "assistant-part-delta", operationId: "operation_react", sessionId: "session_react", attemptId: "attempt_react", invocationId: "invocation_live", partId: "part_reasoning", partType: "reasoning", text, at: Date.now(), sequence: ++sequence });
   },
   unmount: () => mounted.unmount(),
 } });

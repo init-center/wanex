@@ -400,6 +400,7 @@ export interface ConversationOperationRejectedResult {
 }
 
 export interface ConversationOperationReadModel {
+  readonly statistics?: NonNullable<Extract<import("@wanex/assistant/backend").BackendConversationOperationReadResult, { readonly kind: "found" }>["operation"]["statistics"]>;
   readonly restartBlocked?: boolean;
   readonly kind: "assistant.conversation-operation";
   readonly operationId: string;

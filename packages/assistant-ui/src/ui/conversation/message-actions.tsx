@@ -1,4 +1,4 @@
-import { RotateCcw } from "lucide-react";
+import { RotateCcw, Square } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
 import type { ConversationViewModel } from "../../application/model.js";
 import type { DispatchAction } from "../shared/action.js";
@@ -21,6 +21,7 @@ export function MessageActions({ rowId, text, timestamp, conversation, dispatch 
     conversation.sessionId !== undefined && (conversation.queuedMessages?.length ?? 0) === 0 &&
     ["succeeded", "failed", "cancelled", "interrupted", "rejected"].includes(conversation.state);
   const label = t(conversation?.state === "succeeded" ? "regenerate" : "retry");
+  const interrupted = conversation?.state === "cancelled" || conversation?.state === "interrupted";
   const date = timestamp !== undefined && Number.isFinite(timestamp) && timestamp >= 0
     ? new Date(timestamp) : undefined;
   async function retry(): Promise<void> {
@@ -37,11 +38,14 @@ export function MessageActions({ rowId, text, timestamp, conversation, dispatch 
     finally { inFlight.current = false; setPending(false); }
   }
   return <footer className={classes("message-actions")} data-ui-message-actions={rowId}>
+    {interrupted ? <span className={classes("stopped-run")} role="status" data-ui-stopped-run>
+      <Square size={10} fill="currentColor" aria-hidden="true" />{t(conversation.state === "cancelled" ? "stopped" : "interrupted")}
+    </span> : null}
     {text === undefined ? null : <MessageCopyAction rowId={rowId} text={text} />}
     {canRetry ? <button type="button" aria-label={label} title={label}
       data-ui-action="regenerate-conversation" data-ui-retry-operation={conversation.operationId}
       disabled={pending} onClick={() => void retry()}>
-      <RotateCcw size={14} aria-hidden="true" />
+      <RotateCcw size={14} aria-hidden="true" />{interrupted ? label : null}
     </button> : null}
     {date === undefined || !Number.isFinite(date.getTime()) ? null : <time dateTime={date.toISOString()}
       title={date.toLocaleString(i18n.language)} aria-label={date.toLocaleString(i18n.language)}>{date.toLocaleTimeString(i18n.language, { hour: "2-digit", minute: "2-digit", hour12: false })}</time>}

@@ -1,4 +1,4 @@
-import { CircleAlert, LoaderCircle } from "lucide-react";
+import { Atom, CircleAlert, Clock3 } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import type { ConversationViewModel } from "../../application/model.js";
 import type { DispatchAction } from "../shared/action.js";
@@ -49,6 +49,7 @@ export function ConversationFeedback({ conversation, dispatch, progressInSummary
     : undefined;
   if (text === undefined || (progressInSummary && slowKey !== key)) return null;
   return <div className={classes("activity-status")} role="status" data-ui-conversation-progress>
-    {progressInSummary ? null : <LoaderCircle size={14} className={classes("is-running")} aria-hidden="true" />}{" "}{text}
+    {progressInSummary ? null : waitingForModel ? <Atom size={14} aria-hidden="true" /> : <Clock3 size={14} aria-hidden="true" />}{" "}
+    <span className={!progressInSummary && waitingForModel ? classes("activity-shimmer") : undefined}>{text}</span>
   </div>;
 }

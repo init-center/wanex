@@ -17,6 +17,7 @@ export type { WebWindowChrome } from "./window-chrome.js";
 export interface WebBrowserAssets {
   readonly clientScript: string;
   readonly stylesheet: string;
+  readonly diagramScript: string;
 }
 
 export interface WebNodeRequestHandlerOptions {

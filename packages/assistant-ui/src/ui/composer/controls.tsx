@@ -1,7 +1,5 @@
 import { useAppTranslation } from "../../i18n/provider.js";
 import {
-  Bot,
-  ChevronDown,
   Command,
   FilePlus2,
   FolderLock,
@@ -10,24 +8,21 @@ import {
   Paperclip,
   Plus,
   Sparkles,
-  Square,
   X,
 } from "lucide-react";
 import { useRef, type ReactNode } from "react";
-import {
-  conversationModelEndpoints,
-  conversationModelLabels,
-} from "../../application/conversation/endpoints.js";
 import type { Snapshot } from "../../application/model.js";
 import type { Client } from "../../client/contracts.js";
 import { classes } from "../classes.js";
 import { formatResourceSize } from "../resources/card.js";
 import { ResourceImagePreview } from "../resources/preview.js";
 import type { DispatchAction } from "../shared/action.js";
-import { Menu, MenuContent, MenuItem, MenuLabel, MenuRadioGroup, MenuRadioItem, MenuSeparator, MenuTrigger } from "../primitives/menu.js";
+import { Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger } from "../primitives/menu.js";
 import { requestKey } from "../shared/request-key.js";
 import { IconButton } from "../shared/icon-button.js";
 import type { ControlsTranslator } from "../../i18n/controls.js";
+
+export { ComposerModelPicker } from "./model-picker.js";
 
 export function attachmentInputMessage(view: Snapshot["view"], t: ControlsTranslator): string {
   return view.conversationAttachmentMessageCode === undefined
@@ -67,6 +62,7 @@ export function AttachmentTray({
         >
           {attachment.previewKind === "image" ? (
             <ResourceImagePreview
+              compact
               client={client}
               resourceId={attachment.resourceId}
               sha256={attachment.sha256}
@@ -108,7 +104,6 @@ export function AttachmentTray({
     </ol>
   );
 }
-
 /**
  * One "Add" menu replaces the separate attachment, folder, command and
  * workflow buttons: the composer shows a single entry point and the menu says
@@ -122,8 +117,6 @@ export function ComposerAddMenu({
   openWorkflows,
   openCommands,
   dispatch,
-  stopResponse,
-  stopDisabled,
 }: {
   readonly snapshot: Snapshot;
   readonly busy: boolean;
@@ -132,8 +125,6 @@ export function ComposerAddMenu({
   readonly openWorkflows: () => void;
   readonly openCommands: (returnTarget: HTMLElement | null) => void;
   readonly dispatch: DispatchAction;
-  readonly stopResponse?: () => void;
-  readonly stopDisabled?: boolean;
 }): ReactNode {
   const { t } = useAppTranslation("controls");
   const state = snapshot.view;
@@ -144,6 +135,8 @@ export function ComposerAddMenu({
   const sessionId = snapshot.conversation.sessionId;
   const session = sessionId === undefined ? {} : { sessionId };
   const canAttach = state.conversationAttachmentCanUpload && !busy;
+  const attachmentDescription = !canAttach ? attachmentInputMessage(state, t)
+    : describedBy === undefined ? undefined : t("imagesDescribedBy", { name: describedBy });
   const canAddFolder = folders.available && folders.canPick;
   const hasFolderSection = canAddFolder || (folders.available && folders.recent.length > 0);
   const commandsReady = state.commandPalette.state === "ready" && state.commandPalette.rows.length > 0;
@@ -169,11 +162,11 @@ export function ComposerAddMenu({
         disabled={!canAttach}
         onChange={(event) => {
           const files = event.currentTarget.files;
-          if (files !== null) void uploadFiles(Array.from(files));
+          if (files !== null && files.length > 0) void uploadFiles(Array.from(files));
           event.currentTarget.value = "";
         }}
       />
-      <Menu>
+      <Menu modal={false}>
         <MenuTrigger asChild>
           <button
             ref={trigger}
@@ -188,28 +181,22 @@ export function ComposerAddMenu({
           </button>
         </MenuTrigger>
         <MenuContent label={t("add")} data-ui-add-menu>
-          {stopResponse === undefined ? null : <MenuItem icon={<Square size={16}/>} title={t("stopResponse")} data-ui-action="stop-current-response-menu" disabled={stopDisabled === true} onSelect={stopResponse} />}
           <MenuItem
             icon={<Paperclip size={16} />}
             title={t("addFiles")}
-            description={!canAttach
-              ? attachmentInputMessage(state, t)
-              : describedBy === undefined
-                ? t("attachNextMessage")
-                : t("imagesDescribedBy", { name: describedBy })}
+            {...(attachmentDescription === undefined ? {} : { description: attachmentDescription })}
             disabled={!canAttach}
             data-ui-action="add-attachment"
             onSelect={() => fileInput.current?.click()}
           />
           {hasFolderSection ? (
             <>
-              <MenuSeparator />
               {canAddFolder ? (
                 <>
                   <MenuItem
                     icon={<FolderOpen size={16} />}
                     title={t("addFolder")}
-                    description={t("folderReadWrite")}
+                    description={t(folders.permissions?.preset === "read_only" ? "folderWriteUnavailable" : "folderReadWrite")}
                     disabled={folderBusy || folders.permissions?.preset === "read_only"}
                     data-ui-action="grant-workspace-folder"
                     onSelect={() => grant("read_write")}
@@ -232,8 +219,8 @@ export function ComposerAddMenu({
                       key={folder.recentRef}
                       icon={<History size={16} />}
                       title={folder.name}
-                      description={t(folder.access === "read" ? "readOnly" : "canEdit")}
-                      disabled={folderBusy}
+                      description={t(folder.access === "read_write" && folders.permissions?.preset === "read_only" ? "folderWriteUnavailable" : folder.access === "read" ? "readOnly" : "canEdit")}
+                      disabled={folderBusy || folder.access === "read_write" && folders.permissions?.preset === "read_only"}
                       data-ui-action="regrant-workspace-folder"
                       onSelect={() => void dispatch({
                         type: "regrant-workspace-folder",
@@ -249,7 +236,7 @@ export function ComposerAddMenu({
           <MenuItem
             icon={<Command size={16} />}
             title={t("commands")}
-            description={t("extensionAction")}
+            {...(commandsReady ? {} : { description: t("noCommands") })}
             disabled={!commandsReady}
             data-ui-action="open-commands"
             onSelect={() => openCommands(trigger.current)}
@@ -257,70 +244,11 @@ export function ComposerAddMenu({
           <MenuItem
             icon={<Sparkles size={16} />}
             title={t("workflows")}
-            description={t("workflowDescription")}
             data-ui-action="open-workflows"
             onSelect={openWorkflows}
           />
         </MenuContent>
       </Menu>
     </>
-  );
-}
-
-/** Trailing model control; configuring a model is always one click away. */
-export function ComposerModelPicker({
-  snapshot,
-  endpoints,
-  busy,
-  dispatch,
-  openSettings,
-}: {
-  readonly snapshot: Snapshot;
-  readonly endpoints: ReturnType<typeof conversationModelEndpoints>;
-  readonly busy: boolean;
-  readonly dispatch: DispatchAction;
-  readonly openSettings: () => void;
-}): ReactNode {
-  const { t } = useAppTranslation("controls");
-  const state = snapshot.view;
-  if (endpoints.length === 0) {
-    return (
-      <button type="button" className={classes("model-picker is-setup")} onClick={openSettings} data-ui-action="open-settings">
-        <Bot size={15} aria-hidden="true" /> {t("connectModel")}
-      </button>
-    );
-  }
-  const labels = conversationModelLabels(endpoints);
-  const active = endpoints.find((endpoint) => endpoint.id === state.settings.profile.activeModelEndpointId);
-  return (
-    <Menu>
-      <MenuTrigger asChild>
-        <button
-          type="button"
-          className={classes("model-picker")}
-          data-ui-model-selector
-          data-ui-active-endpoint={state.settings.profile.activeModelEndpointId ?? ""}
-          data-ui-model-endpoints={endpoints.map((endpoint) => endpoint.id).join(" ")}
-          aria-label={t("model")}
-          disabled={busy}
-        >
-          <span>{active === undefined ? t("chooseModel") : labels.get(active.id)}</span>
-          <ChevronDown size={14} aria-hidden="true" />
-        </button>
-      </MenuTrigger>
-      <MenuContent label={t("model")} align="end">
-        <MenuRadioGroup
-          value={state.settings.profile.activeModelEndpointId ?? ""}
-          onValueChange={(endpointId) => void dispatch({
-            type: "set-active-model-endpoint",
-            input: { endpointId },
-          })}
-        >
-          {endpoints.map((endpoint) => (
-            <MenuRadioItem key={endpoint.id} value={endpoint.id} title={labels.get(endpoint.id) ?? endpoint.model.id} data-ui-endpoint={endpoint.id} />
-          ))}
-        </MenuRadioGroup>
-      </MenuContent>
-    </Menu>
   );
 }

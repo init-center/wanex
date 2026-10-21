@@ -124,7 +124,8 @@ describe("Gemini tools through durable runtime", () => {
     expect(completed).toMatchObject({ outcome: scenario.startsWith("cancel") ? "cancelled" : "interrupted" })
     expect(invoke).not.toHaveBeenCalled()
     expect(fetch).toHaveBeenCalledTimes(1)
-    expect(await storage.listProviderInvocations({ turnId: fixture.execution.turnId })).toMatchObject([{ state: "ambiguous", outputObserved: true }])
+    expect(await storage.listProviderInvocations({ turnId: fixture.execution.turnId })).toMatchObject([{ state: "output_ready", outputObserved: true,
+      responseCheckpoint: { finish: { type: "finish", reason: scenario.endsWith("tools") ? "tool_calls" : "stop" } } }])
     expect((await fixture.session.listMessages({ sessionId: fixture.execution.sessionId })).map((message) => message.role)).toEqual(["user"])
   })
 

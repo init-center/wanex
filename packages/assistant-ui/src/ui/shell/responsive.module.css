@@ -1,6 +1,9 @@
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   .topbar, .composer-surface, .context-panel { background: var(--color-surface); }
 }
+@media (prefers-reduced-transparency: reduce) {
+  .topbar { background: var(--color-sidebar); backdrop-filter: none; -webkit-backdrop-filter: none; }
+}
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; }
 }
@@ -9,8 +12,11 @@
   .context-panel { position: fixed; inset: var(--size-topbar) 0 0 auto; z-index: 40; width: min(370px, calc(100vw - 32px)); box-shadow: -18px 0 48px rgb(26 35 50 / 14%); }
 }
 @media (max-width: 780px) {
-  .layout { grid-template-columns: minmax(0, 1fr) auto; }
-  .topbar { padding-inline: 16px; }
+  .layout { --conversation-inset: 0px; grid-template-columns: minmax(0, 1fr) auto; }
+  .layout > .main { grid-column: 1; }
+  .layout > .context-panel { grid-column: 2; }
+  .sidebar-rail { display: none; }
+  .topbar { padding-inline: 12px; }
   .mobile-nav-button.icon-button { display: inline-grid; }
   .desktop-sidebar-toggle.icon-button { display: none; }
   .sidebar {
@@ -44,6 +50,14 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .sidebar, .layout.is-sidebar-open .sidebar { transition: none; }
+}
+@media (pointer: coarse) {
+  [data-ui-assistant-shell] { --size-topbar: 48px; --size-session-row: 44px; }
+  .topbar { padding-block: 2px; }
+  .icon-button, .rail-action, .session-menu-trigger { width: 44px; height: 44px; }
+  .layout.is-sidebar-collapsed .sidebar { padding-inline: 2px; }
+  .new-button, .settings-button, .session-search { min-height: 44px; }
+  .session-row { grid-template-columns: minmax(0, 1fr) 44px; }
 }
 @media (max-width: 620px) {
   .new-button, .settings-button { padding-inline: 9px; font-size: var(--font-size-2xs); }

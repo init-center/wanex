@@ -11,6 +11,16 @@ const reference = {
 } as const;
 
 describe("Assistant conversation operation projection", () => {
+  it("preserves optional turn statistics and reported zero without inventing missing metrics", () => {
+    const operation = { state: "succeeded", transcript: { rows: [], totalRows: 0, truncated: false } } as const;
+    expect(projectConversationOperation(foundOperation(operation)).operation).not.toHaveProperty("statistics");
+    const statistics = { scope: "turn", providerInvocations: 2, reportedInvocations: 1, cacheReadTokens: 0 } as const;
+    const projected = projectConversationOperation(foundOperation({ ...operation, statistics }));
+    expect(projected.operation.statistics).toEqual(statistics);
+    expect(projected.operation.statistics).not.toHaveProperty("inputTokens");
+    expect(projected.operation.statistics).not.toHaveProperty("durationMs");
+  });
+
   it.each(["user", "system"])("keeps the %s row identity stable through input promotion", (role) => {
     const input = { id: "input:input-a", role, inputId: "input-a" };
     const message = { ...input, id: "message:canonical-a" };
@@ -657,7 +667,7 @@ function foundOperation(
           BackendConversationOperationReadResult,
           { readonly kind: "found" }
         >["operation"],
-        "approvals" | "recovery" | "error"
+        "approvals" | "recovery" | "error" | "statistics"
       >
     >,
 ): Extract<
@@ -680,6 +690,7 @@ function foundOperation(
         ? {}
         : { approvals: operation.approvals }),
       ...(operation.error === undefined ? {} : { error: operation.error }),
+      ...(operation.statistics === undefined ? {} : { statistics: operation.statistics }),
     },
   };
 }

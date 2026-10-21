@@ -1,9 +1,14 @@
 .shell { position: relative; isolation: isolate; height: 100vh; height: 100dvh; min-height: 0; display: flex; flex-direction: column; overflow: hidden; color: var(--color-text); background: var(--color-canvas); }
 .message-header, .card-heading, .context-panel-header, .inline-actions, .composer-meta, .turn-actions { display: flex; align-items: center; }
-.layout { flex: 1; min-height: 0; display: grid; grid-template-columns: var(--size-sidebar) minmax(0, 1fr) auto; overflow: hidden; background: transparent; transition: grid-template-columns 200ms ease; }
+.layout { --conversation-inset: var(--size-sidebar); position: relative; isolation: isolate; flex: 1; min-height: 0; display: grid; grid-template-columns: var(--size-sidebar) minmax(0, 1fr) auto; grid-template-rows: var(--size-topbar) minmax(0, 1fr); overflow: hidden; background: transparent; transition: grid-template-columns var(--motion-base) var(--ease-out); }
+.layout > .topbar { grid-column: 1 / -1; grid-row: 1; }
+.layout > .sidebar { grid-column: 1; grid-row: 2; }
+.layout > .main { grid-column: 2; grid-row: 2; }
+.layout > .context-panel { grid-column: 3; grid-row: 2; }
 @media (min-width: 781px) {
-  .layout.is-sidebar-collapsed { grid-template-columns: 0 minmax(0, 1fr) auto; }
-  .layout.is-sidebar-collapsed > aside[data-ui-session-drawer] { visibility: hidden; pointer-events: none; }
+  .layout.is-sidebar-collapsed { --conversation-inset: var(--size-sidebar-rail); grid-template-columns: var(--size-sidebar-rail) minmax(0, 1fr) auto; }
+  .layout.is-sidebar-collapsed .sidebar-full { display: none; }
+  .layout.is-sidebar-collapsed .sidebar { padding: 10px 6px; overflow: visible; }
 }
 .secondary-action, .inline-actions button {
   min-height: 34px;
@@ -31,13 +36,22 @@
   overflow: hidden;
   background: var(--color-canvas);
 }
-/* The warm glow belongs to the empty state only; reading surfaces stay calm. */
-.main.is-empty {
-  justify-content: flex-start;
+/* One empty-state backdrop spans both the window toolbar and conversation. */
+.layout:has(.main.is-empty)::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0 0 0 var(--conversation-inset);
+  pointer-events: none;
   background:
     radial-gradient(ellipse 60% 48% at 38% 0%, var(--color-glow-a), transparent 70%),
     radial-gradient(ellipse 52% 46% at 100% 100%, var(--color-glow-b), transparent 72%),
     var(--color-canvas);
+  transition: left var(--motion-base) var(--ease-out);
+}
+.main.is-empty {
+  justify-content: flex-start;
+  background: transparent;
 }
 
 .availability-notice { width: min(760px, calc(100% - 64px)); display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px; margin: 12px auto 0; padding: 11px 13px; color: var(--color-warning); background: var(--color-warning-soft); border: 1px solid var(--color-warning-line); border-radius: 12px; font-size: var(--font-size-xs); line-height: 18px; }

@@ -26,6 +26,26 @@ afterEach(() => {
 })
 
 describe("@wanex/app durable conversation operations", () => {
+  it("projects provider usage from durable checkpoints after reopening without another provider call", async () => {
+    const storeDir = await createStoreDir();
+    const fetch = vi.fn(async () => openAIResponse("Durable answer", { prompt_tokens: 120, completion_tokens: 24, prompt_cache_hit_tokens: 60 }));
+    vi.stubGlobal("fetch", fetch);
+    const app = await createRealProviderApp(storeDir, { WANEX_APP_OPERATION_PROVIDER_KEY: secretValue });
+    let receipt: Awaited<ReturnType<typeof app.commands.submitConversationOperation>>;
+    try {
+      receipt = await app.commands.submitConversationOperation({ sessionId: "usage-session", content: [{ type: "text", text: "Answer once" }] });
+      await eventually(async () => {
+        expect(await app.commands.readConversationOperation(receipt)).toMatchObject({ kind: "found", operation: { state: "succeeded", statistics: {
+          scope: "turn", providerInvocations: 1, reportedInvocations: 1, inputTokens: 120, outputTokens: 24, cacheReadTokens: 60, durationMs: expect.any(Number),
+        } } });
+      });
+    } finally { await app.dispose(); }
+    const reopened = await createRealProviderApp(storeDir, { WANEX_APP_OPERATION_PROVIDER_KEY: secretValue });
+    try {
+      expect(await reopened.commands.readConversationOperation(receipt!)).toMatchObject({ kind: "found", operation: { statistics: { inputTokens: 120, outputTokens: 24, providerInvocations: 1 } } });
+      expect(fetch).toHaveBeenCalledTimes(1);
+    } finally { await reopened.dispose(); }
+  });
   it("streams public reasoning before completion and reports a real running tool before its result", async () => {
     const storeDir = await createStoreDir()
     const reasoningSeen = deferred<void>()
@@ -1265,14 +1285,14 @@ class AppApprovalRequiredPolicy implements ToolPermissionPolicy {
   }
 }
 
-function openAIResponse(text: string) {
+function openAIResponse(text: string, usage?: Readonly<Record<string, number>>) {
   return {
     ok: true,
     status: 200,
     statusText: "OK",
     body: (async function* () {
       yield `data: ${JSON.stringify({
-        choices: [{ delta: { content: text }, finish_reason: "stop" }]
+        choices: [{ delta: { content: text }, finish_reason: "stop" }], ...(usage === undefined ? {} : { usage })
       })}\n\n`
       yield "data: [DONE]\n\n"
     })(),

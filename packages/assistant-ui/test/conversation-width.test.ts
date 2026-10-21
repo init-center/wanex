@@ -1,7 +1,15 @@
 // @vitest-environment happy-dom
 import { expect, it } from "vitest";
 import { STYLESHEET } from "../src/generated/stylesheet.js";
-import { renderSafeConversationMarkdown } from "../src/ui/conversation/markdown.js";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { ConversationRichText } from "../src/ui/conversation/markdown.js";
+
+function renderMarkdown(source: string): HTMLDivElement {
+  const root = document.createElement("div");
+  root.innerHTML = renderToStaticMarkup(createElement(ConversationRichText, { source }));
+  return root;
+}
 
 it("isolates the centered column's intrinsic inline width without containing block-size growth", () => {
   const sheet = new CSSStyleSheet(); sheet.replaceSync(STYLESHEET);
@@ -16,18 +24,17 @@ it("isolates the centered column's intrinsic inline width without containing blo
 });
 
 it("renders ordinary Markdown as prose and only actual fenced code as code", () => {
-  const html = renderSafeConversationMarkdown("Before code.\n\n```python\nprint('hello')\n```\n\nAfter code.");
-  expect(html).toContain("<p>Before code.</p>");
-  expect(html).toContain("<p>After code.</p>");
-  expect(html.match(/<pre>/g)).toHaveLength(1);
-  expect(html).toContain("<code class=\"language-python\">print('hello')\n</code>");
+  const root = renderMarkdown("Before code.\n\n```python\nprint('hello')\n```\n\nAfter code.");
+  expect([...root.querySelectorAll("p")].map(node => node.textContent)).toEqual(["Before code.", "After code."]);
+  expect(root.querySelectorAll("pre")).toHaveLength(1);
+  expect(root.querySelector("pre > code.language-python")?.textContent).toBe("print('hello')\n");
 });
 
 it("preserves valid indentation and enclosing fences rather than guessing the author's intended format", () => {
-  const indented = renderSafeConversationMarkdown("    Ordinary words, indented.\n    ```python\n    print('hello')");
-  expect(indented).toContain("<pre><code>Ordinary words, indented.\n```python\nprint('hello')");
-  const outer = renderSafeConversationMarkdown("````text\nProse inside a code fence.\n```python\nprint('hello')\n```\n````");
-  expect(outer.match(/<pre>/g)).toHaveLength(1);
-  expect(outer).toContain("```python");
-  expect(renderSafeConversationMarkdown("<img src=x onerror=alert(1)>")).not.toContain("<img");
+  const indented = renderMarkdown("    Ordinary words, indented.\n    ```python\n    print('hello')");
+  expect(indented.querySelector("pre > code")?.textContent).toBe("Ordinary words, indented.\n```python\nprint('hello')\n");
+  const outer = renderMarkdown("````text\nProse inside a code fence.\n```python\nprint('hello')\n```\n````");
+  expect(outer.querySelectorAll("pre")).toHaveLength(1);
+  expect(outer.querySelector("pre > code")?.textContent).toContain("```python");
+  expect(renderMarkdown("<img src=x onerror=alert(1)>").querySelector("img")).toBeNull();
 });

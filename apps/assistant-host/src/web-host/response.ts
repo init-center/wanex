@@ -12,6 +12,7 @@ const DEFAULT_SECURITY_HEADERS = {
     "connect-src 'self'",
     "form-action 'self'",
     "frame-ancestors 'none'",
+    "frame-src 'self'",
     "img-src 'self' data: blob:",
     "media-src 'self' blob:",
     "script-src 'self'",
@@ -25,6 +26,26 @@ export function sendHtml(response: ServerResponse, html: string): void {
     "cache-control": "no-store"
   }))
   response.end(html)
+}
+
+export function sendDiagramDocument(response: ServerResponse): void {
+  response.writeHead(200, responseHeaders({
+    "content-type": "text/html; charset=utf-8",
+    "cache-control": "no-store",
+    "x-frame-options": "SAMEORIGIN",
+    "content-security-policy": "default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'; script-src 'self'; style-src 'unsafe-inline'; sandbox allow-scripts",
+  }))
+  response.end('<!doctype html><html><head><meta charset="utf-8"></head><body><script type="module" src="/assets/diagram.js" crossorigin="anonymous"></script></body></html>')
+}
+
+export function sendDiagramScript(response: ServerResponse, script: string): void {
+  response.writeHead(200, responseHeaders({
+    "content-type": "text/javascript; charset=utf-8",
+    "cache-control": "no-store",
+    "access-control-allow-origin": "null",
+    "cross-origin-resource-policy": "cross-origin",
+  }))
+  response.end(script)
 }
 
 export function sendJavascript(

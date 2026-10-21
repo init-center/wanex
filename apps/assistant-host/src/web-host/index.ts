@@ -60,10 +60,12 @@ export function createWebNodeRequestHandler(
   if (
     typeof browserAssets?.clientScript !== "string" ||
     typeof browserAssets?.stylesheet !== "string" ||
+    typeof browserAssets?.diagramScript !== "string" ||
     browserAssets.clientScript.trim().length === 0 ||
-    browserAssets.stylesheet.trim().length === 0
+    browserAssets.stylesheet.trim().length === 0 ||
+    browserAssets.diagramScript.trim().length === 0
   ) {
-    throw new Error("browser assets must contain non-empty clientScript and stylesheet")
+    throw new Error("browser assets must contain non-empty clientScript, stylesheet and diagramScript")
   }
   const hostSessionToken = createWebHostSessionToken()
   const resourceDeliveryAudience = createHash("sha256")

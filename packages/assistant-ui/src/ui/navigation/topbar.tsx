@@ -3,7 +3,7 @@ import {
   CircleAlert,
   LoaderCircle,
   PanelLeft,
-  Users,
+  UsersRound,
 } from "lucide-react";
 import type { ReactNode } from "react";
 import type { Snapshot } from "../../application/model.js";
@@ -58,7 +58,7 @@ export function Topbar({
           aria-expanded={sessionsOpen}
           onClick={openSessions}
         >
-          <PanelLeft size={17} />
+          <PanelLeft size={16} aria-hidden="true" />
         </button>
         <button
           type="button"
@@ -70,7 +70,7 @@ export function Topbar({
           aria-expanded={!sidebarCollapsed}
           onClick={toggleSidebar}
         >
-          <PanelLeft size={17} />
+          <PanelLeft size={16} aria-hidden="true" />
         </button>
         <h1 data-ui-selected-session-title>
           {state.titleMessage === "newConversation" ? t("newConversation") : state.title}
@@ -105,7 +105,7 @@ export function Topbar({
             aria-pressed={groupDetailsOpen === true}
             onClick={toggleGroupDetails}
           >
-            <Users size={17} />
+            <UsersRound size={16} />
           </button>
         )}
       </div>

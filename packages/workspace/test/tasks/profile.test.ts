@@ -38,7 +38,9 @@ describe("Workspace task profile", () => {
     expect(() => parseWorkspaceTaskProfile({ version: 1, materialize: { copy: ["/etc/passwd"] } })).toThrow("project-relative pattern")
     expect(() => parseWorkspaceTaskProfile({ version: 1, materialize: { copy: ["../secret"] } })).toThrow("project-relative pattern")
     expect(() => parseWorkspaceTaskProfile({ version: 1, materialize: { copy: [".git/config"] } })).toThrow("project-relative pattern")
+    expect(() => parseWorkspaceTaskProfile({ version: 1, materialize: { copy: ["config/**"] } })).toThrow("project-relative pattern")
     expect(() => parseWorkspaceTaskProfile({ version: 1, materialize: { copy: [".env", ".env"] } })).toThrow("duplicate")
+    expect(() => parseWorkspaceTaskProfile({ version: 1, materialize: { copy: [".env"], reuse: [".env"] } })).toThrow("must not overlap")
   })
 
   it("rejects invalid command and preview bounds", () => {

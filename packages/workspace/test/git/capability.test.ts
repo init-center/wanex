@@ -66,6 +66,7 @@ const fileSystem = {
   async metadata() {
     return { kind: "directory", size: 0, modifiedAt: 0, device: "1", inode: "2" } as const
   },
+  async copyFile() { throw new Error("copyFile is not part of the capability probe") },
   async read() { throw new Error("read is not part of the capability probe") },
   async readRange() { throw new Error("readRange is not part of the capability probe") },
   async list() { throw new Error("list is not part of the capability probe") },

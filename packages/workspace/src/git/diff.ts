@@ -8,7 +8,10 @@ export async function diffNameStatus(input: {
   readonly git: GitCommandClient
   readonly lease: WorkspaceIsolationLease
   readonly baseRevision: string
+  readonly paths?: readonly string[]
 }): Promise<GitWorktreeDiffEntry[]> {
+  const paths = normalizedPaths(input.paths)
+  if (input.paths !== undefined && paths.length === 0) return []
   const raw = await input.git.worktree(input.lease.rootDir, [
     "diff",
     "--name-status",
@@ -16,11 +19,12 @@ export async function diffNameStatus(input: {
     "--find-renames=50%",
     "--diff-filter=ACDMRTUXB",
     input.baseRevision,
-    "--"
+    "--",
+    ...pathspecs(paths)
   ])
   const entries = parseDiffNameStatus(raw)
   const trackedPaths = new Set(entries.map((entry) => entry.path))
-  for (const path of await untrackedFiles(input.git, input.lease.rootDir)) {
+  for (const path of await untrackedFiles(input.git, input.lease.rootDir, paths)) {
     if (!trackedPaths.has(path)) {
       entries.push({ status: "A", path })
     }
@@ -76,13 +80,16 @@ export function parseDiffNameStatus(raw: string): GitWorktreeDiffEntry[] {
 
 async function untrackedFiles(
   git: GitCommandClient,
-  rootDir: string
+  rootDir: string,
+  paths: readonly string[]
 ): Promise<string[]> {
   const raw = await git.worktree(rootDir, [
     "ls-files",
     "--others",
     "--exclude-standard",
-    "-z"
+    "-z",
+    "--",
+    ...pathspecs(paths)
   ])
   return raw
     .split("\0")
@@ -91,6 +98,20 @@ async function untrackedFiles(
       validateProjectionPath(path)
       return path
     })
+}
+
+function normalizedPaths(paths: readonly string[] | undefined): readonly string[] {
+  if (paths === undefined) return []
+  const unique = new Set<string>()
+  for (const path of paths) {
+    validateProjectionPath(path)
+    unique.add(path)
+  }
+  return [...unique].sort()
+}
+
+function pathspecs(paths: readonly string[]): readonly string[] {
+  return paths.map(path => `:(literal)${path}`)
 }
 
 function validateProjectionPath(path: string): void {

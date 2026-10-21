@@ -477,7 +477,8 @@ export class WorkspaceTaskRuntime {
         executionGuard.assertCleanupProven()
         const collection = await this.gitWorktree!.collection.collectWorktree({
           lease,
-          changeSetId: ids.changeSetId
+          changeSetId: ids.changeSetId,
+          ...(request.collectionPaths === undefined ? {} : { paths: request.collectionPaths })
         })
         if (collection.status === "attention") {
           const projectionError: WorkspaceTaskError = {

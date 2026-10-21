@@ -43,7 +43,7 @@ export async function openIsolatedTask(options: WorkspaceToolFactoryOptions, roo
         collection: new WorkspaceGitRuntime({ repositoryId, worktreeParent, executionScope: scope })
       }
     })
-    return { tasks, workspaceId, close: () => scope.close() }
+    return { tasks, workspaceId, fileSystem: scope.fileSystem, close: () => scope.close() }
   } catch (error) {
     await scope.close()
     throw error

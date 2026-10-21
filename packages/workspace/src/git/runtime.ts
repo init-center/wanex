@@ -44,7 +44,8 @@ export class WorkspaceGitRuntime {
       diff = await diffNameStatus({
         git,
         lease: request.lease,
-        baseRevision
+        baseRevision,
+        ...(request.paths === undefined ? {} : { paths: request.paths })
       })
     } catch (error) {
       if (error instanceof GitProjectionError) {

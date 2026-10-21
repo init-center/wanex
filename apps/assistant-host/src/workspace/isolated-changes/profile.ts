@@ -11,11 +11,28 @@ export interface WorkspaceTaskProfileStage {
   readonly failureCode?: WorkspaceTaskProfileError["code"]
 }
 
+export interface WorkspaceTaskMaterializationProgress {
+  readonly configuredPaths: number
+  readonly matchedPaths: number
+  readonly materializedEntries: number
+  readonly copiedFiles: number
+  readonly reusedFiles: number
+  readonly skippedFiles: number
+  readonly bytes: number
+}
+
+export interface WorkspaceTaskMaterializationStage extends WorkspaceTaskMaterializationProgress {
+  readonly status: "not_configured" | "passed" | "failed" | "cancelled"
+  readonly failureCode?: WorkspaceTaskProfileError["code"]
+}
+
 export type WorkspaceTaskProfileErrorCode =
   | "profile_invalid"
   | "profile_not_authorized"
   | "profile_program_not_allowed"
-  | "profile_materialization_unavailable"
+  | "profile_materialization_failed"
+  | "profile_materialization_unsafe"
+  | "profile_materialization_limit"
   | "profile_command_failed"
 
 export class WorkspaceTaskProfileError extends Error {
@@ -25,7 +42,8 @@ export class WorkspaceTaskProfileError extends Error {
     readonly progress?: {
       readonly commandCount: number
       readonly optionalFailures: number
-    }
+    },
+    readonly materialization?: WorkspaceTaskMaterializationProgress
   ) {
     super(message)
     this.name = "WorkspaceTaskProfileError"
@@ -46,18 +64,35 @@ export async function loadAuthorizedWorkspaceTaskProfile(options: {
   }
   if (profile === undefined) return {}
   const digest = workspaceTaskProfileDigest(profile)
-  if (profile.materialize !== undefined) {
-    throw new WorkspaceTaskProfileError(
-      "profile_materialization_unavailable",
-      "task profile materialization is unavailable"
-    )
-  }
+  const materializeCount = (profile.materialize?.copy?.length ?? 0) + (profile.materialize?.reuse?.length ?? 0)
   const commandCount = (profile.prepare?.length ?? 0) + (profile.verify?.length ?? 0)
-  if (commandCount > 0) {
+  if (materializeCount > 0 || commandCount > 0) {
     await authorizeProfile(options.taskOptions.taskProfilePolicy, options.rootId, profile, digest)
+  }
+  if (commandCount > 0) {
     assertAllowedPrograms(options.taskOptions.taskProfilePolicy, profile)
   }
   return { profile, digest }
+}
+
+export function failedWorkspaceTaskMaterializationStage(
+  profile: WorkspaceTaskProfile | undefined,
+  error: unknown,
+  cancelled: boolean
+): WorkspaceTaskMaterializationStage {
+  const progress = error instanceof WorkspaceTaskProfileError ? error.materialization : undefined
+  return {
+    status: cancelled || isAbortError(error) ? "cancelled" : "failed",
+    configuredPaths: progress?.configuredPaths ??
+      (profile?.materialize?.copy?.length ?? 0) + (profile?.materialize?.reuse?.length ?? 0),
+    matchedPaths: progress?.matchedPaths ?? 0,
+    materializedEntries: progress?.materializedEntries ?? 0,
+    copiedFiles: progress?.copiedFiles ?? 0,
+    reusedFiles: progress?.reusedFiles ?? 0,
+    skippedFiles: progress?.skippedFiles ?? 0,
+    bytes: progress?.bytes ?? 0,
+    ...(error instanceof WorkspaceTaskProfileError ? { failureCode: error.code } : {})
+  }
 }
 
 export async function runWorkspaceTaskProfileStage(options: {

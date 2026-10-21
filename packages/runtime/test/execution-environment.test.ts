@@ -202,6 +202,39 @@ describe("@wanex/runtime/execution", () => {
     ).rejects.toThrow("offset must be a non-negative safe integer");
   });
 
+  it.runIf(process.platform !== "win32")(
+    "copies regular files without following symlink destinations",
+    async () => {
+      const root = await tempDir();
+      const outside = await tempDir();
+      const source = join(root, "source.txt");
+      const destination = join(root, "destination.txt");
+      const outsideFile = join(outside, "outside.txt");
+      const destinationLink = join(root, "destination-link.txt");
+      const insideDestinationLink = join(root, "inside-destination-link.txt");
+      await writeFile(source, "copy-me", "utf8");
+      await writeFile(outsideFile, "unchanged", "utf8");
+      await symlink(outsideFile, destinationLink);
+      const scope = await directExecutionScope(root);
+
+      await expect(
+        scope.fileSystem.copyFile(source, destination, { clone: true }),
+      ).resolves.toMatchObject({ bytes: 7 });
+      await expect(readFile(destination, "utf8")).resolves.toBe("copy-me");
+      await expect(
+        scope.fileSystem.copyFile(source, destination),
+      ).rejects.toMatchObject({ code: "EEXIST" });
+      await expect(
+        scope.fileSystem.copyFile(source, destinationLink, { overwrite: true }),
+      ).rejects.toThrow("outside admitted roots");
+      await symlink(destination, insideDestinationLink);
+      await expect(
+        scope.fileSystem.copyFile(source, insideDestinationLink, { overwrite: true }),
+      ).rejects.toThrow("destination is not a regular file");
+      await expect(readFile(outsideFile, "utf8")).resolves.toBe("unchanged");
+    },
+  );
+
   it("enforces one-shot and managed process policy at the process port", async () => {
     const cwd = await tempDir();
     const scope = await directExecutionScope(cwd, {

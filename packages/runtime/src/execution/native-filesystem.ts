@@ -1,4 +1,6 @@
 import {
+  constants,
+  copyFile as copyNativeFile,
   lstat,
   mkdir,
   open,
@@ -127,6 +129,55 @@ export class NativeExecutionFileSystem implements ExecutionFileSystem {
       if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
       throw error;
     }
+  }
+
+  async copyFile(
+    source: string,
+    destination: string,
+    options: { readonly overwrite?: boolean; readonly clone?: boolean } = {},
+  ): Promise<{ readonly bytes: number; readonly cloned: boolean }> {
+    this.#assertOpen();
+    await this.#authorize(source, "read", true);
+    await this.#authorize(
+      destination,
+      options.overwrite === true ? "write" : "create",
+      false,
+    );
+    const sourcePath = resolve(source);
+    const destinationPath = resolve(destination);
+    const sourceMetadata = await lstat(sourcePath, { bigint: true });
+    if (!sourceMetadata.isFile()) {
+      throw new Error("execution filesystem copy source is not a regular file");
+    }
+    const destinationMetadata = await lstat(destinationPath).catch((error) => {
+      if (missing(error)) return null;
+      throw error;
+    });
+    if (destinationMetadata !== null) {
+      if (options.overwrite !== true) {
+        throw Object.assign(new Error("execution filesystem copy destination exists"), {
+          code: "EEXIST",
+        });
+      }
+      if (!destinationMetadata.isFile()) {
+        throw new Error("execution filesystem copy destination is not a regular file");
+      }
+    }
+    const exclusive = destinationMetadata === null ? constants.COPYFILE_EXCL : 0;
+    if (options.clone === true) {
+      try {
+        await copyNativeFile(
+          sourcePath,
+          destinationPath,
+          constants.COPYFILE_FICLONE_FORCE | exclusive,
+        );
+        return { bytes: Number(sourceMetadata.size), cloned: true };
+      } catch (error) {
+        if (!cloneUnavailable(error)) throw error;
+      }
+    }
+    await copyNativeFile(sourcePath, destinationPath, exclusive);
+    return { bytes: Number(sourceMetadata.size), cloned: false };
   }
 
   async read(path: string): Promise<Uint8Array> {
@@ -292,6 +343,12 @@ function contained(root: string, target: string): boolean {
 function missing(error: unknown): boolean {
   const code = (error as NodeJS.ErrnoException).code;
   return code === "ENOENT" || code === "ENOTDIR";
+}
+
+function cloneUnavailable(error: unknown): boolean {
+  const code = (error as NodeJS.ErrnoException).code;
+  return code === "ENOTSUP" || code === "EOPNOTSUPP" || code === "EINVAL" ||
+    code === "EXDEV" || code === "ENOSYS";
 }
 
 function accessDenied(path: string): Error {

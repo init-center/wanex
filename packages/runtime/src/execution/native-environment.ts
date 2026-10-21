@@ -186,6 +186,10 @@ class NativeExecutionScope implements ExecutionScope {
         await this.#track(options.fileSystem.canonicalize(path)),
       metadata: async (path) =>
         await this.#track(options.fileSystem.metadata(path)),
+      copyFile: async (source, destination, copyOptions) =>
+        await this.#track(
+          options.fileSystem.copyFile(source, destination, copyOptions),
+        ),
       read: async (path) => await this.#track(options.fileSystem.read(path)),
       readRange: async (path, readOptions) =>
         await this.#track(options.fileSystem.readRange(path, readOptions)),

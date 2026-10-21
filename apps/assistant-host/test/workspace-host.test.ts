@@ -84,17 +84,40 @@ describe("Assistant Host durable workspace", () => {
       }
     });
     await initializeRepository(first);
+    await writeFile(join(first, ".gitignore"), "escape.txt\n.env.local\nconfig/local.*\nreuse-cache/\n");
     await mkdir(join(first, ".wanex"), { recursive: true });
+    await mkdir(join(first, "config"), { recursive: true });
+    await mkdir(join(first, "reuse-cache"), { recursive: true });
+    await writeFile(join(first, ".env.local"), "LOCAL_ONLY");
+    await writeFile(join(first, "config/local.json"), "CONFIG");
+    await writeFile(join(first, "reuse-cache/value.txt"), "CACHE");
     await writeFile(join(first, ".wanex/task-profile.json"), JSON.stringify({
       version: 1,
+      materialize: {
+        copy: [".env.local", "config/local.*"],
+        reuse: ["reuse-cache"]
+      },
       prepare: [{ program: "node", args: ["-e", "process.exit(0)"] }],
-      verify: [{ program: "node", args: ["-e", "const fs=require('node:fs');if(fs.readFileSync('same.txt','utf8')!=='PROFILE_EDIT')process.exit(1)"] }]
+      verify: [{
+        program: "node",
+        args: ["-e", "const fs=require('node:fs');const read=p=>fs.readFileSync(p,'utf8');if(read('same.txt')!=='PROFILE_EDIT'||read('.env.local')!=='LOCAL_ONLY'||read('config/local.json')!=='CONFIG'||read('reuse-cache/value.txt')!=='CACHE')process.exit(1);fs.writeFileSync('reuse-cache/value.txt','WORKTREE_MUTATION');fs.writeFileSync('generated.txt','DO_NOT_PROPOSE')"]
+      }]
     }));
     const turn = await submit(started, "task-profile", isolated([{ path: "same.txt", kind: "update", baseText: "FIRST_FILE", targetText: "PROFILE_EDIT" }]));
     const execution = (await started.runtime.storage.listToolExecutions({ turnId: turn.id }))[0]!;
     const result = execution.content?.find(part => part.type === "json")?.value as any;
     expect(execution.state, JSON.stringify(execution.content)).toBe("succeeded");
     expect(result.profile).toEqual({
+      materialization: {
+        status: "passed",
+        configuredPaths: 3,
+        matchedPaths: 3,
+        materializedEntries: 4,
+        copiedFiles: 2,
+        reusedFiles: 1,
+        skippedFiles: 0,
+        bytes: 21
+      },
       preparation: { status: "passed", commandCount: 1, optionalFailures: 0 },
       verification: { status: "passed", commandCount: 1, optionalFailures: 0 }
     });
@@ -102,8 +125,15 @@ describe("Assistant Host durable workspace", () => {
     expect(authorize).toHaveBeenCalledTimes(1);
     expect(authorize.mock.calls[0]?.[0]).toMatchObject({ rootId: "first", digest: expect.stringMatching(/^[0-9a-f]{64}$/) });
     expect(await readFile(join(first, "same.txt"), "utf8")).toBe("FIRST_FILE");
+    expect(await readFile(join(first, "reuse-cache/value.txt"), "utf8")).toBe("CACHE");
     const workspace = createWorkspaceStore(started.runtime.transport);
-    expect(await workspace.listWorkspaceChangeProposals({})).toHaveLength(1);
+    const proposals = await workspace.listWorkspaceChangeProposals({});
+    expect(proposals).toHaveLength(1);
+    const changes = await workspace.getWorkspaceChangeSet({ changeSetId: proposals[0]!.changeSetId });
+    expect(JSON.stringify(changes)).toContain("PROFILE_EDIT");
+    expect(JSON.stringify(changes)).not.toContain("LOCAL_ONLY");
+    expect(JSON.stringify(changes)).not.toContain("DO_NOT_PROPOSE");
+    expect(JSON.stringify(changes)).not.toContain("CACHE");
   });
 
   it("fails closed before creating a worktree when a profile is not authorized", async () => {
@@ -112,7 +142,7 @@ describe("Assistant Host durable workspace", () => {
     await mkdir(join(first, ".wanex"), { recursive: true });
     await writeFile(join(first, ".wanex/task-profile.json"), JSON.stringify({
       version: 1,
-      prepare: [{ program: "node", args: ["-e", "process.exit(0)"] }]
+      materialize: { copy: [".env.local"] }
     }));
     const before = (await execFileAsync("git", ["-C", first, "worktree", "list", "--porcelain"])).stdout;
     const turn = await submit(started, "unauthorized-profile", isolated([{ path: "same.txt", kind: "update", baseText: "FIRST_FILE", targetText: "WRONG" }]));
@@ -145,6 +175,96 @@ describe("Assistant Host durable workspace", () => {
     expect(JSON.stringify(execution.content)).toContain("profile_program_not_allowed");
     expect(await isolatedWorktreePaths(first)).toEqual(before);
     expect(await readFile(join(first, "same.txt"), "utf8")).toBe("FIRST_FILE");
+  });
+
+  it("rejects symlinks in profile materialization before creating a worktree", async () => {
+    const { started, first, outside } = await setup({
+      writable: true,
+      isolation: true,
+      taskProfilePolicy: {
+        allowedPrograms: new Set(),
+        authorize: async () => true
+      }
+    });
+    await initializeRepository(first);
+    await mkdir(join(first, ".wanex"), { recursive: true });
+    await writeFile(join(first, ".wanex/task-profile.json"), JSON.stringify({
+      version: 1,
+      materialize: { copy: ["local-link"] }
+    }));
+    await symlink(join(outside, "secret.txt"), join(first, "local-link"), "file");
+    const turn = await submit(started, "unsafe-materialization", isolated([{ path: "same.txt", kind: "update", baseText: "FIRST_FILE", targetText: "WRONG" }]));
+    const execution = (await started.runtime.storage.listToolExecutions({ turnId: turn.id }))[0]!;
+    expect(execution.state).toBe("failed");
+    expect(JSON.stringify(execution.content)).toContain("profile_materialization_unsafe");
+    expect(await createWorkspaceStore(started.runtime.transport).listWorkspaceChangeProposals({})).toHaveLength(0);
+    expect(await isolatedWorktreePaths(first)).toHaveLength(0);
+  });
+
+  it("rejects overlapping copy and reuse materialization scopes", async () => {
+    const { started, first } = await setup({
+      writable: true,
+      isolation: true,
+      taskProfilePolicy: {
+        allowedPrograms: new Set(),
+        authorize: async () => true
+      }
+    });
+    await initializeRepository(first);
+    await mkdir(join(first, ".wanex"), { recursive: true });
+    await mkdir(join(first, "config/cache"), { recursive: true });
+    await writeFile(join(first, ".wanex/task-profile.json"), JSON.stringify({
+      version: 1,
+      materialize: {
+        copy: ["config"],
+        reuse: ["config/cache"]
+      }
+    }));
+    const turn = await submit(started, "overlapping-materialization", isolated([{ path: "same.txt", kind: "update", baseText: "FIRST_FILE", targetText: "WRONG" }]));
+    const execution = (await started.runtime.storage.listToolExecutions({ turnId: turn.id }))[0]!;
+    expect(execution.state).toBe("failed");
+    expect(JSON.stringify(execution.content)).toContain("profile_materialization_unsafe");
+    expect(await isolatedWorktreePaths(first)).toHaveLength(0);
+  });
+
+  it("rejects changes to profile-materialized paths before applying", async () => {
+    const { started, first } = await setup({
+      writable: true,
+      isolation: true,
+      taskProfilePolicy: {
+        allowedPrograms: new Set(),
+        authorize: async () => true
+      }
+    });
+    await initializeRepository(first);
+    await mkdir(join(first, ".wanex"), { recursive: true });
+    await writeFile(join(first, ".env.local"), "LOCAL_ONLY");
+    await writeFile(join(first, ".wanex/task-profile.json"), JSON.stringify({
+      version: 1,
+      materialize: { copy: [".env.local"] }
+    }));
+    const turn = await submit(started, "materialized-path-conflict", isolated([{
+      path: ".env.local",
+      kind: "update",
+      baseText: "WORKTREE_BASELINE",
+      targetText: "MUST_NOT_APPLY"
+    }]));
+    const execution = (await started.runtime.storage.listToolExecutions({ turnId: turn.id }))[0]!;
+    const result = execution.content?.find(part => part.type === "json")?.value as any;
+    expect(execution.state).toBe("failed");
+    expect(result).toMatchObject({
+      state: "attention",
+      code: "profile_materialization_unsafe",
+      profile: {
+        materialization: {
+          status: "failed",
+          copiedFiles: 1,
+          failureCode: "profile_materialization_unsafe"
+        }
+      }
+    });
+    expect(await readFile(join(first, ".env.local"), "utf8")).toBe("LOCAL_ONLY");
+    expect(await createWorkspaceStore(started.runtime.transport).listWorkspaceChangeProposals({})).toHaveLength(0);
   });
 
   it("does not apply changes when profile preparation fails", async () => {

@@ -166,6 +166,14 @@ export interface ExecutionDirectoryEntry {
 export interface ExecutionFileSystem {
   canonicalize(path: string): Promise<string>;
   metadata(path: string): Promise<ExecutionFileMetadata | null>;
+  copyFile(
+    source: string,
+    destination: string,
+    options?: {
+      readonly overwrite?: boolean;
+      readonly clone?: boolean;
+    },
+  ): Promise<{ readonly bytes: number; readonly cloned: boolean }>;
   read(path: string): Promise<Uint8Array>;
   readRange(
     path: string,

@@ -8,12 +8,18 @@ import { workspaceInput, requiredWorkspaceString } from "../input.js"
 import { digest } from "../store.js"
 import { openIsolatedTask } from "./runtime.js"
 import {
+  failedWorkspaceTaskMaterializationStage,
   loadAuthorizedWorkspaceTaskProfile,
   runWorkspaceTaskProfileStage,
   WorkspaceTaskProfileError,
+  type WorkspaceTaskMaterializationStage,
   type WorkspaceTaskProfileErrorCode,
   type WorkspaceTaskProfileStage
 } from "./profile.js"
+import {
+  materializeWorkspaceTaskProfile,
+  preflightWorkspaceTaskProfileMaterialization
+} from "./materialize.js"
 
 export function createIsolatedChangeTools(options: WorkspaceToolFactoryOptions): readonly ToolDefinition[] {
   if (
@@ -54,7 +60,7 @@ export function createIsolatedChangeTools(options: WorkspaceToolFactoryOptions):
       const taskId = `wtsk_${digest([options.generationKey, rootId, invocation.principalId, invocation.sessionId, invocation.turnId, invocation.toolCallId, input])}`
       const profileScope = await options.environment.bind({
         scopeId: `${options.generationKey.replace(/[^A-Za-z0-9_.:-]/gu, "_")}:profile:${root.id}:${invocation.idempotencyKey}`,
-        policy: readOnlyPolicy([root]),
+        policy: profileSourcePolicy(root),
         fileSystemRoots: [{ id: root.id, path: root.path }]
       })
       let loadedProfile
@@ -65,6 +71,12 @@ export function createIsolatedChangeTools(options: WorkspaceToolFactoryOptions):
           rootDir: root.path,
           fileSystem: profileScope.fileSystem
         })
+        await preflightWorkspaceTaskProfileMaterialization({
+          profile: loadedProfile.profile,
+          fileSystem: profileScope.fileSystem,
+          sourceRoot: root.path,
+          ...(invocation.signal === undefined ? {} : { signal: invocation.signal })
+        })
       } catch (error) {
         const code = error instanceof WorkspaceTaskProfileError ? error.code : "isolated_change_unavailable"
         return { outcome: "failed", toolCallId: invocation.toolCallId, content: jsonToolResultContent({ rootId, taskId, code }) }
@@ -72,21 +84,53 @@ export function createIsolatedChangeTools(options: WorkspaceToolFactoryOptions):
         await profileScope.close()
       }
       let task: Awaited<ReturnType<typeof openIsolatedTask>> | undefined
+      let materializationStage: WorkspaceTaskMaterializationStage = {
+        status: "not_configured",
+        configuredPaths: 0,
+        matchedPaths: 0,
+        materializedEntries: 0,
+        copiedFiles: 0,
+        reusedFiles: 0,
+        skippedFiles: 0,
+        bytes: 0
+      }
       let preparationStage: WorkspaceTaskProfileStage = { status: "not_configured", commandCount: 0, optionalFailures: 0 }
       let verificationStage: WorkspaceTaskProfileStage = { status: "not_configured", commandCount: 0, optionalFailures: 0 }
       let profileFailureCode: WorkspaceTaskProfileErrorCode | undefined
       try {
-        task = await openIsolatedTask(options, root, invocation.principalId)
+        const isolatedTask = await openIsolatedTask(options, root, invocation.principalId)
+        task = isolatedTask
         const previous = await options.workspaceStore.getWorkspaceTaskRun({ runId: taskId })
         if (previous !== null && previous.run.state !== "attention" && previous.run.state !== "released" &&
             (previous.activeAttempt?.leaseExpiresAt ?? Infinity) <= Date.now()) {
-          await task.tasks.recoverTask({ runId: taskId })
+          await isolatedTask.tasks.recoverTask({ runId: taskId })
         }
-        const receipt = await task.tasks.runTask({
+        const receipt = await isolatedTask.tasks.runTask({
           id: taskId, strategy: "git_worktree", access: "writable", input,
+          collectionPaths: changeSet.changes.map(({ path }) => path),
           ...(invocation.signal === undefined ? {} : { signal: invocation.signal }),
           handler: async (context) => {
             await options.assertAuthority()
+            try {
+              const materialized = await materializeWorkspaceTaskProfile({
+                profile: loadedProfile.profile,
+                fileSystem: isolatedTask.fileSystem,
+                sourceRoot: root.path,
+                targetRoot: context.rootDir,
+                ...(context.signal === undefined ? {} : { signal: context.signal })
+              })
+              materializationStage = materialized.stage
+              assertNoMaterializationConflicts(materialized.paths, changeSet.changes.map(({ path }) => path), materializationStage)
+            } catch (error) {
+              materializationStage = failedWorkspaceTaskMaterializationStage(
+                loadedProfile.profile,
+                error,
+                context.signal?.aborted === true
+              )
+              profileFailureCode = profileErrorCode(error)
+              if (context.signal?.aborted === true || isAbortError(error)) throw error
+              throw profileAttention(error)
+            }
             try {
               preparationStage = await runWorkspaceTaskProfileStage({
                 profile: loadedProfile.profile,
@@ -145,6 +189,7 @@ export function createIsolatedChangeTools(options: WorkspaceToolFactoryOptions):
           proposalId: receipt.proposal?.id ?? null,
           changeSetId: receipt.changeSet?.id ?? null,
           profile: {
+            materialization: materializationStageJson(materializationStage),
             preparation: profileStageJson(preparationStage),
             verification: profileStageJson(verificationStage)
           },
@@ -184,6 +229,20 @@ function profileErrorCode(error: unknown): WorkspaceTaskProfileErrorCode | undef
   return error instanceof WorkspaceTaskProfileError ? error.code : undefined
 }
 
+function materializationStageJson(stage: WorkspaceTaskMaterializationStage): JsonValue {
+  return {
+    status: stage.status,
+    configuredPaths: stage.configuredPaths,
+    matchedPaths: stage.matchedPaths,
+    materializedEntries: stage.materializedEntries,
+    copiedFiles: stage.copiedFiles,
+    reusedFiles: stage.reusedFiles,
+    skippedFiles: stage.skippedFiles,
+    bytes: stage.bytes,
+    ...(stage.failureCode === undefined ? {} : { failureCode: stage.failureCode })
+  }
+}
+
 function profileStageJson(stage: WorkspaceTaskProfileStage): JsonValue {
   return {
     status: stage.status,
@@ -195,6 +254,44 @@ function profileStageJson(stage: WorkspaceTaskProfileStage): JsonValue {
 
 function isAbortError(error: unknown): boolean {
   return error instanceof Error && error.name === "AbortError"
+}
+
+function profileSourcePolicy(root: import("../model.js").RootIdentity) {
+  const policy = readOnlyPolicy([root])
+  return {
+    ...policy,
+    filesystem: {
+      ...policy.filesystem,
+      maxDirectoryEntries: 100_000
+    }
+  }
+}
+
+function assertNoMaterializationConflicts(
+  materialized: readonly string[],
+  changed: readonly string[],
+  stage: WorkspaceTaskMaterializationStage
+): void {
+  if (changed.some((path) => materialized.some((materializedPath) =>
+    path === materializedPath ||
+    path.startsWith(`${materializedPath}/`) ||
+    materializedPath.startsWith(`${path}/`)
+  ))) {
+    throw new WorkspaceTaskProfileError(
+      "profile_materialization_unsafe",
+      "isolated changes cannot modify a materialized project path",
+      undefined,
+      {
+        configuredPaths: stage.configuredPaths,
+        matchedPaths: stage.matchedPaths,
+        materializedEntries: stage.materializedEntries,
+        copiedFiles: stage.copiedFiles,
+        reusedFiles: stage.reusedFiles,
+        skippedFiles: stage.skippedFiles,
+        bytes: stage.bytes
+      }
+    )
+  }
 }
 
 function profileAttention(error: unknown): WorkspaceTaskAttentionError {

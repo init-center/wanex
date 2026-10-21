@@ -44,6 +44,9 @@ export function parseWorkspaceTaskProfile(input: unknown): WorkspaceTaskProfile 
   }
   const copy = patterns(materialize?.copy, "task profile.materialize.copy")
   const reuse = patterns(materialize?.reuse, "task profile.materialize.reuse")
+  if (copy !== undefined && reuse !== undefined && copy.some(pattern => reuse.includes(pattern))) {
+    throw new Error("task profile.materialize patterns must not overlap")
+  }
   const prepare = commands(profile.prepare, "task profile.prepare")
   const verify = commands(profile.verify, "task profile.verify")
   const preview = profile.preview === undefined
@@ -193,6 +196,7 @@ function patterns(value: unknown, path: string): readonly string[] | undefined {
 function relativePattern(value: unknown, path: string): string {
   const pattern = text(value, path, 512).replaceAll("\\", "/")
   if (pattern.startsWith("/") || /^[A-Za-z]:\//u.test(pattern) || pattern.startsWith("~") ||
+      pattern.includes("**") || pattern.endsWith("/") ||
       pattern.split("/").some(segment => segment === "..") ||
       pattern.split("/").some(segment => segment.split(":")[0]!.replace(/[ .]+$/gu, "").toLowerCase() === ".git")) {
     throw new Error(`${path} must be a safe project-relative pattern`)

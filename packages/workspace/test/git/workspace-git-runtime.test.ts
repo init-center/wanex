@@ -113,6 +113,43 @@ describe("@wanex/workspace/git", () => {
     ).resolves.toBe("base\n")
   })
 
+  it("treats collection paths as literal and excludes other worktree output", async () => {
+    const { repoDir, worktreeParentDir, locator, executionScope } = await createEnvironment()
+    const isolation = new GitWorktreeIsolationAdapter({
+      rootIdentity: await readWorkspaceTestRootIdentity(repoDir),
+      repositoryId: "repo_git_runtime",
+      locator,
+      snapshot: new ProcessWorkspaceSnapshotClient(),
+      executionScope
+    })
+    const lease = await isolation.prepare({
+      workspaceId: "workspace_literal_paths",
+      jobId: "job_literal_paths",
+      isolationId: "wiso_literal_paths"
+    })
+    await writeFile(join(lease.rootDir, "literal*.txt"), "literal\n", "utf8")
+    await writeFile(join(lease.rootDir, "literal-other.txt"), "other\n", "utf8")
+
+    const runtime = new WorkspaceGitRuntime({
+      repositoryId: "repo_git_runtime",
+      worktreeParent: worktreeParentDir,
+      executionScope
+    })
+    const result = await runtime.collectWorktree({
+      lease,
+      changeSetId: "cs_literal_paths",
+      paths: ["literal*.txt"]
+    })
+
+    expect(result).toMatchObject({
+      status: "changes",
+      diff: [{ status: "A", path: "literal*.txt" }],
+      changeSet: {
+        changes: [{ path: "literal*.txt", kind: "create", targetText: "literal\n" }]
+      }
+    })
+  })
+
   it("returns binary attention before persisting a changeset", async () => {
     const { repoDir, worktreeParentDir, storage, locator, executionScope } = await createEnvironment()
     const isolation = new GitWorktreeIsolationAdapter({

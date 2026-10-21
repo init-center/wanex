@@ -114,8 +114,19 @@ authority: `WorkspaceHostOptions.taskProfilePolicy` must authorize the exact
 profile digest and allowlist each executable alias. Otherwise the task fails
 before a worktree is created. Results include the profile digest and bounded
 stage evidence. A failed required command leaves the worktree in attention for
-inspection and never publishes a successful Proposal. Profile materialization
-and preview are not part of this stage.
+inspection and never publishes a successful Proposal.
+
+`materialize.copy` and `materialize.reuse` may select project-relative files or
+directories with single-segment `*`/`?` wildcards. Both modes materialize real
+files inside the worktree: `reuse` prefers copy-on-write cloning and falls back
+to a regular copy; it never creates a mutable link back to the source project.
+Symlinks, special files, traversal, selecting `.git` control paths, patterns
+over 20,000 entries or 512 MiB, and collisions with different existing content
+fail closed before or during materialization. Materialization is authorized by
+the same exact profile digest policy as commands. Proposal collection is
+restricted to the declared ChangeSet paths, so copied credentials, dependency
+trees, test output and build artifacts cannot enter a Proposal, and a ChangeSet
+cannot modify a materialized path. Profile preview remains a separate stage.
 
 Turns reference immutable, content-addressed context generations. Context changes
 affect future admissions; authority changes fence old work before/after protected

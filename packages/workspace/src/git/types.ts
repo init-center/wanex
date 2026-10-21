@@ -13,6 +13,7 @@ export interface CollectWorktreeRequest {
   readonly lease: WorkspaceIsolationLease
   readonly changeSetId: string
   readonly title?: string
+  readonly paths?: readonly string[]
 }
 
 export interface WorktreeChangeCollection {

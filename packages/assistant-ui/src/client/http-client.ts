@@ -435,6 +435,7 @@ export function createHttpClient(
       if (!response.ok || response.body === null) {
       throw new Error(`Live updates failed with HTTP ${response.status}`);
       }
+      emit({ kind: "stream-state", state: "open" });
       const reader = response.body.getReader();
       const decoder = new TextDecoder();
       let buffer = "";
@@ -448,10 +449,10 @@ export function createHttpClient(
       }
       buffer += decoder.decode();
       for (const frame of splitFrames(buffer).frames) emitFrame(frame);
-      emit({ kind: "stream-unavailable" });
+      emit({ kind: "stream-state", state: "unavailable" });
     } catch (error) {
       if (isAbortError(error)) return;
-      emit({ kind: "stream-unavailable" });
+      emit({ kind: "stream-state", state: "unavailable" });
     }
   }
 

@@ -45,10 +45,7 @@ describe("trusted Workspace activity presentation", () => {
     expect(workspaceActivity("custom_tool", generation)).toEqual({})
     expect(workspaceActivity("workspace_read_text",generation).presentFailure!({input:{path:"a.txt"},error:new Error("SECRET /private/path"),reason:"exception"})).toEqual({action:"read",summary:"Read file",targets:["a.txt"],details:[{label:"Outcome",value:"Failed"}]})
   })
-  it("reports Git availability and undo conflicts without native diagnostics", () => {
-    const git = workspaceActivity("workspace_git_capability",generation).presentResult!({input:{rootId:"root-private"},result:result({capability:{status:"not_repository",rootDir:"/private/project",reason:"private native error",gitBin:"/private/git"}})})
-    expect(git).toMatchObject({targets:["project"],details:[{label:"Outcome",value:"Completed"},{label:"Git capability",value:"not repository"}]})
-    expect(JSON.stringify(git)).not.toContain("/private/")
+  it("reports undo conflicts without native diagnostics", () => {
     const undo = workspaceActivity("workspace_undo_changeset",generation).presentResult!({input:{rootId:"root-private",changeSetId:"private-change"},result:result({receipt:{status:"conflicted",conflicts:[{path:"secret"}]}})})
     expect(undo).toMatchObject({summary:"Changes need review",details:[{label:"Outcome",value:"Baseline conflict; not applied"}]})
     expect(JSON.stringify(undo)).not.toMatch(/private-change|secret/)

@@ -10,6 +10,7 @@ import { preserveExpandedConversationHistory } from "../../application/conversat
 import { appendAssistantPart, checkpointAssistantStream, mergeAssistantStreams, shouldDiscardAssistantStream,
   type AssistantStream } from "../../application/conversation/stream.js";
 const MAX_BUFFERED_CONVERSATIONS = 8;
+type StreamState = "connecting" | "open" | "reconnecting" | "unavailable";
 
 interface BufferedAssistantContent {
   readonly operationId: string;
@@ -25,6 +26,7 @@ export function useSnapshotSync(
   readonly snapshotErrorIsFallback: boolean;
   readonly snapshotRetrying: boolean;
   readonly streamAvailable: boolean;
+  readonly streamReconnecting: boolean;
   readonly beginRequest: () => number;
   readonly adoptSnapshot: (
     snapshot: Snapshot,
@@ -41,7 +43,7 @@ export function useSnapshotSync(
   const [snapshotErrorIsFallback, setSnapshotErrorIsFallback] = useState(false);
   const [snapshotRetrying, setSnapshotRetrying] = useState(false);
   const [snapshotReadAttempt, setSnapshotReadAttempt] = useState(0);
-  const [streamAvailable, setStreamAvailable] = useState(true);
+  const [streamState, setStreamState] = useState<StreamState>("open");
   const snapshotRef = useRef(snapshot);
   const bufferedAssistantContent = useRef(
     new Map<string, BufferedAssistantContent>(),
@@ -112,15 +114,15 @@ export function useSnapshotSync(
         }
       }
       if (!mounted) return;
-      setStreamAvailable(true);
+      setStreamState("open");
       finishRetry();
       unsubscribe = client.subscribe?.((event) => {
-        if (event.kind === "stream-unavailable") {
-          setStreamAvailable(false);
-          bufferedAssistantContent.current.clear();
+        if (event.kind === "stream-state") {
+          setStreamState(event.state);
+          if (event.state === "unavailable") bufferedAssistantContent.current.clear();
           return;
         }
-        setStreamAvailable(true);
+        setStreamState("open");
         if (event.kind === "assistant-part-delta") {
           const current = snapshotRef.current;
           if (current !== undefined && matchesConversation(current, event) &&
@@ -216,15 +218,31 @@ export function useSnapshotSync(
     if (retryInFlight.current) return;
     retryInFlight.current = true;
     setSnapshotRetrying(true);
+    setStreamState("reconnecting");
     setSnapshotReadAttempt((current) => current + 1);
   }, []);
+
+  useEffect(() => {
+    const resume = () => {
+      if (document.visibilityState === "visible" && streamState === "unavailable") {
+        retrySnapshot();
+      }
+    };
+    window.addEventListener("focus", resume);
+    document.addEventListener("visibilitychange", resume);
+    return () => {
+      window.removeEventListener("focus", resume);
+      document.removeEventListener("visibilitychange", resume);
+    };
+  }, [retrySnapshot, streamState]);
 
   return {
     snapshot,
     snapshotError,
     snapshotErrorIsFallback,
     snapshotRetrying,
-    streamAvailable,
+    streamAvailable: streamState === "open",
+    streamReconnecting: streamState === "reconnecting" || snapshotRetrying,
     beginRequest,
     adoptSnapshot,
     adoptArrivedSnapshot,

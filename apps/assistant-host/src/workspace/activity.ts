@@ -6,7 +6,7 @@ const operations: Readonly<Record<string, { readonly action: ToolActivityAction;
   workspace_read_text: { action: "read", summary: "Read file" },
   workspace_list_directory: { action: "list", summary: "List directory" },
   workspace_list_folders: { action: "list", summary: "List conversation folders" },
-  workspace_git_capability: { action: "inspect", summary: "Inspect Git capability" },
+  workspace_propose_changes: { action: "review", summary: "Propose changes" },
   workspace_apply_changeset: { action: "edit", summary: "Apply text changes" },
   workspace_prepare_isolated_changes: { action: "edit", summary: "Prepare isolated changes" },
   workspace_undo_changeset: { action: "undo", summary: "Undo changes" },
@@ -81,9 +81,6 @@ export function workspaceActivity(name: string, generation: {
         if (omitted > 0) details.push({label:"Preview",value:`${omitted} additional result rows not shown; review changes for full details`})
         details[0] = { label: "Outcome", value: `${completed}/${total} roots applied` }
         summary = total > 0 && total === completed ? "Applied text changes" : "Changes need review"
-      } else if (name === "workspace_git_capability") {
-        const capability = object(data.capability)
-        if (["available", "root_unavailable", "git_unavailable", "not_repository", "root_not_repository_root", "unsupported_repository"].includes(String(capability.status))) details.push({label:"Git capability",value:String(capability.status).replaceAll("_", " ")})
       } else if (name === "workspace_undo_changeset" || name === "workspace_reapply_changeset") {
         const receipt = object(data.receipt)
         if (receipt.status === "conflicted") {

@@ -127,6 +127,7 @@ function AppView({
     snapshotErrorIsFallback,
     snapshotRetrying,
     streamAvailable,
+    streamReconnecting,
     beginRequest: beginSnapshotRequest,
     adoptSnapshot,
     adoptArrivedSnapshot,
@@ -611,7 +612,7 @@ function AppView({
         <Topbar
           snapshot={snapshot}
           streamAvailable={streamAvailable}
-          streamReconnecting={snapshotRetrying}
+          streamReconnecting={streamReconnecting}
           sessionsOpen={showSessions}
           sidebarCollapsed={sidebarCollapsed}
           inactive={showSessions || showSettings}

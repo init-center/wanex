@@ -18,7 +18,7 @@ const MAX_CHANGES_PER_CALL = 8
 const MAX_PREVIEW_BYTES = 256 * 1024
 const MAX_CONFLICTS = 32
 const DIRECT_TOOL = "workspace_apply_changeset"
-const PROPOSAL_TOOL = "workspace_prepare_isolated_changes"
+const PROPOSAL_TOOLS = new Set(["workspace_prepare_isolated_changes", "workspace_propose_changes"])
 
 interface ChangeRefPayload {
   readonly sessionId: string
@@ -100,7 +100,7 @@ export function createWorkspaceReviewPort(options: {
   async function changesForToolCall(sessionId: string, toolCall: WorkspaceChangeToolCall): Promise<readonly WorkspaceChangeSummary[]> {
     if (toolCall.turnId.length === 0 || toolCall.sourceMessageId.length === 0) return []
     const execution = await options.coreStore.getToolExecutionByCall({ turnId: toolCall.turnId, sourceMessageId: toolCall.sourceMessageId, toolCallId: toolCall.toolCallId })
-    if (execution === null || execution.toolName !== toolCall.toolName || (execution.toolName !== DIRECT_TOOL && execution.toolName !== PROPOSAL_TOOL)) return []
+    if (execution === null || execution.toolName !== toolCall.toolName || (execution.toolName !== DIRECT_TOOL && !PROPOSAL_TOOLS.has(execution.toolName))) return []
     const changeKind = execution.toolName === DIRECT_TOOL ? "direct" : "proposal"
     const result: WorkspaceChangeSummary[] = []
     for (const changeSetId of resultChangeSetIds(execution).slice(0, MAX_CHANGES_PER_CALL)) {
@@ -137,7 +137,9 @@ export function createWorkspaceReviewPort(options: {
 async function resolveChange(request: WorkspaceChangeReference, options: Parameters<typeof createWorkspaceReviewPort>[0]): Promise<ResolvedChange> {
   const ref = decodeChangeRef(request.changeRef, request.sessionId)
   const execution = await options.coreStore.getToolExecutionByCall({ turnId: ref.turnId, sourceMessageId: ref.sourceMessageId, toolCallId: ref.toolCallId })
-  if (execution === null || execution.sessionId !== request.sessionId || execution.toolName !== (ref.changeKind === "direct" ? DIRECT_TOOL : PROPOSAL_TOOL) || !resultChangeSetIds(execution).includes(ref.changeSetId)) throw unavailable()
+  if (execution === null || execution.sessionId !== request.sessionId ||
+      (ref.changeKind === "direct" ? execution.toolName !== DIRECT_TOOL : !PROPOSAL_TOOLS.has(execution.toolName)) ||
+      !resultChangeSetIds(execution).includes(ref.changeSetId)) throw unavailable()
   return await resolvePayload(ref, execution, options)
 }
 
@@ -167,7 +169,14 @@ async function resolveRoot(execution: ResolvedChange["execution"], generation: W
   const input = execution.input
   if (!isObject(input)) return undefined
   const configured = generation.roots.find(({ root }) => root.id === rootId)?.root
-  if (execution.toolName === PROPOSAL_TOOL) return input.rootId === rootId ? configured : undefined
+  if (PROPOSAL_TOOLS.has(execution.toolName)) {
+    if (input.rootId === rootId) return configured
+    if (typeof input.grantId !== "string") return undefined
+    try {
+      const grant = await options.accessStore.getGrant(input.grantId)
+      return grant?.root.id === rootId ? await options.requireGrant(execution, grant.id, ["read"]) : undefined
+    } catch { return undefined }
+  }
   if (!Array.isArray(input.changes)) return undefined
   let selected: RootIdentity | undefined
   for (const change of input.changes) {

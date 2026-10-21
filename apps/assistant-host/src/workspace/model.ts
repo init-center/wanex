@@ -37,7 +37,6 @@ export interface WorkspaceHostOptions {
 export interface WorkspaceControllerDependencies {
   readonly serviceBin: string
   readonly workspaceStore: WorkspaceStore
-  readonly createCapabilityTools?: (options: WorkspaceToolFactoryOptions) => readonly ToolDefinition[]
   readonly createMutationTools?: (options: WorkspaceToolFactoryOptions) => readonly ToolDefinition[]
 }
 

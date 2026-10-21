@@ -4,7 +4,6 @@ import { resolveLocalStore } from "@wanex/storage"
 import { createWorkspaceStore } from "@wanex/storage/workspace"
 import { createWorkspaceController } from "../workspace/controller.js"
 import { createIsolatedChangeTools } from "../workspace/isolated-changes/tools.js"
-import { createWorkspaceGitCapabilityTools } from "../workspace/git-capability-tools.js"
 import { createWorkspaceMutationTools } from "../workspace/mutation-tools.js"
 import {
   createAssistantHostHandle,
@@ -36,7 +35,6 @@ export async function startWorkspaceAssistantHostInternal(
       await createWorkspaceController(runtime.storage, workspace, {
         serviceBin,
         workspaceStore: createWorkspaceStore(runtime.transport),
-        createCapabilityTools: createWorkspaceGitCapabilityTools,
         createMutationTools: (context) => [
           ...createWorkspaceMutationTools(context),
           ...(context.generation.roots.some(({ root }) =>

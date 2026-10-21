@@ -31,7 +31,6 @@ export function workspaceTools(options: {
   readonly accessStore: WorkspaceAccessStore
   readonly accessCoordinator: WorkspaceAccessCoordinator
   readonly assertAuthority: () => Promise<void>
-  readonly capabilityTools?: readonly ToolDefinition[]
   readonly mutationTools?: readonly ToolDefinition[]
   readonly isOwnedGrant?: (grant: WorkspaceAccessGrantRecord) => boolean
 }): ToolRegistry {
@@ -198,7 +197,6 @@ export function workspaceTools(options: {
       }, dynamicRoot === undefined ? [] : [dynamicRoot])
     }
   } satisfies ToolDefinition)
-  for (const tool of options.capabilityTools ?? []) registry.register(tool)
   for (const tool of options.mutationTools ?? []) registry.register(tool)
   registry.register(createReviewTool({ generation, generationKey, workspaceStore: options.workspaceStore }))
   registry.register({

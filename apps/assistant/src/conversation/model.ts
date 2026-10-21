@@ -132,17 +132,16 @@ export interface ConversationToolPart extends ConversationPresentationPartBase {
 
 export type ConversationActivityMessage =
   | { readonly code:
-      | "read_file" | "list_directory" | "list_folders" | "inspect_git"
+      | "read_file" | "list_directory" | "list_folders"
       | "apply_changes" | "applied_changes" | "review_changes" | "prepare_changes"
       | "undo_changes" | "reapply_changes" | "activate_skill" | "request_access"
       | "changes_need_review" | "analyze_image" | "generate_image" | "check_capability"
       | "capability_checked" | "capability_setup" | "delegate_work" | "run_command"
       | "outcome" | "file_bytes" | "returned_bytes" | "output" | "entries" | "preview"
-      | "git_capability" | "capability" | "images" | "reference_images" | "exit_code" | "duration"
+      | "capability" | "images" | "reference_images" | "exit_code" | "duration"
       | "completed" | "not_completed" | "needs_recovery" | "failed" | "stopped" | "denied"
       | "truncated" | "not_applied" | "baseline_conflict" | "undone" | "reapplied"
-      | "create" | "update" | "delete" | "available" | "root_unavailable" | "git_unavailable"
-      | "not_repository" | "root_not_repository_root" | "unsupported_repository"
+      | "create" | "update" | "delete"
       | "image_understanding" | "image_generation" | "conversation" | "video_generation"
       | "audio_generation" | "audio_transcription" | "allow_access_turn" | "allow_access_session"
       | "directory" | "effects" | "reason" | "scope" | "read" | "write" | "remove"
@@ -159,6 +158,8 @@ export type ConversationActivityDisplayValue =
 
 export interface ConversationActivityMessages {
   readonly summary: ConversationActivityMessage;
+  /** App-owned detail capability. Runtime presentation evidence stays neutral. */
+  readonly detailBody?: "operation";
   readonly details: readonly {
     readonly label: ConversationActivityDisplayValue;
     readonly value: ConversationActivityDisplayValue;

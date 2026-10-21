@@ -234,7 +234,7 @@ describe("Wanex Server Remote Assistant", () => {
     })
     const names = ((prepared.binding.toolSnapshot as { tools?: readonly { descriptor?: { name?: string } }[] }).tools ?? [])
       .map((tool) => tool.descriptor?.name)
-    expect(names).toContain("workspace_git_capability")
+    expect(names).not.toContain("workspace_git_capability")
     expect(names).toContain("workspace_list_directory")
     expect(names).not.toContain("workspace_prepare_task_directory")
     prepared.context.rollback()

@@ -402,19 +402,25 @@ export function createDesktopAssistantLocationOwner(
   ): void {
     if (active?.generation !== eventGeneration) return;
     if (event.kind === "state-changed") {
-      if (
-        event.state === "reconnecting" ||
-        event.state === "unavailable" ||
-        event.state === "closed"
-      ) {
-        publish(eventGeneration, { kind: "stream-unavailable" });
+      if (event.state === "connected") {
+        publish(eventGeneration, { kind: "stream-state", state: "open" });
+        return;
+      }
+      if (event.state === "connecting") {
+        publish(eventGeneration, { kind: "stream-state", state: "connecting" });
+        return;
+      }
+      if (event.state === "reconnecting") {
+        publish(eventGeneration, { kind: "stream-state", state: "reconnecting" });
+      } else {
+        publish(eventGeneration, { kind: "stream-state", state: "unavailable" });
         abortUploads(active);
         void options.resourceRelay.retireGeneration(eventGeneration).catch(() => {});
       }
       return;
     }
     if (event.reason === "unavailable") {
-      publish(eventGeneration, { kind: "stream-unavailable" });
+      publish(eventGeneration, { kind: "stream-state", state: "unavailable" });
       abortUploads(active);
       void options.resourceRelay.retireGeneration(eventGeneration).catch(() => {});
       return;
@@ -424,12 +430,13 @@ export function createDesktopAssistantLocationOwner(
     void selected.controller.refresh().then(
       () => {
         if (active === selected) {
+          publish(eventGeneration, { kind: "stream-state", state: "open" });
           publish(eventGeneration, { kind: "snapshot-invalidated" });
         }
       },
       () => {
         if (active === selected && connection.state !== "closed") {
-          publish(eventGeneration, { kind: "stream-unavailable" });
+          publish(eventGeneration, { kind: "stream-state", state: "unavailable" });
         }
       },
     );

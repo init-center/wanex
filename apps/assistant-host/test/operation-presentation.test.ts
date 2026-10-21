@@ -25,7 +25,7 @@ describe("first-party activity display semantics", () => {
   it("uses captured structured values, never bodies/paths/grants or durable writes", async () => {
     const value = execution(), before = structuredClone(value), f = fixture(value);
     const result = await f.port.listPresentations(f.request);
-    expect(result).toEqual([{ detailRef: reference(value), presentation: { summary: { code: "read_file" }, details: [
+    expect(result).toEqual([{ detailRef: reference(value), presentation: { summary: { code: "read_file" }, detailBody: "operation", details: [
       { label: { type: "message", message: { code: "outcome" } }, value: { type: "message", message: { code: "completed" } } },
       { label: { type: "message", message: { code: "file_bytes" } }, value: { type: "number", value: 15 } },
       { label: { type: "message", message: { code: "returned_bytes" } }, value: { type: "number", value: 15 } },
@@ -116,12 +116,11 @@ describe("first-party activity display semantics", () => {
   it("projects applied roots and canonical Git status without translating arbitrary captured strings", async () => {
     const value = execution({ toolName: "workspace_apply_changeset", descriptor: { runtimeBinding: { implementationId: "wanex.assistant.workspace.apply-changeset" } }, content: [{ type: "json", value: { roots: [{ outcome: "succeeded", content: [{ type: "json", value: { status: "applied", files: [{ path: "/private/project/hello.md", kind: "create" }] } }] }] } }] });
     const f = fixture(value), messages = (await f.port.listPresentations(f.request))[0]!.presentation;
+    expect(messages.detailBody).toBe("operation");
     expect(messages.summary).toEqual({ code: "applied_changes" });
     expect(messages.details[0]?.value).toEqual({ type: "message", message: { code: "roots_applied", completed: 1, total: 1 } });
     expect(messages.details[1]).toEqual({ label: { type: "text", text: "hello.md" }, value: { type: "message", message: { code: "create" } } });
     expect(JSON.stringify(messages)).not.toContain("private/project");
-    const git = fixture(execution({ toolName: "workspace_git_capability", descriptor: { runtimeBinding: { implementationId: "wanex.assistant.workspace.git-capability" } }, content: [{ type: "json", value: { capability: { status: "not_repository" } } }] }));
-    expect((await git.port.listPresentations(git.request))[0]?.presentation.details[1]?.value).toEqual({ type: "message", message: { code: "not_repository" } });
   });
 
   it("keeps uncertain/cancelled states truthful without claiming no side effects", async () => {

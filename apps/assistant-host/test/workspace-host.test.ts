@@ -19,7 +19,6 @@ import { createWorkspaceAccessStore } from "../src/workspace/access.js"
 import { createWorkspaceStore } from "@wanex/storage/workspace"
 import { createStorageTestStore } from "@wanex/storage/testing"
 import { createWorkspaceMutationTools } from "../src/workspace/mutation-tools.js"
-import { createWorkspaceGitCapabilityTools } from "../src/workspace/git-capability-tools.js"
 import { createIsolatedChangeTools } from "../src/workspace/isolated-changes/tools.js"
 import { createWorkspaceController } from "../src/workspace/controller.js"
 import { resolveAssistantContext } from "../src/context/resolve.js"
@@ -36,6 +35,41 @@ afterEach(async () => {
 })
 
 describe("Assistant Host durable workspace", () => {
+  it("creates a Git-free proposal without modifying the original workspace", async () => {
+    const { started, first } = await setup({ writable: true });
+    const sessionId = "proposal-without-git";
+    const turn = await submit(started, sessionId, `CALL:${JSON.stringify({
+      name: "workspace_propose_changes",
+      input: {
+        rootId: "first",
+        title: "Review update",
+        changes: [{ path: "same.txt", kind: "update", baseText: "FIRST_FILE", targetText: "PROPOSED_FILE" }]
+      }
+    })}`);
+    const execution = (await started.runtime.storage.listToolExecutions({ turnId: turn.id }))[0]!;
+    expect(execution).toMatchObject({ state: "succeeded", toolName: "workspace_propose_changes" });
+    expect(await readFile(join(first, "same.txt"), "utf8")).toBe("FIRST_FILE");
+    expect(await hasGitDirectory(first)).toBe(false);
+
+    const workspace = createWorkspaceStore(started.runtime.transport);
+    const changeSets = await workspace.listWorkspaceChangeSets({});
+    expect(changeSets).toHaveLength(1);
+    const proposals = await workspace.listWorkspaceChangeProposals({});
+    expect(proposals).toMatchObject([{ state: "open", changeSetId: changeSets[0]!.id }]);
+    const entries = await started.workspace!.review.listChanges({ sessionId, toolCalls: [{
+      key: "proposal",
+      turnId: execution.turnId,
+      sourceMessageId: execution.sourceMessageId,
+      toolCallId: execution.toolCallId,
+      toolName: execution.toolName
+    }] });
+    expect(entries[0]?.changes[0]).toMatchObject({ changeKind: "proposal", status: "proposed", actions: ["approve", "reject"] });
+    const reference = { sessionId, changeRef: entries[0]!.changes[0]!.changeRef };
+    await started.workspace!.review.decideChange({ ...reference, decision: "approve", idempotencyKey: "approve-proposal" });
+    await started.workspace!.review.applyChange({ ...reference, idempotencyKey: "apply-proposal" });
+    expect(await readFile(join(first, "same.txt"), "utf8")).toBe("PROPOSED_FILE");
+  });
+
   it("persists a directory-input rejection without applying earlier changes or replaying the call", async () => {
     const { started, first, provider } = await setup({ writable: true });
     const apply = vi.spyOn(WorkspaceRuntime.prototype, "applyChangeSet");
@@ -565,7 +599,7 @@ describe("Assistant Host durable workspace", () => {
     prepared.context.commit()
     await started.workspace!.port.setContext({ sessionId: "ses_isolated_restart", expectedRevision: null, context: { rootIds: ["second"], cwd: second } })
     await createAssistantHostHandle(started).close()
-    const restarted = await start(storeDir, provider.endpoint, { ...workspace, worktreeDirectory: join(second, "must-not-use") }, false, true)
+    const restarted = await start(storeDir, provider.endpoint, { ...workspace, worktreeDirectory: join(second, "must-not-use") }, true)
     expect((await terminal(restarted, receipt.turn.id)).state).toBe("succeeded")
     const runs = await createWorkspaceStore(restarted.runtime.transport).listWorkspaceTaskRuns({})
     expect(runs).toHaveLength(1)
@@ -584,7 +618,7 @@ describe("Assistant Host durable workspace", () => {
     expect((await started.runtime.storage.listToolExecutions({ turnId: traversal.id }))[0]?.state).toBe("failed")
     expect(await readFile(join(outside, "secret.txt"), "utf8")).toBe("OUTSIDE_SECRET")
     await createAssistantHostHandle(started).close()
-    const restarted = await start(storeDir, provider.endpoint, { ...workspace, worktreeDirectory: join(first, "must-not-create") }, false, true)
+    const restarted = await start(storeDir, provider.endpoint, { ...workspace, worktreeDirectory: join(first, "must-not-create") }, true)
     const turn = await submit(restarted, "ses_overlap", isolated([{ path: "same.txt", kind: "update", baseText: "FIRST_FILE", targetText: "WRONG" }]))
     expect((await restarted.runtime.storage.listToolExecutions({ turnId: turn.id }))[0]?.state).toBe("failed")
     await expect(stat(join(first, "must-not-create"))).rejects.toMatchObject({ code: "ENOENT" })
@@ -805,45 +839,11 @@ describe("Assistant Host durable workspace", () => {
     const prepared = await prepare(started, "ses_read_only_isolation", "read-only-isolation")
     const names = ((prepared.request.executionBinding.toolSnapshot as { tools?: readonly { descriptor?: { name?: string } }[] }).tools ?? [])
       .map((tool) => tool.descriptor?.name)
-    expect(names).toContain("workspace_git_capability")
+    expect(names).not.toContain("workspace_git_capability")
     expect(names).toContain("workspace_request_access")
     expect(names).not.toContain("workspace_prepare_isolated_changes")
     expect(names).toContain("workspace_apply_changeset")
     prepared.context.rollback()
-  })
-
-  it("publishes a read-only Git capability probe without creating repository state", async () => {
-    const { started, first, provider } = await setup({ gitCapability: true })
-    await submit(started, "ses_git_capability", "hello")
-    const prepared = await prepare(started, "ses_git_capability", "git-capability", `CALL:${JSON.stringify({
-      name: "workspace_git_capability",
-      input: { rootId: "first" }
-    })}`)
-    const names = ((prepared.request.executionBinding.toolSnapshot as { tools?: readonly { descriptor?: { name?: string } }[] }).tools ?? [])
-      .map((tool) => tool.descriptor?.name)
-    expect(names).toContain("workspace_git_capability")
-    prepared.context.commit()
-    const receipt = await started.runtime.storage.submitSessionTurn(prepared.request)
-    await terminal(started, receipt.turn.id)
-    const result = JSON.stringify(provider.requests.at(-1))
-    expect(result).toContain("not_repository")
-    expect(result).toContain("git_worktree")
-    expect(result).toContain('\\"strategy\\":\\"direct\\"')
-    expect(await hasGitDirectory(first)).toBe(false)
-  })
-
-  it("reports a real repository as worktree-capable without changing Git state", async () => {
-    const { started, first, provider } = await setup({ gitCapability: true })
-    await execFileAsync("git", ["init", "--quiet", first])
-    const headBefore = await readFile(join(first, ".git", "HEAD"), "utf8")
-    await submit(started, "ses_git_available", `CALL:${JSON.stringify({
-      name: "workspace_git_capability",
-      input: { rootId: "first" }
-    })}`)
-    const result = JSON.stringify(provider.requests.at(-1))
-    expect(result).toContain('\\"status\\":\\"available\\"')
-    expect(result).toContain('\\"strategy\\":\\"git_worktree\\"')
-    expect(await readFile(join(first, ".git", "HEAD"), "utf8")).toBe(headBefore)
   })
 
   it("supports cwd and root IDs without expanding authority, and isolates Session selections", async () => {
@@ -1275,7 +1275,6 @@ describe("Assistant Host durable workspace", () => {
 
 async function setup(options: {
   readonly writable?: boolean
-  readonly gitCapability?: boolean
   readonly isolation?: boolean
 } = {}) {
   const storeDir = await directory()
@@ -1298,7 +1297,7 @@ async function setup(options: {
       { id: "second", path: second, ...(effects === undefined ? {} : { effects }) }
     ]
   }
-  const started = await start(storeDir, provider.endpoint, workspace, options.gitCapability === true, options.isolation === true)
+  const started = await start(storeDir, provider.endpoint, workspace, options.isolation === true)
   return { started, storeDir, first, second, outside, workspace, provider }
 }
 
@@ -1315,7 +1314,6 @@ async function start(
   storeDir: string,
   endpoint: ModelEndpoint,
   workspace?: WorkspaceHostOptions,
-  gitCapability = false,
   isolation = false
 ) {
   const baseOptions = { storage: { kind: "store-dir", storeDir }, serviceBin, modelEndpoint: endpoint,
@@ -1335,7 +1333,6 @@ async function start(
       await createWorkspaceController(runtime.storage, configuredWorkspace, {
         serviceBin: configuredServiceBin,
         workspaceStore: createWorkspaceStore(runtime.transport),
-        ...(gitCapability || isolation ? { createCapabilityTools: createWorkspaceGitCapabilityTools } : {}),
         createMutationTools: (context) => [
           ...createWorkspaceMutationTools(context),
           ...(isolation ? createIsolatedChangeTools(context) : []),

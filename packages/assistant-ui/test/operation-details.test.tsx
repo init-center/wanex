@@ -13,7 +13,9 @@ import { en } from "../src/i18n/en.js";
 import { zhCN } from "../src/i18n/zh-CN.js";
 
 let host: HTMLDivElement, root: Root;
-const tool: ConversationToolPart = { key: "tool", type: "tool", name: "workspace_read_text", state: "succeeded", detailRef: "ref", presentation: { action: "read", summary: "Read file", targets: ["note.txt"], details: [{ label: "Outcome", value: "Completed" }] } };
+const tool: ConversationToolPart = { key: "tool", type: "tool", name: "workspace_read_text", state: "succeeded", detailRef: "ref",
+  activityMessages: { summary: { code: "read_file" }, detailBody: "operation", details: [] },
+  presentation: { action: "read", summary: "Read file", targets: ["note.txt"], details: [{ label: "Outcome", value: "Completed" }] } };
 const model = (blocks: readonly OperationDetailBlock[], detailRef = "ref"): OperationDetailReadModel => ({ kind: "assistant.operation-detail", detailRef, revision: "1", blocks });
 const response = (value: OperationDetailReadModel): ActionResult => ({ ok: true, action: "read-operation-detail", snapshot: {} as Snapshot, output: { kind: "web.operation-detail", result: value } });
 beforeEach(() => { vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true); host = document.createElement("div"); document.body.append(host); root = createRoot(host); });

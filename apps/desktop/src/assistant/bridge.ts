@@ -308,8 +308,12 @@ function isSnapshot(value: unknown): value is Snapshot {
 
 function isClientEvent(value: unknown): value is ClientEvent {
   if (!isRecord(value)) return false;
-  if (value.kind === "stream-unavailable") {
-    return Object.keys(value).length === 1;
+  if (value.kind === "stream-state") {
+    return Object.keys(value).length === 2 &&
+      (value.state === "connecting" ||
+        value.state === "open" ||
+        value.state === "reconnecting" ||
+        value.state === "unavailable");
   }
   if (value.kind === "snapshot-invalidated") {
     return optionalString(value.operationId) && optionalString(value.sessionId) &&

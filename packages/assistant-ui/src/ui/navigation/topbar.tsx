@@ -1,9 +1,9 @@
 import { useAppTranslation } from "../../i18n/provider.js";
 import {
-  CircleAlert,
   LoaderCircle,
   PanelLeft,
   UsersRound,
+  WifiOff,
 } from "lucide-react";
 import type { ReactNode } from "react";
 import type { Snapshot } from "../../application/model.js";
@@ -89,7 +89,7 @@ export function Topbar({
           >
             {streamReconnecting
               ? <LoaderCircle size={13} className={classes("is-running")} />
-              : <CircleAlert size={13} />}
+              : <WifiOff size={13} />}
             <span>{t(streamReconnecting ? "reconnecting" : "paused")}</span>
             <span className={classes("sr-only")}>{t("updatesPaused")}</span>
           </button>

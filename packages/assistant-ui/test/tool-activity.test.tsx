@@ -42,18 +42,18 @@ it("keeps semantic icons alongside failed/recovery status and never invents sema
   } finally {await act(async()=>root.unmount());vi.unstubAllGlobals();}
 });
 
-it("shows the trusted Git result inline without offering an empty rich-details disclosure", async () => {
+it("shows a trusted single-value result inline without offering an empty rich-details disclosure", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const container = document.createElement("div"); const root = createRoot(container);
   try {
     await act(async () => root.render(<ToolActivity tools={[{
-      key: "git", type: "tool", name: "workspace_git_capability", state: "succeeded", detailRef: "git-ref",
-      presentation: { summary: "Inspect Git", action: "inspect", targets: ["project"], details: [{ label: "Git capability", value: "Not a Git repository" }] },
-      activityMessages: { summary: { code: "inspect_git" }, details: [{ label: { type: "message", message: { code: "git_capability" } }, value: { type: "message", message: { code: "not_repository" } } }] },
+      key: "review", type: "tool", name: "workspace_review_changeset", state: "succeeded", detailRef: "review-ref",
+      presentation: { summary: "Review changes", action: "review", targets: ["project"], details: [{ label: "Files", value: "2 changed" }] },
+      activityMessages: { summary: { code: "review_changes" }, details: [{ label: { type: "text", text: "Files" }, value: { type: "text", text: "2 changed" } }] },
     }]} />));
     expect(container.querySelector("details")).toBeNull();
     expect(container.querySelector(".step-arrow")).toBeNull();
-    expect(container.textContent).toContain("not repository");
+    expect(container.textContent).toContain("2 changed");
   } finally {await act(async()=>root.unmount());container.remove();vi.unstubAllGlobals();}
 });
 

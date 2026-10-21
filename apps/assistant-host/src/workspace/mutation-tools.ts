@@ -1,5 +1,9 @@
+import { createHash } from "node:crypto"
 import { WorkspaceApplyChangeSetTool } from "@wanex/workspace/tools/apply"
 import { WorkspaceRuntime } from "@wanex/workspace"
+import { planChangeSetApply, WorkspaceFileReader } from "@wanex/workspace/changesets"
+import { WorkspaceProposalRuntime } from "@wanex/workspace/review"
+import { parseChangeSet } from "@wanex/workspace/tools/apply"
 import type { WorkspaceStore } from "@wanex/storage/workspace"
 import type { ExecutionEnvironment } from "@wanex/runtime/execution"
 import {
@@ -11,7 +15,7 @@ import {
 } from "@wanex/runtime/tools"
 import type { JsonValue } from "@wanex/protocol"
 import type { WorkspaceGeneration } from "./model.js"
-import { writablePolicy, type RootIdentity } from "./model.js"
+import { readOnlyPolicy, writablePolicy, type RootIdentity } from "./model.js"
 import { requiredWorkspaceString, workspaceInput } from "./input.js"
 import type { WorkspaceAccessStore } from "./access.js"
 import type { WorkspaceAccessCoordinator } from "./access-coordinator.js"
@@ -33,11 +37,152 @@ export function createWorkspaceMutationTools(
   const tools = [createApplyTool(options)]
   if (options.generation.roots.some(({ root }) => root.effects.some((effect) => effect !== "read"))) {
     tools.push(
+      createProposeTool(options),
       createHistoryMutationTool({ ...options, name: "workspace_undo_changeset", operation: "undo" }),
       createHistoryMutationTool({ ...options, name: "workspace_reapply_changeset", operation: "reapply" })
     )
   }
   return tools
+}
+
+function createProposeTool(options: WorkspaceMutationToolOptions): ToolDefinition {
+  return {
+    name: "workspace_propose_changes",
+    description: "Create a durable review proposal for bounded text changes without modifying workspace files. Specify exactly one of rootId or grantId.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        title: { type: "string", maxLength: 512 },
+        rootId: { type: "string", minLength: 1, maxLength: 128 },
+        grantId: { type: "string", minLength: 1, maxLength: 128 },
+        changes: {
+          type: "array",
+          minItems: 1,
+          items: {
+            type: "object",
+            properties: {
+              path: { type: "string", minLength: 1, maxLength: 4096 },
+              kind: { type: "string", enum: ["create", "update", "delete"] },
+              baseText: { type: "string" },
+              baseSha256: { type: "string", minLength: 64, maxLength: 64 },
+              targetText: { type: "string" }
+            },
+            required: ["path", "kind"],
+            additionalProperties: false
+          }
+        }
+      },
+      required: ["changes"],
+      oneOf: [
+        { type: "object", properties: { rootId: {} }, required: ["rootId"] },
+        { type: "object", properties: { grantId: {} }, required: ["grantId"] }
+      ],
+      additionalProperties: false
+    },
+    runtimeBinding: createToolRuntimeBinding({
+      implementationId: "wanex.assistant.workspace.propose-changes",
+      implementationRevision: "1",
+      configuration: { generationKey: options.generationKey }
+    }),
+    risk: "read_only",
+    idempotent: true,
+    concurrency: "parallel_safe",
+    resultMode: "immediate",
+    annotations: { destructiveHint: false, openWorldHint: false },
+    async invoke(invocation) {
+      await options.assertAuthority()
+      const input = workspaceInput(invocation.input)
+      const rootId = input.rootId === undefined ? undefined : requiredWorkspaceString(input, "rootId")
+      const grantId = input.grantId === undefined ? undefined : requiredWorkspaceString(input, "grantId")
+      if ((rootId === undefined) === (grantId === undefined)) return invalidDirectoryReference(invocation)
+      const root = rootId === undefined
+        ? undefined
+        : options.generation.roots.find(({ root: candidate }) => candidate.id === rootId)?.root
+      const grantedRoot = grantId === undefined
+        ? undefined
+        : await options.accessCoordinator.requireGrant(invocation, grantId, ["read"])
+      const selectedRoot = root ?? grantedRoot
+      if (selectedRoot === undefined) throw new Error("workspace root is not authorized")
+
+      const suffix = digestId([
+        options.generationKey,
+        selectedRoot.id,
+        invocation.sessionId,
+        invocation.turnId,
+        invocation.toolCallId,
+        invocation.idempotencyKey
+      ].join("\0"));
+      const changeSetId = `wcs_proposal_${suffix}`
+      const proposalId = `wcp_proposal_${suffix}`
+      const changeSet = parseChangeSet(input, 32, 1024 * 1024, changeSetId)
+      for (const change of changeSet.changes) {
+        const effect = change.kind === "create" ? "create" : change.kind === "delete" ? "remove" : "write"
+        if (!selectedRoot.effects.includes(effect)) throw new Error(`workspace root does not allow ${change.kind}: ${selectedRoot.id}`)
+      }
+
+      const scope = await options.environment.bind({
+        scopeId: `${options.generationKey.replace(/[^A-Za-z0-9_.:-]/gu, "_")}:propose:${selectedRoot.id}:${invocation.idempotencyKey}`,
+        policy: readOnlyPolicy([selectedRoot]),
+        fileSystemRoots: [{ id: selectedRoot.id, path: selectedRoot.path }]
+      })
+      try {
+        const receipt = await planChangeSetApply(
+          new WorkspaceFileReader(selectedRoot.path, scope.fileSystem),
+          changeSet
+        )
+        await options.assertAuthority()
+        if (receipt.status === "conflicted") {
+          return {
+            outcome: "failed",
+            toolCallId: invocation.toolCallId,
+            content: jsonToolResultContent({
+              code: "workspace_proposal_conflict",
+              conflictCount: receipt.conflicts.length
+            })
+          }
+        }
+        const workspaceId = `${options.generationKey}:${selectedRoot.id}`
+        await options.workspaceStore.putWorkspaceChangeSet({
+          workspaceId,
+          principalId: invocation.principalId,
+          changeSet
+        })
+        const proposal = await new WorkspaceProposalRuntime({
+          storage: options.workspaceStore,
+          workspaceId,
+          principalId: invocation.principalId
+        }).createProposal({
+          id: proposalId,
+          changeSetId,
+          workspaceId,
+          principalId: invocation.principalId,
+          ...(changeSet.title === undefined ? {} : { title: changeSet.title }),
+          metadata: {
+            source: "assistant.workspace-tool",
+            sessionId: invocation.sessionId,
+            turnId: invocation.turnId,
+            toolCallId: invocation.toolCallId
+          },
+          idempotencyKey: invocation.idempotencyKey
+        })
+        return {
+          outcome: "succeeded",
+          toolCallId: invocation.toolCallId,
+          content: jsonToolResultContent({
+            changeSetId,
+            proposalId: proposal.id,
+            status: "proposed"
+          })
+        }
+      } finally {
+        await scope.close()
+      }
+    }
+  }
+}
+
+function digestId(value: string): string {
+  return createHash("sha256").update(value).digest("hex").slice(0, 32)
 }
 
 function createHistoryMutationTool(options: WorkspaceMutationToolOptions & {

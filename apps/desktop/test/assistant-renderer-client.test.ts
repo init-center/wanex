@@ -55,7 +55,7 @@ describe("Desktop remote Assistant Renderer client", () => {
       kind: "image",
     }]);
 
-    fixture.publish({ generation: 3, event: { kind: "stream-unavailable" } });
+    fixture.publish({ generation: 3, event: { kind: "stream-state", state: "unavailable" } });
     fixture.publish({ generation: 4, event: { kind: "snapshot-invalidated" } });
     expect(events).toEqual([{ kind: "snapshot-invalidated" }]);
     expect(client.uploadAttachment).toBeTypeOf("function");

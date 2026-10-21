@@ -49,7 +49,7 @@ function StepRow({ tool, open, visible, onToggle }: { readonly tool: Conversatio
   const { t } = useAppTranslation("conversation");
   const { t: activityT, i18n } = useAppTranslation("activity");
   const context = useContext(OperationDetailContext);
-  const rich = supportsRichDetails(tool) && context?.sessionId !== undefined;
+  const rich = tool.activityMessages?.detailBody === "operation" && context?.sessionId !== undefined;
   const presentation = tool.presentation;
   const details = tool.activityMessages === undefined ? presentation?.details ?? [] : tool.activityMessages.details.map(detail => ({
     label: activityValue(detail.label, activityT, i18n.language), value: activityValue(detail.value, activityT, i18n.language),
@@ -81,23 +81,6 @@ function StepRow({ tool, open, visible, onToggle }: { readonly tool: Conversatio
     {hasInlineDetails ? <dl className={classes("step-inline-details")}>{additionalDetails.map((detail, index) => <div key={index}><dt>{detail.label}</dt><dd>{detail.value}</dd></div>)}</dl> : null}
     {generatingImage && visible ? <ImageGenerationPreview /> : null}
   </div>;
-}
-
-/** Only operations with a typed OperationDetailBlock projection get a disclosure. */
-function supportsRichDetails(tool: ConversationToolPart): boolean {
-  if (tool.detailRef === undefined) return false;
-  return [
-    "workspace_read_text",
-    "workspace_list_directory",
-    "workspace_list_folders",
-    "workspace_exec",
-    "workspace_apply_changeset",
-    "workspace_prepare_isolated_changes",
-    "workspace_undo_changeset",
-    "workspace_reapply_changeset",
-    "image_generate",
-    "image_analyze",
-  ].includes(tool.name);
 }
 
 function isRedundantToolDetail(state: ToolActivityState, value: string, t: TFunction<"conversation">): boolean {

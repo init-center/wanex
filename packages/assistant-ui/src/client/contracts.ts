@@ -258,7 +258,10 @@ export type ClientEvent =
       readonly at: number;
       readonly sequence: number;
     }
-  | { readonly kind: "stream-unavailable" };
+  | {
+      readonly kind: "stream-state";
+      readonly state: "connecting" | "open" | "reconnecting" | "unavailable";
+    };
 
 export interface Client {
   readInitialSnapshot?(): Promise<Snapshot>;

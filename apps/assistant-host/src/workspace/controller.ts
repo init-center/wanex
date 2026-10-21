@@ -269,21 +269,6 @@ export async function createWorkspaceController(storage: CoreStore, options: Wor
           accessCoordinator,
           ...(taskDirectory === undefined ? {} : { isOwnedGrant: taskDirectory.ownsGrant }),
           assertAuthority: () => assertAuthority(generation),
-          ...(dependencies.createCapabilityTools === undefined
-            ? {}
-            : {
-                capabilityTools: dependencies.createCapabilityTools({
-                  coreStore: storage,
-                  generation,
-                  generationKey: key,
-                  environment,
-                  serviceBin: dependencies.serviceBin,
-                  workspaceStore: dependencies.workspaceStore,
-                  accessStore,
-                  accessCoordinator,
-                  assertAuthority: () => assertAuthority(generation)
-                })
-              }),
           ...(dependencies.createMutationTools === undefined
             ? {}
             : {

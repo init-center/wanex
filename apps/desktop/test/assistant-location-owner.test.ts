@@ -194,6 +194,28 @@ describe("Desktop Assistant location owner", () => {
     await owner.close();
   });
 
+  it("publishes explicit stream recovery without waiting for a surface event", async () => {
+    const remote = fakeRemote("office");
+    const owner = createDesktopAssistantLocationOwner({
+      connections: remote.manager,
+      attachmentTransport: fakeAttachmentTransport(),
+      resourceRelay: fakeResourceRelay(),
+      createController: async () => fakeController(snapshot("office", 1)),
+    });
+    const observed: unknown[] = [];
+    owner.subscribe((event) => observed.push(event));
+    await owner.activateServer({ expectedGeneration: 0, profileId: "office" });
+
+    remote.emitConnection({ kind: "state-changed", state: "reconnecting" });
+    remote.emitConnection({ kind: "state-changed", state: "connected" });
+
+    expect(observed).toEqual([
+      { generation: 1, event: { kind: "stream-state", state: "reconnecting" } },
+      { generation: 1, event: { kind: "stream-state", state: "open" } },
+    ]);
+    await owner.close();
+  });
+
   it("uploads through main, refreshes canonical state, and aborts on location retirement", async () => {
     const remote = fakeRemote("office");
     const attachment = uploadedAttachment();

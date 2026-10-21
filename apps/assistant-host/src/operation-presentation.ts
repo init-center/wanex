@@ -6,23 +6,23 @@ import { digest } from "./workspace/store.js";
 
 type StaticMessage = Exclude<ConversationActivityMessage, { readonly index: number } | { readonly count: number } | { readonly completed: number } | { readonly duration: number }>;
 type SummaryCode = StaticMessage["code"];
-const owners: Readonly<Record<string, { readonly name: string; readonly summary: SummaryCode; readonly workspace?: true }>> = {
-  "wanex.assistant.workspace.read": { name: "workspace_read_text", summary: "read_file", workspace: true },
-  "wanex.assistant.workspace.list-directory": { name: "workspace_list_directory", summary: "list_directory", workspace: true },
-  "wanex.assistant.workspace.folders": { name: "workspace_list_folders", summary: "list_folders", workspace: true },
-  "wanex.assistant.workspace.git-capability": { name: "workspace_git_capability", summary: "inspect_git", workspace: true },
-  "wanex.assistant.workspace.apply-changeset": { name: "workspace_apply_changeset", summary: "apply_changes", workspace: true },
-  "wanex.assistant.workspace.prepare-isolated-changes": { name: "workspace_prepare_isolated_changes", summary: "prepare_changes", workspace: true },
+const owners: Readonly<Record<string, { readonly name: string; readonly summary: SummaryCode; readonly workspace?: true; readonly detailBody?: true }>> = {
+  "wanex.assistant.workspace.read": { name: "workspace_read_text", summary: "read_file", workspace: true, detailBody: true },
+  "wanex.assistant.workspace.list-directory": { name: "workspace_list_directory", summary: "list_directory", workspace: true, detailBody: true },
+  "wanex.assistant.workspace.folders": { name: "workspace_list_folders", summary: "list_folders", workspace: true, detailBody: true },
+  "wanex.assistant.workspace.propose-changes": { name: "workspace_propose_changes", summary: "review_changes", workspace: true },
+  "wanex.assistant.workspace.apply-changeset": { name: "workspace_apply_changeset", summary: "apply_changes", workspace: true, detailBody: true },
+  "wanex.assistant.workspace.prepare-isolated-changes": { name: "workspace_prepare_isolated_changes", summary: "prepare_changes", workspace: true, detailBody: true },
   "wanex.assistant.workspace.undo-changeset": { name: "workspace_undo_changeset", summary: "undo_changes", workspace: true },
   "wanex.assistant.workspace.reapply-changeset": { name: "workspace_reapply_changeset", summary: "reapply_changes", workspace: true },
   "wanex.assistant.workspace.review-changeset": { name: "workspace_review_changeset", summary: "review_changes", workspace: true },
   "wanex.assistant.workspace.skill": { name: "workspace_activate_skill", summary: "activate_skill", workspace: true },
   "wanex.assistant.workspace.access": { name: "workspace_request_access", summary: "request_access", workspace: true },
   "wanex.workspace.tool.read-text": { name: "workspace_read_text", summary: "read_file", workspace: true },
-  "wanex.workspace.tool.apply-changeset": { name: "workspace_apply_changeset", summary: "apply_changes", workspace: true },
-  "wanex.workspace.tool.exec": { name: "workspace_exec", summary: "run_command", workspace: true },
-  "wanex.app.image-analyze": { name: "image_analyze", summary: "analyze_image" },
-  "wanex.app.image-generate": { name: "image_generate", summary: "generate_image" },
+  "wanex.workspace.tool.apply-changeset": { name: "workspace_apply_changeset", summary: "apply_changes", workspace: true, detailBody: true },
+  "wanex.workspace.tool.exec": { name: "workspace_exec", summary: "run_command", workspace: true, detailBody: true },
+  "wanex.app.image-analyze": { name: "image_analyze", summary: "analyze_image", detailBody: true },
+  "wanex.app.image-generate": { name: "image_generate", summary: "generate_image", detailBody: true },
   "wanex.app.tool.capability-request": { name: "capability_request", summary: "check_capability" },
   "wanex.team.tool.delegate": { name: "team_delegate", summary: "delegate_work" },
 };
@@ -58,7 +58,7 @@ export function createOperationPresentationPort(options: {
             await options.assertWorkspaceRead(execution);
           };
           await check();
-          const presentation = project(execution, owner.summary);
+          const presentation = project(execution, owner.summary, owner.detailBody === true);
           const current = await options.storage.getToolExecutionByCall(ref);
           if (current === null || !matches(current, ref) || digest(current) !== fingerprint) continue;
           await check();
@@ -109,12 +109,17 @@ function reviewMessages(execution: ToolExecutionRecord, title: SummaryCode): Con
   return { executionId: execution.id, kind: "approval", revision: execution.approvalRevision, title: simple(title), ...(presentation === undefined ? {} : { presentation }) };
 }
 
-function project(execution: ToolExecutionRecord, summaryCode: SummaryCode): ConversationActivityMessages {
+function project(execution: ToolExecutionRecord, summaryCode: SummaryCode, detailBody = false): ConversationActivityMessages {
   const input = object(execution.input);
   const content = execution.content?.find(part => part.type === "json");
   const data = object(content?.type === "json" ? content.value : undefined);
   let summary: ConversationActivityMessage = simple(summaryCode);
   const details: { label: ConversationActivityDisplayValue; value: ConversationActivityDisplayValue }[] = [];
+  const result = (): ConversationActivityMessages => ({
+    summary,
+    details: details.slice(0, 16),
+    ...(detailBody ? { detailBody: "operation" as const } : {}),
+  });
   const detail = (label: ConversationActivityMessage, value: ConversationActivityDisplayValue) => { details.push({ label: message(label), value }); };
   const numeric = (label: ConversationActivityMessage, value: unknown) => { if (count(value)) detail(label, { type: "number", value }); };
   if (summaryCode === "analyze_image" || summaryCode === "generate_image") {
@@ -134,9 +139,9 @@ function project(execution: ToolExecutionRecord, summaryCode: SummaryCode): Conv
     if (summaryCode === "run_command") {
       if (typeof data.exitCode === "number" && Number.isSafeInteger(data.exitCode)) detail(simple("exit_code"), { type: "number", value: data.exitCode });
       if (count(data.durationMs)) detail(simple("duration"), message({ code: "duration_ms", duration: data.durationMs }));
-      return { summary, details };
+      return result();
     }
-    if (execution.state !== "succeeded") return { summary, details };
+    if (execution.state !== "succeeded") return result();
     if (summaryCode === "read_file") {
       numeric(simple("file_bytes"), data.totalBytes);
       numeric(simple("returned_bytes"), data.retainedBytes);
@@ -151,11 +156,6 @@ function project(execution: ToolExecutionRecord, summaryCode: SummaryCode): Conv
         }
         if (entries.length > 12) detail(simple("preview"), message({ code: "more_entries", count: entries.length - 12 }));
       }
-    } else if (summaryCode === "inspect_git") {
-      const status = object(data.capability).status;
-      const statuses = ["available", "root_unavailable", "git_unavailable", "not_repository", "root_not_repository_root", "unsupported_repository"] as const;
-      const known = statuses.find(value => value === status);
-      if (known !== undefined) detail(simple("git_capability"), message(simple(known)));
     } else if (summaryCode === "apply_changes" && Array.isArray(data.roots)) {
       let completed = 0, omitted = 0;
       // Roots and file rows are previews, not a generic projection of tool JSON.
@@ -196,7 +196,7 @@ function project(execution: ToolExecutionRecord, summaryCode: SummaryCode): Conv
       } else if (receipt.status === "applied") details[0] = { label: message(simple("outcome")), value: message(simple(summaryCode === "undo_changes" ? "undone" : "reapplied")) };
     }
   }
-  return { summary, details: details.slice(0, 16) };
+  return result();
 }
 
 function simple(code: SummaryCode): StaticMessage { return { code }; }

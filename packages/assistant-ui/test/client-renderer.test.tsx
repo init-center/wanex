@@ -303,7 +303,7 @@ describe("Web client", () => {
       attemptId: "attempt_react", invocationId: "invocation_react", partId: "text", partType: "text", sequence, at: sequence, text,
     });
     await act(async () => listener?.(delta(100, "Old stream")));
-    await act(async () => listener?.({ kind: "stream-unavailable" }));
+    await act(async () => listener?.({ kind: "stream-state", state: "unavailable" }));
     await act(async () => listener?.({ kind: "snapshot-invalidated" }));
     await act(async () => listener?.(delta(1, "Recovered stream")));
     expect(document.querySelector('[data-ui-transient-assistant]')?.textContent).toBe("Recovered stream");
@@ -4568,7 +4568,7 @@ describe("Web client", () => {
     await mount(client);
     await waitFor(() => listener !== undefined);
 
-    await act(async () => listener?.({ kind: "stream-unavailable" }));
+    await act(async () => listener?.({ kind: "stream-state", state: "unavailable" }));
 
     expect(document.body.textContent).toContain("Live updates paused");
     expect(document.querySelector("[role=alert]")).toBeNull();
@@ -4577,6 +4577,13 @@ describe("Web client", () => {
     expect(requiredElement<HTMLTextAreaElement>("textarea[aria-label=Message]").disabled)
       .toBe(false);
 
+    await act(async () => listener?.({ kind: "stream-state", state: "reconnecting" }));
+    expect(document.body.textContent).toContain("Reconnecting");
+
+    await act(async () => listener?.({ kind: "stream-state", state: "open" }));
+    expect(document.querySelector('[data-ui-action="reconnect-live-updates"]')).toBeNull();
+
+    await act(async () => listener?.({ kind: "stream-state", state: "unavailable" }));
     await act(async () => requiredButton("Reconnect live updates").click());
     await waitFor(() => document.querySelector(
       '[data-ui-action="reconnect-live-updates"]',
@@ -4781,12 +4788,13 @@ describe("Web client", () => {
     expect(await client.readSnapshot()).toBe(snapshot);
     const events: ClientEvent[] = [];
     const unsubscribe = client.subscribe?.((event) => events.push(event));
-    await waitFor(() => events.length === 2);
+    await waitFor(() => events.length === 3);
 
     expect(requests[1]?.url).toBe("/events");
     expect(new Headers(requests[1]?.init?.headers).get("last-event-id"))
       .toBe("react_stream:3");
     expect(events).toEqual([
+      { kind: "stream-state", state: "open" },
       {
         kind: "assistant-part-delta",
         operationId: "operation_react",
@@ -4795,7 +4803,7 @@ describe("Web client", () => {
         attemptId: "attempt_react", invocationId: "invocation_react", partId: "part_react", partType: "text", at: 4,
         sequence: 4,
       },
-      { kind: "stream-unavailable" },
+      { kind: "stream-state", state: "unavailable" },
     ]);
     unsubscribe?.();
   });
@@ -4899,11 +4907,12 @@ describe("Web client", () => {
     )).toMatchObject({ ok: true, snapshot: actionSnapshot });
     const events: ClientEvent[] = [];
     const unsubscribe = client.subscribe?.((event) => events.push(event));
-    await waitFor(() => events.length === 3);
+    await waitFor(() => events.length === 4);
 
     expect(new Headers(requests[2]?.init?.headers).get("last-event-id"))
       .toBe("react_stream:7");
     expect(events).toEqual([
+      { kind: "stream-state", state: "open" },
       {
         kind: "snapshot-invalidated",
         operationId: "operation_external",
@@ -4914,7 +4923,7 @@ describe("Web client", () => {
         operationId: "operation_external",
         sessionId: "session_external",
       },
-      { kind: "stream-unavailable" },
+      { kind: "stream-state", state: "unavailable" },
     ]);
     unsubscribe?.();
   });

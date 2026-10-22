@@ -588,7 +588,7 @@ export type DiagnosticCode =
   | "web.events_failed"
   | "web.action_failed"
 
-/** Folders the user added to the current conversation; names only, never paths. */
+/** User-facing folder identity; display paths confer no execution authority. */
 export interface WorkspaceFoldersViewModel {
   readonly sessionId?: string
   readonly permissions?: import("@wanex/assistant").WorkspacePermissionsReadModel

@@ -16,7 +16,8 @@ const MAX_RECENT = 8
 
 /**
  * Folders the user grants to one conversation through a trusted Host picker.
- * Each folder is an ordinary durable Session grant; paths never leave the Host.
+ * Each folder is an ordinary durable Session grant. The Surface receives its
+ * canonical path for display; Provider tools keep their separate projection.
  */
 export function createWorkspaceFolderPort(options: {
   readonly accessStore: WorkspaceAccessStore
@@ -88,7 +89,7 @@ export function createWorkspaceFolderPort(options: {
     async setFolderAccess(request) {
       return await run(request.sessionId, async () => {
         const grant = await accessStore.getGrant(request.grantId)
-        if (grant === null || grant.sessionId !== request.sessionId || grant.requestId !== undefined || options.isOwnedGrant?.(grant)) {
+        if (grant === null || grant.sessionId !== request.sessionId || options.isOwnedGrant?.(grant)) {
           throw new Error("folder is not part of this conversation")
         }
         if (grant.state !== "active") throw new Error("folder is no longer active")
@@ -129,5 +130,5 @@ function folderName(grant: WorkspaceAccessGrantRecord): string {
 }
 
 function project(grant: WorkspaceAccessGrantRecord): WorkspaceFolderReadModel {
-  return { grantId: grant.id, name: folderName(grant), access: access(grant.effects) }
+  return { grantId: grant.id, name: folderName(grant), displayPath: grant.root.path, access: access(grant.effects) }
 }

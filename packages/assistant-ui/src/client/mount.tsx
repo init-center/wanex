@@ -29,6 +29,7 @@ export function mountClient(
         : { openSettingsRequest: options.openSettingsRequest })}
       {...(options.clientLanguages === undefined ? {} : { clientLanguages: options.clientLanguages })}
       {...(options.onLanguageChange === undefined ? {} : { onLanguageChange: options.onLanguageChange })}
+      {...(options.composerContext === undefined ? {} : { composerContext: options.composerContext })}
     />,
   );
   return { root, unmount: () => root.unmount() };

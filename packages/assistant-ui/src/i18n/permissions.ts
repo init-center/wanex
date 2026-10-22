@@ -1,5 +1,6 @@
 export const permissionsEn = {
-  title: "Access mode", mode: "Access mode, current: {{name}}",
+  title: "Workspace permissions",
+  mode: "Access mode, current: {{name}}",
   presets: { read_only: "View only", workspace_edit: "Edit workspace", full_access: "Full access" },
   presetDescriptions: {
     read_only: "Read files in added folders without changing them",
@@ -19,7 +20,8 @@ export const permissionsEn = {
   close: "Close",
 } as const;
 export const permissionsZhCN = {
-  title: "访问模式", mode: "访问模式，当前：{{name}}",
+  title: "工作区权限",
+  mode: "访问模式，当前：{{name}}",
   presets: { read_only: "仅可查看", workspace_edit: "工作区内修改", full_access: "完全权限" },
   presetDescriptions: {
     read_only: "只能读取已添加的文件夹，不能修改",

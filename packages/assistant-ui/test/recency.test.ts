@@ -75,7 +75,7 @@ describe("emptyStateSuggestions", () => {
   });
 
   it("explains a folder that is already part of the conversation", () => {
-    expect(labels(snapshot({ available: true, canPick: true, folders: [{ grantId: "g", name: "notes", access: "read" }], recent: [] }))[0]).toBe("Explain notes");
+    expect(labels(snapshot({ available: true, canPick: true, folders: [{ grantId: "g", name: "notes", displayPath: "/workspace/notes", access: "read" }], recent: [] }))[0]).toBe("Explain notes");
   });
 
   it("offers to open a folder when none is known, and drops summarize without uploads", () => {

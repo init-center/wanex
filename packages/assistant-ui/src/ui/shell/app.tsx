@@ -41,7 +41,6 @@ import {
   ComposerModelPicker,
   ComposerAddMenu,
 } from "../composer/controls.js";
-import { FolderTray } from "../composer/folders.js";
 import { PermissionSelector } from "../composer/permissions.js";
 import { ConversationQueue } from "../composer/queue.js";
 import {
@@ -298,16 +297,19 @@ function AppView({
     return (await dispatchResult(action, clearDraftRevision))?.ok === true;
   }
 
-  const dispatchResult: DispatchActionResult = async (
-    action,
-    clearDraftRevision,
-  ) => {
+  const dispatchResult: DispatchActionResult = (action, clearDraftRevision) => performAction(action, clearDraftRevision);
+  // The folder editor owns safe, actionable failures beside its controls.
+  const dispatchFolderEditor: DispatchAction = async action => (await performAction(action, undefined,
+    action.type === "grant-workspace-folder" || action.type === "set-workspace-folder-access" || action.type === "revoke-workspace-folder",
+  ))?.ok === true;
+
+  const performAction = async (action: Action, clearDraftRevision?: number, inlineFailure = false): ReturnType<DispatchActionResult> => {
     if (!lifetime.active) return undefined;
     const actionKey = inFlightActionKey(action);
     if (inFlightActions.current.has(actionKey)) return undefined;
     inFlightActions.current.set(actionKey, action.type);
     setPendingActionTypes(new Set(inFlightActions.current.values()));
-    const inlineRetry = action.type === "regenerate-conversation";
+    const ownsFailure = inlineFailure || action.type === "regenerate-conversation";
     const retryKey = action.type === "regenerate-conversation" ? JSON.stringify(action.input) : undefined;
     if (retryKey !== undefined && retryAdmission.current?.key !== retryKey) {
       retryAdmission.current = {key:retryKey, requestId:createRequestId()};
@@ -329,7 +331,7 @@ function AppView({
       } catch (reason) {
         if (!lifetime.active) return undefined;
         const message = reason instanceof Error ? reason.message : t("requestFailed");
-        if (!inlineRetry) setError(message);
+        if (!ownsFailure) setError(message);
         return { ok: false, action: action.type, message, snapshot };
       }
       if (!lifetime.active) return undefined;
@@ -340,7 +342,7 @@ function AppView({
       }
       if (!result.ok) {
         if (admissionKey !== undefined && queueAdmission.current?.key === admissionKey) queueAdmission.current = undefined;
-        if (!inlineRetry) setError(result.message);
+        if (!ownsFailure) setError(result.message);
         return result;
       }
       if (admissionKey !== undefined && queueAdmission.current?.key === admissionKey) queueAdmission.current = undefined;
@@ -485,7 +487,10 @@ function AppView({
       onDrop={dropAttachments}
     >
       <ConversationQueue items={conversation.queuedMessages ?? []} {...(conversation.operationId === undefined ? {} : {operationId:conversation.operationId})} dispatch={dispatch} />
-      <div className={classes("composer-surface")}>
+      {!selectedViewIsEmpty || composerContext === undefined ? null : (
+        <div className={classes("composer-context")} data-ui-composer-context>{composerContext}</div>
+      )}
+      <div className={classes("composer-surface")} data-ui-composer-surface>
         <CommandPalette
           snapshot={snapshot}
           open={showCommands}
@@ -498,11 +503,6 @@ function AppView({
           snapshot={snapshot}
           client={client}
           busy={pendingActionTypes.has("remove-conversation-attachment") || uploading}
-          dispatch={dispatch}
-        />
-        <FolderTray
-          snapshot={snapshot}
-          busy={pendingActionTypes.has("revoke-workspace-folder") || pendingActionTypes.has("set-workspace-folder-access")}
           dispatch={dispatch}
         />
         <form
@@ -551,7 +551,17 @@ function AppView({
                 dispatch={dispatch}
                 openSettings={() => openSettingsPanel()}
               />
-              <PermissionSelector snapshot={snapshot} busy={pendingActionTypes.has("configure-workspace-permissions")} dispatch={dispatch} />
+              <PermissionSelector
+                snapshot={snapshot}
+                busy={
+                  pendingActionTypes.has("configure-workspace-permissions") ||
+                  pendingActionTypes.has("grant-workspace-folder") ||
+                  pendingActionTypes.has("regrant-workspace-folder") ||
+                  pendingActionTypes.has("set-workspace-folder-access") ||
+                  pendingActionTypes.has("revoke-workspace-folder")
+                }
+                dispatch={dispatchFolderEditor}
+              />
             </div>
             <div className={classes("composer-submit")}>
               {showStop ? (
@@ -579,9 +589,6 @@ function AppView({
           </div>
         </form>
       </div>
-      {composerContext === undefined ? null : (
-        <div className={classes("composer-context")} data-ui-composer-context>{composerContext}</div>
-      )}
       <ConversationStatistics key={conversation.operationId ?? "new"} statistics={conversation.operation?.statistics} />
     </div>
   );

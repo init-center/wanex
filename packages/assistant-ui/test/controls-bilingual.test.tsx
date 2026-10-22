@@ -13,7 +13,7 @@ import { placeholder, providerRunGateMessage } from "../src/ui/composer/model.js
 import { AttachmentTray, attachmentInputMessage, imagesDescribedByLabel } from "../src/ui/composer/controls.js";
 import { useAttachmentUpload, attachmentUploadMessageText, type AttachmentUploadMessage } from "../src/ui/composer/use-attachment-upload.js";
 import { ConversationQueue } from "../src/ui/composer/queue.js";
-import { FolderTray } from "../src/ui/composer/folders.js";
+import { PermissionSelector } from "../src/ui/composer/permissions.js";
 import { SessionRow } from "../src/ui/navigation/session-row.js";
 import { Topbar } from "../src/ui/navigation/topbar.js";
 import { TeamComposer } from "../src/ui/team/composer.js";
@@ -156,13 +156,33 @@ it("keeps session rename drafts and focus while changing accessible names", asyn
 
 it("keeps raw folder authority and names in Chinese controls", async () => {
   const dispatch = vi.fn(async () => true);
-  const snapshot = { conversation: { sessionId: "session_raw" }, view: { workspaceFolders: { folders: [{ grantId: "grant_raw", name: "Read only", access: "read" }] } } } as unknown as Snapshot;
-  await render(<FolderTray snapshot={snapshot} busy={false} dispatch={dispatch} />, "zh-CN");
-  expect(container.textContent).toContain("Read only");
-  expect(container.textContent).toContain("只读");
-  await click("[data-ui-folder-access]");
+  const snapshot = { conversation: { sessionId: "session_raw" }, view: { workspaceFolders: {
+    available: true, canPick: true, folders: [{ grantId: "grant_raw", name: "Read only", displayPath: "/Users/person/中文/Read only", access: "read" }], recent: [],
+    permissions: {
+      hostId: "local", revision: 1, preset: "workspace_edit", network: "selected_routes",
+      allowedPresets: ["read_only", "workspace_edit"], reviewer: "user", enforcement: "library_guard",
+      execution: {
+        fileSystem: { mode: "workspace_write", scope: "authorized_roots", enforcement: "library_guard" },
+        commands: { available: false, mode: "unavailable", scope: "selected_root", programPolicy: "unavailable", enforcement: "none" },
+        network: { approval: "selected_routes", commandAccess: "denied" },
+        approval: { reviewer: "user", outOfScope: "ask" },
+      },
+    },
+  } } } as unknown as Snapshot;
+  await render(<PermissionSelector snapshot={snapshot} busy={false} dispatch={dispatch} />, "zh-CN");
+  await act(async () => document.querySelector<HTMLElement>("[data-ui-permission-selector]")!.click());
+  await act(async () => document.querySelector<HTMLElement>('[data-ui-action="manage-workspace-folders"]')!.click());
+  expect(document.body.textContent).toContain("Read only");
+  expect(document.querySelector("[data-ui-folder-path]")?.textContent).toBe("/Users/person/中文/Read only");
+  expect(document.body.textContent).toContain("只读");
+  await act(async () => {
+    const select = document.querySelector<HTMLSelectElement>("[data-ui-folder-access] select")!;
+    select.value = "read_write";
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  expect(document.querySelector("[data-ui-permission-folders-menu]")).not.toBeNull();
   expect(dispatch).toHaveBeenCalledWith({ type: "set-workspace-folder-access", input: { sessionId: "session_raw", grantId: "grant_raw", access: "read_write", idempotencyKey: expect.stringMatching(/^folder-access:/) } });
-  await click('[title="移除文件夹"]');
+  await act(async () => document.querySelector<HTMLElement>('[data-ui-folder-remove="grant_raw"]')!.click());
   expect(dispatch).toHaveBeenCalledWith({ type: "revoke-workspace-folder", input: { sessionId: "session_raw", grantId: "grant_raw", idempotencyKey: expect.stringMatching(/^folder-remove:/) } });
 });
 

@@ -18,11 +18,6 @@
 .menu[data-ui-add-menu] .menuTitle { white-space: normal; overflow-wrap: anywhere; line-height: var(--line-height-ui); }
 .menu[data-ui-add-menu] .menuDescription { line-height: var(--line-height-caption); }
 .menu[data-ui-add-menu] .menuSeparator { height: 10px; margin: 0; background: transparent; }
-.menu[data-ui-permission-menu] { width: 248px; min-width: 248px; gap: 3px; padding: 7px; border-radius: 16px; }
-.menu[data-ui-permission-menu] .menuItem { min-height: 44px; gap: 12px; padding: 9px 11px; border-radius: 11px; }
-.menu[data-ui-permission-menu] .menuIcon { width: 18px; color: var(--color-text-secondary); }
-.menu[data-ui-permission-menu] .menuTitle { font-size: var(--font-size-lg); font-weight: 500; }
-.menu[data-ui-permission-menu] .menuIndicator { color: var(--color-text); }
 @media (pointer: coarse) { .menuItem { min-height: 44px; } }
 
 .overlay { position: fixed; inset: 0; z-index: 70; background: var(--color-backdrop); animation: fade-in 120ms ease-out; }

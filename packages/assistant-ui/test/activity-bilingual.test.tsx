@@ -17,7 +17,7 @@ it("changes trusted semantic labels without changing evidence, target, disclosur
   const root = createRoot(node);
   const tool: ConversationToolPart = { key: "read:exact", type: "tool", name: "workspace_read_text", state: "succeeded", detailRef: "call:exact",
     presentation: { summary: "Read file", action: "read", targets: ["README.md"], details: [{ label: "Outcome", value: "Completed" }] },
-    activityMessages: { summary: { code: "read_file" }, details: [{ label: { type: "message", message: { code: "outcome" } }, value: { type: "message", message: { code: "completed" } } }] },
+    activityMessages: { summary: { code: "read_file" }, detailBody: "operation", details: [{ label: { type: "message", message: { code: "outcome" } }, value: { type: "message", message: { code: "completed" } } }] },
   };
   const dispatchAction = vi.fn(async () => ({ ok: true, output: { kind: "web.operation-detail", result: {
     kind: "assistant.operation-detail", detailRef: "call:exact", revision: "1",
@@ -57,7 +57,7 @@ it("omits a summary that only repeats the row state", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const node = document.createElement("div"); document.body.append(node); const root = createRoot(node);
   try {
-    await act(async () => root.render(<AppLanguageProvider locale="zh-CN"><ToolActivity tools={[{ key: "failed", type: "tool", name: "workspace_read_text", state: "failed", presentation: { action: "read", summary: "读取文件", targets: ["README.md"], details: [{ label: "执行结果", value: "失败" }] } }]} /></AppLanguageProvider>));
+    await act(async () => root.render(<AppLanguageProvider locale="zh-CN"><ToolActivity tools={[{ key: "failed", type: "tool", name: "workspace_read_text", state: "failed", presentation: { action: "read", summary: "Read file", targets: ["README.md"] }, activityMessages: { summary: { code: "read_file" }, details: [{ label: { type: "message", message: { code: "outcome" } }, value: { type: "message", message: { code: "failed" } } }] } }]} /></AppLanguageProvider>));
     expect(node.textContent).toContain("读取文件");
     expect(node.textContent).toContain("失败");
     expect(node.querySelector('[data-ui-tool-details]')).toBeNull();

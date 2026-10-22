@@ -3,6 +3,8 @@ import type { CoreStore } from "@wanex/storage";
 import type { ToolExecutionRecord } from "@wanex/protocol";
 import { isOperationDetailReadModel, type ConversationToolPart } from "@wanex/assistant";
 import { createOperationPresentationPort, projectOperationDetailMessages } from "../src/operation-presentation.js";
+import { createOperationDetailPort } from "../src/operation-details.js";
+import { workspaceActivity } from "../src/workspace/activity.js";
 
 const execution = (overrides: Partial<ToolExecutionRecord> = {}): ToolExecutionRecord => ({
   id: "execution", sessionId: "session", turnId: "turn", inputId: "input", sourceMessageId: "message", principalId: "principal", toolCallId: "call", toolName: "workspace_read_text",
@@ -58,15 +60,47 @@ describe("first-party activity display semantics", () => {
     expect(renamed.assertWorkspaceRead).not.toHaveBeenCalled();
   });
 
-  it("fails closed without workspace authority, on revocation, and on cross-session turns", async () => {
+  it("retains only static action/capability on missing or revoked authority while detail reads stay denied", async () => {
     const f = fixture();
-    expect(await createOperationPresentationPort({ storage: f.storage }).listPresentations(f.request)).toEqual([]);
+    const safe = [{ detailRef: reference(), presentation: { summary: { code: "read_file" }, detailBody: "operation", details: [] } }];
+    expect(await createOperationPresentationPort({ storage: f.storage }).listPresentations(f.request)).toEqual(safe);
     f.assertWorkspaceRead.mockRejectedValueOnce(new Error("/private/grant revoked"));
-    expect(await f.port.listPresentations(f.request)).toEqual([]);
+    expect(await f.port.listPresentations(f.request)).toEqual(safe);
     f.assertWorkspaceRead.mockResolvedValueOnce().mockRejectedValueOnce(new Error("/private/grant revoked"));
-    expect(await f.port.listPresentations(f.request)).toEqual([]);
+    expect(await f.port.listPresentations(f.request)).toEqual(safe);
+    f.assertWorkspaceRead.mockRejectedValue(new Error("/private/grant revoked"));
+    await expect(createOperationDetailPort(f).readDetail({ sessionId: "session", detailRef: reference() })).rejects.toThrow("Operation details are unavailable or access has changed.");
     f.getSessionTurn.mockResolvedValueOnce({ sessionId: "other" });
     expect(await f.port.listPresentations(f.request)).toEqual([]);
+  });
+
+  it("does not trust static labels when evidence changed during a denied read", async () => {
+    const f = fixture();
+    f.assertWorkspaceRead.mockRejectedValue(new Error("revoked"));
+    f.getToolExecutionByCall.mockResolvedValueOnce(execution()).mockResolvedValueOnce(execution({ updatedAt: 3 }));
+    expect(await f.port.listPresentations(f.request)).toEqual([]);
+  });
+
+  it("keeps real captured image activity localizable when result access is revoked", async () => {
+    const value = execution({ toolName: "workspace_read_image",
+      descriptor: { runtimeBinding: { implementationId: "wanex.assistant.workspace.read-image" } },
+      input: { path: "/private/alpine-lake.png", grantId: "PRIVATE_GRANT" },
+      content: [{ type: "json", value: { mediaType: "image/png", sizeBytes: 2717260 } }],
+    });
+    const hooks = workspaceActivity(value.toolName, { roots: [] });
+    const call = hooks.presentCall!(value.input);
+    const result = hooks.presentResult!({ input: value.input, result: { outcome: "succeeded", toolCallId: value.toolCallId, content: value.content! } });
+    const f = fixture({ ...value, activity: { call, result } }, { presentation: result });
+    expect(result).toMatchObject({ summary: "Read image", targets: ["alpine-lake.png"], details: [
+      { label: "Outcome", value: "Completed" }, { label: "Format", value: "image/png" }, { label: "Image bytes", value: "2717260" },
+    ] });
+    expect((await f.port.listPresentations(f.request))[0]?.presentation.summary).toEqual({ code: "read_image" });
+    f.assertWorkspaceRead.mockRejectedValue(new Error("PRIVATE revocation"));
+    expect(await f.port.listPresentations(f.request)).toEqual([{ detailRef: reference(value), presentation: {
+      summary: { code: "read_image" }, detailBody: "operation", details: [],
+    } }]);
+    await expect(createOperationDetailPort(f).readDetail({ sessionId: "session", detailRef: reference(value) })).rejects.toThrow("unavailable");
+    expect(f.request.tools[0]?.presentation).toBe(result);
   });
 
   it.each([

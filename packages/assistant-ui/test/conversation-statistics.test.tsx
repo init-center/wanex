@@ -35,12 +35,22 @@ it("keeps explicit zero usage and shows current context composition without expl
   expect(performanceDetails).toContain("Average time to first token0.2 s");
   expect(performanceDetails).toContain("Average output rate1,000 tok/s");
   const context = document.querySelector<HTMLButtonElement>('[data-ui-statistics-trigger="context"]')!;
+  expect(context.querySelector("[data-ui-context-ring]")?.getAttribute("data-ui-context-ring")).toBe("60");
+  expect(context.querySelectorAll("[data-ui-context-ring] circle")).toHaveLength(2);
   await act(async () => context.click());
   const contextDetails = document.querySelector('[data-ui-statistics-details]')?.textContent;
-  expect(contextDetails).toContain("Context usage");
+  expect(contextDetails).toContain("Context used 60%");
   expect(contextDetails).toContain("System prompt~100 tok");
   expect(contextDetails).toContain("Tool definitions~200 tok");
   expect(contextDetails).toContain("Messages~300 tok");
+  const segments = document.querySelectorAll<HTMLElement>("[data-ui-context-segment]");
+  expect(segments).toHaveLength(3);
+  const segmentWidth = Array.from(segments)
+    .reduce((sum, segment) => sum + Number.parseFloat(segment.style.width), 0);
+  expect(segmentWidth).toBeCloseTo(60);
+  expect(document.querySelectorAll("[data-ui-context-part]")).toHaveLength(3);
+  expect(document.querySelectorAll("[data-ui-context-part] progress")).toHaveLength(0);
+  expect(document.querySelectorAll("[data-ui-context-swatch]")).toHaveLength(3);
   expect(document.body.textContent).not.toContain("billing total");
   expect(document.body.textContent).not.toContain("includes waiting");
 });

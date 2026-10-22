@@ -39,7 +39,7 @@ it("uses total durable elapsed time, omits invalid evidence and avoids empty dis
   expect(elapsedLabel(1000,1001)).toBe("Total time <1s");
   for (const [start,end] of [[1000,999],[NaN,2000],[1000,undefined]]) expect(elapsedLabel(start,end)).toBeUndefined();
   await act(async()=>root.render(<ProcessSummary state="succeeded" createdAt={1000} finishedAt={24000} hasDetails={false}>{null}</ProcessSummary>));
-  expect(node.textContent).toBe("Total time 23s");
+  expect(node.textContent).toBe("Completed in 23s");
   expect(node.querySelector("button")).toBeNull();
 });
 
@@ -48,7 +48,7 @@ it("collapses completed process by default and preserves reader-open reasoning a
     {visible => <Reasoning text="Public reasoning" active={state==="running"} visible={visible}/>}</ProcessSummary>);
   await act(async()=>render("succeeded"));
   expect(node.querySelector("[hidden]")).not.toBeNull();
-  expect(node.querySelector("button")?.textContent).toContain("Total time 23s");
+  expect(node.querySelector("button")?.textContent).toContain("Completed in 23s");
   await act(async()=>node.querySelector("button")!.click());
   expect(node.querySelector("[hidden]")).toBeNull();
   expect(node.querySelector("details")).toBeNull();

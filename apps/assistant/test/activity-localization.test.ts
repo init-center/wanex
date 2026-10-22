@@ -40,14 +40,40 @@ describe("optional app-owned activity enrichment", () => {
     expect(listPresentations).not.toHaveBeenCalled();
   });
 
-  it("bounds each page at 64 unique call references without changing ordering or trailing rows", async () => {
+  it("enriches every admitted tool in batches of 64 without changing ordering", async () => {
     const transcript = { rows: [{ parts: Array.from({ length: 100 }, (_, index) => tool(`reference-${index}`)) }] };
     const listPresentations = vi.fn<ConversationActivityPresentationPort["listPresentations"]>(async request => request.tools.map(tool => entry(tool.detailRef!)));
     const result = await attachConversationActivityMessages("session", transcript, { listPresentations });
     expect(listPresentations.mock.calls[0]?.[0].tools).toHaveLength(64);
+    expect(listPresentations.mock.calls[1]?.[0].tools).toHaveLength(36);
+    expect(listPresentations).toHaveBeenCalledTimes(2);
     expect(result.rows[0]?.parts).toHaveLength(100);
     expect(result.rows[0]?.parts[63]?.activityMessages).toBeDefined();
+    expect(result.rows[0]?.parts.every(part => part.activityMessages !== undefined)).toBe(true);
+    expect(result.rows[0]?.parts.map(part => part.key)).toEqual(transcript.rows[0]!.parts.map(part => part.key));
+  });
+
+  it("isolates failed batches and rejects responses for other batches", async () => {
+    const transcript = { rows: [{ parts: Array.from({ length: 129 }, (_, index) => tool(`reference-${index}`)) }] };
+    const listPresentations = vi.fn<ConversationActivityPresentationPort["listPresentations"]>()
+      .mockResolvedValueOnce([entry("reference-64"), entry("reference-128"), entry("reference-0")])
+      .mockRejectedValueOnce(new Error("private error"))
+      .mockImplementationOnce(async request => request.tools.map(tool => entry(tool.detailRef!)));
+    const result = await attachConversationActivityMessages("session", transcript, { listPresentations });
+    expect(listPresentations).toHaveBeenCalledTimes(3);
+    expect(result.rows[0]?.parts[0]?.activityMessages).toEqual(presentation);
     expect(result.rows[0]?.parts[64]).toBe(transcript.rows[0]!.parts[64]);
+    expect(result.rows[0]?.parts[128]?.activityMessages).toEqual(presentation);
+  });
+
+  it("uses the last occurrence even when a completed call precedes a later pending part", async () => {
+    const first = tool("same"), last = tool("same", { state: "waiting" });
+    const transcript = { rows: [{ parts: [first, last] }] };
+    const listPresentations = vi.fn(async () => [entry("same")]);
+    const result = await attachConversationActivityMessages("session", transcript, { listPresentations });
+    expect(listPresentations).toHaveBeenCalledExactlyOnceWith({ sessionId: "session", tools: [last] });
+    expect(result.rows[0]?.parts[0]).toBe(first);
+    expect(result.rows[0]?.parts[1]?.activityMessages).toEqual(presentation);
   });
 
   it("never attaches a later duplicate reference's state to an earlier part", async () => {

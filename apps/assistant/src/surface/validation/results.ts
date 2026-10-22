@@ -148,9 +148,10 @@ function isWorkspaceFoldersReadModel(value: unknown): boolean {
     value.folders.length <= 64 &&
     value.folders.every((folder) =>
       isRecord(folder) &&
-      Object.keys(folder).length === 3 &&
+      Object.keys(folder).length === 4 &&
       typeof folder.grantId === "string" &&
       typeof folder.name === "string" &&
+      typeof folder.displayPath === "string" && folder.displayPath.length > 0 &&
       isAccess(folder.access)
     ) &&
     Array.isArray(value.recent) &&

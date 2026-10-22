@@ -49,16 +49,14 @@ function StepRow({ tool, open, visible, onToggle }: { readonly tool: Conversatio
   const { t } = useAppTranslation("conversation");
   const { t: activityT, i18n } = useAppTranslation("activity");
   const context = useContext(OperationDetailContext);
-  const rich = tool.activityMessages?.detailBody === "operation" && context?.sessionId !== undefined;
+  const rich = tool.activityMessages?.detailBody === "operation" && tool.detailRef !== undefined && context?.sessionId !== undefined;
   const presentation = tool.presentation;
-  const details = tool.activityMessages === undefined ? presentation?.details ?? [] : tool.activityMessages.details.map(detail => ({
+  const additionalDetails = tool.activityMessages === undefined ? presentation?.details ?? [] : tool.activityMessages.details.filter(detail => !isRedundantToolDetail(tool.state, detail)).map(detail => ({
     label: activityValue(detail.label, activityT, i18n.language), value: activityValue(detail.value, activityT, i18n.language),
   }));
-  const additionalDetails = details.filter(detail => !isRedundantToolDetail(tool.state, detail.value, t));
   const targets = presentation?.targets ?? [];
   const summary = tool.activityMessages === undefined ? presentation?.summary ?? humanizeToolName(tool.name, t("tool")) : activityMessage(tool.activityMessages.summary, activityT, i18n.language);
-  const expandable = targets.length > 1 || rich;
-  const hasInlineDetails = !expandable && additionalDetails.length > 0;
+  const expandable = targets.length > 1 || rich || additionalDetails.length > 0;
   const generatingImage = tool.activityMessages?.summary.code === "generate_image" && tool.state === "running";
   const [prefetch, setPrefetch] = useState(false);
   const header = <>
@@ -74,18 +72,19 @@ function StepRow({ tool, open, visible, onToggle }: { readonly tool: Conversatio
     {expandable ? <details open={open} data-ui-tool-details onToggle={event => { if (event.currentTarget.open !== open) onToggle(event.currentTarget.open); }}>
       <summary className={classes("step-heading")} onPointerEnter={() => { if (rich) setPrefetch(true); }} onFocus={() => { if (rich) setPrefetch(true); }}>{header}</summary>
       <div className={classes("step-details")}>
-        {targets.length > 1 ? <ul className={classes("step-target-list")}>{targets.map((target, index) => <li key={`${index}:${target}`}>{target}</li>)}</ul> : null}
+        {targets.length > 0 ? <ul className={classes("step-target-list")}>{targets.map((target, index) => <li key={`${index}:${target}`}>{target}</li>)}</ul> : null}
         {rich ? <OperationDetails tool={tool} active={open && visible} prefetch={prefetch} /> : <dl>{additionalDetails.map((detail, index) => <div key={index}><dt>{detail.label}</dt><dd>{detail.value}</dd></div>)}</dl>}
       </div>
     </details> : <div className={classes("step-heading")}>{header}</div>}
-    {hasInlineDetails ? <dl className={classes("step-inline-details")}>{additionalDetails.map((detail, index) => <div key={index}><dt>{detail.label}</dt><dd>{detail.value}</dd></div>)}</dl> : null}
     {generatingImage && visible ? <ImageGenerationPreview /> : null}
   </div>;
 }
 
-function isRedundantToolDetail(state: ToolActivityState, value: string, t: TFunction<"conversation">): boolean {
-  const normalized = value.trim().toLocaleLowerCase();
-  return t(`toolStates.${state}`).trim().toLocaleLowerCase() === normalized;
+function isRedundantToolDetail(state: ToolActivityState, detail: NonNullable<ConversationToolPart["activityMessages"]>["details"][number]): boolean {
+  if (detail.label.type !== "message" || detail.label.message.code !== "outcome" || detail.value.type !== "message") return false;
+  const code = detail.value.message.code;
+  return (state === "succeeded" && code === "completed") || (state === "failed" && code === "failed")
+    || (state === "cancelled" && code === "stopped") || (state === "needs_attention" && code === "needs_recovery");
 }
 
 function ImageGenerationPreview(): ReactNode {

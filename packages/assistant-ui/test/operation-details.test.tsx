@@ -86,6 +86,34 @@ it("rejects a mismatched detail identity and retries only the read, never the or
   expect(host.textContent).toContain("Directory is empty");
   expect(dispatch.mock.calls.every(([action]) => action.type === "read-operation-detail")).toBe(true);
 });
+it("clears cached bodies when protected presentation disappears even if the folder snapshot is unchanged", async () => {
+  const pending: ((result: ActionResult) => void)[] = [];
+  const dispatch = vi.fn<Client["dispatchAction"]>()
+    .mockResolvedValueOnce(response(model([{ type: "text", title: "Captured", text: "PREVIOUS_AUTHORIZED_BODY", truncated: false }])))
+    .mockImplementationOnce(() => new Promise(resolve => pending.push(resolve)));
+  const value = client(dispatch);
+  const authorized = { ...tool, activityMessages: { ...tool.activityMessages!, details: [
+    { label: { type: "message" as const, message: { code: "file_bytes" as const } }, value: { type: "number" as const, value: 24 } },
+  ] } };
+  const show = async (current: ConversationToolPart) => act(async () => root.render(
+    <OperationDetailContext.Provider value={{ client: value, sessionId: "session", accessKey: "unchanged-folder-snapshot" }}>
+      <ToolActivity tools={[current]} />
+    </OperationDetailContext.Provider>,
+  ));
+  await show(authorized);
+  const details = host.querySelector<HTMLDetailsElement>("details")!;
+  await act(async () => { details.open = true; details.dispatchEvent(new Event("toggle")); });
+  expect(host.textContent).toContain("PREVIOUS_AUTHORIZED_BODY");
+  await show(tool);
+  expect(host.querySelector("details")).toBe(details);
+  expect(details.open).toBe(true);
+  expect(host.textContent).not.toContain("PREVIOUS_AUTHORIZED_BODY");
+  expect(dispatch).toHaveBeenCalledTimes(2);
+  await act(async () => pending[0]!({ ok: false, action: "read-operation-detail", message: "Details unavailable", snapshot: {} as Snapshot }));
+  expect(host.querySelector('[data-ui-operation-detail="failed"]')).not.toBeNull();
+  expect(host.textContent).not.toContain("PREVIOUS_AUTHORIZED_BODY");
+  expect(dispatch.mock.calls.every(([action]) => action.type === "read-operation-detail")).toBe(true);
+});
 it("isolates a replacement client even when its Session and detail reference have the same names", async () => {
   await render(client(async () => response(model([{ type: "text", title: "Text", text: "FIRST_CONNECTION", truncated: false }]))));
   expect(host.textContent).toContain("FIRST_CONNECTION");

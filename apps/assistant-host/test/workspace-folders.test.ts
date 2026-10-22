@@ -24,7 +24,27 @@ afterEach(async () => {
 })
 
 describe("User-granted conversation folders", () => {
-  it("adds a folder to a new conversation, then reads, edits, revokes and reuses it without exposing paths", async () => {
+  it("distinguishes same-name folders by canonical UI paths without widening Session authority", async () => {
+    const parent = await directory()
+    const left = join(parent, "work", "project")
+    const right = join(parent, "archive", "project")
+    await mkdir(left, { recursive: true })
+    await mkdir(right, { recursive: true })
+    const picker = { next: left }
+    const started = await start(async () => picker.next)
+    const folders = started.shell.workspaceFolders
+    const first = await folders.grantWorkspaceFolder({ sessionId: "ses_paths", access: "read", idempotencyKey: "path-left" })
+    picker.next = right
+    const both = await folders.grantWorkspaceFolder({ sessionId: "ses_paths", access: "read", idempotencyKey: "path-right" })
+    expect(both.folders).toEqual([
+      { grantId: first.folders[0]!.grantId, name: "project", displayPath: await realpath(left), access: "read" },
+      { grantId: expect.any(String), name: "project", displayPath: await realpath(right), access: "read" },
+    ])
+    expect((await folders.listWorkspaceFolders({ sessionId: "ses_unrelated" })).folders).toEqual([])
+    await expect(folders.setWorkspaceFolderAccess({ sessionId: "ses_unrelated", grantId: first.folders[0]!.grantId, access: "read_write", idempotencyKey: "path-cross-session" })).rejects.toThrow("folder is not part of this conversation")
+  })
+
+  it("adds a folder to a new conversation, then reads, edits, revokes and reuses it with UI paths isolated from Provider results", async () => {
     const notes = await directory()
     await writeFile(join(notes, "todo.txt"), "draft\n")
     const picker: { next: string | undefined } = { next: notes }
@@ -52,8 +72,7 @@ describe("User-granted conversation folders", () => {
 
     // A new conversation has no Session yet; the first folder reserves one.
     const granted = await folders.grantWorkspaceFolder({ access: "read_write", idempotencyKey: "grant-notes" })
-    expect(granted.folders).toEqual([{ grantId: expect.any(String), name: basename(notes), access: "read_write" }])
-    expect(JSON.stringify(granted)).not.toContain(await realpath(notes))
+    expect(granted.folders).toEqual([{ grantId: expect.any(String), name: basename(notes), displayPath: await realpath(notes), access: "read_write" }])
     const sessionId = granted.sessionId!
     const grantId = granted.folders[0]!.grantId
     expect(await folders.grantWorkspaceFolder({ access: "read_write", idempotencyKey: "grant-notes" })).toEqual(granted)
@@ -77,6 +96,7 @@ describe("User-granted conversation folders", () => {
 
     // Another conversation can reuse the folder from Recents without a picker.
     const other = await folders.listWorkspaceFolders({ sessionId: "ses_other" })
+    expect(other.folders).toEqual([])
     expect(other.recent).toEqual([{ recentRef: expect.any(String), name: basename(notes), access: "read_write" }])
     picker.next = undefined
     const reused = await folders.regrantWorkspaceFolder({ sessionId: "ses_other", recentRef: other.recent[0]!.recentRef, idempotencyKey: "reuse-notes" })
@@ -160,6 +180,48 @@ describe("User-granted conversation folders", () => {
     }))
     expect(lockedWrite.map((execution) => execution.state)).toEqual(["failed"])
     expect(await readFile(join(notes, "todo.txt"), "utf8")).toBe("edited\n")
+  })
+
+  it("promotes a request-granted read folder to an explicit writable user grant", async () => {
+    const downloads = await directory()
+    await writeFile(join(downloads, "image.txt"), "pixels\n")
+    const started = await start(async () => undefined)
+    const sessionId = "ses_promote"
+    await submit(started, sessionId, sessionId, "inspect the image")
+    const turn = (await started.runtime.storage.listSessionTurns({ sessionId }))[0]!
+    const input = (await started.runtime.storage.listSessionInputs({ sessionId }))
+      .find((candidate) => candidate.id === turn.primaryInputId)!
+    const access = createWorkspaceAccessStore(started.runtime.storage, { hostId: "folders" })
+    const request = await access.createRequest({
+      id: "waccess_promote", hostId: "folders", principalId: input.principalId, sessionId,
+      turnId: turn.id, scope: "session", root: await inspectWorkspaceRoot(downloads, ["read"]),
+      reason: "inspect the image", idempotencyKey: "request-read-folder",
+      expiresAt: Date.now() + 60_000, now: Date.now()
+    })
+    const decision = await access.decideRequest({
+      requestId: request.id, expectedRevision: request.revision, actorId: input.principalId,
+      decision: "approve", reason: "approved", idempotencyKey: "approve-read-folder", now: Date.now()
+    })
+    const granted = decision.grant!
+    expect(await started.shell.workspaceFolders.listWorkspaceFolders({ sessionId }))
+      .toMatchObject({ folders: [{ grantId: granted.id, name: basename(downloads), access: "read" }] })
+
+    const writable = await started.shell.workspaceFolders.setWorkspaceFolderAccess({
+      sessionId, grantId: granted.id, access: "read_write", idempotencyKey: "allow-folder-modify"
+    })
+    expect(writable.folders).toEqual([{
+      grantId: expect.any(String), name: basename(downloads), displayPath: await realpath(downloads), access: "read_write"
+    }])
+    expect(writable.folders[0]!.grantId).not.toBe(granted.id)
+    expect((await access.getGrant(writable.folders[0]!.grantId))?.requestId).toBeUndefined()
+
+    await submit(started, sessionId, sessionId, call("workspace_apply_changeset", {
+      changes: [{
+        grantId: writable.folders[0]!.grantId, path: "image.txt", kind: "update",
+        baseText: "pixels\n", targetText: "edited pixels\n"
+      }]
+    }))
+    expect(await readFile(join(downloads, "image.txt"), "utf8")).toBe("edited pixels\n")
   })
 
   it.each(["undo", "reapply"] as const)("rejects review %s after a granted directory is replaced, even with matching file content", async (operation) => {

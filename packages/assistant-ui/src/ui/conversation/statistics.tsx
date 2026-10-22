@@ -1,13 +1,15 @@
 import { CSPProvider } from "@base-ui/react/csp-provider";
 import { Popover } from "@base-ui/react/popover";
-import { CircleGauge, Database, Gauge } from "lucide-react";
+import { Database, Gauge } from "lucide-react";
 import type { ReactNode } from "react";
 import type { Snapshot } from "../../application/model.js";
 import { useAppTranslation } from "../../i18n/provider.js";
+import { classes } from "../classes.js";
 import { usePortalContainer } from "../primitives/portal.js";
 import styles from "./statistics.module.css";
 
 type Statistics = NonNullable<Snapshot["conversation"]["operation"]>["statistics"];
+type ContextUsage = NonNullable<NonNullable<Statistics>["contextUsage"]>;
 
 export function ConversationStatistics({ statistics }: { readonly statistics: Statistics | undefined }): ReactNode {
   const { t, i18n } = useAppTranslation("statistics");
@@ -75,25 +77,76 @@ export function ConversationStatistics({ statistics }: { readonly statistics: St
     </Popover.Root>}
     {context === undefined || contextLimit === undefined || contextPercent === undefined ? null : <Popover.Root>
       <Popover.Trigger openOnHover delay={250} closeDelay={120} className={styles.trigger} aria-label={t("contextTitle")} data-ui-statistics-trigger="context">
-        <span><CircleGauge size={14} aria-hidden="true" />{t("contextShort", { value: number.format(Math.min(100, contextPercent)) })}</span>
+        <span><ContextRing percent={contextPercent} />{t("contextShort", { value: number.format(Math.min(100, contextPercent)) })}</span>
       </Popover.Trigger>
       <Popover.Portal container={container}>
         <Popover.Positioner side="top" sideOffset={8} align="center" collisionPadding={12} className={styles.positioner}>
           <Popover.Popup className={styles.popup} initialFocus={false} data-ui-statistics-details>
-            <Popover.Title className={styles.title}>{t("contextTitle")}</Popover.Title>
-            <p className={styles.contextTotal}>{t("contextUsed", {
-              percent: number.format(Math.min(100, contextPercent)),
-              used: compact.format(context.inputTokens),
-              limit: compact.format(contextLimit),
-            })}</p>
-            <dl>
-              <div><dt>{t("systemPrompt")}</dt><dd>{t("approximateTokens", { value: compact.format(context.systemPromptTokens) })}</dd></div>
-              <div><dt>{t("toolDefinitions")}</dt><dd>{t("approximateTokens", { value: compact.format(context.toolDefinitionTokens) })}</dd></div>
-              <div><dt>{t("messages")}</dt><dd>{t("approximateTokens", { value: compact.format(context.conversationTokens) })}</dd></div>
-            </dl>
+            <div className={styles.contextHeading}>
+              <Popover.Title className={styles.title}>{t("contextHeading", { value: number.format(Math.min(100, contextPercent)) })}</Popover.Title>
+              <span>{t("contextCapacity", { used: compact.format(context.inputTokens), limit: compact.format(contextLimit) })}</span>
+            </div>
+            <ContextCompositionBar context={context} percent={contextPercent} />
+            <div className={styles.contextRows}>
+              {([
+                ["system", context.systemPromptTokens],
+                ["tools", context.toolDefinitionTokens],
+                ["messages", context.conversationTokens],
+              ] as const).map(([kind, tokens]) => <div key={kind} className={styles.contextRow} data-ui-context-part={kind}>
+                <span className={classes(`${styles.contextSwatch} ${contextTone(kind)}`)} data-ui-context-swatch={kind} aria-hidden="true" />
+                <span className={styles.contextLabel}>{t(kind === "tools" ? "toolDefinitions" : kind === "messages" ? "messages" : "systemPrompt")}</span>
+                <span className={styles.contextAmount}>{t("approximateTokens", { value: compact.format(tokens) })}</span>
+              </div>)}
+            </div>
           </Popover.Popup>
         </Popover.Positioner>
       </Popover.Portal>
     </Popover.Root>}
   </div></CSPProvider>;
+}
+
+function ContextRing({ percent }: { readonly percent: number }): ReactNode {
+  const bounded = Math.max(0, Math.min(100, percent));
+  const circumference = 2 * Math.PI * 5.5;
+  return <svg className={styles.contextRing} viewBox="0 0 14 14" width="14" height="14" aria-hidden="true" data-ui-context-ring={bounded}>
+    <circle className={styles.contextRingTrack} cx="7" cy="7" r="5.5" />
+    <circle
+      className={styles.contextRingValue}
+      cx="7"
+      cy="7"
+      r="5.5"
+      pathLength={circumference}
+      strokeDasharray={`${circumference * bounded / 100} ${circumference}`}
+      transform="rotate(-90 7 7)"
+    />
+  </svg>;
+}
+
+function ContextCompositionBar({ context, percent }: {
+  readonly context: ContextUsage;
+  readonly percent: number;
+}): ReactNode {
+  const total = Math.max(1, context.systemPromptTokens + context.toolDefinitionTokens + context.conversationTokens);
+  const boundedPercent = Math.max(0, Math.min(100, percent));
+  const segments = ([
+    ["system", context.systemPromptTokens],
+    ["tools", context.toolDefinitionTokens],
+    ["messages", context.conversationTokens],
+  ] as const)
+    .map(([kind, tokens]) => ({ kind, width: boundedPercent * tokens / total }))
+    .filter(({ width }) => width > 0);
+  return <div className={styles.contextBar} aria-hidden="true" data-ui-context-composition>
+    {segments.map(({ kind, width }) => <span
+      key={kind}
+      className={classes(`${styles.contextBarSegment} ${contextTone(kind)}`)}
+      style={{ width: `${width}%` }}
+      data-ui-context-segment={kind}
+    />)}
+  </div>;
+}
+
+function contextTone(kind: "system" | "tools" | "messages"): string {
+  return (kind === "tools" ? styles.contextPartTools
+    : kind === "messages" ? styles.contextPartMessages
+      : styles.contextPartSystem) ?? "";
 }

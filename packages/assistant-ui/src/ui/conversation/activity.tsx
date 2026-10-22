@@ -40,7 +40,7 @@ export function ConversationActivity({ conversation, dispatch, parts: suppliedPa
   const thinking = state === "running" && !waitingTool && !runningTool && !(showFeedback && (conversation.operation?.approvals?.items.length ?? 0) > 0) && streamedReasoning;
   const activityKind = state === "queued" || state === "cancel_requested" || waitingTool ||
     (showFeedback && (conversation.operation?.approvals?.items.length ?? 0) > 0) ? "waiting"
-    : runningTool || (state !== "running" && processParts.at(-1)?.type === "tool") ? "tools" : "model";
+    : runningTool ? "tools" : "model";
   const activeReasoningKey = thinking ? `stream:${streamParts!.length - 1}` : undefined;
   const hasActivity = processParts.length > 0 || process?.finishedAt !== undefined ||
     (showFeedback && (conversation.operation?.finishedAt !== undefined ||

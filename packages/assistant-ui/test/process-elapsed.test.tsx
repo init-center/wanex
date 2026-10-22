@@ -42,10 +42,10 @@ it("retains time and reader choice across phases and uses authoritative completi
   await render("running", "Waiting for approval"); expect(elapsed()?.textContent).toContain("7s elapsed");
   expect(host.querySelector('button')?.getAttribute('aria-expanded')).toBe("true");
   await render("succeeded", "Thinking", start, start+6500);
-  expect(elapsed()).toBeNull(); expect(host.querySelector('button')?.textContent).toBe("Total time 6s");
+  expect(elapsed()).toBeNull(); expect(host.querySelector('button')?.textContent).toBe("Completed in 6s");
   expect(vi.getTimerCount()).toBe(0);
   await act(async () => vi.advanceTimersByTime(10_000));
-  expect(host.querySelector('button')?.textContent).toBe("Total time 6s");
+  expect(host.querySelector('button')?.textContent).toBe("Completed in 6s");
 });
 it("recomputes timestamp differences after delayed ticks and hidden-document suspension", async () => {
   await render(); vi.setSystemTime(start+31_000);

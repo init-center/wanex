@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 
-import { act, createElement } from "react";
+import { act, createElement, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   createHttpClient,
@@ -1735,7 +1735,7 @@ describe("Web client", () => {
     expect(drawer.getAttribute("data-ui-drawer-open")).toBe("false");
   });
 
-  it("adds, reuses and removes conversation folders through typed actions without paths", async () => {
+  it("shows full folder paths while adding, reusing and removing folders through opaque-ID actions", async () => {
     const initial = baseSnapshot();
     const snapshot: Snapshot = {
       ...initial,
@@ -1744,8 +1744,24 @@ describe("Web client", () => {
         workspaceFolders: {
           available: true,
           canPick: true,
-          folders: [{ grantId: "wgrant_notes", name: "notes", access: "read" }],
+          folders: [{ grantId: "wgrant_notes", name: "notes", displayPath: "/Users/person/work/notes", access: "read" }],
           recent: [{ recentRef: "wgrant_old", name: "website", access: "read_write" }],
+          sessionId: "session_react",
+          permissions: {
+            hostId: "local-host",
+            revision: 3,
+            preset: "workspace_edit",
+            network: "selected_routes",
+            allowedPresets: ["read_only", "workspace_edit", "full_access"],
+            reviewer: "user",
+            enforcement: "library_guard",
+            execution: {
+              fileSystem: { mode: "workspace_write", scope: "authorized_roots", enforcement: "library_guard" },
+              commands: { available: true, mode: "workspace_write", scope: "selected_root", programPolicy: "exact", enforcement: "os" },
+              network: { approval: "unrestricted", commandAccess: "unrestricted" },
+              approval: { reviewer: "user", outOfScope: "ask" },
+            },
+          },
         },
       },
     };
@@ -1755,10 +1771,22 @@ describe("Web client", () => {
       return { ok: true, action: action.type, snapshot };
     }));
 
+    expect(document.querySelector("[data-ui-workspace-folders]")).toBeNull();
+    await act(async () => openMenu(requiredButton("Access mode, current: Edit workspace")));
+    expect(requiredElement('[data-ui-action="manage-workspace-folders"]').closest('[data-ui-permission-mode="workspace_edit"]')).not.toBeNull();
+    await act(async () => requiredElement<HTMLElement>('[data-ui-action="manage-workspace-folders"]').click());
+    expect(document.querySelector("[data-ui-permission-folders-menu]")).not.toBeNull();
     const chip = requiredElement<HTMLElement>('[data-ui-workspace-folder="read"]');
     expect(chip.textContent).toContain("notes");
     expect(chip.textContent).toContain("Read only");
-    await act(async () => chip.querySelector<HTMLButtonElement>("[data-ui-folder-access]")!.click());
+    expect(chip.querySelector("[data-ui-folder-path]")?.textContent).toBe("/Users/person/work/notes");
+    await act(async () => {
+      const select = chip.querySelector<HTMLSelectElement>("[data-ui-folder-access] select")!;
+      select.value = "read_write";
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(document.querySelector("[data-ui-permission-folders-menu]")).not.toBeNull();
+    await act(async () => requiredElement<HTMLElement>('[data-ui-permission-selector]').click());
 
     await act(async () => openMenu(requiredButton("Add")));
     expect(document.querySelector("[data-ui-add-menu]")).not.toBeNull();
@@ -1768,7 +1796,9 @@ describe("Web client", () => {
 
     await act(async () => openMenu(requiredButton("Add")));
     await act(async () => requiredElement<HTMLElement>('[data-ui-action="regrant-workspace-folder"]').click());
-    await act(async () => requiredButton("Remove folder notes").click());
+    await act(async () => openMenu(requiredButton("Access mode, current: Edit workspace")));
+    await act(async () => requiredElement<HTMLElement>('[data-ui-action="manage-workspace-folders"]').click());
+    await act(async () => requiredElement<HTMLElement>('[data-ui-folder-remove="wgrant_notes"]').click());
     await waitFor(() => actions.length === 4);
 
     expect(actions.map((action) => action.type)).toEqual([
@@ -1781,6 +1811,7 @@ describe("Web client", () => {
     expect(actions[1]).toMatchObject({ input: { sessionId: "session_react", access: "read_write" } });
     expect(actions[2]).toMatchObject({ input: { recentRef: "wgrant_old" } });
     expect(actions[3]).toMatchObject({ input: { grantId: "wgrant_notes" } });
+    expect(JSON.stringify(actions)).not.toContain("/Users/person/work/notes");
   });
 
   it("confirms full access on the rendered Host and binds the permission action to its Session and revision", async () => {
@@ -1880,6 +1911,37 @@ describe("Web client", () => {
     expect(document.querySelector("[data-ui-quick-starts]")).not.toBeNull();
     expect(textarea.placeholder).toBe("Ask anything...");
     expect(document.body.textContent).not.toContain("Wanex");
+  });
+
+  it("places supplied composer context inside the input only before a conversation starts", async () => {
+    const initial = baseSnapshot();
+    const empty: Snapshot = {
+      ...initial,
+      conversation: {
+        ...initial.conversation,
+        historyRows: [],
+      },
+    };
+    const context = createElement("button", { "data-test-composer-context": true }, "This computer");
+    await mount(createClient(empty), empty, undefined, context);
+
+    const location = requiredElement<HTMLElement>("[data-ui-composer-context]");
+    expect(location.parentElement?.hasAttribute("data-ui-composer-dock")).toBe(true);
+    expect(location.nextElementSibling?.hasAttribute("data-ui-composer-surface")).toBe(true);
+    expect(location.textContent).toBe("This computer");
+  });
+
+  it("removes supplied composer context after a conversation starts", async () => {
+    const started = completedSnapshot();
+    await mount(
+      createClient(started),
+      started,
+      undefined,
+      createElement("button", { "data-test-composer-context": true }, "This computer"),
+    );
+
+    expect(document.querySelector("[data-ui-composer-context]")).toBeNull();
+    expect(document.querySelector("[data-test-composer-context]")).toBeNull();
   });
 
   it("opens Settings as a page with section navigation and returns to the conversation", async () => {
@@ -3875,7 +3937,7 @@ describe("Web client", () => {
     ]}};
     await mount(createClient(snapshot),snapshot);
     const summaries=document.querySelectorAll('[data-ui-process-summary]');
-    expect(summaries[0]?.querySelector("button")?.textContent).toContain("Total time 23s");
+    expect(summaries[0]?.querySelector("button")?.textContent).toContain("Completed in 23s");
     expect(summaries[0]?.querySelector("[hidden]")).not.toBeNull();
     expect(document.querySelector('[data-ui-response-target="old-response"] time')?.getAttribute("datetime"))
       .toBe(new Date(24000).toISOString());
@@ -5513,6 +5575,7 @@ async function chooseFromAddMenu(title: string): Promise<void> {
 
 /** Radix menus open on pointer down, like a native menu button. */
 function openMenu(trigger: HTMLElement): void {
+  if (trigger.hasAttribute("data-ui-permission-selector")) { trigger.click(); return; }
   trigger.dispatchEvent(new MouseEvent("pointerdown", { button: 0, bubbles: true, cancelable: true }));
 }
 
@@ -5591,6 +5654,7 @@ async function mount(
   client: Client,
   initialSnapshot?: Snapshot,
   onThemeChange?: (theme: Snapshot["view"]["theme"]) => void,
+  composerContext?: ReactNode,
 ): Promise<void> {
   const root = document.createElement("div");
   document.body.append(root);
@@ -5600,6 +5664,7 @@ async function mount(
       client,
       ...(initialSnapshot === undefined ? {} : { initialSnapshot }),
       ...(onThemeChange === undefined ? {} : { onThemeChange }),
+      ...(composerContext === undefined ? {} : { composerContext }),
     }));
   });
 }

@@ -59,12 +59,19 @@ export function createOperationPresentationPort(options: {
             if (options.assertWorkspaceRead === undefined) throw new Error("Unavailable presentation");
             await options.assertWorkspaceRead(execution);
           };
-          await check();
-          const presentation = project(execution, owner.summary, owner.detailBody === true);
+          // Static action/capability belongs to the verified implementation. Result
+          // metadata and review evidence still require current read authority.
+          let readable = true;
+          try { await check(); } catch { readable = false; }
+          let presentation = readable ? project(execution, owner.summary, owner.detailBody === true) : undefined;
           const current = await options.storage.getToolExecutionByCall(ref);
           if (current === null || !matches(current, ref) || digest(current) !== fingerprint) continue;
-          await check();
-          const review = reviewMessages(execution, owner.summary);
+          if (readable) {
+            try { await check(); } catch { readable = false; presentation = undefined; }
+          }
+          if (digest(execution) !== fingerprint || digest(current) !== fingerprint) continue;
+          presentation ??= { summary: simple(owner.summary), details: [], ...(owner.detailBody ? { detailBody: "operation" as const } : {}) };
+          const review = readable ? reviewMessages(execution, owner.summary) : undefined;
           entries.push({ detailRef: tool.detailRef, presentation, ...(review === undefined ? {} : { review }) });
         } catch {
           // Display enrichment is optional. Never expose native errors or retry a tool.

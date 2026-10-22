@@ -54,25 +54,28 @@ async function readPresentations(
   const tools = new Map<string, ConversationToolPart>();
   const empty = { tools, entries: [] };
   if (port === undefined) return empty;
-  // Current review surfaces take priority over older completed calls in a long page.
-  for (const pending of [true, false]) {
-    for (const row of transcript.rows) {
-      for (const part of row.parts) {
-        if (part.type !== "tool" || part.detailRef === undefined) continue;
-        if ((part.state === "waiting" || part.state === "needs_attention") !== pending) continue;
-        if (tools.size === 64) break;
-        tools.set(part.detailRef, part);
-      }
-      if (tools.size === 64) break;
+  // Capture last-part ownership before prioritizing pending review calls.
+  for (const row of transcript.rows) {
+    for (const part of row.parts) {
+      if (part.type === "tool" && part.detailRef !== undefined) tools.set(part.detailRef, part);
     }
   }
   if (tools.size === 0) return empty;
-  try {
-    const entries = await port.listPresentations({ sessionId, tools: [...tools.values()] });
-    return { tools, entries: entries.filter(entry => tools.has(entry.detailRef)).slice(0, 64) };
-  } catch {
-    return empty;
+  const pending = (tool: ConversationToolPart) => tool.state === "waiting" || tool.state === "needs_attention";
+  const ordered = [...tools.values()].sort((a, b) => Number(pending(b)) - Number(pending(a)));
+  const entries: ConversationActivityPresentationEntry[] = [];
+  // The transcript is already bounded. Bound each port call, not language coverage.
+  for (let offset = 0; offset < ordered.length; offset += 64) {
+    const batch = ordered.slice(offset, offset + 64);
+    const references = new Set(batch.map(tool => tool.detailRef));
+    try {
+      const result = await port.listPresentations({ sessionId, tools: batch });
+      entries.push(...result.filter(entry => references.has(entry.detailRef)).slice(0, 64));
+    } catch {
+      // An unavailable batch must not suppress the remaining admitted rows.
+    }
   }
+  return { tools, entries };
 }
 
 function attach<T extends ActivityTranscript>(

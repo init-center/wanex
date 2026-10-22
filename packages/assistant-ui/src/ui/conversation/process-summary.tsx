@@ -1,4 +1,4 @@
-import { Atom, CheckCheck, ChevronDown, Clock3, FolderOpen } from "lucide-react";
+import { Atom, ChevronDown, Clock3, FolderOpen } from "lucide-react";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { classes } from "../classes.js";
 import { ProcessElapsed, formatProcessDuration } from "./process-time.js";
@@ -42,18 +42,19 @@ export function ProcessSummary({ state, createdAt, finishedAt, hasDetails, activ
     node?.addEventListener("click", onClick);
     return () => { node?.removeEventListener("toggle", onToggle, true); node?.removeEventListener("click", onClick); };
   }, []);
-  const terminal = isProcessTerminal(state) || state === "recovery_required";
+  const terminal = isProcessTerminal(state);
   const active = ["running", "queued", "cancel_requested"].includes(state);
   const attention = state === "failed" || state === "cancelled" || state === "interrupted" || state === "recovery_required";
   const open = readerOpen ?? attention;
   const duration = elapsedLabel(createdAt, finishedAt, t, i18n.language);
   const status = state === "failed" ? t("responseFailed") : state === "cancelled" || state === "interrupted" ? t("stopped") : state === "recovery_required" ? t("recoveryRequired") : undefined;
-  const label = terminal ? [status, duration].filter(Boolean).join(" · ") || t("responseDetails")
+  const label = state === "succeeded" ? duration === undefined ? t("completed")
+    : t("completedTime", { duration: formatProcessDuration(finishedAt! - createdAt!, t, i18n.language) })
+    : terminal ? [status, duration].filter(Boolean).join(" · ") || t("responseDetails")
     : activityLabel ?? t(active ? "working" : "responseDetails");
-  const Icon = activityKind === "waiting" || attention ? Clock3
-    : activityKind === "tools" ? terminal ? CheckCheck : FolderOpen : Atom;
+  const Icon = activityKind === "waiting" ? Clock3 : activityKind === "tools" ? FolderOpen : Atom;
   const heading = <>
-    {active || hasDetails ? <span className={classes("process-leading")} aria-hidden="true" data-ui-process-indicator={activityKind}>
+    {active ? <span className={classes("process-leading")} aria-hidden="true" data-ui-process-indicator={activityKind}>
       <span className={classes("process-symbol")}><Icon size={14} /></span>
       {hasDetails ? <span className={classes("process-arrow")}><ChevronDown size={14} /></span> : null}
     </span> : null}
@@ -61,13 +62,14 @@ export function ProcessSummary({ state, createdAt, finishedAt, hasDetails, activ
       <span {...(active ? {role: "status"} : {})} className={state === "running" && activityKind === "model" ? classes("activity-shimmer") : undefined}>{label}</span>
       <ProcessElapsed active={active} {...(createdAt === undefined ? {} : {createdAt})} {...(finishedAt === undefined ? {} : {finishedAt})} />
     </span>
+    {!active && hasDetails ? <ChevronDown size={14} aria-hidden="true" className={classes("process-disclosure")} /> : null}
   </>;
   // The outer owner persists through settlement; inner tools retain reader state.
   return <div className={classes("process-summary")} data-ui-process-summary>
     {hasDetails ? <button type="button" aria-label={label} aria-expanded={open} aria-controls={contentId}
       className={classes("process-toggle")} onClick={() => setReaderOpen(previous => !(previous ?? attention))}>
       {heading}
-    </button> : (active || status !== undefined || duration !== undefined) ? <div className={classes("process-toggle")}>{heading}</div> : null}
+    </button> : (active || terminal || duration !== undefined) ? <div className={classes("process-toggle")}>{heading}</div> : null}
     <div id={contentId} ref={content} hidden={!open}>{typeof children === "function" ? children(open) : children}</div>
   </div>;
 }

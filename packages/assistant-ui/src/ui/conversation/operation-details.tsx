@@ -19,7 +19,9 @@ export function OperationDetails({ tool, active, prefetch = false }: { readonly 
   const [attempt, setAttempt] = useState(0);
   const [result, setResult] = useState<{ key: string; client: Client; value?: OperationDetailReadModel; failed?: boolean }>();
   const [showLoading, setShowLoading] = useState(false);
-  const signature = JSON.stringify([tool.state, tool.presentation]);
+  // Semantic evidence is language-independent. Losing protected metadata must
+  // invalidate a cached body even when the folder snapshot has not changed.
+  const signature = JSON.stringify([tool.state, tool.presentation, tool.activityMessages]);
   const key = JSON.stringify([context?.sessionId, context?.accessKey, tool.detailRef, signature, attempt]);
   const requestEnabled = active || prefetch;
   const current = result?.key === key && result.client === context?.client ? result : undefined;

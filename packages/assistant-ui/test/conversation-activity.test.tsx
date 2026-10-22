@@ -54,7 +54,7 @@ describe("one assistant activity area", () => {
     expect(toggle.getAttribute("aria-expanded")).toBe(String(open));
     await show("succeeded");
     expect(container.querySelector('[data-ui-process-summary] > button')).toBe(toggle);
-    expect(toggle.textContent).toBe("Total time 23s");
+    expect(toggle.textContent).toBe("Completed in 23s");
     expect(toggle.getAttribute("aria-expanded")).toBe(String(open));
     expect(container.querySelectorAll('[aria-busy="true"]')).toHaveLength(0);
   });
@@ -113,7 +113,7 @@ describe("one assistant activity area", () => {
       process={{ state: "succeeded", createdAt: 1000, finishedAt: 24000 }}
     />));
     const toggle = container.querySelector<HTMLButtonElement>('[data-ui-process-summary] > button')!;
-    expect(toggle.textContent).toBe("Total time 23s");
+    expect(toggle.textContent).toBe("Completed in 23s");
     expect(toggle.textContent).not.toContain("Some steps need attention");
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
   });

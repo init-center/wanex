@@ -139,10 +139,6 @@ summary.step-heading { cursor: pointer; }
 .step-details dl > div { display: grid; grid-template-columns: minmax(80px, 130px) minmax(0, 1fr); gap: 8px; padding: 2px 0; }
 .step-details dt { color: var(--color-text-muted); }
 .step-details dd { margin: 0; min-width: 0; }
-.step-inline-details { margin: -2px 0 8px 29px; font-size: var(--font-size-xs); }
-.step-inline-details > div { display: inline-flex; flex-wrap: wrap; gap: 6px; margin-right: 12px; }
-.step-inline-details dt { color: var(--color-text-muted); }
-.step-inline-details dd { margin: 0; color: var(--color-text-secondary); }
 .step-target-list { list-style: none; padding: 0 0 6px; margin: 0; font-family: "SFMono-Regular", Consolas, monospace; }
 .step-state { display: inline-flex; align-items: center; gap: 5px; color: var(--color-text-muted); font-size: var(--font-size-xs); }
 .step-state svg { flex: 0 0 auto; }

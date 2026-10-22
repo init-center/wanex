@@ -7,7 +7,8 @@ export type WorkspaceFolderAccess = "read" | "read_write"
 
 /**
  * Trusted Host port for folders the user grants to one conversation.
- * Paths never cross this boundary; the Host owns directory selection.
+ * The Host owns directory selection. Canonical paths are display-only Surface
+ * metadata; mutations still identify folders exclusively by opaque grant IDs.
  */
 export interface WorkspaceFolderPort {
   readPermissions?(sessionId?: string): Promise<WorkspacePermissionsReadModel>
@@ -52,6 +53,8 @@ export interface WorkspaceFolderAccessRequest {
 export interface WorkspaceFolderReadModel {
   readonly grantId: string
   readonly name: string
+  /** Host-canonical absolute path for the user's UI, never a mutation target. */
+  readonly displayPath: string
   readonly access: WorkspaceFolderAccess
 }
 

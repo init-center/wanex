@@ -306,7 +306,7 @@ export interface Client {
 export interface AppProps {
   readonly headerActions?: import("react").ReactNode;
   readonly navigationFooter?: import("react").ReactNode;
-  /** Host-owned controls shown directly under the composer, such as where the conversation runs. */
+  /** Host-owned controls shown inside the composer before its first message. */
   readonly composerContext?: import("react").ReactNode;
   readonly client: Client;
   readonly initialSnapshot?: Snapshot;

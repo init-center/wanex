@@ -1,11 +1,12 @@
 import * as Dropdown from "@radix-ui/react-dropdown-menu";
-import { Check } from "lucide-react";
+import { Check, ChevronRight } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
 import { usePortalContainer } from "./portal.js";
 import styles from "./styles.module.css";
 
 export const Menu = Dropdown.Root;
 export const MenuTrigger = Dropdown.Trigger;
+export const MenuSub = Dropdown.Sub;
 
 export function MenuContent({
   label,
@@ -36,25 +37,79 @@ export function MenuContent({
   );
 }
 
-export function MenuItem({
+export function MenuSubTrigger({
   icon,
   title,
   description,
-  tone = "default",
-  disabled,
-  onSelect,
+  className,
+  children,
   ...rest
 }: {
   readonly icon?: ReactNode;
   readonly title: string;
   readonly description?: string;
+  readonly className?: string;
+  readonly children?: ReactNode;
+} & Omit<ComponentProps<typeof Dropdown.SubTrigger>, "children" | "className">): ReactNode {
+  return (
+    <Dropdown.SubTrigger className={`${styles.menuItem}${className === undefined ? "" : ` ${className}`}`} {...rest}>
+      {icon === undefined ? null : <span className={styles.menuIcon} aria-hidden="true">{icon}</span>}
+      <span className={styles.menuText}>
+        <span className={styles.menuTitle}>{title}</span>
+        {description === undefined ? null : <span className={styles.menuDescription}>{description}</span>}
+      </span>
+      <span className={styles.menuIndicator} aria-hidden="true">{children ?? <ChevronRight size={15} />}</span>
+    </Dropdown.SubTrigger>
+  );
+}
+
+export function MenuSubContent({
+  label,
+  children,
+  ...rest
+}: {
+  readonly label: string;
+  readonly children: ReactNode;
+} & Omit<ComponentProps<typeof Dropdown.SubContent>, "children">): ReactNode {
+  return (
+    <Dropdown.Portal container={usePortalContainer()}>
+      <Dropdown.SubContent
+        className={styles.menu}
+        aria-label={label}
+        sideOffset={6}
+        alignOffset={-4}
+        collisionPadding={12}
+        {...rest}
+      >
+        {children}
+      </Dropdown.SubContent>
+    </Dropdown.Portal>
+  );
+}
+
+export function MenuItem({
+  icon,
+  title,
+  description,
+  trailing,
+  tone = "default",
+  disabled,
+  onSelect,
+  className,
+  ...rest
+}: {
+  readonly icon?: ReactNode;
+  readonly title: string;
+  readonly description?: string;
+  readonly trailing?: ReactNode;
   readonly tone?: "default" | "danger";
   readonly disabled?: boolean;
   readonly onSelect: () => void;
-} & Omit<ComponentProps<typeof Dropdown.Item>, "children" | "onSelect" | "disabled">): ReactNode {
+  readonly className?: string;
+} & Omit<ComponentProps<typeof Dropdown.Item>, "children" | "onSelect" | "disabled" | "className">): ReactNode {
   return (
     <Dropdown.Item
-      className={styles.menuItem}
+      className={`${styles.menuItem}${className === undefined ? "" : ` ${className}`}`}
       data-tone={tone}
       {...(disabled === undefined ? {} : { disabled })}
       onSelect={onSelect}
@@ -65,6 +120,7 @@ export function MenuItem({
         <span className={styles.menuTitle}>{title}</span>
         {description === undefined ? null : <span className={styles.menuDescription}>{description}</span>}
       </span>
+      {trailing === undefined ? null : <span className={styles.menuIndicator}>{trailing}</span>}
     </Dropdown.Item>
   );
 }
@@ -96,6 +152,7 @@ export function MenuRadioItem({
   hint,
   description,
   tone = "default",
+  className,
   ...rest
 }: {
   readonly value: string;
@@ -104,9 +161,10 @@ export function MenuRadioItem({
   readonly hint?: string;
   readonly description?: string;
   readonly tone?: "default" | "danger";
+  readonly className?: string;
 } & Omit<ComponentProps<typeof Dropdown.RadioItem>, "children" | "value" | "className">): ReactNode {
   return (
-    <Dropdown.RadioItem className={styles.menuItem} data-tone={tone} value={value} title={hint} {...rest}>
+    <Dropdown.RadioItem className={`${styles.menuItem}${className === undefined ? "" : ` ${className}`}`} data-tone={tone} value={value} title={hint} {...rest}>
       {icon === undefined ? null : <span className={styles.menuIcon} aria-hidden="true">{icon}</span>}
       <span className={styles.menuText}>
         <span className={styles.menuTitle}>{title}</span>

@@ -18,6 +18,142 @@ filters configured endpoints and does not discover or invoke a Provider.
 Workflow and command drafts are session-scoped presentation state, not execution
 permission. Reopening a command restores parameters, never a prior authorization.
 
+Workspace editing still applies only to authorized directories. New directory
+editing approvals disclose read, write, create and remove together: atomic file
+replacement and temporary-file cleanup need the whole capability. Previously
+admitted requests retain their frozen effects and expiry; incomplete editing access fails
+before a transaction starts. Uncertain transactions enter recovery and cannot
+be replayed as an ordinary failed call. Folder management groups grants by exact
+canonical directory identity, and changing or removing that folder covers every
+active Session grant contributing to it.
+
+Tool approval resumes the original durable batch. The begin-execution contract
+accepts only `callPresentation`; `resultPresentation` belongs to settlement and
+is read back from the execution record. In the native admission transaction,
+repeated calls compare immutable identity, input, descriptor, permission and the
+original call presentation (including its absence), while preserving any settled
+result. Terminal executions return their saved result without another invocation;
+approved executions enter one invocation under the current lease. Ambiguous
+effects retain the existing recovery review. Presentation changes after admission
+never regenerate the original evidence. The RPC schema and generated bindings
+enforce this split; the persisted activity format is unchanged.
+
+The conversation distinguishes pending approval from approved work awaiting
+continuation. If its owning turn has ended before continuation, the row shows
+that it could not continue (or was stopped on cancellation), rather than inviting
+another approval. This is a read projection, not a fabricated Tool failure or an
+assertion that effects were undone. Completed operations and recovery review keep
+their recorded states. Both live operation reads and reloaded history use the
+owning turn, and disclosure keys remain stable as status or language changes.
+
+The regression journey uses the real system service and a temporary filesystem:
+an operation settles, the next requests approval, the native process is restarted,
+and the original batch resumes. It checks successful and failed prior results,
+absent presentation, approval and denial, exact preserved evidence, one physical
+invocation per authorized operation, and the final reply. No live Provider or
+installed Desktop run is required for this functional check.
+
+Provider history is completed at the shared Session replay boundary used by
+ordinary turns and ephemeral side queries. Compile canonical messages first, so
+semantic checkpoint identities and cut sequences stay unchanged. Each retained
+assistant tool batch must have a complete contiguous result block before the
+next message. Preserve captured results; recover missing results only from the
+exact Session/Turn/source-message/call/name/input execution and verify its content
+digest. Keep original reasoning, Provider state and immutable resource evidence.
+Complete batches require no additional execution or turn reads.
+
+If no completed result exists, insert a request-only `tool_replay_status` result
+that explicitly distinguishes unavailable output from tool completion. Approval
+with zero invocation attempts can report not-started work; cancellation and
+uncertain or missing executions cannot claim that effects were undone or absent.
+Live side queries retain pending approval/in-progress states. These projections
+never append canonical messages, settle executions, authorize or rerun historical
+work. Ambiguous source provenance, mismatched identities and damaged results fail
+closed. Interrupted old history therefore no longer makes every subsequent
+request invalid merely because its original batch never published its results.
+
+The history regression uses a strict local OpenAI-compatible request validator,
+required DeepSeek reasoning replay, the real system service and a temporary file
+effect. It covers a completed first operation followed by an approved but
+uninvoked second operation, failed/cancelled/interrupted settlement, service
+replacement and two successful subsequent turns in the same Session. Waiting
+side queries and subsequent turns preserve canonical history and execution
+records, and the file effect occurs only once. Separate evidence checks cover
+partial results, reused call IDs, resources and semantic checkpoint boundaries.
+
+## Editing Questions and Retained Effects
+
+Primary user questions support inline editing through the existing trusted submit
+surface. The browser sends edited text and exact source/expected-latest-turn
+identities, never replacement attachment bodies. Assistant reconstructs resource
+references from the canonical source input; Runtime re-admits them against the
+current model and resource evidence. Composer text and attachment drafts have
+separate owners and are not cleared by editing. IME composition cannot submit;
+Escape cancels, Shift+Enter inserts a line and Enter submits. Failed submissions
+keep the draft and reuse the same admission identity for an unchanged request.
+Drafts stay scoped to their Session even if a refresh removes the source row.
+A stale source stays visible as an unsent editor with copy/cancel; a still-current
+source requires an explicit review action before adopting a newer turn boundary.
+
+Native admission validates the primary promoted user message, Session/principal,
+unchanged attachments and exact latest submitted turn. Waiting, queued, running,
+recovery and building-compaction work block editing. A finished response's final
+message publication is not a new user turn and does not create an artificial edit
+conflict. A new/edited question in another window changes the turn identity and
+rejects the stale request. The same transaction admits the replacement input/job
+and records an append-only `session.history.revised` event containing the removed
+sequence/turn ranges and replacement turn identity. Generic event append cannot
+write this reserved event. Repeated admission verifies both the canonical input
+and original revision request; Assistant can recover its exact receipt after a
+lost response, state-save failure or restart. There is no destructive message
+rewrite or filesystem rollback in this transaction.
+
+The native current-history window excludes revised ranges before pagination;
+exact turn reads and explicit superseded-history reads retain original evidence.
+Range reads use one read transaction and merge numeric intervals before filtering.
+Old active summaries are retired atomically, and future compaction validates
+boundaries against the current transcript, including gaps in durable sequence
+numbers. Browser history paging must discard a previous revision's expanded rows.
+Ordinary execution and ephemeral side queries use the same current replay owner.
+A bounded Runtime notice preserves the fact that replaced turns' effects remain.
+The Workspace Host additionally supplies neutral captured operation evidence:
+exact source references, authorized file targets, and the latest durable
+apply/undo/reapply/conflict status. It reuses original review and live permission
+owners and checks access before and after projection. It never reads target
+files or includes old instructions, file bodies, command arguments, native
+preservation attributes or raw results. Old turn-only/revoked grants do not
+authorize the replacement turn; inaccessible targets are withheld. Current file
+state is always `not_checked`, even after a recorded success or undo. The
+read-only `workspace_review_retained_operations` tool pages additional evidence
+without running old tools or granting access. Compiler token estimates include
+the Host evidence. Completed historical executions do not become new invocations;
+unknown command/external effects require reconciliation before another attempt.
+Prompt guidance alone is not semantic exactly-once execution. File creation,
+baseline checks and native no-op detection remain the authoritative write guards;
+an already matching target reports no write, while a different target on a stale
+baseline conflicts. External exactly-once behavior requires the owning service's
+idempotency or query/reconciliation support.
+
+Successful answers no longer expose regeneration in their footer; eligible failed
+responses retain exact-response retry. A lazy, read-only replaced-conversation
+viewer retains captured tools and change cards without changing the live reader
+snapshot. File undo/reapply continues through the existing authorized change-set
+review and transaction owner, with its original conflict and recovery checks.
+The inline editor exposes an optional original-operation disclosure beside its
+consequence notice, with no automatic detail fetch or confirmation dialog. Pure
+text conversations omit the effects warning. Its textarea, buttons, focus states
+and touch targets use the existing conversation design. Editing does not undo
+file changes, commands or external effects. Replaced history
+remains available even when an original change is no longer authorized for undo.
+No whole-task rollback, cross-change-set bulk undo or automatic conflict merge is
+promised by this feature. Functional acceptance uses temporary native stores,
+local fixture providers and DOM tests; it does not require live inference or an
+installed Desktop run. A separate isolated packaged macOS proof uses a local
+controlled Provider and real native filesystem transactions to verify editing,
+retained evidence reaching Provider requests, unchanged file content/mtime,
+independent undo/reapply, later-edit conflicts, bilingual controls and restart.
+It does not establish that every live model will avoid all semantic duplicates.
+
 ## Reading and Resources
 
 Markdown uses a React AST with GFM, finite syntax highlighting and bounded
@@ -40,6 +176,50 @@ owner. It does not fetch history or take reading ownership away during streaming
 Unknown side effects keep existing retry restrictions, recovery revision CAS and
 duplicate-submission protection. Manual confirmation remains an advanced action;
 ordinary stopping does not demand an observation form.
+
+Operation details read bounded captured evidence through their own read path.
+They do not replay tools, reread target files, refresh the complete conversation
+snapshot or wait behind snapshot mutations. Concurrent reads for the same exact
+Session/reference share only the pending request. Summary enrichment reuses
+turn/grant checks within one authorization pass and independently rechecks live
+authority and immutable evidence before returning it. Adding a directory does
+not discard unrelated cached detail bodies; lost permissions and protected
+metadata still invalidate them.
+
+Command rows include the sanitized captured command before expansion. Details
+distinguish a disallowed program from a started process with a nonzero exit,
+keep stdout/stderr separate and explain a completed process with no output.
+Failed text changes can show a bounded intended change plan, which is distinct
+from the historical applied diff. App-owned notices are localized; commands,
+paths and file contents keep their original bytes.
+
+## Live Process Visibility
+
+The response's existing process owner opens by default while queued, running or
+stopping, as soon as there is real process content. Reasoning, commentary and
+tool summaries appear in chronological order without a second reasoning toggle.
+Empty or whitespace-only text does not create a disclosure. Live tool groups
+remain expanded through individual tool completion while the response continues;
+captured output, diffs and other detail bodies still load only on reader intent.
+
+Successful settlement folds an untouched process only when that same response
+segment has visible answer text or a resource outside the process. Commentary
+does not qualify as an answer. With no answer, or on failure, cancellation or
+recovery, the recorded process stays available by default. Explicit reader
+open/closed choices always win, including across locale changes and settlement.
+
+Pointer, touch, focus, selection and wheel interaction within the process pin
+the open view. Leaving the timeline's latest position protects a response that
+was seen running, without expanding historical responses. These are presentation
+decisions only; execution, authority and transcript identities are unchanged.
+Reasoning grows naturally up to its existing 240px bound. Upward input stops its
+local following before the next delta; deliberate downward input at the bottom
+resumes it. Programmatic scrolling does not count as reader interaction. The
+existing timeline scroll owner continues to own the outer viewport.
+
+The focused browser acceptance lives in
+`apps/desktop/acceptance/live-process/inspect.mjs`. It uses the real timeline and
+Host CSP with local fixtures, not Provider calls or installed Desktop execution.
 
 ## Truthful Statistics
 

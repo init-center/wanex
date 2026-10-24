@@ -318,6 +318,8 @@ const ACTION_TYPES = {
   "refresh-execution": true,
   "open-workbench": true,
   "submit-conversation": true,
+  "edit-conversation": true,
+  "read-replaced-history": true,
   "queue-guided-follow-up": true,
   "mutate-queued-message": true,
   "steer-current-response": true,

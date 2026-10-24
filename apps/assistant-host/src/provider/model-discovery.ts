@@ -1,3 +1,5 @@
+import type { ModelReasoning } from "@wanex/protocol"
+import { discoveredReasoning, reasoningDiscoveryScope } from "./reasoning-discovery.js"
 import type { LocalProviderModelDiscoveryRequest, LocalProviderModelList } from "../model.js"
 import { LocalModelCatalogResolver } from "./catalog/resolver.js"
 import { projectCandidateMetadata } from "./catalog/candidate-evidence.js"
@@ -29,6 +31,7 @@ export type ProviderModelDiscoveryFetch = (
 export function createProviderModelDiscovery(options: ProviderModelDiscoveryIdentityOwner & {
   readonly fetch?: ProviderModelDiscoveryFetch
   readonly timeoutMs?: number
+  readonly rememberReasoning?: (scope: string, models: ReadonlyMap<string, ModelReasoning | null>) => void
   readonly candidateCatalog?: Pick<LocalModelCatalogResolver, "isConversationModelCandidate">
 }): (request: LocalProviderModelDiscoveryRequest) => Promise<LocalProviderModelList> {
   const candidateCatalog = options.candidateCatalog ?? new LocalModelCatalogResolver()
@@ -65,7 +68,7 @@ export function createProviderModelDiscovery(options: ProviderModelDiscoveryIden
 }
 
 async function discover(options: {
-  readonly owner: ProviderModelDiscoveryIdentityOwner & { readonly fetch?: ProviderModelDiscoveryFetch }
+  readonly owner: ProviderModelDiscoveryIdentityOwner & { readonly fetch?: ProviderModelDiscoveryFetch; readonly rememberReasoning?: (scope: string, models: ReadonlyMap<string, ModelReasoning | null>) => void }
   readonly request: LocalProviderModelDiscoveryRequest & { readonly baseUrl: string }
   readonly signal: AbortSignal
   readonly candidateCatalog: Pick<LocalModelCatalogResolver, "isConversationModelCandidate">
@@ -80,6 +83,7 @@ async function discover(options: {
     if (anthropic) headers["x-api-key"] = identity.credential
     else headers.authorization = `Bearer ${identity.credential}`
   }
+  const reasoning = new Map<string, ModelReasoning | null>()
   const models = new Map<string, LocalProviderModelList["models"][number]>()
   const excluded = new Set<string>()
   const seenCursors = new Set<string>()
@@ -134,6 +138,12 @@ async function discover(options: {
       for (const entry of body.data) {
         if (!isRecord(entry) || !validId(entry.id)) throw malformed()
         const id = entry.id
+        const capability = discoveredReasoning(entry, options.request.presetId)
+        if (capability !== undefined) {
+          if (privateValues.some(value => JSON.stringify(capability).includes(value))) throw malformed()
+          if (reasoning.has(id) && JSON.stringify(reasoning.get(id)) !== JSON.stringify(capability)) throw malformed()
+          reasoning.set(id, capability)
+        }
         if (privateValues.some((value) => id.includes(value))) throw malformed()
         const rawName = anthropic ? entry.display_name : entry.name
         if (rawName !== undefined && (
@@ -178,6 +188,7 @@ async function discover(options: {
 
   async function finish(): Promise<LocalProviderModelList> {
     await identity.verify()
+    options.owner.rememberReasoning?.(reasoningDiscoveryScope(options.request.presetId, options.request.baseUrl, identity.credential), new Map([...reasoning].filter(([id]) => models.has(id))))
     return {
       kind: "assistant-host.provider-model-list",
       models: [...models.values()].sort((left, right) =>

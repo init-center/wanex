@@ -112,7 +112,6 @@ export class WorkspaceAccessCoordinator {
     }
     const input = parseWorkspaceAccessRequestInput(request.call.input)
     if (effective?.preset === "read_only" && input.effects.some((effect) => effect !== "read")) return { status: "deny", reason: "workspace_read_only" }
-    const root = await inspectWorkspaceRoot(input.path, input.effects)
     const requestId = workspaceAccessRequestId({
       hostId: this.#hostId,
       sessionId: request.sessionId,
@@ -121,6 +120,12 @@ export class WorkspaceAccessCoordinator {
       toolCallId: request.call.toolCallId,
       input
     })
+    // Preserve admitted requests. New editing approvals disclose the complete
+    // directory capability needed for atomic replacement and artifact cleanup.
+    const existingRequest = await this.#accessStore.getRequest(requestId)
+    const effects = existingRequest?.root.effects ?? (input.effects.some(effect => effect !== "read")
+      ? ["read", "write", "create", "remove"] as const : input.effects)
+    const root = await inspectWorkspaceRoot(input.path, effects)
     const now = Date.now()
     const accessRequest = await this.#accessStore.createRequest({
       id: requestId,
@@ -133,14 +138,12 @@ export class WorkspaceAccessCoordinator {
       root,
       reason: input.reason,
       idempotencyKey: requestId,
-      expiresAt:
-        now +
-        (input.scope === "turn"
-          ? DEFAULT_TURN_EXPIRY_MS
-          : DEFAULT_SESSION_EXPIRY_MS),
+      ...(existingRequest !== null
+        ? existingRequest.expiresAt === undefined ? {} : { expiresAt: existingRequest.expiresAt }
+        : { expiresAt: now + (input.scope === "turn" ? DEFAULT_TURN_EXPIRY_MS : DEFAULT_SESSION_EXPIRY_MS) }),
       now
     })
-    const reusable = await this.reusableGrant(request, root, input.effects, input.scope)
+    const reusable = await this.reusableGrant(request, root, root.effects, input.scope)
     const revoked = (await this.#accessStore.listGrants({ sessionId: request.sessionId, state: "revoked" })).some((grant) => grant.root.path === root.path)
     const automatic = effective?.preset === "full_access" && !revoked && await this.withinFullAccessCeiling(root)
     if (reusable !== undefined || automatic) {
@@ -154,7 +157,7 @@ export class WorkspaceAccessCoordinator {
         summary: `Allow access to a workspace directory (${input.scope})?`,
         details: [
           { label: "Directory", value: displayDirectory(root.path) },
-          { label: "Effects", value: input.effects.join(", ") },
+          { label: "Effects", value: root.effects.join(", ") },
           { label: "Reason", value: accessRequest.reason },
           { label: "Scope", value: accessRequest.scope }
         ]

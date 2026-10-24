@@ -11,34 +11,39 @@ import { isProcessPart, type ResponsePart } from "./response-groups.js";
 import { ContextCompaction } from "./context-compaction.js";
 import { useAppTranslation } from "../../i18n/provider.js";
 
-export function ConversationActivity({ conversation, dispatch, parts: suppliedParts, process, showFeedback = true }: {
+export function ConversationActivity({ conversation, dispatch, parts: suppliedParts, process, showFeedback = true, preserveReading = false }: {
   readonly conversation: ConversationViewModel;
   readonly dispatch: DispatchAction;
   readonly parts?: readonly ResponsePart[];
   readonly process?: { readonly state: string; readonly createdAt?: number; readonly finishedAt?: number };
   readonly showFeedback?: boolean;
+  readonly preserveReading?: boolean;
 }): ReactNode {
   const { t } = useAppTranslation("conversation");
   const parts = suppliedParts ?? [
     ...(conversation.operation?.transcript.rows.flatMap(row => row.parts) ?? []),
     ...(conversation.transientAssistant?.parts.map((part, index) => ({ ...part, key: `stream:${index}` })) ?? []),
   ];
-  const processParts = parts.filter(isProcessPart);
+  const processParts = parts.filter(part => isProcessPart(part) &&
+    ((part.type !== "reasoning" && part.type !== "text") || part.text.trim().length > 0));
+  const hasAnswer = parts.some(part => part.type === "resource" ||
+    (part.type === "text" && part.outputPhase !== "commentary" && part.text.trim().length > 0));
   const timing = process ?? conversation.operation;
   const state = process?.state ?? conversation.state;
   const streamParts = conversation.transientAssistant?.parts;
   const lastStreamPart = streamParts?.at(-1);
   const streamedReasoning = showFeedback && state === "running" && conversation.transientAssistant?.phase === "reasoning" && lastStreamPart?.type === "reasoning";
-  const waitingTool = processParts.some(part => part.type === "tool" && part.state === "waiting");
+  const waitingTool = processParts.some(part => part.type === "tool" && part.state === "approval_required");
+  const pendingTool = processParts.some(part => part.type === "tool" && (part.state === "approved" || part.state === "waiting"));
   const runningTool = processParts.some(part => part.type === "tool" && part.state === "running");
   const activityLabel = state === "cancel_requested" ? t("stopping")
     : state === "queued" ? t("queued")
     : state === "running" ? waitingTool || (showFeedback && (conversation.operation?.approvals?.items.length ?? 0) > 0) ? t("waitingApproval")
-      : runningTool ? t("executing") : streamedReasoning ? t("thinking")
+      : runningTool ? t("executing") : pendingTool ? t("waitingContinuation") : streamedReasoning ? t("thinking")
       : showFeedback && conversation.transientAssistant?.phase === "text" ? t("responding") : t("waitingResponse")
     : undefined;
-  const thinking = state === "running" && !waitingTool && !runningTool && !(showFeedback && (conversation.operation?.approvals?.items.length ?? 0) > 0) && streamedReasoning;
-  const activityKind = state === "queued" || state === "cancel_requested" || waitingTool ||
+  const thinking = state === "running" && !waitingTool && !pendingTool && !runningTool && !(showFeedback && (conversation.operation?.approvals?.items.length ?? 0) > 0) && streamedReasoning;
+  const activityKind = state === "queued" || state === "cancel_requested" || waitingTool || pendingTool ||
     (showFeedback && (conversation.operation?.approvals?.items.length ?? 0) > 0) ? "waiting"
     : runningTool ? "tools" : "model";
   const activeReasoningKey = thinking ? `stream:${streamParts!.length - 1}` : undefined;
@@ -50,17 +55,19 @@ export function ConversationActivity({ conversation, dispatch, parts: suppliedPa
   if (!hasActivity) return null;
   return <section className={classes("conversation-activity")} data-ui-conversation-activity
     aria-label={t("activity")}>
-    <ProcessSummary state={state} hasDetails={processParts.length > 0}
+    <ProcessSummary state={state} hasDetails={processParts.length > 0} hasAnswer={hasAnswer} preserveReading={preserveReading}
       {...(activityLabel === undefined ? {} : {activityLabel})} activityKind={activityKind}
       {...(timing?.createdAt === undefined ? {} : {createdAt:timing.createdAt})}
       {...(timing?.finishedAt === undefined ? {} : {finishedAt:timing.finishedAt})}>
-      {visible => <OrderedProcess parts={parts} visible={visible} {...(activeReasoningKey === undefined ? {} : {activeReasoningKey})} />}
+      {(visible, readerOwned) => <OrderedProcess parts={parts} visible={visible}
+        keepStepsOpen={readerOwned || ["running", "queued", "cancel_requested"].includes(state) || !hasAnswer}
+        {...(activeReasoningKey === undefined ? {} : {activeReasoningKey})} />}
     </ProcessSummary>
     {showFeedback ? <ConversationFeedback conversation={conversation} dispatch={dispatch} progressInSummary /> : null}
   </section>;
 }
 
-function OrderedProcess({ parts, visible, activeReasoningKey }: { readonly parts: readonly ResponsePart[]; readonly visible: boolean; readonly activeReasoningKey?: string }): ReactNode {
+function OrderedProcess({ parts, visible, keepStepsOpen, activeReasoningKey }: { readonly parts: readonly ResponsePart[]; readonly visible: boolean; readonly keepStepsOpen: boolean; readonly activeReasoningKey?: string }): ReactNode {
   const entries: ReactNode[] = [];
   let reasoningIndex = 0;
   for (let index = 0; index < parts.length; index++) {
@@ -76,7 +83,7 @@ function OrderedProcess({ parts, visible, activeReasoningKey }: { readonly parts
     } else if (part.type === "tool") {
       const tools = [part];
       while (parts[index + 1]?.type === "tool") tools.push(parts[++index] as Extract<ResponsePart, {type: "tool"}>);
-      entries.push(<ToolActivity key={part.key} tools={tools} visible={visible} />);
+      entries.push(<ToolActivity key={part.key} tools={tools} visible={visible} expandedByDefault={keepStepsOpen} />);
     } else if (part.type === "text" && part.outputPhase === "commentary") {
       entries.push(<div key={part.key} className={classes("process-commentary")} data-ui-process-commentary><ConversationRichText source={part.text} /></div>);
     } else if (part.type === "context_compaction") {

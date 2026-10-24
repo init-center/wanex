@@ -1042,6 +1042,8 @@ interface ModelDescriptor {
     readonly operations: readonly ModelOperation[];
     // (undocumented)
     readonly outputModalities: readonly ModelOutputModality[];
+    // (undocumented)
+    readonly reasoning?: ModelReasoning;
 }
 
 // @public (undocumented)
@@ -1054,6 +1056,8 @@ interface ModelEndpoint {
     readonly model: ModelDescriptor;
     // (undocumented)
     readonly protocol: ProviderProtocolDescriptor;
+    // (undocumented)
+    readonly reasoningOptionId?: string;
 }
 
 // @public (undocumented)
@@ -1068,6 +1072,8 @@ interface ModelEndpointExecutionBinding {
     readonly model: ModelDescriptor;
     // (undocumented)
     readonly protocol: ProviderProtocolDescriptor;
+    // (undocumented)
+    readonly reasoningOptionId?: string;
 }
 
 // @public (undocumented)
@@ -1113,6 +1119,19 @@ type ModelOptionDescriptor = (ModelOptionBase & {
 
 // @public (undocumented)
 type ModelOutputModality = "text" | "image" | "audio" | "video";
+
+// @public
+interface ModelReasoning {
+    // (undocumented)
+    readonly kind: "disabled" | "openai-effort" | "deepseek-effort" | "anthropic-effort" | "anthropic-budget" | "gemini-level" | "gemini-budget";
+    // (undocumented)
+    readonly options: readonly {
+        readonly id: string;
+        readonly value: string | number;
+    }[];
+    // (undocumented)
+    readonly source?: "provider" | "custom";
+}
 
 // @public (undocumented)
 export const nodeInstructionFileSystem: InstructionFileSystem;
@@ -2274,6 +2293,7 @@ interface ToolDescriptor {
     readonly concurrency: ToolConcurrency;
     // (undocumented)
     readonly description: string;
+    readonly effectScope?: "authorization";
     // (undocumented)
     readonly idempotent: boolean;
     // (undocumented)
@@ -2459,6 +2479,7 @@ type ToolExecutionResult = {
     readonly outcome: "succeeded" | "failed";
     readonly toolCallId: string;
     readonly content: readonly ToolResultContentPart[];
+    readonly diagnostic?: JsonValue;
 } | {
     readonly outcome: "ambiguous";
     readonly toolCallId: string;

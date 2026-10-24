@@ -1,3 +1,5 @@
+import { normalizeModelReasoning } from "@wanex/protocol"
+import { projectCatalogReasoning } from "./reasoning.js"
 import { createHash } from "node:crypto"
 import { projectCandidateMetadata } from "./candidate-evidence.js"
 import type {
@@ -200,6 +202,8 @@ function projectModel(
   const features: ModelFeature[] = []
   if (toolCall) features.push("tool_calling")
   if (reasoning) features.push("reasoning")
+  if (model.reasoning_options !== undefined && (!Array.isArray(model.reasoning_options) || model.reasoning_options.some(option => option === null || typeof option !== "object" || Array.isArray(option) || typeof option.type !== "string"))) invalid("models.dev reasoning options must be an array of declarations")
+  const reasoningOptions = reasoning ? projectCatalogReasoning(providerId, modelId, model.reasoning_options) : undefined
   const candidate = projectCandidateMetadata(model)
   return {
     id: modelId,
@@ -208,7 +212,9 @@ function projectModel(
     features,
     limits,
     ...(behavior === undefined ? {} : { behavior }),
-    ...(candidate === undefined ? {} : { candidate })
+    ...(candidate === undefined ? {} : { candidate }),
+    ...(reasoningOptions === undefined ? {} : { reasoning: reasoningOptions }),
+    ...(model.reasoning_options !== undefined || !reasoning ? { reasoningKnown: true } : {})
   }
 }
 
@@ -236,7 +242,7 @@ function parseCachedEntry(
   const entry = record(value, `cached catalog ${providerId}/${modelId}`)
   exactKeys(
     entry,
-    ["id", "inputModalities", "outputModalities", "features", "limits", "behavior", "candidate"],
+    ["id", "inputModalities", "outputModalities", "features", "limits", "behavior", "candidate", "reasoning", "reasoningKnown"],
     `cached catalog ${providerId}/${modelId}`,
     4
   )
@@ -274,6 +280,9 @@ function parseCachedEntry(
     features,
     `${providerId}/${modelId}.behavior`
   )
+  if (entry.reasoningKnown !== undefined && typeof entry.reasoningKnown !== "boolean") invalid("invalid reasoning availability evidence")
+  const reasoningOptions = entry.reasoning === undefined ? undefined : parseReasoning(entry.reasoning)
+  if (reasoningOptions !== undefined && !features.includes("reasoning")) invalid("reasoning options require reasoning feature")
   const candidate = parseCachedCandidate(entry.candidate)
   return {
     id: modelId,
@@ -282,7 +291,9 @@ function parseCachedEntry(
     features,
     ...(limits === undefined ? {} : { limits }),
     ...(behavior === undefined ? {} : { behavior }),
-    ...(candidate === undefined ? {} : { candidate })
+    ...(candidate === undefined ? {} : { candidate }),
+    ...(reasoningOptions === undefined ? {} : { reasoning: reasoningOptions }),
+    ...(entry.reasoningKnown === undefined ? {} : { reasoningKnown: entry.reasoningKnown as boolean })
   }
 }
 
@@ -498,4 +509,8 @@ function exactKeys(
 
 function invalid(message: string): never {
   throw new LocalModelCatalogValidationError(message)
+}
+
+function parseReasoning(value: unknown) {
+  try { return normalizeModelReasoning(value) } catch { return invalid("cached model reasoning declaration is invalid") }
 }

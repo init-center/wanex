@@ -2,13 +2,13 @@
 import { readFile, writeFile } from "node:fs/promises"
 import { dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
-import { projectModelsDevCatalog } from "../apps/assistant-host/src/model-catalog/validator.js"
-import { renderLocalModelCatalogSource } from "../apps/assistant-host/src/model-catalog/generation.js"
+import { projectModelsDevCatalog } from "../apps/assistant-host/src/provider/catalog/validator.js"
+import { renderLocalModelCatalogSource } from "../apps/assistant-host/src/provider/catalog/generation.js"
 
 const rootDir = dirname(dirname(fileURLToPath(import.meta.url)))
 const defaultOutput = resolve(
   rootDir,
-  "apps/assistant-host/src/model-catalog/snapshot.generated.ts"
+  "apps/assistant-host/src/provider/catalog/snapshot.generated.ts"
 )
 const options = parseArgs(process.argv.slice(2))
 const payload = JSON.parse(await readFile(options.source, "utf8"))

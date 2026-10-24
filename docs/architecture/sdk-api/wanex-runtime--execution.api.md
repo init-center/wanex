@@ -219,9 +219,8 @@ interface BeginToolExecutionReceipt {
 // @public (undocumented)
 interface BeginToolExecutionRequest {
     // (undocumented)
-    readonly activity?: ToolActivityEvidence;
-    // (undocumented)
     readonly attemptId: string;
+    readonly callPresentation?: ToolActivityPresentation;
     // (undocumented)
     readonly descriptor: JsonValue;
     // (undocumented)
@@ -1045,6 +1044,7 @@ export interface ExecutionFileMetadata {
     readonly inode: string;
     // (undocumented)
     readonly kind: "file" | "directory" | "symlink" | "other";
+    readonly mode?: number;
     // (undocumented)
     readonly modifiedAt: number;
     // (undocumented)
@@ -1055,6 +1055,14 @@ export interface ExecutionFileMetadata {
 export interface ExecutionFileSystem {
     // (undocumented)
     canonicalize(path: string): Promise<string>;
+    // (undocumented)
+    copyFile(source: string, destination: string, options?: {
+        readonly overwrite?: boolean;
+        readonly clone?: boolean;
+    }): Promise<{
+        readonly bytes: number;
+        readonly cloned: boolean;
+    }>;
     // (undocumented)
     createDirectory(path: string, options?: {
         readonly recursive?: boolean;
@@ -1615,6 +1623,8 @@ interface ListSessionMessagesRequest {
     // (undocumented)
     readonly beforeSequence?: number;
     // (undocumented)
+    readonly includeSuperseded?: boolean;
+    // (undocumented)
     readonly limit?: number;
     // (undocumented)
     readonly sessionId: SessionId;
@@ -2117,6 +2127,8 @@ interface ModelDescriptor {
     readonly operations: readonly ModelOperation[];
     // (undocumented)
     readonly outputModalities: readonly ModelOutputModality[];
+    // (undocumented)
+    readonly reasoning?: ModelReasoning;
 }
 
 // @public (undocumented)
@@ -2129,6 +2141,8 @@ interface ModelEndpoint {
     readonly model: ModelDescriptor;
     // (undocumented)
     readonly protocol: ProviderProtocolDescriptor;
+    // (undocumented)
+    readonly reasoningOptionId?: string;
 }
 
 // @public (undocumented)
@@ -2143,6 +2157,8 @@ interface ModelEndpointExecutionBinding {
     readonly model: ModelDescriptor;
     // (undocumented)
     readonly protocol: ProviderProtocolDescriptor;
+    // (undocumented)
+    readonly reasoningOptionId?: string;
 }
 
 // @public (undocumented)
@@ -2188,6 +2204,19 @@ type ModelOptionDescriptor = (ModelOptionBase & {
 
 // @public (undocumented)
 type ModelOutputModality = "text" | "image" | "audio" | "video";
+
+// @public
+interface ModelReasoning {
+    // (undocumented)
+    readonly kind: "disabled" | "openai-effort" | "deepseek-effort" | "anthropic-effort" | "anthropic-budget" | "gemini-level" | "gemini-budget";
+    // (undocumented)
+    readonly options: readonly {
+        readonly id: string;
+        readonly value: string | number;
+    }[];
+    // (undocumented)
+    readonly source?: "provider" | "custom";
+}
 
 // @public (undocumented)
 export class NativeChildSupervisor implements ChildSupervisor {
@@ -2606,10 +2635,23 @@ interface ProviderRequest {
 // @public (undocumented)
 interface ProviderResponseCheckpoint {
     // (undocumented)
+    readonly contextUsage?: {
+        readonly systemPromptTokens: number;
+        readonly toolDefinitionTokens: number;
+        readonly conversationTokens: number;
+        readonly inputTokens: number;
+        readonly contextWindowTokens?: number;
+        readonly inputTokenCeiling?: number;
+    };
+    // (undocumented)
     readonly finish: {
         readonly type: "finish";
         readonly reason: "stop" | "length" | "tool_calls" | "content_filter" | "other";
         readonly rawReason?: string;
+    };
+    // (undocumented)
+    readonly metrics?: {
+        readonly timeToFirstTokenMs?: number;
     };
     // (undocumented)
     readonly parts: readonly Extract<MessagePart, {
@@ -3306,6 +3348,44 @@ interface SessionAttemptRecord {
 type SessionAttemptState = "running" | "suspended" | "succeeded" | "failed" | "cancelled" | "interrupted" | "recovery_required";
 
 // @public (undocumented)
+interface SessionHistoryRevision {
+    // (undocumented)
+    readonly fromSequence: number;
+    // (undocumented)
+    readonly fromTurnCreatedAt: number;
+    // (undocumented)
+    readonly id: string;
+    // (undocumented)
+    readonly replacementTurnId: string;
+    // (undocumented)
+    readonly sourceMessageId: string;
+    // (undocumented)
+    readonly throughSequence: number;
+    // (undocumented)
+    readonly throughTurnCreatedAt: number;
+}
+
+// @public
+interface SessionHistoryRevisionRequest {
+    // (undocumented)
+    readonly expectedLatestTurnId: string;
+    // (undocumented)
+    readonly sourceMessageId: string;
+}
+
+// @public (undocumented)
+interface SessionHistorySnapshot {
+    // (undocumented)
+    readonly headMessageId?: string;
+    // (undocumented)
+    readonly latestTurnId?: string;
+    // (undocumented)
+    readonly revisions: readonly SessionHistoryRevision[];
+    // (undocumented)
+    readonly sessionId: string;
+}
+
+// @public (undocumented)
 type SessionId = string;
 
 // @public (undocumented)
@@ -3856,6 +3936,8 @@ interface SubmitSessionTurnRequest {
     // (undocumented)
     readonly expectedTurnId?: SessionTurnId;
     // (undocumented)
+    readonly historyRevision?: SessionHistoryRevisionRequest;
+    // (undocumented)
     readonly id?: SessionInputId;
     // (undocumented)
     readonly idempotencyKey: string;
@@ -4133,6 +4215,7 @@ interface ToolDescriptor {
     readonly concurrency: ToolConcurrency;
     // (undocumented)
     readonly description: string;
+    readonly effectScope?: "authorization";
     // (undocumented)
     readonly idempotent: boolean;
     // (undocumented)
@@ -4390,6 +4473,7 @@ type ToolExecutionResult = {
     readonly outcome: "succeeded" | "failed";
     readonly toolCallId: string;
     readonly content: readonly ToolResultContentPart[];
+    readonly diagnostic?: JsonValue;
 } | {
     readonly outcome: "ambiguous";
     readonly toolCallId: string;
@@ -4675,6 +4759,8 @@ class WanexSessionCore {
     markProviderInvocationOutput(request: MarkProviderInvocationOutputRequest): Promise<ProviderInvocationRecord | null>;
     // (undocumented)
     prepareImageResource(request: PrepareImageResourceRequest): Promise<PreparedImageResource>;
+    // (undocumented)
+    readHistory(sessionId: string): Promise<SessionHistorySnapshot>;
     // (undocumented)
     readResourceContent(request: ReadResourceContentRequest): Promise<ResourceContentChunk | null>;
     // (undocumented)

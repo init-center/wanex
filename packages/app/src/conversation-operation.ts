@@ -37,6 +37,7 @@ import type {
 } from "./types-conversation-operation.js"
 import {
   normalizeToolResultContent,
+  toolExecutionBlocksRegeneration,
   toolResultContentDigest
 } from "@wanex/runtime/tools"
 
@@ -133,6 +134,7 @@ export class WanexAppConversationOperationController {
       ...(options.request.expectedTurnId === undefined
         ? {}
         : { expectedTurnId: options.request.expectedTurnId }),
+      ...(options.request.historyRevision === undefined ? {} : { historyRevision: options.request.historyRevision }),
       ...(options.request.regeneratesTurnId === undefined
         ? {}
         : { regeneratesTurnId: options.request.regeneratesTurnId }),
@@ -376,10 +378,8 @@ export class WanexAppConversationOperationController {
         : { transcriptLimit: request.transcriptLimit })
     })
     return { ...projected, operation: { ...projected.operation,
-      restartBlocked: executions.length >= 1000 || executions.some(execution => {
-        const descriptor = execution.descriptor as { readonly risk?: string } | null
-        return execution.attemptCount > 0 && descriptor?.risk !== "read_only"
-      })
+      restartBlocked: executions.length >= 1000 || executions.some(execution =>
+        toolExecutionBlocksRegeneration(execution, turn.executionBinding))
     } }
   }
 

@@ -13,6 +13,7 @@ import type {
   AssistantWebApp,
   StartAssistantWebAppOptions,
 } from "../model.js"
+import { refreshConfiguredReasoning } from "../provider/reasoning-refresh.js"
 import { createLocalProviderCommands } from "../provider/management.js"
 import { createLocalMediaProviderCommands } from "../provider/media-management.js"
 import { projectLocalModelEndpoints } from "../provider/model-read-model.js"
@@ -36,9 +37,14 @@ export async function startAssistantWebApp(
   let host: WebNodeHostServer | undefined
 
   try {
-    const modelCatalog = await createLocalModelCatalogService({
+    const catalogService = await createLocalModelCatalogService({
       storage: assistant.runtime.storage,
     })
+    const modelCatalog = { ...catalogService, async refresh() {
+      const result = await catalogService.refresh()
+      if (result.kind === "assistant-host.model-catalog.refreshed") await refreshConfiguredReasoning(assistant.runtime.storage, assistant.shell, catalogService.resolver)
+      return result
+    } }
     const providerMutation = createWanexAppProviderMutationCoordinator({
       credentialStore: assistant.secrets.credentialStore,
       credentialPolicy: wanexLocalCredentialPolicy({
@@ -53,9 +59,11 @@ export async function startAssistantWebApp(
     } catch {
       // Durable intent remains for a strict retry before the next mutation.
     }
+    await refreshConfiguredReasoning(assistant.runtime.storage, assistant.shell, modelCatalog.resolver)
     const providers = createLocalProviderCommands({
       shell: assistant.shell,
       modelResolver: modelCatalog.resolver,
+      reasoningStorage: assistant.runtime.storage,
       mutationCoordinator: providerMutation,
       discovery: {
         storage: assistant.runtime.storage,

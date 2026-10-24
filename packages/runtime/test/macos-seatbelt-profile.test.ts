@@ -52,6 +52,9 @@ describe("macOS Seatbelt profile projection", () => {
     )
     expect(result.profile).not.toContain('(allow network-outbound)\n(allow network-inbound)')
     expect(result.profile).not.toContain('(allow file-write* (subpath "/tmp"))')
+    // Effects from distinct roots must never combine into mode authority.
+    expect(result.profile).not.toContain("(allow file-write-mode")
+    expect(result.profile).not.toContain("(allow file-write-xattr")
   })
 
   it("adds unrestricted network only when policy requests it", () => {

@@ -631,6 +631,8 @@ interface ModelDescriptor {
     readonly operations: readonly ModelOperation[];
     // (undocumented)
     readonly outputModalities: readonly ModelOutputModality[];
+    // (undocumented)
+    readonly reasoning?: ModelReasoning;
 }
 
 // @public (undocumented)
@@ -643,6 +645,8 @@ interface ModelEndpoint {
     readonly model: ModelDescriptor;
     // (undocumented)
     readonly protocol: ProviderProtocolDescriptor;
+    // (undocumented)
+    readonly reasoningOptionId?: string;
 }
 
 // @public (undocumented)
@@ -657,6 +661,8 @@ interface ModelEndpointExecutionBinding {
     readonly model: ModelDescriptor;
     // (undocumented)
     readonly protocol: ProviderProtocolDescriptor;
+    // (undocumented)
+    readonly reasoningOptionId?: string;
 }
 
 // @public (undocumented)
@@ -702,6 +708,19 @@ type ModelOptionDescriptor = (ModelOptionBase & {
 
 // @public (undocumented)
 type ModelOutputModality = "text" | "image" | "audio" | "video";
+
+// @public
+interface ModelReasoning {
+    // (undocumented)
+    readonly kind: "disabled" | "openai-effort" | "deepseek-effort" | "anthropic-effort" | "anthropic-budget" | "gemini-level" | "gemini-budget";
+    // (undocumented)
+    readonly options: readonly {
+        readonly id: string;
+        readonly value: string | number;
+    }[];
+    // (undocumented)
+    readonly source?: "provider" | "custom";
+}
 
 // @public (undocumented)
 export function normalizeToolResultContent(content: readonly ToolResultContentPart[]): readonly ToolResultContentPart[];
@@ -1224,6 +1243,7 @@ export interface ToolDescriptor {
     readonly concurrency: ToolConcurrency;
     // (undocumented)
     readonly description: string;
+    readonly effectScope?: "authorization";
     // (undocumented)
     readonly idempotent: boolean;
     // (undocumented)
@@ -1281,6 +1301,9 @@ interface ToolExecutionAttemptRecord {
 
 // @public (undocumented)
 type ToolExecutionAttemptState = "running" | "suspended" | "succeeded" | "failed" | "cancelled" | "interrupted" | "recovery_required";
+
+// @public
+export function toolExecutionBlocksRegeneration(execution: Pick<ToolExecutionRecord, "attemptCount" | "descriptor" | "state" | "toolName">, binding: Pick<SessionTurnExecutionBinding, "toolSnapshot">): boolean;
 
 // @public (undocumented)
 export type ToolExecutionOutcome = (ToolExecutionOutcomeBase & {
@@ -1409,6 +1432,7 @@ export type ToolExecutionResult = {
     readonly outcome: "succeeded" | "failed";
     readonly toolCallId: string;
     readonly content: readonly ToolResultContentPart[];
+    readonly diagnostic?: JsonValue;
 } | {
     readonly outcome: "ambiguous";
     readonly toolCallId: string;

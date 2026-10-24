@@ -83,6 +83,7 @@ impl SystemService {
                 job_idempotency_key: Some(plan.job_idempotency_key.clone()),
                 execution_binding: request.execution_binding.clone(),
                 max_steps: request.max_steps,
+                history_revision: None,
                 regenerates_turn_id: None,
                 scheduled_at: None,
                 not_before: None,

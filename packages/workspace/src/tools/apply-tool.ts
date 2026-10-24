@@ -6,10 +6,19 @@ import type {
   ToolInvocation
 } from "@wanex/runtime/tools"
 import { createToolRuntimeBinding, jsonToolResultContent } from "@wanex/runtime/tools"
-import type { ChangeSet, FileChange } from "../changesets/index.js"
+import { WorkspaceEditInputError } from "../changesets/edit-error.js"
+import { validateChangeSet } from "../changesets/validate.js"
+import type { ChangeSet, ChangeSetIntent, FileChangeIntent } from "../changesets/index.js"
 import type { WorkspaceRuntime } from "../runtime.js"
 import { inputRecord, optionalString, requiredString } from "./input.js"
 import { requireWorkspaceToolScopeId } from "./scope.js"
+import { WorkspaceTransactionRecoveryRequiredError, WorkspaceTransactionCleanupRequiredError, WorkspaceTransactionFailedError } from "../transaction/errors.js"
+import { workspaceTransactionFailureEvidence } from "../transaction/errors.js"
+
+export const WORKSPACE_TEXT_EDITS_SCHEMA = {
+  type: "array", minItems: 1, maxItems: 128,
+  items: { type: "object", properties: { oldText: { type: "string", minLength: 1 }, newText: { type: "string" } }, required: ["oldText", "newText"], additionalProperties: false }
+} as const
 
 const DEFAULT_MAX_CHANGE_FILES = 32
 const DEFAULT_MAX_CHANGE_BYTES = 1024 * 1024
@@ -26,9 +35,10 @@ export const WORKSPACE_CHANGESET_INPUT_SCHEMA = {
           properties: {
             path: { type: "string", minLength: 1, maxLength: 4_096 },
             kind: { type: "string", enum: ["create", "update", "delete"] },
-            baseText: { type: "string" },
+            baseText: { type: "string", description: "Optional complete unchanged original. Prefer baseSha256 alone. Never put modified content here." },
             baseSha256: { type: "string", minLength: 64, maxLength: 64 },
-            targetText: { type: "string" }
+            targetText: { type: "string" },
+            edits: WORKSPACE_TEXT_EDITS_SCHEMA
           },
           required: ["path", "kind"],
           additionalProperties: false
@@ -42,7 +52,7 @@ export const WORKSPACE_CHANGESET_INPUT_SCHEMA = {
 export class WorkspaceApplyChangeSetTool implements ToolDefinition {
   readonly name = "workspace_apply_changeset"
   readonly description =
-    "Apply a bounded, conflict-checked workspace changeset with durable undo history."
+    "Apply text changes with durable undo. Update/delete requires baseSha256 from workspace_read_text or full baseText. Updates accept either unique exact edits:[{oldText,newText}] against the same original version, or full targetText. Create requires targetText. Max materialized file 4 MiB, batch 8 MiB."
   readonly inputSchema = WORKSPACE_CHANGESET_INPUT_SCHEMA
   readonly risk = "mutating" as const
   readonly idempotent = false
@@ -77,7 +87,7 @@ export class WorkspaceApplyChangeSetTool implements ToolDefinition {
     }
     this.runtimeBinding = createToolRuntimeBinding({
       implementationId: "wanex.workspace.tool.apply-changeset",
-      implementationRevision: "1",
+      implementationRevision: "3",
       configuration: {
         scopeId: this.scopeId,
         workspaceId: options.runtime.workspaceId,
@@ -132,25 +142,39 @@ export class WorkspaceApplyChangeSetTool implements ToolDefinition {
   }
 
   async invoke(invocation: ToolInvocation): Promise<ToolExecutionResult> {
-    const changeSet = parseChangeSet(
+    let changeSet: ChangeSetIntent
+    try { changeSet = parseChangeSet(
       invocation.input,
       this.maxFiles,
       this.maxBytes,
       changeSetId(this.scopeId, invocation.idempotencyKey)
-    )
-    const applied = await this.runtime.applyChangeSet({
-      changeSet,
-      principalId: invocation.principalId,
-      mutation: {
-        sourceKind: "tool",
-        sourceId: `${invocation.sessionId}:${invocation.turnId}:${invocation.attemptId}:${invocation.toolCallId}`,
-        idempotencyKey: invocation.idempotencyKey,
-        ownerId: invocation.principalId
-      },
-      ...(invocation.signal === undefined ? {} : { signal: invocation.signal })
-    })
+    ) } catch (error) {
+      if (error instanceof WorkspaceEditInputError) return editFailure(invocation, error)
+      throw error
+    }
+    let applied: Awaited<ReturnType<WorkspaceRuntime["applyChangeSet"]>>
+    try {
+      applied = await this.runtime.applyChangeSet({
+        changeSet,
+        principalId: invocation.principalId,
+        mutation: {
+          sourceKind: "tool",
+          sourceId: `${invocation.sessionId}:${invocation.turnId}:${invocation.attemptId}:${invocation.toolCallId}`,
+          idempotencyKey: invocation.idempotencyKey,
+          ownerId: invocation.principalId
+        },
+        ...(invocation.signal === undefined ? {} : { signal: invocation.signal })
+      })
+    } catch (error) {
+      if (error instanceof WorkspaceEditInputError) return editFailure(invocation, error)
+      if (error instanceof WorkspaceTransactionFailedError) return { outcome: "failed", toolCallId: invocation.toolCallId, content: jsonToolResultContent(transactionFailureContent(error)), diagnostic: workspaceTransactionFailureEvidence(error, error.phase) }
+      if (error instanceof WorkspaceTransactionRecoveryRequiredError || error instanceof WorkspaceTransactionCleanupRequiredError) {
+        return { outcome: "ambiguous", toolCallId: invocation.toolCallId, message: "Workspace changes require recovery before continuing.", reconciliationRef: error.transactionId }
+      }
+      return { outcome: "failed", toolCallId: invocation.toolCallId, content: jsonToolResultContent({ code: "workspace_edit_failed", effects: "unknown", message: "Directory editing failed. Review saved changes and recovery status before retrying." }), diagnostic: workspaceTransactionFailureEvidence(error, "planning") }
+    }
     return {
-      outcome: "succeeded",
+      outcome: applied.receipt.status === "conflicted" ? "failed" : "succeeded",
       toolCallId: invocation.toolCallId,
       content: jsonToolResultContent({
         changeSetId: applied.changeSet.id,
@@ -171,6 +195,22 @@ export class WorkspaceApplyChangeSetTool implements ToolDefinition {
         }))
       } satisfies JsonValue)
     }
+  }
+}
+
+/** Only semantic, settled transaction evidence reaches model-facing content. */
+export function transactionFailureContent(error: WorkspaceTransactionFailedError): JsonValue {
+  const reason = error.failureCode
+  const code = reason === "access_denied" ? "workspace_edit_access_denied"
+    : reason === "unsupported_attributes" ? "workspace_edit_unsupported_attributes"
+    : reason === "content_conflict" ? "workspace_edit_stale_version"
+    : "workspace_edit_save_failed"
+  return {
+    code, phase: error.phase, transactionId: error.transactionId, effects: "targets_unchanged",
+    message: reason === "access_denied" ? "The operating system denied file access. Target files were not changed; temporary artifacts were cleaned up. Check directory access before retrying."
+      : reason === "unsupported_attributes" ? "The text editor cannot preserve this file's attributes. Target files were not changed; temporary artifacts were cleaned up."
+      : reason === "content_conflict" ? "File state changed before saving. Target files were not changed; read the current version before preparing a new edit."
+      : "File saving failed before publication. Target files were not changed; temporary artifacts were cleaned up. See the transaction diagnostics."
   }
 }
 
@@ -199,7 +239,7 @@ export function parseChangeSet(
   maxFiles = DEFAULT_MAX_CHANGE_FILES,
   maxBytes = DEFAULT_MAX_CHANGE_BYTES,
   id = "wcs_workspace_tool_presentation"
-): ChangeSet {
+): ChangeSetIntent {
   const record = inputRecord(input)
   const rawChanges = record.changes
   if (!Array.isArray(rawChanges) || rawChanges.length === 0) {
@@ -209,7 +249,7 @@ export function parseChangeSet(
     throw new Error(`workspace changeset exceeds file limit: ${maxFiles}`)
   }
   let bytes = 0
-  const changes = rawChanges.map((value): FileChange => {
+  const changes = rawChanges.map((value): FileChangeIntent => {
     const change = inputRecord(value)
     const path = requiredString(change, "path")
     const kind = requiredString(change, "kind")
@@ -219,6 +259,15 @@ export function parseChangeSet(
     const baseText = optionalString(change, "baseText")
     const baseSha256 = optionalString(change, "baseSha256")
     const targetText = optionalString(change, "targetText")
+    if (change.edits !== undefined && !Array.isArray(change.edits)) throw new WorkspaceEditInputError("invalid_input", path, "edits must be an array")
+    const edits = (change.edits as JsonValue[] | undefined)?.map(value => {
+      const edit = inputRecord(value)
+      const oldText = requiredString(edit, "oldText")
+      const newText = optionalString(edit, "newText")
+      if (newText === undefined) throw new WorkspaceEditInputError("invalid_input", path, "newText is required")
+      bytes += Buffer.byteLength(oldText, "utf8") + Buffer.byteLength(newText, "utf8")
+      return { oldText, newText }
+    })
     bytes += Buffer.byteLength(path, "utf8")
     bytes += Buffer.byteLength(baseText ?? "", "utf8")
     bytes += Buffer.byteLength(targetText ?? "", "utf8")
@@ -227,18 +276,17 @@ export function parseChangeSet(
       kind,
       ...(baseText === undefined ? {} : { baseText }),
       ...(baseSha256 === undefined ? {} : { baseSha256 }),
-      ...(targetText === undefined ? {} : { targetText })
+      ...(targetText === undefined ? {} : { targetText }),
+      ...(edits === undefined ? {} : { edits })
     }
   })
   if (bytes > maxBytes) {
     throw new Error(`workspace changeset exceeds byte limit: ${bytes} > ${maxBytes}`)
   }
   const title = optionalString(record, "title")
-  return {
-    id,
-    ...(title === undefined ? {} : { title }),
-    changes
-  }
+  const result = { id, ...(title === undefined ? {} : { title }), changes }
+  validateChangeSet(result)
+  return result
 }
 
 function changeSetId(scopeId: string, idempotencyKey: string): string {
@@ -248,4 +296,9 @@ function changeSetId(scopeId: string, idempotencyKey: string): string {
     .update(idempotencyKey)
     .digest("hex")
     .slice(0, 32)}`
+}
+
+function editFailure(invocation: ToolInvocation, error: WorkspaceEditInputError): ToolExecutionResult {
+  return { outcome: "failed", toolCallId: invocation.toolCallId,
+    content: jsonToolResultContent({ code: `workspace_edit_${error.code}`, path: error.path, effects: "none", message: error.message }), diagnostic: workspaceTransactionFailureEvidence(error, "planning") }
 }

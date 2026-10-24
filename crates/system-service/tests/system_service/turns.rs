@@ -269,6 +269,7 @@ fn durable_turns_hide_queued_input_and_preserve_canonical_order() {
         job_idempotency_key: None,
         execution_binding: invalid_binding,
         max_steps: Some(1),
+        history_revision: None,
         regenerates_turn_id: None,
         scheduled_at: None,
         not_before: None,
@@ -838,7 +839,7 @@ fn tool_execution_is_fenced_by_canonical_source_message() {
         input: json!({"path": "README.md"}),
         descriptor: json!({"name": "workspace_read", "risk": "read_only", "idempotent": true}),
         permission: json!({"status": "deny", "reason": "policy"}),
-        activity: None,
+        call_presentation: None,
         state: "denied".to_string(),
         idempotency_key: "tool:source:call_read".to_string(),
     };

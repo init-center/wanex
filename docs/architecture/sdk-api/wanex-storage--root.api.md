@@ -565,9 +565,8 @@ interface BeginToolExecutionReceipt {
 // @public (undocumented)
 interface BeginToolExecutionRequest {
     // (undocumented)
-    readonly activity?: ToolActivityEvidence;
-    // (undocumented)
     readonly attemptId: string;
+    readonly callPresentation?: ToolActivityPresentation;
     // (undocumented)
     readonly descriptor: JsonValue_2;
     // (undocumented)
@@ -603,9 +602,9 @@ interface BeginToolExecutionRequest {
 // @public (undocumented)
 export interface BeginToolExecutionWire {
     // (undocumented)
-    activity: NullableToolActivityEvidenceWire;
-    // (undocumented)
     attempt_id: string;
+    // (undocumented)
+    call_presentation: ToolActivityPresentationWire | null;
     // (undocumented)
     descriptor: JsonValue;
     // (undocumented)
@@ -3797,6 +3796,8 @@ export interface ListSessionMessagesCommand {
     // (undocumented)
     command: "list-session-messages";
     // (undocumented)
+    include_superseded?: boolean;
+    // (undocumented)
     limit: number | null;
     // (undocumented)
     session_id: string;
@@ -3808,6 +3809,8 @@ export interface ListSessionMessagesCommand {
 interface ListSessionMessagesRequest {
     // (undocumented)
     readonly beforeSequence?: number;
+    // (undocumented)
+    readonly includeSuperseded?: boolean;
     // (undocumented)
     readonly limit?: number;
     // (undocumented)
@@ -5042,6 +5045,8 @@ interface ModelDescriptor {
     readonly operations: readonly ModelOperation[];
     // (undocumented)
     readonly outputModalities: readonly ModelOutputModality[];
+    // (undocumented)
+    readonly reasoning?: ModelReasoning;
 }
 
 // @public (undocumented)
@@ -5054,6 +5059,8 @@ interface ModelEndpoint {
     readonly model: ModelDescriptor;
     // (undocumented)
     readonly protocol: ProviderProtocolDescriptor;
+    // (undocumented)
+    readonly reasoningOptionId?: string;
 }
 
 // @public (undocumented)
@@ -5068,6 +5075,8 @@ interface ModelEndpointExecutionBinding {
     readonly model: ModelDescriptor;
     // (undocumented)
     readonly protocol: ProviderProtocolDescriptor;
+    // (undocumented)
+    readonly reasoningOptionId?: string;
 }
 
 // @public (undocumented)
@@ -5113,6 +5122,19 @@ type ModelOptionDescriptor = (ModelOptionBase & {
 
 // @public (undocumented)
 type ModelOutputModality = "text" | "image" | "audio" | "video";
+
+// @public
+interface ModelReasoning {
+    // (undocumented)
+    readonly kind: "disabled" | "openai-effort" | "deepseek-effort" | "anthropic-effort" | "anthropic-budget" | "gemini-level" | "gemini-budget";
+    // (undocumented)
+    readonly options: readonly {
+        readonly id: string;
+        readonly value: string | number;
+    }[];
+    // (undocumented)
+    readonly source?: "provider" | "custom";
+}
 
 // @public (undocumented)
 export interface MutateSessionTurnQueueCommand {
@@ -5349,9 +5371,6 @@ export type NullableTeamMessageStateWire = TeamMessageStateWire | null;
 
 // @public (undocumented)
 export type NullableTeamParticipantStateWire = TeamParticipantStateWire | null;
-
-// @public (undocumented)
-export type NullableToolActivityEvidenceWire = ToolActivityEvidenceWire | null;
 
 // @public (undocumented)
 export type NullableToolExecutionStateWire = ToolExecutionStateWire | null;
@@ -5746,10 +5765,23 @@ interface ProviderProtocolDescriptor {
 // @public (undocumented)
 interface ProviderResponseCheckpoint {
     // (undocumented)
+    readonly contextUsage?: {
+        readonly systemPromptTokens: number;
+        readonly toolDefinitionTokens: number;
+        readonly conversationTokens: number;
+        readonly inputTokens: number;
+        readonly contextWindowTokens?: number;
+        readonly inputTokenCeiling?: number;
+    };
+    // (undocumented)
     readonly finish: {
         readonly type: "finish";
         readonly reason: "stop" | "length" | "tool_calls" | "content_filter" | "other";
         readonly rawReason?: string;
+    };
+    // (undocumented)
+    readonly metrics?: {
+        readonly timeToFirstTokenMs?: number;
     };
     // (undocumented)
     readonly parts: readonly Extract<MessagePart, {
@@ -6193,6 +6225,14 @@ interface ReadResourceContentRequest {
     readonly offset: number;
     // (undocumented)
     readonly resourceId: ResourceId;
+}
+
+// @public (undocumented)
+export interface ReadSessionHistoryCommand {
+    // (undocumented)
+    command: "read-session-history";
+    // (undocumented)
+    session_id: string;
 }
 
 // @public (undocumented)
@@ -7551,6 +7591,52 @@ type SessionAttemptState = "running" | "suspended" | "succeeded" | "failed" | "c
 type SessionEventType = "session.created" | "session.input.admitted" | "session.turn.submitted" | "session.turn.attempt_started" | "session.turn.interrupt_requested" | "session.turn.steer_accepted" | "session.turn.control_applied" | "session.turn.cancel_requested" | "session.turn.interrupted" | "session.turn.recovery_required" | "session.ephemeral_query.completed" | "session.message.appended" | "session.turn.succeeded" | "session.turn.failed" | "session.turn.cancelled";
 
 // @public (undocumented)
+interface SessionHistoryRevision {
+    // (undocumented)
+    readonly fromSequence: number;
+    // (undocumented)
+    readonly fromTurnCreatedAt: number;
+    // (undocumented)
+    readonly id: string;
+    // (undocumented)
+    readonly replacementTurnId: string;
+    // (undocumented)
+    readonly sourceMessageId: string;
+    // (undocumented)
+    readonly throughSequence: number;
+    // (undocumented)
+    readonly throughTurnCreatedAt: number;
+}
+
+// @public
+interface SessionHistoryRevisionRequest {
+    // (undocumented)
+    readonly expectedLatestTurnId: string;
+    // (undocumented)
+    readonly sourceMessageId: string;
+}
+
+// @public (undocumented)
+export interface SessionHistoryRevisionWire {
+    // (undocumented)
+    expected_latest_turn_id: string;
+    // (undocumented)
+    source_message_id: string;
+}
+
+// @public (undocumented)
+interface SessionHistorySnapshot {
+    // (undocumented)
+    readonly headMessageId?: string;
+    // (undocumented)
+    readonly latestTurnId?: string;
+    // (undocumented)
+    readonly revisions: readonly SessionHistoryRevision[];
+    // (undocumented)
+    readonly sessionId: string;
+}
+
+// @public (undocumented)
 type SessionId = string;
 
 // @public (undocumented)
@@ -7718,7 +7804,7 @@ export interface SessionScopeWire {
 }
 
 // @public (undocumented)
-export type SessionsStorageRpcCommand = CreateSessionCommand | GetSessionCommand | ListSessionsCommand | RenameSessionCommand | ArchiveSessionCommand | RestoreSessionCommand | AdmitSessionInputCommand | SubmitSessionTurnCommand | StartSessionTurnAttemptCommand | SettleSessionTurnCommand | BeginProviderInvocationCommand | CheckpointProviderInvocationCommand | MarkProviderInvocationOutputCommand | FinishProviderInvocationCommand | ListProviderInvocationsCommand | RequestSessionTurnCancelCommand | InterruptSessionTurnCommand | SteerSessionTurnCommand | ReadSessionTurnQueueCommand | MutateSessionTurnQueueCommand | ListSessionTurnControlsCommand | ApplySessionTurnControlCommand | ListSessionInputsCommand | ListSessionMessagesCommand | ListSessionTurnsCommand | GetSessionTurnCommand | ListSessionAttemptsCommand | AppendSessionMessageCommand;
+export type SessionsStorageRpcCommand = CreateSessionCommand | GetSessionCommand | ListSessionsCommand | RenameSessionCommand | ArchiveSessionCommand | RestoreSessionCommand | AdmitSessionInputCommand | SubmitSessionTurnCommand | StartSessionTurnAttemptCommand | SettleSessionTurnCommand | BeginProviderInvocationCommand | CheckpointProviderInvocationCommand | MarkProviderInvocationOutputCommand | FinishProviderInvocationCommand | ListProviderInvocationsCommand | RequestSessionTurnCancelCommand | InterruptSessionTurnCommand | SteerSessionTurnCommand | ReadSessionTurnQueueCommand | MutateSessionTurnQueueCommand | ListSessionTurnControlsCommand | ApplySessionTurnControlCommand | ListSessionInputsCommand | ListSessionMessagesCommand | ListSessionTurnsCommand | GetSessionTurnCommand | ListSessionAttemptsCommand | AppendSessionMessageCommand | ReadSessionHistoryCommand;
 
 // @public (undocumented)
 export interface SessionStateTransitionWire {
@@ -7776,6 +7862,8 @@ export interface SessionStore {
     markProviderInvocationOutput(request: MarkProviderInvocationOutputRequest): Promise<ProviderInvocationRecord | null>;
     // (undocumented)
     mutateSessionTurnQueue(request: MutateSessionTurnQueueRequest): Promise<MutateSessionTurnQueueReceipt>;
+    // (undocumented)
+    readSessionHistory(sessionId: string): Promise<SessionHistorySnapshot>;
     // (undocumented)
     readSessionTurnQueue(request: ReadSessionTurnQueueRequest): Promise<SessionTurnQueueSnapshot>;
     // (undocumented)
@@ -8307,7 +8395,7 @@ export interface SteerSessionTurnWire {
 }
 
 // @public (undocumented)
-export const STORAGE_RPC_SCHEMA_SHA256: "39b3a82d31294f3f4a43fcfc00db2a10471638aa8ecf1e7fb94a44aa0923234c";
+export const STORAGE_RPC_SCHEMA_SHA256: "7a71d3dbd908586d3dd61d166d4df0b215359b4b65ccc51e7004ffd485256b5a";
 
 // @public (undocumented)
 export interface StorageHandle {
@@ -8600,6 +8688,8 @@ interface SubmitSessionTurnRequest {
     // (undocumented)
     readonly expectedTurnId?: SessionTurnId;
     // (undocumented)
+    readonly historyRevision?: SessionHistoryRevisionRequest;
+    // (undocumented)
     readonly id?: SessionInputId;
     // (undocumented)
     readonly idempotencyKey: string;
@@ -8645,6 +8735,8 @@ export interface SubmitSessionTurnWire {
     execution_binding: JsonValue;
     // (undocumented)
     expected_turn_id: NullableString;
+    // (undocumented)
+    history_revision: SessionHistoryRevisionWire | null;
     // (undocumented)
     id: NullableString;
     // (undocumented)
@@ -8884,14 +8976,6 @@ interface ToolActivityEvidence {
     readonly call: ToolActivityPresentation;
     // (undocumented)
     readonly result?: ToolActivityPresentation;
-}
-
-// @public (undocumented)
-export interface ToolActivityEvidenceWire {
-    // (undocumented)
-    call: ToolActivityPresentationWire;
-    // (undocumented)
-    result: ToolActivityPresentationWire | null;
 }
 
 // @public (undocumented)

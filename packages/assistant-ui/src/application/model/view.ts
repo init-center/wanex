@@ -234,6 +234,10 @@ export interface ProviderRunGateViewModel {
 }
 
 export interface ModelEndpointRow {
+  readonly reasoningTemplate?: { readonly providerId: "openai" | "deepseek"; readonly modelId: string };
+  readonly reasoningNotice?: { readonly previousOptionId: string; readonly reason: "option_removed" | "capability_removed" | "value_changed" };
+  readonly endpointDigest?: string
+  readonly reasoningOptionId?: string
   readonly id: string
   readonly connection: ModelEndpointReadModel["connection"]
   readonly protocol: ModelEndpointReadModel["protocol"]
@@ -404,6 +408,7 @@ export type ConversationState =
   | ConversationOperationReadModel["state"]
 
 export interface ConversationViewModel {
+  readonly history?: Extract<ConversationHistorySourceResult, { readonly kind: "assistant.session-transcript.found" }>["transcript"]["history"]
   readonly kind: "web.conversation"
   readonly state: ConversationState
   readonly operationId?: string
@@ -527,6 +532,7 @@ export interface PluginManagementActionOutput {
 }
 
 export type ActionOutput =
+  | { readonly kind: "web.replaced-history"; readonly result: Extract<ConversationHistorySourceResult, { readonly kind: "assistant.session-transcript.found" }> }
   | { readonly kind: "web.operation-detail"; readonly result: import("@wanex/assistant").OperationDetailReadModel }
   | PluginManagementActionOutput
   | ScheduleActionOutput

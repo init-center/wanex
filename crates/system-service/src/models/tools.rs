@@ -199,7 +199,7 @@ pub struct BeginToolExecution {
     pub input: Value,
     pub descriptor: Value,
     pub permission: Value,
-    pub activity: Option<ToolActivityEvidence>,
+    pub call_presentation: Option<ToolActivityPresentation>,
     pub state: String,
     pub idempotency_key: String,
 }

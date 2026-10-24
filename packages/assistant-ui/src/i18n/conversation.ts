@@ -1,4 +1,10 @@
 export const conversationEn = {
+  editHistoryChanged: "The conversation changed. Your edit is kept. Review the current conversation before sending again.", reviewEditAgain: "Use current conversation",
+  editQuestion: "Edit question", cancelEdit: "Cancel", sendEdit: "Send", sendingEdit: "Sending…",
+  editConsequences: "This will replace this question and the following conversation.",
+  editConsequencesWithEffects: "This will replace the following conversation. Actions already taken will not be automatically undone.", reviewOriginalOperations: "View original operations",
+  editFailed: "Could not send the edited question. Your draft is kept. Refresh to check the conversation before trying again.",
+  replacedHistory: "Replaced conversation", replacedHistoryNote: "Earlier records. Files remain in their current state.", historyRetry: "Try again",
   mapTitle: "Conversation map", mapJump: "Jump to message {{number}}: {{question}}", mapAttachment: "Attachment message",
   activity: "Assistant activity", stopping: "Stopping the current response", queued: "Queued",
   waitingApproval: "Waiting for approval", executing: "Executing tools", thinking: "Thinking",
@@ -17,7 +23,6 @@ export const conversationEn = {
   slowResponse: "This is taking longer than usual. You can keep waiting or stop the response.",
   regenerate: "Regenerate", retry: "Retry",
   retryFailed: "The retry could not be started. Refresh or try again.",
-  retryBlocked: "This response may have changed files or external systems. Send a new instruction to continue.",
   recoveryEyebrow: "Needs your review", recoveryTitle: "This tool needs a quick review",
   recoveryIntro: "The tool stopped before its result could be verified. Review what happened before the conversation continues.",
   advancedRecovery: "Advanced handling", submitRecovery: "Confirm result", automaticReason: "Your reason is recorded automatically from the action you choose.",
@@ -47,7 +52,8 @@ export const conversationEn = {
   summarizePrompt: "Summarize the attached document. List the key points, decisions, and open questions.",
   assistant: "Assistant", system: "System", tool: "Tool", failed: "Failed", generatedImage: "Generated image",
   attachedImage: "Attached image", readImage: "Read image", toolImage: "Tool image",
-  toolStates: { running: "Running", waiting: "Waiting for approval or continuation", succeeded: "Completed", failed: "Failed", cancelled: "Stopped", needs_attention: "Needs recovery review" },
+  waitingContinuation: "Waiting to continue",
+  toolStates: { running: "Running", waiting: "Waiting to continue", approval_required: "Waiting for approval", approved: "Approved, waiting to continue", not_continued: "Could not continue", succeeded: "Completed", failed: "Failed", cancelled: "Stopped", needs_attention: "Needs recovery review" },
   counts: {
     read_one: "{{count}} file read", read_other: "{{count}} file reads", list_one: "{{count}} listing", list_other: "{{count}} listings",
     search_one: "{{count}} search", search_other: "{{count}} searches", execute_one: "{{count}} command", execute_other: "{{count}} commands",
@@ -65,6 +71,12 @@ export const conversationEn = {
 } as const;
 
 export const conversationZhCN = {
+  editHistoryChanged: "对话已发生变化，编辑内容已保留。请核对当前对话后再发送。", reviewEditAgain: "使用当前对话继续",
+  editQuestion: "编辑提问", cancelEdit: "取消", sendEdit: "发送", sendingEdit: "正在发送…",
+  editConsequences: "将替换此提问及之后的对话。",
+  editConsequencesWithEffects: "将替换后续对话，已发生的操作不会自动撤销。", reviewOriginalOperations: "查看原操作",
+  editFailed: "未能发送修改后的提问，编辑内容已保留。请刷新核对对话后重试。",
+  replacedHistory: "已替换的对话", replacedHistoryNote: "以下为旧记录，文件保持当前状态。", historyRetry: "重试",
   mapTitle: "对话导航", mapJump: "跳转到第{{number}}条消息：{{question}}", mapAttachment: "附件消息",
   activity: "助手处理过程", stopping: "正在停止当前回复", queued: "已排队",
   waitingApproval: "等待批准", executing: "正在执行工具", thinking: "正在思考",
@@ -81,7 +93,6 @@ export const conversationZhCN = {
   stoppingProgress: "正在停止当前回复…", queuedProgress: "消息已排队，等待开始处理…",
   slowResponse: "处理时间比平时长，你可以继续等待或停止回复。",
   regenerate: "重新生成", retry: "重试", retryFailed: "未能开始重试，请刷新或稍后再试。",
-  retryBlocked: "本次回复可能已修改文件或外部系统，请发送新指令以继续。",
   recoveryEyebrow: "需要你检查", recoveryTitle: "请检查中断的操作",
   recoveryIntro: "工具在结果得到确认前已停止。请先核实实际执行情况，再继续对话。",
   advancedRecovery: "高级处理", submitRecovery: "确认结果", automaticReason: "处理原因会根据你选择的操作自动记录。",
@@ -111,7 +122,8 @@ export const conversationZhCN = {
   summarizePrompt: "请总结所附文档，列出要点、决策和待解决的问题。",
   assistant: "助手", system: "系统", tool: "工具", failed: "失败", generatedImage: "生成的图像",
   attachedImage: "附加的图像", readImage: "读取的图像", toolImage: "工具图像",
-  toolStates: { running: "执行中", waiting: "等待批准或继续", succeeded: "已完成", failed: "失败", cancelled: "已停止", needs_attention: "需要检查恢复信息" },
+  waitingContinuation: "等待继续执行",
+  toolStates: { running: "执行中", waiting: "等待继续执行", approval_required: "等待批准", approved: "已批准，等待继续执行", not_continued: "未能继续执行", succeeded: "已完成", failed: "失败", cancelled: "已停止", needs_attention: "需要检查恢复信息" },
   counts: {
     read_other: "读取 {{count}} 次文件", list_other: "列举 {{count}} 次", search_other: "搜索 {{count}} 次", execute_other: "运行 {{count}} 条命令",
     edit_other: "修改 {{count}} 次", undo_other: "撤销 {{count}} 次", review_other: "审查 {{count}} 次", access_other: "申请 {{count}} 次访问",

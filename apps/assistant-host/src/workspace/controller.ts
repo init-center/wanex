@@ -27,11 +27,13 @@ import { WorkspaceAccessCoordinator } from "./access-coordinator.js"
 import { createTaskDirectoryManager } from "./task-directory.js"
 import { WorkspacePreviewManager } from "./previews/manager.js"
 import { createWorkspacePermissions } from "./permissions.js"
+import { createRetainedOperations } from "./retained-operations.js"
 
 const MAX_GENERATION_BYTES = 524_288
 
 export interface WorkspaceController {
   assertDetailRead(execution: ToolExecutionRecord): Promise<void>
+  assertDetailReads(executions: readonly ToolExecutionRecord[]): Promise<ReadonlySet<string>>
   readonly port: WorkspaceHostPort
   readonly review: WorkspaceReviewPort
   readonly folders: WorkspaceFolderPort
@@ -189,27 +191,60 @@ export async function createWorkspaceController(storage: CoreStore, options: Wor
     assertMutation: (execution) => accessCoordinator.assertMutation(execution),
     runMutation: (execution, action) => accessCoordinator.runMutation(execution, action)
   })
+  async function assertDetailReads(executions: readonly ToolExecutionRecord[]): Promise<ReadonlySet<string>> {
+    return await track(async () => {
+      const turns = new Map<string, Promise<WorkspaceGeneration>>()
+      const grants = new Map<string, Promise<RootIdentityForRead>>()
+      const admitted = new Map<string, WorkspaceGeneration>()
+      for (const execution of executions) {
+        try {
+          const turnKey = JSON.stringify([execution.sessionId, execution.turnId])
+          let pending = turns.get(turnKey)
+          if (pending === undefined) {
+            pending = (async () => {
+              const turn = await storage.getSessionTurn(execution.turnId)
+              if (turn === null || turn.sessionId !== execution.sessionId) throw new Error("operation Session mismatch")
+              const key = generationKey(turn.executionBinding, prefix)
+              if (key === undefined) throw new Error("operation has no Workspace binding")
+              const generation = await load(key)
+              const snapshots = await permissions.boundSnapshots(turn.executionBinding.admissionConditions, generation.permissions!)
+              if (!snapshots.some(item => item.sessionId === execution.sessionId)) throw new Error("workspace permission binding does not include this Session")
+              await permissions.effectiveMany(execution.sessionId, snapshots)
+              return generation
+            })()
+            turns.set(turnKey, pending)
+          }
+          const generation = await pending
+          const input = execution.input !== null && typeof execution.input === "object" && !Array.isArray(execution.input) ? execution.input : {}
+          const inputs = "changes" in input && Array.isArray(input.changes) ? input.changes : [input]
+          for (const item of inputs) {
+            if (item === null || typeof item !== "object" || Array.isArray(item) || !("grantId" in item) || typeof item.grantId !== "string") continue
+            const key = JSON.stringify([execution.principalId, execution.sessionId, execution.turnId, item.grantId])
+            let grant = grants.get(key)
+            if (grant === undefined) {
+              grant = accessCoordinator.requireGrant(execution, item.grantId, ["read"])
+              grants.set(key, grant)
+            }
+            await grant
+          }
+          admitted.set(execution.id, generation)
+        } catch { /* A denied entry must not hide other authorized entries. */ }
+      }
+      const valid = new Map<WorkspaceGeneration, boolean>()
+      for (const generation of new Set(admitted.values())) {
+        try { await assertAuthority(generation); valid.set(generation, true) } catch { valid.set(generation, false) }
+      }
+      return new Set([...admitted].filter(([, generation]) => valid.get(generation)).map(([id]) => id))
+    })
+  }
+  type RootIdentityForRead = Awaited<ReturnType<typeof accessCoordinator.requireGrant>>
   return {
     port,
     review,
     async assertDetailRead(execution) {
-      return await track(async () => {
-      const turn = await storage.getSessionTurn(execution.turnId)
-      if (turn === null || turn.sessionId !== execution.sessionId) throw new Error("operation Session mismatch")
-      const key = generationKey(turn.executionBinding, prefix)
-      if (key === undefined) throw new Error("operation has no Workspace binding")
-      const generation = await load(key)
-      const snapshots = await permissions.boundSnapshots(turn.executionBinding.admissionConditions, generation.permissions!)
-      if (!snapshots.some(item => item.sessionId === execution.sessionId)) throw new Error("workspace permission binding does not include this Session")
-      await permissions.effectiveMany(execution.sessionId, snapshots)
-      const input = execution.input !== null && typeof execution.input === "object" && !Array.isArray(execution.input) ? execution.input : {}
-      const inputs = "changes" in input && Array.isArray(input.changes) ? input.changes : [input]
-      for (const item of inputs) {
-        if (item !== null && typeof item === "object" && !Array.isArray(item) && "grantId" in item && typeof item.grantId === "string") await accessCoordinator.requireGrant(execution, item.grantId, ["read"])
-      }
-      await assertAuthority(generation)
-      })
+      if (!(await assertDetailReads([execution])).has(execution.id)) throw new Error("operation access is unavailable")
     },
+    assertDetailReads,
     folders: createWorkspaceFolderPort({
       accessStore,
       permissions,
@@ -309,6 +344,12 @@ export async function createWorkspaceController(storage: CoreStore, options: Wor
                 })
               })
         })
+        const retainedOperations = createRetainedOperations({
+          storage, workspaceStore: dependencies.workspaceStore, review, generation, generationKey: key, subject: request,
+          requireGrant: (subject, grantId, effects) => accessCoordinator.requireGrant(subject, grantId, effects),
+          assertReads: assertDetailReads, assertAuthority: () => assertAuthority(generation)
+        })
+        tools.register(retainedOperations.tool)
         // Global skills remain available; project skills use an explicitly root-scoped tool.
         const globalSkills = { ...generation.skills, sources: generation.skills.sources.filter((source) => source.scope === "global") }
         if (globalSkills.sources.length > 0) tools.register(new SkillActivationTool({ snapshot: globalSkills }))
@@ -343,7 +384,7 @@ export async function createWorkspaceController(storage: CoreStore, options: Wor
             ...base, tools,
             instructionSnapshot: generation.instructions,
             skillSnapshot: generation.skills,
-            contextCompiler: generationCompiler(generation, storage, () => assertAuthority(generation))
+            contextCompiler: generationCompiler(generation, storage, () => assertAuthority(generation), retainedOperations.context)
           },
           executionEnvironment: environment.resolveBinding({ policy: readOnlyPolicy(generation.roots.map((entry) => entry.root)) }),
           admissionConditions: [...conditions, condition(key, generationRecord)]

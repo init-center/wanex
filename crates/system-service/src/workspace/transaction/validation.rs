@@ -156,7 +156,11 @@ pub(super) fn validate_finalize(request: &FinalizeWorkspaceChangeTransaction) ->
             "recovery-required workspace transaction requires failure evidence".to_string(),
         ));
     }
-    if request.outcome != "recovery_required" && request.failure.is_some() {
+    if !matches!(
+        request.outcome.as_str(),
+        "recovery_required" | "rolled_back"
+    ) && request.failure.is_some()
+    {
         return Err(SystemServiceError::InvalidInput(
             "terminal workspace transaction outcome cannot contain recovery failure".to_string(),
         ));

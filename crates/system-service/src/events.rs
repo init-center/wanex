@@ -4,6 +4,11 @@ use rusqlite::params;
 
 impl SystemService {
     pub fn append_event(&self, event: &RuntimeEvent) -> Result<()> {
+        if event.event_type == "session.history.revised" {
+            return Err(crate::SystemServiceError::InvalidInput(
+                "session history revisions require atomic turn admission".into(),
+            ));
+        }
         let conn = self.connect()?;
         conn.execute(
             "INSERT INTO event_log (

@@ -101,9 +101,10 @@ export function createWanexAppSystemCommands(
     async readSessionTranscript(request) {
       context.assertActive();
       const limit = normalizeSessionTranscriptLimit(request.limit);
-      const [messageWindow, inputWindows] = await Promise.all([
+      const [messageWindow, inputWindows, history] = await Promise.all([
         context.runtime.storage.listSessionMessages({
           sessionId: request.sessionId,
+          includeSuperseded: request.includeSuperseded ?? false,
           ...(request.beforeSequence === undefined
             ? {}
             : { beforeSequence: request.beforeSequence }),
@@ -121,6 +122,7 @@ export function createWanexAppSystemCommands(
               ),
             )
           : Promise.resolve(visibleInputStates.map(() => [])),
+        context.runtime.storage.readSessionHistory(request.sessionId),
       ]);
       const candidateMessages =
         messageWindow.length > limit ? messageWindow.slice(1) : messageWindow;
@@ -135,7 +137,9 @@ export function createWanexAppSystemCommands(
               sessionId: request.sessionId,
               turnIds: [...new Set(boundaryTurnIds)],
             });
-      const messages = mergeSessionMessages(candidateMessages, boundaryMessages);
+      const superseded = (sequence: number): boolean => history.revisions.some(revision => sequence >= revision.fromSequence && sequence <= revision.throughSequence);
+      const messages = mergeSessionMessages(candidateMessages, boundaryMessages)
+        .filter(message => request.includeSuperseded || !superseded(message.sequence));
       const turnIds = [...new Set(messages.map((message) => message.turnId))];
       const sourceMessageIds = messages.flatMap((message) =>
         message.content.some((part) => part.type === "tool_call")
@@ -180,8 +184,8 @@ export function createWanexAppSystemCommands(
           after = { occurredAt: last.occurredAt, eventId: last.id };
         }
       }
-      const hasMore = nextBeforeSequence !== undefined && nextBeforeSequence > 1;
-      return projectWanexAppSessionTranscriptReadModel(request.sessionId, {
+      const hasMore = nextBeforeSequence !== undefined && (await context.runtime.storage.listSessionMessages({ sessionId: request.sessionId, beforeSequence: nextBeforeSequence, limit: 1, includeSuperseded: request.includeSuperseded ?? false })).length > 0;
+      const projected = projectWanexAppSessionTranscriptReadModel(request.sessionId, {
         inputs,
         messages,
         turns,
@@ -193,6 +197,7 @@ export function createWanexAppSystemCommands(
         ...(hasMore ? { nextBeforeSequence } : {}),
         liveInputsTruncated,
       });
+      return { ...projected, history, rows: projected.rows.map(row => row.sequence !== undefined && superseded(row.sequence) ? { ...row, superseded: true } : row) };
     },
     async readExtensionContributions() {
       context.assertActive();

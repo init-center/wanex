@@ -37,6 +37,7 @@ mod turns;
 mod util;
 mod workspace;
 mod workspace_child;
+mod workspace_file_attributes;
 mod workspace_lock;
 mod workspace_snapshot;
 mod workspace_transaction;
@@ -50,7 +51,9 @@ pub use models::*;
 pub use workspace_child::run_workspace_child_helper;
 pub use workspace_lock::run_workspace_lock_helper;
 pub use workspace_snapshot::{run_workspace_snapshot_helper, WorkspaceSnapshotRootIdentity};
-pub use workspace_transaction::run_workspace_transaction_helper;
+pub use workspace_transaction::{
+    run_workspace_inspection_helper, run_workspace_transaction_helper,
+};
 
 pub const SERVICE_NAME: &str = "wanex-system-service";
 pub const CURRENT_SCHEMA_VERSION: i64 = 28;

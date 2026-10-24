@@ -519,17 +519,14 @@ fn restart_retries_only_idempotent_tools_with_a_new_fenced_attempt() {
                 "idempotent": true
             }),
             permission: json!({"status": "allow", "reason": "test"}),
-            activity: Some(wanex_system_service::ToolActivityEvidence {
-                call: wanex_system_service::ToolActivityPresentation {
-                    summary: "Read project file".to_string(),
-                    action: Some("read".to_string()),
-                    targets: Some(vec!["README.md".to_string()]),
-                    details: Some(vec![wanex_system_service::ToolActivityPresentationDetail {
-                        label: "Path".to_string(),
-                        value: "README.md".to_string(),
-                    }]),
-                },
-                result: None,
+            call_presentation: Some(wanex_system_service::ToolActivityPresentation {
+                summary: "Read project file".to_string(),
+                action: Some("read".to_string()),
+                targets: Some(vec!["README.md".to_string()]),
+                details: Some(vec![wanex_system_service::ToolActivityPresentationDetail {
+                    label: "Path".to_string(),
+                    value: "README.md".to_string(),
+                }]),
             }),
             state: "running".to_string(),
             idempotency_key: "tool:recovery:call".to_string(),
@@ -575,7 +572,11 @@ fn restart_retries_only_idempotent_tools_with_a_new_fenced_attempt() {
                 "idempotent": true
             }),
             permission: json!({"status": "allow", "reason": "test"}),
-            activity: first_tool.execution.activity.clone(),
+            call_presentation: first_tool
+                .execution
+                .activity
+                .as_ref()
+                .map(|activity| activity.call.clone()),
             state: "running".to_string(),
             idempotency_key: "tool:recovery:call".to_string(),
         })
@@ -742,7 +743,7 @@ fn restart_requires_recovery_for_non_idempotent_tool_without_blocking_other_sess
                 "idempotent": false
             }),
             permission: json!({"status": "allow", "reason": "test"}),
-            activity: None,
+            call_presentation: None,
             state: "running".to_string(),
             idempotency_key: "tool:unsafe:call".to_string(),
         })
@@ -964,7 +965,7 @@ fn ambiguous_tool_recovery_survives_restart_and_confirmations_requeue_exact_turn
             input: fixture.execution.input,
             descriptor: fixture.execution.descriptor,
             permission: fixture.execution.permission,
-            activity: fixture.execution.activity,
+            call_presentation: fixture.execution.activity.map(|activity| activity.call),
             state: "running".to_string(),
             idempotency_key: fixture.execution.idempotency_key,
         })
@@ -1018,7 +1019,11 @@ fn ambiguous_tool_retry_is_bounded_idempotent_and_fences_old_attempt() {
             input: fixture.execution.input.clone(),
             descriptor: fixture.execution.descriptor.clone(),
             permission: fixture.execution.permission.clone(),
-            activity: fixture.execution.activity.clone(),
+            call_presentation: fixture
+                .execution
+                .activity
+                .as_ref()
+                .map(|activity| activity.call.clone()),
             state: "running".to_string(),
             idempotency_key: fixture.execution.idempotency_key.clone(),
         })

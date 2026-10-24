@@ -38,13 +38,13 @@ it("uses total durable elapsed time, omits invalid evidence and avoids empty dis
   expect(elapsedLabel(1000,150000)).toBe("Total time 2m 29s");
   expect(elapsedLabel(1000,1001)).toBe("Total time <1s");
   for (const [start,end] of [[1000,999],[NaN,2000],[1000,undefined]]) expect(elapsedLabel(start,end)).toBeUndefined();
-  await act(async()=>root.render(<ProcessSummary state="succeeded" createdAt={1000} finishedAt={24000} hasDetails={false}>{null}</ProcessSummary>));
+  await act(async()=>root.render(<ProcessSummary hasAnswer state="succeeded" createdAt={1000} finishedAt={24000} hasDetails={false}>{null}</ProcessSummary>));
   expect(node.textContent).toBe("Completed in 23s");
   expect(node.querySelector("button")).toBeNull();
 });
 
 it("collapses completed process by default and preserves reader-open reasoning across settlement", async () => {
-  const render=(state:string,key="completed")=>root.render(<ProcessSummary key={key} state={state} createdAt={1000} finishedAt={24000} hasDetails>
+  const render=(state:string,key="completed")=>root.render(<ProcessSummary hasAnswer key={key} state={state} createdAt={1000} finishedAt={24000} hasDetails>
     {visible => <Reasoning text="Public reasoning" active={state==="running"} visible={visible}/>}</ProcessSummary>);
   await act(async()=>render("succeeded"));
   expect(node.querySelector("[hidden]")).not.toBeNull();
@@ -55,9 +55,23 @@ it("collapses completed process by default and preserves reader-open reasoning a
   expect(node.querySelector('[aria-label="Reasoning content"]')?.textContent).toBe("Public reasoning");
   await act(async()=>render("running","active"));
   const toggle=node.querySelector("button")!;
-  await act(async()=>toggle.click());
+  await act(async()=>{ toggle.click(); toggle.click(); });
   await act(async()=>render("succeeded","active"));
   expect(node.querySelector("[hidden]")).toBeNull();
   expect(node.querySelector("details")).toBeNull();
   expect(node.querySelector('[aria-label="Reasoning content"]')?.textContent).toBe("Public reasoning");
+});
+
+
+it("shows editing on questions, omits regeneration on successful answers and keeps failure retry", async () => {
+  const { idleConversation } = await import("../src/application/conversation/projection.js");
+  const edit = vi.fn();
+  await act(async () => root.render(<MessageActions rowId="question" text="Question" onEdit={edit} dispatch={async () => true} />));
+  await act(async () => node.querySelector<HTMLButtonElement>("[data-ui-edit-question]")!.click());
+  expect(edit).toHaveBeenCalledTimes(1);
+  const conversation = { ...idleConversation("session"), operationId: "operation", state: "succeeded" as const, canRegenerate: true };
+  await act(async () => root.render(<MessageActions rowId="answer" conversation={conversation} dispatch={async () => true} />));
+  expect(node.querySelector("[data-ui-action='regenerate-conversation']")).toBeNull();
+  await act(async () => root.render(<MessageActions rowId="answer" conversation={{ ...conversation, state: "failed" }} dispatch={async () => true} />));
+  expect(node.querySelector("[data-ui-action='regenerate-conversation']")).not.toBeNull();
 });

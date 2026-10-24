@@ -10,7 +10,7 @@ import {
   ListChecks,
   UserRound,
 } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import type {
   WorkspaceChangeReadModel,
   WorkspaceChangeSummary,
@@ -22,7 +22,7 @@ import type {
 } from "../../application/model.js";
 import type { Client } from "../../client/contracts.js";
 import { WorkspaceChangeCard } from "./workspace-change.js";
-import { OperationDetailContext } from "./operation-details.js";
+import { OperationDetailContext, useOperationAccessKey } from "./operation-details.js";
 import { classes } from "../classes.js";
 import { emptyStateSuggestions, type EmptyStateSuggestion } from "./suggestions.js";
 import { requestKey } from "../shared/request-key.js";
@@ -37,6 +37,7 @@ import { CapabilityRequestCard } from "./interactions.js";
 import { RecoveryPanel } from "./recovery.js";
 import { ConversationActivity } from "./activity.js";
 import { Reasoning } from "./reasoning.js";
+import { QuestionEditor } from "./question-editor.js";
 import { MessageActions } from "./message-actions.js";
 import { ContextCompaction } from "./context-compaction.js";
 import { ConversationScrollArea } from "../primitives/scroll-area.js";
@@ -65,6 +66,53 @@ export function ConversationTimeline({
 }): ReactNode {
   const { t } = useAppTranslation("conversation");
   const conversation = snapshot.conversation;
+  type EditingQuestion = { readonly row: ConversationHistoryRow; readonly text: string; readonly source: NonNullable<ConversationHistoryRow["editSource"]> & { readonly expectedLatestTurnId: string } };
+  const restoreQuestionFocus = useRef<string | undefined>(undefined);
+  const [questionDrafts, setQuestionDrafts] = useState<Readonly<Record<string, EditingQuestion>>>({});
+  const sessionId = conversation.sessionId;
+  const editing = sessionId === undefined ? undefined : questionDrafts[sessionId];
+  const editBusy = !conversation.canSubmit || (conversation.queuedMessages?.length ?? 0) > 0;
+  const sourceStillCurrent = editing !== undefined && conversation.historyRows.some(row => row.id === editing.row.id && !row.superseded);
+  const editStale = editing !== undefined && (!sourceStillCurrent || editing.source.expectedLatestTurnId !== conversation.history?.latestTurnId);
+  function openQuestion(row: ConversationHistoryRow): void {
+    const history = conversation.history;
+    if (sessionId === undefined || row.editSource === undefined || row.superseded || history?.latestTurnId === undefined || editBusy) return;
+    const element = [...contentRef.current?.querySelectorAll<HTMLElement>("[data-ui-conversation-row]") ?? []].find(element => element.dataset.uiConversationRow === row.id);
+    if (element !== undefined) navigateToElement(element);
+    setQuestionDrafts(previous => ({ ...previous, [sessionId]: {
+      row, text: row.parts.flatMap(part => part.type === "text" ? [part.text] : []).join("\n\n"),
+      source: { ...row.editSource!, expectedLatestTurnId: history.latestTurnId! }
+    } }));
+  }
+  function closeQuestion(): void {
+    if (sessionId === undefined) return;
+    setQuestionDrafts(previous => { const next = { ...previous }; delete next[sessionId]; return next; });
+  }
+  function renderQuestionEditor(): ReactNode {
+    if (editing === undefined || sessionId === undefined) return null;
+    const row = editing.row;
+    const sourceIndex = conversation.historyRows.findIndex(candidate => candidate.id === row.id);
+    const operations = sourceIndex < 0 ? [] : conversation.historyRows.slice(sourceIndex + 1).filter(candidate => candidate.parts.some(part => part.type === "tool") || (candidate.workspaceChanges?.length ?? 0) > 0);
+    return <article key={`editing:${sessionId}`} className={classes("message is-user")} data-ui-editing-question={row.id}>
+      <QuestionEditor key={editing.source.expectedLatestTurnId} text={editing.text} value={editing.text} source={editing.source} sessionId={sessionId} disabled={editBusy} stale={editStale} dispatch={dispatch}
+        effectsPossible={operations.length > 0 || conversation.historyPage.liveRowsTruncated}
+        onDraftChange={text => setQuestionDrafts(previous => previous[sessionId] === undefined ? previous : { ...previous, [sessionId]: { ...previous[sessionId]!, text } })}
+        onCancel={() => { restoreQuestionFocus.current = editing.row.id; closeQuestion(); }} onSent={closeQuestion}
+        {...(sourceStillCurrent && conversation.history?.latestTurnId !== undefined ? { onRefresh: () => {
+          const history = conversation.history!;
+          setQuestionDrafts(previous => previous[sessionId] === undefined ? previous : { ...previous, [sessionId]: { ...previous[sessionId]!, source: { ...previous[sessionId]!.source, expectedLatestTurnId: history.latestTurnId! } } });
+        } } : {})}
+        attachments={row.parts.filter(part => part.type === "resource").map(part => <ResourceCard key={part.key} client={client} resource={part} sessionId={sessionId} {...(part.kind === "image" ? { label: resourceImageLabel(part, row.role, t) } : {})} />)} />
+      {operations.length === 0 ? null : <details className={classes("replaced-history")} data-ui-edit-operations>
+        <summary>{t("reviewOriginalOperations")}</summary>
+        <div className={classes("replaced-history-content")}>
+          {operations.map(operation => <TimelineRow key={operation.id} row={{ ...operation, parts: operation.parts.filter(part => part.type === "tool"), capabilityRequests: [] }} timestamp={operation.createdAt} hideProcess={false} client={client} dispatch={dispatch} sessionId={sessionId} currentCapabilityRowIds={new Set()} onSnapshot={onSnapshot} onError={onError} />)}
+        </div>
+      </details>}
+    </article>;
+  }
+
+  const operationAccessKey = useOperationAccessKey(conversation.sessionId, snapshot.workspaceFolders);
   const transientText = assistantStreamText(conversation.transientAssistant);
   const currentRowIds = new Set(conversation.operation?.transcript.rows.map(row => row.key) ?? []);
   const currentProcessKeys = new Set(conversation.operation?.transcript.rows.flatMap(row => row.process === undefined ? [] : [row.process.key]) ?? []);
@@ -91,6 +139,13 @@ export function ConversationTimeline({
       ? {}
       : { transientRevision: `${conversation.transientAssistant.lastSequence}` }),
   });
+  useEffect(() => {
+    if (editing !== undefined || restoreQuestionFocus.current === undefined) return;
+    const id = restoreQuestionFocus.current;
+    restoreQuestionFocus.current = undefined;
+    const row = [...contentRef.current?.querySelectorAll<HTMLElement>("[data-ui-conversation-row]") ?? []].find(element => element.dataset.uiConversationRow === id);
+    row?.querySelector<HTMLButtonElement>("[data-ui-edit-question]")?.focus();
+  }, [editing, sessionId]);
   const currentCapabilityRowIds = new Set(
     conversation.operation?.transcript.rows
       .filter((row) => row.capabilityRequests.length > 0)
@@ -146,10 +201,11 @@ export function ConversationTimeline({
   const tailAnchor = tailUnit?.kind === "row" ? tailUnit.row.id : undefined;
   if (needsTail && tailIdentity !== undefined) units.push({ kind: "response", key: tailAnchor === undefined ? `${tailIdentity}:head:0` : `response:${tailAnchor}:0`, rows: [] });
   for (const unit of units) {
-    const props = { client, dispatch, currentCapabilityRowIds, onSnapshot, onError,
+    const props = { client, dispatch, currentCapabilityRowIds, onSnapshot, onError, conversation, ...(editing === undefined ? { onEditQuestion: openQuestion } : {}),
       ...(conversation.operationId === undefined ? {} : { operationId: conversation.operationId }),
       ...(conversation.sessionId === undefined ? {} : { sessionId: conversation.sessionId }) };
     if (unit.kind === "row") {
+      if (editing?.row.id === unit.row.id) { rows.push(renderQuestionEditor()); continue; }
       rows.push(<TimelineRow key={unit.row.id} row={unit.row} timestamp={unit.row.createdAt} hideProcess={false} {...props} />);
       continue;
     }
@@ -167,7 +223,8 @@ export function ConversationTimeline({
       : process?.finishedAt ?? (process === undefined ? lastAssistantRow?.createdAt : undefined);
     rows.push(<article key={unit.key} className={classes("message is-assistant")} data-ui-assistant-response={unit.key} data-ui-response-target={footerId}>
       <ConversationActivity conversation={conversation} dispatch={dispatch} parts={[...parts, ...streamParts]}
-        showFeedback={current} {...(activityProcess === undefined ? {} : {process:activityProcess})} />
+        showFeedback={current} preserveReading={current && showJumpToLatest}
+        {...(activityProcess === undefined ? {} : {process:activityProcess})} />
       {visibleRows.map(row => <TimelineRow key={row.id} row={row} timestamp={row.createdAt}
         hideProcess={true} grouped={true} {...props} />)}
       {current && transientText !== undefined ? <div className={classes("message-body")} data-ui-transient-assistant>
@@ -177,9 +234,10 @@ export function ConversationTimeline({
         {...(timestamp === undefined ? {} : {timestamp})} {...(current ? {conversation} : {})} dispatch={dispatch} />
     </article>);
   }
+  if (editing !== undefined && !sourceStillCurrent) rows.push(renderQuestionEditor());
   if (units.length === 0) rows.push(<ConversationActivity key="activity" conversation={conversation} dispatch={dispatch} />);
   return (
-    <OperationDetailContext.Provider value={{ client, sessionId: conversation.sessionId, accessKey: JSON.stringify(snapshot.workspaceFolders) }}><ConversationScrollArea
+    <OperationDetailContext.Provider value={{ client, sessionId: conversation.sessionId, accessKey: operationAccessKey }}><ConversationScrollArea
         overlay={<ConversationMap key={conversation.sessionId ?? "new"} rows={conversation.historyRows} viewportRef={viewportRef} contentRef={contentRef} navigate={navigateToElement} />}
         ref={viewportRef}
         className={classes("timeline")}
@@ -199,6 +257,7 @@ export function ConversationTimeline({
           : { "data-ui-operation-id": conversation.operationId })}
       >
         <div ref={contentRef} className={classes("timeline-content")}>
+          {(conversation.history?.revisions.length ?? 0) > 0 && conversation.sessionId !== undefined ? <ReplacedHistory key={`${conversation.sessionId}:${conversation.history!.revisions.at(-1)!.id}`} sessionId={conversation.sessionId} client={client} dispatch={dispatch} onSnapshot={onSnapshot} onError={onError} /> : null}
           {conversation.historyPage.hasMore ? (
             <div className={classes("history-loader")} data-ui-history-loader>
               <button
@@ -338,6 +397,7 @@ function TimelineRow({
   conversation,
   timestamp,
   grouped = false,
+  onEditQuestion,
 }: {
   readonly row: ConversationHistoryRow;
   readonly hideProcess: boolean;
@@ -351,6 +411,7 @@ function TimelineRow({
   readonly conversation?: Snapshot["conversation"];
   readonly timestamp: number;
   readonly grouped?: boolean;
+  readonly onEditQuestion?: (row: ConversationHistoryRow) => void;
 }): ReactNode {
   const { t } = useAppTranslation("conversation");
   const role = row.role === "user"
@@ -361,6 +422,10 @@ function TimelineRow({
   const isToolRow = row.role === "tool";
   const status = messageStatusLabel(row.status);
   const clipboardText = projectMessageClipboardText(row);
+  const history = conversation?.history;
+  const canEdit = role === "user" && !row.superseded && row.editSource !== undefined && sessionId !== undefined && history?.latestTurnId !== undefined;
+  const busy = conversation !== undefined && (!conversation.canSubmit || (conversation.queuedMessages?.length ?? 0) > 0);
+
   const visibleParts = hideProcess ? row.parts.filter(part => part.type !== "reasoning" && part.type !== "tool") : row.parts;
   if (visibleParts.length > 0 && visibleParts.every(part => part.type === "context_compaction")) return <ContextCompaction occurredAt={row.createdAt} />;
   if (visibleParts.length === 0 && row.capabilityRequests.length === 0 && (row.workspaceChanges?.length ?? 0) === 0) return null;
@@ -425,9 +490,10 @@ function TimelineRow({
         />
       ))}
       {!grouped && (role === "assistant" || role === "user") ? <MessageActions rowId={row.id}
+        {...(canEdit && !busy && onEditQuestion !== undefined ? { onEdit: () => onEditQuestion(row) } : {})}
         {...(clipboardText === undefined ? {} : {text:clipboardText})}
         timestamp={role === "user" ? timestamp : conversation?.operation?.finishedAt ?? timestamp}
-        {...(conversation === undefined ? {} : {conversation})} dispatch={dispatch} /> : null}
+        {...(conversation === undefined || role === "user" ? {} : {conversation})} dispatch={dispatch} /> : null}
     </article>
   );
 }
@@ -539,4 +605,39 @@ function resourceImageLabel(
   if (part.sourceToolName === "workspace_read_image") return t("readImage");
   if (part.sourceToolName === "image_generate") return t("generatedImage");
   return t("toolImage");
+}
+
+/** Read-only old conversation; its captured change cards retain their own authority checks. */
+function ReplacedHistory({ sessionId, client, dispatch, onSnapshot, onError }: {
+  readonly sessionId: string; readonly client: Client; readonly dispatch: DispatchAction;
+  readonly onSnapshot: (snapshot: Snapshot) => void; readonly onError: (message: string) => void;
+}): ReactNode {
+  const { t } = useAppTranslation("conversation");
+  const [rows, setRows] = useState<readonly ConversationHistoryRow[]>([]);
+  const [cursor, setCursor] = useState<string>();
+  const [loaded, setLoaded] = useState(false);
+  const [pending, setPending] = useState(false);
+  const [failed, setFailed] = useState(false);
+  async function load(): Promise<void> {
+    if (pending) return;
+    setPending(true); setFailed(false);
+    try {
+      const result = await client.dispatchAction({ type: "read-replaced-history", input: { sessionId, limit: 60, ...(cursor === undefined ? {} : { cursor }) } });
+      if (!result.ok || result.output?.kind !== "web.replaced-history") { setFailed(true); return; }
+      const history = result.output.result.transcript;
+      setRows(previous => [...history.rows.filter(row => row.superseded), ...previous]);
+      setCursor(history.page.nextCursor); setLoaded(true);
+    } catch { setFailed(true); }
+    finally { setPending(false); }
+  }
+  return <details className={classes("replaced-history")} data-ui-replaced-history onToggle={event => { if (event.currentTarget.open && !loaded && !pending) void load(); }}>
+    <summary>{t("replacedHistory")}</summary>
+    <div className={classes("replaced-history-content")}>
+      <p>{t("replacedHistoryNote")}</p>
+      {pending ? <span role="status">{t("historyLoading")}</span> : null}
+      {failed ? <p role="alert">{t("historyFailed")}</p> : null}
+      {(failed || cursor !== undefined) && !pending ? <button type="button" onClick={() => void load()}>{t(failed ? "historyRetry" : "historyLoad")}</button> : null}
+      {rows.map(row => <TimelineRow key={row.id} row={row} timestamp={row.createdAt} hideProcess={false} currentCapabilityRowIds={new Set()} sessionId={sessionId} client={client} dispatch={dispatch} onSnapshot={onSnapshot} onError={onError} />)}
+    </div>
+  </details>;
 }

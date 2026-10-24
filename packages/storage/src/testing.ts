@@ -77,6 +77,7 @@ export function createTestTurnExecutionBinding(
 ): SessionTurnExecutionBinding {
   const modelEndpoint = {
     endpointId: endpoint.id,
+    ...(endpoint.reasoningOptionId === undefined ? {} : { reasoningOptionId: endpoint.reasoningOptionId }),
     endpointDigest: digestJson(endpoint),
     connection: endpoint.connection,
     protocol: endpoint.protocol,

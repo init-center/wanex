@@ -7,12 +7,15 @@ export async function planFileChange(
   change: FileChange
 ): Promise<PlannedFileChange> {
   const current = await workspace.readText(change.path)
+  const currentMode = await workspace.readMode?.(change.path)
+  if (change.baseMode !== undefined && currentMode !== change.baseMode) return { conflict: conflictRecord(change.path, "file_attributes_changed") }
   const currentSha256 = sha256Optional(current)
   const baseText = change.baseText
   const baseSha256 = change.baseSha256 ?? sha256Optional(baseText)
   const targetSha256 = sha256Optional(change.targetText)
 
   if (change.kind === "create") {
+    if (current !== null && change.targetMode !== undefined && currentMode !== change.targetMode) return { conflict: conflictRecord(change.path, "file_attributes_changed") }
     if (current !== null && currentSha256 !== targetSha256) {
       return {
         conflict: conflictRecord(change.path, "already_exists", {
@@ -27,6 +30,9 @@ export async function planFileChange(
           kind: change.kind
         },
         {
+          metadataPolicy: change.metadataPolicy,
+          beforeAttributes: change.baseAttributes, afterAttributes: change.targetAttributes,
+          beforeMode: currentMode, afterMode: current === null ? change.targetMode : currentMode,
           beforeText: current ?? undefined,
           afterText: change.targetText,
           beforeSha256: currentSha256,
@@ -36,10 +42,10 @@ export async function planFileChange(
     }
   }
 
-  if (baseText === undefined || baseSha256 === undefined) {
+  if (baseSha256 === undefined) {
     return {
       conflict: conflictRecord(change.path, "missing_base", {
-        currentSha256
+        currentSha256, expectedSha256: baseSha256
       })
     }
   }
@@ -52,6 +58,9 @@ export async function planFileChange(
           kind: change.kind
         },
         {
+          metadataPolicy: change.metadataPolicy,
+          beforeAttributes: change.targetAttributes, afterAttributes: change.targetAttributes,
+          beforeMode: currentMode, afterMode: currentMode,
           ...(current === null ? {} : { beforeText: current, afterText: current }),
           beforeSha256: currentSha256,
           afterSha256: currentSha256
@@ -66,7 +75,7 @@ export async function planFileChange(
       })
     }
   }
-  if (current === baseText) {
+  if (currentSha256 === baseSha256) {
     return {
       file: appliedFileRecord(
         {
@@ -74,6 +83,9 @@ export async function planFileChange(
           kind: change.kind
         },
         {
+          metadataPolicy: change.metadataPolicy,
+          beforeAttributes: change.baseAttributes, afterAttributes: change.targetAttributes,
+          beforeMode: currentMode, afterMode: change.kind === "delete" ? undefined : change.targetMode ?? currentMode,
           beforeText: current,
           afterText: change.kind === "delete" ? undefined : change.targetText,
           beforeSha256: currentSha256,

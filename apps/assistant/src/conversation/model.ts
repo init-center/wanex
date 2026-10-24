@@ -23,7 +23,16 @@ export interface TrustedConversationOperationReference
   readonly submission?: TrustedConversationSubmissionIdentity
 }
 
+export interface EditConversationSource {
+  readonly sourceMessageId: string;
+  readonly expectedLatestTurnId: string;
+  readonly turnId: string;
+  readonly inputId: string;
+  readonly jobId: string;
+}
+
 export interface SubmitConversationOperationRequest {
+  readonly edit?: EditConversationSource;
   readonly text: string;
   readonly sessionId?: string;
   readonly principalId?: string;
@@ -66,6 +75,7 @@ export interface SteerTrackedConversationOperationRequest {
  * provenance. Workbench and diagnostics own the trusted execution read model.
  */
 export interface ConversationHistoryReadModel {
+  readonly history?: import("@wanex/protocol").SessionHistorySnapshot;
   readonly sessionId: string;
   readonly rows: readonly ConversationHistoryRow[];
   readonly page: ConversationHistoryPage;
@@ -79,6 +89,8 @@ export interface ConversationHistoryPage {
 }
 
 export interface ConversationHistoryRow {
+  readonly editSource?: { readonly inputId: string; readonly turnId: string; readonly jobId: string; readonly sourceMessageId: string };
+  readonly superseded?: boolean;
   readonly process?: { readonly key: string; readonly state: string; readonly createdAt: number; readonly finishedAt?: number };
   readonly id: string;
   readonly kind: "input" | "message";
@@ -133,7 +145,7 @@ export interface ConversationToolPart extends ConversationPresentationPartBase {
 export type ConversationActivityMessage =
   | { readonly code:
       | "read_file" | "read_image" | "list_directory" | "list_folders"
-      | "apply_changes" | "applied_changes" | "review_changes" | "prepare_changes" | "stop_preview"
+      | "apply_changes" | "applied_changes" | "review_changes" | "review_previous_operations" | "prepare_changes" | "stop_preview"
       | "undo_changes" | "reapply_changes" | "activate_skill" | "request_access"
       | "access_granted" | "access_granted_automatically"
       | "changes_need_review" | "analyze_image" | "generate_image" | "check_capability"
@@ -141,7 +153,7 @@ export type ConversationActivityMessage =
       | "outcome" | "file_bytes" | "returned_bytes" | "output" | "entries" | "preview"
       | "capability" | "images" | "reference_images" | "format" | "image_bytes" | "exit_code" | "duration"
       | "completed" | "not_completed" | "needs_recovery" | "failed" | "stopped" | "denied"
-      | "truncated" | "not_applied" | "baseline_conflict" | "undone" | "reapplied"
+      | "truncated" | "not_applied" | "already_matches" | "baseline_conflict" | "undone" | "reapplied"
       | "create" | "update" | "delete"
       | "image_understanding" | "image_generation" | "conversation" | "video_generation"
       | "audio_generation" | "audio_transcription" | "allow_access_turn" | "allow_access_session"
@@ -159,6 +171,7 @@ export type ConversationActivityDisplayValue =
 
 export interface ConversationActivityMessages {
   readonly summary: ConversationActivityMessage;
+  readonly targets?: readonly string[];
   /** App-owned detail capability. Runtime presentation evidence stays neutral. */
   readonly detailBody?: "operation";
   readonly details: readonly {
@@ -191,6 +204,9 @@ export interface ConversationActivityPresentationEntry {
 export type ConversationToolState =
   | "running"
   | "waiting"
+  | "approval_required"
+  | "approved"
+  | "not_continued"
   | "succeeded"
   | "failed"
   | "cancelled"

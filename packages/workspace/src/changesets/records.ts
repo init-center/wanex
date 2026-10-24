@@ -3,6 +3,11 @@ import type { AppliedFileChange, FileConflict } from "./types.js"
 export function appliedFileRecord(
   base: Pick<AppliedFileChange, "path" | "kind">,
   fields: {
+    readonly metadataPolicy?: "platform-v1" | undefined
+    readonly beforeMode?: number | undefined
+    readonly beforeAttributes?: Readonly<Record<string, string>> | undefined
+    readonly afterMode?: number | undefined
+    readonly afterAttributes?: Readonly<Record<string, string>> | undefined
     readonly beforeText?: string | undefined
     readonly afterText?: string | undefined
     readonly beforeSha256?: string | undefined

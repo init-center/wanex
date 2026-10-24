@@ -1,3 +1,5 @@
+import { normalizeReasoningTemplate } from "@wanex/app/provider-mutation"
+import { normalizeModelReasoning, type ModelReasoning } from "@wanex/protocol"
 import type { IncomingMessage, ServerResponse } from "node:http"
 import {
   isProviderPresetId,
@@ -33,17 +35,22 @@ export async function handleProviderManagement(request: {
     return
   }
   const body = await readJsonBody(request.request, request.maxBodyBytes)
+  const refreshInput = request.request.method === "POST" && isRecord(body) && body.action === "refresh-reasoning" ? parseReasoningRefreshInput(body) : undefined
   const removeInput = request.request.method === "DELETE"
     ? parseProviderRemoveInput(body)
     : undefined
-  const saveInput = request.request.method === "DELETE"
+  const saveInput = request.request.method === "DELETE" || refreshInput !== undefined
     ? undefined
     : parseProviderSaveInput(body)
   let result:
     | Awaited<ReturnType<LocalProviderCommands["saveProvider"]>>
     | Awaited<ReturnType<LocalProviderCommands["removeProvider"]>>
+    | Awaited<ReturnType<NonNullable<LocalProviderCommands["refreshReasoning"]>>>
   try {
-    if (removeInput !== undefined) {
+    if (refreshInput !== undefined) {
+      if (request.providers.refreshReasoning === undefined) throw new Error("reasoning refresh unavailable")
+      result = await request.providers.refreshReasoning(refreshInput)
+    } else if (removeInput !== undefined) {
       result = await request.providers.removeProvider(removeInput)
     } else {
       if (saveInput === undefined) {
@@ -72,6 +79,8 @@ export async function handleProviderManagement(request: {
 }
 
 function parseProviderSaveInput(input: unknown): {
+  readonly conversationReasoningTemplate?: { readonly providerId: "openai" | "deepseek"; readonly modelId: string } | null
+  readonly conversationReasoning?: ModelReasoning | null | "automatic"
   readonly connectionId?: string
   readonly presetId: "openai" | "anthropic" | "deepseek" | "openai-compatible"
   readonly conversationModelId: string
@@ -89,6 +98,16 @@ function parseProviderSaveInput(input: unknown): {
   const presetId = requiredProviderMutationString(input, "presetId", 64)
   if (!isProviderPresetId(presetId)) {
     throw invalidProviderMutation("provider presetId is not supported")
+  }
+  let conversationReasoningTemplate: { readonly providerId: "openai" | "deepseek"; readonly modelId: string } | null | undefined
+  if (input.conversationReasoningTemplate !== undefined) {
+    if (presetId !== "openai-compatible") throw invalidProviderMutation("reasoning templates require a custom provider")
+    try { conversationReasoningTemplate = input.conversationReasoningTemplate === null ? null : normalizeReasoningTemplate(input.conversationReasoningTemplate) } catch { throw invalidProviderMutation("invalid reasoning template") }
+  }
+  let conversationReasoning: ModelReasoning | null | "automatic" | undefined
+  if (input.conversationReasoning !== undefined) {
+    if (presetId !== "openai-compatible") throw invalidProviderMutation("custom reasoning requires a custom provider")
+    try { conversationReasoning = input.conversationReasoning === null ? null : input.conversationReasoning === "automatic" ? "automatic" : normalizeModelReasoning(input.conversationReasoning) } catch { throw invalidProviderMutation("invalid custom reasoning declaration") }
   }
   const connectionId = optionalProviderMutationString(input, "connectionId", 256)
   const conversationInputModalities = parseConversationInputModalities(
@@ -162,6 +181,8 @@ function parseProviderSaveInput(input: unknown): {
       ? {}
       : { conversationInputModalities }),
     ...(conversationFeatures === undefined ? {} : { conversationFeatures }),
+    ...(conversationReasoning === undefined ? {} : { conversationReasoning }),
+    ...(conversationReasoningTemplate === undefined ? {} : { conversationReasoningTemplate }),
     ...(imageGenerationModelId === undefined ? {} : { imageGenerationModelId }),
     ...(imageGenerationAcceptsImages === undefined
       ? {}
@@ -280,4 +301,9 @@ function optionalProviderMutationBoolean(
 
 function invalidProviderMutation(message: string): WebHostHttpError {
   return new WebHostHttpError(400, "invalid_provider_mutation", message)
+}
+
+function parseReasoningRefreshInput(input: Record<string, unknown>): { connectionId: string } {
+  if (Object.keys(input).length !== 2 || Object.keys(input).some(key => key !== "action" && key !== "connectionId")) throw invalidProviderMutation("invalid reasoning refresh request");
+  return { connectionId: requiredProviderMutationString(input, "connectionId", 256) };
 }

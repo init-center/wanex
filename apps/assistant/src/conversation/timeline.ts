@@ -4,18 +4,18 @@ import {
   type ToolActivityEvidence,
   type ToolActivityPresentation,
   type ToolActivityPresentationDetail,
-  type ToolExecutionState,
 } from "@wanex/protocol";
 import { conversationPartKey } from "./history-row.js";
+import { projectConversationToolExecutionState } from "./tool-state.js";
 import type {
   ConversationPresentationPart,
-  ConversationToolState,
 } from "./model.js";
 
 interface ConversationTimelineSourceRow {
   readonly id: string;
   readonly recordId?: string;
   readonly turnId?: string;
+  readonly process?: { readonly state: string };
   readonly parts: readonly BackendSessionTranscriptPart[];
 }
 
@@ -30,6 +30,7 @@ interface CorrelatedToolResult {
 export function projectConversationTimelineParts(
   sessionId: string,
   rows: readonly ConversationTimelineSourceRow[],
+  operation?: { readonly turnId: string; readonly state: string },
 ): readonly (readonly ConversationPresentationPart[])[] {
   const calls = correlatedToolCalls(rows);
   const results = correlatedToolResults(rows);
@@ -50,10 +51,12 @@ export function projectConversationTimelineParts(
         case "tool_call": {
           const correlationKey = toolCorrelationKey(row, part.toolCallId);
           const result = results.get(correlationKey);
-          const state = projectConversationToolState(
-            part.executionState,
-            result,
-          );
+          const state = part.executionState === undefined
+            ? result === undefined ? "running" : result.failed ? "failed" : "succeeded"
+            : projectConversationToolExecutionState(
+              part.executionState,
+              row.process?.state ?? (row.turnId === operation?.turnId ? operation?.state : undefined),
+            );
           return [
             {
               key,
@@ -181,35 +184,4 @@ function mergeToolActivityDetails(
   const retainedCall = call.filter(detail => !labels.has(detail.label))
     .slice(0, TOOL_ACTIVITY_PRESENTATION_LIMITS.details - retainedResult.length);
   return [...retainedCall, ...retainedResult];
-}
-
-function projectConversationToolState(
-  executionState: ToolExecutionState | undefined,
-  result: CorrelatedToolResult | undefined,
-): ConversationToolState {
-  if (executionState === undefined) {
-    return result === undefined
-      ? "running"
-      : result.failed
-        ? "failed"
-        : "succeeded";
-  }
-  switch (executionState) {
-    case "running":
-      return "running";
-    case "waiting":
-    case "retry_ready":
-    case "approved":
-    case "approval_required":
-      return "waiting";
-    case "succeeded":
-      return "succeeded";
-    case "failed":
-    case "denied":
-      return "failed";
-    case "cancelled":
-      return "cancelled";
-    case "recovery_required":
-      return "needs_attention";
-  }
 }

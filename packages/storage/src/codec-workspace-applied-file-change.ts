@@ -1,3 +1,4 @@
+import { optionalFileAttributes, optionalFileMode, optionalMetadataPolicy } from "./codec-workspace-file-change.js"
 import {
   type JsonValue,
   type WorkspaceAppliedFileChange
@@ -11,6 +12,11 @@ export function workspaceAppliedFileChangeToJson(
 ): JsonValue {
   return {
     path: file.path,
+    ...(file.metadataPolicy === undefined ? {} : { metadataPolicy: file.metadataPolicy }),
+    ...(file.beforeAttributes === undefined ? {} : { beforeAttributes: { ...file.beforeAttributes } }),
+    ...(file.beforeMode === undefined ? {} : { beforeMode: file.beforeMode }),
+    ...(file.afterAttributes === undefined ? {} : { afterAttributes: { ...file.afterAttributes } }),
+    ...(file.afterMode === undefined ? {} : { afterMode: file.afterMode }),
     kind: file.kind,
     ...(file.beforeText === undefined ? {} : { beforeText: file.beforeText }),
     ...(file.afterText === undefined ? {} : { afterText: file.afterText }),
@@ -30,6 +36,11 @@ export function workspaceAppliedFileChangeFromJson(
   }
   return {
     path: expectString(value.path, `workspace applied file change ${index}.path`),
+    ...(optionalMetadataPolicy(value.metadataPolicy) === undefined ? {} : { metadataPolicy: optionalMetadataPolicy(value.metadataPolicy)! }),
+    ...(optionalFileAttributes(value.beforeAttributes) === undefined ? {} : { beforeAttributes: optionalFileAttributes(value.beforeAttributes)! }),
+    ...(optionalFileMode(value.beforeMode) === undefined ? {} : { beforeMode: optionalFileMode(value.beforeMode)! }),
+    ...(optionalFileAttributes(value.afterAttributes) === undefined ? {} : { afterAttributes: optionalFileAttributes(value.afterAttributes)! }),
+    ...(optionalFileMode(value.afterMode) === undefined ? {} : { afterMode: optionalFileMode(value.afterMode)! }),
     kind: expectWorkspaceFileChangeKind(
       value.kind,
       `workspace applied file change ${index}.kind`

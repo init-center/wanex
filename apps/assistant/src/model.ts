@@ -507,6 +507,10 @@ export type ModelEndpointCommands =
 export type ModelCapabilityCommands =
   BackendModelCapabilityCommands;
 export interface ModelEndpointReadModel {
+  readonly reasoningTemplate?: { readonly providerId: "openai" | "deepseek"; readonly modelId: string };
+  readonly reasoningNotice?: { readonly previousOptionId: string; readonly reason: "option_removed" | "capability_removed" | "value_changed" };
+  readonly endpointDigest?: string;
+  readonly reasoningOptionId?: string;
   readonly id: string;
   readonly connection: BackendModelEndpointReadModel["connection"];
   readonly protocol: BackendModelEndpointReadModel["protocol"];
@@ -638,6 +642,7 @@ export interface OpenWorkbenchRequest {
 }
 
 export interface ReadSessionTranscriptRequest {
+  readonly includeSuperseded?: boolean;
   readonly sessionId?: string;
   readonly cursor?: string;
   readonly limit?: number;

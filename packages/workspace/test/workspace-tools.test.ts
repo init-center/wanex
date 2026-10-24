@@ -1,7 +1,7 @@
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { afterEach, describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import {
   type ExecutionProcess,
   type ManagedExecutionProcess,
@@ -20,7 +20,8 @@ import {
   createTestTurnExecutionBinding,
   type StorageTestStore
 } from "@wanex/storage/testing"
-import { WorkspaceRuntime } from "../src/index.js"
+import { WorkspaceRuntime, WorkspaceTransactionCleanupRequiredError, WorkspaceTransactionRecoveryRequiredError, WorkspaceTransactionFailedError } from "../src/index.js"
+import { WorkspaceTransactionHelperError } from "../src/transaction/types.js"
 import {
   ExactWorkspaceProgramPolicy,
   WorkspaceApplyChangeSetTool,
@@ -414,6 +415,41 @@ describe("@wanex/workspace/tools", () => {
     expect(await readFile(join(environment.rootDir, "app.ts"), "utf8")).toBe(
       "before\n"
     )
+  })
+
+  it("returns safe actionable settled errors while keeping the native diagnostic private", async () => {
+    const environment = await createEnvironment()
+    const failure = new WorkspaceTransactionFailedError("wtx_failed", "prepare", new WorkspaceTransactionHelperError("native_failure", "secret /private/source ENOSPC", undefined, { code: "access_denied", phase: "prepare", osError: 13 }))
+    const apply = vi.spyOn(environment.runtime, "applyChangeSet").mockRejectedValueOnce(failure)
+    try {
+      const registry = new ToolRegistry()
+      registry.register(new WorkspaceApplyChangeSetTool({ scopeId: "workspace_tools_settled_failure", runtime: environment.runtime }))
+      const outcome = await registry.execute(executionRequest({ storage: environment.client, identity: environment.identity, toolCallId: "call_apply", toolName: "workspace_apply_changeset", input: { changes: [{ path: "app.ts", kind: "update", baseText: "before\n", targetText: "after\n" }] }, permissionPolicy: new AllowAllToolsPolicy() }))
+      expect(outcome).toMatchObject({ state: "completed", result: { isError: true, content: [{ type: "json", value: { code: "workspace_edit_access_denied", phase: "prepare", transactionId: "wtx_failed", effects: "targets_unchanged" } }] } })
+      expect(JSON.stringify(outcome)).not.toMatch(/secret|private\/source|ENOSPC|osError/)
+      const stored = await environment.client.getToolExecutionByCall({ sourceMessageId: environment.identity.sourceMessageId, turnId: environment.identity.turnId, toolCallId: "call_apply" })
+      expect(stored?.error).toMatchObject({ phase: "prepare", cause: { message: "secret /private/source ENOSPC", nativeFailure: { code: "access_denied", osError: 13 } } })
+      expect(JSON.stringify(stored?.content)).not.toMatch(/secret|private\/source|ENOSPC|osError/)
+      expect(apply).toHaveBeenCalledOnce()
+    } finally { apply.mockRestore() }
+  })
+
+  it.each([WorkspaceTransactionCleanupRequiredError, WorkspaceTransactionRecoveryRequiredError])("fences $name as recovery instead of an ordinary tool failure", async (Failure) => {
+    const environment = await createEnvironment()
+    const apply = vi.spyOn(environment.runtime, "applyChangeSet").mockRejectedValue(new Failure("transaction_uncertain", new Error("test failure")))
+    const registry = new ToolRegistry()
+    registry.register(new WorkspaceApplyChangeSetTool({ scopeId: "workspace_tools_recovery", runtime: environment.runtime }))
+    const request = executionRequest({
+      storage: environment.client, identity: environment.identity, toolCallId: "call_apply", toolName: "workspace_apply_changeset",
+      input: { changes: [{ path: "app.ts", kind: "update", baseText: "before\n", targetText: "after\n" }] }, permissionPolicy: new AllowAllToolsPolicy()
+    })
+    const outcome = await registry.execute(request)
+    expect(outcome).toMatchObject({ state: "recovery_required", invoked: true, recovery: { execution: {
+      state: "recovery_required", recovery: { type: "ambiguous_tool_outcome", reconciliationRef: "transaction_uncertain" }
+    } } })
+    expect(outcome).not.toHaveProperty("result")
+    await expect(registry.execute(request)).rejects.toThrow("tool execution does not own the active turn lease")
+    expect(apply).toHaveBeenCalledTimes(1)
   })
 
   it("runs an approved argv command with bounded JSON output", async () => {

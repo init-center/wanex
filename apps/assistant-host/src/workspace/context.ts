@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto"
 import { relative } from "node:path"
-import { discoverInstructionSnapshot, discoverSkillSnapshot, InstructionContextCompiler, SkillContextCompiler, SemanticContextCompiler, type PreparedAgentContext, type InstructionSnapshot, type SkillSnapshot } from "@wanex/runtime/context"
+import { discoverInstructionSnapshot, discoverSkillSnapshot, InstructionContextCompiler, SkillContextCompiler, SemanticContextCompiler, DEFAULT_CONTEXT_TOKEN_ESTIMATOR, type PreparedAgentContext, type InstructionSnapshot, type SkillSnapshot } from "@wanex/runtime/context"
 import type { ExecutionEnvironment, ExecutionFileSystem } from "@wanex/runtime/execution"
 import type { CoreStore } from "@wanex/storage"
 import type { RootContext, RootIdentity, WorkspaceGeneration } from "./model.js"
@@ -61,7 +61,7 @@ export function selectedSnapshots(roots: readonly RootContext[], rootIds: readon
   }
 }
 
-export function generationCompiler(generation: WorkspaceGeneration, storage: CoreStore, assertAuthority: () => Promise<void>): NonNullable<PreparedAgentContext["contextCompiler"]> {
+export function generationCompiler(generation: WorkspaceGeneration, storage: CoreStore, assertAuthority: () => Promise<void>, retainedOperations?: (sessionId: string) => Promise<readonly import("@wanex/protocol").MessagePart[]>): NonNullable<PreparedAgentContext["contextCompiler"]> {
   const compiler = new SkillContextCompiler({ snapshot: generation.skills, downstream:
     new InstructionContextCompiler({ snapshot: generation.instructions, downstream:
       new SemanticContextCompiler({ epochStore: storage })
@@ -71,8 +71,12 @@ export function generationCompiler(generation: WorkspaceGeneration, storage: Cor
     async compile(input) {
       await assertAuthority()
       const result = await compiler.compile(input)
+      const retained = await retainedOperations?.(input.sessionId) ?? []
       await assertAuthority()
-      return result
+      if (retained.length === 0) return result
+      const message = { role: "system" as const, content: retained }
+      const extra = (input.tokenEstimator ?? DEFAULT_CONTEXT_TOKEN_ESTIMATOR).estimateMessagesTokens([message])
+      return { ...result, messages: [...result.messages, message], stats: { ...result.stats, tokenEstimateBefore: result.stats.tokenEstimateBefore + extra, tokenEstimateAfter: result.stats.tokenEstimateAfter + extra } }
     }
   }
 }

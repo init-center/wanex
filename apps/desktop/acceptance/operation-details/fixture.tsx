@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
-import type { OperationDetailReadModel } from "@wanex/assistant";
+import type { ConversationActivityMessage, OperationDetailReadModel } from "@wanex/assistant";
 import type { Client } from "../../../../packages/assistant-ui/src/client/contracts.js";
 import type { Snapshot } from "../../../../packages/assistant-ui/src/application/model.js";
 import { classes } from "../../../../packages/assistant-ui/src/ui/classes.js";
@@ -14,12 +14,16 @@ import "../../../../packages/assistant-ui/src/assets/styles.css";
 
 const evidence = { reads: [] as string[], prepares: 0, releases: 0, copies: [] as string[], revoked: false };
 const captured = "```\n<script>inert captured text</script>\n<img src=x onerror=alert(1)>\n```";
+const summaries: ConversationActivityMessage[] = ["read_file", "list_directory", "run_command", "applied_changes", "read_image", "check_capability", "list_folders", "apply_changes", "run_command", "run_command", "apply_changes"].map(code => ({ code } as ConversationActivityMessage));
 const tools: ConversationToolPart[] = [
   ["read", "Read file", "notes/README.md"], ["list", "Listed directory", "src"],
   ["execute", "Ran command", "tail -25 output.log"], ["edit", "Applied text changes", "composer.tsx"],
   ["analyze", "Viewed image", "screenshot.png"], ["tool", "Custom operation", ""],
   ["list", "List conversation folders", ""], ["edit", "Apply text changes", "hello.md"],
-].map(([action, summary, target], i) => ({ key: `step-${i}`, type: "tool", name: `fixture-${action}`, state: i === 7 ? "failed" : "succeeded", detailRef: String(i), presentation: { summary: summary!, ...(action === "tool" ? {} : { action: action as "read" }), targets: target ? [target] : [], details: [{ label: "Outcome", value: i === 7 ? "Failed" : "Completed" }] } }));
+  ["execute", "Run command", "sh -c \"write description\""], ["execute", "Run command", "python3 write.py"],
+  ["edit", "Apply text changes", "描述.md"],
+].map(([action, summary, target], i) => ({ key: `step-${i}`, type: "tool", name: `fixture-${action}`, state: i >= 7 ? "failed" : "succeeded", detailRef: String(i), presentation: { summary: summary!, ...(action === "tool" ? {} : { action: action as "read" }), targets: target ? [target] : [], details: [{ label: "Outcome", value: i >= 7 ? "Failed" : "Completed" }] },
+  ...(i === 5 ? {} : { activityMessages: { summary: summaries[i]!, ...(target ? { targets: [target] } : {}), detailBody: "operation" as const, details: [] } }) }));
 const blocks: OperationDetailReadModel["blocks"][] = [
   [{ type: "text", title: "Returned file content", text: captured, truncated: false }],
   [{ type: "list", title: "Directory entries", entries: [{ name: "ui", kind: "directory" }, { name: "composer.tsx", kind: "file" }], truncated: false }],
@@ -29,6 +33,9 @@ const blocks: OperationDetailReadModel["blocks"][] = [
   [],
   [{ type: "folders", entries: [], truncated: false }],
   [{ type: "notice", code: "target_directory_invalid" }],
+  [{ type: "command", command: 'sh -c "write description"', cwd: ".", output: "", truncated: false }, { type: "notice", code: "program_not_allowed" }],
+  [{ type: "command", command: "python3 write.py", cwd: ".", output: "PermissionError", stdout: "", stderr: "PermissionError", exitCode: 1, truncated: false }, { type: "notice", code: "command_failed" }],
+  [{ type: "change_plan", totalFileCount: 1, files: [{ path: "描述.md", kind: "create", after: { text: "# 山间湖泊\n\n图中可见湖泊与远山。", truncated: false } }] }, { type: "notice", code: "directory_edit_required" }],
 ];
 const client: Client = {
   readSnapshot: async () => { throw new Error("unexpected snapshot"); },

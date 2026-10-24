@@ -161,7 +161,7 @@ impl SystemService {
                 request.transaction_id,
             ],
         )?;
-        let attempt_failure = if request.outcome == "recovery_required" {
+        let attempt_failure = if request.failure.is_some() {
             failure_json.clone()
         } else if request.outcome == "rolled_back" {
             Some(serde_json::to_string(&serde_json::json!({
@@ -270,6 +270,8 @@ fn receipt_proves_noop(receipt: Option<&serde_json::Value>) -> bool {
             };
             file.get("beforeText") == file.get("afterText")
                 && file.get("beforeSha256") == file.get("afterSha256")
+                && file.get("beforeMode") == file.get("afterMode")
+                && file.get("beforeAttributes") == file.get("afterAttributes")
         })
 }
 

@@ -40,6 +40,10 @@ export interface ToolDescriptor {
   readonly description: string
   readonly inputSchema: ToolInputSchema
   readonly risk: ToolRisk
+  /** Trusted implementation contract: only authorization state can change.
+   * Does not grant access, imply read-only execution, or permit attempt replay.
+   */
+  readonly effectScope?: "authorization"
   readonly idempotent: boolean
   readonly concurrency: ToolConcurrency
   readonly resultMode: ToolResultMode
@@ -122,6 +126,8 @@ export type ToolExecutionResult =
       readonly outcome: "succeeded" | "failed"
       readonly toolCallId: string
       readonly content: readonly ToolResultContentPart[]
+      /** Stored failure evidence for trusted readers; never included in model content. */
+      readonly diagnostic?: JsonValue
     }
   | {
       readonly outcome: "ambiguous"

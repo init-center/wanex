@@ -102,7 +102,8 @@ export type SessionsStorageRpcCommand =
   | ListSessionTurnsCommand
   | GetSessionTurnCommand
   | ListSessionAttemptsCommand
-  | AppendSessionMessageCommand;
+  | AppendSessionMessageCommand
+  | ReadSessionHistoryCommand;
 export type NullableSessionKindWire = SessionKindWire | null;
 export type SessionKindWire = "chat" | "agent";
 export type NullableSessionScopeWire = SessionScopeWire | null;
@@ -205,7 +206,6 @@ export type ToolsStorageRpcCommand =
   | ListToolExecutionsCommand
   | ListToolActivitiesCommand
   | ListToolExecutionAttemptsCommand;
-export type NullableToolActivityEvidenceWire = ToolActivityEvidenceWire | null;
 export type DeferredToolOperationWire = DeferredMediaGenerationOperationWire | DeferredTeamDelegationOperationWire;
 export type NullableToolResultContentWire = [ToolResultContentPartWire, ...ToolResultContentPartWire[]] | null;
 export type ToolResultContentPartWire =
@@ -879,6 +879,11 @@ export interface SubmitSessionTurnWire {
   not_before: NullableInteger;
   priority: NullableInteger;
   budget_grant_id: NullableString;
+  history_revision: SessionHistoryRevisionWire | null;
+}
+export interface SessionHistoryRevisionWire {
+  source_message_id: string;
+  expected_latest_turn_id: string;
 }
 export interface StartSessionTurnAttemptCommand {
   command: "start-session-turn-attempt";
@@ -1094,6 +1099,7 @@ export interface ListSessionMessagesCommand {
   before_sequence: number | null;
   limit: number | null;
   turn_ids: string[] | null;
+  include_superseded?: boolean;
 }
 export interface ListSessionTurnsCommand {
   command: "list-session-turns";
@@ -1128,6 +1134,10 @@ export interface AppendSessionMessageCommand {
   role: "assistant" | "tool" | "system";
   content: MessagePartsWire;
   provider_state: JsonValue;
+}
+export interface ReadSessionHistoryCommand {
+  command: "read-session-history";
+  session_id: string;
 }
 export interface BeginContextEpochCommand {
   command: "begin-context-epoch";
@@ -1392,13 +1402,9 @@ export interface BeginToolExecutionWire {
   input: JsonValue;
   descriptor: JsonValue;
   permission: JsonValue;
-  activity: NullableToolActivityEvidenceWire;
+  call_presentation: ToolActivityPresentationWire | null;
   state: "running" | "denied" | "approval_required";
   idempotency_key: string;
-}
-export interface ToolActivityEvidenceWire {
-  call: ToolActivityPresentationWire;
-  result: ToolActivityPresentationWire | null;
 }
 export interface ToolActivityPresentationWire {
   action?:
@@ -3320,4 +3326,4 @@ export interface StorageRpcError {
   message: string;
 }
 
-export const STORAGE_RPC_SCHEMA_SHA256 = "39b3a82d31294f3f4a43fcfc00db2a10471638aa8ecf1e7fb94a44aa0923234c" as const
+export const STORAGE_RPC_SCHEMA_SHA256 = "7a71d3dbd908586d3dd61d166d4df0b215359b4b65ccc51e7004ffd485256b5a" as const

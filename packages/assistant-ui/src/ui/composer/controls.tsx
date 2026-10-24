@@ -21,6 +21,7 @@ import { requestKey } from "../shared/request-key.js";
 import { IconButton } from "../shared/icon-button.js";
 import type { ControlsTranslator } from "../../i18n/controls.js";
 
+export { ComposerReasoningPicker, ComposerReasoningNotice } from "./reasoning-picker.js";
 export { ComposerModelPicker } from "./model-picker.js";
 
 export function attachmentInputMessage(view: Snapshot["view"], t: ControlsTranslator): string {

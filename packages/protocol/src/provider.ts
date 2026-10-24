@@ -1,3 +1,4 @@
+import type { ModelReasoning } from "./model-reasoning.js"
 import type { JsonValue } from "./json.js"
 import type { ModelOptionDescriptor } from "./model-options.js"
 
@@ -70,6 +71,7 @@ export interface ModelDescriptor {
   readonly inputModalities: readonly ModelInputModality[]
   readonly outputModalities: readonly ModelOutputModality[]
   readonly features: readonly ModelFeature[]
+  readonly reasoning?: ModelReasoning
   readonly generationOptions?: readonly ModelOptionDescriptor[]
   readonly limits?: ModelLimits
   readonly behavior?: ModelBehavior
@@ -84,6 +86,7 @@ export interface ModelCapabilityRequirement {
 }
 
 export interface ModelEndpoint {
+  readonly reasoningOptionId?: string
   readonly id: string
   readonly connection: ProviderConnection
   readonly protocol: ProviderProtocolDescriptor

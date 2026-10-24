@@ -13,7 +13,7 @@ export function ConversationFeedback({ conversation, dispatch, progressInSummary
   const { t } = useAppTranslation("conversation");
   const { state, operation } = conversation;
   const toolsActive = operation?.transcript.rows.some((row) => row.parts.some((part) =>
-    part.type === "tool" && (part.state === "running" || part.state === "waiting"),
+    part.type === "tool" && ["running", "waiting", "approved", "approval_required"].includes(part.state),
   )) ?? false;
   const awaitingApproval = (operation?.approvals?.items.length ?? 0) > 0;
   const streaming = conversation.transientAssistant;

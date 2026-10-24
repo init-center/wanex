@@ -5,8 +5,8 @@ use serde_json::Value;
 use std::env;
 use std::path::PathBuf;
 use wanex_system_service::{
-    run_workspace_child_helper, run_workspace_lock_helper, run_workspace_snapshot_helper,
-    run_workspace_transaction_helper, SystemServiceError,
+    run_workspace_child_helper, run_workspace_inspection_helper, run_workspace_lock_helper,
+    run_workspace_snapshot_helper, run_workspace_transaction_helper, SystemServiceError,
 };
 
 fn main() {
@@ -43,8 +43,14 @@ fn main() {
         CliArgs::WorkspaceTransaction {
             root,
             transaction_id,
+            inspect_only,
         } => {
-            if let Err(error) = run_workspace_transaction_helper(&root, &transaction_id) {
+            let result = if inspect_only {
+                run_workspace_inspection_helper(&root, &transaction_id)
+            } else {
+                run_workspace_transaction_helper(&root, &transaction_id)
+            };
+            if let Err(error) = result {
                 eprintln!("workspace transaction helper failed: {error}");
                 std::process::exit(1);
             }
@@ -92,6 +98,7 @@ enum CliArgs {
     WorkspaceTransaction {
         root: PathBuf,
         transaction_id: String,
+        inspect_only: bool,
     },
     WorkspaceSnapshot {
         root: PathBuf,
@@ -114,6 +121,7 @@ fn parse_args_from(args: impl IntoIterator<Item = String>) -> Result<CliArgs, Sy
     let mut store_dir: Option<PathBuf> = None;
     let mut workspace_lock: Option<PathBuf> = None;
     let mut workspace_transaction = false;
+    let mut inspect_only = false;
     let mut workspace_root: Option<PathBuf> = None;
     let mut transaction_id: Option<String> = None;
     let mut workspace_snapshot = false;
@@ -147,6 +155,7 @@ fn parse_args_from(args: impl IntoIterator<Item = String>) -> Result<CliArgs, Sy
                 };
                 workspace_lock = Some(PathBuf::from(path));
             }
+            "--inspect-only" => inspect_only = true,
             "--workspace-transaction" => {
                 workspace_transaction = true;
             }
@@ -203,6 +212,11 @@ fn parse_args_from(args: impl IntoIterator<Item = String>) -> Result<CliArgs, Sy
             }
         }
     }
+    if inspect_only && !workspace_transaction {
+        return Err(SystemServiceError::InvalidInput(
+            "--inspect-only requires --workspace-transaction".into(),
+        ));
+    }
     match (
         store_dir,
         workspace_lock,
@@ -233,6 +247,7 @@ fn parse_args_from(args: impl IntoIterator<Item = String>) -> Result<CliArgs, Sy
             Ok(CliArgs::WorkspaceTransaction {
                 root,
                 transaction_id,
+                inspect_only,
             })
         }
         (None, None, false, Some(root), None) if workspace_snapshot && !workspace_child => {
@@ -327,6 +342,28 @@ mod tests {
         ])
         .unwrap();
         assert!(matches!(parsed, CliArgs::WorkspaceTransaction { .. }));
+    }
+
+    #[test]
+    fn inspection_mode_is_explicit_and_cannot_be_mixed_with_storage() {
+        let root = std::env::temp_dir().to_string_lossy().into_owned();
+        let parsed = parse_args_from([
+            "--workspace-transaction".into(),
+            "--root".into(),
+            root.clone(),
+            "--transaction".into(),
+            "capture".into(),
+            "--inspect-only".into(),
+        ])
+        .unwrap();
+        assert!(matches!(
+            parsed,
+            CliArgs::WorkspaceTransaction {
+                inspect_only: true,
+                ..
+            }
+        ));
+        assert!(parse_args_from(["--store".into(), root, "--inspect-only".into()]).is_err());
     }
 
     #[test]

@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto"
 import {
   normalizeModelDescriptor,
+  validateModelReasoningSelection,
   MODEL_OPERATIONS,
   MODEL_INPUT_MODALITIES,
   MODEL_OUTPUT_MODALITIES,
@@ -30,9 +31,10 @@ export function readModelEndpointExecutionBinding(
   if (!isRecord(value)) {
     throw new Error(`${label} must be an object`)
   }
-  requireExactKeys(
+  requireAllowedKeys(
     value,
-    ["endpointId", "endpointDigest", "connection", "protocol", "model"],
+    ["endpointId", "endpointDigest", "connection", "protocol", "model", "reasoningOptionId"],
+    5,
     label
   )
   const connection = value.connection
@@ -55,6 +57,7 @@ export function readModelEndpointExecutionBinding(
   const binding: ModelEndpointExecutionBinding = {
     endpointId,
     endpointDigest,
+    ...(value.reasoningOptionId === undefined ? {} : { reasoningOptionId: expectNonEmptyString(value.reasoningOptionId, `${label}.reasoningOptionId`) }),
     connection: withOptionalFields(
       {
         id: expectNonEmptyString(connection.id, `${label}.connection.id`),
@@ -85,7 +88,9 @@ export function readModelEndpointExecutionBinding(
     ),
     model: readModelDescriptor(value.model, `${label}.model`)
   }
+  validateModelReasoningSelection(binding.model, binding.protocol.id, binding.reasoningOptionId)
   const actualDigest = digestJson({
+    ...(binding.reasoningOptionId === undefined ? {} : { reasoningOptionId: binding.reasoningOptionId }),
     id: binding.endpointId,
     connection: binding.connection,
     protocol: binding.protocol,

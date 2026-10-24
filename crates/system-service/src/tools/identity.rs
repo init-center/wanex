@@ -48,6 +48,8 @@ pub(super) fn ensure_same_begin(
     existing: &ToolExecutionRecord,
     request: &BeginToolExecution,
 ) -> Result<()> {
+    // Admission identity is immutable. A settled result is execution evidence,
+    // not part of the original call, and remains owned by the persisted record.
     if existing.session_id != request.session_id
         || existing.turn_id != request.turn_id
         || existing.input_id != request.input_id
@@ -58,7 +60,8 @@ pub(super) fn ensure_same_begin(
         || existing.input != request.input
         || existing.descriptor != request.descriptor
         || existing.permission != request.permission
-        || existing.activity != request.activity
+        || existing.activity.as_ref().map(|activity| &activity.call)
+            != request.call_presentation.as_ref()
     {
         return Err(SystemServiceError::Invariant(
             "conflicting repeated tool execution begin".to_string(),

@@ -717,7 +717,10 @@ fn validate_source_boundaries_tx(
     ] {
         let found = tx
             .query_row(
-                "SELECT sequence FROM session_message WHERE id = ? AND session_id = ?",
+                &format!(
+                    "SELECT sequence FROM session_message WHERE id = ? AND session_id = ? AND {}",
+                    crate::sessions::history::CURRENT_MESSAGE
+                ),
                 params![message_id, request.session_id],
                 |row| row.get::<_, i64>(0),
             )
@@ -730,8 +733,11 @@ fn validate_source_boundaries_tx(
     }
     let next = tx
         .query_row(
-            "SELECT sequence, id FROM session_message
-             WHERE session_id = ? AND sequence > ? ORDER BY sequence ASC LIMIT 1",
+            &format!(
+                "SELECT sequence, id FROM session_message
+             WHERE session_id = ? AND sequence > ? AND {} ORDER BY sequence ASC LIMIT 1",
+                crate::sessions::history::CURRENT_MESSAGE
+            ),
             params![request.session_id, request.cut_sequence],
             |row| Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?)),
         )

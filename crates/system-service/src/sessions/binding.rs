@@ -1,3 +1,4 @@
+use super::model_reasoning::validate_model_reasoning;
 use super::validation::{
     binding_object, binding_string, require_allowed_keys, require_exact_keys, validate_sha256,
 };
@@ -267,7 +268,7 @@ fn validate_model_endpoint_binding_for_usage(
     endpoint: &serde_json::Map<String, serde_json::Value>,
     require_conversation: bool,
 ) -> Result<()> {
-    require_exact_keys(
+    require_allowed_keys(
         endpoint,
         &[
             "endpointId",
@@ -275,7 +276,9 @@ fn validate_model_endpoint_binding_for_usage(
             "connection",
             "protocol",
             "model",
+            "reasoningOptionId",
         ],
+        5,
         "execution_binding.modelEndpoint",
     )?;
     let endpoint_id = binding_string(endpoint, "endpointId")?;
@@ -308,6 +311,7 @@ fn validate_model_endpoint_binding_for_usage(
     validate_optional_binding_string(protocol, "version", "modelEndpoint.protocol")?;
     let model = binding_object(endpoint, "model", "modelEndpoint")?;
     validate_model_descriptor(model, require_conversation)?;
+    validate_model_reasoning(model, protocol, endpoint.get("reasoningOptionId"))?;
 
     let mut normalized_endpoint = serde_json::Map::new();
     normalized_endpoint.insert(
@@ -322,6 +326,9 @@ fn validate_model_endpoint_binding_for_usage(
                 .expect("required endpoint field was validated")
                 .clone(),
         );
+    }
+    if let Some(selection) = endpoint.get("reasoningOptionId") {
+        normalized_endpoint.insert("reasoningOptionId".into(), selection.clone());
     }
     let actual = crate::util::hex_sha256(
         serde_json::to_string(&serde_json::Value::Object(normalized_endpoint))?.as_bytes(),
@@ -349,6 +356,7 @@ fn validate_model_descriptor(
             "limits",
             "behavior",
             "generationOptions",
+            "reasoning",
             "catalog",
         ],
         6,

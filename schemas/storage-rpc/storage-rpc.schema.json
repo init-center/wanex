@@ -293,8 +293,26 @@
         "limit"
       ],
       "properties": {
-        "source_message_ids": { "oneOf": [{ "type": "array", "minItems": 1, "maxItems": 200, "uniqueItems": true, "items": { "type": "string", "minLength": 1 } }, { "type": "null" }] },
-        "event_type": { "$ref": "#/$defs/NullableString" },
+        "source_message_ids": {
+          "oneOf": [
+            {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 200,
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "event_type": {
+          "$ref": "#/$defs/NullableString"
+        },
         "session_id": {
           "$ref": "#/$defs/NullableString"
         },
@@ -2445,7 +2463,8 @@
         "scheduled_at",
         "not_before",
         "priority",
-        "budget_grant_id"
+        "budget_grant_id",
+        "history_revision"
       ],
       "properties": {
         "id": {
@@ -2521,6 +2540,16 @@
         },
         "budget_grant_id": {
           "$ref": "#/$defs/NullableString"
+        },
+        "history_revision": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/SessionHistoryRevisionWire"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       }
     },
@@ -3684,6 +3713,10 @@
               "type": "null"
             }
           ]
+        },
+        "include_superseded": {
+          "type": "boolean",
+          "default": false
         }
       }
     },
@@ -3933,6 +3966,9 @@
         },
         {
           "$ref": "#/$defs/AppendSessionMessageCommand"
+        },
+        {
+          "$ref": "#/$defs/ReadSessionHistoryCommand"
         }
       ]
     },
@@ -12580,14 +12616,43 @@
       "properties": {
         "action": {
           "oneOf": [
-            { "type": "string", "enum": ["read", "list", "search", "execute", "edit", "undo", "review", "access", "inspect", "generate", "analyze", "activate"] },
-            { "type": "null" }
+            {
+              "type": "string",
+              "enum": [
+                "read",
+                "list",
+                "search",
+                "execute",
+                "edit",
+                "undo",
+                "review",
+                "access",
+                "inspect",
+                "generate",
+                "analyze",
+                "activate"
+              ]
+            },
+            {
+              "type": "null"
+            }
           ]
         },
         "targets": {
           "oneOf": [
-            { "type": "array", "minItems": 1, "maxItems": 32, "items": { "type": "string", "minLength": 1, "maxLength": 1024 } },
-            { "type": "null" }
+            {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 32,
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1024
+              }
+            },
+            {
+              "type": "null"
+            }
           ]
         },
         "summary": {
@@ -12878,7 +12943,7 @@
         "input",
         "descriptor",
         "permission",
-        "activity",
+        "call_presentation",
         "state",
         "idempotency_key"
       ],
@@ -12925,8 +12990,15 @@
         "permission": {
           "$ref": "#/$defs/JsonValue"
         },
-        "activity": {
-          "$ref": "#/$defs/NullableToolActivityEvidenceWire"
+        "call_presentation": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/ToolActivityPresentationWire"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "state": {
           "type": "string",
@@ -13870,6 +13942,45 @@
         },
         "error": {
           "$ref": "#/$defs/StorageRpcError"
+        }
+      }
+    },
+    "SessionHistoryRevisionWire": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "source_message_id",
+        "expected_latest_turn_id"
+      ],
+      "properties": {
+        "source_message_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512
+        },
+        "expected_latest_turn_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512
+        }
+      }
+    },
+    "ReadSessionHistoryCommand": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "command",
+        "session_id"
+      ],
+      "properties": {
+        "command": {
+          "type": "string",
+          "enum": [
+            "read-session-history"
+          ]
+        },
+        "session_id": {
+          "type": "string"
         }
       }
     }

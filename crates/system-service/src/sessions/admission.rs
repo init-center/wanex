@@ -52,6 +52,7 @@ pub(crate) fn submit_session_turn_tx(
         if let Some(turn) = get_turn_by_input_tx(tx, &existing.id)? {
             let job = crate::scheduler::get_job_tx(tx, &turn.job_id)?;
             ensure_matching_submit_turn(existing, &turn, &job, request)?;
+            super::history::verify_repeated_revision_tx(tx, request, &turn.id)?;
             return Ok(SubmitSessionTurnReceipt {
                 admission: admission_receipt(existing),
                 turn,
@@ -66,6 +67,7 @@ pub(crate) fn submit_session_turn_tx(
     }
 
     require_active_session_tx(tx, &request.session_id)?;
+    let history_revision = super::history::validate_revision_tx(tx, request)?;
     if let Some(source_id) = &request.regenerates_turn_id {
         let source = get_turn_tx(tx, source_id)?;
         let successor: bool = tx.query_row(
@@ -84,13 +86,7 @@ pub(crate) fn submit_session_turn_tx(
                 "regeneration target is no longer the latest terminal turn".into(),
             ));
         }
-        let effects: bool = tx.query_row(
-            "SELECT EXISTS(SELECT 1 FROM tool_execution WHERE turn_id=? AND attempt_count>0
-             AND COALESCE(json_extract(descriptor_json, '$.risk'), '') != 'read_only')",
-            params![source_id],
-            |row| row.get(0),
-        )?;
-        if effects {
+        if super::regeneration::has_blocking_effects_tx(tx, &source)? {
             return Err(SystemServiceError::Conflict(
                 "regeneration cannot replay a turn with possible side effects".into(),
             ));
@@ -241,6 +237,9 @@ pub(crate) fn submit_session_turn_tx(
         }),
         now,
     )?;
+    if let Some(revision) = history_revision {
+        super::history::apply_revision_tx(tx, request, &turn_id, revision, now)?;
+    }
     let turn = get_turn_tx(tx, &turn_id)?;
     Ok(SubmitSessionTurnReceipt {
         admission: admission_receipt(&input),

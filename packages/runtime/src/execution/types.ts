@@ -151,6 +151,8 @@ export interface BindExecutionScopeRequest {
 }
 
 export interface ExecutionFileMetadata {
+  /** POSIX permission bits, absent on backends without POSIX mode semantics. */
+  readonly mode?: number;
   readonly device: string;
   readonly inode: string;
   readonly kind: "file" | "directory" | "symlink" | "other";

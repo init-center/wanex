@@ -23,19 +23,36 @@ impl SystemService {
         before_sequence: Option<i64>,
         limit: Option<i64>,
     ) -> Result<Vec<SessionMessageRecord>> {
+        self.list_session_message_history_window(session_id, before_sequence, limit, false)
+    }
+
+    pub fn list_session_message_history_window(
+        &self,
+        session_id: &str,
+        before_sequence: Option<i64>,
+        limit: Option<i64>,
+        include_superseded: bool,
+    ) -> Result<Vec<SessionMessageRecord>> {
         validate_message_window(before_sequence, limit)?;
-        let conn = self.connect()?;
+        let mut connection = self.connect()?;
+        let transaction = connection.transaction()?;
+        let conn = &transaction;
+        let current = if include_superseded {
+            "1=1".into()
+        } else {
+            crate::sessions::history::current_message_filter(conn, session_id)?
+        };
         let mut messages = match (before_sequence, limit) {
             (None, None) => {
                 let mut stmt = conn.prepare(&format!(
-                    "{SESSION_MESSAGE_SELECT} WHERE session_id = ? ORDER BY sequence ASC"
+                    "{SESSION_MESSAGE_SELECT} WHERE session_id = ? AND {current} ORDER BY sequence ASC"
                 ))?;
                 let rows = stmt.query_map(params![session_id], row_to_session_message)?;
                 collect_rows(rows)?
             }
             (Some(before), None) => {
                 let mut stmt = conn.prepare(&format!(
-                    "{SESSION_MESSAGE_SELECT} WHERE session_id = ? AND sequence < ?
+                    "{SESSION_MESSAGE_SELECT} WHERE session_id = ? AND {current} AND sequence < ?
                      ORDER BY sequence ASC"
                 ))?;
                 let rows = stmt.query_map(params![session_id, before], row_to_session_message)?;
@@ -43,7 +60,7 @@ impl SystemService {
             }
             (None, Some(window_limit)) => {
                 let mut stmt = conn.prepare(&format!(
-                    "{SESSION_MESSAGE_SELECT} WHERE session_id = ?
+                    "{SESSION_MESSAGE_SELECT} WHERE session_id = ? AND {current}
                      ORDER BY sequence DESC LIMIT ?"
                 ))?;
                 let rows =
@@ -52,7 +69,7 @@ impl SystemService {
             }
             (Some(before), Some(window_limit)) => {
                 let mut stmt = conn.prepare(&format!(
-                    "{SESSION_MESSAGE_SELECT} WHERE session_id = ? AND sequence < ?
+                    "{SESSION_MESSAGE_SELECT} WHERE session_id = ? AND {current} AND sequence < ?
                      ORDER BY sequence DESC LIMIT ?"
                 ))?;
                 let rows = stmt.query_map(

@@ -10,7 +10,7 @@ import { providerLabels, conversationEndpoint } from "./provider-summary.js";
 import styles from "./provider-form.module.css";
 
 export function ProviderEditor({ formRef, generation, presetId, editing, busy, blocked, onboarding,
-  providersReady, dirty, modelReady, models, imageModels, catalogAvailable, catalogLoading,
+  providersReady, dirty, modelReady, models, imageModels, reasoningTemplates, catalogAvailable, catalogLoading,
   catalogFailed, hasDiscoveredModels, canDiscover, discovering, discoveryFeedback, offerDefaultChoice,
   onPreset, onModelReady, onChange, onSubmit, onDiscover, onCancel, onDirty,
 }: {
@@ -25,6 +25,7 @@ export function ProviderEditor({ formRef, generation, presetId, editing, busy, b
   readonly dirty: boolean;
   readonly modelReady: boolean;
   readonly models: ProviderModelList["models"];
+  readonly reasoningTemplates?: readonly import("../../client/contracts.js").ReasoningTemplate[];
   readonly imageModels: readonly string[];
   readonly catalogAvailable: boolean;
   readonly catalogLoading: boolean;
@@ -84,7 +85,7 @@ export function ProviderEditor({ formRef, generation, presetId, editing, busy, b
         {discoveryFeedback}
       </div>
     </fieldset>
-    <ProviderOptions presetId={presetId} editing={editing} disabled={disabled} imageModels={imageModels}
+    <ProviderOptions {...(reasoningTemplates === undefined ? {} : { reasoningTemplates })} presetId={presetId} editing={editing} disabled={disabled} imageModels={imageModels}
       catalogAvailable={catalogAvailable} onDirty={onDirty} />
     {offerDefaultChoice ? <label className={styles.toggleRow}>
       <span><strong>{t("makeDefaultModel")}</strong><small>{t("defaultModelHint")}</small></span>

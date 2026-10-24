@@ -1,3 +1,4 @@
+import { normalizeModelReasoning } from "./model-reasoning.js"
 import { normalizeModelOptions } from "./model-options.js"
 import type { ModelDescriptor, ModelLimits } from "./provider.js"
 
@@ -12,7 +13,7 @@ export const MODEL_FEATURES = ["tool_calling", "parallel_tool_calls", "reasoning
 export function normalizeModelDescriptor(value: unknown): ModelDescriptor {
   const model = object(value, [
     "id", "operations", "inputModalities", "outputModalities", "features",
-    "generationOptions", "limits", "behavior", "catalog"
+    "generationOptions", "reasoning", "limits", "behavior", "catalog"
   ], "model descriptor")
   const operations = values(model.operations, MODEL_OPERATIONS, "model operation")
   const inputModalities = values(model.inputModalities, MODEL_INPUT_MODALITIES, "model input modality")
@@ -21,6 +22,8 @@ export function normalizeModelDescriptor(value: unknown): ModelDescriptor {
   if (features.includes("parallel_tool_calls") && !features.includes("tool_calling")) {
     throw new Error("parallel_tool_calls requires tool_calling")
   }
+  const reasoning = model.reasoning === undefined ? undefined : normalizeModelReasoning(model.reasoning)
+  if (reasoning !== undefined && (!operations.includes("conversation") || reasoning.kind !== "disabled" && !features.includes("reasoning"))) throw new Error("reasoning options require a reasoning conversation model")
   const generationOptions = model.generationOptions === undefined
     ? undefined : normalizeModelOptions(model.generationOptions)
   if (generationOptions !== undefined && !operations.includes("image.generate")) {
@@ -62,6 +65,7 @@ export function normalizeModelDescriptor(value: unknown): ModelDescriptor {
   return {
     id: text(model.id, "model descriptor id"),
     operations, inputModalities, outputModalities, features,
+    ...(reasoning === undefined ? {} : { reasoning }),
     ...(generationOptions === undefined ? {} : { generationOptions }),
     ...(limits === undefined ? {} : { limits }),
     ...(behavior === undefined ? {} : { behavior }),

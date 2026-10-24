@@ -5,7 +5,6 @@ import {
   mkdir,
   open,
   readdir,
-  readFile,
   realpath,
   rm,
 } from "node:fs/promises";
@@ -113,6 +112,7 @@ export class NativeExecutionFileSystem implements ExecutionFileSystem {
     try {
       const value = await lstat(resolve(path), { bigint: true });
       return {
+        ...(process.platform === "win32" ? {} : { mode: Number(value.mode) & 0o7777 }),
         device: String(value.dev),
         inode: String(value.ino),
         kind: value.isFile()
@@ -183,21 +183,39 @@ export class NativeExecutionFileSystem implements ExecutionFileSystem {
   async read(path: string): Promise<Uint8Array> {
     this.#assertOpen();
     await this.#authorize(path, "read", true);
-    const metadata = await lstat(resolve(path));
-    if (!metadata.isFile())
-      throw new Error("execution filesystem path is not a file");
-    if (metadata.size > this.#maxReadBytes) {
-      throw new Error(
-        `execution filesystem read exceeds ${this.#maxReadBytes} bytes`,
-      );
+    const target = resolve(path);
+    // One descriptor pins replacements; the two metadata checks detect ordinary
+    // concurrent in-place writes. This is detection, not an external-writer lock.
+    const handle = await open(target, constants.O_RDONLY | constants.O_NOFOLLOW);
+    try {
+      const before = await handle.stat({ bigint: true });
+      if (!before.isFile()) throw new Error("execution filesystem path is not a file");
+      if (before.size > BigInt(this.#maxReadBytes)) {
+        throw new Error(`execution filesystem read exceeds ${this.#maxReadBytes} bytes`);
+      }
+      const size = Number(before.size);
+      const bytes = Buffer.alloc(size);
+      let offset = 0;
+      while (offset < size) {
+        const read = await handle.read(bytes, offset, size - offset, offset);
+        if (read.bytesRead === 0) break;
+        offset += read.bytesRead;
+      }
+      const after = await handle.stat({ bigint: true });
+      const current = await lstat(target, { bigint: true });
+      const unchanged = (value: typeof before): boolean =>
+        value.dev === before.dev && value.ino === before.ino &&
+        value.size === before.size && value.mtimeNs === before.mtimeNs &&
+        value.ctimeNs === before.ctimeNs;
+      this.#assertOpen();
+      await this.#authorize(path, "read", true);
+      if (offset !== size || !unchanged(after) || !unchanged(current)) {
+        throw new Error("execution filesystem file changed during read; read again");
+      }
+      return bytes;
+    } finally {
+      await handle.close();
     }
-    const bytes = await readFile(resolve(path));
-    if (bytes.byteLength > this.#maxReadBytes) {
-      throw new Error(
-        `execution filesystem read exceeds ${this.#maxReadBytes} bytes`,
-      );
-    }
-    return bytes;
   }
 
   async readRange(

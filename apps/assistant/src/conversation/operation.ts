@@ -72,6 +72,22 @@ export async function submitConversationOperation(request: {
         ...(idempotencyKey === undefined ? {} : { idempotencyKey }),
       });
 
+      const editDigest = request.input.edit === undefined || sessionId === undefined || idempotencyKey === undefined ? undefined
+        : createHash("sha256").update(JSON.stringify([sessionId, idempotencyKey])).digest("hex");
+      const editIdentity = editDigest === undefined ? undefined : { inputId: `inp_edit_${editDigest}`, turnId: `turn_edit_${editDigest}`, jobId: `job_edit_${editDigest}` };
+      if (editIdentity !== undefined && sessionId !== undefined) {
+        const queue = await request.backend.commands.readConversationQueue({ sessionId, lookupTurnId: editIdentity.turnId });
+        if (queue.lookup !== undefined) {
+          if (queue.lookup.input.origin?.metadata?.requestFingerprint !== submission?.requestFingerprint || queue.lookup.input.principalId !== (request.input.principalId ?? "wanex-app-user")) {
+            return { value: rejected("idempotency_conflict", "The edit request identity was reused.", sessionId) };
+          }
+          const reference = turnReference(queue.lookup.turn);
+          const existing = await request.backend.commands.readConversationOperation(reference);
+          if (existing.kind !== "found") throw new Error("admitted edit is unavailable");
+          return { value: projectConversationOperation(existing), next: withTrackedConversationOperation(state, { ...reference, ...(submission === undefined ? {} : { submission }) }) };
+        }
+      }
+
       // The storage layer is atomically idempotent, but an active-operation
       // guard below normally prevents a retry from reaching it.
       if (sessionId !== undefined && submission !== undefined) {
@@ -100,8 +116,19 @@ export async function submitConversationOperation(request: {
         }
       }
 
-      const attachments = attachmentDraftsForConversation(state, sessionId);
-      const content = conversationContent(request.input.text, attachments);
+      const attachments = request.input.edit === undefined ? attachmentDraftsForConversation(state, sessionId) : [];
+      let content = conversationContent(request.input.text, attachments);
+      if (request.input.edit !== undefined) {
+        if (sessionId === undefined || idempotencyKey === undefined) throw new Error("history editing requires session and request identities");
+        const edit = request.input.edit;
+        const source = await request.backend.commands.readConversationOperation({ sessionId, inputId: edit.inputId, turnId: edit.turnId, jobId: edit.jobId });
+        if (source.kind !== "found" || !source.operation.transcript.rows.some(row => row.recordId === edit.sourceMessageId && row.role === "user" && row.inputId === edit.inputId)) {
+          return { value: rejected("source_input_missing", "The original question is unavailable. Refresh before editing.", sessionId) };
+        }
+        const original = sourceConversationContent(source, edit.inputId);
+        if (original === undefined) return { value: rejected("source_input_missing", "The original question is unavailable.", sessionId) };
+        content = [{ type: "text", text: request.input.text }, ...original.filter(part => part.type === "resource")];
+      }
       const readiness = await readProviderReadiness(request.backend);
       if (!readiness.canRun) {
         return {
@@ -170,16 +197,16 @@ export async function submitConversationOperation(request: {
           ...(idempotencyKey === undefined
             ? {}
             : { idempotencyKey }),
-          origin: { kind: "interactive", sourceRef: "assistant" },
+          ...(editIdentity === undefined ? {} : editIdentity),
+          ...(request.input.edit === undefined ? {} : { historyRevision: {
+            sourceMessageId: request.input.edit.sourceMessageId,
+            expectedLatestTurnId: request.input.edit.expectedLatestTurnId
+          } }),
+          origin: { kind: "interactive", sourceRef: request.input.edit === undefined ? "assistant" : "assistant.edit", ...(request.input.edit === undefined || submission === undefined ? {} : { metadata: { requestFingerprint: submission.requestFingerprint } }) },
           intent: "normal",
         });
-      const next = clearAttachmentDraftsForConversation(
-        withTrackedConversationOperation(
-          state,
-          submission === undefined ? receipt : { ...receipt, submission },
-        ),
-        sessionId,
-      );
+      const trackedNext = withTrackedConversationOperation(state, submission === undefined ? receipt : { ...receipt, submission });
+      const next = request.input.edit === undefined ? clearAttachmentDraftsForConversation(trackedNext, sessionId) : trackedNext;
       if (sessionId === undefined) delete next.newConversationSessionId;
       return {
         value: await readSubmittedOperation(request.backend, receipt),

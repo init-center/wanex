@@ -1,3 +1,4 @@
+import { reasoningRequestFields } from "../reasoning.js"
 import type {
   JsonValue,
   MessagePart,
@@ -41,6 +42,7 @@ import {
 } from "../utils.js"
 
 export interface OpenAICompatibleAdapterOptions {
+  readonly reasoningOptionId?: string
   readonly providerId: string
   readonly model: ModelDescriptor
   readonly baseUrl: string
@@ -63,7 +65,7 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
   private readonly apiKey: string
   private readonly fetchImpl: ProviderFetch
 
-  constructor(options: OpenAICompatibleAdapterOptions) {
+  constructor(private readonly options: OpenAICompatibleAdapterOptions) {
     this.providerId = options.providerId
     this.model = assertConversationModelSupported(
       this.protocol.id,
@@ -87,6 +89,7 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
       return
     }
 
+    const reasoning = reasoningRequestFields(this.model, this.protocol.id, this.options.reasoningOptionId, request.maxOutputTokens)
     let response
     try {
       response = await this.fetchImpl(`${this.baseUrl}/chat/completions`, {
@@ -96,6 +99,7 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
           "content-type": "application/json"
         },
         body: JSON.stringify({
+          ...reasoning,
           model: this.model.id,
           messages: this.buildReplayMessages(request.messages),
           stream: true,
@@ -103,7 +107,9 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
           ...openAIToolRequestFields(request),
           ...(request.maxOutputTokens === undefined
             ? {}
-            : { max_tokens: request.maxOutputTokens })
+            : this.providerId === "openai" && this.model.reasoning?.kind === "openai-effort"
+              ? { max_completion_tokens: request.maxOutputTokens }
+              : { max_tokens: request.maxOutputTokens })
         }),
         ...(request.signal === undefined ? {} : { signal: request.signal })
       })

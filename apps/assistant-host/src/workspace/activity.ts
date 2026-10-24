@@ -1,6 +1,7 @@
 import { basename, isAbsolute } from "node:path"
 import type { JsonValue, ToolActivityAction, ToolActivityPresentation } from "@wanex/protocol"
 import type { ToolDefinition, ToolExecutionResult } from "@wanex/runtime/tools"
+import { bounded, commandPreview } from "../operation-detail-projection.js"
 
 const operations: Readonly<Record<string, { readonly action: ToolActivityAction; readonly summary: string }>> = {
   workspace_read_text: { action: "read", summary: "Read file" },
@@ -16,6 +17,7 @@ const operations: Readonly<Record<string, { readonly action: ToolActivityAction;
   workspace_review_changeset: { action: "review", summary: "Review changes" },
   workspace_activate_skill: { action: "activate", summary: "Activate skill" },
   workspace_request_access: { action: "access", summary: "Request folder access" },
+  workspace_exec: { action: "execute", summary: "Run command" },
 }
 
 // These hooks own display evidence only. They never perform I/O or expose the
@@ -30,7 +32,9 @@ export function workspaceActivity(name: string, generation: {
     const record = object(input)
     const changes = Array.isArray(record.changes) ? record.changes : []
     const root = generation.roots.find(({ root }) => root.id === record.rootId)?.root
-    const targets = changes.length > 0
+    const targets = name === "workspace_exec" && typeof record.program === "string"
+      ? [bounded(commandPreview(record.program, Array.isArray(record.args) ? record.args.filter((arg): arg is string => typeof arg === "string") : []), 1000)]
+      : changes.length > 0
       ? changes.slice(0, 32).map(change => safeTarget(object(change).path))
       : typeof record.path === "string" ? [safeTarget(record.path)]
       : typeof record.name === "string" ? [safeText(record.name)]
@@ -66,6 +70,7 @@ export function workspaceActivity(name: string, generation: {
       } else if (name === "workspace_apply_changeset") {
         const roots = Array.isArray(data.roots) ? data.roots : []
         let completed = 0
+        let unchanged = 0
         let total = 0
         let omitted = 0
         for (const value of roots) {
@@ -73,14 +78,16 @@ export function workspaceActivity(name: string, generation: {
           const contents = Array.isArray(root.content) ? root.content : []
           const report = object(contents.find(part => object(part).type === "json"))
           const receipt = object(report.value)
-          const applied = root.outcome === "succeeded" && receipt.status === "applied"
+          const matches = root.outcome === "succeeded" && receipt.status === "already_applied"
+          const applied = root.outcome === "succeeded" && (receipt.status === "applied" || matches)
+          if (matches) unchanged++
           total++
           if (applied) completed++
           const files = Array.isArray(receipt.files) ? receipt.files : []
           for (const file of files) {
             if (details.length >= 15) { omitted++; continue }
             const entry = object(file)
-            details.push({ label: safeTarget(entry.path), value: applied ? safeText(entry.kind) : "Not applied" })
+            details.push({ label: safeTarget(entry.path), value: matches ? "Already matches; no file write needed" : applied ? safeText(entry.kind) : "Not applied" })
           }
           if (!applied) {
             if (details.length < 15) details.push({ label: `Root ${total}`, value: root.outcome === "ambiguous" ? "Needs recovery review" : receipt.status === "conflicted" ? "Baseline conflict; not applied" : "Not applied" })
@@ -88,8 +95,8 @@ export function workspaceActivity(name: string, generation: {
           }
         }
         if (omitted > 0) details.push({label:"Preview",value:`${omitted} additional result rows not shown; review changes for full details`})
-        details[0] = { label: "Outcome", value: `${completed}/${total} roots applied` }
-        summary = total > 0 && total === completed ? "Applied text changes" : "Changes need review"
+        details[0] = { label: "Outcome", value: unchanged > 0 ? completed === total ? "Completed" : "Not completed" : `${completed}/${total} roots applied` }
+        summary = total > 0 && total === unchanged ? "Already matches; no file write needed" : total > 0 && total === completed ? "Applied text changes" : "Changes need review"
       } else if (name === "workspace_undo_changeset" || name === "workspace_reapply_changeset") {
         const receipt = object(data.receipt)
         if (receipt.status === "conflicted") {

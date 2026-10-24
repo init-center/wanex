@@ -36,7 +36,7 @@ export function optionalPositiveInteger(
 ): number | undefined {
   const value = record[field]
   if (value === undefined) return undefined
-  if (!Number.isInteger(value) || (value as number) <= 0) {
+  if (!Number.isSafeInteger(value) || (value as number) <= 0) {
     throw new Error(`workspace tool ${field} must be a positive integer`)
   }
   return value as number

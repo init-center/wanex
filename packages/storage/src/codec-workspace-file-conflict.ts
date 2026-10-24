@@ -32,6 +32,7 @@ export function workspaceFileConflictFromJson(
     `workspace file conflict ${index}.reason`
   )
   if (
+    reason !== "file_attributes_changed" &&
     reason !== "missing_base" &&
     reason !== "base_hash_mismatch" &&
     reason !== "already_exists" &&

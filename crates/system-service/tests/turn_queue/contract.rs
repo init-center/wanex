@@ -1,6 +1,6 @@
 use super::support::{
-    begin_test_provider_invocation, claim_session_turn_job, start_test_turn, submit_test_turn,
-    test_turn_request, tool_json_content, TestTurn,
+    begin_test_provider_invocation, claim_session_turn_job, refresh_execution_binding_digest,
+    start_test_turn, test_turn_request, tool_json_content, TestTurn,
 };
 use serde_json::json;
 use std::sync::{Arc, Barrier};
@@ -88,9 +88,67 @@ fn response_retry_cannot_bypass_a_queued_successor() {
 
 #[test]
 fn response_retry_blocks_started_side_effects_even_when_idempotent_or_failed() {
-    for risk in ["read_only", "mutating", "external"] {
+    for risk in [
+        "read_only",
+        "mutating",
+        "external",
+        "authorization",
+        "legacy",
+        "missing_snapshot",
+        "changed_revision",
+        "changed_configuration",
+        "wrong_name",
+        "non_idempotent",
+        "deferred",
+        "parallel",
+        "unknown_scope",
+        "unknown_risk",
+        "missing_binding",
+        "empty_binding",
+        "remote_hint",
+    ] {
         for failed in [false, true] {
-            let (_dir, service, parent, started, job) = setup();
+            let mut descriptor = json!({"name":"operation","risk":"mutating","idempotent":true,
+                "effectScope":"authorization","concurrency":"exclusive","resultMode":"immediate"});
+            let runtime_binding = json!({"implementationId":"test.authorization","implementationRevision":"2",
+                "configurationDigest":"original"});
+            let snapshot = json!({"tools":[{"descriptor":descriptor.clone(),"runtimeBinding":runtime_binding.clone()}]});
+            descriptor["runtimeBinding"] = runtime_binding;
+            match risk {
+                "read_only" | "mutating" | "external" => {
+                    descriptor = json!({"name":"operation","risk":risk,"idempotent":true})
+                }
+                "legacy" => {
+                    descriptor.as_object_mut().unwrap().remove("effectScope");
+                }
+                "changed_revision" => {
+                    descriptor["runtimeBinding"]["implementationRevision"] = json!("3")
+                }
+                "changed_configuration" => {
+                    descriptor["runtimeBinding"]["configurationDigest"] = json!("other")
+                }
+                "wrong_name" => descriptor["name"] = json!("different"),
+                "non_idempotent" => descriptor["idempotent"] = json!(false),
+                "deferred" => descriptor["resultMode"] = json!("deferred"),
+                "parallel" => descriptor["concurrency"] = json!("parallel_safe"),
+                "unknown_scope" => descriptor["effectScope"] = json!("other"),
+                "unknown_risk" => descriptor["risk"] = json!(null),
+                "missing_binding" => {
+                    descriptor.as_object_mut().unwrap().remove("runtimeBinding");
+                }
+                "empty_binding" => descriptor["runtimeBinding"]["implementationId"] = json!(" "),
+                "remote_hint" => {
+                    descriptor.as_object_mut().unwrap().remove("effectScope");
+                    descriptor["annotations"] = json!({"readOnlyHint":true});
+                }
+                _ => {}
+            }
+            let (_dir, service, parent, started, job) =
+                setup_with_snapshot(if risk == "missing_snapshot" {
+                    None
+                } else {
+                    Some(snapshot)
+                });
             let invocation =
                 begin_test_provider_invocation(&service, &parent, &started, &job, "worker");
             let source = service.finish_provider_invocation(&wanex_system_service::FinishProviderInvocation {
@@ -114,9 +172,9 @@ fn response_retry_blocks_started_side_effects_even_when_idempotent_or_failed() {
                     tool_call_id: "call".into(),
                     tool_name: "operation".into(),
                     input: json!({}),
-                    descriptor: json!({"name":"operation","risk":risk,"idempotent":true}),
+                    descriptor,
                     permission: json!({"status":"allow","reason":"test"}),
-                    activity: None,
+                    call_presentation: None,
                     state: "running".into(),
                     idempotency_key: "tool".into(),
                 })
@@ -143,15 +201,14 @@ fn response_retry_blocks_started_side_effects_even_when_idempotent_or_failed() {
                 .unwrap()
                 .unwrap();
             cancel_parent(&service, &parent, &started, &job);
+            // Reopening must use admitted evidence, not today's tool registry.
+            let service = SystemService::open(_dir.path()).unwrap();
             let result = service.submit_session_turn(&retry_request("retry"));
-            assert_eq!(
-                result.is_ok(),
-                risk == "read_only",
-                "{risk}, failed={failed}"
-            );
+            let allowed = risk == "read_only" || (risk == "authorization" && !failed);
+            assert_eq!(result.is_ok(), allowed, "{risk}, failed={failed}");
             assert_eq!(
                 service.get_session_turn("retry").unwrap().is_some(),
-                risk == "read_only"
+                allowed
             );
         }
     }
@@ -292,23 +349,37 @@ fn setup() -> (
     wanex_system_service::StartSessionTurnAttemptReceipt,
     SchedulerJobRecord,
 ) {
+    setup_with_snapshot(None)
+}
+
+fn setup_with_snapshot(
+    snapshot: Option<serde_json::Value>,
+) -> (
+    tempfile::TempDir,
+    SystemService,
+    SubmitSessionTurnReceipt,
+    wanex_system_service::StartSessionTurnAttemptReceipt,
+    SchedulerJobRecord,
+) {
     let dir = tempdir().unwrap();
     let service = SystemService::open(dir.path()).unwrap();
     service
         .create_session(Some("queue"), None, None, None)
         .unwrap();
-    let parent = submit_test_turn(
-        &service,
-        TestTurn {
-            session_id: "queue",
-            input_id: "parent_input",
-            turn_id: "parent",
-            job_id: "parent_job",
-            principal_id: "user",
-            idempotency_key: "parent",
-            text: "parent",
-        },
-    );
+    let mut request = test_turn_request(TestTurn {
+        session_id: "queue",
+        input_id: "parent_input",
+        turn_id: "parent",
+        job_id: "parent_job",
+        principal_id: "user",
+        idempotency_key: "parent",
+        text: "parent",
+    });
+    if let Some(snapshot) = snapshot {
+        request.execution_binding["toolSnapshot"] = snapshot;
+        refresh_execution_binding_digest(&mut request.execution_binding);
+    }
+    let parent = service.submit_session_turn(&request).unwrap();
     let job = claim_session_turn_job(&service, "worker", 60_000).unwrap();
     let started = start_test_turn(&service, &parent, &job, "worker");
     (dir, service, parent, started, job)

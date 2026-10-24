@@ -1,3 +1,4 @@
+import { normalizeModelReasoning, type ModelReasoning } from "@wanex/protocol"
 import { createHash } from "node:crypto"
 import { imageGenerationOptionCatalog } from "@wanex/runtime/media-generation"
 import type {
@@ -16,6 +17,8 @@ export type ProviderPresetId =
   | "openai-compatible"
 
 export interface ProviderSetupInput {
+  readonly conversationReasoningTemplate?: { readonly providerId: "openai" | "deepseek"; readonly modelId: string } | null
+  readonly conversationReasoning?: ModelReasoning | null | "automatic"
   readonly connectionId?: string
   readonly presetId: ProviderPresetId
   readonly conversationModelId: string
@@ -128,6 +131,8 @@ export function resolveCredentialEndpoints(
     const features = normalizeCustomConversationFeatures(
       request.conversationFeatures
     )
+    const reasoning = request.conversationReasoning === undefined || request.conversationReasoning === "automatic" ? undefined : request.conversationReasoning === null ? normalizeModelReasoning({ kind: "disabled", options: [], source: "custom" }) : normalizeModelReasoning({ ...request.conversationReasoning, source: "custom" })
+    if (reasoning !== undefined && !["disabled", "openai-effort", "deepseek-effort"].includes(reasoning.kind)) throw new ProviderPresetInputError("custom reasoning kind must match the OpenAI-compatible protocol")
     return {
       connectionId: id,
       conversationEndpoint: {
@@ -140,7 +145,7 @@ export function resolveCredentialEndpoints(
         protocol: { id: "openai-chat-completions" },
         model:
           request.conversationInputModalities === undefined &&
-          request.conversationFeatures === undefined
+          request.conversationFeatures === undefined && reasoning === undefined
           ? unresolvedConversationModel(
               request.presetId,
               conversationModelId,
@@ -151,7 +156,8 @@ export function resolveCredentialEndpoints(
               operations: ["conversation"],
               inputModalities,
               outputModalities: ["text"],
-              features,
+              features: reasoning === undefined || reasoning.kind === "disabled" ? features : [...features, "reasoning"],
+              ...(reasoning === undefined ? {} : { reasoning }),
               catalog: {
                 source: "custom",
                 catalogId: `${baseUrl}#conversation`,
@@ -200,6 +206,8 @@ export function resolveCredentialEndpoints(
       "standard provider preset does not accept conversationFeatures"
     )
   }
+  if (request.conversationReasoningTemplate !== undefined) throw new ProviderPresetInputError("reasoning templates require a custom provider")
+  if (request.conversationReasoning !== undefined) throw new ProviderPresetInputError("standard provider does not accept custom reasoning options")
   const preset = STANDARD_PROVIDER_CONNECTIONS[request.presetId]
   return {
     connectionId: preset.id,

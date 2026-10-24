@@ -39,7 +39,6 @@ import type {
   ResolveToolExecutionApprovalWire,
   ResolveToolExecutionRecoveryWire,
   ToolResultContentPartWire,
-  ToolActivityEvidenceWire,
   ToolActivityPresentationWire,
 } from "./generated/storage-rpc.js"
 import { toRpcJsonValue } from "./codec-common.js"
@@ -320,10 +319,10 @@ export function toRpcBeginToolExecutionRequest(
     input: toRpcJsonValue(request.input),
     descriptor: toRpcJsonValue(request.descriptor),
     permission: toRpcJsonValue(request.permission),
-    activity:
-      request.activity === undefined
+    call_presentation:
+      request.callPresentation === undefined
         ? null
-        : toRpcToolActivityEvidence(request.activity),
+        : toRpcToolActivityPresentation(request.callPresentation),
     state: request.state,
     idempotency_key: request.idempotencyKey
   }
@@ -430,18 +429,6 @@ export function toRpcListToolActivitiesRequest(
   return {
     session_id: request.sessionId,
     source_message_ids: [...request.sourceMessageIds] as [string, ...string[]]
-  }
-}
-
-function toRpcToolActivityEvidence(
-  value: ToolActivityEvidence
-): ToolActivityEvidenceWire {
-  return {
-    call: toRpcToolActivityPresentation(value.call),
-    result:
-      value.result === undefined
-        ? null
-        : toRpcToolActivityPresentation(value.result)
   }
 }
 

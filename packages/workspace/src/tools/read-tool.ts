@@ -8,7 +8,7 @@ import type {
 } from "@wanex/runtime/tools"
 import { createToolRuntimeBinding, jsonToolResultContent } from "@wanex/runtime/tools"
 import { WorkspacePathResolver } from "../path-policy.js"
-import { inputRecord, requiredString } from "./input.js"
+import { inputRecord, optionalPositiveInteger, requiredString } from "./input.js"
 import { requireWorkspaceToolScopeId } from "./scope.js"
 
 const DEFAULT_MAX_FILE_BYTES = 10 * 1024 * 1024
@@ -16,11 +16,14 @@ const DEFAULT_MAX_OUTPUT_BYTES = 64 * 1024
 
 export class WorkspaceReadTextTool implements ToolDefinition {
   readonly name = "workspace_read_text"
-  readonly description = "Read bounded UTF-8 text from the active workspace."
+  readonly description = "Read bounded UTF-8 text and its full-file SHA-256. Use startLine/lineCount to select lines, or copy the returned nextCursor unchanged to continue a truncated read."
   readonly inputSchema = {
     type: "object",
     properties: {
-      path: { type: "string", minLength: 1, maxLength: 4_096 }
+      path: { type: "string", minLength: 1, maxLength: 4_096 },
+      cursor: { type: "string", minLength: 1, maxLength: 512, description: "Copy nextCursor from the previous read unchanged. Cannot accompany startLine. Bound to this path and file version." },
+      startLine: { type: "integer", minimum: 1, description: "First line to read (1-based). Prefer this for reading a section." },
+      lineCount: { type: "integer", minimum: 1 }
     },
     required: ["path"],
     additionalProperties: false
@@ -54,7 +57,7 @@ export class WorkspaceReadTextTool implements ToolDefinition {
     validateReadLimits(this.maxFileBytes, this.maxOutputBytes)
     this.runtimeBinding = createToolRuntimeBinding({
       implementationId: "wanex.workspace.tool.read-text",
-      implementationRevision: "1",
+      implementationRevision: "3",
       configuration: {
         scopeId: requireWorkspaceToolScopeId(options.scopeId),
         maxFileBytes: this.maxFileBytes,
@@ -102,75 +105,92 @@ export class WorkspaceReadTextTool implements ToolDefinition {
   }
 
   async invoke(invocation: ToolInvocation): Promise<ToolExecutionResult> {
-    const path = requiredString(inputRecord(invocation.input), "path")
-    const result = await readBoundedText(
-      this.fileSystem,
-      await this.paths.resolveRead(path),
-      this.maxFileBytes,
-      this.maxOutputBytes
-    )
-    return {
-      outcome: "succeeded",
-      toolCallId: invocation.toolCallId,
-      content: jsonToolResultContent({
-        path,
-        ...result
-      } satisfies JsonValue)
+    const input = inputRecord(invocation.input)
+    const path = requiredString(input, "path")
+    try {
+      if (input.offsetBytes !== undefined) throw new ReadTextInputError("workspace_read_invalid_range", "Use startLine/lineCount, or the returned nextCursor. Byte offsets are not accepted.")
+      if (input.cursor !== undefined && (typeof input.cursor !== "string" || input.startLine !== undefined)) throw new ReadTextInputError("workspace_read_invalid_range", "cursor must be copied from nextCursor and cannot accompany startLine")
+      const result = await readBoundedText(
+        this.fileSystem,
+        await this.paths.resolveRead(path),
+        this.maxFileBytes,
+        this.maxOutputBytes,
+        optionalPositiveInteger(input, "startLine") ?? 1,
+        optionalPositiveInteger(input, "lineCount"),
+        input.cursor as string | undefined
+      )
+      return {
+        outcome: "succeeded",
+        toolCallId: invocation.toolCallId,
+        content: jsonToolResultContent({
+          path,
+          ...result
+        } satisfies JsonValue)
+      }
+    } catch (error) {
+      if (!(error instanceof ReadTextInputError)) throw error
+      return { outcome: "failed", toolCallId: invocation.toolCallId, content: jsonToolResultContent({ code: error.code, message: error.message, effects: "none" }) }
     }
   }
+}
+
+class ReadTextInputError extends Error {
+  constructor(readonly code: "workspace_read_invalid_range" | "workspace_read_invalid_utf8" | "workspace_read_version_changed", message: string) { super(message) }
 }
 
 async function readBoundedText(
   fileSystem: ExecutionFileSystem,
   path: string,
   maxFileBytes: number,
-  maxOutputBytes: number
-): Promise<{
-  readonly text: string
-  readonly totalBytes: number
-  readonly retainedBytes: number
-  readonly truncated: boolean
-  readonly sha256: string
-}> {
-  const file = await fileSystem.metadata(path)
-  if (file === null || file.kind !== "file") {
-      throw new Error("workspace read target is not a file")
+  maxOutputBytes: number,
+  startLine: number,
+  lineCount: number | undefined,
+  cursor: string | undefined
+) {
+  const before = await fileSystem.metadata(path)
+  if (before === null || before.kind !== "file") throw new Error("workspace read target is not a file")
+  if (before.size > maxFileBytes) throw new Error(`workspace read file exceeds limit: ${before.size} > ${maxFileBytes}`)
+  const bytes = await fileSystem.read(path)
+  const after = await fileSystem.metadata(path)
+  if (bytes.byteLength > maxFileBytes) throw new Error("workspace read file exceeds limit")
+  if (after === null || before.device !== after.device || before.inode !== after.inode ||
+      before.size !== after.size || before.modifiedAt !== after.modifiedAt || bytes.byteLength !== after.size) {
+    throw new Error("workspace read file changed during read; read again")
   }
-  if (file.size > maxFileBytes) {
-    throw new Error(
-      `workspace read file exceeds limit: ${file.size} > ${maxFileBytes}`
-    )
-  }
-  const hash = createHash("sha256")
-  const retained: Buffer[] = []
-  let retainedBytes = 0
-  let position = 0
-  const chunkBytes = Math.min(64 * 1024, Math.max(1, maxFileBytes))
-
-  while (position < file.size) {
-      const chunk = await fileSystem.readRange(path, {
-        offset: position,
-        length: Math.min(chunkBytes, file.size - position)
-      })
-      if (chunk.byteLength === 0) break
-      if (chunk.includes(0)) {
-        throw new Error("workspace read target is not UTF-8 text")
-      }
-      hash.update(chunk)
-      if (retainedBytes < maxOutputBytes) {
-        const take = Math.min(maxOutputBytes - retainedBytes, chunk.byteLength)
-        retained.push(Buffer.from(chunk.subarray(0, take)))
-        retainedBytes += take
-      }
-      position += chunk.byteLength
-  }
-
+  if (bytes.includes(0)) throw new ReadTextInputError("workspace_read_invalid_utf8", "This file is not UTF-8 text; use the tool appropriate for its format")
+  let text: string
+  try { text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes) }
+  catch { throw new ReadTextInputError("workspace_read_invalid_utf8", "This file is not UTF-8 text; use the tool appropriate for its format") }
+  const lines = text.match(/[^\n]*\n|[^\n]+$/gu) ?? []
+  if (startLine > Math.max(1, lines.length)) throw new ReadTextInputError("workspace_read_invalid_range", "startLine exceeds the file line count; read from line 1 to obtain totalLines")
+  const version = createHash("sha256").update(bytes).digest("hex")
+  const offsetBytes = cursor === undefined ? undefined : readCursor(cursor, path, version)
+  const startOffset = offsetBytes ?? Buffer.byteLength(lines.slice(0, startLine - 1).join(""), "utf8")
+  if (startOffset > bytes.length || (startOffset < bytes.length && (bytes[startOffset]! & 0xc0) === 0x80)) throw new ReadTextInputError("workspace_read_invalid_range", "The continuation is not valid for this file; start a new read using startLine/lineCount.")
+  const remaining = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes.subarray(startOffset))
+  const requested = (remaining.match(/[^\n]*\n|[^\n]+$/gu) ?? []).slice(0, lineCount).join("")
+  if (offsetBytes !== undefined) startLine = 1 + Buffer.from(bytes.subarray(0, startOffset)).toString("utf8").split("\n").length - 1
+  const selected = Buffer.from(requested, "utf8")
+  let retainedBytes = Math.min(selected.length, maxOutputBytes)
+  // Back up to a code point boundary, never manufacture replacement characters.
+  while (retainedBytes < selected.length && retainedBytes > 0 && (selected[retainedBytes]! & 0xc0) === 0x80) retainedBytes--
+  if (retainedBytes === 0 && selected.length > 0) throw new Error("workspace output limit is too small for the next UTF-8 character")
+  const retained = selected.subarray(0, retainedBytes).toString("utf8")
+  const retainedLines = retained.match(/[^\n]*\n|[^\n]+$/gu)?.length ?? 0
+  const endLine = startLine - 1 + retainedLines
+  const partialLine = retainedBytes < selected.length && !retained.endsWith("\n")
   return {
-    text: Buffer.concat(retained).toString("utf8"),
-    totalBytes: position,
+    text: retained,
+    nextCursor: startOffset + retainedBytes < bytes.length ? makeCursor(path, version, startOffset + retainedBytes) : null,
+    totalBytes: bytes.byteLength,
     retainedBytes,
-    truncated: position > retainedBytes,
-    sha256: hash.digest("hex")
+    truncated: startOffset > 0 || retainedBytes < selected.length || endLine < lines.length,
+    sha256: version,
+    startLine,
+    endLine,
+    totalLines: lines.length,
+    partialLine,
+    nextStartLine: partialLine ? null : endLine < lines.length ? endLine + 1 : null
   }
 }
 
@@ -187,4 +207,21 @@ function validateReadLimits(maxFileBytes: number, maxOutputBytes: number): void 
       "workspace read maxOutputBytes must be positive and no greater than maxFileBytes"
     )
   }
+}
+
+// A cursor is a bounded location/version hint, never authorization. Every read
+// still resolves its path through the current execution scope before using it.
+function makeCursor(path: string, version: string, offset: number): string {
+  return Buffer.from(JSON.stringify({ v: 1, file: createHash("sha256").update(path).digest("hex"), version, offset })).toString("base64url")
+}
+function readCursor(cursor: string, path: string, version: string): number {
+  if (cursor.length > 512 || !/^[A-Za-z0-9_-]+$/u.test(cursor)) throw new ReadTextInputError("workspace_read_invalid_range", "Invalid cursor; copy nextCursor unchanged or read by line number")
+  let value: unknown
+  try { value = JSON.parse(Buffer.from(cursor, "base64url").toString("utf8")) }
+  catch { throw new ReadTextInputError("workspace_read_invalid_range", "Invalid cursor; copy nextCursor unchanged or read by line number") }
+  if (value === null || typeof value !== "object" || Array.isArray(value)) throw new ReadTextInputError("workspace_read_invalid_range", "Invalid continuation cursor")
+  const data = value as Record<string, unknown>
+  if (data.v !== 1 || data.file !== createHash("sha256").update(path).digest("hex") || typeof data.version !== "string" || !/^[a-f0-9]{64}$/u.test(data.version) || !Number.isSafeInteger(data.offset) || (data.offset as number) <= 0 || Object.keys(data).length !== 4 || makeCursor(path, data.version, data.offset as number) !== cursor) throw new ReadTextInputError("workspace_read_invalid_range", "Cursor belongs to another file or is malformed; read by line number")
+  if (data.version !== version) throw new ReadTextInputError("workspace_read_version_changed", "The file changed since the previous page; start a new read by line number")
+  return data.offset as number
 }

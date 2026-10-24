@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto'
+
 export const workspacePrompt = 'Update note.txt in both added folders for the installed workspace check.'
 export const workspaceResponse = 'Updated both authorized folders.'
 export const workspaceLongLine = 'captured_workspace_output_'.repeat(80)
@@ -40,8 +42,12 @@ export function workspaceReply(body) {
   })
   if (results.length === 1) return call('apply', 'workspace_apply_changeset', {
     title: 'Update authorized notes',
+    // Exercise both hash-only replacement and local snippets through the
+    // installed Host/native path, preserving the existing result assertions.
     changes: ordered.map((folder, index) => ({ grantId: folder.grantId, path: 'note.txt',
-      kind: 'update', baseText: 'before\n', targetText: `after-${index}\n` })),
+      kind: 'update', baseSha256: createHash('sha256').update('before\n').digest('hex'),
+      ...(index === 0 ? { targetText: `after-${index}\n` }
+        : { edits: [{ oldText: 'before', newText: `after-${index}` }] }) })),
   })
   if (results.length !== 2 || results[1].tool_call_id !== 'desktop-workspace-apply') throw new Error('Unexpected workspace apply result')
   const applied = jsonResult(results[1]).roots

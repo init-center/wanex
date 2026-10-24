@@ -7,7 +7,7 @@ import type {
 export function conversationSubmissionIdentity(
   request: Pick<
     SubmitConversationOperationRequest,
-    "text" | "sessionId" | "principalId" | "idempotencyKey"
+    "text" | "sessionId" | "principalId" | "idempotencyKey" | "edit"
   >
 ): TrustedConversationSubmissionIdentity | undefined {
   if (request.idempotencyKey === undefined) return undefined
@@ -18,7 +18,11 @@ export function conversationSubmissionIdentity(
         "assistant.conversation.submit",
         request.text,
         request.sessionId ?? null,
-        request.principalId ?? null
+        request.principalId ?? null,
+        ...(request.edit === undefined ? [] : [[
+          request.edit.sourceMessageId, request.edit.turnId, request.edit.inputId,
+          request.edit.jobId, request.edit.expectedLatestTurnId
+        ]])
       ])
     )
   }

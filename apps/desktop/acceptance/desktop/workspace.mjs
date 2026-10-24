@@ -1,3 +1,5 @@
+import { execFile } from "node:child_process"
+import { promisify } from "node:util"
 import { expect } from '@playwright/test'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -6,31 +8,58 @@ import { workspacePrompt, workspaceResponse, workspaceLongLine, workspaceFolderN
 export async function exerciseWorkspace({ application, page, directory, sessionId }) {
   const roots = workspaceFolderNames.map(name => join(directory, name))
   const files = roots.map(root => join(root, 'note.txt'))
+  const execFileAsync = promisify(execFile)
+  const macl = '0100' + '66'.repeat(16) + '00'.repeat(54)
   const sentinel = join(directory, 'ungranted-note.txt')
   await writeFile(sentinel, 'not authorized\n')
   for (const root of roots) {
     await mkdir(root)
     await writeFile(join(root, 'note.txt'), 'before\n')
   }
+  if (process.platform === 'darwin') {
+    for (const file of files) await execFileAsync('/usr/bin/xattr', ['-wx', 'com.apple.macl', macl, file])
+  }
   const assertFiles = async expected => {
+    if (process.platform === 'darwin') {
+      for (const file of files) expect((await execFileAsync('/usr/bin/xattr', ['-px', 'com.apple.macl', file])).stdout.replace(/\s/g, '').toLowerCase()).toBe(macl)
+    }
     expect(await Promise.all(files.map(file => readFile(file, 'utf8')))).toEqual(expected)
     expect(await readFile(sentinel, 'utf8')).toBe('not authorized\n')
   }
   const folders = page.locator('[data-ui-workspace-folder]')
-  await expect(folders).toHaveCount(0)
+  const permission = page.locator('[data-ui-permission-selector]')
+  const assertFolders = async count => {
+    await permission.click()
+    await page.locator('[data-ui-action="manage-workspace-folders"]').click()
+    await expect(page.locator('[data-ui-permission-folders-menu]')).toBeVisible()
+    await expect(folders).toHaveCount(count)
+    for (const name of workspaceFolderNames.slice(0, count)) {
+      await expect(folders.filter({ hasText: name })).toHaveAttribute('data-ui-workspace-folder', 'read_write')
+    }
+    // Escape returns from folder management, then closes the permission popover.
+    await page.keyboard.press('Escape')
+    await expect(page.locator('[data-ui-permission-folders-menu]')).toHaveCount(0)
+    await page.keyboard.press('Escape')
+    await expect(page.locator('[data-ui-permission-menu]')).toHaveCount(0)
+  }
+  await assertFolders(0)
   await page.getByRole('textbox', { name: 'Message', exact: true }).fill(defaultWorkspacePrompt)
   await page.locator('[data-ui-composer] button[type="submit"]').click()
   await expect(page.locator('[data-ui-conversation-row][data-ui-role="assistant"]').filter({ hasText: defaultWorkspaceResponse })).toHaveCount(1)
   const defaultReply = page.locator('[data-ui-assistant-response]').filter({hasText: defaultWorkspaceResponse})
-  await defaultReply.locator('[data-ui-process-summary] > button').click()
+  const defaultProcess = defaultReply.locator('[data-ui-process-summary] > button')
+  await expect(defaultProcess).toHaveAttribute('aria-label', /^Completed/)
+  if (await defaultProcess.getAttribute('aria-expanded') !== 'true') await defaultProcess.click()
+  await expect(defaultProcess).toHaveAttribute('aria-expanded', 'true')
   const directoryActivity = defaultReply.locator('[data-ui-tool="workspace_list_directory"]')
   await expect(directoryActivity.locator('[data-ui-tool-action="list"]')).toHaveCount(1)
   await directoryActivity.locator('[data-ui-tool-details] > summary').click()
   await expect(directoryActivity.locator('[data-ui-operation-detail]')).toHaveAttribute('data-ui-operation-detail', 'ready')
   await expect(directoryActivity).toContainText('Directory is empty.')
-  await directoryActivity.locator('[data-ui-tool-details] details > summary').click()
-  await expect(directoryActivity.locator('dd')).toHaveText(['Completed', '0'])
-  await expect(folders).toHaveCount(0)
+  // Rich details expose the captured body directly, without a metadata disclosure.
+  await expect(directoryActivity).toHaveAttribute('data-ui-tool-state', 'succeeded')
+  await expect(directoryActivity.locator('[data-ui-operation-detail] li')).toHaveCount(0)
+  await assertFolders(0)
   await assertFiles(['before\n', 'before\n'])
   // Replace only the OS picker, not the grant action, IPC or trusted Host.
   await application.evaluate(({ dialog }, paths) => {
@@ -47,11 +76,10 @@ export async function exerciseWorkspace({ application, page, directory, sessionI
       return { canceled: false, filePaths: [path] }
     }
   }, roots)
-  for (const [index, name] of workspaceFolderNames.entries()) {
+  for (const [index] of workspaceFolderNames.entries()) {
     await page.locator('[data-ui-action="open-add-menu"]').press('ArrowDown')
     await page.locator('[data-ui-add-menu] [data-ui-action="grant-workspace-folder"]').click()
-    await expect(folders).toHaveCount(index + 1)
-    await expect(folders.filter({ hasText: name })).toHaveAttribute('data-ui-workspace-folder', 'read_write')
+    await assertFolders(index + 1)
     await assertFiles(['before\n', 'before\n'])
   }
   await page.getByRole('textbox', { name: 'Message', exact: true }).fill(workspacePrompt)
@@ -59,7 +87,7 @@ export async function exerciseWorkspace({ application, page, directory, sessionI
   await expect(page.locator('[data-ui-conversation-row][data-ui-role="assistant"]').filter({ hasText: workspaceResponse })).toHaveCount(1)
   const cards = page.locator('[data-ui-workspace-change="direct"]')
   await expect(cards).toHaveCount(2)
-  const assertActivity = async () => {
+  const assertActivity = async expectedStatuses => {
     const reply = page.locator('[data-ui-assistant-response]').filter({hasText: workspaceResponse})
     await expect(reply).toHaveCount(1)
     const geometry = await page.locator('[data-ui-conversation-timeline]').evaluate(viewport => {
@@ -89,7 +117,9 @@ export async function exerciseWorkspace({ application, page, directory, sessionI
     await expect(folderList).not.toContainText('Only the captured operation summary')
     const apply = reply.locator('[data-ui-tool="workspace_apply_changeset"]')
     await expect(apply.locator('[data-ui-tool-action="edit"]')).toHaveCount(1)
-    await expect(apply).toContainText('note.txt +1')
+    const applySummary = apply.locator('[data-ui-tool-details] > summary')
+    await expect(applySummary.locator('code')).toHaveText('note.txt')
+    await expect(applySummary.locator('code + span')).toHaveText('+1')
     const disclosure = apply.locator('[data-ui-tool-details]')
     if (await disclosure.getAttribute('open') === null) await disclosure.locator(':scope > summary').click()
     await expect(disclosure.locator('[data-ui-operation-detail]')).toHaveAttribute('data-ui-operation-detail', 'ready')
@@ -99,38 +129,42 @@ export async function exerciseWorkspace({ application, page, directory, sessionI
       await expect(diff).toContainText('before')
       await expect(diff).toContainText(`after-${index}`)
       await expect(diff).not.toContainText('external-user-change')
+      await expect(diff.getByRole('cell')).toHaveText(['before', `after-${index}`])
     }
-    const metadata = disclosure.locator('details')
-    if (await metadata.getAttribute('open') === null) await metadata.locator('summary').click()
-    await expect(disclosure.locator('dd')).toHaveText(['2/2 roots applied', 'update', 'update'])
+    await expect(apply).toHaveAttribute('data-ui-tool-state', 'succeeded')
+    const operationChanges = disclosure.getByRole('region', { name: 'Operation changes', exact: true })
+    await expect(operationChanges).toHaveCount(2)
+    for (const [index, status] of expectedStatuses.entries()) {
+      await expect(operationChanges.nth(index).getByText(status, { exact: true })).toBeVisible()
+    }
     await expect(reply.locator('[data-ui-message-actions]')).toHaveCount(1)
   }
-  await assertActivity()
+  await assertActivity(['applied', 'applied'])
   await assertFiles(['after-0\n', 'after-1\n'])
   const expected = ['after-0\n', 'after-1\n']
-  const permission = page.locator('[data-ui-permission-selector]')
   await expect(permission).toHaveAttribute('data-ui-permission-selector', 'workspace_edit')
-  await permission.press('ArrowDown')
-  await page.getByRole('menuitemradio', { name: 'Read only', exact: true }).click()
+  await permission.click()
+  await page.getByRole('menuitemradio', { name: 'View only', exact: true }).click()
   await expect(permission).toHaveAttribute('data-ui-permission-selector', 'read_only')
   await expect(cards.getByRole('button', { name: 'Undo', exact: true })).toHaveCount(0)
   await assertFiles(['after-0\n', 'after-1\n'])
   await page.reload()
   await expect(permission).toHaveAttribute('data-ui-permission-selector', 'read_only')
-  await permission.press('ArrowDown')
+  await permission.click()
   await page.getByRole('menuitemradio', { name: 'Full access', exact: true }).click()
   await expect(page.locator('[data-ui-confirm-dialog="full-access"]')).toBeVisible()
   await page.getByRole('button', { name: 'Cancel', exact: true }).click()
   await expect(permission).toHaveAttribute('data-ui-permission-selector', 'read_only')
-  await permission.press('ArrowDown')
+  await permission.click()
   await page.getByRole('menuitemradio', { name: 'Full access', exact: true }).click()
+  await page.locator('[data-ui-confirm-dialog="full-access"]').getByRole('checkbox').check()
   await page.locator('[data-ui-confirm-action="full-access"]').click()
   await expect(permission).toHaveAttribute('data-ui-permission-selector', 'full_access')
   await page.reload()
   await expect(permission).toHaveAttribute('data-ui-permission-selector', 'full_access')
   await assertFiles(['after-0\n', 'after-1\n'])
-  await permission.press('ArrowDown')
-  await page.getByRole('menuitemradio', { name: 'Workspace editing', exact: true }).click()
+  await permission.click()
+  await page.getByRole('menuitemradio', { name: 'Edit workspace', exact: true }).click()
   await expect(permission).toHaveAttribute('data-ui-permission-selector', 'workspace_edit')
   for (const [index, name] of workspaceFolderNames.entries()) {
     const card = cards.filter({ hasText: name })
@@ -156,10 +190,10 @@ export async function exerciseWorkspace({ application, page, directory, sessionI
   await expect(page.locator('[data-ui-session-select][aria-current="true"]')).toHaveAttribute('data-ui-session-select', sessionId)
   await expect(page.locator('[data-ui-conversation-row][data-ui-role="user"]').filter({ hasText: workspacePrompt })).toHaveCount(1)
   await expect(cards).toHaveCount(2)
-  await expect(folders).toHaveCount(2)
+  await assertFolders(2)
   await expect(cards.filter({ hasText: workspaceFolderNames[0] })).toContainText('Conflict')
   await expect(cards.filter({ hasText: workspaceFolderNames[1] }).getByRole('button', { name: 'Undo', exact: true })).toBeEnabled()
-  await assertActivity()
+  await assertActivity(['conflicted', 'applied'])
   await assertFiles(['external-user-change\n', 'after-1\n'])
   return { defaultWorkspaceVerified: true, workspaceFoldersGranted: true, workspaceFilesApplied: true, workspaceDiffReviewed: true,
     workspaceUndoReapplyVerified: true, workspaceConflictProtected: true, workspaceHistoryRestored: true }

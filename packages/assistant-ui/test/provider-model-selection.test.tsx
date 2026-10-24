@@ -77,7 +77,7 @@ it("loads custom provider candidates without saving the draft or selecting autom
   expect(el<HTMLInputElement>('input[name="credential"]').value).toBe("draft-secret");
   expect(owner.saveProvider).not.toHaveBeenCalled();
   await submit();
-  expect(owner.saveProvider).toHaveBeenCalledExactlyOnceWith({ presetId: "openai-compatible", conversationModelId: "listed-b", baseUrl: "http://127.0.0.1:1234/v1", credential: "draft-secret", conversationInputModalities: ["text"], conversationFeatures: [], makeConversationActive: true });
+  expect(owner.saveProvider).toHaveBeenCalledExactlyOnceWith({ presetId: "openai-compatible", conversationModelId: "listed-b", baseUrl: "http://127.0.0.1:1234/v1", credential: "draft-secret", conversationInputModalities: ["text"], conversationFeatures: [], conversationReasoning: "automatic", conversationReasoningTemplate: null, makeConversationActive: true });
 });
 
 it("refreshes catalog choices without changing the selected model or saving", async () => {

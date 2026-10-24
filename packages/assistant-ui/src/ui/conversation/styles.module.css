@@ -74,7 +74,6 @@
 .message-actions > button:hover:not(:disabled) { color: var(--color-text); background: var(--color-control-hover); }
 .message-actions > time { margin: 0 4px; white-space: nowrap; }
 .message-actions > [role="alert"] { flex-basis: 100%; }
-.retry-unavailable { flex-basis: 100%; }
 .message.is-user > .message-actions { justify-content: flex-end; }
 .message.is-user > .message-actions > time { order: -1; }
 .message-actions > button:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
@@ -152,6 +151,7 @@ summary.step-heading { cursor: pointer; }
 .step-target { min-width: 0; max-width: min(100%, 440px); display: inline-flex; align-items: center; gap: 6px; padding: 0 8px; overflow: hidden; color: var(--color-text-muted); background: var(--color-control-hover); border-radius: 999px; font-size: 12px; line-height: 20px; white-space: nowrap; }
 .step-target-value { min-width: 0; overflow: hidden; font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace; text-overflow: ellipsis; }
 @media (pointer: coarse) {
+  .message-actions > button, .message-actions > .copy-action.is-message { min-width: 44px; min-height: 44px; }
   .tool-group-toggle, .step-heading { min-height: 44px; }
 }
 
@@ -177,3 +177,25 @@ summary.step-heading { cursor: pointer; }
   transition: block-size var(--motion-base) var(--ease-out), content-visibility var(--motion-base) allow-discrete;
 }
 .approval-details[open]::details-content, .recovery-attempts[open]::details-content, .tool-row-details[open]::details-content { block-size: auto; }
+
+.question-editor { display: grid; gap: 12px; width: 100%; min-width: 0; padding: 16px; border: 1px solid var(--color-user-bubble-line); border-radius: 16px; background: var(--color-user-bubble); }
+.question-editor textarea { box-sizing: border-box; width: 100%; min-height: 4lh; max-height: 50vh; field-sizing: content; resize: vertical; overflow: auto; border: 0; background: transparent; color: var(--color-text); font: inherit; line-height: 1.6; }
+.question-editor textarea:focus-visible { outline: 1px solid var(--color-line-strong); outline-offset: 4px; border-radius: 4px; }
+.question-edit-note { margin: 0; color: var(--color-text-secondary); font-size: var(--font-size-xs); }
+.question-edit-error { margin: 0; color: var(--color-danger); font-size: var(--font-size-sm); }
+.question-edit-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.question-edit-actions > button { appearance: none; min-height: 32px; padding: 0 12px; color: var(--color-text); background: transparent; border: 1px solid var(--color-line); border-radius: var(--radius-control); font: inherit; font-size: var(--font-size-sm); cursor: pointer; }
+.question-edit-actions > button:hover:not(:disabled) { background: var(--color-control-hover); }
+.question-edit-actions > button[type="submit"] { color: var(--color-on-accent); background: var(--color-accent); border-color: transparent; }
+.question-edit-actions > button[type="submit"]:hover:not(:disabled) { filter: brightness(.94); }
+.question-edit-actions > button:disabled { opacity: .5; cursor: default; }
+.question-edit-actions > button:focus-visible, .replaced-history > summary:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 3px; }
+.replaced-history { margin-top: 16px; color: var(--color-text-secondary); font-size: var(--font-size-sm); }
+.replaced-history > summary { cursor: pointer; padding: 8px 0; }
+.replaced-history-content { display: grid; gap: 14px; padding-top: 12px; }
+.replaced-history-content > .message { margin-bottom: 0; }
+@media (pointer: coarse) { .question-edit-actions button, .replaced-history > summary { min-height: 44px; } }
+
+.message.is-user:has(> .question-editor) { width: 100%; max-width: 100%; }
+
+.question-edit-actions > .copy-action.is-message { position: static; inset: auto; opacity: 1; pointer-events: auto; }

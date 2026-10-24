@@ -80,6 +80,7 @@ export interface SubmitUserTurnRequest {
   readonly maxOutputTokens?: number
   readonly executionEnvironment?: ExecutionEnvironmentBinding
   readonly applicationScope?: ApplicationScopeBinding
+  readonly historyRevision?: import("@wanex/protocol").SessionHistoryRevisionRequest
   readonly regeneratesTurnId?: string
   readonly origin?: SessionInputOrigin
   readonly intent?: SessionInputIntent

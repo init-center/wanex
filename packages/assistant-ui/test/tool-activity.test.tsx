@@ -3,8 +3,35 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 import { ToolActivity, type ConversationToolPart } from "../src/ui/conversation/tool-activity.js";
+import { AppLanguageProvider } from "../src/i18n/provider.js";
 
 const tool = (key:string, action:"read"|"edit"="read",state:ConversationToolPart["state"]="succeeded"):ConversationToolPart => ({key,type:"tool",name:`workspace_${action}`,state,presentation:{summary:action==="read"?"Read file":"Apply changes",action,targets:[`${key}.ts`,`${key}.map`],details:[{label:"Scope",value:"Workspace"}]}});
+
+it.each(["en", "zh-CN"] as const)("updates approval, continuation and failure without losing reader choice (%s)", async locale => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const container = document.createElement("div"), root = createRoot(container);
+  const labels = locale === "en"
+    ? ["Waiting for approval", "Approved, waiting to continue", "Could not continue"]
+    : ["等待批准", "已批准，等待继续执行", "未能继续执行"];
+  try {
+    let disclosure: HTMLDetailsElement | null = null;
+    for (const [index, state] of (["approval_required", "approved", "not_continued"] as const).entries()) {
+      await act(async () => root.render(<AppLanguageProvider locale={locale}><ToolActivity tools={[tool("done", "edit"), tool("pending", "read", state)]} /></AppLanguageProvider>));
+      expect(container.querySelector('[data-ui-tool-key="done"]')?.getAttribute("data-ui-tool-state")).toBe("succeeded");
+      const row = container.querySelector('[data-ui-tool-key="pending"]')!;
+      expect(row.textContent).toContain(labels[index]);
+      if (index === 0) {
+        disclosure = row.querySelector("details")!;
+        await act(async () => { disclosure!.open = true; disclosure!.dispatchEvent(new Event("toggle")); });
+      } else {
+        expect(row.querySelector("details")).toBe(disclosure);
+        expect(disclosure!.open).toBe(true);
+      }
+    }
+    expect(container.textContent).not.toContain(labels[0]);
+    expect(container.textContent).not.toContain(labels[1]);
+  } finally { await act(async () => root.unmount()); container.remove(); vi.unstubAllGlobals(); }
+});
 
 it("renders semantic groups and keeps independently expanded operation details through append and settlement",async()=>{
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT",true);

@@ -341,6 +341,17 @@ describe("storage RPC canonical schema", () => {
       request_id: "rpc_tools_open",
       request: { ...begin, request: { ...begin.request, extra: true } }
     })).toBe(false)
+    const presentation = { summary: "Read file", action: null, targets: null, details: null }
+    for (const invalid of [
+      { ...begin.request, activity: { call: presentation, result: presentation } },
+      { ...begin.request, result_presentation: presentation },
+      { ...begin.request, call_presentation: { ...presentation, result: presentation } }
+    ]) {
+      expect(validateWireEnvelope({
+        storage_rpc_version: 1, request_id: "rpc_tools_result_in_begin",
+        request: { ...begin, request: invalid }
+      })).toBe(false)
+    }
   })
 
   it("accepts every workspace command and rejects workspace control drift", () => {
@@ -862,6 +873,7 @@ function sessionsRequests() {
         },
         max_steps: null,
         regenerates_turn_id: null,
+        history_revision: null,
         scheduled_at: null,
         not_before: null,
         priority: null,
@@ -1083,7 +1095,8 @@ function sessionsRequests() {
     {
       command: "restore-session",
       request: { session_id: "ses_schema", expected_revision: 3 }
-    }
+    },
+    { command: "read-session-history", session_id: "ses_schema" }
   ]
 }
 
@@ -1260,7 +1273,7 @@ function toolsRequests() {
         job_id: "job_schema", worker_id: "worker_schema", lease_token: "lease_schema",
         principal_id: "principal", tool_call_id: "call", tool_name: "echo",
         input: { text: "hello" }, descriptor: { name: "echo" },
-        permission: { status: "allow" }, activity: null, state: "running",
+        permission: { status: "allow" }, call_presentation: null, state: "running",
         idempotency_key: "tool:turn:call"
       }
     },

@@ -104,6 +104,7 @@ fn submit_session_turn_projection_tx(
             )),
             execution_binding: target.execution_binding.clone(),
             max_steps: target.max_steps,
+            history_revision: None,
             regenerates_turn_id: target.regenerates_turn_id.clone(),
             scheduled_at: target.scheduled_at,
             not_before: target.not_before,

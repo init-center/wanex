@@ -1,5 +1,6 @@
 import type {
   Action,
+  Snapshot,
   Request,
   ApplicationResponse,
 } from "../application/model.js";
@@ -22,7 +23,7 @@ import type {
 } from "./contracts.js";
 import { isSurfaceEvent, type SurfaceEvent } from "@wanex/assistant/surface";
 import { projectSurfaceEvent } from "./surface-events.js";
-import { modelSuggestions, providerModelList, ProviderModelDiscoveryError } from "./model-discovery.js";
+import { reasoningTemplates, modelSuggestions, providerModelList, ProviderModelDiscoveryError } from "./model-discovery.js";
 
 export interface HttpClientOptions {
   readonly requestPath: string;
@@ -177,6 +178,7 @@ export function createHttpClient(
       }
       return payload.providers;
     },
+    async refreshProviderReasoning(request) { return await mutateProvider("POST", { action: "refresh-reasoning", connectionId: request.connectionId }); },
     async saveProvider(request): Promise<ProviderMutationResult> {
       return await mutateProvider("POST", request);
     },
@@ -195,11 +197,14 @@ export function createHttpClient(
       ) {
         throw hostResponseError(payload, response, "Model catalog refresh failed");
       }
+      if (payload.snapshot !== undefined) adoptSnapshotCursor(payload.snapshot);
       return {
         kind: "web.model-catalog-refreshed",
+        ...(payload.snapshot === undefined ? {} : { snapshot: payload.snapshot }),
         revision: payload.refresh.revision,
         providerCount: payload.refresh.providerCount,
         modelCount: payload.refresh.modelCount,
+        ...(payload.reasoningTemplates === undefined ? {} : { reasoningTemplates: reasoningTemplates(payload.reasoningTemplates) }),
         suggestions: modelSuggestions(payload.suggestions.providers),
         imageGenerationSuggestions: modelSuggestions(payload.imageGenerationSuggestions === undefined ? {} : payload.imageGenerationSuggestions),
       };
@@ -213,7 +218,8 @@ export function createHttpClient(
         }
         return {
           kind: "web.model-catalog" as const,
-          suggestions: modelSuggestions(payload.suggestions.providers),
+          ...(payload.reasoningTemplates === undefined ? {} : { reasoningTemplates: reasoningTemplates(payload.reasoningTemplates) }),
+        suggestions: modelSuggestions(payload.suggestions.providers),
           imageGenerationSuggestions: modelSuggestions(payload.imageGenerationSuggestions === undefined ? {} : payload.imageGenerationSuggestions),
         };
       },
@@ -278,7 +284,7 @@ export function createHttpClient(
     method: "POST" | "DELETE",
     request:
       | SaveProviderRequest
-      | { readonly connectionId: string },
+      | { readonly action?: "refresh-reasoning"; readonly connectionId: string },
   ): Promise<ProviderMutationResult> {
     const path = requiredHostPath(options.providerManagementPath, "Provider management");
     const response = await sendHostJson(path, method, request);
@@ -623,6 +629,8 @@ interface ProviderMutationPayload extends HostPayload {
 }
 
 interface ModelCatalogRefreshPayload extends HostPayload {
+  readonly snapshot?: Snapshot;
+  readonly reasoningTemplates?: unknown;
   readonly imageGenerationSuggestions?: unknown;
   readonly refresh?: {
     readonly kind?: string;

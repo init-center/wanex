@@ -256,6 +256,12 @@ pub struct AdmissionReceipt {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SessionHistoryRevisionRequest {
+    pub source_message_id: String,
+    pub expected_latest_turn_id: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SubmitSessionTurn {
     pub id: Option<String>,
     pub turn_id: Option<String>,
@@ -274,6 +280,7 @@ pub struct SubmitSessionTurn {
     pub execution_binding: Value,
     pub max_steps: Option<i64>,
     pub regenerates_turn_id: Option<String>,
+    pub history_revision: Option<SessionHistoryRevisionRequest>,
     pub scheduled_at: Option<i64>,
     pub not_before: Option<i64>,
     pub priority: Option<i64>,

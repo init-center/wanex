@@ -201,9 +201,8 @@ interface BeginToolExecutionReceipt {
 // @public (undocumented)
 interface BeginToolExecutionRequest {
     // (undocumented)
-    readonly activity?: ToolActivityEvidence;
-    // (undocumented)
     readonly attemptId: string;
+    readonly callPresentation?: ToolActivityPresentation;
     // (undocumented)
     readonly descriptor: JsonValue;
     // (undocumented)
@@ -1064,6 +1063,8 @@ interface ListSessionMessagesRequest {
     // (undocumented)
     readonly beforeSequence?: number;
     // (undocumented)
+    readonly includeSuperseded?: boolean;
+    // (undocumented)
     readonly limit?: number;
     // (undocumented)
     readonly sessionId: SessionId;
@@ -1643,6 +1644,8 @@ interface ModelDescriptor {
     readonly operations: readonly ModelOperation[];
     // (undocumented)
     readonly outputModalities: readonly ModelOutputModality[];
+    // (undocumented)
+    readonly reasoning?: ModelReasoning;
 }
 
 // @public (undocumented)
@@ -1655,6 +1658,8 @@ interface ModelEndpoint {
     readonly model: ModelDescriptor;
     // (undocumented)
     readonly protocol: ProviderProtocolDescriptor;
+    // (undocumented)
+    readonly reasoningOptionId?: string;
 }
 
 // @public (undocumented)
@@ -1669,6 +1674,8 @@ interface ModelEndpointExecutionBinding {
     readonly model: ModelDescriptor;
     // (undocumented)
     readonly protocol: ProviderProtocolDescriptor;
+    // (undocumented)
+    readonly reasoningOptionId?: string;
 }
 
 // @public (undocumented)
@@ -1714,6 +1721,19 @@ type ModelOptionDescriptor = (ModelOptionBase & {
 
 // @public (undocumented)
 type ModelOutputModality = "text" | "image" | "audio" | "video";
+
+// @public
+interface ModelReasoning {
+    // (undocumented)
+    readonly kind: "disabled" | "openai-effort" | "deepseek-effort" | "anthropic-effort" | "anthropic-budget" | "gemini-level" | "gemini-budget";
+    // (undocumented)
+    readonly options: readonly {
+        readonly id: string;
+        readonly value: string | number;
+    }[];
+    // (undocumented)
+    readonly source?: "provider" | "custom";
+}
 
 // @public (undocumented)
 type ObjectiveEventType = "objective.created" | "objective.state_changed" | "objective.attempt.admitted" | "objective.attempt.reviewed" | "objective.verification.recorded";
@@ -1899,10 +1919,23 @@ interface ProviderProtocolDescriptor {
 // @public (undocumented)
 interface ProviderResponseCheckpoint {
     // (undocumented)
+    readonly contextUsage?: {
+        readonly systemPromptTokens: number;
+        readonly toolDefinitionTokens: number;
+        readonly conversationTokens: number;
+        readonly inputTokens: number;
+        readonly contextWindowTokens?: number;
+        readonly inputTokenCeiling?: number;
+    };
+    // (undocumented)
     readonly finish: {
         readonly type: "finish";
         readonly reason: "stop" | "length" | "tool_calls" | "content_filter" | "other";
         readonly rawReason?: string;
+    };
+    // (undocumented)
+    readonly metrics?: {
+        readonly timeToFirstTokenMs?: number;
     };
     // (undocumented)
     readonly parts: readonly Extract<MessagePart, {
@@ -2504,6 +2537,44 @@ type SessionAttemptState = "running" | "suspended" | "succeeded" | "failed" | "c
 type SessionEventType = "session.created" | "session.input.admitted" | "session.turn.submitted" | "session.turn.attempt_started" | "session.turn.interrupt_requested" | "session.turn.steer_accepted" | "session.turn.control_applied" | "session.turn.cancel_requested" | "session.turn.interrupted" | "session.turn.recovery_required" | "session.ephemeral_query.completed" | "session.message.appended" | "session.turn.succeeded" | "session.turn.failed" | "session.turn.cancelled";
 
 // @public (undocumented)
+interface SessionHistoryRevision {
+    // (undocumented)
+    readonly fromSequence: number;
+    // (undocumented)
+    readonly fromTurnCreatedAt: number;
+    // (undocumented)
+    readonly id: string;
+    // (undocumented)
+    readonly replacementTurnId: string;
+    // (undocumented)
+    readonly sourceMessageId: string;
+    // (undocumented)
+    readonly throughSequence: number;
+    // (undocumented)
+    readonly throughTurnCreatedAt: number;
+}
+
+// @public
+interface SessionHistoryRevisionRequest {
+    // (undocumented)
+    readonly expectedLatestTurnId: string;
+    // (undocumented)
+    readonly sourceMessageId: string;
+}
+
+// @public (undocumented)
+interface SessionHistorySnapshot {
+    // (undocumented)
+    readonly headMessageId?: string;
+    // (undocumented)
+    readonly latestTurnId?: string;
+    // (undocumented)
+    readonly revisions: readonly SessionHistoryRevision[];
+    // (undocumented)
+    readonly sessionId: string;
+}
+
+// @public (undocumented)
 type SessionId = string;
 
 // @public (undocumented)
@@ -2955,6 +3026,8 @@ interface SubmitSessionTurnRequest {
     readonly executionBinding: SessionTurnExecutionBinding;
     // (undocumented)
     readonly expectedTurnId?: SessionTurnId;
+    // (undocumented)
+    readonly historyRevision?: SessionHistoryRevisionRequest;
     // (undocumented)
     readonly id?: SessionInputId;
     // (undocumented)
@@ -3600,6 +3673,8 @@ class WanexSessionCore {
     markProviderInvocationOutput(request: MarkProviderInvocationOutputRequest): Promise<ProviderInvocationRecord | null>;
     // (undocumented)
     prepareImageResource(request: PrepareImageResourceRequest): Promise<PreparedImageResource>;
+    // (undocumented)
+    readHistory(sessionId: string): Promise<SessionHistorySnapshot>;
     // (undocumented)
     readResourceContent(request: ReadResourceContentRequest): Promise<ResourceContentChunk | null>;
     // (undocumented)

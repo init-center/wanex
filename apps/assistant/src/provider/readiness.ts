@@ -103,6 +103,10 @@ export function projectModelEndpoint(
 ): ModelEndpointReadModel {
   return {
     id: endpoint.id,
+    ...(endpoint.reasoningTemplate === undefined ? {} : { reasoningTemplate: endpoint.reasoningTemplate }),
+    ...(endpoint.reasoningNotice === undefined ? {} : { reasoningNotice: endpoint.reasoningNotice }),
+    ...(endpoint.endpointDigest === undefined ? {} : { endpointDigest: endpoint.endpointDigest }),
+    ...(endpoint.reasoningOptionId === undefined ? {} : { reasoningOptionId: endpoint.reasoningOptionId }),
     connection: endpoint.connection,
     protocol: endpoint.protocol,
     model: endpoint.model,

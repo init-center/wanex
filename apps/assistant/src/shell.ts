@@ -588,6 +588,7 @@ async function readSessionTranscript(
   }
   const transcript = await backend.commands.readSessionTranscript({
     sessionId,
+    ...(request?.includeSuperseded === undefined ? {} : { includeSuperseded: request.includeSuperseded }),
     ...(request?.cursor === undefined
       ? {}
       : {
@@ -624,6 +625,8 @@ function projectConversationHistory(
     const capabilityRequests = projectCapabilityRequests(row.parts);
     if (parts.length === 0 && capabilityRequests.length === 0) return [];
     return [{
+      ...(row.editSource === undefined ? {} : { editSource: row.editSource }),
+      ...(row.superseded === undefined ? {} : { superseded: row.superseded }),
       id: conversationHistoryRowId(transcript.sessionId, row),
       kind: row.kind,
       role: row.role,
@@ -636,6 +639,7 @@ function projectConversationHistory(
     }];
   });
   return {
+    ...(transcript.history === undefined ? {} : { history: transcript.history }),
     sessionId: transcript.sessionId,
     page: {
       limit: transcript.page.limit,

@@ -1,3 +1,4 @@
+import type { Controller } from "@wanex/assistant-ui"
 import type { IncomingMessage, ServerResponse } from "node:http"
 import { imageGenerationOptionModelIds } from "@wanex/runtime/media-generation"
 import type { LocalModelCatalogCommands } from "../model.js"
@@ -5,6 +6,7 @@ import { readJsonBody } from "./request-body.js"
 import { sendJson } from "./response.js"
 
 export async function handleLocalModelCatalogRefresh(request: {
+  readonly controller?: Pick<Controller, "refresh">
   readonly commands: LocalModelCatalogCommands
   readonly maxBodyBytes: number
   readonly request: IncomingMessage
@@ -13,6 +15,7 @@ export async function handleLocalModelCatalogRefresh(request: {
   if (request.request.method === "GET") {
     sendJson(request.response, 200, {
       ok: true,
+      reasoningTemplates: request.commands.readReasoningTemplates?.() ?? [],
       suggestions: request.commands.readConversationModelSuggestions(),
       imageGenerationSuggestions: { openai: imageGenerationOptionModelIds("openai-images") }
     })
@@ -42,7 +45,9 @@ export async function handleLocalModelCatalogRefresh(request: {
   sendJson(request.response, 200, {
     ok: true,
     kind: "web.model-catalog-refresh-response",
+    ...(request.controller === undefined ? {} : { snapshot: await request.controller.refresh() }),
     refresh,
+    reasoningTemplates: request.commands.readReasoningTemplates?.() ?? [],
     suggestions: request.commands.readConversationModelSuggestions(),
     imageGenerationSuggestions: { openai: imageGenerationOptionModelIds("openai-images") }
   })

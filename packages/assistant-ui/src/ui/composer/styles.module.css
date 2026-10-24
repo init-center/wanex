@@ -114,3 +114,8 @@
   .composer-toolbar .icon-button, .send-button, .stop-button { width: 44px; height: 44px; }
   .model-picker { min-height: 44px; height: auto; }
 }
+
+.reasoning-notice { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 10px 14px 0; font-size: var(--font-size-sm); line-height: 1.5; color: var(--color-text-secondary); }
+.reasoning-notice > button { flex: none; padding: 4px; color: var(--color-text); background: transparent; border: 0; border-radius: 8px; }
+.reasoning-notice > button:focus-visible { outline: 2px solid var(--color-focus); }
+@media (pointer: coarse) { .reasoning-notice > button { min-height: 44px; } }

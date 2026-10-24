@@ -19,7 +19,7 @@ afterEach(async () => {
   await act(async () => root.unmount()); host.remove(); vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.useRealTimers();
 });
 async function render(state = "running", label = "Thinking", createdAt: number | null = start, finishedAt?: number) {
-  await act(async () => root.render(<ProcessSummary state={state} activityLabel={label} hasDetails
+  await act(async () => root.render(<ProcessSummary hasAnswer state={state} activityLabel={label} hasDetails
     {...(createdAt === null ? {} : {createdAt})} {...(finishedAt === undefined ? {} : {finishedAt})}>
     <div>Ordered process</div>
   </ProcessSummary>));
@@ -35,7 +35,7 @@ it("ticks live elapsed time without renaming or repeatedly announcing the phase"
   expect(host.querySelector('button')?.getAttribute('aria-label')).toBe("Thinking");
 });
 it("retains time and reader choice across phases and uses authoritative completion instead of the last tick", async () => {
-  await render(); await act(async () => host.querySelector('button')!.click());
+  await render(); await act(async () => { host.querySelector('button')!.click(); host.querySelector('button')!.click(); });
   await act(async () => vi.advanceTimersByTime(5000));
   await render("running", "Executing tools"); expect(elapsed()?.textContent).toContain("5s elapsed");
   await act(async () => vi.advanceTimersByTime(2000));

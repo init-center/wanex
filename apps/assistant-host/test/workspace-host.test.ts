@@ -36,6 +36,81 @@ afterEach(async () => {
 })
 
 describe("Assistant Host durable workspace", () => {
+  it("stores failed inspection diagnostics without returning private details to the model", async () => {
+    const { started, first } = await setup({ writable: true })
+    vi.spyOn(WorkspaceRuntime.prototype, "prepareChangeSet").mockRejectedValueOnce(new Error("PRIVATE_INSPECTION /private/source errno=13"))
+    const turn = await submit(started, "ses_inspection_failure", `CALL:${JSON.stringify({ name: "workspace_apply_changeset", input: { changes: [{ rootId: "first", path: "created.md", kind: "create", targetText: "new" }] } })}`)
+    const execution = (await started.runtime.storage.listToolExecutions({ turnId: turn.id }))[0]!
+    expect(execution.state).toBe("failed")
+    expect(JSON.stringify(execution.content)).toContain("workspace_edit_failed")
+    expect(JSON.stringify(execution.content)).not.toMatch(/PRIVATE_INSPECTION|private\/source|errno/)
+    expect(execution.error).toMatchObject({ roots: [{ rootId: "first", failure: { phase: "planning", message: "PRIVATE_INSPECTION /private/source errno=13" } }] })
+    await expect(readFile(join(first, "created.md"))).rejects.toMatchObject({ code: "ENOENT" })
+  })
+
+  it.runIf(process.platform === "darwin")("creates, reads, edits and undoes through Seatbelt while OS access records change", async () => {
+    const { started, first } = await setup({ writable: true, executionEnvironment: "macos-seatbelt" })
+    const path = join(first, "created.md")
+    const invoke = async (name: string, input: import("@wanex/protocol").JsonValue) => {
+      const turn = await submit(started, "ses_new_access", `CALL:${JSON.stringify({ name, input })}`)
+      const execution = (await started.runtime.storage.listToolExecutions({ turnId: turn.id }))[0]!
+      expect(execution.state, JSON.stringify(execution.content)).toBe("succeeded")
+      return execution
+    }
+    await invoke("workspace_apply_changeset", { changes: [{ rootId: "first", path: "created.md", kind: "create", targetText: "# 图片描述\n" }] })
+    const macl = "0100" + "66".repeat(16) + "00".repeat(54)
+    await execFileAsync("/usr/bin/xattr", ["-wx", "com.apple.macl", macl, path])
+    const read = await invoke("workspace_read_text", { rootId: "first", path: "created.md" })
+    const content = read.content?.find(part => part.type === "json")
+    const sha256 = (JSON.parse(JSON.stringify(content)) as { value: { sha256: string } }).value.sha256
+    await invoke("workspace_apply_changeset", { changes: [{ rootId: "first", path: "created.md", kind: "update", baseSha256: sha256, edits: [{ oldText: "# 图片描述\n", newText: "# 图片描述\n\n山湖。\n" }] }] })
+    expect(await readFile(path, "utf8")).toBe("# 图片描述\n\n山湖。\n")
+    const changes = await createWorkspaceStore(started.runtime.transport).listWorkspaceChangeSets({})
+    const update = changes.find(item => item.changeSet.changes[0]?.kind === "update")!
+    expect(update.changeSet.changes[0]).toMatchObject({ metadataPolicy: "platform-v1", baseAttributes: {}, targetAttributes: {} })
+    const latestMacl = "0100" + "77".repeat(16) + "00".repeat(54)
+    await execFileAsync("/usr/bin/xattr", ["-wx", "com.apple.macl", latestMacl, path])
+    await invoke("workspace_undo_changeset", { rootId: "first", changeSetId: update.id })
+    expect(await readFile(path, "utf8")).toBe("# 图片描述\n")
+    expect((await execFileAsync("/usr/bin/xattr", ["-px", "com.apple.macl", path])).stdout.replace(/\s/g, "").toLowerCase()).toBe(latestMacl)
+  })
+
+  it.runIf(process.platform === "darwin")("edits an attributed Chinese file through the actual Host Seatbelt tool and preserves access metadata", async () => {
+    const { started, first } = await setup({ writable: true, executionEnvironment: "macos-seatbelt" })
+    const path = join(first, "lake.md"), before = "# 山湖\n\n原文。\n"
+    const macl = "0100" + "44".repeat(16) + "00".repeat(54)
+    await writeFile(path, before)
+    await execFileAsync("/usr/bin/xattr", ["-wx", "com.apple.macl", macl, path])
+    const readTurn = await submit(started, "ses_macl", `CALL:${JSON.stringify({ name: "workspace_read_text", input: { rootId: "first", path: "lake.md" } })}`)
+    const reads = await started.runtime.storage.listToolExecutions({ turnId: readTurn.id })
+    const captured = JSON.parse(JSON.stringify(reads[0]!.content?.[0])).value as { sha256: string }
+    expect(reads[0]?.state).toBe("succeeded")
+    const edit = { path: "lake.md", kind: "update", baseSha256: captured.sha256, edits: [{ oldText: "原文。\n", newText: "原文。\n总结。\n" }] }
+    // Proposal uses a read-only filesystem and cannot create staging artifacts.
+    const beforePaths = await readdir(first)
+    const proposal = await submit(started, "ses_macl", `CALL:${JSON.stringify({ name: "workspace_propose_changes", input: { rootId: "first", changes: [edit] } })}`)
+    expect((await started.runtime.storage.listToolExecutions({ turnId: proposal.id }))[0]?.state).toBe("succeeded")
+    expect(await readdir(first)).toEqual(beforePaths)
+    expect(await readFile(path, "utf8")).toBe(before)
+    const turn = await submit(started, "ses_macl", `CALL:${JSON.stringify({ name: "workspace_apply_changeset", input: { changes: [{ rootId: "first", ...edit }] } })}`)
+    const executions = await started.runtime.storage.listToolExecutions({ turnId: turn.id })
+    expect(executions[0]?.state, JSON.stringify(executions[0]?.content)).toBe("succeeded")
+    expect(await readFile(path, "utf8")).toBe(before + "总结。\n")
+    expect((await execFileAsync("/usr/bin/xattr", ["-px", "com.apple.macl", path])).stdout.replace(/\s/g, "").toLowerCase()).toBe(macl)
+    const changeSets = await createWorkspaceStore(started.runtime.transport).listWorkspaceChangeSets({})
+    const applied = changeSets.find(changeSet => changeSet.currentState === "applied")!
+    const review = await submit(started, "ses_macl", `CALL:${JSON.stringify({ name: "workspace_review_changeset", input: { rootId: "first", changeSetId: applied.id } })}`)
+    const reviewExecution = (await started.runtime.storage.listToolExecutions({ turnId: review.id }))[0]!
+    expect(reviewExecution.state).toBe("succeeded")
+    expect(JSON.stringify(reviewExecution.content)).not.toMatch(/com\.apple\.macl|baseAttributes|beforeAttributes/)
+    const undo = await submit(started, "ses_macl", `CALL:${JSON.stringify({ name: "workspace_undo_changeset", input: { rootId: "first", changeSetId: applied.id } })}`)
+    const undoExecution = (await started.runtime.storage.listToolExecutions({ turnId: undo.id }))[0]!
+    expect(undoExecution.state).toBe("succeeded")
+    expect(JSON.stringify(undoExecution.content)).not.toMatch(/com\.apple\.macl|baseAttributes|beforeAttributes/)
+    expect(await readFile(path, "utf8")).toBe(before)
+    expect((await execFileAsync("/usr/bin/xattr", ["-px", "com.apple.macl", path])).stdout.replace(/\s/g, "").toLowerCase()).toBe(macl)
+  })
+
   it.runIf(process.platform === "darwin")("runs structured commands under the selected access preset and OS sandbox", async () => {
     const { started, first } = await setup({
       writable: true,
@@ -665,7 +740,16 @@ describe("Assistant Host durable workspace", () => {
       expect(execution).toMatchObject({ state: "denied", attemptCount: 0, permission: { status: "deny", reason: "invalid_tool_input" } });
       const detailRef = Buffer.from(JSON.stringify({ sessionId, turnId: execution.turnId, sourceMessageId: execution.sourceMessageId, toolCallId: execution.toolCallId, toolName: execution.toolName })).toString("base64url");
       const requests = provider.requests.length;
-      if (index === 0) expect((await started.shell.operationDetails!.readDetail({ sessionId, detailRef })).blocks).toEqual([{ type: "notice", code: "target_directory_invalid" }]);
+      if (index === 0) {
+        const blocks = (await started.shell.operationDetails!.readDetail({ sessionId, detailRef })).blocks;
+        expect(blocks).toEqual([
+          { type: "change_plan", totalFileCount: 2, files: [
+            { path: "same.txt", kind: "update", before: { text: "FIRST_FILE", truncated: false }, after: { text: "MUST_NOT_WRITE", truncated: false } },
+            { path: "new.txt", kind: "create", after: { text: "MUST_NOT_WRITE", truncated: false } },
+          ] },
+          { type: "notice", code: "target_directory_invalid" },
+        ]);
+      }
       else await expect(started.shell.operationDetails!.readDetail({ sessionId, detailRef })).rejects.toThrow("unavailable");
       expect(provider.requests).toHaveLength(requests);
       expect(await readFile(join(first, "same.txt"), "utf8")).toBe("FIRST_FILE");
@@ -1342,7 +1426,7 @@ describe("Assistant Host durable workspace", () => {
     await submit(started, "ses_workspace", read([join(outside, "secret.txt"), join(first, "escape.txt")]))
     const denied = JSON.stringify(provider.requests.at(-1))
     expect(denied).not.toContain("OUTSIDE_SECRET")
-    expect(denied).toMatch(/not authorized|admitted root|escapes/)
+    expect(denied).toMatch(/not authorized|admitted root|escapes|outside the current access grants/)
     const executions = await started.runtime.storage.listToolExecutions({ turnId: (await started.runtime.storage.listSessionTurns({ sessionId: "ses_workspace" })).at(-1)!.id })
     expect(executions).toHaveLength(2)
     expect(executions.every((execution) => execution.state === "failed")).toBe(true)
@@ -1754,6 +1838,23 @@ describe("Assistant Host durable workspace", () => {
     expect(writable.workspace?.initialRoots?.[0]?.effects).toEqual(["read", "write", "create", "remove"])
     expect(() => parseLocalCliOptions({ cwd: process.cwd(), artifactRoot: process.cwd(), args: ["--workspace-host-id", "local", "--workspace-roots-json", '[{"id":"repo","path":".","effects":["read",1]}]'] })).toThrow("effects must be an array of strings")
     expect(() => parseLocalCliOptions({ cwd: process.cwd(), artifactRoot: process.cwd(), args: ["--workspace-roots-json", "[]"] })).toThrow("explicit workspace-host-id")
+  })
+
+  it("reads a window beyond the old file limit and edits by hash without returning the original file", async () => {
+    const { started, first } = await setup({ writable: true })
+    const prefix = "padding\r\n".repeat(40_000)
+    await writeFile(join(first, "large.md"), prefix + "target one\r\n")
+    const readTurn = await submit(started, "ses_window_edit", `CALL:${JSON.stringify({ name: "workspace_read_text", input: { rootId: "first", path: "large.md", startLine: 40_001, lineCount: 1 } })}`)
+    const reads = await started.runtime.storage.listToolExecutions({ turnId: readTurn.id })
+    expect(reads[0]?.state).toBe("succeeded")
+    const captured = JSON.parse(JSON.stringify(reads[0]!.content?.[0])).value as { text: string; sha256: string; truncated: boolean }
+    expect(captured.text).toBe("target one\r\n")
+    expect(captured.truncated).toBe(true)
+    const applyTurn = await submit(started, "ses_window_edit", `CALL:${JSON.stringify({ name: "workspace_apply_changeset", input: { changes: [{ rootId: "first", path: "large.md", kind: "update", baseSha256: captured.sha256, edits: [{ oldText: "target one", newText: "target two" }] }] } })}`)
+    const edits = await started.runtime.storage.listToolExecutions({ turnId: applyTurn.id })
+    expect(edits[0]?.state).toBe("succeeded")
+    expect(Buffer.byteLength(JSON.stringify(edits[0]?.input))).toBeLessThan(512)
+    expect(await readFile(join(first, "large.md"), "utf8")).toBe(prefix + "target two\r\n")
   })
 
   it("applies, reviews, undoes, and reapplies independent changesets across multiple roots without Git", async () => {

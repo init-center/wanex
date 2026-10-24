@@ -95,6 +95,7 @@ export type Action =
   | {
       readonly type: "set-active-model-endpoint"
       readonly input: {
+        readonly reasoning?: { readonly optionId: string | null; readonly expectedDigest: string }
         readonly endpointId: string
       }
     }
@@ -141,7 +142,11 @@ export type Action =
       readonly input?: OpenWorkbenchRequest
     }
   | {
-      readonly type: "submit-conversation"
+      readonly type: "read-replaced-history"
+      readonly input: { readonly sessionId: string; readonly cursor?: string; readonly limit?: number }
+    }
+  | {
+      readonly type: "submit-conversation" | "edit-conversation"
       readonly input: SubmitConversationOperationRequest
     }
   | {

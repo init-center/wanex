@@ -18,10 +18,11 @@ export function projectCapturedDetail(execution: ToolExecutionRecord, implementa
   } else if (implementation === "wanex.workspace.tool.exec") {
     const input = record(execution.input);
     const stdout = record(data.stdout), stderr = record(data.stderr);
-    const captured = [stdout.text, stderr.text].filter((text): text is string => typeof text === "string").join("\n");
+    const captured = [stdout.text, stderr.text].filter((text): text is string => typeof text === "string" && text.length > 0).join("\n");
     const redacted = redact(captured), output = bounded(redacted);
     const args = Array.isArray(input.args) ? input.args.filter((arg): arg is string => typeof arg === "string") : [];
-    blocks.push({ type: "command", command: commandPreview(typeof input.program === "string" ? input.program : "Command", args), cwd: typeof input.cwd === "string" && !/^([/\\]|[A-Za-z]:)/.test(input.cwd) ? label(input.cwd) : "Workspace", output, truncated: stdout.truncated === true || stderr.truncated === true || output !== redacted,
+    blocks.push({ type: "command", command: commandPreview(typeof input.program === "string" ? input.program : "Command", args), cwd: typeof input.cwd === "string" && !/^([/\\]|[A-Za-z]:)/.test(input.cwd) ? label(input.cwd) : "Workspace", output, truncated: stdout.truncated === true || stderr.truncated === true || output !== redacted || [stdout.text, stderr.text].some(value => typeof value === "string" && Buffer.byteLength(redact(value)) > 16_384),
+      ...(typeof stdout.text === "string" ? { stdout: bounded(redact(stdout.text), 16_384) } : {}), ...(typeof stderr.text === "string" ? { stderr: bounded(redact(stderr.text), 16_384) } : {}),
       ...(typeof data.exitCode === "number" ? { exitCode: data.exitCode } : {}), ...(typeof data.durationMs === "number" ? { durationMs: data.durationMs } : {}) });
   } else if (implementation === "wanex.assistant.workspace.prepare-isolated-changes") {
     const preview = record(data.preview);
@@ -35,6 +36,40 @@ export function projectCapturedDetail(execution: ToolExecutionRecord, implementa
     if (part.type === "resource" && part.kind === "image") blocks.push({ type: "image", resourceId: part.resourceId, sha256: part.sha256, label: "Operation image" });
   }
   if (["failed", "denied", "cancelled", "recovery_required"].includes(execution.state)) {
+    if (["wanex.assistant.workspace.apply-changeset", "wanex.workspace.tool.apply-changeset"].includes(implementation)) {
+      const changes = record(execution.input).changes;
+      if (Array.isArray(changes)) {
+        const snippets: Extract<OperationDetailBlock, { type: "text_edits" }>["files"][number][] = [];
+        const totalSnippets = changes.reduce<number>((total, raw) => { const edits = record(raw).edits; return total + (Array.isArray(edits) ? edits.length : 0); }, 0);
+        const files: Extract<OperationDetailBlock, { type: "change_plan" }>["files"][number][] = [];
+        for (const raw of changes.slice(0, 16)) {
+          const change = record(raw);
+          if (typeof change.path !== "string" || change.path.length === 0 || /^([/\\]|[A-Za-z]:)/.test(change.path) || change.path.split(/[\\/]/).includes("..") || /[\p{Cc}]/u.test(change.path) || !["create", "update", "delete"].includes(String(change.kind))) continue;
+          if (Array.isArray(change.edits)) {
+            for (const rawEdit of change.edits) {
+              const edit = record(rawEdit);
+              if (snippets.length >= 8 || typeof edit.oldText !== "string" || typeof edit.newText !== "string") continue;
+              const before = bounded(edit.oldText, 4096), after = bounded(edit.newText, 4096);
+              const snippet = { path: bounded(change.path, 4096), kind: "update" as const, before: { text: before, truncated: before !== edit.oldText }, after: { text: after, truncated: after !== edit.newText } };
+              if (Buffer.byteLength(JSON.stringify([...snippets, snippet])) > 60_000) break;
+              snippets.push(snippet);
+            }
+            continue;
+          }
+          const file = { path: bounded(change.path, 4096), kind: change.kind as "create" | "update" | "delete",
+            ...Object.fromEntries((["before", "after"] as const).flatMap(side => {
+              const value = change[side === "before" ? "baseText" : "targetText"];
+              if (typeof value !== "string") return [];
+              const text = bounded(value, 4096);
+              return [[side, { text, truncated: text !== value }]];
+            })) };
+          if (Buffer.byteLength(JSON.stringify([...blocks, { type: "change_plan", files: [...files, file], totalFileCount: changes.length }])) > 120_000) break;
+          files.push(file);
+        }
+        if (snippets.length > 0) blocks.push({ type: "text_edits", files: snippets, totalFileCount: totalSnippets });
+        if (files.length > 0) blocks.push({ type: "change_plan", files, totalFileCount: changes.length });
+      }
+    }
     const error = record(execution.error);
     const permission = record(execution.permission);
     const capturedReason = typeof data.message === "string"
@@ -52,17 +87,38 @@ export function projectCapturedDetail(execution: ToolExecutionRecord, implementa
     // These exact legacy diagnostics originate before any mutation, never inside it.
     const invalidTarget = mutation && (data.code === "workspace_target_directory_invalid" && data.effects === "none" || ["workspace change requires exactly one of rootId or grantId", "workspace mutation requires exactly one of rootId or grantId"].includes(reason));
     const workspace = implementation.startsWith("wanex.assistant.workspace.") || implementation.startsWith("wanex.workspace.tool.");
+    const editCodes: Record<string, OperationDetailNoticeCode> = {
+      workspace_edit_invalid_input: "edit_basis_invalid", workspace_edit_missing_basis: "edit_basis_invalid",
+      workspace_edit_stale_version: "edit_version_changed", workspace_edit_missing_file: "file_unavailable",
+      workspace_edit_no_match: "edit_no_match", workspace_edit_ambiguous_match: "edit_ambiguous",
+      workspace_edit_overlapping_edits: "edit_overlap", workspace_edit_materialized_limit: "file_too_large",
+      workspace_edit_unsupported_attributes: "edit_attributes_unsupported",
+      workspace_edit_access_denied: "edit_access_denied", workspace_edit_save_failed: "edit_save_failed"
+    };
+    const roots = Array.isArray(data.roots) ? data.roots : [];
+    const codes = [data, ...roots.flatMap(root => {
+      const content = record(root).content;
+      return Array.isArray(content) ? content.filter(part => record(part).type === "json").map(part => record(record(part).value)) : [];
+    })].filter(result => result.effects === "none" || result.effects === "targets_unchanged").map(result => editCodes[String(result.code)]).filter((code): code is OperationDetailNoticeCode => code !== undefined);
+    if (workspace) for (const code of [...new Set(codes)].slice(0, 6)) blocks.push({ type: "notice", code });
     const code: OperationDetailNoticeCode = execution.state === "recovery_required" ? "recovery_required"
       : inputRejected || invalidDirectoryRequest ? mutation && invalidSelection ? "target_directory_invalid" : "tool_input_invalid"
       : execution.state === "denied" ? "operation_denied"
       : execution.state === "cancelled" ? "operation_cancelled"
       : invalidTarget ? "target_directory_invalid"
+      : mutation && data.code === "workspace_edit_access_required" && data.effects === "none" ? "directory_edit_required"
+      : implementation === "wanex.workspace.tool.exec" && data.error === "program_not_allowed" ? "program_not_allowed"
+      : implementation === "wanex.workspace.tool.exec" && typeof data.exitCode === "number" && data.exitCode !== 0 ? "command_failed"
+      : mutation && reason === "workspace transaction requires recovery" ? "recovery_required"
+      : ["wanex.assistant.workspace.read", "wanex.workspace.tool.read-text"].includes(implementation) && (data.code === "workspace_read_invalid_range" || reason === "offsetBytes must be a UTF-8 boundary within the file; use nextOffsetBytes" || reason === "workspace read startLine exceeds file line count") ? "read_range_invalid"
+      : ["wanex.assistant.workspace.read", "wanex.workspace.tool.read-text"].includes(implementation) && (data.code === "workspace_read_invalid_utf8" || reason === "workspace read target is not UTF-8 text") ? "read_encoding_invalid"
+      : ["wanex.assistant.workspace.read", "wanex.workspace.tool.read-text"].includes(implementation) && data.code === "workspace_read_version_changed" ? "read_version_changed"
       : workspace && /workspace (?:read|image) file exceeds limit/.test(reason) ? "file_too_large"
       : workspace && /not authorized|outside the current access grants|grant.*(revoked|expired|missing)/.test(reason) ? "directory_access_unavailable"
       : workspace && /not a file|does not exist/.test(reason) ? "file_unavailable"
       : /timed out|timeout/.test(reason) ? "operation_timed_out"
       : "operation_failed";
-    blocks.push({ type: "notice", code });
+    if (codes.length === 0 || !workspace || execution.state === "recovery_required") blocks.push({ type: "notice", code });
   }
   if (blocks.length === 0) {
     if (["running", "waiting", "approval_required", "approved", "retry_ready"].includes(execution.state)) blocks.push({ type: "notice", code: "output_pending" });

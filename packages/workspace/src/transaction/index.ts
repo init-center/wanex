@@ -2,6 +2,8 @@ export { spawnWorkspaceTransaction } from "./process-executor.js"
 export {
   WorkspaceChangeTransactionRuntime,
   WorkspaceTransactionCleanupRequiredError,
+  WorkspaceTransactionFailedError,
+  workspaceTransactionFailureEvidence,
   WorkspaceTransactionRecoveryRequiredError
 } from "./runtime.js"
 export { WorkspaceTransactionHelperError } from "./types.js"

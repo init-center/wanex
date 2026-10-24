@@ -43,3 +43,16 @@ export function providerModelList(value: unknown): ProviderModelList {
   }
   return { kind: value.kind, source: value.source, models };
 }
+
+export function reasoningTemplates(value: unknown): readonly import("./contracts.js").ReasoningTemplate[] {
+  if (value === undefined) return [];
+  if (!Array.isArray(value) || value.length > 1024) throw new Error("Invalid reasoning templates");
+  const seen = new Set<string>();
+  return value.map(item => {
+    if (!record(item) || (item.providerId !== "openai" && item.providerId !== "deepseek") || !modelId(item.modelId)) throw new Error("Invalid reasoning template");
+    const id = `${item.providerId}:${item.modelId}`;
+    if (seen.has(id)) throw new Error("Duplicate reasoning template");
+    seen.add(id);
+    return { providerId: item.providerId, modelId: item.modelId };
+  });
+}

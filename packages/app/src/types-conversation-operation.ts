@@ -83,6 +83,7 @@ export interface WanexAppSubmitConversationOperationRequest {
   readonly intent?: SessionInputIntent;
   readonly runControlPolicy?: Extract<RunControlPolicy, "queue_after_current">;
   readonly expectedTurnId?: string;
+  readonly historyRevision?: import("@wanex/protocol").SessionHistoryRevisionRequest;
   readonly regeneratesTurnId?: string;
 }
 

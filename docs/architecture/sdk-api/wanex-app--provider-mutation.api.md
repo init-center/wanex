@@ -17,6 +17,14 @@ export function createWanexAppProviderMutationCoordinator(options: {
 }): WanexAppProviderMutationCoordinator;
 
 // @public (undocumented)
+type JsonPrimitive = string | number | boolean | null;
+
+// @public (undocumented)
+type JsonValue = JsonPrimitive | {
+    readonly [key: string]: JsonValue;
+} | readonly JsonValue[];
+
+// @public (undocumented)
 interface ModelBehavior {
     // (undocumented)
     readonly reasoningReplay?: "optional" | "required" | "forbidden";
@@ -52,6 +60,8 @@ interface ModelDescriptor {
     readonly operations: readonly ModelOperation[];
     // (undocumented)
     readonly outputModalities: readonly ModelOutputModality[];
+    // (undocumented)
+    readonly reasoning?: ModelReasoning;
 }
 
 // @public (undocumented)
@@ -64,6 +74,8 @@ interface ModelEndpoint {
     readonly model: ModelDescriptor;
     // (undocumented)
     readonly protocol: ProviderProtocolDescriptor;
+    // (undocumented)
+    readonly reasoningOptionId?: string;
 }
 
 // @public (undocumented)
@@ -113,6 +125,31 @@ type ModelOptionDescriptor = (ModelOptionBase & {
 // @public (undocumented)
 type ModelOutputModality = "text" | "image" | "audio" | "video";
 
+// @public
+interface ModelReasoning {
+    // (undocumented)
+    readonly kind: "disabled" | "openai-effort" | "deepseek-effort" | "anthropic-effort" | "anthropic-budget" | "gemini-level" | "gemini-budget";
+    // (undocumented)
+    readonly options: readonly {
+        readonly id: string;
+        readonly value: string | number;
+    }[];
+    // (undocumented)
+    readonly source?: "provider" | "custom";
+}
+
+// @public (undocumented)
+export function modelReasoningState(value: JsonValue | null, endpoint: ModelEndpoint): WanexAppModelReasoningState;
+
+// @public (undocumented)
+export function modelReasoningStateJson(state: WanexAppModelReasoningState): JsonValue;
+
+// @public (undocumented)
+export function modelReasoningStateKey(endpointId: string): string;
+
+// @public (undocumented)
+export function normalizeReasoningTemplate(value: unknown): WanexAppReasoningTemplate;
+
 // @public (undocumented)
 interface ProviderConnection {
     // (undocumented)
@@ -132,6 +169,12 @@ interface ProviderProtocolDescriptor {
     // (undocumented)
     readonly version?: string;
 }
+
+// @public (undocumented)
+export function reconcileModelReasoning(previous: ModelEndpoint | undefined, requested: ModelEndpoint, state: WanexAppModelReasoningState, template?: WanexAppReasoningTemplate | null): {
+    endpoint: ModelEndpoint;
+    state: WanexAppModelReasoningState;
+};
 
 // @public (undocumented)
 export const WANEX_APP_CREDENTIAL_RETIREMENT_KEY = "wanex-app.providerMutation.credentialRetirement";
@@ -178,11 +221,31 @@ interface WanexAppModelEndpointReadModel {
     // (undocumented)
     readonly credentialConfigured: boolean;
     // (undocumented)
+    readonly endpointDigest?: string;
+    // (undocumented)
     readonly id: string;
     // (undocumented)
     readonly model: ModelDescriptor;
     // (undocumented)
     readonly protocol: ProviderProtocolDescriptor;
+    // (undocumented)
+    readonly reasoningNotice?: WanexAppReasoningNotice;
+    // (undocumented)
+    readonly reasoningOptionId?: string;
+    // (undocumented)
+    readonly reasoningTemplate?: WanexAppReasoningTemplate;
+}
+
+// @public (undocumented)
+export interface WanexAppModelReasoningState {
+    // (undocumented)
+    readonly modelId: string;
+    // (undocumented)
+    readonly notice?: WanexAppReasoningNotice;
+    // (undocumented)
+    readonly protocolId: string;
+    // (undocumented)
+    readonly template?: WanexAppReasoningTemplate;
 }
 
 // @public (undocumented)
@@ -237,6 +300,8 @@ export interface WanexAppProviderReplaceRequest {
     readonly makeActiveEndpointId?: string;
     // (undocumented)
     readonly modelEndpoints: readonly ModelEndpoint[];
+    // (undocumented)
+    readonly reasoningTemplates?: WanexAppReplaceConnectedModelEndpointsRequest["reasoningTemplates"];
 }
 
 // @public (undocumented)
@@ -251,6 +316,22 @@ export interface WanexAppProviderReplaceResult {
 interface WanexAppReadModelEndpointRequest {
     // (undocumented)
     readonly endpointId: string;
+}
+
+// @public (undocumented)
+interface WanexAppReasoningNotice {
+    // (undocumented)
+    readonly previousOptionId: string;
+    // (undocumented)
+    readonly reason: "option_removed" | "capability_removed" | "value_changed";
+}
+
+// @public (undocumented)
+export interface WanexAppReasoningTemplate {
+    // (undocumented)
+    readonly modelId: string;
+    // (undocumented)
+    readonly providerId: "openai" | "deepseek";
 }
 
 // @public (undocumented)
@@ -278,13 +359,28 @@ interface WanexAppReplaceConnectedModelEndpointsRequest {
     // (undocumented)
     readonly endpoints: readonly Omit<ModelEndpoint, "connection">[];
     // (undocumented)
+    readonly expectedPreviousEndpoints?: readonly {
+        readonly id: string;
+        readonly digest: string;
+    }[];
+    // (undocumented)
     readonly makeActiveEndpointId?: string;
+    // (undocumented)
+    readonly reasoningTemplates?: readonly {
+        readonly endpointId: string;
+        readonly template: WanexAppReasoningTemplate | null;
+    }[];
 }
 
 // @public (undocumented)
 interface WanexAppSetActiveModelEndpointRequest {
     // (undocumented)
     readonly endpointId: string;
+    // (undocumented)
+    readonly reasoning?: {
+        readonly optionId: string | null;
+        readonly expectedDigest: string;
+    };
 }
 
 // @public (undocumented)

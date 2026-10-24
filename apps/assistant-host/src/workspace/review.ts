@@ -310,11 +310,11 @@ function findTaskId(value: unknown, changeSetId: string): string | undefined {
 
 function isObject(value: unknown): value is Record<string, unknown> { return typeof value === "object" && value !== null && !Array.isArray(value) }
 
-function workspaceIdentity(workspaceId: string): { readonly generationKey: string; readonly rootId: string } { const separator = workspaceId.lastIndexOf(":"); if (separator <= 0 || separator === workspaceId.length - 1) throw unavailable(); return { generationKey: workspaceId.slice(0, separator), rootId: workspaceId.slice(separator + 1) } }
+export function workspaceIdentity(workspaceId: string): { readonly generationKey: string; readonly rootId: string } { const separator = workspaceId.lastIndexOf(":"); if (separator <= 0 || separator === workspaceId.length - 1) throw unavailable(); return { generationKey: workspaceId.slice(0, separator), rootId: workspaceId.slice(separator + 1) } }
 
 function encodeChangeRef(ref: ChangeRefPayload): string { const body = Buffer.from(JSON.stringify(ref), "utf8").toString("base64url"); return `wcr_${body}.${checksum(body, ref.sessionId)}` }
 
-function decodeChangeRef(value: string, sessionId: string): ChangeRefPayload {
+export function decodeChangeRef(value: string, sessionId: string): ChangeRefPayload {
   if (!value.startsWith("wcr_")) throw unavailable()
   const [body, check] = value.slice(4).split(".")
   if (body === undefined || check === undefined || check !== checksum(body, sessionId)) throw unavailable()

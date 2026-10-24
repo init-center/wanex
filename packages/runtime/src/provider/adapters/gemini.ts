@@ -1,3 +1,4 @@
+import { reasoningRequestFields } from "../reasoning.js"
 import type { JsonValue, ModelDescriptor } from "@wanex/protocol"
 import { randomUUID } from "node:crypto"
 import { ProviderStreamError, protocolProviderError, providerErrorEvent } from "../errors.js"
@@ -11,6 +12,7 @@ import type { PreparedProviderReplayMessage, ProviderAdapter, ProviderEvent, Pro
 import { expectRecord, expectString } from "../utils.js"
 
 export interface GeminiAdapterOptions {
+  readonly reasoningOptionId?: string
   readonly providerId: string
   readonly model: ModelDescriptor
   readonly baseUrl: string
@@ -43,12 +45,13 @@ export class GeminiAdapter implements ProviderAdapter {
         if (part.type !== "text") throw new Error("Gemini system input requires text")
         return { text: part.text }
       }))
+    const reasoning = reasoningRequestFields(this.model, this.protocol.id, this.options.reasoningOptionId, request.maxOutputTokens)
     let response
     try {
       response = await this.fetchImpl(`${this.options.baseUrl.replace(/\/+$/, "")}/models/${encodeURIComponent(this.model.id)}:streamGenerateContent?alt=sse`, {
         method: "POST", headers: { "content-type": "application/json", "x-goog-api-key": this.options.apiKey },
         body: JSON.stringify({ contents, ...toolRequest, ...(system.length ? { systemInstruction: { parts: system } } : {}),
-          generationConfig: { responseModalities: (request.outputModalities ?? ["text"]).map((value) => value.toUpperCase()),
+          generationConfig: { ...reasoning, responseModalities: (request.outputModalities ?? ["text"]).map((value) => value.toUpperCase()),
             ...(request.maxOutputTokens === undefined ? {} : { maxOutputTokens: request.maxOutputTokens }) } }),
         ...(request.signal === undefined ? {} : { signal: request.signal })
       })

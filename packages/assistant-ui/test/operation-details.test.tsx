@@ -5,7 +5,7 @@ import { beforeEach, afterEach, expect, it, vi } from "vitest";
 import type { OperationDetailBlock, OperationDetailReadModel } from "@wanex/assistant";
 import type { ActionResult, Snapshot } from "../src/application/model.js";
 import type { Client } from "../src/client/contracts.js";
-import { OperationDetailContext, OperationDetails } from "../src/ui/conversation/operation-details.js";
+import { OperationDetailContext, OperationDetails, useOperationAccessKey } from "../src/ui/conversation/operation-details.js";
 import { ToolActivity, type ConversationToolPart } from "../src/ui/conversation/tool-activity.js";
 import { operationNotices } from "../src/ui/conversation/operation-notices.js";
 import { AppLanguageProvider } from "../src/i18n/provider.js";
@@ -56,7 +56,7 @@ it("explains a proven input rejection without blaming access and never promises 
   expect(host.querySelector('[role="alert"]')?.textContent).toBe("Could not determine which directory to change. No files were changed by this call.");
   expect(host.textContent).not.toMatch(/rootId|grantId|authorized directory reference/);
   expect(host.querySelector("button")).toBeNull();
-  for (const [code, value] of Object.entries(operationNotices)) if (code !== "target_directory_invalid") expect(value.message).not.toMatch(/No files were changed|safe to retry/);
+  for (const [code, value] of Object.entries(operationNotices)) if (!["target_directory_invalid", "directory_edit_required"].includes(code)) expect(value.message).not.toMatch(/No files were changed|safe to retry/);
   await render(client(async () => response(model([{ type: "notice", code: "recovery_required" }]))));
   expect(host.textContent).toBe("The result of this operation is uncertain. Review recovery before trying again.");
   expect(host.querySelector('[role="alert"]')).toBeNull();
@@ -215,8 +215,48 @@ it("preserves every notice's exact bilingual meaning and severity without adding
     expect(host.textContent).toBe((locale === "en" ? en : zhCN).operations.notices[code]);
     expect(host.querySelector('[role="alert"]') !== null).toBe(operationNotices[code].tone === "error");
     expect(host.querySelector("button")).toBeNull();
-    if (!["target_directory_invalid", "tool_input_invalid", "file_too_large"].includes(code)) expect(host.textContent).not.toMatch(/未修改|未执行|No files were changed|Nothing was executed/);
+    if (!["target_directory_invalid", "tool_input_invalid", "file_too_large", "directory_edit_required"].includes(code)) expect(host.textContent).not.toMatch(/未修改|未执行|No files were changed|Nothing was executed/);
   }
+});
+it("shows command identity while collapsed and gives rejected programs no empty output box", async () => {
+  const command = { ...tool, name: "workspace_exec", state: "failed" as const,
+    activityMessages: { summary: { code: "run_command" as const }, targets: ['sh -c "echo hello"'], detailBody: "operation" as const, details: [] }, presentation: undefined };
+  const { presentation: _omitted, ...part } = command;
+  const value = client(async () => response(model([{ type: "command", command: 'sh -c "echo hello"', cwd: ".", output: "", truncated: false }, { type: "notice", code: "program_not_allowed" }])));
+  await act(async () => root.render(<OperationDetailContext.Provider value={{ client: value, sessionId: "session", accessKey: "access" }}><ToolActivity tools={[part]} /></OperationDetailContext.Provider>));
+  expect(host.querySelector("summary")?.textContent).toContain('sh -c "echo hello"');
+  await act(async () => { const details = host.querySelector("details")!; details.open = true; details.dispatchEvent(new Event("toggle")); });
+  expect(host.querySelectorAll("pre")).toHaveLength(1);
+  expect(host.querySelectorAll("li li")).toHaveLength(0);
+  expect(host.querySelector('[role="alert"]')?.textContent).toBe(en.operations.notices.program_not_allowed);
+  expect(host.textContent).not.toContain(en.operations.noOutput);
+});
+it("separates captured stderr from stdout and labels failed write plans without claiming they were applied", async () => {
+  await render(client(async () => response(model([
+    { type: "command", command: "python3 write.py", cwd: ".", output: "wrote\nPermissionError", stdout: "wrote", stderr: "PermissionError", exitCode: 1, truncated: false },
+    { type: "change_plan", totalFileCount: 1, files: [{ path: "描述.md", kind: "create", after: { text: "<script>literal</script>", truncated: false } }] },
+  ]))));
+  expect(host.textContent).toContain("Standard output"); expect(host.textContent).toContain("Standard error");
+  expect(host.textContent).toContain("Planned changes"); expect(host.textContent).not.toContain("Applied changes");
+  expect(host.querySelector('[data-ui-diff-file="描述.md"]')?.textContent).toContain("<script>literal</script>");
+  expect(host.querySelector("script")).toBeNull();
+});
+it("keeps cached details on ordinary folder snapshots and additions, but invalidates removals and permission changes", async () => {
+  const dispatch = vi.fn(async () => response(model([{ type: "text", title: "Text", text: "captured", truncated: false }]))), value = client(dispatch);
+  const folder = { grantId: "grant", access: "read" as const, name: "Downloads", displayPath: "/Downloads" };
+  const envelope = (folders: typeof folder[], metadata = 1, permissions?: object) => ({ ok: true, value: { kind: "assistant.workspace-folders", available: true, canPick: true, folders, recent: [], permissions }, event: { sequence: metadata, at: metadata } }) as unknown as Snapshot["workspaceFolders"];
+  function Probe({ folders }: { folders: Snapshot["workspaceFolders"] }) {
+    const accessKey = useOperationAccessKey("session", folders);
+    return <OperationDetailContext.Provider value={{ client: value, sessionId: "session", accessKey }}><OperationDetails tool={tool} active /></OperationDetailContext.Provider>;
+  }
+  const show = async (folders: Snapshot["workspaceFolders"]) => act(async () => root.render(<Probe folders={folders} />));
+  await show(envelope([folder])); expect(dispatch).toHaveBeenCalledTimes(1);
+  await show(envelope([folder], 2)); expect(dispatch).toHaveBeenCalledTimes(1);
+  const added = { ...folder, grantId: "another" };
+  await show(envelope([folder, added], 3)); expect(dispatch).toHaveBeenCalledTimes(1);
+  await show(envelope([added], 4)); expect(dispatch).toHaveBeenCalledTimes(2);
+  await show(envelope([added], 5, { revision: 2, preset: "read_only" })); expect(dispatch).toHaveBeenCalledTimes(3);
+  await show({ ok: false } as Snapshot["workspaceFolders"]); expect(dispatch).toHaveBeenCalledTimes(4);
 });
 it("opens only the projected loopback preview through the client boundary", async () => {
   const open = vi.fn(async () => {});
@@ -234,4 +274,15 @@ it("opens only the projected loopback preview through the client boundary", asyn
   await act(async () => host.querySelector<HTMLButtonElement>("[data-ui-workspace-preview] button")!.click());
   expect(open).toHaveBeenCalledWith("http://127.0.0.1:4321/ready");
   expect(host.querySelector("iframe, a")).toBeNull();
+});
+
+it("renders snippet intent separately from full-file changes", async () => {
+  await render(client(async () => response(model([
+    { type: "text_edits", totalFileCount: 1, files: [{ path: "note.md", kind: "update", before: { text: "old", truncated: false }, after: { text: "<script>new</script>", truncated: false } }] },
+    { type: "notice", code: "edit_ambiguous" }
+  ]))));
+  expect(host.textContent).toContain("Proposed snippet replacements");
+  expect(host.textContent).toContain("matches more than once");
+  expect(host.textContent).not.toContain("Applied changes");
+  expect(host.querySelector("script")).toBeNull();
 });

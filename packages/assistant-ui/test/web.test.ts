@@ -50,6 +50,36 @@ afterEach(async () => {
 });
 
 describe("@wanex/assistant-ui", () => {
+  it("edits historical questions without preserving superseded expanded rows, and reads old records without changing the current snapshot", async () => {
+    await withWebSurface(async ({ app, surface }) => {
+      const submitted = await surface.dispatchAction({ type: "submit-conversation", input: { text: "first original question" } });
+      const sessionId = submitted.snapshot.conversation.sessionId!;
+      await waitForConversationTerminal(surface, sessionId);
+      await surface.dispatchAction({ type: "submit-conversation", input: { sessionId, text: "second original question" } });
+      const previous = await waitForConversationTerminal(surface, sessionId);
+      const source = previous.conversation.historyRows.find(row => row.editSource !== undefined)!;
+      const edit = { ...source.editSource!, expectedLatestTurnId: previous.conversation.history!.latestTurnId! };
+      const edited = await surface.dispatchAction({ type: "edit-conversation", input: { sessionId, text: "new edited question", edit, idempotencyKey: "web-edit-once" } });
+      expect(edited.ok, edited.ok ? "" : edited.message).toBe(true);
+      const current = await waitForConversationTerminal(surface, sessionId);
+      expect(current.conversation.historyRows.filter(row => row.role === "user").flatMap(row => row.parts).filter(part => part.type === "text")).toMatchObject([{ text: "new edited question" }]);
+      expect(current.conversation.history?.revisions).toHaveLength(1);
+      const beforeRead = surface.snapshot();
+      const old = await surface.dispatchAction({ type: "read-replaced-history", input: { sessionId } });
+      expect(old).toMatchObject({ ok: true, output: { kind: "web.replaced-history" } });
+      if (!old.ok || old.output?.kind !== "web.replaced-history") throw new Error("missing history output");
+      expect(old.output.result.transcript.rows.filter(row => row.superseded && row.role === "user")).toHaveLength(2);
+      expect(surface.snapshot()).toBe(beforeRead);
+      const oldModel = { ...previous.conversation, historyExpanded: true };
+      expect(preserveExpandedConversationHistory(oldModel, current.conversation).historyRows).toEqual(current.conversation.historyRows);
+      const secondEdit = await surface.dispatchAction({ type: "edit-conversation", input: { sessionId, text: "racing edit", edit, idempotencyKey: "web-stale-edit" } });
+      expect(secondEdit.ok).toBe(false);
+      const unchanged = await app.readSessionTranscript({ sessionId });
+      if (unchanged.kind !== "assistant.session-transcript.found") throw new Error("missing current history");
+      expect(unchanged.transcript.history?.revisions).toHaveLength(1);
+    });
+  });
+
   it("carries operation evidence through the read-only typed Surface command without replay", async () => {
     let reads = 0
     const detail = { kind: "assistant.operation-detail" as const, detailRef: "exact-call", revision: "1", blocks: [{ type: "text" as const, title: "Returned text", text: "captured", truncated: false }] }
@@ -64,6 +94,73 @@ describe("@wanex/assistant-ui", () => {
       expect(reads).toBe(1)
     }, { operationDetails: { readDetail: async request => { expect(request).toEqual({ sessionId: "session", detailRef: "exact-call" }); reads++; return detail } } })
   })
+  it("shares pending detail reads without refreshing or blocking snapshot mutations", async () => {
+    let release!: () => void;
+    let entered!: () => void;
+    const started = new Promise<void>(resolve => { entered = resolve; });
+    const pending = new Promise<void>(resolve => { release = resolve; });
+    let reads = 0;
+    await withWebSurface(async ({ surface, observed }) => {
+      const before = surface.snapshot();
+      const action = { type: "read-operation-detail" as const, input: { sessionId: "session", detailRef: "slow-detail" } };
+      const first = surface.dispatchAction(action);
+      const second = surface.dispatchAction(action);
+      await started;
+      try {
+        const mode = await surface.dispatchAction({ type: "set-mode", input: { mode: "workbench" } });
+        expect(mode.ok).toBe(true);
+        expect(mode.snapshot).not.toBe(before);
+        expect(reads).toBe(1);
+        const requests = observed.length;
+        release();
+        const results = await Promise.all([first, second]);
+        expect(results.every(result => result.ok && result.snapshot === mode.snapshot)).toBe(true);
+        expect(surface.snapshot()).toBe(mode.snapshot);
+        expect(observed).toHaveLength(requests);
+      } finally { release(); }
+    }, { operationDetails: { readDetail: async () => {
+      reads++; entered(); await pending;
+      return { kind: "assistant.operation-detail", detailRef: "slow-detail", revision: "1", blocks: [] };
+    } } });
+  });
+  it("does not refresh the snapshot when a detail read fails", async () => {
+    await withWebSurface(async ({ surface, observed }) => {
+      const snapshot = surface.snapshot();
+      const requests = observed.length;
+      const result = await surface.dispatchAction({ type: "read-operation-detail", input: { sessionId: "session", detailRef: "failed-detail" } });
+      expect(result.ok).toBe(false);
+      expect(result.snapshot).toBe(snapshot);
+      expect(surface.snapshot()).toBe(snapshot);
+      expect(observed.slice(requests).map(request => request.operation)).toEqual(["dispatchSurfaceCommand"]);
+    }, { operationDetails: { readDetail: async () => { throw new Error("private failure"); } } });
+  });
+  it("does not share a pending detail across snapshot transitions or let its completion evict a newer read", async () => {
+    const releases: (() => void)[] = [];
+    const entered: (() => void)[] = [];
+    const started = [0, 1].map(() => new Promise<void>(resolve => entered.push(resolve)));
+    let reads = 0;
+    await withWebSurface(async ({ surface }) => {
+      const action = { type: "read-operation-detail" as const, input: { sessionId: "session", detailRef: "same-detail" } };
+      const older = surface.dispatchAction(action);
+      await started[0];
+      await surface.dispatchAction({ type: "set-mode", input: { mode: "workbench" } });
+      const newer = surface.dispatchAction(action);
+      await started[1];
+      releases[0]!();
+      await older;
+      const shared = surface.dispatchAction(action);
+      expect(reads).toBe(2);
+      releases[1]!();
+      expect((await Promise.all([newer, shared])).every(result => result.ok)).toBe(true);
+      expect(reads).toBe(2);
+    }, { operationDetails: { readDetail: async () => {
+      const index = reads++;
+      const pending = new Promise<void>(resolve => releases.push(resolve));
+      entered[index]!();
+      await pending;
+      return { kind: "assistant.operation-detail", detailRef: "same-detail", revision: "1", blocks: [] };
+    } } });
+  });
   it("rereads the canonical command catalog only after invalidation", async () => {
     const catalog = createWebCatalog("web-catalog-zero");
     await withWebSurface(
@@ -470,7 +567,7 @@ describe("@wanex/assistant-ui", () => {
         descriptor: {
           ok: true,
           value: {
-            commandCount: 86,
+            commandCount: 87,
           },
         },
         view: {
@@ -528,7 +625,7 @@ describe("@wanex/assistant-ui", () => {
               rendererMayReceiveServiceBinaryPath: false,
             },
           },
-          commandCount: 86,
+          commandCount: 87,
           commandPaletteCount: 1,
           commandPalette: {
             kind: "web.command-palette",

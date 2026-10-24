@@ -1,9 +1,11 @@
+import { workspaceTransactionFailureEvidence } from "@wanex/workspace/transaction"
+import { modelChangeSet, modelChangeReceipt, modelChangeOperation } from "./change-evidence.js"
 import { createHash } from "node:crypto"
-import { WorkspaceApplyChangeSetTool } from "@wanex/workspace/tools/apply"
-import { WorkspaceRuntime } from "@wanex/workspace"
-import { planChangeSetApply, WorkspaceFileReader } from "@wanex/workspace/changesets"
+import { WorkspaceApplyChangeSetTool, transactionFailureContent } from "@wanex/workspace/tools/apply"
+import { WorkspaceRuntime, WorkspaceTransactionRecoveryRequiredError, WorkspaceTransactionCleanupRequiredError, WorkspaceTransactionFailedError } from "@wanex/workspace"
+import { planChangeSetApply, WorkspaceFileReader, WorkspaceEditInputError } from "@wanex/workspace/changesets"
 import { WorkspaceProposalRuntime } from "@wanex/workspace/review"
-import { parseChangeSet } from "@wanex/workspace/tools/apply"
+import { parseChangeSet, WORKSPACE_TEXT_EDITS_SCHEMA } from "@wanex/workspace/tools/apply"
 import type { WorkspaceStore } from "@wanex/storage/workspace"
 import type { ExecutionEnvironment } from "@wanex/runtime/execution"
 import {
@@ -48,7 +50,7 @@ export function createWorkspaceMutationTools(
 function createProposeTool(options: WorkspaceMutationToolOptions): ToolDefinition {
   return {
     name: "workspace_propose_changes",
-    description: "Create a durable review proposal for bounded text changes without modifying workspace files. Specify exactly one of rootId or grantId.",
+    description: "Create a durable review proposal for text changes without modifying files. Update/delete requires baseSha256 from workspace_read_text or full baseText; update accepts either unique exact edits:[{oldText,newText}] on the original version or full targetText. Specify exactly one of rootId or grantId.",
     inputSchema: {
       type: "object",
       properties: {
@@ -63,9 +65,9 @@ function createProposeTool(options: WorkspaceMutationToolOptions): ToolDefinitio
             properties: {
               path: { type: "string", minLength: 1, maxLength: 4096 },
               kind: { type: "string", enum: ["create", "update", "delete"] },
-              baseText: { type: "string" },
+              baseText: { type: "string", description: "Optional complete unchanged original. Prefer baseSha256 alone. Never put modified content here." },
               baseSha256: { type: "string", minLength: 64, maxLength: 64 },
-              targetText: { type: "string" }
+              targetText: { type: "string" }, edits: WORKSPACE_TEXT_EDITS_SCHEMA
             },
             required: ["path", "kind"],
             additionalProperties: false
@@ -81,7 +83,7 @@ function createProposeTool(options: WorkspaceMutationToolOptions): ToolDefinitio
     },
     runtimeBinding: createToolRuntimeBinding({
       implementationId: "wanex.assistant.workspace.propose-changes",
-      implementationRevision: "1",
+      implementationRevision: "4",
       configuration: { generationKey: options.generationKey }
     }),
     risk: "read_only",
@@ -122,13 +124,14 @@ function createProposeTool(options: WorkspaceMutationToolOptions): ToolDefinitio
 
       const scope = await options.environment.bind({
         scopeId: `${options.generationKey.replace(/[^A-Za-z0-9_.:-]/gu, "_")}:propose:${selectedRoot.id}:${invocation.idempotencyKey}`,
-        policy: readOnlyPolicy([selectedRoot]),
+        policy: { ...readOnlyPolicy([selectedRoot]), process: { ...readOnlyPolicy([selectedRoot]).process, oneShot: true } },
         fileSystemRoots: [{ id: selectedRoot.id, path: selectedRoot.path }]
       })
       try {
+        const prepared = await new WorkspaceRuntime({ storage: options.workspaceStore, workspaceId: `${options.generationKey}:${selectedRoot.id}`, principalId: invocation.principalId, rootDir: selectedRoot.path, serviceBin: options.serviceBin, executionScope: scope }).prepareChangeSet({ changeSet })
         const receipt = await planChangeSetApply(
           new WorkspaceFileReader(selectedRoot.path, scope.fileSystem),
-          changeSet
+          prepared.changeSet
         )
         await options.assertAuthority()
         if (receipt.status === "conflicted") {
@@ -142,11 +145,6 @@ function createProposeTool(options: WorkspaceMutationToolOptions): ToolDefinitio
           }
         }
         const workspaceId = `${options.generationKey}:${selectedRoot.id}`
-        await options.workspaceStore.putWorkspaceChangeSet({
-          workspaceId,
-          principalId: invocation.principalId,
-          changeSet
-        })
         const proposal = await new WorkspaceProposalRuntime({
           storage: options.workspaceStore,
           workspaceId,
@@ -174,6 +172,9 @@ function createProposeTool(options: WorkspaceMutationToolOptions): ToolDefinitio
             status: "proposed"
           })
         }
+      } catch (error) {
+        if (error instanceof WorkspaceEditInputError) return editInputFailure(invocation, error)
+        throw error
       } finally {
         await scope.close()
       }
@@ -199,7 +200,7 @@ function createHistoryMutationTool(options: WorkspaceMutationToolOptions & {
       properties: { rootId: { type: "string", minLength: 1, maxLength: 128 }, grantId: { type: "string", minLength: 1, maxLength: 128 }, changeSetId: { type: "string", minLength: 1, maxLength: 256 } },
       required: ["changeSetId"], oneOf: [{ type: "object", properties: { rootId: {} }, required: ["rootId"] }, { type: "object", properties: { grantId: {} }, required: ["grantId"] }], additionalProperties: false
     },
-    runtimeBinding: createToolRuntimeBinding({ implementationId: `wanex.assistant.workspace.${options.operation}-changeset`, implementationRevision: "1", configuration: { generationKey: options.generationKey } }),
+    runtimeBinding: createToolRuntimeBinding({ implementationId: `wanex.assistant.workspace.${options.operation}-changeset`, implementationRevision: "2", configuration: { generationKey: options.generationKey } }),
     risk: "mutating",
     idempotent: false,
     concurrency: "exclusive",
@@ -222,6 +223,7 @@ function createHistoryMutationTool(options: WorkspaceMutationToolOptions & {
       const grantedRoot = grantId === undefined ? undefined : await options.accessCoordinator.requireGrant(invocation, grantId, ["read"])
       const selectedRoot = root?.root ?? grantedRoot
       if (selectedRoot === undefined || selectedRoot.id !== changeSetRootId) throw new Error("workspace changeset does not exist for this root")
+      if (!hasTransactionAccess(selectedRoot)) return missingTransactionAccess(invocation)
       for (const change of changeSet.changeSet.changes) {
         const requiredEffect = options.operation === "undo"
           ? change.kind === "update" ? "write" : change.kind === "create" ? "remove" : "create"
@@ -239,7 +241,14 @@ function createHistoryMutationTool(options: WorkspaceMutationToolOptions & {
           ? await runtime.undoChangeSet({ changeSetId, mutation: mutationFor(invocation, options.operation) })
           : await runtime.reapplyChangeSet({ changeSetId, mutation: mutationFor(invocation, options.operation) })
         await options.assertAuthority()
-        return { outcome: "succeeded", toolCallId: invocation.toolCallId, content: jsonToolResultContent(JSON.parse(JSON.stringify(result)) as JsonValue) }
+        const visible = { ...result, changeSet: modelChangeSet(result.changeSet), receipt: modelChangeReceipt(result.receipt), operation: modelChangeOperation(result.operation),
+          transaction: { ...result.transaction, ...(result.transaction.operation === undefined ? {} : { operation: modelChangeOperation(result.transaction.operation) }) } }
+        return { outcome: "succeeded", toolCallId: invocation.toolCallId, content: jsonToolResultContent(JSON.parse(JSON.stringify(visible)) as JsonValue) }
+      } catch (error) {
+        if (error instanceof WorkspaceEditInputError) return editInputFailure(invocation, error)
+        if (error instanceof WorkspaceTransactionFailedError) return { outcome: "failed", toolCallId: invocation.toolCallId, content: jsonToolResultContent(transactionFailureContent(error)), diagnostic: workspaceTransactionFailureEvidence(error, error.phase) }
+        if (error instanceof WorkspaceTransactionRecoveryRequiredError || error instanceof WorkspaceTransactionCleanupRequiredError) return recoveryResult(invocation, error)
+        throw error
       } finally {
         await scope.close()
       }
@@ -260,11 +269,23 @@ function invalidDirectoryReference(invocation: ToolInvocation): ToolExecutionRes
   return { outcome: "failed", toolCallId: invocation.toolCallId, content: jsonToolResultContent({ code: "workspace_target_directory_invalid", effects: "none", message: "Specify exactly one of rootId or grantId for the target directory, not both. This call did not modify files." }) }
 }
 
+function hasTransactionAccess(root: RootIdentity): boolean {
+  return (["read", "write", "create", "remove"] as const).every(effect => root.effects.includes(effect))
+}
+
+function missingTransactionAccess(invocation: ToolInvocation): ToolExecutionResult {
+  return { outcome: "failed", toolCallId: invocation.toolCallId, content: jsonToolResultContent({ code: "workspace_edit_access_required", effects: "none", requiredEffects: ["read", "write", "create", "remove"], message: "Atomic text changes require complete directory editing access. Request read, write, create and remove for the target directory before retrying. This call did not modify files." }) }
+}
+
+function recoveryResult(invocation: ToolInvocation, error: WorkspaceTransactionRecoveryRequiredError | WorkspaceTransactionCleanupRequiredError): ToolExecutionResult {
+  return { outcome: "ambiguous", toolCallId: invocation.toolCallId, message: "Workspace changes require recovery before continuing.", reconciliationRef: error.transactionId }
+}
+
 function createApplyTool(options: WorkspaceMutationToolOptions): ToolDefinition {
   const writableRoots = options.generation.roots.filter(({ root }) => root.effects.some((effect) => effect !== "read"))
   return {
     name: "workspace_apply_changeset",
-    description: "Apply bounded text changes to explicitly writable authorized roots. Each change must specify exactly one of rootId or grantId, never both. Use a rootId from the environment context or a grantId from workspace_list_folders/access approval. Each root is committed independently.",
+    description: "Apply bounded text changes to explicitly writable authorized roots. Each change must specify exactly one of rootId or grantId inside changes[i], never at the top level and never both. Use a rootId from the environment context or a grantId from workspace_list_folders/access approval. Atomic saving requires read, write, create and remove on the target directory. Each root is committed independently. For update/delete supply baseSha256 from workspace_read_text; complete baseText is optional. For update use edits:[{oldText,newText}] for unique exact snippet replacements, or targetText for a full replacement, never both. All snippets refer to the same original version. Create requires targetText.",
     inputSchema: {
       type: "object",
       properties: {
@@ -275,8 +296,8 @@ function createApplyTool(options: WorkspaceMutationToolOptions): ToolDefinition 
             type: "object",
             properties: {
               rootId: { type: "string", minLength: 1, maxLength: 128 }, grantId: { type: "string", minLength: 1, maxLength: 128 }, path: { type: "string", minLength: 1, maxLength: 4096 },
-              kind: { type: "string", enum: ["create", "update", "delete"] }, baseText: { type: "string" },
-              baseSha256: { type: "string", minLength: 64, maxLength: 64 }, targetText: { type: "string" }
+              kind: { type: "string", enum: ["create", "update", "delete"] }, baseText: { type: "string", description: "Optional complete unchanged original. Prefer baseSha256 alone. Never put modified content here." },
+              baseSha256: { type: "string", minLength: 64, maxLength: 64 }, targetText: { type: "string" }, edits: WORKSPACE_TEXT_EDITS_SCHEMA
             },
             required: ["path", "kind"], oneOf: [{ type: "object", properties: { rootId: {} }, required: ["rootId"] }, { type: "object", properties: { grantId: {} }, required: ["grantId"] }], additionalProperties: false
           }
@@ -284,7 +305,7 @@ function createApplyTool(options: WorkspaceMutationToolOptions): ToolDefinition 
       },
       required: ["changes"], additionalProperties: false
     },
-    runtimeBinding: createToolRuntimeBinding({ implementationId: "wanex.assistant.workspace.apply-changeset", implementationRevision: "1", configuration: { generationKey: options.generationKey, rootIds: writableRoots.map(({ root }) => root.id) } }),
+    runtimeBinding: createToolRuntimeBinding({ implementationId: "wanex.assistant.workspace.apply-changeset", implementationRevision: "4", configuration: { generationKey: options.generationKey, rootIds: writableRoots.map(({ root }) => root.id) } }),
     risk: "mutating", idempotent: false, concurrency: "exclusive", resultMode: "immediate",
     annotations: { destructiveHint: true, openWorldHint: false },
     async invoke(invocation) {
@@ -312,7 +333,16 @@ function createApplyTool(options: WorkspaceMutationToolOptions): ToolDefinition 
         existing.changes.push(change)
         grouped.set(key, existing)
       }
+      try {
+        if (Buffer.byteLength(JSON.stringify(raw), "utf8") > 1024 * 1024) throw new WorkspaceEditInputError("materialized_limit", "", "Edit input exceeds 1 MiB batch limit")
+        for (const group of grouped.values()) parseChangeSet({ ...(title === undefined ? {} : { title }), changes: group.changes })
+      } catch (error) {
+        if (error instanceof WorkspaceEditInputError) return editInputFailure(invocation, error)
+        throw error
+      }
       const results: JsonValue[] = []
+      const diagnostics: JsonValue[] = []
+      if ([...grouped.values()].some(({ root }) => !hasTransactionAccess(root))) return missingTransactionAccess(invocation)
       for (const [rootId, group] of grouped) {
         await options.assertAuthority()
         const root = group.root
@@ -329,14 +359,34 @@ function createApplyTool(options: WorkspaceMutationToolOptions): ToolDefinition 
             idempotencyKey: `${invocation.idempotencyKey}:${rootId}`, toolCallId: `${invocation.toolCallId}:${rootId}`
           })
           if (result.outcome === "succeeded" || result.outcome === "failed") results.push({ rootId, outcome: result.outcome, content: JSON.parse(JSON.stringify(result.content)) as JsonValue })
-          else if (result.outcome === "ambiguous") results.push({ rootId, outcome: result.outcome, message: result.message })
+          else if (result.outcome === "ambiguous") return { ...result, toolCallId: invocation.toolCallId }
           else results.push({ rootId, outcome: result.outcome })
+          if (result.outcome === "failed") {
+            if (result.diagnostic !== undefined) diagnostics.push({ rootId, failure: result.diagnostic })
+            break
+          }
+        } catch (error) {
+          if (error instanceof WorkspaceTransactionRecoveryRequiredError || error instanceof WorkspaceTransactionCleanupRequiredError) return recoveryResult(invocation, error)
+          if (error instanceof WorkspaceTransactionFailedError) {
+            results.push({ rootId, outcome: "failed", content: [{ type: "json", value: transactionFailureContent(error) }] })
+            diagnostics.push({ rootId, failure: workspaceTransactionFailureEvidence(error, error.phase) })
+            break
+          }
+          diagnostics.push({ rootId, failure: workspaceTransactionFailureEvidence(error, "planning") })
+          results.push({ rootId, outcome: "failed", content: [{ type: "json", value: { code: "workspace_edit_failed", effects: "unknown", message: "Directory editing failed. Review saved changes and recovery status before retrying." } }] })
+          break
         } finally {
           await scope.close()
         }
       }
+      const attempted = new Set(results.map(result => (result as { rootId: string }).rootId))
+      for (const rootId of grouped.keys()) if (!attempted.has(rootId)) results.push({ rootId, outcome: "not_attempted" })
       await options.assertAuthority()
-      return { outcome: "succeeded", toolCallId: invocation.toolCallId, content: jsonToolResultContent({ roots: results }) }
+      return { outcome: results.some(result => (result as { outcome?: string }).outcome === "failed") ? "failed" : "succeeded", toolCallId: invocation.toolCallId, content: jsonToolResultContent({ roots: results }), ...(diagnostics.length === 0 ? {} : { diagnostic: { roots: diagnostics } }) }
     }
   }
+}
+
+function editInputFailure(invocation: ToolInvocation, error: WorkspaceEditInputError): ToolExecutionResult {
+  return { outcome: "failed", toolCallId: invocation.toolCallId, content: jsonToolResultContent({ code: `workspace_edit_${error.code}`, path: error.path, effects: "none", message: error.message }), diagnostic: workspaceTransactionFailureEvidence(error, "planning") }
 }

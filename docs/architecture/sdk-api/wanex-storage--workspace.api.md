@@ -324,9 +324,9 @@ interface BeginToolExecutionCommand {
 // @public (undocumented)
 interface BeginToolExecutionWire {
     // (undocumented)
-    activity: NullableToolActivityEvidenceWire;
-    // (undocumented)
     attempt_id: string;
+    // (undocumented)
+    call_presentation: ToolActivityPresentationWire | null;
     // (undocumented)
     descriptor: JsonValue$1;
     // (undocumented)
@@ -1471,7 +1471,7 @@ type FinalizeWorkspaceChangeTransactionRequest = FinalizeWorkspaceChangeTransact
     readonly outcome: "rolled_back";
     readonly operationId?: never;
     readonly receipt?: never;
-    readonly failure?: never;
+    readonly failure?: JsonValue;
 } | {
     readonly outcome: "recovery_required";
     readonly operationId?: never;
@@ -2683,6 +2683,8 @@ interface ListSessionMessagesCommand {
     // (undocumented)
     command: "list-session-messages";
     // (undocumented)
+    include_superseded?: boolean;
+    // (undocumented)
     limit: number | null;
     // (undocumented)
     session_id: string;
@@ -3739,9 +3741,6 @@ type NullableTeamMessageStateWire = TeamMessageStateWire | null;
 type NullableTeamParticipantStateWire = TeamParticipantStateWire | null;
 
 // @public (undocumented)
-type NullableToolActivityEvidenceWire = ToolActivityEvidenceWire | null;
-
-// @public (undocumented)
 type NullableToolExecutionStateWire = ToolExecutionStateWire | null;
 
 // @public (undocumented)
@@ -4366,6 +4365,14 @@ interface ReadResourceContentCommand {
     offset: number;
     // (undocumented)
     resource_id: string;
+}
+
+// @public (undocumented)
+interface ReadSessionHistoryCommand {
+    // (undocumented)
+    command: "read-session-history";
+    // (undocumented)
+    session_id: string;
 }
 
 // @public (undocumented)
@@ -5164,6 +5171,14 @@ type SchedulerJobStateWire = "pending" | "ready" | "running" | "waiting" | "succ
 type SchedulerStorageRpcCommand = ReserveBudgetCommand | CommitBudgetCommand | RecordBudgetUsageCommand | ReleaseBudgetCommand | GetBudgetScopeCommand | ListBudgetGrantsCommand | EnqueueJobCommand | ClaimJobCommand | HeartbeatJobCommand | CompleteJobCommand | FailJobCommand | CancelJobCommand | GetJobCommand | ListJobsCommand;
 
 // @public (undocumented)
+interface SessionHistoryRevisionWire {
+    // (undocumented)
+    expected_latest_turn_id: string;
+    // (undocumented)
+    source_message_id: string;
+}
+
+// @public (undocumented)
 type SessionInputIntentWire = "normal" | "follow_up" | "steer" | "interrupt";
 
 // @public (undocumented)
@@ -5201,7 +5216,7 @@ interface SessionScopeWire {
 }
 
 // @public (undocumented)
-type SessionsStorageRpcCommand = CreateSessionCommand | GetSessionCommand | ListSessionsCommand | RenameSessionCommand | ArchiveSessionCommand | RestoreSessionCommand | AdmitSessionInputCommand | SubmitSessionTurnCommand | StartSessionTurnAttemptCommand | SettleSessionTurnCommand | BeginProviderInvocationCommand | CheckpointProviderInvocationCommand | MarkProviderInvocationOutputCommand | FinishProviderInvocationCommand | ListProviderInvocationsCommand | RequestSessionTurnCancelCommand | InterruptSessionTurnCommand | SteerSessionTurnCommand | ReadSessionTurnQueueCommand | MutateSessionTurnQueueCommand | ListSessionTurnControlsCommand | ApplySessionTurnControlCommand | ListSessionInputsCommand | ListSessionMessagesCommand | ListSessionTurnsCommand | GetSessionTurnCommand | ListSessionAttemptsCommand | AppendSessionMessageCommand;
+type SessionsStorageRpcCommand = CreateSessionCommand | GetSessionCommand | ListSessionsCommand | RenameSessionCommand | ArchiveSessionCommand | RestoreSessionCommand | AdmitSessionInputCommand | SubmitSessionTurnCommand | StartSessionTurnAttemptCommand | SettleSessionTurnCommand | BeginProviderInvocationCommand | CheckpointProviderInvocationCommand | MarkProviderInvocationOutputCommand | FinishProviderInvocationCommand | ListProviderInvocationsCommand | RequestSessionTurnCancelCommand | InterruptSessionTurnCommand | SteerSessionTurnCommand | ReadSessionTurnQueueCommand | MutateSessionTurnQueueCommand | ListSessionTurnControlsCommand | ApplySessionTurnControlCommand | ListSessionInputsCommand | ListSessionMessagesCommand | ListSessionTurnsCommand | GetSessionTurnCommand | ListSessionAttemptsCommand | AppendSessionMessageCommand | ReadSessionHistoryCommand;
 
 // @public (undocumented)
 interface SessionStateTransitionWire {
@@ -5616,6 +5631,8 @@ interface SubmitSessionTurnWire {
     // (undocumented)
     expected_turn_id: NullableString;
     // (undocumented)
+    history_revision: SessionHistoryRevisionWire | null;
+    // (undocumented)
     id: NullableString;
     // (undocumented)
     idempotency_key: string;
@@ -5707,14 +5724,6 @@ interface TeamTargetWire {
     kind: TeamTargetKindWire;
     // (undocumented)
     participant_id: NullableString;
-}
-
-// @public (undocumented)
-interface ToolActivityEvidenceWire {
-    // (undocumented)
-    call: ToolActivityPresentationWire;
-    // (undocumented)
-    result: ToolActivityPresentationWire | null;
 }
 
 // @public (undocumented)
@@ -6089,15 +6098,25 @@ interface UpdateTeamParticipantStateWire {
 // @public (undocumented)
 interface WorkspaceAppliedFileChange {
     // (undocumented)
+    readonly afterAttributes?: Readonly<Record<string, string>>;
+    // (undocumented)
+    readonly afterMode?: number;
+    // (undocumented)
     readonly afterSha256?: string;
     // (undocumented)
     readonly afterText?: string;
+    // (undocumented)
+    readonly beforeAttributes?: Readonly<Record<string, string>>;
+    // (undocumented)
+    readonly beforeMode?: number;
     // (undocumented)
     readonly beforeSha256?: string;
     // (undocumented)
     readonly beforeText?: string;
     // (undocumented)
     readonly kind: WorkspaceFileChangeKind;
+    // (undocumented)
+    readonly metadataPolicy?: "platform-v1";
     // (undocumented)
     readonly path: string;
 }
@@ -6271,6 +6290,7 @@ interface WorkspaceChangeSet {
     readonly changes: readonly WorkspaceFileChange[];
     // (undocumented)
     readonly id: string;
+    readonly intentSha256?: string;
     // (undocumented)
     readonly title?: string;
 }
@@ -6566,13 +6586,22 @@ type WorkspaceChangeTransactionStateWire = "planning" | "prepared" | "committing
 // @public (undocumented)
 interface WorkspaceFileChange {
     // (undocumented)
+    readonly baseAttributes?: Readonly<Record<string, string>>;
+    // (undocumented)
+    readonly baseMode?: number;
+    // (undocumented)
     readonly baseSha256?: string;
     // (undocumented)
     readonly baseText?: string;
     // (undocumented)
     readonly kind: WorkspaceFileChangeKind;
+    readonly metadataPolicy?: "platform-v1";
     // (undocumented)
     readonly path: string;
+    // (undocumented)
+    readonly targetAttributes?: Readonly<Record<string, string>>;
+    // (undocumented)
+    readonly targetMode?: number;
     // (undocumented)
     readonly targetText?: string;
 }
@@ -6589,7 +6618,7 @@ interface WorkspaceFileConflict {
     // (undocumented)
     readonly path: string;
     // (undocumented)
-    readonly reason: "missing_base" | "base_hash_mismatch" | "already_exists" | "missing_file" | "undo_target_changed";
+    readonly reason: "missing_base" | "base_hash_mismatch" | "already_exists" | "missing_file" | "file_attributes_changed" | "undo_target_changed";
 }
 
 // @public (undocumented)

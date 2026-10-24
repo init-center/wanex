@@ -625,6 +625,8 @@ interface ModelDescriptor {
     readonly operations: readonly ModelOperation[];
     // (undocumented)
     readonly outputModalities: readonly ModelOutputModality[];
+    // (undocumented)
+    readonly reasoning?: ModelReasoning;
 }
 
 // @public (undocumented)
@@ -637,6 +639,8 @@ interface ModelEndpoint {
     readonly model: ModelDescriptor;
     // (undocumented)
     readonly protocol: ProviderProtocolDescriptor;
+    // (undocumented)
+    readonly reasoningOptionId?: string;
 }
 
 // @public (undocumented)
@@ -651,6 +655,8 @@ interface ModelEndpointExecutionBinding {
     readonly model: ModelDescriptor;
     // (undocumented)
     readonly protocol: ProviderProtocolDescriptor;
+    // (undocumented)
+    readonly reasoningOptionId?: string;
 }
 
 // @public (undocumented)
@@ -699,6 +705,19 @@ type ModelOptionDescriptor = (ModelOptionBase & {
 
 // @public (undocumented)
 type ModelOutputModality = "text" | "image" | "audio" | "video";
+
+// @public
+interface ModelReasoning {
+    // (undocumented)
+    readonly kind: "disabled" | "openai-effort" | "deepseek-effort" | "anthropic-effort" | "anthropic-budget" | "gemini-level" | "gemini-budget";
+    // (undocumented)
+    readonly options: readonly {
+        readonly id: string;
+        readonly value: string | number;
+    }[];
+    // (undocumented)
+    readonly source?: "provider" | "custom";
+}
 
 // @public (undocumented)
 interface MutateSessionTurnQueueReceipt {
@@ -1461,6 +1480,44 @@ type SessionAttemptId = string;
 
 // @public (undocumented)
 type SessionEventType = "session.created" | "session.input.admitted" | "session.turn.submitted" | "session.turn.attempt_started" | "session.turn.interrupt_requested" | "session.turn.steer_accepted" | "session.turn.control_applied" | "session.turn.cancel_requested" | "session.turn.interrupted" | "session.turn.recovery_required" | "session.ephemeral_query.completed" | "session.message.appended" | "session.turn.succeeded" | "session.turn.failed" | "session.turn.cancelled";
+
+// @public (undocumented)
+interface SessionHistoryRevision {
+    // (undocumented)
+    readonly fromSequence: number;
+    // (undocumented)
+    readonly fromTurnCreatedAt: number;
+    // (undocumented)
+    readonly id: string;
+    // (undocumented)
+    readonly replacementTurnId: string;
+    // (undocumented)
+    readonly sourceMessageId: string;
+    // (undocumented)
+    readonly throughSequence: number;
+    // (undocumented)
+    readonly throughTurnCreatedAt: number;
+}
+
+// @public
+interface SessionHistoryRevisionRequest {
+    // (undocumented)
+    readonly expectedLatestTurnId: string;
+    // (undocumented)
+    readonly sourceMessageId: string;
+}
+
+// @public (undocumented)
+interface SessionHistorySnapshot {
+    // (undocumented)
+    readonly headMessageId?: string;
+    // (undocumented)
+    readonly latestTurnId?: string;
+    // (undocumented)
+    readonly revisions: readonly SessionHistoryRevision[];
+    // (undocumented)
+    readonly sessionId: string;
+}
 
 // @public (undocumented)
 type SessionId = string;
@@ -2559,6 +2616,19 @@ export interface WanexAppConversationStatistics {
     readonly cacheReadTokens?: number;
     // (undocumented)
     readonly cacheWriteTokens?: number;
+    // (undocumented)
+    readonly contextUsage?: {
+        readonly systemPromptTokens: number;
+        readonly toolDefinitionTokens: number;
+        readonly conversationTokens: number;
+        readonly inputTokens: number;
+        readonly contextWindowTokens?: number;
+        readonly inputTokenCeiling?: number;
+    };
+    // (undocumented)
+    readonly decodeDurationMs?: number;
+    // (undocumented)
+    readonly decodeTokens?: number;
     readonly durationMs?: number;
     // (undocumented)
     readonly inputTokens?: number;
@@ -2571,7 +2641,17 @@ export interface WanexAppConversationStatistics {
     // (undocumented)
     readonly reportedInvocations: number;
     // (undocumented)
-    readonly scope: "turn";
+    readonly scope: "session";
+    // (undocumented)
+    readonly steps: number;
+    // (undocumented)
+    readonly toolDurationMs?: number;
+    // (undocumented)
+    readonly ttftDurationMs?: number;
+    // (undocumented)
+    readonly ttftSteps?: number;
+    // (undocumented)
+    readonly turns: number;
 }
 
 // @public (undocumented)
@@ -3057,11 +3137,19 @@ export interface WanexAppModelEndpointReadModel {
     // (undocumented)
     readonly credentialConfigured: boolean;
     // (undocumented)
+    readonly endpointDigest?: string;
+    // (undocumented)
     readonly id: string;
     // (undocumented)
     readonly model: ModelDescriptor;
     // (undocumented)
     readonly protocol: ProviderProtocolDescriptor;
+    // (undocumented)
+    readonly reasoningNotice?: WanexAppReasoningNotice;
+    // (undocumented)
+    readonly reasoningOptionId?: string;
+    // (undocumented)
+    readonly reasoningTemplate?: WanexAppReasoningTemplate;
 }
 
 // @public (undocumented)
@@ -3207,6 +3295,8 @@ interface WanexAppProviderReplaceRequest {
     readonly makeActiveEndpointId?: string;
     // (undocumented)
     readonly modelEndpoints: readonly ModelEndpoint[];
+    // (undocumented)
+    readonly reasoningTemplates?: WanexAppReplaceConnectedModelEndpointsRequest["reasoningTemplates"];
 }
 
 // @public (undocumented)
@@ -3387,9 +3477,27 @@ export interface WanexAppReadSessionTranscriptRequest {
     // (undocumented)
     readonly beforeSequence?: number;
     // (undocumented)
+    readonly includeSuperseded?: boolean;
+    // (undocumented)
     readonly limit?: number;
     // (undocumented)
     readonly sessionId: SessionId;
+}
+
+// @public (undocumented)
+interface WanexAppReasoningNotice {
+    // (undocumented)
+    readonly previousOptionId: string;
+    // (undocumented)
+    readonly reason: "option_removed" | "capability_removed" | "value_changed";
+}
+
+// @public (undocumented)
+interface WanexAppReasoningTemplate {
+    // (undocumented)
+    readonly modelId: string;
+    // (undocumented)
+    readonly providerId: "openai" | "deepseek";
 }
 
 // @public (undocumented)
@@ -3447,7 +3555,17 @@ export interface WanexAppReplaceConnectedModelEndpointsRequest {
     // (undocumented)
     readonly endpoints: readonly Omit<ModelEndpoint, "connection">[];
     // (undocumented)
+    readonly expectedPreviousEndpoints?: readonly {
+        readonly id: string;
+        readonly digest: string;
+    }[];
+    // (undocumented)
     readonly makeActiveEndpointId?: string;
+    // (undocumented)
+    readonly reasoningTemplates?: readonly {
+        readonly endpointId: string;
+        readonly template: WanexAppReasoningTemplate | null;
+    }[];
 }
 
 // @public (undocumented)
@@ -3848,6 +3966,8 @@ export interface WanexAppSessionTranscriptPartBase {
 // @public (undocumented)
 export interface WanexAppSessionTranscriptReadModel {
     // (undocumented)
+    readonly history?: SessionHistorySnapshot;
+    // (undocumented)
     readonly page: WanexAppSessionTranscriptPage;
     // (undocumented)
     readonly rows: readonly WanexAppSessionTranscriptRow[];
@@ -3872,11 +3992,15 @@ export interface WanexAppSessionTranscriptResourcePart extends WanexAppSessionTr
     // (undocumented)
     readonly mediaType?: string;
     // (undocumented)
+    readonly origin?: "user_attachment" | "model_output" | "tool_output";
+    // (undocumented)
     readonly resourceId: string;
     // (undocumented)
     readonly sha256: string;
     // (undocumented)
     readonly sizeBytes: number;
+    // (undocumented)
+    readonly sourceToolName?: string;
     // (undocumented)
     readonly type: "resource";
 }
@@ -3890,6 +4014,13 @@ export interface WanexAppSessionTranscriptRow {
     readonly attemptId?: string;
     // (undocumented)
     readonly createdAt: number;
+    // (undocumented)
+    readonly editSource?: {
+        readonly inputId: string;
+        readonly turnId: string;
+        readonly jobId: string;
+        readonly sourceMessageId: string;
+    };
     // (undocumented)
     readonly id: string;
     // (undocumented)
@@ -3917,6 +4048,8 @@ export interface WanexAppSessionTranscriptRow {
     readonly sessionId: SessionId;
     // (undocumented)
     readonly status: string;
+    // (undocumented)
+    readonly superseded?: boolean;
     // (undocumented)
     readonly text: string;
     // (undocumented)
@@ -3966,6 +4099,11 @@ export interface WanexAppSessionTranscriptToolResultPart extends WanexAppSession
 export interface WanexAppSetActiveModelEndpointRequest {
     // (undocumented)
     readonly endpointId: string;
+    // (undocumented)
+    readonly reasoning?: {
+        readonly optionId: string | null;
+        readonly expectedDigest: string;
+    };
 }
 
 // @public (undocumented)
@@ -4068,6 +4206,8 @@ export interface WanexAppSubmitConversationOperationRequest {
     readonly content: readonly UserMessageInputPart[];
     // (undocumented)
     readonly expectedTurnId?: string;
+    // (undocumented)
+    readonly historyRevision?: SessionHistoryRevisionRequest;
     // (undocumented)
     readonly idempotencyKey?: string;
     // (undocumented)

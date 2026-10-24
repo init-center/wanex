@@ -2535,6 +2535,56 @@ describe("@wanex/assistant", () => {
     } finally { await restarted.dispose() }
   })
 
+  it("edits an earlier question through the surface, inherits its image and preserves the composer attachment draft", async () => {
+    const storeDir = await createStoreDir()
+    const options = { modelEndpoint: assistantTestModelEndpoint({ endpointId: "edit-image", modelId: "edit-image-model", inputModalities: ["text", "image"] }) }
+    const app = await createTestApp(storeDir, options)
+    let sessionId = ""
+    let editRequest: Parameters<Shell["submitConversationOperation"]>[0]
+    let operationId = ""
+    try {
+      const image = await app.trustedResources.ingestResource({ content: new Uint8Array([1,2,3]), kind: "image", mediaType: "image/png", origin: "user_upload" })
+      await app.prepareConversationAttachment({ resourceId: image.id })
+      const submitted = await app.submitConversationOperation({ text: "original image question" })
+      if (submitted.kind !== "assistant.conversation-operation.found") throw new Error("missing first turn")
+      sessionId = submitted.operation.sessionId
+      await waitForAssistantConversation(app, sessionId)
+      await app.submitConversationOperation({ sessionId, text: "later question" })
+      await waitForAssistantConversation(app, sessionId)
+      const history = await app.readSessionTranscript({ sessionId })
+      if (history.kind !== "assistant.session-transcript.found") throw new Error("missing history")
+      const source = history.transcript.rows.find(row => row.editSource !== undefined)!
+      const draft = await app.trustedResources.ingestResource({ content: new Uint8Array([4,5,6]), kind: "image", mediaType: "image/png", origin: "user_upload" })
+      await app.prepareConversationAttachment({ sessionId, resourceId: draft.id })
+      editRequest = { sessionId, text: "edited image question", idempotencyKey: "edit-image-once", edit: {
+        ...source.editSource!, expectedLatestTurnId: history.transcript.history!.latestTurnId!
+      } }
+      const surface = createSurfaceAdapter(app)
+      const client = createSurfaceClient(createInProcessSurfaceClientTransport(surface))
+      const edited = await client.submitConversationOperation(editRequest)
+      if (!edited.ok || edited.value.kind !== "assistant.conversation-operation.found") throw new Error(JSON.stringify(edited))
+      operationId = edited.value.operation.operationId
+      await waitForAssistantConversation(app, sessionId)
+      const current = await app.readSessionTranscript({ sessionId })
+      if (current.kind !== "assistant.session-transcript.found") throw new Error("missing edited history")
+      expect(current.transcript.rows.filter(row => row.role === "user").flatMap(row => row.parts).filter(part => part.type === "text")).toMatchObject([{ text: "edited image question" }])
+      expect(current.transcript.rows.flatMap(row => row.parts).filter(part => part.type === "resource")).toMatchObject([{ resourceId: image.id }])
+      expect(app.readConversationAttachments({ sessionId }).attachments).toMatchObject([{ resourceId: draft.id }])
+      const old = await client.readSessionTranscript({ sessionId, includeSuperseded: true })
+      if (!old.ok || old.value.kind !== "assistant.session-transcript.found") throw new Error("missing old history")
+      expect(old.value.transcript.rows.filter(row => row.superseded && row.role === "user")).toHaveLength(2)
+      await surface.dispose()
+    } finally { await app.dispose() }
+    const restarted = await createTestApp(storeDir, options)
+    try {
+      await expect(restarted.submitConversationOperation(editRequest!)).resolves.toMatchObject({ kind: "assistant.conversation-operation.found", operation: { operationId } })
+      await expect(restarted.submitConversationOperation({ ...editRequest!, text: "different payload" })).resolves.toMatchObject({ kind: "assistant.conversation-operation.rejected", reason: "idempotency_conflict" })
+      const history = await restarted.readSessionTranscript({ sessionId })
+      if (history.kind !== "assistant.session-transcript.found") throw new Error("missing history after restart")
+      expect(history.transcript.history?.revisions).toHaveLength(1)
+    } finally { await restarted.dispose() }
+  })
+
   it("submits canonical resource references, clears admitted drafts, and regenerates after restart", async () => {
     const storeDir = await createStoreDir()
     const stateStore = createMemoryStateStore()

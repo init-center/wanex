@@ -19,6 +19,7 @@ export function workspaceChangeSetToJson(
 ): JsonValue {
   return {
     id: changeSet.id,
+    ...(changeSet.intentSha256 === undefined ? {} : { intentSha256: changeSet.intentSha256 }),
     ...(changeSet.title === undefined ? {} : { title: changeSet.title }),
     ...(changeSet.baseRevision === undefined
       ? {}
@@ -39,6 +40,7 @@ export function workspaceChangeSetFromJson(
   )
   return {
     id: expectString(value.id, "workspace changeset payload.id"),
+    ...(value.intentSha256 === undefined ? {} : { intentSha256: expectString(value.intentSha256, "workspace changeset intentSha256") }),
     ...(value.title === null || value.title === undefined
       ? {}
       : {

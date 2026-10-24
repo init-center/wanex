@@ -27,7 +27,7 @@ import {
 } from "./supervisor.js"
 
 const PROVIDER_ID = "wanex.execution.macos-seatbelt"
-const PROVIDER_REVISION = "1"
+const PROVIDER_REVISION = "3"
 const SEATBELT_EXECUTABLE = "/usr/bin/sandbox-exec"
 
 export interface MacosSeatbeltExecutionEnvironmentOptions {

@@ -62,6 +62,7 @@ export function projectMacosSeatbeltProfile(
   const createRoots: string[] = []
   const removeRoots: string[] = []
   const mutableRoots: string[] = []
+  const modeRoots: string[] = []
 
   for (const [index, root] of roots.entries()) {
     const path = absolutePath(root.path, `filesystem root ${root.id}`)
@@ -75,6 +76,9 @@ export function projectMacosSeatbeltProfile(
       const name = `WRITE_ROOT_${index}`
       definitions.push({ name, path })
       writeRoots.push(name)
+      // Atomic replacement creates a private file, then restores its ordinary
+      // permissions. Require both effects on the same root for this operation.
+      if (effects.has("create")) modeRoots.push(name)
     }
     if (effects.has("create")) {
       const name = `CREATE_ROOT_${index}`
@@ -113,6 +117,12 @@ export function projectMacosSeatbeltProfile(
     allowPath("file-read* file-test-existence", readRoots),
     allowPath("file-write-data", writeRoots),
     allowPath("file-write-create", createRoots),
+    ...modeRoots.map(name =>
+      `(allow file-write-mode (require-all (subpath (param "${name}")) (vnode-type REGULAR-FILE)))`),
+    // Allow the native copier to preserve current access records on staging files.
+    // No directory, arbitrary xattr, or existing destination metadata writes.
+    ...modeRoots.map(name =>
+      `(allow file-write-xattr (require-all (subpath (param "${name}")) (vnode-type REGULAR-FILE) (regex #"/\\.wanex-[0-9a-f]+-[0-9]+\\.tmp$") (xattr "com.apple.macl")))`),
     allowPath("file-write-unlink", removeRoots),
     executable === undefined
       ? ""

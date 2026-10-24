@@ -3,6 +3,9 @@ import type { TFunction } from "i18next";
 export type ControlsTranslator = TFunction<"controls">;
 
 export const controlsEn = {
+  reasoningChoiceReset: "Model capabilities changed. Your previous “{{level}}” choice was reset to model default.", reasoningAcknowledge: "Got it",
+  reasoningIntensity: "Thinking effort", reasoningDefault: "Model default", reasoningBudget: "{{count}} tokens",
+  reasoningLevels: { none: "Off", minimal: "Minimal", low: "Low", medium: "Medium", high: "High", xhigh: "Extra high", max: "Maximum" },
   navigation: "Conversation navigation",
   newConversation: "New conversation",
   searchConversations: "Search conversations and groups",
@@ -209,6 +212,9 @@ export const controlsEn = {
 };
 
 export const controlsZhCN: typeof controlsEn = {
+  reasoningChoiceReset: "模型能力已更新，原来的“{{level}}”选择已重置为模型默认。", reasoningAcknowledge: "知道了",
+  reasoningIntensity: "思考强度", reasoningDefault: "模型默认", reasoningBudget: "{{count}} token",
+  reasoningLevels: { none: "关闭", minimal: "极低", low: "低", medium: "中", high: "高", xhigh: "极高", max: "最高" },
   teamMessages: { missing: "此群组对话已不可用", responseMismatch: "返回的群组与请求的对话不符" },
   navigation: "对话导航", newConversation: "新对话", searchConversations: "搜索对话和群组", search: "搜索",
   newGroup: "新建群组", groups: "群组", groupName: "群组名称", createGroup: "创建群组", cancelNewGroup: "取消新建群组", cancel: "取消",

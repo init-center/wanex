@@ -56,6 +56,7 @@ export type SessionAttemptState =
   | "recovery_required"
 
 export interface ModelEndpointExecutionBinding {
+  readonly reasoningOptionId?: string
   readonly endpointId: string
   readonly endpointDigest: string
   readonly connection: ProviderConnection
@@ -243,6 +244,29 @@ export interface AdmissionReceipt {
   readonly status: "admitted"
 }
 
+/** Optimistic identity for replacing the current transcript suffix. */
+export interface SessionHistoryRevisionRequest {
+  readonly sourceMessageId: string
+  readonly expectedLatestTurnId: string
+}
+
+export interface SessionHistoryRevision {
+  readonly id: string
+  readonly sourceMessageId: string
+  readonly replacementTurnId: string
+  readonly fromSequence: number
+  readonly throughSequence: number
+  readonly fromTurnCreatedAt: number
+  readonly throughTurnCreatedAt: number
+}
+
+export interface SessionHistorySnapshot {
+  readonly sessionId: string
+  readonly headMessageId?: string
+  readonly latestTurnId?: string
+  readonly revisions: readonly SessionHistoryRevision[]
+}
+
 export interface SubmitSessionTurnRequest {
   readonly id?: SessionInputId
   readonly turnId?: SessionTurnId
@@ -261,6 +285,7 @@ export interface SubmitSessionTurnRequest {
   readonly executionBinding: SessionTurnExecutionBinding
   readonly maxSteps?: number
   readonly regeneratesTurnId?: SessionTurnId
+  readonly historyRevision?: SessionHistoryRevisionRequest
   readonly scheduledAt?: number
   readonly notBefore?: number
   readonly priority?: number
@@ -512,6 +537,7 @@ export interface ListSessionInputsRequest {
 }
 
 export interface ListSessionMessagesRequest {
+  readonly includeSuperseded?: boolean
   readonly sessionId: SessionId
   readonly beforeSequence?: number
   readonly limit?: number

@@ -39,6 +39,8 @@ import {
 import {
   AttachmentTray,
   ComposerModelPicker,
+  ComposerReasoningPicker,
+  ComposerReasoningNotice,
   ComposerAddMenu,
 } from "../composer/controls.js";
 import { PermissionSelector } from "../composer/permissions.js";
@@ -309,7 +311,7 @@ function AppView({
     if (inFlightActions.current.has(actionKey)) return undefined;
     inFlightActions.current.set(actionKey, action.type);
     setPendingActionTypes(new Set(inFlightActions.current.values()));
-    const ownsFailure = inlineFailure || action.type === "regenerate-conversation";
+    const ownsFailure = inlineFailure || action.type === "regenerate-conversation" || action.type === "edit-conversation";
     const retryKey = action.type === "regenerate-conversation" ? JSON.stringify(action.input) : undefined;
     if (retryKey !== undefined && retryAdmission.current?.key !== retryKey) {
       retryAdmission.current = {key:retryKey, requestId:createRequestId()};
@@ -499,6 +501,7 @@ function AppView({
           returnFocusRef={commandReturnFocusRef}
           onClose={() => setShowCommands(false)}
         />
+        <ComposerReasoningNotice snapshot={snapshot} endpoints={endpoints} busy={pendingActionTypes.has("set-active-model-endpoint")} dispatch={dispatch} />
         <AttachmentTray
           snapshot={snapshot}
           client={client}
@@ -551,6 +554,7 @@ function AppView({
                 dispatch={dispatch}
                 openSettings={() => openSettingsPanel()}
               />
+              <ComposerReasoningPicker snapshot={snapshot} endpoints={endpoints} busy={pendingActionTypes.has("set-active-model-endpoint") || uploading} dispatch={dispatch} />
               <PermissionSelector
                 snapshot={snapshot}
                 busy={

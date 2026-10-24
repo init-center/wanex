@@ -107,6 +107,10 @@ export function toRpcSubmitSessionTurnRequest(
     execution_binding: toRpcJsonValueFromUnknown(request.executionBinding),
     max_steps: request.maxSteps ?? null,
     regenerates_turn_id: request.regeneratesTurnId ?? null,
+    history_revision: request.historyRevision === undefined ? null : {
+      source_message_id: request.historyRevision.sourceMessageId,
+      expected_latest_turn_id: request.historyRevision.expectedLatestTurnId
+    },
     scheduled_at: request.scheduledAt ?? null,
     not_before: request.notBefore ?? null,
     priority: request.priority ?? null,

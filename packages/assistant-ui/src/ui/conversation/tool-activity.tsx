@@ -15,16 +15,16 @@ export type ConversationToolPart = Extract<ConversationHistoryRow["parts"][numbe
 type ToolActivityState = ConversationToolPart["state"];
 type Action = NonNullable<NonNullable<ConversationToolPart["presentation"]>["action"]>;
 
-export function ToolActivity({ tools, visible = true }: { readonly tools: readonly ConversationToolPart[]; readonly visible?: boolean }): ReactNode {
+export function ToolActivity({ tools, visible = true, expandedByDefault = false }: { readonly tools: readonly ConversationToolPart[]; readonly visible?: boolean; readonly expandedByDefault?: boolean }): ReactNode {
   const { t, i18n } = useAppTranslation("conversation");
   const state = aggregateState(tools);
-  const [expanded, setExpanded] = useState(state !== "succeeded");
+  const [expanded, setExpanded] = useState(expandedByDefault || state !== "succeeded");
   const userInteracted = useRef(false);
   // Reader choice survives a streaming single growing into a group.
   const [openTools, setOpenTools] = useState<ReadonlySet<string>>(new Set());
   useEffect(() => {
-    if (!userInteracted.current) setExpanded(state !== "succeeded" || openTools.size > 0);
-  }, [state, openTools]);
+    if (!userInteracted.current) setExpanded(expandedByDefault || state !== "succeeded" || openTools.size > 0);
+  }, [state, openTools, expandedByDefault]);
   if (tools.length === 0) return null;
   const list = <ul className={classes("step-list")}>
     {tools.map(tool => <li key={tool.key}><StepRow tool={tool} visible={visible && (tools.length === 1 || expanded)} open={openTools.has(tool.key)} onToggle={open => setOpenTools(previous => {
@@ -54,7 +54,7 @@ function StepRow({ tool, open, visible, onToggle }: { readonly tool: Conversatio
   const additionalDetails = tool.activityMessages === undefined ? presentation?.details ?? [] : tool.activityMessages.details.filter(detail => !isRedundantToolDetail(tool.state, detail)).map(detail => ({
     label: activityValue(detail.label, activityT, i18n.language), value: activityValue(detail.value, activityT, i18n.language),
   }));
-  const targets = presentation?.targets ?? [];
+  const targets = tool.activityMessages?.targets ?? presentation?.targets ?? [];
   const summary = tool.activityMessages === undefined ? presentation?.summary ?? humanizeToolName(tool.name, t("tool")) : activityMessage(tool.activityMessages.summary, activityT, i18n.language);
   const expandable = targets.length > 1 || rich || additionalDetails.length > 0;
   const generatingImage = tool.activityMessages?.summary.code === "generate_image" && tool.state === "running";
@@ -70,10 +70,10 @@ function StepRow({ tool, open, visible, onToggle }: { readonly tool: Conversatio
   </>;
   return <div className={classes("step")} data-ui-tool={tool.name} data-ui-tool-key={tool.key} data-ui-tool-state={tool.state}>
     {expandable ? <details open={open} data-ui-tool-details onToggle={event => { if (event.currentTarget.open !== open) onToggle(event.currentTarget.open); }}>
-      <summary className={classes("step-heading")} onPointerEnter={() => { if (rich) setPrefetch(true); }} onFocus={() => { if (rich) setPrefetch(true); }}>{header}</summary>
+      <summary className={classes("step-heading")} onPointerEnter={() => { if (rich) setPrefetch(true); }} onPointerLeave={() => setPrefetch(false)} onFocus={() => { if (rich) setPrefetch(true); }} onBlur={() => setPrefetch(false)}>{header}</summary>
       <div className={classes("step-details")}>
-        {targets.length > 0 ? <ul className={classes("step-target-list")}>{targets.map((target, index) => <li key={`${index}:${target}`}>{target}</li>)}</ul> : null}
-        {rich ? <OperationDetails tool={tool} active={open && visible} prefetch={prefetch} /> : <dl>{additionalDetails.map((detail, index) => <div key={index}><dt>{detail.label}</dt><dd>{detail.value}</dd></div>)}</dl>}
+        {targets.length > 0 && (targets.length > 1 || !rich) ? <ul className={classes("step-target-list")}>{targets.map((target, index) => <li key={`${index}:${target}`}>{target}</li>)}</ul> : null}
+        {rich ? <OperationDetails tool={tool} active={open && visible} prefetch={prefetch && visible} /> : <dl>{additionalDetails.map((detail, index) => <div key={index}><dt>{detail.label}</dt><dd>{detail.value}</dd></div>)}</dl>}
       </div>
     </details> : <div className={classes("step-heading")}>{header}</div>}
     {generatingImage && visible ? <ImageGenerationPreview /> : null}
@@ -128,9 +128,12 @@ function SemanticIcon({ action }: { readonly action: Action | undefined }): Reac
 function ActivityIcon({ state }: { readonly state: ToolActivityState }): ReactNode {
   switch (state) {
     case "failed": return <CircleAlert size={14} className={classes("is-error")} />;
+    case "not_continued": return <CircleAlert size={14} className={classes("is-error")} />;
     case "needs_attention": return <CircleAlert size={14} className={classes("is-warning")} />;
     case "running": return <LoaderCircle size={14} className={classes("is-running")} />;
     case "waiting": return <Clock3 size={14} className={classes("is-waiting")} />;
+    case "approval_required": return <Clock3 size={14} className={classes("is-waiting")} />;
+    case "approved": return <ShieldCheck size={14} />;
     case "cancelled": return <CircleMinus size={14} className={classes("is-cancelled")} />;
     case "succeeded": return <CircleCheck size={14} />;
   }
@@ -144,7 +147,7 @@ function groupLabel(tools: readonly ConversationToolPart[], t: TFunction<"conver
   return [...counts].map(([action, count]) => t(`counts.${action}`, { count, formatParams: { count: { lng: locale } } })).join(" · ");
 }
 function aggregateState(tools: readonly ConversationToolPart[]): ToolActivityState {
-  for (const state of ["needs_attention", "failed", "waiting", "running", "cancelled"] as const) if (tools.some(tool => tool.state === state)) return state;
+  for (const state of ["needs_attention", "failed", "not_continued", "approval_required", "running", "approved", "waiting", "cancelled"] as const) if (tools.some(tool => tool.state === state)) return state;
   return "succeeded";
 }
 function humanizeToolName(name: string, fallback: string): string {

@@ -74,7 +74,59 @@ describe("Web client", () => {
     await act(async () => requiredButton('New group').click());
     expect(rows.hidden).toBe(false);
     expect(disclosure.getAttribute('aria-expanded')).toBe('true');
-    expect(document.querySelector('input[aria-label="Group name"]')).not.toBeNull();
+    expect(requiredGroupNameInput()).not.toBeNull();
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it("keeps an unsent inline edit and composer draft when another window replaces its source question", async () => {
+    const base = completedSnapshot();
+    const snapshot: Snapshot = { ...base, conversation: { ...base.conversation,
+      history: { sessionId: "session_react", latestTurnId: "turn_original", revisions: [] },
+      historyRows: base.conversation.historyRows.map(row => row.role === "user" ? { ...row, editSource: { sourceMessageId: "message_original", turnId: "turn_original", inputId: "input_original", jobId: "job_original" } } : row)
+    } };
+    let current = snapshot;
+    let listener: ((event: ClientEvent) => void) | undefined;
+    const dispatch = vi.fn<Client["dispatchAction"]>(async action => ({ ok: true, action: action.type, snapshot: current }));
+    await mount({ readSnapshot: async () => current, dispatchAction: dispatch, subscribe(next) { listener = next; return () => {}; } }, snapshot);
+    const composer = requiredElement<HTMLTextAreaElement>('[data-ui-composer] textarea');
+    await setTextarea(composer, "independent composer draft");
+    await act(async () => requiredElement<HTMLButtonElement>('[data-ui-edit-question]').click());
+    await setTextarea(requiredElement('[data-ui-question-editor] textarea'), "unsent edited question");
+    current = { ...snapshot, conversation: { ...snapshot.conversation, sessionId: "other_session", historyRows: [], history: { sessionId: "other_session", revisions: [] } }, view: { ...snapshot.view, selection: { kind: "session", sessionId: "other_session" } } };
+    await act(async () => listener?.({ kind: "snapshot-invalidated" }));
+    expect(document.querySelector('[data-ui-question-editor]')).toBeNull();
+    current = snapshot;
+    await act(async () => listener?.({ kind: "snapshot-invalidated" }));
+    expect(requiredElement<HTMLTextAreaElement>('[data-ui-question-editor] textarea').value).toBe("unsent edited question");
+    current = { ...snapshot, conversation: { ...snapshot.conversation,
+      history: { sessionId: "session_react", latestTurnId: "turn_other_window", revisions: [] },
+      historyRows: snapshot.conversation.historyRows.filter(row => row.role !== "user")
+    } };
+    await act(async () => listener?.({ kind: "snapshot-invalidated" }));
+    expect(requiredElement<HTMLTextAreaElement>('[data-ui-question-editor] textarea').value).toBe("unsent edited question");
+    expect(requiredElement<HTMLButtonElement>('[data-ui-question-editor] button[type="submit"]').disabled).toBe(true);
+    expect(requiredElement('[data-ui-question-editor] [role="status"]').textContent).toContain("conversation changed");
+    expect(composer.value).toBe("independent composer draft");
+    expect(dispatch).not.toHaveBeenCalled();
+    await act(async () => requiredElement<HTMLButtonElement>('[data-ui-cancel-question]').click());
+    expect(document.querySelector('[data-ui-question-editor]')).toBeNull();
+    expect(composer.value).toBe("independent composer draft");
+  });
+
+  it("offers original operations beside the inline editor without submitting or hiding the draft", async () => {
+    const base = completedSnapshot();
+    const snapshot: Snapshot = { ...base, conversation: { ...base.conversation,
+      history: { sessionId: "session_react", latestTurnId: "turn_original", revisions: [] },
+      historyRows: base.conversation.historyRows.map(row => row.role === "user" ? { ...row, editSource: { sourceMessageId: "message_original", turnId: "turn_original", inputId: "input_original", jobId: "job_original" } } : row.role === "assistant" ? { ...row, parts: [...row.parts, { key: "old_command", type: "tool" as const, name: "workspace_exec", state: "succeeded" as const, presentation: { action: "execute" as const, summary: "Run command" } }] } : row),
+    } };
+    const client = createClient(snapshot), dispatch = vi.spyOn(client, 'dispatchAction');
+    await mount(client, snapshot);
+    await act(async () => requiredElement<HTMLButtonElement>('[data-ui-edit-question]').click());
+    expect(requiredElement('[data-ui-question-editor]').textContent).toContain("will not be automatically undone");
+    const preview = requiredElement<HTMLDetailsElement>('[data-ui-edit-operations]');
+    await act(async () => requiredElement<HTMLElement>('[data-ui-edit-operations] > summary').click());
+    expect(preview.textContent).toContain("Run command");
+    expect(document.querySelector('[data-ui-question-editor] textarea')).not.toBeNull();
     expect(dispatch).not.toHaveBeenCalled();
   });
 
@@ -181,11 +233,11 @@ describe("Web client", () => {
     expect(document.querySelectorAll('[data-ui-assistant-response]')).toHaveLength(1);
     expect(document.querySelectorAll('[data-ui-context-compaction]')).toHaveLength(1);
     expect(document.querySelector('[data-ui-context-compaction]')?.closest('[data-ui-assistant-response]')).toBeNull();
-    expect(document.querySelectorAll('[data-ui-action="regenerate-conversation"]')).toHaveLength(1);
-    expect(document.querySelector('[data-ui-action="regenerate-conversation"]')?.closest('[data-ui-assistant-response]')).not.toBeNull();
+    expect(document.querySelectorAll('[data-ui-action="regenerate-conversation"]')).toHaveLength(0);
+    expect(document.querySelector('[data-ui-assistant-response] [data-ui-copy-message]')).not.toBeNull();
     expect(document.querySelector('[data-ui-assistant-response] [data-ui-message-actions] time')?.getAttribute('datetime')).toBe(new Date(24000).toISOString());
   });
-  it("keeps guidance chronological and binds segment times and the sole retry to their actual targets", async () => {
+  it("keeps guidance chronological and binds completed segment times to their actual targets", async () => {
     const source=completedSnapshot();
     const process={key:"guided-turn",state:"succeeded",createdAt:1000,finishedAt:24000};
     const base={kind:"message" as const,status:"completed",updatedAt:24000,capabilityRequests:[],process};
@@ -202,8 +254,8 @@ describe("Web client", () => {
     expect(document.querySelectorAll('[data-ui-assistant-response]')).toHaveLength(2);
     expect(document.querySelector('[data-ui-response-target="before-guidance"] time')?.getAttribute('datetime')).toBe(new Date(4000).toISOString());
     expect(document.querySelector('[data-ui-response-target="after-guidance"] time')?.getAttribute('datetime')).toBe(new Date(24000).toISOString());
-    expect(document.querySelectorAll('[data-ui-action="regenerate-conversation"]')).toHaveLength(1);
-    expect(document.querySelector('[data-ui-action="regenerate-conversation"]')?.closest('[data-ui-response-target]')?.getAttribute('data-ui-response-target')).toBe("after-guidance");
+    expect(document.querySelectorAll('[data-ui-action="regenerate-conversation"]')).toHaveLength(0);
+    expect(document.querySelector('[data-ui-response-target="after-guidance"] [data-ui-copy-message]')).not.toBeNull();
     expect(document.querySelector('[data-ui-response-target="before-guidance"] [data-ui-process-summary]')).toBeNull();
   });
   it("folds ordered commentary and tools into one response while keeping answers, resources and exact actions outside", async () => {
@@ -240,7 +292,7 @@ describe("Web client", () => {
     await act(async()=>requiredElement<HTMLButtonElement>('[data-ui-copy-message="answer"]').click());
     expect(writeText).toHaveBeenCalledWith("Stable partial answer\n\nFinal result\n\nUnclassified text");
     expect(response.querySelector('time')?.getAttribute('datetime')).toBe(new Date(24000).toISOString());
-    expect(response.querySelector('[data-ui-retry-operation]')?.getAttribute('data-ui-retry-operation')).toBe("operation_react");
+    expect(response.querySelector('[data-ui-retry-operation]')).toBeNull();
     expect(document.querySelector('[data-radix-scroll-area-viewport]')).toBe(document.querySelector('[data-ui-conversation-timeline]'));
   });
   it("joins reasoning, durable tools and the next invocation without replaying materialized content", async () => {
@@ -263,8 +315,7 @@ describe("Web client", () => {
     });
     await act(async () => listener?.(delta(1, "Inspect the folder.")));
     const processToggle = requiredElement<HTMLButtonElement>('[data-ui-process-summary] > button');
-    expect(processToggle.getAttribute("aria-expanded")).toBe("false");
-    await act(async () => processToggle.click());
+    expect(processToggle.getAttribute("aria-expanded")).toBe("true");
     const reasoning = requiredElement('[data-ui-reasoning]');
     await act(async () => listener?.(delta(1, "Duplicate")));
     await act(async () => listener?.({ ...delta(2, "Old attempt"), attemptId: "attempt_old" }));
@@ -3878,15 +3929,15 @@ describe("Web client", () => {
     expect(actions).toEqual([]);
   });
 
-  it("dispatches regeneration as a fresh Assistant conversation operation", async () => {
-    const snapshot = completedSnapshot();
+  it("retries a failed response as a fresh Assistant conversation operation", async () => {
+    const snapshot = failedRetrySnapshot();
     const actions: Action[] = [];
     await mount(createClient(snapshot, async (action) => {
       actions.push(action);
       return { ok: true, action: action.type, snapshot };
     }));
 
-    await act(async () => requiredButton("Regenerate").click());
+    await act(async () => requiredButton("Retry").click());
     expect(actions).toEqual([{
       type: "regenerate-conversation",
       input: { sessionId: "session_react", operationId: "operation_react" },
@@ -3898,15 +3949,15 @@ describe("Web client", () => {
   });
 
   it("reuses the response retry request identity after an unknown transport outcome", async () => {
-    const snapshot = completedSnapshot();
+    const snapshot = failedRetrySnapshot();
     const calls: {action:Action; requestId?:string}[] = [];
     await mount({readSnapshot:async()=>snapshot,async dispatchAction(action,options) {
       calls.push({action,...(options?.requestId === undefined ? {} : {requestId:options.requestId})});
       if (calls.length===1) throw new Error("connection lost after admission");
       return {ok:true,action:action.type,snapshot};
     }},snapshot);
-    await act(async()=>requiredButton("Regenerate").click());
-    await act(async()=>requiredButton("Regenerate").click());
+    await act(async()=>requiredButton("Retry").click());
+    await act(async()=>requiredButton("Retry").click());
     expect(calls).toHaveLength(2);
     expect(calls[0]?.requestId).toBeTruthy();
     expect(calls[1]).toEqual(calls[0]);
@@ -3921,7 +3972,8 @@ describe("Web client", () => {
     await mount(createClient(blocked),blocked);
     expect(document.querySelector('[data-ui-action="regenerate-conversation"]')).toBeNull();
     expect(document.querySelector('[data-ui-copy-message="row_assistant"]')).not.toBeNull();
-    expect(document.body.textContent).toContain("Send a new instruction to continue");
+    expect(document.body.textContent).not.toContain("Send a new instruction to continue");
+    expect(document.querySelector('[data-ui-message-actions="row_assistant"] time')).not.toBeNull();
   });
 
   it("uses terminal process evidence when expanded history retains older running rows", async () => {
@@ -5328,9 +5380,9 @@ describe("Web client", () => {
       'input[name="group-mode"][value="coordinated"]',
     );
     expect(coordinatedMode.checked).toBe(true);
-    const title = requiredElement<HTMLInputElement>('input[aria-label="Group name"]');
+    const title = requiredGroupNameInput();
     await setInput(title, "Release review");
-    await submitForm(requiredElement<HTMLFormElement>('input[aria-label="Group name"]').closest("form")!);
+    await submitForm(requiredGroupNameInput().closest("form")!);
     await act(async () => requiredElement<HTMLButtonElement>("[data-ui-team-row]").click());
 
     const create = actions.find((action): action is Extract<Action, { type: "create-team-conversation" }> =>
@@ -5359,11 +5411,11 @@ describe("Web client", () => {
       'input[name="group-mode"][value="discussion"]',
     ).click());
     await setInput(
-      requiredElement<HTMLInputElement>('input[aria-label="Group name"]'),
+      requiredGroupNameInput(),
       "Open review",
     );
     await submitForm(
-      requiredElement<HTMLInputElement>('input[aria-label="Group name"]').closest("form")!,
+      requiredGroupNameInput().closest("form")!,
     );
 
     expect(actions).toContainEqual(expect.objectContaining({
@@ -5683,6 +5735,11 @@ function createClient(
     },
     dispatchAction: dispatch,
   };
+}
+
+function failedRetrySnapshot(): Snapshot {
+  const source = completedSnapshot();
+  return { ...source, conversation: { ...source.conversation, state: "failed", operation: { ...source.conversation.operation!, state: "failed" } } };
 }
 
 function completedSnapshot(): Snapshot {
@@ -7323,6 +7380,14 @@ function jsonResponse(status: number, payload: unknown): Response {
     status,
     headers: { "content-type": "application/json" },
   });
+}
+
+function requiredGroupNameInput(): HTMLInputElement {
+  const label = [...document.querySelectorAll<HTMLLabelElement>('[data-ui-team-create-dialog] label')]
+    .find(candidate => candidate.textContent?.trim() === "Group name");
+  const input = label?.querySelector("input");
+  if (input === undefined || input === null) throw new Error("missing input with the associated Group name label");
+  return input;
 }
 
 function requiredElement<T extends Element>(selector: string): T {

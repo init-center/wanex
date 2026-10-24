@@ -5,6 +5,8 @@ import type {
   ProviderProtocolDescriptor,
 } from "@wanex/protocol";
 
+import type { WanexAppReasoningTemplate, WanexAppReasoningNotice } from "./model-reasoning-state.js";
+
 export type WanexAppModelEndpointOptions = ModelEndpoint;
 
 export interface WanexAppModelEndpointCommands {
@@ -42,6 +44,7 @@ export interface WanexAppSetImageUnderstandingEndpointRequest {
 }
 
 export interface WanexAppSetActiveModelEndpointRequest {
+  readonly reasoning?: { readonly optionId: string | null; readonly expectedDigest: string };
   readonly endpointId: string;
 }
 
@@ -51,6 +54,8 @@ export interface WanexAppUpsertModelEndpointRequest {
 }
 
 export interface WanexAppReplaceConnectedModelEndpointsRequest {
+  readonly expectedPreviousEndpoints?: readonly { readonly id: string; readonly digest: string }[];
+  readonly reasoningTemplates?: readonly { readonly endpointId: string; readonly template: WanexAppReasoningTemplate | null }[];
   readonly connection: ProviderConnection;
   readonly endpoints: readonly Omit<ModelEndpoint, "connection">[];
   readonly makeActiveEndpointId?: string;
@@ -78,6 +83,10 @@ export interface WanexAppReadModelEndpointRequest {
 }
 
 export interface WanexAppModelEndpointReadModel {
+  readonly reasoningTemplate?: WanexAppReasoningTemplate;
+  readonly reasoningNotice?: WanexAppReasoningNotice;
+  readonly endpointDigest?: string;
+  readonly reasoningOptionId?: string;
   readonly id: string;
   readonly connection: Omit<ProviderConnection, "secretRef">;
   readonly protocol: ProviderProtocolDescriptor;

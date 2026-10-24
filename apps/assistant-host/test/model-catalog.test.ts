@@ -43,6 +43,7 @@ describe("Assistant Host model catalog", () => {
     const resolver = new LocalModelCatalogResolver()
 
     expect(resolver.resolveConversationModel("openai", "gpt-5.2")).toEqual({
+      reasoning: { kind: "openai-effort", options: ["none", "low", "medium", "high", "xhigh"].map(value => ({ id: value, value })) },
       id: "gpt-5.2",
       operations: ["conversation"],
       inputModalities: ["text", "image"],
@@ -226,7 +227,8 @@ describe("Assistant Host model catalog", () => {
       })
     expect(first.readConversationModelSuggestions().providers.openai)
       .toEqual(["new-exact-model"])
-    expect(first.resolver.resolveConversationModel("openai", "gpt-5.2")).toEqual(existing)
+    const { reasoning: _removedReasoning, ...descriptorWithoutReasoning } = existing
+    expect(first.resolver.resolveConversationModel("openai", "gpt-5.2")).toEqual(descriptorWithoutReasoning)
     expect(existing.catalog.source).toBe("builtin")
 
     await firstStore.dispose()

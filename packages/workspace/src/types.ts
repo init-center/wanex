@@ -1,5 +1,6 @@
 import type {
   ChangeSet,
+  ChangeSetIntent,
   ChangeSetReceipt
 } from "./changesets/index.js"
 import type {
@@ -31,7 +32,7 @@ export interface WorkspaceRuntimeOptions extends WorkspaceRuntimeCommonOptions {
 }
 
 export interface ApplyWorkspaceChangeSetRequest {
-  readonly changeSet: ChangeSet
+  readonly changeSet: ChangeSet | ChangeSetIntent
   readonly workspaceId?: string
   readonly principalId?: PrincipalId
   readonly mutation: WorkspaceMutationIdentity | WorkspaceProposalMutationIdentity

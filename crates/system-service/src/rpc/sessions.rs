@@ -58,6 +58,9 @@ pub(super) fn handle_sessions_request(
             };
             serde_json::to_value(service.admit_session_input(&request)?).map_err(Into::into)
         }
+        SessionsStorageRpcCommand::ReadSessionHistoryCommand(command) => {
+            service.read_session_history(&command.session_id)
+        }
         SessionsStorageRpcCommand::SubmitSessionTurnCommand(command) => {
             let request: SubmitSessionTurn = project_wire(command.request)?;
             serde_json::to_value(service.submit_session_turn(&request)?).map_err(Into::into)
@@ -153,10 +156,11 @@ pub(super) fn handle_sessions_request(
             let before_sequence =
                 optional_positive_i64(command.before_sequence, "session message before_sequence")?;
             let limit = optional_positive_i64(command.limit, "session message limit")?;
-            serde_json::to_value(service.list_session_message_window(
+            serde_json::to_value(service.list_session_message_history_window(
                 &command.session_id,
                 before_sequence,
                 limit,
+                command.include_superseded,
             )?)
             .map_err(Into::into)
         }

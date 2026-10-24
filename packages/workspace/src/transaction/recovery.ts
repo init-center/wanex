@@ -1,3 +1,4 @@
+import { recoverFileModes } from "./file-modes.js"
 import { randomBytes, randomUUID } from "node:crypto"
 import type { WorkspaceChangeTransactionSnapshot } from "@wanex/protocol"
 import type { BorrowedExecutionScope } from "@wanex/runtime/execution"
@@ -10,7 +11,8 @@ import {
 import { durableId, sha256 } from "./common.js"
 import {
   WorkspaceTransactionCleanupRequiredError,
-  WorkspaceTransactionRecoveryRequiredError
+  WorkspaceTransactionRecoveryRequiredError,
+  workspaceTransactionFailureEvidence
 } from "./errors.js"
 import { WorkspaceTransactionLease } from "./lease.js"
 import { spawnWorkspaceTransaction } from "./process-executor.js"
@@ -101,6 +103,8 @@ async function recoverOne(input: {
   })
   lease.start()
   let helper: Awaited<ReturnType<typeof spawnWorkspaceTransaction>> | undefined
+  let phase = "startup"
+  let settled = false
   try {
     if (claim.snapshot.files.length === 0) {
       await input.storage.finalizeWorkspaceChangeTransaction({
@@ -109,13 +113,14 @@ async function recoverOne(input: {
       })
       return
     }
-    const files = transactionFilePlans(claim.snapshot.files)
+    const files = await recoverFileModes(input.storage, claim.snapshot)
     helper = await spawnWorkspaceTransaction({
       rootDir: input.canonicalRoot,
       serviceBin: input.serviceBin,
       transactionId,
       executionScope: input.executionScope
     })
+    phase = "inspect"
     const observations = await helper.inspect(files)
     const reconciliation = await input.storage.reconcileWorkspaceChangeTransactionFiles({
       ...identity,
@@ -148,7 +153,9 @@ async function recoverOne(input: {
         return
       }
       case "finish_forward": {
+        phase = "prepare"
         await helper.prepare(files)
+        phase = "commit"
         await helper.commit(
           files,
           files.map((file) => file.ordinal),
@@ -165,6 +172,7 @@ async function recoverOne(input: {
         break
     }
     lease.assertHealthy()
+    phase = "finalize"
     const receipt = await rebuildTransactionReceipt({
       storage: input.storage,
       reader: new WorkspaceFileReader(
@@ -179,6 +187,7 @@ async function recoverOne(input: {
       operationId: durableId("wop", transactionId),
       receipt
     })
+    settled = true
     try {
       await cleanupCommittedArtifacts({
         canonicalRoot: input.canonicalRoot,
@@ -192,6 +201,15 @@ async function recoverOne(input: {
       throw new WorkspaceTransactionCleanupRequiredError(transactionId, error)
     }
     helper = undefined
+  } catch (error) {
+    if (settled || error instanceof WorkspaceTransactionRecoveryRequiredError) throw error
+    let finalization
+    try {
+      finalization = await input.storage.finalizeWorkspaceChangeTransaction({
+        ...identity, outcome: "recovery_required", failure: workspaceTransactionFailureEvidence(error, phase)
+      })
+    } catch {}
+    throw new WorkspaceTransactionRecoveryRequiredError(transactionId, error, finalization)
   } finally {
     if (helper !== undefined) await helper.terminate()
     await lease.stop()

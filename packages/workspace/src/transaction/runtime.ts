@@ -1,7 +1,7 @@
+import { WorkspaceEditInputError } from "../changesets/edit-error.js"
 import { randomBytes, randomUUID } from "node:crypto"
 import type { BorrowedExecutionScope } from "@wanex/runtime/execution"
 import type {
-  JsonValue,
   RuntimeAbortSignal,
   WorkspaceChangeOperationRecord,
   WorkspaceChangeTransactionFilePlan,
@@ -18,7 +18,9 @@ import {
 import { durableId, sha256 } from "./common.js"
 import {
   WorkspaceTransactionCleanupRequiredError,
-  WorkspaceTransactionRecoveryRequiredError
+  WorkspaceTransactionFailedError,
+  WorkspaceTransactionRecoveryRequiredError,
+  workspaceTransactionFailureEvidence
 } from "./errors.js"
 import { WorkspaceTransactionLease } from "./lease.js"
 import { spawnWorkspaceTransaction } from "./process-executor.js"
@@ -31,7 +33,9 @@ import {
 
 export {
   WorkspaceTransactionCleanupRequiredError,
-  WorkspaceTransactionRecoveryRequiredError
+  WorkspaceTransactionFailedError,
+  WorkspaceTransactionRecoveryRequiredError,
+  workspaceTransactionFailureEvidence
 } from "./errors.js"
 
 export const DEFAULT_WORKSPACE_TRANSACTION_LEASE_MS = 30_000
@@ -138,6 +142,9 @@ export class WorkspaceChangeTransactionRuntime {
         transactionId,
         files: claim.snapshot.files
       })
+      if (claim.snapshot.transaction.state === "rolled_back" && claim.snapshot.transaction.failure !== undefined) {
+        throw WorkspaceTransactionFailedError.fromEvidence(transactionId, claim.snapshot.transaction.failure)
+      }
       return await replayTerminalTransaction({
         storage: this.storage,
         changeSetId: request.changeSetId,
@@ -161,6 +168,7 @@ export class WorkspaceChangeTransactionRuntime {
     let files: readonly WorkspaceChangeTransactionFilePlan[] = []
     let commitStarted = false
     let terminalFinalization: WorkspaceChangeTransactionFinalization | undefined
+    let phase = "startup"
     try {
       helper = await spawnWorkspaceTransaction({
         rootDir: canonicalRoot,
@@ -168,6 +176,7 @@ export class WorkspaceChangeTransactionRuntime {
         transactionId,
         executionScope: this.executionScope
       })
+      phase = "planning"
       const receipt = await request.plan()
       if (receipt.changeSetId !== request.changeSetId) {
         throw new Error("workspace transaction plan belongs to another changeset")
@@ -186,8 +195,8 @@ export class WorkspaceChangeTransactionRuntime {
         return finalizationResult(finalization, receipt)
       }
 
-      files = transactionFiles(receipt)
-      if (files.length === 0) {
+      const plannedFiles = transactionFiles(receipt)
+      if (plannedFiles.length === 0) {
         await helper.terminate()
         helper = undefined
         lease.assertHealthy()
@@ -201,10 +210,27 @@ export class WorkspaceChangeTransactionRuntime {
         return finalizationResult(finalization, receipt)
       }
 
+      // Inspect under the native target locks before staging any artifacts.
+      // A rejected attribute policy here is a proven pre-mutation failure.
+      try {
+        phase = "inspect"
+        const observations = await helper.inspect(plannedFiles)
+        if (observations.some(observation => observation.current === "other")) {
+          throw new WorkspaceEditInputError("stale_version", "", "File content or attributes changed before preparation; read again")
+        }
+      } catch (error) {
+        if (error instanceof Error && /workspace text editing does not support|attribute preservation is unsupported/.test(error.message)) {
+          throw new WorkspaceEditInputError("unsupported_attributes", "", "This file has attributes the text editor cannot preserve; it was not modified", { cause: error })
+        }
+        throw error
+      }
+      files = plannedFiles
+
       await this.storage.recordWorkspaceChangeTransactionPlan({
         ...identity,
         files
       })
+      phase = "prepare"
       await helper.prepare(files)
       await this.storage.markWorkspaceChangeTransactionPrepared(identity)
       if (request.signal?.aborted === true) {
@@ -219,6 +245,7 @@ export class WorkspaceChangeTransactionRuntime {
 
       await this.storage.beginWorkspaceChangeTransactionCommit(identity)
       commitStarted = true
+      phase = "commit"
       await helper.commit(
         files,
         files.map((file) => file.ordinal),
@@ -230,6 +257,7 @@ export class WorkspaceChangeTransactionRuntime {
         }
       )
       lease.assertHealthy()
+      phase = "finalize"
       const finalization = await this.storage.finalizeWorkspaceChangeTransaction({
         ...identity,
         outcome: "applied",
@@ -257,8 +285,15 @@ export class WorkspaceChangeTransactionRuntime {
           try {
             await helper.cleanup(files)
           } catch (cleanupError) {
-            cleanupFailure = cleanupError
             await helper.terminate()
+            // A helper may exit on a preflight failure. A fresh helper still
+            // verifies exact owned artifacts before removing anything.
+            try {
+              const cleanup = await spawnWorkspaceTransaction({ rootDir: canonicalRoot, serviceBin: this.serviceBin, transactionId, executionScope: this.executionScope })
+              try { await cleanup.cleanup(files) } finally { await cleanup.terminate() }
+            } catch (retryError) {
+              cleanupFailure = new AggregateError([cleanupError, retryError], "workspace artifact cleanup failed")
+            }
           }
         } else {
           await helper.terminate()
@@ -269,7 +304,8 @@ export class WorkspaceChangeTransactionRuntime {
         try {
           await this.storage.finalizeWorkspaceChangeTransaction({
             ...identity,
-            outcome: "rolled_back"
+            outcome: "rolled_back",
+            failure: workspaceTransactionFailureEvidence(error, phase)
           })
         } catch (rollbackError) {
           throw new AggregateError(
@@ -277,7 +313,8 @@ export class WorkspaceChangeTransactionRuntime {
             "workspace transaction failed and rollback settlement also failed"
           )
         }
-        throw error
+        if (error instanceof WorkspaceEditInputError) throw error
+        throw new WorkspaceTransactionFailedError(transactionId, phase, error)
       }
       let finalization: WorkspaceChangeTransactionFinalization | undefined
       const failure = cleanupFailure === undefined
@@ -290,7 +327,7 @@ export class WorkspaceChangeTransactionRuntime {
         finalization = await this.storage.finalizeWorkspaceChangeTransaction({
           ...identity,
           outcome: "recovery_required",
-          failure: normalizeFailure(failure)
+          failure: workspaceTransactionFailureEvidence(failure, phase)
         })
       } catch {}
       throw new WorkspaceTransactionRecoveryRequiredError(
@@ -331,20 +368,6 @@ function validateRequest(request: ExecuteWorkspaceTransactionRequest): void {
   }
   if ((request.operation === "undo") !== (request.undoSourceOperationId !== undefined)) {
     throw new Error("workspace undo transaction requires a source operation")
-  }
-}
-
-function normalizeFailure(error: unknown): JsonValue {
-  if (error instanceof Error) {
-    return {
-      type: "workspace.transaction_error",
-      name: error.name,
-      message: error.message
-    }
-  }
-  return {
-    type: "workspace.transaction_error",
-    message: String(error)
   }
 }
 

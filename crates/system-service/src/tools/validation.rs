@@ -66,13 +66,8 @@ pub(super) fn validate_begin(request: &BeginToolExecution) -> Result<()> {
         }
         validate_approval_presentation(&request.permission)?;
     }
-    if let Some(activity) = request.activity.as_ref() {
-        if activity.result.is_some() {
-            return Err(SystemServiceError::InvalidInput(
-                "tool begin activity cannot contain a result presentation".to_string(),
-            ));
-        }
-        validate_activity_presentation(&activity.call)?;
+    if let Some(call) = request.call_presentation.as_ref() {
+        validate_activity_presentation(call)?;
     }
     Ok(())
 }

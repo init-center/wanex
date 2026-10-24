@@ -57,6 +57,9 @@ export async function dispatchAction(
       return await options.client.readExecutionReference(action.input, requestOptions)
     case "open-workbench":
       return await options.client.openWorkbench(action.input, requestOptions)
+    case "edit-conversation":
+      if (action.input.edit === undefined || action.input.sessionId === undefined || action.input.idempotencyKey === undefined) throw new Error("Editing a question requires source, session and request identities")
+      return await options.client.submitConversationOperation(action.input, requestOptions)
     case "submit-conversation":
       return await options.client.submitConversationOperation(action.input, requestOptions)
     case "queue-guided-follow-up":
@@ -131,6 +134,8 @@ export async function dispatchAction(
         action.input,
         requestOptions
       )
+    case "read-replaced-history":
+      return await options.client.readSessionTranscript({ ...action.input, includeSuperseded: true }, requestOptions)
     case "load-earlier-history":
       return await options.client.readSessionTranscript(action.input, requestOptions)
     case "cancel-conversation":

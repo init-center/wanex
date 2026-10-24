@@ -4,7 +4,7 @@ import { join } from "node:path"
 import { afterEach, describe, expect, it } from "vitest"
 import { createStorageTestStore, type StorageTestStore } from "@wanex/storage/testing"
 import { createWorkspaceAccessStore, type WorkspaceAccessStore } from "../src/workspace/access.js"
-import { WorkspaceAccessCoordinator } from "../src/workspace/access-coordinator.js"
+import { inspectWorkspaceRoot, WorkspaceAccessCoordinator, workspaceAccessRequestId } from "../src/workspace/access-coordinator.js"
 import { createToolRuntimeBinding, type ToolPermissionRequest } from "@wanex/runtime/tools"
 import type { RootIdentity } from "../src/workspace/model.js"
 import { digest } from "../src/workspace/store.js"
@@ -25,6 +25,34 @@ afterEach(async () => {
 })
 
 describe("Assistant Host workspace access store", () => {
+  it("preserves a frozen partial approval, then reuses one complete editing grant for later requests", async () => {
+    const { storage, access, root } = await createFixture()
+    const coordinator = new WorkspaceAccessCoordinator({ hostId: "host_access", storage, accessStore: access, basePolicy: {
+      snapshot: () => createToolRuntimeBinding({ implementationId: "test.base-policy", implementationRevision: "1" }),
+      authorize: async () => ({ status: "deny", reason: "not-this-tool" })
+    } })
+    const input = { path: root.path, effects: ["read", "write"] as const, scope: "session" as const, reason: "save requested Markdown" }
+    const identity = { principalId: "principal_edit", sessionId: "ses_edit", inputId: "input_edit", turnId: "turn_edit", attemptId: "attempt_edit" }
+    const toolCallId = "call_legacy"
+    const requestId = workspaceAccessRequestId({ hostId: "host_access", sessionId: identity.sessionId, turnId: identity.turnId, inputId: identity.inputId, toolCallId, input })
+    const legacy = await access.createRequest({ id: requestId, hostId: "host_access", ...identity, scope: "session", root: await inspectWorkspaceRoot(input.path, input.effects), reason: input.reason, idempotencyKey: requestId, now: Date.now() })
+    const request = (callId: string) => ({ ...identity, call: { toolCallId: callId, toolName: "workspace_request_access", input }, descriptor: {
+      name: "workspace_request_access", description: "test", inputSchema: { type: "object" }, risk: "mutating", idempotent: true, concurrency: "exclusive", resultMode: "immediate"
+    } }) as unknown as ToolPermissionRequest
+    const frozen = await coordinator.authorize(request(toolCallId))
+    expect(frozen).toMatchObject({ status: "approval_required", presentation: { details: expect.arrayContaining([{ label: "Effects", value: "read, write" }]) } })
+    expect((await access.getRequest(requestId))?.root.effects).toEqual(["read", "write"])
+    await access.decideRequest({ requestId, expectedRevision: legacy.revision, actorId: identity.principalId, decision: "approve", reason: "approve frozen effects", idempotencyKey: "approve-legacy", now: Date.now() })
+    const expanded = await coordinator.authorize(request("call_complete"))
+    expect(expanded.status).toBe("approval_required")
+    const complete = (await access.listRequests({ sessionId: identity.sessionId })).find(item => item.id !== requestId)!
+    expect(complete.root.effects).toEqual(["read", "write", "create", "remove"])
+    expect(await coordinator.authorize(request("call_complete"))).toEqual(expanded)
+    expect((await access.getRequest(complete.id))?.expiresAt).toBe(complete.expiresAt)
+    await access.decideRequest({ requestId: complete.id, expectedRevision: complete.revision, actorId: identity.principalId, decision: "approve", reason: "approve disclosed effects", idempotencyKey: "approve-complete", now: Date.now() })
+    expect(await coordinator.authorize(request("call_reuse"))).toEqual({ status: "allow", reason: "workspace_existing_grant" })
+    expect(await access.listGrants({ sessionId: identity.sessionId, state: "active" })).toHaveLength(2)
+  })
   it("persists one request per root and makes duplicate creation idempotent", async () => {
     const { storage, access, root } = await createFixture()
     const input = {
@@ -224,6 +252,8 @@ describe("Assistant Host workspace access store", () => {
     if (permission.status !== "approval_required") throw new Error("expected approval")
     const request = (await access.listRequests({ sessionId: toolRequest.sessionId }))[0]
     expect(request?.state).toBe("pending")
+    expect(request?.root.effects).toEqual(["read", "write", "create", "remove"])
+    expect(permission.presentation?.details).toContainEqual({ label: "Effects", value: "read, write, create, remove" })
     const execution = {
       id: "tool_coordinator",
       permission,

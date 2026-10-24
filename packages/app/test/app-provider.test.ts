@@ -369,7 +369,7 @@ describe("@wanex/app model endpoint commands", () => {
     });
     const core = new Proxy(handle.core, {
       get(target, property) {
-        if (property === "applyConfigMutations") {
+        if (property === "applyConfigMutations" || property === "compareAndApplyConfigMutations") {
           return async (
             _request: Parameters<CoreStore["applyConfigMutations"]>[0],
           ) => {
@@ -473,7 +473,7 @@ describe("@wanex/app model endpoint commands", () => {
 
     const core = new Proxy(handle.core, {
       get(target, property) {
-        if (property === "applyConfigMutations") {
+        if (property === "applyConfigMutations" || property === "compareAndApplyConfigMutations") {
           return async () => {
             throw new Error("injected existing graph commit failure");
           };

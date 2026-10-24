@@ -1,3 +1,4 @@
+import type { WorkspaceExecutionFilePlan, WorkspaceFileInspection } from "./types.js"
 import type {
   WorkspaceChangeTransactionFileObservation,
   WorkspaceChangeTransactionFilePlan
@@ -13,7 +14,7 @@ import {
   type WorkspaceTransactionProgress
 } from "./types.js"
 
-const PROTOCOL = 1
+const PROTOCOL = 4
 const MAX_FRAME_BYTES = 50 * 1024 * 1024
 const MAX_STDERR_BYTES = 8 * 1024
 const DEFAULT_STARTUP_TIMEOUT_MS = 10_000
@@ -96,7 +97,7 @@ class WorkspaceTransactionProcess implements WorkspaceTransactionExecutor {
   }
 
   async prepare(
-    files: readonly WorkspaceChangeTransactionFilePlan[],
+    files: readonly WorkspaceExecutionFilePlan[],
     onProgress: (progress: WorkspaceTransactionProgress) => Promise<void> = async () => {}
   ): Promise<void> {
     await this.runCommand(
@@ -113,7 +114,7 @@ class WorkspaceTransactionProcess implements WorkspaceTransactionExecutor {
   }
 
   async inspect(
-    files: readonly WorkspaceChangeTransactionFilePlan[]
+    files: readonly WorkspaceExecutionFilePlan[]
   ): Promise<readonly WorkspaceChangeTransactionFileObservation[]> {
     return await this.withCommand(async () => {
       await this.writeCommand({
@@ -137,12 +138,12 @@ class WorkspaceTransactionProcess implements WorkspaceTransactionExecutor {
       }
       return frame.observations.map((value, index) =>
         parseObservation(value, index)
-      )
+      ).map(({ attributes: _attributes, ...observation }) => observation)
     })
   }
 
   async commit(
-    files: readonly WorkspaceChangeTransactionFilePlan[],
+    files: readonly WorkspaceExecutionFilePlan[],
     ordinals: readonly number[],
     onProgress: (progress: WorkspaceTransactionProgress) => Promise<void>
   ): Promise<void> {
@@ -160,7 +161,7 @@ class WorkspaceTransactionProcess implements WorkspaceTransactionExecutor {
     )
   }
 
-  async cleanup(files: readonly WorkspaceChangeTransactionFilePlan[]): Promise<void> {
+  async cleanup(files: readonly WorkspaceExecutionFilePlan[]): Promise<void> {
     await this.withCommand(async () => {
       await this.writeCommand({
         protocol: PROTOCOL,
@@ -300,9 +301,14 @@ class WorkspaceTransactionProcess implements WorkspaceTransactionExecutor {
         try {
           const value = JSON.parse(line.toString("utf8")) as unknown
           if (value !== null && typeof value === "object" && !Array.isArray(value)) {
-            return value as Record<string, unknown>
+            const frame = value as Record<string, unknown>
+            const failure = nativeFailure(frame, this.transactionId)
+            if (failure !== undefined) throw failure
+            return frame
           }
-        } catch {}
+        } catch (error) {
+          if (error instanceof WorkspaceTransactionHelperError) throw error
+        }
         throw this.failure(
           "invalid_protocol",
           "workspace transaction helper returned invalid JSON"
@@ -407,10 +413,15 @@ class WorkspaceTransactionProcess implements WorkspaceTransactionExecutor {
   }
 }
 
-function toWireFiles(files: readonly WorkspaceChangeTransactionFilePlan[]) {
+function toWireFiles(files: readonly WorkspaceExecutionFilePlan[]) {
   return files.map((file) => ({
     ordinal: file.ordinal,
+    metadata_policy: file.metadataPolicy ?? null,
     path: file.path,
+    before_mode: file.beforeMode ?? null,
+    before_attributes: file.beforeAttributes ?? null,
+    after_attributes: file.afterAttributes ?? null,
+    after_mode: file.afterMode ?? null,
     before_sha256: file.beforeSha256 ?? null,
     after_text: file.afterText ?? null,
     after_sha256: file.afterSha256 ?? null
@@ -442,7 +453,7 @@ function parseProgress(
 function parseObservation(
   value: unknown,
   index: number
-): WorkspaceChangeTransactionFileObservation {
+): WorkspaceFileInspection {
   if (value === null || typeof value !== "object" || Array.isArray(value)) {
     throw new WorkspaceTransactionHelperError(
       "invalid_protocol",
@@ -455,7 +466,8 @@ function parseObservation(
     (observation.ordinal as number) < 0 ||
     !["before", "after", "other"].includes(String(observation.current)) ||
     !(observation.sha256 === null || typeof observation.sha256 === "string") ||
-    Object.keys(observation).length !== 3
+    !validAttributes(observation.attributes) ||
+    Object.keys(observation).length !== 4
   ) {
     throw new WorkspaceTransactionHelperError(
       "invalid_protocol",
@@ -464,6 +476,7 @@ function parseObservation(
   }
   return {
     ordinal: observation.ordinal as number,
+    attributes: observation.attributes as Readonly<Record<string, string>>,
     current: observation.current as "before" | "after" | "other"
   }
 }
@@ -502,4 +515,44 @@ function appendBoundedBuffer(
 ): Buffer<ArrayBufferLike> {
   if (current.length >= limit) return current
   return Buffer.concat([current, Buffer.from(chunk).subarray(0, limit - current.length)])
+}
+
+function validAttributes(value: unknown): boolean {
+  return value !== null && typeof value === "object" && !Array.isArray(value) && Object.entries(value).every(([name, hex]) => name === "com.apple.macl" && typeof hex === "string" && hex.length <= 8192 && /^(?:[0-9a-f]{2})*$/u.test(hex))
+}
+
+/** One bounded process for a whole batch; works in a read-only execution scope. */
+export async function inspectWorkspaceFiles(options: WorkspaceTransactionOptions, files: readonly WorkspaceExecutionFilePlan[]): Promise<readonly WorkspaceFileInspection[]> {
+  const result = await options.executionScope.process.execute({
+    program: options.serviceBin,
+    args: ["--workspace-transaction", "--root", options.rootDir, "--transaction", options.transactionId, "--inspect-only"],
+    cwd: options.rootDir, timeoutMs: DEFAULT_STARTUP_TIMEOUT_MS,
+    stdin: JSON.stringify({ protocol: PROTOCOL, command: "inspect", transaction_id: options.transactionId, files: toWireFiles(files) }) + "\n",
+    output: { stdoutBytes: MAX_FRAME_BYTES, stderrBytes: MAX_STDERR_BYTES }
+  })
+  if (!result.stdout.truncated) {
+    try {
+      const failure = nativeFailure(JSON.parse(result.stdout.text) as Record<string, unknown>, options.transactionId)
+      if (failure !== undefined) throw failure
+    } catch (error) { if (error instanceof WorkspaceTransactionHelperError) throw error }
+  }
+  if (result.exitCode !== 0 || result.termination !== "exited" || result.cleanup === "failed" || result.stdout.truncated) throw new WorkspaceTransactionHelperError("helper_exited", `workspace attribute inspection failed: ${result.stderr.text}`)
+  const frame = JSON.parse(result.stdout.text) as Record<string, unknown>
+  if (frame.protocol !== PROTOCOL || frame.kind !== "workspace_transaction_inspection" || frame.transaction_id !== options.transactionId || !Array.isArray(frame.observations) || Object.keys(frame).length !== 4) throw new WorkspaceTransactionHelperError("invalid_protocol", "invalid attribute inspection response")
+  return frame.observations.map(parseObservation)
+}
+
+function nativeFailure(frame: Record<string, unknown>, transactionId: string): WorkspaceTransactionHelperError | undefined {
+  if (frame === null || typeof frame !== "object" || frame.kind !== "workspace_transaction_failed") return undefined
+  if (frame.protocol !== PROTOCOL || frame.transaction_id !== transactionId || Object.keys(frame).length !== 7 ||
+      !["prepare", "commit", "inspect", "cleanup"].includes(String(frame.phase)) ||
+      !["access_denied", "unsupported_attributes", "content_conflict", "invalid_plan", "io_failed"].includes(String(frame.code)) ||
+      !(frame.os_error === null || Number.isSafeInteger(frame.os_error)) || typeof frame.diagnostic !== "string" || frame.diagnostic.length > 8192) {
+    throw new WorkspaceTransactionHelperError("invalid_protocol", "invalid native failure frame")
+  }
+  return new WorkspaceTransactionHelperError("native_failure", frame.diagnostic, undefined, {
+    code: frame.code as import("./types.js").WorkspaceNativeFailureCode,
+    phase: frame.phase as import("./types.js").WorkspaceNativeFailure["phase"],
+    ...(frame.os_error === null ? {} : { osError: frame.os_error as number })
+  })
 }

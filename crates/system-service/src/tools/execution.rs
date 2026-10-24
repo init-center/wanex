@@ -162,9 +162,12 @@ impl SystemService {
                 finished_at,
                 now,
                 request
-                    .activity
+                    .call_presentation
                     .as_ref()
-                    .map(serde_json::to_string)
+                    .map(|call| serde_json::to_string(&crate::ToolActivityEvidence {
+                        call: call.clone(),
+                        result: None,
+                    }))
                     .transpose()?
             ],
         )?;

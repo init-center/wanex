@@ -1,5 +1,6 @@
+import { execFileSync } from "node:child_process"
 import { createHash } from "node:crypto"
-import { mkdtemp, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises"
+import { chmod, stat, mkdtemp, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterEach, describe, expect, it } from "vitest"
@@ -191,6 +192,106 @@ describe("workspace transaction recovery", () => {
       operation: "apply",
       status: "applied"
     }])
+  })
+
+  it("freezes no-op evidence even when an external editor changes it before recovery", async () => {
+    const environment = await recoveryEnvironment("noop-evidence")
+    await writeFile(join(environment.rootDir, "edit.txt"), "before")
+    await writeFile(join(environment.rootDir, "same.txt"), "same")
+    const files = [filePlan(0, "edit.txt", "before", "after")]
+    const transaction = await beginPreparedTransaction(environment, files, undefined, { changes: [
+      { path: "edit.txt", kind: "update", baseText: "before", targetText: "after" },
+      { path: "same.txt", kind: "update", baseText: "same", targetText: "same" }
+    ] })
+    await environment.storage.beginWorkspaceChangeTransactionCommit(transaction.identity)
+    await transaction.helper.commit(files, [0], async () => {})
+    await transaction.helper.terminate()
+    await writeFile(join(environment.rootDir, "same.txt"), "external later edit")
+    await expireExecution(environment.storage, transaction.identity)
+    await environment.runtime.recoverPending(environment.workspaceId)
+    const operations = await environment.storage.listWorkspaceChangeOperations({ changeSetId: environment.changeSetId })
+    expect(operations[0]?.receipt.files[1]).toMatchObject({ path: "same.txt", beforeText: "same", afterText: "same", beforeSha256: sha256("same"), afterSha256: sha256("same") })
+    expect(await readFile(join(environment.rootDir, "same.txt"), "utf8")).toBe("external later edit")
+  })
+
+  it.skipIf(process.platform === "win32")("recovers pending mode evidence from the immutable changeset", async () => {
+    const environment = await recoveryEnvironment("mode-evidence")
+    await writeFile(join(environment.rootDir, "first.txt"), "one")
+    await writeFile(join(environment.rootDir, "second.txt"), "two")
+    await chmod(join(environment.rootDir, "first.txt"), 0o755)
+    await chmod(join(environment.rootDir, "second.txt"), 0o600)
+    const files = [
+      { ...filePlan(0, "first.txt", "one", "ONE"), beforeMode: 0o755, afterMode: 0o755 },
+      { ...filePlan(1, "second.txt", "two", "TWO"), beforeMode: 0o600, afterMode: 0o600 }
+    ]
+    const transaction = await beginPreparedTransaction(environment, files, undefined, { changes: files.map(file => ({ path: file.path, kind: "update", baseText: file.beforeText!, targetText: file.afterText!, baseMode: file.beforeMode, targetMode: file.afterMode })) })
+    await environment.storage.beginWorkspaceChangeTransactionCommit(transaction.identity)
+    await transaction.helper.commit(files, [0], async () => {})
+    await transaction.helper.terminate()
+    await expireExecution(environment.storage, transaction.identity)
+    await environment.runtime.recoverPending(environment.workspaceId)
+    expect((await stat(join(environment.rootDir, "first.txt"))).mode & 0o777).toBe(0o755)
+    expect((await stat(join(environment.rootDir, "second.txt"))).mode & 0o777).toBe(0o600)
+    const operations = await environment.storage.listWorkspaceChangeOperations({ changeSetId: environment.changeSetId })
+    expect(operations[0]?.receipt.files).toMatchObject([{ beforeMode: 0o755, afterMode: 0o755 }, { beforeMode: 0o600, afterMode: 0o600 }])
+  })
+
+  it.runIf(process.platform === "darwin")("finishes a partially committed edit with frozen macOS access metadata", async () => {
+    const environment = await recoveryEnvironment("access-metadata-evidence")
+    const macl = "0100" + "33".repeat(16) + "00".repeat(54)
+    const attributes = { "com.apple.macl": macl }
+    for (const [path, text] of [["first.txt", "one"], ["second.txt", "two"]]) {
+      await writeFile(join(environment.rootDir, path!), text!)
+      execFileSync("/usr/bin/xattr", ["-wx", "com.apple.macl", macl, join(environment.rootDir, path!)])
+    }
+    const files = [filePlan(0, "first.txt", "one", "ONE"), filePlan(1, "second.txt", "two", "TWO")].map(file => ({ ...file, beforeAttributes: attributes, afterAttributes: attributes }))
+    const transaction = await beginPreparedTransaction(environment, files, undefined, { changes: files.map(file => ({ path: file.path, kind: "update", baseText: file.beforeText!, targetText: file.afterText!, baseAttributes: attributes, targetAttributes: attributes })) })
+    await environment.storage.beginWorkspaceChangeTransactionCommit(transaction.identity)
+    await transaction.helper.commit(files, [0], async () => {})
+    await transaction.helper.terminate()
+    await expireExecution(environment.storage, transaction.identity)
+    await environment.runtime.recoverPending(environment.workspaceId)
+    for (const [path, text] of [["first.txt", "ONE"], ["second.txt", "TWO"]]) {
+      expect(await readFile(join(environment.rootDir, path!), "utf8")).toBe(text)
+      expect(execFileSync("/usr/bin/xattr", ["-px", "com.apple.macl", join(environment.rootDir, path!)], { encoding: "utf8" }).replace(/\s/g, "").toLowerCase()).toBe(macl)
+    }
+    const operations = await environment.storage.listWorkspaceChangeOperations({ changeSetId: environment.changeSetId })
+    expect(operations[0]?.receipt.files).toMatchObject([{ beforeAttributes: attributes, afterAttributes: attributes }, { beforeAttributes: attributes, afterAttributes: attributes }])
+  })
+
+  it.runIf(process.platform === "darwin")("recovers a partial commit despite OS access records changing on both file versions", async () => {
+    const environment = await recoveryEnvironment("platform-access-records")
+    const macl = "0100" + "55".repeat(16) + "00".repeat(54)
+    const files = [filePlan(0, "first.txt", "one", "ONE"), filePlan(1, "second.txt", "two", "TWO")].map(file => ({ ...file, metadataPolicy: "platform-v1" as const, beforeAttributes: {}, afterAttributes: {} }))
+    for (const file of files) await writeFile(join(environment.rootDir, file.path), file.beforeText!)
+    const transaction = await beginPreparedTransaction(environment, files, undefined, { changes: files.map(file => ({ path: file.path, kind: "update", baseText: file.beforeText!, targetText: file.afterText!, metadataPolicy: "platform-v1", baseAttributes: {}, targetAttributes: {} })) })
+    await environment.storage.beginWorkspaceChangeTransactionCommit(transaction.identity)
+    await transaction.helper.commit(files, [0], async () => {})
+    await transaction.helper.terminate()
+    for (const file of files) execFileSync("/usr/bin/xattr", ["-wx", "com.apple.macl", macl, join(environment.rootDir, file.path)])
+    await expireExecution(environment.storage, transaction.identity)
+    await environment.runtime.recoverPending(environment.workspaceId)
+    for (const file of files) {
+      expect(await readFile(join(environment.rootDir, file.path), "utf8")).toBe(file.afterText)
+      expect(execFileSync("/usr/bin/xattr", ["-px", "com.apple.macl", join(environment.rootDir, file.path)], { encoding: "utf8" }).replace(/\s/g, "").toLowerCase()).toBe(macl)
+    }
+    const operations = await environment.storage.listWorkspaceChangeOperations({ changeSetId: environment.changeSetId })
+    expect(operations[0]?.receipt.files).toMatchObject(files.map(() => ({ metadataPolicy: "platform-v1", beforeAttributes: {}, afterAttributes: {} })))
+    expect(JSON.stringify(operations[0]?.receipt)).not.toContain("com.apple.macl")
+  })
+
+  it.runIf(process.platform === "darwin")("retains native diagnostics when recovery inspection itself fails", async () => {
+    const environment = await recoveryEnvironment("recovery-inspection-failure")
+    const path = join(environment.rootDir, "note.txt")
+    await writeFile(path, "before")
+    const files = [{ ...filePlan(0, "note.txt", "before", "after"), metadataPolicy: "platform-v1" as const, beforeAttributes: {}, afterAttributes: {} }]
+    const transaction = await beginPreparedTransaction(environment, files, undefined, { changes: [{ path: "note.txt", kind: "update", baseText: "before", targetText: "after", metadataPolicy: "platform-v1", baseAttributes: {}, targetAttributes: {} }] })
+    await transaction.helper.terminate()
+    execFileSync("/usr/bin/xattr", ["-w", "user.wanex-test", "unsupported", path])
+    await expireExecution(environment.storage, transaction.identity)
+    await expect(environment.runtime.recoverPending(environment.workspaceId)).rejects.toBeInstanceOf(WorkspaceTransactionRecoveryRequiredError)
+    expect(await readFile(path, "utf8")).toBe("before")
+    expect(await environment.storage.getWorkspaceChangeTransaction({ transactionId: environment.transactionId })).toMatchObject({ transaction: { state: "recovery_required", failure: { phase: "inspect", nativeFailure: { phase: "inspect", code: "unsupported_attributes" } } } })
   })
 
   it("rebuilds the exact durable receipt after finalization recovery", async () => {

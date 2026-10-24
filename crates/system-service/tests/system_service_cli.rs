@@ -355,7 +355,7 @@ fn workspace_transaction_helper_prepares_commits_inspects_and_cleans_exact_files
     let mut helper = WorkspaceTransactionProcess::spawn(root.path(), transaction_id);
 
     helper.send(json!({
-        "protocol": 1,
+        "protocol": 4,
         "command": "prepare",
         "transaction_id": transaction_id,
         "files": files.clone()
@@ -364,7 +364,7 @@ fn workspace_transaction_helper_prepares_commits_inspects_and_cleans_exact_files
     assert_eq!(
         helper.read(),
         json!({
-            "protocol": 1,
+            "protocol": 4,
             "kind": "workspace_transaction_prepared",
             "transaction_id": transaction_id
         })
@@ -382,7 +382,7 @@ fn workspace_transaction_helper_prepares_commits_inspects_and_cleans_exact_files
     );
 
     helper.send(json!({
-        "protocol": 1,
+        "protocol": 4,
         "command": "inspect",
         "transaction_id": transaction_id,
         "files": files.clone()
@@ -394,7 +394,7 @@ fn workspace_transaction_helper_prepares_commits_inspects_and_cleans_exact_files
 
     fs::write(root.path().join("src/hello world 世界.txt"), "external\n").unwrap();
     helper.send(json!({
-        "protocol": 1,
+        "protocol": 4,
         "command": "inspect",
         "transaction_id": transaction_id,
         "files": files.clone()
@@ -406,7 +406,7 @@ fn workspace_transaction_helper_prepares_commits_inspects_and_cleans_exact_files
     fs::write(root.path().join("src/hello world 世界.txt"), "before\n").unwrap();
 
     helper.send(json!({
-        "protocol": 1,
+        "protocol": 4,
         "command": "commit",
         "transaction_id": transaction_id,
         "files": files.clone(),
@@ -416,7 +416,7 @@ fn workspace_transaction_helper_prepares_commits_inspects_and_cleans_exact_files
     assert_eq!(
         helper.read(),
         json!({
-            "protocol": 1,
+            "protocol": 4,
             "kind": "workspace_transaction_committed",
             "transaction_id": transaction_id
         })
@@ -434,7 +434,7 @@ fn workspace_transaction_helper_prepares_commits_inspects_and_cleans_exact_files
     assert!(!root.path().join("delete me.txt").exists());
 
     helper.send(json!({
-        "protocol": 1,
+        "protocol": 4,
         "command": "inspect",
         "transaction_id": transaction_id,
         "files": files.clone()
@@ -447,7 +447,7 @@ fn workspace_transaction_helper_prepares_commits_inspects_and_cleans_exact_files
     let unrelated = root.path().join("new dir/.wanex-unrelated");
     fs::write(&unrelated, "keep").unwrap();
     helper.send(json!({
-        "protocol": 1,
+        "protocol": 4,
         "command": "cleanup",
         "transaction_id": transaction_id,
         "files": files
@@ -455,7 +455,7 @@ fn workspace_transaction_helper_prepares_commits_inspects_and_cleans_exact_files
     assert_eq!(
         helper.read(),
         json!({
-            "protocol": 1,
+            "protocol": 4,
             "kind": "workspace_transaction_cleaned",
             "transaction_id": transaction_id
         })
@@ -479,12 +479,17 @@ fn workspace_transaction_helper_rejects_commit_without_the_exact_prepared_plan()
     let mut helper = WorkspaceTransactionProcess::spawn(root.path(), transaction_id);
 
     helper.send(json!({
-        "protocol": 1,
+        "protocol": 4,
         "command": "commit",
         "transaction_id": transaction_id,
         "files": files,
         "ordinals": [0]
     }));
+    let failure = helper.read();
+    assert_eq!(failure["kind"], "workspace_transaction_failed");
+    assert_eq!(failure["transaction_id"], transaction_id);
+    assert_eq!(failure["phase"], "commit");
+    assert_eq!(failure["code"], "invalid_plan");
     assert!(helper.read_optional().is_none());
     let stderr = helper.wait_failure();
     assert!(stderr.contains("commit plan was not prepared"), "{stderr}");
@@ -515,7 +520,7 @@ fn killed_workspace_transaction_helper_can_finish_forward_from_partial_commit() 
     ]);
     let mut crashed = WorkspaceTransactionProcess::spawn(root.path(), transaction_id);
     crashed.send(json!({
-        "protocol": 1,
+        "protocol": 4,
         "command": "prepare",
         "transaction_id": transaction_id,
         "files": files.clone()
@@ -524,13 +529,13 @@ fn killed_workspace_transaction_helper_can_finish_forward_from_partial_commit() 
     assert_eq!(
         crashed.read(),
         json!({
-            "protocol": 1,
+            "protocol": 4,
             "kind": "workspace_transaction_prepared",
             "transaction_id": transaction_id
         })
     );
     crashed.send(json!({
-        "protocol": 1,
+        "protocol": 4,
         "command": "commit",
         "transaction_id": transaction_id,
         "files": files.clone(),
@@ -540,7 +545,7 @@ fn killed_workspace_transaction_helper_can_finish_forward_from_partial_commit() 
     assert_eq!(
         crashed.read(),
         json!({
-            "protocol": 1,
+            "protocol": 4,
             "kind": "workspace_transaction_committed",
             "transaction_id": transaction_id
         })
@@ -549,7 +554,7 @@ fn killed_workspace_transaction_helper_can_finish_forward_from_partial_commit() 
 
     let mut recovery = WorkspaceTransactionProcess::spawn(root.path(), transaction_id);
     recovery.send(json!({
-        "protocol": 1,
+        "protocol": 4,
         "command": "inspect",
         "transaction_id": transaction_id,
         "files": files.clone()
@@ -559,7 +564,7 @@ fn killed_workspace_transaction_helper_can_finish_forward_from_partial_commit() 
         vec!["after", "before"]
     );
     recovery.send(json!({
-        "protocol": 1,
+        "protocol": 4,
         "command": "prepare",
         "transaction_id": transaction_id,
         "files": files.clone()
@@ -567,7 +572,7 @@ fn killed_workspace_transaction_helper_can_finish_forward_from_partial_commit() 
     assert_transaction_progress(&mut recovery, transaction_id, "prepared", 0..=1);
     recovery.read();
     recovery.send(json!({
-        "protocol": 1,
+        "protocol": 4,
         "command": "commit",
         "transaction_id": transaction_id,
         "files": files.clone(),
@@ -576,7 +581,7 @@ fn killed_workspace_transaction_helper_can_finish_forward_from_partial_commit() 
     assert_transaction_progress(&mut recovery, transaction_id, "committed", 0..=1);
     recovery.read();
     recovery.send(json!({
-        "protocol": 1,
+        "protocol": 4,
         "command": "cleanup",
         "transaction_id": transaction_id,
         "files": files
@@ -619,11 +624,15 @@ fn workspace_transaction_helper_rejects_symlink_targets() {
     let mut helper = WorkspaceTransactionProcess::spawn(root.path(), transaction_id);
 
     helper.send(json!({
-        "protocol": 1,
+        "protocol": 4,
         "command": "prepare",
         "transaction_id": transaction_id,
         "files": files
     }));
+    let failure = helper.read();
+    assert_eq!(failure["kind"], "workspace_transaction_failed");
+    assert_eq!(failure["phase"], "prepare");
+    assert_eq!(failure["code"], "access_denied");
     assert!(helper.read_optional().is_none());
     let stderr = helper.wait_failure();
     assert!(stderr.contains("crosses a symlink"), "{stderr}");
@@ -654,7 +663,7 @@ fn terminating_workspace_transaction_helper_releases_live_ownership() {
     assert_eq!(
         serde_json::from_str::<Value>(&line).unwrap(),
         json!({
-            "protocol": 1,
+            "protocol": 4,
             "kind": "workspace_transaction_ready"
         })
     );
@@ -1507,7 +1516,7 @@ impl WorkspaceTransactionProcess {
         assert_eq!(
             process.read(),
             json!({
-                "protocol": 1,
+                "protocol": 4,
                 "kind": "workspace_transaction_ready"
             })
         );
@@ -1587,7 +1596,7 @@ fn assert_transaction_progress(
         assert_eq!(
             helper.read(),
             json!({
-                "protocol": 1,
+                "protocol": 4,
                 "kind": "workspace_transaction_file",
                 "transaction_id": transaction_id,
                 "ordinal": ordinal,
@@ -1598,7 +1607,7 @@ fn assert_transaction_progress(
 }
 
 fn observation_states(frame: &Value) -> Vec<&str> {
-    assert_eq!(frame["protocol"], 1);
+    assert_eq!(frame["protocol"], 4);
     assert_eq!(frame["kind"], "workspace_transaction_inspection");
     frame["observations"]
         .as_array()

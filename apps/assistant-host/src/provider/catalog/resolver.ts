@@ -37,12 +37,15 @@ export class LocalModelCatalogResolver
     if (entry === undefined) {
       return unresolvedConversationModel(providerId, normalizedModelId)
     }
+    const cachedEntry = this.cached?.providers[providerId][normalizedModelId]
+    const reasoning = this.cached === undefined ? entry.reasoning : cachedEntry === undefined ? undefined : cachedEntry.reasoningKnown === true || cachedEntry.reasoning !== undefined ? cachedEntry.reasoning : this.bundled.providers[providerId][normalizedModelId]?.reasoning
     return {
       id: entry.id,
       operations: ["conversation"],
       inputModalities: entry.inputModalities,
       outputModalities: entry.outputModalities,
       features: entry.features,
+      ...(reasoning === undefined || !entry.features.includes("reasoning") ? {} : { reasoning }),
       ...(entry.limits === undefined ? {} : { limits: entry.limits }),
       ...(entry.behavior === undefined ? {} : { behavior: entry.behavior }),
       catalog: {
@@ -51,6 +54,13 @@ export class LocalModelCatalogResolver
         revision: source.revision
       }
     }
+  }
+
+  listReasoningTemplates(): readonly { readonly providerId: "openai" | "deepseek"; readonly modelId: string }[] {
+    return (["openai", "deepseek"] as const).flatMap(providerId => this.listConversationModelIds(providerId).flatMap(modelId => {
+      const capability = this.resolveConversationModel(providerId, modelId).reasoning
+      return capability !== undefined && ["openai-effort", "deepseek-effort"].includes(capability.kind) ? [{ providerId, modelId }] : []
+    }))
   }
 
   listConversationModelIds(

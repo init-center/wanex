@@ -151,7 +151,14 @@ fn validate_response_tx(
     }
     object_keys(
         response,
-        &["parts", "providerState", "usage", "contextUsage", "metrics", "finish"],
+        &[
+            "parts",
+            "providerState",
+            "usage",
+            "contextUsage",
+            "metrics",
+            "finish",
+        ],
     )?;
     let endpoint = &binding["modelEndpoint"];
     let finish = &response["finish"];
@@ -215,7 +222,8 @@ fn validate_response_tx(
             }
         }
         for field in ["contextWindowTokens", "inputTokenCeiling"] {
-            if context.get(field).is_some() && context.get(field).and_then(Value::as_u64).is_none() {
+            if context.get(field).is_some() && context.get(field).and_then(Value::as_u64).is_none()
+            {
                 return Err(invalid("provider context usage limit is invalid"));
             }
         }

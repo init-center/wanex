@@ -29,6 +29,7 @@ export function parseSurfaceConversationSubmitRequest(
 ): SubmitConversationOperationRequest {
   const record = parseRecord(input, "submitConversationOperation input");
   return {
+    ...(record.edit === undefined ? {} : { edit: parseEditSource(record.edit) }),
     text: parseText(record.text, "submitConversationOperation input.text"),
     ...optionalStringField(
       record,
@@ -303,4 +304,14 @@ export function parseSurfaceConversationApprovalRequest(
     reason,
     ...optionalStringField(record, "sessionId", context),
   };
+}
+
+function parseEditSource(input: unknown): import("../../conversation/model.js").EditConversationSource {
+  const record = parseRecord(input, "edited question");
+  const field = (name: string): string => {
+    const value = record[name];
+    if (typeof value !== "string" || value.length === 0 || value.length > 512) throw new SurfaceValidationError(`Invalid edited question ${name}`);
+    return value;
+  };
+  return { sourceMessageId: field("sourceMessageId"), expectedLatestTurnId: field("expectedLatestTurnId"), turnId: field("turnId"), inputId: field("inputId"), jobId: field("jobId") };
 }

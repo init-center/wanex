@@ -218,6 +218,7 @@ pub(super) fn test_turn_request(request: TestTurn<'_>) -> SubmitSessionTurn {
         job_idempotency_key: Some(format!("job:{}", request.idempotency_key)),
         execution_binding: test_execution_binding(request.turn_id),
         max_steps: Some(4),
+        history_revision: None,
         regenerates_turn_id: None,
         scheduled_at: None,
         not_before: None,
@@ -484,7 +485,7 @@ pub(super) fn prepare_ambiguous_tool(
                 "idempotent": idempotent
             }),
             permission: json!({"status": "allow", "reason": "test"}),
-            activity: None,
+            call_presentation: None,
             state: "running".to_string(),
             idempotency_key: format!("tool:ambiguous:{suffix}"),
         })

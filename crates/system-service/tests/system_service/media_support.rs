@@ -191,7 +191,7 @@ pub(super) fn deferred_media_tool_request(
                 }
             }),
             permission: json!({"status": "allow", "reason": "test"}),
-            activity: None,
+            call_presentation: None,
             state: "running".to_string(),
             idempotency_key: format!(
                 "tool:{source_message_id}:{tool_call_id}",

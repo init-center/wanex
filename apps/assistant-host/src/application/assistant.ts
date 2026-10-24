@@ -322,7 +322,7 @@ export async function startAssistantHostInternal(
         : { trustedProviderHost: options.trustedProviderHost }),
       ...(workspace === undefined ? {} : { workspaceReview: workspace.review, workspaceFolders: workspace.folders }),
       operationDetails: createOperationDetailPort({ storage: runtime.storage, ...(detailWorkspace === undefined ? {} : { workspaceReview: detailWorkspace.review, assertWorkspaceRead: execution => detailWorkspace.assertDetailRead(execution) }) }),
-      activityPresentation: createOperationPresentationPort({ storage: runtime.storage, ...(detailWorkspace === undefined ? {} : { assertWorkspaceRead: execution => detailWorkspace.assertDetailRead(execution) }) }),
+      activityPresentation: createOperationPresentationPort({ storage: runtime.storage, ...(detailWorkspace === undefined ? {} : { assertWorkspaceRead: execution => detailWorkspace.assertDetailRead(execution), assertWorkspaceReads: executions => detailWorkspace.assertDetailReads(executions) }) }),
       ...(options.initialState === undefined
         ? {}
         : { state: options.initialState }),

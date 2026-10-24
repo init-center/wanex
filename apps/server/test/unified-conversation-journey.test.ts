@@ -92,7 +92,12 @@ it("carries chat, dynamic access, edits, proposal review, model switch and regen
   await submit("access-1", JSON.stringify({ tool: "access", effects: ["read", "write"], scope: "session", reason: "edit the user's notes", readPath: "todo.txt" }))
   await expect.poll(async () => (await readOperation())?.approvals?.items.length ?? 0, { timeout: 10_000 }).toBe(1)
   const approval = (await readOperation())!.approvals!.items[0]!
-  expect(JSON.stringify(approval)).not.toContain(notes)
+  // The approval discloses its target; ordinary transcript projection below
+  // must still keep internal workspace paths out of the conversation.
+  expect(approval.presentation?.details).toContainEqual({
+    label: "Directory", labelTruncated: false,
+    value: await realpath(notes), valueTruncated: false
+  })
   expect(JSON.stringify(approval)).toContain("write")
   await expect(surface.resolveTrackedConversationApproval({
     sessionId, approvalId: approval.approvalId, expectedApprovalRevision: approval.approvalRevision,

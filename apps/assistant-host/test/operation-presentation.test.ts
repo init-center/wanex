@@ -15,7 +15,7 @@ const execution = (overrides: Partial<ToolExecutionRecord> = {}): ToolExecutionR
 const reference = (value = execution()) => Buffer.from(JSON.stringify({ sessionId: value.sessionId, turnId: value.turnId, sourceMessageId: value.sourceMessageId, toolCallId: value.toolCallId, toolName: value.toolName })).toString("base64url");
 function fixture(value = execution(), toolOverrides: Partial<ConversationToolPart> = {}) {
   const getToolExecutionByCall = vi.fn(async () => value);
-  const getSessionTurn = vi.fn(async () => ({ sessionId: value.sessionId }));
+  const getSessionTurn = vi.fn(async () => ({ sessionId: value.sessionId, state: "running" }));
   const assertWorkspaceRead = vi.fn(async () => {});
   const storage = { getToolExecutionByCall, getSessionTurn } as unknown as CoreStore;
   const port = createOperationPresentationPort({ storage, assertWorkspaceRead });
@@ -24,6 +24,28 @@ function fixture(value = execution(), toolOverrides: Partial<ConversationToolPar
 }
 
 describe("first-party activity display semantics", () => {
+  it.each([
+    ["approval_required", "running", "approval_required"],
+    ["approved", "running", "approved"],
+    ["approved", "failed", "not_continued"],
+    ["approved", "cancelled", "cancelled"],
+  ] as const)("keeps captured access messages for %s / %s (%s)", async (state, turnState, displayState) => {
+    const { content: _content, ...value } = execution({ toolName: "workspace_request_access", state,
+      descriptor: { runtimeBinding: { implementationId: "wanex.assistant.workspace.access" } },
+    });
+    const f = fixture(value, { state: displayState });
+    f.getSessionTurn.mockResolvedValue({ sessionId: "session", state: turnState });
+    expect(await f.port.listPresentations(f.request)).toMatchObject([{ presentation: { summary: { code: "request_access" } } }]);
+    expect(value.state).toBe(state);
+  });
+
+  it("rejects stale pending status when the owning turn ends during enrichment", async () => {
+    const f = fixture(execution({ state: "approved" }), { state: "approved" });
+    f.getSessionTurn.mockResolvedValueOnce({ sessionId: "session", state: "running" })
+      .mockResolvedValueOnce({ sessionId: "session", state: "failed" });
+    expect(await f.port.listPresentations(f.request)).toEqual([]);
+  });
+
   it("uses captured structured values, never bodies/paths/grants or durable writes", async () => {
     const value = execution(), before = structuredClone(value), f = fixture(value);
     const result = await f.port.listPresentations(f.request);
@@ -70,7 +92,7 @@ describe("first-party activity display semantics", () => {
     expect(await f.port.listPresentations(f.request)).toEqual(safe);
     f.assertWorkspaceRead.mockRejectedValue(new Error("/private/grant revoked"));
     await expect(createOperationDetailPort(f).readDetail({ sessionId: "session", detailRef: reference() })).rejects.toThrow("Operation details are unavailable or access has changed.");
-    f.getSessionTurn.mockResolvedValueOnce({ sessionId: "other" });
+    f.getSessionTurn.mockResolvedValueOnce({ sessionId: "other", state: "running" });
     expect(await f.port.listPresentations(f.request)).toEqual([]);
   });
 
@@ -130,6 +152,38 @@ describe("first-party activity display semantics", () => {
     expect(await f.port.listPresentations(f.request)).toEqual([]);
   });
 
+  it("rechecks batch authority and captured evidence without retaining authorization between reads", async () => {
+    const value = execution(), f = fixture(value);
+    const assertWorkspaceReads = vi.fn(async (executions: readonly ToolExecutionRecord[]) => new Set(executions.map(item => item.id)));
+    const port = createOperationPresentationPort({ storage: f.storage, assertWorkspaceReads });
+    expect((await port.listPresentations(f.request))[0]?.presentation.details.length).toBeGreaterThan(0);
+    expect(assertWorkspaceReads).toHaveBeenCalledTimes(2);
+    assertWorkspaceReads.mockResolvedValue(new Set());
+    expect((await port.listPresentations(f.request))[0]?.presentation.details).toEqual([]);
+    expect(assertWorkspaceReads).toHaveBeenCalledTimes(4);
+    assertWorkspaceReads.mockImplementationOnce(async executions => new Set(executions.map(item => item.id)))
+      .mockImplementationOnce(async executions => {
+        Object.assign(value, { content: [{ type: "json", value: { totalBytes: 999 } }] });
+        return new Set(executions.map(item => item.id));
+      });
+    expect(await port.listPresentations(f.request)).toEqual([]);
+  });
+
+  it("shares turn reads across a long history while independently fencing every captured call", async () => {
+    const values = Array.from({ length: 22 }, (_, index) => execution({ id: `execution-${index}`, toolCallId: `call-${index}` }));
+    const byCall = new Map(values.map(item => [item.toolCallId, item]));
+    const getToolExecutionByCall = vi.fn(async (ref: { toolCallId: string }) => byCall.get(ref.toolCallId) ?? null);
+    const getSessionTurn = vi.fn(async () => ({ sessionId: "session" }));
+    const assertWorkspaceReads = vi.fn(async (items: readonly ToolExecutionRecord[]) => new Set(items.map(item => item.id)));
+    const storage = { getToolExecutionByCall, getSessionTurn } as unknown as CoreStore;
+    const port = createOperationPresentationPort({ storage, assertWorkspaceReads });
+    const tools: ConversationToolPart[] = values.map(item => ({ key: item.id, type: "tool", name: item.toolName, state: "succeeded", detailRef: reference(item) }));
+    expect(await port.listPresentations({ sessionId: "session", tools })).toHaveLength(22);
+    expect(getSessionTurn).toHaveBeenCalledTimes(1);
+    expect(getToolExecutionByCall).toHaveBeenCalledTimes(44);
+    expect(assertWorkspaceReads.mock.calls.map(([items]) => items.length)).toEqual([22, 22]);
+  });
+
   it("keeps previews bounded, names raw and ordered, and distinguishes absent results from empty lists", async () => {
     const value = execution({ toolName: "workspace_list_directory", descriptor: { runtimeBinding: { implementationId: "wanex.assistant.workspace.list-directory" } }, content: [{ type: "json", value: { entries: Array.from({ length: 100 }, (_, i) => ({ name: i < 2 ? "same" : "界".repeat(1000), kind: i === 0 ? "directory" : "file", private: "PRIVATE" })), truncated: true } }] });
     const f = fixture(value), result = await f.port.listPresentations(f.request);
@@ -155,6 +209,15 @@ describe("first-party activity display semantics", () => {
     expect(messages.details[0]?.value).toEqual({ type: "message", message: { code: "roots_applied", completed: 1, total: 1 } });
     expect(messages.details[1]).toEqual({ label: { type: "text", text: "hello.md" }, value: { type: "message", message: { code: "create" } } });
     expect(JSON.stringify(messages)).not.toContain("private/project");
+  });
+
+  it("describes an already matching file as a no-op rather than another write", async () => {
+    const value = execution({ toolName: "workspace_apply_changeset", descriptor: { runtimeBinding: { implementationId: "wanex.assistant.workspace.apply-changeset" } }, content: [{ type: "json", value: { roots: [{ outcome: "succeeded", content: [{ type: "json", value: { status: "already_applied", files: [{ path: "note.md", kind: "update" }] } }] }] } }] });
+    const f = fixture(value), messages = (await f.port.listPresentations(f.request))[0]!.presentation;
+    expect(messages.summary).toEqual({ code: "already_matches" });
+    expect(messages.details[1]?.value).toEqual({ type: "message", message: { code: "already_matches" } });
+    const hooks = workspaceActivity(value.toolName, { roots: [] });
+    expect(hooks.presentResult!({ input: value.input, result: { outcome: "succeeded", toolCallId: value.toolCallId, content: value.content! } }).summary).toBe("Already matches; no file write needed");
   });
 
   it("keeps uncertain/cancelled states truthful without claiming no side effects", async () => {
@@ -224,12 +287,12 @@ describe("first-party activity display semantics", () => {
 
   it("adds title/approval semantics only with trusted owners and canonical permission reasons", async () => {
     const value = execution({ toolName: "workspace_request_access", state: "approval_required", approvalRevision: 7, descriptor: { runtimeBinding: { implementationId: "wanex.assistant.workspace.access" } }, input: { path: "/PRIVATE/PATH", effects: ["read", "write"], scope: "session", reason: "User-owned reason" }, permission: { reason: "workspace_access_requires_user_approval", presentation: { summary: "Allow access?", details: [{ label: "Directory", value: "/Users/example/Downloads" }] } } });
-    const f = fixture(value, { state: "waiting" }), result = await f.port.listPresentations(f.request);
+    const f = fixture(value, { state: "approval_required" }), result = await f.port.listPresentations(f.request);
     expect(result[0]?.review).toMatchObject({ executionId: "execution", revision: 7, kind: "approval", title: { code: "request_access" }, presentation: { summary: { code: "allow_access_session" } } });
     expect(result[0]?.review?.presentation?.details[0]?.value).toEqual({ type: "text", text: "/Users/example/Downloads" });
     expect(JSON.stringify(result[0]?.review)).toContain("User-owned reason");
     expect(JSON.stringify(result[0]?.review)).not.toContain("PRIVATE");
-    const otherPolicy = fixture({ ...value, permission: { reason: "custom_policy" } }, { state: "waiting" });
+    const otherPolicy = fixture({ ...value, permission: { reason: "custom_policy" } }, { state: "approval_required" });
     expect((await otherPolicy.port.listPresentations(otherPolicy.request))[0]?.review?.presentation).toBeUndefined();
     const recovery = fixture(execution({ state: "recovery_required", recoveryRevision: 9, error: { message: "PRIVATE_DIAGNOSTIC" } }), { state: "needs_attention" });
     expect((await recovery.port.listPresentations(recovery.request))[0]?.review).toEqual({ executionId: "execution", kind: "recovery", revision: 9, title: { code: "read_file" } });

@@ -19,3 +19,22 @@ it("preserves same-name evidence from distinct roots and prioritizes actual resu
   const result = Array.from({length:16},(_,index)=>({label:index===0?"Outcome":"note.txt",value:String(index)}));
   expect(project(Array.from({length:16},(_,index)=>({label:`Call ${index}`,value:"Pending"})),result)).toMatchObject({presentation:{details:result}});
 });
+
+it.each([
+  ["running", "approved", "approved"],
+  ["running", "approval_required", "approval_required"],
+  ["failed", "approved", "not_continued"],
+  ["failed", "approval_required", "not_continued"],
+  ["interrupted", "retry_ready", "not_continued"],
+  ["cancelled", "approved", "cancelled"],
+  ["failed", "succeeded", "succeeded"],
+  ["failed", "recovery_required", "needs_attention"],
+] as const)("projects %s turn / %s tool as %s without changing completed effects", (turnState, executionState, expected) => {
+  const row = { id: "row", turnId: "turn", parts: [{ partId: "part", type: "tool_call" as const, visibility: "default" as const, toolName: "access", toolCallId: "call", executionState }] };
+  const fromHistory = projectConversationTimelineParts("session", [{ ...row, process: { state: turnState } }]);
+  const fromOperation = projectConversationTimelineParts("session", [row], { turnId: "turn", state: turnState });
+  expect(fromHistory[0]?.[0]).toMatchObject({ state: expected });
+  expect(fromOperation).toEqual(fromHistory);
+  // A current operation must not change a different turn's historical status.
+  expect(projectConversationTimelineParts("session", [row], { turnId: "another-turn", state: "failed" })[0]?.[0]).not.toMatchObject({ state: "not_continued" });
+});

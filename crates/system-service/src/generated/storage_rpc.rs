@@ -2416,8 +2416,8 @@ impl ::std::convert::TryFrom<::std::string::String> for BeginToolExecutionComman
 #[doc = "{"]
 #[doc = "  \"type\": \"object\","]
 #[doc = "  \"required\": ["]
-#[doc = "    \"activity\","]
 #[doc = "    \"attempt_id\","]
+#[doc = "    \"call_presentation\","]
 #[doc = "    \"descriptor\","]
 #[doc = "    \"idempotency_key\","]
 #[doc = "    \"input\","]
@@ -2435,11 +2435,18 @@ impl ::std::convert::TryFrom<::std::string::String> for BeginToolExecutionComman
 #[doc = "    \"worker_id\""]
 #[doc = "  ],"]
 #[doc = "  \"properties\": {"]
-#[doc = "    \"activity\": {"]
-#[doc = "      \"$ref\": \"#/$defs/NullableToolActivityEvidenceWire\""]
-#[doc = "    },"]
 #[doc = "    \"attempt_id\": {"]
 #[doc = "      \"type\": \"string\""]
+#[doc = "    },"]
+#[doc = "    \"call_presentation\": {"]
+#[doc = "      \"oneOf\": ["]
+#[doc = "        {"]
+#[doc = "          \"$ref\": \"#/$defs/ToolActivityPresentationWire\""]
+#[doc = "        },"]
+#[doc = "        {"]
+#[doc = "          \"type\": \"null\""]
+#[doc = "        }"]
+#[doc = "      ]"]
 #[doc = "    },"]
 #[doc = "    \"descriptor\": {"]
 #[doc = "      \"$ref\": \"#/$defs/JsonValue\""]
@@ -2499,8 +2506,8 @@ impl ::std::convert::TryFrom<::std::string::String> for BeginToolExecutionComman
 #[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
 #[serde(deny_unknown_fields)]
 pub struct BeginToolExecutionWire {
-    pub activity: NullableToolActivityEvidenceWire,
     pub attempt_id: ::std::string::String,
+    pub call_presentation: ::std::option::Option<ToolActivityPresentationWire>,
     pub descriptor: ::serde_json::Value,
     pub idempotency_key: ::std::string::String,
     pub input: ::serde_json::Value,
@@ -24257,6 +24264,10 @@ impl ::std::convert::TryFrom<::std::string::String> for ListSessionInputsCommand
 #[doc = "        \"list-session-messages\""]
 #[doc = "      ]"]
 #[doc = "    },"]
+#[doc = "    \"include_superseded\": {"]
+#[doc = "      \"default\": false,"]
+#[doc = "      \"type\": \"boolean\""]
+#[doc = "    },"]
 #[doc = "    \"limit\": {"]
 #[doc = "      \"oneOf\": ["]
 #[doc = "        {"]
@@ -24299,6 +24310,8 @@ impl ::std::convert::TryFrom<::std::string::String> for ListSessionInputsCommand
 pub struct ListSessionMessagesCommand {
     pub before_sequence: ::std::option::Option<::std::num::NonZeroU64>,
     pub command: ListSessionMessagesCommandCommand,
+    #[serde(default)]
+    pub include_superseded: bool,
     pub limit: ::std::option::Option<::std::num::NonZeroU64>,
     pub session_id: ::std::string::String,
     pub turn_ids: ::std::option::Option<Vec<ListSessionMessagesCommandTurnIdsItem>>,
@@ -39312,6 +39325,105 @@ impl<'de> ::serde::Deserialize<'de> for ReadResourceContentCommandResourceId {
             })
     }
 }
+#[doc = "`ReadSessionHistoryCommand`"]
+#[doc = r""]
+#[doc = r" <details><summary>JSON schema</summary>"]
+#[doc = r""]
+#[doc = r" ```json"]
+#[doc = "{"]
+#[doc = "  \"type\": \"object\","]
+#[doc = "  \"required\": ["]
+#[doc = "    \"command\","]
+#[doc = "    \"session_id\""]
+#[doc = "  ],"]
+#[doc = "  \"properties\": {"]
+#[doc = "    \"command\": {"]
+#[doc = "      \"type\": \"string\","]
+#[doc = "      \"enum\": ["]
+#[doc = "        \"read-session-history\""]
+#[doc = "      ]"]
+#[doc = "    },"]
+#[doc = "    \"session_id\": {"]
+#[doc = "      \"type\": \"string\""]
+#[doc = "    }"]
+#[doc = "  },"]
+#[doc = "  \"additionalProperties\": false"]
+#[doc = "}"]
+#[doc = r" ```"]
+#[doc = r" </details>"]
+#[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct ReadSessionHistoryCommand {
+    pub command: ReadSessionHistoryCommandCommand,
+    pub session_id: ::std::string::String,
+}
+#[doc = "`ReadSessionHistoryCommandCommand`"]
+#[doc = r""]
+#[doc = r" <details><summary>JSON schema</summary>"]
+#[doc = r""]
+#[doc = r" ```json"]
+#[doc = "{"]
+#[doc = "  \"type\": \"string\","]
+#[doc = "  \"enum\": ["]
+#[doc = "    \"read-session-history\""]
+#[doc = "  ]"]
+#[doc = "}"]
+#[doc = r" ```"]
+#[doc = r" </details>"]
+#[derive(
+    :: serde :: Deserialize,
+    :: serde :: Serialize,
+    Clone,
+    Copy,
+    Debug,
+    Eq,
+    Hash,
+    Ord,
+    PartialEq,
+    PartialOrd,
+)]
+pub enum ReadSessionHistoryCommandCommand {
+    #[serde(rename = "read-session-history")]
+    ReadSessionHistory,
+}
+impl ::std::fmt::Display for ReadSessionHistoryCommandCommand {
+    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+        match *self {
+            Self::ReadSessionHistory => f.write_str("read-session-history"),
+        }
+    }
+}
+impl ::std::str::FromStr for ReadSessionHistoryCommandCommand {
+    type Err = self::error::ConversionError;
+    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+        match value {
+            "read-session-history" => Ok(Self::ReadSessionHistory),
+            _ => Err("invalid value".into()),
+        }
+    }
+}
+impl ::std::convert::TryFrom<&str> for ReadSessionHistoryCommandCommand {
+    type Error = self::error::ConversionError;
+    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<&::std::string::String> for ReadSessionHistoryCommandCommand {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: &::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<::std::string::String> for ReadSessionHistoryCommandCommand {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: ::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
 #[doc = "`ReadSessionTurnQueueCommand`"]
 #[doc = r""]
 #[doc = r" <details><summary>JSON schema</summary>"]
@@ -46644,6 +46756,189 @@ impl ::std::convert::From<ListJobsCommand> for SchedulerStorageRpcCommand {
         Self::ListJobsCommand(value)
     }
 }
+#[doc = "`SessionHistoryRevisionWire`"]
+#[doc = r""]
+#[doc = r" <details><summary>JSON schema</summary>"]
+#[doc = r""]
+#[doc = r" ```json"]
+#[doc = "{"]
+#[doc = "  \"type\": \"object\","]
+#[doc = "  \"required\": ["]
+#[doc = "    \"expected_latest_turn_id\","]
+#[doc = "    \"source_message_id\""]
+#[doc = "  ],"]
+#[doc = "  \"properties\": {"]
+#[doc = "    \"expected_latest_turn_id\": {"]
+#[doc = "      \"type\": \"string\","]
+#[doc = "      \"maxLength\": 512,"]
+#[doc = "      \"minLength\": 1"]
+#[doc = "    },"]
+#[doc = "    \"source_message_id\": {"]
+#[doc = "      \"type\": \"string\","]
+#[doc = "      \"maxLength\": 512,"]
+#[doc = "      \"minLength\": 1"]
+#[doc = "    }"]
+#[doc = "  },"]
+#[doc = "  \"additionalProperties\": false"]
+#[doc = "}"]
+#[doc = r" ```"]
+#[doc = r" </details>"]
+#[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct SessionHistoryRevisionWire {
+    pub expected_latest_turn_id: SessionHistoryRevisionWireExpectedLatestTurnId,
+    pub source_message_id: SessionHistoryRevisionWireSourceMessageId,
+}
+#[doc = "`SessionHistoryRevisionWireExpectedLatestTurnId`"]
+#[doc = r""]
+#[doc = r" <details><summary>JSON schema</summary>"]
+#[doc = r""]
+#[doc = r" ```json"]
+#[doc = "{"]
+#[doc = "  \"type\": \"string\","]
+#[doc = "  \"maxLength\": 512,"]
+#[doc = "  \"minLength\": 1"]
+#[doc = "}"]
+#[doc = r" ```"]
+#[doc = r" </details>"]
+#[derive(:: serde :: Serialize, Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+#[serde(transparent)]
+pub struct SessionHistoryRevisionWireExpectedLatestTurnId(::std::string::String);
+impl ::std::ops::Deref for SessionHistoryRevisionWireExpectedLatestTurnId {
+    type Target = ::std::string::String;
+    fn deref(&self) -> &::std::string::String {
+        &self.0
+    }
+}
+impl ::std::convert::From<SessionHistoryRevisionWireExpectedLatestTurnId>
+    for ::std::string::String
+{
+    fn from(value: SessionHistoryRevisionWireExpectedLatestTurnId) -> Self {
+        value.0
+    }
+}
+impl ::std::str::FromStr for SessionHistoryRevisionWireExpectedLatestTurnId {
+    type Err = self::error::ConversionError;
+    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+        if value.chars().count() > 512usize {
+            return Err("longer than 512 characters".into());
+        }
+        if value.chars().count() < 1usize {
+            return Err("shorter than 1 characters".into());
+        }
+        Ok(Self(value.to_string()))
+    }
+}
+impl ::std::convert::TryFrom<&str> for SessionHistoryRevisionWireExpectedLatestTurnId {
+    type Error = self::error::ConversionError;
+    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<&::std::string::String>
+    for SessionHistoryRevisionWireExpectedLatestTurnId
+{
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: &::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<::std::string::String>
+    for SessionHistoryRevisionWireExpectedLatestTurnId
+{
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: ::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl<'de> ::serde::Deserialize<'de> for SessionHistoryRevisionWireExpectedLatestTurnId {
+    fn deserialize<D>(deserializer: D) -> ::std::result::Result<Self, D::Error>
+    where
+        D: ::serde::Deserializer<'de>,
+    {
+        ::std::string::String::deserialize(deserializer)?
+            .parse()
+            .map_err(|e: self::error::ConversionError| {
+                <D::Error as ::serde::de::Error>::custom(e.to_string())
+            })
+    }
+}
+#[doc = "`SessionHistoryRevisionWireSourceMessageId`"]
+#[doc = r""]
+#[doc = r" <details><summary>JSON schema</summary>"]
+#[doc = r""]
+#[doc = r" ```json"]
+#[doc = "{"]
+#[doc = "  \"type\": \"string\","]
+#[doc = "  \"maxLength\": 512,"]
+#[doc = "  \"minLength\": 1"]
+#[doc = "}"]
+#[doc = r" ```"]
+#[doc = r" </details>"]
+#[derive(:: serde :: Serialize, Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+#[serde(transparent)]
+pub struct SessionHistoryRevisionWireSourceMessageId(::std::string::String);
+impl ::std::ops::Deref for SessionHistoryRevisionWireSourceMessageId {
+    type Target = ::std::string::String;
+    fn deref(&self) -> &::std::string::String {
+        &self.0
+    }
+}
+impl ::std::convert::From<SessionHistoryRevisionWireSourceMessageId> for ::std::string::String {
+    fn from(value: SessionHistoryRevisionWireSourceMessageId) -> Self {
+        value.0
+    }
+}
+impl ::std::str::FromStr for SessionHistoryRevisionWireSourceMessageId {
+    type Err = self::error::ConversionError;
+    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+        if value.chars().count() > 512usize {
+            return Err("longer than 512 characters".into());
+        }
+        if value.chars().count() < 1usize {
+            return Err("shorter than 1 characters".into());
+        }
+        Ok(Self(value.to_string()))
+    }
+}
+impl ::std::convert::TryFrom<&str> for SessionHistoryRevisionWireSourceMessageId {
+    type Error = self::error::ConversionError;
+    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<&::std::string::String> for SessionHistoryRevisionWireSourceMessageId {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: &::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<::std::string::String> for SessionHistoryRevisionWireSourceMessageId {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: ::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl<'de> ::serde::Deserialize<'de> for SessionHistoryRevisionWireSourceMessageId {
+    fn deserialize<D>(deserializer: D) -> ::std::result::Result<Self, D::Error>
+    where
+        D: ::serde::Deserializer<'de>,
+    {
+        ::std::string::String::deserialize(deserializer)?
+            .parse()
+            .map_err(|e: self::error::ConversionError| {
+                <D::Error as ::serde::de::Error>::custom(e.to_string())
+            })
+    }
+}
 #[doc = "`SessionInputIntentWire`"]
 #[doc = r""]
 #[doc = r" <details><summary>JSON schema</summary>"]
@@ -47926,6 +48221,9 @@ impl ::std::convert::TryFrom<::std::string::String> for SessionTurnStateWire {
 #[doc = "    },"]
 #[doc = "    {"]
 #[doc = "      \"$ref\": \"#/$defs/AppendSessionMessageCommand\""]
+#[doc = "    },"]
+#[doc = "    {"]
+#[doc = "      \"$ref\": \"#/$defs/ReadSessionHistoryCommand\""]
 #[doc = "    }"]
 #[doc = "  ]"]
 #[doc = "}"]
@@ -47962,6 +48260,7 @@ pub enum SessionsStorageRpcCommand {
     GetSessionTurnCommand(GetSessionTurnCommand),
     ListSessionAttemptsCommand(ListSessionAttemptsCommand),
     AppendSessionMessageCommand(AppendSessionMessageCommand),
+    ReadSessionHistoryCommand(ReadSessionHistoryCommand),
 }
 impl ::std::convert::From<CreateSessionCommand> for SessionsStorageRpcCommand {
     fn from(value: CreateSessionCommand) -> Self {
@@ -48101,6 +48400,11 @@ impl ::std::convert::From<ListSessionAttemptsCommand> for SessionsStorageRpcComm
 impl ::std::convert::From<AppendSessionMessageCommand> for SessionsStorageRpcCommand {
     fn from(value: AppendSessionMessageCommand) -> Self {
         Self::AppendSessionMessageCommand(value)
+    }
+}
+impl ::std::convert::From<ReadSessionHistoryCommand> for SessionsStorageRpcCommand {
+    fn from(value: ReadSessionHistoryCommand) -> Self {
+        Self::ReadSessionHistoryCommand(value)
     }
 }
 #[doc = "`SetTeamConversationLeadCommand`"]
@@ -51172,6 +51476,7 @@ impl ::std::convert::TryFrom<::std::string::String> for SubmitSessionTurnCommand
 #[doc = "    \"content\","]
 #[doc = "    \"execution_binding\","]
 #[doc = "    \"expected_turn_id\","]
+#[doc = "    \"history_revision\","]
 #[doc = "    \"id\","]
 #[doc = "    \"idempotency_key\","]
 #[doc = "    \"input_type\","]
@@ -51202,6 +51507,16 @@ impl ::std::convert::TryFrom<::std::string::String> for SubmitSessionTurnCommand
 #[doc = "    },"]
 #[doc = "    \"expected_turn_id\": {"]
 #[doc = "      \"$ref\": \"#/$defs/NullableString\""]
+#[doc = "    },"]
+#[doc = "    \"history_revision\": {"]
+#[doc = "      \"oneOf\": ["]
+#[doc = "        {"]
+#[doc = "          \"$ref\": \"#/$defs/SessionHistoryRevisionWire\""]
+#[doc = "        },"]
+#[doc = "        {"]
+#[doc = "          \"type\": \"null\""]
+#[doc = "        }"]
+#[doc = "      ]"]
 #[doc = "    },"]
 #[doc = "    \"id\": {"]
 #[doc = "      \"$ref\": \"#/$defs/NullableString\""]
@@ -51277,6 +51592,7 @@ pub struct SubmitSessionTurnWire {
     pub content: MessagePartsWire,
     pub execution_binding: ::serde_json::Value,
     pub expected_turn_id: NullableString,
+    pub history_revision: ::std::option::Option<SessionHistoryRevisionWire>,
     pub id: NullableString,
     pub idempotency_key: ::std::string::String,
     pub input_type: ::std::option::Option<SubmitSessionTurnWireInputType>,
@@ -59744,4 +60060,4 @@ impl ::std::convert::TryFrom<::std::string::String> for WriteAtomicFileCommandCo
 }
 
 pub const STORAGE_RPC_SCHEMA_SHA256: &str =
-    "39b3a82d31294f3f4a43fcfc00db2a10471638aa8ecf1e7fb94a44aa0923234c";
+    "7a71d3dbd908586d3dd61d166d4df0b215359b4b65ccc51e7004ffd485256b5a";

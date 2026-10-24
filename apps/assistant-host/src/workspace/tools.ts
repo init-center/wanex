@@ -1,5 +1,5 @@
+import { modelChangeSet, modelChangeOperation } from "./change-evidence.js"
 import { basename, dirname, isAbsolute, relative, resolve } from "node:path"
-import { realpath } from "node:fs/promises"
 import { WorkspaceReadImageTool } from "@wanex/workspace/tools/image"
 import { WorkspaceReadTextTool } from "@wanex/workspace/tools/read"
 import {
@@ -82,8 +82,9 @@ export function workspaceTools(options: {
     if (input.rootId !== undefined || input.grantId !== undefined) return undefined
     const path = requiredWorkspaceString(input, "path")
     if (!isAbsolute(path)) return undefined
-    const canonical = await realpath(path).catch(() => resolve(path))
-    if (generation.roots.some(({ root }) => contains(root.path, canonical))) return undefined
+    await assertAuthority()
+    const canonical = await withFileSystem(environment, generation.roots.map(entry => entry.root), fs => fs.canonicalize(path)).catch(() => undefined)
+    if (canonical !== undefined && generation.roots.some(({ root }) => contains(root.path, canonical))) return undefined
     const root = await options.accessCoordinator.readRootForPath(invocation, path)
     if (root === undefined) {
       throw new Error("workspace path is outside the current access grants; request its directory with workspace_request_access before retrying")
@@ -92,11 +93,12 @@ export function workspaceTools(options: {
   }
   registry.register({
     risk: "mutating",
+    effectScope: "authorization",
     idempotent: true,
     concurrency: "exclusive",
     resultMode: "immediate",
     name: WORKSPACE_ACCESS_TOOL,
-    description: "Request explicit, scoped access to a workspace directory and its descendants before reading or modifying it. The path must be an absolute directory, never a file; for a file, request its containing directory.",
+    description: "Request explicit, scoped access to a workspace directory and its descendants before reading or modifying it. The path must be an absolute directory, never a file; for a file, request its containing directory. Editing approvals include read, write, create and remove for atomic file saving and cleanup; these effects are shown to the user before approval.",
     inputSchema: {
       type: "object",
       properties: {
@@ -110,7 +112,7 @@ export function workspaceTools(options: {
     },
     runtimeBinding: createToolRuntimeBinding({
       implementationId: WORKSPACE_ACCESS_IMPLEMENTATION,
-      implementationRevision: "1",
+      implementationRevision: "2",
       configuration: { hostId: options.accessCoordinator.hostId }
     }),
     async invoke(invocation) {
@@ -193,11 +195,11 @@ export function workspaceTools(options: {
   registry.register({
     ...common,
     name: "workspace_read_text",
-    description: "Read UTF-8 text within existing Host authority. For an absolute path outside the listed roots, call workspace_request_access for its directory first. For relative paths supply rootId, a grantId from workspace_list_folders, or use the selected cwd. Results include applicable scoped project instructions and skills; apply them only within that root. Available root IDs: " + generation.roots.map(({ root }) => root.id).join(", "),
+    description: "Read a bounded UTF-8 snapshot (up to 4 MiB), with a full-file sha256 for edits. Optional startLine/lineCount select 1-based lines; copy nextCursor unchanged as cursor to continue a truncated read, including long lines; cursors are bound to the file version; output is capped at 64 KiB, so check truncated/partialLine before treating it as a full file. For an absolute path outside the listed roots, call workspace_request_access for its directory first. For relative paths supply rootId, a grantId from workspace_list_folders, or use the selected cwd. Results include applicable scoped project instructions and skills; apply them only within that root. Available root IDs: " + generation.roots.map(({ root }) => root.id).join(", "),
     inputSchema: {
-      type: "object", properties: { path: { type: "string", minLength: 1, maxLength: 4096 }, rootId: { type: "string", minLength: 1, maxLength: 128 }, grantId: { type: "string", minLength: 1, maxLength: 128 } }, required: ["path"], additionalProperties: false
+      type: "object", properties: { cursor: { type: "string", minLength: 1, maxLength: 512, description: "Copy nextCursor unchanged from the previous read of this file. Cannot accompany startLine." }, startLine: { type: "integer", minimum: 1 }, lineCount: { type: "integer", minimum: 1 }, path: { type: "string", minLength: 1, maxLength: 4096 }, rootId: { type: "string", minLength: 1, maxLength: 128 }, grantId: { type: "string", minLength: 1, maxLength: 128 } }, required: ["path"], additionalProperties: false
     },
-    runtimeBinding: createToolRuntimeBinding({ implementationId: WORKSPACE_READ_IMPLEMENTATION, implementationRevision: "1", configuration: { generationKey } }),
+    runtimeBinding: createToolRuntimeBinding({ implementationId: WORKSPACE_READ_IMPLEMENTATION, implementationRevision: "3", configuration: { generationKey } }),
     async invoke(invocation) {
       const rawInput = workspaceInput(invocation.input)
       const grantId = rawInput.grantId === undefined ? undefined : requiredWorkspaceString(rawInput, "grantId")
@@ -212,9 +214,9 @@ export function workspaceTools(options: {
         const tool = new WorkspaceReadTextTool({
           scopeId: generationKey.replace(/[^A-Za-z0-9_.:-]/gu, "_"),
           rootDir: entry.path, fileSystem: fs,
-          maxFileBytes: 262_144, maxOutputBytes: 65_536
+          maxFileBytes: 4 * 1024 * 1024, maxOutputBytes: 65_536
         })
-        const result = await tool.invoke({ ...invocation, input: { path: relative(entry.path, canonical) } })
+        const result = await tool.invoke({ ...invocation, input: { path: relative(entry.path, canonical), ...(input.cursor === undefined ? {} : { cursor: input.cursor }), ...(input.startLine === undefined ? {} : { startLine: input.startLine }), ...(input.lineCount === undefined ? {} : { lineCount: input.lineCount }) } })
         if (result.outcome !== "succeeded") return result
         if (extraRoot !== undefined) return result
         const contextual = await contextForPath(
@@ -412,7 +414,10 @@ function createReviewTool(options: {
       const changeSet = await options.workspaceStore.getWorkspaceChangeSet({ changeSetId })
       if (changeSet === null || changeSet.workspaceId !== `${options.generationKey}:${rootId}`) throw new Error("workspace changeset does not exist for this root")
       const operations = await options.workspaceStore.listWorkspaceChangeOperations({ changeSetId })
-      return { outcome: "succeeded", toolCallId: invocation.toolCallId, content: jsonToolResultContent(JSON.parse(JSON.stringify({ changeSet, operations })) as JsonValue) }
+      // Preservation metadata belongs to execution/recovery, not model review.
+      const publicChangeSet = modelChangeSet(changeSet)
+      const publicOperations = operations.map(modelChangeOperation)
+      return { outcome: "succeeded", toolCallId: invocation.toolCallId, content: jsonToolResultContent(JSON.parse(JSON.stringify({ changeSet: publicChangeSet, operations: publicOperations })) as JsonValue) }
     }
   }
 }

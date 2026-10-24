@@ -38,7 +38,9 @@ export function parseBackendPortSessionTranscriptInput(
   input: unknown
 ): BackendReadSessionTranscriptRequest {
   const record = parseRecord("readSessionTranscript input", input)
+  if (record.includeSuperseded !== undefined && typeof record.includeSuperseded !== "boolean") throw new Error("includeSuperseded must be boolean")
   return {
+    ...(record.includeSuperseded === undefined ? {} : { includeSuperseded: record.includeSuperseded as boolean }),
     sessionId: parseString(
       record,
       "sessionId",

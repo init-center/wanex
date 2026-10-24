@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
+import { mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterEach, expect, it } from "vitest"
@@ -100,7 +100,11 @@ it("recovers pending Workspace approval across restart and continues the origina
   const pending = await readOperation()
   const approval = pending?.approvals?.items[0]
   expect(approval).toBeDefined()
-  expect(JSON.stringify(approval)).not.toContain(root)
+  // Access approval must identify the exact directory being authorized.
+  expect(approval?.presentation?.details).toContainEqual({
+    label: "Directory", labelTruncated: false,
+    value: await realpath(root), valueTruncated: false
+  })
   expect(JSON.stringify(approval)).toContain("read")
   expect(JSON.stringify(approval)).toContain("session")
 

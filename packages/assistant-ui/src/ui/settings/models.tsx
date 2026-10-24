@@ -55,6 +55,7 @@ export function ModelsSection({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<SettingsFeedback>();
   const [status, setStatus] = useState<SettingsFeedback>();
+  const [reasoningTemplates, setReasoningTemplates] = useState<readonly import("../../client/contracts.js").ReasoningTemplate[]>([]);
   const [catalog, setCatalog] = useState<Readonly<Record<string, readonly string[]>>>({});
   const [imageCatalog, setImageCatalog] = useState<Readonly<Record<string, readonly string[]>>>({});
   const [catalogRefreshing, setCatalogRefreshing] = useState(false);
@@ -107,6 +108,7 @@ export function ModelsSection({
     setDiscoveryFeedback(undefined);
     setCatalog({});
     setImageCatalog({});
+    setReasoningTemplates([]);
     setCatalogRefreshing(false);
     setCatalogFeedback(undefined);
     refreshPending.current = false;
@@ -141,11 +143,13 @@ export function ModelsSection({
     const revision = ++catalogRevision.current;
     setCatalog({});
     setImageCatalog({});
+    setReasoningTemplates([]);
     setCatalogLoading(client.readModelCatalog !== undefined);
     setCatalogFailed(false);
     if (client.readModelCatalog === undefined) return;
     void client.readModelCatalog().then(result => {
       if (active && revision === catalogRevision.current) {
+        setReasoningTemplates(result.reasoningTemplates ?? []);
         setCatalog(result.suggestions);
         setImageCatalog(result.imageGenerationSuggestions ?? {});
       }
@@ -352,6 +356,18 @@ export function ModelsSection({
     }
   }
 
+  async function refreshReasoning(provider: Provider): Promise<void> {
+    if (busy || client.refreshProviderReasoning === undefined) return;
+    const generation = clientGeneration.current;
+    setBusy(true); setError(undefined); setStatus(undefined);
+    try {
+      const result = await client.refreshProviderReasoning({ connectionId: provider.connectionId });
+      if (!isCurrentClient(generation)) return;
+      setProviders(result.providers); onSnapshot(result.snapshot); setStatus(settingsMessage("reasoningRefreshed"));
+    } catch { if (isCurrentClient(generation)) setError(settingsMessage("reasoningRefreshFailed")); }
+    finally { if (isCurrentClient(generation)) setBusy(false); }
+  }
+
   async function remove(provider: Provider): Promise<void> {
     if (client.removeProvider === undefined || busy) return;
     const generation = clientGeneration.current;
@@ -397,9 +413,11 @@ export function ModelsSection({
     try {
       const result = await client.refreshModelCatalog();
       if (revision !== catalogRevision.current || !isCurrentClient(generation)) return;
+      setReasoningTemplates(result.reasoningTemplates ?? []);
       setCatalog(result.suggestions);
       setImageCatalog(result.imageGenerationSuggestions ?? {});
       setCatalogFailed(false);
+      if (result.snapshot !== undefined) onSnapshot(result.snapshot);
       setCatalogFeedback({ message: settingsMessage("modelsUpdated", { count: result.modelCount }), failed: false });
     } catch (reason) {
       if (revision === catalogRevision.current && isCurrentClient(generation)) {
@@ -505,7 +523,7 @@ export function ModelsSection({
               <ProviderEditor key={formGeneration} formRef={formRef} generation={formGeneration}
                 presetId={presetId} editing={editing} busy={busy} blocked={pendingNavigation !== undefined} onboarding={onboarding}
                 providersReady={providers !== undefined} dirty={dirty} modelReady={modelReady}
-                models={providerModels} imageModels={imageCatalog[presetId] ?? []}
+                reasoningTemplates={reasoningTemplates} models={providerModels} imageModels={imageCatalog[presetId] ?? []}
                 catalogAvailable={client.readModelCatalog !== undefined} catalogLoading={catalogLoading}
                 catalogFailed={catalogFailed} hasDiscoveredModels={hasDiscoveredModels}
                 canDiscover={client.discoverProviderModels !== undefined && discoveryReady}
@@ -530,6 +548,7 @@ export function ModelsSection({
                 }} onSubmit={event => void save(event)} onDiscover={() => void discoverModels()}
                 onCancel={configured.length > 0 ? () => navigate(selected ? { kind: "detail", id: selected.connectionId } : { kind: "list" }) : undefined} />
             </> : selected ? <ProviderSummary key={selected.connectionId} provider={selected} busy={busy} confirming={confirmingRemoval}
+              {...(client.refreshProviderReasoning === undefined ? {} : { onRefreshReasoning: () => void refreshReasoning(selected) })}
               onEdit={() => beginEdit(selected)} onRemove={() => setConfirmingRemoval(true)}
               onConfirm={() => void remove(selected)} onKeep={() => setConfirmingRemoval(false)} /> : null}
             {error === undefined ? null : <p className={classes("settings-error")} role="alert">{renderSettingsMessage(t, error)}</p>}
@@ -566,6 +585,8 @@ function providerRequest(
       conversationInputModalities: data.get("conversationInputImage") === null
         ? ["text"] as const
         : ["text", "image"] as const,
+      ...customReasoningRequest(data),
+      ...customReasoningTemplate(data),
       conversationFeatures: data.get("conversationToolCalling") === null
         ? []
         : ["tool_calling"] as const,
@@ -594,4 +615,23 @@ function optionalFormText(data: FormData, field: string): string | undefined {
 
 function errorMessage(reason: unknown): SettingsFeedback {
   return settingsError(reason, "providerFailed");
+}
+
+function customReasoningRequest(data: FormData): Pick<SaveProviderRequest, "conversationReasoning"> {
+  const kind = data.get("conversationReasoningKind");
+  if (kind === "none") return { conversationReasoning: null };
+  if (kind !== "openai-effort" && kind !== "deepseek-effort") return kind === "automatic" ? { conversationReasoning: "automatic" } : {};
+  const values = requiredFormText(data, "conversationReasoningValues").split(/[,，]/).map(value => value.trim());
+  if (values.length < 1 || values.length > 16 || new Set(values).size !== values.length || values.some(value => !/^[a-z][a-z0-9_-]{0,63}$/.test(value) || value === "default")) throw new SettingsDisplayError({ key: "invalidReasoningValues" });
+  return { conversationReasoning: { kind, options: values.map(value => ({ id: value, value })) } };
+}
+
+function customReasoningTemplate(data: FormData): Pick<SaveProviderRequest, "conversationReasoningTemplate"> {
+  const value = data.get("conversationReasoningTemplate");
+  if (typeof value !== "string") return {};
+  if (value === "none") return { conversationReasoningTemplate: null };
+  const delimiter = value.indexOf(":");
+  const providerId = value.slice(0, delimiter), modelId = value.slice(delimiter + 1);
+  if ((providerId !== "openai" && providerId !== "deepseek") || !modelId || modelId.length > 256) throw new SettingsDisplayError({ key: "invalidReasoningTemplate" });
+  return { conversationReasoningTemplate: { providerId, modelId } };
 }

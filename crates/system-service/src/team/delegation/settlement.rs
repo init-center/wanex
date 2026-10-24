@@ -287,6 +287,7 @@ pub(super) fn materialize_stored_task_tx(
             job_idempotency_key: Some(task.job_idempotency_key.clone()),
             execution_binding: task.execution_binding.clone(),
             max_steps: task.max_steps,
+            history_revision: None,
             regenerates_turn_id: None,
             scheduled_at: None,
             not_before: None,

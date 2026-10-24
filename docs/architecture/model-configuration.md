@@ -203,3 +203,10 @@ JavaScript生产/完整依赖和Rust安全审计通过；2288份封存源码与�
 中文输入法确认不会触发模型选择。选择、Escape和Tab各自明确管理焦点；外部
 点击、重置和值更新不夺取焦点。空结果的读屏状态节点保持挂载，但不会产生
 无内容的空白区域。严格CSP、既有配置事务及1839所有异步隔离规则保持不变。
+
+## Reasoning controls
+
+Per-model thinking selection, capability acquisition, advanced custom declarations,
+immutable turn bindings and provider parameter mapping are documented in
+[Model reasoning controls](model-reasoning.md). The selector does not infer tiers
+from a model ID or from the reasoning feature flag.

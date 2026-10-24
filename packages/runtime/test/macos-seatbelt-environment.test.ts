@@ -1,6 +1,6 @@
 import { createServer } from "node:net"
 import { execFile } from "node:child_process"
-import { mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises"
+import { chmod, mkdtemp, readFile, realpath, rm, stat, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { promisify } from "node:util"
@@ -19,6 +19,65 @@ const serviceBin = join(
 const execFileAsync = promisify(execFile)
 
 describe.runIf(process.platform === "darwin")("macOS Seatbelt environment", () => {
+  it("restores only the access marker on regular transaction staging files inside a writable root", async () => {
+    const root = await mkdtemp(join(tmpdir(), "wanex-seatbelt-xattr-")), outside = await mkdtemp(join(tmpdir(), "wanex-seatbelt-xattr-outside-"))
+    const staged = join(root, ".wanex-" + "a".repeat(64) + "-0.tmp")
+    const ordinary = join(root, "ordinary.txt"), foreign = join(outside, ".wanex-" + "a".repeat(64) + "-0.tmp")
+    for (const path of [staged, ordinary, foreign]) await writeFile(path, "before")
+    const environment = createEnvironment("seatbelt_access_metadata")
+    try {
+      for (const [index, effects] of ([["read"], ["read", "write"], ["read", "create"], ["read", "write", "create"]] as const).entries()) {
+        const scopeId = `scope_access_metadata_${index}`, base = policy()
+        const scope = await environment.bind({ scopeId, policy: { ...base, filesystem: { ...base.filesystem, roots: [{ id: "workspace", effects }] } }, fileSystemRoots: [{ id: "workspace", path: root }], supervisorClaim: claim(scopeId) })
+        try {
+          const run = (path: string, attribute = "com.apple.macl") => scope.process.execute({ program: "/usr/bin/xattr", args: ["-wx", attribute, "0100" + "55".repeat(16) + "00".repeat(54), path], cwd: root })
+          const permitted = await run(staged)
+          expect(permitted.exitCode === 0, permitted.stderr.text).toBe(index === 3)
+          for (const [path, attribute] of [[ordinary, "com.apple.macl"], [foreign, "com.apple.macl"], [root, "com.apple.macl"], [staged, "com.apple.quarantine"], [staged, "user.custom"]]) {
+            expect((await run(path!, attribute!)).exitCode).not.toBe(0)
+          }
+        } finally { await scope.close() }
+      }
+    } finally { await environment.close(); await rm(root, { recursive: true, force: true }); await rm(outside, { recursive: true, force: true }) }
+  })
+
+  it("sets regular-file modes only with write and create on the same admitted root", async () => {
+    const root = await mkdtemp(join(tmpdir(), "wanex-seatbelt-mode-"))
+    const outside = await mkdtemp(join(tmpdir(), "wanex-seatbelt-mode-outside-"))
+    const insideFile = join(root, "inside.txt"), outsideFile = join(outside, "outside.txt")
+    await writeFile(insideFile, "inside", { mode: 0o600 })
+    await writeFile(outsideFile, "outside", { mode: 0o600 })
+    const environment = createEnvironment("seatbelt_modes")
+    try {
+      const effects = [["read"], ["read", "write"], ["read", "create"], ["read", "write", "create"]] as const
+      for (const [index, allowed] of effects.entries()) {
+        await chmod(insideFile, 0o600)
+        const scopeId = `scope_modes_${index}`
+        const base = policy()
+        const scope = await environment.bind({ scopeId,
+          policy: { ...base, filesystem: { ...base.filesystem, roots: [{ id: "workspace", effects: allowed }] } },
+          fileSystemRoots: [{ id: "workspace", path: root }], supervisorClaim: claim(scopeId) })
+        try {
+          const result = await scope.process.execute({ program: process.execPath, cwd: root,
+            args: ["-e", `const fs=require('node:fs');const r={};for(const [name,path] of [['inside',process.argv[1]],['outside',process.argv[2]],['directory',process.argv[3]]]){try{const fd=fs.openSync(path,'r');try{fs.fchmodSync(fd,0o755);r[name]='allowed'}finally{fs.closeSync(fd)}}catch(e){r[name]=e.code}}process.stdout.write(JSON.stringify(r))`, insideFile, outsideFile, root] })
+          expect(result).toMatchObject({ exitCode: 0, termination: "exited", cleanup: "completed" })
+          expect(JSON.parse(result.stdout.text)).toEqual({
+            inside: index === 3 ? "allowed" : expect.stringMatching(/^(EACCES|EPERM)$/),
+            outside: expect.stringMatching(/^(EACCES|EPERM)$/),
+            directory: expect.stringMatching(/^(EACCES|EPERM)$/)
+          })
+          expect((await stat(insideFile)).mode & 0o777).toBe(index === 3 ? 0o755 : 0o600)
+          expect((await stat(outsideFile)).mode & 0o777).toBe(0o600)
+          expect(await readFile(insideFile, "utf8")).toBe("inside")
+        } finally { await scope.close() }
+      }
+    } finally {
+      await environment.close()
+      await rm(root, { recursive: true, force: true })
+      await rm(outside, { recursive: true, force: true })
+    }
+  })
+
   it("enforces the admitted root in nested Node processes", async () => {
     const root = await mkdtemp(join(tmpdir(), "wanex-seatbelt-root-"))
     const outside = await mkdtemp(join(tmpdir(), "wanex-seatbelt-outside-"))

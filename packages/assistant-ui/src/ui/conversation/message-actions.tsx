@@ -1,12 +1,14 @@
-import { RotateCcw, Square } from "lucide-react";
-import { useRef, useState, type ReactNode } from "react";
+import { Pencil, RotateCcw, Square } from "lucide-react";
+import { useRef, useState, type ReactNode, type Ref } from "react";
 import type { ConversationViewModel } from "../../application/model.js";
 import type { DispatchAction } from "../shared/action.js";
 import { MessageCopyAction } from "./content.js";
 import { classes } from "../classes.js";
 import { useAppTranslation } from "../../i18n/provider.js";
 
-export function MessageActions({ rowId, text, timestamp, conversation, dispatch }: {
+export function MessageActions({ rowId, text, timestamp, conversation, dispatch, onEdit, editButtonRef }: {
+  readonly onEdit?: () => void;
+  readonly editButtonRef?: Ref<HTMLButtonElement>;
   readonly rowId: string;
   readonly text?: string;
   readonly timestamp?: number;
@@ -17,7 +19,7 @@ export function MessageActions({ rowId, text, timestamp, conversation, dispatch 
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string>();
   const inFlight = useRef(false);
-  const canRetry = conversation?.canRegenerate && conversation.operationId !== undefined &&
+  const canRetry = conversation?.state !== "succeeded" && conversation?.canRegenerate && conversation.operationId !== undefined &&
     conversation.sessionId !== undefined && (conversation.queuedMessages?.length ?? 0) === 0 &&
     ["succeeded", "failed", "cancelled", "interrupted", "rejected"].includes(conversation.state);
   const label = t(conversation?.state === "succeeded" ? "regenerate" : "retry");
@@ -42,6 +44,7 @@ export function MessageActions({ rowId, text, timestamp, conversation, dispatch 
       <Square size={10} fill="currentColor" aria-hidden="true" />{t(conversation.state === "cancelled" ? "stopped" : "interrupted")}
     </span> : null}
     {text === undefined ? null : <MessageCopyAction rowId={rowId} text={text} />}
+    {onEdit === undefined ? null : <button ref={editButtonRef} type="button" data-ui-edit-question aria-label={t("editQuestion")} title={t("editQuestion")} onClick={onEdit}><Pencil size={14} aria-hidden="true" /></button>}
     {canRetry ? <button type="button" aria-label={label} title={label}
       data-ui-action="regenerate-conversation" data-ui-retry-operation={conversation.operationId}
       disabled={pending} onClick={() => void retry()}>
@@ -50,8 +53,5 @@ export function MessageActions({ rowId, text, timestamp, conversation, dispatch 
     {date === undefined || !Number.isFinite(date.getTime()) ? null : <time dateTime={date.toISOString()}
       title={date.toLocaleString(i18n.language)} aria-label={date.toLocaleString(i18n.language)}>{date.toLocaleTimeString(i18n.language, { hour: "2-digit", minute: "2-digit", hour12: false })}</time>}
     {error === undefined ? null : <span role="alert">{t("retryFailed")}</span>}
-    {conversation?.operation?.restartBlocked ? <span className={classes("retry-unavailable")}>
-      {t("retryBlocked")}
-    </span> : null}
   </footer>;
 }

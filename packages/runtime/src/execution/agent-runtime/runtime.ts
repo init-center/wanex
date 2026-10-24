@@ -327,6 +327,7 @@ export class WanexAgentRuntime {
         ? {}
         : { budgetGrantId: request.budgetGrantId }),
       ...(request.maxSteps === undefined ? {} : { maxSteps: request.maxSteps }),
+      ...(request.historyRevision === undefined ? {} : { historyRevision: request.historyRevision }),
       ...(request.regeneratesTurnId === undefined
         ? {}
         : { regeneratesTurnId: request.regeneratesTurnId })

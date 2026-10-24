@@ -300,7 +300,8 @@ export interface BeginToolExecutionRequest {
   readonly input: JsonValue
   readonly descriptor: JsonValue
   readonly permission: JsonValue
-  readonly activity?: ToolActivityEvidence
+  /** Immutable admission presentation; completed evidence is returned by the receipt. */
+  readonly callPresentation?: ToolActivityPresentation
   readonly state: "running" | "denied" | "approval_required"
   readonly idempotencyKey: string
 }

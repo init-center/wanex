@@ -113,6 +113,10 @@ export class WanexSessionCore {
     this.resourceMaintenance = new ResourceMaintenanceCommands(options.storage)
   }
 
+  async readHistory(sessionId: string): Promise<import("@wanex/protocol").SessionHistorySnapshot> {
+    return await this.storage.readSessionHistory(sessionId)
+  }
+
   async create(request: CreateSessionRequest): Promise<SessionRecord> {
     return await this.session.create(request)
   }

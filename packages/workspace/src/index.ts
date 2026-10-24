@@ -26,6 +26,7 @@ export type {
 } from "./snapshot/index.js"
 export {
   WorkspaceTransactionCleanupRequiredError,
+  WorkspaceTransactionFailedError,
   WorkspaceTransactionRecoveryRequiredError
 } from "./transaction/runtime.js"
 export type {

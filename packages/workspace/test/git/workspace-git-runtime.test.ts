@@ -46,6 +46,19 @@ afterEach(async () => {
 })
 
 describe("@wanex/workspace/git", () => {
+  it("preserves UTF-8 BOM in frozen worktree text", async () => {
+    const { repoDir, worktreeParentDir, locator, executionScope } = await createEnvironment()
+    const isolation = new GitWorktreeIsolationAdapter({ rootIdentity: await readWorkspaceTestRootIdentity(repoDir), repositoryId: "repo_git_runtime", locator, snapshot: new ProcessWorkspaceSnapshotClient(), executionScope })
+    const lease = await isolation.prepare({ workspaceId: "workspace_git_bom", jobId: "job_git_bom", isolationId: "wiso_git_bom" })
+    await writeFile(join(lease.rootDir, "README.md"), "\ufeffupdated\r\n", "utf8")
+    const runtime = new WorkspaceGitRuntime({ repositoryId: "repo_git_runtime", worktreeParent: worktreeParentDir, executionScope })
+    const result = await runtime.collectWorktree({ lease, changeSetId: "cs_git_bom" })
+    expect(result.status).toBe("changes")
+    if (result.status !== "changes") throw new Error("expected text changes")
+    expect(result.changeSet.changes[0]?.targetText).toBe("\ufeffupdated\r\n")
+    await isolation.release(lease)
+  })
+
   it("collects an immutable changeset from text worktree changes", async () => {
     const { repoDir, worktreeParentDir, locator, executionScope } = await createEnvironment()
     const isolation = new GitWorktreeIsolationAdapter({

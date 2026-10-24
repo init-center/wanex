@@ -7,9 +7,14 @@ export type {
   AppliedFileChange,
   ChangeApplyStatus,
   ChangeSet,
+  ChangeSetIntent,
+  FileChangeIntent,
   ChangeSetReceipt,
   FileChange,
   FileChangeKind,
   FileConflict,
   WorkspaceReader
 } from "./types.js"
+
+export { materializeChangeSet, editIntentDigest } from "./materialize.js"
+export { WorkspaceEditInputError } from "./edit-error.js"

@@ -1,5 +1,10 @@
+import { WorkspaceEditInputError } from "./changesets/edit-error.js"
+import { randomUUID } from "node:crypto"
+import { captureChangeSetAttributes } from "./transaction/file-attributes.js"
 import {
   WorkspaceFileReader,
+  materializeChangeSet,
+  editIntentDigest,
   planChangeSetApply,
   planChangeSetUndo
 } from "./changesets/index.js"
@@ -34,9 +39,11 @@ export class WorkspaceRuntime {
   private readonly storage: WorkspaceStore
   private readonly reader: WorkspaceFileReader
   private readonly principalId: PrincipalId
+  private readonly options: WorkspaceRuntimeOptions
   private readonly transactions: WorkspaceChangeTransactionRuntime
 
   constructor(options: WorkspaceRuntimeOptions) {
+    this.options = options
     this.storage = options.storage
     this.workspaceId = options.workspaceId ?? DEFAULT_WORKSPACE_ID
     this.transactionLeaseMs =
@@ -61,14 +68,33 @@ export class WorkspaceRuntime {
     await this.transactions.recoverPending(workspaceId)
   }
 
+  async prepareChangeSet(
+    request: Pick<ApplyWorkspaceChangeSetRequest, "changeSet" | "workspaceId" | "principalId">
+  ): Promise<WorkspaceChangeSetRecord> {
+    const workspaceId = request.workspaceId ?? this.workspaceId
+    const principalId = request.principalId ?? this.principalId
+    const existing = await this.storage.getWorkspaceChangeSet({ changeSetId: request.changeSet.id })
+    if (existing !== null) {
+      const frozenInput = "intentSha256" in request.changeSet || request.changeSet.changes.some(change => "metadataPolicy" in change || "baseMode" in change || "targetMode" in change || "baseAttributes" in change || "targetAttributes" in change)
+      if (existing.workspaceId !== workspaceId || existing.principalId !== principalId ||
+          ((frozenInput || (existing.changeSet.intentSha256 ?? editIntentDigest(existing.changeSet)) !== editIntentDigest(request.changeSet)) &&
+           frozenDigest(existing.changeSet) !== frozenDigest(request.changeSet))) {
+        throw new Error("workspace changeset id already exists with different content")
+      }
+      return existing
+    }
+    const changeSet = await captureChangeSetAttributes({
+      ...this.options,
+      transactionId: `wtx_attributes_${randomUUID()}`,
+      changeSet: await materializeChangeSet(this.reader, request.changeSet)
+    })
+    return await this.storage.putWorkspaceChangeSet({ workspaceId, principalId, changeSet })
+  }
+
   async applyChangeSet(
     request: ApplyWorkspaceChangeSetRequest
   ): Promise<ApplyWorkspaceChangeSetResult> {
-    const changeSet = await this.storage.putWorkspaceChangeSet({
-      workspaceId: request.workspaceId ?? this.workspaceId,
-      principalId: request.principalId ?? this.principalId,
-      changeSet: request.changeSet
-    })
+    const changeSet = await this.prepareChangeSet(request)
     const executed = await this.transactions.execute({
       workspaceId: changeSet.workspaceId,
       changeSetId: changeSet.id,
@@ -105,6 +131,11 @@ export class WorkspaceRuntime {
       throw new Error(
         `workspace changeset has no applied receipt to undo: ${request.changeSetId}`
       )
+    }
+    for (const file of applyOperation.receipt.files) {
+      if (file.beforeText !== undefined && file.afterText === undefined && file.beforeAttributes === undefined) {
+        throw new WorkspaceEditInputError("unsupported_attributes", file.path, "This historical deletion did not capture extended attributes; automatic restoration cannot preserve them")
+      }
     }
     const executed = await this.transactions.execute({
       workspaceId: changeSet.workspaceId,
@@ -165,4 +196,18 @@ export class WorkspaceRuntime {
       ...(request.limit === undefined ? {} : { limit: request.limit })
     })
   }
+}
+
+function frozenDigest(changeSet: ApplyWorkspaceChangeSetRequest["changeSet"]): string {
+  return JSON.stringify({
+    content: editIntentDigest(changeSet),
+    intent: "intentSha256" in changeSet ? changeSet.intentSha256 : undefined,
+    modes: changeSet.changes.map(change => ({
+      metadataPolicy: "metadataPolicy" in change ? change.metadataPolicy : undefined,
+      before: "baseMode" in change ? change.baseMode : undefined,
+      after: "targetMode" in change ? change.targetMode : undefined,
+      beforeAttributes: "baseAttributes" in change ? change.baseAttributes : undefined,
+      afterAttributes: "targetAttributes" in change ? change.targetAttributes : undefined
+    }))
+  })
 }

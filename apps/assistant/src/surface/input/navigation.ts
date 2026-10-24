@@ -156,8 +156,20 @@ export function parseSurfacePreferencesPatch(
 
 export function parseSurfaceModelEndpointSelector(input: unknown): {
   readonly endpointId: string;
+  readonly reasoning?: { readonly optionId: string | null; readonly expectedDigest: string };
 } {
+  const record = parseRecord(input, "setActiveModelEndpoint input");
+  if (Object.keys(record).some(key => key !== "endpointId" && key !== "reasoning")) throw new Error("unexpected model selection field");
+  let reasoning: { optionId: string | null; expectedDigest: string } | undefined;
+  if (record.reasoning !== undefined) {
+    const value = parseRecord(record.reasoning, "reasoning selection");
+    if (Object.keys(value).length !== 2 || Object.keys(value).some(key => key !== "optionId" && key !== "expectedDigest") ||
+      typeof value.expectedDigest !== "string" || !/^[a-f0-9]{64}$/.test(value.expectedDigest) ||
+      value.optionId !== null && (typeof value.optionId !== "string" || !/^[a-z][a-z0-9_-]{0,63}$/.test(value.optionId))) throw new Error("invalid reasoning selection");
+    reasoning = { optionId: value.optionId as string | null, expectedDigest: value.expectedDigest };
+  }
   return {
+    ...(reasoning === undefined ? {} : { reasoning }),
     endpointId: parseRequiredStringField(
       input,
       "endpointId",
@@ -259,7 +271,9 @@ export function parseSurfaceReadSessionTranscriptRequest(
 ): ReadSessionTranscriptRequest | undefined {
   if (input === undefined) return undefined;
   const record = parseRecord(input, "readSessionTranscript input");
+  if (record.includeSuperseded !== undefined && typeof record.includeSuperseded !== "boolean") throw new Error("includeSuperseded must be boolean");
   return {
+    ...(record.includeSuperseded === undefined ? {} : { includeSuperseded: record.includeSuperseded as boolean }),
     ...optionalStringField(record, "sessionId", "readSessionTranscript input"),
     ...optionalStringField(record, "cursor", "readSessionTranscript input"),
     ...optionalPositiveIntegerField(

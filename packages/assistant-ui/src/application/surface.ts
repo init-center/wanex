@@ -104,9 +104,15 @@ export async function createSurface(
     workbench: undefined
   })
   let snapshotMutationTail: Promise<void> = Promise.resolve()
+  const pendingDetails = new Map<string, Promise<ActionResult>>()
 
   function mutateSnapshot<T>(operation: () => Promise<T>): Promise<T> {
-    const result = snapshotMutationTail.then(operation, operation)
+    const execute = async () => {
+      // Do not share an evidence read across an authority/snapshot transition.
+      pendingDetails.clear()
+      try { return await operation() } finally { pendingDetails.clear() }
+    }
+    const result = snapshotMutationTail.then(execute, execute)
     snapshotMutationTail = result.then(
       () => undefined,
       () => undefined
@@ -153,7 +159,7 @@ export async function createSurface(
       })
     },
     dispatchAction(action, actionOptions) {
-      return mutateSnapshot(async () => {
+      const execute = async () => {
         const result = await dispatchAction({
           previousSnapshot: snapshot,
           options,
@@ -173,9 +179,21 @@ export async function createSurface(
           team: snapshot.team,
           workbench: snapshot.workbench
         })
-        snapshot = result.snapshot
-        return result
+        if (action.type !== "read-operation-detail" && action.type !== "read-replaced-history") snapshot = result.snapshot
+        return action.type === "read-operation-detail" || action.type === "read-replaced-history" ? { ...result, snapshot } : result
+      }
+      // Evidence reads neither mutate the snapshot nor wait behind its writers.
+      if (action.type === "read-replaced-history") return execute()
+      if (action.type !== "read-operation-detail") return mutateSnapshot(execute)
+      if (actionOptions?.requestId !== undefined) return execute()
+      const key = JSON.stringify([action.input.sessionId, action.input.detailRef])
+      const pending = pendingDetails.get(key)
+      if (pending !== undefined) return pending
+      const result = execute().finally(() => {
+        if (pendingDetails.get(key) === result) pendingDetails.delete(key)
       })
+      pendingDetails.set(key, result)
+      return result
     }
   }
 }
@@ -684,7 +702,18 @@ async function dispatchAction(request: {
       : undefined
     const detailOutput = request.action.type === "read-operation-detail" && transition.actionResult.ok && isOperationDetailReadModel(transition.actionResult.value)
       ? { kind: "web.operation-detail" as const, result: transition.actionResult.value } : undefined
-    const output = pluginOutput ?? scheduleOutput ?? workspaceChangeOutput ?? detailOutput
+    const historyOutput = request.action.type === "read-replaced-history" && transition.actionResult.ok && typeof transition.actionResult.value === "object" && transition.actionResult.value !== null && "kind" in transition.actionResult.value && transition.actionResult.value.kind === "assistant.session-transcript.found"
+      ? { kind: "web.replaced-history" as const, result: transition.actionResult.value as Extract<import("@wanex/assistant").SessionTranscriptReadResult, { readonly kind: "assistant.session-transcript.found" }> } : undefined
+    const output = pluginOutput ?? scheduleOutput ?? workspaceChangeOutput ?? detailOutput ?? historyOutput
+    if (request.action.type === "read-operation-detail" || request.action.type === "read-replaced-history") {
+      if (isFailedActionResult(transition.actionResult)) return { ok: false, action: request.action.type, snapshot: request.previousSnapshot, message: transition.actionResult.error.message };
+      return {
+        ok: true,
+        action: request.action.type,
+        snapshot: request.previousSnapshot,
+        ...(output === undefined ? {} : { output })
+      }
+    }
     let snapshot: Snapshot
     let snapshotRefresh: ActionResult["snapshotRefresh"]
     try {
@@ -781,6 +810,7 @@ async function dispatchAction(request: {
       snapshot
     }
   } catch (error) {
+    if (request.action.type === "read-operation-detail" || request.action.type === "read-replaced-history") return { ok: false, action: request.action.type, snapshot: request.previousSnapshot, message: "Operation details are unavailable or access has changed." };
     const snapshot = await readSnapshot({
       options: request.options,
       now: request.now,

@@ -40,6 +40,8 @@ export interface AnthropicAdapterOptions {
     readonly protocolVersion?: string;
     // (undocumented)
     readonly providerId: string;
+    // (undocumented)
+    readonly reasoningOptionId?: string;
 }
 
 // @public (undocumented)
@@ -160,6 +162,8 @@ export interface GeminiAdapterOptions {
     readonly model: ModelDescriptor;
     // (undocumented)
     readonly providerId: string;
+    // (undocumented)
+    readonly reasoningOptionId?: string;
 }
 
 // @public (undocumented)
@@ -519,6 +523,8 @@ interface ModelDescriptor {
     readonly operations: readonly ModelOperation[];
     // (undocumented)
     readonly outputModalities: readonly ModelOutputModality[];
+    // (undocumented)
+    readonly reasoning?: ModelReasoning;
 }
 
 // @public (undocumented)
@@ -531,6 +537,8 @@ interface ModelEndpoint {
     readonly model: ModelDescriptor;
     // (undocumented)
     readonly protocol: ProviderProtocolDescriptor;
+    // (undocumented)
+    readonly reasoningOptionId?: string;
 }
 
 // @public (undocumented)
@@ -551,6 +559,8 @@ interface ModelEndpointExecutionBinding {
     readonly model: ModelDescriptor;
     // (undocumented)
     readonly protocol: ProviderProtocolDescriptor;
+    // (undocumented)
+    readonly reasoningOptionId?: string;
 }
 
 // @public (undocumented)
@@ -574,6 +584,8 @@ export interface ModelEndpointSummary {
     readonly model: ModelDescriptor;
     // (undocumented)
     readonly protocol: ProviderProtocolDescriptor;
+    // (undocumented)
+    readonly reasoningOptionId?: string;
 }
 
 // @public (undocumented)
@@ -622,6 +634,19 @@ type ModelOptionDescriptor = (ModelOptionBase & {
 
 // @public (undocumented)
 type ModelOutputModality = "text" | "image" | "audio" | "video";
+
+// @public
+interface ModelReasoning {
+    // (undocumented)
+    readonly kind: "disabled" | "openai-effort" | "deepseek-effort" | "anthropic-effort" | "anthropic-budget" | "gemini-level" | "gemini-budget";
+    // (undocumented)
+    readonly options: readonly {
+        readonly id: string;
+        readonly value: string | number;
+    }[];
+    // (undocumented)
+    readonly source?: "provider" | "custom";
+}
 
 // @public (undocumented)
 export function modelSupportsCapability(descriptor: ModelDescriptor, requirement: ModelCapabilityRequirement): boolean;
@@ -674,6 +699,8 @@ export interface OpenAICompatibleAdapterOptions {
     readonly model: ModelDescriptor;
     // (undocumented)
     readonly providerId: string;
+    // (undocumented)
+    readonly reasoningOptionId?: string;
 }
 
 // @public (undocumented)
@@ -769,6 +796,22 @@ interface ProviderConnection {
     readonly providerId: string;
     // (undocumented)
     readonly secretRef?: string;
+}
+
+// @public (undocumented)
+export interface ProviderContextUsage {
+    // (undocumented)
+    readonly contextWindowTokens?: number;
+    // (undocumented)
+    readonly conversationTokens: number;
+    // (undocumented)
+    readonly inputTokenCeiling?: number;
+    // (undocumented)
+    readonly inputTokens: number;
+    // (undocumented)
+    readonly systemPromptTokens: number;
+    // (undocumented)
+    readonly toolDefinitionTokens: number;
 }
 
 // @public (undocumented)
@@ -1077,7 +1120,13 @@ export interface ProviderToolDefinition {
 // @public (undocumented)
 export interface ProviderTurnResult {
     // (undocumented)
+    readonly contextUsage?: ProviderContextUsage;
+    // (undocumented)
     readonly finish: ProviderFinishEvent;
+    // (undocumented)
+    readonly metrics?: {
+        readonly timeToFirstTokenMs?: number;
+    };
     // (undocumented)
     readonly parts: readonly ProviderOutputMessagePart[];
     // (undocumented)

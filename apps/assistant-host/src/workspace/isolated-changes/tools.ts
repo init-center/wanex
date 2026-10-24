@@ -161,8 +161,12 @@ export function createIsolatedChangeTools(options: WorkspaceToolFactoryOptions):
               storage: options.workspaceStore, rootDir: context.rootDir, serviceBin: options.serviceBin,
               executionScope: context.executionScope, workspaceId: `isolated:${digest(taskId)}`, principalId: invocation.principalId
             })
+            const isolatedChangeSet = { ...changeSet, id: `wcs_isolated_${digest(taskId)}` }
+            // Finish read-only content/attribute capture in Task preparation.
+            // Once apply starts, cancellation settles its durable transaction.
+            await runtime.prepareChangeSet({ changeSet: isolatedChangeSet })
             const applied = await runtime.applyChangeSet({
-              changeSet: { ...changeSet, id: `wcs_isolated_${digest(taskId)}` },
+              changeSet: isolatedChangeSet,
               mutation: { sourceKind: "tool", sourceId: taskId, idempotencyKey: taskId, ownerId: invocation.principalId },
               ...(context.signal === undefined ? {} : { signal: context.signal })
             }).catch((error: unknown) => {

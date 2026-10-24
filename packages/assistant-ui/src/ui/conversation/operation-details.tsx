@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { CircleAlert, ExternalLink, Folder, FileText, LoaderCircle, RotateCcw } from "lucide-react";
 import { isOperationDetailReadModel } from "@wanex/assistant/surface";
 import type { OperationDetailBlock, OperationDetailReadModel, OperationDetailBlockMessage } from "@wanex/assistant";
@@ -10,8 +10,22 @@ import { FileDiffView } from "./workspace-change.js";
 import { ResourceImagePreview } from "../resources/preview.js";
 import { operationNotices } from "./operation-notices.js";
 import { useAppTranslation } from "../../i18n/provider.js";
+import type { Snapshot } from "../../application/model.js";
 
 export const OperationDetailContext = createContext<{ readonly client: Client; readonly sessionId: string | undefined; readonly accessKey: string } | undefined>(undefined);
+
+export function useOperationAccessKey(sessionId: string | undefined, folders: Snapshot["workspaceFolders"]): string {
+  const value = folders.ok ? folders.value : undefined;
+  const grants = new Map(value?.folders.map(folder => [folder.grantId, folder.access]));
+  const permissions = JSON.stringify(value?.permissions ?? null);
+  const available = value?.available === true;
+  const previous = useRef({ sessionId, grants, permissions, available, revision: 0 });
+  const prior = previous.current;
+  const changed = prior.sessionId !== sessionId || prior.available !== available || prior.permissions !== permissions ||
+    [...prior.grants].some(([id, access]) => grants.get(id) !== access);
+  previous.current = { sessionId, grants, permissions, available, revision: prior.revision + Number(changed) };
+  return String(previous.current.revision);
+}
 
 export function OperationDetails({ tool, active, prefetch = false }: { readonly tool: ConversationToolPart; readonly active: boolean; readonly prefetch?: boolean }): ReactNode {
   const { t } = useAppTranslation("operations");
@@ -63,12 +77,17 @@ function DetailBlock({ block, message, client, sessionId }: { readonly block: Op
     case "command": return <section className={classes("operation-output")} aria-label={t("commandOutput")}>
       <div className={classes("operation-output-title")}>{t("command")} <span>{title ?? block.cwd}</span></div>
       <CapturedCode text={block.command} label={t("copyCommand")} />
-      <div className={classes("operation-output-title")}>{t("commandOutput")}</div>
-      <CapturedCode text={block.output} label={t("copyOutput")} />
+      {block.stdout !== undefined || block.stderr !== undefined ? <>
+        {block.stdout ? <><div className={classes("operation-output-title")}>{t("stdout")}</div><CapturedCode text={block.stdout} label={t("copyOutput")} /></> : null}
+        {block.stderr ? <><div className={classes("operation-output-title")}>{t("stderr")}</div><CapturedCode text={block.stderr} label={t("copyOutput")} /></> : null}
+      </> : block.output ? <><div className={classes("operation-output-title")}>{t("commandOutput")}</div><CapturedCode text={block.output} label={t("copyOutput")} /></> : null}
+      {block.exitCode !== undefined && !block.output && !block.stdout && !block.stderr ? <p className={classes("operation-notice")}>{t("noOutput")}</p> : null}
       <div className={classes("operation-output-meta")}>{block.exitCode === undefined ? null : <span>{t("exitCode", { code: block.exitCode })}</span>}{block.durationMs === undefined ? null : <span>{t("duration", { seconds: new Intl.NumberFormat(i18n.language, { minimumFractionDigits: 1, maximumFractionDigits: 1, useGrouping: false }).format(block.durationMs / 1000) })}</span>}{block.truncated ? <span>{t("outputTruncated")}</span> : null}</div>
     </section>;
     case "list": return <section aria-label={title ?? block.title}>{block.entries.length === 0 ? <p className={classes("operation-notice")}>{t("directoryEmpty")}</p> : <ul className={classes("operation-entry-list")}>{block.entries.map((entry, index) => <li key={`${index}:${entry.name}`}>{entry.kind === "directory" ? <Folder size={14} /> : <FileText size={14} />}<span>{entry.name}</span></li>)}</ul>}{block.truncated ? <p className={classes("operation-notice")}>{t("entriesTruncated")}</p> : null}</section>;
     case "changes": return <section aria-label={t("changes")}><div className={classes("operation-output-title")}>{t(block.change.status === "applied" ? "appliedChanges" : "changePreview")}<span>{t(`statuses.${block.change.status}`)}</span></div>{block.change.files.map((file, index) => <FileDiffView key={`${index}:${file.path}`} path={file.path} before={file.before} after={file.after} />)}{block.change.files.length < block.change.totalFileCount ? <p className={classes("operation-notice")}>{t("filesTruncated")}</p> : null}</section>;
+    case "text_edits": return <section aria-label={t("plannedReplacements")}><div className={classes("operation-output-title")}>{t("plannedReplacements")}</div>{block.files.map((file, index) => <FileDiffView key={`${index}:${file.path}`} path={file.path} before={file.before} after={file.after} />)}{block.files.length < block.totalFileCount ? <p className={classes("operation-notice")}>{t("previewShortened")}</p> : null}</section>;
+    case "change_plan": return <section aria-label={t("plannedChanges")}><div className={classes("operation-output-title")}>{t("plannedChanges")}</div>{block.files.map((file, index) => <FileDiffView key={`${index}:${file.path}`} path={file.path} before={file.before} after={file.after} />)}{block.files.length < block.totalFileCount ? <p className={classes("operation-notice")}>{t("previewShortened")}</p> : null}</section>;
     case "folders": return <section aria-label={t("conversationFolders")}>{block.entries.length === 0 ? <p className={classes("operation-notice")}>{t(block.truncated ? "foldersUnavailable" : "foldersEmpty")}</p> : <ul className={classes("operation-entry-list")}>{block.entries.map((entry, index) => <li key={`${index}:${entry.name}`}><Folder size={14} /><span>{entry.name}</span></li>)}</ul>}{block.truncated && block.entries.length > 0 ? <p className={classes("operation-notice")}>{t("foldersTruncated")}</p> : null}</section>;
     case "image": return <OperationImage block={block} label={title ?? block.label} client={client} sessionId={sessionId} />;
     case "preview": return <OperationPreview block={block} client={client} />;

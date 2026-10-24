@@ -61,7 +61,7 @@ async function readPresentations(
     }
   }
   if (tools.size === 0) return empty;
-  const pending = (tool: ConversationToolPart) => tool.state === "waiting" || tool.state === "needs_attention";
+  const pending = (tool: ConversationToolPart) => tool.state === "approval_required" || tool.state === "waiting" || tool.state === "needs_attention";
   const ordered = [...tools.values()].sort((a, b) => Number(pending(b)) - Number(pending(a)));
   const entries: ConversationActivityPresentationEntry[] = [];
   // The transcript is already bounded. Bound each port call, not language coverage.

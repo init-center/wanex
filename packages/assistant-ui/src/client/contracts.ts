@@ -1,3 +1,5 @@
+import type { ModelEndpointReadModel } from "@wanex/assistant";
+type ModelReasoning = NonNullable<ModelEndpointReadModel["model"]["reasoning"]>;
 import type {
   Action,
   ActionResult,
@@ -30,10 +32,14 @@ export type ProviderPresetId =
   | "deepseek"
   | "openai-compatible";
 
+export interface ReasoningTemplate { readonly providerId: "openai" | "deepseek"; readonly modelId: string }
+
 export interface ProviderEndpoint {
+  readonly reasoningTemplate?: ReasoningTemplate;
   readonly id: string;
   readonly protocol: { readonly id: string };
   readonly model: {
+    readonly reasoning?: ModelReasoning;
     readonly id: string;
     readonly operations: readonly string[];
     readonly inputModalities: readonly string[];
@@ -59,11 +65,13 @@ export interface ProviderList {
 }
 
 export interface SaveProviderRequest {
+  readonly conversationReasoningTemplate?: ReasoningTemplate | null;
   readonly connectionId?: string;
   readonly presetId: ProviderPresetId;
   readonly conversationModelId: string;
   readonly conversationInputModalities?: readonly ("text" | "image")[];
   readonly conversationFeatures?: readonly "tool_calling"[];
+  readonly conversationReasoning?: ModelReasoning | null | "automatic";
   readonly imageGenerationModelId?: string;
   readonly imageGenerationAcceptsImages?: boolean;
   readonly baseUrl?: string;
@@ -78,6 +86,8 @@ export interface ProviderMutationResult {
 }
 
 export interface ModelCatalogRefreshResult {
+  readonly snapshot?: Snapshot;
+  readonly reasoningTemplates?: readonly ReasoningTemplate[];
   readonly kind: "web.model-catalog-refreshed";
   readonly revision: string;
   readonly providerCount: number;
@@ -87,6 +97,7 @@ export interface ModelCatalogRefreshResult {
 }
 
 export interface ModelCatalogReadResult {
+  readonly reasoningTemplates?: readonly ReasoningTemplate[];
   readonly kind: "web.model-catalog";
   readonly suggestions: Readonly<Record<string, readonly string[]>>;
   readonly imageGenerationSuggestions?: Readonly<Record<string, readonly string[]>>;
@@ -290,6 +301,7 @@ export interface Client {
   removeProvider?(request: {
     readonly connectionId: string;
   }): Promise<ProviderMutationResult>;
+  refreshProviderReasoning?(request: { readonly connectionId: string }): Promise<ProviderMutationResult>;
   refreshModelCatalog?(): Promise<ModelCatalogRefreshResult>;
   readModelCatalog?(): Promise<ModelCatalogReadResult>;
   discoverProviderModels?(request: DiscoverProviderModelsRequest): Promise<ProviderModelList>;

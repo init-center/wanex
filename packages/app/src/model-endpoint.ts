@@ -1,6 +1,8 @@
+import { modelReasoningStateKey, readModelReasoningState, modelReasoningState, modelReasoningStateJson, reconcileModelReasoning, type WanexAppModelReasoningState } from "./model-reasoning-state.js";
 import {
   assertConversationModelSupported,
   modelEndpointFromJson,
+  modelEndpointDigest,
   modelEndpointConfigKey,
   modelEndpointToJson,
   normalizeModelEndpoint,
@@ -47,6 +49,8 @@ export async function upsertWanexAppModelEndpoint(options: {
 
 export async function replaceWanexAppConnectedModelEndpoints(options: {
   readonly storage: CoreStore;
+  readonly expectedPreviousEndpoints?: readonly { readonly id: string; readonly digest: string }[];
+  readonly reasoningTemplates?: import("./types-model-endpoint.js").WanexAppReplaceConnectedModelEndpointsRequest["reasoningTemplates"];
   readonly connection: ProviderConnection;
   readonly endpoints: readonly Omit<ModelEndpoint, "connection">[];
   readonly makeActiveEndpointId?: string;
@@ -55,6 +59,8 @@ export async function replaceWanexAppConnectedModelEndpoints(options: {
   const outcome = await applyWanexAppModelEndpointConnectionMutation({
     storage: options.storage,
     connectionId: options.connection.id,
+    ...(options.expectedPreviousEndpoints === undefined ? {} : { expectedPreviousEndpoints: options.expectedPreviousEndpoints }),
+    ...(options.reasoningTemplates === undefined ? {} : { reasoningTemplates: options.reasoningTemplates }),
     replacements: options.endpoints.map((endpoint) => ({
       ...endpoint,
       connection: options.connection,
@@ -120,6 +126,7 @@ export async function upsertWanexAppSiblingModelEndpoint(options: {
 }
 
 export async function setWanexAppActiveModelEndpoint(options: {
+  readonly reasoning?: { readonly optionId: string | null; readonly expectedDigest: string };
   readonly storage: CoreStore;
   readonly endpointId: string;
 }): Promise<WanexAppModelEndpointReadModel> {
@@ -128,6 +135,25 @@ export async function setWanexAppActiveModelEndpoint(options: {
     throw new Error(`model endpoint not found: ${options.endpointId}`);
   }
   assertConversationEndpoint(endpoint);
+  if (options.reasoning !== undefined) {
+    const key = modelEndpointConfigKey(options.endpointId);
+    const entry = await options.storage.getConfigEntry(key);
+    const active = await options.storage.getConfigEntry(APP_ACTIVE_MODEL_ENDPOINT_KEY);
+    if (entry === null || active?.value !== options.endpointId) throw new Error("active model changed; refresh before selecting reasoning");
+    const current = modelEndpointFromJson(entry.value);
+    if (modelEndpointDigest(current) !== options.reasoning.expectedDigest) throw new Error("model configuration changed; refresh before selecting reasoning");
+    const { reasoningOptionId: _old, ...base } = current;
+    const next = normalizeModelEndpoint({ ...base, ...(options.reasoning.optionId === null ? {} : { reasoningOptionId: options.reasoning.optionId }) });
+    const stateKey = modelReasoningStateKey(current.id);
+    const stateEntry = await options.storage.getConfigEntry(stateKey);
+    const { notice: _notice, ...reasoningState } = modelReasoningState(stateEntry?.value ?? null, current);
+    const applied = await options.storage.compareAndApplyConfigMutations({
+      conditions: [{ key, expectedRevision: entry.revision }, { key: APP_ACTIVE_MODEL_ENDPOINT_KEY, expectedRevision: active.revision }, { key: stateKey, expectedRevision: stateEntry?.revision ?? null }],
+      puts: [{ key, value: modelEndpointToJson(next) }, { key: stateKey, value: modelReasoningStateJson(reasoningState) }], deletes: []
+    });
+    if (applied.kind !== "applied") throw new Error("model configuration changed; refresh before selecting reasoning");
+    return await projectStoredModelEndpoint(options.storage, next, options.endpointId);
+  }
   await options.storage.applyConfigMutations({
     puts: [
       { key: APP_ACTIVE_MODEL_ENDPOINT_KEY, value: options.endpointId },
@@ -141,7 +167,7 @@ export async function setWanexAppActiveModelEndpoint(options: {
     ],
     deletes: [],
   });
-  return projectModelEndpointReadModel(endpoint, options.endpointId);
+  return await projectStoredModelEndpoint(options.storage, endpoint, options.endpointId);
 }
 
 async function upsertWanexAppModelEndpointSet(options: {
@@ -153,12 +179,24 @@ async function upsertWanexAppModelEndpointSet(options: {
   if (options.modelEndpoints.length === 0 || options.modelEndpoints.length > 16) {
     throw new Error("model endpoint set must contain 1 to 16 endpoints");
   }
-  const endpoints = options.modelEndpoints.map(normalizeModelEndpoint);
+  let endpoints = options.modelEndpoints.map(normalizeModelEndpoint);
   const endpointIds = endpoints.map((endpoint) => endpoint.id);
   if (new Set(endpointIds).size !== endpointIds.length) {
     throw new Error("model endpoint set IDs must be unique");
   }
 
+  const [indexEntry, activeEntry] = await Promise.all([options.storage.getConfigEntry(APP_MODEL_ENDPOINT_INDEX_KEY), options.storage.getConfigEntry(APP_ACTIVE_MODEL_ENDPOINT_KEY)]);
+  const currentIndex = await readModelEndpointIndex(options.storage);
+  const endpointEntries = await Promise.all(endpoints.map(endpoint => options.storage.getConfigEntry(modelEndpointConfigKey(endpoint.id))));
+  const stateEntries = await Promise.all(endpoints.map(endpoint => options.storage.getConfigEntry(modelReasoningStateKey(endpoint.id))));
+  const reasoningStates = new Map<string, WanexAppModelReasoningState>();
+  endpoints = endpoints.map((requested, i) => {
+    const previous = endpointEntries[i] === null || endpointEntries[i] === undefined ? undefined : modelEndpointFromJson(endpointEntries[i]!.value);
+    const state = modelReasoningState(stateEntries[i]?.value ?? null, previous ?? requested);
+    const next = reconcileModelReasoning(previous, requested, state);
+    reasoningStates.set(requested.id, next.state);
+    return next.endpoint;
+  });
   const currentActiveEndpointId = await readActiveModelEndpointId(options.storage);
   const explicitActiveEndpointId = options.makeActiveEndpointId;
   if (
@@ -187,11 +225,13 @@ async function upsertWanexAppModelEndpointSet(options: {
   const activeEndpointId =
     explicitActiveEndpointId ?? defaultActive ?? currentActiveEndpointId;
   const index = addEndpointIds(
-    await readModelEndpointIndex(options.storage),
+    currentIndex,
     endpointIds,
   );
-  await options.storage.applyConfigMutations({
+  const applied = await options.storage.compareAndApplyConfigMutations({
+    conditions: [{ key: APP_MODEL_ENDPOINT_INDEX_KEY, expectedRevision: indexEntry?.revision ?? null }, { key: APP_ACTIVE_MODEL_ENDPOINT_KEY, expectedRevision: activeEntry?.revision ?? null }, ...endpoints.flatMap((endpoint, i) => [{ key: modelEndpointConfigKey(endpoint.id), expectedRevision: endpointEntries[i]?.revision ?? null }, { key: modelReasoningStateKey(endpoint.id), expectedRevision: stateEntries[i]?.revision ?? null }])],
     puts: [
+      ...[...reasoningStates].map(([id, state]) => ({ key: modelReasoningStateKey(id), value: modelReasoningStateJson(state) })),
       ...endpoints.map((endpoint) => ({
         key: modelEndpointConfigKey(endpoint.id),
         value: modelEndpointToJson(endpoint),
@@ -203,13 +243,14 @@ async function upsertWanexAppModelEndpointSet(options: {
     ],
     deletes: [],
   });
-  return endpoints.map((endpoint) =>
-    projectModelEndpointReadModel(endpoint, activeEndpointId),
-  );
+  if (applied.kind !== "applied") throw new Error("model configuration changed during update");
+  return await Promise.all(endpoints.map((endpoint) => projectStoredModelEndpoint(options.storage, endpoint, activeEndpointId)));
 }
 
 async function applyWanexAppModelEndpointConnectionMutation(options: {
   readonly storage: CoreStore;
+  readonly expectedPreviousEndpoints?: readonly { readonly id: string; readonly digest: string }[];
+  readonly reasoningTemplates?: import("./types-model-endpoint.js").WanexAppReplaceConnectedModelEndpointsRequest["reasoningTemplates"];
   readonly connectionId: string;
   readonly replacements: readonly ModelEndpoint[];
   readonly makeActiveEndpointId?: string;
@@ -225,7 +266,7 @@ async function applyWanexAppModelEndpointConnectionMutation(options: {
   if (options.replacements.length > 16) {
     throw new Error("model endpoint connection must contain at most 16 endpoints");
   }
-  const replacements = options.replacements.map(normalizeModelEndpoint);
+  let replacements = options.replacements.map(normalizeModelEndpoint);
   if (replacements.some(
     (endpoint) => endpoint.connection.id !== options.connectionId,
   )) {
@@ -246,17 +287,31 @@ async function applyWanexAppModelEndpointConnectionMutation(options: {
   );
   if (explicitActive !== undefined) assertConversationEndpoint(explicitActive);
 
+  const rootEntries = await Promise.all([APP_MODEL_ENDPOINT_INDEX_KEY, APP_ACTIVE_MODEL_ENDPOINT_KEY, APP_MODEL_CAPABILITY_ROUTES_KEY].map(key => options.storage.getConfigEntry(key)));
   const [currentIndex, currentActiveEndpointId, currentRoutes] =
     await Promise.all([
       readModelEndpointIndex(options.storage),
       readActiveModelEndpointId(options.storage),
       readWanexAppModelCapabilityRouteMap(options.storage),
     ]);
-  const currentEndpoints = (
-    await Promise.all(
-      currentIndex.map((endpointId) => readModelEndpoint(options.storage, endpointId)),
-    )
-  ).filter((endpoint): endpoint is ModelEndpoint => endpoint !== null);
+  const identities = [...new Set([...currentIndex, ...replacementIds])];
+  const endpointEntries = await Promise.all(identities.map(id => options.storage.getConfigEntry(modelEndpointConfigKey(id))));
+  const stateEntries = await Promise.all(identities.map(id => options.storage.getConfigEntry(modelReasoningStateKey(id))));
+  const currentEndpoints = endpointEntries.flatMap(entry => entry === null ? [] : [modelEndpointFromJson(entry.value)]);
+  if (options.expectedPreviousEndpoints !== undefined) {
+    const current = currentEndpoints.filter(endpoint => endpoint.connection.id === options.connectionId);
+    const expected = options.expectedPreviousEndpoints;
+    if (new Set(expected.map(endpoint => endpoint.id)).size !== expected.length || expected.length !== current.length || current.some(endpoint => !expected.some(value => value.id === endpoint.id && value.digest === modelEndpointDigest(endpoint)))) throw new Error("provider configuration changed before credential commit");
+  }
+  if (options.reasoningTemplates?.some((value, index, values) => !replacementIds.includes(value.endpointId) || values.findIndex(candidate => candidate.endpointId === value.endpointId) !== index)) throw new Error("invalid reasoning template endpoint set");
+  const reasoningStates = new Map<string, WanexAppModelReasoningState>();
+  replacements = replacements.map(requested => {
+    const previous = currentEndpoints.find(endpoint => endpoint.id === requested.id);
+    const state = modelReasoningState(stateEntries[identities.indexOf(requested.id)]?.value ?? null, previous ?? requested);
+    const result = reconcileModelReasoning(previous, requested, state, options.reasoningTemplates?.find(value => value.endpointId === requested.id)?.template);
+    reasoningStates.set(requested.id, result.state);
+    return normalizeModelEndpoint(result.endpoint);
+  });
   for (const replacement of replacements) {
     const collision = currentEndpoints.find(
       (endpoint) =>
@@ -304,8 +359,13 @@ async function applyWanexAppModelEndpointConnectionMutation(options: {
     }),
   );
   const removedEndpointIds = removed.map((endpoint) => endpoint.id).sort();
-  await options.storage.applyConfigMutations({
+  const applied = await options.storage.compareAndApplyConfigMutations({
+    conditions: [
+      ...[APP_MODEL_ENDPOINT_INDEX_KEY, APP_ACTIVE_MODEL_ENDPOINT_KEY, APP_MODEL_CAPABILITY_ROUTES_KEY].map((key, i) => ({ key, expectedRevision: rootEntries[i]?.revision ?? null })),
+      ...identities.flatMap((id, i) => [...(replacementIds.includes(id) || currentEndpoints.some(endpoint => endpoint.id === id && endpoint.connection.id === options.connectionId) ? [{ key: modelEndpointConfigKey(id), expectedRevision: endpointEntries[i]?.revision ?? null }] : []), ...(replacementIds.includes(id) ? [{ key: modelReasoningStateKey(id), expectedRevision: stateEntries[i]?.revision ?? null }] : [])]),
+    ],
     puts: [
+      ...[...reasoningStates].map(([id, state]) => ({ key: modelReasoningStateKey(id), value: modelReasoningStateJson(state) })),
       ...replacements.map((endpoint) => ({
         key: modelEndpointConfigKey(endpoint.id),
         value: modelEndpointToJson(endpoint),
@@ -327,10 +387,16 @@ async function applyWanexAppModelEndpointConnectionMutation(options: {
       ...(activeEndpointId === null ? [APP_ACTIVE_MODEL_ENDPOINT_KEY] : []),
     ],
   });
+  if (applied.kind !== "applied") throw new Error("provider configuration changed during replacement");
+  // Retired UI metadata is unreachable once its endpoint is removed. Clean it
+  // separately so replacing 16 endpoints stays within the native mutation bound.
+  await Promise.all(removedEndpointIds.map(async id => {
+    const old = stateEntries[identities.indexOf(id)];
+    if (old === null || old === undefined) return;
+    try { await options.storage.compareAndApplyConfigMutations({ conditions: [{ key: modelEndpointConfigKey(id), expectedRevision: null }, { key: modelReasoningStateKey(id), expectedRevision: old.revision }], puts: [], deletes: [modelReasoningStateKey(id)] }); } catch { /* Safe to leave unreachable display metadata; never undo the committed provider graph. */ }
+  }));
   return {
-    replacements: replacements.map((endpoint) =>
-      projectModelEndpointReadModel(endpoint, activeEndpointId),
-    ),
+    replacements: await Promise.all(replacements.map(endpoint => projectStoredModelEndpoint(options.storage, endpoint, activeEndpointId))),
     removedEndpointIds,
     activeEndpointId,
   };
@@ -360,7 +426,7 @@ export async function readWanexAppActiveModelEndpoint(
   if (endpoint === null) {
     throw new Error(`model endpoint not found: ${activeEndpointId}`);
   }
-  return projectModelEndpointReadModel(endpoint, activeEndpointId);
+  return await projectStoredModelEndpoint(storage, endpoint, activeEndpointId);
 }
 
 export async function readWanexAppModelEndpoint(options: {
@@ -371,8 +437,8 @@ export async function readWanexAppModelEndpoint(options: {
   if (endpoint === null) {
     return null;
   }
-  return projectModelEndpointReadModel(
-    endpoint,
+  return await projectStoredModelEndpoint(
+    options.storage, endpoint,
     await readActiveModelEndpointId(options.storage),
   );
 }
@@ -387,7 +453,7 @@ export async function listWanexAppModelEndpoints(
         const endpoint = await readModelEndpoint(storage, endpointId);
         return endpoint === null
           ? null
-          : projectModelEndpointReadModel(endpoint, activeEndpointId);
+          : await projectStoredModelEndpoint(storage, endpoint, activeEndpointId);
       }),
     )
   ).filter(
@@ -430,10 +496,15 @@ export async function requireWanexAppActiveModelEndpointId(
 export function projectModelEndpointReadModel(
   endpoint: ModelEndpoint,
   activeEndpointId: string | null,
+  reasoningState?: WanexAppModelReasoningState,
 ): WanexAppModelEndpointReadModel {
   const normalized = modelEndpointFromJson(modelEndpointToJson(endpoint));
   return {
     id: normalized.id,
+    ...(reasoningState?.template === undefined ? {} : { reasoningTemplate: reasoningState.template }),
+    ...(reasoningState?.notice === undefined ? {} : { reasoningNotice: reasoningState.notice }),
+    ...(normalized.model.reasoning === undefined && reasoningState?.notice === undefined ? {} : { endpointDigest: modelEndpointDigest(normalized) }),
+    ...(normalized.reasoningOptionId === undefined ? {} : { reasoningOptionId: normalized.reasoningOptionId }),
     connection: {
       id: normalized.connection.id,
       providerId: normalized.connection.providerId,
@@ -493,4 +564,8 @@ function addEndpointIds(
 
 function isNonEmptyString(value: JsonValue): value is string {
   return typeof value === "string" && value.length > 0;
+}
+
+async function projectStoredModelEndpoint(storage: CoreStore, endpoint: ModelEndpoint, activeId: string | null): Promise<WanexAppModelEndpointReadModel> {
+  return projectModelEndpointReadModel(endpoint, activeId, await readModelReasoningState(storage, endpoint));
 }

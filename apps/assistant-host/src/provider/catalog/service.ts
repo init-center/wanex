@@ -53,6 +53,7 @@ export async function createLocalModelCatalogService(options: {
   }
   return {
     resolver,
+    readReasoningTemplates: () => resolver.listReasoningTemplates(),
     readConversationModelSuggestions() {
       return {
         kind: "assistant-host.conversation-model-suggestions",

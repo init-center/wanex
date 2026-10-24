@@ -1,5 +1,5 @@
 import { createServer } from "node:http"
-import { mkdir, mkdtemp, readFile, realpath, rename, rm, writeFile } from "node:fs/promises"
+import { mkdir, mkdtemp, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { basename, join } from "node:path"
 import { afterEach, describe, expect, it, vi } from "vitest"
@@ -16,14 +16,45 @@ import { digest } from "../src/workspace/store.js"
 const serviceBin = join(import.meta.dirname, `../../../target/debug/wanex-system-service${process.platform === "win32" ? ".exe" : ""}`)
 const closers: (() => Promise<void>)[] = []
 const directories: string[] = []
+const providerRequests: string[] = []
 
 afterEach(async () => {
   vi.restoreAllMocks()
+  providerRequests.length = 0
   while (closers.length) await closers.pop()!()
   while (directories.length) await rm(directories.pop()!, { recursive: true, force: true })
 })
 
 describe("User-granted conversation folders", () => {
+  it.each(["revoke", "downgrade"] as const)("groups exact directory grants and applies %s to every contributing grant", async action => {
+    const path = await directory(), started = await start(undefined), sessionId = `ses_group_${action}`;
+    const access = createWorkspaceAccessStore(started.runtime.storage, { hostId: "folders" });
+    for (const [index, effects] of [["read"], ["read", "write", "create"], ["read", "write", "create", "remove"]].entries()) {
+      await access.createUserGrant({ sessionId, actorId: "assistant-user", root: await inspectWorkspaceRoot(path, effects as ("read" | "write" | "create" | "remove")[]), idempotencyKey: `group-${index}` });
+    }
+    const folders = started.shell.workspaceFolders;
+    const listing = await folders.listWorkspaceFolders({ sessionId });
+    expect(listing.folders).toHaveLength(1);
+    expect(listing.folders[0]?.access).toBe("read_write");
+    const grantId = listing.folders[0]!.grantId;
+    if (action === "revoke") await folders.revokeWorkspaceFolder({ sessionId, grantId, idempotencyKey: "remove-group" });
+    else await folders.setWorkspaceFolderAccess({ sessionId, grantId, access: "read", idempotencyKey: "lock-group" });
+    const active = await access.listGrants({ sessionId, state: "active" });
+    expect(active.map(grant => grant.effects)).toEqual(action === "revoke" ? [] : [["read"]]);
+    expect((await folders.listWorkspaceFolders({ sessionId })).folders).toHaveLength(action === "revoke" ? 0 : 1);
+  });
+  it("does not let a repeated removal of a revoked folder remove a newly authorized grant", async () => {
+    const path = await directory(), started = await start(async () => path), sessionId = "ses_regrant_removal";
+    const folders = started.shell.workspaceFolders;
+    const before = await folders.grantWorkspaceFolder({ sessionId, access: "read_write", idempotencyKey: "original-folder" });
+    const grantId = before.folders[0]!.grantId;
+    const removal = { sessionId, grantId, idempotencyKey: "original-removal" };
+    await folders.revokeWorkspaceFolder(removal);
+    const after = await folders.grantWorkspaceFolder({ sessionId, access: "read_write", idempotencyKey: "new-folder" });
+    expect(after.folders[0]?.grantId).not.toBe(grantId);
+    await folders.revokeWorkspaceFolder(removal);
+    expect((await folders.listWorkspaceFolders({ sessionId })).folders).toEqual(after.folders);
+  });
   it("distinguishes same-name folders by canonical UI paths without widening Session authority", async () => {
     const parent = await directory()
     const left = join(parent, "work", "project")
@@ -224,6 +255,73 @@ describe("User-granted conversation folders", () => {
     expect(await readFile(join(downloads, "image.txt"), "utf8")).toBe("edited pixels\n")
   })
 
+  it.each([false, true])("keeps old change review reachable after editing history and protects later edits (conflict=%s)", async conflict => {
+    const { started, notes, reference } = await reviewFixture()
+    const sessionId = reference.sessionId
+    const history = await started.shell.readSessionTranscript({ sessionId })
+    if (history.kind !== "assistant.session-transcript.found") throw new Error("missing history")
+    const source = history.transcript.rows.find(row => row.editSource !== undefined)!
+    const beforeTools = await started.runtime.storage.listToolExecutions({ turnId: source.editSource!.turnId })
+    const result = await started.shell.submitConversationOperation({ sessionId, text: "Explain the existing file", idempotencyKey: "edit-file-question", edit: {
+      ...source.editSource!, expectedLatestTurnId: history.transcript.history!.latestTurnId!
+    } })
+    if (result.kind !== "assistant.conversation-operation.found") throw new Error(JSON.stringify(result))
+    const replacement = (await started.runtime.storage.listSessionTurns({ sessionId })).at(-1)!
+    await expect.poll(async () => (await started.runtime.storage.getSessionTurn(replacement.id))?.state, { timeout: 10_000 }).toBe("succeeded")
+    expect(await readFile(join(notes, "todo.txt"), "utf8")).toBe("final\n")
+    const old = await started.shell.readSessionTranscript({ sessionId, includeSuperseded: true })
+    if (old.kind !== "assistant.session-transcript.found") throw new Error("missing replaced records")
+    expect(old.transcript.rows.filter(row => row.superseded).flatMap(row => row.workspaceChanges ?? [])).toContainEqual(expect.objectContaining({ changeRef: reference.changeRef, actions: ["undo"] }))
+    if (conflict) await writeFile(join(notes, "todo.txt"), "manual changes\n")
+    const undone = await started.workspace!.review.undoChange({ ...reference, idempotencyKey: "undo-after-edit" })
+    expect(undone.outcome).toBe(conflict ? "conflicted" : "applied")
+    expect(await readFile(join(notes, "todo.txt"), "utf8")).toBe(conflict ? "manual changes\n" : "draft\n")
+    expect(await started.runtime.storage.listToolExecutions({ turnId: source.editSource!.turnId })).toEqual(beforeTools)
+  })
+
+  it("tells the replacement provider the exact retained file and live undo status without repeating or exposing old bodies", async () => {
+    const { started, notes, reference, grantId } = await reviewFixture()
+    const sessionId = reference.sessionId
+    const history = await started.shell.readSessionTranscript({ sessionId })
+    if (history.kind !== "assistant.session-transcript.found") throw new Error("missing history")
+    const source = history.transcript.rows.find(row => row.editSource !== undefined)!
+    await started.shell.submitConversationOperation({ sessionId, text: "Explain what already exists", idempotencyKey: "edit-with-effects", edit: {
+      ...source.editSource!, expectedLatestTurnId: history.transcript.history!.latestTurnId!
+    } })
+    await expect.poll(async () => (await started.runtime.storage.listSessionTurns({ sessionId })).at(-1)?.state, { timeout: 10_000 }).toBe("succeeded")
+    const captured = () => {
+      const body = JSON.parse(providerRequests.at(-1)!) as { messages: { role: string; content: string }[] }
+      const message = body.messages.find(message => message.role === "system" && typeof message.content === "string" && message.content.includes("These are historical operation records"))!
+      return JSON.parse(message.content.slice(message.content.indexOf("\n") + 1)) as { operations: { state: string; effects: string; changes?: { status: string; files: { target: { grantId: string; path: string } }[] }[] }[] }
+    }
+    expect(captured()).toMatchObject({ currentState: "not_checked", operations: [{ state: "succeeded", effects: "recorded_file_changes", changes: [{ status: "applied", files: [{ target: { grantId, path: "todo.txt" }, kind: "update" }] }] }] })
+    expect(providerRequests.at(-1)).not.toContain("final\\n")
+    expect(providerRequests.at(-1)).not.toContain("draft\\n")
+    expect(await readFile(join(notes, "todo.txt"), "utf8")).toBe("final\n")
+    const beforeRepeat = (await stat(join(notes, "todo.txt"))).mtimeMs
+    const repeated = await submit(started, sessionId, sessionId, call("workspace_apply_changeset", {
+      changes: [{ grantId, path: "todo.txt", kind: "update", baseText: "draft\n", targetText: "final\n" }]
+    }))
+    expect(JSON.stringify(repeated[0]!.content)).toContain('"status":"already_applied"')
+    expect((await stat(join(notes, "todo.txt"))).mtimeMs).toBe(beforeRepeat)
+    const stale = await submit(started, sessionId, sessionId, call("workspace_apply_changeset", {
+      changes: [{ grantId, path: "todo.txt", kind: "update", baseText: "draft\n", targetText: "duplicate append\n" }]
+    }))
+    expect(stale).toMatchObject([{ state: "failed" }])
+    expect(await readFile(join(notes, "todo.txt"), "utf8")).toBe("final\n")
+    await started.workspace!.review.undoChange({ ...reference, idempotencyKey: "undo-retained" })
+    await submit(started, sessionId, sessionId, call("workspace_review_retained_operations", {}))
+    expect(captured().operations[0]!.changes?.[0]?.status).toBe("undone")
+    expect(await readFile(join(notes, "todo.txt"), "utf8")).toBe("draft\n")
+    await started.shell.workspaceFolders.revokeWorkspaceFolder({ sessionId, grantId, idempotencyKey: "revoke-retained" })
+    await submit(started, sessionId, sessionId, "Explain without folder access")
+    expect(captured().operations[0]).toMatchObject({ details: "unavailable", effects: "unknown" })
+    expect(captured().operations[0]!.changes).toBeUndefined()
+    // Previously delivered tool responses remain immutable history; the fresh
+    // retained-effects projection must not republish revoked target details.
+    expect(JSON.stringify(captured())).not.toContain("todo.txt")
+  })
+
   it.each(["undo", "reapply"] as const)("rejects review %s after a granted directory is replaced, even with matching file content", async (operation) => {
     const fixture = await reviewFixture()
     const { started, notes, reference } = fixture
@@ -399,6 +497,7 @@ async function providerFixture(): Promise<ModelEndpoint> {
     const chunks = []
     for await (const chunk of request) chunks.push(Buffer.from(chunk))
     const body = JSON.parse(Buffer.concat(chunks).toString("utf8")) as { messages: { role: string; content: string }[] }
+    providerRequests.push(JSON.stringify(body))
     const index = body.messages.map((message) => message.role).lastIndexOf("user")
     const text = body.messages[index]?.content ?? ""
     const hasResults = body.messages.slice(index + 1).some((message) => message.role === "tool")

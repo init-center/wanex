@@ -1,4 +1,4 @@
-import { Check, Image, KeyRound, MessageSquare, Pencil, Trash2 } from "lucide-react";
+import { RefreshCw, Check, Image, KeyRound, MessageSquare, Pencil, Trash2 } from "lucide-react";
 import type { ReactNode } from "react";
 import type { TFunction } from "i18next";
 import type { Provider, ProviderPresetId } from "../../client/contracts.js";
@@ -49,10 +49,11 @@ export function ProviderNavigation({ providers, selectedId, busy, hidden, onSele
     </ul>
   </nav>;
 }
-export function ProviderSummary({ provider, busy, confirming, onEdit, onRemove, onConfirm, onKeep }: {
+export function ProviderSummary({ provider, busy, confirming, onEdit, onRemove, onConfirm, onKeep, onRefreshReasoning }: {
   readonly provider: Provider;
   readonly busy: boolean;
   readonly confirming: boolean;
+  readonly onRefreshReasoning?: () => void;
   readonly onEdit: () => void;
   readonly onRemove: () => void;
   readonly onConfirm: () => void;
@@ -66,6 +67,7 @@ export function ProviderSummary({ provider, busy, confirming, onEdit, onRemove, 
         {provider.active ? <span className={styles.badge}>{t("default")}</span> : null}
       </div>
       <div className={styles.detailActions}>
+        {onRefreshReasoning && provider.presetId ? <button type="button" className={styles.quietButton} data-ui-refresh-reasoning={provider.connectionId} disabled={busy} onClick={onRefreshReasoning}><RefreshCw size={14} aria-hidden="true" />{t("refreshReasoning")}</button> : null}
         {provider.presetId ? <button type="button" className={styles.quietButton} data-ui-provider-edit={provider.connectionId} disabled={busy} onClick={onEdit}>
           <Pencil size={14} aria-hidden="true" />{t("edit")}
         </button> : null}

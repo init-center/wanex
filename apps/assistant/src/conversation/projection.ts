@@ -30,6 +30,7 @@ export function projectConversationOperation(
   const timelineParts = projectConversationTimelineParts(
     source.reference.sessionId,
     operation.transcript.rows,
+    { turnId: source.reference.turnId, state: operation.state },
   );
   const transcriptRows = operation.transcript.rows.flatMap((row, rowIndex) => {
     const parts = timelineParts[rowIndex] ?? [];

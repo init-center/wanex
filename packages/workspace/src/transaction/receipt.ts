@@ -1,3 +1,4 @@
+import type { WorkspaceExecutionFilePlan } from "./types.js"
 import type {
   WorkspaceChangeOperationRecord,
   WorkspaceChangeTransactionFilePlan,
@@ -20,12 +21,17 @@ export interface WorkspaceTransactionResult {
 
 export function transactionFiles(
   receipt: ChangeSetReceipt
-): readonly WorkspaceChangeTransactionFilePlan[] {
+): readonly WorkspaceExecutionFilePlan[] {
   return receipt.files
     .filter((file) => file.beforeText !== file.afterText)
     .map((file, ordinal) => ({
       ordinal,
       path: file.path,
+      ...(file.metadataPolicy === undefined ? {} : { metadataPolicy: file.metadataPolicy }),
+      ...(file.beforeAttributes === undefined ? {} : { beforeAttributes: file.beforeAttributes }),
+      ...(file.afterAttributes === undefined ? {} : { afterAttributes: file.afterAttributes }),
+      ...(file.beforeMode === undefined ? {} : { beforeMode: file.beforeMode }),
+      ...(file.afterMode === undefined ? {} : { afterMode: file.afterMode }),
       ...(file.beforeText === undefined ? {} : { beforeText: file.beforeText }),
       ...(file.beforeSha256 === undefined
         ? {}
@@ -97,6 +103,9 @@ export async function rebuildTransactionReceipt(input: {
       files: source.receipt.files.map((file) => appliedFileRecord(
         { path: file.path, kind: file.kind },
         {
+          metadataPolicy: file.metadataPolicy,
+          beforeAttributes: file.afterAttributes, afterAttributes: file.beforeAttributes,
+          beforeMode: file.afterMode, afterMode: file.beforeMode,
           beforeText: file.afterText,
           afterText: file.beforeText,
           beforeSha256: file.afterSha256,
@@ -124,6 +133,9 @@ export async function rebuildTransactionReceipt(input: {
           kind: change.kind
         },
         {
+          metadataPolicy: change.metadataPolicy,
+          beforeAttributes: change.baseAttributes, afterAttributes: change.targetAttributes,
+          beforeMode: change.baseMode, afterMode: change.targetMode,
           beforeText: durable.beforeText,
           afterText: durable.afterText,
           beforeSha256: durable.beforeSha256,
@@ -132,11 +144,16 @@ export async function rebuildTransactionReceipt(input: {
       ))
       continue
     }
-    const current = await input.reader.readText(change.path)
+    // An omitted plan entry was a no-op at planning time: its value was the
+    // immutable target (or absence for delete), never the recovery-time file.
+    const current = change.kind === "delete" ? null : change.targetText ?? null
     const currentSha256 = current === null ? undefined : sha256(current)
     files.push(appliedFileRecord(
       { path: change.path, kind: change.kind },
       {
+        metadataPolicy: change.metadataPolicy,
+        beforeAttributes: change.targetAttributes, afterAttributes: change.targetAttributes,
+        beforeMode: change.targetMode, afterMode: change.targetMode,
         beforeText: current ?? undefined,
         afterText: current ?? undefined,
         beforeSha256: currentSha256,

@@ -28,11 +28,9 @@ describe("durable tool execution storage", () => {
     })
     const presentedRequest = {
       ...request,
-      activity: {
-        call: {
-          summary: "Echo supplied text",
-          details: [{ label: "Input", value: "Configured text" }]
-        }
+      callPresentation: {
+        summary: "Echo supplied text",
+        details: [{ label: "Input", value: "Configured text" }]
       }
     }
     const first = await fixture.store.beginToolExecution(presentedRequest)
@@ -66,7 +64,7 @@ describe("durable tool execution storage", () => {
     ).rejects.toThrow("conflicting repeated tool execution begin")
     await expect(fixture.store.beginToolExecution({
       ...presentedRequest,
-      activity: { call: { summary: "x".repeat(513) } }
+      callPresentation: { summary: "x".repeat(513) }
     })).rejects.toThrow("1 to 512 UTF-8 bytes")
 
     const bytes = Buffer.from("tool output image bytes")
@@ -151,6 +149,23 @@ describe("durable tool execution storage", () => {
       content,
       contentDigest
     })
+    // Re-admission compares the original call only. Settlement evidence is
+    // returned unchanged, without allocating another physical invocation.
+    await expect(fixture.store.beginToolExecution(presentedRequest)).resolves.toEqual({
+      execution: finished,
+      created: false
+    })
+    for (const callPresentation of [undefined, { summary: "Changed call" }]) {
+      const { callPresentation: _original, ...withoutPresentation } = presentedRequest
+      await expect(fixture.store.beginToolExecution({
+        ...withoutPresentation,
+        ...(callPresentation === undefined ? {} : { callPresentation })
+      })).rejects.toThrow("conflicting repeated tool execution begin")
+    }
+    await expect(fixture.store.beginToolExecution({
+      ...presentedRequest,
+      leaseToken: "stale-lease"
+    })).rejects.toThrow("does not own the active turn lease")
     await expect(
       fixture.store.finishToolExecution({
         ...finish,

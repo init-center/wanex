@@ -502,7 +502,7 @@ pub(super) fn settle_team_child_with_pass_tools(
                 input: input.clone(),
                 descriptor: team_pass_execution_descriptor(&fixture.delivery_id),
                 permission: json!({ "status": "allow", "reason": "Team pass test" }),
-                activity: None,
+                call_presentation: None,
                 state: "running".to_string(),
                 idempotency_key: format!("team-pass:{suffix}:{index}"),
             })

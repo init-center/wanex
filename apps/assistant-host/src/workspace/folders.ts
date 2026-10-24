@@ -36,16 +36,18 @@ export function createWorkspaceFolderPort(options: {
 
   async function grantRoot(sessionId: string, path: string, effects: readonly WorkspaceFileEffect[], idempotencyKey: string): Promise<WorkspaceFolderReadModel> {
     const root = await inspectWorkspaceRoot(path, effects)
-    for (const existing of await activeSessionGrants(sessionId)) {
+    const grants = await activeSessionGrants(sessionId)
+    const retained = grants.find(existing => sameDirectory(existing.root, root) && sameEffects(existing.effects, root.effects))
+    for (const existing of grants) {
       if (existing.root.path !== root.path) continue
-      if (sameEffects(existing.effects, root.effects)) return project(existing)
+      if (existing.id === retained?.id) continue
       // Changing access replaces the grant so each record keeps immutable authority.
       await accessStore.revokeGrant({
         grantId: existing.id, expectedRevision: existing.revision, actorId: USER_ACTOR,
-        reason: "the user changed folder access", idempotencyKey: `replace:${idempotencyKey}`, now: Date.now()
+        reason: "the user changed folder access", idempotencyKey: `replace:${idempotencyKey}:${existing.id}`, now: Date.now()
       })
     }
-    return project(await accessStore.createUserGrant({ sessionId, actorId: USER_ACTOR, root, idempotencyKey }))
+    return project(retained ?? await accessStore.createUserGrant({ sessionId, actorId: USER_ACTOR, root, idempotencyKey }))
   }
 
   return {
@@ -69,7 +71,13 @@ export function createWorkspaceFolderPort(options: {
         seen.add(grant.root.path)
         recent.push({ recentRef: grant.id, name: folderName(grant), access: access(grant.effects) })
       }
-      return { folders: folders.map(project), recent }
+      const grouped = new Map<string, WorkspaceAccessGrantRecord>()
+      for (const grant of folders) {
+        const key = JSON.stringify([grant.root.path, grant.root.device, grant.root.inode])
+        const previous = grouped.get(key)
+        if (previous === undefined || grant.effects.length >= previous.effects.length) grouped.set(key, grant)
+      }
+      return { folders: [...grouped.values()].map(project), recent }
     },
     async grantFolder(request) {
       if (options.selectDirectory === undefined) throw new Error("this Host cannot open a folder picker")
@@ -101,10 +109,18 @@ export function createWorkspaceFolderPort(options: {
       const grant = await accessStore.getGrant(request.grantId)
       if (grant === null || grant.sessionId !== request.sessionId) throw new Error("folder is not part of this conversation")
       if (grant.state !== "active") return
-      await accessStore.revokeGrant({
-        grantId: grant.id, expectedRevision: grant.revision, actorId: USER_ACTOR,
-        reason: "the user removed the folder", idempotencyKey: request.idempotencyKey, now: Date.now()
-      })
+      // Owned and Turn grants remain individually revocable for descendant and
+      // recovery fences; only user-visible Session folders represent a group.
+      const candidates = options.isOwnedGrant?.(grant) || grant.scope !== "session"
+        ? [grant]
+        : await activeSessionGrants(request.sessionId)
+      for (const existing of candidates) {
+        if (!sameDirectory(existing.root, grant.root)) continue
+        await accessStore.revokeGrant({
+          grantId: existing.id, expectedRevision: existing.revision, actorId: USER_ACTOR,
+          reason: "the user removed the folder", idempotencyKey: `${request.idempotencyKey}:${existing.id}`, now: Date.now()
+        })
+      }
       })
     }
   }
@@ -123,6 +139,10 @@ function access(effects: readonly WorkspaceFileEffect[]): WorkspaceFolderAccess 
 
 function sameEffects(left: readonly WorkspaceFileEffect[], right: readonly WorkspaceFileEffect[]): boolean {
   return left.length === right.length && left.every((effect, index) => effect === right[index])
+}
+
+function sameDirectory(left: WorkspaceAccessGrantRecord["root"], right: WorkspaceAccessGrantRecord["root"]): boolean {
+  return left.path === right.path && left.device === right.device && left.inode === right.inode
 }
 
 function folderName(grant: WorkspaceAccessGrantRecord): string {

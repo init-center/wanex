@@ -1,3 +1,4 @@
+import { reasoningRequestFields } from "../reasoning.js"
 import type {
   JsonValue,
   MessagePart,
@@ -42,6 +43,7 @@ import {
 } from "../utils.js"
 
 export interface AnthropicAdapterOptions {
+  readonly reasoningOptionId?: string
   readonly providerId: string
   readonly model: ModelDescriptor
   readonly baseUrl: string
@@ -69,7 +71,7 @@ export class AnthropicAdapter implements ProviderAdapter {
   private readonly version: string
   private readonly fetchImpl: ProviderFetch
 
-  constructor(options: AnthropicAdapterOptions) {
+  constructor(private readonly options: AnthropicAdapterOptions) {
     this.providerId = options.providerId
     this.model = assertConversationModelSupported(
       "anthropic-messages",
@@ -93,6 +95,7 @@ export class AnthropicAdapter implements ProviderAdapter {
       })
       return
     }
+    const reasoning = reasoningRequestFields(this.model, this.protocol.id, this.options.reasoningOptionId, request.maxOutputTokens)
     let response
     try {
       response = await this.fetchImpl(`${this.baseUrl}/messages`, {
@@ -103,6 +106,7 @@ export class AnthropicAdapter implements ProviderAdapter {
           "content-type": "application/json"
         },
         body: JSON.stringify({
+          ...reasoning,
           model: this.model.id,
           messages: this.buildReplayMessages(request.messages),
           ...anthropicSystemField(request.messages),

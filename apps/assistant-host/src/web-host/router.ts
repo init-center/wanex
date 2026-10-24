@@ -251,6 +251,7 @@ export async function routeWebRequest(request: WebRequestContext): Promise<void>
         throw new Error("model catalog refresh route is missing its commands")
       }
       await handleLocalModelCatalogRefresh({
+        controller: request.controller,
         commands: request.modelCatalog,
         maxBodyBytes: request.maxBodyBytes,
         request: request.request,

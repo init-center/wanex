@@ -58,6 +58,7 @@ export interface WanexAppReadSessionInputProvenanceRequest {
 }
 
 export interface WanexAppReadSessionTranscriptRequest {
+  readonly includeSuperseded?: boolean;
   readonly sessionId: SessionId;
   readonly beforeSequence?: number;
   readonly limit?: number;
@@ -85,6 +86,7 @@ export interface WanexAppSessionInputProvenanceRow {
 }
 
 export interface WanexAppSessionTranscriptReadModel {
+  readonly history?: import("@wanex/protocol").SessionHistorySnapshot;
   readonly sessionId: SessionId;
   readonly rows: readonly WanexAppSessionTranscriptRow[];
   readonly page: WanexAppSessionTranscriptPage;
@@ -106,6 +108,8 @@ export type WanexAppSessionTranscriptRole =
   | "system";
 
 export interface WanexAppSessionTranscriptRow {
+  readonly editSource?: { readonly inputId: string; readonly turnId: string; readonly jobId: string; readonly sourceMessageId: string };
+  readonly superseded?: boolean;
   readonly process?: { readonly key: string; readonly state: string; readonly createdAt: number; readonly finishedAt?: number };
   readonly id: string;
   readonly kind: WanexAppSessionTranscriptRowKind;

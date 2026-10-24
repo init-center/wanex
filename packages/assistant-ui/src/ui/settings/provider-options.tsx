@@ -1,11 +1,13 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import type { Provider, ProviderPresetId } from "../../client/contracts.js";
 import { useAppTranslation } from "../../i18n/provider.js";
 import { classes } from "../classes.js";
+import { Select } from "../primitives/select.js";
 import { ModelPicker } from "./model-picker.js";
 import styles from "./provider-form.module.css";
 
-export function ProviderOptions({ presetId, editing, disabled, imageModels, catalogAvailable, onDirty }: {
+export function ProviderOptions({ presetId, editing, disabled, imageModels, catalogAvailable, onDirty, reasoningTemplates = [] }: {
+  readonly reasoningTemplates?: readonly import("../../client/contracts.js").ReasoningTemplate[];
   readonly presetId: ProviderPresetId;
   readonly editing: Provider | undefined;
   readonly disabled: boolean;
@@ -14,6 +16,12 @@ export function ProviderOptions({ presetId, editing, disabled, imageModels, cata
   readonly onDirty?: () => void;
 }): ReactNode {
   const { t } = useAppTranslation("settings");
+  const initialReasoning = editing?.endpoints.find(endpoint => endpoint.model.operations.includes("conversation"))?.model.reasoning;
+  const [reasoningMode, setReasoningMode] = useState(initialReasoning?.source !== "custom" ? "automatic" : initialReasoning.kind === "disabled" ? "none" : initialReasoning.kind);
+  const reference = editing?.endpoints.find(endpoint => endpoint.model.operations.includes("conversation"))?.reasoningTemplate;
+  const [template, setTemplate] = useState(reference === undefined ? "none" : `${reference.providerId}:${reference.modelId}`);
+  const templates = reasoningTemplates.map(item => ({ value: `${item.providerId}:${item.modelId}`, label: `${item.providerId === "openai" ? "OpenAI" : "DeepSeek"} · ${item.modelId}` }));
+  if (template !== "none" && !templates.some(option => option.value === template)) templates.push({ value: template, label: template });
   if (presetId !== "openai" && presetId !== "openai-compatible") return null;
   const conversation = editing?.endpoints.find(endpoint => endpoint.model.operations.includes("conversation"));
   const image = editing?.endpoints.find(endpoint => endpoint.model.operations.includes("image.generate"));
@@ -34,6 +42,21 @@ export function ProviderOptions({ presetId, editing, disabled, imageModels, cata
           <input name="conversationToolCalling" type="checkbox" role="switch"
             defaultChecked={conversation?.model.features.includes("tool_calling")} />
         </label>
+        <label><span>{t("reasoningTemplate")}</span>
+          <Select name="conversationReasoningTemplate" label={t("reasoningTemplate")} value={template} onValueChange={value => { setTemplate(value); onDirty?.(); }} disabled={disabled}
+            options={[{ value: "none", label: t("reasoningNoTemplate") }, ...templates]} />
+          <small className={styles.hint}>{t("reasoningTemplateHint")}</small>
+        </label>
+        <label><span>{t("reasoningParameters")}</span>
+          <Select name="conversationReasoningKind" label={t("reasoningParameters")} value={reasoningMode} onValueChange={value => { setReasoningMode(value); onDirty?.(); }} disabled={disabled}
+            options={[{ value: "automatic", label: t("reasoningAutomatic") }, { value: "none", label: t("reasoningUnavailable") }, { value: "openai-effort", label: "OpenAI reasoning_effort" }, { value: "deepseek-effort", label: "DeepSeek thinking + reasoning_effort" }]} />
+        </label>
+        {reasoningMode === "openai-effort" || reasoningMode === "deepseek-effort" ? <label>
+          <span>{t("reasoningSupportedValues")}</span>
+          <input name="conversationReasoningValues" type="text" maxLength={1024} required disabled={disabled}
+            placeholder="low, medium, high" defaultValue={conversation?.model.reasoning?.options.map(option => option.value).join(", ") ?? ""} />
+          <small className={styles.hint}>{t("reasoningDeclarationHint")}</small>
+        </label> : null}
       </fieldset> : null}
       <div className={styles.imageSettings}>
         <p className={styles.hint}>{t(custom ? "customImageGenerationHint" : "imageGenerationHint")}</p>

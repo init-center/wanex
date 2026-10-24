@@ -148,7 +148,7 @@ export function readOnlyPolicy(roots: readonly WorkspaceRoot[]): ExecutionPolicy
     revision: 1,
     filesystem: {
       roots: roots.map(({ id }) => ({ id, effects: ["read"] })),
-      maxReadBytes: 262_144,
+      maxReadBytes: 4 * 1024 * 1024,
       maxDirectoryEntries: 1024
     },
     process: { oneShot: false, managed: false, cleanup: "runtime_process_tree", environmentVariables: [] },
@@ -161,12 +161,12 @@ export function writablePolicy(roots: readonly RootIdentity[]): ExecutionPolicyS
     revision: 1,
     filesystem: {
       roots: roots.map(({ id, effects }) => ({ id, effects })),
-      maxReadBytes: 1_048_576,
+      maxReadBytes: 4 * 1024 * 1024,
       maxDirectoryEntries: 1024
     },
     // The transaction helper is a supervised control-plane process. No model
     // command execution is exposed through this scope.
-    process: { oneShot: false, managed: true, cleanup: "runtime_process_tree", environmentVariables: [] },
+    process: { oneShot: true, managed: true, cleanup: "runtime_process_tree", environmentVariables: [] },
     network: "unrestricted", isolation: "none", pty: false
   }
 }

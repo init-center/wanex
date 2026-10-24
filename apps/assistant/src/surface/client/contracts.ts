@@ -166,7 +166,7 @@ export interface SurfaceClient {
   updatePreferences(input: UpdatePreferencesRequest, options?: SurfaceClientRequestOptions): Promise<SurfaceClientCommandEnvelope<StateSnapshot>>;
   listModelEndpoints(options?: SurfaceClientRequestOptions): Promise<SurfaceClientCommandEnvelope<ModelEndpointListReadModel>>;
   readAssistantCommands(options?: SurfaceClientRequestOptions): Promise<SurfaceClientCommandEnvelope<CommandCatalogReadModel>>;
-  setActiveModelEndpoint(input: { readonly endpointId: string }, options?: SurfaceClientRequestOptions): Promise<SurfaceClientCommandEnvelope<ModelEndpointReadModel>>;
+  setActiveModelEndpoint(input: { readonly endpointId: string; readonly reasoning?: { readonly optionId: string | null; readonly expectedDigest: string } }, options?: SurfaceClientRequestOptions): Promise<SurfaceClientCommandEnvelope<ModelEndpointReadModel>>;
   setImageUnderstandingEndpoint(input: { readonly endpointId: string | null }, options?: SurfaceClientRequestOptions): Promise<SurfaceClientCommandEnvelope<ModelEndpointListReadModel>>;
   dispatchAssistantCommand(input: BackendCommandPortRequest, options?: SurfaceClientRequestOptions): Promise<SurfaceClientCommandEnvelope<CommandPortEnvelope>>;
   dispatchAssistantCommandJson(body: string, options?: SurfaceClientRequestOptions): Promise<SurfaceClientCommandEnvelope<CommandPortJsonResult>>;

@@ -49,6 +49,23 @@ const identity = {
 type TestToolExecutionStore = ToolExecutionRequest["storage"]
 
 describe("Runtime tool contract", () => {
+  it.each(["failed", "succeeded"] as const)("keeps %s tool diagnostics out of model content and persists them only for failure", async outcome => {
+    const registry = new ToolRegistry()
+    const tool = new RecordingTool()
+    const storage = new MemoryToolExecutionStore()
+    const diagnostic = { code: "native_io", message: "PRIVATE DIAGNOSTIC" }
+    const invoke = vi.spyOn(tool, "invoke").mockImplementation(async invocation => ({ outcome, toolCallId: invocation.toolCallId, content: jsonToolResultContent({ public: "result" }), diagnostic }))
+    try {
+      registry.register(tool)
+      const request = executionRequest(storage, "call_diagnostic", tool.name)
+      const result = await registry.execute(request)
+      expect(result).toMatchObject({ state: "completed", result: { isError: outcome === "failed", content: [{ value: { public: "result" } }] } })
+      expect(JSON.stringify(result)).not.toMatch(/PRIVATE DIAGNOSTIC|native_io/)
+      const execution = await storage.getToolExecutionByCall({ turnId: identity.turnId, sourceMessageId: identity.sourceMessageId, toolCallId: "call_diagnostic" })
+      expect(execution?.error).toEqual(outcome === "failed" ? diagnostic : undefined)
+    } finally { invoke.mockRestore() }
+  })
+
   it("requires schema-rich unique descriptors", () => {
     const registry = new ToolRegistry()
     registry.register(new EchoTool())
@@ -1423,7 +1440,7 @@ class MemoryToolExecutionStore implements TestToolExecutionStore {
       input: request.input,
       descriptor: request.descriptor,
       permission: request.permission,
-      ...(request.activity === undefined ? {} : { activity: request.activity }),
+      ...(request.callPresentation === undefined ? {} : { activity: { call: request.callPresentation } }),
       state: request.state,
       attemptCount: request.state === "running" ? 1 : 0,
       idempotencyKey: request.idempotencyKey,

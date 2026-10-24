@@ -1,7 +1,10 @@
 mod admission;
 mod binding;
+pub(crate) mod history;
 mod lifecycle;
+mod model_reasoning;
 mod query;
+mod regeneration;
 mod repository;
 mod validation;
 

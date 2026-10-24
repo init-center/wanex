@@ -84,6 +84,19 @@ Active provider selection is future-admission policy. Each admitted turn stores
 an immutable execution binding, so a profile switch affects only later turns.
 Regeneration submits a new input, turn, job, and binding with a
 `regeneratesTurnId` reference; it never rewrites or retries the old turn.
+The latest terminal response can be regenerated after read-only tools or after
+successful authorization-only tools. The optional trusted descriptor contract
+`effectScope: "authorization"` retains `risk: "mutating"`; it requires an
+idempotent, exclusive, immediate tool and exact descriptor/runtime-binding
+equality with the source turn's frozen tool snapshot. It is not a remote MCP
+hint, a tool-name allowlist, a permission grant, or an attempt-replay exemption.
+App projection and transactional native admission apply the same rule. Started
+writes, external/unknown effects, failed authorization and missing/conflicting
+evidence remain blocked, including legacy records without the contract. New
+turns recheck current authority; source turn-scoped grants do not transfer.
+The response footer shows available actions without a permanent blocked-retry
+notice. Canonical input/resources, target freshness, request idempotency and
+recovery fences remain owned by their existing layers.
 
 ## Application Composition
 

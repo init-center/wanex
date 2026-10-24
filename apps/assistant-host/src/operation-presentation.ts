@@ -1,8 +1,10 @@
 import { isAbsolute } from "node:path";
 import type { CoreStore } from "@wanex/storage";
 import { TOOL_ACTIVITY_PRESENTATION_LIMITS, type ToolActivityPresentation, type ToolExecutionRecord } from "@wanex/protocol";
-import type { ConversationActivityDisplayValue, ConversationActivityMessage, ConversationActivityMessages, ConversationActivityPresentationEntry, ConversationActivityPresentationPort, ConversationToolState, OperationDetailBlock, OperationDetailBlockMessage } from "@wanex/assistant";
+import type { ConversationActivityDisplayValue, ConversationActivityMessage, ConversationActivityMessages, ConversationActivityPresentationEntry, ConversationActivityPresentationPort, OperationDetailBlock, OperationDetailBlockMessage } from "@wanex/assistant";
+import { projectConversationToolExecutionState } from "@wanex/assistant";
 import { digest } from "./workspace/store.js";
+import { bounded, commandPreview } from "./operation-detail-projection.js";
 
 type StaticMessage = Exclude<ConversationActivityMessage, { readonly index: number } | { readonly count: number } | { readonly completed: number } | { readonly duration: number }>;
 type SummaryCode = StaticMessage["code"];
@@ -18,6 +20,7 @@ const owners: Readonly<Record<string, { readonly name: string; readonly summary:
   "wanex.assistant.workspace.undo-changeset": { name: "workspace_undo_changeset", summary: "undo_changes", workspace: true },
   "wanex.assistant.workspace.reapply-changeset": { name: "workspace_reapply_changeset", summary: "reapply_changes", workspace: true },
   "wanex.assistant.workspace.review-changeset": { name: "workspace_review_changeset", summary: "review_changes", workspace: true },
+  "wanex.assistant.workspace.retained-operations": { name: "workspace_review_retained_operations", summary: "review_previous_operations", workspace: true },
   "wanex.assistant.workspace.skill": { name: "workspace_activate_skill", summary: "activate_skill", workspace: true },
   "wanex.assistant.workspace.access": { name: "workspace_request_access", summary: "request_access", workspace: true },
   "wanex.workspace.tool.read-text": { name: "workspace_read_text", summary: "read_file", workspace: true },
@@ -33,12 +36,15 @@ const owners: Readonly<Record<string, { readonly name: string; readonly summary:
 export function createOperationPresentationPort(options: {
   readonly storage: CoreStore;
   readonly assertWorkspaceRead?: (execution: ToolExecutionRecord) => Promise<void>;
+  readonly assertWorkspaceReads?: (executions: readonly ToolExecutionRecord[]) => Promise<ReadonlySet<string>>;
 }): ConversationActivityPresentationPort {
   return {
     async listPresentations(request) {
       const entries: ConversationActivityPresentationEntry[] = [];
       if (!identity(request.sessionId) || request.tools.length > 64) return entries;
       const seen = new Set<string>();
+      const turns = new Map<string, ReturnType<CoreStore["getSessionTurn"]>>();
+      const candidates: { tool: typeof request.tools[number]; ref: NonNullable<ReturnType<typeof decode>>; execution: ToolExecutionRecord; fingerprint: string; owner: typeof owners[string] }[] = [];
       for (const tool of request.tools) {
         if (tool.detailRef === undefined || seen.has(tool.detailRef)) continue;
         seen.add(tool.detailRef);
@@ -46,36 +52,56 @@ export function createOperationPresentationPort(options: {
           const ref = decode(tool.detailRef);
           if (ref === undefined || ref.sessionId !== request.sessionId || ref.toolName !== tool.name) continue;
           const execution = await options.storage.getToolExecutionByCall(ref);
-          if (execution === null || !matches(execution, ref) || state(execution) !== tool.state) continue;
+          if (execution === null || !matches(execution, ref)) continue;
           const fingerprint = digest(execution);
-          const turn = await options.storage.getSessionTurn(execution.turnId);
-          if (turn === null || turn.sessionId !== request.sessionId) continue;
+          let pendingTurn = turns.get(execution.turnId);
+          if (pendingTurn === undefined) { pendingTurn = options.storage.getSessionTurn(execution.turnId); turns.set(execution.turnId, pendingTurn); }
+          const turn = await pendingTurn;
+          if (turn === null || turn.sessionId !== request.sessionId || projectConversationToolExecutionState(execution.state, turn.state) !== tool.state) continue;
           const implementation = object(object(execution.descriptor).runtimeBinding).implementationId;
           const owner = typeof implementation === "string" ? owners[implementation] : undefined;
           if (owner === undefined || owner.name !== execution.toolName) continue;
           if (tool.presentation !== undefined && digest(tool.presentation) !== digest(capturedPresentation(execution))) continue;
-          const check = async () => {
-            if (!owner.workspace) return;
-            if (options.assertWorkspaceRead === undefined) throw new Error("Unavailable presentation");
-            await options.assertWorkspaceRead(execution);
-          };
-          // Static action/capability belongs to the verified implementation. Result
-          // metadata and review evidence still require current read authority.
-          let readable = true;
-          try { await check(); } catch { readable = false; }
-          let presentation = readable ? project(execution, owner.summary, owner.detailBody === true) : undefined;
-          const current = await options.storage.getToolExecutionByCall(ref);
-          if (current === null || !matches(current, ref) || digest(current) !== fingerprint) continue;
-          if (readable) {
-            try { await check(); } catch { readable = false; presentation = undefined; }
-          }
-          if (digest(execution) !== fingerprint || digest(current) !== fingerprint) continue;
-          presentation ??= { summary: simple(owner.summary), details: [], ...(owner.detailBody ? { detailBody: "operation" as const } : {}) };
-          const review = readable ? reviewMessages(execution, owner.summary) : undefined;
-          entries.push({ detailRef: tool.detailRef, presentation, ...(review === undefined ? {} : { review }) });
+          candidates.push({ tool, ref, execution, fingerprint, owner });
         } catch {
           // Display enrichment is optional. Never expose native errors or retry a tool.
         }
+      }
+      const check = async (items: typeof candidates): Promise<ReadonlySet<string>> => {
+        const workspace = items.filter(item => item.owner.workspace).map(item => item.execution);
+        const allowed = new Set(items.filter(item => !item.owner.workspace).map(item => item.execution.id));
+        if (options.assertWorkspaceReads !== undefined) {
+          try { for (const id of await options.assertWorkspaceReads(workspace)) allowed.add(id); } catch {}
+        } else if (options.assertWorkspaceRead !== undefined) {
+          for (const execution of workspace) try { await options.assertWorkspaceRead(execution); allowed.add(execution.id); } catch {}
+        }
+        return allowed;
+      };
+      const readableBefore = await check(candidates);
+      const currentCandidates: (typeof candidates[number] & { readonly current: ToolExecutionRecord })[] = [];
+      const currentTurns = new Map<string, ReturnType<CoreStore["getSessionTurn"]>>();
+      for (const item of candidates) {
+        try {
+          const current = await options.storage.getToolExecutionByCall(item.ref);
+          if (current === null || !matches(current, item.ref) || digest(current) !== item.fingerprint) continue;
+          if (["approved", "approval_required", "waiting", "retry_ready"].includes(current.state)) {
+            let pendingTurn = currentTurns.get(current.turnId);
+            if (pendingTurn === undefined) { pendingTurn = options.storage.getSessionTurn(current.turnId); currentTurns.set(current.turnId, pendingTurn); }
+            const turn = await pendingTurn;
+            if (turn === null || turn.sessionId !== request.sessionId || projectConversationToolExecutionState(current.state, turn.state) !== item.tool.state) continue;
+          }
+          currentCandidates.push({ ...item, current });
+        } catch {}
+      }
+      // Each pass owns a fresh authorization scope, fenced around captured evidence.
+      const readableAfter = await check(currentCandidates.filter(item => readableBefore.has(item.execution.id)));
+      for (const { tool, execution, owner, fingerprint, current } of currentCandidates) {
+        if (digest(execution) !== fingerprint || digest(current) !== fingerprint) continue;
+        const readable = readableBefore.has(execution.id) && readableAfter.has(execution.id);
+        const presentation = readable ? project(execution, owner.summary, owner.detailBody === true)
+          : { summary: simple(owner.summary), details: [], ...(owner.detailBody ? { detailBody: "operation" as const } : {}) };
+        const review = readable ? reviewMessages(execution, owner.summary) : undefined;
+        entries.push({ detailRef: tool.detailRef!, presentation, ...(review === undefined ? {} : { review }) });
       }
       return entries;
     },
@@ -105,7 +131,9 @@ function reviewMessages(execution: ToolExecutionRecord, title: SummaryCode): Con
     const raw = object(permission.presentation).details;
     const directory = safeText(Array.isArray(raw) ? object(raw[0]).value : undefined);
     if (directory !== undefined) details.push({ label: message(simple("directory")), value: { type: "text", text: directory } });
-    if (Array.isArray(input.effects)) for (const effect of input.effects.slice(0, 4)) {
+    const admittedEffects = Array.isArray(raw) && typeof object(raw[1]).value === "string"
+      ? String(object(raw[1]).value).split(", ") : input.effects;
+    if (Array.isArray(admittedEffects)) for (const effect of admittedEffects.slice(0, 4)) {
       const known = (["read", "write", "create", "remove"] as const).find(value => value === effect);
       if (known !== undefined) details.push({ label: message(simple("effects")), value: message(simple(known)) });
     }
@@ -127,6 +155,8 @@ function project(execution: ToolExecutionRecord, summaryCode: SummaryCode, detai
   const result = (): ConversationActivityMessages => ({
     summary,
     details: details.slice(0, 16),
+    ...(summaryCode === "run_command" && typeof input.program === "string" ? { targets: [bounded(commandPreview(input.program, Array.isArray(input.args) ? input.args.filter((arg): arg is string => typeof arg === "string") : []), 1000)] }
+      : summaryCode === "apply_changes" && Array.isArray(input.changes) ? { targets: input.changes.slice(0, 32).map(item => safeTarget(object(item).path)).filter((path): path is string => path !== undefined) } : {}),
     ...(detailBody ? { detailBody: "operation" as const } : {}),
   });
   const detail = (label: ConversationActivityMessage, value: ConversationActivityDisplayValue) => { details.push({ label: message(label), value }); };
@@ -171,21 +201,23 @@ function project(execution: ToolExecutionRecord, summaryCode: SummaryCode, detai
         if (entries.length > 12) detail(simple("preview"), message({ code: "more_entries", count: entries.length - 12 }));
       }
     } else if (summaryCode === "apply_changes" && Array.isArray(data.roots)) {
-      let completed = 0, omitted = 0;
+      let completed = 0, unchanged = 0, omitted = 0;
       // Roots and file rows are previews, not a generic projection of tool JSON.
       for (const [index, value] of data.roots.slice(0, 64).entries()) {
         const root = object(value), parts = root.content;
         const json = Array.isArray(parts) ? parts.find(part => object(part).type === "json") : undefined;
         const receipt = object(object(json).value);
-        const applied = root.outcome === "succeeded" && receipt.status === "applied";
+        const matches = root.outcome === "succeeded" && receipt.status === "already_applied";
+        const applied = root.outcome === "succeeded" && (receipt.status === "applied" || matches);
         if (applied) completed++;
+        if (matches) unchanged++;
         const files = Array.isArray(receipt.files) ? receipt.files : [];
         for (const file of files.slice(0, 64)) {
           if (details.length >= 15) { omitted++; continue; }
           const entry = object(file), path = safeTarget(entry.path);
           const kind = ["create", "update", "delete"] as const;
           const known = kind.find(value => value === entry.kind);
-          if (path !== undefined && (!applied || known !== undefined)) details.push({ label: { type: "text", text: path }, value: message(simple(applied && known !== undefined ? known : "not_applied")) });
+          if (path !== undefined && (!applied || known !== undefined)) details.push({ label: { type: "text", text: path }, value: message(simple(matches ? "already_matches" : applied && known !== undefined ? known : "not_applied")) });
           else omitted++;
         }
         omitted += Math.max(0, files.length - 64);
@@ -197,8 +229,8 @@ function project(execution: ToolExecutionRecord, summaryCode: SummaryCode, detai
       const total = data.roots.length;
       // Do not claim aggregate completion when the bounded preview omitted roots.
       if (total <= 64) {
-        details[0] = { label: message(simple("outcome")), value: message({ code: "roots_applied", completed, total }) };
-        summary = simple(total > 0 && completed === total ? "applied_changes" : "changes_need_review");
+        details[0] = { label: message(simple("outcome")), value: unchanged === 0 ? message({ code: "roots_applied", completed, total }) : message(simple(completed === total ? "completed" : "not_completed")) };
+        summary = simple(total > 0 && unchanged === total ? "already_matches" : total > 0 && completed === total ? "applied_changes" : "changes_need_review");
       }
       omitted += Math.max(0, total - 64);
       if (omitted > 0) detail(simple("preview"), message({ code: "more_results", count: omitted }));
@@ -238,16 +270,6 @@ function decode(value: string): Reference | undefined {
   return Object.keys(ref).length === keys.length && keys.every(key => identity(ref[key])) ? ref as unknown as Reference : undefined;
 }
 function matches(value: ToolExecutionRecord, ref: Reference): boolean { return value.sessionId === ref.sessionId && value.turnId === ref.turnId && value.sourceMessageId === ref.sourceMessageId && value.toolCallId === ref.toolCallId && value.toolName === ref.toolName; }
-function state(value: ToolExecutionRecord): ConversationToolState {
-  switch (value.state) {
-    case "running": return "running";
-    case "waiting": case "retry_ready": case "approved": case "approval_required": return "waiting";
-    case "succeeded": return "succeeded";
-    case "failed": case "denied": return "failed";
-    case "cancelled": return "cancelled";
-    case "recovery_required": return "needs_attention";
-  }
-}
 function capturedPresentation(execution: ToolExecutionRecord): ToolActivityPresentation | undefined {
   const activity = execution.activity;
   if (activity === undefined) return undefined;

@@ -23,6 +23,35 @@ function fixture(value = execution(), workspaceReview?: WorkspaceReviewPort) {
 }
 
 describe("read-only operation evidence", () => {
+  it.each([
+    { error: { message: "offsetBytes must be a UTF-8 boundary within the file; use nextOffsetBytes" }, code: "read_range_invalid" },
+    { error: { message: "workspace read startLine exceeds file line count" }, code: "read_range_invalid" },
+    { data: { code: "workspace_read_invalid_range", effects: "none", message: "private diagnostic" }, code: "read_range_invalid" },
+    { data: { code: "workspace_read_version_changed", effects: "none" }, code: "read_version_changed" },
+    { data: { code: "workspace_read_invalid_utf8", effects: "none" }, code: "read_encoding_invalid" }
+  ])("shows safe actionable read errors for current and persisted failures: $code", ({ error, data, code }) => {
+    const value = execution({ state: "failed", ...(error === undefined ? {} : { error }), content: data === undefined ? [] : [{ type: "json", value: data }] });
+    expect(projectCapturedDetail(value, "wanex.assistant.workspace.read")).toEqual([{ type: "notice", code }]);
+  });
+
+  it.each([
+    ["workspace_edit_access_denied", "edit_access_denied"],
+    ["workspace_edit_save_failed", "edit_save_failed"],
+  ])("projects settled %s failures without exposing diagnostics", (code, notice) => {
+    const value = execution({ state: "failed", toolName: "workspace_apply_changeset", input: { changes: [{ rootId: "root", path: "note.md", kind: "create", targetText: "new" }] }, content: [{ type: "json", value: { roots: [{ rootId: "root", outcome: "failed", content: [{ type: "json", value: { code, effects: "targets_unchanged", phase: "prepare", transactionId: "private-id", message: "/private/diagnostic" } }] }] } }] });
+    const detail = projectCapturedDetail(value, "wanex.assistant.workspace.apply-changeset");
+    expect(detail).toContainEqual({ type: "notice", code: notice });
+    expect(JSON.stringify(detail)).not.toMatch(/private|diagnostic|transactionId/);
+  });
+
+  it("projects bounded snippet intent and owned matching errors without presenting them as applied files", () => {
+    const value = execution({ toolName: "workspace_apply_changeset", state: "failed", input: { changes: [{ path: "note.md", kind: "update", edits: [{ oldText: "<old>", newText: "<new>" }] }] }, content: [{ type: "json", value: { roots: [{ outcome: "failed", content: [{ type: "json", value: { code: "workspace_edit_ambiguous_match", effects: "none" } }] }] } }] });
+    expect(projectCapturedDetail(value, "wanex.assistant.workspace.apply-changeset")).toEqual([
+      { type: "text_edits", totalFileCount: 1, files: [{ path: "note.md", kind: "update", before: { text: "<old>", truncated: false }, after: { text: "<new>", truncated: false } }] },
+      { type: "notice", code: "edit_ambiguous" }
+    ]);
+  });
+
   it("reads only the captured first file body, verifies authority twice, and leaves execution untouched", async () => {
     const value = execution(), before = structuredClone(value), f = fixture(value);
     const result = await f.port.readDetail(f.request);
@@ -120,10 +149,44 @@ describe("trusted captured projections", () => {
     expect(projectCapturedDetail({ ...legacy, error: { message: "wrapped workspace change requires exactly one of rootId or grantId after mutation" } }, impl)).toEqual([{ type: "notice", code: "operation_failed" }]);
     expect(projectCapturedDetail({ ...value, content: [{ type: "json", value: { code: "workspace_target_directory_invalid" } }] }, impl)).toEqual([{ type: "notice", code: "operation_failed" }]);
     const preflight = execution({ state: "denied", attemptCount: 0, permission: { status: "deny", reason: "invalid_tool_input" }, input: { changes: [{ path: "note.txt", kind: "create" }] }, content: [] });
-    expect(projectCapturedDetail(preflight, impl)).toEqual([{ type: "notice", code: "target_directory_invalid" }]);
+    const plan = { type: "change_plan", totalFileCount: 1, files: [{ path: "note.txt", kind: "create" }] };
+    expect(projectCapturedDetail(preflight, impl)).toEqual([plan, { type: "notice", code: "target_directory_invalid" }]);
     expect(projectCapturedDetail({ ...preflight, input: { changes: [{ rootId: "root", path: 1 }] } }, impl)).toEqual([{ type: "notice", code: "tool_input_invalid" }]);
-    expect(projectCapturedDetail({ ...preflight, attemptCount: 1 }, impl)).toEqual([{ type: "notice", code: "operation_denied" }]);
-    expect(projectCapturedDetail({ ...preflight, permission: { status: "deny", reason: "workspace_read_only" } }, impl)).toEqual([{ type: "notice", code: "operation_denied" }]);
+    expect(projectCapturedDetail({ ...preflight, attemptCount: 1 }, impl)).toEqual([plan, { type: "notice", code: "operation_denied" }]);
+    expect(projectCapturedDetail({ ...preflight, permission: { status: "deny", reason: "workspace_read_only" } }, impl)).toEqual([plan, { type: "notice", code: "operation_denied" }]);
+  });
+  it("retains a bounded inert write plan on failure without inventing an applied diff", async () => {
+    const value = execution({ toolName: "workspace_apply_changeset", state: "failed", descriptor: { runtimeBinding: { implementationId: "wanex.assistant.workspace.apply-changeset" } },
+      input: { changes: [{ grantId: "PRIVATE", path: "描述.md", kind: "create", targetText: "<script>literal</script>" + "界".repeat(5000) }, { path: "/private/outside.md", kind: "create", targetText: "PRIVATE_OUTSIDE" }] }, content: [] });
+    const f = fixture(value), result = await f.port.readDetail(f.request);
+    expect(result.blocks[0]).toMatchObject({ type: "change_plan", totalFileCount: 2, files: [{ path: "描述.md", kind: "create", after: { truncated: true } }] });
+    expect(result.blocks.some(block => block.type === "changes")).toBe(false);
+    expect(JSON.stringify(result)).not.toMatch(/PRIVATE|\ufffd/);
+    expect(f.assertWorkspaceRead).toHaveBeenCalledTimes(2);
+    f.assertWorkspaceRead.mockRejectedValue(new Error("revoked"));
+    await expect(f.port.readDetail(f.request)).rejects.toThrow("unavailable");
+  });
+  it("distinguishes rejected programs, nonzero exits and edit preflight failures using owned evidence", () => {
+    const input = { program: "sh", args: ["-c", "echo hello"] };
+    const rejected = execution({ state: "failed", input, content: [{ type: "json", value: { error: "program_not_allowed", reason: "PRIVATE_DIAGNOSTIC" } }] });
+    expect(projectCapturedDetail(rejected, "wanex.workspace.tool.exec")).toEqual([{ type: "command", command: 'sh -c "echo hello"', cwd: "Workspace", output: "", truncated: false }, { type: "notice", code: "program_not_allowed" }]);
+    const exited = { ...rejected, content: [{ type: "json" as const, value: { exitCode: 1, stdout: { text: "before failure" }, stderr: { text: "PermissionError" } } }] };
+    expect(projectCapturedDetail(exited, "wanex.workspace.tool.exec")).toContainEqual({ type: "notice", code: "command_failed" });
+    expect(projectCapturedDetail(exited, "wanex.workspace.tool.exec")[0]).toMatchObject({ stdout: "before failure", stderr: "PermissionError", exitCode: 1 });
+    const quiet = { ...rejected, state: "succeeded" as const, content: [{ type: "json" as const, value: { exitCode: 0, stdout: { text: "" }, stderr: { text: "" } } }] };
+    expect(projectCapturedDetail(quiet, "wanex.workspace.tool.exec")[0]).toMatchObject({ output: "", stdout: "", stderr: "", exitCode: 0 });
+    const preflight = execution({ state: "failed", content: [{ type: "json", value: { code: "workspace_edit_access_required", effects: "none" } }] });
+    expect(projectCapturedDetail(preflight, "wanex.assistant.workspace.apply-changeset")).toEqual([{ type: "notice", code: "directory_edit_required" }]);
+    expect(projectCapturedDetail(preflight, "custom.tool")).toEqual([{ type: "notice", code: "operation_failed" }]);
+  });
+  it("bounds serialized write plans even when file contents and paths require JSON escaping", async () => {
+    const value = execution({ toolName: "workspace_apply_changeset", state: "failed", descriptor: { runtimeBinding: { implementationId: "wanex.assistant.workspace.apply-changeset" } },
+      input: { changes: Array.from({ length: 32 }, (_, i) => ({ path: `${i}-${'"'.repeat(3000)}.md`, kind: "update", baseText: '"'.repeat(5000), targetText: "\\".repeat(5000) })) }, content: [] });
+    const result = await fixture(value).port.readDetail({ sessionId: "session", detailRef: reference(value) });
+    const plan = result.blocks.find(block => block.type === "change_plan");
+    expect(plan).toMatchObject({ totalFileCount: 32 });
+    expect(plan?.type === "change_plan" && plan.files.length).toBeGreaterThan(0);
+    expect(Buffer.byteLength(JSON.stringify(result))).toBeLessThan(125_000);
   });
   it("keeps duplicate directory entries ordered, preserves types, and bounds Unicode previews", () => {
     const value = execution({ content: [{ type: "json", value: { entries: [{ name: "same", kind: "directory" }, { name: "same", kind: "symlink" }, ...Array.from({ length: 200 }, () => ({ name: "界".repeat(900), kind: "unknown" }))] } }] });

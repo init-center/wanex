@@ -1,3 +1,4 @@
+import { validateModelReasoningSelection } from "@wanex/protocol"
 import { createHash } from "node:crypto"
 import type {
   JsonValue,
@@ -17,6 +18,7 @@ import { assertConversationModelSupported, normalizeModelDescriptor } from "./mo
 import type { ProviderAdapter } from "./types.js"
 
 export interface ModelEndpointSummary {
+  readonly reasoningOptionId?: string
   readonly id: string
   readonly connection: Omit<ProviderConnection, "secretRef">
   readonly protocol: ProviderProtocolDescriptor
@@ -32,6 +34,7 @@ export function modelEndpointToJson(endpoint: ModelEndpoint): JsonValue {
   const normalized = normalizeModelEndpoint(endpoint)
   return {
     id: normalized.id,
+    ...(normalized.reasoningOptionId === undefined ? {} : { reasoningOptionId: normalized.reasoningOptionId }),
     connection: {
       id: normalized.connection.id,
       providerId: normalized.connection.providerId,
@@ -56,6 +59,7 @@ export function modelEndpointFromJson(value: JsonValue): ModelEndpoint {
   const endpoint = expectRecord(value, "model endpoint")
   return normalizeModelEndpoint({
     id: expectString(endpoint.id, "model endpoint id"),
+    ...(endpoint.reasoningOptionId === undefined ? {} : { reasoningOptionId: expectString(endpoint.reasoningOptionId, "reasoning option") }),
     connection: providerConnectionFromJson(endpoint.connection),
     protocol: providerProtocolFromJson(endpoint.protocol),
     model: modelDescriptorFromJson(endpoint.model)
@@ -63,7 +67,9 @@ export function modelEndpointFromJson(value: JsonValue): ModelEndpoint {
 }
 
 export function normalizeModelEndpoint(endpoint: ModelEndpoint): ModelEndpoint {
+  validateModelReasoningSelection(endpoint.model, endpoint.protocol.id, endpoint.reasoningOptionId)
   return {
+    ...(endpoint.reasoningOptionId === undefined ? {} : { reasoningOptionId: endpoint.reasoningOptionId }),
     id: requireNonEmpty(endpoint.id, "model endpoint id"),
     connection: {
       id: requireNonEmpty(endpoint.connection.id, "provider connection id"),
@@ -110,6 +116,7 @@ export function modelEndpointExecutionBinding(
   const normalized = normalizeModelEndpoint(endpoint)
   return {
     endpointId: normalized.id,
+    ...(normalized.reasoningOptionId === undefined ? {} : { reasoningOptionId: normalized.reasoningOptionId }),
     endpointDigest: modelEndpointDigest(normalized),
     connection: normalized.connection,
     protocol: normalized.protocol,
@@ -122,6 +129,7 @@ export function modelEndpointFromExecutionBinding(
 ): ModelEndpoint {
   const endpoint = normalizeModelEndpoint({
     id: binding.endpointId,
+    ...(binding.reasoningOptionId === undefined ? {} : { reasoningOptionId: binding.reasoningOptionId }),
     connection: binding.connection,
     protocol: binding.protocol,
     model: binding.model
@@ -157,13 +165,14 @@ export async function providerFromModelEndpoint(
     const apiKey = secret.reveal()
     switch (normalized.protocol.id) {
       case "gemini-generate-content":
-        return new GeminiAdapter({ providerId: normalized.connection.providerId, model: normalized.model, baseUrl, apiKey })
+        return new GeminiAdapter({ providerId: normalized.connection.providerId, model: normalized.model, baseUrl, apiKey, ...(normalized.reasoningOptionId === undefined ? {} : { reasoningOptionId: normalized.reasoningOptionId }) })
       case "openai-chat-completions":
         return new OpenAICompatibleAdapter({
           providerId: normalized.connection.providerId,
           model: normalized.model,
           baseUrl,
-          apiKey
+          apiKey,
+          ...(normalized.reasoningOptionId === undefined ? {} : { reasoningOptionId: normalized.reasoningOptionId })
         })
       case "anthropic-messages":
         return new AnthropicAdapter({
@@ -171,6 +180,7 @@ export async function providerFromModelEndpoint(
           model: normalized.model,
           baseUrl,
           apiKey,
+          ...(normalized.reasoningOptionId === undefined ? {} : { reasoningOptionId: normalized.reasoningOptionId }),
           ...(normalized.protocol.version === undefined
             ? {}
             : { protocolVersion: normalized.protocol.version })
@@ -232,6 +242,7 @@ export function summarizeModelEndpoint(
   const normalized = normalizeModelEndpoint(endpoint)
   return {
     id: normalized.id,
+    ...(normalized.reasoningOptionId === undefined ? {} : { reasoningOptionId: normalized.reasoningOptionId }),
     connection: {
       id: normalized.connection.id,
       providerId: normalized.connection.providerId,
@@ -252,6 +263,7 @@ function modelDescriptorToJson(model: ModelDescriptor): JsonValue {
     inputModalities: [...model.inputModalities],
     outputModalities: [...model.outputModalities],
     features: [...model.features],
+    ...(model.reasoning === undefined ? {} : { reasoning: { ...(model.reasoning.source === undefined ? {} : { source: model.reasoning.source }), kind: model.reasoning.kind, options: model.reasoning.options.map(option => ({ ...option })) } }),
     ...(model.generationOptions === undefined ? {} : {
       generationOptions: model.generationOptions.map((option) => ({
         ...option, ...(option.type === "string" ? { enum: [...option.enum] } : {})

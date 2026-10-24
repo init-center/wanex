@@ -12,7 +12,7 @@ afterEach(async () => { await act(async () => root.unmount()); node.remove(); vi
 it.each(["en", "zh-CN"] as const)("uses the same localized completion for every prior activity in %s", async locale => {
   for (const activityKind of ["model", "tools", "waiting"] as const) {
     await act(async () => root.render(<AppLanguageProvider locale={locale}>
-      <ProcessSummary state="succeeded" createdAt={1000} finishedAt={25000} activityKind={activityKind} hasDetails><p>Recorded process</p></ProcessSummary>
+      <ProcessSummary hasAnswer state="succeeded" createdAt={1000} finishedAt={25000} activityKind={activityKind} hasDetails><p>Recorded process</p></ProcessSummary>
     </AppLanguageProvider>));
     const button = node.querySelector("button")!;
     expect(button.textContent).toBe(locale === "en" ? "Completed in 24s" : "已完成，用时 24秒");
@@ -29,7 +29,7 @@ it.each([
   ["failed", "Response failed"], ["cancelled", "Stopped"], ["interrupted", "Stopped"],
   ["recovery_required", "Recovery required"], ["unknown", "Response details"],
 ])("keeps %s distinct from success and never uses a previous activity icon", async (state, label) => {
-  await act(async () => root.render(<ProcessSummary state={state} activityKind="tools" hasDetails><p>Recorded process</p></ProcessSummary>));
+  await act(async () => root.render(<ProcessSummary hasAnswer state={state} activityKind="tools" hasDetails><p>Recorded process</p></ProcessSummary>));
   const button = node.querySelector("button")!;
   expect(button.textContent).toBe(label);
   expect(button.querySelector('[data-ui-process-indicator]')).toBeNull();
@@ -39,7 +39,7 @@ it.each([
 
 it("shows completion without invented timing or an empty disclosure", async () => {
   for (const finishedAt of [undefined, 999, NaN]) {
-    await act(async () => root.render(<AppLanguageProvider locale="zh-CN"><ProcessSummary state="succeeded" createdAt={1000} {...(finishedAt === undefined ? {} : { finishedAt })} hasDetails={false}>{null}</ProcessSummary></AppLanguageProvider>));
+    await act(async () => root.render(<AppLanguageProvider locale="zh-CN"><ProcessSummary hasAnswer state="succeeded" createdAt={1000} {...(finishedAt === undefined ? {} : { finishedAt })} hasDetails={false}>{null}</ProcessSummary></AppLanguageProvider>));
     expect(node.textContent).toBe("已完成");
     expect(node.querySelector("button, svg, [role=timer]")).toBeNull();
   }
@@ -47,11 +47,11 @@ it("shows completion without invented timing or an empty disclosure", async () =
 
 it("keeps the same focused disclosure, controlled content and reader choice across settlement and locale changes", async () => {
   const render = async (state: string, locale: "en" | "zh-CN") => act(async () => root.render(<AppLanguageProvider locale={locale}>
-    <ProcessSummary state={state} createdAt={1000} {...(state === "running" ? {} : { finishedAt: 25000 })} activityKind="tools" hasDetails><p>Recorded process</p></ProcessSummary>
+    <ProcessSummary hasAnswer state={state} createdAt={1000} {...(state === "running" ? {} : { finishedAt: 25000 })} activityKind="tools" hasDetails><p>Recorded process</p></ProcessSummary>
   </AppLanguageProvider>));
   await render("running", "en");
   const button = node.querySelector("button")!, content = document.getElementById(button.getAttribute("aria-controls")!)!;
-  button.focus(); await act(async () => button.click());
+  button.focus(); await act(async () => { button.click(); button.click(); });
   await render("succeeded", "en");
   expect(node.querySelector("button")).toBe(button); expect(document.activeElement).toBe(button);
   expect(content.hidden).toBe(false); expect(button.getAttribute("aria-expanded")).toBe("true");
@@ -59,4 +59,67 @@ it("keeps the same focused disclosure, controlled content and reader choice acro
   await render("succeeded", "zh-CN");
   expect(node.querySelector("button")).toBe(button); expect(document.activeElement).toBe(button);
   expect(content.hidden).toBe(true); expect(button.getAttribute("aria-expanded")).toBe("false");
+});
+
+it("shows live details immediately and folds only a successful response with an answer", async () => {
+  const render = (state: string, hasAnswer = false, hasDetails = true) => act(async () => root.render(
+    <ProcessSummary state={state} hasAnswer={hasAnswer} hasDetails><p>Recorded process</p></ProcessSummary>,
+  ));
+  await render("running");
+  const button = node.querySelector("button")!;
+  expect(button.getAttribute("aria-expanded")).toBe("true");
+  await render("running", true);
+  expect(button.getAttribute("aria-expanded")).toBe("true");
+  await render("succeeded");
+  expect(button.getAttribute("aria-expanded")).toBe("true");
+  await render("succeeded", true);
+  expect(button.getAttribute("aria-expanded")).toBe("false");
+  for (const state of ["failed", "cancelled", "interrupted", "recovery_required"]) {
+    await render(state, true);
+    expect(button.getAttribute("aria-expanded")).toBe("true");
+  }
+});
+
+it.each(["pointerdown", "touchstart", "wheel", "focusin"])("keeps content visible after reader %s and settlement", async event => {
+  const render = (state: string) => act(async () => root.render(
+    <ProcessSummary state={state} hasAnswer hasDetails><p tabIndex={0}>Read this process</p></ProcessSummary>,
+  ));
+  await render("running");
+  await act(async () => {
+    const content = node.querySelector("p")!;
+    if (event === "focusin") content.focus();
+    else if (event === "wheel") content.dispatchEvent(new WheelEvent(event, { bubbles: true, deltaY: -1 }));
+    else content.dispatchEvent(new Event(event, { bubbles: true }));
+  });
+  await render("succeeded");
+  expect(node.querySelector("button")?.getAttribute("aria-expanded")).toBe("true");
+});
+
+it("protects selected text even when the selection starts outside the process", async () => {
+  const render = (state: string) => act(async () => root.render(
+    <ProcessSummary state={state} hasAnswer hasDetails><p>Selected process text</p></ProcessSummary>,
+  ));
+  await render("running");
+  const range = document.createRange(); range.selectNodeContents(node.querySelector("p")!);
+  const selection = document.getSelection()!;
+  await act(async () => { selection.addRange(range); document.dispatchEvent(new Event("selectionchange")); });
+  await render("succeeded");
+  expect(node.querySelector("button")?.getAttribute("aria-expanded")).toBe("true");
+  selection.removeAllRanges();
+});
+
+it("preserves a running response when the timeline reader leaves the bottom without opening historical responses", async () => {
+  const render = (state: string, preserveReading: boolean, key = "current") => act(async () => root.render(
+    <ProcessSummary key={key} state={state} hasAnswer hasDetails preserveReading={preserveReading}><p>Process</p></ProcessSummary>,
+  ));
+  await render("running", false);
+  await render("succeeded", true);
+  expect(node.querySelector("button")?.getAttribute("aria-expanded")).toBe("true");
+  await render("succeeded", false);
+  expect(node.querySelector("button")?.getAttribute("aria-expanded")).toBe("true");
+  await act(async () => node.querySelector("button")!.click());
+  await render("running", true);
+  expect(node.querySelector("button")?.getAttribute("aria-expanded")).toBe("false");
+  await render("succeeded", true, "history");
+  expect(node.querySelector("button")?.getAttribute("aria-expanded")).toBe("false");
 });

@@ -1,3 +1,4 @@
+import { reconcileModelReasoning } from "./model-reasoning-state.js"
 import { randomUUID } from "node:crypto"
 import type { JsonValue, ModelEndpoint } from "@wanex/protocol"
 import {
@@ -10,6 +11,9 @@ import type {
   WanexAppModelEndpointCommands,
   WanexAppModelEndpointReadModel
 } from "./types-model-endpoint.js"
+
+export { modelReasoningStateKey, modelReasoningState, modelReasoningStateJson, normalizeReasoningTemplate, reconcileModelReasoning } from "./model-reasoning-state.js"
+export type { WanexAppReasoningTemplate, WanexAppModelReasoningState } from "./model-reasoning-state.js"
 
 export const WANEX_APP_PROVIDER_MUTATION_INTENT_KEY =
   "wanex-app.providerMutation.intent"
@@ -80,6 +84,7 @@ export interface WanexAppProviderMutationCoordinator {
 }
 
 export interface WanexAppProviderReplaceRequest {
+  readonly reasoningTemplates?: import("./types-model-endpoint.js").WanexAppReplaceConnectedModelEndpointsRequest["reasoningTemplates"]
   readonly credential?: string
   readonly connectionId: string
   readonly modelEndpoints: readonly ModelEndpoint[]
@@ -254,6 +259,9 @@ export function createWanexAppProviderMutationCoordinator(options: {
       assertReplacementRequest(request)
 
       const previous = await readConnectionEndpoints(request.connectionId)
+      // Freeze the final executable selection before creating credential intent
+      // evidence. The App must commit these exact endpoint bytes or reject CAS.
+      request = { ...request, modelEndpoints: request.modelEndpoints.map(endpoint => reconcileModelReasoning(previous.find(value => value.id === endpoint.id), endpoint, { modelId: endpoint.model.id, protocolId: endpoint.protocol.id }).endpoint) }
       const previousRefs = uniqueSecretRefs(previous)
       const suppliedCredential = normalizeCredential(request.credential)
       if (previous.length === 0 && suppliedCredential === undefined) {
@@ -269,7 +277,8 @@ export function createWanexAppProviderMutationCoordinator(options: {
         const written = await replaceConnectedEndpoints(
           options.modelEndpoints,
           request,
-          endpoints
+          endpoints,
+          previous
         )
         return {
           endpoints: written,
@@ -305,7 +314,8 @@ export function createWanexAppProviderMutationCoordinator(options: {
         written = await replaceConnectedEndpoints(
           options.modelEndpoints,
           request,
-          endpoints
+          endpoints,
+          previous
         )
       } catch (error) {
         let disposition: "none" | "committed" | "rolled-back"
@@ -386,14 +396,18 @@ export function createWanexAppProviderMutationCoordinator(options: {
 async function replaceConnectedEndpoints(
   modelEndpoints: WanexAppModelEndpointCommands,
   request: {
+    readonly reasoningTemplates?: import("./types-model-endpoint.js").WanexAppReplaceConnectedModelEndpointsRequest["reasoningTemplates"]
     readonly connectionId: string
     readonly makeActiveEndpointId?: string
     readonly activateByDefault?: boolean
   },
-  endpoints: readonly ModelEndpoint[]
+  endpoints: readonly ModelEndpoint[],
+  previous: readonly ModelEndpoint[]
 ): Promise<readonly ModelEndpointReadModel[]> {
   return await modelEndpoints.replaceConnectedModelEndpoints({
     connection: endpoints[0]!.connection,
+    expectedPreviousEndpoints: previous.map(endpoint => ({ id: endpoint.id, digest: modelEndpointDigest(endpoint) })),
+    ...(request.reasoningTemplates === undefined ? {} : { reasoningTemplates: request.reasoningTemplates }),
     endpoints: endpoints.map(({ connection: _connection, ...endpoint }) => endpoint),
     ...(request.makeActiveEndpointId === undefined
       ? {}

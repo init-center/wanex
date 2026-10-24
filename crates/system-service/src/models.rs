@@ -117,11 +117,11 @@ pub use sessions::{
     ApplySessionTurnControlReceipt, InterruptSessionTurn, InterruptSessionTurnReceipt,
     ListSessionAttempts, ListSessionTurnControls, ListSessionTurns, ListSessions, RenameSession,
     RequestSessionTurnCancel, RequestSessionTurnCancelReceipt, SessionAttemptRecord,
-    SessionInputRecord, SessionMessageRecord, SessionPageCursor, SessionRecord, SessionScope,
-    SessionStateTransition, SessionTurnControlRecord, SessionTurnPageCursor, SessionTurnRecord,
-    SettleSessionTurn, SettleSessionTurnReceipt, StartSessionTurnAttempt,
-    StartSessionTurnAttemptReceipt, SteerSessionTurn, SteerSessionTurnReceipt, SubmitSessionTurn,
-    SubmitSessionTurnReceipt,
+    SessionHistoryRevisionRequest, SessionInputRecord, SessionMessageRecord, SessionPageCursor,
+    SessionRecord, SessionScope, SessionStateTransition, SessionTurnControlRecord,
+    SessionTurnPageCursor, SessionTurnRecord, SettleSessionTurn, SettleSessionTurnReceipt,
+    StartSessionTurnAttempt, StartSessionTurnAttemptReceipt, SteerSessionTurn,
+    SteerSessionTurnReceipt, SubmitSessionTurn, SubmitSessionTurnReceipt,
 };
 
 pub use system::{

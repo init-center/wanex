@@ -260,6 +260,7 @@ export type LocalModelCatalogRefreshResult =
   | LocalModelCatalogRefreshFailure;
 
 export interface LocalModelCatalogCommands {
+  readReasoningTemplates?(): readonly { readonly providerId: "openai" | "deepseek"; readonly modelId: string }[];
   readConversationModelSuggestions(): LocalConversationModelSuggestions;
   refresh(): Promise<LocalModelCatalogRefreshResult>;
 }
@@ -303,6 +304,7 @@ export interface LocalSettingsCommands {
 }
 
 export interface LocalProviderCommands {
+  refreshReasoning?(request: { readonly connectionId: string }): Promise<{ readonly kind: "assistant-host.reasoning-refreshed"; readonly updated: number; readonly resetSelections: number; readonly manualPreserved: number }>;
   discoverModels?(
     request: LocalProviderModelDiscoveryRequest,
   ): Promise<LocalProviderModelList>;
@@ -407,6 +409,7 @@ export type LocalSetupImageGenerationAndContinueResult =
     };
 
 export interface LocalConfiguredProviderEndpointReadModel {
+  readonly reasoningTemplate?: { readonly providerId: "openai" | "deepseek"; readonly modelId: string };
   readonly id: string;
   readonly protocol: ModelEndpointReadModel["protocol"];
   readonly model: ModelEndpointReadModel["model"];

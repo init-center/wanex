@@ -8,7 +8,7 @@ import type { GitProjectionAttention } from "./projection.js"
 import type { GitWorktreeDiffEntry } from "./types.js"
 
 const MAX_PROJECTED_FILE_BYTES = 16 * 1024 * 1024
-const UTF8_DECODER = new TextDecoder("utf-8", { fatal: true })
+const UTF8_DECODER = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true })
 
 export async function fileChangeForEntry(input: {
   readonly git: GitCommandClient

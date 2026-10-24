@@ -1,4 +1,5 @@
 import type {
+  ModelReasoning,
   ModelBehavior,
   ModelFeature,
   ModelInputModality,
@@ -25,6 +26,8 @@ export interface LocalModelCandidateMetadata {
 }
 
 export interface LocalModelCatalogEntry {
+  readonly reasoningKnown?: boolean
+  readonly reasoning?: ModelReasoning
   readonly id: string
   readonly inputModalities: readonly ModelInputModality[]
   readonly outputModalities: readonly ModelOutputModality[]

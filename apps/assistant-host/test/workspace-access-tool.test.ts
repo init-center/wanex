@@ -28,7 +28,7 @@ afterEach(async () => {
 })
 
 describe("Workspace dynamic access tools", () => {
-  it("requires and validates a grant before reading an unconfigured root", async () => {
+  it.each(["session", "turn"] as const)("requires and validates a %s grant before reading an unconfigured root", async scope => {
     const storeDir = await mkdtemp(join(tmpdir(), "wanex-dynamic-access-store-"))
     const rootPath = await mkdtemp(join(tmpdir(), "wanex-dynamic-access-root-"))
     tempDirs.push(storeDir, rootPath)
@@ -57,7 +57,7 @@ describe("Workspace dynamic access tools", () => {
     const accessInput = {
       path: rootPath,
       effects: ["read"] as const,
-      scope: "session" as const,
+      scope,
       reason: "read the unconfigured root"
     }
     const identity = {
@@ -121,6 +121,16 @@ describe("Workspace dynamic access tools", () => {
       mutationTools: []
     })
     try {
+      const access = registry.get("workspace_request_access")!
+      expect(access).toMatchObject({ risk: "mutating", effectScope: "authorization", runtimeBinding: { implementationRevision: "2" } })
+      const freshTurn = { ...identity, turnId: "regenerated_turn" }
+      if (scope === "turn") {
+        await expect(coordinator.requireGrant(freshTurn, decision.grant!.id, ["read"]))
+          .rejects.toThrow("does not belong to this invocation")
+      } else {
+        await expect(coordinator.requireGrant(freshTurn, decision.grant!.id, ["read"]))
+          .resolves.toMatchObject({ path: request.root.path })
+      }
       const read = registry.get("workspace_read_text")
       expect(read).toBeDefined()
       const result = await read!.invoke({

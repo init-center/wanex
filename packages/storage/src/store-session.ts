@@ -80,11 +80,16 @@ import {
   toRpcSubmitSessionTurnRequest
 } from "./codec.js"
 import { toRpcJsonValueFromUnknown } from "./codec-common.js"
+import { fromRpcSessionHistory } from "./codec-session-history.js"
 import { RpcStoreFacetBase } from "./rpc-store-base.js"
 import type { SessionsStorageRpcCommand } from "./generated/storage-rpc.js"
 import { fromRpcSessionTurnQueueSnapshot, fromRpcMutateSessionTurnQueueReceipt } from "./codec-turn-queue.js"
 
 export class SessionStoreMethods extends RpcStoreFacetBase {
+  async readSessionHistory(sessionId: string): Promise<import("@wanex/protocol").SessionHistorySnapshot> {
+    const value = await this.callSession({ command: "read-session-history", session_id: sessionId })
+    return fromRpcSessionHistory(value, sessionId)
+  }
   async readSessionTurnQueue(request: import("@wanex/protocol").ReadSessionTurnQueueRequest): Promise<import("@wanex/protocol").SessionTurnQueueSnapshot> {
     const value = await this.callSession({ command: "read-session-turn-queue", request: { session_id: request.sessionId,lookup_turn_id:request.lookupTurnId ?? null,request_id:request.requestId ?? null } })
     return fromRpcSessionTurnQueueSnapshot(value)
@@ -311,6 +316,7 @@ export class SessionStoreMethods extends RpcStoreFacetBase {
     const value = await this.callSession({
       command: "list-session-messages",
       session_id: request.sessionId,
+      include_superseded: request.includeSuperseded ?? false,
       before_sequence: request.beforeSequence ?? null,
       limit: request.limit ?? null,
       turn_ids: request.turnIds === undefined ? null : [...request.turnIds]

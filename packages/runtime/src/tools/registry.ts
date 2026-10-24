@@ -2,7 +2,7 @@ import type {
   BeginToolExecutionReceipt,
   JsonValue,
   ToolCallMessagePart,
-  ToolActivityEvidence,
+  ToolActivityPresentation,
   ToolExecutionRecord
 } from "@wanex/protocol"
 import {
@@ -38,7 +38,7 @@ type InputValidator = ((value: unknown) => boolean) & {
 
 /** @internal */
 export interface PreparedToolExecution {
-  readonly activity: ToolActivityEvidence | undefined
+  readonly callPresentation: ToolActivityPresentation | undefined
   readonly tool: ToolDefinition | undefined
   readonly descriptor: ToolDescriptor
   readonly permission: ToolPermissionDecision
@@ -116,8 +116,8 @@ export class ToolRegistry {
       ? undefined : presentToolCall(tool, request.call.input)
     // Display code may evolve between attempts. Reuse the exact admitted
     // evidence, including absence, while descriptor/authority fences stay intact.
-    const activity = existing === null ? call === undefined ? undefined : {call} : existing.activity
-    return { tool, descriptor, permission, activity }
+    const callPresentation = existing === null ? call : existing.activity?.call
+    return { tool, descriptor, permission, callPresentation }
   }
 
   /** @internal */
@@ -145,9 +145,9 @@ export class ToolRegistry {
           : executionDescriptor(descriptor, tool.runtimeBinding)
       ),
       permission: jsonClone(permission),
-      ...(prepared.activity === undefined
+      ...(prepared.callPresentation === undefined
         ? {}
-        : { activity: prepared.activity }),
+        : { callPresentation: prepared.callPresentation }),
       state:
         permission.status === "allow" && tool !== undefined
           ? "running"
@@ -375,6 +375,7 @@ export class ToolRegistry {
         content: outcome.result.content,
         contentDigest: outcome.result.contentDigest,
         isError: result.outcome === "failed",
+        ...(result.outcome === "failed" && result.diagnostic !== undefined ? { error: result.diagnostic } : {}),
         ...(resultPresentation === undefined ? {} : { resultPresentation })
       })
       return outcome
@@ -912,6 +913,12 @@ function validateDescriptor(tool: ToolDefinition): void {
   if (tool.risk === "mutating" && tool.concurrency === "parallel_safe") {
     throw new Error(`mutating tool cannot be parallel_safe: ${tool.name}`)
   }
+  if (tool.effectScope !== undefined && (
+    tool.effectScope !== "authorization" || tool.risk !== "mutating" ||
+    !tool.idempotent || tool.concurrency !== "exclusive" || tool.resultMode !== "immediate"
+  )) {
+    throw new Error(`authorization effect scope requires an idempotent exclusive immediate mutating tool: ${tool.name}`)
+  }
   if (tool.presentResult !== undefined && tool.presentCall === undefined) {
     throw new Error(`tool result presentation requires presentCall: ${tool.name}`)
   }
@@ -986,6 +993,7 @@ function projectDescriptor(tool: ToolDefinition): ToolDescriptor {
     description: tool.description,
     inputSchema: tool.inputSchema,
     risk: tool.risk,
+    ...(tool.effectScope === undefined ? {} : { effectScope: tool.effectScope }),
     idempotent: tool.idempotent,
     concurrency: tool.concurrency,
     resultMode: tool.resultMode,

@@ -373,9 +373,9 @@ interface BeginToolExecutionCommand {
 // @public (undocumented)
 interface BeginToolExecutionWire {
     // (undocumented)
-    activity: NullableToolActivityEvidenceWire;
-    // (undocumented)
     attempt_id: string;
+    // (undocumented)
+    call_presentation: ToolActivityPresentationWire | null;
     // (undocumented)
     descriptor: JsonValue$1;
     // (undocumented)
@@ -2561,6 +2561,8 @@ interface ListSessionMessagesCommand {
     // (undocumented)
     command: "list-session-messages";
     // (undocumented)
+    include_superseded?: boolean;
+    // (undocumented)
     limit: number | null;
     // (undocumented)
     session_id: string;
@@ -3496,6 +3498,8 @@ interface ModelDescriptor {
     readonly operations: readonly ModelOperation[];
     // (undocumented)
     readonly outputModalities: readonly ModelOutputModality[];
+    // (undocumented)
+    readonly reasoning?: ModelReasoning;
 }
 
 // @public (undocumented)
@@ -3510,6 +3514,8 @@ interface ModelEndpointExecutionBinding {
     readonly model: ModelDescriptor;
     // (undocumented)
     readonly protocol: ProviderProtocolDescriptor;
+    // (undocumented)
+    readonly reasoningOptionId?: string;
 }
 
 // @public (undocumented)
@@ -3555,6 +3561,19 @@ type ModelOptionDescriptor = (ModelOptionBase & {
 
 // @public (undocumented)
 type ModelOutputModality = "text" | "image" | "audio" | "video";
+
+// @public
+interface ModelReasoning {
+    // (undocumented)
+    readonly kind: "disabled" | "openai-effort" | "deepseek-effort" | "anthropic-effort" | "anthropic-budget" | "gemini-level" | "gemini-budget";
+    // (undocumented)
+    readonly options: readonly {
+        readonly id: string;
+        readonly value: string | number;
+    }[];
+    // (undocumented)
+    readonly source?: "provider" | "custom";
+}
 
 // @public (undocumented)
 interface MutateSessionTurnQueueCommand {
@@ -3754,9 +3773,6 @@ type NullableTeamMessageStateWire = TeamMessageStateWire | null;
 
 // @public (undocumented)
 type NullableTeamParticipantStateWire = TeamParticipantStateWire | null;
-
-// @public (undocumented)
-type NullableToolActivityEvidenceWire = ToolActivityEvidenceWire | null;
 
 // @public (undocumented)
 type NullableToolExecutionStateWire = ToolExecutionStateWire | null;
@@ -4453,6 +4469,14 @@ interface ReadResourceContentCommand {
     offset: number;
     // (undocumented)
     resource_id: string;
+}
+
+// @public (undocumented)
+interface ReadSessionHistoryCommand {
+    // (undocumented)
+    command: "read-session-history";
+    // (undocumented)
+    session_id: string;
 }
 
 // @public (undocumented)
@@ -5342,6 +5366,14 @@ type SchedulerStorageRpcCommand = ReserveBudgetCommand | CommitBudgetCommand | R
 type SessionAttemptId = string;
 
 // @public (undocumented)
+interface SessionHistoryRevisionWire {
+    // (undocumented)
+    expected_latest_turn_id: string;
+    // (undocumented)
+    source_message_id: string;
+}
+
+// @public (undocumented)
 type SessionId = string;
 
 // @public (undocumented)
@@ -5432,7 +5464,7 @@ interface SessionScopeWire {
 }
 
 // @public (undocumented)
-type SessionsStorageRpcCommand = CreateSessionCommand | GetSessionCommand | ListSessionsCommand | RenameSessionCommand | ArchiveSessionCommand | RestoreSessionCommand | AdmitSessionInputCommand | SubmitSessionTurnCommand | StartSessionTurnAttemptCommand | SettleSessionTurnCommand | BeginProviderInvocationCommand | CheckpointProviderInvocationCommand | MarkProviderInvocationOutputCommand | FinishProviderInvocationCommand | ListProviderInvocationsCommand | RequestSessionTurnCancelCommand | InterruptSessionTurnCommand | SteerSessionTurnCommand | ReadSessionTurnQueueCommand | MutateSessionTurnQueueCommand | ListSessionTurnControlsCommand | ApplySessionTurnControlCommand | ListSessionInputsCommand | ListSessionMessagesCommand | ListSessionTurnsCommand | GetSessionTurnCommand | ListSessionAttemptsCommand | AppendSessionMessageCommand;
+type SessionsStorageRpcCommand = CreateSessionCommand | GetSessionCommand | ListSessionsCommand | RenameSessionCommand | ArchiveSessionCommand | RestoreSessionCommand | AdmitSessionInputCommand | SubmitSessionTurnCommand | StartSessionTurnAttemptCommand | SettleSessionTurnCommand | BeginProviderInvocationCommand | CheckpointProviderInvocationCommand | MarkProviderInvocationOutputCommand | FinishProviderInvocationCommand | ListProviderInvocationsCommand | RequestSessionTurnCancelCommand | InterruptSessionTurnCommand | SteerSessionTurnCommand | ReadSessionTurnQueueCommand | MutateSessionTurnQueueCommand | ListSessionTurnControlsCommand | ApplySessionTurnControlCommand | ListSessionInputsCommand | ListSessionMessagesCommand | ListSessionTurnsCommand | GetSessionTurnCommand | ListSessionAttemptsCommand | AppendSessionMessageCommand | ReadSessionHistoryCommand;
 
 // @public (undocumented)
 interface SessionStateTransitionWire {
@@ -5966,6 +5998,8 @@ interface SubmitSessionTurnWire {
     execution_binding: JsonValue$1;
     // (undocumented)
     expected_turn_id: NullableString;
+    // (undocumented)
+    history_revision: SessionHistoryRevisionWire | null;
     // (undocumented)
     id: NullableString;
     // (undocumented)
@@ -6531,14 +6565,6 @@ interface TextMessagePart extends MessagePartBase {
     readonly text: string;
     // (undocumented)
     readonly type: "text";
-}
-
-// @public (undocumented)
-interface ToolActivityEvidenceWire {
-    // (undocumented)
-    call: ToolActivityPresentationWire;
-    // (undocumented)
-    result: ToolActivityPresentationWire | null;
 }
 
 // @public (undocumented)

@@ -65,6 +65,7 @@ export function projectConversationFromResult(
       ...(result.queuedMessages === undefined
         ? {}
         : { queuedMessages: result.queuedMessages }),
+      history: previous?.history,
       historyRows: previous?.historyRows ?? [],
       historyPage: previous?.historyPage ?? emptyHistoryPage,
       historyExpanded: previous?.historyExpanded ?? false,
@@ -96,6 +97,7 @@ export function projectConversationFromResult(
       state: "untracked",
       ...(result.sessionId === undefined ? {} : { sessionId: result.sessionId }),
       message: result.message,
+      history: previous?.history,
       historyRows: previous?.historyRows ?? [],
       historyPage: previous?.historyPage ?? emptyHistoryPage,
       historyExpanded: previous?.historyExpanded ?? false,
@@ -113,6 +115,7 @@ export function projectConversationFromResult(
       operationId: result.operationId,
       sessionId: result.sessionId,
       message: result.message,
+      history: previous?.history,
       historyRows: previous?.historyRows ?? [],
       historyPage: previous?.historyPage ?? emptyHistoryPage,
       historyExpanded: previous?.historyExpanded ?? false,
@@ -137,6 +140,7 @@ export function projectConversationFromResult(
       ? {}
       : { queuedMessages: previous.queuedMessages }),
     message: result.message,
+    history: previous?.history,
     historyRows: previous?.historyRows ?? [],
     historyPage: previous?.historyPage ?? emptyHistoryPage,
     historyExpanded: previous?.historyExpanded ?? false,
@@ -178,6 +182,7 @@ export function applyConversationHistory(
   const candidate: ConversationViewModel = {
     ...conversation,
     sessionId: result.sessionId,
+    history: result.transcript.history,
     historyRows: result.transcript.rows,
     historyPage: result.transcript.page,
     historyExpanded: false
@@ -194,6 +199,9 @@ export function prependConversationHistory(
     conversation.sessionId !== undefined &&
     conversation.sessionId !== result.sessionId
   ) return conversation
+  if (conversation.history?.revisions.at(-1)?.id !== result.transcript.history?.revisions.at(-1)?.id) {
+    return applyConversationHistory(conversation, result)
+  }
   const byId = new Map<string, ConversationHistoryRow>()
   for (const row of result.transcript.rows) byId.set(row.id, row)
   for (const row of conversation.historyRows) byId.set(row.id, row)
@@ -217,6 +225,7 @@ export function preserveExpandedConversationHistory(
   candidate: ConversationViewModel
 ): ConversationViewModel {
   if (
+    current.history?.revisions.at(-1)?.id !== candidate.history?.revisions.at(-1)?.id ||
     !current.historyExpanded ||
     current.sessionId === undefined ||
     candidate.sessionId !== current.sessionId

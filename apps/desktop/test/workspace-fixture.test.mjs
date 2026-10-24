@@ -16,6 +16,11 @@ it('uses real folder results and refuses missing, duplicate or read-only grants'
   expect(workspaceReply(request())).toMatchObject({ phase: 'folders' })
   const reply = workspaceReply(request(result('folders', { folders })))
   expect(JSON.parse(reply.delta.tool_calls[0].function.arguments).changes.map(change => change.grantId)).toEqual(['actual-a', 'actual-b'])
+  const changes = JSON.parse(reply.delta.tool_calls[0].function.arguments).changes
+  expect(changes.every(change => change.baseText === undefined && /^[a-f0-9]{64}$/.test(change.baseSha256))).toBe(true)
+  expect(changes[0]).toMatchObject({ targetText: 'after-0\n' })
+  expect(changes[1]).toMatchObject({ edits: [{ oldText: 'before', newText: 'after-1' }] })
+  expect(changes[1]).not.toHaveProperty('targetText')
   for (const invalid of [[], [folders[0], folders[0]], [folders[0], { ...folders[1], access: 'read' }]]) {
     expect(() => workspaceReply(request(result('folders', { folders: invalid })))).toThrow()
   }

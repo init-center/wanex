@@ -31,6 +31,7 @@ export function createWanexAppModelEndpointCommands(
       const endpoint = await setWanexAppActiveModelEndpoint({
         storage: context.runtime.storage,
         endpointId: request.endpointId,
+        ...(request.reasoning === undefined ? {} : { reasoning: request.reasoning }),
       });
       context.setActiveModelEndpointId(endpoint.id);
       context.goalCoordinator.signalActiveGoals();
@@ -56,6 +57,8 @@ export function createWanexAppModelEndpointCommands(
       const endpoints = await replaceWanexAppConnectedModelEndpoints({
         storage: context.runtime.storage,
         connection: request.connection,
+        ...(request.expectedPreviousEndpoints === undefined ? {} : { expectedPreviousEndpoints: request.expectedPreviousEndpoints }),
+        ...(request.reasoningTemplates === undefined ? {} : { reasoningTemplates: request.reasoningTemplates }),
         endpoints: request.endpoints,
         ...(request.makeActiveEndpointId === undefined
           ? {}

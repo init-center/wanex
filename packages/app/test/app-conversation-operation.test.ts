@@ -26,6 +26,64 @@ afterEach(() => {
 })
 
 describe("@wanex/app durable conversation operations", () => {
+  it.each([false, true])("regenerates completed authorization plus read after reopening, unless a write also ran (write=%s)", async withWrite => {
+    const storeDir = await createStoreDir()
+    const calls = ["authorize", "read_fixture", ...(withWrite ? ["write_fixture"] : [])]
+    let providerCalls = 0
+    const fetch = vi.fn(async () => {
+      const name = calls[providerCalls++]
+      return name === undefined ? openAIResponse("Finished") : openAIToolCallResponse(name, `call_${name}`, {})
+    })
+    vi.stubGlobal("fetch", fetch)
+    const invoked: string[] = []
+    const tools = new ToolRegistry()
+    for (const name of calls) {
+      tools.register({
+        name, description: name, inputSchema: { type: "object" },
+        risk: name === "read_fixture" ? "read_only" : "mutating",
+        ...(name === "authorize" ? { effectScope: "authorization" as const } : {}),
+        idempotent: true, concurrency: "exclusive", resultMode: "immediate",
+        runtimeBinding: createToolRuntimeBinding({ implementationId: `wanex.test.${name}`, implementationRevision: "2" }),
+        async invoke(invocation) {
+          invoked.push(name)
+          return { outcome: "succeeded", toolCallId: invocation.toolCallId, content: [{ type: "text", text: "Done" }] }
+        }
+      })
+    }
+    const options = { runtimeContext: { tools, toolPermissionPolicy: new AllowAllToolsPolicy() } }
+    const env = { WANEX_APP_OPERATION_PROVIDER_KEY: secretValue }
+    const app = await createRealProviderApp(storeDir, env, options)
+    const content = [{ type: "text" as const, text: "Read the fixture" }]
+    let source: Awaited<ReturnType<typeof app.commands.submitConversationOperation>>
+    try {
+      source = await app.commands.submitConversationOperation({ sessionId: "regeneration", content })
+      await eventually(async () => {
+        expect(await app.commands.readConversationOperation(source)).toMatchObject({ kind: "found", operation: {
+          state: "succeeded", restartBlocked: withWrite
+        } })
+      })
+      expect(invoked).toEqual(calls)
+    } finally { await app.dispose() }
+    const reopened = await createRealProviderApp(storeDir, env, options)
+    try {
+      expect(await reopened.commands.readConversationOperation(source!)).toMatchObject({ kind: "found", operation: { restartBlocked: withWrite } })
+      const next = reopened.commands.submitConversationOperation({ sessionId: "regeneration", content, regeneratesTurnId: source!.turnId })
+      if (withWrite) {
+        await expect(next).rejects.toThrow("possible side effects")
+        expect(fetch).toHaveBeenCalledTimes(calls.length + 1)
+      } else {
+        const receipt = await next
+        expect(receipt.turnId).not.toBe(source!.turnId)
+        await eventually(async () => {
+          expect(await reopened.commands.readConversationOperation(receipt)).toMatchObject({ kind: "found", operation: { state: "succeeded" } })
+        })
+        expect(fetch).toHaveBeenCalledTimes(calls.length + 2)
+      }
+      // Regeneration never replays the original attempts.
+      expect(invoked).toEqual(calls)
+    } finally { await reopened.dispose() }
+  })
+
   it("projects provider usage from durable checkpoints after reopening without another provider call", async () => {
     const storeDir = await createStoreDir();
     const fetch = vi.fn(async () => openAIResponse("Durable answer", { prompt_tokens: 120, completion_tokens: 24, prompt_cache_hit_tokens: 60 }));

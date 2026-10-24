@@ -216,6 +216,9 @@ function projectSessionMessageTranscriptRow(
       : undefined;
   const turn = message.turnId === undefined ? undefined : turns.get(message.turnId);
   return {
+    ...(message.role === "user" && turn !== undefined && turn.primaryInputId === message.inputId ? {
+      editSource: { inputId: turn.primaryInputId, turnId: turn.id, jobId: turn.jobId, sourceMessageId: message.id }
+    } : {}),
     id: `message:${message.id}`,
     kind: "message",
     recordId: message.id,

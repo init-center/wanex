@@ -145,6 +145,10 @@ impl SystemService {
         // The existing idempotency index avoids scanning the session's whole history.
         let materialized_filter = if transcript_inputs_only {
             " AND NOT EXISTS (
+                SELECT 1 FROM event_log AS revision JOIN session_turn AS historical ON historical.primary_input_id=session_input.id
+                WHERE revision.event_type='session.history.revised' AND revision.scope_session_id=session_input.session_id
+                AND historical.created_at BETWEEN json_extract(revision.payload_json,'$.fromTurnCreatedAt') AND json_extract(revision.payload_json,'$.throughTurnCreatedAt')
+              ) AND NOT EXISTS (
                 SELECT 1 FROM session_message AS message
                 WHERE message.session_id = session_input.session_id
                   AND message.idempotency_key IN (

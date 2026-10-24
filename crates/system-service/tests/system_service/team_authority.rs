@@ -814,7 +814,7 @@ fn atomically_admits_lead_delegation_without_expanding_public_team_delivery() {
             input: tool_input,
             descriptor,
             permission: json!({"status": "allow", "reason": "test"}),
-            activity: None,
+            call_presentation: None,
             state: "running".to_string(),
             idempotency_key: format!("team-delegate-tool-{suffix}"),
         })
@@ -1390,7 +1390,7 @@ fn atomically_admits_lead_delegation_without_expanding_public_team_delivery() {
                 }
             }),
             permission: json!({"status": "allow", "reason": "test"}),
-            activity: None,
+            call_presentation: None,
             state: "running".to_string(),
             idempotency_key: format!("team-delegate-tool-{suffix}-cancel"),
         })

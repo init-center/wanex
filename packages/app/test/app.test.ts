@@ -649,11 +649,9 @@ describe("@wanex/app", () => {
           resultMode: "immediate"
         },
         permission: { status: "allow", reason: "test" },
-        activity: {
-          call: {
-            summary: "Read workspace file",
-            details: [{ label: "Path", value: "src/public-file.ts" }]
-          }
+        callPresentation: {
+          summary: "Read workspace file",
+          details: [{ label: "Path", value: "src/public-file.ts" }]
         },
         state: "running",
         idempotencyKey: "wanex-app-rich-tool-execution"

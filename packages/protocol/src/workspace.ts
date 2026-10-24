@@ -78,17 +78,25 @@ export type WorkspaceChangeTransactionRecoveryDecision =
   | "attention";
 
 export interface WorkspaceFileChange {
+  /** Native save policy. Absence retains historical exact-attribute semantics. */
+  readonly metadataPolicy?: "platform-v1";
   readonly path: string;
   readonly kind: WorkspaceFileChangeKind;
   readonly baseText?: string;
   readonly baseSha256?: string;
   readonly targetText?: string;
+  readonly baseMode?: number;
+  readonly baseAttributes?: Readonly<Record<string, string>>;
+  readonly targetMode?: number;
+  readonly targetAttributes?: Readonly<Record<string, string>>;
 }
 
 export interface WorkspaceChangeSet {
   readonly id: string;
   readonly title?: string;
   readonly baseRevision?: string;
+  /** Digest of the original edit intent; materialized plans are immutable. */
+  readonly intentSha256?: string;
   readonly changes: readonly WorkspaceFileChange[];
 }
 
@@ -99,18 +107,24 @@ export interface WorkspaceFileConflict {
     | "base_hash_mismatch"
     | "already_exists"
     | "missing_file"
+    | "file_attributes_changed"
     | "undo_target_changed";
   readonly currentSha256?: string;
   readonly expectedSha256?: string;
 }
 
 export interface WorkspaceAppliedFileChange {
+  readonly metadataPolicy?: "platform-v1";
   readonly path: string;
   readonly kind: WorkspaceFileChangeKind;
   readonly beforeText?: string;
   readonly afterText?: string;
   readonly beforeSha256?: string;
   readonly afterSha256?: string;
+  readonly beforeMode?: number;
+  readonly beforeAttributes?: Readonly<Record<string, string>>;
+  readonly afterMode?: number;
+  readonly afterAttributes?: Readonly<Record<string, string>>;
 }
 
 export interface WorkspaceChangeSetReceipt {
@@ -473,7 +487,8 @@ export type FinalizeWorkspaceChangeTransactionRequest =
           readonly outcome: "rolled_back";
           readonly operationId?: never;
           readonly receipt?: never;
-          readonly failure?: never;
+          /** Original settled failure; does not imply recovery is required. */
+          readonly failure?: JsonValue;
         }
       | {
           readonly outcome: "recovery_required";

@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promi
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { promisify } from "node:util"
-import { afterEach, expect, it } from "vitest"
+import { afterEach, expect, it } from "vite-plus/test"
 import { createRemoteAssistantAgentHostComposition } from "@wanex/assistant-host"
 import { bootstrapWanexStorage, type BootstrappedWanexStorage } from "@wanex/runtime/bootstrap"
 import { EnvSecretProvider, SecretResolver } from "@wanex/runtime/secrets"

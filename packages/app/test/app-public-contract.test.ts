@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest"
+import { describe, expect, it } from "vite-plus/test"
 import { createWanexApp } from "../src/index.js"
 import { createStoreDir, serviceBin } from "./helpers.js"
 import { appTestModelEndpoint } from "./model-endpoint-fixture.js"

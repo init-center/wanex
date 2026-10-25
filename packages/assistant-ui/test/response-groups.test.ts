@@ -1,4 +1,4 @@
-import {expect,it} from "vitest";
+import {expect,it} from "vite-plus/test";
 import type {ConversationHistoryRow} from "../src/application/model.js";
 import {groupResponses,isProcessPart} from "../src/ui/conversation/response-groups.js";
 

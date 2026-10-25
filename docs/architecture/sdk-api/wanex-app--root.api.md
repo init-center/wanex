@@ -1974,8 +1974,7 @@ export interface WanexAppAgentContextProfileReloadResult {
 }
 
 // @public (undocumented)
-export interface WanexAppAgentContextProfileSetResult extends WanexAppAgentContextProfileReloadResult {
-}
+export interface WanexAppAgentContextProfileSetResult extends WanexAppAgentContextProfileReloadResult {}
 
 // @public (undocumented)
 export interface WanexAppAgentContextStatus {
@@ -2167,8 +2166,7 @@ export interface WanexAppCommandErrorEnvelope {
 }
 
 // @public (undocumented)
-export interface WanexAppCommands extends WanexAppAgentCommands, WanexAppConversationOperationCommands, WanexAppAgentContextCommands, WanexAppDiagnosticsCommands, WanexAppExecutionReferenceCommands, WanexAppLifecycleCommands, WanexAppModelEndpointCommands, WanexAppModelCapabilityCommands, WanexAppGoalCommands, WanexAppPlanCommands, WanexAppResourceCommands, WanexAppReadModelCommands, WanexAppResultEnvelopeCommands, WanexAppScheduleCommands, WanexAppSessionLifecycleCommands, WanexAppWorkflowCommands, WanexAppWorkflowEnvelopeCommands, WanexAppMediaGenerationCommands {
-}
+export interface WanexAppCommands extends WanexAppAgentCommands, WanexAppConversationOperationCommands, WanexAppAgentContextCommands, WanexAppDiagnosticsCommands, WanexAppExecutionReferenceCommands, WanexAppLifecycleCommands, WanexAppModelEndpointCommands, WanexAppModelCapabilityCommands, WanexAppGoalCommands, WanexAppPlanCommands, WanexAppResourceCommands, WanexAppReadModelCommands, WanexAppResultEnvelopeCommands, WanexAppScheduleCommands, WanexAppSessionLifecycleCommands, WanexAppWorkflowCommands, WanexAppWorkflowEnvelopeCommands, WanexAppMediaGenerationCommands {}
 
 // @public (undocumented)
 export interface WanexAppCommandSuccessEnvelope<T> {
@@ -2989,8 +2987,7 @@ export interface WanexAppLifecycleHookContributionRow extends WanexAppExtensionC
 }
 
 // @public (undocumented)
-export interface WanexAppListConversationOperationApprovalsRequest extends WanexAppConversationOperationReference {
-}
+export interface WanexAppListConversationOperationApprovalsRequest extends WanexAppConversationOperationReference {}
 
 // @public (undocumented)
 export interface WanexAppListGoalsRequest {
@@ -3474,6 +3471,7 @@ export type WanexAppReadSessionResult = {
 
 // @public (undocumented)
 export interface WanexAppReadSessionTranscriptRequest {
+    readonly atSequence?: number;
     // (undocumented)
     readonly beforeSequence?: number;
     // (undocumented)

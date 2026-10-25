@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto"
-import { describe, expect, it, vi } from "vitest"
+import { describe, expect, it, vi } from "vite-plus/test"
 import type { ResourceRecord } from "@wanex/protocol"
 import {
   DEFAULT_RESOURCE_MEDIA_DELIVERY_TTL_MS,

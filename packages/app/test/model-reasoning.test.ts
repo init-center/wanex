@@ -1,4 +1,4 @@
-import { expect, it } from "vitest"
+import { expect, it } from "vite-plus/test"
 import { createStorageTestStore } from "@wanex/storage/testing"
 import { createWanexApp } from "../src/internal-index.js"
 import { createStoreDir, serviceBin } from "./helpers.js"

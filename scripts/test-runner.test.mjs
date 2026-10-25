@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest"
+import { describe, expect, it } from "vite-plus/test"
 import { createPackageTestSteps } from "./run-package-test.mjs"
 import {
   createWorkspaceTestSteps,
@@ -17,10 +17,12 @@ describe("workspace test runner", () => {
       },
       {
         name: "Runtime package tests",
-        command: "pnpm",
+        command: "vp",
         args: [
+          "run",
           "--filter",
           "@wanex/runtime",
+          "--no-cache",
           "test"
         ],
         env: {
@@ -29,10 +31,12 @@ describe("workspace test runner", () => {
       },
       {
         name: "Assistant Host package tests",
-        command: "pnpm",
+        command: "vp",
         args: [
+          "run",
           "--filter",
           "@wanex/assistant-host",
+          "--no-cache",
           "test",
           "--maxWorkers=1"
         ],
@@ -42,23 +46,25 @@ describe("workspace test runner", () => {
       },
       {
         name: "Remote Host TLS conformance",
-        command: "pnpm",
-        args: ["test:remote-host-conformance"],
+        command: "vp",
+        args: ["run", "--no-cache", "test:remote-host-conformance"],
         env: {
           WANEX_SKIP_SYSTEM_SERVICE_BUILD: "1"
         }
       },
       {
         name: "Parallel package tests",
-        command: "pnpm",
+        command: "vp",
         args: [
-          "-r",
+          "run",
+          "--filter",
+          "@wanex/*",
           "--filter",
           "!@wanex/runtime",
           "--filter",
           "!@wanex/assistant-host",
-          "--if-present",
-          "--workspace-concurrency=2",
+          "--concurrency-limit=2",
+          "--no-cache",
           "test",
           "--maxWorkers=1"
         ],
@@ -75,27 +81,33 @@ describe("workspace test runner", () => {
     })
 
     expect(steps[1].args).toEqual([
+      "run",
       "--filter",
       "@wanex/runtime",
+      "--no-cache",
       "test",
       "--maxWorkers=1",
       "--runInBand"
     ])
     expect(steps[2].args).toEqual([
+      "run",
       "--filter",
       "@wanex/assistant-host",
+      "--no-cache",
       "test",
       "--maxWorkers=1",
       "--runInBand"
     ])
     expect(steps[4].args).toEqual([
-      "-r",
+      "run",
+          "--filter",
+          "@wanex/*",
       "--filter",
       "!@wanex/runtime",
       "--filter",
       "!@wanex/assistant-host",
-      "--if-present",
-      "--workspace-concurrency=2",
+      "--concurrency-limit=2",
+      "--no-cache",
       "test",
       "--maxWorkers=1",
       "--runInBand"
@@ -105,7 +117,7 @@ describe("workspace test runner", () => {
   it("supports an explicit package concurrency budget", () => {
     const steps = createWorkspaceTestSteps({ workspaceConcurrency: 4 })
 
-    expect(steps[4].args).toContain("--workspace-concurrency=4")
+    expect(steps[4].args).toContain("--concurrency-limit=4")
   })
 
   it("parses and validates the environment concurrency override", () => {
@@ -126,27 +138,33 @@ describe("workspace test runner", () => {
     })
 
     expect(steps[1].args).toEqual([
+      "run",
       "--filter",
       "@wanex/runtime",
+      "--no-cache",
       "test",
       "--maxWorkers",
       "3"
     ])
     expect(steps[2].args).toEqual([
+      "run",
       "--filter",
       "@wanex/assistant-host",
+      "--no-cache",
       "test",
       "--maxWorkers",
       "3"
     ])
     expect(steps[4].args).toEqual([
-      "-r",
+      "run",
+          "--filter",
+          "@wanex/*",
       "--filter",
       "!@wanex/runtime",
       "--filter",
       "!@wanex/assistant-host",
-      "--if-present",
-      "--workspace-concurrency=2",
+      "--concurrency-limit=2",
+      "--no-cache",
       "test",
       "--maxWorkers",
       "3"
@@ -163,8 +181,8 @@ describe("package test runner", () => {
       },
       {
         name: "Package Vitest",
-        command: "vitest",
-        args: ["run"]
+        command: "vp",
+        args: ["test", "run"]
       }
     ])
   })
@@ -178,8 +196,8 @@ describe("package test runner", () => {
     ).toEqual([
       {
         name: "Package Vitest",
-        command: "vitest",
-        args: ["run", "--maxWorkers=1"]
+        command: "vp",
+        args: ["test", "run", "--maxWorkers=1"]
       }
     ])
   })

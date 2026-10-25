@@ -96,6 +96,7 @@ import {
   parseConversationHistoryCursor,
 } from "./conversation/history-row.js";
 import { projectConversationTimelineParts } from "./conversation/timeline.js";
+import { projectHistoryState, projectQuestionReference } from "./conversation/history-reference.js";
 import { attachWorkspaceChanges } from "./conversation/workspace-changes.js";
 import type { WorkspaceReviewPort } from "./workspace-review.js";
 import type { ConversationActivityPresentationPort } from "./conversation/model.js";
@@ -624,8 +625,9 @@ function projectConversationHistory(
     const parts = timelineParts[rowIndex] ?? [];
     const capabilityRequests = projectCapabilityRequests(row.parts);
     if (parts.length === 0 && capabilityRequests.length === 0) return [];
+    const editSource = projectQuestionReference(transcript.sessionId, row);
     return [{
-      ...(row.editSource === undefined ? {} : { editSource: row.editSource }),
+      ...(editSource === undefined ? {} : { editSource }),
       ...(row.superseded === undefined ? {} : { superseded: row.superseded }),
       id: conversationHistoryRowId(transcript.sessionId, row),
       kind: row.kind,
@@ -639,7 +641,7 @@ function projectConversationHistory(
     }];
   });
   return {
-    ...(transcript.history === undefined ? {} : { history: transcript.history }),
+    ...(transcript.history === undefined ? {} : { history: projectHistoryState(transcript.history) }),
     sessionId: transcript.sessionId,
     page: {
       limit: transcript.page.limit,

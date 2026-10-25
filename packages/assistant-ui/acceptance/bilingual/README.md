@@ -12,7 +12,7 @@ Type-check the fixture from the repository root:
 pnpm exec tsc -p packages/assistant-ui/acceptance/bilingual/tsconfig.json
 ```
 
-Requires the workspace's installed esbuild, TypeScript and Desktop Playwright,
+Requires the workspace's installed Vite+, TypeScript and Desktop Playwright,
 plus installed Google Chrome. Set `WANEX_BILINGUAL_BROWSER_CHANNEL` to another
 installed Playwright-compatible channel when needed. No browser downloads,
 dependencies or production assets are modified. Output defaults to

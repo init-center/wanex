@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { expect, it } from "vite-plus/test";
 import { parseSurfacePreferencesPatch } from "../src/surface/input/navigation.js";
 
 it("accepts only supported explicit language preferences at the surface boundary", () => {

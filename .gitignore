@@ -13,3 +13,4 @@ target/
 
 # Local visual-proof state.
 apps/*/.wanex-*-visual/
+.vitest/

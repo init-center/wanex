@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { expect, it } from "vitest";
+import { expect, it } from "vite-plus/test";
 import { STYLESHEET } from "../src/generated/stylesheet.js";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -17,7 +17,8 @@ it("isolates the centered column's intrinsic inline width without containing blo
   // Happy DOM drops min() widths; locate the column by its remaining declarations.
   const column = rules.find(rule => /^[.][\w-]+$/.test(rule.selectorText) && rule.style.minHeight === "100%" && rule.style.margin.includes("auto"));
   expect(column).toBeDefined();
-  expect(STYLESHEET).toContain(`${column?.selectorText}{width:min(100%,760px);`);
+  const declarations = STYLESHEET.slice(STYLESHEET.indexOf(`${column?.selectorText}{`) + column!.selectorText.length + 1).split("}")[0]!;
+  expect(declarations.replace(/\s/g, "")).toContain("width:min(100%,760px)");
   expect(column?.style.getPropertyValue("contain")).toBe("inline-size");
   expect(column?.style.overflow).not.toBe("hidden");
   expect(column?.style.height).toBe("");

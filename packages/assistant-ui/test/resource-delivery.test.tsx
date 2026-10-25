@@ -2,7 +2,7 @@
 
 import { act, StrictMode } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { Client, PreparedResourceDelivery } from "../src/client/contracts.js";
 import { ResourceImagePreview } from "../src/ui/resources/preview.js";
 import { ResourceMediaPlayback } from "../src/ui/resources/media.js";

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest"
+import { describe, expect, it } from "vite-plus/test"
 import { collectTuiCommandInput } from "../src/input/guided.js"
 
 describe("TUI guided command input", () => {

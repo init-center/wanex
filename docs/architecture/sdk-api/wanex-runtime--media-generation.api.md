@@ -6,7 +6,6 @@
 
 import { CoreStore } from '@wanex/storage';
 import { RuntimeStore } from '@wanex/storage';
-import * as _wanex_storage from '@wanex/storage';
 
 // @public (undocumented)
 type ActiveAbortKind = "cancel" | "interrupt" | "lease_lost" | "timeout" | "host_shutdown";
@@ -1226,7 +1225,7 @@ export interface MediaGenerationBase64Output extends MediaGenerationProviderOutp
 export interface MediaGenerationCapability {
     // (undocumented)
     createWorkers(options: {
-        readonly storage: _wanex_storage.CoreStore;
+        readonly storage: CoreStore;
         readonly activeAbortRegistry: ActiveExecutionAbortRegistry;
         readonly leaseMs?: number;
         readonly heartbeatIntervalMs?: number;
@@ -1534,7 +1533,7 @@ export interface MediaGenerationRuntimeOptions {
     // (undocumented)
     readonly pollMaxDelayMs?: number;
     // (undocumented)
-    readonly storage: _wanex_storage.CoreStore;
+    readonly storage: CoreStore;
     // (undocumented)
     readonly timeoutMs?: number;
     // (undocumented)

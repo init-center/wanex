@@ -1,9 +1,9 @@
-import { describe, expect, it } from "vitest"
+import { describe, expect, it } from "vite-plus/test"
 import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises"
 import { createRequire } from "node:module"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { build } from "esbuild"
+import { buildNode } from "../toolchain/node-build.mjs"
 import { ConsoleMessageId, Extractor, ExtractorConfig } from "@microsoft/api-extractor"
 import {
   artifactBareImportIsExternal,
@@ -20,16 +20,16 @@ describe("SDK distribution policy", () => {
     for (const name of ["@rushstack/ts-command-line", "sprintf-js"]) {
       expect(() => engine.resolve(name)).toThrow(expect.objectContaining({ code: "MODULE_NOT_FOUND" }))
     }
-    const result = await build({
-      entryPoints: [require.resolve("@microsoft/api-extractor")],
-      bundle: true,
+    const result = await buildNode({
+      entry: [require.resolve("@microsoft/api-extractor")],
+
       platform: "node",
       format: "cjs",
       write: false,
-      metafile: true,
-      logLevel: "silent"
+
+
     })
-    const inputs = Object.keys(result.metafile.inputs).map((path) => path.replaceAll("\\", "/"))
+    const inputs = result.modules.map((path) => path.replaceAll("\\", "/"))
     expect(inputs.some((path) => /(?:ts-command-line|argparse|sprintf-js|api-extractor\/lib[^/]*\/cli)\//.test(path))).toBe(false)
   })
 

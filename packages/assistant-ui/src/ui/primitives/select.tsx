@@ -1,3 +1,4 @@
+import { documentStyleNonce } from "./style-nonce.js";
 import * as Selection from "@radix-ui/react-select";
 import { Check, ChevronDown, ChevronUp } from "lucide-react";
 import { useState, type ComponentProps, type ReactNode } from "react";
@@ -24,6 +25,7 @@ export function Select({
   readonly placeholder?: string;
 }): ReactNode {
   const { t } = useAppTranslation("controls");
+  const nonce = documentStyleNonce();
   const shellContainer = usePortalContainer();
   const [trigger, setTrigger] = useState<HTMLButtonElement | null>(null);
   // Keep nested choices inside their dialog's focus and outside-click boundary.
@@ -48,7 +50,7 @@ export function Select({
           onEscapeKeyDown={(event) => event.stopPropagation()}
         >
           <Selection.ScrollUpButton className={styles.scroll}><ChevronUp size={14} /></Selection.ScrollUpButton>
-          <Selection.Viewport className={styles.viewport}>
+          <Selection.Viewport {...(nonce === undefined ? {} : { nonce })} className={styles.viewport}>
             {options.map((option) => (
               <Selection.Item
                 key={option.value}

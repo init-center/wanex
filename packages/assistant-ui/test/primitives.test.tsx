@@ -2,7 +2,7 @@
 
 import { act, useState, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { ConfirmDialog } from "../src/ui/primitives/confirm-dialog.js";
 
 const roots: Root[] = [];

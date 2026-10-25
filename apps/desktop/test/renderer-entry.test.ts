@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import type { ReactElement } from "react"
-import { afterEach, expect, it, vi } from "vitest"
+import { afterEach, expect, it, vi } from "vite-plus/test"
 
 const mocks = vi.hoisted(() => ({
   render: vi.fn(),

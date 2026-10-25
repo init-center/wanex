@@ -1,4 +1,4 @@
-import {expect,it} from "vitest";
+import {expect,it} from "vite-plus/test";
 import {isSurfaceEvent} from "../src/surface/validation/events.js";
 
 it("validates streamed output phases without coercing malformed data into a classification",()=>{

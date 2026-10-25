@@ -1,16 +1,12 @@
 import { execFile, fork } from "node:child_process"
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
-import { createRequire } from "node:module"
 import { promisify } from "node:util"
 import { dirname, join, resolve } from "node:path"
-import { afterEach, describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it } from "vite-plus/test"
 import { parseWanexServerProcessConfig } from "../src/cli/config.js"
 
 const execFileAsync = promisify(execFile)
-const tsxCli = join(
-  dirname(createRequire(import.meta.url).resolve("tsx")),
-  "cli.mjs"
-)
+const scriptRunner = join(import.meta.dirname, "../../../node_modules/vite-plus/bin/vpx")
 const serviceBin = join(
   import.meta.dirname,
   `../../../target/debug/wanex-system-service${process.platform === "win32" ? ".exe" : ""}`
@@ -151,7 +147,7 @@ describe("Wanex Server process config", () => {
       listener: { hostname: "127.0.0.1", port: 0 },
       tls: { keyFile, certFile }
     })}\n`)
-    const child = fork(tsxCli, [
+    const child = fork(scriptRunner, [
       join(import.meta.dirname, "../src/cli/main.ts"),
       "--config",
       configFile

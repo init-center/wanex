@@ -1,7 +1,7 @@
 import { mkdtemp, readFile, readdir, rm, writeFile, rename, mkdir } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { afterEach, expect, it } from "vitest"
+import { afterEach, expect, it } from "vite-plus/test"
 import { createStorageTestStore, type StorageTestStore } from "@wanex/storage/testing"
 import { createWorkspaceAccessStore } from "../src/workspace/access.js"
 import { createTaskDirectoryManager } from "../src/workspace/task-directory.js"

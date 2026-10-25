@@ -1,5 +1,5 @@
 import { connect, type TLSSocket } from "node:tls"
-import { afterEach, describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it } from "vite-plus/test"
 import {
   LocalAttachmentUploadError,
   type LocalAttachmentUploadPort,

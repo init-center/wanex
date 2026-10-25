@@ -11,7 +11,7 @@ import {
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { promisify } from "node:util"
-import { afterEach, describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it } from "vite-plus/test"
 import { createStorageTestStore, type StorageTestStore } from "@wanex/storage/testing"
 import { GitWorktreeIsolationAdapter } from "../../src/isolation/index.js"
 import { LocalRepositoryLocator } from "../../src/index.js"

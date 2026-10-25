@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "vite-plus/test";
 import type { SelectItem, SelectListTheme } from "@earendil-works/pi-tui";
 import { TuiSelectOverlay } from "../../src/full-screen/components.js";
 import {

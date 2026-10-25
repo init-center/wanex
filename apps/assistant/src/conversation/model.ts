@@ -23,12 +23,13 @@ export interface TrustedConversationOperationReference
   readonly submission?: TrustedConversationSubmissionIdentity
 }
 
-export interface EditConversationSource {
-  readonly sourceMessageId: string;
-  readonly expectedLatestTurnId: string;
-  readonly turnId: string;
-  readonly inputId: string;
-  readonly jobId: string;
+export interface ConversationQuestionReference {
+  readonly rowId: string;
+  readonly cursor: string;
+}
+
+export interface EditConversationSource extends ConversationQuestionReference {
+  readonly expectedHistoryRevision: string;
 }
 
 export interface SubmitConversationOperationRequest {
@@ -75,10 +76,15 @@ export interface SteerTrackedConversationOperationRequest {
  * provenance. Workbench and diagnostics own the trusted execution read model.
  */
 export interface ConversationHistoryReadModel {
-  readonly history?: import("@wanex/protocol").SessionHistorySnapshot;
+  readonly history?: ConversationHistoryState;
   readonly sessionId: string;
   readonly rows: readonly ConversationHistoryRow[];
   readonly page: ConversationHistoryPage;
+}
+
+export interface ConversationHistoryState {
+  readonly revision?: string;
+  readonly revisions: readonly { readonly id: string }[];
 }
 
 export interface ConversationHistoryPage {
@@ -89,7 +95,7 @@ export interface ConversationHistoryPage {
 }
 
 export interface ConversationHistoryRow {
-  readonly editSource?: { readonly inputId: string; readonly turnId: string; readonly jobId: string; readonly sourceMessageId: string };
+  readonly editSource?: ConversationQuestionReference;
   readonly superseded?: boolean;
   readonly process?: { readonly key: string; readonly state: string; readonly createdAt: number; readonly finishedAt?: number };
   readonly id: string;

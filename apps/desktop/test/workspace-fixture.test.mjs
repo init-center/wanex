@@ -1,4 +1,4 @@
-import { expect, it } from 'vitest'
+import { expect, it } from 'vite-plus/test'
 import { workspacePrompt, workspaceReply, defaultWorkspacePrompt, workspaceLongLine } from '../scripts/workspace-fixture.mjs'
 import { assertRelaunchJourneyFixtureRequests } from '../scripts/proof.mjs'
 

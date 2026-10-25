@@ -1,4 +1,4 @@
-import { expect, it } from "vitest"
+import { expect, it } from "vite-plus/test"
 import { appTestModelEndpoint } from "./model-endpoint-fixture.js"
 import { reconcileModelReasoning } from "../src/model-reasoning-state.js"
 

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "vite-plus/test";
 import { lineDiff } from "../src/ui/conversation/line-diff.js";
 
 describe("lineDiff", () => {

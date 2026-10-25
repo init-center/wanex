@@ -105,7 +105,7 @@ jobs:
       - if: matrix.target == 'win32-x64'
         run: cargo test -p wanex-system-service --locked
       - if: matrix.target == 'win32-x64'
-        run: pnpm --filter @wanex/runtime exec vitest run test/execution-environment.test.ts --maxWorkers=1
+        run: pnpm --filter @wanex/runtime exec vp test run test/execution-environment.test.ts --maxWorkers=1
       - run: pnpm stage:native -- --target ${{ matrix.target }}
       - if: matrix.target == 'linux-x64'
         run: sudo apt-get update && sudo apt-get install --yes expect gnome-keyring dbus dbus-x11

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest"
+import { describe, expect, it } from "vite-plus/test"
 import { findStorageRpcOwnershipViolations } from "./audit/storage-rpc-ownership/ownership-policy.mjs"
 
 const ownership = {

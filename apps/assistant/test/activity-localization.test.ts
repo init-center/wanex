@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vite-plus/test";
 import type { ConversationActivityPresentationEntry, ConversationActivityPresentationPort, ConversationOperationReadModel, ConversationToolPart, TrustedConversationOperationReference } from "../src/conversation/model.js";
 import { attachConversationActivityMessages, attachConversationOperationActivityMessages } from "../src/conversation/activity-localization.js";
 import { conversationApprovalId, conversationOperationId, conversationRecoveryId } from "../src/conversation/projection.js";

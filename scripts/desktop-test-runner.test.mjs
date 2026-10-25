@@ -1,12 +1,12 @@
 import { join } from "node:path"
 import { globSync } from "node:fs"
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { beforeEach, describe, expect, it, vi } from "vite-plus/test"
 import { mkdir, mkdtemp, rm } from "node:fs/promises"
 import { runProcessStep } from "./process-step.mjs"
 import { auditServerDistribution, buildServerDistribution, workspaceRoot } from "./build-server-distribution.mjs"
 import { packagedServerArtifactEnvironmentName, runDesktopInstalledTests } from "../apps/desktop/scripts/test-installed.mjs"
-import packageTests from "../apps/desktop/vitest.config.ts"
-import installedTests from "../apps/desktop/vitest.installed.config.ts"
+import packageTests from "../apps/desktop/vite.config.ts"
+import installedTests from "../apps/desktop/vite.installed.config.ts"
 
 vi.mock("node:fs/promises", async (original) => ({
   ...await original(), mkdir: vi.fn(), mkdtemp: vi.fn(), rm: vi.fn()
@@ -47,7 +47,7 @@ describe("Desktop installed acceptance preparation", () => {
     expect(calls.map(([step]) => step.args)).toEqual([
       ["build", "-p", "wanex-system-service"],
       ["build", "--release", "-p", "wanex-system-service"],
-      ["run", "--config", "vitest.installed.config.ts", "--maxWorkers=1"]
+      ["test", "run", "--config", "vite.installed.config.ts", "--maxWorkers=1"]
     ])
     expect(buildServerDistribution).toHaveBeenCalledExactlyOnceWith({
       targetId: `${process.platform}-${process.arch}`, outputRoot,

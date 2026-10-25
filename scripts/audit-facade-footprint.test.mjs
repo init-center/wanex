@@ -1,10 +1,10 @@
-import { describe, expect, it } from "vitest"
-import { build } from "esbuild"
+import { describe, expect, it } from "vite-plus/test"
+import { buildNode } from "./toolchain/node-build.mjs"
 import { fileURLToPath } from "node:url"
 import { evaluateFacadeFootprint, refreshFacadeMeasurements } from "./audit/facade-footprint/facade-footprint-policy.mjs"
 
 const baseline = {
-  esbuildVersion: "1.0.0",
+  toolchainVersion: "1.0.0",
   buildOptions: { target: "node24", minify: false },
   forbiddenWorkspacePackages: ["@wanex/plugin"],
   facades: {
@@ -18,13 +18,13 @@ const baseline = {
 
 describe("facade footprint policy", () => {
   it.each(["runtime", "app"])("keeps optional media implementations out of the %s facade", async (name) => {
-    const result = await build({
-      absWorkingDir: fileURLToPath(new URL("../", import.meta.url)),
-      entryPoints: [`packages/${name}/src/index.ts`],
-      bundle: true, platform: "node", format: "esm", target: "node24",
-      metafile: true, write: false, logLevel: "silent"
+    const result = await buildNode({
+      cwd: fileURLToPath(new URL("../", import.meta.url)),
+      entry: [`packages/${name}/src/index.ts`],
+       platform: "node", format: "esm", target: "node24",
+       write: false,
     })
-    const inputs = Object.keys(result.metafile.inputs)
+    const inputs = result.modules
     expect(inputs).toContain("packages/protocol/src/model-descriptor.ts")
     expect(inputs).not.toContain("packages/runtime/src/media-generation/runtime.ts")
     expect(inputs.filter((path) => /media-generation\/(?:capability|openai-images|gemini-image|openrouter-images|volcengine-seedream|option-catalog)\.ts$/.test(path))).toEqual([])
@@ -71,7 +71,7 @@ describe("facade footprint policy", () => {
   it("marks tool-version changes incomparable while keeping dependency checks", () => {
     const evaluation = evaluateFacadeFootprint({ baseline, report: {
       ...report({ outputBytes: 500, inputCount: 5, workspacePackages: ["@wanex/plugin"] }),
-      esbuildVersion: "2.0.0"
+      toolchainVersion: "2.0.0"
     } })
     expect(evaluation.comparison).toEqual({ comparable: false,
       changes: { runtime: { outputBytesDelta: null, inputCountDelta: null } } })
@@ -113,5 +113,5 @@ describe("facade footprint policy", () => {
 })
 
 function report(runtime) {
-  return { esbuildVersion: "1.0.0", buildOptions: baseline.buildOptions, facades: { runtime } }
+  return { toolchainVersion: "1.0.0", buildOptions: baseline.buildOptions, facades: { runtime } }
 }

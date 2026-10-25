@@ -1,15 +1,11 @@
 {
   "schemaVersion": 1,
-  "esbuildVersion": "0.28.1",
   "buildOptions": {
-    "bundle": true,
     "format": "esm",
     "platform": "node",
     "target": "node24",
-    "treeShaking": true,
     "minify": false,
-    "sourcemap": false,
-    "legalComments": "none"
+    "sourcemap": false
   },
   "forbiddenWorkspacePackages": [
     "@wanex/connector",
@@ -25,8 +21,8 @@
   "facades": {
     "runtime": {
       "entry": "packages/runtime/src/index.ts",
-      "outputBytes": 563919,
-      "inputCount": 275,
+      "outputBytes": 545498,
+      "inputCount": 291,
       "allowedWorkspacePackages": [
         "@wanex/protocol",
         "@wanex/runtime",
@@ -35,8 +31,8 @@
     },
     "app": {
       "entry": "packages/app/src/index.ts",
-      "outputBytes": 1519847,
-      "inputCount": 489,
+      "outputBytes": 1370551,
+      "inputCount": 512,
       "allowedWorkspacePackages": [
         "@wanex/app",
         "@wanex/protocol",
@@ -44,5 +40,6 @@
         "@wanex/storage"
       ]
     }
-  }
+  },
+  "toolchainVersion": "vite-plus@1.4.0/rolldown@1.2.15/tsdown@0.23.1"
 }

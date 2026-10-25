@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import Ajv2020 from "ajv/dist/2020.js"
-import { describe, expect, it } from "vitest"
+import { describe, expect, it } from "vite-plus/test"
 
 const rootDir = dirname(dirname(fileURLToPath(import.meta.url)))
 const schemaPath = join(rootDir, "schemas/storage-rpc/storage-rpc.schema.json")

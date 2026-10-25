@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest"
+import { describe, expect, it } from "vite-plus/test"
 import { resolveMediaProviderEndpoint } from "../src/provider/media-setup.js"
 
 describe("media provider setup", () => {

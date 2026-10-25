@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { expect, it } from "vite-plus/test";
 import { projectConversationTimelineParts } from "../src/conversation/timeline.js";
 
 it("preserves call semantics when result presentation only supplies outcome, without exposing correlation IDs",()=>{

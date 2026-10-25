@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { spawn } from "node:child_process"
+import { resolvePackageBinary } from "./process-step.mjs"
 import { createHash } from "node:crypto"
 import {
   mkdir,
@@ -331,8 +332,7 @@ function runSampleProcess(options: InternalSampleOptions): Promise<InternalSampl
     let stdout = ""
     let stderr = ""
     const child = spawn(process.execPath, [
-      "--import",
-      "tsx",
+      resolvePackageBinary("vite-plus", "vpx"),
       entryPath,
       "--internal-sample",
       "--artifact-dir",

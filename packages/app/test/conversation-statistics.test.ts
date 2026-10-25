@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { expect, it } from "vite-plus/test";
 import type { ProviderInvocationRecord, ToolExecutionRecord } from "@wanex/protocol";
 import { projectConversationStatistics } from "../src/conversation-statistics.js";
 

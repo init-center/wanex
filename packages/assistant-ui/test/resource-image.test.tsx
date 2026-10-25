@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 import { ResourceImagePreview } from "../src/ui/resources/preview.js";
 import type { Client, PreparedResourceDelivery } from "../src/client/contracts.js";
 import { ToolActivity, type ConversationToolPart } from "../src/ui/conversation/tool-activity.js";

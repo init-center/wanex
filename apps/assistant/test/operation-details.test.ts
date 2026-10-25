@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { expect, it } from "vite-plus/test";
 import { isOperationDetailReadModel, parseOperationDetailRequest } from "../src/operation-details.js";
 
 const detail = { kind: "assistant.operation-detail", detailRef: "reference", revision: "1", blocks: [{ type: "text", title: "Text", text: "```\n<script>literal</script>", truncated: false }] };

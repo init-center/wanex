@@ -2,7 +2,7 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { I18nextProvider } from "react-i18next";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 import type { CommandInputControl, CommandInputIssueMessage, CommandInputObjectControl } from "../src/application/commands/input/model.js";
 import { projectCommandInput } from "../src/application/commands/input/projection.js";
 import { validateCommandInputDraft, validateCommandInputDraftWithMessages, type CommandInputDraftIssue } from "../src/application/commands/input/validation.js";

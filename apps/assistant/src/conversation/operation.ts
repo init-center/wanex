@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { UserMessageInputPart } from "@wanex/protocol";
+import type { SessionHistoryRevisionRequest, UserMessageInputPart } from "@wanex/protocol";
 import type { BackendShell } from "@wanex/assistant/backend";
 import { providerNotReadyError } from "../provider/readiness.js";
 import {
@@ -41,6 +41,8 @@ import {
   turnReference,
 } from "./tracking.js";
 import { conversationSubmissionIdentity } from "./submission-identity.js";
+import { projectHistoryState, projectQuestionReference } from "./history-reference.js";
+import { parseConversationHistoryCursor } from "./history-row.js";
 
 export { queueGuidedFollowUp, mutateQueuedMessage } from "./guided-follow-up.js";
 export {
@@ -118,16 +120,34 @@ export async function submitConversationOperation(request: {
 
       const attachments = request.input.edit === undefined ? attachmentDraftsForConversation(state, sessionId) : [];
       let content = conversationContent(request.input.text, attachments);
+      let historyRevision: SessionHistoryRevisionRequest | undefined;
       if (request.input.edit !== undefined) {
         if (sessionId === undefined || idempotencyKey === undefined) throw new Error("history editing requires session and request identities");
         const edit = request.input.edit;
-        const source = await request.backend.commands.readConversationOperation({ sessionId, inputId: edit.inputId, turnId: edit.turnId, jobId: edit.jobId });
-        if (source.kind !== "found" || !source.operation.transcript.rows.some(row => row.recordId === edit.sourceMessageId && row.role === "user" && row.inputId === edit.inputId)) {
+        let sequence: number;
+        try { sequence = parseConversationHistoryCursor(sessionId, edit.cursor) - 1; }
+        catch { return { value: rejected("source_input_missing", "The original question is unavailable. Refresh before editing.", sessionId) }; }
+        if (sequence < 1) return { value: rejected("source_input_missing", "The original question is unavailable. Refresh before editing.", sessionId) };
+        const transcript = await request.backend.commands.readSessionTranscript({ sessionId, atSequence: sequence, includeSuperseded: true });
+        const history = transcript.history;
+        if (history === undefined || history.sessionId !== sessionId || history.latestTurnId === undefined ||
+            projectHistoryState(history).revision !== edit.expectedHistoryRevision) {
+          return { value: rejected("operation_identity_mismatch", "The conversation changed. Refresh before editing.", sessionId) };
+        }
+        const row = transcript.rows.find(row => row.sequence === sequence);
+        const reference = row === undefined ? undefined : projectQuestionReference(sessionId, row);
+        if (reference === undefined || reference.rowId !== edit.rowId || reference.cursor !== edit.cursor || row?.editSource === undefined) {
           return { value: rejected("source_input_missing", "The original question is unavailable. Refresh before editing.", sessionId) };
         }
-        const original = sourceConversationContent(source, edit.inputId);
+        const trusted = row.editSource;
+        const source = await request.backend.commands.readConversationOperation({ sessionId, inputId: trusted.inputId, turnId: trusted.turnId, jobId: trusted.jobId });
+        if (source.kind !== "found" || !source.operation.transcript.rows.some(row => row.recordId === trusted.sourceMessageId && row.role === "user" && row.inputId === trusted.inputId)) {
+          return { value: rejected("source_input_missing", "The original question is unavailable. Refresh before editing.", sessionId) };
+        }
+        const original = sourceConversationContent(source, trusted.inputId);
         if (original === undefined) return { value: rejected("source_input_missing", "The original question is unavailable.", sessionId) };
         content = [{ type: "text", text: request.input.text }, ...original.filter(part => part.type === "resource")];
+        historyRevision = { sourceMessageId: trusted.sourceMessageId, expectedLatestTurnId: history.latestTurnId };
       }
       const readiness = await readProviderReadiness(request.backend);
       if (!readiness.canRun) {
@@ -198,10 +218,7 @@ export async function submitConversationOperation(request: {
             ? {}
             : { idempotencyKey }),
           ...(editIdentity === undefined ? {} : editIdentity),
-          ...(request.input.edit === undefined ? {} : { historyRevision: {
-            sourceMessageId: request.input.edit.sourceMessageId,
-            expectedLatestTurnId: request.input.edit.expectedLatestTurnId
-          } }),
+          ...(historyRevision === undefined ? {} : { historyRevision }),
           origin: { kind: "interactive", sourceRef: request.input.edit === undefined ? "assistant" : "assistant.edit", ...(request.input.edit === undefined || submission === undefined ? {} : { metadata: { requestFingerprint: submission.requestFingerprint } }) },
           intent: "normal",
         });

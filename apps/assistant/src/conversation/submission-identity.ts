@@ -20,8 +20,7 @@ export function conversationSubmissionIdentity(
         request.sessionId ?? null,
         request.principalId ?? null,
         ...(request.edit === undefined ? [] : [[
-          request.edit.sourceMessageId, request.edit.turnId, request.edit.inputId,
-          request.edit.jobId, request.edit.expectedLatestTurnId
+          request.edit.rowId, request.edit.cursor, request.edit.expectedHistoryRevision
         ]])
       ])
     )

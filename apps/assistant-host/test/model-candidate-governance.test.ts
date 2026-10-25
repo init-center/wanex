@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest"
+import { describe, expect, it, vi } from "vite-plus/test"
 import type { JsonValue } from "@wanex/protocol"
 import {
   createLocalModelCatalogService,
@@ -74,13 +74,15 @@ describe("Host conversation candidate governance", () => {
   it("does not resurrect bundled suggestions after a sparse or empty validated refresh", () => {
     const resolver = new LocalModelCatalogResolver()
     const descriptor = resolver.resolveConversationModel("openai", "gpt-5.2")
+    const { reasoning: _reasoning, ...withoutReasoning } = descriptor
     resolver.replaceCache(projectModelsDevCatalog(payload([{ id: "one-new-chat" }]), "provider"))
     expect(resolver.listConversationModelIds("openai")).toEqual(["one-new-chat"])
-    expect(resolver.resolveConversationModel("openai", "gpt-5.2")).toEqual(descriptor)
+    expect(resolver.resolveConversationModel("openai", "gpt-5.2")).toEqual(withoutReasoning)
     resolver.replaceCache(projectModelsDevCatalog(payload([]), "provider"))
     expect(resolver.listConversationModelIds("openai")).toEqual([])
-    expect(resolver.resolveConversationModel("openai", "gpt-5.2")).toEqual(descriptor)
+    expect(resolver.resolveConversationModel("openai", "gpt-5.2")).toEqual(withoutReasoning)
     resolver.replaceCache(undefined)
+    expect(resolver.resolveConversationModel("openai", "gpt-5.2")).toEqual(descriptor)
     expect(resolver.listConversationModelIds("openai")).toContain("gpt-5.2")
   })
 

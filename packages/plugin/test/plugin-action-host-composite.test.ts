@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest"
+import { describe, expect, it } from "vite-plus/test"
 import type { PluginActionHost } from "../src/index.js"
 import { createCompositePluginActionHost } from "../src/index.js"
 

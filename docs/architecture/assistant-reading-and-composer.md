@@ -18,6 +18,11 @@ filters configured endpoints and does not discover or invoke a Provider.
 Workflow and command drafts are session-scoped presentation state, not execution
 permission. Reopening a command restores parameters, never a prior authorization.
 
+Host-supplied composer context remains available after a conversation starts.
+Desktop uses it for local/server execution navigation and connection management;
+it is an actionable control, not an empty-state description. Its presence does
+not change a conversation's captured execution authority or replay any work.
+
 Workspace editing still applies only to authorized directories. New directory
 editing approvals disclose read, write, create and remove together: atomic file
 replacement and temporary-file cleanup need the whole capability. Previously
@@ -84,8 +89,18 @@ partial results, reused call IDs, resources and semantic checkpoint boundaries.
 ## Editing Questions and Retained Effects
 
 Primary user questions support inline editing through the existing trusted submit
-surface. The browser sends edited text and exact source/expected-latest-turn
-identities, never replacement attachment bodies. Assistant reconstructs resource
+surface. The browser sends edited text, a Session-scoped public row/cursor reference and
+an opaque expected history revision, never execution identifiers or replacement
+attachment bodies. Assistant resolves exactly one canonical message in the trusted
+App read model, verifies the public reference and current revision, then passes
+the original source message and latest-turn identities privately to native CAS.
+Exact reads do not expand a whole turn or include neighboring/queued inputs.
+Public history revisions contain only opaque disclosure identities. These
+references locate records; they never grant authority. The revision depends on
+submitted turns and history changes, so final assistant publication alone does
+not invalidate an edit. Durable idempotency lookup precedes source resolution,
+allowing an accepted edit to be retried after restart even when its source has
+been superseded. Assistant reconstructs resource
 references from the canonical source input; Runtime re-admits them against the
 current model and resource evidence. Composer text and attachment drafts have
 separate owners and are not cleared by editing. IME composition cannot submit;

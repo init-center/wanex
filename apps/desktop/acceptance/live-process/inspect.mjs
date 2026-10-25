@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { build } from "esbuild";
+import { buildBrowser } from "../../../../scripts/toolchain/browser-build.mjs";
 import { chromium, expect } from "@playwright/test";
 import { sendHtml, sendCss, sendJavascript } from "../../../assistant-host/src/web-host/response.ts";
 
@@ -12,7 +12,7 @@ const here = dirname(fileURLToPath(import.meta.url)), root = resolve(here, "../.
 const assets = await mkdtemp(join(tmpdir(), "wanex-live-process-"));
 const output = process.argv[2] ?? await mkdtemp(join(tmpdir(), "wanex-live-process-proof-"));
 await mkdir(output, { recursive: true });
-await build({ absWorkingDir: join(root, "packages/assistant-ui"), entryPoints: [join(here, "fixture.tsx")], outfile: join(assets, "app.js"), bundle: true, minify: true, jsx: "automatic", platform: "browser", nodePaths: [join(root, "packages/assistant-ui/node_modules")] });
+await buildBrowser({ root: join(root, "packages/assistant-ui"), entry: join(here, "fixture.tsx"), outDir: assets });
 const script = await readFile(join(assets, "app.js"), "utf8"), css = await readFile(join(assets, "app.css"), "utf8");
 const server = createServer((request, response) => {
   if (request.url === "/app.css") return sendCss(response, css);

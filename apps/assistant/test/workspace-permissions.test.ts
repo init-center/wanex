@@ -1,4 +1,4 @@
-import { expect, it } from "vitest"
+import { expect, it } from "vite-plus/test"
 import { parseConfigureWorkspacePermissions } from "../src/surface/input/workspace-folders.js"
 import { parseSurfaceConversationApprovalRequest } from "../src/surface/input/conversation.js"
 

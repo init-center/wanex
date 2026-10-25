@@ -1,7 +1,7 @@
 import { mkdtemp, rm, stat, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { afterEach, describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it } from "vite-plus/test"
 import { createStorageTestStore, type StorageTestStore } from "@wanex/storage/testing"
 import { NativeExecutionEnvironment } from "@wanex/runtime/execution"
 import type { WorkspaceStore } from "@wanex/storage/workspace"

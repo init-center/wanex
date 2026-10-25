@@ -2,7 +2,7 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { I18nextProvider } from "react-i18next";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 import type { ExecutionReferenceReadResult, SurfaceClient } from "@wanex/assistant/surface";
 import type { Snapshot } from "../src/application/model.js";
 import { idleExecutionActivity, projectExecutionActivityFromResult, refreshExecutionActivity } from "../src/application/execution/projection.js";

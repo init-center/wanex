@@ -1,4 +1,4 @@
-import { afterEach, expect, it } from 'vitest'
+import { afterEach, expect, it } from 'vite-plus/test'
 import { listenSelectionFixture, selectableModelIds } from '../acceptance/selection/fixture.mjs'
 
 let fixture

@@ -28,10 +28,12 @@ export function createWorkspaceTestSteps(options = {}) {
     },
     {
       name: "Runtime package tests",
-      command: "pnpm",
+      command: "vp",
       args: [
+        "run",
         "--filter",
         "@wanex/runtime",
+        "--no-cache",
         "test",
         ...vitestArgs
       ],
@@ -41,10 +43,12 @@ export function createWorkspaceTestSteps(options = {}) {
     },
     {
       name: "Assistant Host package tests",
-      command: "pnpm",
+      command: "vp",
       args: [
+        "run",
         "--filter",
         "@wanex/assistant-host",
+        "--no-cache",
         "test",
         ...parallelVitestArgs
       ],
@@ -54,23 +58,25 @@ export function createWorkspaceTestSteps(options = {}) {
     },
     {
       name: "Remote Host TLS conformance",
-      command: "pnpm",
-      args: ["test:remote-host-conformance"],
+      command: "vp",
+      args: ["run", "--no-cache", "test:remote-host-conformance"],
       env: {
         WANEX_SKIP_SYSTEM_SERVICE_BUILD: "1"
       }
     },
     {
       name: "Parallel package tests",
-      command: "pnpm",
+      command: "vp",
       args: [
-        "-r",
+        "run",
+        "--filter",
+        "@wanex/*",
         "--filter",
         "!@wanex/runtime",
         "--filter",
         "!@wanex/assistant-host",
-        "--if-present",
-        `--workspace-concurrency=${workspaceConcurrency}`,
+        `--concurrency-limit=${workspaceConcurrency}`,
+        "--no-cache",
         "test",
         ...parallelVitestArgs
       ],

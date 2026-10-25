@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vite-plus/test";
 import type { CoreStore } from "@wanex/storage";
 import type { ToolExecutionRecord } from "@wanex/protocol";
 import { isOperationDetailReadModel, type ConversationToolPart } from "@wanex/assistant";

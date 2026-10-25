@@ -31,7 +31,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: cargo build -p wanex-system-service --locked
       - run: cargo test -p wanex-system-service --locked
-      - run: pnpm --filter @wanex/runtime exec vitest run test/execution-environment.test.ts --maxWorkers=1
+      - run: pnpm --filter @wanex/runtime exec vp test run test/execution-environment.test.ts --maxWorkers=1
       - run: pnpm stage:native -- --target win32-x64
       - run: pnpm check:desktop
       - run: pnpm test:desktop

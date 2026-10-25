@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest"
+import { describe, expect, it } from "vite-plus/test"
 import type { MediaGenerationModelEndpoint } from "@wanex/protocol"
 import { validateModelOptionValues } from "@wanex/protocol"
 import { imageGenerationOptionCatalog, imageGenerationOptionModelIds, prepareMediaGenerationOperationBinding } from "../src/media-generation/index.js"

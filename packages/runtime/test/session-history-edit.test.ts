@@ -1,7 +1,7 @@
 import { mkdtemp, rm, writeFile, readFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { afterEach, describe, expect, it, vi } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 import { createStorageTestStore, type StorageTestStore } from "@wanex/storage/testing"
 import { createHash } from "node:crypto"
 import { AllowAllToolsPolicy, ToolRegistry, createToolRuntimeBinding, jsonToolResultContent } from "../src/tools/index.js"

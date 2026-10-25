@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { beforeEach, describe, expect, it, vi } from "vite-plus/test"
 import { createDistributionPreflightSteps, runDistributionPreflight } from "./preflight-distribution.mjs"
 import { runProcessStep } from "./process-step.mjs"
 

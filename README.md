@@ -6,6 +6,8 @@ The name comes from "wane and wax": runtime state contracts and expands,
 context is compressed and restored, tasks fan out and converge, and
 long-running agent work moves between active execution and durable recovery.
 
+Development and distribution use the [unified Vite+ toolchain](docs/architecture/build-toolchain.md).
+
 ## Current Scope
 
 Wanex is now a workspace-stage runtime kernel with:

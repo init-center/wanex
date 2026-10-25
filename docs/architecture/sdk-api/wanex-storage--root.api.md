@@ -23,7 +23,7 @@ interface AcceptMediaGenerationOperationRequest {
     // (undocumented)
     readonly operationId: string;
     // (undocumented)
-    readonly providerCheckpoint?: JsonValue_2;
+    readonly providerCheckpoint?: JsonValue$1;
     // (undocumented)
     readonly workerId: string;
 }
@@ -257,7 +257,7 @@ interface ApplicationScopeBinding {
     // (undocumented)
     readonly kind: string;
     // (undocumented)
-    readonly metadata: JsonValue_2;
+    readonly metadata: JsonValue$1;
 }
 
 // @public (undocumented)
@@ -390,7 +390,7 @@ interface BeginContextEpochRequest {
     // (undocumented)
     readonly modelEndpoint: ModelEndpointExecutionBinding;
     // (undocumented)
-    readonly policy: JsonValue_2;
+    readonly policy: JsonValue$1;
     // (undocumented)
     readonly policyDigest: string;
     // (undocumented)
@@ -568,11 +568,11 @@ interface BeginToolExecutionRequest {
     readonly attemptId: string;
     readonly callPresentation?: ToolActivityPresentation;
     // (undocumented)
-    readonly descriptor: JsonValue_2;
+    readonly descriptor: JsonValue$1;
     // (undocumented)
     readonly idempotencyKey: string;
     // (undocumented)
-    readonly input: JsonValue_2;
+    readonly input: JsonValue$1;
     // (undocumented)
     readonly inputId: string;
     // (undocumented)
@@ -580,7 +580,7 @@ interface BeginToolExecutionRequest {
     // (undocumented)
     readonly leaseToken: string;
     // (undocumented)
-    readonly permission: JsonValue_2;
+    readonly permission: JsonValue$1;
     // (undocumented)
     readonly principalId: string;
     // (undocumented)
@@ -1192,7 +1192,7 @@ interface CompleteJobRequest {
     // (undocumented)
     readonly leaseToken: string;
     // (undocumented)
-    readonly result?: JsonValue_2;
+    readonly result?: JsonValue$1;
     // (undocumented)
     readonly workerId: string;
 }
@@ -1228,7 +1228,7 @@ interface CompleteMediaGenerationOperationRequest {
     // (undocumented)
     readonly pollOutcome: MediaGenerationTerminalPollOutcome;
     // (undocumented)
-    readonly result?: JsonValue_2;
+    readonly result?: JsonValue$1;
     // (undocumented)
     readonly workerId: string;
 }
@@ -1277,7 +1277,7 @@ export interface ConfigEntryRecord {
     // (undocumented)
     readonly updatedAt: number;
     // (undocumented)
-    readonly value: JsonValue_2;
+    readonly value: JsonValue$1;
 }
 
 // @public (undocumented)
@@ -1315,7 +1315,7 @@ export interface ConfigPut {
     // (undocumented)
     readonly key: string;
     // (undocumented)
-    readonly value: JsonValue_2;
+    readonly value: JsonValue$1;
 }
 
 // @public (undocumented)
@@ -1382,7 +1382,7 @@ interface ContextEpochRecord {
     // (undocumented)
     readonly cutSequence: number;
     // (undocumented)
-    readonly error?: JsonValue_2;
+    readonly error?: JsonValue$1;
     // (undocumented)
     readonly finishedAt?: number;
     // (undocumented)
@@ -1398,7 +1398,7 @@ interface ContextEpochRecord {
     // (undocumented)
     readonly modelEndpoint: ModelEndpointExecutionBinding;
     // (undocumented)
-    readonly policy: JsonValue_2;
+    readonly policy: JsonValue$1;
     // (undocumented)
     readonly policyDigest: string;
     // (undocumented)
@@ -1481,7 +1481,7 @@ interface ContextSummaryUsage {
     // (undocumented)
     readonly inputTokens?: number;
     // (undocumented)
-    readonly metadata?: Readonly<Record<string, JsonValue_2>>;
+    readonly metadata?: Readonly<Record<string, JsonValue$1>>;
     // (undocumented)
     readonly outputTokens?: number;
     // (undocumented)
@@ -1489,8 +1489,7 @@ interface ContextSummaryUsage {
 }
 
 // @public (undocumented)
-export interface CoreStore extends RuntimeStore, MediaGenerationStore, SessionStore, ContextStore, SchedulerStore, ToolExecutionStore {
-}
+export interface CoreStore extends RuntimeStore, MediaGenerationStore, SessionStore, ContextStore, SchedulerStore, ToolExecutionStore {}
 
 // @public (undocumented)
 export function createCoreStore(transport: StorageTransport): CoreStore;
@@ -1686,42 +1685,7 @@ export interface DeferredTeamDelegationOperationWire {
     operation_id: string;
     // (undocumented)
     source_delivery_id: string;
-    tasks: [DeferredTeamDelegationTaskWire] | [DeferredTeamDelegationTaskWire, DeferredTeamDelegationTaskWire] | [DeferredTeamDelegationTaskWire, DeferredTeamDelegationTaskWire, DeferredTeamDelegationTaskWire] | [
-    DeferredTeamDelegationTaskWire,
-    DeferredTeamDelegationTaskWire,
-    DeferredTeamDelegationTaskWire,
-    DeferredTeamDelegationTaskWire
-    ] | [
-    DeferredTeamDelegationTaskWire,
-    DeferredTeamDelegationTaskWire,
-    DeferredTeamDelegationTaskWire,
-    DeferredTeamDelegationTaskWire,
-    DeferredTeamDelegationTaskWire
-    ] | [
-    DeferredTeamDelegationTaskWire,
-    DeferredTeamDelegationTaskWire,
-    DeferredTeamDelegationTaskWire,
-    DeferredTeamDelegationTaskWire,
-    DeferredTeamDelegationTaskWire,
-    DeferredTeamDelegationTaskWire
-    ] | [
-    DeferredTeamDelegationTaskWire,
-    DeferredTeamDelegationTaskWire,
-    DeferredTeamDelegationTaskWire,
-    DeferredTeamDelegationTaskWire,
-    DeferredTeamDelegationTaskWire,
-    DeferredTeamDelegationTaskWire,
-    DeferredTeamDelegationTaskWire
-    ] | [
-    DeferredTeamDelegationTaskWire,
-    DeferredTeamDelegationTaskWire,
-    DeferredTeamDelegationTaskWire,
-    DeferredTeamDelegationTaskWire,
-    DeferredTeamDelegationTaskWire,
-    DeferredTeamDelegationTaskWire,
-    DeferredTeamDelegationTaskWire,
-    DeferredTeamDelegationTaskWire
-    ];
+    tasks: [DeferredTeamDelegationTaskWire] | [DeferredTeamDelegationTaskWire, DeferredTeamDelegationTaskWire] | [DeferredTeamDelegationTaskWire, DeferredTeamDelegationTaskWire, DeferredTeamDelegationTaskWire] | [DeferredTeamDelegationTaskWire, DeferredTeamDelegationTaskWire, DeferredTeamDelegationTaskWire, DeferredTeamDelegationTaskWire] | [DeferredTeamDelegationTaskWire, DeferredTeamDelegationTaskWire, DeferredTeamDelegationTaskWire, DeferredTeamDelegationTaskWire, DeferredTeamDelegationTaskWire] | [DeferredTeamDelegationTaskWire, DeferredTeamDelegationTaskWire, DeferredTeamDelegationTaskWire, DeferredTeamDelegationTaskWire, DeferredTeamDelegationTaskWire, DeferredTeamDelegationTaskWire] | [DeferredTeamDelegationTaskWire, DeferredTeamDelegationTaskWire, DeferredTeamDelegationTaskWire, DeferredTeamDelegationTaskWire, DeferredTeamDelegationTaskWire, DeferredTeamDelegationTaskWire, DeferredTeamDelegationTaskWire] | [DeferredTeamDelegationTaskWire, DeferredTeamDelegationTaskWire, DeferredTeamDelegationTaskWire, DeferredTeamDelegationTaskWire, DeferredTeamDelegationTaskWire, DeferredTeamDelegationTaskWire, DeferredTeamDelegationTaskWire, DeferredTeamDelegationTaskWire];
 }
 
 // @public (undocumented)
@@ -1912,9 +1876,9 @@ interface DelegationGraphNodeRecord {
     // (undocumented)
     readonly kind: DelegationNodeKind;
     // (undocumented)
-    readonly metadata?: JsonValue_2;
+    readonly metadata?: JsonValue$1;
     // (undocumented)
-    readonly payload: JsonValue_2;
+    readonly payload: JsonValue$1;
     // (undocumented)
     readonly principalId: PrincipalId;
     // (undocumented)
@@ -1936,7 +1900,7 @@ interface DelegationGraphRecord {
     // (undocumented)
     readonly id: string;
     // (undocumented)
-    readonly metadata?: JsonValue_2;
+    readonly metadata?: JsonValue$1;
     // (undocumented)
     readonly principalId: PrincipalId;
     // (undocumented)
@@ -2019,7 +1983,7 @@ interface EnqueueJobRequest {
     // (undocumented)
     readonly notBefore?: number;
     // (undocumented)
-    readonly payload: JsonValue_2;
+    readonly payload: JsonValue$1;
     // (undocumented)
     readonly principalId: string;
     // (undocumented)
@@ -2224,7 +2188,7 @@ export interface FailJobCommand {
 // @public (undocumented)
 interface FailJobRequest {
     // (undocumented)
-    readonly error: JsonValue_2;
+    readonly error: JsonValue$1;
     // (undocumented)
     readonly jobId: string;
     // (undocumented)
@@ -2385,7 +2349,7 @@ type FinishContextEpochGenerationRequest = {
     readonly summary?: string;
     readonly summaryDigest?: string;
     readonly usage?: ContextSummaryUsage;
-    readonly error?: JsonValue_2;
+    readonly error?: JsonValue$1;
     readonly tokenEstimateAfter?: number;
     readonly tokenSavings?: number;
 } & ({
@@ -2452,7 +2416,7 @@ interface FinishProviderInvocationRequest {
     // (undocumented)
     readonly attemptId: SessionAttemptId;
     // (undocumented)
-    readonly error?: JsonValue_2;
+    readonly error?: JsonValue$1;
     // (undocumented)
     readonly inputId: SessionInputId;
     // (undocumented)
@@ -2520,7 +2484,7 @@ interface FinishToolExecutionRequest {
     // (undocumented)
     readonly contentDigest?: string;
     // (undocumented)
-    readonly error?: JsonValue_2;
+    readonly error?: JsonValue$1;
     // (undocumented)
     readonly executionId: string;
     // (undocumented)
@@ -3095,7 +3059,7 @@ interface IngestResourceRequest {
     // (undocumented)
     readonly mediaType?: string;
     // (undocumented)
-    readonly metadata?: JsonValue_2;
+    readonly metadata?: JsonValue$1;
     // (undocumented)
     readonly origin?: ResourceOrigin;
     // (undocumented)
@@ -3171,7 +3135,7 @@ interface InterruptSessionTurnRequest {
     // (undocumented)
     readonly idempotencyKey?: string;
     // (undocumented)
-    readonly metadata?: Readonly<Record<string, JsonValue_2>>;
+    readonly metadata?: Readonly<Record<string, JsonValue$1>>;
     // (undocumented)
     readonly origin?: SessionInputOrigin;
     // (undocumented)
@@ -3214,14 +3178,14 @@ export interface JsonObjectWire {
 type JsonPrimitive = string | number | boolean | null;
 
 // @public (undocumented)
+type JsonValue$1 = JsonPrimitive | {
+    readonly [key: string]: JsonValue$1;
+} | readonly JsonValue$1[];
+
+// @public (undocumented)
 export type JsonValue = null | boolean | number | string | JsonValue[] | {
     [k: string]: JsonValue;
 };
-
-// @public (undocumented)
-type JsonValue_2 = JsonPrimitive | {
-    readonly [key: string]: JsonValue_2;
-} | readonly JsonValue_2[];
 
 // @public (undocumented)
 type KnownRuntimeEventType = SessionEventType | SchedulerEventType | BudgetEventType | ResourceEventType | ConfigEventType | ContextEventType | PlanEventType | ObjectiveEventType;
@@ -4702,7 +4666,7 @@ interface MediaGenerationOperationRecord {
     // (undocumented)
     readonly dispatchAttempt: number;
     // (undocumented)
-    readonly error?: JsonValue_2;
+    readonly error?: JsonValue$1;
     // (undocumented)
     readonly externalOperationId?: string;
     // (undocumented)
@@ -4714,7 +4678,7 @@ interface MediaGenerationOperationRecord {
     // (undocumented)
     readonly jobId: string;
     // (undocumented)
-    readonly lastPollError?: JsonValue_2;
+    readonly lastPollError?: JsonValue$1;
     // (undocumented)
     readonly nextPollAt?: number;
     // (undocumented)
@@ -4726,9 +4690,9 @@ interface MediaGenerationOperationRecord {
     // (undocumented)
     readonly principalId: PrincipalId;
     // (undocumented)
-    readonly progress?: JsonValue_2;
+    readonly progress?: JsonValue$1;
     // (undocumented)
-    readonly providerCheckpoint?: JsonValue_2;
+    readonly providerCheckpoint?: JsonValue$1;
     // (undocumented)
     readonly state: MediaGenerationOperationState;
     // (undocumented)
@@ -4808,7 +4772,7 @@ interface MediaGenerationProviderOutputReferenceBase {
     // (undocumented)
     readonly mediaType?: string;
     // (undocumented)
-    readonly metadata?: JsonValue_2;
+    readonly metadata?: JsonValue$1;
     // (undocumented)
     readonly width?: number;
 }
@@ -4830,7 +4794,7 @@ interface MediaGenerationRequestBinding {
     // (undocumented)
     readonly operation: MediaGenerationOperation;
     // (undocumented)
-    readonly options: JsonValue_2;
+    readonly options: JsonValue$1;
     // (undocumented)
     readonly outputModality: MediaGenerationOutputModality;
     // (undocumented)
@@ -4973,7 +4937,7 @@ interface MessagePartBase {
     // (undocumented)
     readonly id: MessagePartId;
     // (undocumented)
-    readonly providerMetadata?: Readonly<Record<string, JsonValue_2>>;
+    readonly providerMetadata?: Readonly<Record<string, JsonValue$1>>;
     // (undocumented)
     readonly visibility?: MessagePartVisibility;
 }
@@ -5692,7 +5656,7 @@ interface ProviderInvocationRecord {
     // (undocumented)
     readonly attemptId: SessionAttemptId;
     // (undocumented)
-    readonly error?: JsonValue_2;
+    readonly error?: JsonValue$1;
     // (undocumented)
     readonly executionBindingDigest: string;
     // (undocumented)
@@ -5796,7 +5760,7 @@ interface ProviderResponseCheckpoint {
         readonly reasoningTokens?: number;
         readonly cacheReadTokens?: number;
         readonly cacheWriteTokens?: number;
-        readonly metadata?: Readonly<Record<string, JsonValue_2>>;
+        readonly metadata?: Readonly<Record<string, JsonValue$1>>;
     };
 }
 
@@ -5805,7 +5769,7 @@ interface ProviderState {
     // (undocumented)
     readonly modelId: string;
     // (undocumented)
-    readonly payload: JsonValue_2;
+    readonly payload: JsonValue$1;
     // (undocumented)
     readonly providerId: string;
     // (undocumented)
@@ -6395,7 +6359,7 @@ interface RecordMediaGenerationOutputsRequest {
     // (undocumented)
     readonly pollOutcome: MediaGenerationTerminalPollOutcome;
     // (undocumented)
-    readonly progress?: JsonValue_2;
+    readonly progress?: JsonValue$1;
     // (undocumented)
     readonly workerId: string;
 }
@@ -6924,7 +6888,7 @@ interface ResolveToolExecutionRecoveryRequest {
     // (undocumented)
     readonly decision: ToolExecutionRecoveryDecision;
     // (undocumented)
-    readonly error?: JsonValue_2;
+    readonly error?: JsonValue$1;
     // (undocumented)
     readonly executionId: string;
     // (undocumented)
@@ -7074,7 +7038,7 @@ interface ResourceRecord {
     // (undocumented)
     readonly mediaType?: string;
     // (undocumented)
-    readonly metadata?: JsonValue_2;
+    readonly metadata?: JsonValue$1;
     // (undocumented)
     readonly origin: ResourceOrigin;
     // (undocumented)
@@ -7330,7 +7294,7 @@ interface RuntimeEvent {
     // (undocumented)
     readonly occurredAt: number;
     // (undocumented)
-    readonly payload: JsonValue_2;
+    readonly payload: JsonValue$1;
     // (undocumented)
     readonly protocolVersion: typeof WANEX_PROTOCOL_VERSION;
     // (undocumented)
@@ -7417,7 +7381,7 @@ export interface RuntimeStore {
     // (undocumented)
     doctor(): Promise<DoctorReport>;
     // (undocumented)
-    getConfig(key: string): Promise<JsonValue_2 | null>;
+    getConfig(key: string): Promise<JsonValue$1 | null>;
     // (undocumented)
     getConfigEntry(key: string): Promise<ConfigEntryRecord | null>;
     // (undocumented)
@@ -7435,7 +7399,7 @@ export interface RuntimeStore {
     // (undocumented)
     prepareImageResource(request: PrepareImageResourceRequest): Promise<PreparedImageResource>;
     // (undocumented)
-    putConfig(key: string, value: JsonValue_2): Promise<void>;
+    putConfig(key: string, value: JsonValue$1): Promise<void>;
     // (undocumented)
     queryEvents(query: QueryEventsInput): Promise<RuntimeEvent[]>;
     // (undocumented)
@@ -7477,7 +7441,7 @@ interface SchedulerJobRecord {
     // (undocumented)
     readonly kind: SchedulerJobKind;
     // (undocumented)
-    readonly lastError?: JsonValue_2;
+    readonly lastError?: JsonValue$1;
     // (undocumented)
     readonly leaseExpiresAt?: number;
     // (undocumented)
@@ -7489,7 +7453,7 @@ interface SchedulerJobRecord {
     // (undocumented)
     readonly notBefore?: number;
     // (undocumented)
-    readonly payload: JsonValue_2;
+    readonly payload: JsonValue$1;
     // (undocumented)
     readonly principalId: string;
     // (undocumented)
@@ -7497,7 +7461,7 @@ interface SchedulerJobRecord {
     // (undocumented)
     readonly queue: string;
     // (undocumented)
-    readonly result?: JsonValue_2;
+    readonly result?: JsonValue$1;
     // (undocumented)
     readonly retryPolicy: RetryPolicy;
     // (undocumented)
@@ -7559,7 +7523,7 @@ interface SessionAttemptRecord {
     // (undocumented)
     readonly attemptNumber: number;
     // (undocumented)
-    readonly error?: JsonValue_2;
+    readonly error?: JsonValue$1;
     // (undocumented)
     readonly finishedAt?: number;
     // (undocumented)
@@ -7653,7 +7617,7 @@ interface SessionInputOrigin {
     // (undocumented)
     readonly kind: SessionInputOriginKind;
     // (undocumented)
-    readonly metadata?: Readonly<Record<string, JsonValue_2>>;
+    readonly metadata?: Readonly<Record<string, JsonValue$1>>;
     // (undocumented)
     readonly parentRef?: string;
     // (undocumented)
@@ -7945,7 +7909,7 @@ interface SessionTurnControlRecord {
     // (undocumented)
     readonly kind: SessionTurnControlKind;
     // (undocumented)
-    readonly metadata?: Readonly<Record<string, JsonValue_2>>;
+    readonly metadata?: Readonly<Record<string, JsonValue$1>>;
     // (undocumented)
     readonly origin?: SessionInputOrigin;
     // (undocumented)
@@ -7989,13 +7953,13 @@ interface SessionTurnExecutionBinding {
     // (undocumented)
     readonly modelEndpoint: ModelEndpointExecutionBinding;
     // (undocumented)
-    readonly permissionSnapshot?: JsonValue_2;
+    readonly permissionSnapshot?: JsonValue$1;
     // (undocumented)
     readonly recovery: SessionTurnRecoveryBinding;
     // (undocumented)
     readonly resources: readonly ResourceInputEvidence[];
     // (undocumented)
-    readonly toolSnapshot?: JsonValue_2;
+    readonly toolSnapshot?: JsonValue$1;
 }
 
 // @public (undocumented)
@@ -8055,7 +8019,7 @@ interface SessionTurnRecord {
     // (undocumented)
     readonly currentAttemptId?: SessionAttemptId;
     // (undocumented)
-    readonly error?: JsonValue_2;
+    readonly error?: JsonValue$1;
     // (undocumented)
     readonly executionBinding: SessionTurnExecutionBinding;
     // (undocumented)
@@ -8071,7 +8035,7 @@ interface SessionTurnRecord {
     // (undocumented)
     readonly regeneratesTurnId?: SessionTurnId;
     // (undocumented)
-    readonly result?: JsonValue_2;
+    readonly result?: JsonValue$1;
     // (undocumented)
     readonly sessionId: SessionId;
     // (undocumented)
@@ -8129,7 +8093,7 @@ export interface SettleMediaGenerationCommand {
 // @public (undocumented)
 interface SettleMediaGenerationOperationRequest {
     // (undocumented)
-    readonly error?: JsonValue_2;
+    readonly error?: JsonValue$1;
     // (undocumented)
     readonly leaseToken: string;
     // (undocumented)
@@ -8171,7 +8135,7 @@ interface SettleSessionTurnRequest {
     // (undocumented)
     readonly attemptId: SessionAttemptId;
     // (undocumented)
-    readonly error?: JsonValue_2;
+    readonly error?: JsonValue$1;
     // (undocumented)
     readonly inputId: SessionInputId;
     // (undocumented)
@@ -8187,7 +8151,7 @@ interface SettleSessionTurnRequest {
     // (undocumented)
     readonly reason?: string;
     // (undocumented)
-    readonly result?: JsonValue_2;
+    readonly result?: JsonValue$1;
     // (undocumented)
     readonly sessionId: SessionId;
     // (undocumented)
@@ -8365,7 +8329,7 @@ interface SteerSessionTurnRequest {
     // (undocumented)
     readonly idempotencyKey: string;
     // (undocumented)
-    readonly metadata?: Readonly<Record<string, JsonValue_2>>;
+    readonly metadata?: Readonly<Record<string, JsonValue$1>>;
     // (undocumented)
     readonly origin?: SessionInputOrigin;
     // (undocumented)
@@ -8786,7 +8750,7 @@ interface SuspendMediaGenerationOperationRequest {
     // (undocumented)
     readonly delayMs: number;
     // (undocumented)
-    readonly error?: JsonValue_2;
+    readonly error?: JsonValue$1;
     // (undocumented)
     readonly leaseToken: string;
     // (undocumented)
@@ -8794,9 +8758,9 @@ interface SuspendMediaGenerationOperationRequest {
     // (undocumented)
     readonly outcome: MediaGenerationSuspensionOutcome;
     // (undocumented)
-    readonly progress?: JsonValue_2;
+    readonly progress?: JsonValue$1;
     // (undocumented)
-    readonly providerCheckpoint?: JsonValue_2;
+    readonly providerCheckpoint?: JsonValue$1;
     // (undocumented)
     readonly workerId: string;
 }
@@ -9011,150 +8975,7 @@ export interface ToolActivityPresentationWire {
     // (undocumented)
     action?: ("read" | "list" | "search" | "execute" | "edit" | "undo" | "review" | "access" | "inspect" | "generate" | "analyze" | "activate") | null;
     // (undocumented)
-    details: [] | [ToolActivityPresentationDetailWire] | [ToolActivityPresentationDetailWire, ToolActivityPresentationDetailWire] | [ToolActivityPresentationDetailWire, ToolActivityPresentationDetailWire, ToolActivityPresentationDetailWire] | [
-    ToolActivityPresentationDetailWire,
-    ToolActivityPresentationDetailWire,
-    ToolActivityPresentationDetailWire,
-    ToolActivityPresentationDetailWire
-    ] | [
-    ToolActivityPresentationDetailWire,
-    ToolActivityPresentationDetailWire,
-    ToolActivityPresentationDetailWire,
-    ToolActivityPresentationDetailWire,
-    ToolActivityPresentationDetailWire
-    ] | [
-    ToolActivityPresentationDetailWire,
-    ToolActivityPresentationDetailWire,
-    ToolActivityPresentationDetailWire,
-    ToolActivityPresentationDetailWire,
-    ToolActivityPresentationDetailWire,
-    ToolActivityPresentationDetailWire
-    ] | [
-    ToolActivityPresentationDetailWire,
-    ToolActivityPresentationDetailWire,
-    ToolActivityPresentationDetailWire,
-    ToolActivityPresentationDetailWire,
-    ToolActivityPresentationDetailWire,
-    ToolActivityPresentationDetailWire,
-    ToolActivityPresentationDetailWire
-    ] | [
-    ToolActivityPresentationDetailWire,
-    ToolActivityPresentationDetailWire,
-    ToolActivityPresentationDetailWire,
-    ToolActivityPresentationDetailWire,
-    ToolActivityPresentationDetailWire,
-    ToolActivityPresentationDetailWire,
-    ToolActivityPresentationDetailWire,
-    ToolActivityPresentationDetailWire
-    ] | [
-    ToolActivityPresentationDetailWire,
-    ToolActivityPresentationDetailWire,
-    ToolActivityPresentationDetailWire,
-    ToolActivityPresentationDetailWire,
-    ToolActivityPresentationDetailWire,
-    ToolActivityPresentationDetailWire,
-    ToolActivityPresentationDetailWire,
-    ToolActivityPresentationDetailWire,
-    ToolActivityPresentationDetailWire
-    ] | [
-    ToolActivityPresentationDetailWire,
-    ToolActivityPresentationDetailWire,
-    ToolActivityPresentationDetailWire,
-    ToolActivityPresentationDetailWire,
-    ToolActivityPresentationDetailWire,
-    ToolActivityPresentationDetailWire,
-    ToolActivityPresentationDetailWire,
-    ToolActivityPresentationDetailWire,
-    ToolActivityPresentationDetailWire,
-    ToolActivityPresentationDetailWire
-    ] | [
-    ToolActivityPresentationDetailWire,
-    ToolActivityPresentationDetailWire,
-    ToolActivityPresentationDetailWire,
-    ToolActivityPresentationDetailWire,
-    ToolActivityPresentationDetailWire,
-    ToolActivityPresentationDetailWire,
-    ToolActivityPresentationDetailWire,
-    ToolActivityPresentationDetailWire,
-    ToolActivityPresentationDetailWire,
-    ToolActivityPresentationDetailWire,
-    ToolActivityPresentationDetailWire
-    ] | [
-    ToolActivityPresentationDetailWire,
-    ToolActivityPresentationDetailWire,
-    ToolActivityPresentationDetailWire,
-    ToolActivityPresentationDetailWire,
-    ToolActivityPresentationDetailWire,
-    ToolActivityPresentationDetailWire,
-    ToolActivityPresentationDetailWire,
-    ToolActivityPresentationDetailWire,
-    ToolActivityPresentationDetailWire,
-    ToolActivityPresentationDetailWire,
-    ToolActivityPresentationDetailWire,
-    ToolActivityPresentationDetailWire
-    ] | [
-    ToolActivityPresentationDetailWire,
-    ToolActivityPresentationDetailWire,
-    ToolActivityPresentationDetailWire,
-    ToolActivityPresentationDetailWire,
-    ToolActivityPresentationDetailWire,
-    ToolActivityPresentationDetailWire,
-    ToolActivityPresentationDetailWire,
-    ToolActivityPresentationDetailWire,
-    ToolActivityPresentationDetailWire,
-    ToolActivityPresentationDetailWire,
-    ToolActivityPresentationDetailWire,
-    ToolActivityPresentationDetailWire,
-    ToolActivityPresentationDetailWire
-    ] | [
-    ToolActivityPresentationDetailWire,
-    ToolActivityPresentationDetailWire,
-    ToolActivityPresentationDetailWire,
-    ToolActivityPresentationDetailWire,
-    ToolActivityPresentationDetailWire,
-    ToolActivityPresentationDetailWire,
-    ToolActivityPresentationDetailWire,
-    ToolActivityPresentationDetailWire,
-    ToolActivityPresentationDetailWire,
-    ToolActivityPresentationDetailWire,
-    ToolActivityPresentationDetailWire,
-    ToolActivityPresentationDetailWire,
-    ToolActivityPresentationDetailWire,
-    ToolActivityPresentationDetailWire
-    ] | [
-    ToolActivityPresentationDetailWire,
-    ToolActivityPresentationDetailWire,
-    ToolActivityPresentationDetailWire,
-    ToolActivityPresentationDetailWire,
-    ToolActivityPresentationDetailWire,
-    ToolActivityPresentationDetailWire,
-    ToolActivityPresentationDetailWire,
-    ToolActivityPresentationDetailWire,
-    ToolActivityPresentationDetailWire,
-    ToolActivityPresentationDetailWire,
-    ToolActivityPresentationDetailWire,
-    ToolActivityPresentationDetailWire,
-    ToolActivityPresentationDetailWire,
-    ToolActivityPresentationDetailWire,
-    ToolActivityPresentationDetailWire
-    ] | [
-    ToolActivityPresentationDetailWire,
-    ToolActivityPresentationDetailWire,
-    ToolActivityPresentationDetailWire,
-    ToolActivityPresentationDetailWire,
-    ToolActivityPresentationDetailWire,
-    ToolActivityPresentationDetailWire,
-    ToolActivityPresentationDetailWire,
-    ToolActivityPresentationDetailWire,
-    ToolActivityPresentationDetailWire,
-    ToolActivityPresentationDetailWire,
-    ToolActivityPresentationDetailWire,
-    ToolActivityPresentationDetailWire,
-    ToolActivityPresentationDetailWire,
-    ToolActivityPresentationDetailWire,
-    ToolActivityPresentationDetailWire,
-    ToolActivityPresentationDetailWire
-    ] | null;
+    details: [] | [ToolActivityPresentationDetailWire] | [ToolActivityPresentationDetailWire, ToolActivityPresentationDetailWire] | [ToolActivityPresentationDetailWire, ToolActivityPresentationDetailWire, ToolActivityPresentationDetailWire] | [ToolActivityPresentationDetailWire, ToolActivityPresentationDetailWire, ToolActivityPresentationDetailWire, ToolActivityPresentationDetailWire] | [ToolActivityPresentationDetailWire, ToolActivityPresentationDetailWire, ToolActivityPresentationDetailWire, ToolActivityPresentationDetailWire, ToolActivityPresentationDetailWire] | [ToolActivityPresentationDetailWire, ToolActivityPresentationDetailWire, ToolActivityPresentationDetailWire, ToolActivityPresentationDetailWire, ToolActivityPresentationDetailWire, ToolActivityPresentationDetailWire] | [ToolActivityPresentationDetailWire, ToolActivityPresentationDetailWire, ToolActivityPresentationDetailWire, ToolActivityPresentationDetailWire, ToolActivityPresentationDetailWire, ToolActivityPresentationDetailWire, ToolActivityPresentationDetailWire] | [ToolActivityPresentationDetailWire, ToolActivityPresentationDetailWire, ToolActivityPresentationDetailWire, ToolActivityPresentationDetailWire, ToolActivityPresentationDetailWire, ToolActivityPresentationDetailWire, ToolActivityPresentationDetailWire, ToolActivityPresentationDetailWire] | [ToolActivityPresentationDetailWire, ToolActivityPresentationDetailWire, ToolActivityPresentationDetailWire, ToolActivityPresentationDetailWire, ToolActivityPresentationDetailWire, ToolActivityPresentationDetailWire, ToolActivityPresentationDetailWire, ToolActivityPresentationDetailWire, ToolActivityPresentationDetailWire] | [ToolActivityPresentationDetailWire, ToolActivityPresentationDetailWire, ToolActivityPresentationDetailWire, ToolActivityPresentationDetailWire, ToolActivityPresentationDetailWire, ToolActivityPresentationDetailWire, ToolActivityPresentationDetailWire, ToolActivityPresentationDetailWire, ToolActivityPresentationDetailWire, ToolActivityPresentationDetailWire] | [ToolActivityPresentationDetailWire, ToolActivityPresentationDetailWire, ToolActivityPresentationDetailWire, ToolActivityPresentationDetailWire, ToolActivityPresentationDetailWire, ToolActivityPresentationDetailWire, ToolActivityPresentationDetailWire, ToolActivityPresentationDetailWire, ToolActivityPresentationDetailWire, ToolActivityPresentationDetailWire, ToolActivityPresentationDetailWire] | [ToolActivityPresentationDetailWire, ToolActivityPresentationDetailWire, ToolActivityPresentationDetailWire, ToolActivityPresentationDetailWire, ToolActivityPresentationDetailWire, ToolActivityPresentationDetailWire, ToolActivityPresentationDetailWire, ToolActivityPresentationDetailWire, ToolActivityPresentationDetailWire, ToolActivityPresentationDetailWire, ToolActivityPresentationDetailWire, ToolActivityPresentationDetailWire] | [ToolActivityPresentationDetailWire, ToolActivityPresentationDetailWire, ToolActivityPresentationDetailWire, ToolActivityPresentationDetailWire, ToolActivityPresentationDetailWire, ToolActivityPresentationDetailWire, ToolActivityPresentationDetailWire, ToolActivityPresentationDetailWire, ToolActivityPresentationDetailWire, ToolActivityPresentationDetailWire, ToolActivityPresentationDetailWire, ToolActivityPresentationDetailWire, ToolActivityPresentationDetailWire] | [ToolActivityPresentationDetailWire, ToolActivityPresentationDetailWire, ToolActivityPresentationDetailWire, ToolActivityPresentationDetailWire, ToolActivityPresentationDetailWire, ToolActivityPresentationDetailWire, ToolActivityPresentationDetailWire, ToolActivityPresentationDetailWire, ToolActivityPresentationDetailWire, ToolActivityPresentationDetailWire, ToolActivityPresentationDetailWire, ToolActivityPresentationDetailWire, ToolActivityPresentationDetailWire, ToolActivityPresentationDetailWire] | [ToolActivityPresentationDetailWire, ToolActivityPresentationDetailWire, ToolActivityPresentationDetailWire, ToolActivityPresentationDetailWire, ToolActivityPresentationDetailWire, ToolActivityPresentationDetailWire, ToolActivityPresentationDetailWire, ToolActivityPresentationDetailWire, ToolActivityPresentationDetailWire, ToolActivityPresentationDetailWire, ToolActivityPresentationDetailWire, ToolActivityPresentationDetailWire, ToolActivityPresentationDetailWire, ToolActivityPresentationDetailWire, ToolActivityPresentationDetailWire] | [ToolActivityPresentationDetailWire, ToolActivityPresentationDetailWire, ToolActivityPresentationDetailWire, ToolActivityPresentationDetailWire, ToolActivityPresentationDetailWire, ToolActivityPresentationDetailWire, ToolActivityPresentationDetailWire, ToolActivityPresentationDetailWire, ToolActivityPresentationDetailWire, ToolActivityPresentationDetailWire, ToolActivityPresentationDetailWire, ToolActivityPresentationDetailWire, ToolActivityPresentationDetailWire, ToolActivityPresentationDetailWire, ToolActivityPresentationDetailWire, ToolActivityPresentationDetailWire] | null;
     // (undocumented)
     summary: string;
     // (undocumented)
@@ -9184,7 +9005,7 @@ interface ToolActivityRecord {
 // @public (undocumented)
 interface ToolCallMessagePart extends MessagePartBase {
     // (undocumented)
-    readonly input: JsonValue_2;
+    readonly input: JsonValue$1;
     // (undocumented)
     readonly toolCallId: string;
     // (undocumented)
@@ -9241,7 +9062,7 @@ interface ToolExecutionAttemptRecord {
     // (undocumented)
     readonly attemptNumber: number;
     // (undocumented)
-    readonly error?: JsonValue_2;
+    readonly error?: JsonValue$1;
     // (undocumented)
     readonly executionId: string;
     // (undocumented)
@@ -9282,9 +9103,9 @@ interface ToolExecutionRecord {
     // (undocumented)
     readonly currentInvocationAttemptId?: ToolExecutionAttemptId;
     // (undocumented)
-    readonly descriptor: JsonValue_2;
+    readonly descriptor: JsonValue$1;
     // (undocumented)
-    readonly error?: JsonValue_2;
+    readonly error?: JsonValue$1;
     // (undocumented)
     readonly finishedAt?: number;
     // (undocumented)
@@ -9292,13 +9113,13 @@ interface ToolExecutionRecord {
     // (undocumented)
     readonly idempotencyKey: string;
     // (undocumented)
-    readonly input: JsonValue_2;
+    readonly input: JsonValue$1;
     // (undocumented)
     readonly inputId: string;
     // (undocumented)
     readonly isError?: boolean;
     // (undocumented)
-    readonly permission: JsonValue_2;
+    readonly permission: JsonValue$1;
     // (undocumented)
     readonly principalId: string;
     // (undocumented)
@@ -9337,7 +9158,7 @@ interface ToolExecutionRecoveryDecisionRecord {
     // (undocumented)
     readonly decision: ToolExecutionRecoveryDecision;
     // (undocumented)
-    readonly error?: JsonValue_2;
+    readonly error?: JsonValue$1;
     // (undocumented)
     readonly executionId: string;
     // (undocumented)
@@ -9360,7 +9181,7 @@ interface ToolExecutionRecoveryEvidence {
     // (undocumented)
     readonly message: string;
     // (undocumented)
-    readonly metadata?: JsonValue_2;
+    readonly metadata?: JsonValue$1;
     // (undocumented)
     readonly reconciliationRef?: string;
     // (undocumented)
@@ -9442,7 +9263,7 @@ interface ToolResultJsonContentPart {
     // (undocumented)
     readonly type: "json";
     // (undocumented)
-    readonly value: JsonValue_2;
+    readonly value: JsonValue$1;
 }
 
 // @public (undocumented)

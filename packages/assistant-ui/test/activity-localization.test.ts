@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "vite-plus/test";
 import { activityEn, activityZhCN, createLocalization } from "@wanex/assistant/localization";
 
 describe("first-party semantic activity resources", () => {

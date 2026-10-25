@@ -1,6 +1,6 @@
 import { createServer } from "node:http"
 import type { AddressInfo } from "node:net"
-import { describe, expect, it, vi } from "vitest"
+import { describe, expect, it, vi } from "vite-plus/test"
 import type { ModelEndpoint } from "@wanex/protocol"
 import { modelEndpointConfigKey, modelEndpointToJson } from "@wanex/runtime/provider"
 import { InMemoryResolvedSecret } from "@wanex/runtime/secrets"

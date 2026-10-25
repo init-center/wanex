@@ -1,4 +1,4 @@
-import { expect, it, vi } from "vitest";
+import { expect, it, vi } from "vite-plus/test";
 import { createHttpClient } from "../src/client/http-client.js";
 import { modelSuggestions, providerModelList, ProviderModelDiscoveryError } from "../src/client/model-discovery.js";
 

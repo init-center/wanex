@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest"
+import { describe, expect, it } from "vite-plus/test"
 import {
   APP_COMMAND_INPUT_SCHEMA_DRAFT_2020_12,
   DEFAULT_APP_COMMAND_INPUT_SCHEMA_LIMITS,

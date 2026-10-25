@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest"
+import { describe, expect, it } from "vite-plus/test"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import {
@@ -24,7 +24,7 @@ describe("run-assistant-host-smoke", () => {
         "--dir",
         appDir,
         "exec",
-        "tsx",
+        "vpx",
         "./src/cli/main.ts",
         "--profile-root",
         "/tmp/wanex-assistant-host-smoke-test",
@@ -63,7 +63,7 @@ describe("run-assistant-host-smoke", () => {
       "--dir",
       appDir,
       "exec",
-      "tsx",
+      "vpx",
       "./src/cli/main.ts",
       "--summary-format",
       "json",
@@ -116,7 +116,7 @@ describe("run-assistant-host-smoke", () => {
         "--dir",
         appDir,
         "exec",
-        "tsx",
+        "vpx",
         "./src/cli/main.ts",
         "--profile-root",
         "/tmp/wanex-assistant-host-setup-test",
@@ -173,7 +173,7 @@ describe("run-assistant-host-smoke", () => {
       "--dir",
       appDir,
       "exec",
-      "tsx",
+      "vpx",
       "./src/cli/main.ts",
       "--summary-format",
       "json",
@@ -258,7 +258,7 @@ describe("run-assistant-host-smoke", () => {
       "--dir",
       appDir,
       "exec",
-      "tsx",
+      "vpx",
       "./src/cli/main.ts",
       "--profile-root",
       "/tmp/wanex-assistant-host-smoke-catalog",
@@ -291,7 +291,7 @@ describe("run-assistant-host-smoke", () => {
       "--dir",
       appDir,
       "exec",
-      "tsx",
+      "vpx",
       "./src/cli/main.ts",
       "--profile-root",
       "/tmp/wanex-assistant-host-smoke-file",

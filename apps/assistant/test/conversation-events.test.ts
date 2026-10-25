@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest"
+import { describe, expect, it } from "vite-plus/test"
 import type { BackendShell } from "../src/backend/index.js"
 import { createConversationEventHub } from "../src/conversation/events.js"
 import { conversationActivityId } from "../src/conversation/projection.js"

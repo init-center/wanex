@@ -2,7 +2,7 @@
 import { act, useState, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { I18nextProvider } from "react-i18next";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 import { createLocalization, type AppLocale } from "@wanex/assistant/localization";
 import { MAX_CONVERSATION_ATTACHMENT_BYTES } from "@wanex/assistant/attachments";
 import type { Snapshot, RecentSessionRow } from "../src/application/model.js";

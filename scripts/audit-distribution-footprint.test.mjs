@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest"
+import { describe, expect, it } from "vite-plus/test"
 import { buildDistributionPackageMetrics } from "./audit/distribution-footprint/package-metrics.mjs"
 import { forbiddenCapabilityPackages } from "./audit/distribution-footprint/capability-policy.mjs"
 

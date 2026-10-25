@@ -164,7 +164,7 @@ semantic Assistant commands and opaque root/change references; it does not own
 absolute Server paths, leases or file transactions.
 
 Desktop explicitly injects its own Renderer assets into the shared HTTP Host.
-The build checks the esbuild dependency graph and rejects generic generated Web
+The build checks the Rolldown dependency graph and rejects generic generated Web
 assets in the main bundle, independently of byte budgets. This prevents shipping
 both the generic browser client and the Desktop client in one application.
 

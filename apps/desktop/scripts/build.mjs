@@ -17,7 +17,8 @@ import { fileURLToPath } from "node:url"
 import { promisify } from "node:util"
 import { extractFile, listPackage } from "@electron/asar"
 import { packager } from "@electron/packager"
-import { build } from "esbuild"
+import { buildNode } from "../../../scripts/toolchain/node-build.mjs"
+import { buildBrowser } from "../../../scripts/toolchain/browser-build.mjs"
 import { resolvePackageBinary } from "../../../scripts/process-step.mjs"
 import { browserLicenseNotices } from "../../../scripts/browser-license-notices.mjs"
 import {
@@ -115,7 +116,7 @@ export function createDesktopNativeArtifactStagePlan(options = {}) {
   return {
     command: options.nodeExecutable ?? process.execPath,
     args: [
-      resolvePackageBinary("tsx", "tsx"),
+      resolvePackageBinary("vite-plus", "vpx"),
       join(root, "scripts/stage-native-artifact.ts"),
       "--target",
       targetId
@@ -333,69 +334,38 @@ async function bundleDesktopRenderer() {
   await mkdir(rendererBuildDir, { recursive: true })
   const javascriptPath = join(rendererBuildDir, "renderer.js")
   const providerMarkLicense = await readFile(join(workspaceRoot, "packages/assistant-ui/src/assets/provider-marks/LICENSE"), "utf8")
-  const rendererBuild = await build({
-    absWorkingDir: workspaceRoot,
-    entryPoints: [join(packageRoot, "src/renderer/entry.tsx")],
-    outfile: javascriptPath,
-    bundle: true,
-    format: "iife",
-    platform: "browser",
-    target: "es2022",
-    plugins: [await createWanexSourceResolver()],
-    sourcemap: false,
-    minifySyntax: true,
-    minifyWhitespace: true,
-    minifyIdentifiers: true,
-    legalComments: "inline",
-    metafile: true,
-    banner: { js: `/*! Bundled provider marks: LobeHub lobe-icons v6.0.0\n${providerMarkLicense.trim()}\n*/` },
-    logLevel: "silent"
+  const rendererBuild = await buildBrowser({
+    root: workspaceRoot, entry: join(packageRoot, "src/renderer/entry.tsx"), outDir: rendererBuildDir,
+    fileName: "renderer.js", plugins: [await createWanexSourceResolver()],
+    banner: `/*! Bundled provider marks: LobeHub lobe-icons v6.0.0\n${providerMarkLicense.trim()}\n*/`,
   })
   const [clientScript, stylesheet] = await Promise.all([
     readFile(javascriptPath, "utf8"),
     readFile(javascriptPath.replace(/\.js$/, ".css"), "utf8")
   ])
   const diagramPath = join(rendererBuildDir, "diagram.js")
-  const diagramBuild = await build({
-    absWorkingDir: workspaceRoot,
-    entryPoints: [join(workspaceRoot, "packages/assistant-ui/src/client/diagram-entry.ts")],
-    outfile: diagramPath, bundle: true, format: "esm", platform: "browser", target: "es2022",
-    minify: true, legalComments: "inline", metafile: true, logLevel: "silent"
+  const diagramBuild = await buildBrowser({
+    root: workspaceRoot, entry: join(workspaceRoot, "packages/assistant-ui/src/client/diagram-entry.ts"),
+    outDir: rendererBuildDir, fileName: "diagram.js", format: "es",
   })
-  const diagramScript = await browserLicenseNotices(diagramBuild.metafile, workspaceRoot) + await readFile(diagramPath, "utf8")
+  const diagramScript = await browserLicenseNotices(diagramBuild.modules, workspaceRoot) + await readFile(diagramPath, "utf8")
   if (clientScript.length === 0 || stylesheet.length === 0) {
     throw new Error("Desktop Renderer bundle is empty")
   }
-  return { clientScript: await browserLicenseNotices(rendererBuild.metafile, workspaceRoot) + clientScript, stylesheet, diagramScript }
+  return { clientScript: clientScript + "\n" + await browserLicenseNotices(rendererBuild.modules, workspaceRoot), stylesheet, diagramScript }
 }
 
 async function bundleDesktopMain(rendererAssets) {
-  const result = await build({
-    absWorkingDir: workspaceRoot,
-    entryPoints: [join(packageRoot, "src/main.ts")],
-    outfile: join(stagingDir, "main.cjs"),
-    bundle: true,
-    platform: "node",
-    format: "cjs",
-    target: "es2022",
-    external: ["electron"],
-    plugins: [
-      createDesktopRendererAssetsResolver(rendererAssets),
-      await createWanexSourceResolver()
-    ],
-    sourcemap: false,
-    minifySyntax: true,
-    minifyWhitespace: true,
-    minifyIdentifiers: true,
-    legalComments: "none",
-    metafile: true,
-    logLevel: "silent"
+  const result = await buildNode({
+    cwd: workspaceRoot, entry: { main: join(packageRoot, "src/main.ts") }, outDir: stagingDir,
+    format: "cjs", target: "es2022", minify: true, entryFileNames: "[name].cjs", external: ["electron"],
+    plugins: [createDesktopRendererAssetsResolver(rendererAssets), await createWanexSourceResolver()],
   })
-  assertDesktopMainInputs(result.metafile)
+  assertDesktopMainInputs(result.modules)
 }
 
-export function assertDesktopMainInputs(metafile) {
-  const forbidden = Object.keys(metafile.inputs).filter((path) =>
+export function assertDesktopMainInputs(moduleIds) {
+  const forbidden = moduleIds.filter((path) =>
     /(?:^|\/)packages\/assistant-ui\/src\/generated\/(?:client-script|stylesheet)\.ts$/.test(
       path.replaceAll("\\", "/")
     )
@@ -406,43 +376,18 @@ export function assertDesktopMainInputs(metafile) {
 }
 
 function createDesktopRendererAssetsResolver(rendererAssets) {
+  const id = "\0wanex-desktop-renderer-assets"
   return {
     name: "wanex-desktop-renderer-assets",
-    setup(buildContext) {
-      buildContext.onResolve(
-        { filter: /^\.\/renderer-assets\.js$/ },
-        () => ({
-          path: "wanex-desktop-renderer-assets",
-          namespace: "wanex-desktop-renderer-assets"
-        })
-      )
-      buildContext.onLoad(
-        { filter: /.*/, namespace: "wanex-desktop-renderer-assets" },
-        () => ({
-          contents: `export const desktopRendererAssets = ${JSON.stringify(rendererAssets)};`,
-          loader: "js"
-        })
-      )
-    }
+    resolveId(source) { if (source === "./renderer-assets.js") return id },
+    load(source) { if (source === id) return `export const desktopRendererAssets = ${JSON.stringify(rendererAssets)};` },
   }
 }
 
 async function bundleDesktopPreload() {
-  await build({
-    absWorkingDir: workspaceRoot,
-    entryPoints: [join(packageRoot, "src/preload.ts")],
-    outfile: join(stagingDir, "preload.cjs"),
-    bundle: true,
-    platform: "browser",
-    format: "cjs",
-    target: "es2022",
-    external: ["electron"],
-    sourcemap: false,
-    minifySyntax: true,
-    minifyWhitespace: true,
-    minifyIdentifiers: true,
-    legalComments: "none",
-    logLevel: "silent"
+  await buildNode({
+    cwd: workspaceRoot, entry: { preload: join(packageRoot, "src/preload.ts") }, outDir: stagingDir,
+    format: "cjs", target: "es2022", minify: true, entryFileNames: "[name].cjs", external: ["electron"],
   })
 }
 
@@ -482,40 +427,19 @@ async function createWanexSourceResolver() {
       entries.set(specifier, resolve(absoluteDir, target))
     }
   }
+  const credential = "\0wanex-desktop-injected-credential-store"
   return {
     name: "wanex-desktop-source-closure",
-    setup(buildContext) {
-      buildContext.onResolve({ filter: /^@wanex\// }, (args) => {
-        if (args.path === "@wanex/local-credential-store/keychain") {
-          return {
-            path: args.path,
-            namespace: "wanex-desktop-injected-credential-store"
-          }
-        }
-        const path = entries.get(args.path)
-        if (path === undefined) {
-          return {
-            errors: [{
-              text: `Desktop closure rejects workspace import: ${args.path}`
-            }]
-          }
-        }
-        return { path }
-      })
-      buildContext.onLoad(
-        { filter: /.*/, namespace: "wanex-desktop-injected-credential-store" },
-        () => ({
-          contents: [
-            "export class WanexLocalKeychainSecretStore {",
-            "  constructor() {",
-            "    throw new Error('Desktop requires its verified injected credential binding')",
-            "  }",
-            "}"
-          ].join("\n"),
-          loader: "js"
-        })
-      )
-    }
+    resolveId(source) {
+      if (!source.startsWith("@wanex/")) return
+      if (source === "@wanex/local-credential-store/keychain") return credential
+      const path = entries.get(source)
+      if (path === undefined) throw new Error(`Desktop closure rejects workspace import: ${source}`)
+      return path
+    },
+    load(id) {
+      if (id === credential) return "export class WanexLocalKeychainSecretStore { constructor() { throw new Error('Desktop requires its verified injected credential binding') } }"
+    },
   }
 }
 

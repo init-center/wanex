@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest"
+import { describe, expect, it } from "vite-plus/test"
 import { containsSensitiveText } from "../src/sensitive-value.js"
 
 describe("@wanex/assistant-host sensitive value inspection", () => {

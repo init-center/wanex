@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest"
+import { describe, expect, it } from "vite-plus/test"
 import type { ToolResultMessagePart } from "@wanex/protocol"
 import { consumeProviderStream, type PreparedProviderReplayMessage, type ProviderRequest } from "../src/provider/index.js"
 import { echoDefinition, geminiChunk, geminiFixture, geminiToolModel } from "./gemini-tools-fixture.js"

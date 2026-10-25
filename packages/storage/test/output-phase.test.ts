@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { expect, it } from "vite-plus/test";
 import { expectOutputPhase, messagePartFromJson } from "../src/codec-message.js";
 import { fromRpcSessionMessageRecord } from "../src/codec-session-message-records.js";
 

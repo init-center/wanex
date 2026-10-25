@@ -27,8 +27,8 @@ export function createPackageTestSteps(options = {}) {
 
   steps.push({
     name: "Package Vitest",
-    command: "vitest",
-    args: ["run", ...vitestArgs]
+    command: "vp",
+    args: ["test", "run", ...vitestArgs]
   })
 
   return steps

@@ -1,4 +1,4 @@
-import { expect, it, vi } from "vitest"
+import { expect, it, vi } from "vite-plus/test"
 import { submitTuiConversationText, type TuiConversationActionContext } from "../../src/application/conversation-actions.js"
 import { screenConversationActionMessage } from "../../src/full-screen/activity.js"
 import { createScreenLocalization } from "../../src/i18n/screen.js"

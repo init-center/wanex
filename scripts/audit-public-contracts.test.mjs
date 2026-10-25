@@ -3,7 +3,7 @@ import { mkdir, rm, writeFile } from "node:fs/promises"
 import { promisify } from "node:util"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
-import { afterEach, describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it } from "vite-plus/test"
 import { findManifestDependencyViolations } from "./audit/public-contracts/manifest-dependency-policy.mjs"
 import { normalizeRepositoryPath } from "./audit/repository-path.mjs"
 

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { beforeEach, describe, expect, it, vi } from "vite-plus/test"
 import { createVerifySteps, parseVerifyArgs, runVerify } from "./verify.mjs"
 import { runProcessStep } from "./process-step.mjs"
 

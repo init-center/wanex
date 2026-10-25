@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest"
+import { describe, expect, it } from "vite-plus/test"
 import { DESKTOP_WORKSPACE_COMMAND_PROGRAMS } from "../src/workspace-command-profile.js"
 
 describe("Desktop workspace command profile", () => {

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest"
+import { describe, expect, it } from "vite-plus/test"
 import { materializeChangeSet, planChangeSetApply, planChangeSetUndo, sha256Text } from "../../src/changesets/index.js"
 import { MAX_EDIT_FILE_BYTES } from "../../src/changesets/materialize.js"
 

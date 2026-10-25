@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest"
+import { describe, expect, it } from "vite-plus/test"
 import {
   APP_EXTENSION_DOMAINS,
   DEFAULT_APP_EXTENSION_SOURCE_ORDER,

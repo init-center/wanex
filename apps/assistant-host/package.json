@@ -2,6 +2,9 @@
   "name": "@wanex/assistant-host",
   "version": "0.0.0",
   "private": true,
+  "bin": {
+    "wanex-assistant-host": "./src/cli/main.ts"
+  },
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
@@ -11,30 +14,27 @@
     "./system-service": "./src/native/system-service.ts",
     "./web-host": "./src/web-host/index.ts"
   },
-  "bin": {
-    "wanex-assistant-host": "./src/cli/main.ts"
-  },
   "scripts": {
     "check": "tsc --noEmit && tsc -p tsconfig.test.json",
     "test": "node ../../scripts/run-package-test.mjs",
-    "start": "tsx ./src/cli/main.ts",
-    "demo:web": "tsx ./src/dev/main.ts",
+    "start": "vpx ./src/cli/main.ts",
+    "demo:web": "vpx ./src/dev/main.ts",
     "test:demo:web": "node ../../scripts/run-package-test.mjs demo --maxWorkers=1"
   },
   "dependencies": {
     "@wanex/app": "workspace:*",
+    "@wanex/assistant": "workspace:*",
+    "@wanex/assistant-ui": "workspace:*",
     "@wanex/local-credential-store": "workspace:*",
     "@wanex/mcp": "workspace:*",
-    "@wanex/assistant": "workspace:*",
     "@wanex/protocol": "workspace:*",
     "@wanex/runtime": "workspace:*",
     "@wanex/storage": "workspace:*",
     "@wanex/team": "workspace:*",
     "@wanex/workspace": "workspace:*",
-    "@wanex/assistant-ui": "workspace:*",
     "croner": "^10.0.1"
   },
   "devDependencies": {
-    "happy-dom": "^20.11.1"
+    "happy-dom": "^21.0.4"
   }
 }

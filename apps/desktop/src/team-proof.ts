@@ -46,15 +46,16 @@ export async function runWanexDesktopTeamProof(
 
   ready.newGroup.click()
   const groupForm = await waitForDom(() => {
-    const input = ready.surface.querySelector('input[aria-label="Group name"]')
-    const coordinatedMode = ready.surface.querySelector(
+    const dialog = ready.surface.querySelector('[data-ui-team-create-dialog][open]')
+    const input = dialog?.querySelector('label input:not([type="radio"])')
+    const coordinatedMode = dialog?.querySelector(
       'input[name="group-mode"][value="coordinated"]',
     )
-    const discussionMode = ready.surface.querySelector(
+    const discussionMode = dialog?.querySelector(
       'input[name="group-mode"][value="discussion"]',
     )
     const form = input?.closest("form")
-    const create = form?.querySelector('button[aria-label="Create group"]')
+    const create = form?.querySelector('button[type="submit"]')
     return input instanceof HTMLInputElement &&
         coordinatedMode instanceof HTMLInputElement &&
         discussionMode instanceof HTMLInputElement &&

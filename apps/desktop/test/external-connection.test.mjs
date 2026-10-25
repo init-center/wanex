@@ -1,5 +1,5 @@
 import { EventEmitter } from 'node:events'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { chromium } from '@playwright/test'
 import { readFile } from 'node:fs/promises'
 import { connectDesktopPage, debugEndpoint } from '../acceptance/desktop/connection.mjs'

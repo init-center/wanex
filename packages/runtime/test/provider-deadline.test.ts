@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 import { createServer } from "node:http"
 import { consumeProviderStream, consumeTextProviderStream, FakeProviderAdapter, OpenAICompatibleAdapter,
   type ProviderAdapter, type ProviderEvent, type ProviderRequest } from "../src/provider/index.js"

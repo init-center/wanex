@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest"
+import { describe, expect, it, vi } from "vite-plus/test"
 import type { ContextEpochRecord, MessagePart, SessionMessageRecord, SessionTurnRecord, ToolCallMessagePart, ToolExecutionRecord } from "@wanex/protocol"
 import { SemanticContextCompiler, contextTextDigest } from "../src/context/memory/index.js"
 import { buildSessionReplayMessages } from "../src/execution/core/session-replay.js"

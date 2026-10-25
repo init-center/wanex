@@ -47,6 +47,7 @@ export function parseBackendPortSessionTranscriptInput(
       "readSessionTranscript input"
     ),
     ...optionalNumber(record, "beforeSequence"),
+    ...optionalNumber(record, "atSequence"),
     ...optionalNumber(record, "limit")
   }
 }

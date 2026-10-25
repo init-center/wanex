@@ -58,6 +58,8 @@ export interface WanexAppReadSessionInputProvenanceRequest {
 }
 
 export interface WanexAppReadSessionTranscriptRequest {
+  /** Read exactly this canonical message, without expanding its turn. Exclusive with pagination. */
+  readonly atSequence?: number;
   readonly includeSuperseded?: boolean;
   readonly sessionId: SessionId;
   readonly beforeSequence?: number;

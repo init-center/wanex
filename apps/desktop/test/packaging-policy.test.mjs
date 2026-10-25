@@ -2,7 +2,7 @@ import { createPackage } from "@electron/asar";
 import { chmod, cp, mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vite-plus/test";
 import {
   auditPackagedDesktop,
   auditDesktopStaging,
@@ -100,15 +100,15 @@ describe("Desktop packaging policy", () => {
     for (const file of ["client-script", "stylesheet"]) {
       for (const separator of ["/", "\\"]) {
         const path = `packages/assistant-ui/src/generated/${file}.ts`.replaceAll("/", separator);
-        expect(() => assertDesktopMainInputs({ inputs: { [path]: {} } }))
+        expect(() => assertDesktopMainInputs([path]))
           .toThrow("Desktop must not bundle generic browser assets");
       }
     }
-    expect(() => assertDesktopMainInputs({ inputs: {
-      "apps/desktop/src/main.ts": {},
-      "apps/desktop/src/renderer/entry.tsx": {},
-      "wanex-desktop-renderer-assets:wanex-desktop-renderer-assets": {},
-    } })).not.toThrow();
+    expect(() => assertDesktopMainInputs([
+      "apps/desktop/src/main.ts",
+      "apps/desktop/src/renderer/entry.tsx",
+      "\0wanex-desktop-renderer-assets",
+    ])).not.toThrow();
   });
 
   it("explains unsupported internal Stores without suggesting an automatic reset", () => {
@@ -160,7 +160,7 @@ describe("Desktop packaging policy", () => {
     expect(plan).toEqual({
       command: "/usr/local/bin/node",
       args: [
-        expect.stringContaining("tsx"),
+        expect.stringContaining("vpx"),
         join(workspaceRoot, "scripts/stage-native-artifact.ts"),
         "--target",
         "darwin-arm64",
@@ -1166,7 +1166,7 @@ describe("Desktop packaging policy", () => {
     for (const command of [
       "cargo build -p wanex-system-service --locked",
       "cargo test -p wanex-system-service --locked",
-      "pnpm --filter @wanex/runtime exec vitest run test/execution-environment.test.ts --maxWorkers=1",
+      "pnpm --filter @wanex/runtime exec vp test run test/execution-environment.test.ts --maxWorkers=1",
       "pnpm check:desktop",
       "pnpm test:desktop",
       "pnpm --filter @wanex/desktop test:installed",
@@ -1179,7 +1179,7 @@ describe("Desktop packaging policy", () => {
     ]) expect(workflow).toContain(`run: ${command}\n`);
     const sourceBuild = workflow.indexOf("run: cargo build -p wanex-system-service --locked");
     const sourceTests = workflow.indexOf("run: cargo test -p wanex-system-service --locked");
-    const executionTests = workflow.indexOf("run: pnpm --filter @wanex/runtime exec vitest run");
+    const executionTests = workflow.indexOf("run: pnpm --filter @wanex/runtime exec vp test run");
     expect(sourceBuild).toBeLessThan(sourceTests);
     expect(sourceTests).toBeLessThan(executionTests);
     expect(executionTests).toBeLessThan(workflow.indexOf("run: pnpm stage:native"));
@@ -1249,7 +1249,7 @@ describe("Desktop packaging policy", () => {
     const windowsCommands = [
       "cargo build -p wanex-system-service --locked",
       "cargo test -p wanex-system-service --locked",
-      "pnpm --filter @wanex/runtime exec vitest run test/execution-environment.test.ts --maxWorkers=1",
+      "pnpm --filter @wanex/runtime exec vp test run test/execution-environment.test.ts --maxWorkers=1",
     ];
     for (const command of windowsCommands) {
       expect(distributionBlock).toContain(`- if: matrix.target == 'win32-x64'\n        run: ${command}\n`);

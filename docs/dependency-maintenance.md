@@ -22,7 +22,7 @@ The retained exact constraints have specific owners and checks:
 
 | Constraint | Reason | Upgrade validation |
 | --- | --- | --- |
-| TypeScript, esbuild | Compiler diagnostics and generated SDK/browser artifacts | Regenerate affected artifacts, inspect diffs, API reports, typechecks and SDK determinism |
+| TypeScript, Vite+ catalog | Compiler diagnostics and generated SDK/browser artifacts | Regenerate affected artifacts, inspect diffs, API reports, typechecks and SDK determinism |
 | Electron | Downloaded artifact identity and native Desktop runtime | Electron preparation and installed Desktop acceptance |
 | `@napi-rs/keyring` | Staging checks match platform bindings to the JS wrapper version | Credential staging and installed target-platform checks |
 | `packageManager` pnpm version | One lockfile/install implementation across development and CI | Toolchain doctor, frozen install and workflow setup versions |

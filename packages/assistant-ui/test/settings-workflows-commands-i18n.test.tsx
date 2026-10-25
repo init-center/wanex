@@ -2,7 +2,7 @@
 import { act, useState, type ComponentProps, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { I18nextProvider } from "react-i18next";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 import type { AppLocale } from "@wanex/assistant/localization";
 import type { Snapshot } from "../src/application/model.js";
 import type { Client, McpServerList, McpServerMutationResult, McpSettingsClient, ProviderList, ProviderModelList } from "../src/client/contracts.js";

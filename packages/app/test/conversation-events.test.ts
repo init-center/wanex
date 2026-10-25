@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "vite-plus/test";
 import type { ProviderObservedEvent, ProviderRunEvent } from "@wanex/runtime/provider";
 import { WanexAppConversationEventHub } from "../src/conversation-events.js";
 import type { WanexAppConversationEvent } from "../src/types-events.js";

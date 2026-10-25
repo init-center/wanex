@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "vite-plus/test";
 import { groupByRecency, groupSidebarSessions } from "../src/ui/navigation/recency.js";
 import { conversationModelLabels } from "../src/application/conversation/endpoints.js";
 

@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 import { createStorageTestStore, type StorageTestStore } from "@wanex/storage/testing";
 import { WanexAgentRunner } from "../src/execution/core/runner.js";
 import { AgentRunnerExecutionContext } from "../src/execution/core/runner-context.js";

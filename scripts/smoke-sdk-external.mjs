@@ -5,7 +5,7 @@ import { createRequire } from "node:module"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { promisify } from "node:util"
-import { build } from "esbuild"
+import { buildNode } from "./toolchain/node-build.mjs"
 import { resolveStepCommand } from "./process-step.mjs"
 import { loadSdkDistributionPolicy } from "./sdk/distribution-policy.mjs"
 
@@ -122,29 +122,29 @@ try {
   console.log("")
   console.log(`Packages installed: ${policy.packages.length}`)
   console.log(`Entries imported and typechecked: ${specifiers.length}`)
-  console.log(`Runtime bundle inputs: ${Object.keys(runtimeBundle.metafile.inputs).length}`)
-  console.log(`App bundle inputs: ${Object.keys(appBundle.metafile.inputs).length}`)
+  console.log(`Runtime bundle inputs: ${runtimeBundle.modules.length}`)
+  console.log(`App bundle inputs: ${appBundle.modules.length}`)
   console.log("Failures: 0")
 } finally {
   await rm(projectDir, { recursive: true, force: true })
 }
 
 async function bundleConsumer(projectDir, entry) {
-  return await build({
-    absWorkingDir: projectDir,
-    entryPoints: [entry],
-    bundle: true,
+  return await buildNode({
+    cwd: projectDir,
+    entry: [entry],
+
     format: "esm",
     platform: "node",
     target: "node24",
     write: false,
-    metafile: true,
-    logLevel: "silent"
+
+
   })
 }
 
 function assertOptionalClosureAbsent(label, result, forbiddenPackages) {
-  const inputs = Object.keys(result.metafile.inputs).map((path) => path.replaceAll("\\", "/"))
+  const inputs = result.modules.map((path) => path.replaceAll("\\", "/"))
   for (const packageName of forbiddenPackages) {
     const packagePath = `/node_modules/${packageName}/`
     if (inputs.some((path) => path.includes(packagePath))) {

@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { buildBrowser } from "../../../../scripts/toolchain/browser-build.mjs";
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { createServer } from 'node:http'
@@ -12,7 +13,6 @@ const repository = resolve(directory, '../../../..')
 const packageRoot = resolve(directory, '../..')
 const requireUi = createRequire(resolve(packageRoot, 'package.json'))
 const requireDesktop = createRequire(resolve(repository, 'apps/desktop/package.json'))
-const { build } = requireUi('esbuild')
 const ts = requireUi('typescript')
 const { chromium, expect: playwrightExpect } = requireDesktop('@playwright/test')
 const expect = playwrightExpect.configure({ timeout: 10000 })
@@ -27,16 +27,13 @@ const hostPath = resolve(repository, 'apps/assistant-host/src/web-host/response.
 const [fixtureSource, modelsSource, hostSource, runnerSource] = await Promise.all(
   [fixturePath, modelsPath, hostPath, fileURLToPath(import.meta.url)].map(path => readFile(path, 'utf8')),
 )
-const bundle = await build({ absWorkingDir: packageRoot, entryPoints: [fixturePath], bundle: true,
-  outfile: resolve(output, 'build/app.js'), write: false, platform: 'browser', format: 'iife',
-  target: 'es2022', minify: true, legalComments: 'none', metafile: true,
-})
-const javascript = bundle.outputFiles.find(file => file.path.endsWith('.js'))?.text
-const stylesheet = bundle.outputFiles.find(file => file.path.endsWith('.css'))?.text
+const bundle = await buildBrowser({ root: packageRoot, entry: fixturePath, outDir: resolve(output, "build"), write: false });
+const javascript = bundle.output.find(file => file.fileName.endsWith('.js'))?.text
+const stylesheet = bundle.output.find(file => file.fileName.endsWith('.css'))?.text
 assert.ok(javascript && stylesheet, 'Actual ModelsSection and production external CSS must compile')
-assert.ok(Object.keys(bundle.metafile.inputs).some(path => path.endsWith('src/ui/settings/models.tsx')))
-assert.ok(Object.keys(bundle.metafile.inputs).some(path => path.includes('@radix-ui/react-select')))
-assert.ok(Object.keys(bundle.metafile.inputs).some(path => path.includes('@base-ui/react/combobox')))
+assert.ok(bundle.modules.some(path => path.endsWith('src/ui/settings/models.tsx')))
+assert.ok(bundle.modules.some(path => path.includes('@radix-ui/react-select')))
+assert.ok(bundle.modules.some(path => path.includes('@base-ui/react/combobox')))
 await mkdir(resolve(output, 'build'), { recursive: true })
 await Promise.all([
   writeFile(resolve(output, 'build/app.js'), javascript),

@@ -1,4 +1,4 @@
-import { expect, it, vi } from "vitest";
+import { expect, it, vi } from "vite-plus/test";
 import type { ToolInvocation } from "@wanex/runtime/tools";
 import { createWorkspaceMutationTools, type WorkspaceMutationToolOptions } from "../src/workspace/mutation-tools.js";
 

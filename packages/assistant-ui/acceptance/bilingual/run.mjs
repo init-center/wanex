@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { buildBrowser } from "../../../../scripts/toolchain/browser-build.mjs";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { createServer } from "node:http";
@@ -12,7 +13,7 @@ const repository = resolve(directory, "../../../..");
 const packageRoot = resolve(directory, "../..");
 const requireUi = createRequire(resolve(packageRoot, "package.json"));
 const requireDesktop = createRequire(resolve(repository, "apps/desktop/package.json"));
-const { build } = requireUi("esbuild");
+
 const ts = requireUi("typescript");
 const { chromium } = requireDesktop("@playwright/test");
 const output = resolve(process.env.WANEX_BILINGUAL_PROOF_OUTPUT ?? "/Users/asuna/workspace/tmp/1837-browser");
@@ -27,15 +28,12 @@ const fixtures = names.map(name => {
   return `export ${declaration.getText(sourceFile)}`;
 }).join("\n");
 assert.equal(/\b(?:describe|it|test|beforeEach|afterEach|vi)\s*[.(]/.test(fixtures), false, "Only pure fixture declarations may be extracted");
-const bundle = await build({ absWorkingDir: packageRoot, entryPoints: [resolve(directory, "fixture.tsx")], bundle: true,
-  outfile: resolve(output, "build/app.js"), write: false, platform: "browser", format: "iife", target: "es2022", minify: true, legalComments: "none",
-  plugins: [{ name: "explicit-pure-fixtures", setup(builder) {
-    builder.onResolve({ filter: /^\.\/fixture-source\.js$/ }, () => ({ path: "fixtures", namespace: "pure-fixtures" }));
-    builder.onLoad({ filter: /.*/, namespace: "pure-fixtures" }, () => ({ contents: fixtures, loader: "tsx", resolveDir: dirname(fixtureSourcePath) }));
-  } }],
-});
-const javascript = bundle.outputFiles.find(file => file.path.endsWith(".js"))?.text;
-const stylesheet = bundle.outputFiles.find(file => file.path.endsWith(".css"))?.text;
+const bundle = await buildBrowser({ root: packageRoot, entry: resolve(directory, "fixture.tsx"), outDir: resolve(output, "build"), write: false,
+    plugins: [{ name: "explicit-pure-fixtures", resolveId(id) { if (id.endsWith("/fixture-source.js")) return resolve(packageRoot, "test/fixture-source.tsx"); },
+      load(id) { if (id.endsWith("/test/fixture-source.tsx")) return fixtures; } }],
+  });
+const javascript = bundle.output.find(file => file.fileName.endsWith(".js"))?.text;
+const stylesheet = bundle.output.find(file => file.fileName.endsWith(".css"))?.text;
 assert.ok(javascript && stylesheet, "Both production App and external CSS must compile");
 // Use the actual exported response writer, not a copied or relaxed CSP constant.
 const hostPath = resolve(repository, "apps/assistant-host/src/web-host/response.ts");
@@ -101,12 +99,13 @@ try {
     result.headers = headers;
     await page.locator('[data-ui-assistant-shell][lang="en"]').waitFor();
     await page.waitForFunction(() => window.bilingualProof?.inspect().subscriptions === 1);
+    result.themeColors = await themeProof(page, theme);
     await assertBounds(page, result, "english-conversation");
     const composer = page.locator('[data-ui-composer] textarea[name="text"]');
     await composer.fill("Keep this exact draft / 保留原始草稿 /tmp/raw-file.ts");
     await remember(page, "composer", '[data-ui-composer] textarea[name="text"]');
     const process = page.locator('[data-ui-process-summary] > button').last();
-    await process.click();
+    assert.equal(await process.getAttribute("aria-expanded"), "true", "Active tool activity starts expanded");
     await remember(page, "process", '[data-ui-assistant-response="response:row_user:0"] [data-ui-process-summary] > button');
     const tool = page.locator('[data-ui-tool-key="captured-command"] [data-ui-tool-details]');
     await tool.locator("summary").click();
@@ -294,6 +293,24 @@ try {
 function hash(text) { return createHash("sha256").update(text).digest("hex"); }
 function writeReceipt() { return writeFile(resolve(output, "receipt.json"), `${JSON.stringify(receipt, null, 2)}\n`); }
 function inspect(page) { return page.evaluate(() => window.bilingualProof.inspect()); }
+async function themeProof(page, originalTheme) {
+  const colors = [];
+  const shell = page.locator('[data-ui-assistant-shell]');
+  for (const theme of ["light", "dark", originalTheme]) {
+    await shell.evaluate((node, value) => node.setAttribute("data-theme", value), theme);
+    const expected = theme === "light"
+      ? { color: "rgb(31, 28, 25)", background: "rgb(246, 243, 239)" }
+      : { color: "rgb(243, 238, 232)", background: "rgb(24, 22, 20)" };
+    await page.waitForFunction(expected => {
+      const style = getComputedStyle(document.querySelector('[data-ui-assistant-shell]'));
+      return style.color === expected.color && style.backgroundColor === expected.background;
+    }, expected);
+    const observed = await shell.evaluate(node => ({ color: getComputedStyle(node).color, background: getComputedStyle(node).backgroundColor }));
+    assert.deepEqual(observed, expected, "Compiled tokens must resolve in the shell's current theme");
+    colors.push({ theme, ...observed });
+  }
+  return colors;
+}
 function remember(page, name, selector) { return page.evaluate(({ name, selector }) => window.bilingualProof.remember(name, selector), { name, selector }); }
 async function assertSame(page, name, selector) { assert.equal(await page.evaluate(({ name, selector }) => window.bilingualProof.same(name, selector), { name, selector }), true, `${name} must retain its DOM identity`); }
 async function shot(page, result, label) {

@@ -489,7 +489,7 @@ function AppView({
       onDrop={dropAttachments}
     >
       <ConversationQueue items={conversation.queuedMessages ?? []} {...(conversation.operationId === undefined ? {} : {operationId:conversation.operationId})} dispatch={dispatch} />
-      {!selectedViewIsEmpty || composerContext === undefined ? null : (
+      {composerContext === undefined ? null : (
         <div className={classes("composer-context")} data-ui-composer-context>{composerContext}</div>
       )}
       <div className={classes("composer-surface")} data-ui-composer-surface>

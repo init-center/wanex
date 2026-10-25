@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest"
+import { describe, expect, it } from "vite-plus/test"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import {
@@ -29,7 +29,7 @@ describe("run-tui-demo", () => {
         "--dir",
         appDir,
         "exec",
-        "tsx",
+        "vpx",
         "./src/cli/main.ts",
         "overview"
       ],
@@ -58,7 +58,7 @@ describe("run-tui-demo", () => {
       "--dir",
       appDir,
       "exec",
-      "tsx",
+      "vpx",
       "./src/cli/main.ts",
       "overview",
       "--json"
@@ -86,7 +86,7 @@ describe("run-tui-demo", () => {
       "--dir",
       appDir,
       "exec",
-      "tsx",
+      "vpx",
       "./src/cli/main.ts",
       command
     ])

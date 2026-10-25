@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { buildBrowser } from "../../../../scripts/toolchain/browser-build.mjs";
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
@@ -10,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../../..');
 const ui = resolve(root, 'packages/assistant-ui');
 const requireUi = createRequire(resolve(ui, 'package.json'));
-const { build } = requireUi('esbuild');
+
 const ts = requireUi('typescript');
 const { chromium } = createRequire(resolve(root, 'apps/desktop/package.json'))('@playwright/test');
 const output = resolve(process.env.WANEX_PERMISSION_PROOF_OUTPUT ?? resolve(tmpdir(), 'wanex-permissions'));
@@ -18,12 +19,12 @@ await mkdir(output, { recursive: true });
 const fixturePath = resolve(ui, 'test/client-renderer.test.tsx');
 const source = ts.createSourceFile(fixturePath, await readFile(fixturePath, 'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
 const fixtures = `export ${source.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === 'baseSnapshot').getText(source)}`;
-const result = await build({ absWorkingDir: ui, entryPoints: { app: resolve(ui, 'acceptance/permissions/fixture.tsx') }, bundle: true, write: false, outdir: output, platform: 'browser', format: 'iife', target: 'es2022', plugins: [{ name: 'existing-pure-fixtures', setup(builder) {
-  builder.onResolve({ filter: /\/fixture-source\.js$/ }, () => ({ path: 'fixtures', namespace: 'fixtures' }));
-  builder.onLoad({ filter: /.*/, namespace: 'fixtures' }, () => ({ contents: fixtures, loader: 'tsx', resolveDir: dirname(fixturePath) }));
-} }] });
-const js = result.outputFiles.find(file => file.path.endsWith('/app.js')).text;
-const css = result.outputFiles.find(file => file.path.endsWith('/app.css')).text;
+const result = await buildBrowser({ root: ui, entry: resolve(ui, "acceptance/permissions/fixture.tsx"), outDir: output, write: false,
+    plugins: [{ name: "existing-pure-fixtures", resolveId(id) { if (id.endsWith("/fixture-source.js")) return resolve(ui, "test/fixture-source.tsx"); },
+      load(id) { if (id.endsWith("/test/fixture-source.tsx")) return fixtures; } }],
+  });
+const js = result.output.find(file => file.fileName.endsWith('app.js')).text;
+const css = result.output.find(file => file.fileName.endsWith('app.css')).text;
 const hostSource = await readFile(resolve(root, 'apps/assistant-host/src/web-host/response.ts'), 'utf8');
 const host = await import(`data:text/javascript;base64,${Buffer.from(ts.transpileModule(hostSource, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ES2022 } }).outputText).toString('base64')}`);
 const server = createServer((request, response) => {

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest"
+import { describe, expect, it } from "vite-plus/test"
 import { assertDesktopBundleShape } from "../scripts/preflight.mjs"
 
 const asar = { bytes: 100, entries: ["/main.cjs", "/package.json", "/preload.cjs"] }

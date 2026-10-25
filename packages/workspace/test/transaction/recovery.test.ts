@@ -3,7 +3,7 @@ import { createHash } from "node:crypto"
 import { chmod, stat, mkdtemp, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { afterEach, describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it } from "vite-plus/test"
 import type {
   WorkspaceChangeTransactionFilePlan,
   WorkspaceFileChange

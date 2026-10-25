@@ -1,7 +1,7 @@
 import { mkdtemp, realpath, rm, stat } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { afterEach, describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it } from "vite-plus/test"
 import { createStorageTestStore, type StorageTestStore } from "@wanex/storage/testing"
 import { createWorkspaceAccessStore, type WorkspaceAccessStore } from "../src/workspace/access.js"
 import { inspectWorkspaceRoot, WorkspaceAccessCoordinator, workspaceAccessRequestId } from "../src/workspace/access-coordinator.js"

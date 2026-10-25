@@ -3,7 +3,7 @@ import { link, chmod, stat, readdir, mkdir, mkdtemp, readFile, rm, writeFile } f
 import { tmpdir, userInfo } from "node:os"
 import { join } from "node:path"
 import { promisify } from "node:util"
-import { afterEach, describe, expect, it, vi } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 import { sha256Text, type ChangeSet } from "../src/changesets/index.js"
 import { createStorageTestStore, type StorageTestStore } from "@wanex/storage/testing"
 import { WorkspaceRuntime, WorkspaceTransactionFailedError, type WorkspaceMutationIdentity } from "../src/index.js"

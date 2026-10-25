@@ -14,7 +14,7 @@ import { basename, dirname, join, relative, resolve } from "node:path"
 import { builtinModules } from "node:module"
 import { fileURLToPath } from "node:url"
 import { promisify } from "node:util"
-import { build } from "esbuild"
+import { buildNode } from "../../../scripts/toolchain/node-build.mjs"
 import { resolveStepCommand } from "../../../scripts/process-step.mjs"
 
 const execFileAsync = promisify(execFile)
@@ -210,49 +210,24 @@ export async function auditTuiDistribution(root = stagingDir) {
 }
 
 async function bundleTui() {
-  const bundled = await build({
-    absWorkingDir: workspaceRoot,
-    entryPoints: [join(packageRoot, "src/cli/main.ts")],
-    outdir: dirname(bundlePath),
-    bundle: true,
-    platform: "node",
-    format: "esm",
-    target: "node26",
-    splitting: true,
-    metafile: true,
-    entryNames: "wanex-tui",
-    chunkNames: "chunks/[name]-[hash]",
-    external: ["@napi-rs/keyring"],
+  const bundled = await buildNode({
+    cwd: workspaceRoot, entry: { "wanex-tui": join(packageRoot, "src/cli/main.ts") }, outDir: dirname(bundlePath),
+    target: "node26", splitting: true, minify: true, external: ["@napi-rs/keyring"],
     plugins: [await createWanexSourceResolver()],
-    banner: {
-      js: [
-        "#!/usr/bin/env node",
-        'import { createRequire as __wanexCreateRequire } from "node:module"',
-        "const require = __wanexCreateRequire(import.meta.url)"
-      ].join("\n")
-    },
-    sourcemap: false,
-    minifySyntax: true,
-    minifyWhitespace: true,
-    minifyIdentifiers: true,
-    legalComments: "none",
-    logLevel: "silent"
+    banner: ["#!/usr/bin/env node", 'import { createRequire as __wanexCreateRequire } from "node:module"',
+      "const require = __wanexCreateRequire(import.meta.url)"].join("\n"),
   })
-  return assertWorkspaceReadClosure(bundled.metafile)
+  return assertWorkspaceReadClosure(bundled.renderedModules)
 }
 
-export function assertWorkspaceReadClosure(metafile) {
+export function assertWorkspaceReadClosure(renderedModules) {
   const allowed = new Set([
     "packages/workspace/src/path-policy.ts",
     "packages/workspace/src/tools/input.ts",
     "packages/workspace/src/tools/read-tool.ts",
     "packages/workspace/src/tools/scope.ts"
   ])
-  const sources = [...new Set(Object.values(metafile.outputs).flatMap((output) =>
-    Object.entries(output.inputs).filter(([, input]) => input.bytesInOutput > 0)
-      .map(([path]) => path.replaceAll("\\", "/"))
-      .filter((path) => path.startsWith("packages/workspace/"))
-  ))].sort()
+  const sources = [...new Set(renderedModules.filter(path => path.startsWith("packages/workspace/")))].sort()
   for (const source of sources) {
     if (!allowed.has(source)) throw new Error(`TUI read-only Workspace closure rejects: ${source}`)
   }
@@ -295,19 +270,12 @@ async function createWanexSourceResolver() {
   }
   return {
     name: "wanex-tui-source-closure",
-    setup(buildContext) {
-      buildContext.onResolve({ filter: /^@wanex\// }, (args) => {
-        const path = entries.get(args.path)
-        if (path === undefined) {
-          return {
-            errors: [{
-              text: `TUI closure rejects workspace import: ${args.path}`
-            }]
-          }
-        }
-        return { path }
-      })
-    }
+    resolveId(source) {
+      if (!source.startsWith("@wanex/")) return
+      const path = entries.get(source)
+      if (path === undefined) throw new Error(`TUI closure rejects workspace import: ${source}`)
+      return path
+    },
   }
 }
 

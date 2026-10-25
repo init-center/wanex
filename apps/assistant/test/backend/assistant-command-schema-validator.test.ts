@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest"
+import { describe, expect, it } from "vite-plus/test"
 import type { AppCommandInputSchema } from "@wanex/extension"
 import { validateBackendCommandSchemaInput } from "../../src/backend/commands/schema.js"
 

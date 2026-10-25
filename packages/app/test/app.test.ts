@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest"
+import { describe, expect, it } from "vite-plus/test"
 import { WanexRuntimeHost } from "@wanex/runtime/host"
 import { jsonToolResultContent, toolResultPart } from "@wanex/runtime/tools"
 import { createStorageTestStore } from "@wanex/storage/testing"
@@ -434,6 +434,19 @@ describe("@wanex/app", () => {
           }
         ]
       })
+      const sequence = transcript.rows[0]!.sequence!;
+      const exact = await app.commands.readSessionTranscript({ sessionId: run.sessionId, atSequence: sequence });
+      expect(exact.rows).toEqual([transcript.rows[0]]);
+      expect(exact.history).toEqual(transcript.history);
+      expect(exact.page.hasMore).toBe(false);
+      // A missing sequence must not resolve to the preceding message.
+      expect((await app.commands.readSessionTranscript({ sessionId: run.sessionId, atSequence: sequence + 10_000 })).rows).toEqual([]);
+      for (const invalid of [0, -1, 1.5, Number.MAX_SAFE_INTEGER, NaN]) {
+        await expect(app.commands.readSessionTranscript({ sessionId: run.sessionId, atSequence: invalid })).rejects.toThrow("positive safe integer");
+      }
+      for (const pagination of [{ limit: 1 }, { beforeSequence: sequence + 1 }]) {
+        await expect(app.commands.readSessionTranscript({ sessionId: run.sessionId, atSequence: sequence, ...pagination })).rejects.toThrow("cannot be combined with pagination");
+      }
       expect(transcript.rows[1]).toMatchObject({
         kind: "message",
         role: "assistant",

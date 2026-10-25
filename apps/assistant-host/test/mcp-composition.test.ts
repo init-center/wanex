@@ -1,6 +1,6 @@
 import { createServer, type Server } from "node:http"
 import { fileURLToPath } from "node:url"
-import { afterEach, describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it } from "vite-plus/test"
 import { WanexMcpHttpServerHost } from "@wanex/mcp/server"
 import type { JsonValue } from "@wanex/protocol"
 import {

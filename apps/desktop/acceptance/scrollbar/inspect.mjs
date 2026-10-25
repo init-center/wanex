@@ -4,7 +4,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { build } from "esbuild";
+import { buildBrowser } from "../../../../scripts/toolchain/browser-build.mjs";
 import { chromium } from "@playwright/test";
 import { sendHtml, sendCss, sendJavascript } from "../../../assistant-host/src/web-host/response.ts";
 
@@ -12,7 +12,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "../../../..");
 const assets = await mkdtemp(join(tmpdir(), "wanex-scrollbar-"));
 const output = process.argv[2] ?? assets;
-await build({ absWorkingDir: join(root, "packages/assistant-ui"), entryPoints: [join(here, "fixture.tsx")], outfile: join(assets, "app.js"), bundle: true, minify: true, jsx: "automatic", platform: "browser", nodePaths: [join(root, "packages/assistant-ui/node_modules")] });
+await buildBrowser({ root: join(root, "packages/assistant-ui"), entry: join(here, "fixture.tsx"), outDir: assets });
 const script = await readFile(join(assets, "app.js"), "utf8");
 const stylesheet = await readFile(join(assets, "app.css"), "utf8");
 const server = createServer((request, response) => {

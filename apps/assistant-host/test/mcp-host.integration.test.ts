@@ -1,7 +1,7 @@
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { afterEach, describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it } from "vite-plus/test"
 import { WanexMcpHttpServerHost } from "@wanex/mcp/server"
 import { bootstrapWanexStorage } from "@wanex/runtime/bootstrap"
 import { EchoTool, ToolRegistry } from "@wanex/runtime/tools"

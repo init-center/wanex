@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest"
+import { describe, expect, it, vi } from "vite-plus/test"
 import { GeminiAdapter, consumeProviderStream, consumeTextProviderStream, providerFromModelEndpoint } from "../src/provider/index.js"
 import type { JsonValue } from "@wanex/protocol"
 import type { ProviderFetch, ProviderObservedEvent } from "../src/provider/index.js"

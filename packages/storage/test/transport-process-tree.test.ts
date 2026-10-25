@@ -1,5 +1,5 @@
 import type { ChildProcessWithoutNullStreams } from "node:child_process"
-import { describe, expect, it, vi } from "vitest"
+import { describe, expect, it, vi } from "vite-plus/test"
 import { createStorageProcessTreeTerminator } from "../src/transport-process-tree.js"
 
 describe("storage process tree termination", () => {

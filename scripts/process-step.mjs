@@ -15,11 +15,11 @@ export function resolveStepCommand(step, options = {}) {
     }
   }
 
-  if (step.command === "vitest") {
+  if (step.command === "vp" || step.command === "vpx") {
     return {
       command: nodeExecutable,
       args: [
-        options.vitestCli ?? resolvePackageBinary("vitest", "vitest"),
+        options.vitePlusCli ?? resolvePackageBinary("vite-plus", step.command),
         ...step.args
       ]
     }

@@ -66,6 +66,7 @@ function makeSnapshot(): Snapshot {
           ...row,
           parts: [
             { key: "captured-command", type: "tool" as const, name: "fixture.captured_command", state: "succeeded" as const, detailRef,
+              activityMessages: { summary: { code: "run_command" as const }, targets: ["fixture-output.log"], detailBody: "operation" as const, details: [] },
               presentation: { action: "execute" as const, summary: "Captured fixture command", targets: ["fixture-output.log"], details: [] } },
             ...row.parts,
           ],

@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { beforeEach, afterEach, expect, it, vi } from "vitest";
+import { beforeEach, afterEach, expect, it, vi } from "vite-plus/test";
 import { MessageActions } from "../src/ui/conversation/message-actions.js";
 import { ProcessSummary, elapsedLabel } from "../src/ui/conversation/process-summary.js";
 import { Reasoning } from "../src/ui/conversation/reasoning.js";

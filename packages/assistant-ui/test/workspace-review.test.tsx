@@ -2,7 +2,7 @@
 
 import { act, StrictMode, type ComponentProps } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { WorkspaceChangeReadModel, WorkspaceChangeSummary } from "@wanex/assistant";
 import type { Action, ActionResult, Snapshot } from "../src/application/model.js";
 import type { Client } from "../src/client/contracts.js";

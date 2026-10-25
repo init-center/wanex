@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest"
+import { describe, expect, it } from "vite-plus/test"
 import type { WorkspaceTaskStore } from "../../src/tasks/storage.js"
 import { WorkspaceTaskLeaseRenewal } from "../../src/tasks/renewal.js"
 

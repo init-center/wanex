@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest"
+import { describe, expect, it } from "vite-plus/test"
 import { parseDiffNameStatus } from "../../src/git/diff.js"
 import { GitProjectionError } from "../../src/git/projection.js"
 import { validateLease } from "../../src/git/lease.js"

@@ -7,7 +7,7 @@ import { MessageCopyAction } from "./content.js";
 import { classes } from "../classes.js";
 
 type EditSource = NonNullable<ConversationHistoryRow["editSource"]> & {
-  readonly expectedLatestTurnId: string;
+  readonly expectedHistoryRevision: string;
 };
 
 export function QuestionEditor({ text, source, sessionId, disabled, dispatch, onCancel, onSent, attachments, value, onDraftChange, stale = false, onRefresh, effectsPossible = false }: {
@@ -71,7 +71,7 @@ export function QuestionEditor({ text, source, sessionId, disabled, dispatch, on
     {stale ? <p role="status" className={classes("question-edit-note")}>{t("editHistoryChanged")}</p> : null}
     {failed ? <p role="alert" className={classes("question-edit-error")}>{t("editFailed")}</p> : null}
     <div className={classes("question-edit-actions")}>
-      {stale ? <MessageCopyAction rowId={`edit:${captured.sourceMessageId}`} text={draft} /> : null}
+      {stale ? <MessageCopyAction rowId={`edit:${captured.rowId}`} text={draft} /> : null}
       {stale && onRefresh !== undefined ? <button type="button" data-variant="quiet" disabled={pending || disabled} onClick={onRefresh}>{t("reviewEditAgain")}</button> : null}
       <button type="button" data-ui-cancel-question data-variant="quiet" disabled={pending} onClick={onCancel}>{t("cancelEdit")}</button>
       <button type="submit" disabled={pending || disabled || stale || draft.trim().length === 0} aria-busy={pending}>{t(pending ? "sendingEdit" : "sendEdit")}</button>

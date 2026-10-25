@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest"
+import { describe, expect, it } from "vite-plus/test"
 import type { JsonValue, ToolExecutionRecord } from "@wanex/protocol"
 import { createToolRuntimeBinding, ToolRegistry, toolExecutionBlocksRegeneration, type ToolDefinition } from "../src/tools/index.js"
 

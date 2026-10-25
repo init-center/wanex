@@ -1,7 +1,7 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vite-plus/test";
 import {
   createShell,
   createSurfaceAdapter,
@@ -58,7 +58,7 @@ describe("@wanex/assistant-ui", () => {
       await surface.dispatchAction({ type: "submit-conversation", input: { sessionId, text: "second original question" } });
       const previous = await waitForConversationTerminal(surface, sessionId);
       const source = previous.conversation.historyRows.find(row => row.editSource !== undefined)!;
-      const edit = { ...source.editSource!, expectedLatestTurnId: previous.conversation.history!.latestTurnId! };
+      const edit = { ...source.editSource!, expectedHistoryRevision: previous.conversation.history!.revision! };
       const edited = await surface.dispatchAction({ type: "edit-conversation", input: { sessionId, text: "new edited question", edit, idempotencyKey: "web-edit-once" } });
       expect(edited.ok, edited.ok ? "" : edited.message).toBe(true);
       const current = await waitForConversationTerminal(surface, sessionId);

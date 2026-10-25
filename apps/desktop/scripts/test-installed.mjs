@@ -42,7 +42,7 @@ export async function runDesktopInstalledTests(options = {}) {
     console.log(`Packaged Server artifact validated in ${Math.round(performance.now() - started)}ms: ${artifact.outputRoot}`)
     await runProcessStep({
       name: "Desktop installed acceptance",
-      command: "vitest", args: ["run", "--config", "vitest.installed.config.ts", ...(options.vitestArgs ?? [])]
+      command: "vp", args: ["test", "run", "--config", "vite.installed.config.ts", ...(options.vitestArgs ?? [])]
     }, {
       cwd: join(workspaceRoot, "apps/desktop"),
       env: { ...env, [packagedServerArtifactEnvironmentName]: artifact.outputRoot }

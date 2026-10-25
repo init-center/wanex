@@ -80,7 +80,7 @@ export function createDistributionPreflightSteps() {
     {
       name: "TUI package distribution",
       command: "pnpm",
-      args: ["--filter", "@wanex/tui", "exec", "vitest", "run", "test/distribution.test.mjs", "--maxWorkers=1"]
+      args: ["--filter", "@wanex/tui", "exec", "vp", "test", "run", "test/distribution.test.mjs", "--maxWorkers=1"]
     },
     {
       name: "System Service binary",
@@ -92,7 +92,7 @@ export function createDistributionPreflightSteps() {
       command: "pnpm",
       args: [
         "exec",
-        "vitest",
+        "vp", "test",
         "run",
         "apps/server/test/process-config.test.ts",
         "scripts/build-server-distribution.test.mjs",
@@ -148,7 +148,7 @@ export function createDistributionPreflightSteps() {
     command: "pnpm",
     args: [
       "exec",
-      "vitest",
+      "vp", "test",
       "run",
       "apps/desktop/test/packaging-policy.test.mjs",
       "apps/desktop/test/bundle-preflight.test.mjs",

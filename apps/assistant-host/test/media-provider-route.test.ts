@@ -1,7 +1,7 @@
 import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { afterEach, describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it } from "vite-plus/test"
 import { startAssistantWebApp, type AssistantWebApp } from "../src/index.js"
 import { browserAssets } from "./support/browser-assets.js"
 import { InMemoryResolvedSecret, type SecretResolveContext, type SecretStorePort } from "@wanex/runtime/secrets"
@@ -55,6 +55,8 @@ describe("independent media provider management", () => {
       }[] }
       readonly imageGeneration: { readonly status: string }
     }
+    expect(savedBody, JSON.stringify(savedBody)).toMatchObject({ ok: true })
+    expect(saved.status).toBe(200)
     expect(savedBody.providers.providers).toHaveLength(1)
     expect(savedBody.providers.providers[0]?.endpoints[0]?.protocol.id).toBe("gemini-image")
     expect(savedBody.providers.providers[0]?.endpoints[0]).toMatchObject({

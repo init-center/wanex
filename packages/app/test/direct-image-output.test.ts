@@ -1,4 +1,4 @@
-import { afterEach, expect, it, vi } from "vitest"
+import { afterEach, expect, it, vi } from "vite-plus/test"
 import { SecretResolver, StaticSecretProvider } from "@wanex/runtime/secrets"
 import { createWanexApp } from "../src/index.js"
 import { createStoreDir, serviceBin } from "./helpers.js"

@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { act, useRef, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { I18nextProvider } from "react-i18next";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 import type { Client, ModelCatalogRefreshResult, Provider, ProviderList } from "../src/client/contracts.js";
 import type { Snapshot } from "../src/application/model.js";
 import { createAppI18n } from "../src/i18n/instance.js";

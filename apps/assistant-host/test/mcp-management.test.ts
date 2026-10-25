@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest"
+import { describe, expect, it } from "vite-plus/test"
 import type { JsonValue } from "@wanex/protocol"
 import type { ConfigEntryRecord, CoreStore } from "@wanex/storage"
 import {

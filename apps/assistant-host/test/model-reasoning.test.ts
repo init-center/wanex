@@ -1,4 +1,4 @@
-import { expect, it, vi } from "vitest"
+import { expect, it, vi } from "vite-plus/test"
 import { LocalModelCatalogResolver } from "../src/provider/catalog/resolver.js"
 import { projectCatalogReasoning } from "../src/provider/catalog/reasoning.js"
 import { discoveredReasoning, ReasoningDiscoveryCache, reasoningDiscoveryScope } from "../src/provider/reasoning-discovery.js"

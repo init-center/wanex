@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { expect, it } from "vitest";
+import { expect, it } from "vite-plus/test";
 import { CLIENT_SCRIPT } from "../src/generated/client-script.js";
 import { DIAGRAM_SCRIPT } from "../src/generated/diagram-script.js";
 

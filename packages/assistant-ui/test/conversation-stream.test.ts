@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "vite-plus/test";
 import { appendAssistantPart, checkpointAssistantStream, mergeAssistantStreams, shouldDiscardAssistantStream } from "../src/application/conversation/stream.js";
 
 const delta = (sequence = 1) => ({ attemptId: "attempt-a", invocationId: "invocation-a", partId: "reason",

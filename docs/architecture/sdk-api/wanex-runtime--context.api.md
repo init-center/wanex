@@ -659,12 +659,10 @@ interface GetActiveContextEpochRequest {
 }
 
 // @public (undocumented)
-export interface InstructionContextCompiledContext extends CompiledContext {
-}
+export interface InstructionContextCompiledContext extends CompiledContext {}
 
 // @public (undocumented)
-export interface InstructionContextCompileInput extends CompileContextInput {
-}
+export interface InstructionContextCompileInput extends CompileContextInput {}
 
 // @public (undocumented)
 export class InstructionContextCompiler implements ContextCompiler {
@@ -1899,12 +1897,10 @@ export interface SkillAgentContextOptions extends SkillDiscoveryOptions {
 }
 
 // @public (undocumented)
-export interface SkillContextCompiledContext extends CompiledContext {
-}
+export interface SkillContextCompiledContext extends CompiledContext {}
 
 // @public (undocumented)
-export interface SkillContextCompileInput extends CompileContextInput {
-}
+export interface SkillContextCompileInput extends CompileContextInput {}
 
 // @public (undocumented)
 export class SkillContextCompiler implements ContextCompiler {

@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest"
+import { describe, expect, it, vi } from "vite-plus/test"
 import type { LanguagePreference } from "@wanex/assistant"
 import type { SurfaceClient } from "@wanex/assistant/surface"
 import { createLineLocalization, lineEn, lineZhCN, lineLocale, terminalClientLanguages } from "../src/i18n/line.js"
@@ -159,6 +159,10 @@ describe("line terminal localization", () => {
   it("renders typed activity semantics, plural branches, and numbers without touching literal values", () => {
     const zh = createLineLocalization("zh-CN")
     expect(renderTerminalActivityMessage({ code: "read_file" }, zh)).toBe("读取文件")
+    expect(renderTerminalActivityMessage({ code: "review_previous_operations" }, zh)).toBe("查看原操作")
+    expect(renderTerminalActivityMessage({ code: "review_previous_operations" })).toBe("Review previous operations")
+    expect(renderTerminalActivityMessage({ code: "already_matches" }, zh)).toBe("内容已符合要求，无需写入")
+    expect(renderTerminalActivityMessage({ code: "already_matches" })).toBe("Already matches; no file write needed")
     expect(renderTerminalActivityMessage({ code: "more_entries", count: 2 }, zh)).toBe("另有 2 个条目未显示")
     expect(renderTerminalActivityMessage({ code: "more_entries", count: 1 })).toBe("1 more entry not shown")
     expect(renderTerminalActivityMessage({ code: "more_entries", count: 2 })).toBe("2 more entries not shown")

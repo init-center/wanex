@@ -1,5 +1,5 @@
 import { setTimeout as delay } from "node:timers/promises"
-import { describe, expect, it } from "vitest"
+import { describe, expect, it } from "vite-plus/test"
 import {
   createRemoteAgentHostHttpHandler,
   REMOTE_AGENT_HOST_MESSAGE_PATH,

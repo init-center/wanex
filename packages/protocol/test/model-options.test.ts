@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest"
+import { describe, expect, it } from "vite-plus/test"
 import { normalizeModelOptions, validateModelOptionValues } from "../src/index.js"
 
 const descriptors = normalizeModelOptions([

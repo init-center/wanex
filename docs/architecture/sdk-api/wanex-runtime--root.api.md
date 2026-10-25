@@ -540,8 +540,7 @@ export interface WanexRuntimeOptions {
 }
 
 // @public (undocumented)
-export interface WanexRuntimeReadOperationRequest extends WanexRuntimeOperationReference {
-}
+export interface WanexRuntimeReadOperationRequest extends WanexRuntimeOperationReference {}
 
 // @public (undocumented)
 export type WanexRuntimeReadOperationResult = {
@@ -632,8 +631,7 @@ export interface WanexRuntimeSubmitRequest {
 }
 
 // @public (undocumented)
-export interface WanexRuntimeSubmitResult extends WanexRuntimeOperationReference {
-}
+export interface WanexRuntimeSubmitResult extends WanexRuntimeOperationReference {}
 
 // @public (undocumented)
 export type WanexRuntimeWorkerResultStatus = "idle" | "completed" | "failed";

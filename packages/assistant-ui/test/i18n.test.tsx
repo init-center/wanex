@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { act, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { expect, it, vi } from "vitest";
+import { expect, it, vi } from "vite-plus/test";
 import { en } from "../src/i18n/en.js";
 import { zhCN } from "../src/i18n/zh-CN.js";
 import { resolveLocale } from "../src/i18n/locale.js";

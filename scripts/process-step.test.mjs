@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest"
+import { describe, expect, it } from "vite-plus/test"
 import {
   resolvePackageBinary,
   resolveStepCommand
@@ -104,19 +104,20 @@ describe("shell-free process steps", () => {
     expect(
       resolveStepCommand(
         {
-          command: "vitest",
-          args: ["run", "--maxWorkers=1"]
+          command: "vp",
+          args: ["test", "run", "--maxWorkers=1"]
         },
         {
           nodeExecutable: "D:\\node\\node.exe",
           platform: "win32",
-          vitestCli: "D:\\wanex\\node_modules\\vitest\\vitest.mjs"
+          vitePlusCli: "D:\\wanex\\node_modules\\vite-plus\\bin\\vp"
         }
       )
     ).toEqual({
       command: "D:\\node\\node.exe",
       args: [
-        "D:\\wanex\\node_modules\\vitest\\vitest.mjs",
+        "D:\\wanex\\node_modules\\vite-plus\\bin\\vp",
+        "test",
         "run",
         "--maxWorkers=1"
       ]

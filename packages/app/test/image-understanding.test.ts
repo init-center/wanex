@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 import { AllowAllToolsPolicy } from "@wanex/runtime/tools"
 import { SecretResolver, StaticSecretProvider } from "@wanex/runtime/secrets"
 import { createStorageTestStore } from "@wanex/storage/testing"

@@ -3,7 +3,7 @@ import type {
   ExecutionProcess,
   ExecutionResult
 } from "@wanex/runtime/execution"
-import { describe, expect, it } from "vitest"
+import { describe, expect, it } from "vite-plus/test"
 import {
   probeWorkspaceGitCapability,
   resolveWorkspaceStrategy,

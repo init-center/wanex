@@ -95,7 +95,7 @@ export async function createAssistantHostSmokeRun(options) {
         "--dir",
         appDir,
         "exec",
-        "tsx",
+        "vpx",
         "./src/cli/main.ts",
         ...defaultCliArgs,
         ...forwardedArgs

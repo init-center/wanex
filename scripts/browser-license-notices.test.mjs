@@ -1,7 +1,7 @@
 import { mkdtemp, mkdir, writeFile, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { afterEach, expect, it } from "vitest"
+import { afterEach, expect, it } from "vite-plus/test"
 import { browserLicenseNotices } from "./browser-license-notices.mjs"
 
 const roots = []
@@ -18,7 +18,7 @@ it("collects only bundled package notices, deduplicates and escapes the JS comme
     await writeFile(join(directory, "NOTICE.txt"), `${name} notice`)
   }
   const inputs = { "node_modules/b/dist/index.js": {}, "node_modules/a/dist/index.js": {}, "node_modules/a/dist/extra.js": {}, "src/app.ts": {} }
-  const notice = await browserLicenseNotices({ inputs }, root)
+  const notice = await browserLicenseNotices(Object.keys(inputs), root)
   expect(notice).toContain("a@1.0.0 (MIT)")
   expect(notice).toContain("b Copyright")
   expect(notice).toContain("a notice")
@@ -27,5 +27,5 @@ it("collects only bundled package notices, deduplicates and escapes the JS comme
   expect(notice.indexOf("a@1.0.0")).toBeLessThan(notice.indexOf("b@1.0.0"))
   expect(notice.match(/a Copyright/g)).toHaveLength(1)
   expect(notice.match(/\*\//g)).toHaveLength(1)
-  expect(await browserLicenseNotices({ inputs: Object.fromEntries(Object.entries(inputs).reverse()) }, root)).toBe(notice)
+  expect(await browserLicenseNotices(Object.keys(inputs).reverse(), root)).toBe(notice)
 })

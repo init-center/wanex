@@ -1,6 +1,6 @@
 import { browserAssets } from "./support/browser-assets.js"
 import { createHash } from "node:crypto"
-import { afterEach, describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it } from "vite-plus/test"
 import {
   type Controller,
   type Snapshot
@@ -348,7 +348,7 @@ describe("@wanex/assistant-host Web host", () => {
       const token = await readHostSessionToken(host.url)
       const read = await fetch(path, { headers: { "x-wanex-host-session": token } })
       expect(read.status).toBe(200)
-      await expect(read.json()).resolves.toEqual({ ok: true, suggestions, imageGenerationSuggestions })
+      await expect(read.json()).resolves.toEqual({ ok: true, reasoningTemplates: [], suggestions, imageGenerationSuggestions })
       expect(refreshes).toBe(0)
       const forged = await fetch(path, {
         method: "POST",
@@ -392,7 +392,7 @@ describe("@wanex/assistant-host Web host", () => {
       expect(refreshes).toBe(1)
       await expect((await fetch(path, {
         headers: { "x-wanex-host-session": token }
-      })).json()).resolves.toEqual({ ok: true, suggestions, imageGenerationSuggestions })
+      })).json()).resolves.toEqual({ ok: true, reasoningTemplates: [], suggestions, imageGenerationSuggestions })
       expect(refreshes).toBe(1)
     }, { modelCatalog })
   })

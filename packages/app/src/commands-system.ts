@@ -100,6 +100,9 @@ export function createWanexAppSystemCommands(
     },
     async readSessionTranscript(request) {
       context.assertActive();
+      if (request.atSequence !== undefined) {
+        return readExactTranscriptMessage(context, request);
+      }
       const limit = normalizeSessionTranscriptLimit(request.limit);
       const [messageWindow, inputWindows, history] = await Promise.all([
         context.runtime.storage.listSessionMessages({
@@ -233,6 +236,32 @@ function normalizeRecentSessionLimit(limit: number | undefined): number {
     throw new Error("recent session limit must be a positive integer");
   }
   return limit;
+}
+
+async function readExactTranscriptMessage(
+  context: WanexAppCommandContext,
+  request: import("./types-read-model.js").WanexAppReadSessionTranscriptRequest,
+): Promise<import("./types-read-model.js").WanexAppSessionTranscriptReadModel> {
+  const sequence = request.atSequence!;
+  if (!Number.isSafeInteger(sequence) || sequence < 1 || sequence >= Number.MAX_SAFE_INTEGER ||
+      request.beforeSequence !== undefined || request.limit !== undefined) {
+    throw new Error("exact transcript sequence must be a positive safe integer and cannot be combined with pagination");
+  }
+  const [window, history] = await Promise.all([
+    context.runtime.storage.listSessionMessages({
+      sessionId: request.sessionId, beforeSequence: sequence + 1, limit: 1,
+      includeSuperseded: request.includeSuperseded ?? false,
+    }),
+    context.runtime.storage.readSessionHistory(request.sessionId),
+  ]);
+  const messages = window.filter(message => message.sequence === sequence);
+  const turnIds = [...new Set(messages.flatMap(message => message.turnId === undefined ? [] : [message.turnId]))];
+  const turns = turnIds.length === 0 ? [] : await context.runtime.storage.listSessionTurns({ sessionId: request.sessionId, turnIds });
+  const projected = projectWanexAppSessionTranscriptReadModel(request.sessionId, { inputs: [], messages, turns }, {
+    limit: 1, hasMore: false, liveInputsTruncated: false,
+  });
+  return { ...projected, history, rows: projected.rows.map(row => history.revisions.some(revision =>
+    sequence >= revision.fromSequence && sequence <= revision.throughSequence) ? { ...row, superseded: true } : row) };
 }
 
 function normalizeSessionTranscriptLimit(limit: number | undefined): number {

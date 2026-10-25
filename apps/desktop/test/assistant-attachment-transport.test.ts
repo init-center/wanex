@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "vite-plus/test";
 import type { ResolvedSecret } from "@wanex/runtime/secrets";
 import { createDesktopServerAttachmentTransport } from "../src/server/attachment-transport.js";
 import type { DesktopServerProfileCatalog } from "../src/server/profile-catalog.js";

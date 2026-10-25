@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { expect, it } from "vite-plus/test";
 import { appResources, createAppI18n } from "../src/i18n/instance.js";
 
 function flatten(value: object, prefix = ""): Record<string, string> {

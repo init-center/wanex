@@ -1,5 +1,5 @@
 import { createServer, type Server } from "node:http"
-import { describe, expect, it } from "vitest"
+import { describe, expect, it } from "vite-plus/test"
 import { SecretResolver, StaticSecretProvider } from "@wanex/runtime/secrets"
 import { createStorageTestStore } from "@wanex/storage/testing"
 import { createWanexApp } from "../src/internal-index.js"

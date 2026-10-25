@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { beforeEach, afterEach, expect, it, vi } from "vitest";
+import { beforeEach, afterEach, expect, it, vi } from "vite-plus/test";
 import type { OperationDetailBlock, OperationDetailReadModel } from "@wanex/assistant";
 import type { ActionResult, Snapshot } from "../src/application/model.js";
 import type { Client } from "../src/client/contracts.js";

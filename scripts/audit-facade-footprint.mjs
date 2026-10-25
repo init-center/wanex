@@ -2,7 +2,10 @@
 import { readdir, readFile, writeFile } from "node:fs/promises"
 import { dirname, join, relative } from "node:path"
 import { fileURLToPath } from "node:url"
-import { build, version as esbuildVersion } from "esbuild"
+import { buildNode } from "./toolchain/node-build.mjs"
+import { versions } from "vite-plus/versions"
+import vitePlusPackage from "vite-plus/package.json" with { type: "json" }
+const toolchainVersion = `vite-plus@${vitePlusPackage.version}/rolldown@${versions.rolldown}/tsdown@${versions.tsdown}`
 import { evaluateFacadeFootprint, refreshFacadeMeasurements } from "./audit/facade-footprint/facade-footprint-policy.mjs"
 
 const rootDir = dirname(dirname(fileURLToPath(import.meta.url)))
@@ -15,8 +18,8 @@ const entries = {
   app: "packages/app/src/index.ts"
 }
 const buildOptions = {
-  bundle: true, format: "esm", platform: "node", target: "node24",
-  treeShaking: true, minify: false, sourcemap: false, legalComments: "none"
+   format: "esm", platform: "node", target: "node24",
+   minify: false, sourcemap: false,
 }
 
 const workspacePackages = await readWorkspacePackagePaths(rootDir)
@@ -25,7 +28,7 @@ for (const [name, entry] of Object.entries(entries)) {
   facades[name] = await measureFacade({ entry, workspacePackages })
 }
 
-const report = { esbuildVersion, buildOptions, facades }
+const report = { toolchainVersion, buildOptions, facades }
 let baseline = JSON.parse(await readFile(baselinePath, "utf8"))
 if (writeBaseline) {
   baseline = refreshFacadeMeasurements({ report, baseline })
@@ -41,7 +44,7 @@ if (json) {
 } else {
   console.log("Wanex Facade Static Footprint Audit")
   console.log("")
-  console.log(`esbuild: ${esbuildVersion}`)
+  console.log(`toolchain: ${toolchainVersion}`)
   for (const notice of notices) console.log(`Notice: ${notice.message}`)
   for (const [name, facade] of Object.entries(facades)) {
     const change = comparison.changes[name]
@@ -65,15 +68,15 @@ if (enforce && failures.length > 0) {
 }
 
 async function measureFacade({ entry, workspacePackages }) {
-  const result = await build({
-    absWorkingDir: rootDir,
-    entryPoints: [entry],
+  const result = await buildNode({
+    cwd: rootDir,
+    entry: [entry],
     ...buildOptions,
-    metafile: true,
+
     write: false,
-    logLevel: "silent"
+
   })
-  const inputs = Object.keys(result.metafile.inputs).sort()
+  const inputs = result.modules.sort()
   const contributingPackages = new Set()
   for (const input of inputs) {
     const packageName = packageForInput(input, workspacePackages)
@@ -83,7 +86,7 @@ async function measureFacade({ entry, workspacePackages }) {
   }
   return {
     entry,
-    outputBytes: result.outputFiles.reduce((sum, file) => sum + file.contents.byteLength, 0),
+    outputBytes: result.output.reduce((sum, file) => sum + Buffer.byteLength(file.text), 0),
     inputCount: inputs.length,
     workspacePackages: [...contributingPackages].sort()
   }

@@ -1,4 +1,4 @@
 /* Right-hand drawer: workflows and group details open here on demand. */
-.context-panel { width: 340px; min-width: 0; min-height: 0; padding: 18px 20px 24px; overflow-y: auto; background: var(--color-overlay-solid); border-left: 1px solid var(--color-line); box-shadow: inset 1px 0 0 var(--color-line); backdrop-filter: blur(24px) saturate(135%); -webkit-backdrop-filter: blur(24px) saturate(135%); }
+.context-panel { width: 340px; min-width: 0; min-height: 0; padding: 18px 20px 24px; overflow-y: auto; background: var(--color-overlay-solid); border-left: 1px solid var(--color-line); box-shadow: inset 1px 0 0 var(--color-line); -webkit-backdrop-filter: blur(24px) saturate(135%); backdrop-filter: blur(24px) saturate(135%); }
 .context-panel-header { justify-content: space-between; gap: 16px; margin-bottom: 18px; }
 .context-note { margin-top: 18px; color: var(--color-text-muted); font-size: var(--font-size-xs); line-height: 1.6; }

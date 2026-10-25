@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { createHash } from "node:crypto";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, it, vi } from "vite-plus/test";
 import type { Client, PreparedResourceDelivery } from "../src/client/contracts.js";
 import { readImageDownload } from "../src/ui/resources/image-download.js";
 

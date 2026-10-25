@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest"
+import { describe, expect, it } from "vite-plus/test"
 import { isSurfaceCommandValue } from "../src/surface/validation/results.js"
 
 describe("workspace folder Surface display metadata", () => {

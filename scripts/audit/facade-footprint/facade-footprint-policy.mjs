@@ -2,12 +2,12 @@ import { isDeepStrictEqual } from "node:util"
 
 export function evaluateFacadeFootprint({ report, baseline }) {
   const failures = []
-  const toolMatches = report.esbuildVersion === baseline.esbuildVersion
+  const toolMatches = report.toolchainVersion === baseline.toolchainVersion
   const optionsMatch = isDeepStrictEqual(report.buildOptions, baseline.buildOptions)
   const comparable = toolMatches && optionsMatch
   const notices = toolMatches ? [] : [{
       code: "facade-footprint-tool-version-drift",
-      message: `baseline esbuild ${baseline.esbuildVersion}, current ${report.esbuildVersion}; measurements are not directly comparable`
+      message: `baseline tsdown ${baseline.toolchainVersion}, current ${report.toolchainVersion}; measurements are not directly comparable`
   }]
   if (!optionsMatch) notices.push({
     code: "facade-footprint-build-options-drift",
@@ -63,7 +63,7 @@ export function refreshFacadeMeasurements({ report, baseline }) {
   }
   return {
     ...baseline,
-    esbuildVersion: report.esbuildVersion,
+    toolchainVersion: report.toolchainVersion,
     buildOptions: report.buildOptions,
     facades: Object.fromEntries(Object.entries(baseline.facades).map(([name, expected]) => [
       name, { ...expected, outputBytes: report.facades[name].outputBytes,

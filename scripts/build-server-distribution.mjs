@@ -6,7 +6,7 @@ import { cp, mkdir, readFile, readdir, rm, stat, writeFile } from "node:fs/promi
 import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { promisify } from "node:util"
-import { build } from "esbuild"
+import { buildNode } from "./toolchain/node-build.mjs"
 import { resolvePackageBinary } from "./process-step.mjs"
 
 export const workspaceRoot = dirname(dirname(fileURLToPath(import.meta.url)))
@@ -46,15 +46,10 @@ export async function buildServerDistribution(options) {
   await rm(outputRoot, { recursive: true, force: true })
   await mkdir(outputRoot, { recursive: true })
 
-  await build({
-    absWorkingDir: workspaceRoot,
-    entryPoints: ["apps/server/src/cli/main.ts"],
-    bundle: true,
-    platform: "node",
-    format: "esm",
-    target: "node26",
-    outfile: join(outputRoot, "server.mjs"),
-    external: ["@napi-rs/keyring", "@napi-rs/keyring-*", "yaml"]
+  await buildNode({
+    cwd: workspaceRoot, entry: { server: "apps/server/src/cli/main.ts" }, outDir: outputRoot,
+    target: "node26", entryFileNames: "[name].mjs",
+    external: (id) => id === "yaml" || id === "@napi-rs/keyring" || id.startsWith("@napi-rs/keyring-"),
   })
 
   const native = await stageNativeArtifact({
@@ -90,7 +85,7 @@ export async function buildServerDistribution(options) {
 
 async function stageNativeArtifact(options) {
   const args = [
-    resolvePackageBinary("tsx", "tsx"),
+    resolvePackageBinary("vite-plus", "vpx"),
     join(workspaceRoot, "scripts/stage-native-artifact.ts"),
     "--target", options.targetId,
     "--output-dir", options.outputDir

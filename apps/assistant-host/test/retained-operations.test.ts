@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest"
+import { describe, expect, it, vi } from "vite-plus/test"
 import { createHash } from "node:crypto"
 import type { CoreStore } from "@wanex/storage"
 import type { WorkspaceStore } from "@wanex/storage/workspace"

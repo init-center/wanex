@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { buildBrowser } from "../../../../scripts/toolchain/browser-build.mjs";
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
@@ -10,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../../..');
 const ui = resolve(root, 'packages/assistant-ui');
 const requireUi = createRequire(resolve(ui, 'package.json'));
-const { build } = requireUi('esbuild');
+
 const ts = requireUi('typescript');
 const { chromium } = createRequire(resolve(root, 'apps/desktop/package.json'))('@playwright/test');
 const rasterBrowser = await chromium.launch({ channel: 'chrome' });
@@ -38,19 +39,19 @@ const fixtures = names.map(name => {
   assert(fn, name);
   return `export ${fn.getText(source)}`;
 }).join('\n');
-const result = await build({ absWorkingDir: ui, entryPoints: { app: resolve(ui, 'acceptance/bilingual/fixture.tsx'), recovery: resolve(ui, 'acceptance/design/recovery-fixture.tsx'), rich: resolve(ui, 'acceptance/design/rich-fixture.tsx') },
-  bundle: true, write: false, outdir: output, platform: 'browser', format: 'iife', target: 'es2022',
-  define: { PROOF_IMAGE_SHA: JSON.stringify(imageSha), PROOF_IMAGE_SIZE: String(imageBytes.length) },
-  plugins: [{ name: 'existing-pure-fixtures', setup(builder) {
-    builder.onResolve({ filter: /\/fixture-source\.js$/ }, () => ({ path: 'fixtures', namespace: 'fixtures' }));
-    builder.onLoad({ filter: /.*/, namespace: 'fixtures' }, () => ({ contents: fixtures, loader: 'tsx', resolveDir: dirname(fixturePath) }));
-  } }] });
-const js = result.outputFiles.find(file => file.path.endsWith('/app.js')).text;
-const css = result.outputFiles.find(file => file.path.endsWith('/app.css')).text;
-const recoveryJs = result.outputFiles.find(file => file.path.endsWith('/recovery.js')).text;
-const recoveryCss = result.outputFiles.find(file => file.path.endsWith('/recovery.css')).text;
-const richJs = result.outputFiles.find(file => file.path.endsWith('/rich.js')).text;
-const richCss = result.outputFiles.find(file => file.path.endsWith('/rich.css')).text;
+const builds = await Promise.all(Object.entries({ app: "bilingual/fixture.tsx", recovery: "design/recovery-fixture.tsx", rich: "design/rich-fixture.tsx" }).map(async ([name, entry]) =>
+    buildBrowser({ root: ui, entry: resolve(ui, "acceptance", entry), outDir: output, fileName: `${name}.js`, write: false,
+      define: { PROOF_IMAGE_SHA: JSON.stringify(imageSha), PROOF_IMAGE_SIZE: String(imageBytes.length) },
+      plugins: [{ name: "existing-pure-fixtures", resolveId(id) { if (id.endsWith("/fixture-source.js")) return resolve(ui, "test/fixture-source.tsx"); },
+        load(id) { if (id.endsWith("/test/fixture-source.tsx")) return fixtures; } }],
+    })));
+  const result = { output: builds.flatMap(build => build.output) };
+const js = result.output.find(file => file.fileName.endsWith('app.js')).text;
+const css = result.output.find(file => file.fileName.endsWith('app.css')).text;
+const recoveryJs = result.output.find(file => file.fileName.endsWith('recovery.js')).text;
+const recoveryCss = result.output.find(file => file.fileName.endsWith('recovery.css')).text;
+const richJs = result.output.find(file => file.fileName.endsWith('rich.js')).text;
+const richCss = result.output.find(file => file.fileName.endsWith('rich.css')).text;
 const diagramSource = await import(resolve(ui, 'src/generated/diagram-script.ts'));
 const hostPath = resolve(root, 'apps/assistant-host/src/web-host/response.ts');
 const hostSource = await readFile(hostPath, 'utf8');
@@ -338,6 +339,7 @@ try {
     await page.evaluate(() => window.bilingualProof.reason('Check the current design / 核对现有设计。'));
     const processToggle = processSummary.locator('button');
     await processToggle.waitFor();
+    assert.equal(await processToggle.getAttribute('aria-expanded'), 'true', 'Active reasoning streams into the initially expanded process');
     const indicator = processToggle.locator('[data-ui-process-indicator]');
     const symbol = indicator.locator('> span').first(), arrow = indicator.locator('> span').last();
     const slot = await indicator.boundingBox();
@@ -353,6 +355,8 @@ try {
     assert.equal(await arrow.evaluate(node => getComputedStyle(node).opacity), '1');
     assert.deepEqual(await indicator.boundingBox(), slot, 'Leading disclosure never shifts the row');
     await processToggle.focus();
+    await page.keyboard.press('Enter');
+    assert.equal(await processToggle.getAttribute('aria-expanded'), 'false');
     await page.keyboard.press('Enter');
     assert.equal(await processToggle.getAttribute('aria-expanded'), 'true');
     await page.waitForFunction(() => getComputedStyle(document.querySelector('[data-ui-process-indicator] > span:last-child')).transform === 'matrix(-1, 0, 0, -1, 0, 0)');

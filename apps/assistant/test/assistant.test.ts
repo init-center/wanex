@@ -3,7 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { setTimeout as delay } from "node:timers/promises"
-import { afterEach, describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it } from "vite-plus/test"
 import {
   createMemoryStateStore,
   createSurfaceAdapter,
@@ -2554,13 +2554,27 @@ describe("@wanex/assistant", () => {
       const history = await app.readSessionTranscript({ sessionId })
       if (history.kind !== "assistant.session-transcript.found") throw new Error("missing history")
       const source = history.transcript.rows.find(row => row.editSource !== undefined)!
+      const initialRevision = history.transcript.history!.revision!;
+      expect(Object.keys(source.editSource!).sort()).toEqual(["cursor", "rowId"]);
+      const forged = { sessionId, text: "forged edit", idempotencyKey: "forged", edit: {
+        ...source.editSource!, rowId: "another-row", expectedHistoryRevision: initialRevision
+      } };
+      await expect(app.submitConversationOperation(forged)).resolves.toMatchObject({ kind: "assistant.conversation-operation.rejected", reason: "source_input_missing" });
+      await expect(app.submitConversationOperation({ ...forged, edit: { ...forged.edit, ...source.editSource!, cursor: "invalid" } })).resolves.toMatchObject({ kind: "assistant.conversation-operation.rejected", reason: "source_input_missing" });
+      const other = await app.submitConversationOperation({ sessionId: "ses_other_edit_reference", text: "other session" });
+      if (other.kind !== "assistant.conversation-operation.found") throw new Error("missing other session");
+      await waitForAssistantConversation(app, other.operation.sessionId);
+      await expect(app.submitConversationOperation({ ...forged, sessionId: other.operation.sessionId, edit: { ...forged.edit, ...source.editSource! } })).resolves.toMatchObject({ kind: "assistant.conversation-operation.rejected", reason: "source_input_missing" });
+      await expect(app.submitConversationOperation({ ...forged, edit: { ...forged.edit, ...source.editSource!, expectedHistoryRevision: "stale-revision" } })).resolves.toMatchObject({ kind: "assistant.conversation-operation.rejected", reason: "operation_identity_mismatch" });
       const draft = await app.trustedResources.ingestResource({ content: new Uint8Array([4,5,6]), kind: "image", mediaType: "image/png", origin: "user_upload" })
       await app.prepareConversationAttachment({ sessionId, resourceId: draft.id })
       editRequest = { sessionId, text: "edited image question", idempotencyKey: "edit-image-once", edit: {
-        ...source.editSource!, expectedLatestTurnId: history.transcript.history!.latestTurnId!
+        ...source.editSource!, expectedHistoryRevision: history.transcript.history!.revision!
       } }
       const surface = createSurfaceAdapter(app)
       const client = createSurfaceClient(createInProcessSurfaceClientTransport(surface))
+      const legacy = await client.submitConversationOperation({ ...editRequest, edit: { ...editRequest.edit!, turnId: "internal-turn" } } as typeof editRequest);
+      expect(legacy.ok).toBe(false);
       const edited = await client.submitConversationOperation(editRequest)
       if (!edited.ok || edited.value.kind !== "assistant.conversation-operation.found") throw new Error(JSON.stringify(edited))
       operationId = edited.value.operation.operationId
@@ -2573,12 +2587,28 @@ describe("@wanex/assistant", () => {
       const old = await client.readSessionTranscript({ sessionId, includeSuperseded: true })
       if (!old.ok || old.value.kind !== "assistant.session-transcript.found") throw new Error("missing old history")
       expect(old.value.transcript.rows.filter(row => row.superseded && row.role === "user")).toHaveLength(2)
+      expect(old.value.transcript.rows.filter(row => row.superseded).every(row => row.editSource === undefined)).toBe(true);
+      await expect(app.submitConversationOperation({ ...editRequest, idempotencyKey: "stale-original" })).resolves.toMatchObject({ kind: "assistant.conversation-operation.rejected", reason: "operation_identity_mismatch" });
+      await expect(app.submitConversationOperation({ ...editRequest, idempotencyKey: "superseded-original", edit: { ...editRequest.edit!, expectedHistoryRevision: current.transcript.history!.revision! } })).resolves.toMatchObject({ kind: "assistant.conversation-operation.rejected", reason: "source_input_missing" });
+      const privateStore = createStorageTestStore({ kind: "local-system-service", mode: "persistent", storeDir, serviceBin });
+      try {
+        const turns = await privateStore.listSessionTurns({ sessionId });
+        const messages = await privateStore.listSessionMessages({ sessionId, includeSuperseded: true });
+        const publicJson = JSON.stringify([history, current, old.value]);
+        for (const turn of turns) for (const id of [turn.id, turn.primaryInputId, turn.jobId]) expect(publicJson).not.toContain(id);
+        for (const message of messages) expect(publicJson).not.toContain(message.id);
+        expect(current.transcript.history!.revision).not.toBe(initialRevision);
+        expect(current.transcript.history!.revisions).toEqual([{ id: expect.stringMatching(/^assistant_history_revision_[a-f0-9]{64}$/) }]);
+      } finally { await privateStore.dispose(); }
       await surface.dispose()
     } finally { await app.dispose() }
     const restarted = await createTestApp(storeDir, options)
     try {
       await expect(restarted.submitConversationOperation(editRequest!)).resolves.toMatchObject({ kind: "assistant.conversation-operation.found", operation: { operationId } })
       await expect(restarted.submitConversationOperation({ ...editRequest!, text: "different payload" })).resolves.toMatchObject({ kind: "assistant.conversation-operation.rejected", reason: "idempotency_conflict" })
+      for (const changed of [{ rowId: "changed" }, { cursor: "changed" }, { expectedHistoryRevision: "changed" }]) {
+        await expect(restarted.submitConversationOperation({ ...editRequest!, edit: { ...editRequest!.edit!, ...changed } })).resolves.toMatchObject({ kind: "assistant.conversation-operation.rejected", reason: "idempotency_conflict" });
+      }
       const history = await restarted.readSessionTranscript({ sessionId })
       if (history.kind !== "assistant.session-transcript.found") throw new Error("missing history after restart")
       expect(history.transcript.history?.revisions).toHaveLength(1)

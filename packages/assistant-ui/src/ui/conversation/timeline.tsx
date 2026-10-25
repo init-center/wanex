@@ -66,22 +66,22 @@ export function ConversationTimeline({
 }): ReactNode {
   const { t } = useAppTranslation("conversation");
   const conversation = snapshot.conversation;
-  type EditingQuestion = { readonly row: ConversationHistoryRow; readonly text: string; readonly source: NonNullable<ConversationHistoryRow["editSource"]> & { readonly expectedLatestTurnId: string } };
+  type EditingQuestion = { readonly row: ConversationHistoryRow; readonly text: string; readonly source: NonNullable<ConversationHistoryRow["editSource"]> & { readonly expectedHistoryRevision: string } };
   const restoreQuestionFocus = useRef<string | undefined>(undefined);
   const [questionDrafts, setQuestionDrafts] = useState<Readonly<Record<string, EditingQuestion>>>({});
   const sessionId = conversation.sessionId;
   const editing = sessionId === undefined ? undefined : questionDrafts[sessionId];
   const editBusy = !conversation.canSubmit || (conversation.queuedMessages?.length ?? 0) > 0;
   const sourceStillCurrent = editing !== undefined && conversation.historyRows.some(row => row.id === editing.row.id && !row.superseded);
-  const editStale = editing !== undefined && (!sourceStillCurrent || editing.source.expectedLatestTurnId !== conversation.history?.latestTurnId);
+  const editStale = editing !== undefined && (!sourceStillCurrent || editing.source.expectedHistoryRevision !== conversation.history?.revision);
   function openQuestion(row: ConversationHistoryRow): void {
     const history = conversation.history;
-    if (sessionId === undefined || row.editSource === undefined || row.superseded || history?.latestTurnId === undefined || editBusy) return;
+    if (sessionId === undefined || row.editSource === undefined || row.superseded || history?.revision === undefined || editBusy) return;
     const element = [...contentRef.current?.querySelectorAll<HTMLElement>("[data-ui-conversation-row]") ?? []].find(element => element.dataset.uiConversationRow === row.id);
     if (element !== undefined) navigateToElement(element);
     setQuestionDrafts(previous => ({ ...previous, [sessionId]: {
       row, text: row.parts.flatMap(part => part.type === "text" ? [part.text] : []).join("\n\n"),
-      source: { ...row.editSource!, expectedLatestTurnId: history.latestTurnId! }
+      source: { ...row.editSource!, expectedHistoryRevision: history.revision! }
     } }));
   }
   function closeQuestion(): void {
@@ -94,13 +94,13 @@ export function ConversationTimeline({
     const sourceIndex = conversation.historyRows.findIndex(candidate => candidate.id === row.id);
     const operations = sourceIndex < 0 ? [] : conversation.historyRows.slice(sourceIndex + 1).filter(candidate => candidate.parts.some(part => part.type === "tool") || (candidate.workspaceChanges?.length ?? 0) > 0);
     return <article key={`editing:${sessionId}`} className={classes("message is-user")} data-ui-editing-question={row.id}>
-      <QuestionEditor key={editing.source.expectedLatestTurnId} text={editing.text} value={editing.text} source={editing.source} sessionId={sessionId} disabled={editBusy} stale={editStale} dispatch={dispatch}
+      <QuestionEditor key={editing.source.expectedHistoryRevision} text={editing.text} value={editing.text} source={editing.source} sessionId={sessionId} disabled={editBusy} stale={editStale} dispatch={dispatch}
         effectsPossible={operations.length > 0 || conversation.historyPage.liveRowsTruncated}
         onDraftChange={text => setQuestionDrafts(previous => previous[sessionId] === undefined ? previous : { ...previous, [sessionId]: { ...previous[sessionId]!, text } })}
         onCancel={() => { restoreQuestionFocus.current = editing.row.id; closeQuestion(); }} onSent={closeQuestion}
-        {...(sourceStillCurrent && conversation.history?.latestTurnId !== undefined ? { onRefresh: () => {
+        {...(sourceStillCurrent && conversation.history?.revision !== undefined ? { onRefresh: () => {
           const history = conversation.history!;
-          setQuestionDrafts(previous => previous[sessionId] === undefined ? previous : { ...previous, [sessionId]: { ...previous[sessionId]!, source: { ...previous[sessionId]!.source, expectedLatestTurnId: history.latestTurnId! } } });
+          setQuestionDrafts(previous => previous[sessionId] === undefined ? previous : { ...previous, [sessionId]: { ...previous[sessionId]!, source: { ...previous[sessionId]!.source, expectedHistoryRevision: history.revision! } } });
         } } : {})}
         attachments={row.parts.filter(part => part.type === "resource").map(part => <ResourceCard key={part.key} client={client} resource={part} sessionId={sessionId} {...(part.kind === "image" ? { label: resourceImageLabel(part, row.role, t) } : {})} />)} />
       {operations.length === 0 ? null : <details className={classes("replaced-history")} data-ui-edit-operations>
@@ -423,7 +423,7 @@ function TimelineRow({
   const status = messageStatusLabel(row.status);
   const clipboardText = projectMessageClipboardText(row);
   const history = conversation?.history;
-  const canEdit = role === "user" && !row.superseded && row.editSource !== undefined && sessionId !== undefined && history?.latestTurnId !== undefined;
+  const canEdit = role === "user" && !row.superseded && row.editSource !== undefined && sessionId !== undefined && history?.revision !== undefined;
   const busy = conversation !== undefined && (!conversation.canSubmit || (conversation.queuedMessages?.length ?? 0) > 0);
 
   const visibleParts = hideProcess ? row.parts.filter(part => part.type !== "reasoning" && part.type !== "tool") : row.parts;

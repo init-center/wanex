@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vite-plus/test";
 import type { MenuItemConstructorOptions } from "electron";
 import { desktopEn, desktopZhCN } from "../src/localization/resources.js";
 import { createDesktopNativeLocalization } from "../src/localization/native.js";

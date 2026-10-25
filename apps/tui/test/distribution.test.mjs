@@ -1,6 +1,6 @@
 import { cp, readFile, rm, writeFile } from "node:fs/promises"
 import { join } from "node:path"
-import { afterAll, beforeAll, describe, expect, it } from "vitest"
+import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test"
 import {
   auditTuiDistribution,
   assertWorkspaceReadClosure,
@@ -75,9 +75,7 @@ describe("TUI distribution", () => {
 
   it("rejects actual Git or mutating Workspace code in the compiled read-only closure", () => {
     for (const source of ["git/index.ts", "tools/apply-tool.ts", "tasks/runtime.ts", "tools/exec-tool.ts"]) {
-      expect(() => assertWorkspaceReadClosure({ outputs: {
-        "dist/chunk.js": { inputs: { [`packages/workspace/src/${source}`]: { bytesInOutput: 1 } } }
-      } })).toThrow("read-only Workspace closure rejects")
+      expect(() => assertWorkspaceReadClosure([`packages/workspace/src/${source}`])).toThrow("read-only Workspace closure rejects")
     }
   })
 

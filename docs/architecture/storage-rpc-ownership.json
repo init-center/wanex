@@ -62,6 +62,7 @@
         "list-session-attempts",
         "list-session-inputs",
         "list-session-messages",
+        "read-session-history",
         "append-session-message"
       ]
     },

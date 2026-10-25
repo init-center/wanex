@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { expect, it } from "vite-plus/test";
 import type { CommandPaletteItem } from "../src/application/model.js";
 import { createAppI18n } from "../src/i18n/instance.js";
 import { commandTitle, commandCategory } from "../src/ui/commands/presentation.js";

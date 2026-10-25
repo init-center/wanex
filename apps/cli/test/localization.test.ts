@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest"
+import { describe, expect, it, vi } from "vite-plus/test"
 import * as cliLocalization from "../src/i18n.js"
 import { main } from "../src/main.js"
 import { parseCommand } from "../src/args.js"

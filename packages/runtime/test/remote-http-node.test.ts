@@ -1,5 +1,5 @@
 import { createServer, type Server } from "node:http"
-import { describe, expect, it } from "vitest"
+import { describe, expect, it } from "vite-plus/test"
 import type { AgentHostEvent } from "@wanex/protocol"
 import {
   createInProcessAgentHostEndpoint,

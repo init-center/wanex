@@ -864,6 +864,7 @@ fn cli_runs_durable_turn_flow() {
                 "intent": null,
                 "run_control_policy": null,
                 "expected_turn_id": null,
+                "history_revision": null,
                 "job_id": "job_cli_phase2",
                 "job_idempotency_key": "job:idem_cli_phase2",
                 "execution_binding": test_execution_binding("cli_phase2"),

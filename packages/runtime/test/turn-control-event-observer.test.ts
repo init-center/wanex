@@ -1,5 +1,5 @@
 import { createRuntimeEvent, type QueryEventsInput, type RuntimeEvent } from "@wanex/protocol"
-import { describe, expect, it } from "vitest"
+import { describe, expect, it } from "vite-plus/test"
 import { ActiveExecutionAbortRegistry } from "../src/jobs/active-abort.js"
 import {
   TurnControlEventObserver,

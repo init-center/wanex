@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
 import { promisify } from "node:util"
-import { afterEach, describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it } from "vite-plus/test"
 import type { JsonValue } from "@wanex/protocol"
 import { createStorageTestStore, type StorageTestStore } from "@wanex/storage/testing"
 import { parseCommand } from "../src/args.js"
@@ -14,7 +14,7 @@ const serviceBin = join(
   `../../../target/debug/wanex-system-service${process.platform === "win32" ? ".exe" : ""}`
 )
 const cliEntry = join(import.meta.dirname, "../src/index.ts")
-const tsxBin = join(import.meta.dirname, "../../../node_modules/tsx/dist/cli.mjs")
+const scriptRunner = join(import.meta.dirname, "../../../node_modules/vite-plus/bin/vpx")
 const expectedSchemaVersion = 28
 const CLI_EXEC_TIMEOUT_MS = 30_000
 const tempDirs: string[] = []
@@ -1003,7 +1003,7 @@ async function runCliWithEnv(
   args: readonly string[],
   env: NodeJS.ProcessEnv
 ): Promise<Record<string, JsonValue>> {
-  const { stdout } = await execFileAsync(process.execPath, [tsxBin, cliEntry, ...args], {
+  const { stdout } = await execFileAsync(process.execPath, [scriptRunner, cliEntry, ...args], {
     timeout: CLI_EXEC_TIMEOUT_MS,
     env: {
       ...process.env,

@@ -48,7 +48,7 @@ export async function createTuiDemoRun(options) {
         "--dir",
         appDir,
         "exec",
-        "tsx",
+        "vpx",
         "./src/cli/main.ts",
         ...forwardedArgs
       ],

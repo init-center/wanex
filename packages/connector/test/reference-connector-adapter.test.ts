@@ -10,7 +10,7 @@ import type {
   ConnectorSessionRecord,
   SchedulerJobRecord
 } from "@wanex/protocol"
-import { describe, expect, it } from "vitest"
+import { describe, expect, it } from "vite-plus/test"
 import { runConnectorAdapterContractHarness } from "@wanex/connector"
 import {
   createReferenceConnectorAdapter,

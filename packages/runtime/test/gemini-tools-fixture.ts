@@ -1,4 +1,4 @@
-import { vi } from "vitest"
+import { vi } from "vite-plus/test"
 import { GeminiAdapter, type ProviderFetch } from "../src/provider/index.js"
 import { testConversationModel } from "./model-endpoint-fixture.js"
 

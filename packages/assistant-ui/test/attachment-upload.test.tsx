@@ -2,7 +2,7 @@
 
 import { act, StrictMode } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { MAX_CONVERSATION_ATTACHMENT_BYTES } from "@wanex/assistant/attachments";
 import type { Snapshot } from "../src/application/model.js";
 import type { AttachmentUploadResult, Client } from "../src/client/contracts.js";

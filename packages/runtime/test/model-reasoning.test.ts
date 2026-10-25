@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest"
+import { describe, expect, it } from "vite-plus/test"
 import { normalizeModelDescriptor, normalizeModelReasoning, type ModelReasoning } from "@wanex/protocol"
 import { modelEndpointDigest, modelEndpointExecutionBinding, modelEndpointFromExecutionBinding, modelEndpointFromJson, modelEndpointToJson, normalizeModelEndpoint } from "../src/provider/model-endpoint.js"
 import { OpenAICompatibleAdapter } from "../src/provider/adapters/openai-compatible.js"

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest"
+import { describe, expect, it } from "vite-plus/test"
 import { findPackageDispositionViolations } from "./audit/package-governance/package-disposition-policy.mjs"
 import {
   createConsumerBaseline,

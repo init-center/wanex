@@ -11,7 +11,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vite-plus/test";
 import { WanexSessionCore } from "@wanex/runtime/sessions";
 import { WanexWorker } from "@wanex/runtime/jobs";
 import {

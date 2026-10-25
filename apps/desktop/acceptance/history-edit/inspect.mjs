@@ -53,7 +53,7 @@ try {
   await form.locator('[name="baseUrl"]').fill(provider.url)
   await form.locator('[name="credential"]').fill(credential)
   await form.locator('[data-ui-action="discover-models"]').click()
-  await form.locator('[data-ui-select="conversationModelId"]').click()
+  await form.locator('[data-ui-select="conversationModelId"]').press('ArrowDown')
   await page.locator('[data-ui-select-option="history-fixture-model"]').click()
   await form.locator('[data-ui-provider-advanced] > summary').click()
   await form.locator('[name="conversationToolCalling"]').check()

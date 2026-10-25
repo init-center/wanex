@@ -2,7 +2,7 @@ import { access, mkdtemp, rm } from "node:fs/promises"
 import { spawn } from "node:child_process"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
-import { describe, expect, it, onTestFinished } from "vitest"
+import { describe, expect, it, onTestFinished } from "vite-plus/test"
 import {
   startAssistantDemoHost,
   type AssistantDemoHost
@@ -25,8 +25,7 @@ describe("Assistant Host demo", () => {
     const child = spawn(
       process.execPath,
       [
-        "--import",
-        "tsx",
+        join(import.meta.dirname, "../../../node_modules/vite-plus/bin/vpx"),
         join(import.meta.dirname, "../src/dev/main.ts"),
         "--",
         "--no-seed",

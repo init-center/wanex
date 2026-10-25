@@ -2,7 +2,7 @@
   .topbar, .composer-surface, .context-panel { background: var(--color-surface); }
 }
 @media (prefers-reduced-transparency: reduce) {
-  .topbar { background: var(--color-sidebar); backdrop-filter: none; -webkit-backdrop-filter: none; }
+  .topbar { background: var(--color-sidebar); -webkit-backdrop-filter: none; backdrop-filter: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; }
@@ -32,7 +32,7 @@
     transition: transform 180ms ease, visibility 0s linear 180ms;
   }
   .layout.is-sidebar-open .sidebar { visibility: visible; pointer-events: auto; transform: translateX(0); transition: transform var(--motion-base) var(--ease-out); }
-  .sidebar-backdrop { position: fixed; inset: var(--size-topbar) 0 0; z-index: 60; display: block; padding: 0; background: var(--color-backdrop); border: 0; backdrop-filter: blur(2px); -webkit-backdrop-filter: blur(2px); }
+  .sidebar-backdrop { position: fixed; inset: var(--size-topbar) 0 0; z-index: 60; display: block; padding: 0; background: var(--color-backdrop); border: 0; -webkit-backdrop-filter: blur(2px); backdrop-filter: blur(2px); }
   .timeline { padding: 30px 20px 58px; }
   .composer-dock { padding: 0 20px max(4px, env(safe-area-inset-bottom, 0px)); }
   .message.is-user { max-width: 90%; }

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest"
+import { describe, expect, it } from "vite-plus/test"
 import type { PreparedAgentContext } from "../src/context/agent/index.js"
 import {
   assertAgentContextMatchesBinding,

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { dirname, relative, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
-import { build } from "esbuild"
+import { buildNode } from "./toolchain/node-build.mjs"
 
 const rootDir = dirname(dirname(fileURLToPath(import.meta.url)))
 const entries = {
@@ -22,19 +22,19 @@ const failures = []
 const inputsByEntry = {}
 
 for (const [name, entry] of Object.entries(entries)) {
-  const result = await build({
-    absWorkingDir: rootDir,
-    entryPoints: [entry],
-    bundle: true,
+  const result = await buildNode({
+    cwd: rootDir,
+    entry: [entry],
+
     format: "esm",
     platform: "node",
     target: "node24",
-    treeShaking: true,
+
     write: false,
-    metafile: true,
-    logLevel: "silent"
+
+
   })
-  const inputs = Object.keys(result.metafile.inputs).sort()
+  const inputs = result.modules.sort()
   inputsByEntry[name] = inputs
   for (const input of inputs) {
     const storageFile = storageSourceFile(input)

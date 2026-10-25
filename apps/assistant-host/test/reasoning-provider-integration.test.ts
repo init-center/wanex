@@ -1,7 +1,7 @@
 import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { expect, it } from "vitest"
+import { expect, it } from "vite-plus/test"
 import { InMemoryResolvedSecret, type SecretStorePort } from "@wanex/runtime/secrets"
 import { startAssistantWebApp } from "../src/application/start.js"
 import { browserAssets } from "./support/browser-assets.js"

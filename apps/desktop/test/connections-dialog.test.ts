@@ -2,7 +2,7 @@
 
 import { act, createElement, StrictMode, type ComponentProps } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { DesktopServerProfile, SaveDesktopServerProfileInput } from "../src/server/profile.js";
 import { ConnectionsDialog } from "../src/renderer/server/connections.js";
 

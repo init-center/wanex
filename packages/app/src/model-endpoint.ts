@@ -384,7 +384,7 @@ async function applyWanexAppModelEndpointConnectionMutation(options: {
     ],
     deletes: [
       ...removedEndpointIds.map(modelEndpointConfigKey),
-      ...(activeEndpointId === null ? [APP_ACTIVE_MODEL_ENDPOINT_KEY] : []),
+      ...(activeEndpointId === null && rootEntries[1] !== null ? [APP_ACTIVE_MODEL_ENDPOINT_KEY] : []),
     ],
   });
   if (applied.kind !== "applied") throw new Error("provider configuration changed during replacement");

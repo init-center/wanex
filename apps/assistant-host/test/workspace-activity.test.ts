@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest"
+import { describe, expect, it } from "vite-plus/test"
 import { normalizeToolActivityPresentation, type JsonValue } from "@wanex/protocol"
 import { workspaceActivity } from "../src/workspace/activity.js"
 

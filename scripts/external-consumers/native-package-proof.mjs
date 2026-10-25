@@ -161,7 +161,7 @@ async function loadNativePackageReport(context) {
 }
 
 async function runTsxScript(workspaceRoot, script, args) {
-  const tsxCli = resolvePackageBinary("tsx", "tsx")
+  const tsxCli = resolvePackageBinary("vite-plus", "vpx")
   const result = await execFileAsync(
     process.execPath,
     [tsxCli, script, ...args],

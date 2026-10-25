@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest"
+import { describe, expect, it } from "vite-plus/test"
 import { findExecutionBoundaryViolations } from "./audit/execution-boundary-policy.mjs"
 
 describe("execution boundary policy", () => {

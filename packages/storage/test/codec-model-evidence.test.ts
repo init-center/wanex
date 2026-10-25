@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto"
-import { describe, expect, it } from "vitest"
+import { describe, expect, it } from "vite-plus/test"
 import type { JsonValue, ModelEndpoint } from "@wanex/protocol"
 import { fromRpcMediaGenerationOperation } from "../src/codec-media-generation.js"
 import { fromRpcSessionTurnRecord } from "../src/codec-session-turn-records.js"

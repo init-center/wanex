@@ -2,7 +2,7 @@ import { createServer } from "node:http"
 import { mkdir, mkdtemp, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { basename, join } from "node:path"
-import { afterEach, describe, expect, it, vi } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 import type { ModelEndpoint } from "@wanex/protocol"
 import { EnvSecretProvider, SecretResolver } from "@wanex/runtime/secrets"
 import { createWorkspaceStore } from "@wanex/storage/workspace"
@@ -256,14 +256,14 @@ describe("User-granted conversation folders", () => {
   })
 
   it.each([false, true])("keeps old change review reachable after editing history and protects later edits (conflict=%s)", async conflict => {
-    const { started, notes, reference } = await reviewFixture()
+    const { started, notes, reference, sourceTurnId } = await reviewFixture()
     const sessionId = reference.sessionId
     const history = await started.shell.readSessionTranscript({ sessionId })
     if (history.kind !== "assistant.session-transcript.found") throw new Error("missing history")
     const source = history.transcript.rows.find(row => row.editSource !== undefined)!
-    const beforeTools = await started.runtime.storage.listToolExecutions({ turnId: source.editSource!.turnId })
+    const beforeTools = await started.runtime.storage.listToolExecutions({ turnId: sourceTurnId })
     const result = await started.shell.submitConversationOperation({ sessionId, text: "Explain the existing file", idempotencyKey: "edit-file-question", edit: {
-      ...source.editSource!, expectedLatestTurnId: history.transcript.history!.latestTurnId!
+      ...source.editSource!, expectedHistoryRevision: history.transcript.history!.revision!
     } })
     if (result.kind !== "assistant.conversation-operation.found") throw new Error(JSON.stringify(result))
     const replacement = (await started.runtime.storage.listSessionTurns({ sessionId })).at(-1)!
@@ -276,7 +276,7 @@ describe("User-granted conversation folders", () => {
     const undone = await started.workspace!.review.undoChange({ ...reference, idempotencyKey: "undo-after-edit" })
     expect(undone.outcome).toBe(conflict ? "conflicted" : "applied")
     expect(await readFile(join(notes, "todo.txt"), "utf8")).toBe(conflict ? "manual changes\n" : "draft\n")
-    expect(await started.runtime.storage.listToolExecutions({ turnId: source.editSource!.turnId })).toEqual(beforeTools)
+    expect(await started.runtime.storage.listToolExecutions({ turnId: sourceTurnId })).toEqual(beforeTools)
   })
 
   it("tells the replacement provider the exact retained file and live undo status without repeating or exposing old bodies", async () => {
@@ -286,7 +286,7 @@ describe("User-granted conversation folders", () => {
     if (history.kind !== "assistant.session-transcript.found") throw new Error("missing history")
     const source = history.transcript.rows.find(row => row.editSource !== undefined)!
     await started.shell.submitConversationOperation({ sessionId, text: "Explain what already exists", idempotencyKey: "edit-with-effects", edit: {
-      ...source.editSource!, expectedLatestTurnId: history.transcript.history!.latestTurnId!
+      ...source.editSource!, expectedHistoryRevision: history.transcript.history!.revision!
     } })
     await expect.poll(async () => (await started.runtime.storage.listSessionTurns({ sessionId })).at(-1)?.state, { timeout: 10_000 }).toBe("succeeded")
     const captured = () => {
@@ -446,7 +446,7 @@ async function reviewFixture(expiresAt?: number) {
   expect(entries[0]!.changes).toHaveLength(1)
   const reference = { sessionId, changeRef: entries[0]!.changes[0]!.changeRef }
   expect(await started.workspace!.review.readChange(reference)).toMatchObject({ available: true, actions: ["undo"] })
-  return { started, parent, notes, reference, grantId }
+  return { started, parent, notes, reference, grantId, sourceTurnId: execution.turnId }
 }
 
 function call(name: string, input: unknown): string {

@@ -142,7 +142,7 @@ html[data-window-chrome="integrated-macos"] .settings-content-inner { padding-to
 .extension-attention svg { flex: 0 0 auto; margin-top: 1px; }
 
 /* Confirmation and review sub-dialogs. */
-.settings-subdialog-layer { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; padding: 24px; background: var(--color-backdrop); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
+.settings-subdialog-layer { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; padding: 24px; background: var(--color-backdrop); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
 .extension-review, .extension-remove-dialog, .schedule-remove-dialog { width: min(560px, calc(100vw - 48px)); max-height: min(680px, calc(100vh - 48px)); overflow-y: auto; padding: 22px 24px; color: var(--color-text); background: var(--color-overlay-solid); border: 1px solid var(--color-line); border-radius: var(--radius-dialog); box-shadow: var(--shadow-float); }
 .extension-review > header { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
 .extension-review h3, .extension-remove-dialog h3, .schedule-remove-dialog h3 { margin: 3px 0 0; font-size: var(--font-size-xl); line-height: 24px; font-weight: 620; }

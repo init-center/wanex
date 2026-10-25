@@ -1,10 +1,7 @@
 #!/usr/bin/env node
 import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises"
 import { dirname, join, resolve } from "node:path"
-import { build } from "esbuild"
-import { rollup } from "rollup"
-import { dts } from "rollup-plugin-dts"
-import ts from "typescript"
+import { buildNode } from "./toolchain/node-build.mjs"
 import {
   artifactBareImportIsExternal,
   createStagingManifest,
@@ -48,24 +45,16 @@ async function buildPackage(request) {
   await rm(stagingDir, { recursive: true, force: true })
   await mkdir(join(stagingDir, "dist"), { recursive: true })
   for (const entry of request.packageInfo.entries) {
-    const sourcePath = resolve(request.packageInfo.packageDir, entry.sourceTarget)
-    const jsPath = join(stagingDir, "dist", `${entry.artifactPath}.js`)
-    const declarationPath = join(
-      stagingDir,
-      "dist",
-      `${entry.artifactPath}.d.ts`
-    )
-    await mkdir(dirname(jsPath), { recursive: true })
-    await buildJavaScript({
-      sourcePath,
-      outputPath: jsPath,
+    await buildNode({
+      cwd: workspaceRoot,
+      entry: { [entry.artifactPath]: resolve(request.packageInfo.packageDir, entry.sourceTarget) },
+      outDir: join(stagingDir, "dist"),
       platform: request.packageInfo.platform,
-      policy: request.policy
-    })
-    await buildDeclarations({
-      sourcePath,
-      outputPath: declarationPath,
-      policy: request.policy
+      target: request.packageInfo.platform === "node" ? "node24" : "es2022",
+      external: (id) => artifactBareImportIsExternal(id, request.policy),
+      tsconfig: join(request.packageInfo.packageDir, "tsconfig.json"),
+      deps: { neverBundle: true, alwaysBundle: ["@wanex/protocol"], dts: { alwaysBundle: ["@wanex/protocol"] } },
+      dts: { generator: "tsc", compilerOptions: { rootDir: workspaceRoot, noEmit: false, stripInternal: true, skipLibCheck: true, paths: { "@wanex/protocol": [join(workspaceRoot, "packages/protocol/src/index.ts")] } } },
     })
   }
   const manifest = createStagingManifest(request.packageInfo)
@@ -80,58 +69,6 @@ async function buildPackage(request) {
   )
   await assertNoInternalProtocol(stagingDir)
   console.log(`${request.packageInfo.name}: ${request.packageInfo.entries.length} entries`)
-}
-
-async function buildJavaScript(request) {
-  await build({
-    absWorkingDir: workspaceRoot,
-    entryPoints: [request.sourcePath],
-    outfile: request.outputPath,
-    bundle: true,
-    format: "esm",
-    platform: request.platform,
-    target: request.platform === "node" ? "node24" : "es2022",
-    packages: "external",
-    sourcemap: false,
-    minify: false,
-    legalComments: "none",
-    logLevel: "silent",
-    alias: {
-      "@wanex/protocol": join(workspaceRoot, "packages/protocol/src/index.ts")
-    }
-  })
-  const output = await readFile(request.outputPath, "utf8")
-  const withoutModulePathComments = output
-    .split("\n")
-    .filter((line) => !/^\/\/ (?:packages|apps|node_modules)\//.test(line))
-    .join("\n")
-  await writeFile(request.outputPath, withoutModulePathComments, "utf8")
-}
-
-async function buildDeclarations(request) {
-  const bundle = await rollup({
-    input: request.sourcePath,
-    external: (id) => artifactBareImportIsExternal(id, request.policy),
-    plugins: [dts({
-      respectExternal: true,
-      compilerOptions: {
-        module: ts.ModuleKind.NodeNext,
-        moduleResolution: ts.ModuleResolutionKind.NodeNext,
-        target: ts.ScriptTarget.ES2022,
-        strict: true,
-        stripInternal: true,
-        skipLibCheck: true
-      }
-    })],
-    onwarn(warning, warn) {
-      if (warning.code !== "CIRCULAR_DEPENDENCY") warn(warning)
-    }
-  })
-  try {
-    await bundle.write({ file: request.outputPath, format: "es" })
-  } finally {
-    await bundle.close()
-  }
 }
 
 async function assertNoInternalProtocol(stagingDir) {

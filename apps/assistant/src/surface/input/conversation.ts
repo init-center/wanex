@@ -308,10 +308,13 @@ export function parseSurfaceConversationApprovalRequest(
 
 function parseEditSource(input: unknown): import("../../conversation/model.js").EditConversationSource {
   const record = parseRecord(input, "edited question");
+  if (Object.keys(record).some(key => !["rowId", "cursor", "expectedHistoryRevision"].includes(key))) {
+    throw new SurfaceValidationError("Unexpected edited question fields");
+  }
   const field = (name: string): string => {
     const value = record[name];
     if (typeof value !== "string" || value.length === 0 || value.length > 512) throw new SurfaceValidationError(`Invalid edited question ${name}`);
     return value;
   };
-  return { sourceMessageId: field("sourceMessageId"), expectedLatestTurnId: field("expectedLatestTurnId"), turnId: field("turnId"), inputId: field("inputId"), jobId: field("jobId") };
+  return { rowId: field("rowId"), cursor: field("cursor"), expectedHistoryRevision: field("expectedHistoryRevision") };
 }

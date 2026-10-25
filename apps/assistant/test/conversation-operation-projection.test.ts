@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "vite-plus/test";
 import type { BackendConversationOperationReadResult } from "../src/backend/index.js";
 import { projectConversationOperation } from "../src/conversation/operation.js";
 import { conversationHistoryRowId } from "../src/conversation/history-row.js";

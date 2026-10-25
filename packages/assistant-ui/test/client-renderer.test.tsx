@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 
 import { act, createElement, type ReactNode } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import {
   createHttpClient,
   App,
@@ -81,8 +81,8 @@ describe("Web client", () => {
   it("keeps an unsent inline edit and composer draft when another window replaces its source question", async () => {
     const base = completedSnapshot();
     const snapshot: Snapshot = { ...base, conversation: { ...base.conversation,
-      history: { sessionId: "session_react", latestTurnId: "turn_original", revisions: [] },
-      historyRows: base.conversation.historyRows.map(row => row.role === "user" ? { ...row, editSource: { sourceMessageId: "message_original", turnId: "turn_original", inputId: "input_original", jobId: "job_original" } } : row)
+      history: { revision: "turn_original", revisions: [] },
+      historyRows: base.conversation.historyRows.map(row => row.role === "user" ? { ...row, editSource: { rowId: row.id, cursor: "public-cursor" } } : row)
     } };
     let current = snapshot;
     let listener: ((event: ClientEvent) => void) | undefined;
@@ -92,14 +92,14 @@ describe("Web client", () => {
     await setTextarea(composer, "independent composer draft");
     await act(async () => requiredElement<HTMLButtonElement>('[data-ui-edit-question]').click());
     await setTextarea(requiredElement('[data-ui-question-editor] textarea'), "unsent edited question");
-    current = { ...snapshot, conversation: { ...snapshot.conversation, sessionId: "other_session", historyRows: [], history: { sessionId: "other_session", revisions: [] } }, view: { ...snapshot.view, selection: { kind: "session", sessionId: "other_session" } } };
+    current = { ...snapshot, conversation: { ...snapshot.conversation, sessionId: "other_session", historyRows: [], history: { revisions: [] } }, view: { ...snapshot.view, selection: { kind: "session", sessionId: "other_session" } } };
     await act(async () => listener?.({ kind: "snapshot-invalidated" }));
     expect(document.querySelector('[data-ui-question-editor]')).toBeNull();
     current = snapshot;
     await act(async () => listener?.({ kind: "snapshot-invalidated" }));
     expect(requiredElement<HTMLTextAreaElement>('[data-ui-question-editor] textarea').value).toBe("unsent edited question");
     current = { ...snapshot, conversation: { ...snapshot.conversation,
-      history: { sessionId: "session_react", latestTurnId: "turn_other_window", revisions: [] },
+      history: { revision: "turn_other_window", revisions: [] },
       historyRows: snapshot.conversation.historyRows.filter(row => row.role !== "user")
     } };
     await act(async () => listener?.({ kind: "snapshot-invalidated" }));
@@ -116,8 +116,8 @@ describe("Web client", () => {
   it("offers original operations beside the inline editor without submitting or hiding the draft", async () => {
     const base = completedSnapshot();
     const snapshot: Snapshot = { ...base, conversation: { ...base.conversation,
-      history: { sessionId: "session_react", latestTurnId: "turn_original", revisions: [] },
-      historyRows: base.conversation.historyRows.map(row => row.role === "user" ? { ...row, editSource: { sourceMessageId: "message_original", turnId: "turn_original", inputId: "input_original", jobId: "job_original" } } : row.role === "assistant" ? { ...row, parts: [...row.parts, { key: "old_command", type: "tool" as const, name: "workspace_exec", state: "succeeded" as const, presentation: { action: "execute" as const, summary: "Run command" } }] } : row),
+      history: { revision: "turn_original", revisions: [] },
+      historyRows: base.conversation.historyRows.map(row => row.role === "user" ? { ...row, editSource: { rowId: row.id, cursor: "public-cursor" } } : row.role === "assistant" ? { ...row, parts: [...row.parts, { key: "old_command", type: "tool" as const, name: "workspace_exec", state: "succeeded" as const, presentation: { action: "execute" as const, summary: "Run command" } }] } : row),
     } };
     const client = createClient(snapshot), dispatch = vi.spyOn(client, 'dispatchAction');
     await mount(client, snapshot);
@@ -1982,7 +1982,7 @@ describe("Web client", () => {
     expect(location.textContent).toBe("This computer");
   });
 
-  it("removes supplied composer context after a conversation starts", async () => {
+  it("keeps host execution context available after a conversation starts", async () => {
     const started = completedSnapshot();
     await mount(
       createClient(started),
@@ -1991,8 +1991,9 @@ describe("Web client", () => {
       createElement("button", { "data-test-composer-context": true }, "This computer"),
     );
 
-    expect(document.querySelector("[data-ui-composer-context]")).toBeNull();
-    expect(document.querySelector("[data-test-composer-context]")).toBeNull();
+    const context = requiredElement<HTMLElement>("[data-ui-composer-context]");
+    expect(context.parentElement?.hasAttribute("data-ui-composer-dock")).toBe(true);
+    expect(context.querySelector("[data-test-composer-context]")?.textContent).toBe("This computer");
   });
 
   it("opens Settings as a page with section navigation and returns to the conversation", async () => {
@@ -2963,9 +2964,17 @@ describe("Web client", () => {
   });
 
   it("anchors the command palette inside narrow viewports without horizontal overflow", () => {
-    expect(STYLESHEET).toMatch(
-      /@media\(max-width:620px\)\{[^}]*position:fixed;right:12px;bottom:12px;left:12px;width:auto;/u,
-    );
+    const sheet = new CSSStyleSheet(); sheet.replaceSync(STYLESHEET);
+    const narrow = [...sheet.cssRules].filter((rule): rule is CSSMediaRule =>
+      rule instanceof CSSMediaRule && ["(max-width:620px)", "(width<=620px)"].includes(rule.conditionText.replace(/\s/g, "")));
+    const palette = narrow.flatMap(rule => [...rule.cssRules]).find((rule): rule is CSSStyleRule =>
+      rule instanceof CSSStyleRule && rule.selectorText.includes("command-palette"));
+    expect(palette).toBeDefined();
+    expect(palette?.style.position).toBe("fixed");
+    expect(palette?.style.width).toBe("auto");
+    expect(palette?.style.right).toBe("12px");
+    expect(palette?.style.bottom).toBe("12px");
+    expect(palette?.style.left).toBe("12px");
   });
 
   it("turns the Assistant topbar into macOS integrated window chrome", () => {
@@ -3634,6 +3643,8 @@ describe("Web client", () => {
       conversationModelId: "custom-chat",
       conversationInputModalities: ["text", "image"],
       conversationFeatures: ["tool_calling"],
+      conversationReasoning: "automatic",
+      conversationReasoningTemplate: null,
       imageGenerationModelId: "custom-image",
       imageGenerationAcceptsImages: false,
       baseUrl: "https://provider.example.test/v1",

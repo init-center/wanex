@@ -2,9 +2,9 @@ import { readFile, readdir } from "node:fs/promises"
 import { dirname, join, resolve, sep } from "node:path"
 
 // Build-time only: embed the published notices of packages actually in this asset.
-export async function browserLicenseNotices(metafile, workingDirectory) {
+export async function browserLicenseNotices(moduleIds, workingDirectory) {
   const directories = new Set()
-  for (const input of Object.keys(metafile.inputs)) {
+  for (const input of moduleIds) {
     const absolute = resolve(workingDirectory, input)
     if (!absolute.includes(`${sep}node_modules${sep}`)) continue
     let directory = dirname(absolute)

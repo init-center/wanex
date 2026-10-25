@@ -9,6 +9,6 @@
   },
   "scripts": {
     "check": "tsc --noEmit && tsc -p tsconfig.test.json",
-    "test": "vitest run"
+    "test": "vp test run"
   }
 }

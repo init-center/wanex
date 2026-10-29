@@ -1,3 +1,4 @@
+import { createDesktopNavigationStore } from "./assistant/navigation-store.js";
 import { performance } from "node:perf_hooks";
 import { join, parse } from "node:path";
 import { homedir } from "node:os";
@@ -89,6 +90,7 @@ import {
   formatWorkspaceTaskProfileTrustDetail,
 } from "./workspace-task-profile-trust.js";
 import { DESKTOP_WORKSPACE_COMMAND_PROGRAMS } from "./workspace-command-profile.js";
+import { desktopDevelopment } from "./development.js";
 
 const processStartedAt = performance.now();
 const proofReceiptPath = process.env.WANEX_DESKTOP_PROOF_RECEIPT;
@@ -110,7 +112,10 @@ const proofExtensionSelections =
   process.env.WANEX_DESKTOP_PROOF_EXTENSION_SELECTIONS;
 const LOCAL_WORKSPACE_HOST_ID = "local-assistant";
 
-if (proofUserDataPath !== undefined) {
+if (desktopDevelopment !== undefined) {
+  if (app.isPackaged) throw new Error("Desktop development cannot run as a packaged application");
+  app.setPath("userData", desktopDevelopment.userDataPath);
+} else if (proofUserDataPath !== undefined) {
   app.setPath("userData", proofUserDataPath);
 }
 app.setName("Wanex");
@@ -124,6 +129,8 @@ protocol.registerSchemesAsPrivileged([
 ]);
 
 let assistant: AssistantWebApp | undefined;
+let developmentRenderer: Awaited<ReturnType<NonNullable<typeof desktopDevelopment>["startRenderer"]>> | undefined;
+let rendererUrl: string | undefined;
 let serverConnections: DesktopServerConnectionManager | undefined;
 let assistantLocations: DesktopAssistantLocationOwner | undefined;
 let removeServerIpc: (() => void) | undefined;
@@ -142,6 +149,8 @@ const lifecycle = createWanexDesktopOwnedLifecycle(async () => {
     window?.destroy();
     window = undefined;
     windowNavigation = undefined;
+    const ownedDevelopmentRenderer = developmentRenderer;
+    developmentRenderer = undefined;
     removeLocalizationIpc?.();
     removeLocalizationIpc = undefined;
     removeResourceProtocol?.();
@@ -157,6 +166,7 @@ const lifecycle = createWanexDesktopOwnedLifecycle(async () => {
     const ownedAssistant = assistant;
     assistant = undefined;
     await closeWanexDesktopOwnedResources({
+      ...(ownedDevelopmentRenderer === undefined ? {} : { renderer: () => ownedDevelopmentRenderer.close() }),
       ...(ownedServerConnections === undefined
         ? {}
         : {
@@ -259,9 +269,9 @@ async function start(): Promise<void> {
     kind: "profile",
     rootDir: app.getPath("userData"),
     profileId:
-      proofReceiptPath === undefined
+      desktopDevelopment?.profileId ?? (proofReceiptPath === undefined
         ? process.env.WANEX_DESKTOP_PROFILE_ID ?? "default"
-        : requiredProofValue(proofProfileId, "profile ID"),
+        : requiredProofValue(proofProfileId, "profile ID")),
     mode: "persistent",
   };
   failurePhase = "startup_prerequisites";
@@ -339,7 +349,8 @@ async function start(): Promise<void> {
     pluginComposition,
     workspace: {
       hostId: LOCAL_WORKSPACE_HOST_ID,
-      selectDirectory: selectConversationFolder,
+      selectDirectory: () => selectWorkspaceDirectory("folder"),
+      selectProjectDirectory: () => selectWorkspaceDirectory("project"),
       fullAccessRoots: [parse(homedir()).root],
       ...(process.platform === "darwin"
         ? {
@@ -432,6 +443,7 @@ async function start(): Promise<void> {
     resourceRelay,
   );
   assistantLocations = createDesktopAssistantLocationOwner({
+    navigation: createDesktopNavigationStore(assistant.configuration),
     connections: serverConnections,
     attachmentTransport,
     resourceRelay,
@@ -452,8 +464,10 @@ async function start(): Promise<void> {
   });
   const hostReadyAt = performance.now();
   failurePhase = "renderer_navigation";
-  windowNavigation.bindOwnedOrigin(assistant.url);
-  await window.loadURL(assistant.url);
+  developmentRenderer = await desktopDevelopment?.startRenderer(assistant.url);
+  rendererUrl = developmentRenderer?.url ?? assistant.url;
+  windowNavigation.bindOwnedOrigin(rendererUrl);
+  await window.loadURL(rendererUrl);
   const rendererReadyAt = performance.now();
 
   if (proofReceiptPath !== undefined) {
@@ -471,6 +485,7 @@ async function start(): Promise<void> {
     return;
   }
   window.show();
+  if (developmentRenderer !== undefined) console.log(`Wanex desktop development: ${developmentRenderer.url}`);
 }
 
 function desktopProofDiagnostic(operation: string, error?: unknown): void {
@@ -491,7 +506,7 @@ function installAppLifecycle(): void {
   });
   app.on("activate", () => {
     if (
-      assistant !== undefined &&
+      rendererUrl !== undefined &&
       (window === undefined || window.isDestroyed())
     ) {
       const createdWindow = createAssistantWindow(
@@ -499,8 +514,8 @@ function installAppLifecycle(): void {
       );
       window = createdWindow.window;
       windowNavigation = createdWindow.navigation;
-      windowNavigation.bindOwnedOrigin(assistant.url);
-      void window.loadURL(assistant.url).then(() => window?.show());
+      windowNavigation.bindOwnedOrigin(rendererUrl);
+      void window.loadURL(rendererUrl).then(() => window?.show());
     }
   });
   app.on("window-all-closed", () => {
@@ -581,9 +596,9 @@ function createAssistantWindow(chrome: WanexDesktopWindowChromePolicy): {
 }
 
 /** Trusted native picker for folders the user adds to a conversation. */
-async function selectConversationFolder(): Promise<string | undefined> {
+async function selectWorkspaceDirectory(kind:"folder"|"project"): Promise<string | undefined> {
   const owner = window;
-  const options = requiredNativeLocalization().directoryDialog("folder");
+  const options = requiredNativeLocalization().directoryDialog(kind);
   const result =
     owner === undefined || owner.isDestroyed()
       ? await dialog.showOpenDialog(options)

@@ -1,3 +1,4 @@
+export * from "./assistants.js"
 export * from "./shell.js"
 export * from "./provider/setup.js"
 export * from "./provider/media-setup.js"
@@ -28,3 +29,5 @@ export * from "./operation-details.js"
 export type * from "./workspace-folders.js"
 export type * from "./workspace-permissions.js"
 export { projectConversationToolExecutionState } from "./conversation/tool-state.js"
+
+export type * from "./memories.js";

@@ -132,25 +132,23 @@ describe("Assistant Team boundary", () => {
       await app.teamConversations.createConversation({
         mode: "discussion",
         title: "  Architecture group  ",
+        members: [{assistantId: "asst_a", expectedRevision: 1}, {assistantId: "asst_b", expectedRevision: 1}],
         idempotencyKey: "  create-team  "
       })
       expect(port.createRequest).toEqual({
         mode: "discussion",
         title: "Architecture group",
+        members: [{assistantId: "asst_a", expectedRevision: 1}, {assistantId: "asst_b", expectedRevision: 1}],
         idempotencyKey: "create-team"
       })
       await app.teamConversations.addParticipant({
         conversationId: " team_assistant ",
-        agentSessionId: " session_agent_a ",
-        displayName: " Architect ",
-        role: " Reviewer ",
+        assistantId: "asst_architect", expectedRevision: 2,
         idempotencyKey: " add-agent-a "
       })
       expect(port.addRequest).toEqual({
         conversationId: "team_assistant",
-        agentSessionId: "session_agent_a",
-        displayName: "Architect",
-        role: "Reviewer",
+        assistantId: "asst_architect", expectedRevision: 2,
         idempotencyKey: "add-agent-a"
       })
       await app.teamConversations.submitRound({
@@ -418,7 +416,7 @@ describe("Assistant Team boundary", () => {
         command: "addTeamParticipant",
         input: {
           conversationId: "team_assistant",
-          agentSessionId: "session_agent_a",
+          assistantId: "asst_architect", expectedRevision: 2,
           idempotencyKey: "surface-team-add",
           principalId: "must-not-cross-surface"
         }
@@ -527,6 +525,8 @@ class FakeTeamPort implements TeamConversationPort {
     this.coordinatorRequest = request
     return this.page.conversation
   }
+
+  async stopRound() { return this.page.conversation }
 
   async submitRound(request: unknown) {
     this.submitRequest = request

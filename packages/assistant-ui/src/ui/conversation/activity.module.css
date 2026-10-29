@@ -2,12 +2,12 @@
 .process-summary { margin-bottom: 12px; color: var(--color-text-muted); font-size: var(--font-size-sm); }
 .process-toggle { display: flex; align-items: center; gap: 6px; max-width: 100%; min-height: 30px; padding: 0; background: transparent; border: 0; color: inherit; font: inherit; line-height: 24px; text-align: left; }
 button.process-toggle { cursor: pointer; }
-.process-disclosure { flex: none; transition: transform 160ms var(--ease-out); }
+.process-disclosure { flex: none; transition: transform var(--motion-control) var(--ease-control); }
 .process-toggle[aria-expanded="true"] .process-disclosure { transform: rotate(180deg); }
 @media (pointer: coarse) { button.process-toggle { min-height: 44px; } }
-.process-toggle > svg, .step > svg, .step > summary > svg { width: var(--size-icon-inline); height: var(--size-icon-inline); flex: none; stroke-width: 1.5; }
+.process-toggle > svg { width: var(--size-icon-inline); height: var(--size-icon-inline); flex: none; stroke-width: 1.5; }
 .process-leading { width: var(--size-icon-control); height: var(--size-icon-control); flex: none; display: inline-grid; position: relative; }
-.process-symbol, .process-arrow { grid-area: 1 / 1; display: grid; place-items: center; transition: opacity 120ms ease, transform 160ms var(--ease-out); }
+.process-symbol, .process-arrow { grid-area: 1 / 1; display: grid; place-items: center; transition: opacity var(--motion-feedback) var(--ease-out), transform var(--motion-control) var(--ease-control); }
 .process-leading svg { width: var(--size-icon-inline); height: var(--size-icon-inline); stroke-width: 1.5; }
 .process-arrow { opacity: 0; transform: translateY(-2px); }
 @media (hover: hover) {
@@ -17,7 +17,7 @@ button.process-toggle { cursor: pointer; }
 button.process-toggle:focus-visible .process-symbol, .process-toggle[aria-expanded="true"] .process-symbol { opacity: 0; transform: translateY(2px); }
 button.process-toggle:focus-visible .process-arrow { opacity: 1; transform: translateY(0); }
 button.process-toggle[aria-expanded="true"] .process-arrow { opacity: 1; transform: rotate(180deg); }
-.process-toggle:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 3px; }
+.process-toggle:focus-visible { outline: var(--outline-focus); outline-offset: 0; }
 .process-label { min-width: 0; overflow-wrap: anywhere; }
 .process-elapsed { font-variant-numeric: tabular-nums; }
 .process-summary > [hidden] { display: none; }
@@ -29,8 +29,8 @@ button.process-toggle[aria-expanded="true"] .process-arrow { opacity: 1; transfo
 .activity-retry { display: inline-flex; align-items: center; gap: 5px; min-height: 28px; padding: 2px 8px; border: 0; border-radius: 6px; background: transparent; color: var(--color-text); font-size: inherit; cursor: pointer; }
 .activity-retry:hover:not(:disabled) { background: var(--color-control-hover); }
 .activity-retry:disabled { color: var(--color-text-muted); cursor: wait; }
-.activity-reasoning-content { max-height: 240px; overflow-y: auto; overflow-wrap: anywhere; white-space: pre-wrap; margin: 6px 0 12px; padding: 0 4px 0 0; color: var(--color-text-secondary); scrollbar-width: thin; }
-.activity-reasoning-content:focus-visible, .activity-retry:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 3px; border-radius: 4px; }
+.activity-reasoning-content { max-height: 240px; overflow-y: auto; overflow-wrap: anywhere; white-space: pre-wrap; margin: 6px 0 12px; padding: 0 4px 0 0; color: var(--color-text-secondary); }
+.activity-reasoning-content:focus-visible, .activity-retry:focus-visible { outline: var(--outline-focus); outline-offset: 0; border-radius: 4px; }
 .activity-shimmer { color: var(--color-text-muted); }
 @supports (background-clip: text) {
   .activity-shimmer { background: linear-gradient(105deg, var(--color-text-muted) 35%, var(--color-text) 50%, var(--color-text-muted) 65%); background-size: 250% 100%; background-clip: text; color: transparent; animation: activity-sweep 1.5s linear .3s infinite; }
@@ -51,8 +51,8 @@ button.process-toggle[aria-expanded="true"] .process-arrow { opacity: 1; transfo
 .operation-entry-list li { display: flex; align-items: center; gap: 8px; padding: 4px 0; }
 .operation-entry-list li span { min-width: 0; overflow-wrap: anywhere; }
 .operation-notice { margin: 8px 0; color: var(--color-text-muted); font-size: var(--font-size-sm); }
-.operation-notice.is-error { color: var(--color-danger); }
-.operation-notice.is-warning { color: var(--color-warning); }
+.operation-notice[data-ui-tone="error"] { color: var(--color-danger); }
+.operation-notice[data-ui-tone="warning"] { color: var(--color-warning); }
 .operation-preview { margin: 8px 0; padding: 10px; border: 1px solid var(--color-line); border-radius: 8px; background: var(--color-surface-subtle); }
 .operation-preview > div { min-width: 0; display: grid; gap: 4px; }
 .operation-preview code { overflow-wrap: anywhere; color: var(--color-text-muted); font-size: var(--font-size-xs); }
@@ -61,10 +61,10 @@ button.process-toggle[aria-expanded="true"] .process-arrow { opacity: 1; transfo
 @media(pointer:coarse) { .operation-preview button { min-height: 44px; } }
 .operation-code { position: relative; max-height: 320px; overflow: auto; margin: 8px 0; padding: 12px 44px 12px 12px; white-space: pre; tab-size: 2; background: var(--color-code); color: var(--color-code-text); border: 1px solid var(--color-code-line); border-radius: 6px; font-size: var(--font-size-xs); line-height: 1.6; }
 .operation-code code { font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace; font-weight: 400; }
-.operation-code:hover .copy-action, .operation-code:focus-within .copy-action { opacity: 1; pointer-events: auto; }
-.operation-detail button:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
+.operation-code:hover [data-ui-copy-code], .operation-code:focus-within [data-ui-copy-code] { opacity: 1; pointer-events: auto; }
+.operation-detail button:focus-visible { outline: var(--outline-focus); outline-offset: 0; }
 @media (hover: none), (pointer: coarse) {
-  .operation-code .copy-action { opacity: 1; pointer-events: auto; }
+  .operation-code [data-ui-copy-code] { opacity: 1; pointer-events: auto; }
 }
 @media (pointer: coarse) {
   .operation-detail-error button { width: 44px; height: 44px; }

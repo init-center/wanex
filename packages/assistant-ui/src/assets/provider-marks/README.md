@@ -49,9 +49,10 @@ test verifies the full notice survives; source-only attribution is insufficient.
 inherit text color so external CSS can supply accessible light/dark/forced-color
 styling, including DeepSeek blue when appropriate. No inline color overrides
 prevent theme adjustments. Layout CSS should prevent shrinking if used in flex
-rows. The existing `lucide-react` dependency supplies rounded `Unplug` for
-`openai-compatible`, missing, and unrecognized preset IDs; they never borrow an
+rows. The shared product icon entry supplies `ProviderEndpoint` (Hugeicons rounded
+`Link04`) for `openai-compatible`, missing, and unrecognized preset IDs; they never borrow an
 OpenAI brand mark just because their protocol is compatible.
+This neutral endpoint mark does not indicate connection health.
 
 This is a presentation-only module in the existing Assistant UI owner. It adds
 no package, public export, state, resource lifecycle, or provider authority.

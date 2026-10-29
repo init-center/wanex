@@ -6,7 +6,7 @@ import {
   AssistantLocationControl,
   ProductRenderer,
 } from "../src/renderer/product.js";
-import { ConnectionsDialog } from "../src/renderer/server/connections.js";
+import { ConnectionsSection } from "../src/renderer/server/connections.js";
 
 describe("desktop product renderer", () => {
   it("renders one immersive Assistant surface without a Coding rail", () => {
@@ -50,7 +50,7 @@ describe("desktop product renderer", () => {
 
   it("keeps server profile management in one product-owned dialog", () => {
     const html = renderToStaticMarkup(
-      createElement(ConnectionsDialog, {
+      createElement(ConnectionsSection, {
         client: {
           listProfiles: async () => [],
           saveProfile: async () => profile,
@@ -60,14 +60,14 @@ describe("desktop product renderer", () => {
         loading: false,
         loadError: undefined,
         onProfilesChanged: () => {},
-        onClose: () => {},
+        onPendingChange: () => {},
       }),
     );
 
-    expect(html).toContain('data-ui-connections-dialog="true"');
+    expect(html).toContain('data-ui-connections-section="true"');
     expect(html).toContain('data-ui-server-profile-action="add"');
     expect(html).toContain('data-ui-server-profile="office"');
-    expect(html).toContain("Servers available to chat");
+    expect(html).not.toContain("role=\"dialog\"");
   });
 });
 

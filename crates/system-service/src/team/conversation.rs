@@ -5,72 +5,9 @@ impl SystemService {
         &self,
         request: &PutTeamConversation,
     ) -> Result<TeamConversationRecord> {
-        validate_put_conversation(request)?;
-        let id = request
-            .id
-            .clone()
-            .unwrap_or_else(|| format!("team_{}", Uuid::now_v7()));
-        let mode = request.mode.clone().unwrap_or_else(|| "hybrid".to_string());
-        let metadata_json = request
-            .metadata
-            .as_ref()
-            .map(serde_json::to_string)
-            .transpose()?;
-        let now = crate::util::now_ms();
         let mut conn = self.connect()?;
         let tx = crate::db::begin_write_transaction(&mut conn)?;
-
-        if let Some(idempotency_key) = &request.idempotency_key {
-            let existing = tx
-                .query_row(
-                    &format!("{CONVERSATION_SELECT} WHERE idempotency_key = ?"),
-                    params![idempotency_key],
-                    row_to_team_conversation,
-                )
-                .optional()?;
-            if let Some(record) = existing {
-                validate_existing_conversation(&record, request, &mode)?;
-                tx.commit()?;
-                return Ok(record);
-            }
-        }
-
-        if let Some(record) = get_conversation_tx(&tx, &id)? {
-            validate_existing_conversation(&record, request, &mode)?;
-            tx.commit()?;
-            return Ok(record);
-        }
-
-        tx.execute(
-            "INSERT INTO team_conversation (
-                id, principal_id, title, mode, state, lead_participant_id, metadata_json,
-                idempotency_key, created_at, updated_at, closed_at
-             ) VALUES (?, ?, ?, ?, 'open', NULL, ?, ?, ?, ?, NULL)",
-            params![
-                id,
-                request.principal_id,
-                request.title,
-                mode,
-                metadata_json,
-                request.idempotency_key,
-                now,
-                now
-            ],
-        )?;
-        append_team_event_tx(
-            &tx,
-            "team.conversation.created",
-            &serde_json::json!({
-                "conversationId": id,
-                "principalId": request.principal_id,
-                "mode": mode,
-                "state": "open"
-            }),
-            now,
-        )?;
-        let record = get_conversation_tx(&tx, &id)?.ok_or_else(|| {
-            SystemServiceError::Invariant(format!("team conversation insert missing: {id}"))
-        })?;
+        let record = put_team_conversation_tx(&tx, request)?;
         tx.commit()?;
         Ok(record)
     }
@@ -261,4 +198,73 @@ impl SystemService {
         tx.commit()?;
         Ok(record)
     }
+}
+
+pub(super) fn put_team_conversation_tx(
+    tx: &rusqlite::Transaction<'_>,
+    request: &PutTeamConversation,
+) -> Result<TeamConversationRecord> {
+    validate_put_conversation(request)?;
+    let id = request
+        .id
+        .clone()
+        .unwrap_or_else(|| format!("team_{}", Uuid::now_v7()));
+    let mode = request.mode.clone().unwrap_or_else(|| "hybrid".to_string());
+    let metadata_json = request
+        .metadata
+        .as_ref()
+        .map(serde_json::to_string)
+        .transpose()?;
+    let now = crate::util::now_ms();
+
+    if let Some(idempotency_key) = &request.idempotency_key {
+        let existing = tx
+            .query_row(
+                &format!("{CONVERSATION_SELECT} WHERE idempotency_key = ?"),
+                params![idempotency_key],
+                row_to_team_conversation,
+            )
+            .optional()?;
+        if let Some(record) = existing {
+            validate_existing_conversation(&record, request, &mode)?;
+            return Ok(record);
+        }
+    }
+
+    if let Some(record) = get_conversation_tx(tx, &id)? {
+        validate_existing_conversation(&record, request, &mode)?;
+        return Ok(record);
+    }
+
+    tx.execute(
+        "INSERT INTO team_conversation (
+            id, principal_id, title, mode, state, lead_participant_id, metadata_json,
+            idempotency_key, created_at, updated_at, closed_at
+         ) VALUES (?, ?, ?, ?, 'open', NULL, ?, ?, ?, ?, NULL)",
+        params![
+            id,
+            request.principal_id,
+            request.title,
+            mode,
+            metadata_json,
+            request.idempotency_key,
+            now,
+            now
+        ],
+    )?;
+    append_team_event_tx(
+        tx,
+        "team.conversation.created",
+        &serde_json::json!({
+            "conversationId": id,
+            "principalId": request.principal_id,
+            "mode": mode,
+            "state": "open"
+        }),
+        now,
+    )?;
+    let record = get_conversation_tx(tx, &id)?.ok_or_else(|| {
+        SystemServiceError::Invariant(format!("team conversation insert missing: {id}"))
+    })?;
+    Ok(record)
 }

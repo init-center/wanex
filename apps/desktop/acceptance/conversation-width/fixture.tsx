@@ -1,3 +1,6 @@
+import shellStyles from "../../../../packages/assistant-ui/src/ui/shell/styles.module.css";
+import navigationStyles from "../../../../packages/assistant-ui/src/ui/navigation/styles.module.css";
+import composerStyles from "../../../../packages/assistant-ui/src/ui/composer/styles.module.css";
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
@@ -6,7 +9,6 @@ import type { Client } from "../../../../packages/assistant-ui/src/client/contra
 import { idleConversation } from "../../../../packages/assistant-ui/src/application/conversation/projection.js";
 import { stream } from "../../../../packages/assistant-ui/test/support/stream.js";
 import { ConversationTimeline } from "../../../../packages/assistant-ui/src/ui/conversation/timeline.js";
-import { classes } from "../../../../packages/assistant-ui/src/ui/classes.js";
 import "../../../../packages/assistant-ui/src/assets/styles.css";
 
 const long = "directory_and_file_name_".repeat(100);
@@ -41,10 +43,10 @@ function Fixture() {
     selectCase: (value: string) => flushSync(() => { setName(value); setSequence(1); setSession(n => n + 1); }),
     append: () => flushSync(() => setSequence(n => n + 1)),
   });
-  return <div className={classes("shell")} data-ui-assistant-shell data-theme={new URLSearchParams(location.search).get("theme") ?? "light"}>
-    <header className={classes("topbar")} data-fixture-header>Conversation</header>
-    <main className={classes("main")}><ConversationTimeline snapshot={snapshot} client={client} dispatch={async () => true} onSnapshot={() => {}} onError={message => { throw new Error(message); }} />
-      <footer className={classes("composer-dock")} data-fixture-composer><div className={classes("composer-surface")}>Message</div></footer>
+  return <div className={shellStyles["shell"]} data-ui-assistant-shell data-theme={new URLSearchParams(location.search).get("theme") ?? "light"}>
+    <header className={navigationStyles["topbar"]} data-fixture-header>Conversation</header>
+    <main className={shellStyles["main"]}><ConversationTimeline snapshot={snapshot} client={client} dispatch={async () => true} onSnapshot={() => {}} onError={message => { throw new Error(message); }} />
+      <footer className={composerStyles["composer-dock"]} data-fixture-composer><div className={composerStyles["composer-surface"]}>Message</div></footer>
     </main>
   </div>;
 }

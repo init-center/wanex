@@ -1,8 +1,8 @@
+import settingsStyles from "./styles.module.css";
 import { settingsMessage, renderSettingsMessage, type SettingsFeedback } from "./messages.js";
 import { useAppTranslation } from "../../i18n/provider.js";
 import { useState, type ReactNode } from "react";
 import type { Snapshot } from "../../application/model.js";
-import { classes } from "../classes.js";
 import { Select } from "../primitives/select.js";
 import type { DispatchAction } from "../shared/action.js";
 
@@ -49,10 +49,10 @@ export function ImageUnderstandingSetting({
   }
 
   return (
-    <section className={classes("settings-section")} data-ui-image-understanding-settings>
-      <div className={classes("settings-group")}>
-        <div className={classes("settings-row")}>
-          <span className={classes("settings-row-copy")}>
+    <section data-ui-image-understanding-settings>
+      <div className={settingsStyles["settings-group"]}>
+        <div className={settingsStyles["settings-row"]}>
+          <span className={settingsStyles["settings-row-copy"]}>
             <strong>{t("imageUnderstanding")}</strong>
             <small>
               {t("imageUnderstandingHint")}
@@ -71,7 +71,7 @@ export function ImageUnderstandingSetting({
           />
         </div>
       </div>
-      {error === undefined ? null : <p className={classes("settings-error")} role="alert">{renderSettingsMessage(t, error)}</p>}
+      {error === undefined ? null : <p className={settingsStyles["settings-error"]} role="alert">{renderSettingsMessage(t, error)}</p>}
     </section>
   );
 }

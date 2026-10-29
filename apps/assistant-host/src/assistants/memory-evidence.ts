@@ -1,0 +1,51 @@
+import { createHash } from "node:crypto";
+import { isMemoryRecord, type MemoryRecord } from "@wanex/assistant/memories";
+import type { CoreStore } from "@wanex/storage";
+import type { TeamParticipantRecord } from "@wanex/protocol";
+const hash = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
+export const memoryUsageKey = (sessionId: string, turnId: string) =>
+  "assistant.memory.usage." + hash([sessionId, turnId]);
+export async function readMemoryUsage(
+  storage: CoreStore,
+  member: TeamParticipantRecord,
+  assistantId: string,
+  turnId: string,
+) {
+  const key = memoryUsageKey(member.agentSessionId!, turnId);
+  const entry = await storage.getConfigEntry(key);
+  const value = entry?.value as Record<string, unknown> | undefined;
+  if (
+    !entry ||
+    entry.revision !== 1 ||
+    value?.assistantId !== assistantId ||
+    value?.conversationId !== member.conversationId ||
+    value?.sessionId !== member.agentSessionId ||
+    value?.turnId !== turnId ||
+    typeof value?.suggestions !== "boolean" ||
+    (value.projectId !== undefined &&
+      (typeof value.projectId !== "string" ||
+        !/^prj_[a-f0-9]{64}$/u.test(value.projectId) ||
+        !Number.isSafeInteger(value.projectLinkRevision) ||
+        (value.projectLinkRevision as number) < 1)) ||
+    !Array.isArray(value.records) ||
+    value.records.length > 10 ||
+    !value.records.every(
+      (record) =>
+        isMemoryRecord(record) &&
+        record.state === "saved" &&
+        ((record.scope.kind === "assistant" && record.scope.id === assistantId) ||
+          (record.scope.kind === "group" && record.scope.id === member.conversationId) ||
+          (record.scope.kind === "project" && record.scope.id === value.projectId)),
+    )
+  )
+    throw new Error("Memory request evidence is missing or changed");
+  const records = value.records as MemoryRecord[];
+  return {
+    records,
+    ...(typeof value.projectId === "string"
+      ? { projectId: value.projectId, projectLinkRevision: value.projectLinkRevision as number }
+      : {}),
+    suggestions: value.suggestions,
+    condition: { key, expectedRevision: entry.revision, expectedValueDigest: hash(entry.value) },
+  };
+}

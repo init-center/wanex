@@ -13,6 +13,7 @@ import { SemanticContextCompiler } from "../../context/memory/index.js"
 import {
   assertConversationModelSupported,
   FakeProviderAdapter,
+  normalizeModelEndpoint,
   requireModelEndpoint,
   resolveModelEndpoint,
   type ProviderAdapter
@@ -348,9 +349,15 @@ export class WanexAgentRuntime {
   async prepareExecutionBinding(
     request: PrepareSessionTurnExecutionBindingRequest
   ): Promise<PreparedSessionTurnExecutionBinding> {
-    const modelEndpoint = await this.resolveAdmissionModelEndpoint(
+    const admittedModelEndpoint = await this.resolveAdmissionModelEndpoint(
       request.modelEndpointId
     )
+    const modelEndpoint = request.reasoningOptionId === undefined
+      ? admittedModelEndpoint
+      : normalizeModelEndpoint({
+          ...admittedModelEndpoint,
+          reasoningOptionId: request.reasoningOptionId,
+        })
     const resources = await validateCanonicalUserMessage(
       this.storage,
       modelEndpoint,

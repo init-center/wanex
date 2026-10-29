@@ -1,8 +1,8 @@
+import settingsStyles from "./styles.module.css";
 import { useAppTranslation } from "../../i18n/provider.js";
-import { Palette } from "lucide-react";
+import { Palette } from "../icons/index.js";
 import { useState, type ReactNode } from "react";
 import type { Snapshot } from "../../application/model.js";
-import { classes } from "../classes.js";
 import type { DispatchAction } from "../shared/action.js";
 import { Select } from "../primitives/select.js";
 import type { LanguagePreference } from "@wanex/assistant";
@@ -35,11 +35,11 @@ export function AppearanceSection({
   }
 
   return (
-    <section className={classes("settings-section appearance-section")} data-ui-appearance-settings>
-      <div className={classes("settings-heading")}>
+    <section data-ui-appearance-settings>
+      <div className={settingsStyles["settings-heading"]}>
         <div><Palette size={15} /><strong>{t("appearance")}</strong></div>
       </div>
-      <div className={classes("settings-group")}>
+      <div className={settingsStyles["settings-group"]}>
         <PreferenceControl
           id="theme"
           label={t("theme")}
@@ -65,8 +65,8 @@ export function AppearanceSection({
           ]}
           select={(value) => update({ density: value as Density })}
         />
-        <div className={classes("settings-row")}>
-          <span className={classes("settings-row-copy")}>
+        <div className={settingsStyles["settings-row"]}>
+          <span className={settingsStyles["settings-row-copy"]}>
             <strong>{t("language")}</strong>
             <small>{t("languageHint")}</small>
           </span>
@@ -84,7 +84,7 @@ export function AppearanceSection({
           />
         </div>
       </div>
-      {error === undefined ? null : <p className={classes("settings-error")} role="alert">{renderSettingsMessage(t, error)}</p>}
+      {error === undefined ? null : <p className={settingsStyles["settings-error"]} role="alert">{renderSettingsMessage(t, error)}</p>}
     </section>
   );
 }
@@ -107,12 +107,12 @@ function PreferenceControl({
   readonly select: (value: string) => Promise<void>;
 }): ReactNode {
   return (
-    <div className={classes("settings-row")}>
-      <span className={classes("settings-row-copy")}>
+    <div className={settingsStyles["settings-row"]}>
+      <span className={settingsStyles["settings-row-copy"]}>
         <strong>{label}</strong>
         <small>{description}</small>
       </span>
-      <div className={classes("segmented-control")} role="group" aria-label={label}>
+      <div className={settingsStyles["segmented-control"]} role="group" aria-label={label}>
         {options.map((option) => {
           const selected = option.value === value;
           return (

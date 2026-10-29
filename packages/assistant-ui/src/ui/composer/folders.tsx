@@ -1,8 +1,8 @@
-import { ArrowLeft, ChevronDown, FolderOpen, Plus, X } from "lucide-react";
+import composerStyles from "./styles.module.css";
+import { ArrowLeft, ChevronDown, FolderOpen, Plus, X } from "../icons/index.js";
 import { useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { Snapshot } from "../../application/model.js";
 import { useAppTranslation } from "../../i18n/provider.js";
-import { classes } from "../classes.js";
 import type { DispatchAction } from "../shared/action.js";
 import { requestKey } from "../shared/request-key.js";
 
@@ -57,16 +57,16 @@ export function WorkspaceFoldersPanel({ snapshot, busy, dispatch, onBack }: {
     }
   }
 
-  return <section ref={panel} className={classes("permission-folders-panel")} aria-labelledby={titleId} aria-describedby={descriptionId} data-ui-permission-folders-menu>
-    <header className={classes("permission-folder-header")}>
-      <button type="button" className={classes("permission-folder-back")} onClick={onBack} aria-label={t("backToAccessModes")} data-ui-folder-back><ArrowLeft size={16} aria-hidden="true" /></button>
+  return <section ref={panel} className={composerStyles["permission-folders-panel"]} aria-labelledby={titleId} aria-describedby={descriptionId} data-ui-permission-folders-menu>
+    <header className={composerStyles["permission-folder-header"]}>
+      <button type="button" className={composerStyles["permission-folder-back"]} onClick={onBack} aria-label={t("backToAccessModes")} data-ui-folder-back><ArrowLeft size={16} aria-hidden="true" /></button>
       <h2 id={titleId}>{t("folderPermissions")}</h2>
     </header>
-    <p id={descriptionId} className={classes("permission-folder-description")}>{t("folderPermissionsScope")}</p>
-    <div className={classes("permission-folder-list")} aria-busy={pending}>
-      {folders.folders.length === 0 ? <p className={classes("permission-folder-empty")}>{t("noConversationFolders")}</p> : folders.folders.map(folder => <div
+    <p id={descriptionId} className={composerStyles["permission-folder-description"]}>{t("folderPermissionsScope")}</p>
+    <div className={composerStyles["permission-folder-list"]} aria-busy={pending}>
+      {folders.folders.length === 0 ? <p className={composerStyles["permission-folder-empty"]}>{t("noConversationFolders")}</p> : folders.folders.map(folder => <div
         key={folder.grantId}
-        className={classes("permission-folder-row")}
+        className={composerStyles["permission-folder-row"]}
         role="group"
         aria-label={folder.name}
         aria-describedby={`${titleId}-${folder.grantId}-path`}
@@ -74,9 +74,9 @@ export function WorkspaceFoldersPanel({ snapshot, busy, dispatch, onBack }: {
         data-ui-folder-row={folder.grantId}
       >
         <FolderOpen size={17} aria-hidden="true" />
-        <span className={classes("permission-folder-name")} title={folder.name}>{folder.name}</span>
-        <span id={`${titleId}-${folder.grantId}-path`} className={classes("permission-folder-path")} dir="ltr" data-ui-folder-path={folder.grantId}>{folder.displayPath}</span>
-        <div className={classes("permission-folder-access")} data-ui-folder-access={folder.access} data-ui-folder-grant={folder.grantId}>
+        <span className={composerStyles["permission-folder-name"]} title={folder.name}>{folder.name}</span>
+        <span id={`${titleId}-${folder.grantId}-path`} className={composerStyles["permission-folder-path"]} dir="ltr" data-ui-folder-path={folder.grantId}>{folder.displayPath}</span>
+        <div className={composerStyles["permission-folder-access"]} data-ui-folder-access={folder.access} data-ui-folder-grant={folder.grantId}>
           <select name={`folder-access-${folder.grantId}`} aria-label={t("folderAccessLabel", { name: folder.name })} aria-describedby={`${titleId}-${folder.grantId}-path`} value={folder.access} disabled={disabled}
             data-ui-folder-select={folder.grantId}
             onChange={event => {
@@ -87,13 +87,13 @@ export function WorkspaceFoldersPanel({ snapshot, busy, dispatch, onBack }: {
           ><option value="read">{t("readOnly")}</option><option value="read_write">{t("canEdit")}</option></select>
           <ChevronDown size={13} aria-hidden="true" />
         </div>
-        <button type="button" className={classes("permission-folder-remove")} disabled={disabled} title={t("removeFolderAccess")} aria-label={t("removeNamedFolderAccess", { name: folder.name })} aria-describedby={`${titleId}-${folder.grantId}-path`} data-ui-folder-remove={folder.grantId}
+        <button type="button" className={composerStyles["permission-folder-remove"]} disabled={disabled} title={t("removeFolderAccess")} aria-label={t("removeNamedFolderAccess", { name: folder.name })} aria-describedby={`${titleId}-${folder.grantId}-path`} data-ui-folder-remove={folder.grantId}
           onClick={() => void change({ type: "revoke-workspace-folder", input: { ...session, grantId: folder.grantId, idempotencyKey: requestKey("folder-remove") } }, folder.grantId)}><X size={15} aria-hidden="true" /></button>
-        {failure !== folder.grantId ? null : <p className={classes("permission-folder-error")} role="alert">{t("folderChangeFailed")}</p>}
+        {failure !== folder.grantId ? null : <p className={composerStyles["permission-folder-error"]} role="alert">{t("folderChangeFailed")}</p>}
       </div>)}
     </div>
-    {!folders.canPick ? null : <button type="button" className={classes("permission-folder-add")} disabled={disabled} data-ui-action="grant-workspace-folder"
+    {!folders.canPick ? null : <button type="button" className={composerStyles["permission-folder-add"]} disabled={disabled} data-ui-action="grant-workspace-folder"
       onClick={() => void change({ type: "grant-workspace-folder", input: { ...session, access: "read_write", idempotencyKey: requestKey("folder-add") } }, "add")}><Plus size={16} aria-hidden="true" />{t("addFolder")}</button>}
-    {failure !== "add" ? null : <p className={classes("permission-folder-error")} role="alert">{t("folderChangeFailed")}</p>}
+    {failure !== "add" ? null : <p className={composerStyles["permission-folder-error"]} role="alert">{t("folderChangeFailed")}</p>}
   </section>;
 }

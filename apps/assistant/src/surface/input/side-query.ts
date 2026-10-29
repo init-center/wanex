@@ -1,7 +1,4 @@
-import type {
-  ReadSideQueryRequest,
-  StartSideQueryRequest,
-} from "../../model.js";
+import type { ReadSideQueryRequest, StartSideQueryRequest } from "../../model.js";
 import {
   optionalPositiveIntegerField,
   parseRecord,
@@ -10,9 +7,7 @@ import {
   SurfaceValidationError,
 } from "./common.js";
 
-export function parseSurfaceStartSideQueryRequest(
-  input: unknown,
-): StartSideQueryRequest {
+export function parseSurfaceStartSideQueryRequest(input: unknown): StartSideQueryRequest {
   const context = "startSideQuery input";
   const record = parseRecord(input, context);
   const question = parseText(record.question, `${context}.question`).trim();
@@ -20,9 +15,7 @@ export function parseSurfaceStartSideQueryRequest(
     throw new SurfaceValidationError(`${context}.question must not be empty`);
   }
   if (question.length > 16_384) {
-    throw new SurfaceValidationError(
-      `${context}.question must not exceed 16384 characters`,
-    );
+    throw new SurfaceValidationError(`${context}.question must not exceed 16384 characters`);
   }
   const maxOutputTokens = optionalPositiveIntegerField(
     record,
@@ -30,9 +23,7 @@ export function parseSurfaceStartSideQueryRequest(
     context,
   ).maxOutputTokens;
   if (maxOutputTokens !== undefined && maxOutputTokens > 4_096) {
-    throw new SurfaceValidationError(
-      `${context}.maxOutputTokens must not exceed 4096`,
-    );
+    throw new SurfaceValidationError(`${context}.maxOutputTokens must not exceed 4096`);
   }
   return {
     question,
@@ -47,9 +38,7 @@ export function parseSurfaceSideQueryReference(
   const context = `${command} input`;
   const queryId = parseRequiredStringField(input, "queryId", context);
   if (queryId.length > 256) {
-    throw new SurfaceValidationError(
-      `${context}.queryId must not exceed 256 characters`,
-    );
+    throw new SurfaceValidationError(`${context}.queryId must not exceed 256 characters`);
   }
   return { queryId };
 }

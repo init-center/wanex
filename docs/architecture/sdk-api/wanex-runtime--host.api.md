@@ -1725,6 +1725,8 @@ interface ListSessionsRequest {
     // (undocumented)
     readonly status?: SessionStatus;
     // (undocumented)
+    readonly unscopedOnly?: boolean;
+    // (undocumented)
     readonly updatedAfter?: number;
     // (undocumented)
     readonly updatedBefore?: number;
@@ -2619,6 +2621,7 @@ export interface PrepareSessionTurnExecutionBindingRequest {
     readonly modelEndpointId?: string;
     // (undocumented)
     readonly origin?: SessionInputOrigin;
+    readonly reasoningOptionId?: string;
     // (undocumented)
     readonly sessionId: SessionId;
     // (undocumented)

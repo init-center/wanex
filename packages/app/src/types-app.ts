@@ -134,7 +134,7 @@ export type WanexAppRuntimeContextResolver = (
 
 export interface WanexAppTrustedExecutionHost {
   prepareExecutionBinding(
-    request: Omit<RuntimeHostPrepareExecutionBindingRequest, "modelEndpointId">
+    request: RuntimeHostPrepareExecutionBindingRequest
   ): Promise<RuntimeHostPreparedExecutionBinding>
   submitScheduledTick(
     request: import("./types-schedule.js").WanexAppSubmitScheduledTickRequest

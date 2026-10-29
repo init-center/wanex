@@ -460,6 +460,12 @@ describe("storage RPC canonical schema", () => {
         request
       }), JSON.stringify(validateWireEnvelope.errors)).toBe(true)
     }
+    const provision = requests.find(({ command }) => command === "provision-team-conversation")
+    const { admission_conditions: _conditions, ...missingConditions } = provision.request
+    expect(validateWireEnvelope({ storage_rpc_version: 1, request_id: "rpc_team_missing_conditions",
+      request: { ...provision, request: missingConditions } })).toBe(false)
+    expect(validateWireEnvelope({ storage_rpc_version: 1, request_id: "rpc_team_empty_members",
+      request: { ...provision, request: { ...provision.request, participants: [] } } })).toBe(false)
     const message = teamRequests().find(({ command }) => command === "admit-team-message")
     expect(message).toBeDefined()
     const { idempotency_key: _idempotencyKey, ...missingIdempotencyKey } = message.request
@@ -808,6 +814,7 @@ function sessionsRequests() {
         status: null,
         updated_before: null,
         updated_after: null,
+        unscoped_only: false,
         scope: null,
         before: null,
         limit: null
@@ -1769,7 +1776,14 @@ function delegationRequests() {
 
 function teamRequests() {
   const content = [{ type: "text", id: "part_team_schema", text: "hello" }]
+  const conversation = { id: "team_schema", principal_id: "owner_schema", title: null,
+    mode: "hybrid", metadata: null, idempotency_key: null }
+  const participant = { id: "participant_schema", conversation_id: "team_schema", principal_id: "agent_schema",
+    kind: "agent", display_name: null, role: null, agent_session_id: "ses_team_schema", metadata: null, idempotency_key: null }
   return [
+    { command: "provision-team-conversation", request: { conversation, participants: [participant],
+      lead_participant_id: "participant_schema", admission_conditions: [{ key: "assistant-source", expected_revision: 1 }] } },
+    { command: "provision-team-participant", request: participant },
     {
       command: "put-team-conversation",
       request: {

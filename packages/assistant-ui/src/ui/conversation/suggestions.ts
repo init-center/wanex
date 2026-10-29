@@ -1,4 +1,4 @@
-import { Code2, FileText, FolderOpen, History, ListChecks } from "lucide-react";
+import { Code2, FileText, FolderOpen, History, ListChecks } from "../icons/index.js";
 import type { ComponentType } from "react";
 import type { Snapshot } from "../../application/model.js";
 import type { TFunction } from "i18next";

@@ -1,3 +1,5 @@
+import type { NavigationSession } from "../../client/contracts.js";
+import navigationStyles from "./styles.module.css";
 import { useAppTranslation } from "../../i18n/provider.js";
 import {
   Archive,
@@ -6,7 +8,7 @@ import {
   Pencil,
   RotateCcw,
   X,
-} from "lucide-react";
+} from "../icons/index.js";
 import {
   useEffect,
   useRef,
@@ -18,9 +20,8 @@ import {
 } from "react";
 import type {
   Action,
-  RecentSessionRow,
 } from "../../application/model.js";
-import { classes } from "../classes.js";
+import { cx } from "../cx.js";
 import type { DispatchAction } from "../shared/action.js";
 
 export function SessionRow({
@@ -34,7 +35,7 @@ export function SessionRow({
   beginRename,
   finishRename,
 }: {
-  readonly session: RecentSessionRow;
+  readonly session: NavigationSession;
   readonly dispatch: DispatchAction;
   readonly pendingActionTypes: ReadonlySet<Action["type"]>;
   readonly menuOpen: boolean;
@@ -149,18 +150,20 @@ export function SessionRow({
   return (
     <li
       ref={rowRef}
-      className={classes(`session-row ${session.selected ? "is-selected" : ""}`)}
+      className={cx(navigationStyles["session-row"], session.selected && navigationStyles["is-selected"])}
       data-ui-session={session.sessionId}
+      data-ui-session-reference={session.navigation?.key}
       data-ui-session-archived={session.archived ? "true" : "false"}
     >
       {editing ? (
         <form
-          className={classes("session-rename")}
+          className={navigationStyles["session-rename"]}
           data-ui-session-rename={session.sessionId}
           onSubmit={handleRenameSubmit}
           onBlur={handleRenameBlur}
         >
           <input
+            data-ui-field
             ref={renameInputRef}
             value={title}
             disabled={renameBusy}
@@ -170,7 +173,7 @@ export function SessionRow({
           />
           <button
             type="submit"
-            className={classes("session-inline-action")}
+            className={navigationStyles["session-inline-action"]}
             disabled={renameBusy || title.trim().length === 0}
             aria-label={t("saveConversationName")}
             title={t("save")}
@@ -179,7 +182,7 @@ export function SessionRow({
           </button>
           <button
             type="button"
-            className={classes("session-inline-action")}
+            className={navigationStyles["session-inline-action"]}
             disabled={renameBusy}
             aria-label={t("cancelRename")}
             title={t("cancel")}
@@ -191,32 +194,32 @@ export function SessionRow({
       ) : (
         <>
           {session.archived ? (
-            <div className={classes("session-primary session-primary-static")}>
+            <div className={cx(navigationStyles["session-primary"], navigationStyles["session-primary-static"])}>
               <span data-ui-session-title>{session.label}</span>
-              <small>{statusLabel}</small>
+              <small data-ui-session-location={session.navigation?.locationLabel === undefined ? undefined : true} title={session.navigation?.locationLabel}>{session.navigation?.locationLabel ?? statusLabel}</small>
             </div>
           ) : (
             <button
               type="button"
-              className={classes("session-primary")}
+              className={navigationStyles["session-primary"]}
               data-ui-session-select={session.sessionId}
               aria-current={session.selected ? "true" : undefined}
               onClick={onSelect}
             >
               <span data-ui-session-title>{session.label}</span>
-              <small>{statusLabel}</small>
+              <small data-ui-session-location={session.navigation?.locationLabel === undefined ? undefined : true} title={session.navigation?.locationLabel}>{session.navigation?.locationLabel ?? statusLabel}</small>
             </button>
           )}
           <button
             ref={menuTriggerRef}
             type="button"
-            className={classes("session-menu-trigger")}
+            className={navigationStyles["session-menu-trigger"]}
             data-ui-session-menu-trigger={session.sessionId}
             aria-label={t("sessionActions", { name: session.label })}
             title={t("sessionActions", { name: session.label })}
             aria-haspopup="menu"
             aria-expanded={menuOpen}
-            disabled={actionBusy || renameBusy}
+            disabled={actionBusy || renameBusy || session.navigation?.unavailable}
             onClick={() => setMenuOpen(!menuOpen)}
           >
             <Ellipsis size={15} />
@@ -224,7 +227,7 @@ export function SessionRow({
           {menuOpen ? (
             <div
               ref={menuRef}
-              className={classes("session-menu")}
+              className={navigationStyles["session-menu"]}
               role="menu"
               aria-label={t("sessionActions", { name: session.label })}
               data-ui-session-menu={session.sessionId}

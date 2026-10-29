@@ -413,3 +413,16 @@ pub struct UpdateTeamParticipantState {
     pub participant_id: String,
     pub state: String,
 }
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ProvisionTeamConversation {
+    pub conversation: PutTeamConversation,
+    pub participants: Vec<PutTeamParticipant>,
+    pub lead_participant_id: Option<String>,
+    pub admission_conditions: Vec<TeamAdmissionCondition>,
+}
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TeamAdmissionCondition {
+    pub key: String,
+    pub expected_revision: i64,
+}

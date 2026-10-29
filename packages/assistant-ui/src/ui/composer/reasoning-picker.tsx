@@ -1,10 +1,10 @@
-import { ChevronDown } from "lucide-react";
+import composerStyles from "./styles.module.css";
+import { ChevronDown } from "../icons/index.js";
 import type { ReactNode } from "react";
 import type { Snapshot } from "../../application/model.js";
 import type { conversationModelEndpoints } from "../../application/conversation/endpoints.js";
 import { useAppTranslation } from "../../i18n/provider.js";
 import type { DispatchAction } from "../shared/action.js";
-import { classes } from "../classes.js";
 import { Menu, MenuContent, MenuLabel, MenuRadioGroup, MenuRadioItem, MenuTrigger } from "../primitives/menu.js";
 
 export function ComposerReasoningPicker({ snapshot, endpoints, busy, dispatch }: {
@@ -24,7 +24,7 @@ export function ComposerReasoningPicker({ snapshot, endpoints, busy, dispatch }:
   };
   const selected = endpoint.reasoningOptionId ?? "default";
   return <Menu modal={false}>
-    <MenuTrigger asChild><button type="button" className={classes("model-picker")} data-ui-reasoning-selector
+    <MenuTrigger asChild><button type="button" className={composerStyles["model-picker"]} data-ui-reasoning-selector
       aria-label={t("reasoningIntensity")} title={t("reasoningIntensity")} disabled={busy || endpoint.endpointDigest === undefined}>
       <span>{label(selected)}</span><ChevronDown size={14} aria-hidden="true" />
     </button></MenuTrigger>
@@ -50,7 +50,7 @@ export function ComposerReasoningNotice({ snapshot, endpoints, busy, dispatch }:
   const previous = endpoint.reasoningNotice.previousOptionId;
   const known = ["none", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
   const label = known.includes(previous as typeof known[number]) ? t(`reasoningLevels.${previous as typeof known[number]}`) : previous;
-  return <div className={classes("reasoning-notice")} role="status" data-ui-reasoning-notice>
+  return <div className={composerStyles["reasoning-notice"]} role="status" data-ui-reasoning-notice>
     <span>{t("reasoningChoiceReset", { level: label })}</span>
     <button type="button" disabled={busy} data-ui-reasoning-notice-dismiss onClick={() => void dispatch({ type: "set-active-model-endpoint", input: { endpointId: endpoint.id, reasoning: { optionId: null, expectedDigest: endpoint.endpointDigest! } } })}>{t("reasoningAcknowledge")}</button>
   </div>;

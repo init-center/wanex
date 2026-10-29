@@ -1,10 +1,11 @@
+
+import { cx } from "../cx.js";
 import { CSPProvider } from "@base-ui/react/csp-provider";
 import { Popover } from "@base-ui/react/popover";
-import { Database, Gauge } from "lucide-react";
+import { Database, Gauge } from "../icons/index.js";
 import type { ReactNode } from "react";
 import type { Snapshot } from "../../application/model.js";
 import { useAppTranslation } from "../../i18n/provider.js";
-import { classes } from "../classes.js";
 import { usePortalContainer } from "../primitives/portal.js";
 import styles from "./statistics.module.css";
 
@@ -93,7 +94,7 @@ export function ConversationStatistics({ statistics }: { readonly statistics: St
                 ["tools", context.toolDefinitionTokens],
                 ["messages", context.conversationTokens],
               ] as const).map(([kind, tokens]) => <div key={kind} className={styles.contextRow} data-ui-context-part={kind}>
-                <span className={classes(`${styles.contextSwatch} ${contextTone(kind)}`)} data-ui-context-swatch={kind} aria-hidden="true" />
+                <span className={cx(styles.contextSwatch, contextTone(kind))} data-ui-context-swatch={kind} aria-hidden="true" />
                 <span className={styles.contextLabel}>{t(kind === "tools" ? "toolDefinitions" : kind === "messages" ? "messages" : "systemPrompt")}</span>
                 <span className={styles.contextAmount}>{t("approximateTokens", { value: compact.format(tokens) })}</span>
               </div>)}
@@ -138,7 +139,7 @@ function ContextCompositionBar({ context, percent }: {
   return <div className={styles.contextBar} aria-hidden="true" data-ui-context-composition>
     {segments.map(({ kind, width }) => <span
       key={kind}
-      className={classes(`${styles.contextBarSegment} ${contextTone(kind)}`)}
+      className={cx(styles.contextBarSegment, contextTone(kind))}
       style={{ width: `${width}%` }}
       data-ui-context-segment={kind}
     />)}

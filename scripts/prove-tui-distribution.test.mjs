@@ -45,15 +45,15 @@ describe("installed TUI proof receipt", () => {
 
   it("waits for semantic Team interaction readiness and stable agent identity", () => {
     expect(installedTuiTeamAgentSetupReadySteps()).toEqual([
-      "expect -re {Add an agent before sending \\|[^\\r\\n]*Enter send}",
+      "expect -re {(?:Send|One coordinated response) \\|[^\\r\\n]*Enter send}",
       "send -- \"\\033OR\"",
       "expect -exact \"Group details\"",
       "send -- \"\\r\"",
       "expect -exact $secondary_prompt",
       "send -- \"\\r\"",
       "expect -exact \"Agent added\"",
-      "expect -exact \"Agent | Active\"",
-      "expect -exact \"Group details\""
+      "expect -exact \"Group details\"",
+      "expect -exact \"Installed reviewer | Active\""
     ])
   })
 
@@ -87,6 +87,7 @@ describe("installed TUI proof receipt", () => {
     const team = installedTuiTeamJourneySteps()
     expect(team[0]).toBe('expect -exact "Ready | installed-assistant-tui-model"')
     expect(team).toContain('expect -exact "Group created"')
+    expect(team).toContain('expect -exact "Choose group members"')
     expect(team).toContain('expect -exact "Coordinator replied"')
     expect(team).toContain('expect -exact $fallback_prompt')
     expect(team.at(-1)).toBe("exit [lindex $status 3]")

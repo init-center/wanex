@@ -140,6 +140,12 @@ describe("Team delivery agent context", () => {
       TEAM_DELEGATE_TOOL_NAME,
       TEAM_PASS_TOOL_NAME
     ])
+    const expanded = createTeamDeliveryAgentContextResolver({
+      storage: {...storage, listTeamParticipants: async () => [context.participant, target, {...target, id: "new-member", agentSessionId: "new-session"}]} as TeamConversationStorage,
+      prepareDelegatedExecutionBinding: unavailableDelegatedBinding,
+    })
+    const sameAdmission = await expanded({...exactContextRequest(context), phase: "execution", executionBinding: {toolSnapshot: resolved?.tools?.snapshot()} as unknown as SessionTurnExecutionBinding})
+    expect(sameAdmission?.tools?.snapshot()).toEqual(resolved?.tools?.snapshot())
   })
 
   it("fails closed for missing, malformed, and mismatched delivery origins", async () => {

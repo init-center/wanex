@@ -15,11 +15,11 @@ export function createDesktopNativeLocalization(clientLanguages: readonly string
     setDisplayLocale(locale: AppLocale): void {
       void instance.changeLanguage(locale);
     },
-    directoryDialog(kind: "extension" | "folder"): OpenDialogOptions {
+    directoryDialog(kind: "extension" | "folder" | "project"): OpenDialogOptions {
       const t = instance.getFixedT(null, "desktop");
       return {
-        title: t(kind === "extension" ? "extensionTitle" : "folderTitle"),
-        buttonLabel: t(kind === "extension" ? "extensionButton" : "folderButton"),
+        title: t(kind === "extension" ? "extensionTitle" : kind==="project"?"projectTitle":"folderTitle"),
+        buttonLabel: t(kind === "extension" ? "extensionButton" : kind==="project"?"projectButton":"folderButton"),
         properties: ["openDirectory", "dontAddToRecent"],
       };
     },

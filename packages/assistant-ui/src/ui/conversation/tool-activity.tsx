@@ -1,12 +1,14 @@
+import conversationStyles from "./styles.module.css";
+import resourcesStyles from "../resources/styles.module.css";
 import {
   CheckCheck, ChevronDown, CircleAlert, CircleCheck, CircleMinus, Clock3, FilePen,
   FileText, FolderOpen, Image, LoaderCircle, ScanEye, Search,
   ShieldCheck, Sparkles, Terminal, Undo2, Wrench,
-} from "lucide-react";
+} from "../icons/index.js";
 import { useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { OperationDetailContext, OperationDetails } from "./operation-details.js";
 import type { ConversationHistoryRow } from "../../application/model.js";
-import { classes } from "../classes.js";
+import { cx } from "../cx.js";
 import { useAppTranslation } from "../../i18n/provider.js";
 import type { TFunction } from "i18next";
 import { activityMessage, activityValue } from "../../i18n/activity-message.js";
@@ -26,19 +28,19 @@ export function ToolActivity({ tools, visible = true, expandedByDefault = false 
     if (!userInteracted.current) setExpanded(expandedByDefault || state !== "succeeded" || openTools.size > 0);
   }, [state, openTools, expandedByDefault]);
   if (tools.length === 0) return null;
-  const list = <ul className={classes("step-list")}>
+  const list = <ul className={conversationStyles["step-list"]}>
     {tools.map(tool => <li key={tool.key}><StepRow tool={tool} visible={visible && (tools.length === 1 || expanded)} open={openTools.has(tool.key)} onToggle={open => setOpenTools(previous => {
       const next = new Set(previous); if (open) next.add(tool.key); else next.delete(tool.key); return next;
     })} /></li>)}
   </ul>;
-  return <div className={classes(`tool-activity is-${state}${tools.length === 1 ? " is-single" : " is-group"}`)} data-ui-tool-activity={tools.length === 1 ? "single" : "group"} data-ui-tool-count={String(tools.length)}>
+  return <div className={cx(conversationStyles["tool-activity"], state === "running" && conversationStyles["is-running"])} data-ui-tool-activity={tools.length === 1 ? "single" : "group"} data-ui-tool-count={String(tools.length)}>
     {tools.length === 1 ? null :
-      <button type="button" data-ui-tool-group-toggle className={classes("tool-group-toggle")} aria-label={`${groupLabel(tools, t, i18n.language)}. ${t(`toolStates.${state}`)}`} aria-expanded={expanded} onClick={() => { userInteracted.current = true; setExpanded(value => !value); }}>
-        <span className={classes("tool-group-leading")} aria-hidden="true">
-          <span className={classes("tool-group-symbol")}><GroupIcon state={state} /></span>
-          <span className={classes("tool-group-arrow")}><ChevronDown size={14} /></span>
+      <button type="button" data-ui-tool-group-toggle className={conversationStyles["tool-group-toggle"]} aria-label={`${groupLabel(tools, t, i18n.language)}. ${t(`toolStates.${state}`)}`} aria-expanded={expanded} onClick={() => { userInteracted.current = true; setExpanded(value => !value); }}>
+        <span className={conversationStyles["tool-group-leading"]} aria-hidden="true">
+          <span className={conversationStyles["tool-group-symbol"]}><GroupIcon state={state} /></span>
+          <span className={conversationStyles["tool-group-arrow"]}><ChevronDown size={14} /></span>
         </span>
-        <span className={classes("tool-group-label")}>{groupLabel(tools, t, i18n.language)}</span>
+        <span className={conversationStyles["tool-group-label"]}>{groupLabel(tools, t, i18n.language)}</span>
       </button>
     }
     <div hidden={tools.length > 1 && !expanded}>{list}</div>
@@ -60,22 +62,22 @@ function StepRow({ tool, open, visible, onToggle }: { readonly tool: Conversatio
   const generatingImage = tool.activityMessages?.summary.code === "generate_image" && tool.state === "running";
   const [prefetch, setPrefetch] = useState(false);
   const header = <>
-    <span className={classes("step-leading")} data-ui-tool-action={presentation?.action ?? "tool"} aria-hidden="true">
-      <span className={classes("step-symbol")}><SemanticIcon action={presentation?.action} /></span>
-      {expandable ? <span className={classes("step-arrow")}><ChevronDown size={14} /></span> : null}
+    <span className={conversationStyles["step-leading"]} data-ui-tool-action={presentation?.action ?? "tool"} aria-hidden="true">
+      <span className={conversationStyles["step-symbol"]}><SemanticIcon action={presentation?.action} /></span>
+      {expandable ? <span className={conversationStyles["step-arrow"]}><ChevronDown size={14} /></span> : null}
     </span>
-    <span className={classes("step-verb")}>{summary}</span>
-    {targets.length > 0 ? <span className={classes("step-target")} title={targets.join("\n")}><code className={classes("step-target-value")}>{targets[0]}</code>{targets.length > 1 ? <span>+{targets.length - 1}</span> : null}</span> : null}
-    {tool.state !== "succeeded" ? <span className={classes("step-state")} role="status"><ActivityIcon state={tool.state} /><span>{t(`toolStates.${tool.state}`)}</span></span> : null}
+    <span className={conversationStyles["step-verb"]}>{summary}</span>
+    {targets.length > 0 ? <span className={conversationStyles["step-target"]} title={targets.join("\n")}><code className={conversationStyles["step-target-value"]}>{targets[0]}</code>{targets.length > 1 ? <span>+{targets.length - 1}</span> : null}</span> : null}
+    {tool.state !== "succeeded" ? <span className={conversationStyles["step-state"]} role="status"><ActivityIcon state={tool.state} /><span>{t(`toolStates.${tool.state}`)}</span></span> : null}
   </>;
-  return <div className={classes("step")} data-ui-tool={tool.name} data-ui-tool-key={tool.key} data-ui-tool-state={tool.state}>
+  return <div className={conversationStyles["step"]} data-ui-tool={tool.name} data-ui-tool-key={tool.key} data-ui-tool-state={tool.state}>
     {expandable ? <details open={open} data-ui-tool-details onToggle={event => { if (event.currentTarget.open !== open) onToggle(event.currentTarget.open); }}>
-      <summary className={classes("step-heading")} onPointerEnter={() => { if (rich) setPrefetch(true); }} onPointerLeave={() => setPrefetch(false)} onFocus={() => { if (rich) setPrefetch(true); }} onBlur={() => setPrefetch(false)}>{header}</summary>
-      <div className={classes("step-details")}>
-        {targets.length > 0 && (targets.length > 1 || !rich) ? <ul className={classes("step-target-list")}>{targets.map((target, index) => <li key={`${index}:${target}`}>{target}</li>)}</ul> : null}
+      <summary className={conversationStyles["step-heading"]} onPointerEnter={() => { if (rich) setPrefetch(true); }} onPointerLeave={() => setPrefetch(false)} onFocus={() => { if (rich) setPrefetch(true); }} onBlur={() => setPrefetch(false)}>{header}</summary>
+      <div className={conversationStyles["step-details"]}>
+        {targets.length > 0 && (targets.length > 1 || !rich) ? <ul className={conversationStyles["step-target-list"]}>{targets.map((target, index) => <li key={`${index}:${target}`}>{target}</li>)}</ul> : null}
         {rich ? <OperationDetails tool={tool} active={open && visible} prefetch={prefetch && visible} /> : <dl>{additionalDetails.map((detail, index) => <div key={index}><dt>{detail.label}</dt><dd>{detail.value}</dd></div>)}</dl>}
       </div>
-    </details> : <div className={classes("step-heading")}>{header}</div>}
+    </details> : <div className={conversationStyles["step-heading"]}>{header}</div>}
     {generatingImage && visible ? <ImageGenerationPreview /> : null}
   </div>;
 }
@@ -93,12 +95,12 @@ function ImageGenerationPreview(): ReactNode {
     const delay = ((index % 8) + Math.floor(index / 8)) * -90;
     return <span key={index} style={{ animationDelay: `${delay}ms` }} />;
   });
-  return <figure className={classes("generation-preview")} data-ui-image-generating>
-    <div className={classes("generation-frame")} aria-busy="true">
-      <span className={classes("generation-size")} aria-hidden="true">1:1</span>
-      <span className={classes("generation-dots")} aria-hidden="true">{dots}</span>
+  return <figure className={resourcesStyles["generation-preview"]} data-ui-image-generating>
+    <div className={resourcesStyles["generation-frame"]} aria-busy="true">
+      <span className={resourcesStyles["generation-size"]} aria-hidden="true">1:1</span>
+      <span className={resourcesStyles["generation-dots"]} aria-hidden="true">{dots}</span>
     </div>
-    <figcaption className={classes("generation-status")} role="status">{t("generating")}</figcaption>
+    <figcaption className={resourcesStyles["generation-status"]} role="status">{t("generating")}</figcaption>
   </figure>;
 }
 
@@ -127,14 +129,14 @@ function SemanticIcon({ action }: { readonly action: Action | undefined }): Reac
 }
 function ActivityIcon({ state }: { readonly state: ToolActivityState }): ReactNode {
   switch (state) {
-    case "failed": return <CircleAlert size={14} className={classes("is-error")} />;
-    case "not_continued": return <CircleAlert size={14} className={classes("is-error")} />;
-    case "needs_attention": return <CircleAlert size={14} className={classes("is-warning")} />;
-    case "running": return <LoaderCircle size={14} className={classes("is-running")} />;
-    case "waiting": return <Clock3 size={14} className={classes("is-waiting")} />;
-    case "approval_required": return <Clock3 size={14} className={classes("is-waiting")} />;
+    case "failed": return <CircleAlert size={14} className={conversationStyles["is-error"]} />;
+    case "not_continued": return <CircleAlert size={14} className={conversationStyles["is-error"]} />;
+    case "needs_attention": return <CircleAlert size={14} className={conversationStyles["is-warning"]} />;
+    case "running": return <LoaderCircle size={14} className={conversationStyles["is-running"]} />;
+    case "waiting": return <Clock3 size={14} className={conversationStyles["is-waiting"]} />;
+    case "approval_required": return <Clock3 size={14} className={conversationStyles["is-waiting"]} />;
     case "approved": return <ShieldCheck size={14} />;
-    case "cancelled": return <CircleMinus size={14} className={classes("is-cancelled")} />;
+    case "cancelled": return <CircleMinus size={14} />;
     case "succeeded": return <CircleCheck size={14} />;
   }
 }

@@ -39,7 +39,7 @@ export interface WorkspaceController {
   readonly folders: WorkspaceFolderPort
   readonly toolPermissionPolicy: ToolPermissionPolicy
   readonly toolApprovalContinuation: RuntimeHostToolApprovalContinuation
-  resolve(request: ResolveSessionTurnAgentContextRequest, base?: PreparedAgentContext): Promise<(ResolvedSessionTurnAgentContext & { readonly environmentContext: WorkspaceEnvironmentContext }) | undefined>
+  resolve(request: ResolveSessionTurnAgentContextRequest, base?: PreparedAgentContext, admission?: { readonly allowFreshWorkspace: boolean }): Promise<(ResolvedSessionTurnAgentContext & { readonly environmentContext: WorkspaceEnvironmentContext }) | undefined>
   reconcile(): Promise<void>
   close(): Promise<void>
 }
@@ -255,11 +255,11 @@ export async function createWorkspaceController(storage: CoreStore, options: Wor
     toolPermissionPolicy: accessCoordinator.policy,
     toolApprovalContinuation: accessCoordinator.continuation,
     reconcile: async () => await track(() => accessCoordinator.reconcile()),
-    async resolve(request, base) {
+    async resolve(request, base, admission) {
       return await track(async () => {
         const prior = request.phase === "admission" ? await storage.getSessionTurn(request.turnId) : null
         const bound = request.executionBinding ?? prior?.executionBinding
-        if (bound === undefined && request.origin !== undefined && request.origin.kind !== "interactive") return undefined
+        if (bound === undefined && request.origin !== undefined && request.origin.kind !== "interactive" && admission?.allowFreshWorkspace !== true) return undefined
         let key = bound === undefined ? undefined : generationKey(bound, prefix)
         if (bound !== undefined && key === undefined) {
           // A deployment gaining file capability cannot silently add it to old or inherited work.

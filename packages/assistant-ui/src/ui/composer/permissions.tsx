@@ -1,4 +1,5 @@
-import { Check, ChevronDown, ChevronRight, ShieldAlert, ShieldCheck, SquarePen } from "lucide-react";
+import composerStyles from "./styles.module.css";
+import { Check, ChevronDown, ChevronRight, ShieldAlert, ShieldEye, ShieldPencil } from "../icons/index.js";
 import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import type { WorkspacePermissionPreset, WorkspacePermissionsReadModel } from "@wanex/assistant";
 import type { Snapshot } from "../../application/model.js";
@@ -7,13 +8,12 @@ import { Popover } from "@base-ui/react/popover";
 import { CSPProvider } from "@base-ui/react/csp-provider";
 import { usePortalContainer } from "../primitives/portal.js";
 import { ConfirmDialog } from "../primitives/confirm-dialog.js";
-import { classes } from "../classes.js";
 import { useAppTranslation } from "../../i18n/provider.js";
 import { WorkspaceFoldersPanel } from "./folders.js";
 
 const ACCESS_ICONS = {
-  read_only: ShieldCheck,
-  workspace_edit: SquarePen,
+  read_only: ShieldEye,
+  workspace_edit: ShieldPencil,
   full_access: ShieldAlert,
 } as const;
 
@@ -104,20 +104,20 @@ function Selector({ permissions, snapshot, busy, dispatch }: {
       setOpen(value);
       if (!value) { focusPage.current = false; setFoldersOpen(false); }
     }}>
-      <Popover.Trigger className={classes("model-picker")} aria-label={t("mode", { name: t(`presets.${permissions.preset}`) })} title={description(permissions.preset)} disabled={busy} data-ui-permission-selector={permissions.preset}>
+      <Popover.Trigger className={composerStyles["model-picker"]} aria-label={t("mode", { name: t(`presets.${permissions.preset}`) })} title={description(permissions.preset)} disabled={busy} data-ui-permission-selector={permissions.preset}>
         <Icon size={15} aria-hidden="true" /><span>{t(`presets.${permissions.preset}`)}</span><ChevronDown size={13} aria-hidden="true" />
       </Popover.Trigger>
       <Popover.Portal container={container}>
-        <Popover.Positioner side="top" align="start" sideOffset={8} collisionPadding={12} className={classes("permission-positioner")}>
-          <Popover.Popup ref={popup} className={classes("permission-popup")} aria-label={t("title")} data-ui-permission-menu data-ui-folders-open={foldersOpen ? "true" : "false"}
+        <Popover.Positioner side="top" align="start" sideOffset={8} collisionPadding={12} className={composerStyles["permission-positioner"]}>
+          <Popover.Popup ref={popup} className={composerStyles["permission-popup"]} aria-label={t("title")} data-ui-permission-menu data-ui-folders-open={foldersOpen ? "true" : "false"}
             initialFocus={() => modes.current?.querySelector<HTMLButtonElement>('[aria-checked="true"]') ?? false}>
-            <div ref={modes} role="menu" aria-label={t("title")} className={classes("permission-modes")} onKeyDown={navigate}>
+            <div ref={modes} role="menu" aria-label={t("title")} className={composerStyles["permission-modes"]} onKeyDown={navigate}>
               {(["read_only", "workspace_edit", "full_access"] as const).map(preset => {
                 const PresetIcon = ACCESS_ICONS[preset];
                 const selected = permissions.preset === preset;
                 return <div key={preset} data-ui-permission-mode={preset}>
                   <button type="button" role="menuitemradio" tabIndex={selected ? 0 : -1} aria-checked={selected} disabled={busy || !permissions.allowedPresets.includes(preset)} aria-disabled={!permissions.allowedPresets.includes(preset)}
-                    className={classes("permission-mode")} title={description(preset)} onClick={() => {
+                    className={composerStyles["permission-mode"]} title={description(preset)} onClick={() => {
                       setOpen(false); setFoldersOpen(false);
                       if (preset === "full_access") { setAcknowledged(false); setConfirmation(permissions); }
                       else if (!selected) void configure(preset);
@@ -156,7 +156,7 @@ function FolderEntry({ count, open, panelId, disabled, onOpen, refCallback }: {
   readonly onOpen: () => void; readonly refCallback: (node: HTMLButtonElement | null) => void;
 }): ReactNode {
   const { t } = useAppTranslation("controls");
-  return <button ref={refCallback} type="button" role="menuitem" tabIndex={-1} className={classes("permission-folder-subtrigger")} disabled={disabled} aria-expanded={open} aria-controls={open ? panelId : undefined} data-ui-action="manage-workspace-folders"
+  return <button ref={refCallback} type="button" role="menuitem" tabIndex={-1} className={composerStyles["permission-folder-subtrigger"]} disabled={disabled} aria-expanded={open} aria-controls={open ? panelId : undefined} data-ui-action="manage-workspace-folders"
     onClick={onOpen} onKeyDown={event => { if (event.key === "ArrowRight") { event.preventDefault(); onOpen(); } }}>
     <span>{t("manageFolders")}</span><span aria-hidden="true">·</span><span>{count}</span><ChevronRight size={13} aria-hidden="true" />
   </button>;

@@ -1,10 +1,12 @@
+import settingsStyles from "./styles.module.css";
+import sharedStyles from "../shared/styles.module.css";
 import { settingsMessage, renderSettingsMessage, type SettingsFeedback } from "./messages.js";
 import { useAppTranslation } from "../../i18n/provider.js";
 import {
   PackagePlus,
   RefreshCw,
   ShieldAlert,
-} from "lucide-react";
+} from "../icons/index.js";
 import {
   useRef,
   useState,
@@ -20,7 +22,7 @@ import type {
   PluginSettingsViewModel,
 } from "../../application/model.js";
 import type { DispatchActionResult } from "../shared/action.js";
-import { classes } from "../classes.js";
+import { cx } from "../cx.js";
 import { ReviewDialog, RemoveDialog } from "./extension-dialogs.js";
 import { ExtensionRow } from "./extension-row.js";
 import { useSettingsOperation } from "./use-operation.js";
@@ -191,10 +193,10 @@ export function ExtensionsSection({
 
   return (
     <section
-      className={classes("settings-section extensions-section")}
+      className={settingsStyles["extensions-section"]}
       data-ui-extension-settings
     >
-      <div className={classes("settings-heading")}>
+      <div className={settingsStyles["settings-heading"]}>
         <div>
           <PackagePlus size={15} />
           <strong>{t("extensions")}</strong>
@@ -202,7 +204,7 @@ export function ExtensionsSection({
         {plugins.state === "failed" ? (
           <button
             type="button"
-            className={classes("extension-add")}
+            className={settingsStyles["extension-add"]}
             disabled={busy}
             onClick={() => void retryRead()}
             data-ui-extension-read-retry
@@ -214,7 +216,7 @@ export function ExtensionsSection({
           <button
             ref={addButton}
             type="button"
-            className={classes("extension-add")}
+            className={settingsStyles["extension-add"]}
             disabled={busy}
             onClick={() => void requestReview()}
             data-ui-extension-add
@@ -226,16 +228,16 @@ export function ExtensionsSection({
       </div>
 
       {plugins.state === "failed" ? (
-        <div className={classes("extension-attention")} role="alert">
+        <div className={settingsStyles["extension-attention"]} role="alert">
           <ShieldAlert size={15} />
           <span>{plugins.message ?? t("extensionsLoadFailed")}</span>
         </div>
       ) : plugins.installs.length === 0 ? (
-        <p className={classes("muted extension-empty")} data-ui-extension-empty>
+        <p className={cx(sharedStyles["muted"], settingsStyles["extension-empty"])} data-ui-extension-empty>
           {t("extensionsEmpty")}
         </p>
       ) : (
-        <ul className={classes("extension-list")} aria-label={t("installedExtensions")}>
+        <ul className={settingsStyles["extension-list"]} aria-label={t("installedExtensions")}>
           {plugins.installs.map((install) => (
             <ExtensionRow
               key={`${install.pluginId}@${install.version}`}
@@ -250,12 +252,12 @@ export function ExtensionsSection({
       )}
 
       {error === undefined || review !== undefined || removeTarget !== undefined ? null : (
-        <p className={classes("settings-error")} role="alert" data-ui-extension-error>
+        <p className={settingsStyles["settings-error"]} role="alert" data-ui-extension-error>
           {renderSettingsMessage(t, error)}
         </p>
       )}
       {status === undefined ? null : (
-        <p className={classes("success")} role="status" data-ui-extension-status>
+        <p className={settingsStyles["success"]} role="status" data-ui-extension-status>
           {renderSettingsMessage(t, status)}
         </p>
       )}

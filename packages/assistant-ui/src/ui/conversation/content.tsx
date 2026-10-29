@@ -1,6 +1,8 @@
+import conversationStyles from "./styles.module.css";
+import activityStyles from "./activity.module.css";
 import type { ReactNode } from "react";
 import type { ConversationHistoryRow } from "../../application/model.js";
-import { classes } from "../classes.js";
+import { cx } from "../cx.js";
 import { useAppTranslation } from "../../i18n/provider.js";
 import { ContentCopyButton } from "./content-copy.js";
 export { ConversationRichText } from "./markdown.js";
@@ -37,5 +39,5 @@ export function MessageCopyAction({ rowId, text }: {
 }
 
 export function CapturedCode({ text, label }: { readonly text: string; readonly label: string }): ReactNode {
-  return <pre className={classes("code-block operation-code")}><code>{text}</code><ContentCopyButton kind="code" label={label} getText={() => text} qaValue="operation" /></pre>;
+  return <pre className={cx(conversationStyles["code-block"], activityStyles["operation-code"])}><code>{text}</code><ContentCopyButton kind="code" label={label} getText={() => text} qaValue="operation" /></pre>;
 }

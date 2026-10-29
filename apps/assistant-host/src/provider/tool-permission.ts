@@ -2,34 +2,41 @@ import {
   createToolRuntimeBinding,
   type ToolPermissionDecision,
   type ToolPermissionPolicy,
-  type ToolPermissionRequest
-} from "@wanex/runtime/tools"
+  type ToolPermissionRequest,
+} from "@wanex/runtime/tools";
 
-export class LocalToolPermissionPolicy
-  implements ToolPermissionPolicy {
+export class LocalToolPermissionPolicy implements ToolPermissionPolicy {
   snapshot() {
     return createToolRuntimeBinding({
       implementationId: "wanex.assistant-host.tool-policy",
-      implementationRevision: "4",
+      implementationRevision: "6",
       configuration: {
         readOnly: "allow",
         workspaceChanges: "allow_exact_builtin_contract",
         imageGenerate: "allow_exact_builtin_contract",
         imageAnalyze: "allow_exact_builtin_contract",
-        other: "deny"
-      }
-    })
+        teamDelegate: "allow_exact_builtin_contract",
+        memoryProposal: "allow_exact_builtin_contract",
+        other: "deny",
+      },
+    });
   }
 
-  async authorize(
-    request: ToolPermissionRequest
-  ): Promise<ToolPermissionDecision> {
+  async authorize(request: ToolPermissionRequest): Promise<ToolPermissionDecision> {
     if (request.descriptor.risk === "read_only") {
       return {
         status: "allow",
-        reason: "assistant_local_read_only_tool"
-      }
+        reason: "assistant_local_read_only_tool",
+      };
     }
+    if (
+      request.descriptor.name === "team_propose_memory" &&
+      request.descriptor.risk === "mutating" &&
+      request.descriptor.idempotent &&
+      request.descriptor.concurrency === "exclusive" &&
+      request.descriptor.resultMode === "immediate"
+    )
+      return { status: "allow", reason: "assistant_local_memory_candidate" };
     if (
       request.descriptor.risk === "mutating" &&
       request.descriptor.idempotent === false &&
@@ -39,8 +46,8 @@ export class LocalToolPermissionPolicy
     ) {
       return {
         status: "allow",
-        reason: "assistant_local_workspace_changeset_tool"
-      }
+        reason: "assistant_local_workspace_changeset_tool",
+      };
     }
     if (
       request.descriptor.name === "workspace_stop_preview" &&
@@ -51,8 +58,8 @@ export class LocalToolPermissionPolicy
     ) {
       return {
         status: "allow",
-        reason: "assistant_local_workspace_preview_tool"
-      }
+        reason: "assistant_local_workspace_preview_tool",
+      };
     }
     if (
       request.descriptor.name === "workspace_exec" &&
@@ -63,8 +70,8 @@ export class LocalToolPermissionPolicy
     ) {
       return {
         status: "allow",
-        reason: "assistant_local_workspace_command_tool"
-      }
+        reason: "assistant_local_workspace_command_tool",
+      };
     }
     if (
       request.descriptor.risk === "mutating" &&
@@ -77,8 +84,8 @@ export class LocalToolPermissionPolicy
     ) {
       return {
         status: "allow",
-        reason: "assistant_local_workspace_changeset_tool"
-      }
+        reason: "assistant_local_workspace_changeset_tool",
+      };
     }
     if (
       request.descriptor.name === "image_generate" &&
@@ -90,13 +97,13 @@ export class LocalToolPermissionPolicy
         (capability) =>
           capability.operation === "image.generate" &&
           capability.inputModalities.includes("text") &&
-          capability.outputModalities.includes("image")
+          capability.outputModalities.includes("image"),
       ) === true
     ) {
       return {
         status: "allow",
-        reason: "assistant_local_image_generation_tool"
-      }
+        reason: "assistant_local_image_generation_tool",
+      };
     }
     // Registered only while the person has chosen an image-understanding
     // endpoint, and limited to images already in the conversation.
@@ -109,12 +116,21 @@ export class LocalToolPermissionPolicy
     ) {
       return {
         status: "allow",
-        reason: "assistant_local_image_analyze_tool"
-      }
+        reason: "assistant_local_image_analyze_tool",
+      };
+    }
+    if (
+      request.descriptor.name === "team_delegate" &&
+      request.descriptor.risk === "external" &&
+      request.descriptor.idempotent &&
+      request.descriptor.concurrency === "exclusive" &&
+      request.descriptor.resultMode === "deferred"
+    ) {
+      return { status: "allow", reason: "assistant_team_delegation" };
     }
     return {
       status: "deny",
-      reason: "assistant_local_tool_not_allowed"
-    }
+      reason: "assistant_local_tool_not_allowed",
+    };
   }
 }

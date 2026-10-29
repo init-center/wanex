@@ -201,6 +201,7 @@ export interface CreateSessionRequest {
 }
 
 export interface ListSessionsRequest {
+  readonly unscopedOnly?: boolean
   readonly kind?: SessionKind
   readonly status?: SessionStatus
   readonly updatedBefore?: number

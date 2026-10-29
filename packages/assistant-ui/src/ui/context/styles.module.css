@@ -1,4 +1,14 @@
+.context-panel-header { display: flex; align-items: center; }
+.context-panel-backdrop { display: none; }
 /* Right-hand drawer: workflows and group details open here on demand. */
 .context-panel { width: 340px; min-width: 0; min-height: 0; padding: 18px 20px 24px; overflow-y: auto; background: var(--color-overlay-solid); border-left: 1px solid var(--color-line); box-shadow: inset 1px 0 0 var(--color-line); -webkit-backdrop-filter: blur(24px) saturate(135%); backdrop-filter: blur(24px) saturate(135%); }
 .context-panel-header { justify-content: space-between; gap: 16px; margin-bottom: 18px; }
 .context-note { margin-top: 18px; color: var(--color-text-muted); font-size: var(--font-size-xs); line-height: 1.6; }
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .context-panel { background: var(--color-surface); }
+}
+@media (max-width: 1100px) {
+  .context-panel { position: fixed; inset: var(--size-topbar) 0 0 auto; z-index: 40; width: min(370px, calc(100vw - 32px)); box-shadow: -18px 0 48px rgb(26 35 50 / 14%); }
+  .context-panel-backdrop { position: fixed; inset: var(--size-topbar) 0 0; z-index: 39; display: block; padding: 0; border: 0; background: var(--color-backdrop); }
+}
+.context-panel h2 { margin: 2px 0 0; color: var(--color-text); font-size: var(--font-size-lg); line-height: 22px; font-weight: 620; }

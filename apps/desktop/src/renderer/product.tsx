@@ -3,16 +3,15 @@ import {
   Laptop,
   LoaderCircle,
   Server,
-  Settings2,
   X,
-} from "lucide-react";
+} from "@wanex/assistant-ui/icons";
 import {
   useCallback,
   useEffect,
   useLayoutEffect,
-  useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type RefObject,
   type ReactNode,
 } from "react";
@@ -28,16 +27,18 @@ import {
   MenuSeparator,
   MenuTrigger,
 } from "@wanex/assistant-ui/client";
-import type { Client as AssistantClient } from "@wanex/assistant-ui/client";
+import type { Client as AssistantClient, AppProps } from "@wanex/assistant-ui/client";
 import type { Snapshot } from "@wanex/assistant-ui";
 import type { ServerProfileClient } from "./server/client.js";
-import { ConnectionsDialog } from "./server/connections.js";
+import { ConnectionsSection } from "./server/connections.js";
 import type { DesktopServerProfile } from "../server/profile.js";
 import type {
   DesktopAssistantLocation,
   DesktopAssistantRendererBridge,
 } from "../assistant/bridge.js";
-import { createDesktopRemoteAssistantClient } from "./assistant/client.js";
+import { openNavigationCache } from "./assistant/navigation-cache.js";
+import { AssistantDirectory } from "./assistant/directory.js";
+import type { NavigationSession } from "@wanex/assistant-ui/client";
 import { markDesktopRendererRootCommit } from "../proof/startup.js";
 import { resolveLocale, type AppLocale } from "@wanex/assistant-ui/localization";
 import type { DesktopLocalizationBridge } from "../localization/bridge.js";
@@ -91,7 +92,13 @@ function ProductContents({ createLocalAssistantClient, assistantLocationClient, 
 }): ReactNode {
   const t = useDesktopTranslation();
   useLayoutEffect(markDesktopRendererRootCommit, []);
-  const [connectionsOpen, setConnectionsOpen] = useState(false);
+  const [settingsRequest, setSettingsRequest] = useState<number>();
+  const requestSequence = useRef(0);
+  const connectionBusy = useRef(false);
+  const [connectionsBusy, setConnectionsBusy] = useState(false);
+  const onConnectionPending = useCallback((pending: boolean) => { connectionBusy.current = pending; setConnectionsBusy(pending); }, []);
+  const canLeaveConnections = useCallback(() => !connectionBusy.current, []);
+  const consumeSettingsRequest = useCallback(() => setSettingsRequest(undefined), []);
   const locationTriggerRef = useRef<HTMLButtonElement | null>(null);
   const [theme, setTheme] = useState<Snapshot["view"]["theme"]>("system");
   const [profiles, setProfiles] = useState<readonly DesktopServerProfile[]>([]);
@@ -123,11 +130,14 @@ function ProductContents({ createLocalAssistantClient, assistantLocationClient, 
     return () => { current = false; };
   }, [serverProfileClient]);
   const openConnections = useCallback(() => {
-    if (serverProfileClient !== undefined) setConnectionsOpen(true);
+    if (serverProfileClient !== undefined) {
+      requestSequence.current += 1;
+      setSettingsRequest(requestSequence.current);
+    }
   }, [serverProfileClient]);
   return (
     <div className="desktop-renderer" data-ui-product-renderer data-ui-surface="assistant" data-theme={theme} lang={locale}>
-      <div className="workspace-viewport" inert={connectionsOpen ? true : undefined}>
+      <div className="workspace-viewport">
         <AssistantWorkspace
           createLocalClient={createLocalAssistantClient}
           locationClient={assistantLocationClient}
@@ -138,44 +148,26 @@ function ProductContents({ createLocalAssistantClient, assistantLocationClient, 
           onLanguageChange={onLanguageChange}
           clientLanguages={clientLanguages}
           onManageServers={serverProfileClient === undefined ? undefined : openConnections}
+          openSettingsRequest={settingsRequest}
+          onSettingsRequestHandled={consumeSettingsRequest}
+          connectionSettings={serverProfileClient === undefined ? undefined : {
+            label: t("connections"), busy: connectionsBusy, canLeave: canLeaveConnections,
+            content: <ConnectionsSection client={serverProfileClient} profiles={profiles} loading={profilesLoading}
+              loadError={profilesError === undefined ? undefined : profilesError.detail ?? t(profilesError.key)}
+              onPendingChange={onConnectionPending}
+              onProfilesChanged={value => { setProfiles(value); setProfilesError(undefined); }} />,
+          }}
         />
       </div>
-      {!connectionsOpen || serverProfileClient === undefined ? null : (
-        <ConnectionsDialog
-          returnFocusRef={locationTriggerRef}
-          client={serverProfileClient}
-          profiles={profiles}
-          loading={profilesLoading}
-          loadError={profilesError === undefined ? undefined : profilesError.detail ?? t(profilesError.key)}
-          onProfilesChanged={(value) => {
-            setProfiles(value);
-            setProfilesError(undefined);
-          }}
-          onClose={() => setConnectionsOpen(false)}
-        />
-      )}
+
     </div>
   );
 }
 
-interface AssistantWorkspaceState {
-  readonly generation: number;
-  readonly location: DesktopAssistantLocation;
-  readonly client: AssistantClient;
-  readonly initialSnapshot?: Snapshot;
-}
-
-export function AssistantWorkspace({
-  createLocalClient,
-  locationClient,
-  profiles,
-  profilesLoading,
-  onManageServers,
-  onThemeChange,
-  onLanguageChange,
-  clientLanguages,
-  locationTriggerRef,
-}: {
+interface WorkspaceProps {
+  readonly connectionSettings?: AppProps["connectionSettings"];
+  readonly openSettingsRequest?: number | undefined;
+  readonly onSettingsRequestHandled?: (() => void) | undefined;
   readonly createLocalClient: () => AssistantClient;
   readonly locationClient: DesktopAssistantRendererBridge | undefined;
   readonly profiles: readonly DesktopServerProfile[];
@@ -185,136 +177,162 @@ export function AssistantWorkspace({
   readonly onLanguageChange?: (locale: AppLocale) => void;
   readonly clientLanguages?: readonly string[];
   readonly locationTriggerRef?: RefObject<HTMLButtonElement | null>;
-}): ReactNode {
-  const t = useDesktopTranslation();
-  const [workspace, setWorkspace] = useState<AssistantWorkspaceState>();
-  const [pendingLocation, setPendingLocation] = useState<string>();
-  const [error, setError] = useState<DesktopDisplayError>();
+}
 
+export function AssistantWorkspace(props: WorkspaceProps): ReactNode {
+  const t = useDesktopTranslation();
+  const [directory, setDirectory] = useState<AssistantDirectory>();
   useEffect(() => {
     let current = true;
-    void bootstrap();
+    let owner: AssistantDirectory | undefined;
+    void openNavigationCache(props.locationClient).then(cache => {
+      if (!current) return;
+      owner = new AssistantDirectory(props.createLocalClient(), props.locationClient, cache);
+      setDirectory(owner);
+    });
+    return () => { current = false; owner?.close(); };
+  }, [props.createLocalClient, props.locationClient]);
+  if (directory === undefined) return <main className="assistant-location-loading" aria-busy="true">
+    <LoaderCircle className="spin" size={18} aria-hidden="true" /><span role="status">{t("openingChat")}</span>
+  </main>;
+  return <DirectoryWorkspace {...props} directory={directory} />;
+}
+
+function DirectoryWorkspace({ directory, profiles, profilesLoading, locationClient, onManageServers,
+  onThemeChange, onLanguageChange, clientLanguages, locationTriggerRef, connectionSettings, openSettingsRequest, onSettingsRequestHandled }: WorkspaceProps & { readonly directory: AssistantDirectory }): ReactNode {
+  const t = useDesktopTranslation();
+  useSyncExternalStore(directory.subscribe, directory.version, directory.version);
+  const [route, setRoute] = useState<{ key: string; generation: number; snapshot: Snapshot | undefined }>({ key: "local", generation: 0, snapshot: undefined });
+  const [pendingLocation, setPendingLocation] = useState<string>();
+  const [failed, setFailed] = useState<ReadonlySet<string>>(new Set());
+  const [error, setError] = useState(false);
+  const [failedCreation, setFailedCreation] = useState<string>();
+  const navigationRevision = useRef(0);
+  const mounted = useRef(true);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; navigationRevision.current += 1; }; }, []);
+  useEffect(() => {
+    if (profilesLoading) return;
+    directory.setProfiles(profiles);
+    let current = true;
+    const queue = profiles.map(profile => `server:${profile.profileId}`);
+    async function connectNext(): Promise<void> {
+      while (current && queue.length > 0) {
+        const key = queue.shift()!;
+        try { await directory.connect(key); }
+        catch { if (current) setFailed(previous => new Set(previous).add(key)); }
+      }
+    }
+    void Promise.all(Array.from({ length: Math.min(4, queue.length) }, () => connectNext()));
     return () => { current = false; };
+  }, [directory, profiles, profilesLoading]);
+  const workspace = directory.get(route.key) ?? directory.get("local")!;
 
-    async function bootstrap(): Promise<void> {
-      try {
-        const state = locationClient === undefined
-          ? { generation: 0, location: { kind: "local" as const } }
-          : await locationClient.readState();
-        const next = !("snapshot" in state)
-          ? {
-              generation: state.generation,
-              location: state.location,
-              client: createLocalClient(),
-            }
-          : {
-              generation: state.generation,
-              location: state.location,
-              client: createDesktopRemoteAssistantClient(locationClient!, state),
-              initialSnapshot: state.snapshot,
-            };
-        if (current) setWorkspace(next);
-      } catch (reason) {
-        if (current) setError(desktopDisplayError(reason, "locationUnavailable"));
-      }
-    }
-  }, [createLocalClient, locationClient]);
-
-  const selectableProfiles = useMemo(() => {
-    const location = workspace?.location;
-    if (location?.kind !== "server") return profiles;
-    if (profiles.some(({ profileId }) => profileId === location.profileId)) {
-      return profiles;
-    }
-    return [{
-      profileId: location.profileId,
-      name: location.name,
-    }, ...profiles];
-  }, [profiles, workspace]);
-
-  async function selectLocation(value: string): Promise<void> {
-    const current = workspace;
-    if (current === undefined || locationClient === undefined) return;
-    const currentValue = locationValue(current.location);
-    if (value === currentValue) return;
-    setPendingLocation(value);
-    setError(undefined);
+  async function navigate(key: string, sessionId?: string, chooseLocation = false, teamId?: string): Promise<void> {
+    const currentSelection = workspace.snapshot?.view.selection;
+    if (pendingLocation === undefined && !workspace.unavailable && workspace.key === key &&
+      (teamId !== undefined ? currentSelection?.kind === "team" && currentSelection.conversationId === teamId
+        : sessionId !== undefined && currentSelection?.kind !== "team" && workspace.snapshot?.conversation.sessionId === sessionId)) return;
+    const revision = ++navigationRevision.current;
+    setPendingLocation(key);
+    setError(false);
+    setFailedCreation(undefined);
     try {
-      if (value === "local") {
-        const activation = await locationClient.activateLocal({
-          expectedGeneration: current.generation,
-        });
-        setWorkspace({
-          generation: activation.generation,
-          location: activation.location,
-          client: createLocalClient(),
-        });
-        return;
+      const entry = await directory.connect(key);
+      if (revision !== navigationRevision.current || !mounted.current) return;
+      await directory.navigate(entry, teamId !== undefined ? { type: "select-team-conversation", conversationId: teamId } : sessionId === undefined
+        ? { type: "start-new-conversation" }
+        : { type: "select-session", sessionId });
+      if (revision !== navigationRevision.current || !mounted.current) return;
+      if (chooseLocation) {
+        directory.rememberLocation(key);
       }
-      const profileId = value.startsWith("server:")
-        ? value.slice("server:".length)
-        : "";
-      const activation = await locationClient.activateServer({
-        expectedGeneration: current.generation,
-        profileId,
-      });
-      setWorkspace({
-        generation: activation.generation,
-        location: activation.location,
-        client: createDesktopRemoteAssistantClient(locationClient, activation),
-        initialSnapshot: activation.snapshot,
-      });
-    } catch (reason) {
-      setError(desktopDisplayError(reason, "locationUnavailable"));
+      setFailed(previous => { const next = new Set(previous); next.delete(key); return next; });
+      setRoute({ key, generation: entry.generation, snapshot: entry.snapshot });
+    } catch {
+      if (revision === navigationRevision.current && mounted.current) {
+        setError(true);
+        if (sessionId === undefined && teamId === undefined) setFailedCreation(key);
+      }
     } finally {
-      setPendingLocation(undefined);
+      if (revision === navigationRevision.current && mounted.current) setPendingLocation(undefined);
     }
   }
 
-  if (workspace === undefined) {
-    return (
-      <main className="assistant-location-loading" data-ui-assistant-location-loading aria-busy={error === undefined}>
-        {error === undefined
-          ? <><LoaderCircle className="spin" size={18} aria-hidden="true" /><span role="status">{t("openingChat")}</span></>
-          : <><AlertCircle size={18} aria-hidden="true" /><span role="alert">{error.detail ?? t(error.key)}</span></>}
-      </main>
-    );
-  }
+  const rows = (archived: boolean): NavigationSession[] => directory.summaries().flatMap(summary => {
+    const entry = directory.get(summary.key);
+    const sessions = archived ? summary.archived : summary.recent;
+    return (sessions ?? []).map(session => ({
+      ...session,
+      selected: entry !== undefined && entry === workspace && entry.snapshot?.view.selection?.kind !== "team" && entry.snapshot?.conversation.sessionId === session.sessionId,
+      navigation: {
+        key: JSON.stringify([summary.key, session.sessionId]),
+        ...(summary.location.kind === "server" ? { locationLabel: summary.location.name } : {}),
+        unavailable: summary.unavailable,
+        select: () => { void navigate(summary.key, session.sessionId); },
+        dispatch: async (action: Parameters<AssistantClient["dispatchAction"]>[0]) => {
+          try { if (entry === undefined) throw new Error("Location unavailable"); return await directory.dispatch(entry, action); }
+          catch { setError(true); return false; }
+        },
+      },
+    }));
+  }).sort((left, right) => right.updatedAt - left.updatedAt || left.navigation!.key.localeCompare(right.navigation!.key));
+  const label = workspace.location.kind === "local" ? t("thisComputer") : workspace.location.name;
+  const retry = async (key: string): Promise<void> => {
+    try {
+      await directory.reconnect(key);
+      if (mounted.current) setFailed(previous => { const next = new Set(previous); next.delete(key); return next; });
+    } catch { if (mounted.current) setError(true); }
+  };
+  const unavailable = profiles.filter(profile => failed.has(`server:${profile.profileId}`) || directory.get(`server:${profile.profileId}`)?.unavailable);
 
-  return (
-    <section className="assistant-workspace" data-ui-assistant-location={workspace.location.kind}>
-      {error === undefined ? null : (
-        <div className="assistant-location-error" role="alert">
-          <AlertCircle size={13} aria-hidden="true" />
-          <span>{error.detail ?? t(error.key)}</span>
-          <button type="button" aria-label={t("dismissLocationError")} onClick={() => setError(undefined)}>
-            <X size={13} aria-hidden="true" />
-          </button>
-        </div>
-      )}
-      <AssistantApp
-        key={`${workspace.location.kind}:${workspace.generation}`}
-        client={workspace.client}
-        {...(onThemeChange === undefined ? {} : { onThemeChange })}
-        {...(onLanguageChange === undefined ? {} : { onLanguageChange })}
-        {...(clientLanguages === undefined ? {} : { clientLanguages })}
-        {...(workspace.initialSnapshot === undefined
-          ? {}
-          : { initialSnapshot: workspace.initialSnapshot })}
-        composerContext={(
-          <AssistantLocationControl
-            {...(locationTriggerRef === undefined ? {} : { triggerRef: locationTriggerRef })}
-            location={workspace.location}
-            profiles={selectableProfiles}
-            pending={pendingLocation !== undefined}
-            disabled={locationClient === undefined || profilesLoading}
-            onManageServers={onManageServers}
-            onSelect={(value) => { void selectLocation(value); }}
-          />
-        )}
-      />
-    </section>
-  );
+  const failedCreationProfile = profiles.find(profile => `server:${profile.profileId}` === failedCreation);
+  return <section className="assistant-workspace" data-ui-assistant-location={workspace.location.kind} data-ui-location-key={workspace.key}>
+    {!error ? null : <div className="assistant-location-error" role="alert">
+      <AlertCircle size={13} aria-hidden="true" /><span>{t("locationUnavailable")}</span>
+      {failedCreation === undefined ? null : <div className="assistant-location-error-choice"><AssistantLocationControl
+        location={failedCreationProfile === undefined ? { kind: "local" } : { kind: "server", profileId: failedCreationProfile.profileId, name: failedCreationProfile.name }}
+        profiles={profiles} pending={pendingLocation !== undefined} disabled={profilesLoading}
+        onManageServers={onManageServers}
+        onSelect={value => { void navigate(value, undefined, true); }}
+      /></div>}
+      <button type="button" aria-label={t("dismissLocationError")} onClick={() => { setError(false); setFailedCreation(undefined); }}><X size={13} aria-hidden="true" /></button>
+    </div>}
+    <AssistantApp
+      key={`${workspace.key}:${workspace.generation}`}
+      {...(route.key === workspace.key && route.generation === workspace.generation && route.snapshot !== undefined ? { navigationSnapshot: route.snapshot } : {})}
+      client={workspace.client}
+      drafts={workspace.drafts}
+      workflowDrafts={workspace.workflowDrafts}
+      connectionUnavailable={workspace.unavailable || pendingLocation !== undefined}
+      navigationPending={pendingLocation !== undefined}
+      {...(workspace.snapshot === undefined ? {} : { initialSnapshot: workspace.snapshot })}
+      {...(onThemeChange === undefined ? {} : { onThemeChange })}
+      {...(onLanguageChange === undefined ? {} : { onLanguageChange })}
+      {...(clientLanguages === undefined ? {} : { clientLanguages })}
+      {...(connectionSettings === undefined ? {} : { connectionSettings })}
+      {...(openSettingsRequest === undefined ? {} : { openSettingsRequest, openSettingsSection: "connections" as const })}
+      {...(onSettingsRequestHandled === undefined ? {} : { onSettingsRequestHandled })}
+      sessionNavigation={{
+        sessions: rows(false), archived: rows(true),
+        groups: directory.list().flatMap(entry => (entry.index?.team.conversations ?? []).map(group => ({ ...group, navigation: {
+          key: JSON.stringify([entry.key, group.conversationId]),
+          ...(entry.location.kind === "server" ? { locationLabel: entry.location.name } : {}),
+          selected: entry === workspace && entry.snapshot?.view.selection?.kind === "team" && entry.snapshot.view.selection.conversationId === group.conversationId,
+          select: () => { void navigate(entry.key, undefined, false, group.conversationId); },
+        } }))),
+        startNew: () => { void navigate(directory.preferredLocation === "local" || profiles.some(profile => `server:${profile.profileId}` === directory.preferredLocation) ? directory.preferredLocation : "local"); },
+        status: unavailable.length === 0 ? null : <div className="location-status-list">{unavailable.map(profile => <button key={profile.profileId} type="button" className="quiet-button" title={t("reconnectLocation", { name: profile.name })} aria-label={t("reconnectLocation", { name: profile.name })} onClick={() => { void retry(`server:${profile.profileId}`); }}><AlertCircle size={13} aria-hidden="true" />{profile.name} · {t("locationOffline")}</button>)}</div>,
+      }}
+      conversationLocation={<span className="conversation-location" data-ui-conversation-location title={t("executionLocation")}>{workspace.location.kind === "local" ? <Laptop size={14} aria-hidden="true" /> : <Server size={14} aria-hidden="true" />}{label}{workspace.unavailable ? ` · ${t("locationOffline")}` : ""}</span>}
+      composerContext={<AssistantLocationControl
+        {...(locationTriggerRef === undefined ? {} : { triggerRef: locationTriggerRef })}
+        location={workspace.location} profiles={profiles} pending={pendingLocation !== undefined}
+        disabled={locationClient === undefined || profilesLoading}
+        onManageServers={onManageServers}
+        onSelect={value => { if (value !== workspace.key) void navigate(value, undefined, true); }}
+      />}
+    />
+  </section>;
 }
 
 export function AssistantLocationControl({
@@ -373,7 +391,7 @@ export function AssistantLocationControl({
           <>
             <MenuSeparator />
             <MenuItem
-              icon={<Settings2 size={16} />}
+              icon={<Server size={16} />}
               title={t("manageServers")}
               data-ui-action="manage-server-connections"
               onSelect={onManageServers}

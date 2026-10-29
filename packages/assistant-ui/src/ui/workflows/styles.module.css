@@ -5,13 +5,12 @@
 .workflow-tabs button:hover:not(.is-active) { color: var(--color-text); }
 .workflow-tabs button small { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-text-secondary); font-size: var(--font-size-xs); font-weight: 400; }
 .workflow-tabs button.is-active { color: var(--color-text); background: var(--color-surface); }
-.workflow-tabs button:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 1px; }
+.workflow-tabs button:focus-visible { outline: var(--outline-focus); outline-offset: 0; }
 .workflow-form { display: flex; flex-direction: column; gap: 14px; }
 .workflow-form label { display: flex; flex-direction: column; gap: 6px; color: var(--color-text-secondary); font-size: var(--font-size-xs); font-weight: 560; }
-.workflow-form textarea, .workflow-form input, .workflow-form select { width: 100%; min-height: 38px; padding: 9px 12px; color: var(--color-text); background: var(--color-surface); border: 1px solid var(--color-line-strong); border-radius: var(--radius-control); font-size: var(--font-size-md); line-height: 20px; resize: vertical; transition: border-color 140ms ease, box-shadow 140ms ease; }
-.workflow-form textarea:focus, .workflow-form input:focus, .workflow-form select:focus { border-color: var(--color-line-accent); box-shadow: 0 0 0 3px var(--color-accent-soft); outline: 0; }
+.workflow-form textarea, .workflow-form input, .workflow-form select { width: 100%; min-height: 38px; padding: 9px 12px; color: var(--color-text); background: var(--color-surface); border: 1px solid var(--color-line-strong); border-radius: var(--radius-control); font-size: var(--font-size-md); line-height: 20px; resize: vertical; transition: border-color var(--motion-feedback) var(--ease-out), box-shadow var(--motion-feedback) var(--ease-out); }
 .workflow-form textarea { min-height: 96px; }
-.workflow-form > .muted { margin: 0; }
+.workflow-form > .workflow-note { margin: 0; }
 .workflow-form button[type="submit"], .primary-action { min-height: 38px; display: inline-flex; align-items: center; justify-content: center; gap: 7px; padding: 0 16px; color: var(--color-on-ink); background: var(--color-ink); border: 1px solid var(--color-ink); border-radius: var(--radius-control); font-size: var(--font-size-sm); font-weight: 580; }
 .workflow-form > button, .primary-action { align-self: flex-start; }
 .workflow-form button[type="submit"]:hover:not(:disabled), .primary-action:hover:not(:disabled) { background: var(--color-ink-hover); border-color: var(--color-ink-hover); }

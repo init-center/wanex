@@ -1,7 +1,7 @@
 import { Combobox } from "@base-ui/react/combobox";
 import { CSPProvider } from "@base-ui/react/csp-provider";
-import { Check, ChevronDown } from "lucide-react";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { Check, ChevronDown } from "../icons/index.js";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { usePortalContainer } from "../primitives/portal.js";
 import selectStyles from "../primitives/select.module.css";
 import styles from "./model-select.module.css";
@@ -23,6 +23,7 @@ export function ModelSelect({ name, label, options, value, placeholder, searchLa
   const [trigger, setTrigger] = useState<HTMLButtonElement | null>(null);
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
+  const cancelPointerOpen = useRef(false);
   // This field belongs to Settings' page focus boundary, not a generic dialog.
   const container = trigger?.closest<HTMLElement>('[data-ui-settings-panel]') ?? shellContainer;
   const items = useMemo(() => Combobox.createItems(options, {
@@ -36,6 +37,9 @@ export function ModelSelect({ name, label, options, value, placeholder, searchLa
     <Combobox.Root name={name} items={items} value={value || null} disabled={disabled}
       open={open && !disabled} inputValue={query} onInputValueChange={setQuery}
       onOpenChange={(next, details) => {
+        // Base UI schedules pointer opens for the next frame. A Tab before
+        // that frame supersedes the request, even while open is still false.
+        if (next && cancelPointerOpen.current && details.event.type === "mousedown") { details.cancel(); return; }
         if (!next && details.reason === "none" && details.event instanceof KeyboardEvent && details.event.key === "Enter") {
           details.cancel();
           return;
@@ -50,7 +54,11 @@ export function ModelSelect({ name, label, options, value, placeholder, searchLa
       }}
       filter={(option, search) => option.label.toLowerCase().includes(search.trim().toLowerCase())}>
       <Combobox.Trigger ref={setTrigger} className={selectStyles.trigger} aria-label={label}
-        data-ui-select={name} data-placeholder={value ? undefined : ""}>
+        onPointerDownCapture={() => { cancelPointerOpen.current = false; }}
+        onKeyDown={event => {
+          if (event.key === "Tab") { cancelPointerOpen.current = true; setOpen(false); setQuery(""); }
+        }}
+        data-ui-field data-ui-select={name} data-placeholder={value ? undefined : ""}>
         <span className={selectStyles.value}><Combobox.Value placeholder={placeholder} /></span>
         <ChevronDown className={selectStyles.icon} size={14} aria-hidden="true" />
       </Combobox.Trigger>
@@ -70,7 +78,7 @@ export function ModelSelect({ name, label, options, value, placeholder, searchLa
               if (event.key === "Enter") event.preventDefault();
             }}>
             <div className={styles.search}>
-              <Combobox.Input data-ui-model-search className={styles.input} aria-label={searchLabel}
+              <Combobox.Input data-ui-field data-ui-model-search className={styles.input} aria-label={searchLabel}
                 placeholder={searchLabel} autoComplete="off" maxLength={256}
                 onKeyDownCapture={event => {
                   if (event.nativeEvent.isComposing || event.keyCode === 229) event.stopPropagation();

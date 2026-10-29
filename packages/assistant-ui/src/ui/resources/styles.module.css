@@ -14,7 +14,7 @@
 .image-actions { display: inline-flex; gap: 3px; flex-shrink: 0; }
 .image-actions button { width: 30px; height: 30px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 999px; color: var(--color-text-secondary); background: transparent; }
 .image-actions button:hover:not(:disabled) { color: var(--color-text); background: var(--color-control-hover); }
-.image-actions button:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 1px; }
+.image-actions button:focus-visible { outline: var(--outline-focus); outline-offset: 0; }
 .image-save-error { color: var(--color-danger); font-size: 13px; }
 .image-viewer { width: min(1200px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); padding: 12px; border: 0; border-radius: 12px; color: var(--color-text); background: var(--color-surface); }
 .image-viewer::backdrop { background: rgb(0 0 0 / 65%); }
@@ -31,7 +31,7 @@
 @keyframes generation-wave { 50% { opacity: .58; } }
 @media (prefers-reduced-motion: reduce) { .generation-dots > span { animation: none; opacity: .38; } }
 @media (pointer: coarse) { .image-actions button { width: 44px; height: 44px; } }
-.resource-preview-placeholder, .attachment-icon { width: 40px; height: 40px; display: grid; place-items: center; color: var(--color-text-muted); background: var(--color-surface-subtle); border-radius: 7px; }
+.resource-preview-placeholder { width: 40px; height: 40px; display: grid; place-items: center; color: var(--color-text-muted); background: var(--color-surface-subtle); border-radius: 7px; }
 .resource-preview-failed { min-height: 40px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 0 9px; color: var(--color-danger); background: var(--color-danger-soft); border: 1px solid var(--color-danger-line); border-radius: 7px; font-size: var(--font-size-2xs); }
 .resource-preview-failed:hover { background: var(--color-surface); border-color: var(--color-danger-line); }
 .resource-block .resource-preview-failed { width: 100%; margin-bottom: 8px; }
@@ -44,3 +44,5 @@
 .resource-media { width: 100%; display: block; }
 .resource-media-audio { height: 42px; }
 .resource-media-video { aspect-ratio: 16 / 9; max-height: 420px; background: var(--color-media-canvas); }
+.resource { min-height: 40px; display: flex; align-items: center; gap: 10px; padding: 8px 12px; color: var(--color-text-secondary); background: var(--color-surface); border: 1px solid var(--color-line-muted); border-radius: var(--radius-control); font-size: var(--font-size-sm); }
+.resource small { margin-left: auto; color: var(--color-text-muted); text-transform: capitalize; }

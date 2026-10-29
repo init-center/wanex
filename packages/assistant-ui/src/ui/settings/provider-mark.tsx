@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Unplug } from "lucide-react";
+import { ProviderEndpoint } from "../icons/index.js";
 import type { ProviderPresetId } from "../../client/contracts.js";
 
 // LobeHub lobe-icons v6.0.0 (MIT); exact paths and provenance: ../../assets/provider-marks/README.md.
@@ -15,7 +15,7 @@ export function ProviderMark({ presetId, size = 20, className }: {
   readonly className?: string;
 }): ReactNode {
   if (presetId !== "openai" && presetId !== "anthropic" && presetId !== "deepseek") {
-    return <Unplug size={size} className={className} aria-hidden="true" focusable="false"
+    return <ProviderEndpoint size={size} className={className} aria-hidden="true" focusable="false"
       strokeLinecap="round" strokeLinejoin="round" data-ui-provider-mark="custom" />;
   }
   return <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor"

@@ -300,6 +300,14 @@ export interface PutTeamConversationRequest {
   readonly idempotencyKey?: string
 }
 
+/** Provision a conversation and its isolated memberships in one transaction. */
+export interface ProvisionTeamConversationRequest {
+  readonly conversation: PutTeamConversationRequest;
+  readonly participants: readonly PutTeamParticipantRequest[];
+  readonly leadParticipantId?: string;
+  readonly admissionConditions?: readonly { readonly key: string; readonly expectedRevision: number }[];
+}
+
 export interface ListTeamConversationsRequest {
   readonly principalId?: PrincipalId
   readonly state?: TeamConversationState

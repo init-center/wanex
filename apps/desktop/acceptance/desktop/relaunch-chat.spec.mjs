@@ -51,6 +51,7 @@ test('installed Desktop restores its conversation and sends a follow-up', async 
     await expect(shell).toHaveAttribute('data-theme', 'dark')
     await expect(shell).toHaveAttribute('data-density', 'compact')
     await page.locator('[data-ui-action="open-settings"]').click()
+    await page.locator('[data-ui-settings-nav="models"]').click()
     await expect(page.locator('[data-ui-provider]')).toHaveCount(2)
     await page.locator('[data-ui-action="close-settings"]').click()
     await expect(page.locator('[data-ui-settings-panel]')).toHaveCount(0)

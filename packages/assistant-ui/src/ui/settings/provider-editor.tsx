@@ -1,15 +1,15 @@
-import { Download, LoaderCircle } from "lucide-react";
+import settingsStyles from "./styles.module.css";
+import { Download, LoaderCircle } from "../icons/index.js";
 import type { FormEvent, ReactNode, Ref } from "react";
 import type { Provider, ProviderModelList, ProviderPresetId } from "../../client/contracts.js";
 import { useAppTranslation } from "../../i18n/provider.js";
-import { classes } from "../classes.js";
 import { Select } from "../primitives/select.js";
 import { ModelPicker } from "./model-picker.js";
 import { ProviderOptions } from "./provider-options.js";
 import { providerLabels, conversationEndpoint } from "./provider-summary.js";
 import styles from "./provider-form.module.css";
 
-export function ProviderEditor({ formRef, generation, presetId, editing, busy, blocked, onboarding,
+export function ProviderEditor({ formRef, generation, presetId, editing, busy, blocked,
   providersReady, dirty, modelReady, models, imageModels, reasoningTemplates, catalogAvailable, catalogLoading,
   catalogFailed, hasDiscoveredModels, canDiscover, discovering, discoveryFeedback, offerDefaultChoice,
   onPreset, onModelReady, onChange, onSubmit, onDiscover, onCancel, onDirty,
@@ -20,7 +20,6 @@ export function ProviderEditor({ formRef, generation, presetId, editing, busy, b
   readonly editing: Provider | undefined;
   readonly busy: boolean;
   readonly blocked: boolean;
-  readonly onboarding: boolean;
   readonly providersReady: boolean;
   readonly dirty: boolean;
   readonly modelReady: boolean;
@@ -45,7 +44,7 @@ export function ProviderEditor({ formRef, generation, presetId, editing, busy, b
 }): ReactNode {
   const { t } = useAppTranslation("settings");
   const disabled = busy || blocked;
-  return <form key={generation} ref={formRef} className={`${classes("settings-form")} ${styles.form}`}
+  return <form key={generation} ref={formRef} className={`${settingsStyles["settings-form"]} ${styles.form}`}
     data-ui-provider-form data-ui-provider-saving={busy ? "true" : "false"}
     onChange={onChange} onSubmit={onSubmit} autoComplete="off">
     <fieldset className={styles.group} disabled={disabled}>
@@ -59,12 +58,12 @@ export function ProviderEditor({ formRef, generation, presetId, editing, busy, b
       </label>}
       {presetId === "openai-compatible" ? <label>
         <span>{t("baseUrl")}</span>
-        <input name="baseUrl" type="url" required maxLength={2048} defaultValue={editing?.baseUrl ?? ""} />
+        <input data-ui-field name="baseUrl" type="url" required maxLength={2048} defaultValue={editing?.baseUrl ?? ""} />
       </label> : null}
       <label>
         <span>{editing ? t("newApiKey") : t("apiKey")}</span>
-        <input name="credential" type="password" required={!editing || !editing.credentialConfigured}
-          data-ui-initial-focus={onboarding ? "true" : undefined} maxLength={16384} autoComplete="new-password" />
+        <input data-ui-field name="credential" type="password" required={!editing || !editing.credentialConfigured}
+          maxLength={16384} autoComplete="new-password" />
         <small className={styles.hint}>{t(editing?.credentialConfigured ? "savedKeyRetained" : "secureStorage")}</small>
       </label>
     </fieldset>
@@ -93,7 +92,7 @@ export function ProviderEditor({ formRef, generation, presetId, editing, busy, b
     </label> : <input name="makeConversationActive" type="hidden" value="on" />}
     <div className={styles.editorActions}>
       <button type="submit" className={styles.primaryButton} disabled={disabled || !modelReady || !providersReady || Boolean(editing && !dirty)}>
-        {busy ? t("saving") : editing ? t("saveChanges") : t(onboarding ? "connect" : "addProvider")}
+        {busy ? t("saving") : editing ? t("saveChanges") : t("addProvider")}
       </button>
       {onCancel ? <button type="button" className={styles.quietButton} disabled={disabled} data-ui-action="cancel-provider-edit" onClick={onCancel}>{t("cancel")}</button> : null}
     </div>

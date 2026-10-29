@@ -70,7 +70,8 @@ export function createTeamDeliveryAgentContextResolver(
       options.storage,
       context
     )
-    if (isCurrentLead || request.executionBinding !== undefined) {
+    const admittedTargets = admittedDelegateTargets(request.executionBinding)
+    if ((isCurrentLead && request.executionBinding === undefined) || admittedTargets !== undefined) {
       const participants = (await options.storage.listTeamParticipants({
         conversationId: context.conversation.id,
         state: "active"
@@ -78,7 +79,8 @@ export function createTeamDeliveryAgentContextResolver(
         (participant) =>
           participant.id !== context.participant.id &&
           participant.kind === "agent" &&
-          participant.agentSessionId !== undefined
+          participant.agentSessionId !== undefined &&
+          (admittedTargets === undefined || admittedTargets.has(participant.id))
       )
       if (participants.length > 0) {
         const delegateTool = createTeamDelegateTool({
@@ -182,4 +184,20 @@ function sortJson(value: unknown): JsonValue | undefined {
       .sort(([left], [right]) => left.localeCompare(right))
       .map(([key, item]) => [key, sortJson(item)])
   ) as JsonValue
+}
+
+// Newly added members must not widen an already admitted coordinator's tools.
+// Revoked or removed members still fail the live native delegation admission.
+function admittedDelegateTargets(binding: ResolveSessionTurnAgentContextRequest["executionBinding"]): ReadonlySet<string> | undefined {
+  const snapshot = binding?.toolSnapshot
+  if (snapshot === undefined || !isJsonRecord(snapshot) || !Array.isArray(snapshot.tools)) return undefined
+  const tool = snapshot.tools.find(item => isJsonRecord(item) && item.descriptor !== undefined && isJsonRecord(item.descriptor) && item.descriptor.name === "team_delegate")
+  if (tool === undefined || !isJsonRecord(tool)) return undefined
+  let value: JsonValue | undefined = tool.descriptor
+  for (const key of ["inputSchema", "properties", "tasks", "items", "properties", "targetParticipantId", "enum"]) {
+    if (value === undefined || !isJsonRecord(value)) throw new Error("admitted Team roster is invalid")
+    value = value[key]
+  }
+  if (!Array.isArray(value) || value.some(id => typeof id !== "string") || new Set(value).size !== value.length) throw new Error("admitted Team roster is invalid")
+  return new Set(value as string[])
 }

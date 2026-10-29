@@ -93,26 +93,17 @@ import type {
   StartGoalRequest,
 } from "./goal/model.js";
 import type { TeamEvents } from "./team/model.js";
-import type {
-  TeamConversationCommands,
-  TeamConversationPort,
-} from "./team/port.js";
+import type { TeamConversationCommands, TeamConversationPort } from "./team/port.js";
 import type {
   PluginManagementPort,
   AssistantPluginManagementCommands,
   AssistantPluginManagementEvents,
 } from "./plugin-management/model.js";
-import type {
-  ScheduleCommands,
-  ScheduleEvents,
-} from "./schedule/model.js";
+import type { ScheduleCommands, ScheduleEvents } from "./schedule/model.js";
 import type { SchedulePort } from "./schedule/port.js";
 import type { WorkspaceReviewPort } from "./workspace-review.js";
 import type { OperationDetailPort } from "./operation-details.js";
-import type {
-  WorkspaceFolderCommands,
-  WorkspaceFolderPort,
-} from "./workspace-folders.js";
+import type { WorkspaceFolderCommands, WorkspaceFolderPort } from "./workspace-folders.js";
 
 export type * from "./conversation/model.js";
 export type * from "./attachments/model.js";
@@ -125,16 +116,11 @@ export type * from "./plugin-management/model.js";
 export type * from "./schedule/model.js";
 export type * from "./schedule/port.js";
 
-export interface SafeError extends Omit<
-  BackendSafeError,
-  "code"
-> {
+export interface SafeError extends Omit<BackendSafeError, "code"> {
   readonly code: SafeErrorCode;
 }
 
-export type SafeErrorCode =
-  | BackendSafeError["code"]
-  | "provider_not_ready";
+export type SafeErrorCode = BackendSafeError["code"] | "provider_not_ready";
 
 export type CommandPortEnvelope<T = unknown> =
   | CommandPortSuccessEnvelope<T>
@@ -152,8 +138,7 @@ export interface CommandPortErrorEnvelope {
   readonly error: SafeError;
 }
 
-export type CommandPortJsonStatus =
-  BackendCommandPortJsonResult["status"];
+export type CommandPortJsonStatus = BackendCommandPortJsonResult["status"];
 
 export interface CommandPortJsonResult {
   readonly status: CommandPortJsonStatus;
@@ -162,6 +147,9 @@ export interface CommandPortJsonResult {
 }
 
 export interface ShellOptions extends BackendAppOptions {
+  readonly projects?: import("./projects.js").ProjectsPort;
+  readonly memory?: import("./memories.js").AssistantMemoryPort;
+  readonly assistants?: import("./assistants.js").AssistantLibraryPort;
   readonly activityPresentation?: ConversationActivityPresentationPort;
   readonly operationDetails?: OperationDetailPort;
   readonly workspaceReview?: WorkspaceReviewPort;
@@ -184,9 +172,7 @@ export interface InitialState {
   readonly preferences?: Partial<RendererPreferences>;
 }
 
-export type ConversationSelection =
-  | SessionConversationSelection
-  | TeamConversationSelection;
+export type ConversationSelection = SessionConversationSelection | TeamConversationSelection;
 
 export interface SessionConversationSelection {
   readonly kind: "session";
@@ -239,10 +225,7 @@ export interface TrustedStateSnapshot {
     Record<string, TrustedConversationOperationReference>
   >;
   readonly conversationAttachmentDrafts: Readonly<
-    Record<
-      string,
-      readonly import("./attachments/model.js").AttachmentDraft[]
-    >
+    Record<string, readonly import("./attachments/model.js").AttachmentDraft[]>
   >;
 }
 
@@ -336,6 +319,9 @@ export interface CommandPortSummary {
 }
 
 export interface Shell {
+  readonly projects: import("./projects.js").ProjectsPort;
+  readonly memory: import("./memories.js").AssistantMemoryPort;
+  readonly assistants: import("./assistants.js").AssistantLibraryPort;
   readonly operationDetails?: OperationDetailPort;
   readonly workspaceReview?: WorkspaceReviewPort;
   readonly workspaceFolders: WorkspaceFolderCommands;
@@ -356,51 +342,31 @@ export interface Shell {
   status(): ShellStatus;
   readHome(options?: HomeOptions): Promise<HomeReadModel>;
   readSettings(): SettingsReadModel;
-  selectSession(
-    request: SelectSessionRequest,
-  ): Promise<StateSnapshot>;
-  renameSession(
-    request: RenameSessionRequest,
-  ): Promise<SessionRow>;
-  archiveSession(
-    request: ArchiveSessionRequest,
-  ): Promise<SessionRow>;
-  restoreSession(
-    request: RestoreSessionRequest,
-  ): Promise<SessionRow>;
+  selectSession(request: SelectSessionRequest): Promise<StateSnapshot>;
+  renameSession(request: RenameSessionRequest): Promise<SessionRow>;
+  archiveSession(request: ArchiveSessionRequest): Promise<SessionRow>;
+  restoreSession(request: RestoreSessionRequest): Promise<SessionRow>;
   /**
    * Return the Assistant to an unselected chat composer. Session creation stays
    * owned by first-message admission rather than this UI-state transition.
    */
   startNewConversation(): Promise<StateSnapshot>;
-  setLayout(
-    request: SetLayoutRequest,
-  ): Promise<StateSnapshot>;
+  setLayout(request: SetLayoutRequest): Promise<StateSnapshot>;
   setMode(request: SetModeRequest): Promise<StateSnapshot>;
-  updatePreferences(
-    request: UpdatePreferencesRequest,
-  ): Promise<StateSnapshot>;
+  updatePreferences(request: UpdatePreferencesRequest): Promise<StateSnapshot>;
   readonly modelEndpoints: ModelEndpointCommands;
   readonly modelCapabilities: ModelCapabilityCommands;
   readAssistantCommands(): CommandCatalogReadModel;
-  dispatchAssistantCommand(
-    request: BackendCommandPortRequest,
-  ): Promise<CommandPortEnvelope>;
-  dispatchAssistantCommandJson(
-    body: unknown,
-  ): Promise<CommandPortJsonResult>;
+  dispatchAssistantCommand(request: BackendCommandPortRequest): Promise<CommandPortEnvelope>;
+  dispatchAssistantCommandJson(body: unknown): Promise<CommandPortJsonResult>;
   previewAssistantCommandInvocation(
     request: PreviewCommandInvocationRequest,
   ): Promise<CommandInvocationPreview>;
-  executeAssistantCommand(
-    request: ExecuteCommandRequest,
-  ): Promise<ExecuteCommandResult>;
+  executeAssistantCommand(request: ExecuteCommandRequest): Promise<ExecuteCommandResult>;
   readExecutionReference(
     request: ReadExecutionReferenceRequest,
   ): Promise<ExecutionReferenceReadResult>;
-  openWorkbench(
-    request?: OpenWorkbenchRequest,
-  ): Promise<OpenWorkbenchResult>;
+  openWorkbench(request?: OpenWorkbenchRequest): Promise<OpenWorkbenchResult>;
   readSessionTranscript(
     request?: ReadSessionTranscriptRequest,
   ): Promise<SessionTranscriptReadResult>;
@@ -416,71 +382,31 @@ export interface Shell {
   submitConversationOperation(
     request: SubmitConversationOperationRequest,
   ): Promise<SubmitConversationOperationResult>;
-  queueGuidedFollowUp(
-    request: QueueGuidedFollowUpRequest,
-  ): Promise<QueueGuidedFollowUpResult>;
+  queueGuidedFollowUp(request: QueueGuidedFollowUpRequest): Promise<QueueGuidedFollowUpResult>;
   mutateQueuedMessage(request: MutateQueuedMessageRequest): Promise<MutateQueuedMessageResult>;
   steerTrackedConversationOperation(
     request: SteerTrackedConversationOperationRequest,
   ): Promise<SteerTrackedConversationOperationResult>;
-  startSideQuery(
-    request: StartSideQueryRequest,
-  ): Promise<SideQueryReadModel>;
-  readSideQuery(
-    request: ReadSideQueryRequest,
-  ): ReadSideQueryResult;
-  cancelSideQuery(
-    request: CancelSideQueryRequest,
-  ): Promise<SideQueryReadModel>;
-  dismissSideQuery(
-    request: DismissSideQueryRequest,
-  ): Promise<DismissSideQueryResult>;
-  startPlanGeneration(
-    request: StartPlanGenerationRequest,
-  ): Promise<PlanGenerationReadModel>;
-  readPlanGeneration(
-    request: PlanGenerationReference,
-  ): ReadPlanGenerationResult;
-  cancelPlanGeneration(
-    request: PlanGenerationReference,
-  ): Promise<PlanGenerationReadModel>;
-  dismissPlanGeneration(
-    request: PlanGenerationReference,
-  ): Promise<DismissPlanGenerationResult>;
-  selectPlanProposal(
-    request: SelectPlanProposalRequest,
-  ): Promise<StateSnapshot>;
+  startSideQuery(request: StartSideQueryRequest): Promise<SideQueryReadModel>;
+  readSideQuery(request: ReadSideQueryRequest): ReadSideQueryResult;
+  cancelSideQuery(request: CancelSideQueryRequest): Promise<SideQueryReadModel>;
+  dismissSideQuery(request: DismissSideQueryRequest): Promise<DismissSideQueryResult>;
+  startPlanGeneration(request: StartPlanGenerationRequest): Promise<PlanGenerationReadModel>;
+  readPlanGeneration(request: PlanGenerationReference): ReadPlanGenerationResult;
+  cancelPlanGeneration(request: PlanGenerationReference): Promise<PlanGenerationReadModel>;
+  dismissPlanGeneration(request: PlanGenerationReference): Promise<DismissPlanGenerationResult>;
+  selectPlanProposal(request: SelectPlanProposalRequest): Promise<StateSnapshot>;
   clearPlanProposalSelection(): Promise<StateSnapshot>;
-  readPlanProposal(
-    request?: ReadPlanProposalRequest,
-  ): Promise<ReadPlanProposalResult>;
-  listPlanProposals(
-    request?: ListPlanProposalsRequest,
-  ): Promise<PlanProposalListReadModel>;
-  revisePlanProposal(
-    request: RevisePlanProposalRequest,
-  ): Promise<ReadPlanProposalResult>;
-  decidePlanProposal(
-    request: DecidePlanProposalRequest,
-  ): Promise<ReadPlanProposalResult>;
-  executePlanProposal(
-    request: ExecutePlanProposalRequest,
-  ): Promise<ExecutePlanProposalResult>;
-  readGoal(
-    request?: ReadGoalRequest,
-  ): Promise<ReadGoalResult>;
-  startGoal(
-    request: StartGoalRequest,
-  ): Promise<GoalReadModel>;
-  pauseGoal(
-    request: ChangeGoalStateRequest,
-  ): Promise<GoalReadModel>;
-  resumeGoal(
-    request: ChangeGoalStateRequest,
-  ): Promise<GoalReadModel>;
-  cancelGoal(
-    request: CancelGoalRequest,
-  ): Promise<GoalReadModel>;
+  readPlanProposal(request?: ReadPlanProposalRequest): Promise<ReadPlanProposalResult>;
+  listPlanProposals(request?: ListPlanProposalsRequest): Promise<PlanProposalListReadModel>;
+  revisePlanProposal(request: RevisePlanProposalRequest): Promise<ReadPlanProposalResult>;
+  decidePlanProposal(request: DecidePlanProposalRequest): Promise<ReadPlanProposalResult>;
+  executePlanProposal(request: ExecutePlanProposalRequest): Promise<ExecutePlanProposalResult>;
+  readGoal(request?: ReadGoalRequest): Promise<ReadGoalResult>;
+  startGoal(request: StartGoalRequest): Promise<GoalReadModel>;
+  pauseGoal(request: ChangeGoalStateRequest): Promise<GoalReadModel>;
+  resumeGoal(request: ChangeGoalStateRequest): Promise<GoalReadModel>;
+  cancelGoal(request: CancelGoalRequest): Promise<GoalReadModel>;
   readTrackedConversationOperation(
     request?: ReadTrackedConversationOperationRequest,
   ): Promise<ReadTrackedConversationOperationResult>;
@@ -502,13 +428,17 @@ export interface Shell {
   dispose(): Promise<void>;
 }
 
-export type ModelEndpointCommands =
-  BackendModelEndpointCommands;
-export type ModelCapabilityCommands =
-  BackendModelCapabilityCommands;
+export type ModelEndpointCommands = BackendModelEndpointCommands;
+export type ModelCapabilityCommands = BackendModelCapabilityCommands;
 export interface ModelEndpointReadModel {
-  readonly reasoningTemplate?: { readonly providerId: "openai" | "deepseek"; readonly modelId: string };
-  readonly reasoningNotice?: { readonly previousOptionId: string; readonly reason: "option_removed" | "capability_removed" | "value_changed" };
+  readonly reasoningTemplate?: {
+    readonly providerId: "openai" | "deepseek";
+    readonly modelId: string;
+  };
+  readonly reasoningNotice?: {
+    readonly previousOptionId: string;
+    readonly reason: "option_removed" | "capability_removed" | "value_changed";
+  };
   readonly endpointDigest?: string;
   readonly reasoningOptionId?: string;
   readonly id: string;
@@ -524,17 +454,14 @@ export interface ModelEndpointListReadModel {
   readonly imageUnderstandingEndpointId?: string;
   readonly endpoints: readonly ModelEndpointReadModel[];
 }
-export type CommandCatalogReadModel =
-  BackendCommandRegistryReadModel;
+export type CommandCatalogReadModel = BackendCommandRegistryReadModel;
 
 export interface SelectSessionRequest {
   readonly sessionId: string;
 }
 
 export type SessionRow = BackendRecentSessionRow;
-export type RenameSessionRequest = Parameters<
-  BackendSessionLifecycleCommands["renameSession"]
->[0];
+export type RenameSessionRequest = Parameters<BackendSessionLifecycleCommands["renameSession"]>[0];
 export type ArchiveSessionRequest = Parameters<
   BackendSessionLifecycleCommands["archiveSession"]
 >[0];
@@ -554,16 +481,12 @@ export interface UpdatePreferencesRequest {
   readonly preferences: Partial<RendererPreferences>;
 }
 
-export type PreviewCommandInvocationRequest =
-  BackendPreviewCommandInvocationRequest;
+export type PreviewCommandInvocationRequest = BackendPreviewCommandInvocationRequest;
 
-export type ExecuteCommandRequest =
-  BackendPreviewCommandInvocationRequest;
+export type ExecuteCommandRequest = BackendPreviewCommandInvocationRequest;
 
-export type ReadExecutionReferenceRequest =
-  BackendReadExecutionReferenceRequest;
-export type ExecutionReferenceReadResult =
-  BackendExecutionReferenceReadResult;
+export type ReadExecutionReferenceRequest = BackendReadExecutionReferenceRequest;
+export type ExecutionReferenceReadResult = BackendExecutionReferenceReadResult;
 
 export type ExecuteCommandResult =
   | ExecuteCommandCompletedResult
@@ -612,10 +535,7 @@ export interface ExecuteCommandRejectedResult {
   readonly kind: "rejected";
   readonly commandId: string;
   readonly reason:
-    | Extract<
-        BackendExecuteCommandResult,
-        { readonly kind: "rejected" }
-      >["reason"]
+    | Extract<BackendExecuteCommandResult, { readonly kind: "rejected" }>["reason"]
     | "provider_not_ready";
   readonly message: string;
   readonly handlerRef?: string;

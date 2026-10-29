@@ -1,11 +1,12 @@
+import composerStyles from "./styles.module.css";
 import { Combobox } from "@base-ui/react/combobox";
 import { CSPProvider } from "@base-ui/react/csp-provider";
-import { Bot, Check, ChevronDown } from "lucide-react";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { Check, ChevronDown } from "../icons/index.js";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { conversationModelLabels, type conversationModelEndpoints } from "../../application/conversation/endpoints.js";
 import type { Snapshot } from "../../application/model.js";
 import { useAppTranslation } from "../../i18n/provider.js";
-import { classes } from "../classes.js";
+import { cx } from "../cx.js";
 import { usePortalContainer } from "../primitives/portal.js";
 import type { DispatchAction } from "../shared/action.js";
 import styles from "./model-picker.module.css";
@@ -25,6 +26,7 @@ export function ComposerModelPicker({ snapshot, endpoints, busy, dispatch, openS
   const [trigger, setTrigger] = useState<HTMLButtonElement | null>(null);
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
+  const cancelPointerOpen = useRef(false);
   const options = useMemo(() => {
     const labels = conversationModelLabels(endpoints);
     return endpoints.map(endpoint => ({ value: endpoint.id, label: labels.get(endpoint.id) ?? endpoint.model.id }));
@@ -37,14 +39,15 @@ export function ComposerModelPicker({ snapshot, endpoints, busy, dispatch, openS
     if (!available) { setOpen(false); setQuery(""); }
   }, [available]);
 
-  if (options.length === 0) return <button type="button" className={classes("model-picker is-setup")} onClick={openSettings} data-ui-action="open-settings">
-    <Bot size={16} aria-hidden="true" />{t("connectModel")}
+  if (options.length === 0) return <button type="button" className={cx(composerStyles["model-picker"], composerStyles["is-setup"])} onClick={openSettings} data-ui-action="open-settings">
+    {t("connectModel")}
   </button>;
 
   return <CSPProvider disableStyleElements>
     <Combobox.Root items={items} value={selected} disabled={busy} open={open && available} inputValue={query} onInputValueChange={setQuery}
       filter={(option, search) => option.label.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase())}
       onOpenChange={(next, details) => {
+        if (next && cancelPointerOpen.current && details.event.type === "mousedown") { details.cancel(); return; }
         if (!next && details.reason === "none" && details.event instanceof KeyboardEvent && details.event.key === "Enter") { details.cancel(); return; }
         if (!next && details.reason === "escape-key") trigger?.focus({ preventScroll: true });
         setOpen(next);
@@ -55,7 +58,11 @@ export function ComposerModelPicker({ snapshot, endpoints, busy, dispatch, openS
         if (endpointId === null || endpointId === selected || !endpoints.some(endpoint => endpoint.id === endpointId)) return;
         void dispatch({ type: "set-active-model-endpoint", input: { endpointId } });
       }}>
-      <Combobox.Trigger ref={setTrigger} className={classes("model-picker")} aria-label={t("model")} data-ui-model-selector
+      <Combobox.Trigger ref={setTrigger} className={composerStyles["model-picker"]} aria-label={t("model")} data-ui-model-selector
+        onPointerDownCapture={() => { cancelPointerOpen.current = false; }}
+        onKeyDown={event => {
+          if (event.key === "Tab") { cancelPointerOpen.current = true; setOpen(false); setQuery(""); }
+        }}
         data-ui-active-endpoint={selected ?? ""} data-ui-model-endpoints={endpoints.map(endpoint => endpoint.id).join(" ")}>
         <span><Combobox.Value placeholder={t("chooseModel")} /></span><ChevronDown size={14} aria-hidden="true" />
       </Combobox.Trigger>

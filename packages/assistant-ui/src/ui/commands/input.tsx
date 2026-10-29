@@ -1,11 +1,11 @@
+import commandsStyles from "./styles.module.css";
 import { useAppTranslation } from "../../i18n/provider.js";
-import { Minus, Plus } from "lucide-react";
+import { Minus, Plus } from "../icons/index.js";
 import type { ReactNode } from "react";
 import type {
   CommandInputControl,
   CommandInputObjectControl,
 } from "../../application/model.js";
-import { classes } from "../classes.js";
 import { Select } from "../primitives/select.js";
 import type { TFunction } from "i18next";
 import type { CommandInputDraftIssue } from "../../application/commands/input/validation.js";
@@ -34,7 +34,7 @@ export function CommandInputIssues({ issues }: { readonly issues: readonly Comma
   const { t } = useAppTranslation("commands");
   if (issues.length === 0) return null;
   return (
-    <ul className={classes("command-input-errors")} role="alert" data-ui-command-input-errors>
+    <ul className={commandsStyles["command-input-errors"]} role="alert" data-ui-command-input-errors>
       {issues.map((issue, index) => <li key={`${issue.path}:${index}`}>{commandInputIssueText(issue, t)}</li>)}
     </ul>
   );
@@ -80,7 +80,7 @@ export function CommandInputFields({
 }): ReactNode {
   const object = inputObject(value);
   return (
-    <div className={classes("command-fields")} data-ui-command-fields>
+    <div className={commandsStyles["command-fields"]} data-ui-command-fields>
       {control.properties.map((property) => {
         const name = controlName(property);
         const present = Object.hasOwn(object, name);
@@ -119,9 +119,9 @@ function CommandField({
 }): ReactNode {
   const { t } = useAppTranslation("commands");
   return (
-    <div className={classes("command-field")} data-ui-command-field={control.path}>
+    <div className={commandsStyles["command-field"]} data-ui-command-field={control.path}>
       {control.required ? null : (
-        <label className={classes("command-field-presence")}>
+        <label className={commandsStyles["command-field-presence"]}>
           <input
             type="checkbox"
             checked={present}
@@ -149,7 +149,7 @@ function CommandControl({
   const { t } = useAppTranslation("commands");
   if (control.kind === "object") {
     return (
-      <fieldset className={classes("command-object")}>
+      <fieldset className={commandsStyles["command-object"]}>
         <legend>{commandInputLabel(control, t)}</legend>
         {control.description === undefined ? null : <p>{control.description}</p>}
         <CommandInputFields control={control} value={value} onChange={onChange} />
@@ -159,7 +159,7 @@ function CommandControl({
   if (control.kind === "array") {
     const items = Array.isArray(value) ? value : [];
     return (
-      <fieldset className={classes("command-array")}>
+      <fieldset className={commandsStyles["command-array"]}>
         <legend>{commandInputLabel(control, t)}</legend>
         {control.description === undefined ? null : <p>{control.description}</p>}
         <ol>
@@ -174,7 +174,7 @@ function CommandControl({
               />
               <button
                 type="button"
-                className={classes("command-array-action")}
+                className={commandsStyles["command-array-action"]}
                 aria-label={t("removeArrayItem", { label: commandInputLabel(control, t), count: index + 1 })}
                 title={t("removeItem")}
                 disabled={items.length <= control.minItems}
@@ -187,7 +187,7 @@ function CommandControl({
         </ol>
         <button
           type="button"
-          className={classes("command-array-add")}
+          className={commandsStyles["command-array-add"]}
           disabled={items.length >= control.maxItems}
           onClick={() => onChange([...items, createCommandInputDraft(control.item)])}
         >
@@ -211,7 +211,7 @@ function CommandControl({
       );
     }
     return (
-      <label className={classes("command-boolean")}>
+      <label className={commandsStyles["command-boolean"]}>
         <input
           type="checkbox"
           checked={value === true}
@@ -252,6 +252,7 @@ function CommandControl({
     return (
       <ScalarLabel control={control}>
         <input
+          data-ui-field
           value={typeof value === "string" ? value : ""}
           required={control.required}
           minLength={control.minLength}
@@ -264,6 +265,7 @@ function CommandControl({
   return (
     <ScalarLabel control={control}>
       <input
+        data-ui-field
         type="number"
         value={typeof value === "number" ? value : ""}
         required={control.required}
@@ -287,7 +289,7 @@ function ScalarLabel({
 }): ReactNode {
   const { t } = useAppTranslation("commands");
   return (
-    <label className={classes("command-scalar")}>
+    <label className={commandsStyles["command-scalar"]}>
       <span>{commandInputLabel(control, t)}</span>
       {children}
       {control.description === undefined ? null : <small>{control.description}</small>}

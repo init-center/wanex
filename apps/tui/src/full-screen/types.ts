@@ -66,6 +66,7 @@ export type TuiFullScreenClient = Pick<
   | "cancelGoal"
   | "selectTeamConversation"
   | "createTeamConversation"
+  | "listAssistants"
   | "closeTeamConversation"
   | "addTeamParticipant"
   | "updateTeamParticipant"

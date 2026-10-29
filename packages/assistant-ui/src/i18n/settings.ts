@@ -1,4 +1,5 @@
 export const settingsEn = {
+  assistants: "Assistants",
   modelsAndProviders: "Models and providers", allProviders: "All providers",
   savedKeyRetained: "Leave blank to keep the saved API key.", credentialSaved: "API key saved", credentialMissing: "No API key saved",
   unsavedProviderChanges: "Discard unsaved changes?", discardProviderChangesHint: "Your changes have not been saved. Discard them to continue.",
@@ -44,7 +45,7 @@ export const settingsEn = {
   schedulesNotConfigured: "Schedules are not configured for this host.",
   removeExtension: "Remove extension",
   settings: "Settings", models: "Models", appearance: "Appearance", schedules: "Schedules", extensions: "Extensions", toolServers: "Tool servers",
-  settingsSections: "Settings sections", backToApp: "Back to app", connectModel: "Connect a model", onboardingHint: "Add an API key from your provider to start chatting.", notNow: "Not now",
+  settingsSections: "Settings sections", backToApp: "Back to app",
   theme: "Theme", themeHint: "Follow the system or keep one look.", system: "System", light: "Light", dark: "Dark",
   density: "Density", densityHint: "Compact fits more of the conversation on screen.", comfortable: "Comfortable", compact: "Compact",
   language: "Language", languageHint: "Choose the interface language.", followSystem: "Follow system / 跟随系统", english: "English", chinese: "简体中文",
@@ -84,6 +85,7 @@ export const settingsEn = {
   onceAt: "Once · {{time}}", every: "Every {{duration}} · starts {{time}}", cronAt: "Cron · {{expression}} · {{zone}}", runningNow: "Running now", retryAt: "Retry at {{time}}", scheduled: "Scheduled", nextAt: "Next · {{time}}", noRuns: "No runs yet", lastRun: "Last run · {{time}}", skipped: "Skipped · {{reason}}", unknownTime: "Unknown time", skipReasons: { previous_job_active: "previous run active", misfire: "missed window", superseded: "superseded", policy: "policy" },
 } as const;
 export const settingsZhCN = {
+  assistants: "助手",
   modelsAndProviders: "模型与服务商", allProviders: "全部服务商",
   savedKeyRetained: "留空则保留已保存的 API 密钥。", credentialSaved: "已保存 API 密钥", credentialMissing: "未保存 API 密钥",
   unsavedProviderChanges: "放弃未保存的修改？", discardProviderChangesHint: "修改尚未保存，放弃后将继续切换。",
@@ -129,7 +131,7 @@ export const settingsZhCN = {
   schedulesNotConfigured: "此主机未配置定时任务。",
   removeExtension: "移除扩展",
   settings: "设置", models: "模型", appearance: "外观", schedules: "定时任务", extensions: "扩展", toolServers: "工具服务器",
-  settingsSections: "设置分类", backToApp: "返回应用", connectModel: "连接模型", onboardingHint: "添加服务商的 API 密钥，开始对话。", notNow: "暂不设置",
+  settingsSections: "设置分类", backToApp: "返回应用",
   theme: "主题", themeHint: "跟随系统，或固定使用一种外观。", system: "系统", light: "浅色", dark: "深色",
   density: "密度", densityHint: "紧凑模式可在屏幕上显示更多对话内容。", comfortable: "舒适", compact: "紧凑",
   language: "语言", languageHint: "选择界面语言。", followSystem: "Follow system / 跟随系统", english: "English", chinese: "简体中文",

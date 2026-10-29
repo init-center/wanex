@@ -1,5 +1,5 @@
+import activityStyles from "./activity.module.css";
 import { useEffect, useState, type ReactNode } from "react";
-import { classes } from "../classes.js";
 import { useAppTranslation } from "../../i18n/provider.js";
 import { createAppI18n } from "../../i18n/instance.js";
 import type { TFunction } from "i18next";
@@ -38,7 +38,7 @@ export function ProcessElapsed({ active, createdAt, finishedAt }: {
   const end = finishedAt ?? now;
   if (!active || !validStart || !Number.isFinite(end) || end - createdAt < 1000) return null;
   return <span role="timer" aria-live="off" aria-label={t("elapsedLabel")}
-    title={t("elapsedLabel")} className={classes("process-elapsed")} data-ui-process-elapsed>
+    title={t("elapsedLabel")} className={activityStyles["process-elapsed"]} data-ui-process-elapsed>
     {` \u00b7 ${t("elapsed", { duration: formatProcessDuration(end - createdAt, t, i18n.language) })}`}
   </span>;
 }

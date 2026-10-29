@@ -1,3 +1,7 @@
+import {isSurfaceCommandValue} from "@wanex/assistant/surface";
+import {isProjectResult} from "@wanex/assistant/projects";
+import { isUsedMemory, isMemoryPage, isMemoryMutation } from "@wanex/assistant/memories";
+import { isAssistantLibrary, isSaveAssistantResult } from "@wanex/assistant/assistants";
 import { idleCommandPreview } from "./commands/preview/projection.js"
 import { idleCommandExecution } from "./commands/execution/projection.js"
 import {
@@ -704,8 +708,13 @@ async function dispatchAction(request: {
       ? { kind: "web.operation-detail" as const, result: transition.actionResult.value } : undefined
     const historyOutput = request.action.type === "read-replaced-history" && transition.actionResult.ok && typeof transition.actionResult.value === "object" && transition.actionResult.value !== null && "kind" in transition.actionResult.value && transition.actionResult.value.kind === "assistant.session-transcript.found"
       ? { kind: "web.replaced-history" as const, result: transition.actionResult.value as Extract<import("@wanex/assistant").SessionTranscriptReadResult, { readonly kind: "assistant.session-transcript.found" }> } : undefined
-    const output = pluginOutput ?? scheduleOutput ?? workspaceChangeOutput ?? detailOutput ?? historyOutput
-    if (request.action.type === "read-operation-detail" || request.action.type === "read-replaced-history") {
+    const assistantOutput = (request.action.type === "list-assistants" || request.action.type === "save-assistant") && transition.actionResult.ok && (isAssistantLibrary(transition.actionResult.value) || isSaveAssistantResult(transition.actionResult.value))
+      ? { kind: "web.assistant-library" as const, result: transition.actionResult.value } : undefined
+    const memoryOutput = ["read-used-memory", "read-memories", "save-memory", "decide-memory", "configure-memory"].includes(request.action.type) && transition.actionResult.ok && (isMemoryPage(transition.actionResult.value) || isMemoryMutation(transition.actionResult.value) || isUsedMemory(transition.actionResult.value)) ? {kind: "web.memory" as const, result: transition.actionResult.value} : undefined
+    const projectOutput=["read-projects","pick-project","link-project"].includes(request.action.type) && transition.actionResult.ok && isProjectResult(transition.actionResult.value)?{kind:"web.projects" as const,result:transition.actionResult.value}:undefined
+    const executionOutput=request.action.type==="read-team-execution" && transition.actionResult.ok && isSurfaceCommandValue(transition.actionResult.value,"readTrackedConversationOperation")?{kind:"web.team-execution" as const,result:transition.actionResult.value as import("@wanex/assistant").ReadTrackedConversationOperationResult}:undefined
+    const output = executionOutput ?? projectOutput ?? memoryOutput ?? assistantOutput ?? pluginOutput ?? scheduleOutput ?? workspaceChangeOutput ?? detailOutput ?? historyOutput
+    if (request.action.type === "read-team-execution" || request.action.type === "read-projects" || request.action.type === "pick-project" || request.action.type === "link-project" || request.action.type === "read-used-memory" || request.action.type === "read-memories" || request.action.type === "list-assistants" || request.action.type === "read-operation-detail" || request.action.type === "read-replaced-history") {
       if (isFailedActionResult(transition.actionResult)) return { ok: false, action: request.action.type, snapshot: request.previousSnapshot, message: transition.actionResult.error.message };
       return {
         ok: true,
@@ -810,7 +819,7 @@ async function dispatchAction(request: {
       snapshot
     }
   } catch (error) {
-    if (request.action.type === "read-operation-detail" || request.action.type === "read-replaced-history") return { ok: false, action: request.action.type, snapshot: request.previousSnapshot, message: "Operation details are unavailable or access has changed." };
+    if (request.action.type === "read-team-execution" || request.action.type === "read-projects" || request.action.type === "pick-project" || request.action.type === "link-project" || request.action.type === "read-used-memory" || request.action.type === "read-memories" || request.action.type === "list-assistants" || request.action.type === "read-operation-detail" || request.action.type === "read-replaced-history") return { ok: false, action: request.action.type, snapshot: request.previousSnapshot, message: "Operation details are unavailable or access has changed." };
     const snapshot = await readSnapshot({
       options: request.options,
       now: request.now,

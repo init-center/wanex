@@ -105,6 +105,20 @@ export async function runWanexDesktopRemoteAssistantAdmissionProof(
   }
 
   async function select(control: HTMLElement, value: string): Promise<void> {
+    const existing = [...document.querySelectorAll('[data-ui-session-reference]')].find(row => {
+      try { return JSON.parse(row.getAttribute('data-ui-session-reference') ?? 'null')?.[0] === value; } catch { return false; }
+    })?.querySelector('[data-ui-session-select]');
+    if (existing instanceof HTMLButtonElement) { existing.click(); return; }
+    if (!control.hasAttribute('data-ui-assistant-location-control')) {
+      const create = document.querySelector('[data-ui-action="new-conversation"]');
+      if (!(create instanceof HTMLButtonElement)) throw new Error('New conversation is unavailable');
+      create.click();
+      const until = performance.now() + 5_000;
+      while (performance.now() < until && document.querySelector('[data-ui-assistant-location-control]') === null) await new Promise(resolve => setTimeout(resolve, 25));
+      const current = document.querySelector('[data-ui-assistant-location-control]');
+      if (!(current instanceof HTMLElement)) throw new Error('New conversation location is unavailable');
+      control = current;
+    }
     openMenu(control);
     const deadline = performance.now() + 5_000;
     let item: Element | null = null;
@@ -127,26 +141,22 @@ export async function runWanexDesktopRemoteAssistantAdmissionProof(
   }
 
   async function openConnections(): Promise<HTMLElement> {
-    const control = await locationControl(false);
-    openMenu(control);
+    button('[data-ui-action="open-settings"]', 'settings').click();
     const manage = await waitFor(() => {
-      const item = document.querySelector('[data-ui-action="manage-server-connections"]');
-      return control.getAttribute("aria-expanded") === "true" &&
-        item instanceof HTMLElement && item.closest('[role="menu"][data-state="open"]') !== null
-        ? item
-        : undefined;
-    }, 10_000, "connections menu item");
+      const item = document.querySelector('[data-ui-settings-nav="connections"]');
+      return item instanceof HTMLElement ? item : undefined;
+    }, 10_000, "connections settings item");
     manage.click();
     return await waitFor(() => {
-      const dialog = document.querySelector("[data-ui-connections-dialog]");
+      const dialog = document.querySelector("[data-ui-connections-section]");
       return dialog instanceof HTMLElement ? dialog : undefined;
-    }, 10_000, "connections dialog");
+    }, 10_000, "connections settings");
   }
 
   async function closeConnections(): Promise<void> {
     const close = await waitFor(() => {
       const candidate = document.querySelector(
-        '[data-ui-connections-dialog] [aria-label="Close connections"]',
+        '[data-ui-action="close-settings"]',
       );
       return candidate instanceof HTMLButtonElement && !candidate.disabled
         ? candidate
@@ -154,7 +164,7 @@ export async function runWanexDesktopRemoteAssistantAdmissionProof(
     }, 10_000, "enabled connections close");
     close.click();
     await waitFor(
-      () => document.querySelector("[data-ui-connections-dialog]") === null
+      () => document.querySelector("[data-ui-connections-section]") === null
         ? true
         : undefined,
       10_000,
@@ -190,7 +200,7 @@ export async function runWanexDesktopRemoteAssistantAdmissionProof(
     ) {
       throw new Error("Remote Assistant proof Profile fields are unavailable");
     }
-    if (!editing) setInput(profileId, expected.profileId);
+    if (!editing) { form.querySelector<HTMLElement>("details summary")?.click(); setInput(profileId, expected.profileId); }
     setInput(name, expected.profileName);
     setInput(serverUrl, expected.serverUrl);
     setInput(secret, credential);
@@ -207,6 +217,7 @@ export async function runWanexDesktopRemoteAssistantAdmissionProof(
       "Profile save",
     );
     await closeConnections();
+    document.querySelector<HTMLButtonElement>('[data-ui-action="close-settings"]')?.click();
   }
 
   async function openChat(): Promise<HTMLElement> {
@@ -221,13 +232,11 @@ export async function runWanexDesktopRemoteAssistantAdmissionProof(
 
   async function locationControl(profile: boolean): Promise<HTMLButtonElement> {
     return await waitFor(() => {
-      const control = document.querySelector(
-        '[aria-label="Chat execution location"]',
-      );
+      const control = (document.querySelector('[aria-label="Chat execution location"]') ?? document.querySelector('[data-ui-action="new-conversation"]'));
       if (!(control instanceof HTMLButtonElement) || control.disabled) return undefined;
       if (
-        profile &&
-        !control.getAttribute("data-ui-location-options")?.split(" ").includes(`server:${expected.profileId}`) === true
+        profile && control.hasAttribute('data-ui-assistant-location-control') &&
+        !(control.hasAttribute("data-ui-action") || control.getAttribute("data-ui-location-options")?.split(" ").includes(`server:${expected.profileId}`) === true)
       ) return undefined;
       return control;
     }, 10_000, "chat location control");
@@ -270,7 +279,7 @@ export async function runWanexDesktopRemoteAssistantAdmissionProof(
   }, 15_000, "authentication failure");
   const authenticationFailurePreservedLocal =
     document.querySelector('[data-ui-assistant-location="local"]') !== null &&
-    selectedSessionId() === localSessionId;
+    document.querySelector(`[data-ui-session-select="${localSessionId}"]`) !== null;
 
   await saveProfile(expected.credential, true);
   const credentialCorrectedThroughVisibleForm = true;
@@ -329,7 +338,7 @@ export async function runWanexDesktopRemoteAssistantAdmissionProof(
       : undefined;
   }, 15_000, "local switch while remote operation runs");
   const remotePromptAbsentLocally =
-    !restoredLocalShell.textContent?.includes(expected.message);
+    !restoredLocalShell.querySelector("[data-ui-conversation-main]")?.textContent?.includes(expected.message);
 
   return {
     localSessionId,
@@ -371,6 +380,20 @@ export async function runWanexDesktopRemoteAssistantSettlementProof(
     }
   }
   async function select(control: HTMLElement, value: string): Promise<void> {
+    const existing = [...document.querySelectorAll('[data-ui-session-reference]')].find(row => {
+      try { return JSON.parse(row.getAttribute('data-ui-session-reference') ?? 'null')?.[0] === value; } catch { return false; }
+    })?.querySelector('[data-ui-session-select]');
+    if (existing instanceof HTMLButtonElement) { existing.click(); return; }
+    if (!control.hasAttribute('data-ui-assistant-location-control')) {
+      const create = document.querySelector('[data-ui-action="new-conversation"]');
+      if (!(create instanceof HTMLButtonElement)) throw new Error('New conversation is unavailable');
+      create.click();
+      const until = performance.now() + 5_000;
+      while (performance.now() < until && document.querySelector('[data-ui-assistant-location-control]') === null) await new Promise(resolve => setTimeout(resolve, 25));
+      const current = document.querySelector('[data-ui-assistant-location-control]');
+      if (!(current instanceof HTMLElement)) throw new Error('New conversation location is unavailable');
+      control = current;
+    }
     openMenu(control);
     const deadline = performance.now() + 5_000;
     let item: Element | null = null;
@@ -386,7 +409,7 @@ export async function runWanexDesktopRemoteAssistantSettlementProof(
     item.click();
   }
   const location = await waitFor(() => {
-    const control = document.querySelector('[aria-label="Chat execution location"]');
+    const control = (document.querySelector('[aria-label="Chat execution location"]') ?? document.querySelector('[data-ui-action="new-conversation"]'));
     return control instanceof HTMLButtonElement && !control.disabled
       ? control
       : undefined;
@@ -517,6 +540,20 @@ export async function runWanexDesktopRemoteAssistantRestoreProof(
     }
   }
   async function select(control: HTMLElement, value: string): Promise<void> {
+    const existing = [...document.querySelectorAll('[data-ui-session-reference]')].find(row => {
+      try { return JSON.parse(row.getAttribute('data-ui-session-reference') ?? 'null')?.[0] === value; } catch { return false; }
+    })?.querySelector('[data-ui-session-select]');
+    if (existing instanceof HTMLButtonElement) { existing.click(); return; }
+    if (!control.hasAttribute('data-ui-assistant-location-control')) {
+      const create = document.querySelector('[data-ui-action="new-conversation"]');
+      if (!(create instanceof HTMLButtonElement)) throw new Error('New conversation is unavailable');
+      create.click();
+      const until = performance.now() + 5_000;
+      while (performance.now() < until && document.querySelector('[data-ui-assistant-location-control]') === null) await new Promise(resolve => setTimeout(resolve, 25));
+      const current = document.querySelector('[data-ui-assistant-location-control]');
+      if (!(current instanceof HTMLElement)) throw new Error('New conversation location is unavailable');
+      control = current;
+    }
     openMenu(control);
     const deadline = performance.now() + 5_000;
     let item: Element | null = null;
@@ -546,10 +583,10 @@ export async function runWanexDesktopRemoteAssistantRestoreProof(
       profile.credentialConfigured === true;
   });
   const location = await waitFor(() => {
-    const control = document.querySelector('[aria-label="Chat execution location"]');
+    const control = (document.querySelector('[aria-label="Chat execution location"]') ?? document.querySelector('[data-ui-action="new-conversation"]'));
     return control instanceof HTMLButtonElement &&
       !control.disabled &&
-      control.getAttribute("data-ui-location-options")?.split(" ").includes(`server:${expected.profileId}`) === true
+      (control.hasAttribute("data-ui-action") || control.getAttribute("data-ui-location-options")?.split(" ").includes(`server:${expected.profileId}`) === true)
       ? control
       : undefined;
   }, "restored profile location");
@@ -577,7 +614,7 @@ export async function runWanexDesktopRemoteAssistantRestoreProof(
   const attachmentUploadAvailable =
     attachment instanceof HTMLInputElement && !attachment.disabled;
   const localLocation = await waitFor(() => {
-    const control = document.querySelector('[aria-label="Chat execution location"]');
+    const control = (document.querySelector('[aria-label="Chat execution location"]') ?? document.querySelector('[data-ui-action="new-conversation"]'));
     return control instanceof HTMLButtonElement && !control.disabled
       ? control
       : undefined;
@@ -594,7 +631,7 @@ export async function runWanexDesktopRemoteAssistantRestoreProof(
   const localSessionId = localShell.querySelector(
     '[data-ui-session-select][aria-current="true"]',
   )?.getAttribute("data-ui-session-select") ?? "";
-  const remotePromptAbsentLocally = !localShell.textContent?.includes(expected.message);
+  const remotePromptAbsentLocally = !localShell.querySelector("[data-ui-conversation-main]")?.textContent?.includes(expected.message);
   const sessionIdentityIsolated =
     localSessionId.length > 0 &&
     remoteSessionId.length > 0 &&

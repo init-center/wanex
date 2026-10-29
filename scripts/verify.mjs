@@ -39,6 +39,11 @@ function createSourceSteps() {
       args: ["test:toolchain-doctor"]
     },
     {
+      name: "CSS Module pipeline tests",
+      command: "pnpm",
+      args: ["test:styles"]
+    },
+    {
       name: "Test runner tests",
       command: "pnpm",
       args: ["test:runner"]

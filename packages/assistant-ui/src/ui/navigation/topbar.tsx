@@ -1,13 +1,15 @@
+import navigationStyles from "./styles.module.css";
+import sharedStyles from "../shared/styles.module.css";
 import { useAppTranslation } from "../../i18n/provider.js";
 import {
   LoaderCircle,
   PanelLeft,
   UsersRound,
   WifiOff,
-} from "lucide-react";
+} from "../icons/index.js";
 import type { ReactNode } from "react";
 import type { Snapshot } from "../../application/model.js";
-import { classes } from "../classes.js";
+import { cx } from "../cx.js";
 
 export function Topbar({
   snapshot,
@@ -43,15 +45,15 @@ export function Topbar({
   // the header only exposes it as a machine-readable state.
   return (
     <header
-      className={classes("topbar")}
+      className={navigationStyles["topbar"]}
       data-ui-topbar
       data-ui-provider-state={state.providerRunGate.state}
       inert={inactive ? true : undefined}
     >
-      <div className={classes("topbar-title")}>
+      <div className={navigationStyles["topbar-title"]}>
         <button
           type="button"
-          className={classes("icon-button mobile-nav-button")}
+          className={cx(sharedStyles["icon-button"], navigationStyles["mobile-nav-button"])} data-ui-icon-button
           data-ui-action="open-conversations"
           aria-label={t("openConversations")}
           aria-controls="conversation-navigation"
@@ -62,7 +64,7 @@ export function Topbar({
         </button>
         <button
           type="button"
-          className={classes("icon-button desktop-sidebar-toggle")}
+          className={cx(sharedStyles["icon-button"], navigationStyles["desktop-sidebar-toggle"])} data-ui-icon-button
           data-ui-action="toggle-sidebar"
           aria-label={t(sidebarCollapsed ? "showSidebar" : "hideSidebar")}
           title={t(sidebarCollapsed ? "showSidebar" : "hideSidebar")}
@@ -76,11 +78,11 @@ export function Topbar({
           {state.titleMessage === "newConversation" ? t("newConversation") : state.title}
         </h1>
       </div>
-      <div className={classes("top-actions")}>
+      <div className={navigationStyles["top-actions"]}>
         {streamAvailable ? null : (
           <button
             type="button"
-            className={classes("stream-state")}
+            className={navigationStyles["stream-state"]}
             data-ui-action="reconnect-live-updates"
             disabled={streamReconnecting}
             onClick={reconnectStream}
@@ -88,17 +90,17 @@ export function Topbar({
             title={t("reconnectUpdates")}
           >
             {streamReconnecting
-              ? <LoaderCircle size={13} className={classes("is-running")} />
+              ? <LoaderCircle size={13} />
               : <WifiOff size={13} />}
             <span>{t(streamReconnecting ? "reconnecting" : "paused")}</span>
-            <span className={classes("sr-only")}>{t("updatesPaused")}</span>
+            <span className={sharedStyles["sr-only"]}>{t("updatesPaused")}</span>
           </button>
         )}
         {actions}
         {toggleGroupDetails === undefined ? null : (
           <button
             type="button"
-            className={classes(`icon-button ${groupDetailsOpen === true ? "is-active" : ""}`)}
+            className={cx(sharedStyles["icon-button"], groupDetailsOpen === true && sharedStyles["is-active"])} data-ui-icon-button
             data-ui-action="toggle-group-details"
             aria-label={t("groupDetails")}
             title={t("groupDetails")}

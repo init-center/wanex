@@ -45,9 +45,7 @@ export function parseSurfaceRequest(
         ? undefined
         : parseString(requestIdValue, "surface request.requestId");
     if (requestId !== undefined && Buffer.byteLength(requestId, "utf8") > 256) {
-      throw new SurfaceValidationError(
-        "surface request.requestId exceeds 256 bytes",
-      );
+      throw new SurfaceValidationError("surface request.requestId exceeds 256 bytes");
     }
     return {
       ok: true,
@@ -65,9 +63,7 @@ export function parseSurfaceRequest(
   }
 }
 
-export function parseSurfaceHomeOptions(
-  input: unknown,
-): HomeOptions | undefined {
+export function parseSurfaceHomeOptions(input: unknown): HomeOptions | undefined {
   if (input === undefined) return undefined;
   const record = parseRecord(input, "readHome input");
   if (!("overview" in record)) return {};
@@ -95,17 +91,11 @@ export function parseSurfaceSessionSelector(input: unknown): {
   readonly sessionId: string;
 } {
   return {
-    sessionId: parseRequiredStringField(
-      input,
-      "sessionId",
-      "selectSession input",
-    ),
+    sessionId: parseRequiredStringField(input, "sessionId", "selectSession input"),
   };
 }
 
-export function parseSurfaceRenameSessionRequest(
-  input: unknown,
-): RenameSessionRequest {
+export function parseSurfaceRenameSessionRequest(input: unknown): RenameSessionRequest {
   const record = parseRecord(input, "renameSession input");
   return {
     sessionId: parseString(record.sessionId, "renameSession input.sessionId"),
@@ -118,15 +108,11 @@ export function parseSurfaceRenameSessionRequest(
   };
 }
 
-export function parseSurfaceArchiveSessionRequest(
-  input: unknown,
-): ArchiveSessionRequest {
+export function parseSurfaceArchiveSessionRequest(input: unknown): ArchiveSessionRequest {
   return parseSurfaceSessionStateRequest(input, "archiveSession");
 }
 
-export function parseSurfaceRestoreSessionRequest(
-  input: unknown,
-): RestoreSessionRequest {
+export function parseSurfaceRestoreSessionRequest(input: unknown): RestoreSessionRequest {
   return parseSurfaceSessionStateRequest(input, "restoreSession");
 }
 
@@ -138,14 +124,9 @@ export function parseSurfaceMode(input: unknown): Mode {
   throw new SurfaceValidationError("setMode input.mode is not supported");
 }
 
-export function parseSurfacePreferencesPatch(
-  input: unknown,
-): UpdatePreferencesRequest {
+export function parseSurfacePreferencesPatch(input: unknown): UpdatePreferencesRequest {
   const record = parseRecord(input, "updatePreferences input");
-  const preferences = parseRecord(
-    record.preferences,
-    "updatePreferences input.preferences",
-  );
+  const preferences = parseRecord(record.preferences, "updatePreferences input.preferences");
   const patch: Partial<RendererPreferences> = {
     ...optionalTheme(preferences),
     ...optionalDensity(preferences),
@@ -159,22 +140,25 @@ export function parseSurfaceModelEndpointSelector(input: unknown): {
   readonly reasoning?: { readonly optionId: string | null; readonly expectedDigest: string };
 } {
   const record = parseRecord(input, "setActiveModelEndpoint input");
-  if (Object.keys(record).some(key => key !== "endpointId" && key !== "reasoning")) throw new Error("unexpected model selection field");
+  if (Object.keys(record).some((key) => key !== "endpointId" && key !== "reasoning"))
+    throw new Error("unexpected model selection field");
   let reasoning: { optionId: string | null; expectedDigest: string } | undefined;
   if (record.reasoning !== undefined) {
     const value = parseRecord(record.reasoning, "reasoning selection");
-    if (Object.keys(value).length !== 2 || Object.keys(value).some(key => key !== "optionId" && key !== "expectedDigest") ||
-      typeof value.expectedDigest !== "string" || !/^[a-f0-9]{64}$/.test(value.expectedDigest) ||
-      value.optionId !== null && (typeof value.optionId !== "string" || !/^[a-z][a-z0-9_-]{0,63}$/.test(value.optionId))) throw new Error("invalid reasoning selection");
+    if (
+      Object.keys(value).length !== 2 ||
+      Object.keys(value).some((key) => key !== "optionId" && key !== "expectedDigest") ||
+      typeof value.expectedDigest !== "string" ||
+      !/^[a-f0-9]{64}$/.test(value.expectedDigest) ||
+      (value.optionId !== null &&
+        (typeof value.optionId !== "string" || !/^[a-z][a-z0-9_-]{0,63}$/.test(value.optionId)))
+    )
+      throw new Error("invalid reasoning selection");
     reasoning = { optionId: value.optionId as string | null, expectedDigest: value.expectedDigest };
   }
   return {
     ...(reasoning === undefined ? {} : { reasoning }),
-    endpointId: parseRequiredStringField(
-      input,
-      "endpointId",
-      "setActiveModelEndpoint input",
-    ),
+    endpointId: parseRequiredStringField(input, "endpointId", "setActiveModelEndpoint input"),
   };
 }
 
@@ -184,27 +168,17 @@ export function parseSurfaceImageUnderstandingEndpoint(input: unknown): {
   const record = parseRecord(input, "setImageUnderstandingEndpoint input");
   const keys = Object.keys(record);
   if (keys.length !== 1 || keys[0] !== "endpointId") {
-    throw new Error(
-      "setImageUnderstandingEndpoint input must contain only endpointId",
-    );
+    throw new Error("setImageUnderstandingEndpoint input must contain only endpointId");
   }
   if (record.endpointId === null) return { endpointId: null };
   return {
-    endpointId: parseString(
-      record.endpointId,
-      "setImageUnderstandingEndpoint input.endpointId",
-    ),
+    endpointId: parseString(record.endpointId, "setImageUnderstandingEndpoint input.endpointId"),
   };
 }
 
-export function parseSurfaceAssistantCommandRequest(
-  input: unknown,
-): BackendCommandPortRequest {
+export function parseSurfaceAssistantCommandRequest(input: unknown): BackendCommandPortRequest {
   const record = parseRecord(input, "dispatchAssistantCommand input");
-  const command = parseString(
-    record.command,
-    "dispatchAssistantCommand input.command",
-  );
+  const command = parseString(record.command, "dispatchAssistantCommand input.command");
   return {
     command,
     ...(record.input === undefined ? {} : { input: record.input }),
@@ -216,23 +190,15 @@ export function parseSurfaceCommandInvocationPreviewRequest(
 ): PreviewCommandInvocationRequest {
   const record = parseRecord(input, "previewAssistantCommandInvocation input");
   return {
-    commandId: parseString(
-      record.commandId,
-      "previewAssistantCommandInvocation input.commandId",
-    ),
+    commandId: parseString(record.commandId, "previewAssistantCommandInvocation input.commandId"),
     ...(record.input === undefined ? {} : { input: record.input }),
   };
 }
 
-export function parseSurfaceCommandExecutionRequest(
-  input: unknown,
-): ExecuteCommandRequest {
+export function parseSurfaceCommandExecutionRequest(input: unknown): ExecuteCommandRequest {
   const record = parseRecord(input, "executeAssistantCommand input");
   return {
-    commandId: parseString(
-      record.commandId,
-      "executeAssistantCommand input.commandId",
-    ),
+    commandId: parseString(record.commandId, "executeAssistantCommand input.commandId"),
     ...(record.input === undefined ? {} : { input: record.input }),
   };
 }
@@ -249,16 +215,10 @@ export function parseSurfaceExecutionReferenceRequest(
 
 export function parseSurfaceJsonBody(input: unknown): string {
   if (typeof input === "string") return input;
-  return parseRequiredStringField(
-    input,
-    "body",
-    "dispatchAssistantCommandJson input",
-  );
+  return parseRequiredStringField(input, "body", "dispatchAssistantCommandJson input");
 }
 
-export function parseSurfaceOpenWorkbenchRequest(
-  input: unknown,
-): OpenWorkbenchRequest | undefined {
+export function parseSurfaceOpenWorkbenchRequest(input: unknown): OpenWorkbenchRequest | undefined {
   if (input === undefined) return undefined;
   const record = parseRecord(input, "openWorkbench input");
   return {
@@ -271,15 +231,14 @@ export function parseSurfaceReadSessionTranscriptRequest(
 ): ReadSessionTranscriptRequest | undefined {
   if (input === undefined) return undefined;
   const record = parseRecord(input, "readSessionTranscript input");
-  if (record.includeSuperseded !== undefined && typeof record.includeSuperseded !== "boolean") throw new Error("includeSuperseded must be boolean");
+  if (record.includeSuperseded !== undefined && typeof record.includeSuperseded !== "boolean")
+    throw new Error("includeSuperseded must be boolean");
   return {
-    ...(record.includeSuperseded === undefined ? {} : { includeSuperseded: record.includeSuperseded as boolean }),
+    ...(record.includeSuperseded === undefined
+      ? {}
+      : { includeSuperseded: record.includeSuperseded as boolean }),
     ...optionalStringField(record, "sessionId", "readSessionTranscript input"),
     ...optionalStringField(record, "cursor", "readSessionTranscript input"),
-    ...optionalPositiveIntegerField(
-      record,
-      "limit",
-      "readSessionTranscript input",
-    ),
+    ...optionalPositiveIntegerField(record, "limit", "readSessionTranscript input"),
   };
 }

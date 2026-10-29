@@ -1,8 +1,8 @@
-import { Atom, CircleAlert, Clock3 } from "lucide-react";
+import activityStyles from "./activity.module.css";
+import { Atom, CircleAlert, Clock3 } from "../icons/index.js";
 import { useEffect, useState, type ReactNode } from "react";
 import type { ConversationViewModel } from "../../application/model.js";
 import type { DispatchAction } from "../shared/action.js";
-import { classes } from "../classes.js";
 import { useAppTranslation } from "../../i18n/provider.js";
 
 export function ConversationFeedback({ conversation, dispatch, progressInSummary = false }: {
@@ -28,7 +28,7 @@ export function ConversationFeedback({ conversation, dispatch, progressInSummary
   }, [key, waitingForModel]);
 
   if (state === "failed" || state === "rejected") {
-    return <div className={classes("activity-failure")} role="alert" data-ui-conversation-failure>
+    return <div className={activityStyles["activity-failure"]} role="alert" data-ui-conversation-failure>
       <CircleAlert size={14} aria-hidden="true" />{" "}
       <span>{operation?.error?.message ?? conversation.message ?? (state === "rejected"
         ? t("requestRejected")
@@ -36,7 +36,7 @@ export function ConversationFeedback({ conversation, dispatch, progressInSummary
     </div>;
   }
   if (state === "recovery_required" && (operation?.recovery?.items.length ?? 0) === 0) {
-    return <div className={classes("activity-failure")} role="alert" data-ui-conversation-failure>
+    return <div className={activityStyles["activity-failure"]} role="alert" data-ui-conversation-failure>
       <CircleAlert size={14} aria-hidden="true" />{" "}
       {t("recoveryPending")}
     </div>;
@@ -48,8 +48,8 @@ export function ConversationFeedback({ conversation, dispatch, progressInSummary
       : streaming?.phase === "reasoning" || streaming?.phase === "text" ? undefined : t("waitingResponse")
     : undefined;
   if (text === undefined || (progressInSummary && slowKey !== key)) return null;
-  return <div className={classes("activity-status")} role="status" data-ui-conversation-progress>
+  return <div className={activityStyles["activity-status"]} role="status" data-ui-conversation-progress>
     {progressInSummary ? null : waitingForModel ? <Atom size={14} aria-hidden="true" /> : <Clock3 size={14} aria-hidden="true" />}{" "}
-    <span className={!progressInSummary && waitingForModel ? classes("activity-shimmer") : undefined}>{text}</span>
+    <span className={!progressInSummary && waitingForModel ? activityStyles["activity-shimmer"] : undefined}>{text}</span>
   </div>;
 }

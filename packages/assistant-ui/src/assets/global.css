@@ -32,8 +32,7 @@ button {
   cursor: pointer;
 }
 
-svg.lucide {
-  stroke-width: 1.75;
+svg[data-ui-icon] {
   stroke-linecap: round;
   stroke-linejoin: round;
 }
@@ -50,8 +49,41 @@ input:focus-visible,
 select:focus-visible,
 textarea:focus-visible,
 summary:focus-visible {
-  outline: 2px solid var(--color-focus);
-  outline-offset: 2px;
+  outline: var(--outline-focus);
+  outline-offset: 0;
+}
+
+/* Explicit field parts share one focus boundary, including compound controls. */
+[data-ui-field],
+[data-ui-field-container] {
+  transition: border-color var(--motion-feedback) var(--ease-out), box-shadow var(--motion-feedback) var(--ease-out);
+}
+
+:where(input, textarea, select)[data-ui-field]:focus,
+[data-ui-field]:focus-visible,
+[data-ui-field-container]:focus-within {
+  border-color: var(--color-line-accent);
+  box-shadow: var(--shadow-field-focus);
+  outline: 0;
+}
+
+[data-ui-field-container] :is(input, textarea):focus-visible {
+  outline: 0;
+}
+
+@media (forced-colors: active) {
+  :root {
+    --color-focus: Highlight;
+  }
+
+  :where(input, textarea, select)[data-ui-field]:focus,
+  [data-ui-field]:focus-visible,
+  [data-ui-field-container]:focus-within {
+    border-color: Highlight;
+    box-shadow: none;
+    outline: 2px solid Highlight;
+    outline-offset: 0;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -60,7 +92,9 @@ summary:focus-visible {
   *::after {
     scroll-behavior: auto !important;
     transition-duration: .01ms !important;
+    transition-delay: 0s !important;
     animation-duration: .01ms !important;
+    animation-delay: 0s !important;
     animation-iteration-count: 1 !important;
   }
 }

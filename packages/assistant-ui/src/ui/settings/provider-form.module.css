@@ -7,9 +7,9 @@
 .catalogFeedback { color: var(--color-text-secondary); font-size: var(--font-size-xs); line-height: 1.5; overflow-wrap: anywhere; }
 .catalogFeedback[data-failed] { color: var(--color-danger); }
 .root button { font: inherit; letter-spacing: 0; cursor: pointer; }
-.root button:disabled { cursor: default; opacity: .5; }
-.primaryButton, .quietButton, .dangerButton, .iconButton, .refreshButton, .textButton, .backButton { display: inline-flex; align-items: center; justify-content: center; gap: 7px; flex: 0 0 auto; min-height: 34px; padding: 6px 12px; border-radius: var(--radius-control); border: 1px solid transparent; line-height: 20px; }
-.primaryButton { color: var(--color-on-ink); background: var(--color-ink); border-color: var(--color-ink); font-weight: 550; }
+.root button:disabled { cursor: default; opacity: 1; color: var(--color-text-muted); background: var(--color-control-hover); border-color: transparent; }
+.primaryButton, .quietButton, .dangerButton, .iconButton, .refreshButton, .textButton, .backButton { display: inline-flex; align-items: center; justify-content: center; gap: 7px; flex: 0 0 auto; min-height: 34px; padding: 6px 16px; border-radius: var(--radius-action); border: 1px solid transparent; line-height: 20px; }
+.primaryButton { min-height: var(--size-action); padding-inline: 20px; font-size: var(--font-size-md); color: var(--color-on-ink); background: var(--color-ink); border-color: var(--color-ink); font-weight: 550; }
 .primaryButton:hover:not(:disabled) { background: var(--color-ink-hover); }
 .quietButton, .iconButton, .refreshButton { color: var(--color-text); background: var(--color-surface); border-color: var(--color-line-strong); }
 .quietButton:hover:not(:disabled), .iconButton:hover:not(:disabled), .refreshButton:hover:not(:disabled) { background: var(--color-control-hover); }
@@ -35,7 +35,7 @@
 .navigationCopy { min-width: 0; display: grid; gap: 3px; }
 .navigationCopy strong { font-size: var(--font-size-sm); font-weight: 550; overflow-wrap: anywhere; }
 .navigationCopy small { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-text-muted); font-size: var(--font-size-xs); }
-.defaultCheck { margin-inline-start: auto; flex: 0 0 auto; color: var(--color-success); }
+.defaultCheck { margin-inline-start: auto; flex: 0 0 auto; display: inline-flex; align-items: center; color: var(--color-success); }
 .detail { min-width: 0; }
 .workspace[data-has-providers] .detail { padding-top: 20px; }
 .detailHeader { display: flex; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; gap: 12px; margin-bottom: 28px; }
@@ -61,7 +61,6 @@
 .group > legend { padding: 0; margin-bottom: 8px; color: var(--color-text); font-size: var(--font-size-xs); font-weight: 500; }
 .group > legend.visuallyHidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .optional { padding-top: 12px; }
-.optional::details-content { transition: none; }
 .optional > summary { padding: 0; font-weight: 500; }
 .optionalFields { display: grid; gap: 20px; padding-top: 16px; }
 .imageSettings { display: grid; gap: 12px; min-width: 0; }
@@ -73,7 +72,7 @@
 .toggleRow strong { color: var(--color-text); font-weight: 500; }
 .toggleRow small { color: var(--color-text-muted); font-size: var(--font-size-xs); line-height: 1.5; }
 .form .toggleRow input { appearance: none; position: relative; flex: 0 0 36px; width: 36px; min-height: 22px; height: 22px; margin: 0; padding: 2px; border: 1px solid var(--color-line-strong); border-radius: 11px; background: var(--color-control-hover); cursor: pointer; }
-.toggleRow input::before { content: ""; display: block; width: 16px; height: 16px; border-radius: 50%; background: var(--color-text-muted); transition: transform 120ms ease; }
+.toggleRow input::before { content: ""; display: block; width: 16px; height: 16px; border-radius: 50%; background: var(--color-text-muted); transition: transform var(--motion-control) var(--ease-control); }
 .toggleRow input:checked { background: var(--color-ink); border-color: var(--color-ink); }
 .toggleRow input:checked::before { background: var(--color-on-ink); transform: translateX(14px); }
 .toggleRow input:disabled { opacity: .5; cursor: default; }

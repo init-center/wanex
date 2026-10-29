@@ -5,7 +5,9 @@
       "classification": "core",
       "owner": "@wanex/storage + @wanex/runtime",
       "schemaCommandUnion": "RuntimeStorageRpcCommand",
-      "typescriptFiles": ["store-runtime-core.ts"],
+      "typescriptFiles": [
+        "store-runtime-core.ts"
+      ],
       "commands": [
         "append-event",
         "query-events",
@@ -33,7 +35,9 @@
       "classification": "core",
       "owner": "@wanex/runtime/sessions",
       "schemaCommandUnion": "SessionsStorageRpcCommand",
-      "typescriptFiles": ["store-session.ts"],
+      "typescriptFiles": [
+        "store-session.ts"
+      ],
       "commands": [
         "create-session",
         "get-session",
@@ -70,7 +74,9 @@
       "classification": "core",
       "owner": "@wanex/runtime/context",
       "schemaCommandUnion": "ContextStorageRpcCommand",
-      "typescriptFiles": ["store-context.ts"],
+      "typescriptFiles": [
+        "store-context.ts"
+      ],
       "commands": [
         "begin-context-epoch",
         "mark-context-epoch-dispatched",
@@ -86,7 +92,10 @@
       "classification": "core",
       "owner": "@wanex/runtime/jobs",
       "schemaCommandUnion": "SchedulerStorageRpcCommand",
-      "typescriptFiles": ["store-job.ts", "store-budget.ts"],
+      "typescriptFiles": [
+        "store-job.ts",
+        "store-budget.ts"
+      ],
       "commands": [
         "reserve-budget",
         "record-budget-usage",
@@ -108,7 +117,9 @@
       "classification": "core",
       "owner": "@wanex/runtime/tools",
       "schemaCommandUnion": "ToolsStorageRpcCommand",
-      "typescriptFiles": ["store-tools.ts"],
+      "typescriptFiles": [
+        "store-tools.ts"
+      ],
       "commands": [
         "begin-tool-execution",
         "finish-tool-execution",
@@ -127,7 +138,9 @@
       "classification": "optional",
       "owner": "@wanex/runtime/media-generation",
       "schemaCommandUnion": "MediaGenerationStorageRpcCommand",
-      "typescriptFiles": ["store-media-generation.ts"],
+      "typescriptFiles": [
+        "store-media-generation.ts"
+      ],
       "commands": [
         "submit-media-generation",
         "begin-media-generation",
@@ -145,7 +158,9 @@
       "classification": "optional",
       "owner": "@wanex/workspace",
       "schemaCommandUnion": "WorkspaceStorageRpcCommand",
-      "typescriptFiles": ["store-workspace.ts"],
+      "typescriptFiles": [
+        "store-workspace.ts"
+      ],
       "commands": [
         "put-workspace-change-set",
         "get-workspace-change-set",
@@ -193,7 +208,9 @@
       "classification": "optional",
       "owner": "@wanex/app/workflows/plan",
       "schemaCommandUnion": "PlanStorageRpcCommand",
-      "typescriptFiles": ["store-plan.ts"],
+      "typescriptFiles": [
+        "store-plan.ts"
+      ],
       "commands": [
         "create-plan-proposal",
         "get-plan-proposal",
@@ -207,7 +224,9 @@
       "classification": "optional",
       "owner": "@wanex/app",
       "schemaCommandUnion": "ObjectiveStorageRpcCommand",
-      "typescriptFiles": ["store-objective.ts"],
+      "typescriptFiles": [
+        "store-objective.ts"
+      ],
       "commands": [
         "create-objective",
         "get-objective",
@@ -227,7 +246,9 @@
       "classification": "optional",
       "owner": "@wanex/team/delegation/graph",
       "schemaCommandUnion": "DelegationStorageRpcCommand",
-      "typescriptFiles": ["store-delegation.ts"],
+      "typescriptFiles": [
+        "store-delegation.ts"
+      ],
       "commands": [
         "put-delegation-graph",
         "get-delegation-graph",
@@ -248,7 +269,9 @@
       "classification": "optional",
       "owner": "@wanex/team/conversation",
       "schemaCommandUnion": "TeamStorageRpcCommand",
-      "typescriptFiles": ["store-team.ts"],
+      "typescriptFiles": [
+        "store-team.ts"
+      ],
       "commands": [
         "put-team-conversation",
         "get-team-conversation",
@@ -274,14 +297,18 @@
         "project-team-delivery-outcome",
         "get-team-delegation-operation",
         "get-team-delegation-operation-by-tool-execution",
-        "list-team-delegation-tasks"
+        "list-team-delegation-tasks",
+        "provision-team-participant",
+        "provision-team-conversation"
       ]
     },
     "plugin": {
       "classification": "optional",
       "owner": "@wanex/plugin",
       "schemaCommandUnion": "PluginStorageRpcCommand",
-      "typescriptFiles": ["store-plugin.ts"],
+      "typescriptFiles": [
+        "store-plugin.ts"
+      ],
       "commands": [
         "put-plugin-manifest",
         "get-plugin-manifest",
@@ -300,7 +327,9 @@
       "classification": "optional",
       "owner": "@wanex/connector-host",
       "schemaCommandUnion": "ConnectorStorageRpcCommand",
-      "typescriptFiles": ["store-connector.ts"],
+      "typescriptFiles": [
+        "store-connector.ts"
+      ],
       "commands": [
         "put-connector-registration",
         "list-connector-registrations",
@@ -318,7 +347,9 @@
       "classification": "optional",
       "owner": "@wanex/connector-host/channel",
       "schemaCommandUnion": "ChannelStorageRpcCommand",
-      "typescriptFiles": ["store-channel.ts"],
+      "typescriptFiles": [
+        "store-channel.ts"
+      ],
       "commands": [
         "put-channel-binding",
         "list-channel-bindings",

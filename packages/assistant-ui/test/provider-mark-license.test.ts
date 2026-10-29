@@ -20,3 +20,12 @@ it("ships actual rich-content dependency notices without eagerly bundling the di
   expect(DIAGRAM_SCRIPT).toContain("Copyright (c) 2014 - 2022 Knut Sveidqvist");
   expect(DIAGRAM_SCRIPT).toContain("Permission is hereby granted, free of charge");
 });
+
+it("ships both official Hugeicons licenses with the rendered product icons", () => {
+  for (const [name, file] of [["core-free-icons", "LICENSE.md"], ["react", "LICENSE.md"]]) {
+    const license = readFileSync(new URL(`../node_modules/@hugeicons/${name}/${file}`, import.meta.url), "utf8").trim();
+    expect(license).toContain("MIT License");
+    expect(CLIENT_SCRIPT).toContain(`\n@hugeicons/${name}@`);
+    expect(CLIENT_SCRIPT).toContain(license);
+  }
+});

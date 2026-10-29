@@ -1,3 +1,7 @@
+import { turnReference } from "./conversation/tracking.js";
+import { createProjects } from "./projects.js";
+import { createAssistantMemory } from "./memories.js";
+import { createAssistantLibrary } from "./assistants.js";
 import {
   BACKEND_COMMAND_PORT_COMMANDS,
   BACKEND_INTEGRATION_CONTRACT,
@@ -41,10 +45,7 @@ import type {
 } from "./model.js";
 import { createNoopStateStore } from "./state/store.js";
 import { createConversationEventHub } from "./conversation/events.js";
-import {
-  createCommandCatalogEventHub,
-  createCommandExecutionEventHub,
-} from "./commands/events.js";
+import { createCommandCatalogEventHub, createCommandExecutionEventHub } from "./commands/events.js";
 import {
   cancelTrackedConversationOperation,
   continueCapabilityRequest,
@@ -100,23 +101,21 @@ import { projectHistoryState, projectQuestionReference } from "./conversation/hi
 import { attachWorkspaceChanges } from "./conversation/workspace-changes.js";
 import type { WorkspaceReviewPort } from "./workspace-review.js";
 import type { ConversationActivityPresentationPort } from "./conversation/model.js";
-import { attachConversationActivityMessages, attachConversationOperationActivityMessages } from "./conversation/activity-localization.js";
+import {
+  attachConversationActivityMessages,
+  attachConversationOperationActivityMessages,
+} from "./conversation/activity-localization.js";
 
 const availableLayouts = ["single", "split", "diagnostics"] as const;
 const availableModes = ["chat", "workbench", "diagnostics"] as const;
 const availableThemes = ["system", "light", "dark"] as const;
 const availableDensities = ["comfortable", "compact"] as const;
 
-export async function createShell(
-  options: ShellOptions,
-): Promise<Shell> {
+export async function createShell(options: ShellOptions): Promise<Shell> {
   const stateStore = options.stateStore ?? createNoopStateStore();
   const loadedState = await stateStore.load();
   const backend = await createBackendShell(options);
-  const state = createState(
-    loadedState.found ? loadedState.state : undefined,
-    options.state,
-  );
+  const state = createState(loadedState.found ? loadedState.state : undefined, options.state);
   const stateCoordinator = createStateCoordinator({
     store: stateStore,
     state,
@@ -125,9 +124,7 @@ export async function createShell(
     backend,
   });
   const commandCatalogEvents = createCommandCatalogEventHub({
-    ...(options.extensions?.source === undefined
-      ? {}
-      : { source: options.extensions.source }),
+    ...(options.extensions?.source === undefined ? {} : { source: options.extensions.source }),
   });
   const commandExecutionEvents = createCommandExecutionEventHub({
     ...(options.assistantCommands?.executionInvalidations === undefined
@@ -145,14 +142,10 @@ export async function createShell(
   const goals = createGoalShell({ backend, state });
   const teams = createTeamConversationService({
     state: stateCoordinator,
-    ...(options.teamConversations === undefined
-      ? {}
-      : { port: options.teamConversations }),
+    ...(options.teamConversations === undefined ? {} : { port: options.teamConversations }),
   });
   const pluginManagement = createAssistantPluginManagementService({
-    ...(options.pluginManagement === undefined
-      ? {}
-      : { port: options.pluginManagement }),
+    ...(options.pluginManagement === undefined ? {} : { port: options.pluginManagement }),
   });
   const schedules = createScheduleService({
     ...(options.schedules === undefined ? {} : { port: options.schedules }),
@@ -164,7 +157,9 @@ export async function createShell(
 
   return {
     ...(options.workspaceReview === undefined ? {} : { workspaceReview: options.workspaceReview }),
-    ...(options.operationDetails === undefined ? {} : { operationDetails: options.operationDetails }),
+    ...(options.operationDetails === undefined
+      ? {}
+      : { operationDetails: options.operationDetails }),
     workspaceFolders,
     commandCatalogEvents,
     commandExecutionEvents,
@@ -173,6 +168,9 @@ export async function createShell(
     planEvents: plans.events,
     goalEvents: goals.events,
     teamEvents: teams.events,
+    projects: createProjects(options.projects),
+    assistants: createAssistantLibrary(options.assistants),
+    memory: createAssistantMemory(options.memory),
     teamConversations: teams.commands,
     pluginManagementEvents: pluginManagement.events,
     pluginManagement: pluginManagement.commands,
@@ -194,12 +192,7 @@ export async function createShell(
       };
     },
     async readHome(options) {
-      return await readHome(
-        backend,
-        stateCoordinator,
-        teams.commands,
-        options,
-      );
+      return await readHome(backend, stateCoordinator, teams.commands, options);
     },
     readSettings() {
       return readSettings(backend, state);
@@ -285,22 +278,18 @@ export async function createShell(
       readActiveModelEndpoint: backend.commands.readActiveModelEndpoint,
       setActiveModelEndpoint: backend.commands.setActiveModelEndpoint,
       upsertModelEndpoint: backend.commands.upsertModelEndpoint,
-      replaceConnectedModelEndpoints:
-        backend.commands.replaceConnectedModelEndpoints,
-      removeModelEndpointConnection:
-        backend.commands.removeModelEndpointConnection,
+      replaceConnectedModelEndpoints: backend.commands.replaceConnectedModelEndpoints,
+      removeModelEndpointConnection: backend.commands.removeModelEndpointConnection,
       upsertSiblingModelEndpoint: backend.commands.upsertSiblingModelEndpoint,
       readModelEndpoint: backend.commands.readModelEndpoint,
       listModelEndpoints: backend.commands.listModelEndpoints,
-      setImageUnderstandingEndpoint:
-        backend.commands.setImageUnderstandingEndpoint,
+      setImageUnderstandingEndpoint: backend.commands.setImageUnderstandingEndpoint,
     },
     modelCapabilities: {
       listModelCapabilityRoutes: backend.commands.listModelCapabilityRoutes,
       setModelCapabilityRoute: backend.commands.setModelCapabilityRoute,
       clearModelCapabilityRoute: backend.commands.clearModelCapabilityRoute,
-      readModelCapabilityReadiness:
-        backend.commands.readModelCapabilityReadiness,
+      readModelCapabilityReadiness: backend.commands.readModelCapabilityReadiness,
     },
     readAssistantCommands() {
       return backend.commands.readAssistantCommands();
@@ -336,7 +325,13 @@ export async function createShell(
       return await openWorkbench(backend, stateCoordinator, request);
     },
     async readSessionTranscript(request) {
-      return await readSessionTranscript(backend, state, options.workspaceReview, options.activityPresentation, request);
+      return await readSessionTranscript(
+        backend,
+        state,
+        options.workspaceReview,
+        options.activityPresentation,
+        request,
+      );
     },
     async prepareConversationAttachment(request) {
       return await prepareConversationAttachment({
@@ -365,7 +360,7 @@ export async function createShell(
       });
     },
     async mutateQueuedMessage(input) {
-      return mutateQueuedMessage({backend, state: stateCoordinator, input});
+      return mutateQueuedMessage({ backend, state: stateCoordinator, input });
     },
     async queueGuidedFollowUp(request: QueueGuidedFollowUpRequest) {
       return await queueGuidedFollowUp({
@@ -374,9 +369,7 @@ export async function createShell(
         input: request,
       });
     },
-    async steerTrackedConversationOperation(
-      request: SteerTrackedConversationOperationRequest,
-    ) {
+    async steerTrackedConversationOperation(request: SteerTrackedConversationOperationRequest) {
       return await steerTrackedConversationOperation({
         backend,
         state: stateCoordinator,
@@ -418,7 +411,29 @@ export async function createShell(
         input: request,
       });
       if (result.kind !== "assistant.conversation-operation.found") return result;
-      return { ...result, operation: await attachConversationOperationActivityMessages(result.operation, state.trackedConversationOperations[result.operation.sessionId], options.activityPresentation) };
+      const exact =
+        request.turnId === undefined
+          ? undefined
+          : (
+              await backend.commands.readConversationQueue({
+                sessionId: result.operation.sessionId,
+                lookupTurnId: request.turnId,
+              })
+            ).lookup;
+      if (request.turnId !== undefined && exact === undefined)
+        throw new Error("Requested conversation execution is unavailable");
+      const reference =
+        exact === undefined
+          ? state.trackedConversationOperations[result.operation.sessionId]
+          : turnReference(exact.turn);
+      return {
+        ...result,
+        operation: await attachConversationOperationActivityMessages(
+          result.operation,
+          reference,
+          options.activityPresentation,
+        ),
+      };
     },
     async cancelTrackedConversationOperation(request) {
       return await cancelTrackedConversationOperation({
@@ -434,18 +449,14 @@ export async function createShell(
         input: request,
       });
     },
-    async continueCapabilityRequest(
-      request: ContinueCapabilityRequestRequest,
-    ) {
+    async continueCapabilityRequest(request: ContinueCapabilityRequestRequest) {
       return await continueCapabilityRequest({
         backend,
         state: stateCoordinator,
         input: request,
       });
     },
-    async resolveTrackedConversationRecovery(
-      request: ResolveTrackedConversationRecoveryRequest,
-    ) {
+    async resolveTrackedConversationRecovery(request: ResolveTrackedConversationRecoveryRequest) {
       return await resolveTrackedConversationRecovery({
         backend,
         state: stateCoordinator,
@@ -457,7 +468,9 @@ export async function createShell(
         backend,
         state: stateCoordinator,
         input: request,
-        ...(options.workspaceFolders?.runApproval === undefined ? {} : { runApproval: options.workspaceFolders.runApproval }),
+        ...(options.workspaceFolders?.runApproval === undefined
+          ? {}
+          : { runApproval: options.workspaceFolders.runApproval }),
       });
     },
     async dispose() {
@@ -495,19 +508,14 @@ async function readHome(
     rendererBoundary: BACKEND_INTEGRATION_CONTRACT.rendererBoundary,
     commandPort: {
       adapter: "app-owned-command-port",
-      commandCount: Object.keys(BACKEND_COMMAND_PORT_COMMANDS)
-        .length,
+      commandCount: Object.keys(BACKEND_COMMAND_PORT_COMMANDS).length,
     },
   };
 }
 
-function readSettings(
-  backend: BackendShell,
-  state: MutableState,
-): SettingsReadModel {
+function readSettings(backend: BackendShell, state: MutableState): SettingsReadModel {
   const assistant = backend.status();
-  const rendererBoundary =
-    BACKEND_INTEGRATION_CONTRACT.rendererBoundary;
+  const rendererBoundary = BACKEND_INTEGRATION_CONTRACT.rendererBoundary;
   return {
     kind: "assistant.settings",
     state: stateSnapshot(state),
@@ -589,25 +597,28 @@ async function readSessionTranscript(
   }
   const transcript = await backend.commands.readSessionTranscript({
     sessionId,
-    ...(request?.includeSuperseded === undefined ? {} : { includeSuperseded: request.includeSuperseded }),
+    ...(request?.includeSuperseded === undefined
+      ? {}
+      : { includeSuperseded: request.includeSuperseded }),
     ...(request?.cursor === undefined
       ? {}
       : {
-          beforeSequence: parseConversationHistoryCursor(
-            sessionId,
-            request.cursor,
-          ),
+          beforeSequence: parseConversationHistoryCursor(sessionId, request.cursor),
         }),
     ...(request?.limit === undefined ? {} : { limit: request.limit }),
   });
   return {
     kind: "assistant.session-transcript.found",
     sessionId,
-    transcript: await attachConversationActivityMessages(sessionId, await attachWorkspaceChanges(
-      projectConversationHistory(transcript),
-      transcript,
-      workspaceReview,
-    ), activityPresentation),
+    transcript: await attachConversationActivityMessages(
+      sessionId,
+      await attachWorkspaceChanges(
+        projectConversationHistory(transcript),
+        transcript,
+        workspaceReview,
+      ),
+      activityPresentation,
+    ),
   };
 }
 
@@ -617,31 +628,32 @@ function projectConversationHistory(
   const rows = transcript.rows.filter(
     (row) => !(row.role === "user" && row.regeneratesTurnId !== undefined),
   );
-  const timelineParts = projectConversationTimelineParts(
-    transcript.sessionId,
-    rows,
-  );
+  const timelineParts = projectConversationTimelineParts(transcript.sessionId, rows);
   const projectedRows = rows.flatMap((row, rowIndex) => {
     const parts = timelineParts[rowIndex] ?? [];
     const capabilityRequests = projectCapabilityRequests(row.parts);
     if (parts.length === 0 && capabilityRequests.length === 0) return [];
     const editSource = projectQuestionReference(transcript.sessionId, row);
-    return [{
-      ...(editSource === undefined ? {} : { editSource }),
-      ...(row.superseded === undefined ? {} : { superseded: row.superseded }),
-      id: conversationHistoryRowId(transcript.sessionId, row),
-      kind: row.kind,
-      role: row.role,
-      status: row.status,
-      createdAt: row.createdAt,
-      updatedAt: row.updatedAt,
-      ...projectProcess(transcript.sessionId, row.process),
-      parts,
-      capabilityRequests,
-    }];
+    return [
+      {
+        ...(editSource === undefined ? {} : { editSource }),
+        ...(row.superseded === undefined ? {} : { superseded: row.superseded }),
+        id: conversationHistoryRowId(transcript.sessionId, row),
+        kind: row.kind,
+        role: row.role,
+        status: row.status,
+        createdAt: row.createdAt,
+        updatedAt: row.updatedAt,
+        ...projectProcess(transcript.sessionId, row.process),
+        parts,
+        capabilityRequests,
+      },
+    ];
   });
   return {
-    ...(transcript.history === undefined ? {} : { history: projectHistoryState(transcript.history) }),
+    ...(transcript.history === undefined
+      ? {}
+      : { history: projectHistoryState(transcript.history) }),
     sessionId: transcript.sessionId,
     page: {
       limit: transcript.page.limit,

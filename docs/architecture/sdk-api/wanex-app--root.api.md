@@ -3446,6 +3446,8 @@ export interface WanexAppReadRecentSessionsRequest {
     readonly limit?: number;
     // (undocumented)
     readonly status?: SessionStatus;
+    // (undocumented)
+    readonly unscopedOnly?: boolean;
 }
 
 // @public (undocumented)
@@ -4292,7 +4294,7 @@ export interface WanexAppToolContributionRow extends WanexAppExtensionContributi
 // @public (undocumented)
 export interface WanexAppTrustedExecutionHost {
     // (undocumented)
-    prepareExecutionBinding(request: Omit<RuntimeHostPrepareExecutionBindingRequest, "modelEndpointId">): Promise<RuntimeHostPreparedExecutionBinding>;
+    prepareExecutionBinding(request: RuntimeHostPrepareExecutionBindingRequest): Promise<RuntimeHostPreparedExecutionBinding>;
     // (undocumented)
     submitScheduledTick(request: WanexAppSubmitScheduledTickRequest): Promise<WanexAppScheduledTickResult>;
     // (undocumented)

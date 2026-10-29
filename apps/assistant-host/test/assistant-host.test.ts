@@ -1,3 +1,5 @@
+import { createStoredAssistantLibrary } from "../src/assistants/store.js";
+import { createEmptyTeamFixture, saveTestAssistant } from "./support/team.js";
 import { browserAssets } from "./support/browser-assets.js"
 import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
@@ -101,7 +103,7 @@ describe("@wanex/assistant-host", () => {
         canSubmitRound: true
       }
     })
-    await expect(host.shell.teamConversations.createConversation({
+    await expect(createEmptyTeamFixture(host.shell, {
       mode: "coordinated",
       title: "Terminal-independent group",
       idempotencyKey: "local-assistant-host-team"
@@ -302,15 +304,13 @@ describe("@wanex/assistant-host", () => {
     })
     await waitForLocalConversationTerminal(app)
 
-    const conversation = await app.teamConversations.createConversation({
+    const conversation = await createEmptyTeamFixture({assistants: app.shell.assistants, teamConversations: app.teamConversations}, {
       mode: "discussion",
       idempotencyKey: "team-local-conversation"
     })
-    const agent = await app.teamConversations.addParticipant({
-      conversationId: conversation.conversationId,
-      agentSessionId: "ses_local_team_agent",
-      idempotencyKey: "team-local-agent"
-    })
+    const agent = await app.teamConversations.addParticipant({conversationId: conversation.conversationId,
+idempotencyKey: "team-local-agent",
+...await saveTestAssistant(app.shell.assistants, {name: "ses_local_team_agent", instructions: "Review the task", access: "workspace"})})
     const submitRequest = {
       conversationId: conversation.conversationId,
       text: "Review this proposal.",
@@ -414,7 +414,7 @@ describe("@wanex/assistant-host", () => {
       const durableDelivery = durableDeliveries[0]
       expect(durableDelivery?.childTurnId).toEqual(expect.any(String))
       const turns = await proofStorage.listSessionTurns({
-        sessionId: "ses_local_team_agent"
+        sessionId: agent.sessionId!
       })
       expect(turns.filter((turn) =>
         turn.id === durableDelivery?.childTurnId
@@ -461,22 +461,16 @@ describe("@wanex/assistant-host", () => {
     })
     await waitForLocalConversationTerminal(app)
 
-    const conversation = await app.teamConversations.createConversation({
+    const conversation = await createEmptyTeamFixture({assistants: app.shell.assistants, teamConversations: app.teamConversations}, {
       mode: "coordinated",
       idempotencyKey: "team-local-coordinated-conversation"
     })
-    const coordinator = await app.teamConversations.addParticipant({
-      conversationId: conversation.conversationId,
-      agentSessionId: "ses_local_coordinator",
-      displayName: "Coordinator",
-      idempotencyKey: "team-local-coordinator"
-    })
-    await app.teamConversations.addParticipant({
-      conversationId: conversation.conversationId,
-      agentSessionId: "ses_local_specialist",
-      displayName: "Specialist",
-      idempotencyKey: "team-local-specialist"
-    })
+    const coordinator = await app.teamConversations.addParticipant({conversationId: conversation.conversationId,
+idempotencyKey: "team-local-coordinator",
+...await saveTestAssistant(app.shell.assistants, {name: "Coordinator", instructions: "Review the task", access: "workspace"})})
+    await app.teamConversations.addParticipant({conversationId: conversation.conversationId,
+idempotencyKey: "team-local-specialist",
+...await saveTestAssistant(app.shell.assistants, {name: "Specialist", instructions: "Review the task", access: "workspace"})})
     const assigned = await app.teamConversations.setCoordinator({
       conversationId: conversation.conversationId,
       expectedCoordinatorParticipantId: null,
@@ -555,6 +549,7 @@ describe("@wanex/assistant-host", () => {
         input: {
           mode: "discussion",
           title: "Web request Team",
+          members: await Promise.all(["Initial Alpha", "Initial Beta"].map(name=>saveTestAssistant(app.shell.assistants,{name,instructions:"Review",access:"read_only"}))),
           idempotencyKey: "web-team-create"
         }
       }
@@ -590,13 +585,9 @@ describe("@wanex/assistant-host", () => {
       requestId: "web_team_add_participant",
       action: {
         type: "add-team-participant",
-        input: {
-          conversationId,
-          agentSessionId: "ses_local_web_team_agent",
-          displayName: "Web agent",
-          role: "reviewer",
-          idempotencyKey: "web-team-add-participant"
-        }
+        input: {conversationId,
+idempotencyKey: "web-team-add-participant",
+...await saveTestAssistant(app.shell.assistants, {name: "Web agent", description:"reviewer", instructions: "Review independently.", access: "workspace"})}
       }
     })
     expect(participantAdded).toMatchObject({
@@ -635,6 +626,7 @@ describe("@wanex/assistant-host", () => {
         input: {
           conversationId,
           text: "Review this through the Web boundary.",
+          targetParticipantId: app.controller.snapshot().team.page!.participants.find(member=>member.displayName==="Web agent")!.participantId,
           idempotencyKey: "web-team-submit"
         }
       }
@@ -763,7 +755,7 @@ describe("@wanex/assistant-host", () => {
       serviceBin
     })
     rawTeamStores.push(rawTeamStore)
-    const rawTeam = new TeamConversationRuntime({ storage: rawTeamStore })
+    const rawTeam = new TeamConversationRuntime({ storage: rawTeamStore, principalId: "assistant-host-team" })
     const conversation = await rawTeam.createConversation({
       id: "team_local_modality_conversation",
       mode: "peer"
@@ -774,12 +766,14 @@ describe("@wanex/assistant-host", () => {
       principalId: "user_local_team_modality",
       kind: "user"
     })
-    const agent = await rawTeam.addParticipant({
+    const modalityAssistant = await saveTestAssistant(app.shell.assistants, {name:"Text reviewer",instructions:"Review images",access:"workspace"})
+    const agent = await rawTeamStore.provisionTeamParticipant({
       id: "team_local_modality_agent",
       conversationId: conversation.id,
       principalId: "agent_local_team_modality",
       kind: "agent",
-      agentSessionId: "ses_local_team_text_only_agent"
+      agentSessionId: "ses_local_team_text_only_isolated",
+      displayName: "Text reviewer", metadata: {assistantId:modalityAssistant.assistantId,assistantRevision:modalityAssistant.expectedRevision, agentDefinition: {name: "Text reviewer", instructions: "Review images", access: "workspace"}}
     })
     await rawTeam.submitRoutedMessage({
       idempotencyKey: "team-local-modality-message",
@@ -849,10 +843,6 @@ describe("@wanex/assistant-host", () => {
       storage: stagingStorage,
       principalId: "assistant-host-team"
     })
-    await stagingStorage.createSession({
-      id: "ses_local_team_recovery_agent",
-      kind: "agent"
-    })
     const conversation = await stagedTeam.createConversation({
       id: "team_local_recovery_conversation",
       mode: "peer"
@@ -863,12 +853,14 @@ describe("@wanex/assistant-host", () => {
       principalId: "assistant-host-user",
       kind: "user"
     })
-    const agent = await stagedTeam.addParticipant({
+    const recoveryAssistant = await saveTestAssistant(createStoredAssistantLibrary(stagingStorage), {name:"Recovery reviewer",instructions:"Review the request",access:"workspace"})
+    const agent = await stagingStorage.provisionTeamParticipant({
       id: "team_local_recovery_agent",
       conversationId: conversation.id,
       principalId: "agent_local_team_recovery",
       kind: "agent",
-      agentSessionId: "ses_local_team_recovery_agent"
+      agentSessionId: "ses_local_team_recovery_agent",
+      displayName: "Recovery reviewer", metadata: {assistantId:recoveryAssistant.assistantId,assistantRevision:recoveryAssistant.expectedRevision, agentDefinition: {name: "Recovery reviewer", instructions: "Review the request", access: "workspace"}}
     })
     const routed = await stagedTeam.submitRoutedMessage({
       idempotencyKey: "team-local-recovery-message",

@@ -315,7 +315,46 @@ export interface Client {
   subscribe?(listener: (event: ClientEvent) => void): () => void;
 }
 
+/** Presentation-only navigation across independently owned Clients. */
+export type NavigationSession = import("../application/model.js").RecentSessionRow & {
+  readonly navigation?: {
+    readonly key: string;
+    readonly locationLabel?: string;
+    readonly unavailable: boolean;
+    readonly select: () => void;
+    readonly dispatch: (action: Action) => Promise<boolean>;
+  };
+};
+
+export type NavigationTeam = Snapshot["team"]["conversations"][number] & {
+  readonly navigation?: { readonly key: string; readonly locationLabel?: string; readonly selected: boolean; readonly select: () => void };
+};
+export interface SessionNavigation {
+  readonly groups?: readonly NavigationTeam[];
+  readonly sessions: readonly NavigationSession[];
+  readonly archived: readonly NavigationSession[];
+  readonly status?: import("react").ReactNode;
+  readonly startNew: () => void;
+}
+
 export interface AppProps {
+  /** Explicit, owner-scoped navigation result; subsequent updates use the Client event stream. */
+  readonly navigationSnapshot?: Snapshot;
+  readonly navigationPending?: boolean;
+  readonly connectionUnavailable?: boolean;
+  readonly sessionNavigation?: SessionNavigation;
+  readonly conversationLocation?: import("react").ReactNode;
+  readonly connectionSettings?: {
+    readonly label: string;
+    readonly content: import("react").ReactNode;
+    readonly busy: boolean;
+    readonly canLeave: () => boolean;
+  };
+  readonly openSettingsSection?: "connections";
+  readonly onSettingsRequestHandled?: () => void;
+  /** Borrowed per-Client draft store; never shared across execution locations. */
+  readonly drafts?: Map<string, { readonly text: string }>;
+  readonly workflowDrafts?: Map<string, Readonly<Record<string, string>>>;
   readonly headerActions?: import("react").ReactNode;
   readonly navigationFooter?: import("react").ReactNode;
   /** Host-owned controls shown inside the composer before its first message. */

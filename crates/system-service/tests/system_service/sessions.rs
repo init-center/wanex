@@ -21,6 +21,7 @@ fn lists_sessions_with_filters_and_limits() {
 
     let all = service
         .list_sessions(&ListSessions {
+            unscoped_only: false,
             kind: None,
             status: None,
             updated_before: None,
@@ -35,6 +36,7 @@ fn lists_sessions_with_filters_and_limits() {
 
     let agents = service
         .list_sessions(&ListSessions {
+            unscoped_only: false,
             kind: Some("agent".to_string()),
             status: Some("active".to_string()),
             updated_before: None,
@@ -54,6 +56,7 @@ fn lists_sessions_with_filters_and_limits() {
 
     let bounded = service
         .list_sessions(&ListSessions {
+            unscoped_only: false,
             kind: None,
             status: None,
             updated_before: Some(agent.updated_at + 1),
@@ -102,6 +105,7 @@ fn pages_scoped_sessions_without_omissions_when_activity_timestamps_tie() {
 
     let first_page = service
         .list_sessions(&ListSessions {
+            unscoped_only: false,
             kind: Some("agent".to_string()),
             status: Some("active".to_string()),
             updated_before: None,
@@ -124,6 +128,7 @@ fn pages_scoped_sessions_without_omissions_when_activity_timestamps_tie() {
 
     let second_page = service
         .list_sessions(&ListSessions {
+            unscoped_only: false,
             kind: Some("agent".to_string()),
             status: Some("active".to_string()),
             updated_before: None,

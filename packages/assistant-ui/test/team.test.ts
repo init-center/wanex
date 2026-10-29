@@ -92,7 +92,7 @@ describe("Web Team application contract", () => {
     }).conversationId).toBe("team_other")
   })
 
-  it("refreshes only from Team invalidation or event gaps", async () => {
+  it("refreshes from Team invalidation, event gaps and truncated event pages", async () => {
     const page = teamPage("team_events", [message("message_event", 10)])
     const list = listEnvelope(page)
     const previous = readyTeam(page)
@@ -145,6 +145,8 @@ describe("Web Team application contract", () => {
       events: { ...eventPage([]), gap: true }
     })
     expect({ listCalls, readCalls }).toEqual({ listCalls: 3, readCalls: 2 })
+    await reconcileTeamEvents({client, list, previous, selectedConversationId: "team_events", events: {...eventPage([]), hasMore: true}})
+    expect({listCalls, readCalls}).toEqual({listCalls: 4, readCalls: 3})
   })
 
   it("dispatches typed Team actions and validates history requests", async () => {
@@ -178,6 +180,7 @@ describe("Web Team application contract", () => {
       input: {
         mode: "discussion",
         title: "Review",
+        members: [{assistantId: "asst_alpha", expectedRevision: 1}, {assistantId: "asst_beta", expectedRevision: 1}],
         idempotencyKey: "create-team"
       }
     }, undefined)
@@ -215,6 +218,7 @@ describe("Web Team application contract", () => {
         input: {
           mode: "discussion",
           title: "Review",
+          members: [{assistantId: "asst_alpha", expectedRevision: 1}, {assistantId: "asst_beta", expectedRevision: 1}],
           idempotencyKey: "create-team"
         }
       },
@@ -347,6 +351,7 @@ function teamPage(
 ): TeamConversationPageReadModel {
   return {
     kind: "assistant.team-conversation-page",
+    work: [], assistants: [],
     conversation: {
       conversationId,
       title: "Test group",

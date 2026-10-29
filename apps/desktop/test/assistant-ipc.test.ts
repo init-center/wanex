@@ -21,9 +21,9 @@ describe("Desktop Assistant IPC", () => {
     });
 
     await expect(ipcMain.invoke(
-      DESKTOP_ASSISTANT_IPC.activateServer,
+      DESKTOP_ASSISTANT_IPC.connectServer,
       window.webContents,
-      { expectedGeneration: 0, profileId: "office" },
+      { profileId: "office" },
     )).resolves.toMatchObject({ generation: 1, location: { profileId: "office" } });
     await expect(ipcMain.invoke(
       DESKTOP_ASSISTANT_IPC.dispatchAction,
@@ -76,14 +76,14 @@ describe("Desktop Assistant IPC", () => {
     });
 
     await expect(ipcMain.invoke(
-      DESKTOP_ASSISTANT_IPC.activateServer,
+      DESKTOP_ASSISTANT_IPC.connectServer,
       {},
-      { expectedGeneration: 0, profileId: "office" },
+      { profileId: "office" },
     )).rejects.toThrow("active Desktop window");
     await expect(ipcMain.invoke(
-      DESKTOP_ASSISTANT_IPC.activateServer,
+      DESKTOP_ASSISTANT_IPC.connectServer,
       window.webContents,
-      { expectedGeneration: 0, profileId: "office", endpoint: "secret" },
+      { profileId: "office", endpoint: "secret" },
     )).rejects.toThrow("request is invalid");
     await expect(ipcMain.invoke(
       DESKTOP_ASSISTANT_IPC.readSnapshot,
@@ -91,9 +91,9 @@ describe("Desktop Assistant IPC", () => {
       -1,
     )).rejects.toThrow("generation is invalid");
     await expect(ipcMain.invoke(
-      DESKTOP_ASSISTANT_IPC.activateServer,
+      DESKTOP_ASSISTANT_IPC.connectServer,
       window.webContents,
-      { expectedGeneration: 0, profileId: "../office" },
+      { profileId: "../office" },
     )).rejects.toThrow("profile ID is invalid");
     await expect(ipcMain.invoke(
       DESKTOP_ASSISTANT_IPC.openExternalUrl,
@@ -137,20 +137,18 @@ function testOwner(): DesktopAssistantLocationOwner & {
   const observedUploads: unknown[] = [];
   const current = snapshot();
   return {
-    generation: 0,
     observedActions,
     observedUploads,
     publish(event) { for (const listener of listeners) listener(event); },
-    async readState() { return { generation: 0, location: { kind: "local" } }; },
-    async activateServer(request) {
+    async readNavigation() { return { history: "[]", preferredLocation: "local" }; },
+    async writeNavigation() {},
+    async disconnectServer() {},
+    async connectServer(request) {
       return {
-        generation: request.expectedGeneration + 1,
+        generation: 1,
         location: { kind: "server", profileId: request.profileId, name: "Office" },
         snapshot: current,
       };
-    },
-    async activateLocal(request) {
-      return { generation: request.expectedGeneration + 1, location: { kind: "local" } };
     },
     async readSnapshot() { return current; },
     async dispatchAction(request) {

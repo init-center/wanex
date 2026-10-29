@@ -37,6 +37,7 @@ export function toRpcListSessionsRequest(
   request: ListSessionsRequest
 ): ListSessionsWire {
   return {
+    unscoped_only: request.unscopedOnly ?? false,
     kind: request.kind ?? null,
     status: request.status ?? null,
     updated_before: request.updatedBefore ?? null,

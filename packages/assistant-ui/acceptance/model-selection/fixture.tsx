@@ -8,7 +8,8 @@ import type {
 } from "../../src/client/contracts.js";
 import { AppLanguageProvider } from "../../src/i18n/provider.js";
 import type { AppLocale } from "../../src/i18n/locale.js";
-import { classes } from "../../src/ui/classes.js";
+import shellStyles from "../../src/ui/shell/styles.module.css";
+import settingsStyles from "../../src/ui/settings/styles.module.css";
 import { PortalContainerProvider } from "../../src/ui/primitives/portal.js";
 import { ModelsSection } from "../../src/ui/settings/models.js";
 
@@ -36,7 +37,6 @@ let snapshotNotifications = 0;
 let failure: string | undefined;
 let switchLocale: ((locale: AppLocale) => void) | undefined;
 let switchClient: (() => void) | undefined;
-let switchOnboarding: ((onboarding: boolean) => void) | undefined;
 let refreshed = false;
 
 function record(method: string, generation: number, input?: unknown, id?: number): void {
@@ -139,22 +139,20 @@ function createClient(generation: number): Client {
 
 function Fixture() {
   const [locale, setLocale] = useState<AppLocale>("en");
-  const [onboarding, setOnboarding] = useState(false);
   const [client, setClient] = useState(() => createClient(source));
   const [container, setContainer] = useState<HTMLElement | null>(null);
   switchLocale = setLocale;
-  switchOnboarding = setOnboarding;
   switchClient = () => { source += 1; setClient(createClient(source)); };
   useLayoutEffect(() => { document.documentElement.lang = locale; }, [locale]);
   return <AppLanguageProvider locale={locale}>
-    <div ref={setContainer} className={classes("shell")} data-ui-assistant-shell data-theme={theme} lang={locale}>
+    <div ref={setContainer} className={shellStyles.shell} data-ui-assistant-shell data-theme={theme} lang={locale}>
       <PortalContainerProvider value={container}>
-        <section className={classes(`settings-page ${onboarding ? "is-onboarding" : ""}`)}
+        <section className={settingsStyles["settings-page"]}
           data-ui-settings-panel data-ui-settings-section="models">
-        <div aria-hidden="true" hidden={onboarding} data-ui-proof-settings-nav-space />
-        <main className={classes("settings-content")}>
-          <div className={classes("settings-content-inner")}>
-            <ModelsSection client={client} onboarding={onboarding}
+        <div aria-hidden="true" data-ui-proof-settings-nav-space />
+        <main className={settingsStyles["settings-content"]}>
+          <div className={settingsStyles["settings-content-inner"]}>
+            <ModelsSection client={client}
               onSnapshot={() => { snapshotNotifications += 1; }} onError={() => {}} />
           </div>
         </main>
@@ -178,10 +176,6 @@ Object.assign(window, { modelSelectionProof: {
   replaceClient: () => {
     if (!switchClient) throw new Error("Fixture client is unavailable");
     switchClient();
-  },
-  onboarding: (onboarding: boolean) => {
-    if (!switchOnboarding) throw new Error("Fixture onboarding composition is unavailable");
-    switchOnboarding(onboarding);
   },
   settleRefresh: (id: number, success: boolean) => {
     const request = pendingRefreshes.get(id);
@@ -218,6 +212,5 @@ Object.assign(window, { modelSelectionProof: {
     references.clear();
     switchLocale = undefined;
     switchClient = undefined;
-    switchOnboarding = undefined;
   },
 } });

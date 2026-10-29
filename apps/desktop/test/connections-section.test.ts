@@ -4,10 +4,10 @@ import { act, createElement, StrictMode, type ComponentProps } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { DesktopServerProfile, SaveDesktopServerProfileInput } from "../src/server/profile.js";
-import { ConnectionsDialog } from "../src/renderer/server/connections.js";
+import { ConnectionsSection } from "../src/renderer/server/connections.js";
 
 let root: Root | undefined;
-type Props = ComponentProps<typeof ConnectionsDialog>;
+type Props = ComponentProps<typeof ConnectionsSection>;
 
 beforeEach(() => vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true));
 
@@ -19,7 +19,7 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-describe("Connections dialog", () => {
+describe("Connections settings section", () => {
   it("creates a server through the product-owned form and publishes the refreshed list", async () => {
     let profiles: readonly DesktopServerProfile[] = [];
     const saveProfile = vi.fn(async () => {
@@ -79,51 +79,50 @@ describe("Connections dialog", () => {
     await click('[data-ui-server-profile-action="cancel-remove"]');
     expect(document.activeElement).toBe(required('[data-ui-server-profile-action="remove"]'));
     await click('[data-ui-server-profile-action="add"]');
-    expect(document.activeElement).toBe(required('[data-ui-server-profile-field="profile-id"]'));
+    expect(document.activeElement).toBe(required('[data-ui-server-profile-field="name"]'));
     await click('[data-ui-server-profile-form] button[type="button"]');
     expect(document.activeElement).toBe(required('[data-ui-server-profile-action="add"]'));
     await click('[data-ui-server-profile-action="edit"]');
     expect(document.activeElement).toBe(required('[data-ui-server-profile-field="name"]'));
   });
 
-  it("synchronously fences duplicate writes and dismissal before React disables controls", async () => {
+  it("fences duplicate writes and reports pending state to the Settings navigation owner", async () => {
     const held = deferred<void>();
     const removeProfile = vi.fn(async () => held.promise);
-    const onClose = vi.fn();
-    await mount({ profiles: [profile], listProfiles: async () => [], removeProfile, onProfilesChanged: vi.fn(), onClose });
+    const onPendingChange = vi.fn();
+    await mount({ profiles: [profile], listProfiles: async () => [], removeProfile, onProfilesChanged: vi.fn(), onPendingChange });
+    onPendingChange.mockClear();
     await click('[data-ui-server-profile-action="remove"]');
     const confirm = required<HTMLButtonElement>('[data-ui-server-profile-action="confirm-remove"]');
     const cancel = required<HTMLButtonElement>('[data-ui-server-profile-action="cancel-remove"]');
-    const close = required<HTMLButtonElement>('[aria-label="Close connections"]');
-    await act(async () => { confirm.focus(); confirm.click(); confirm.click(); cancel.click(); close.click(); });
+    await act(async () => { confirm.focus(); confirm.click(); confirm.click(); cancel.click(); });
     expect(removeProfile).toHaveBeenCalledTimes(1);
     expect(confirm.isConnected).toBe(true);
-    expect(onClose).not.toHaveBeenCalled();
-    expect(document.activeElement).toBe(required('[data-ui-connections-dialog]'));
-    expect(required('[data-ui-connections-dialog]').getAttribute("aria-busy")).toBe("true");
-    const outside = new PointerEvent("pointerdown", { bubbles: true, cancelable: true });
-    await act(async () => required('.connection-backdrop').dispatchEvent(outside));
-    expect(outside.defaultPrevented).toBe(true);
-    await act(async () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })));
-    expect(onClose).not.toHaveBeenCalled();
+    expect(onPendingChange).toHaveBeenCalledExactlyOnceWith(true);
+    expect(document.activeElement).toBe(required('[data-ui-connections-section]'));
+    expect(required('[data-ui-connections-section]').getAttribute("aria-busy")).toBe("true");
+    await act(async () => required('[data-ui-connections-section]').dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })));
+    expect(confirm.isConnected).toBe(true);
     await act(async () => held.resolve());
+    expect(onPendingChange).toHaveBeenLastCalledWith(false);
     expect(document.activeElement).toBe(required('[data-ui-server-profile-action="add"]'));
   });
 
-  it("uses Escape for the inner edit or removal section before dismissing the modal", async () => {
-    const onClose = vi.fn();
-    await mount({ profiles: [profile], listProfiles: async () => [profile], onProfilesChanged: vi.fn(), onClose });
+  it("consumes Escape for an inner editor or confirmation and lets Settings own ordinary back navigation", async () => {
+    await mount({ profiles: [profile], listProfiles: async () => [profile], onProfilesChanged: vi.fn() });
+    const escape = () => {
+      const event = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+      required('[data-ui-connections-section]').dispatchEvent(event);
+      return event;
+    };
     await click('[data-ui-server-profile-action="add"]');
-    await act(async () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })));
+    await act(async () => { expect(escape().defaultPrevented).toBe(true); });
     expect(document.querySelector('[data-ui-server-profile-form]')).toBeNull();
     expect(document.activeElement).toBe(required('[data-ui-server-profile-action="add"]'));
-    expect(onClose).not.toHaveBeenCalled();
     await click('[data-ui-server-profile-action="remove"]');
-    await act(async () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })));
+    await act(async () => { expect(escape().defaultPrevented).toBe(true); });
     expect(document.querySelector('[data-ui-server-profile-action="confirm-remove"]')).toBeNull();
-    expect(onClose).not.toHaveBeenCalled();
-    await act(async () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })));
-    expect(onClose).toHaveBeenCalledTimes(1);
+    await act(async () => { expect(escape().defaultPrevented).toBe(false); });
   });
 
   it.each(["write", "readback"])("keeps a %s failure explicit without automatically repeating the write", async (stage) => {
@@ -204,7 +203,7 @@ async function mount(overrides: {
   readonly saveProfile?: (input: SaveDesktopServerProfileInput) => Promise<DesktopServerProfile>;
   readonly removeProfile?: (profileId: string) => Promise<void>;
   readonly onProfilesChanged: (profiles: readonly DesktopServerProfile[]) => void;
-  readonly onClose?: () => void;
+  readonly onPendingChange?: (pending: boolean) => void;
 }): Promise<Props> {
   const host = document.createElement("div");
   document.body.append(host);
@@ -219,14 +218,14 @@ async function mount(overrides: {
       loading: false,
       loadError: undefined,
       onProfilesChanged: overrides.onProfilesChanged,
-      onClose: overrides.onClose ?? (() => {}),
+      onPendingChange: overrides.onPendingChange ?? (() => {}),
   };
   await render(props);
   return props;
 }
 
 async function render(props: Props): Promise<void> {
-  await act(async () => root?.render(createElement(StrictMode, null, createElement(ConnectionsDialog, props))));
+  await act(async () => root?.render(createElement(StrictMode, null, createElement(ConnectionsSection, props))));
 }
 
 async function unmount(): Promise<void> {

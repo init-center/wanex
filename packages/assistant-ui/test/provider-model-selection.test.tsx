@@ -24,7 +24,7 @@ function client(overrides: Partial<Client> = {}): Client {
 }
 async function mount(owner: Client, locale: "en" | "zh-CN" = "en") {
   const i18n = createAppI18n(locale);
-  const render = async (next: Client) => { await act(async () => root.render(<I18nextProvider i18n={i18n}><ModelsSection client={next} onboarding={false} onSnapshot={vi.fn()} onError={vi.fn()} /></I18nextProvider>)); };
+  const render = async (next: Client) => { await act(async () => root.render(<I18nextProvider i18n={i18n}><ModelsSection client={next} onSnapshot={vi.fn()} onError={vi.fn()} /></I18nextProvider>)); };
   await render(owner);
   return { render, language: async (value: "en" | "zh-CN") => { await act(async () => { await i18n.changeLanguage(value); }); } };
 }
@@ -246,7 +246,7 @@ it("settles discovery for the committed Client during an abandoned suspended tra
   function Fixture() {
     const [current, setCurrent] = useState(owner); replace = () => startTransition(() => setCurrent(next));
     return <I18nextProvider i18n={createAppI18n("en")}><Suspense fallback={<div>Loading another client</div>}>
-      <ModelsSection client={current} onboarding={false} onSnapshot={vi.fn()} onError={vi.fn()} />
+      <ModelsSection client={current} onSnapshot={vi.fn()} onError={vi.fn()} />
       <Suspend active={current === next} />
     </Suspense></I18nextProvider>;
   }

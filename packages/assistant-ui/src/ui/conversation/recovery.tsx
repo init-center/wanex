@@ -1,8 +1,10 @@
-import { AlertTriangle, ChevronDown, RotateCcw } from "lucide-react";
+import recoveryStyles from "./recovery.module.css";
+import workflowsStyles from "../workflows/styles.module.css";
+import { AlertTriangle, ChevronDown, RotateCcw } from "../icons/index.js";
 import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import type { ConversationRecoveryDecision, ConversationRecoveryItem } from "@wanex/assistant";
 import type { ConversationViewModel } from "../../application/model.js";
-import { classes } from "../classes.js";
+import { cx } from "../cx.js";
 import { Select } from "../primitives/select.js";
 import type { DispatchAction } from "../shared/action.js";
 import { useAppTranslation } from "../../i18n/provider.js";
@@ -22,9 +24,9 @@ export function RecoveryPanel({ conversation, dispatch }: {
   const { t } = useAppTranslation("conversation");
   const recovery = conversation.operation?.recovery;
   if (conversation.state !== "recovery_required" || recovery === undefined) return null;
-  return <section className={classes("recovery-panel")} data-ui-recovery aria-label={t("recoveryTitle")}>
-    <div className={classes("recovery-heading")}><AlertTriangle size={14} aria-hidden="true" /><h2>{t("recoveryTitle")}</h2></div>
-    <p className={classes("recovery-intro")}>{t("recoveryIntro")}</p>
+  return <section className={recoveryStyles["recovery-panel"]} data-ui-recovery aria-label={t("recoveryTitle")}>
+    <div className={recoveryStyles["recovery-heading"]}><AlertTriangle size={14} aria-hidden="true" /><h2>{t("recoveryTitle")}</h2></div>
+    <p className={recoveryStyles["recovery-intro"]}>{t("recoveryIntro")}</p>
     {recovery.items.map(item => <RecoveryItem key={`${conversation.sessionId}:${item.recoveryId}:${item.recoveryRevision}`}
       item={item} dispatch={dispatch} {...(conversation.sessionId === undefined ? {} : { sessionId: conversation.sessionId })} />)}
   </section>;
@@ -70,10 +72,10 @@ function RecoveryItem({ item, sessionId, dispatch }: {
     if (decision !== undefined) void resolve(decision);
   }
 
-  return <article className={classes("recovery-item")} data-ui-recovery-item={item.recoveryId} aria-busy={busy}>
+  return <article className={recoveryStyles["recovery-item"]} data-ui-recovery-item={item.recoveryId} aria-busy={busy}>
     <h3>{item.tool.titleMessage === undefined ? item.tool.title : activityMessage(item.tool.titleMessage, activityT, i18n.language)}</h3>
-    <p className={classes("recovery-evidence")}>{item.evidence.message}</p>
-    <div className={classes("recovery-actions")}>
+    <p className={recoveryStyles["recovery-evidence"]}>{item.evidence.message}</p>
+    <div className={recoveryStyles["recovery-actions"]}>
       {item.availableDecisions.includes("retry") ? <button type="button" disabled={busy} data-ui-recovery-decision="retry" onClick={() => void resolve("retry")}>
         <RotateCcw size={14} aria-hidden="true" />{t("decisions.retry")}
       </button> : null}
@@ -81,34 +83,34 @@ function RecoveryItem({ item, sessionId, dispatch }: {
         {t("decisions.abandon_turn")}
       </button> : null}
     </div>
-    <details className={classes("recovery-details")} data-ui-recovery-details>
+    <details className={recoveryStyles["recovery-details"]} data-ui-recovery-details>
       <summary>{t("details")}<ChevronDown size={14} aria-hidden="true" /></summary>
-      <div className={classes("recovery-meta")}>
+      <div className={recoveryStyles["recovery-meta"]}>
         <span>{t(`risks.${item.tool.risk}`)}</span><span>{t(item.tool.idempotent ? "supportsRetry" : "retryReview")}</span>
       </div>
-      {item.attempts.length === 0 ? null : <details className={classes("recovery-attempts")} data-ui-recovery-attempts>
+      {item.attempts.length === 0 ? null : <details className={recoveryStyles["recovery-attempts"]} data-ui-recovery-attempts>
         <summary>{t("previousAttempts")}</summary>
         <ol>{item.attempts.map(attempt => <li key={attempt.attemptNumber}><span>{t("attempt", { count: attempt.attemptNumber })}</span><strong>{t(`attempts.${attempt.state}`)}</strong></li>)}</ol>
       </details>}
-      <p className={classes("recovery-record-note")}>{t("automaticReason")}</p>
-      {confirmations.length === 0 ? null : <details className={classes("recovery-advanced")} data-ui-recovery-advanced
+      <p className={recoveryStyles["recovery-record-note"]}>{t("automaticReason")}</p>
+      {confirmations.length === 0 ? null : <details className={recoveryStyles["recovery-advanced"]} data-ui-recovery-advanced
         open={advancedOpen} onToggle={event => setAdvancedOpen(event.currentTarget.open)}>
         <summary>{t("advancedRecovery")}</summary>
-        {advancedOpen ? <form className={classes("workflow-form recovery-form")} onSubmit={submit}>
+        {advancedOpen ? <form className={cx(workflowsStyles["workflow-form"], recoveryStyles["recovery-form"])} onSubmit={submit}>
           <label><span>{t("nextAction")}</span><Select label={t("nextAction")} value={decision ?? ""} disabled={busy}
             onValueChange={value => { if ((value === "confirm_succeeded" || value === "confirm_failed") && confirmations.includes(value)) setDecision(value); }}
             options={confirmations.map(value => ({ value, label: t(`decisions.${value}`) }))} /></label>
-          <label><span>{t("observation")}</span><textarea value={observation} disabled={busy} onChange={event => setObservation(event.target.value)}
+          <label><span>{t("observation")}</span><textarea data-ui-field value={observation} disabled={busy} onChange={event => setObservation(event.target.value)}
             placeholder={t("observationPlaceholder")} required maxLength={65536} /></label>
-          {decision === undefined ? null : <dl className={classes("recovery-record")}><dt>{t("reviewReason")}</dt><dd>{t(reasonKeys[decision])}</dd></dl>}
+          {decision === undefined ? null : <dl className={recoveryStyles["recovery-record"]}><dt>{t("reviewReason")}</dt><dd>{t(reasonKeys[decision])}</dd></dl>}
           <button type="submit" disabled={busy || decision === undefined || observation.trim().length === 0}>
             {t("submitRecovery")}
           </button>
         </form> : null}
       </details>}
     </details>
-    {item.availableDecisions.length === 0 ? <p className={classes("recovery-unavailable")}>{t("noRecoveryAction")}</p> : null}
-    {item.availableDecisions.includes("abandon_turn") && item.tool.risk !== "read_only" ? <p className={classes("recovery-record-note")}>{t("abandonKeepsEffects")}</p> : null}
-    {error ? <p role="alert" className={classes("recovery-action-error")}>{t("recoveryActionFailed")}</p> : null}
+    {item.availableDecisions.length === 0 ? <p className={recoveryStyles["recovery-unavailable"]}>{t("noRecoveryAction")}</p> : null}
+    {item.availableDecisions.includes("abandon_turn") && item.tool.risk !== "read_only" ? <p className={recoveryStyles["recovery-record-note"]}>{t("abandonKeepsEffects")}</p> : null}
+    {error ? <p role="alert" className={recoveryStyles["recovery-action-error"]}>{t("recoveryActionFailed")}</p> : null}
   </article>;
 }

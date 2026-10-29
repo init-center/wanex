@@ -1,6 +1,7 @@
+import settingsStyles from "./styles.module.css";
 import { settingsMessage, settingsError, SettingsDisplayError, renderSettingsMessage, type SettingsFeedback } from "./messages.js";
 import { useAppTranslation } from "../../i18n/provider.js";
-import { ArrowLeft, LoaderCircle, Plus, RefreshCw } from "lucide-react";
+import { ArrowLeft, LoaderCircle, Plus, RefreshCw } from "../icons/index.js";
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import type { Snapshot } from "../../application/model.js";
 import type {
@@ -12,7 +13,6 @@ import type {
   ProviderModelList,
 } from "../../client/contracts.js";
 import { ProviderModelDiscoveryError } from "../../client/model-discovery.js";
-import { classes } from "../classes.js";
 import styles from "./provider-form.module.css";
 import { ProviderEditor } from "./provider-editor.js";
 import { ProviderNavigation, ProviderSummary, providerName, conversationEndpoint } from "./provider-summary.js";
@@ -20,17 +20,14 @@ import { ProviderNavigation, ProviderSummary, providerName, conversationEndpoint
 type Navigation = { readonly kind: "new" | "list" } | { readonly kind: "detail"; readonly id: string };
 
 /**
- * Providers and their models. During first run the same form is the whole
- * onboarding step, so it keeps one column in the order a person fills it in.
+ * Providers and their models, using the same form for initial setup and later edits.
  */
 export function ModelsSection({
   client,
-  onboarding,
   onSnapshot,
   onError,
 }: {
   readonly client: Client;
-  readonly onboarding: boolean;
   readonly onSnapshot: (snapshot: Snapshot) => void;
   readonly onError: (message: string | undefined) => void;
 }): ReactNode {
@@ -469,7 +466,7 @@ export function ModelsSection({
           navigate(selected ? { kind: "detail", id: selected.connectionId } : { kind: "new" });
         }
       }}>
-      {onboarding ? null : <header className={styles.header}>
+      <header className={styles.header}>
         <div className={styles.titleRow}><h1>{t("modelsAndProviders")}</h1>
           <div className={styles.toolbar}>
           {client.refreshModelCatalog ? <button type="button" className={styles.refreshButton} disabled={catalogRefreshing}
@@ -490,11 +487,11 @@ export function ModelsSection({
             {catalogRefreshing ? t("updatingModels") : catalogFeedback ? renderSettingsMessage(t, catalogFeedback.message) : null}
           </span>
         </div> : null}
-      </header>}
+      </header>
       {!providerManagementAvailable ? <p className={styles.hint}>{t("managedProviders")}</p> : <>
         {providers === undefined && !providersLoadFailed ? <p className={styles.hint} role="status" data-ui-provider-loading>{t("loadingProviders")}</p> : null}
         {providers === undefined && providersLoadFailed ? <div className={styles.loadError} data-ui-provider-load-error>
-          <p className={classes("settings-error")} role="alert">{t("providersLoadFailed")}</p>
+          <p className={settingsStyles["settings-error"]} role="alert">{t("providersLoadFailed")}</p>
           <button type="button" className={styles.quietButton} data-ui-action="retry-load-providers"
             disabled={providersLoading} aria-busy={providersLoading} onClick={() => void loadProviders()}>
             {providersLoading ? <LoaderCircle className={styles.spinning} size={14} aria-hidden="true" /> : <RefreshCw size={14} aria-hidden="true" />}
@@ -517,11 +514,11 @@ export function ModelsSection({
               </div>
             </div> : null}
             {editingForm ? <>
-              {onboarding ? null : <header className={styles.editorHeader}>
+              <header className={styles.editorHeader}>
                 <h2 tabIndex={-1}>{editing ? t("editName", { name: providerName(editing, t) }) : t("addAProvider")}</h2>
-              </header>}
+              </header>
               <ProviderEditor key={formGeneration} formRef={formRef} generation={formGeneration}
-                presetId={presetId} editing={editing} busy={busy} blocked={pendingNavigation !== undefined} onboarding={onboarding}
+                presetId={presetId} editing={editing} busy={busy} blocked={pendingNavigation !== undefined}
                 providersReady={providers !== undefined} dirty={dirty} modelReady={modelReady}
                 reasoningTemplates={reasoningTemplates} models={providerModels} imageModels={imageCatalog[presetId] ?? []}
                 catalogAvailable={client.readModelCatalog !== undefined} catalogLoading={catalogLoading}
@@ -551,8 +548,8 @@ export function ModelsSection({
               {...(client.refreshProviderReasoning === undefined ? {} : { onRefreshReasoning: () => void refreshReasoning(selected) })}
               onEdit={() => beginEdit(selected)} onRemove={() => setConfirmingRemoval(true)}
               onConfirm={() => void remove(selected)} onKeep={() => setConfirmingRemoval(false)} /> : null}
-            {error === undefined ? null : <p className={classes("settings-error")} role="alert">{renderSettingsMessage(t, error)}</p>}
-            {status === undefined ? null : <p className={classes("success")} role="status" data-ui-provider-status>{renderSettingsMessage(t, status)}</p>}
+            {error === undefined ? null : <p className={settingsStyles["settings-error"]} role="alert">{renderSettingsMessage(t, error)}</p>}
+            {status === undefined ? null : <p className={settingsStyles["success"]} role="status" data-ui-provider-status>{renderSettingsMessage(t, status)}</p>}
           </div>
         </div>
       </>}

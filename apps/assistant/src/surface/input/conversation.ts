@@ -31,21 +31,9 @@ export function parseSurfaceConversationSubmitRequest(
   return {
     ...(record.edit === undefined ? {} : { edit: parseEditSource(record.edit) }),
     text: parseText(record.text, "submitConversationOperation input.text"),
-    ...optionalStringField(
-      record,
-      "sessionId",
-      "submitConversationOperation input",
-    ),
-    ...optionalStringField(
-      record,
-      "principalId",
-      "submitConversationOperation input",
-    ),
-    ...optionalStringField(
-      record,
-      "idempotencyKey",
-      "submitConversationOperation input",
-    ),
+    ...optionalStringField(record, "sessionId", "submitConversationOperation input"),
+    ...optionalStringField(record, "principalId", "submitConversationOperation input"),
+    ...optionalStringField(record, "idempotencyKey", "submitConversationOperation input"),
   };
 }
 
@@ -54,31 +42,56 @@ export function parseSurfaceQueueGuidedFollowUpRequest(
   requestId: string | undefined,
 ): QueueGuidedFollowUpRequest {
   const record = parseRecord(input, "queueGuidedFollowUp input");
-  for (const key of Object.keys(record)) if (!["operationId","text","sessionId"].includes(key)) throw new SurfaceValidationError(`unsupported queue field ${key}`);
-  if (typeof record.text !== "string" || Buffer.byteLength(record.text,"utf8") > 16_384) throw new SurfaceValidationError("queue text exceeds 16384 bytes or is not text");
+  for (const key of Object.keys(record))
+    if (!["operationId", "text", "sessionId"].includes(key))
+      throw new SurfaceValidationError(`unsupported queue field ${key}`);
+  if (typeof record.text !== "string" || Buffer.byteLength(record.text, "utf8") > 16_384)
+    throw new SurfaceValidationError("queue text exceeds 16384 bytes or is not text");
   return {
     requestId: parseString(requestId, "queue requestId"),
-    operationId: parseString(
-      record.operationId,
-      "queueGuidedFollowUp input.operationId",
-    ),
+    operationId: parseString(record.operationId, "queueGuidedFollowUp input.operationId"),
     text: parseText(record.text, "queueGuidedFollowUp input.text"),
     ...optionalStringField(record, "sessionId", "queueGuidedFollowUp input"),
   };
 }
 
-export function parseSurfaceQueueMutation(input: unknown, requestId: string | undefined): MutateQueuedMessageRequest {
-  const record = parseRecord(input,"queue mutation");
-  const allowed = new Set(["sessionId","itemId","expectedRevision","action","text","operationId"]);
-  for (const key of Object.keys(record)) if (!allowed.has(key)) throw new SurfaceValidationError(`unsupported queue field ${key}`);
-  if (record.action !== "edit" && record.action !== "remove" && record.action !== "steer") throw new SurfaceValidationError("invalid queue action");
-  if ((record.action === "edit") !== (typeof record.text === "string") ||
-      (record.action === "steer") !== (typeof record.operationId === "string")) throw new SurfaceValidationError("invalid queue action payload");
-  return { sessionId:parseString(record.sessionId,"queue sessionId"),itemId:parseString(record.itemId,"queue itemId"),
-    expectedRevision:parseRequiredPositiveIntegerField(record,"expectedRevision","queue mutation"),
-    requestId:parseString(requestId,"queue requestId"),action:record.action,
-    ...(record.text === undefined ? {} : {text:parseText(record.text,"queue text")}),
-    ...(record.operationId === undefined ? {} : {operationId:parseString(record.operationId,"queue target")}) };
+export function parseSurfaceQueueMutation(
+  input: unknown,
+  requestId: string | undefined,
+): MutateQueuedMessageRequest {
+  const record = parseRecord(input, "queue mutation");
+  const allowed = new Set([
+    "sessionId",
+    "itemId",
+    "expectedRevision",
+    "action",
+    "text",
+    "operationId",
+  ]);
+  for (const key of Object.keys(record))
+    if (!allowed.has(key)) throw new SurfaceValidationError(`unsupported queue field ${key}`);
+  if (record.action !== "edit" && record.action !== "remove" && record.action !== "steer")
+    throw new SurfaceValidationError("invalid queue action");
+  if (
+    (record.action === "edit") !== (typeof record.text === "string") ||
+    (record.action === "steer") !== (typeof record.operationId === "string")
+  )
+    throw new SurfaceValidationError("invalid queue action payload");
+  return {
+    sessionId: parseString(record.sessionId, "queue sessionId"),
+    itemId: parseString(record.itemId, "queue itemId"),
+    expectedRevision: parseRequiredPositiveIntegerField(
+      record,
+      "expectedRevision",
+      "queue mutation",
+    ),
+    requestId: parseString(requestId, "queue requestId"),
+    action: record.action,
+    ...(record.text === undefined ? {} : { text: parseText(record.text, "queue text") }),
+    ...(record.operationId === undefined
+      ? {}
+      : { operationId: parseString(record.operationId, "queue target") }),
+  };
 }
 
 export function parseSurfaceSteerConversationRequest(
@@ -107,10 +120,7 @@ export function parseSurfaceSteerConversationRequest(
   return {
     operationId,
     text,
-    requestId: parseString(
-      requestId,
-      "steerTrackedConversationOperation requestId",
-    ),
+    requestId: parseString(requestId, "steerTrackedConversationOperation requestId"),
     ...optionalStringField(record, "sessionId", context),
   };
 }
@@ -120,15 +130,8 @@ export function parseSurfacePrepareConversationAttachmentRequest(
 ): PrepareConversationAttachmentRequest {
   const record = parseRecord(input, "prepareConversationAttachment input");
   return {
-    resourceId: parseString(
-      record.resourceId,
-      "prepareConversationAttachment input.resourceId",
-    ),
-    ...optionalStringField(
-      record,
-      "sessionId",
-      "prepareConversationAttachment input",
-    ),
+    resourceId: parseString(record.resourceId, "prepareConversationAttachment input.resourceId"),
+    ...optionalStringField(record, "sessionId", "prepareConversationAttachment input"),
   };
 }
 
@@ -138,11 +141,7 @@ export function parseSurfaceReadConversationAttachmentsRequest(
   if (input === undefined) return {};
   const record = parseRecord(input, "readConversationAttachments input");
   return {
-    ...optionalStringField(
-      record,
-      "sessionId",
-      "readConversationAttachments input",
-    ),
+    ...optionalStringField(record, "sessionId", "readConversationAttachments input"),
   };
 }
 
@@ -151,15 +150,8 @@ export function parseSurfaceRemoveConversationAttachmentRequest(
 ): RemoveConversationAttachmentRequest {
   const record = parseRecord(input, "removeConversationAttachment input");
   return {
-    resourceId: parseString(
-      record.resourceId,
-      "removeConversationAttachment input.resourceId",
-    ),
-    ...optionalStringField(
-      record,
-      "sessionId",
-      "removeConversationAttachment input",
-    ),
+    resourceId: parseString(record.resourceId, "removeConversationAttachment input.resourceId"),
+    ...optionalStringField(record, "sessionId", "removeConversationAttachment input"),
   };
 }
 
@@ -169,11 +161,8 @@ export function parseSurfaceConversationReadRequest(
   if (input === undefined) return {};
   const record = parseRecord(input, "readTrackedConversationOperation input");
   return {
-    ...optionalStringField(
-      record,
-      "sessionId",
-      "readTrackedConversationOperation input",
-    ),
+    ...optionalStringField(record, "turnId", "readTrackedConversationOperation input"),
+    ...optionalStringField(record, "sessionId", "readTrackedConversationOperation input"),
   };
 }
 
@@ -182,16 +171,9 @@ export function parseSurfaceCancelConversationRequest(
 ): CancelTrackedConversationOperationRequest {
   const record = parseRecord(input, "cancelTrackedConversationOperation input");
   return {
-    operationId: parseString(record.operationId,"cancel operationId"),
-    reason: parseString(
-      record.reason,
-      "cancelTrackedConversationOperation input.reason",
-    ),
-    ...optionalStringField(
-      record,
-      "sessionId",
-      "cancelTrackedConversationOperation input",
-    ),
+    operationId: parseString(record.operationId, "cancel operationId"),
+    reason: parseString(record.reason, "cancelTrackedConversationOperation input.reason"),
+    ...optionalStringField(record, "sessionId", "cancelTrackedConversationOperation input"),
   };
 }
 
@@ -199,24 +181,15 @@ export function parseSurfaceConversationRegenerateRequest(
   input: unknown,
   requestId: string | undefined,
 ): RegenerateTrackedConversationOperationRequest {
-  const record = parseRecord(
-    input,
-    "regenerateTrackedConversationOperation input",
-  );
-  for (const key of Object.keys(record)) if (!["operationId", "sessionId", "principalId"].includes(key)) throw new SurfaceValidationError(`unsupported retry field ${key}`);
+  const record = parseRecord(input, "regenerateTrackedConversationOperation input");
+  for (const key of Object.keys(record))
+    if (!["operationId", "sessionId", "principalId"].includes(key))
+      throw new SurfaceValidationError(`unsupported retry field ${key}`);
   return {
     operationId: parseString(record.operationId, "retry operationId"),
     requestId: parseString(requestId, "retry requestId"),
-    ...optionalStringField(
-      record,
-      "sessionId",
-      "regenerateTrackedConversationOperation input",
-    ),
-    ...optionalStringField(
-      record,
-      "principalId",
-      "regenerateTrackedConversationOperation input",
-    ),
+    ...optionalStringField(record, "sessionId", "regenerateTrackedConversationOperation input"),
+    ...optionalStringField(record, "principalId", "regenerateTrackedConversationOperation input"),
   };
 }
 
@@ -244,17 +217,11 @@ export function parseSurfaceConversationRecoveryRequest(
   }
   const content = optionalToolResultContentField(record, context);
   const error = optionalJsonField(record, "error", context);
-  const confirmation =
-    decision === "confirm_succeeded" || decision === "confirm_failed";
+  const confirmation = decision === "confirm_succeeded" || decision === "confirm_failed";
   if (confirmation && content.content === undefined) {
-    throw new SurfaceValidationError(
-      `${context}.content is required for a confirmation decision`,
-    );
+    throw new SurfaceValidationError(`${context}.content is required for a confirmation decision`);
   }
-  if (
-    !confirmation &&
-    (content.content !== undefined || error.error !== undefined)
-  ) {
+  if (!confirmation && (content.content !== undefined || error.error !== undefined)) {
     throw new SurfaceValidationError(
       `${context}.content and error are not allowed for retry or abandon`,
     );
@@ -279,7 +246,12 @@ export function parseSurfaceConversationApprovalRequest(
 ): ResolveTrackedConversationApprovalRequest {
   const context = "resolveTrackedConversationApproval input";
   const record = parseRecord(input, context);
-  if (record.workspaceScope !== undefined && record.workspaceScope !== "turn" && record.workspaceScope !== "session") throw new SurfaceValidationError("workspace approval scope is invalid");
+  if (
+    record.workspaceScope !== undefined &&
+    record.workspaceScope !== "turn" &&
+    record.workspaceScope !== "session"
+  )
+    throw new SurfaceValidationError("workspace approval scope is invalid");
   const approvalId = parseString(record.approvalId, `${context}.approvalId`);
   if (Buffer.byteLength(approvalId, "utf8") > 512) {
     throw new SurfaceValidationError(`${context}.approvalId exceeds 512 bytes`);
@@ -300,21 +272,32 @@ export function parseSurfaceConversationApprovalRequest(
       context,
     ),
     decision,
-    ...(record.workspaceScope === undefined ? {} : { workspaceScope: record.workspaceScope as "turn" | "session" }),
+    ...(record.workspaceScope === undefined
+      ? {}
+      : { workspaceScope: record.workspaceScope as "turn" | "session" }),
     reason,
     ...optionalStringField(record, "sessionId", context),
   };
 }
 
-function parseEditSource(input: unknown): import("../../conversation/model.js").EditConversationSource {
+function parseEditSource(
+  input: unknown,
+): import("../../conversation/model.js").EditConversationSource {
   const record = parseRecord(input, "edited question");
-  if (Object.keys(record).some(key => !["rowId", "cursor", "expectedHistoryRevision"].includes(key))) {
+  if (
+    Object.keys(record).some((key) => !["rowId", "cursor", "expectedHistoryRevision"].includes(key))
+  ) {
     throw new SurfaceValidationError("Unexpected edited question fields");
   }
   const field = (name: string): string => {
     const value = record[name];
-    if (typeof value !== "string" || value.length === 0 || value.length > 512) throw new SurfaceValidationError(`Invalid edited question ${name}`);
+    if (typeof value !== "string" || value.length === 0 || value.length > 512)
+      throw new SurfaceValidationError(`Invalid edited question ${name}`);
     return value;
   };
-  return { rowId: field("rowId"), cursor: field("cursor"), expectedHistoryRevision: field("expectedHistoryRevision") };
+  return {
+    rowId: field("rowId"),
+    cursor: field("cursor"),
+    expectedHistoryRevision: field("expectedHistoryRevision"),
+  };
 }

@@ -2,9 +2,10 @@ import { build } from "vite-plus"
 import { createBuildGraph } from "./graph.mjs"
 
 export function browserConfig({ root, entry, outDir, fileName = "app.js", format = "iife", minify = true,
-  plugins = [], define = {}, banner, write = true }) {
+  plugins = [], define = {}, banner, write = true, cssModules }) {
   return {
     configFile: false, root, publicDir: false, plugins, define: { "process.env.NODE_ENV": JSON.stringify("production"), ...define },
+    css: { modules: cssModules },
     oxc: { jsx: { development: false } },
     logLevel: "warn",
     build: {

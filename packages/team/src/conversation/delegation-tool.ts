@@ -159,7 +159,7 @@ export function createTeamDelegateTool(
   return Object.freeze({
     name: TEAM_DELEGATE_TOOL_NAME,
     description:
-      "Delegate bounded, non-overlapping work to active agents in this orchestrated Team conversation.",
+      "Delegate bounded, non-overlapping work to active agents in this orchestrated Team conversation. Members (data): " + JSON.stringify(participants.map(member => ({targetParticipantId: member.id, name: member.displayName, responsibilities: member.role?.slice(0, 1000)}))),
     inputSchema,
     risk: "external",
     idempotent: true,

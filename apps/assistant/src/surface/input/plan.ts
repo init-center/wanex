@@ -21,16 +21,12 @@ import {
   SurfaceValidationError,
 } from "./common.js";
 
-export function parseSurfaceStartPlanGenerationRequest(
-  input: unknown,
-): StartPlanGenerationRequest {
+export function parseSurfaceStartPlanGenerationRequest(input: unknown): StartPlanGenerationRequest {
   const context = "startPlanGeneration input";
   const record = parseRecord(input, context);
   const text = parseString(record.text, `${context}.text`).trim();
   if (text.length === 0 || Array.from(text).length > 32_768) {
-    throw new SurfaceValidationError(
-      `${context}.text must contain 1..=32768 characters`,
-    );
+    throw new SurfaceValidationError(`${context}.text must contain 1..=32768 characters`);
   }
   const maxOutputTokens = optionalPositiveIntegerField(
     record,
@@ -38,9 +34,7 @@ export function parseSurfaceStartPlanGenerationRequest(
     context,
   ).maxOutputTokens;
   if (maxOutputTokens !== undefined && maxOutputTokens > 16_384) {
-    throw new SurfaceValidationError(
-      `${context}.maxOutputTokens must not exceed 16384`,
-    );
+    throw new SurfaceValidationError(`${context}.maxOutputTokens must not exceed 16384`);
   }
   return {
     text,
@@ -52,47 +46,26 @@ export function parseSurfaceStartPlanGenerationRequest(
 
 export function parseSurfacePlanGenerationReference(
   input: unknown,
-  command:
-    | "readPlanGeneration"
-    | "cancelPlanGeneration"
-    | "dismissPlanGeneration",
+  command: "readPlanGeneration" | "cancelPlanGeneration" | "dismissPlanGeneration",
 ): PlanGenerationReference {
   return {
-    operationId: parseRequiredBoundedIdentityField(
-      input,
-      "operationId",
-      `${command} input`,
-    ),
+    operationId: parseRequiredBoundedIdentityField(input, "operationId", `${command} input`),
   };
 }
 
-export function parseSurfaceSelectPlanProposalRequest(
-  input: unknown,
-): SelectPlanProposalRequest {
+export function parseSurfaceSelectPlanProposalRequest(input: unknown): SelectPlanProposalRequest {
   return {
-    proposalId: parseRequiredBoundedIdentityField(
-      input,
-      "proposalId",
-      "selectPlanProposal input",
-    ),
+    proposalId: parseRequiredBoundedIdentityField(input, "proposalId", "selectPlanProposal input"),
   };
 }
 
-export function parseSurfaceReadPlanProposalRequest(
-  input: unknown,
-): ReadPlanProposalRequest {
+export function parseSurfaceReadPlanProposalRequest(input: unknown): ReadPlanProposalRequest {
   if (input === undefined) return {};
   const record = parseRecord(input, "readPlanProposal input");
-  return optionalBoundedIdentityField(
-    record,
-    "proposalId",
-    "readPlanProposal input",
-  );
+  return optionalBoundedIdentityField(record, "proposalId", "readPlanProposal input");
 }
 
-export function parseSurfaceListPlanProposalsRequest(
-  input: unknown,
-): ListPlanProposalsRequest {
+export function parseSurfaceListPlanProposalsRequest(input: unknown): ListPlanProposalsRequest {
   if (input === undefined) return {};
   const context = "listPlanProposals input";
   const record = parseRecord(input, context);
@@ -106,9 +79,7 @@ export function parseSurfaceListPlanProposalsRequest(
   };
 }
 
-export function parseSurfaceRevisePlanProposalRequest(
-  input: unknown,
-): RevisePlanProposalRequest {
+export function parseSurfaceRevisePlanProposalRequest(input: unknown): RevisePlanProposalRequest {
   const context = "revisePlanProposal input";
   const record = parseRecord(input, context);
   const title = parseBoundedText(record.title, `${context}.title`, 500);
@@ -119,11 +90,7 @@ export function parseSurfaceRevisePlanProposalRequest(
       : parsePlanReferences(record.references, `${context}.references`);
   return {
     ...optionalBoundedIdentityField(record, "proposalId", context),
-    expectedRevision: parseRequiredPositiveIntegerField(
-      record,
-      "expectedRevision",
-      context,
-    ),
+    expectedRevision: parseRequiredPositiveIntegerField(record, "expectedRevision", context),
     title,
     summary,
     steps: parsePlanSteps(record.steps, `${context}.steps`),
@@ -133,46 +100,29 @@ export function parseSurfaceRevisePlanProposalRequest(
   };
 }
 
-export function parseSurfaceDecidePlanProposalRequest(
-  input: unknown,
-): DecidePlanProposalRequest {
+export function parseSurfaceDecidePlanProposalRequest(input: unknown): DecidePlanProposalRequest {
   const context = "decidePlanProposal input";
   const record = parseRecord(input, context);
   const decision = parseString(record.decision, `${context}.decision`);
-  if (
-    decision !== "approve" &&
-    decision !== "reject" &&
-    decision !== "withdraw"
-  ) {
+  if (decision !== "approve" && decision !== "reject" && decision !== "withdraw") {
     throw new SurfaceValidationError(`${context}.decision is not supported`);
   }
   return {
     ...optionalBoundedIdentityField(record, "proposalId", context),
-    expectedRevision: parseRequiredPositiveIntegerField(
-      record,
-      "expectedRevision",
-      context,
-    ),
+    expectedRevision: parseRequiredPositiveIntegerField(record, "expectedRevision", context),
     decision,
     ...optionalStringField(record, "reason", context),
     ...optionalBoundedIdentityField(record, "idempotencyKey", context),
   };
 }
 
-export function parseSurfaceExecutePlanProposalRequest(
-  input: unknown,
-): ExecutePlanProposalRequest {
+export function parseSurfaceExecutePlanProposalRequest(input: unknown): ExecutePlanProposalRequest {
   const context = "executePlanProposal input";
   const record = parseRecord(input, context);
-  const maxSteps = optionalPositiveIntegerField(record, "maxSteps", context)
-    .maxSteps;
+  const maxSteps = optionalPositiveIntegerField(record, "maxSteps", context).maxSteps;
   return {
     ...optionalBoundedIdentityField(record, "proposalId", context),
-    expectedRevision: parseRequiredPositiveIntegerField(
-      record,
-      "expectedRevision",
-      context,
-    ),
+    expectedRevision: parseRequiredPositiveIntegerField(record, "expectedRevision", context),
     ...optionalBoundedIdentityField(record, "idempotencyKey", context),
     ...(maxSteps === undefined ? {} : { maxSteps }),
   };
@@ -194,11 +144,7 @@ function parsePlanSteps(
       ...(record.detail === undefined
         ? {}
         : {
-            detail: parseBoundedText(
-              record.detail,
-              `${stepContext}.detail`,
-              20_000,
-            ),
+            detail: parseBoundedText(record.detail, `${stepContext}.detail`, 20_000),
           }),
       ...(record.metadata === undefined
         ? {}
@@ -221,9 +167,7 @@ function parsePlanReferences(
     const record = parseRecord(value, referenceContext);
     const kind = parseString(record.kind, `${referenceContext}.kind`);
     if (!isPlanReferenceKind(kind)) {
-      throw new SurfaceValidationError(
-        `${referenceContext}.kind is not supported`,
-      );
+      throw new SurfaceValidationError(`${referenceContext}.kind is not supported`);
     }
     return {
       kind,
@@ -236,18 +180,13 @@ function parsePlanReferences(
       ...(record.metadata === undefined
         ? {}
         : {
-            metadata: parseJsonValue(
-              record.metadata,
-              `${referenceContext}.metadata`,
-            ),
+            metadata: parseJsonValue(record.metadata, `${referenceContext}.metadata`),
           }),
     };
   });
 }
 
-function isPlanReferenceKind(
-  value: string,
-): value is import("@wanex/protocol").PlanReferenceKind {
+function isPlanReferenceKind(value: string): value is import("@wanex/protocol").PlanReferenceKind {
   return (
     value === "workspace_change_proposal" ||
     value === "delegation_graph" ||

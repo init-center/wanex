@@ -155,7 +155,7 @@ export type ConversationActivityMessage =
       | "undo_changes" | "reapply_changes" | "activate_skill" | "request_access"
       | "access_granted" | "access_granted_automatically"
       | "changes_need_review" | "analyze_image" | "generate_image" | "check_capability"
-      | "capability_checked" | "capability_setup" | "delegate_work" | "run_command"
+      | "capability_checked" | "capability_setup" | "propose_memory" | "read_group_history" | "delegate_work" | "run_command"
       | "outcome" | "file_bytes" | "returned_bytes" | "output" | "entries" | "preview"
       | "capability" | "images" | "reference_images" | "format" | "image_bytes" | "exit_code" | "duration"
       | "completed" | "not_completed" | "needs_recovery" | "failed" | "stopped" | "denied"
@@ -250,6 +250,7 @@ export interface CapabilityRequirement {
 }
 
 export interface ReadTrackedConversationOperationRequest {
+  readonly turnId?:string;
   readonly sessionId?: string;
 }
 

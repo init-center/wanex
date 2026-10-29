@@ -31,8 +31,7 @@ describe("Desktop Assistant location owner", () => {
     const observed: unknown[] = [];
     owner.subscribe((event) => observed.push(event));
 
-    const activation = await owner.activateServer({
-      expectedGeneration: 0,
+    const activation = await owner.connectServer({
       profileId: "office",
     });
     expect(activation).toMatchObject({
@@ -88,6 +87,22 @@ describe("Desktop Assistant location owner", () => {
     await owner.close();
   });
 
+  it("retires only the requested connection and never reuses its generation", async () => {
+    const remote = fakeRemote("first", "second");
+    const owner = createDesktopAssistantLocationOwner({
+      connections: remote.manager, attachmentTransport: fakeAttachmentTransport(), resourceRelay: fakeResourceRelay(),
+      createController: async () => fakeController(snapshot("same-session-id", 1)),
+    });
+    const first = await owner.connectServer({ profileId: "first" });
+    const second = await owner.connectServer({ profileId: "second" });
+    await owner.disconnectServer(first.generation);
+    await expect(owner.readSnapshot(first.generation)).rejects.toThrow("generation is stale");
+    await expect(owner.readSnapshot(second.generation)).resolves.toBeDefined();
+    const reopened = await owner.connectServer({ profileId: "first" });
+    expect(reopened.generation).toBeGreaterThan(second.generation);
+    await owner.close();
+  });
+
   it("keeps the current location when a candidate fails", async () => {
     const remote = fakeRemote("office", "broken");
     const owner = createDesktopAssistantLocationOwner({
@@ -101,18 +116,17 @@ describe("Desktop Assistant location owner", () => {
         return fakeController(snapshot("office", 1));
       },
     });
-    await owner.activateServer({ expectedGeneration: 0, profileId: "office" });
+    await owner.connectServer({ profileId: "office" });
 
-    await expect(owner.activateServer({
-      expectedGeneration: 1,
+    await expect(owner.connectServer({
       profileId: "broken",
     })).rejects.toThrow("canonical read failed");
-    expect(owner.generation).toBe(1);
+    await expect(owner.readSnapshot(1)).resolves.toBeDefined();
     await expect(owner.readSnapshot(1)).resolves.toMatchObject({ generatedAt: 1 });
     await owner.close();
   });
 
-  it("admits only the latest concurrent activation", async () => {
+  it("keeps concurrent server connections independently addressable", async () => {
     const remote = fakeRemote("first", "second");
     const first = deferred<Controller>();
     const second = deferred<Controller>();
@@ -124,12 +138,10 @@ describe("Desktop Assistant location owner", () => {
         await (client === remote.clients.get("first") ? first.promise : second.promise),
     });
 
-    const firstActivation = owner.activateServer({
-      expectedGeneration: 0,
+    const firstActivation = owner.connectServer({
       profileId: "first",
     });
-    const secondActivation = owner.activateServer({
-      expectedGeneration: 0,
+    const secondActivation = owner.connectServer({
       profileId: "second",
     });
     second.resolve(fakeController(snapshot("second", 2)));
@@ -138,13 +150,14 @@ describe("Desktop Assistant location owner", () => {
       location: { profileId: "second" },
     });
     first.resolve(fakeController(snapshot("first", 1)));
-    await expect(firstActivation).rejects.toThrow("activation is stale");
-    expect(owner.generation).toBe(1);
+    await expect(firstActivation).resolves.toMatchObject({ generation: 2, location: { profileId: "first" } });
+    await expect(owner.readSnapshot(2)).resolves.toMatchObject({ generatedAt: 1 });
+    await expect(owner.readSnapshot(1)).resolves.toBeDefined();
     await owner.close();
   });
 
-  it("rejects a late action result after switching while leaving durable work admitted", async () => {
-    const remote = fakeRemote("office");
+  it("keeps in-flight actions bound to their connection when another server opens", async () => {
+    const remote = fakeRemote("office", "second");
     const action = deferred<ActionResult>();
     const controller = fakeController(snapshot("office", 1), action.promise);
     const owner = createDesktopAssistantLocationOwner({
@@ -153,24 +166,23 @@ describe("Desktop Assistant location owner", () => {
       resourceRelay: fakeResourceRelay(),
       createController: async () => controller,
     });
-    await owner.activateServer({ expectedGeneration: 0, profileId: "office" });
+    await owner.connectServer({ profileId: "office" });
 
     const pending = owner.dispatchAction({
       generation: 1,
       action: { type: "refresh" },
       requestId: "request-one",
     });
-    const local = await owner.activateLocal({ expectedGeneration: 1 });
-    expect(local).toEqual({ generation: 2, location: { kind: "local" } });
+    await owner.connectServer({ profileId: "second" });
     expect(remote.closeCalls).toBe(0);
-    expect(remote.surfaceListenerCount()).toBe(0);
+    expect(remote.surfaceListenerCount()).toBe(2);
 
     action.resolve({
       ok: true,
       action: "refresh",
       snapshot: snapshot("office", 2),
     });
-    await expect(pending).rejects.toThrow("generation is stale");
+    await expect(pending).resolves.toMatchObject({ ok: true, snapshot: { generatedAt: 2 } });
     expect(controller.dispatchCalls).toBe(1);
     await owner.close();
   });
@@ -184,7 +196,7 @@ describe("Desktop Assistant location owner", () => {
       resourceRelay: fakeResourceRelay(),
       createController: async () => controller,
     });
-    await owner.activateServer({ expectedGeneration: 0, profileId: "office" });
+    await owner.connectServer({ profileId: "office" });
     remote.setState("unavailable");
 
     await Promise.all([owner.readSnapshot(1), owner.readSnapshot(1)]);
@@ -204,7 +216,7 @@ describe("Desktop Assistant location owner", () => {
     });
     const observed: unknown[] = [];
     owner.subscribe((event) => observed.push(event));
-    await owner.activateServer({ expectedGeneration: 0, profileId: "office" });
+    await owner.connectServer({ profileId: "office" });
 
     remote.emitConnection({ kind: "state-changed", state: "reconnecting" });
     remote.emitConnection({ kind: "state-changed", state: "connected" });
@@ -248,7 +260,7 @@ describe("Desktop Assistant location owner", () => {
       resourceRelay: fakeResourceRelay(),
       createController: async () => controller,
     });
-    await owner.activateServer({ expectedGeneration: 0, profileId: "office" });
+    await owner.connectServer({ profileId: "office" });
     await expect(owner.uploadAttachment({
       generation: 1,
       content: new Uint8Array([1, 2, 3]),
@@ -282,14 +294,14 @@ describe("Desktop Assistant location owner", () => {
       resourceRelay: fakeResourceRelay(),
       createController: async () => fakeController(uploadedSnapshot),
     });
-    await second.activateServer({ expectedGeneration: 0, profileId: "office" });
+    await second.connectServer({ profileId: "office" });
     const interrupted = second.uploadAttachment({
       generation: 1,
       content: new Uint8Array([1]),
       mediaType: "image/png",
     });
     await Promise.resolve();
-    await second.activateLocal({ expectedGeneration: 1 });
+    await second.close();
     expect(retiredSignal?.aborted).toBe(true);
     pending.resolve(attachment);
     await expect(interrupted).rejects.toThrow("generation is stale");

@@ -22,7 +22,7 @@ export const permissionsEn = {
 export const permissionsZhCN = {
   title: "工作区权限",
   mode: "访问模式，当前：{{name}}",
-  presets: { read_only: "仅可查看", workspace_edit: "工作区内修改", full_access: "完全权限" },
+  presets: { read_only: "仅可查看", workspace_edit: "可修改工作区", full_access: "完全权限" },
   presetDescriptions: {
     read_only: "只能读取已添加的文件夹，不能修改",
     workspace_edit: "可修改已添加的文件夹；访问其他文件夹时询问",

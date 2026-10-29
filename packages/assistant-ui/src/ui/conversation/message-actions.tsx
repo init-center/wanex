@@ -1,12 +1,13 @@
-import { Pencil, RotateCcw, Square } from "lucide-react";
+import conversationStyles from "./styles.module.css";
+import { Pencil, RotateCcw, Square } from "../icons/index.js";
 import { useRef, useState, type ReactNode, type Ref } from "react";
 import type { ConversationViewModel } from "../../application/model.js";
 import type { DispatchAction } from "../shared/action.js";
 import { MessageCopyAction } from "./content.js";
-import { classes } from "../classes.js";
 import { useAppTranslation } from "../../i18n/provider.js";
 
-export function MessageActions({ rowId, text, timestamp, conversation, dispatch, onEdit, editButtonRef }: {
+export function MessageActions({ rowId, text, timestamp, conversation, dispatch, onEdit, editButtonRef, children }: {
+  readonly children?: ReactNode;
   readonly onEdit?: () => void;
   readonly editButtonRef?: Ref<HTMLButtonElement>;
   readonly rowId: string;
@@ -39,11 +40,12 @@ export function MessageActions({ rowId, text, timestamp, conversation, dispatch,
     } catch { setError("retryFailed"); }
     finally { inFlight.current = false; setPending(false); }
   }
-  return <footer className={classes("message-actions")} data-ui-message-actions={rowId}>
-    {interrupted ? <span className={classes("stopped-run")} role="status" data-ui-stopped-run>
+  return <footer className={conversationStyles["message-actions"]} data-ui-message-actions={rowId}>
+    {interrupted ? <span className={conversationStyles["stopped-run"]} role="status" data-ui-stopped-run>
       <Square size={10} fill="currentColor" aria-hidden="true" />{t(conversation.state === "cancelled" ? "stopped" : "interrupted")}
     </span> : null}
     {text === undefined ? null : <MessageCopyAction rowId={rowId} text={text} />}
+    {children}
     {onEdit === undefined ? null : <button ref={editButtonRef} type="button" data-ui-edit-question aria-label={t("editQuestion")} title={t("editQuestion")} onClick={onEdit}><Pencil size={14} aria-hidden="true" /></button>}
     {canRetry ? <button type="button" aria-label={label} title={label}
       data-ui-action="regenerate-conversation" data-ui-retry-operation={conversation.operationId}

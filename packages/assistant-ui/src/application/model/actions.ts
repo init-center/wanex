@@ -58,6 +58,18 @@ import type {
 } from "../execution/model.js"
 
 export type Action =
+  | {readonly type:"read-team-execution";readonly input:{readonly sessionId:string;readonly turnId:string}}
+  | {readonly type:"read-projects";readonly input:import("@wanex/assistant/projects").ReadProjectsRequest}
+  | {readonly type:"pick-project"}
+  | {readonly type:"link-project";readonly input:import("@wanex/assistant/projects").LinkProjectRequest}
+  | {readonly type: "read-used-memory"; readonly input: import("@wanex/assistant/memories").ReadUsedMemoryRequest}
+  | { readonly type: "read-memories"; readonly input: import("@wanex/assistant/memories").ReadMemoriesRequest }
+  | { readonly type: "save-memory"; readonly input: import("@wanex/assistant/memories").SaveMemoryRequest }
+  | { readonly type: "decide-memory"; readonly input: import("@wanex/assistant/memories").DecideMemoryRequest }
+  | { readonly type: "configure-memory"; readonly input: import("@wanex/assistant/memories").ConfigureMemoryRequest }
+
+  | { readonly type: "list-assistants" }
+  | { readonly type: "save-assistant"; readonly input: import("@wanex/assistant").SaveAssistantRequest }
   | {
       readonly type: "refresh"
     }
@@ -308,6 +320,10 @@ export type Action =
   | {
       readonly type: "set-team-coordinator"
       readonly input: SetTeamCoordinatorRequest
+    }
+  | {
+      readonly type: "stop-team-round"
+      readonly input: import("@wanex/assistant/team").StopTeamRoundRequest
     }
   | {
       readonly type: "submit-team-round"

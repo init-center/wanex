@@ -1,12 +1,5 @@
-import type {
-  SurfaceClientCommandRequest,
-  SurfaceClientTransport,
-} from "../client-model.js";
-import type {
-  SurfaceAdapter,
-  SurfaceCommand,
-  SurfaceError,
-} from "../model.js";
+import type { SurfaceClientCommandRequest, SurfaceClientTransport } from "../client-model.js";
+import type { SurfaceAdapter, SurfaceCommand, SurfaceError } from "../model.js";
 import type { SurfaceClientEventFactory } from "../events.js";
 import {
   invalidTransportResponseError,
@@ -47,8 +40,7 @@ export async function dispatchTyped<T>(request: {
 }): Promise<SurfaceClientCommandEnvelope<T>> {
   const commandRequest = createCommandRequest(request);
   try {
-    const response =
-      await request.transport.dispatchSurfaceCommand(commandRequest);
+    const response = await request.transport.dispatchSurfaceCommand(commandRequest);
     if (!isSurfaceEnvelope(response, request.command)) {
       return rejectedClientEnvelope({
         events: request.events,
@@ -75,10 +67,7 @@ export async function dispatchTyped<T>(request: {
       events: request.events,
       command: request.command,
       requestId: request.options?.requestId,
-      error: normalizeSurfaceClientTransportFailure(
-        error,
-        "surface command transport failed",
-      ),
+      error: normalizeSurfaceClientTransportFailure(error, "surface command transport failed"),
     });
   }
 }
@@ -98,9 +87,7 @@ function createCommandRequest(request: {
   return {
     command: request.command,
     ...(request.input === undefined ? {} : { input: request.input }),
-    ...(request.options?.requestId === undefined
-      ? {}
-      : { requestId: request.options.requestId }),
+    ...(request.options?.requestId === undefined ? {} : { requestId: request.options.requestId }),
   };
 }
 

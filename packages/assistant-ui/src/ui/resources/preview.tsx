@@ -1,10 +1,11 @@
-import { CircleAlert, Download, LoaderCircle, Maximize2, RotateCcw, X } from "lucide-react";
+import resourcesStyles from "./styles.module.css";
+import { CircleAlert, Download, LoaderCircle, Maximize2, RotateCcw, X } from "../icons/index.js";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type {
   Client,
   PreparedResourceDelivery,
 } from "../../client/contracts.js";
-import { classes } from "../classes.js";
+import { cx } from "../cx.js";
 import { useAppTranslation } from "../../i18n/provider.js";
 import { useImageDownload } from "./use-image-download.js";
 
@@ -89,12 +90,12 @@ export function ResourceImagePreview({
       tabIndex={-1}
       data-ui-resource-preview={resourceId}
       data-ui-preview-state={state}
-      className={classes(`image-shell${compact ? " is-compact" : ""}`)}
+      className={cx(resourcesStyles["image-shell"], compact && resourcesStyles["is-compact"])}
     >
       {delivery !== undefined ? (
         <img
           key={delivery.url}
-          className={classes("resource-preview")}
+          className={resourcesStyles["resource-preview"]} data-ui-preview-image
           src={delivery.url}
           alt={label}
           onLoad={event => {
@@ -112,15 +113,15 @@ export function ResourceImagePreview({
         />
       ) : state === "loading" ? (
         <span
-          className={classes("resource-preview-placeholder")}
+          className={resourcesStyles["resource-preview-placeholder"]}
           role="status"
           aria-label={t("imageLoading", { label })}
         >
-          <LoaderCircle size={16} className={classes("is-running")} aria-hidden="true" />
+          <LoaderCircle size={16} className={resourcesStyles["is-running"]} aria-hidden="true" />
         </span>
       ) : client.prepareResourceDelivery === undefined ? (
         <span
-          className={classes("resource-preview-failed")}
+          className={resourcesStyles["resource-preview-failed"]} data-ui-preview-unavailable
           role="status"
           aria-label={t("imageUnavailableLabel", { label })}
           title={t("imageUnavailableTitle")}
@@ -131,7 +132,7 @@ export function ResourceImagePreview({
       ) : (
         <button
           type="button"
-          className={classes("resource-preview-failed")}
+          className={resourcesStyles["resource-preview-failed"]} data-ui-preview-unavailable
           data-ui-resource-preview-retry={resourceId}
           onClick={(event) => {
             if (document.activeElement === event.currentTarget) container.current?.focus();
@@ -145,21 +146,21 @@ export function ResourceImagePreview({
           <RotateCcw size={13} aria-hidden="true" />
         </button>
       )}
-      {!compact && <span className={classes("image-caption")}>
+      {!compact && <span className={resourcesStyles["image-caption"]}>
         <span><span>{label}</span>{dimensions !== undefined && <small data-ui-image-dimensions>{dimensions.width} × {dimensions.height}</small>}</span>
-        {state === "ready" && <span className={classes("image-actions")}>
+        {state === "ready" && <span className={resourcesStyles["image-actions"]}>
           <button ref={trigger} type="button" data-ui-image-enlarge title={resourceT("enlarge", { label })} aria-label={resourceT("enlarge", { label })} onClick={() => setOpen(true)}><Maximize2 size={16} /></button>
-          <button type="button" data-ui-image-save title={resourceT(download.busy ? "saving" : "save")} aria-label={resourceT(download.busy ? "saving" : "save")} disabled={download.busy} onClick={() => void download.save()}>{download.busy ? <LoaderCircle size={16} className={classes("is-running")} /> : <Download size={16} />}</button>
+          <button type="button" data-ui-image-save title={resourceT(download.busy ? "saving" : "save")} aria-label={resourceT(download.busy ? "saving" : "save")} disabled={download.busy} onClick={() => void download.save()}>{download.busy ? <LoaderCircle size={16} className={resourcesStyles["is-running"]} /> : <Download size={16} />}</button>
         </span>}
       </span>}
-      {download.failed && <span className={classes("image-save-error")} role="alert">{resourceT("saveFailed")}</span>}
-      {!compact && state === "ready" && delivery !== undefined && <dialog ref={dialog} className={classes("image-viewer")} aria-label={label} onCancel={() => setOpen(false)} onClose={() => setOpen(false)} onClick={event => { if (event.target === event.currentTarget) setOpen(false); }}>
-        <header><span>{label}{dimensions === undefined ? "" : ` · ${dimensions.width} × ${dimensions.height}`}</span><span className={classes("image-actions")}>
+      {download.failed && <span className={resourcesStyles["image-save-error"]} role="alert">{resourceT("saveFailed")}</span>}
+      {!compact && state === "ready" && delivery !== undefined && <dialog ref={dialog} className={resourcesStyles["image-viewer"]} aria-label={label} onCancel={() => setOpen(false)} onClose={() => setOpen(false)} onClick={event => { if (event.target === event.currentTarget) setOpen(false); }}>
+        <header><span>{label}{dimensions === undefined ? "" : ` · ${dimensions.width} × ${dimensions.height}`}</span><span className={resourcesStyles["image-actions"]}>
           <button type="button" title={resourceT(download.busy ? "saving" : "save")} aria-label={resourceT(download.busy ? "saving" : "save")} disabled={download.busy} onClick={() => void download.save()}><Download size={16} /></button>
           <button type="button" title={resourceT("close")} aria-label={resourceT("close")} onClick={() => setOpen(false)}><X size={18} /></button>
         </span></header>
         {open && delivery !== undefined && <div><img src={delivery.url} alt={label} /></div>}
-        {download.failed && <p className={classes("image-save-error")} role="alert">{resourceT("saveFailed")}</p>}
+        {download.failed && <p className={resourcesStyles["image-save-error"]} role="alert">{resourceT("saveFailed")}</p>}
       </dialog>}
     </span>
   );

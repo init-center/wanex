@@ -1,9 +1,10 @@
+import { AssistantsSection, type SettingsNavigationGuard } from "./assistants.js";
+import settingsStyles from "./styles.module.css";
 import { useAppTranslation } from "../../i18n/provider.js";
-import { ArrowLeft, CalendarClock, Palette, Puzzle, PlugZap, Settings2, X } from "lucide-react";
-import { useState, type KeyboardEvent, type ReactNode, type Ref } from "react";
+import { Assistant, ArrowLeft, Atom, CalendarClock, Palette, Puzzle, PlugZap, Server } from "../icons/index.js";
+import { useRef, useLayoutEffect, type KeyboardEvent, type ReactNode, type Ref } from "react";
 import type { Snapshot } from "../../application/model.js";
-import type { Client } from "../../client/contracts.js";
-import { classes } from "../classes.js";
+import type { AppProps, Client } from "../../client/contracts.js";
 import type { DispatchAction, DispatchActionResult } from "../shared/action.js";
 import { AvailabilityNotice } from "../shared/availability.js";
 import { AppearanceSection } from "./appearance.js";
@@ -13,17 +14,20 @@ import { ImageUnderstandingSetting } from "./image-understanding.js";
 import { ModelsSection } from "./models.js";
 import { SchedulesSection } from "./schedules.js";
 
-export type SettingsSectionId = "models" | "appearance" | "schedules" | "extensions" | "tool-servers";
+export type SettingsSectionId = "assistants" | "models" | "appearance" | "schedules" | "extensions" | "tool-servers" | "connections";
 
 const sectionIcons = {
-  models: Settings2,
+  assistants: Assistant,
+  models: Atom,
   appearance: Palette,
   schedules: CalendarClock,
   extensions: Puzzle,
   "tool-servers": PlugZap,
+  connections: Server,
 } as const;
 
 const sectionLabels = {
+  assistants: "assistants",
   models: "models",
   appearance: "appearance",
   schedules: "schedules",
@@ -34,10 +38,13 @@ const sectionLabels = {
 /**
  * Settings is a page, not a dialog: it takes over the window with its own
  * section navigation, and "Back to app" returns to the untouched conversation.
- * First run shows only the model step, so the person is not handed every
- * section before they can send a message.
+ * Navigation belongs to the current Client shell and is independent of model readiness.
  */
 export function SettingsPage({
+  connectionSettings,
+  selectionRequest,
+  selectedSection,
+  onSectionChange,
   pageRef,
   client,
   snapshot,
@@ -46,12 +53,15 @@ export function SettingsPage({
   refreshError,
   refreshing,
   retryRefresh,
-  onboarding,
   onSnapshot,
   onError,
   onClose,
   onKeyDown,
 }: {
+  readonly connectionSettings?: AppProps["connectionSettings"];
+  readonly selectionRequest?: { readonly id: number; readonly section: "models" | "connections" };
+  readonly selectedSection: SettingsSectionId | undefined;
+  readonly onSectionChange: (section: SettingsSectionId) => void;
   readonly pageRef: Ref<HTMLElement>;
   readonly client: Client;
   readonly snapshot: Snapshot;
@@ -60,91 +70,71 @@ export function SettingsPage({
   readonly refreshError: string | undefined;
   readonly refreshing: boolean;
   readonly retryRefresh: () => void;
-  readonly onboarding: boolean;
   readonly onSnapshot: (snapshot: Snapshot) => void;
   readonly onError: (message: string | undefined) => void;
   readonly onClose: () => void;
   readonly onKeyDown: (event: KeyboardEvent<HTMLElement>) => void;
 }): ReactNode {
   const { t } = useAppTranslation("settings");
-  const [chosen, setChosen] = useState<SettingsSectionId>("models");
-  const sections = availableSections(snapshot, client);
-  const section = onboarding || !sections.includes(chosen) ? "models" : chosen;
+  const navigationGuard = useRef<SettingsNavigationGuard["current"]>(undefined);
+  const navigate = (next: () => void) => { if (navigationGuard.current) navigationGuard.current(next); else next(); };
+  const sections = [...availableSections(snapshot, client), ...(connectionSettings === undefined ? [] : ["connections" as const])];
+  const section = selectedSection !== undefined && sections.includes(selectedSection) ? selectedSection : sections[0]!;
+  useLayoutEffect(() => { if (selectedSection !== section) onSectionChange(section); }, [selectedSection, section, onSectionChange]);
+  useLayoutEffect(() => { if (selectionRequest !== undefined) navigate(() => onSectionChange(selectionRequest.section)); }, [selectionRequest]);
   const notice = refreshError === undefined
     ? null
     : <AvailabilityNotice message={refreshError} retrying={refreshing} retry={retryRefresh} />;
 
-  // One tree for both modes, so finishing first run keeps the Models form (and
-  // its "saved" status) in place while the rest of Settings appears around it.
   return (
     <section
       ref={pageRef}
-      className={classes(`settings-page ${onboarding ? "is-onboarding" : ""}`)}
-      {...(onboarding
-        ? { "aria-labelledby": "settings-onboarding-title" }
-        : { "aria-label": t("settings") })}
+      className={settingsStyles["settings-page"]}
+      aria-label={t("settings")}
       data-ui-settings-panel
       data-ui-settings-section={section}
-      onKeyDown={onKeyDown}
+      onKeyDown={event => { if (section === "assistants" && event.key === "Escape" && !event.defaultPrevented) { event.preventDefault(); navigate(onClose); } else onKeyDown(event); }}
     >
-      {onboarding ? null : (
-        <nav className={classes("settings-nav")} aria-label={t("settingsSections")}>
-          <button
-            type="button"
-            className={classes("settings-back")}
-            data-ui-action="close-settings"
-            onClick={onClose}
-          >
-            <ArrowLeft size={16} aria-hidden="true" /> {t("backToApp")}
-          </button>
-          <h1 className={classes("settings-nav-title")}>{t("settings")}</h1>
-          <ul>
-            {sections.map((id) => {
-              const Icon = sectionIcons[id];
-              return (
-                <li key={id}>
-                  <button
-                    type="button"
-                    className={classes("settings-nav-item")}
-                    aria-current={id === section ? "page" : undefined}
-                    data-ui-settings-nav={id}
-                    data-ui-initial-focus={id === section ? "true" : undefined}
-                    onClick={() => setChosen(id)}
-                  >
-                    <Icon size={16} aria-hidden="true" />
-                    <span>{t(sectionLabels[id])}</span>
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-        </nav>
-      )}
-      <div className={classes("settings-content")}>
-        <div className={classes("settings-content-inner")}>
-          {onboarding ? (
-            <div className={classes("settings-onboarding-header")}>
-              <div>
-                <h1 id="settings-onboarding-title">{t("connectModel")}</h1>
-                <p>{t("onboardingHint")}</p>
-              </div>
-              <button
-                type="button"
-                className={classes("icon-button")}
-                data-ui-action="close-settings"
-                aria-label={t("notNow")}
-                title={t("notNow")}
-                onClick={onClose}
-              >
-                <X size={17} />
-              </button>
-            </div>
-          ) : null}
-          {notice}
-          {section === "models" ? (
+      <nav className={settingsStyles["settings-nav"]} aria-label={t("settingsSections")}>
+        <button
+          type="button"
+          className={settingsStyles["settings-back"]}
+          data-ui-action="close-settings"
+          disabled={connectionSettings?.busy}
+          onClick={() => navigate(onClose)}
+        >
+          <ArrowLeft size={16} aria-hidden="true" /> {t("backToApp")}
+        </button>
+        <h1 className={settingsStyles["settings-nav-title"]}>{t("settings")}</h1>
+        <ul>
+          {sections.map((id) => {
+            const Icon = sectionIcons[id];
+            return (
+              <li key={id}>
+                <button
+                  type="button"
+                  className={settingsStyles["settings-nav-item"]}
+                  aria-current={id === section ? "page" : undefined}
+                  data-ui-settings-nav={id}
+                  data-ui-initial-focus={id === section ? "true" : undefined}
+                  disabled={connectionSettings?.busy}
+                  onClick={() => { if (connectionSettings?.canLeave() !== false) navigate(() => onSectionChange(id)); }}
+                >
+                  <Icon size={16} aria-hidden="true" />
+                  <span>{id === "connections" ? connectionSettings?.label : t(sectionLabels[id])}</span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      </nav>
+      <div className={settingsStyles["settings-content"]}>
+        <div className={settingsStyles["settings-content-inner"]}>
+          {section === "connections" ? null : notice}
+          {section === "connections" ? connectionSettings?.content : section === "assistants" ? <AssistantsSection snapshot={snapshot} dispatch={dispatchResult} navigationGuard={navigationGuard} /> : section === "models" ? (
             <>
-              <ModelsSection client={client} onboarding={onboarding} onSnapshot={onSnapshot} onError={onError} />
-              {onboarding ? null : <ImageUnderstandingSetting snapshot={snapshot} dispatch={dispatch} />}
+              <ModelsSection client={client} onSnapshot={onSnapshot} onError={onError} />
+              <ImageUnderstandingSetting snapshot={snapshot} dispatch={dispatch} />
             </>
           ) : section === "appearance" ? (
             <AppearanceSection snapshot={snapshot} dispatch={dispatch} />
@@ -163,6 +153,7 @@ export function SettingsPage({
 
 function availableSections(snapshot: Snapshot, client: Client): readonly SettingsSectionId[] {
   return [
+    ...(snapshot.team.availability?.state === "ready" ? ["assistants" as const] : []),
     "models",
     "appearance",
     // A capability this host does not offer gets no page, rather than a page saying so.

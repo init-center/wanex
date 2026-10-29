@@ -2,7 +2,7 @@
 .trigger { max-width: 100%; min-height: 28px; display: inline-flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 4px 8px; padding: 4px 9px; color: var(--color-text-muted); background: transparent; border: 0; border-radius: 999px; font-size: 12px; line-height: 18px; }
 .trigger > span { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
 .trigger:hover, .trigger[data-popup-open] { color: var(--color-text); background: var(--color-control-hover); }
-.trigger:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 1px; }
+.trigger:focus-visible { outline: var(--outline-focus); outline-offset: 0; }
 .rate, .cache { color: var(--color-text-muted); }
 .positioner { z-index: 70; }
 .popup { width: min(320px, calc(100vw - 24px)); max-height: min(480px, var(--available-height)); overflow-y: auto; padding: 16px; color: var(--color-text); background: var(--color-surface); border: 1px solid var(--color-line-muted); border-radius: 8px; box-shadow: var(--shadow-soft); font-size: 13px; line-height: 22px; }

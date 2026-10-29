@@ -1,8 +1,10 @@
-import { Check, ShieldCheck, X } from "lucide-react";
+import interactionsStyles from "./interactions.module.css";
+import approvalStyles from "./approval.module.css";
+import sharedStyles from "../shared/styles.module.css";
+import { Check, ShieldCheck, X } from "../icons/index.js";
 import { useState, type ReactNode } from "react";
 import type { ConversationApprovalDecision, ConversationApprovalItem } from "@wanex/assistant";
 import type { Snapshot } from "../../application/model.js";
-import { classes } from "../classes.js";
 import type { DispatchAction } from "../shared/action.js";
 import { useAppTranslation } from "../../i18n/provider.js";
 import { activityMessage, activityValue } from "../../i18n/activity-message.js";
@@ -17,10 +19,10 @@ export function ApprovalPanel({
   const { t } = useAppTranslation("conversation");
   const items = snapshot.conversation.operation?.approvals?.items ?? [];
   return (
-    <section className={classes("context-card approval-card")} data-ui-approval>
-      <div className={classes("card-heading")}>
-        <span className={classes("card-icon")} aria-hidden="true"><ShieldCheck size={17} /></span>
-        <div><span className={classes("eyebrow")}>{t("approvalEyebrow")}</span><h2>{t("approvalTitle", { count: items.length > 1 ? items.length : 1 })}</h2></div>
+    <section className={interactionsStyles["context-card"]} data-ui-approval>
+      <div className={interactionsStyles["card-heading"]}>
+        <span className={interactionsStyles["card-icon"]} aria-hidden="true"><ShieldCheck size={17} /></span>
+        <div><span className={interactionsStyles["eyebrow"]}>{t("approvalEyebrow")}</span><h2>{t("approvalTitle", { count: items.length > 1 ? items.length : 1 })}</h2></div>
       </div>
       {items.map((item) => (
         <ApprovalItemView
@@ -69,11 +71,11 @@ function ApprovalItemView({
   }
 
   return (
-    <div className={classes("approval-item")} key={item.approvalId} data-ui-approval-item={item.approvalId} aria-busy={busy}>
+    <div className={approvalStyles["approval-item"]} key={item.approvalId} data-ui-approval-item={item.approvalId} aria-busy={busy}>
       <strong>{item.tool.titleMessage === undefined ? item.tool.title : activityMessage(item.tool.titleMessage, activityT, i18n.language)}</strong>
       <p>{item.presentationMessages === undefined ? item.presentation.summary : activityMessage(item.presentationMessages.summary, activityT, i18n.language)}</p>
       {item.presentation.details.length === 0 ? null : (
-        <details className={classes("approval-details")} data-ui-approval-details>
+        <details className={approvalStyles["approval-details"]} data-ui-approval-details>
           <summary>{t("details")}</summary>
           <dl>
             {(item.presentationMessages === undefined ? item.presentation.details : item.presentationMessages.details.map(detail => ({ label: activityValue(detail.label, activityT, i18n.language), value: activityValue(detail.value, activityT, i18n.language) }))).map((detail, index) => (
@@ -85,7 +87,7 @@ function ApprovalItemView({
           </dl>
         </details>
       )}
-      <div className={classes("inline-actions")}>
+      <div className={sharedStyles["inline-actions"]} data-ui-inline-actions>
         {item.availableDecisions.map((decision) => (
           <button
             key={decision}

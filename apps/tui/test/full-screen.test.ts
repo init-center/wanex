@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import type {
+  AddTeamParticipantRequest,
+  CreateTeamConversationRequest,
   AttachmentDraft,
   CommandCatalogReadModel,
   ConversationAttachmentsReadModel,
@@ -25,6 +27,7 @@ import type {
   TeamConversationPageReadModel,
   TeamParticipantReadModel,
 } from "@wanex/assistant";
+import type { AssistantProfile } from "@wanex/assistant/assistants";
 import type {
   SurfaceClientCommandEnvelope,
   SurfaceEvent,
@@ -309,6 +312,7 @@ describe("assistant full-screen TUI", () => {
 
   it("creates a coordinated group by default without rendering its idempotency key", async () => {
     const client = new FullScreenClientFixture();
+    client.assistantProfiles.unshift({ ...client.assistantProfiles[0]!, id: "assistant_archived", name: "Archived assistant", archived: true });
     const terminal = new TuiVirtualTerminal(84, 22);
     const fullScreen = createTuiFullScreen({ client, terminal });
 
@@ -323,11 +327,19 @@ describe("assistant full-screen TUI", () => {
       terminal.sendInput("\r");
       await eventually(() => terminalTextContains(terminal, "Group mode"));
       terminal.sendInput("\r");
+      await eventually(() => terminalTextContains(terminal, "Choose group members"));
+      expect(await terminal.text()).not.toContain("Archived assistant");
+      terminal.sendInput("\r");
+      terminal.sendInput("\u001b[B");
+      terminal.sendInput("\r");
+      terminal.sendInput("\u001b[B");
+      terminal.sendInput("\r");
       await eventually(() => client.teamCreates.length === 1);
       await eventually(() => fullScreen.state().selection?.kind === "team");
       expect(client.teamCreates[0]).toMatchObject({
         title: "Platform group",
         mode: "coordinated",
+        members: [{ assistantId: "assistant_research", expectedRevision: 2 }, { assistantId: "assistant_review", expectedRevision: 3 }],
       });
       const request = client.teamCreates[0] as { readonly idempotencyKey: string };
       expect(request.idempotencyKey).toMatch(/^tui-team-conversation:/);
@@ -338,7 +350,7 @@ describe("assistant full-screen TUI", () => {
     }
   });
 
-  it("adds an existing agent from Group details without rendering its session id", async () => {
+  it("adds an assistant from the library without borrowing an existing session", async () => {
     const client = new FullScreenClientFixture();
     client.addSession(
       "agent_session_private",
@@ -362,7 +374,8 @@ describe("assistant full-screen TUI", () => {
       await eventually(() => client.teamParticipantAdds.length === 1);
       expect(client.teamParticipantAdds[0]).toMatchObject({
         conversationId: "team_assistant_tui",
-        agentSessionId: "agent_session_private",
+        assistantId: "assistant_research",
+        expectedRevision: 2,
       });
       const request = client.teamParticipantAdds[0] as { readonly idempotencyKey: string };
       expect(request.idempotencyKey).toMatch(/^tui-team-participant:/);
@@ -2867,6 +2880,13 @@ describe("assistant full-screen TUI", () => {
 });
 
 class FullScreenClientFixture implements TuiFullScreenClient {
+  assistantProfiles: AssistantProfile[] = [
+    { id: "assistant_research", revision: 2, name: "Research agent", description: "Research", identity: "", workingRules: "", access: "read_only", archived: false, updatedAt: 1 },
+    { id: "assistant_review", revision: 3, name: "Reviewer", description: "Review", identity: "", workingRules: "", access: "read_only", archived: false, updatedAt: 1 },
+  ];
+  async listAssistants() {
+    return envelope("listAssistants", { kind: "assistant.library" as const, available: true, assistants: this.assistantProfiles });
+  }
   home = homeReadModel();
   transcript = transcript([
     historyRow("user", "Existing request", "row_existing"),
@@ -3056,11 +3076,7 @@ class FullScreenClientFixture implements TuiFullScreenClient {
     return envelope("selectTeamConversation", conversation);
   }
 
-  async createTeamConversation(input: {
-    readonly title?: string;
-    readonly mode: "discussion" | "coordinated";
-    readonly idempotencyKey: string;
-  }) {
+  async createTeamConversation(input: CreateTeamConversationRequest) {
     this.teamCreates.push(input);
     if (this.rejectTeamCommand) {
       return failureEnvelope("createTeamConversation", "Team creation rejected");
@@ -3079,6 +3095,8 @@ class FullScreenClientFixture implements TuiFullScreenClient {
     this.teamConversations.push(conversation);
     this.team = {
       kind: "assistant.team-conversation-page",
+      work: [],
+      assistants: [],
       conversation,
       participants: [],
       messages: [],
@@ -3109,13 +3127,7 @@ class FullScreenClientFixture implements TuiFullScreenClient {
     return envelope("closeTeamConversation", this.team.conversation);
   }
 
-  async addTeamParticipant(input: {
-    readonly conversationId: string;
-    readonly agentSessionId: string;
-    readonly idempotencyKey: string;
-    readonly displayName?: string;
-    readonly role?: string;
-  }) {
+  async addTeamParticipant(input: AddTeamParticipantRequest) {
     this.teamParticipantAdds.push(input);
     if (this.rejectTeamCommand) {
       return failureEnvelope("addTeamParticipant", "Participant add rejected");
@@ -3124,8 +3136,8 @@ class FullScreenClientFixture implements TuiFullScreenClient {
       participantId: `participant_added_${this.team.participants.length}`,
       kind: "agent",
       state: "active",
-      displayName: input.displayName ?? `Agent ${this.team.participants.length + 1}`,
-      ...(input.role === undefined ? {} : { role: input.role }),
+      displayName: this.assistantProfiles.find(profile => profile.id === input.assistantId)!.name,
+      assistant: this.assistantProfiles.find(profile => profile.id === input.assistantId)!,
       createdAt: 3,
       updatedAt: 3,
     };
@@ -4511,6 +4523,8 @@ function selectedTeamConversationId(
 function teamConversationPage(): TeamConversationPageReadModel {
   return {
     kind: "assistant.team-conversation-page",
+    work: [],
+    assistants: [],
     conversation: {
       conversationId: "team_assistant_tui",
       title: "Research group",

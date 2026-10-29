@@ -31,6 +31,10 @@
   --color-line-strong: light-dark(rgb(58 44 32 / 16%), rgb(255 240 225 / 16%));
   --color-line-accent: light-dark(rgb(190 98 46 / 28%), rgb(232 150 98 / 32%));
   --color-focus: light-dark(rgb(180 90 38 / 45%), rgb(232 150 106 / 60%));
+  --outline-focus: 2px solid var(--color-focus);
+  --shadow-field-focus: 0 0 0 3px var(--color-accent-soft);
+  --color-scrollbar-thumb: light-dark(rgb(58 44 32 / 24%), rgb(255 240 225 / 24%));
+  --color-scrollbar-active: light-dark(rgb(58 44 32 / 42%), rgb(255 240 225 / 42%));
 
   /* Accent and ink (primary actions) */
   --color-accent: light-dark(#b45a26, #e8966a);
@@ -77,15 +81,15 @@
   --size-session-row: 36px;
   --size-composer-textarea: 44px;
   --space-message: 26px;
-  --radius-control: 8px;
-  --radius-card: 8px;
-  --radius-dialog: 12px;
-  --radius-composer: 20px;
+  --radius-control: 12px;
+  --radius-action: 999px;
+  --radius-row: 8px;
+  --size-action: 40px;
+  --size-action-compact: 32px;
+  --radius-card: 16px;
+  --radius-dialog: 16px;
+  --radius-composer: 24px;
 
-  /* Motion: short and decelerating; reduced-motion users get none (see global.css). */
-  --motion-fast: 120ms;
-  --motion-base: 180ms;
-  --ease-out: cubic-bezier(0.2, 0.7, 0.2, 1);
   interpolate-size: allow-keywords;
 
   /* Type scale: rem, so it follows the system text size. */

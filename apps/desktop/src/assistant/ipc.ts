@@ -1,3 +1,4 @@
+import { sanitizeNavigationState } from "./navigation-store.js";
 import { isDesktopServerProfileId } from "../server/profile.js";
 import {
   DESKTOP_ASSISTANT_IPC,
@@ -32,24 +33,22 @@ export function installDesktopAssistantIpc(options: {
   readonly getWindow: () => DesktopAssistantIpcWindow | undefined;
   readonly openExternalUrl: (url: string) => Promise<void>;
 }): () => void {
-  options.ipcMain.handle(DESKTOP_ASSISTANT_IPC.readState, async (event) => {
+  options.ipcMain.handle(DESKTOP_ASSISTANT_IPC.readNavigation, async (event) => {
     assertActiveRenderer(options.getWindow(), event.sender);
-    return await options.owner.readState();
+    return options.owner.readNavigation();
   });
-  options.ipcMain.handle(DESKTOP_ASSISTANT_IPC.activateServer, async (event, value) => {
+  options.ipcMain.handle(DESKTOP_ASSISTANT_IPC.writeNavigation, async (event, value) => {
     assertActiveRenderer(options.getWindow(), event.sender);
-    const request = requireRecord(value, ["expectedGeneration", "profileId"]);
-    return await options.owner.activateServer({
-      expectedGeneration: requireGeneration(request.expectedGeneration),
-      profileId: requireProfileId(request.profileId),
-    });
+    await options.owner.writeNavigation(sanitizeNavigationState(value));
   });
-  options.ipcMain.handle(DESKTOP_ASSISTANT_IPC.activateLocal, async (event, value) => {
+  options.ipcMain.handle(DESKTOP_ASSISTANT_IPC.connectServer, async (event, value) => {
     assertActiveRenderer(options.getWindow(), event.sender);
-    const request = requireRecord(value, ["expectedGeneration"]);
-    return await options.owner.activateLocal({
-      expectedGeneration: requireGeneration(request.expectedGeneration),
-    });
+    const request = requireRecord(value, ["profileId"]);
+    return await options.owner.connectServer({ profileId: requireProfileId(request.profileId) });
+  });
+  options.ipcMain.handle(DESKTOP_ASSISTANT_IPC.disconnectServer, async (event, value) => {
+    assertActiveRenderer(options.getWindow(), event.sender);
+    await options.owner.disconnectServer(requireGeneration(value));
   });
   options.ipcMain.handle(DESKTOP_ASSISTANT_IPC.readSnapshot, async (event, value) => {
     assertActiveRenderer(options.getWindow(), event.sender);
@@ -126,9 +125,10 @@ export function installDesktopAssistantIpc(options: {
 
   return () => {
     removeOwnerListener();
-    options.ipcMain.removeHandler(DESKTOP_ASSISTANT_IPC.readState);
-    options.ipcMain.removeHandler(DESKTOP_ASSISTANT_IPC.activateServer);
-    options.ipcMain.removeHandler(DESKTOP_ASSISTANT_IPC.activateLocal);
+    options.ipcMain.removeHandler(DESKTOP_ASSISTANT_IPC.readNavigation);
+    options.ipcMain.removeHandler(DESKTOP_ASSISTANT_IPC.writeNavigation);
+    options.ipcMain.removeHandler(DESKTOP_ASSISTANT_IPC.connectServer);
+    options.ipcMain.removeHandler(DESKTOP_ASSISTANT_IPC.disconnectServer);
     options.ipcMain.removeHandler(DESKTOP_ASSISTANT_IPC.readSnapshot);
     options.ipcMain.removeHandler(DESKTOP_ASSISTANT_IPC.dispatchAction);
     options.ipcMain.removeHandler(DESKTOP_ASSISTANT_IPC.uploadAttachment);

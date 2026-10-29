@@ -2678,6 +2678,8 @@ interface ListSessionsWire {
     // (undocumented)
     status: NullableSessionStatusWire;
     // (undocumented)
+    unscoped_only: boolean;
+    // (undocumented)
     updated_after: NullableInteger;
     // (undocumented)
     updated_before: NullableInteger;
@@ -3924,6 +3926,35 @@ interface ProviderOutputResourceProvenanceCauseWire {
     kind: "provider_output";
     // (undocumented)
     part_id: string;
+}
+
+// @public (undocumented)
+interface ProvisionTeamConversationCommand {
+    // (undocumented)
+    command: "provision-team-conversation";
+    // (undocumented)
+    request: ProvisionTeamConversationWire;
+}
+
+// @public (undocumented)
+interface ProvisionTeamConversationWire {
+    admission_conditions: {
+        key: string;
+        expected_revision: number;
+    }[];
+    // (undocumented)
+    conversation: PutTeamConversationWire;
+    // (undocumented)
+    lead_participant_id: NullableString;
+    participants: [PutTeamParticipantWire, ...PutTeamParticipantWire[]];
+}
+
+// @public (undocumented)
+interface ProvisionTeamParticipantCommand {
+    // (undocumented)
+    command: "provision-team-participant";
+    // (undocumented)
+    request: PutTeamParticipantWire;
 }
 
 // @public (undocumented)
@@ -5675,7 +5706,7 @@ type TeamParticipantStateWire = "active" | "muted" | "left";
 type TeamRoutingOutcomeWire = "deliver" | "blocked";
 
 // @public (undocumented)
-type TeamStorageRpcCommand = PutTeamConversationCommand | GetTeamConversationCommand | ListTeamConversationsCommand | UpdateTeamConversationStateCommand | SetTeamConversationLeadCommand | PutTeamParticipantCommand | ListTeamParticipantsCommand | UpdateTeamParticipantStateCommand | AdmitTeamMessageCommand | GetTeamMessageCommand | ListTeamMessagesCommand | RouteTeamMessageCommand | GetTeamRoutingDecisionByMessageCommand | ListTeamRoutingDecisionsCommand | ListTeamDeliveriesCommand | GetTeamDiscussionRoundCommand | ListTeamDiscussionRoundsCommand | GetTeamDelegationOperationCommand | GetTeamDelegationOperationByToolExecutionCommand | ListTeamDelegationTasksCommand | ReadTeamConversationPageCommand | GetTeamDeliveryMaterializationContextCommand | MaterializeTeamDeliveryCommand | FailTeamDeliveryMaterializationCommand | ProjectTeamDeliveryOutcomeCommand;
+type TeamStorageRpcCommand = PutTeamConversationCommand | GetTeamConversationCommand | ListTeamConversationsCommand | UpdateTeamConversationStateCommand | SetTeamConversationLeadCommand | PutTeamParticipantCommand | ListTeamParticipantsCommand | UpdateTeamParticipantStateCommand | AdmitTeamMessageCommand | GetTeamMessageCommand | ListTeamMessagesCommand | RouteTeamMessageCommand | GetTeamRoutingDecisionByMessageCommand | ListTeamRoutingDecisionsCommand | ListTeamDeliveriesCommand | GetTeamDiscussionRoundCommand | ListTeamDiscussionRoundsCommand | GetTeamDelegationOperationCommand | GetTeamDelegationOperationByToolExecutionCommand | ListTeamDelegationTasksCommand | ReadTeamConversationPageCommand | GetTeamDeliveryMaterializationContextCommand | MaterializeTeamDeliveryCommand | FailTeamDeliveryMaterializationCommand | ProjectTeamDeliveryOutcomeCommand | ProvisionTeamParticipantCommand | ProvisionTeamConversationCommand;
 
 // @public (undocumented)
 type TeamTargetKindWire = "participant" | "lead" | "all";

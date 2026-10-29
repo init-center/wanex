@@ -1,5 +1,8 @@
+import { chooseOption } from "./support/select.js";
+import { assistantsEn, assistantsZhCN } from "../src/i18n/assistants.js";
+import { memoriesEn, memoriesZhCN } from "../src/i18n/memories.js";
 // @vitest-environment happy-dom
-import { act, useState, type ReactNode } from "react";
+import { act, useState, type ReactNode, type RefObject } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { I18nextProvider } from "react-i18next";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
@@ -18,6 +21,7 @@ import { SessionRow } from "../src/ui/navigation/session-row.js";
 import { Topbar } from "../src/ui/navigation/topbar.js";
 import { TeamComposer } from "../src/ui/team/composer.js";
 import { TeamContext } from "../src/ui/team/context.js";
+import { PortalContainerProvider } from "../src/ui/primitives/portal.js";
 import { TeamTimeline } from "../src/ui/team/timeline.js";
 import { ResourceMediaPlayback } from "../src/ui/resources/media.js";
 import { ResourceCard, formatResourceSize } from "../src/ui/resources/card.js";
@@ -25,7 +29,7 @@ import { humanState } from "../src/ui/shared/state-label.js";
 
 let root: Root;
 let container: HTMLDivElement;
-const resources = { en: { controls: controlsEn }, "zh-CN": { controls: controlsZhCN } };
+const resources = { en: { controls: controlsEn, assistants: assistantsEn, memories: memoriesEn }, "zh-CN": { controls: controlsZhCN, assistants: assistantsZhCN, memories: memoriesZhCN } };
 let instance = createLocalization("en", resources);
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -72,13 +76,14 @@ function teamSnapshot(): Snapshot {
     team: {
       kind: "web.team", state: "ready", conversationId: "team_raw", conversations: [],
       page: {
-        kind: "assistant.team-conversation-page", observedAt: 1,
+        kind: "assistant.team-conversation-page",
+    work: [], assistants: [{id: "asst_researcher", revision: 1, name: "Researcher", description: "", identity: "Find primary sources.", workingRules: "", access: "workspace", archived: false, updatedAt: 1}], observedAt: 1,
         conversation: { conversationId: "team_raw", title: "New conversation", mode: "coordinated", state: "open", activeAgentCount: 1, participantCount: 1, activeRound: false, createdAt: 1, updatedAt: 1, coordinatorParticipantId: "participant_raw" },
         participants: [{ participantId: "participant_raw", kind: "agent", state: "active", displayName: "Reviewer <raw>", role: "Review code", createdAt: 1, updatedAt: 1 }],
         messages: [], rounds: [], deliveries: [],
       },
     },
-    view: { title: "New conversation", providerRunGate: { canRun: true, state: "ready", status: "ready" }, recentSessions: [] },
+    view: { title: "New conversation", settings: {profile: {endpoints: []}}, providerRunGate: { canRun: true, state: "ready", status: "ready" }, recentSessions: [] },
   } as unknown as Snapshot;
 }
 
@@ -220,7 +225,7 @@ it("retains queue edit state and revision without mutations on a language switch
 
 it("retains group drafts and retry idempotency through language changes", async () => {
   const dispatch = vi.fn(async () => false);
-  await render(<TeamComposer snapshot={teamSnapshot()} dispatch={dispatch} />);
+  await render(<TeamComposer drafts={new Map()} snapshot={teamSnapshot()} dispatch={dispatch} />);
   const input = element<HTMLTextAreaElement>("textarea");
   await edit(input, "User message unchanged");
   await click('button[type="submit"]');
@@ -239,12 +244,23 @@ it("rerenders a stored coordinator conflict key without another dispatch", async
   const source = teamSnapshot();
   const snapshot = { ...source, team: { ...source.team, page: { ...source.team.page!, conversation: { ...source.team.page!.conversation, coordinatorParticipantId: undefined } } } } as unknown as Snapshot;
   const dispatch = vi.fn(async () => false);
-  await render(<TeamContext snapshot={snapshot} dispatch={dispatch} pendingActionTypes={new Set()} onClose={() => undefined} />);
-  await click('button[aria-label="Make Reviewer <raw> coordinator"]');
+  await render(<PortalContainerProvider value={container}><TeamContext dispatchResult={async () => undefined} snapshot={snapshot} dispatch={dispatch} pendingActionTypes={new Set()} onClose={() => undefined} /></PortalContainerProvider>);
+  await act(async () => element('[data-ui-participant-menu-trigger]').dispatchEvent(
+    new MouseEvent("pointerdown", { button: 0, bubbles: true, cancelable: true }),
+  ));
+  const assignment = element<HTMLElement>('[data-ui-participant-menu] [role="menuitem"]');
+  assignment.focus();
+  await switchLanguage("zh-CN");
+  expect(element('[data-ui-participant-menu] [role="menuitem"]')).toBe(assignment);
+  expect(assignment.textContent).toBe("设为协调者");
+  expect(document.activeElement).toBe(assignment);
+  expect(dispatch).not.toHaveBeenCalled();
+  await switchLanguage("en");
+  await act(async () => assignment.click());
   expect(element('[role="alert"]').textContent).toContain(controlsEn.coordinatorChanged);
   await switchLanguage("zh-CN");
   expect(element('[role="alert"]').textContent).toContain(controlsZhCN.coordinatorChanged);
-  expect(container.textContent).toContain("New conversation");
+  expect(container.querySelector('[data-ui-select="agentSessionId"]')).toBeNull();
   expect(container.textContent).toContain("Review code");
   expect(dispatch).toHaveBeenCalledExactlyOnceWith({ type: "set-team-coordinator", input: { conversationId: "team_raw", expectedCoordinatorParticipantId: null, coordinatorParticipantId: "participant_raw" } });
 });
@@ -254,7 +270,7 @@ it("retains group history error state and timeline identity when changing langua
   const snapshot = { ...source, team: { ...source.team, page: { ...source.team.page!, nextCursor: "cursor_raw" } } };
   const target = client();
   const dispatch = vi.fn(async () => false);
-  await render(<TeamTimeline snapshot={snapshot} dispatch={dispatch} client={target} />);
+  await render(<TeamTimeline dispatchResult={async () => undefined} onSnapshot={() => {}} onError={() => {}} snapshot={snapshot} dispatch={dispatch} client={target} />);
   const timeline = element('[data-ui-team-timeline]');
   await click('[data-ui-team-history-loader] button');
   expect(element('[role="alert"]').textContent).toBe("Earlier group messages could not be loaded");
@@ -317,4 +333,108 @@ it("keeps typed upload errors reactive and rejects oversized files before read o
   expect(container.textContent).toBe(`附件超过 ${MAX_CONVERSATION_ATTACHMENT_BYTES} 字节`);
   expect(read).not.toHaveBeenCalled();
   expect(upload).not.toHaveBeenCalled();
+});
+
+it("invites a saved assistant without private chats and preserves failed admission across locale changes", async () => {
+  const snapshot = teamSnapshot();
+  const dispatch = vi.fn(async () => false);
+  await render(<TeamContext dispatchResult={async () => undefined} snapshot={snapshot} dispatch={dispatch} pendingActionTypes={new Set()} onClose={() => undefined}/>);
+  expect(container.querySelector('[data-ui-select="agentSessionId"]')).toBeNull();
+  await chooseOption(element('[data-ui-team-member-form] [role="combobox"]'), "asst_researcher");
+  await click('[data-ui-team-member-form] button[type="submit"]');
+  expect(dispatch).toHaveBeenCalledWith({type: "add-team-participant", input: {conversationId: "team_raw", assistantId: "asst_researcher", expectedRevision: 1, idempotencyKey: expect.any(String)}});
+  await switchLanguage("zh-CN");
+  expect(element('[data-ui-team-member-form] [role="combobox"]').textContent).toContain("Researcher");
+  expect(container.textContent).toContain("新成员可以读取本群公开历史");
+  await click('[data-ui-team-member-form] button[type="submit"]');
+  expect(dispatch.mock.calls[1]).toEqual(dispatch.mock.calls[0]);
+});
+
+it("opens the shared group sources entry and exposes the three bounded scopes", async () => {
+  const dispatch = vi.fn(async (action: Parameters<Client["dispatchAction"]>[0]) => {
+    if (action.type === "read-projects") {
+      return {
+        ok: true,
+        action: action.type,
+        output: {
+          kind: "web.projects" as const,
+          result: {
+            kind: "assistant.projects" as const,
+            canPick: false,
+            projects: [],
+            link: {
+              revision: null,
+              project: { id: `prj_${"a".repeat(64)}`, name: "Workspace", displayPath: "/tmp/workspace" },
+            },
+          },
+        },
+      } as never;
+    }
+    return true as never;
+  });
+  const closed = vi.fn();
+  await render(
+    <TeamContext
+      snapshot={teamSnapshot()}
+      dispatchResult={dispatch}
+      dispatch={dispatch}
+      pendingActionTypes={new Set()}
+      onClose={closed}
+    />,
+  );
+  await click('[data-ui-action="open-team-sources"]');
+  expect(document.querySelector('[role="tablist"]')).not.toBeNull();
+  expect(document.body.textContent).toContain("Sources");
+  expect(document.body.textContent).toContain("Conclusions");
+  expect(document.body.textContent).toContain("Project knowledge");
+  await vi.waitFor(() =>
+    expect(document.querySelector<HTMLButtonElement>('[role="tab"][aria-selected="false"]:last-child')?.disabled).toBe(false),
+  );
+  await act(async () => document.querySelector<HTMLButtonElement>('[role="tab"][aria-selected="false"]')?.click());
+  expect(document.body.textContent).toContain("Conclusions");
+});
+
+it("renders the group context as a modal panel on narrow layouts", async () => {
+  const onKeyDown = vi.fn();
+  const panelRef = { current: null } as RefObject<HTMLElement | null>;
+  await render(
+    <TeamContext
+      snapshot={teamSnapshot()}
+      dispatchResult={async () => undefined}
+      dispatch={vi.fn(async () => true)}
+      pendingActionTypes={new Set()}
+      onClose={vi.fn()}
+      panelRef={panelRef}
+      mobile
+      onKeyDown={onKeyDown}
+    />,
+  );
+  const panel = element<HTMLElement>('[data-ui-team-context]');
+  expect(panel.getAttribute("role")).toBe("dialog");
+  expect(panel.getAttribute("aria-modal")).toBe("true");
+  await act(async () => panel.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+  expect(onKeyDown).toHaveBeenCalledOnce();
+});
+
+it("keeps group drafts through group changes and ordinary chat unmounts", async () => {
+  const drafts = new Map<string, {readonly text: string}>();
+  const snapshot = teamSnapshot(); const dispatch = vi.fn(async () => true);
+  await render(<TeamComposer key="first" drafts={drafts} snapshot={snapshot} dispatch={dispatch}/>);
+  await edit(element<HTMLTextAreaElement>('textarea'), "Keep this group draft");
+  await render(<div>Another conversation</div>);
+  await render(<TeamComposer key="first" drafts={drafts} snapshot={snapshot} dispatch={dispatch}/>);
+  expect(element<HTMLTextAreaElement>('textarea').value).toBe("Keep this group draft");
+  expect(dispatch).not.toHaveBeenCalled();
+});
+
+it("retains an uncertain group submission identity across unmounts", async () => {
+  const drafts = new Map<string, {readonly text: string}>();
+  const snapshot = teamSnapshot(); const dispatch = vi.fn(async () => false);
+  await render(<TeamComposer drafts={drafts} snapshot={snapshot} dispatch={dispatch}/>);
+  await edit(element<HTMLTextAreaElement>("textarea"), "Retry this exact task");
+  await click('button[type="submit"]');
+  await render(<div>Another conversation</div>);
+  await render(<TeamComposer drafts={drafts} snapshot={snapshot} dispatch={dispatch}/>);
+  await click('button[type="submit"]');
+  expect(dispatch.mock.calls[1]).toEqual(dispatch.mock.calls[0]);
 });

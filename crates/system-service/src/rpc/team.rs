@@ -4,9 +4,10 @@ use serde_json::Value;
 use wanex_system_service::{
     AdmitTeamMessage, FailTeamDeliveryMaterialization, ListTeamConversations, ListTeamDeliveries,
     ListTeamDiscussionRounds, ListTeamMessages, ListTeamParticipants, ListTeamRoutingDecisions,
-    MaterializeTeamDelivery, ProjectTeamDeliveryOutcome, PutTeamConversation, PutTeamParticipant,
-    ReadTeamConversationPage, RouteTeamMessage, SetTeamConversationLead, SystemService,
-    SystemServiceError, UpdateTeamConversationState, UpdateTeamParticipantState,
+    MaterializeTeamDelivery, ProjectTeamDeliveryOutcome, ProvisionTeamConversation,
+    PutTeamConversation, PutTeamParticipant, ReadTeamConversationPage, RouteTeamMessage,
+    SetTeamConversationLead, SystemService, SystemServiceError, UpdateTeamConversationState,
+    UpdateTeamParticipantState,
 };
 
 pub(super) fn handle_team_request(
@@ -14,6 +15,10 @@ pub(super) fn handle_team_request(
     request: TeamStorageRpcCommand,
 ) -> Result<Value, SystemServiceError> {
     match request {
+        TeamStorageRpcCommand::ProvisionTeamConversationCommand(command) => {
+            let request: ProvisionTeamConversation = project_wire(command.request)?;
+            serde_json::to_value(service.provision_team_conversation(&request)?).map_err(Into::into)
+        }
         TeamStorageRpcCommand::PutTeamConversationCommand(command) => {
             let request: PutTeamConversation = project_wire(command.request)?;
             serde_json::to_value(service.put_team_conversation(&request)?).map_err(Into::into)
@@ -34,6 +39,10 @@ pub(super) fn handle_team_request(
         TeamStorageRpcCommand::SetTeamConversationLeadCommand(command) => {
             let request: SetTeamConversationLead = project_wire(command.request)?;
             serde_json::to_value(service.set_team_conversation_lead(&request)?).map_err(Into::into)
+        }
+        TeamStorageRpcCommand::ProvisionTeamParticipantCommand(command) => {
+            let request: PutTeamParticipant = project_wire(command.request)?;
+            serde_json::to_value(service.provision_team_participant(&request)?).map_err(Into::into)
         }
         TeamStorageRpcCommand::PutTeamParticipantCommand(command) => {
             let request: PutTeamParticipant = project_wire(command.request)?;

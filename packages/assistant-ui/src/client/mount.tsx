@@ -14,23 +14,8 @@ export interface MountedClient {
 export function mountClient(
   options: MountClientOptions,
 ): MountedClient {
-  const root = createRoot(options.root);
-  root.render(
-    <App
-      client={options.client}
-      {...(options.initialSnapshot === undefined
-        ? {}
-        : { initialSnapshot: options.initialSnapshot })}
-      {...(options.onThemeChange === undefined
-        ? {}
-        : { onThemeChange: options.onThemeChange })}
-      {...(options.openSettingsRequest === undefined
-        ? {}
-        : { openSettingsRequest: options.openSettingsRequest })}
-      {...(options.clientLanguages === undefined ? {} : { clientLanguages: options.clientLanguages })}
-      {...(options.onLanguageChange === undefined ? {} : { onLanguageChange: options.onLanguageChange })}
-      {...(options.composerContext === undefined ? {} : { composerContext: options.composerContext })}
-    />,
-  );
+  const { root: element, ...props } = options;
+  const root = createRoot(element);
+  root.render(<App {...props} />);
   return { root, unmount: () => root.unmount() };
 }

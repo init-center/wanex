@@ -1,10 +1,11 @@
+import resourcesStyles from "./styles.module.css";
 import { useAppTranslation } from "../../i18n/provider.js";
 import {
   CircleAlert,
   LoaderCircle,
   Play,
   RotateCcw,
-} from "lucide-react";
+} from "../icons/index.js";
 import {
   useEffect,
   useLayoutEffect,
@@ -18,7 +19,7 @@ import type {
   Client,
   PreparedResourceDelivery,
 } from "../../client/contracts.js";
-import { classes } from "../classes.js";
+import { cx } from "../cx.js";
 
 type ResourceMediaKind = "audio" | "video";
 type ResourceMediaState = "idle" | "loading" | "ready" | "failed";
@@ -185,7 +186,7 @@ export function ResourceMediaPlayback({
 
   const unavailable = client.prepareResourceDelivery === undefined;
   const mediaProps = {
-    className: classes(`resource-media resource-media-${kind}`),
+    className: cx(resourcesStyles["resource-media"], resourcesStyles[`resource-media-${kind}`]),
     src: delivery?.url,
     controls: true,
     preload: "metadata" as const,
@@ -205,7 +206,7 @@ export function ResourceMediaPlayback({
     <div
       ref={container}
       tabIndex={-1}
-      className={classes(`resource-media-shell is-${state}`)}
+      className={resourcesStyles["resource-media-shell"]}
       data-ui-resource-media={resourceId}
       data-ui-media-kind={kind}
       data-ui-media-state={state}
@@ -213,20 +214,20 @@ export function ResourceMediaPlayback({
       {delivery !== undefined && state !== "failed" ? (
         kind === "audio" ? <audio key={requestRevision} {...mediaProps} /> : <video key={requestRevision} {...mediaProps} />
       ) : state === "loading" ? (
-        <span className={classes("resource-media-status")} role="status">
-          <LoaderCircle size={16} className={classes("is-running")} aria-hidden="true" />
+        <span className={resourcesStyles["resource-media-status"]} role="status">
+          <LoaderCircle size={16} className={resourcesStyles["is-running"]} aria-hidden="true" />
           {t(kind === "audio" ? "loadingAudio" : "loadingVideo")}
         </span>
       ) : state === "failed" || unavailable ? (
         unavailable ? (
-          <span className={classes("resource-media-status is-failed")} role="status">
+          <span className={cx(resourcesStyles["resource-media-status"], resourcesStyles["is-failed"])} role="status">
             <CircleAlert size={15} aria-hidden="true" />
             {t("playbackUnavailable")}
           </span>
         ) : (
           <button
             type="button"
-            className={classes("resource-media-action is-retry")}
+            className={cx(resourcesStyles["resource-media-action"], resourcesStyles["is-retry"])}
             onClick={(event) => {
               if (document.activeElement === event.currentTarget) container.current?.focus();
               requestPlayback(false);
@@ -240,7 +241,7 @@ export function ResourceMediaPlayback({
       ) : (
         <button
           type="button"
-          className={classes("resource-media-action")}
+          className={resourcesStyles["resource-media-action"]}
           onClick={(event) => {
             if (document.activeElement === event.currentTarget) container.current?.focus();
             requestPlayback(true);

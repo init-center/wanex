@@ -31,6 +31,7 @@ export interface WanexAppReadModelCommands {
 }
 
 export interface WanexAppReadRecentSessionsRequest {
+  readonly unscopedOnly?: boolean;
   readonly kind?: SessionKind;
   readonly status?: SessionStatus;
   readonly limit?: number;

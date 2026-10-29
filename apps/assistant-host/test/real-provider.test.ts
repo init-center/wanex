@@ -1,3 +1,4 @@
+import { createEmptyTeamFixture, saveTestAssistant } from "./support/team.js";
 import { browserAssets } from "./support/browser-assets.js"
 import { createServer, type Server } from "node:http"
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
@@ -60,15 +61,13 @@ describe("@wanex/assistant-host real provider", () => {
     })
     await waitForConversationTerminal(app)
 
-    const conversation = await app.teamConversations.createConversation({
+    const conversation = await createEmptyTeamFixture({assistants: app.shell.assistants, teamConversations: app.teamConversations}, {
       mode: "discussion",
       idempotencyKey: "team-local-pass-conversation"
     })
-    const agent = await app.teamConversations.addParticipant({
-      conversationId: conversation.conversationId,
-      agentSessionId: "ses_local_team_pass_agent",
-      idempotencyKey: "team-local-pass-agent"
-    })
+    const agent = await app.teamConversations.addParticipant({conversationId: conversation.conversationId,
+idempotencyKey: "team-local-pass-agent",
+...await saveTestAssistant(app.shell.assistants, {name: "Reviewer", instructions: "Review and pass when appropriate", access: "workspace"})})
     const routed = await app.teamConversations.submitRound({
       conversationId: conversation.conversationId,
       text: "Reply only when you have a useful contribution.",

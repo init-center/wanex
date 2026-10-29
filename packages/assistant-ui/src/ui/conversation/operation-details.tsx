@@ -1,10 +1,12 @@
+import activityStyles from "./activity.module.css";
+import conversationStyles from "./styles.module.css";
+import sharedStyles from "../shared/styles.module.css";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import { CircleAlert, ExternalLink, Folder, FileText, LoaderCircle, RotateCcw } from "lucide-react";
+import { CircleAlert, ExternalLink, Folder, FileText, LoaderCircle, RotateCcw } from "../icons/index.js";
 import { isOperationDetailReadModel } from "@wanex/assistant/surface";
 import type { OperationDetailBlock, OperationDetailReadModel, OperationDetailBlockMessage } from "@wanex/assistant";
 import type { Client } from "../../client/contracts.js";
 import type { ConversationToolPart } from "./tool-activity.js";
-import { classes } from "../classes.js";
 import { CapturedCode } from "./content.js";
 import { FileDiffView } from "./workspace-change.js";
 import { ResourceImagePreview } from "../resources/preview.js";
@@ -60,10 +62,10 @@ export function OperationDetails({ tool, active, prefetch = false }: { readonly 
     return () => clearTimeout(timer);
   }, [active, current, key]);
   if (!active || context?.sessionId === undefined) return null;
-  return <div className={classes("operation-detail")} data-ui-operation-detail={current?.failed ? "failed" : current?.value === undefined ? "loading" : "ready"}>
-    {current?.failed ? <div className={classes("operation-detail-error")} role="alert"><CircleAlert size={14} /><span>{t("loadFailed")}</span><button type="button" title={t("retryLoading")} aria-label={t("retryLoading")} onClick={() => setAttempt(n => n + 1)}><RotateCcw size={14} /></button></div>
-      : current?.value === undefined ? showLoading ? <span role="status"><LoaderCircle size={14} className={classes("is-running")} /> {t("loading")}</span> : <span className={classes("sr-only")} role="status">{t("loading")}</span>
-      : current.value.blocks.length === 0 ? <p className={classes("operation-notice")}>{t("noAdditionalDetails")}</p>
+  return <div className={activityStyles["operation-detail"]} data-ui-operation-detail={current?.failed ? "failed" : current?.value === undefined ? "loading" : "ready"}>
+    {current?.failed ? <div className={activityStyles["operation-detail-error"]} role="alert"><CircleAlert size={14} /><span>{t("loadFailed")}</span><button type="button" title={t("retryLoading")} aria-label={t("retryLoading")} onClick={() => setAttempt(n => n + 1)}><RotateCcw size={14} /></button></div>
+      : current?.value === undefined ? showLoading ? <span role="status"><LoaderCircle size={14} className={conversationStyles["is-running"]} /> {t("loading")}</span> : <span className={sharedStyles["sr-only"]} role="status">{t("loading")}</span>
+      : current.value.blocks.length === 0 ? <p className={activityStyles["operation-notice"]}>{t("noAdditionalDetails")}</p>
       : current.value.blocks.map((block, index) => <DetailBlock key={index} block={block} message={current.value?.blockMessages?.find(entry => entry.blockIndex === index)?.code} client={context.client} sessionId={context.sessionId!} />)}
   </div>;
 }
@@ -73,25 +75,25 @@ function DetailBlock({ block, message, client, sessionId }: { readonly block: Op
   const { t: activityT } = useAppTranslation("activity");
   const title = message === undefined ? undefined : activityT(message);
   switch (block.type) {
-    case "text": return <section className={classes("operation-output")} aria-label={title ?? block.title}><div className={classes("operation-output-title")}>{title ?? block.title}</div><CapturedCode text={block.text} label={t("copyText")} />{block.truncated ? <p className={classes("operation-notice")}>{t("previewShortened")}</p> : null}</section>;
-    case "command": return <section className={classes("operation-output")} aria-label={t("commandOutput")}>
-      <div className={classes("operation-output-title")}>{t("command")} <span>{title ?? block.cwd}</span></div>
+    case "text": return <section className={activityStyles["operation-output"]} aria-label={title ?? block.title}><div className={activityStyles["operation-output-title"]}>{title ?? block.title}</div><CapturedCode text={block.text} label={t("copyText")} />{block.truncated ? <p className={activityStyles["operation-notice"]}>{t("previewShortened")}</p> : null}</section>;
+    case "command": return <section className={activityStyles["operation-output"]} aria-label={t("commandOutput")}>
+      <div className={activityStyles["operation-output-title"]}>{t("command")} <span>{title ?? block.cwd}</span></div>
       <CapturedCode text={block.command} label={t("copyCommand")} />
       {block.stdout !== undefined || block.stderr !== undefined ? <>
-        {block.stdout ? <><div className={classes("operation-output-title")}>{t("stdout")}</div><CapturedCode text={block.stdout} label={t("copyOutput")} /></> : null}
-        {block.stderr ? <><div className={classes("operation-output-title")}>{t("stderr")}</div><CapturedCode text={block.stderr} label={t("copyOutput")} /></> : null}
-      </> : block.output ? <><div className={classes("operation-output-title")}>{t("commandOutput")}</div><CapturedCode text={block.output} label={t("copyOutput")} /></> : null}
-      {block.exitCode !== undefined && !block.output && !block.stdout && !block.stderr ? <p className={classes("operation-notice")}>{t("noOutput")}</p> : null}
-      <div className={classes("operation-output-meta")}>{block.exitCode === undefined ? null : <span>{t("exitCode", { code: block.exitCode })}</span>}{block.durationMs === undefined ? null : <span>{t("duration", { seconds: new Intl.NumberFormat(i18n.language, { minimumFractionDigits: 1, maximumFractionDigits: 1, useGrouping: false }).format(block.durationMs / 1000) })}</span>}{block.truncated ? <span>{t("outputTruncated")}</span> : null}</div>
+        {block.stdout ? <><div className={activityStyles["operation-output-title"]}>{t("stdout")}</div><CapturedCode text={block.stdout} label={t("copyOutput")} /></> : null}
+        {block.stderr ? <><div className={activityStyles["operation-output-title"]}>{t("stderr")}</div><CapturedCode text={block.stderr} label={t("copyOutput")} /></> : null}
+      </> : block.output ? <><div className={activityStyles["operation-output-title"]}>{t("commandOutput")}</div><CapturedCode text={block.output} label={t("copyOutput")} /></> : null}
+      {block.exitCode !== undefined && !block.output && !block.stdout && !block.stderr ? <p className={activityStyles["operation-notice"]}>{t("noOutput")}</p> : null}
+      <div className={activityStyles["operation-output-meta"]}>{block.exitCode === undefined ? null : <span>{t("exitCode", { code: block.exitCode })}</span>}{block.durationMs === undefined ? null : <span>{t("duration", { seconds: new Intl.NumberFormat(i18n.language, { minimumFractionDigits: 1, maximumFractionDigits: 1, useGrouping: false }).format(block.durationMs / 1000) })}</span>}{block.truncated ? <span>{t("outputTruncated")}</span> : null}</div>
     </section>;
-    case "list": return <section aria-label={title ?? block.title}>{block.entries.length === 0 ? <p className={classes("operation-notice")}>{t("directoryEmpty")}</p> : <ul className={classes("operation-entry-list")}>{block.entries.map((entry, index) => <li key={`${index}:${entry.name}`}>{entry.kind === "directory" ? <Folder size={14} /> : <FileText size={14} />}<span>{entry.name}</span></li>)}</ul>}{block.truncated ? <p className={classes("operation-notice")}>{t("entriesTruncated")}</p> : null}</section>;
-    case "changes": return <section aria-label={t("changes")}><div className={classes("operation-output-title")}>{t(block.change.status === "applied" ? "appliedChanges" : "changePreview")}<span>{t(`statuses.${block.change.status}`)}</span></div>{block.change.files.map((file, index) => <FileDiffView key={`${index}:${file.path}`} path={file.path} before={file.before} after={file.after} />)}{block.change.files.length < block.change.totalFileCount ? <p className={classes("operation-notice")}>{t("filesTruncated")}</p> : null}</section>;
-    case "text_edits": return <section aria-label={t("plannedReplacements")}><div className={classes("operation-output-title")}>{t("plannedReplacements")}</div>{block.files.map((file, index) => <FileDiffView key={`${index}:${file.path}`} path={file.path} before={file.before} after={file.after} />)}{block.files.length < block.totalFileCount ? <p className={classes("operation-notice")}>{t("previewShortened")}</p> : null}</section>;
-    case "change_plan": return <section aria-label={t("plannedChanges")}><div className={classes("operation-output-title")}>{t("plannedChanges")}</div>{block.files.map((file, index) => <FileDiffView key={`${index}:${file.path}`} path={file.path} before={file.before} after={file.after} />)}{block.files.length < block.totalFileCount ? <p className={classes("operation-notice")}>{t("previewShortened")}</p> : null}</section>;
-    case "folders": return <section aria-label={t("conversationFolders")}>{block.entries.length === 0 ? <p className={classes("operation-notice")}>{t(block.truncated ? "foldersUnavailable" : "foldersEmpty")}</p> : <ul className={classes("operation-entry-list")}>{block.entries.map((entry, index) => <li key={`${index}:${entry.name}`}><Folder size={14} /><span>{entry.name}</span></li>)}</ul>}{block.truncated && block.entries.length > 0 ? <p className={classes("operation-notice")}>{t("foldersTruncated")}</p> : null}</section>;
+    case "list": return <section aria-label={title ?? block.title}>{block.entries.length === 0 ? <p className={activityStyles["operation-notice"]}>{t("directoryEmpty")}</p> : <ul className={activityStyles["operation-entry-list"]}>{block.entries.map((entry, index) => <li key={`${index}:${entry.name}`}>{entry.kind === "directory" ? <Folder size={14} /> : <FileText size={14} />}<span>{entry.name}</span></li>)}</ul>}{block.truncated ? <p className={activityStyles["operation-notice"]}>{t("entriesTruncated")}</p> : null}</section>;
+    case "changes": return <section aria-label={t("changes")}><div className={activityStyles["operation-output-title"]}>{t(block.change.status === "applied" ? "appliedChanges" : "changePreview")}<span>{t(`statuses.${block.change.status}`)}</span></div>{block.change.files.map((file, index) => <FileDiffView key={`${index}:${file.path}`} path={file.path} before={file.before} after={file.after} />)}{block.change.files.length < block.change.totalFileCount ? <p className={activityStyles["operation-notice"]}>{t("filesTruncated")}</p> : null}</section>;
+    case "text_edits": return <section aria-label={t("plannedReplacements")}><div className={activityStyles["operation-output-title"]}>{t("plannedReplacements")}</div>{block.files.map((file, index) => <FileDiffView key={`${index}:${file.path}`} path={file.path} before={file.before} after={file.after} />)}{block.files.length < block.totalFileCount ? <p className={activityStyles["operation-notice"]}>{t("previewShortened")}</p> : null}</section>;
+    case "change_plan": return <section aria-label={t("plannedChanges")}><div className={activityStyles["operation-output-title"]}>{t("plannedChanges")}</div>{block.files.map((file, index) => <FileDiffView key={`${index}:${file.path}`} path={file.path} before={file.before} after={file.after} />)}{block.files.length < block.totalFileCount ? <p className={activityStyles["operation-notice"]}>{t("previewShortened")}</p> : null}</section>;
+    case "folders": return <section aria-label={t("conversationFolders")}>{block.entries.length === 0 ? <p className={activityStyles["operation-notice"]}>{t(block.truncated ? "foldersUnavailable" : "foldersEmpty")}</p> : <ul className={activityStyles["operation-entry-list"]}>{block.entries.map((entry, index) => <li key={`${index}:${entry.name}`}><Folder size={14} /><span>{entry.name}</span></li>)}</ul>}{block.truncated && block.entries.length > 0 ? <p className={activityStyles["operation-notice"]}>{t("foldersTruncated")}</p> : null}</section>;
     case "image": return <OperationImage block={block} label={title ?? block.label} client={client} sessionId={sessionId} />;
     case "preview": return <OperationPreview block={block} client={client} />;
-    case "notice": { const notice = operationNotices[block.code]; return <p className={classes(`operation-notice is-${notice.tone}`)} role={notice.tone === "error" ? "alert" : undefined}>{t(`notices.${block.code}`)}</p>; }
+    case "notice": { const notice = operationNotices[block.code]; return <p className={activityStyles["operation-notice"]} data-ui-tone={notice.tone} role={notice.tone === "error" ? "alert" : undefined}>{t(`notices.${block.code}`)}</p>; }
   }
 }
 
@@ -99,14 +101,14 @@ function OperationPreview({ block, client }: { readonly block: Extract<Operation
   const { t, i18n } = useAppTranslation("operations");
   const [error, setError] = useState(false);
   const open = client.openExternalUrl;
-  return <section className={classes("operation-preview")} aria-label={t("openPreview")} data-ui-workspace-preview={block.id}>
+  return <section className={activityStyles["operation-preview"]} aria-label={t("openPreview")} data-ui-workspace-preview={block.id}>
     <div>
       <strong>{t("openPreview")}</strong>
       <code>{block.url}</code>
     </div>
     <p>{t("previewExpires", { time: new Intl.DateTimeFormat(i18n.language, { hour: "2-digit", minute: "2-digit" }).format(block.expiresAt) })}</p>
-    {open === undefined ? <p className={classes("operation-notice")}>{t("previewUnavailable")}</p> : <button type="button" onClick={() => { setError(false); void open.call(client, block.url).catch(() => setError(true)); }}><ExternalLink size={14} /><span>{t("openPreview")}</span></button>}
-    {error ? <p className={classes("operation-notice is-error")} role="alert">{t("previewUnavailable")}</p> : null}
+    {open === undefined ? <p className={activityStyles["operation-notice"]}>{t("previewUnavailable")}</p> : <button type="button" onClick={() => { setError(false); void open.call(client, block.url).catch(() => setError(true)); }}><ExternalLink size={14} /><span>{t("openPreview")}</span></button>}
+    {error ? <p className={activityStyles["operation-notice"]} data-ui-tone="error" role="alert">{t("previewUnavailable")}</p> : null}
   </section>;
 }
 

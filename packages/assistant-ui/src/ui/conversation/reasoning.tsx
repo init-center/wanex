@@ -1,5 +1,5 @@
+import activityStyles from "./activity.module.css";
 import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
-import { classes } from "../classes.js";
 import { useAppTranslation } from "../../i18n/provider.js";
 import { observeConversationScrollInput, type ConversationScrollInput } from "./scroll-input.js";
 
@@ -52,7 +52,7 @@ export function Reasoning({ text, active = false, visible = true }: {
     }
   }, [text, visible]);
   if (!hasText || !visible) return null;
-  return <div ref={viewport} className={classes("activity-reasoning-content")} data-ui-reasoning
+  return <div ref={viewport} className={activityStyles["activity-reasoning-content"]} data-ui-reasoning
     aria-label={t("reasoningContent")} aria-busy={active} tabIndex={0}
     onPointerDown={pauseFollowing} onFocus={pauseFollowing}
     onScroll={() => { const node = viewport.current;

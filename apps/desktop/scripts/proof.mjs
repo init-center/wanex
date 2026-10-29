@@ -1785,16 +1785,17 @@ export function assertRelaunchJourneyRuntimeReceipt(
       "automaticTerminalRefresh",
       "contextAutoOpened",
       "contextVisible",
-      "coordinatedModeDefault",
       "coordinatorAssigned",
       "coordinatorMemberGuards",
-      "coordinatorRequired",
       "deliveryReplied",
+      "discussionModeDefault",
       "existingAgentSessionAvailable",
       "groupCreated",
       "groupSelected",
       "groupTitleVisible",
       "hostPathEvidenceHidden",
+      "initialCoordinatorAssigned",
+      "initialMembersReady",
       "internalIdentityEvidenceHidden",
       "ok",
       "originalSessionRestored",
@@ -1813,9 +1814,8 @@ export function assertRelaunchJourneyRuntimeReceipt(
       "step",
       "teamComposerVisible",
       "teamTimelineVisible",
-      "timingsMs",
-      "zeroAgentStateTruthful",
-    ];
+      "timingsMs"
+];
     const timingKeys = [
       "conversationSettlement",
       "journeyPreparation",
@@ -1834,9 +1834,9 @@ export function assertRelaunchJourneyRuntimeReceipt(
       renderer.groupCreated !== true ||
       renderer.groupSelected !== true ||
       renderer.groupTitleVisible !== true ||
-      renderer.coordinatedModeDefault !== true ||
-      renderer.zeroAgentStateTruthful !== true ||
-      renderer.coordinatorRequired !== true ||
+      renderer.discussionModeDefault !== true ||
+      renderer.initialMembersReady !== true ||
+      renderer.initialCoordinatorAssigned !== true ||
       renderer.coordinatorAssigned !== true ||
       renderer.coordinatorMemberGuards !== true ||
       renderer.contextAutoOpened !== true ||

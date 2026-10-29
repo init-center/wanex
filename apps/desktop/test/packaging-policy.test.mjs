@@ -191,6 +191,8 @@ describe("Desktop packaging policy", () => {
     expect(main).not.toMatch(/(?:\bfrom\s*|\bimport\s*\()\s*["']@wanex\//);
     expect(main).not.toContain(workspaceRoot);
     expect(main).not.toContain("sourceMappingURL");
+    expect(main).not.toContain("startRendererDevelopment");
+    expect(main).not.toContain("WANEX_DESKTOP_DEV_USER_DATA");
     expect(main).not.toMatch(
       /(?:\bimport\s*\(|\brequire\s*\()\s*["']@wanex\/local-credential-store\/keychain["']/,
     );
@@ -213,7 +215,6 @@ describe("Desktop packaging policy", () => {
       "@wanex/protocol",
       "@wanex/runtime",
       "@wanex/workspace",
-      "lucide-react",
       "react",
       "react-dom",
     ].sort());
@@ -229,7 +230,11 @@ describe("Desktop packaging policy", () => {
     expect(main).toContain("setPermissionRequestHandler");
     expect(main).toContain("setPermissionCheckHandler");
     expect(main).toContain("startAssistantWebApp");
-    expect(main).toContain("loadURL(assistant.url)");
+    expect(main).toContain("rendererUrl = developmentRenderer?.url ?? assistant.url");
+    expect(main).toContain("windowNavigation.bindOwnedOrigin(rendererUrl)");
+    expect(main).toContain("loadURL(rendererUrl)");
+    const development = await readFile(join(packageRoot, "src/development.ts"), "utf8");
+    expect(development).toContain("desktopDevelopment: DesktopDevelopment | undefined = undefined");
     expect(main).toContain("ipcMain");
     expect(main).toContain("preload:");
     expect(main).not.toContain("@wanex/runtime");
@@ -1389,9 +1394,9 @@ function teamRuntimeReceipt() {
       groupCreated: true,
       groupSelected: true,
       groupTitleVisible: true,
-      coordinatedModeDefault: true,
-      zeroAgentStateTruthful: true,
-      coordinatorRequired: true,
+      discussionModeDefault: true,
+      initialMembersReady: true,
+      initialCoordinatorAssigned: true,
       coordinatorAssigned: true,
       coordinatorMemberGuards: true,
       contextAutoOpened: true,

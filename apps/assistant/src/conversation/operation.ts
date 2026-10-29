@@ -243,6 +243,14 @@ export async function readTrackedConversationOperation(request: {
     request.input.sessionId,
   );
   if (sessionId === undefined) return untracked(undefined);
+  if(request.input.turnId!==undefined) {
+    const queue=await request.backend.commands.readConversationQueue({sessionId,lookupTurnId:normalizeRequiredString(request.input.turnId,"turnId")});
+    if(!queue.lookup)throw new Error("Requested conversation execution is unavailable");
+    const source=await request.backend.commands.readConversationOperation(turnReference(queue.lookup.turn));
+    if(source.kind!=="found")throw new Error("Requested conversation execution is unavailable");
+    return projectConversationOperation(source);
+  }
+
   return await request.state.mutate(
     async (state) =>
       await readTrackedOperationWithPromotion(

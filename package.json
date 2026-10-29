@@ -31,6 +31,7 @@
     "preflight:distribution": "node ./scripts/preflight-distribution.mjs",
     "test:preflight-distribution": "vp test run ./scripts/preflight-distribution.test.mjs",
     "start:desktop": "pnpm --filter @wanex/desktop start",
+    "dev:desktop": "pnpm --filter @wanex/desktop dev",
     "generate:storage-rpc": "node ./scripts/generate-storage-rpc.mjs",
     "generate:model-catalog": "vpx ./scripts/generate-local-model-catalog.ts",
     "smoke:assistant-host": "node ./scripts/run-assistant-host-smoke.mjs",
@@ -46,6 +47,7 @@
     "build:tui": "pnpm --filter @wanex/tui build:distribution",
     "proof:tui": "node ./scripts/prove-tui-distribution.mjs",
     "doctor:toolchain": "node ./scripts/doctor-toolchain.mjs",
+    "test:styles": "vp test run ./scripts/toolchain/css-modules.test.mjs",
     "test:toolchain-doctor": "vp test run ./scripts/doctor-toolchain.test.mjs",
     "test:assistant-web-demo": "pnpm --filter @wanex/assistant-host test:demo:web",
     "test:assistant-host-smoke-script": "vp test run ./scripts/run-assistant-host-smoke.test.mjs",
@@ -90,7 +92,8 @@
     "test:runtime-consolidation-audit": "vp test run ./scripts/audit-runtime-consolidation.test.mjs",
     "test:runner": "vp test run ./scripts/test-runner.test.mjs ./scripts/process-step.test.mjs ./scripts/desktop-test-runner.test.mjs",
     "dev": "vpx ./scripts/dev-renderer.ts",
-    "proof:renderer-dev": "node ./scripts/prove-renderer-development.mjs"
+    "proof:renderer-dev": "node ./scripts/prove-renderer-development.mjs",
+    "proof:desktop-dev": "node ./scripts/prove-desktop-development.mjs"
   },
   "devDependencies": {
     "@arethetypeswrong/cli": "^0.18.5",

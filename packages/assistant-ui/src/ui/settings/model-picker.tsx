@@ -1,4 +1,4 @@
-import { Pencil, Search } from "lucide-react";
+import { Pencil, Search } from "../icons/index.js";
 import { useRef, useState, type ReactNode } from "react";
 import type { ProviderModelList } from "../../client/contracts.js";
 import { useAppTranslation } from "../../i18n/provider.js";
@@ -29,7 +29,7 @@ export function ModelPicker({ models, initialValue, disabled, manualFallback, on
     <div className={styles.picker} data-ui-model-picker={name} title={value || undefined}>
       {hideLabel ? null : <span>{label ?? t("model")}</span>}
       {manual ? (
-        <input ref={manualInput} name={name} required={!optional} maxLength={256}
+        <input data-ui-field ref={manualInput} name={name} required={!optional} maxLength={256}
           aria-label={label ?? t("modelId")} defaultValue={value} disabled={disabled}
           placeholder={optional ? t("notConfigured") : undefined}
           onChange={event => { setValue(event.target.value); onReady?.(optional || event.target.value.trim().length > 0); }} />

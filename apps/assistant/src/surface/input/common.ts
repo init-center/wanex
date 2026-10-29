@@ -6,10 +6,7 @@ import type {
 import type { StartGoalRequest } from "../../goal/model.js";
 import type { SurfaceError } from "../model.js";
 
-export function expectSurfaceNoInput(
-  input: unknown,
-  command: string,
-): void {
+export function expectSurfaceNoInput(input: unknown, command: string): void {
   if (input !== undefined) {
     throw new SurfaceValidationError(`${command} input must be omitted`);
   }
@@ -17,17 +14,17 @@ export function expectSurfaceNoInput(
 
 export function record(value: unknown, label: string): Record<string, unknown> {
   if (value === null || typeof value !== "object" || Array.isArray(value)) {
-    throw new SurfaceValidationError(`${label} must be an object`)
+    throw new SurfaceValidationError(`${label} must be an object`);
   }
-  return value as Record<string, unknown>
+  return value as Record<string, unknown>;
 }
 
 export function requiredString(value: Record<string, unknown>, key: string): string {
-  const item = value[key]
+  const item = value[key];
   if (typeof item !== "string" || item.trim().length === 0) {
-    throw new SurfaceValidationError(`${key} must be a non-empty string`)
+    throw new SurfaceValidationError(`${key} must be a non-empty string`);
   }
-  return item
+  return item;
 }
 
 export class SurfaceValidationError extends Error {
@@ -48,9 +45,7 @@ export function normalizeSurfaceError(error: unknown): SurfaceError {
   };
 }
 
-export function normalizeSurfaceValidationError(
-  error: unknown,
-): SurfaceError {
+export function normalizeSurfaceValidationError(error: unknown): SurfaceError {
   return {
     code: "validation_error",
     category: "validation",
@@ -64,11 +59,7 @@ export function optionalRequestId(requestId: string | undefined): {
   return requestId === undefined ? {} : { requestId };
 }
 
-export function parseRequiredStringField(
-  input: unknown,
-  field: string,
-  context: string,
-): string {
+export function parseRequiredStringField(input: unknown, field: string, context: string): string {
   const record = parseRecord(input, context);
   return parseString(record[field], `${context}.${field}`);
 }
@@ -80,9 +71,7 @@ export function parseRequiredBoundedIdentityField(
 ): string {
   const value = parseRequiredStringField(input, field, context).trim();
   if (value.length > 500) {
-    throw new SurfaceValidationError(
-      `${context}.${field} must not exceed 500 characters`,
-    );
+    throw new SurfaceValidationError(`${context}.${field} must not exceed 500 characters`);
   }
   return value;
 }
@@ -95,23 +84,15 @@ export function optionalBoundedIdentityField(
   if (!(field in record) || record[field] === undefined) return {};
   const value = parseString(record[field], `${context}.${field}`).trim();
   if (value.length > 500) {
-    throw new SurfaceValidationError(
-      `${context}.${field} must not exceed 500 characters`,
-    );
+    throw new SurfaceValidationError(`${context}.${field} must not exceed 500 characters`);
   }
   return { [field]: value };
 }
 
-export function parseBoundedText(
-  input: unknown,
-  context: string,
-  maxCharacters: number,
-): string {
+export function parseBoundedText(input: unknown, context: string, maxCharacters: number): string {
   const value = parseString(input, context);
   if (Array.from(value).length > maxCharacters) {
-    throw new SurfaceValidationError(
-      `${context} must not exceed ${maxCharacters} characters`,
-    );
+    throw new SurfaceValidationError(`${context} must not exceed ${maxCharacters} characters`);
   }
   return value;
 }
@@ -129,10 +110,7 @@ export function parseJsonValue(
   return value;
 }
 
-export function parseRecord(
-  input: unknown,
-  context: string,
-): Record<string, unknown> {
+export function parseRecord(input: unknown, context: string): Record<string, unknown> {
   if (typeof input !== "object" || input === null || Array.isArray(input)) {
     throw new SurfaceValidationError(`${context} must be an object`);
   }
@@ -174,9 +152,7 @@ export function optionalNumberField(
   }
   const value = record[field];
   if (typeof value !== "number" || !Number.isFinite(value)) {
-    throw new SurfaceValidationError(
-      `${context}.${field} must be a finite number`,
-    );
+    throw new SurfaceValidationError(`${context}.${field} must be a finite number`);
   }
   return { [field]: value };
 }
@@ -205,15 +181,11 @@ export function optionalToolResultContentField(
 } {
   if (!("content" in record) || record.content === undefined) return {};
   if (!Array.isArray(record.content) || record.content.length === 0) {
-    throw new SurfaceValidationError(
-      `${context}.content must be a non-empty array`,
-    );
+    throw new SurfaceValidationError(`${context}.content must be a non-empty array`);
   }
   const content = record.content.map((raw, index) => {
     if (!isRecordValue(raw) || typeof raw.type !== "string") {
-      throw new SurfaceValidationError(
-        `${context}.content[${index}] must be a typed object`,
-      );
+      throw new SurfaceValidationError(`${context}.content[${index}] must be a typed object`);
     }
     if (raw.type === "text" && typeof raw.text === "string") {
       return { type: "text" as const, text: raw.text };
@@ -248,47 +220,27 @@ export function optionalToolResultContentField(
   return { content };
 }
 
-export function isRecordValue(
-  value: unknown,
-): value is Record<string, unknown> {
+export function isRecordValue(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-export function isResourceKind(
-  value: unknown,
-): value is import("@wanex/protocol").ResourceKind {
+export function isResourceKind(value: unknown): value is import("@wanex/protocol").ResourceKind {
   return (
     typeof value === "string" &&
-    [
-      "file",
-      "image",
-      "video",
-      "audio",
-      "document",
-      "artifact",
-      "log",
-      "patch",
-      "url",
-    ].includes(value)
+    ["file", "image", "video", "audio", "document", "artifact", "log", "patch", "url"].includes(
+      value,
+    )
   );
 }
 
-export function isJsonValue(
-  value: unknown,
-): value is import("@wanex/protocol").JsonValue {
-  if (
-    value === null ||
-    typeof value === "string" ||
-    typeof value === "boolean"
-  ) {
+export function isJsonValue(value: unknown): value is import("@wanex/protocol").JsonValue {
+  if (value === null || typeof value === "string" || typeof value === "boolean") {
     return true;
   }
   if (typeof value === "number") return Number.isFinite(value);
   if (Array.isArray(value)) return value.every(isJsonValue);
   if (typeof value !== "object") return false;
-  return Object.values(value as Readonly<Record<string, unknown>>).every(
-    isJsonValue,
-  );
+  return Object.values(value as Readonly<Record<string, unknown>>).every(isJsonValue);
 }
 
 export function optionalPositiveIntegerField(
@@ -301,9 +253,7 @@ export function optionalPositiveIntegerField(
   }
   const value = record[field];
   if (typeof value !== "number" || !Number.isInteger(value) || value <= 0) {
-    throw new SurfaceValidationError(
-      `${context}.${field} must be a positive integer`,
-    );
+    throw new SurfaceValidationError(`${context}.${field} must be a positive integer`);
   }
   return { [field]: value };
 }
@@ -315,9 +265,7 @@ export function parseRequiredPositiveIntegerField(
 ): number {
   const value = record[field];
   if (typeof value !== "number" || !Number.isInteger(value) || value <= 0) {
-    throw new SurfaceValidationError(
-      `${context}.${field} must be a positive integer`,
-    );
+    throw new SurfaceValidationError(`${context}.${field} must be a positive integer`);
   }
   return value;
 }
@@ -329,9 +277,7 @@ export function parseRequiredNonNegativeIntegerField(
 ): number {
   const value = record[field];
   if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) {
-    throw new SurfaceValidationError(
-      `${context}.${field} must be a non-negative integer`,
-    );
+    throw new SurfaceValidationError(`${context}.${field} must be a non-negative integer`);
   }
   return value;
 }
@@ -344,53 +290,33 @@ export function parseSurfaceSessionStateRequest(
   const record = parseRecord(input, context);
   return {
     sessionId: parseString(record.sessionId, `${context}.sessionId`),
-    expectedRevision: parseRequiredPositiveIntegerField(
-      record,
-      "expectedRevision",
-      context,
-    ),
+    expectedRevision: parseRequiredPositiveIntegerField(record, "expectedRevision", context),
   };
 }
 
-export function optionalTheme(
-  record: Record<string, unknown>,
-): Partial<RendererPreferences> {
+export function optionalTheme(record: Record<string, unknown>): Partial<RendererPreferences> {
   if (!("theme" in record) || record.theme === undefined) {
     return {};
   }
-  const theme = parseString(
-    record.theme,
-    "updatePreferences input.preferences.theme",
-  );
+  const theme = parseString(record.theme, "updatePreferences input.preferences.theme");
   if (theme === "system" || theme === "light" || theme === "dark") {
     return { theme };
   }
-  throw new SurfaceValidationError(
-    "updatePreferences input.preferences.theme is not supported",
-  );
+  throw new SurfaceValidationError("updatePreferences input.preferences.theme is not supported");
 }
 
-export function optionalDensity(
-  record: Record<string, unknown>,
-): Partial<RendererPreferences> {
+export function optionalDensity(record: Record<string, unknown>): Partial<RendererPreferences> {
   if (!("density" in record) || record.density === undefined) {
     return {};
   }
-  const density = parseString(
-    record.density,
-    "updatePreferences input.preferences.density",
-  );
+  const density = parseString(record.density, "updatePreferences input.preferences.density");
   if (density === "comfortable" || density === "compact") {
     return { density };
   }
-  throw new SurfaceValidationError(
-    "updatePreferences input.preferences.density is not supported",
-  );
+  throw new SurfaceValidationError("updatePreferences input.preferences.density is not supported");
 }
 
-export function optionalLanguage(
-  record: Record<string, unknown>,
-): Partial<RendererPreferences> {
+export function optionalLanguage(record: Record<string, unknown>): Partial<RendererPreferences> {
   if (!("language" in record) || record.language === undefined) return {};
   const language = parseString(record.language, "updatePreferences input.preferences.language");
   if (language === "system" || language === "en" || language === "zh-CN") return { language };

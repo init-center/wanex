@@ -1,0 +1,30 @@
+/* Generated from Vite CSS Modules exports. Do not edit. */
+declare const styles: {
+  readonly "archived": string;
+  readonly "back": string;
+  readonly "capabilities": string;
+  readonly "capabilityFieldset": string;
+  readonly "capabilityToggle": string;
+  readonly "copy": string;
+  readonly "editor": string;
+  readonly "error": string;
+  readonly "field": string;
+  readonly "fields": string;
+  readonly "footer": string;
+  readonly "heading": string;
+  readonly "hidden": string;
+  readonly "hint": string;
+  readonly "list": string;
+  readonly "notice": string;
+  readonly "profile": string;
+  readonly "root": string;
+  readonly "row": string;
+  readonly "rulesActions": string;
+  readonly "rulesHeading": string;
+  readonly "search": string;
+  readonly "setting": string;
+  readonly "tab": string;
+  readonly "tabs": string;
+  readonly "wide": string;
+};
+export default styles;

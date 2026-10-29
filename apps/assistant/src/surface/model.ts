@@ -1,8 +1,8 @@
-import type { BackendIntegrationContract } from "@wanex/assistant/backend"
+import type { BackendIntegrationContract } from "@wanex/assistant/backend";
 import type {
   CommandCatalogInvalidatedEvent,
   CommandExecutionInvalidatedEvent,
-} from "../commands/model.js"
+} from "../commands/model.js";
 import type {
   CancelTrackedConversationOperationResult,
   ConversationAttachmentsReadModel,
@@ -33,13 +33,9 @@ import type {
   SubmitConversationOperationResult,
   PrepareConversationAttachmentResult,
   RemoveConversationAttachmentResult,
-  StateSnapshot
-} from "../model.js"
-import type {
-  GoalInvalidatedEvent,
-  GoalReadModel,
-  ReadGoalResult
-} from "../goal/model.js"
+  StateSnapshot,
+} from "../model.js";
+import type { GoalInvalidatedEvent, GoalReadModel, ReadGoalResult } from "../goal/model.js";
 import type {
   DismissPlanGenerationResult,
   ExecutePlanProposalResult,
@@ -47,37 +43,37 @@ import type {
   PlanInvalidatedEvent,
   PlanProposalListReadModel,
   ReadPlanGenerationResult,
-  ReadPlanProposalResult
-} from "../plan/model.js"
+  ReadPlanProposalResult,
+} from "../plan/model.js";
 import type {
   ReadTeamConversationResult,
   TeamConversationListReadModel,
   TeamConversationSummary,
   TeamInvalidatedEvent,
   TeamParticipantReadModel,
-  TeamRoundReceipt
-} from "../team/model.js"
+  TeamRoundReceipt,
+} from "../team/model.js";
 import type {
   CancelLocalPluginReviewResult,
   PluginManagementMutationResult,
   PluginManagementReadResult,
   AssistantPluginManagementInvalidatedEvent,
-  RequestLocalPluginReviewResult
-} from "../plugin-management/model.js"
+  RequestLocalPluginReviewResult,
+} from "../plugin-management/model.js";
 import type {
   ScheduleDefinitionReadResult,
   ScheduleInvalidatedEvent,
   ScheduleListReadModel,
-  ScheduleMutationResult
-} from "../schedule/model.js"
+  ScheduleMutationResult,
+} from "../schedule/model.js";
 import type {
   WorkspaceChangeDecisionRequest,
   WorkspaceChangeMutationRequest,
   WorkspaceChangeReference,
   WorkspaceChangeMutationResult,
   WorkspaceChangeReadModel,
-  WorkspaceChangeSummary
-} from "../workspace-review.js"
+  WorkspaceChangeSummary,
+} from "../workspace-review.js";
 
 export const SURFACE_COMMANDS = {
   readOperationDetail: "readOperationDetail",
@@ -138,71 +134,83 @@ export const SURFACE_COMMANDS = {
   cancelGoal: "cancelGoal",
   readTrackedConversationOperation: "readTrackedConversationOperation",
   cancelTrackedConversationOperation: "cancelTrackedConversationOperation",
-  regenerateTrackedConversationOperation:
-    "regenerateTrackedConversationOperation",
+  regenerateTrackedConversationOperation: "regenerateTrackedConversationOperation",
   resolveTrackedConversationApproval: "resolveTrackedConversationApproval",
   resolveTrackedConversationRecovery: "resolveTrackedConversationRecovery",
   listTeamConversations: "listTeamConversations",
   readTeamConversation: "readTeamConversation",
   selectTeamConversation: "selectTeamConversation",
+  listAssistants: "listAssistants",
+  readMemories: "readMemories",
+  readProjects: "readProjects",
+  pickProject: "pickProject",
+  linkProject: "linkProject",
+  readUsedMemory: "readUsedMemory",
+  saveMemory: "saveMemory",
+  decideMemory: "decideMemory",
+  configureMemory: "configureMemory",
+
+  saveAssistant: "saveAssistant",
   createTeamConversation: "createTeamConversation",
   closeTeamConversation: "closeTeamConversation",
   addTeamParticipant: "addTeamParticipant",
   updateTeamParticipant: "updateTeamParticipant",
   setTeamCoordinator: "setTeamCoordinator",
   submitTeamRound: "submitTeamRound",
+  stopTeamRound: "stopTeamRound",
   readPluginManagement: "readPluginManagement",
   requestLocalPluginReview: "requestLocalPluginReview",
   approveLocalPluginReview: "approveLocalPluginReview",
   cancelLocalPluginReview: "cancelLocalPluginReview",
   setPluginInstallState: "setPluginInstallState",
-  retryPluginRefresh: "retryPluginRefresh"
-  ,readWorkspaceChange: "readWorkspaceChange"
-  ,decideWorkspaceChange: "decideWorkspaceChange"
-  ,applyWorkspaceChange: "applyWorkspaceChange"
-  ,undoWorkspaceChange: "undoWorkspaceChange"
-  ,reapplyWorkspaceChange: "reapplyWorkspaceChange"
-  ,listWorkspaceFolders: "listWorkspaceFolders"
-  ,configureWorkspacePermissions: "configureWorkspacePermissions"
-  ,grantWorkspaceFolder: "grantWorkspaceFolder"
-  ,regrantWorkspaceFolder: "regrantWorkspaceFolder"
-  ,setWorkspaceFolderAccess: "setWorkspaceFolderAccess"
-  ,revokeWorkspaceFolder: "revokeWorkspaceFolder"
-} as const
+  retryPluginRefresh: "retryPluginRefresh",
+  readWorkspaceChange: "readWorkspaceChange",
+  decideWorkspaceChange: "decideWorkspaceChange",
+  applyWorkspaceChange: "applyWorkspaceChange",
+  undoWorkspaceChange: "undoWorkspaceChange",
+  reapplyWorkspaceChange: "reapplyWorkspaceChange",
+  listWorkspaceFolders: "listWorkspaceFolders",
+  configureWorkspacePermissions: "configureWorkspacePermissions",
+  grantWorkspaceFolder: "grantWorkspaceFolder",
+  regrantWorkspaceFolder: "regrantWorkspaceFolder",
+  setWorkspaceFolderAccess: "setWorkspaceFolderAccess",
+  revokeWorkspaceFolder: "revokeWorkspaceFolder",
+} as const;
 
-export type SurfaceCommand =
-  (typeof SURFACE_COMMANDS)[keyof typeof SURFACE_COMMANDS]
+export type SurfaceCommand = (typeof SURFACE_COMMANDS)[keyof typeof SURFACE_COMMANDS];
 
 export interface SurfaceAdapter {
-  descriptor(): SurfaceDescriptor
-  dispatchSurfaceCommand(request: unknown): Promise<SurfaceEnvelope>
-  readSurfaceEvents(
-    request?: ReadSurfaceEventsRequest
-  ): SurfaceEventPage
-  subscribeSurfaceEvents(
-    listener: SurfaceEventListener
-  ): SurfaceEventUnsubscribe
-  dispose(): Promise<void>
+  descriptor(): SurfaceDescriptor;
+  dispatchSurfaceCommand(request: unknown): Promise<SurfaceEnvelope>;
+  readSurfaceEvents(request?: ReadSurfaceEventsRequest): SurfaceEventPage;
+  subscribeSurfaceEvents(listener: SurfaceEventListener): SurfaceEventUnsubscribe;
+  dispose(): Promise<void>;
 }
 
 export interface SurfaceDescriptor {
-  readonly kind: "assistant.surface-descriptor"
-  readonly transport: "app-owned-ipc-or-api"
-  readonly commandCount: number
-  readonly rendererBoundary: BackendIntegrationContract["rendererBoundary"]
-  readonly commands: readonly SurfaceCommandDescriptor[]
+  readonly kind: "assistant.surface-descriptor";
+  readonly transport: "app-owned-ipc-or-api";
+  readonly commandCount: number;
+  readonly rendererBoundary: BackendIntegrationContract["rendererBoundary"];
+  readonly commands: readonly SurfaceCommandDescriptor[];
 }
 
 export interface SurfaceCommandDescriptor {
-  readonly command: SurfaceCommand
-  readonly title: string
-  readonly input: SurfaceCommandInputKind
+  readonly command: SurfaceCommand;
+  readonly title: string;
+  readonly input: SurfaceCommandInputKind;
   /** Whether the command changes the Assistant-owned navigation/preferences snapshot. */
-  readonly mutatesState: boolean
+  readonly mutatesState: boolean;
 }
 
-export type WorkspaceReviewCommandInput = WorkspaceChangeReference | WorkspaceChangeDecisionRequest | WorkspaceChangeMutationRequest
-export type WorkspaceReviewCommandResult = WorkspaceChangeReadModel | WorkspaceChangeSummary | WorkspaceChangeMutationResult
+export type WorkspaceReviewCommandInput =
+  | WorkspaceChangeReference
+  | WorkspaceChangeDecisionRequest
+  | WorkspaceChangeMutationRequest;
+export type WorkspaceReviewCommandResult =
+  | WorkspaceChangeReadModel
+  | WorkspaceChangeSummary
+  | WorkspaceChangeMutationResult;
 
 export type SurfaceCommandInputKind =
   | "operation-detail-reference"
@@ -256,6 +264,9 @@ export type SurfaceCommandInputKind =
   | "conversation-regenerate"
   | "conversation-approval-resolve"
   | "conversation-recovery-resolve"
+  | "knowledge-project"
+  | "assistant-memory"
+  | "assistant-save"
   | "team-conversation-list"
   | "team-conversation-read"
   | "team-conversation-selector"
@@ -265,6 +276,7 @@ export type SurfaceCommandInputKind =
   | "team-participant-update"
   | "team-coordinator-set"
   | "team-round-submit"
+  | "team-round-stop"
   | "plugin-review-approval"
   | "plugin-review-cancel"
   | "plugin-install-state-change"
@@ -275,30 +287,28 @@ export type SurfaceCommandInputKind =
   | "workspace-folder-grant"
   | "workspace-folder-regrant"
   | "workspace-folder-access"
-  | "workspace-folder-revoke"
+  | "workspace-folder-revoke";
 
 export interface SurfaceCommandRequest {
-  readonly command: string
-  readonly input?: unknown
-  readonly requestId?: string
+  readonly command: string;
+  readonly input?: unknown;
+  readonly requestId?: string;
 }
 
-export type SurfaceEnvelope =
-  | SurfaceSuccessEnvelope
-  | SurfaceErrorEnvelope
+export type SurfaceEnvelope = SurfaceSuccessEnvelope | SurfaceErrorEnvelope;
 
 export interface SurfaceSuccessEnvelope {
-  readonly ok: true
-  readonly command: string
-  readonly value: SurfaceCommandValue
-  readonly event: SurfaceEvent
+  readonly ok: true;
+  readonly command: string;
+  readonly value: SurfaceCommandValue;
+  readonly event: SurfaceEvent;
 }
 
 export interface SurfaceErrorEnvelope {
-  readonly ok: false
-  readonly command: string
-  readonly error: SurfaceError
-  readonly event: SurfaceEvent
+  readonly ok: false;
+  readonly command: string;
+  readonly error: SurfaceError;
+  readonly event: SurfaceEvent;
 }
 
 export type SurfaceCommandValue =
@@ -350,61 +360,59 @@ export type SurfaceCommandValue =
   | RequestLocalPluginReviewResult
   | CancelLocalPluginReviewResult
   | PluginManagementMutationResult
-  | unknown
+  | unknown;
 
 export interface SurfaceError {
-  readonly code: SurfaceErrorCode
-  readonly category: SurfaceErrorCategory
-  readonly message: string
+  readonly code: SurfaceErrorCode;
+  readonly category: SurfaceErrorCategory;
+  readonly message: string;
 }
 
 export type SurfaceErrorCode =
   | "unknown_command"
   | "validation_error"
   | "command_error"
-  | "invalid_transport_response"
+  | "invalid_transport_response";
 
-export type SurfaceErrorCategory = "validation" | "runtime"
+export type SurfaceErrorCategory = "validation" | "runtime";
 
 export interface ReadSurfaceEventsRequest {
-  readonly limit?: number
-  readonly afterSequence?: number
-  readonly streamId?: string
+  readonly limit?: number;
+  readonly afterSequence?: number;
+  readonly streamId?: string;
 }
 
 export interface SurfaceEventPage {
-  readonly streamId: string
-  readonly earliestSequence: number
-  readonly latestSequence: number
-  readonly gap: boolean
-  readonly hasMore: boolean
-  readonly events: readonly SurfaceEvent[]
+  readonly streamId: string;
+  readonly earliestSequence: number;
+  readonly latestSequence: number;
+  readonly gap: boolean;
+  readonly hasMore: boolean;
+  readonly events: readonly SurfaceEvent[];
 }
 
-export type SurfaceEventListener = (
-  event: SurfaceEvent
-) => void
+export type SurfaceEventListener = (event: SurfaceEvent) => void;
 
-export type SurfaceEventUnsubscribe = () => void
+export type SurfaceEventUnsubscribe = () => void;
 
 export interface SurfaceEvent {
-  readonly id: string
-  readonly sequence: number
-  readonly type: SurfaceEventType
-  readonly command: string
-  readonly at: number
-  readonly requestId?: string
-  readonly state?: StateSnapshot
-  readonly commandCatalog?: CommandCatalogInvalidatedEvent
-  readonly commandExecution?: CommandExecutionInvalidatedEvent
-  readonly conversation?: ConversationEvent
-  readonly sideQuery?: SideQueryInvalidatedEvent
-  readonly plan?: PlanInvalidatedEvent
-  readonly goal?: GoalInvalidatedEvent
-  readonly team?: TeamInvalidatedEvent
-  readonly pluginManagement?: AssistantPluginManagementInvalidatedEvent
-  readonly schedule?: ScheduleInvalidatedEvent
-  readonly error?: SurfaceError
+  readonly id: string;
+  readonly sequence: number;
+  readonly type: SurfaceEventType;
+  readonly command: string;
+  readonly at: number;
+  readonly requestId?: string;
+  readonly state?: StateSnapshot;
+  readonly commandCatalog?: CommandCatalogInvalidatedEvent;
+  readonly commandExecution?: CommandExecutionInvalidatedEvent;
+  readonly conversation?: ConversationEvent;
+  readonly sideQuery?: SideQueryInvalidatedEvent;
+  readonly plan?: PlanInvalidatedEvent;
+  readonly goal?: GoalInvalidatedEvent;
+  readonly team?: TeamInvalidatedEvent;
+  readonly pluginManagement?: AssistantPluginManagementInvalidatedEvent;
+  readonly schedule?: ScheduleInvalidatedEvent;
+  readonly error?: SurfaceError;
 }
 
 export type SurfaceEventType =
@@ -420,4 +428,4 @@ export type SurfaceEventType =
   | "assistant.surface.goal.invalidated"
   | "assistant.surface.team.invalidated"
   | "assistant.surface.plugin-management.invalidated"
-  | "assistant.surface.schedule.invalidated"
+  | "assistant.surface.schedule.invalidated";

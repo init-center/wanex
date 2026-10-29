@@ -1,0 +1,43 @@
+/* Owned native viewports share the same 6px thumb / 12px rail as the timeline.
+   Keep native scrolling, keyboard, resizing and scroll-position ownership. */
+:where([data-ui-assistant-shell], [data-ui-assistant-shell] *) {
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-scrollbar-thumb) transparent;
+}
+@supports selector(::-webkit-scrollbar) {
+  :where([data-ui-assistant-shell], [data-ui-assistant-shell] *) {
+    scrollbar-width: auto;
+    scrollbar-color: auto;
+  }
+  :where([data-ui-assistant-shell], [data-ui-assistant-shell] *)::-webkit-scrollbar {
+    width: 12px;
+    height: 12px;
+  }
+  :where([data-ui-assistant-shell], [data-ui-assistant-shell] *)::-webkit-scrollbar-track,
+  :where([data-ui-assistant-shell], [data-ui-assistant-shell] *)::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+  :where([data-ui-assistant-shell], [data-ui-assistant-shell] *)::-webkit-scrollbar-thumb {
+    border: 3px solid transparent;
+    border-radius: 999px;
+    background: var(--color-scrollbar-thumb);
+    background-clip: padding-box;
+    min-height: 24px;
+  }
+  :where([data-ui-assistant-shell], [data-ui-assistant-shell] *)::-webkit-scrollbar-thumb:hover,
+  :where([data-ui-assistant-shell], [data-ui-assistant-shell] *)::-webkit-scrollbar-thumb:active {
+    background-color: var(--color-scrollbar-active);
+  }
+}
+@media (forced-colors: active) {
+  :where([data-ui-assistant-shell], [data-ui-assistant-shell] *) {
+    scrollbar-color: auto;
+  }
+  :where([data-ui-assistant-shell], [data-ui-assistant-shell] *)::-webkit-scrollbar-thumb {
+    background-color: ButtonText;
+  }
+  :where([data-ui-assistant-shell], [data-ui-assistant-shell] *)::-webkit-scrollbar-thumb:hover,
+  :where([data-ui-assistant-shell], [data-ui-assistant-shell] *)::-webkit-scrollbar-thumb:active {
+    background-color: Highlight;
+  }
+}

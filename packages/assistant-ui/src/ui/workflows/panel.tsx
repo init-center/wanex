@@ -1,8 +1,12 @@
+import contextStyles from "../context/styles.module.css";
+import workflowsStyles from "./styles.module.css";
+import interactionsStyles from "../conversation/interactions.module.css";
+import sharedStyles from "../shared/styles.module.css";
 import { useAppTranslation } from "../../i18n/provider.js";
-import { CheckCircle2, CirclePause, Play, Send, X } from "lucide-react";
+import { CheckCircle2, CirclePause, Play, Send, X } from "../icons/index.js";
 import { createContext, useContext, useId, useLayoutEffect, useRef, type ChangeEvent, type FormEvent, type ReactNode } from "react";
 import type { Snapshot } from "../../application/model.js";
-import { classes } from "../classes.js";
+import { cx } from "../cx.js";
 import type { DispatchAction } from "../shared/action.js";
 import type { TFunction } from "i18next";
 import { workflowsEn } from "../../i18n/workflows.js";
@@ -54,13 +58,13 @@ export function WorkflowsPanel({
   const setTab = (value: WorkflowTab) => changeDraft("selectedTab", value);
   useLayoutEffect(() => { panel.current?.querySelector<HTMLButtonElement>('[role="tab"][aria-selected="true"]')?.focus(); }, []);
   return (
-    <WorkflowDraftContext.Provider value={{ values: draft, change: changeDraft }}><aside ref={panel} className={classes("context-panel workflows-panel")} aria-label={t("workflows")} data-ui-workflows-panel
+    <WorkflowDraftContext.Provider value={{ values: draft, change: changeDraft }}><aside data-ui-context-panel ref={panel} className={cx(contextStyles["context-panel"], workflowsStyles["workflows-panel"])} aria-label={t("workflows")} data-ui-workflows-panel
       onKeyDown={event => { if (event.key === "Escape" && !event.defaultPrevented) { event.preventDefault(); onClose(); } }}>
-      <div className={classes("context-panel-header")}>
-        <div><span className={classes("eyebrow")}>{t("workflows")}</span><h2>{t("title")}</h2><p className={classes("workflow-intro")}>{t("intro")}</p></div>
-        <button type="button" className={classes("icon-button")} onClick={onClose} aria-label={t("closeWorkflows")} title={t("closeWorkflows")}><X size={17} /></button>
+      <div className={contextStyles["context-panel-header"]}>
+        <div><span className={interactionsStyles["eyebrow"]}>{t("workflows")}</span><h2>{t("title")}</h2><p className={workflowsStyles["workflow-intro"]}>{t("intro")}</p></div>
+        <button type="button" className={sharedStyles["icon-button"]} data-ui-icon-button onClick={onClose} aria-label={t("closeWorkflows")} title={t("closeWorkflows")}><X size={17} /></button>
       </div>
-      <div className={classes("workflow-tabs")} role="tablist" aria-label={t("workflow")} onKeyDown={event => {
+      <div className={workflowsStyles["workflow-tabs"]} role="tablist" aria-label={t("workflow")} onKeyDown={event => {
         const tabs = ["plan", "goal", "aside"] as const;
         const index = tabs.indexOf(tab);
         const next = event.key === "Home" ? 0 : event.key === "End" ? 2 : event.key === "ArrowLeft" ? (index + 2) % 3 : event.key === "ArrowRight" ? (index + 1) % 3 : undefined;
@@ -70,7 +74,7 @@ export function WorkflowsPanel({
         <WorkflowTabButton prefix={prefix} id="goal" selected={tab === "goal"} state={snapshot.goal.state} select={setTab}>{t("goal")}</WorkflowTabButton>
         <WorkflowTabButton prefix={prefix} id="aside" selected={tab === "aside"} state={snapshot.sideQuery.state} select={setTab}>{t("askAside")}</WorkflowTabButton>
       </div>
-      <div className={classes("workflow-content")}>
+      <div>
         <div role="tabpanel" id={`${prefix}-plan-panel`} aria-labelledby={`${prefix}-plan-tab`} hidden={tab !== "plan"}><PlanJourney snapshot={snapshot} busy={busy} dispatch={dispatch} /></div>
         <div role="tabpanel" id={`${prefix}-goal-panel`} aria-labelledby={`${prefix}-goal-tab`} hidden={tab !== "goal"}><GoalJourney snapshot={snapshot} busy={busy} dispatch={dispatch} /></div>
         <div role="tabpanel" id={`${prefix}-aside-panel`} aria-labelledby={`${prefix}-aside-tab`} hidden={tab !== "aside"}><SideQueryJourney snapshot={snapshot} busy={busy} dispatch={dispatch} /></div>
@@ -96,7 +100,7 @@ function WorkflowTabButton({
 }): ReactNode {
   const { t } = useAppTranslation("workflows");
   return (
-    <button type="button" role="tab" id={`${prefix}-${id}-tab`} aria-controls={`${prefix}-${id}-panel`} aria-selected={selected} tabIndex={selected ? 0 : -1} data-ui-workflow-tab={id} className={classes(selected ? "is-active" : "")} onClick={() => select(id)}>
+    <button type="button" role="tab" id={`${prefix}-${id}-tab`} aria-controls={`${prefix}-${id}-panel`} aria-selected={selected} tabIndex={selected ? 0 : -1} data-ui-workflow-tab={id} className={selected ? workflowsStyles["is-active"] : ""} onClick={() => select(id)}>
       <span>{children}</span><small>{workflowState(state, t)}</small>
     </button>
   );
@@ -166,8 +170,8 @@ function PlanJourney({
           <button type="button" data-ui-action="cancel-plan-generation" disabled={busy} onClick={() => void dispatch({ type: "cancel-plan-generation", input: { operationId: generation.operationId } })}>{t("cancel")}</button>
         </WorkflowStatus>
       ) : (
-        <form className={classes("workflow-form")} data-ui-plan-form onSubmit={generate}>
-          <label><span>{t("planPrompt")}</span><textarea name="text" {...field("text")} required maxLength={32768} disabled={!snapshot.view.planCanGenerate || busy} /></label>
+        <form className={workflowsStyles["workflow-form"]} data-ui-plan-form onSubmit={generate}>
+          <label><span>{t("planPrompt")}</span><textarea data-ui-field name="text" {...field("text")} required maxLength={32768} disabled={!snapshot.view.planCanGenerate || busy} /></label>
           <button type="submit" disabled={!snapshot.view.planCanGenerate || busy}><Send size={14} /> {t("generatePlan")}</button>
         </form>
       )}
@@ -181,26 +185,26 @@ function PlanJourney({
       )}
       {proposal === undefined ? null : (
         <article
-          className={classes("workflow-card")}
+          className={workflowsStyles["workflow-card"]}
           data-ui-plan-proposal={proposal.proposalId}
           data-ui-plan-proposal-state={proposal.state}
           data-ui-plan-revision={proposal.revision}
         >
-          <header><div><span className={classes("eyebrow")}>{t("proposalState", { state: workflowState(proposal.state, t) })}</span><h3>{proposal.title}</h3></div><span className={classes("workflow-badge")} title={t("revision")}>v{proposal.revision}</span></header>
+          <header><div><span className={interactionsStyles["eyebrow"]}>{t("proposalState", { state: workflowState(proposal.state, t) })}</span><h3>{proposal.title}</h3></div><span className={workflowsStyles["workflow-badge"]} title={t("revision")}>v{proposal.revision}</span></header>
           <p>{proposal.summary}</p>
           <ol>{proposal.steps.map((step) => <li key={step.id} data-ui-plan-step={step.id}><strong>{step.title}</strong>{step.detail === undefined ? null : <p>{step.detail}</p>}</li>)}</ol>
           {proposal.state === "open" ? (
             <>
               <details>
                 <summary>{t("editProposal")}</summary>
-                <form className={classes("workflow-form")} onSubmit={revise}>
-                  <label><span>{t("proposalTitle")}</span><input name="title" {...edit("title", proposal.title)} required maxLength={500} /></label>
-                  <label><span>{t("summary")}</span><textarea name="summary" {...edit("summary", proposal.summary)} required maxLength={20000} /></label>
-                  <label><span>{t("steps")}</span><textarea name="steps" {...edit("steps", proposal.steps.map((step) => step.title).join("\n"))} required /></label>
+                <form className={workflowsStyles["workflow-form"]} onSubmit={revise}>
+                  <label><span>{t("proposalTitle")}</span><input data-ui-field name="title" {...edit("title", proposal.title)} required maxLength={500} /></label>
+                  <label><span>{t("summary")}</span><textarea data-ui-field name="summary" {...edit("summary", proposal.summary)} required maxLength={20000} /></label>
+                  <label><span>{t("steps")}</span><textarea data-ui-field name="steps" {...edit("steps", proposal.steps.map((step) => step.title).join("\n"))} required /></label>
                   <button type="submit" disabled={busy}>{t("saveRevision")}</button>
                 </form>
               </details>
-              <div className={classes("inline-actions")}>
+              <div className={sharedStyles["inline-actions"]} data-ui-inline-actions>
                 <button type="button" data-ui-action="decide-plan-proposal" data-ui-decision="approve" disabled={busy} onClick={() => decide("approve")}><CheckCircle2 size={14} /> {t("approve")}</button>
                 <button type="button" data-ui-action="decide-plan-proposal" data-ui-decision="reject" disabled={busy} onClick={() => decide("reject")}>{t("reject")}</button>
                 <button type="button" data-ui-action="decide-plan-proposal" data-ui-decision="withdraw" disabled={busy} onClick={() => decide("withdraw")}>{t("withdraw")}</button>
@@ -208,9 +212,9 @@ function PlanJourney({
             </>
           ) : null}
           {proposal.state === "approved" && proposal.execution === undefined ? (
-            <button type="button" className={classes("primary-action")} data-ui-action="execute-plan-proposal" disabled={busy} onClick={() => void dispatch({ type: "execute-plan-proposal", input: { proposalId: proposal.proposalId, expectedRevision: proposal.revision } })}><Play size={14} /> {t("executePlan")}</button>
+            <button type="button" className={workflowsStyles["primary-action"]} data-ui-action="execute-plan-proposal" disabled={busy} onClick={() => void dispatch({ type: "execute-plan-proposal", input: { proposalId: proposal.proposalId, expectedRevision: proposal.revision } })}><Play size={14} /> {t("executePlan")}</button>
           ) : null}
-          {proposal.execution === undefined ? null : <p className={classes("muted")} data-ui-plan-execution data-ui-job-state={proposal.execution.jobState}>{t("execution", { state: workflowState(proposal.execution.jobState, t) })}</p>}
+          {proposal.execution === undefined ? null : <p className={sharedStyles["muted"]} data-ui-plan-execution data-ui-job-state={proposal.execution.jobState}>{t("execution", { state: workflowState(proposal.execution.jobState, t) })}</p>}
         </article>
       )}
     </section>
@@ -249,14 +253,14 @@ function GoalJourney({ snapshot, busy, dispatch }: JourneyProps): ReactNode {
   }
   if (goal === undefined) {
     return (
-      <form className={classes("workflow-form")} onSubmit={start} data-ui-goal-form>
-        <label><span>{t("objective")}</span><textarea name="objective" {...field("objective")} required maxLength={32768} /></label>
-        <label><span>{t("successCriteriaLines")}</span><textarea name="successCriteria" {...field("successCriteria")} required maxLength={65536} /></label>
-        <label><span>{t("boundaries")}</span><textarea name="boundaries" {...field("boundaries")} maxLength={65536} /></label>
-        <label><span>{t("constraints")}</span><textarea name="constraints" {...field("constraints")} maxLength={65536} /></label>
-        <div className={classes("form-grid")}>
-          <label><span>{t("maximumAttempts")}</span><input name="maxAttempts" {...field("maxAttempts", "5")} type="number" min={1} max={100} /></label>
-          <label><span>{t("blockedLimit")}</span><input name="maxConsecutiveBlockedAttempts" {...field("maxConsecutiveBlockedAttempts", "2")} type="number" min={1} max={100} /></label>
+      <form className={workflowsStyles["workflow-form"]} onSubmit={start} data-ui-goal-form>
+        <label><span>{t("objective")}</span><textarea data-ui-field name="objective" {...field("objective")} required maxLength={32768} /></label>
+        <label><span>{t("successCriteriaLines")}</span><textarea data-ui-field name="successCriteria" {...field("successCriteria")} required maxLength={65536} /></label>
+        <label><span>{t("boundaries")}</span><textarea data-ui-field name="boundaries" {...field("boundaries")} maxLength={65536} /></label>
+        <label><span>{t("constraints")}</span><textarea data-ui-field name="constraints" {...field("constraints")} maxLength={65536} /></label>
+        <div className={workflowsStyles["form-grid"]}>
+          <label><span>{t("maximumAttempts")}</span><input data-ui-field name="maxAttempts" {...field("maxAttempts", "5")} type="number" min={1} max={100} /></label>
+          <label><span>{t("blockedLimit")}</span><input data-ui-field name="maxConsecutiveBlockedAttempts" {...field("maxConsecutiveBlockedAttempts", "2")} type="number" min={1} max={100} /></label>
         </div>
         <button type="submit" disabled={!snapshot.view.goalCanStart || busy}>{t("startGoal")}</button>
       </form>
@@ -264,17 +268,17 @@ function GoalJourney({ snapshot, busy, dispatch }: JourneyProps): ReactNode {
   }
   return (
     <article
-      className={classes("workflow-card")}
+      className={workflowsStyles["workflow-card"]}
       data-ui-goal={goal.goalId}
       data-ui-goal-state={goal.state}
       data-ui-goal-revision={goal.revision}
     >
-      <header><div><span className={classes("eyebrow")}>{t("goalState", { state: workflowState(goal.state, t) })}</span><h3>{goal.objective}</h3></div><span className={classes("workflow-badge")} title={t("attempts")}>{goal.attemptCount}/{goal.stopPolicy.maxAttempts}</span></header>
+      <header><div><span className={interactionsStyles["eyebrow"]}>{t("goalState", { state: workflowState(goal.state, t) })}</span><h3>{goal.objective}</h3></div><span className={workflowsStyles["workflow-badge"]} title={t("attempts")}>{goal.attemptCount}/{goal.stopPolicy.maxAttempts}</span></header>
       <p>{goal.reason.detail ?? workflowState(goal.reason.code, t)}</p>
       <h4>{t("successCriteria")}</h4>
       <ul>{goal.successCriteria.map((criterion) => <li key={criterion.id}>{criterion.description}</li>)}</ul>
       <h4>{t("attempts")}</h4>
-      {goal.attempts.length === 0 ? <p className={classes("muted")}>{t("noAttempts")}</p> : (
+      {goal.attempts.length === 0 ? <p className={sharedStyles["muted"]}>{t("noAttempts")}</p> : (
         <ol>{goal.attempts.map((attempt) => (
           <li key={attempt.attemptId} data-ui-goal-attempt={attempt.attemptNumber}>
             <strong>{t("attempt", { count: attempt.attemptNumber })}</strong>
@@ -283,7 +287,7 @@ function GoalJourney({ snapshot, busy, dispatch }: JourneyProps): ReactNode {
           </li>
         ))}</ol>
       )}
-      <div className={classes("inline-actions")}>
+      <div className={sharedStyles["inline-actions"]} data-ui-inline-actions>
         {goal.canPause ? <button type="button" disabled={busy} onClick={() => change("pause-goal")}><CirclePause size={14} /> {t("pause")}</button> : null}
         {goal.canResume ? <button type="button" disabled={busy} onClick={() => change("resume-goal")}><Play size={14} /> {t("resume")}</button> : null}
         {goal.canCancel ? <button type="button" disabled={busy} onClick={() => change("cancel-goal")}>{t("cancel")}</button> : null}
@@ -310,19 +314,19 @@ function SideQueryJourney({ snapshot, busy, dispatch }: JourneyProps): ReactNode
   }
   if (query.state === "idle") {
     return (
-      <form className={classes("workflow-form")} onSubmit={start} data-ui-side-query-form>
-        <p className={classes("muted")}>{t("asideIntro")}</p>
-        <label><span>{t("question")}</span><textarea name="question" {...field("question")} required maxLength={16384} /></label>
+      <form className={workflowsStyles["workflow-form"]} onSubmit={start} data-ui-side-query-form>
+        <p className={cx(sharedStyles["muted"], workflowsStyles["workflow-note"])}>{t("asideIntro")}</p>
+        <label><span>{t("question")}</span><textarea data-ui-field name="question" {...field("question")} required maxLength={16384} /></label>
         <button type="submit" disabled={!snapshot.view.sideQueryCanStart || busy}>{t("askAside")}</button>
       </form>
     );
   }
   if (query.queryId === undefined) return null;
   return (
-    <article className={classes("workflow-card")} data-ui-side-query={query.queryId} data-ui-side-query-state={query.state}>
-      <header><div><span className={classes("eyebrow")}>{t("asideState", { state: workflowState(query.state, t) })}</span><h3 data-ui-side-query-question>{query.question}</h3></div></header>
+    <article className={workflowsStyles["workflow-card"]} data-ui-side-query={query.queryId} data-ui-side-query-state={query.state}>
+      <header><div><span className={interactionsStyles["eyebrow"]}>{t("asideState", { state: workflowState(query.state, t) })}</span><h3 data-ui-side-query-question>{query.question}</h3></div></header>
       {query.state === "running" ? <p>{t("thinking")}</p> : null}
-      {query.state === "succeeded" ? <p className={classes("aside-answer")} data-ui-side-query-answer>{query.answerText}</p> : null}
+      {query.state === "succeeded" ? <p className={workflowsStyles["aside-answer"]} data-ui-side-query-answer>{query.answerText}</p> : null}
       {query.state === "failed" ? <p role="alert">{query.errorMessage ?? t("asideFailed")}</p> : null}
       {query.state === "running" ? (
         <button type="button" data-ui-action="cancel-side-query" disabled={busy} onClick={() => void dispatch({ type: "cancel-side-query", input: { queryId: query.queryId! } })}>{t("cancel")}</button>
@@ -334,7 +338,7 @@ function SideQueryJourney({ snapshot, busy, dispatch }: JourneyProps): ReactNode
 }
 
 function WorkflowStatus({ title, detail, children }: { readonly title: string; readonly detail?: string; readonly children: ReactNode }): ReactNode {
-  return <div className={classes("workflow-status")}><strong>{title}</strong>{detail === undefined ? null : <p>{detail}</p>}<div>{children}</div></div>;
+  return <div className={workflowsStyles["workflow-status"]}><strong>{title}</strong>{detail === undefined ? null : <p>{detail}</p>}<div>{children}</div></div>;
 }
 
 interface JourneyProps {

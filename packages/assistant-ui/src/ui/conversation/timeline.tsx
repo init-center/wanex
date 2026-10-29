@@ -1,7 +1,8 @@
+import conversationStyles from "./styles.module.css";
 import {
   ArrowDown,
   ArrowUp,
-  Bot,
+  Assistant,
   CircleAlert,
   Code2,
   FileText,
@@ -9,7 +10,7 @@ import {
   LoaderCircle,
   ListChecks,
   UserRound,
-} from "lucide-react";
+} from "../icons/index.js";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type {
   WorkspaceChangeReadModel,
@@ -23,7 +24,7 @@ import type {
 import type { Client } from "../../client/contracts.js";
 import { WorkspaceChangeCard } from "./workspace-change.js";
 import { OperationDetailContext, useOperationAccessKey } from "./operation-details.js";
-import { classes } from "../classes.js";
+import { cx } from "../cx.js";
 import { emptyStateSuggestions, type EmptyStateSuggestion } from "./suggestions.js";
 import { requestKey } from "../shared/request-key.js";
 import { ResourceCard } from "../resources/card.js";
@@ -57,7 +58,9 @@ export function ConversationTimeline({
   client,
   onSnapshot,
   onError,
+  embedded = false,
 }: {
+  readonly embedded?: boolean;
   readonly snapshot: Snapshot;
   readonly dispatch: DispatchAction;
   readonly client: Client;
@@ -93,7 +96,7 @@ export function ConversationTimeline({
     const row = editing.row;
     const sourceIndex = conversation.historyRows.findIndex(candidate => candidate.id === row.id);
     const operations = sourceIndex < 0 ? [] : conversation.historyRows.slice(sourceIndex + 1).filter(candidate => candidate.parts.some(part => part.type === "tool") || (candidate.workspaceChanges?.length ?? 0) > 0);
-    return <article key={`editing:${sessionId}`} className={classes("message is-user")} data-ui-editing-question={row.id}>
+    return <article key={`editing:${sessionId}`} className={cx(conversationStyles["message"], conversationStyles["is-user"])} data-ui-editing-question={row.id}>
       <QuestionEditor key={editing.source.expectedHistoryRevision} text={editing.text} value={editing.text} source={editing.source} sessionId={sessionId} disabled={editBusy} stale={editStale} dispatch={dispatch}
         effectsPossible={operations.length > 0 || conversation.historyPage.liveRowsTruncated}
         onDraftChange={text => setQuestionDrafts(previous => previous[sessionId] === undefined ? previous : { ...previous, [sessionId]: { ...previous[sessionId]!, text } })}
@@ -103,9 +106,9 @@ export function ConversationTimeline({
           setQuestionDrafts(previous => previous[sessionId] === undefined ? previous : { ...previous, [sessionId]: { ...previous[sessionId]!, source: { ...previous[sessionId]!.source, expectedHistoryRevision: history.revision! } } });
         } } : {})}
         attachments={row.parts.filter(part => part.type === "resource").map(part => <ResourceCard key={part.key} client={client} resource={part} sessionId={sessionId} {...(part.kind === "image" ? { label: resourceImageLabel(part, row.role, t) } : {})} />)} />
-      {operations.length === 0 ? null : <details className={classes("replaced-history")} data-ui-edit-operations>
+      {operations.length === 0 ? null : <details className={conversationStyles["replaced-history"]} data-ui-edit-operations>
         <summary>{t("reviewOriginalOperations")}</summary>
-        <div className={classes("replaced-history-content")}>
+        <div className={conversationStyles["replaced-history-content"]}>
           {operations.map(operation => <TimelineRow key={operation.id} row={{ ...operation, parts: operation.parts.filter(part => part.type === "tool"), capabilityRequests: [] }} timestamp={operation.createdAt} hideProcess={false} client={client} dispatch={dispatch} sessionId={sessionId} currentCapabilityRowIds={new Set()} onSnapshot={onSnapshot} onError={onError} />)}
         </div>
       </details>}
@@ -221,13 +224,13 @@ export function ConversationTimeline({
     const footerId = lastAssistantRow?.id ?? conversation.operationId ?? unit.key;
     const timestamp = laterSegment ? lastAssistantRow?.createdAt : current ? conversation.operation?.finishedAt
       : process?.finishedAt ?? (process === undefined ? lastAssistantRow?.createdAt : undefined);
-    rows.push(<article key={unit.key} className={classes("message is-assistant")} data-ui-assistant-response={unit.key} data-ui-response-target={footerId}>
+    rows.push(<article key={unit.key} className={cx(conversationStyles["message"], conversationStyles["is-assistant"])} data-ui-assistant-response={unit.key} data-ui-response-target={footerId}>
       <ConversationActivity conversation={conversation} dispatch={dispatch} parts={[...parts, ...streamParts]}
         showFeedback={current} preserveReading={current && showJumpToLatest}
         {...(activityProcess === undefined ? {} : {process:activityProcess})} />
       {visibleRows.map(row => <TimelineRow key={row.id} row={row} timestamp={row.createdAt}
         hideProcess={true} grouped={true} {...props} />)}
-      {current && transientText !== undefined ? <div className={classes("message-body")} data-ui-transient-assistant>
+      {current && transientText !== undefined ? <div className={conversationStyles["message-body"]} data-ui-transient-assistant>
         <ConversationRichText source={transientText} />
       </div> : null}
       <MessageActions rowId={footerId} {...(copyText.length === 0 ? {} : {text:copyText})}
@@ -240,12 +243,13 @@ export function ConversationTimeline({
     <OperationDetailContext.Provider value={{ client, sessionId: conversation.sessionId, accessKey: operationAccessKey }}><ConversationScrollArea
         overlay={<ConversationMap key={conversation.sessionId ?? "new"} rows={conversation.historyRows} viewportRef={viewportRef} contentRef={contentRef} navigate={navigateToElement} />}
         ref={viewportRef}
-        className={classes("timeline")}
+        className={conversationStyles["timeline"]}
         role="log"
         aria-label={t("messages")}
         aria-live="polite"
         aria-relevant="additions text"
         data-ui-conversation-timeline
+        data-ui-conversation-embedded={embedded ? "true" : undefined}
         data-ui-conversation-state={conversation.state}
         data-ui-history-expanded={conversation.historyExpanded ? "true" : "false"}
         onScroll={handleScroll}
@@ -256,17 +260,17 @@ export function ConversationTimeline({
           ? {}
           : { "data-ui-operation-id": conversation.operationId })}
       >
-        <div ref={contentRef} className={classes("timeline-content")}>
+        <div ref={contentRef} className={conversationStyles["timeline-content"]}>
           {(conversation.history?.revisions.length ?? 0) > 0 && conversation.sessionId !== undefined ? <ReplacedHistory key={`${conversation.sessionId}:${conversation.history!.revisions.at(-1)!.id}`} sessionId={conversation.sessionId} client={client} dispatch={dispatch} onSnapshot={onSnapshot} onError={onError} /> : null}
           {conversation.historyPage.hasMore ? (
-            <div className={classes("history-loader")} data-ui-history-loader>
+            <div className={conversationStyles["history-loader"]} data-ui-history-loader>
               <button
                 type="button"
                 disabled={historyLoadState === "loading"}
                 onClick={() => void loadEarlierHistory()}
               >
                 {historyLoadState === "loading" ? (
-                  <LoaderCircle size={14} className={classes("is-running")} />
+                  <LoaderCircle size={14} className={conversationStyles["is-running"]} />
                 ) : (
                   <ArrowUp size={14} />
                 )}
@@ -278,7 +282,7 @@ export function ConversationTimeline({
             </div>
           ) : null}
           {conversation.historyPage.liveRowsTruncated ? (
-            <p className={classes("history-notice")} role="status">
+            <p className={conversationStyles["history-notice"]} role="status">
               {t("pendingHidden")}
             </p>
           ) : null}
@@ -299,7 +303,7 @@ export function ConversationTimeline({
       {showJumpToLatest ? (
         <button
           type="button"
-          className={classes("jump-latest")}
+          className={conversationStyles["jump-latest"]}
           data-ui-action="jump-to-latest"
           onClick={jumpToLatest}
         >
@@ -322,7 +326,7 @@ export function EmptyGreeting({ now = new Date() }: { readonly now?: Date }): Re
         ? "afternoon"
         : "evening";
   return (
-    <div className={classes("empty-heading")}>
+    <div className={conversationStyles["empty-heading"]}>
       <h2>{t(greeting)}</h2>
       <p>{t("greeting")}</p>
     </div>
@@ -364,14 +368,14 @@ export function QuickStarts({
     }
   }
   return (
-    <div className={classes("empty")}>
+    <div className={conversationStyles["empty"]}>
       {canRun ? (
-        <div className={classes("quick-starts")} data-ui-quick-starts aria-label={t("suggestions")}>
+        <div className={conversationStyles["quick-starts"]} data-ui-quick-starts aria-label={t("suggestions")}>
           {suggestions.map((suggestion) => (
             <button
               key={suggestion.key}
               type="button"
-              className={classes("quick-start")}
+              className={conversationStyles["quick-start"]}
               onClick={() => choose(suggestion)}
             >
               <suggestion.icon size={16} aria-hidden="true" />
@@ -384,7 +388,7 @@ export function QuickStarts({
   );
 }
 
-function TimelineRow({
+export function TimelineRow({
   row,
   hideProcess,
   client,
@@ -431,7 +435,7 @@ function TimelineRow({
   if (visibleParts.length === 0 && row.capabilityRequests.length === 0 && (row.workspaceChanges?.length ?? 0) === 0) return null;
   return (
     <article
-      className={classes(grouped ? "response-row" : `message is-${role}${clipboardText === undefined ? "" : " has-copy-action"}`)}
+      className={grouped ? conversationStyles["response-row"] : cx(conversationStyles["message"], conversationStyles[`is-${role}`])}
       data-ui-conversation-row={row.id}
       data-ui-role={role}
     >
@@ -443,7 +447,7 @@ function TimelineRow({
           role={role}
         />
       )}
-      <div className={classes("message-body")}>
+      <div className={conversationStyles["message-body"]}>
         {groupTimelineParts(visibleParts).map((group) => {
           if (group.type === "tools") {
             return <ToolActivity key={group.key} tools={group.tools} />;
@@ -512,7 +516,7 @@ function PendingMessage({
   const { t } = useAppTranslation("conversation");
   return (
     <article
-      className={classes("pending")}
+      className={conversationStyles["pending"]}
       data-ui-pending="steering"
       data-ui-pending-state={state}
       {...(operationId === undefined
@@ -532,18 +536,18 @@ function MessageHeader({ label, meta, role, working = false }: {
 }): ReactNode {
   const avatar = role === "assistant"
     ? working
-      ? <LoaderCircle size={14} className={classes("is-running")} />
-      : <Bot size={14} />
+      ? <LoaderCircle size={14} className={conversationStyles["is-running"]} />
+      : <Assistant size={14} />
     : role === "user"
       ? <UserRound size={14} />
       : role === "status"
         ? <LoaderCircle size={14} />
         : <CircleAlert size={14} />;
   return (
-    <header className={classes("message-header")} data-ui-message-header>
-      <span className={classes("message-avatar")} aria-hidden="true">{avatar}</span>
+    <header className={conversationStyles["message-header"]} data-ui-message-header>
+      <span className={conversationStyles["message-avatar"]} aria-hidden="true">{avatar}</span>
       <strong>{label}</strong>
-      {meta === undefined ? null : <span className={classes("message-meta")}>{meta}</span>}
+      {meta === undefined ? null : <span className={conversationStyles["message-meta"]}>{meta}</span>}
     </header>
   );
 }
@@ -630,9 +634,9 @@ function ReplacedHistory({ sessionId, client, dispatch, onSnapshot, onError }: {
     } catch { setFailed(true); }
     finally { setPending(false); }
   }
-  return <details className={classes("replaced-history")} data-ui-replaced-history onToggle={event => { if (event.currentTarget.open && !loaded && !pending) void load(); }}>
+  return <details className={conversationStyles["replaced-history"]} data-ui-replaced-history onToggle={event => { if (event.currentTarget.open && !loaded && !pending) void load(); }}>
     <summary>{t("replacedHistory")}</summary>
-    <div className={classes("replaced-history-content")}>
+    <div className={conversationStyles["replaced-history-content"]}>
       <p>{t("replacedHistoryNote")}</p>
       {pending ? <span role="status">{t("historyLoading")}</span> : null}
       {failed ? <p role="alert">{t("historyFailed")}</p> : null}

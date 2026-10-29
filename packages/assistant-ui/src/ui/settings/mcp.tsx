@@ -1,3 +1,5 @@
+import settingsStyles from "./styles.module.css";
+import sharedStyles from "../shared/styles.module.css";
 import { settingsMessage, settingsError, SettingsDisplayError, renderSettingsMessage, type SettingsFeedback } from "./messages.js";
 import { useAppTranslation } from "../../i18n/provider.js";
 import {
@@ -8,7 +10,7 @@ import {
   RotateCcw,
   Trash2,
   X,
-} from "lucide-react";
+} from "../icons/index.js";
 import {
   useEffect,
   useState,
@@ -23,7 +25,7 @@ import type {
   McpSettingsClient,
   McpTransportKind,
 } from "../../client/contracts.js";
-import { classes } from "../classes.js";
+import { cx } from "../cx.js";
 import { Select } from "../primitives/select.js";
 import { ConfirmDialog } from "../primitives/confirm-dialog.js";
 import type { TFunction } from "i18next";
@@ -167,13 +169,13 @@ export function McpSection({ settings }: {
   }
 
   return (
-    <section className={classes("settings-section mcp-section")} data-ui-mcp-settings>
-      <div className={classes("settings-heading mcp-heading")}>
+    <section className={settingsStyles["mcp-section"]} data-ui-mcp-settings>
+      <div className={settingsStyles["settings-heading"]}>
         <div><PlugZap size={15} /><strong>{t("toolServers")}</strong></div>
-        <div className={classes("mcp-heading-actions")}>
+        <div className={settingsStyles["mcp-heading-actions"]}>
           <button
             type="button"
-            className={classes("icon-button")}
+            className={sharedStyles["icon-button"]} data-ui-icon-button
             disabled={busy}
             onClick={() => void reconnect()}
             aria-label={t("reconnectServers")}
@@ -183,7 +185,7 @@ export function McpSection({ settings }: {
           </button>
           <button
             type="button"
-            className={classes("mcp-add")}
+            className={settingsStyles["mcp-add"]}
             disabled={busy}
             onClick={() => begin({ kind: "create" })}
             data-ui-mcp-add
@@ -195,15 +197,15 @@ export function McpSection({ settings }: {
       </div>
 
       {servers === undefined && error === undefined ? (
-        <p className={classes("settings-loading")} role="status">
+        <p className={settingsStyles["settings-loading"]} role="status">
           {t("loadingServers")}
         </p>
       ) : servers?.servers.length === 0 ? (
-        <p className={classes("muted mcp-empty")}>
+        <p className={cx(sharedStyles["muted"], settingsStyles["mcp-empty"])}>
           {t("serversEmpty")}
         </p>
       ) : (
-        <ul className={classes("mcp-list")} aria-label={t("configuredServers")}>
+        <ul className={settingsStyles["mcp-list"]} aria-label={t("configuredServers")}>
           {servers?.servers.map((server, index) => (
             <ServerRow
               key={server.serverId ?? `invalid-${index}`}
@@ -229,12 +231,12 @@ export function McpSection({ settings }: {
         />
       )}
       {error === undefined ? null : (
-        <p className={classes("settings-error")} role="alert" data-ui-mcp-error>
+        <p className={settingsStyles["settings-error"]} role="alert" data-ui-mcp-error>
           {renderSettingsMessage(t, error)}
         </p>
       )}
       {status === undefined ? null : (
-        <p className={classes("success")} role="status" data-ui-mcp-status>
+        <p className={settingsStyles["success"]} role="status" data-ui-mcp-status>
           {renderSettingsMessage(t, status)}
         </p>
       )}
@@ -271,14 +273,14 @@ function ServerRow({
   const actionableServer = server.serverId !== undefined && server.revision !== undefined;
   return (
     <li data-ui-mcp-server={server.serverId ?? "invalid"}>
-      <div className={classes("mcp-summary")}>
+      <div className={settingsStyles["mcp-summary"]}>
         <div>
           <strong>{server.label ?? server.serverId ?? t("invalidServer")}</strong>
           <span>{transportLabel(server.transport, t)}</span>
         </div>
         <small>{server.serverId ?? t("configurationRepair")}</small>
       </div>
-      <div className={classes("mcp-states")}>
+      <div className={settingsStyles["mcp-states"]}>
         <span data-state={server.configurationState}>
           {configurationLabel(server.configurationState, t)}
         </span>
@@ -287,8 +289,8 @@ function ServerRow({
         </span>
         {server.toolCount <= 0 ? null : <small>{t("tools", { count: server.toolCount })}</small>}
       </div>
-      <div className={classes("mcp-controls")}>
-        <label className={classes("extension-toggle")} title={server.enabled ? t("disableServer") : t("enableServer")}>
+      <div className={settingsStyles["mcp-controls"]}>
+        <label className={settingsStyles["extension-toggle"]} title={server.enabled ? t("disableServer") : t("enableServer")}>
           <input
             type="checkbox"
             checked={server.enabled === true}
@@ -298,13 +300,13 @@ function ServerRow({
           />
           <span />
         </label>
-        <button type="button" className={classes("icon-button")} disabled={busy || !actionableServer} onClick={rename} aria-label={t("renameName", { name: server.label ?? t("server") })} title={t("rename")}>
+        <button type="button" className={sharedStyles["icon-button"]} data-ui-icon-button disabled={busy || !actionableServer} onClick={rename} aria-label={t("renameName", { name: server.label ?? t("server") })} title={t("rename")}>
           <Pencil size={13} />
         </button>
-        <button type="button" className={classes("icon-button")} disabled={busy || !actionableServer} onClick={replace} aria-label={t("replaceNameConnection", { name: server.label ?? t("server") })} title={t("replaceConnection")}>
+        <button type="button" className={sharedStyles["icon-button"]} data-ui-icon-button disabled={busy || !actionableServer} onClick={replace} aria-label={t("replaceNameConnection", { name: server.label ?? t("server") })} title={t("replaceConnection")}>
           <RotateCcw size={13} />
         </button>
-        <button type="button" className={classes("icon-button danger-icon")} disabled={busy || !actionableServer} onClick={requestRemoval} aria-label={t("removeName", { name: server.label ?? t("server") })} title={t("removeServer")}>
+        <button type="button" className={cx(sharedStyles["icon-button"], settingsStyles["danger-icon"])} data-ui-icon-button disabled={busy || !actionableServer} onClick={requestRemoval} aria-label={t("removeName", { name: server.label ?? t("server") })} title={t("removeServer")}>
           <Trash2 size={13} />
         </button>
       </div>
@@ -330,20 +332,20 @@ function ServerForm({
   const { t } = useAppTranslation("settings");
   const server = mode.kind === "create" ? undefined : mode.server;
   return (
-    <form className={classes("settings-form mcp-form")} onSubmit={(event) => void submit(event)} autoComplete="off" data-ui-mcp-form={mode.kind}>
-      <div className={classes("mcp-form-heading")}>
+    <form className={cx(settingsStyles["settings-form"], settingsStyles["mcp-form"])} onSubmit={(event) => void submit(event)} autoComplete="off" data-ui-mcp-form={mode.kind}>
+      <div className={settingsStyles["mcp-form-heading"]}>
         <strong>{mode.kind === "create" ? t("addToolServer") : mode.kind === "rename" ? t("renameServer") : t("replaceConnection")}</strong>
-        <button type="button" className={classes("icon-button")} onClick={cancel} aria-label={t("closeServerForm")} title={t("close")}>
+        <button type="button" className={sharedStyles["icon-button"]} data-ui-icon-button onClick={cancel} aria-label={t("closeServerForm")} title={t("close")}>
           <X size={14} />
         </button>
       </div>
       <label>
         <span>{t("serverId")}</span>
-        <input name="serverId" required maxLength={64} readOnly={mode.kind !== "create"} defaultValue={server?.serverId ?? ""} pattern="[a-z0-9][a-z0-9._-]{0,63}" />
+        <input data-ui-field name="serverId" required maxLength={64} readOnly={mode.kind !== "create"} defaultValue={server?.serverId ?? ""} pattern="[a-z0-9][a-z0-9._-]{0,63}" />
       </label>
       <label>
         <span>{t("name")}</span>
-        <input name="label" required maxLength={256} defaultValue={server?.label ?? ""} />
+        <input data-ui-field name="label" required maxLength={256} defaultValue={server?.label ?? ""} />
       </label>
       {mode.kind === "rename" ? null : (
         <>
@@ -356,43 +358,43 @@ function ServerForm({
           {transport === "streamable_http" ? (
             <label>
               <span>{t("url")}</span>
-              <input name="url" type="url" required maxLength={8192} placeholder="https://example.com/mcp" />
+              <input data-ui-field name="url" type="url" required maxLength={8192} placeholder="https://example.com/mcp" />
             </label>
           ) : (
             <>
               <label>
                 <span>{t("command")}</span>
-                <input name="command" required maxLength={8192} placeholder="node" />
+                <input data-ui-field name="command" required maxLength={8192} placeholder="node" />
               </label>
               <label>
                 <span>{t("workingDirectory")}</span>
-                <input name="cwd" required maxLength={8192} placeholder="/path/to/project" />
+                <input data-ui-field name="cwd" required maxLength={8192} placeholder="/path/to/project" />
               </label>
-              <label className={classes("mcp-form-wide")}>
+              <label className={settingsStyles["mcp-form-wide"]}>
                 <span>{t("arguments")}</span>
-                <textarea name="args" placeholder={t("argumentHint")} rows={3} />
+                <textarea data-ui-field name="args" placeholder={t("argumentHint")} rows={3} />
               </label>
             </>
           )}
           <label>
             <span>{transport === "stdio" ? t("credentialVariable") : t("credentialHeader")}</span>
-            <input name="credentialName" maxLength={256} defaultValue={transport === "stdio" ? "MCP_TOKEN" : "Authorization"} />
+            <input data-ui-field name="credentialName" maxLength={256} defaultValue={transport === "stdio" ? "MCP_TOKEN" : "Authorization"} />
           </label>
           <label>
             <span>{t("optionalCredential")}</span>
-            <input name="credential" type="password" maxLength={16384} autoComplete="new-password" />
+            <input data-ui-field name="credential" type="password" maxLength={16384} autoComplete="new-password" />
           </label>
-          <details className={classes("settings-advanced")}>
+          <details className={settingsStyles["settings-advanced"]}>
             <summary>{t("connectionLimits")}</summary>
-            <div className={classes("advanced-fields")}>
-              <label><span>{t("connectTimeout")}</span><input name="connectTimeoutMs" type="number" min={10} max={120000} defaultValue={10000} required /></label>
-              <label><span>{t("requestTimeout")}</span><input name="requestTimeoutMs" type="number" min={10} max={120000} defaultValue={30000} required /></label>
+            <div className={settingsStyles["advanced-fields"]}>
+              <label><span>{t("connectTimeout")}</span><input data-ui-field name="connectTimeoutMs" type="number" min={10} max={120000} defaultValue={10000} required /></label>
+              <label><span>{t("requestTimeout")}</span><input data-ui-field name="requestTimeoutMs" type="number" min={10} max={120000} defaultValue={30000} required /></label>
             </div>
           </details>
-          <label className={classes("checkbox")}><input name="enabled" type="checkbox" defaultChecked={server?.enabled ?? true} /> {t("enableAfterSaving")}</label>
+          <label className={settingsStyles["checkbox"]}><input name="enabled" type="checkbox" defaultChecked={server?.enabled ?? true} /> {t("enableAfterSaving")}</label>
         </>
       )}
-      <div className={classes("inline-actions")}>
+      <div className={sharedStyles["inline-actions"]} data-ui-inline-actions>
         <button type="submit" disabled={busy}>{busy ? t("saving") : mode.kind === "create" ? t("addServer") : t("saveChanges")}</button>
         <button type="button" disabled={busy} onClick={cancel}>{t("cancel")}</button>
       </div>

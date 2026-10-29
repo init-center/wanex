@@ -56,7 +56,7 @@ must keep popup/query/focus and cannot submit. Open-query locale changes preserv
 the same input/focus and exact ledger. Each case also runs three full forward/
 backward Tab, reopen, locale and Escape sequences, with required focus assertions.
 Outside credential clicks keep focus;320px cases additionally use actual touch.
-The fixture bridge changes only injected locale/Client/onboarding composition, resolves deferred
+The fixture bridge changes only injected locale/Client composition, resolves deferred
 read-only discovery/catalog refresh, and exposes evidence. It never sets production form values.
 
 Catalog refresh settles only through explicit fixture controls. Pending, success
@@ -82,7 +82,7 @@ nine snapshot notifications reflect only the explicit provider mutations.
 
 ## 1845 Navigation Coverage
 
-An empty provider list opens the direct form, including onboarding. Configured
+An empty provider list opens the direct form within ordinary Settings. Configured
 initial load after Client replacement marks the active provider selected with no
 form; narrow layouts expose its details through the list selection. Provider
 selection uses the navigation button inside each metadata row;

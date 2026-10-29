@@ -119,15 +119,10 @@ try {
     const form = page.locator('[data-ui-provider-form]')
     await expect(form).toBeVisible()
     const initialLedger = (await inspect(page)).ledger
-    await page.evaluate(() => window.modelSelectionProof.onboarding(true))
-    await paint(page)
     await expect(form).toBeVisible()
     await expect(form.locator('[name="credential"]')).toHaveAttribute('required', '')
     await expect(form.locator('button[type="submit"]')).toBeDisabled()
-    await page.evaluate(() => window.modelSelectionProof.onboarding(false))
-    await paint(page)
-    await expect(form).toBeVisible()
-    assert.deepEqual((await inspect(page)).ledger, initialLedger, 'Onboarding composition must expose the direct form without extra Client calls')
+    assert.deepEqual((await inspect(page)).ledger, initialLedger, 'Empty-provider setup must expose the direct form without extra Client calls')
     const picker = page.locator('[data-ui-model-picker="conversationModelId"]')
     const search = page.locator(conversationSearch)
     const model = picker.locator('[data-ui-select="conversationModelId"]')
@@ -137,7 +132,7 @@ try {
     const advanced = form.locator('[data-ui-provider-advanced]')
     const imageModel = form.locator('[data-ui-select="imageGenerationModelId"]')
     await refreshAppearance(page, result, 'en-refresh-idle', false)
-    await expect(form.locator('[name="credential"]')).toHaveCSS('border-radius', '8px')
+    await expect(form.locator('[name="credential"]')).toHaveCSS('border-radius', '12px')
     await expect(discovery).toBeHidden()
     await expect(model).toBeVisible()
     await expect(form.locator('input:not([aria-hidden="true"])[name="conversationModelId"]')).toHaveCount(0)
@@ -685,7 +680,8 @@ function discoveries(state) { return state.ledger.filter(entry => entry.method =
 function saves(state) { return state.ledger.filter(entry => entry.method === 'saveProvider') }
 function customSave(conversationModelId, baseUrl, credential) {
   return { presetId: 'openai-compatible', conversationModelId, baseUrl, credential,
-    conversationInputModalities: ['text'], conversationFeatures: [], makeConversationActive: false }
+    conversationInputModalities: ['text'], conversationFeatures: [],
+    conversationReasoning: 'automatic', conversationReasoningTemplate: null, makeConversationActive: false }
 }
 async function locale(page, value) {
   await page.evaluate(locale => window.modelSelectionProof.locale(locale), value)
@@ -815,13 +811,13 @@ async function providerDetails(page, connectionId) {
     await expect(svg).toHaveAttribute('focusable', 'false')
     await expect(svg).toHaveAttribute('viewBox', '0 0 24 24')
     await expect(svg.locator('title, image, use')).toHaveCount(0)
-    if (mark === 'custom') await expect(svg).toHaveClass(/lucide-unplug/)
+    if (mark === 'custom') await expect(svg).toHaveAttribute('data-ui-icon', 'ProviderEndpoint')
     else {
       await expect(svg).toHaveAttribute('fill', 'currentColor')
       await expect(svg.locator('path')).toHaveCount(1)
     }
   }
-  await expect(page.locator('[data-ui-provider-settings] .lucide-cloud')).toHaveCount(0)
+  await expect(page.locator('[data-ui-provider-settings] [data-ui-icon="Cloud"]')).toHaveCount(0)
 }
 async function selectProvider(page, connectionId) {
   const select = page.locator(`[data-ui-provider-select="${connectionId}"]`)
@@ -873,9 +869,9 @@ async function refreshAppearance(page, result, label, pending) {
   assert.ok((await refresh.getAttribute('title'))?.trim(), `${label}: refresh tooltip`)
   await expect(refresh.locator('svg')).toHaveCount(1)
   await expect(refresh.locator('svg')).toHaveAttribute('aria-hidden', 'true')
-  await expect(refresh.locator(pending ? '.lucide-loader-circle' : '.lucide-refresh-cw')).toHaveCount(1)
+  await expect(refresh.locator(pending ? '[data-ui-icon="LoaderCircle"]' : '[data-ui-icon="RefreshCw"]')).toHaveCount(1)
   await expect(refresh.locator('svg')).toHaveCSS('stroke-width', '1.75px')
-  await expect(refresh).toHaveCSS('border-radius', '8px')
+  await expect(refresh).toHaveCSS('border-radius', '999px')
   const geometry = await refresh.evaluate(element => {
     const rect = element.getBoundingClientRect()
     return { width: rect.width, height: rect.height, coarse: matchMedia('(pointer: coarse)').matches }
@@ -888,22 +884,21 @@ async function refreshAppearance(page, result, label, pending) {
 }
 async function searchAppearance(page, result, search, label) {
   await expect(search).toBeFocused()
-  await expect(search).toHaveCSS('border-radius', '8px')
-  await expect(search).toHaveCSS('outline-style', 'solid')
-  await expect(search).toHaveCSS('outline-width', '2px')
-  await expect(search).toHaveCSS('outline-offset', '-2px')
-  await expect(search).toHaveCSS('box-shadow', 'none')
+  await expect(search).toHaveCSS('border-radius', '12px')
+  await expect(search).toHaveAttribute('data-ui-field', 'true')
+  await expect(search).toHaveCSS('outline-width', '0px')
+  await expect(search).not.toHaveCSS('box-shadow', 'none')
   await expect(search.locator('..').locator('svg')).toHaveCount(0)
   const geometry = await search.evaluate(element => {
     const rect = element.getBoundingClientRect(), parent = element.parentElement.getBoundingClientRect()
     return { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom,
       parentLeft: parent.left, parentRight: parent.right, parentTop: parent.top, parentBottom: parent.bottom,
-      outlineColor: getComputedStyle(element).outlineColor, background: getComputedStyle(element).backgroundColor }
+      shadow: getComputedStyle(element).boxShadow, borderColor: getComputedStyle(element).borderColor, background: getComputedStyle(element).backgroundColor }
   })
   assert.ok(geometry.left >= geometry.parentLeft && geometry.right <= geometry.parentRight &&
-    geometry.top >= geometry.parentTop && geometry.bottom <= geometry.parentBottom, `${label}: inset focus ring must fit its search container`)
-  assert.notEqual(geometry.outlineColor, geometry.background, `${label}: focus ring must remain visible`)
-  assert.notEqual(geometry.outlineColor, 'rgba(0, 0, 0, 0)', `${label}: focus ring must not be transparent`)
+    geometry.top >= geometry.parentTop && geometry.bottom <= geometry.parentBottom, `${label}: focused field must fit its search container`)
+  assert.notEqual(geometry.borderColor, geometry.background, `${label}: field boundary must remain visible`)
+  assert.notEqual(geometry.shadow, 'none', `${label}: shared field focus ring must remain visible`)
   result.checkpoints.push({ label, geometry })
 }
 async function draftAppearance(page, result, label, language) {
@@ -920,7 +915,7 @@ async function draftAppearance(page, result, label, language) {
   await expect(notice.getByRole('button', { name: language === 'en' ? 'Discard changes' : '放弃修改', exact: true })).toBeEnabled()
   await expect(page.locator('[data-ui-provider-form] button[type="submit"]')).toBeDisabled()
   await expect(page.locator('[data-ui-provider-form] input[name="credential"]')).toBeDisabled()
-  for (const button of await notice.locator('button').all()) await expect(button).toHaveCSS('border-radius', '8px')
+  for (const button of await notice.locator('button').all()) await expect(button).toHaveCSS('border-radius', '999px')
   const geometry = await notice.evaluate(element => {
     const box = node => {
       const rect = node.getBoundingClientRect()

@@ -1,8 +1,10 @@
+import settingsStyles from "./styles.module.css";
+import sharedStyles from "../shared/styles.module.css";
 import { useAppTranslation } from "../../i18n/provider.js";
-import { RefreshCw, Trash2 } from "lucide-react";
+import { RefreshCw, Trash2 } from "../icons/index.js";
 import type { ReactNode } from "react";
 import type { PluginInstalledVersionSummary } from "@wanex/assistant/plugin-management";
-import { classes } from "../classes.js";
+import { cx } from "../cx.js";
 import {
   capabilitySummary,
   runtimeLabel,
@@ -33,11 +35,11 @@ export function ExtensionRow({
   const removed = install.state === "removed";
   return (
     <li
-      className={classes("extension-row")}
+      className={settingsStyles["extension-row"]}
       data-ui-extension={`${install.pluginId}@${install.version}`}
       data-ui-extension-state={install.state}
     >
-      <div className={classes("extension-summary")}>
+      <div className={settingsStyles["extension-summary"]}>
         <div>
           <strong>{install.displayName}</strong>
           <span>{install.version}</span>
@@ -53,9 +55,9 @@ export function ExtensionRow({
             : ""}
         </small>
       </div>
-      <div className={classes("extension-controls")}>
-        {removed ? <span className={classes("extension-removed")}>{t("removed")}</span> : (
-          <label className={classes("extension-toggle")}>
+      <div className={settingsStyles["extension-controls"]}>
+        {removed ? <span className={settingsStyles["extension-removed"]}>{t("removed")}</span> : (
+          <label className={settingsStyles["extension-toggle"]}>
             <input
               type="checkbox"
               checked={active}
@@ -73,7 +75,7 @@ export function ExtensionRow({
         {install.runtimeState === "attention_required" ? (
           <button
             type="button"
-            className={classes("icon-button")}
+            className={sharedStyles["icon-button"]} data-ui-icon-button
             disabled={busy}
             onClick={() => void retry()}
             aria-label={t("retryLoadingName", { name: install.displayName })}
@@ -86,7 +88,7 @@ export function ExtensionRow({
         {removed ? null : (
           <button
             type="button"
-            className={classes("icon-button danger-icon")}
+            className={cx(sharedStyles["icon-button"], settingsStyles["danger-icon"])} data-ui-icon-button
             disabled={busy}
             onClick={(event) => beginRemove(install, event.currentTarget)}
             aria-label={t("removeName", { name: install.displayName })}
@@ -98,7 +100,7 @@ export function ExtensionRow({
         )}
       </div>
       {install.diagnostic === undefined ? null : (
-        <p className={classes("extension-diagnostic")} role="status">
+        <p className={settingsStyles["extension-diagnostic"]} role="status">
           {install.diagnostic.message}
         </p>
       )}

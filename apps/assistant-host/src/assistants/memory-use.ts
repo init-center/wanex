@@ -1,0 +1,47 @@
+import {
+  parseReadUsedMemoryRequest,
+  type ReadUsedMemoryRequest,
+  type UsedMemory,
+} from "@wanex/assistant/memories";
+import type { CoreStore } from "@wanex/storage";
+import type { TeamStore } from "@wanex/storage/team";
+import { readMemoryUsage } from "./memory-evidence.js";
+
+export async function readUsedMemory(
+  storage: CoreStore,
+  teams: TeamStore,
+  input: ReadUsedMemoryRequest,
+): Promise<UsedMemory> {
+  const request = parseReadUsedMemoryRequest(input);
+  const session = await storage.getSession(request.sessionId);
+  const turn = await storage.getSessionTurn(request.turnId);
+  if (
+    session?.scope?.kind !== "team" ||
+    !turn ||
+    turn.sessionId !== session.id ||
+    (await teams.getTeamConversation(session.scope.id))?.principalId !== "assistant-host-team"
+  )
+    throw new Error("Memory execution is outside this group");
+  const member = (await teams.listTeamParticipants({ conversationId: session.scope.id })).find(
+    (member) => member.agentSessionId === session.id,
+  );
+  const metadata = member?.metadata as Record<string, unknown> | undefined;
+  if (!member || typeof metadata?.assistantId !== "string")
+    throw new Error("Memory execution has no assistant identity");
+  const context = await readMemoryUsage(storage, member, metadata.assistantId, turn.id);
+  const reference = turn.executionBinding.admissionConditions?.find(
+    (condition) => condition.key === context.condition.key,
+  );
+  if (
+    !reference ||
+    reference.expectedRevision !== context.condition.expectedRevision ||
+    reference.expectedValueDigest !== context.condition.expectedValueDigest
+  )
+    throw new Error("Memory execution evidence changed");
+  const invocations = await storage.listProviderInvocations({ turnId: turn.id });
+  return {
+    kind: "assistant.memory-use",
+    available: invocations.length > 0,
+    records: invocations.length ? context.records : [],
+  };
+}

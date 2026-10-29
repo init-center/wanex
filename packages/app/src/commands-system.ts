@@ -82,6 +82,7 @@ export function createWanexAppSystemCommands(
       context.assertActive();
       const limit = normalizeRecentSessionLimit(request.limit);
       const sessions = await context.runtime.storage.listSessions({
+        unscopedOnly: request.unscopedOnly ?? false,
         ...(request.kind === undefined ? {} : { kind: request.kind }),
         ...(request.status === undefined ? {} : { status: request.status }),
         limit,

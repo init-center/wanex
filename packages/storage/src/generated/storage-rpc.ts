@@ -387,7 +387,9 @@ export type TeamStorageRpcCommand =
   | GetTeamDeliveryMaterializationContextCommand
   | MaterializeTeamDeliveryCommand
   | FailTeamDeliveryMaterializationCommand
-  | ProjectTeamDeliveryOutcomeCommand;
+  | ProjectTeamDeliveryOutcomeCommand
+  | ProvisionTeamParticipantCommand
+  | ProvisionTeamConversationCommand;
 export type NullableTeamConversationModeWire = TeamConversationModeWire | null;
 export type TeamConversationModeWire = "orchestrated" | "peer" | "hybrid";
 export type NullableTeamConversationStateWire = TeamConversationStateWire | null;
@@ -807,6 +809,7 @@ export interface ListSessionsWire {
   scope: NullableSessionScopeWire;
   before: NullableSessionPageCursorWire;
   limit: NullableUnsigned32;
+  unscoped_only: boolean;
 }
 export interface SessionPageCursorWire {
   updated_at: number;
@@ -2832,6 +2835,30 @@ export interface ProjectTeamDeliveryOutcomeWire {
   worker_id: string;
   lease_token: string;
 }
+export interface ProvisionTeamParticipantCommand {
+  command: "provision-team-participant";
+  request: PutTeamParticipantWire;
+}
+export interface ProvisionTeamConversationCommand {
+  command: "provision-team-conversation";
+  request: ProvisionTeamConversationWire;
+}
+export interface ProvisionTeamConversationWire {
+  conversation: PutTeamConversationWire;
+  /**
+   * @minItems 1
+   * @maxItems 64
+   */
+  participants: [PutTeamParticipantWire, ...PutTeamParticipantWire[]];
+  lead_participant_id: NullableString;
+  /**
+   * @maxItems 64
+   */
+  admission_conditions: {
+    key: string;
+    expected_revision: number;
+  }[];
+}
 export interface PutPluginManifestCommand {
   command: "put-plugin-manifest";
   request: PutPluginManifestWire;
@@ -3326,4 +3353,4 @@ export interface StorageRpcError {
   message: string;
 }
 
-export const STORAGE_RPC_SCHEMA_SHA256 = "7a71d3dbd908586d3dd61d166d4df0b215359b4b65ccc51e7004ffd485256b5a" as const
+export const STORAGE_RPC_SCHEMA_SHA256 = "7cfbff50bd2ddcc5ed04c724a18c74ce5bc88a5d5ade90eb4fec790f8c6e4170" as const

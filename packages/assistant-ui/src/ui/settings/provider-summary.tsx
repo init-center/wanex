@@ -1,4 +1,4 @@
-import { RefreshCw, Check, Image, KeyRound, MessageSquare, Pencil, Trash2 } from "lucide-react";
+import { RefreshCw, Check, Image, KeyRound, MessageSquare, Pencil, Trash2 } from "../icons/index.js";
 import type { ReactNode } from "react";
 import type { TFunction } from "i18next";
 import type { Provider, ProviderPresetId } from "../../client/contracts.js";
@@ -43,7 +43,7 @@ export function ProviderNavigation({ providers, selectedId, busy, hidden, onSele
           <span className={styles.providerIcon}><ProviderIcon provider={provider} /></span>
           <span className={styles.navigationCopy}><strong>{providerName(provider, t)}</strong>
             <small>{conversationEndpoint(provider)?.model.id ?? provider.connectionId}</small></span>
-          {provider.active ? <Check size={14} className={styles.defaultCheck} aria-label={t("default")}><title>{t("default")}</title></Check> : null}
+          {provider.active ? <span className={styles.defaultCheck} role="img" aria-label={t("default")} title={t("default")}><Check size={14} /></span> : null}
         </button>
       </li>)}
     </ul>

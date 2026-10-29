@@ -19,9 +19,7 @@ import { isTeamInvalidatedEvent } from "./team.js";
 import { isAssistantPluginManagementInvalidatedEvent } from "./plugin-management.js";
 import { isScheduleInvalidatedEvent } from "./schedule.js";
 
-export function isSurfaceDescriptor(
-  value: unknown,
-): value is SurfaceDescriptor {
+export function isSurfaceDescriptor(value: unknown): value is SurfaceDescriptor {
   if (!isRecord(value)) return false;
   return (
     value.kind === "assistant.surface-descriptor" &&
@@ -110,10 +108,10 @@ function isSurfaceEventType(value: unknown): boolean {
     value === "assistant.surface.conversation.operation-invalidated" ||
     value === "assistant.surface.side-query.invalidated" ||
     value === "assistant.surface.plan.invalidated" ||
-    value === "assistant.surface.goal.invalidated"
-    || value === "assistant.surface.team.invalidated"
-    || value === "assistant.surface.plugin-management.invalidated"
-    || value === "assistant.surface.schedule.invalidated"
+    value === "assistant.surface.goal.invalidated" ||
+    value === "assistant.surface.team.invalidated" ||
+    value === "assistant.surface.plugin-management.invalidated" ||
+    value === "assistant.surface.schedule.invalidated"
   );
 }
 
@@ -128,7 +126,8 @@ function matchesCommandExecutionEvent(type: unknown, value: unknown): boolean {
     return value === undefined;
   }
   if (!isRecord(value) || !isRecord(value.reference)) return false;
-  return value.kind === "assistant.command-execution.invalidated" &&
+  return (
+    value.kind === "assistant.command-execution.invalidated" &&
     isPositiveSafeInteger(value.sequence) &&
     typeof value.at === "number" &&
     value.reference.kind === "job" &&
@@ -137,6 +136,7 @@ function matchesCommandExecutionEvent(type: unknown, value: unknown): boolean {
     value.reference.id.length <= 512 &&
     value.reference.id === value.reference.id.trim() &&
     !/[\u0000-\u001f\u007f]/u.test(value.reference.id)
+  );
 }
 
 function matchesCommandCatalogEvent(type: unknown, value: unknown): boolean {
@@ -166,7 +166,9 @@ function optionalConversationEvent(value: unknown): boolean {
       typeof value.operationId === "string" &&
       typeof value.sessionId === "string" &&
       (value.cause === "execution_settled" ||
-        value.cause === "execution_suspended" || value.cause === "execution_progress" || value.cause === "queue_changed") &&
+        value.cause === "execution_suspended" ||
+        value.cause === "execution_progress" ||
+        value.cause === "queue_changed") &&
       (value.completedInvocationId === undefined || typeof value.completedInvocationId === "string")
     );
   }
@@ -179,8 +181,10 @@ function optionalConversationEvent(value: unknown): boolean {
     typeof value.attemptId === "string" &&
     typeof value.invocationId === "string" &&
     (value.partType === "text" || value.partType === "reasoning") &&
-    (value.outputPhase === undefined || (value.partType === "text" && typeof value.outputPhase === "string" &&
-      ["commentary", "partial_answer", "final_answer"].includes(value.outputPhase))) &&
+    (value.outputPhase === undefined ||
+      (value.partType === "text" &&
+        typeof value.outputPhase === "string" &&
+        ["commentary", "partial_answer", "final_answer"].includes(value.outputPhase))) &&
     typeof value.partId === "string" &&
     typeof value.text === "string" &&
     typeof value.truncated === "boolean"

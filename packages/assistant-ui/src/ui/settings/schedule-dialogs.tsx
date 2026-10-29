@@ -1,3 +1,4 @@
+import settingsStyles from "./styles.module.css";
 import { renderSettingsMessage, type SettingsFeedback } from "./messages.js";
 import { useAppTranslation } from "../../i18n/provider.js";
 import type {
@@ -5,7 +6,6 @@ import type {
   RefObject,
 } from "react"
 import type { ScheduleDefinitionSummary } from "@wanex/assistant"
-import { classes } from "../classes.js"
 import { SettingsSubdialog, Title, Description } from "./subdialog.js"
 
 export function ScheduleRemoveDialog({
@@ -34,7 +34,7 @@ export function ScheduleRemoveDialog({
   return (
     <SettingsSubdialog busy={busy} isBusy={isBusy} initialFocus={initialFocus} returnFocus={returnFocus} fallbackFocus={fallbackFocus} cancel={cancel}>
       <section
-        className={classes("schedule-remove-dialog")}
+        className={settingsStyles["schedule-remove-dialog"]}
         data-ui-schedule-remove-dialog
       >
         <Title asChild><h3>{t("removeNameQuestion", { name: title })}</h3></Title>
@@ -42,7 +42,7 @@ export function ScheduleRemoveDialog({
           {t("removeScheduleDescription")}
         </p></Description>
         {error === undefined ? null : (
-          <p className={classes("settings-error")} role="alert" data-ui-schedule-remove-error>
+          <p className={settingsStyles["settings-error"]} role="alert" data-ui-schedule-remove-error>
             {renderSettingsMessage(t, error)}
           </p>
         )}
@@ -52,7 +52,7 @@ export function ScheduleRemoveDialog({
           </button>
           <button
             type="button"
-            className={classes("danger-action")}
+            className={settingsStyles["danger-action"]}
             disabled={busy}
             onClick={() => void confirm()}
             data-ui-schedule-remove-confirm

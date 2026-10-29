@@ -1,5 +1,5 @@
 import * as Dropdown from "@radix-ui/react-dropdown-menu";
-import { Check, ChevronRight } from "lucide-react";
+import { Check, ChevronRight } from "../icons/index.js";
 import type { ComponentProps, ReactNode } from "react";
 import { usePortalContainer } from "./portal.js";
 import styles from "./styles.module.css";
@@ -13,6 +13,7 @@ export function MenuContent({
   side = "top",
   align = "start",
   children,
+  onKeyDownCapture,
   ...rest
 }: {
   readonly label: string;
@@ -30,6 +31,10 @@ export function MenuContent({
         sideOffset={8}
         collisionPadding={12}
         {...rest}
+        onKeyDownCapture={event => {
+          if (event.currentTarget.dataset.state === "closed") { event.preventDefault(); event.stopPropagation(); }
+          else onKeyDownCapture?.(event);
+        }}
       >
         {children}
       </Dropdown.Content>
@@ -66,6 +71,7 @@ export function MenuSubTrigger({
 export function MenuSubContent({
   label,
   children,
+  onKeyDownCapture,
   ...rest
 }: {
   readonly label: string;
@@ -80,6 +86,10 @@ export function MenuSubContent({
         alignOffset={-4}
         collisionPadding={12}
         {...rest}
+        onKeyDownCapture={event => {
+          if (event.currentTarget.dataset.state === "closed") { event.preventDefault(); event.stopPropagation(); }
+          else onKeyDownCapture?.(event);
+        }}
       >
         {children}
       </Dropdown.SubContent>

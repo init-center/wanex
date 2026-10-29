@@ -1,3 +1,4 @@
+import type { DesktopNavigationStore } from "./navigation-store.js";
 import type { AssistantAgentHostClient } from "@wanex/assistant-host";
 import {
   createController,
@@ -19,23 +20,17 @@ import type {
   DesktopServerConnectionManager,
 } from "../server/connection-manager.js";
 import type {
-  DesktopAssistantActivation,
+  DesktopAssistantConnection,
   DesktopAssistantEvent,
-  DesktopAssistantLocalActivation,
 } from "./bridge.js";
 import type { DesktopAssistantResourceRelay } from "./resource-relay.js";
 import type { DesktopServerAttachmentTransport } from "../server/attachment-transport.js";
 
 export interface DesktopAssistantLocationOwner {
-  readonly generation: number;
-  readState(): Promise<DesktopAssistantActivation | DesktopAssistantLocalActivation>;
-  activateServer(request: {
-    readonly expectedGeneration: number;
-    readonly profileId: string;
-  }): Promise<DesktopAssistantActivation>;
-  activateLocal(request: {
-    readonly expectedGeneration: number;
-  }): Promise<DesktopAssistantLocalActivation>;
+  readNavigation: DesktopNavigationStore["read"];
+  writeNavigation: DesktopNavigationStore["write"];
+  connectServer(request: { readonly profileId: string }): Promise<DesktopAssistantConnection>;
+  disconnectServer(generation: number): Promise<void>;
   readSnapshot(generation: number): Promise<Snapshot>;
   dispatchAction(request: {
     readonly generation: number;
@@ -61,6 +56,7 @@ export interface DesktopAssistantLocationOwner {
 }
 
 export interface DesktopAssistantLocationOwnerOptions {
+  readonly navigation?: DesktopNavigationStore;
   readonly connections: DesktopServerConnectionManager;
   readonly attachmentTransport: DesktopServerAttachmentTransport;
   readonly createController?: typeof createController;
@@ -91,38 +87,24 @@ export function createDesktopAssistantLocationOwner(
   const createUiController = options.createController ?? createController;
   const listeners = new Set<(event: DesktopAssistantEvent) => void>();
   let generation = 0;
-  let activationRevision = 0;
-  let active: ActiveRemoteAssistant | undefined;
+  const active = new Map<number, ActiveRemoteAssistant>();
+  const pending = new Map<string, Promise<DesktopAssistantConnection>>();
   let closed = false;
 
   return Object.freeze({
-    get generation() {
-      return generation;
-    },
-    async readState(): Promise<
-      DesktopAssistantActivation | DesktopAssistantLocalActivation
-    > {
+    readNavigation: async () => options.navigation?.read() ?? { history: "[]", preferredLocation: "local" },
+    writeNavigation: async (state: Parameters<DesktopNavigationStore["write"]>[0]) => { await options.navigation?.write(state); },
+    connectServer,
+    async disconnectServer(connectionGeneration: number) {
       assertOpen();
-      if (active === undefined) {
-        return { generation, location: { kind: "local" } };
-      }
-      const selected = active;
-      await resumeEventsIfUnavailable(selected);
-      requireSameActive(selected);
-      const snapshot = await selected.controller.refresh();
-      requireSameActive(selected);
-      return {
-        generation,
-        location: {
-          kind: "server",
-          profileId: selected.profileId,
-          name: selected.name,
-        },
-        snapshot,
-      };
+      const selected = active.get(connectionGeneration);
+      if (selected === undefined) return;
+      publish(connectionGeneration, { kind: "stream-state", state: "unavailable" });
+      active.delete(connectionGeneration);
+      retire(selected);
+      await options.resourceRelay.retireGeneration(connectionGeneration);
+      await options.connections.closeProfile(selected.profileId);
     },
-    activateServer,
-    activateLocal,
     readSnapshot,
     dispatchAction,
     uploadAttachment,
@@ -136,22 +118,37 @@ export function createDesktopAssistantLocationOwner(
     async close() {
       if (closed) return;
       closed = true;
-      activationRevision += 1;
-      retire(active);
-      active = undefined;
+      for (const connection of active.values()) retire(connection);
+      active.clear();
+      await Promise.allSettled(pending.values());
       listeners.clear();
       await options.resourceRelay.close();
+      await options.navigation?.flush();
     },
   });
 
-  async function activateServer(request: {
-    readonly expectedGeneration: number;
-    readonly profileId: string;
-  }): Promise<DesktopAssistantActivation> {
+  async function connectServer(request: { readonly profileId: string }): Promise<DesktopAssistantConnection> {
     assertOpen();
-    assertExpectedGeneration(request.expectedGeneration);
-    const revision = ++activationRevision;
-    const connection = await options.connections.connectAssistant(request.profileId);
+    const existing = [...active.values()].find(value => value.profileId === request.profileId);
+    if (existing !== undefined) return connectionSnapshot(existing);
+    const inflight = pending.get(request.profileId);
+    if (inflight !== undefined) return inflight;
+    const operation = openServer(request.profileId);
+    pending.set(request.profileId, operation);
+    try { return await operation; }
+    finally { if (pending.get(request.profileId) === operation) pending.delete(request.profileId); }
+  }
+
+  async function connectionSnapshot(selected: ActiveRemoteAssistant): Promise<DesktopAssistantConnection> {
+    return {
+      generation: selected.generation,
+      location: { kind: "server", profileId: selected.profileId, name: selected.name },
+      snapshot: await readSnapshot(selected.generation),
+    };
+  }
+
+  async function openServer(profileId: string): Promise<DesktopAssistantConnection> {
+    const connection = await options.connections.connectAssistant(profileId);
     const client = connection.client;
     if (client === undefined) throw new Error("Server Assistant is unavailable");
 
@@ -193,14 +190,14 @@ export function createDesktopAssistantLocationOwner(
           throw new Error("Assistant location changed too quickly to activate");
         }
       }
-      assertCandidateCurrent(revision, request.expectedGeneration);
+      assertOpen();
+      if (connection.state === "closed") throw new Error("Server connection was removed");
       const nextGeneration = generation + 1;
       candidateGeneration = nextGeneration;
       candidateActive = true;
-      const previous = active;
-      active = {
+      active.set(nextGeneration, {
         generation: nextGeneration,
-        profileId: request.profileId,
+        profileId,
         name: connection.profile.name,
         connection,
         controller,
@@ -208,12 +205,8 @@ export function createDesktopAssistantLocationOwner(
         removeConnectionListener,
         uploadControllers: new Set(),
         resumePromise: undefined,
-      };
+      });
       generation = nextGeneration;
-      retire(previous);
-      if (previous !== undefined) {
-        await options.resourceRelay.retireGeneration(previous.generation);
-      }
       for (const event of queuedEvents) {
         if (event.sequence > controller.snapshot().eventCursor) {
           emitProjected(nextGeneration, event);
@@ -233,22 +226,6 @@ export function createDesktopAssistantLocationOwner(
       removeConnectionListener();
       throw error;
     }
-  }
-
-  async function activateLocal(request: {
-    readonly expectedGeneration: number;
-  }): Promise<DesktopAssistantLocalActivation> {
-    assertOpen();
-    assertExpectedGeneration(request.expectedGeneration);
-    activationRevision += 1;
-    const previous = active;
-    active = undefined;
-    generation += 1;
-    retire(previous);
-    if (previous !== undefined) {
-      await options.resourceRelay.retireGeneration(previous.generation);
-    }
-    return { generation, location: { kind: "local" } };
   }
 
   async function readSnapshot(requestGeneration: number): Promise<Snapshot> {
@@ -400,7 +377,15 @@ export function createDesktopAssistantLocationOwner(
     connection: DesktopServerAssistantConnection,
     event: DesktopServerConnectionEvent,
   ): void {
-    if (active?.generation !== eventGeneration) return;
+    const selected = active.get(eventGeneration);
+    if (selected === undefined) return;
+    if (event.kind === "state-changed" && event.state === "closed") {
+      publish(eventGeneration, { kind: "stream-state", state: "unavailable" });
+      active.delete(eventGeneration);
+      retire(selected);
+      void options.resourceRelay.retireGeneration(eventGeneration).catch(() => {});
+      return;
+    }
     if (event.kind === "state-changed") {
       if (event.state === "connected") {
         publish(eventGeneration, { kind: "stream-state", state: "open" });
@@ -414,28 +399,26 @@ export function createDesktopAssistantLocationOwner(
         publish(eventGeneration, { kind: "stream-state", state: "reconnecting" });
       } else {
         publish(eventGeneration, { kind: "stream-state", state: "unavailable" });
-        abortUploads(active);
+        abortUploads(selected);
         void options.resourceRelay.retireGeneration(eventGeneration).catch(() => {});
       }
       return;
     }
     if (event.reason === "unavailable") {
       publish(eventGeneration, { kind: "stream-state", state: "unavailable" });
-      abortUploads(active);
+      abortUploads(selected);
       void options.resourceRelay.retireGeneration(eventGeneration).catch(() => {});
       return;
     }
-    const selected = active;
-    if (selected === undefined || selected.generation !== eventGeneration) return;
     void selected.controller.refresh().then(
       () => {
-        if (active === selected) {
+        if (active.get(eventGeneration) === selected) {
           publish(eventGeneration, { kind: "stream-state", state: "open" });
           publish(eventGeneration, { kind: "snapshot-invalidated" });
         }
       },
       () => {
-        if (active === selected && connection.state !== "closed") {
+        if (active.get(eventGeneration) === selected && connection.state !== "closed") {
           publish(eventGeneration, { kind: "stream-state", state: "unavailable" });
         }
       },
@@ -443,7 +426,7 @@ export function createDesktopAssistantLocationOwner(
   }
 
   function publish(eventGeneration: number, event: ClientEvent): void {
-    if (active?.generation !== eventGeneration || closed) return;
+    if (!active.has(eventGeneration) || closed) return;
     const envelope = { generation: eventGeneration, event };
     for (const listener of listeners) {
       try {
@@ -454,22 +437,9 @@ export function createDesktopAssistantLocationOwner(
     }
   }
 
-  function assertCandidateCurrent(revision: number, expected: number): void {
-    assertOpen();
-    if (activationRevision !== revision || generation !== expected) {
-      throw new Error("Assistant location activation is stale");
-    }
-  }
-
-  function assertExpectedGeneration(expected: number): void {
-    if (generation !== expected) {
-      throw new Error("Assistant location generation is stale");
-    }
-  }
-
   function requireActive(requestGeneration: number): ActiveRemoteAssistant {
     assertOpen();
-    const selected = active;
+    const selected = active.get(requestGeneration);
     if (selected === undefined || selected.generation !== requestGeneration) {
       throw new Error("Assistant location generation is stale");
     }
@@ -477,7 +447,7 @@ export function createDesktopAssistantLocationOwner(
   }
 
   function requireSameActive(selected: ActiveRemoteAssistant): void {
-    if (active !== selected || closed) {
+    if (active.get(selected.generation) !== selected || closed) {
       throw new Error("Assistant location generation is stale");
     }
   }

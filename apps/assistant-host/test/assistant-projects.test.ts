@@ -1,0 +1,157 @@
+import { mkdir, mkdtemp, rename, rm, symlink } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { expect, it } from "vite-plus/test";
+import { createStorageTestStore } from "@wanex/storage/testing";
+import { createStoredProjects, assertKnowledgeProject } from "../src/assistants/projects.js";
+import { createStoredAssistantLibrary } from "../src/assistants/store.js";
+import { createStoredAssistantMemory, recallMemories } from "../src/assistants/memory.js";
+import { prepareMemoryContext, readMemoryContext } from "../src/assistants/memory-context.js";
+
+it("binds directory knowledge explicitly, preserves scope through restart, revokes the next request and never grants file authority", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "wanex-project-"));
+  const directory = join(dir, "project"),
+    alias = join(dir, "alias");
+  await mkdir(directory);
+  await symlink(directory, alias);
+  const options = {
+    kind: "local-system-service" as const,
+    mode: "persistent" as const,
+    storeDir: join(dir, "store"),
+    serviceBin: join(import.meta.dirname, "../../../target/debug/wanex-system-service"),
+  };
+  let storage = createStorageTestStore(options),
+    chosen: string | undefined = directory;
+  try {
+    let projects = createStoredProjects(storage, storage, async () => chosen);
+    const picked = await projects.pick();
+    if (!picked.project) throw new Error("Missing selected project");
+    const project = picked.project;
+    chosen = alias;
+    expect(await projects.pick()).toEqual(picked);
+    chosen = undefined;
+    expect(await projects.pick()).toEqual({ kind: "assistant.project-picked", project: null });
+    expect(await storage.listSessions({})).toEqual([]);
+    await createStoredAssistantLibrary(storage).save({
+      id: "asst_worker",
+      expectedRevision: null,
+      archived: false,
+      definition: {
+        name: "Worker",
+        description: "",
+        identity: "",
+        workingRules: "",
+        access: "workspace",
+      },
+    });
+    for (const id of ["first", "second", "foreign"]) {
+      await storage.putTeamConversation({
+        id,
+        principalId: id === "foreign" ? "someone-else" : "assistant-host-team",
+        mode: "peer",
+      });
+      await storage.putTeamParticipant({
+        id: `user-${id}`,
+        conversationId: id,
+        principalId: "user",
+        kind: "user",
+      });
+    }
+    const memory = createStoredAssistantMemory(storage, storage),
+      scope = { kind: "project" as const, id: project.id };
+    await memory.save({
+      scope,
+      id: "mem_project",
+      expectedRevision: null,
+      text: "project-only-781",
+      state: "saved",
+    });
+    expect(await recallMemories(storage, storage, "asst_worker", "first")).toEqual([]);
+    await expect(
+      projects.link({ conversationId: "foreign", projectId: project.id, expectedRevision: null }),
+    ).rejects.toThrow(/unavailable/);
+    expect(
+      await projects.link({
+        conversationId: "first",
+        projectId: project.id,
+        expectedRevision: null,
+      }),
+    ).toMatchObject({ kind: "assistant.project-linked", link: { revision: 1, project } });
+    expect(
+      await projects.link({ conversationId: "first", projectId: null, expectedRevision: null }),
+    ).toMatchObject({ kind: "assistant.project-link-conflict" });
+    expect(
+      (await recallMemories(storage, storage, "asst_worker", "first")).map((record) => record.text),
+    ).toEqual(["project-only-781"]);
+    expect(await recallMemories(storage, storage, "asst_worker", "second")).toEqual([]);
+    await storage.admitTeamMessage({
+      id: "source-first",
+      conversationId: "first",
+      authorParticipantId: "user-first",
+      targets: [{ kind: "all" }],
+      content: [{ type: "text", id: "part-first", text: "A deliberately shared project fact." }],
+      idempotencyKey: "first-source",
+    });
+    await memory.save({
+      scope,
+      id: "mem_shared",
+      expectedRevision: null,
+      text: "Explicitly shared",
+      state: "saved",
+      sourceMessageId: "source-first",
+    });
+    await storage.admitTeamMessage({
+      id: "source-second",
+      conversationId: "second",
+      authorParticipantId: "user-second",
+      targets: [{ kind: "all" }],
+      content: [{ type: "text", id: "part-second", text: "Private to the unlinked group" }],
+      idempotencyKey: "second-source",
+    });
+    await expect(
+      memory.save({
+        scope,
+        id: "mem_cross",
+        expectedRevision: null,
+        text: "Should not share",
+        state: "saved",
+        sourceMessageId: "source-second",
+      }),
+    ).rejects.toThrow(/outside/);
+    const member = await storage.provisionTeamParticipant({
+      id: "member",
+      conversationId: "first",
+      principalId: "assistant",
+      kind: "agent",
+      agentSessionId: "member-session",
+    });
+    await prepareMemoryContext(storage, storage, member, "asst_worker", "turn");
+    const frozen = await readMemoryContext(storage, storage, member, "asst_worker", "turn");
+    await frozen.verify();
+    expect(frozen.records.some((record) => record.scope.kind === "project")).toBe(true);
+    await projects.link({ conversationId: "first", projectId: null, expectedRevision: 1 });
+    await expect(frozen.verify()).rejects.toThrow(/access changed/);
+    expect(await recallMemories(storage, storage, "asst_worker", "first")).toEqual([]);
+    await projects.link({
+      conversationId: "second",
+      projectId: project.id,
+      expectedRevision: null,
+    });
+    await storage.dispose();
+    storage = createStorageTestStore(options);
+    projects = createStoredProjects(storage, storage);
+    expect((await projects.read({ conversationId: "second" })).link.project).toEqual(project);
+    expect(
+      (await recallMemories(storage, storage, "asst_worker", "second")).map((record) => record.id),
+    ).toContain("mem_project");
+    await rename(directory, join(dir, "moved"));
+    await mkdir(directory);
+    await expect(assertKnowledgeProject(storage, project.id)).rejects.toThrow(/identity changed/);
+    await expect(recallMemories(storage, storage, "asst_worker", "second")).rejects.toThrow(
+      /identity changed/,
+    );
+  } finally {
+    await storage.dispose();
+    await rm(dir, { recursive: true, force: true });
+  }
+});

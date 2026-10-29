@@ -1027,6 +1027,8 @@ interface ListSessionsRequest {
     // (undocumented)
     readonly status?: SessionStatus;
     // (undocumented)
+    readonly unscopedOnly?: boolean;
+    // (undocumented)
     readonly updatedAfter?: number;
     // (undocumented)
     readonly updatedBefore?: number;

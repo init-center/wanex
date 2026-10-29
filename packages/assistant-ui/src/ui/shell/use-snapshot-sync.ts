@@ -4,7 +4,7 @@ import {
   useRef,
   useState,
 } from "react";
-import type { Snapshot } from "../../application/model.js";
+import type { Snapshot, ConversationViewModel } from "../../application/model.js";
 import type { Client } from "../../client/contracts.js";
 import { preserveExpandedConversationHistory } from "../../application/conversation/projection.js";
 import { appendAssistantPart, checkpointAssistantStream, mergeAssistantStreams, shouldDiscardAssistantStream,
@@ -125,12 +125,9 @@ export function useSnapshotSync(
         setStreamState("open");
         if (event.kind === "assistant-part-delta") {
           const current = snapshotRef.current;
-          if (current !== undefined && matchesConversation(current, event) &&
-              (current.conversation.operation?.capabilities.terminal === true ||
-                current.conversation.state === "recovery_required")) return;
-          if (current !== undefined && matchesConversation(current, event) &&
-              current.conversation.operation?.activeAttemptId !== undefined &&
-              current.conversation.operation.activeAttemptId !== event.attemptId) return;
+          const matched = current === undefined ? undefined : matchingConversation(current, event);
+          if (matched?.operation?.capabilities.terminal === true || matched?.state === "recovery_required") return;
+          if (matched?.operation?.activeAttemptId !== undefined && matched.operation.activeAttemptId !== event.attemptId) return;
           bufferAssistantDelta(bufferedAssistantContent.current, event);
           if (current !== undefined) {
             const next = applyBufferedAssistantContent(
@@ -191,7 +188,11 @@ export function useSnapshotSync(
         try {
           const next = await client.readSnapshot();
           if (!mounted) return;
-          adoptSnapshot(next, generation);
+          if (generation < latestAdoptedGeneration.current) {
+            // An action/navigation snapshot overtook this read. Its cursor may
+            // cover the invalidation, so read again instead of losing it.
+            refreshPending = true;
+          } else adoptSnapshot(next, generation);
         } catch (reason) {
           if (mounted) {
             setSnapshotError(errorMessage(reason));
@@ -269,76 +270,54 @@ function bufferAssistantDelta(
   }
 }
 
-function applyBufferedAssistantContent(
-  snapshot: Snapshot,
-  buffered: ReadonlyMap<string, BufferedAssistantContent>,
-): Snapshot {
-  if (shouldDiscardAssistantStream(snapshot.conversation.state)) return withoutTransientAssistant(snapshot);
-  const sessionId = snapshot.conversation.sessionId;
-  if (sessionId === undefined) return snapshot;
-  const pending = buffered.get(sessionId);
-  if (
-    pending === undefined ||
-    (snapshot.conversation.operationId !== undefined &&
-      snapshot.conversation.operationId !== pending.operationId)
-  ) {
-    return snapshot;
-  }
-  if (
-      (snapshot.conversation.operation?.activeAttemptId !== undefined &&
-        snapshot.conversation.operation.activeAttemptId !== pending.stream.attemptId)) return snapshot;
-  const stream = mergeAssistantStreams(pending.stream, snapshot.conversation.transientAssistant)!;
-  return { ...snapshot, conversation: { ...snapshot.conversation, transientAssistant: stream } };
+function mapConversations(snapshot: Snapshot, project: (conversation: ConversationViewModel) => ConversationViewModel): Snapshot {
+  const conversation = project(snapshot.conversation);
+  const work = snapshot.team.work?.map(item => {
+    const updated = project(item.conversation);
+    return updated === item.conversation ? item : {...item, conversation: updated};
+  });
+  const teamChanged = work?.some((item, index) => item !== snapshot.team.work?.[index]) ?? false;
+  if (conversation === snapshot.conversation && !teamChanged) return snapshot;
+  return {...snapshot, conversation, ...(teamChanged ? {team: {...snapshot.team, work: work!}} : {})};
 }
 
-function preserveTransientAssistantContent(
-  current: Snapshot | undefined,
-  candidate: Snapshot,
-): Snapshot {
+function applyBufferedAssistantContent(snapshot: Snapshot, buffered: ReadonlyMap<string, BufferedAssistantContent>): Snapshot {
+  return mapConversations(snapshot, conversation => {
+    if (shouldDiscardAssistantStream(conversation.state)) return withoutConversationStream(conversation);
+    const pending = conversation.sessionId === undefined ? undefined : buffered.get(conversation.sessionId);
+    if (pending === undefined || conversation.operationId !== undefined && conversation.operationId !== pending.operationId ||
+      conversation.operation?.activeAttemptId !== undefined && conversation.operation.activeAttemptId !== pending.stream.attemptId) return conversation;
+    const stream = mergeAssistantStreams(pending.stream, conversation.transientAssistant)!;
+    return {...conversation, transientAssistant: stream};
+  });
+}
+
+function preserveTransientAssistantContent(current: Snapshot | undefined, candidate: Snapshot): Snapshot {
   if (current === undefined) return candidate;
-  const candidateWithHistory = {
-    ...candidate,
-    conversation: preserveExpandedConversationHistory(
-      current.conversation,
-      candidate.conversation,
-    ),
-  };
-  if (shouldDiscardAssistantStream(candidateWithHistory.conversation.state)) return withoutTransientAssistant(candidateWithHistory);
-  const transient = current.conversation.transientAssistant;
-  if (
-    transient === undefined ||
-    candidate.eventStreamId !== current.eventStreamId ||
-    candidateWithHistory.conversation.operationId !== current.conversation.operationId ||
-    candidateWithHistory.conversation.sessionId !== current.conversation.sessionId ||
-    (candidateWithHistory.conversation.operation?.activeAttemptId !== undefined &&
-      candidateWithHistory.conversation.operation.activeAttemptId !== transient.attemptId)
-  ) {
-    return candidateWithHistory;
-  }
-  const stream = mergeAssistantStreams(transient, candidateWithHistory.conversation.transientAssistant)!;
-  return {
-    ...candidateWithHistory,
-    conversation: { ...candidateWithHistory.conversation, transientAssistant: stream },
-  };
+  return mapConversations(candidate, next => {
+    const previous = [current.conversation, ...(current.team.work ?? []).map(item => item.conversation)].find(item => item.sessionId === next.sessionId);
+    if (previous === undefined) return next;
+    const conversation = preserveExpandedConversationHistory(previous, next);
+    if (shouldDiscardAssistantStream(conversation.state)) return withoutConversationStream(conversation);
+    const transient = previous.transientAssistant;
+    if (transient === undefined || candidate.eventStreamId !== current.eventStreamId || conversation.operationId !== previous.operationId ||
+      conversation.operation?.activeAttemptId !== undefined && conversation.operation.activeAttemptId !== transient.attemptId) return conversation;
+    return {...conversation, transientAssistant: mergeAssistantStreams(transient, conversation.transientAssistant)!};
+  });
 }
 
-function withoutTransientAssistant(snapshot: Snapshot): Snapshot {
-  if (snapshot.conversation.transientAssistant === undefined) return snapshot;
-  const {transientAssistant: _stream, ...conversation} = snapshot.conversation;
-  return {...snapshot,conversation};
+function withoutConversationStream(conversation: ConversationViewModel): ConversationViewModel {
+  if (conversation.transientAssistant === undefined) return conversation;
+  const {transientAssistant: _stream, ...rest} = conversation;
+  return rest;
 }
 
-function matchesConversation(
-  snapshot: Snapshot,
-  event: {
-    readonly operationId?: string;
-    readonly sessionId?: string;
-  },
-): boolean {
-  return event.operationId !== undefined &&
-    event.sessionId !== undefined &&
-    event.operationId === snapshot.conversation.operationId &&
-    event.sessionId === snapshot.conversation.sessionId;
+function matchingConversation(snapshot: Snapshot, event: {readonly operationId?: string; readonly sessionId?: string}): ConversationViewModel | undefined {
+  if (event.operationId === undefined || event.sessionId === undefined) return undefined;
+  return [snapshot.conversation, ...(snapshot.team.work ?? []).map(item => item.conversation)].find(conversation => conversation.operationId === event.operationId && conversation.sessionId === event.sessionId);
+}
+function matchesConversation(snapshot: Snapshot, event: {readonly operationId?: string; readonly sessionId?: string}): boolean {
+  return matchingConversation(snapshot, event) !== undefined;
 }
 
 function errorMessage(reason: unknown): string {

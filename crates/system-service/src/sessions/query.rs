@@ -81,6 +81,9 @@ impl SystemService {
             clauses.push("updated_at > ?");
             values.push(SqlValue::Integer(updated_after));
         }
+        if request.unscoped_only {
+            clauses.push("scope_kind IS NULL AND scope_id IS NULL");
+        }
         if let Some(scope) = &request.scope {
             clauses.push("scope_kind = ? AND scope_id = ?");
             values.push(SqlValue::Text(scope.kind.clone()));

@@ -1,3 +1,4 @@
+@keyframes arrive { from { opacity: 0; transform: translateY(6px); } }
 .recovery-panel { min-width: 0; margin: 14px 0 22px; padding: 0; color: var(--color-text); }
 .recovery-heading { display: flex; align-items: center; gap: 8px; color: var(--color-warning); }
 .recovery-heading h2 { margin: 0; font-size: var(--font-size-md); line-height: var(--line-height-ui); font-weight: 600; }
@@ -29,3 +30,19 @@
 .recovery-record dd { margin: 0; overflow-wrap: anywhere; }
 .recovery-action-error { color: var(--color-danger); font-size: var(--font-size-sm); line-height: var(--line-height-secondary); }
 @media (pointer: coarse) { .recovery-actions button, .recovery-details > summary, .recovery-advanced > summary { min-height: 44px; } }
+@media (max-width: 620px) {
+  .recovery-panel { margin-left: 0; }
+}
+.recovery-attempts summary { width: fit-content; color: var(--color-text-secondary); font-size: var(--font-size-sm); font-weight: 560; cursor: pointer; user-select: none; }
+.recovery-attempts summary:hover { color: var(--color-text); }
+.recovery-attempts > summary { list-style: none; display: flex; align-items: center; gap: 8px; }
+.recovery-attempts > summary::-webkit-details-marker { display: none; }
+.recovery-attempts > summary::before { content: ""; width: 6px; height: 6px; flex: 0 0 auto; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(-45deg); transition: transform var(--motion-control) var(--ease-control); }
+.recovery-attempts[open] > summary::before { transform: rotate(45deg); }
+.recovery-panel { animation: arrive var(--motion-enter) var(--ease-out) both; }
+.recovery-attempts::details-content {
+  block-size: 0;
+  overflow: clip;
+  transition: block-size var(--motion-disclosure) var(--ease-out), content-visibility var(--motion-disclosure) allow-discrete;
+}
+.recovery-attempts[open]::details-content { block-size: auto; }

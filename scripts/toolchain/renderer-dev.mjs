@@ -1,23 +1,25 @@
 import { createServer as createHttpServer } from "node:http"
 import { randomBytes } from "node:crypto"
 import { createServer } from "vite-plus"
+import { developmentCssModuleTypes } from "./css-modules.mjs"
 import react from "@vitejs/plugin-react"
 
 // Loopback-only development server. The backend owns its ordinary token/authority.
-export async function startRendererDevelopment({ root, backendUrl, port = 5173 }) {
+export async function startRendererDevelopment({ root, backendUrl, port = 5173, entry = "/src/client/browser-entry.tsx", plugins = [] }) {
   const backend = new URL(backendUrl)
   if (backend.hostname !== "127.0.0.1") throw new Error("Renderer development requires a loopback backend")
   const nonce = randomBytes(24).toString("base64url")
   const http = createHttpServer()
   const server = await createServer({
     configFile: false, root, publicDir: false,
+    css: { modules: developmentCssModuleTypes() },
     resolve: { dedupe: ["react", "react-dom"] },
     html: { cspNonce: nonce },
     server: { middlewareMode: true, hmr: { server: http }, host: "127.0.0.1", port, strictPort: true,
       proxy: { "/wanex/assistant": { target: backend.origin, changeOrigin: true },
         "/assets/diagram": { target: backend.origin, changeOrigin: true } },
     },
-    plugins: [react(), {
+    plugins: [react(), ...plugins, {
       name: "wanex-development-document",
       configureServer(vite) {
         vite.middlewares.use(async (request, response, next) => {
@@ -27,7 +29,7 @@ export async function startRendererDevelopment({ root, backendUrl, port = 5173 }
             if (!original.ok) throw new Error("Development backend document unavailable")
             let html = (await original.text())
               .replace('<link rel="stylesheet" href="/assets/app.css">', "")
-              .replace('src="/assets/app.js"', 'type="module" src="/src/client/browser-entry.tsx"')
+              .replace('src="/assets/app.js"', `type="module" src="${entry}"`)
             html = await vite.transformIndexHtml("/", html)
             for (const [name, value] of original.headers) {
               if (!["content-length", "content-encoding", "content-security-policy"].includes(name)) response.setHeader(name, value)

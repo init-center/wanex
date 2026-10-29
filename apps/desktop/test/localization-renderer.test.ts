@@ -4,7 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { AppProps, Client } from "@wanex/assistant-ui/client";
 import { ProductRenderer } from "../src/renderer/product.js";
-import { ConnectionsDialog } from "../src/renderer/server/connections.js";
+import { ConnectionsSection } from "../src/renderer/server/connections.js";
 import { DesktopLanguageProvider } from "../src/renderer/i18n.js";
 import { AppLanguageProvider } from "@wanex/assistant-ui/client";
 import type { AppLocale } from "@wanex/assistant-ui/localization";
@@ -60,9 +60,9 @@ describe("Desktop bilingual renderer", () => {
     const listProfiles = vi.fn(async () => { throw new Error("opaque diagnostic /path/原文"); });
     const client = { listProfiles, saveProfile, removeProfile: vi.fn(async () => {}) };
     const host = document.createElement("div"); document.body.append(host); root = createRoot(host);
-    const props = { client, profiles: [profile], loading: false, loadError: undefined, onProfilesChanged: vi.fn(), onClose: vi.fn() };
+    const props = { client, profiles: [profile], loading: false, loadError: undefined, onProfilesChanged: vi.fn(), onPendingChange: vi.fn() };
     const render = async (locale: AppLocale) => act(async () => root!.render(createElement(DesktopLanguageProvider, {
-      locale, children: createElement(ConnectionsDialog, props),
+      locale, children: createElement(ConnectionsSection, props),
     })));
     await render("en"); await click('[data-ui-server-profile-action="edit"]');
     const name = required<HTMLInputElement>('[data-ui-server-profile-field="name"]');

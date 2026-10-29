@@ -1,39 +1,38 @@
+import { TeamCreateDialog } from "../team/create.js";
+import type { SessionNavigation, NavigationSession, NavigationTeam } from "../../client/contracts.js";
+import navigationStyles from "./styles.module.css";
+import sharedStyles from "../shared/styles.module.css";
 import { useAppTranslation } from "../../i18n/provider.js";
 import {
-  Check,
   ChevronDown,
-  Crown,
-  MessagesSquare,
   Plus,
   Search,
   Settings2,
   UsersRound,
-  X,
-} from "lucide-react";
+} from "../icons/index.js";
 import {
-  useEffect,
   useLayoutEffect,
   useRef,
   useState,
-  type FormEvent,
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
   type RefObject,
 } from "react";
 import type {
   Action,
-  RecentSessionRow,
   Snapshot,
 } from "../../application/model.js";
-import { classes } from "../classes.js";
+import { cx } from "../cx.js";
 import { groupSidebarSessions } from "./recency.js";
-import type { DispatchAction } from "../shared/action.js";
+import type { DispatchAction, DispatchActionResult } from "../shared/action.js";
 import { SessionRow } from "./session-row.js";
 import { useSidebarHover } from "./use-sidebar-hover.js";
 
 export function Sidebar({
+  navigation,
   snapshot,
   dispatch,
+  dispatchResult,
   pendingActionTypes,
   drawerOpen,
   collapsed,
@@ -45,8 +44,10 @@ export function Sidebar({
   openSettings,
   footer,
 }: {
+  readonly navigation?: SessionNavigation;
   readonly snapshot: Snapshot;
   readonly dispatch: DispatchAction;
+  readonly dispatchResult: DispatchActionResult;
   readonly pendingActionTypes: ReadonlySet<Action["type"]>;
   readonly drawerOpen: boolean;
   readonly collapsed: boolean;
@@ -61,23 +62,19 @@ export function Sidebar({
   const { t } = useAppTranslation("controls");
   const state = snapshot.view;
   const searchInput = useRef<HTMLInputElement | null>(null);
-  const createDialog = useRef<HTMLDialogElement | null>(null);
-  const groupTitleInput = useRef<HTMLInputElement | null>(null);
   const searchRequested = useRef(false);
   const hover = useSidebarHover();
   const [search, setSearch] = useState("");
   const [creatingGroup, setCreatingGroup] = useState(false);
   const [groupsExpanded, setGroupsExpanded] = useState(true);
-  const [groupTitle, setGroupTitle] = useState("");
-  const [groupMode, setGroupMode] = useState<"discussion" | "coordinated">("coordinated");
   const [archivedOpen, setArchivedOpen] = useState(false);
   const [openMenuSessionId, setOpenMenuSessionId] = useState<string | undefined>();
   const [editingSessionId, setEditingSessionId] = useState<string | undefined>();
   const normalizedSearch = search.trim().toLocaleLowerCase();
-  const activeSessions = matchingSessions(state.recentSessions, normalizedSearch);
+  const activeSessions = matchingSessions(navigation?.sessions ?? state.recentSessions, normalizedSearch);
   const recencyGroups = groupSidebarSessions(activeSessions);
-  const archivedSessions = matchingSessions(state.archivedSessions, normalizedSearch);
-  const groups = snapshot.team.conversations.filter((conversation) =>
+  const archivedSessions = matchingSessions(navigation?.archived ?? state.archivedSessions, normalizedSearch);
+  const groups: readonly NavigationTeam[] = (navigation?.groups ?? snapshot.team.conversations).filter((conversation) =>
     normalizedSearch.length === 0 ||
     conversation.title.toLocaleLowerCase().includes(normalizedSearch),
   );
@@ -97,47 +94,18 @@ export function Sidebar({
     searchInput.current?.focus({ preventScroll: true });
   }, [collapsed]);
 
-  useEffect(() => {
-    const dialog = createDialog.current;
-    if (dialog === null) return;
-    if (creatingGroup && !dialog.open) {
-      dialog.showModal();
-      queueMicrotask(() => groupTitleInput.current?.focus());
-    } else if (!creatingGroup && dialog.open) {
-      dialog.close();
-    }
-  }, [creatingGroup]);
 
   function setSessionMenu(sessionId: string, open: boolean): void {
     setOpenMenuSessionId(open ? sessionId : undefined);
     if (open) setEditingSessionId(undefined);
   }
 
-  async function createGroup(event: FormEvent<HTMLFormElement>): Promise<void> {
-    event.preventDefault();
-    const title = groupTitle.trim();
-    if (title.length === 0 || pendingActionTypes.has("create-team-conversation")) return;
-    const created = await dispatch({
-      type: "create-team-conversation",
-      input: {
-        mode: groupMode,
-        title,
-        idempotencyKey: `team-create:${createRequestId()}`,
-      },
-    });
-    if (!created) return;
-    setGroupTitle("");
-    setGroupsExpanded(true);
-    setCreatingGroup(false);
-    onNavigate();
-    onGroupCreated(groupMode);
-  }
 
   return (
     <aside
       ref={navigationRef}
       id="conversation-navigation"
-      className={classes("sidebar")}
+      className={navigationStyles["sidebar"]}
       aria-label={t("navigation")}
       role={drawerOpen ? "dialog" : undefined}
       aria-modal={drawerOpen ? "true" : undefined}
@@ -145,35 +113,37 @@ export function Sidebar({
       data-ui-drawer-open={drawerOpen ? "true" : "false"}
       onKeyDown={onKeyDown}
     >
-      {collapsed ? <nav className={classes('sidebar-rail')} data-ui-sidebar-rail aria-label={t('navigation')} hidden={drawerOpen}>
-        <button type="button" className={classes('rail-action')} aria-label={t('newConversation')} title={t('newConversation')}
-          onClick={() => { onNavigate(); void dispatch({ type: 'start-new-conversation' }); }}>
-          <Plus size={18} aria-hidden="true" /><span className={classes('rail-tooltip')}>{t('newConversation')}</span>
+      {collapsed ? <nav className={navigationStyles["sidebar-rail"]} data-ui-sidebar-rail aria-label={t('navigation')} hidden={drawerOpen}>
+        <button type="button" className={navigationStyles["rail-action"]} aria-label={t('newConversation')} title={t('newConversation')}
+          onClick={() => { onNavigate(); if (navigation !== undefined) navigation.startNew(); else void dispatch({ type: 'start-new-conversation' }); }}>
+          <Plus size={18} aria-hidden="true" /><span className={navigationStyles["rail-tooltip"]}>{t('newConversation')}</span>
         </button>
-        <button type="button" className={classes('rail-action')} data-ui-action="expand-sidebar-search" aria-label={t('searchConversations')} title={t('searchConversations')}
+        <button type="button" className={navigationStyles["rail-action"]} data-ui-action="expand-sidebar-search" aria-label={t('searchConversations')} title={t('searchConversations')}
           onClick={() => { searchRequested.current = true; expandSidebar(); }}>
-          <Search size={18} aria-hidden="true" /><span className={classes('rail-tooltip')}>{t('search')}</span>
+          <Search size={18} aria-hidden="true" /><span className={navigationStyles["rail-tooltip"]}>{t('search')}</span>
         </button>
-        <button type="button" className={classes('rail-action rail-settings')} aria-label={t('openSettings')} title={t('openSettings')}
+        <button type="button" className={cx(navigationStyles["rail-action"], navigationStyles["rail-settings"])} aria-label={t('openSettings')} title={t('openSettings')}
           onClick={() => { onNavigate(); openSettings(); }}>
-          <Settings2 size={18} aria-hidden="true" /><span className={classes('rail-tooltip')}>{t('settings')}</span>
+          <Settings2 size={18} aria-hidden="true" /><span className={navigationStyles["rail-tooltip"]}>{t('settings')}</span>
         </button>
       </nav> : null}
-      <div className={classes('sidebar-full')}>
+      <div className={navigationStyles["sidebar-full"]} data-ui-sidebar-full>
       <button
         type="button"
-        className={classes("new-button")}
+        className={navigationStyles["new-button"]}
+        data-ui-action="new-conversation"
         data-ui-initial-focus
         onClick={() => {
           onNavigate();
-          void dispatch({ type: "start-new-conversation" });
+          if (navigation !== undefined) navigation.startNew();
+          else void dispatch({ type: "start-new-conversation" });
         }}
       >
         <Plus size={18} aria-hidden="true" /> {t("newConversation")}
       </button>
-      <label className={classes("session-search")}>
+      <label className={navigationStyles["session-search"]} data-ui-field-container>
         <Search size={16} aria-hidden="true" />
-        <span className={classes("sr-only")}>{t("searchConversations")}</span>
+        <span className={sharedStyles["sr-only"]}>{t("searchConversations")}</span>
         <input
           type="search"
           ref={searchInput}
@@ -184,21 +154,20 @@ export function Sidebar({
           aria-label={t("searchConversations")}
         />
       </label>
-      <hr className={classes("sidebar-divider")} />
-      <div className={classes("session-library")} data-ui-session-list ref={hover.libraryRef}
+      <hr className={navigationStyles["sidebar-divider"]} />
+      <div className={navigationStyles["session-library"]} data-ui-session-list ref={hover.libraryRef}
         onPointerMove={hover.onPointerMove} onPointerLeave={hover.clear} onScroll={hover.clear} onFocusCapture={hover.clear}>
-        <div className={classes('sidebar-hover')} ref={hover.highlightRef} aria-hidden="true" />
+        <div className={navigationStyles["sidebar-hover"]} ref={hover.highlightRef} aria-hidden="true" />
         {groups.length === 0 && !creatingGroup && !searching && !(canCreateDiscussion || canCreateCoordinated) ? null : (
         <section aria-labelledby="groups-heading" data-ui-team-list>
           {groups.length === 0 && !creatingGroup && !searching ? (
             <button
               type="button"
               id="groups-heading"
-              className={classes("quiet-row")}
+              className={navigationStyles["quiet-row"]}
               aria-label={t("newGroup")}
               title={t("newGroup")}
               onClick={() => {
-                setGroupMode(canCreateCoordinated ? "coordinated" : "discussion");
                 setGroupsExpanded(true);
                 setCreatingGroup(true);
               }}
@@ -206,8 +175,8 @@ export function Sidebar({
               <Plus size={16} aria-hidden="true" /> {t("newGroup")}
             </button>
           ) : (
-          <div className={classes("group-heading")} id="groups-heading">
-            <button type="button" className={classes("group-disclosure")} data-ui-action="toggle-groups"
+          <div className={navigationStyles["group-heading"]} id="groups-heading">
+            <button type="button" className={navigationStyles["group-disclosure"]} data-ui-action="toggle-groups"
               aria-label={t("groups")} aria-expanded={searching || groupsExpanded} aria-controls="sidebar-group-list"
               onClick={() => setGroupsExpanded(previous => !previous)}>
               <ChevronDown size={12} aria-hidden="true" /><span>{t("groups")}</span><small>{groups.length}</small>
@@ -215,12 +184,11 @@ export function Sidebar({
               {canCreateDiscussion || canCreateCoordinated ? (
                 <button
                   type="button"
-                  className={classes("group-add")}
+                  className={navigationStyles["group-add"]}
                   aria-label={t("newGroup")}
                   title={t("newGroup")}
                   onClick={() => {
-                    setGroupMode(canCreateCoordinated ? "coordinated" : "discussion");
-                    setGroupsExpanded(true);
+                        setGroupsExpanded(true);
                     setCreatingGroup(true);
                   }}
                 >
@@ -229,19 +197,20 @@ export function Sidebar({
               ) : null}
           </div>
           )}
-          <ul id="sidebar-group-list" className={classes("session-list group-list")} aria-label={t("groups")} hidden={!searching && !groupsExpanded}>
+          <ul id="sidebar-group-list" className={cx(navigationStyles["session-list"], navigationStyles["group-list"])} aria-label={t("groups")} hidden={!searching && !groupsExpanded}>
             {groups.map((conversation) => {
-              const selected = state.selection?.kind === "team" &&
-                state.selection.conversationId === conversation.conversationId;
+              const selected = conversation.navigation?.selected ?? (state.selection?.kind === "team" &&
+                state.selection.conversationId === conversation.conversationId);
               return (
-                <li key={conversation.conversationId}>
+                <li key={conversation.navigation?.key ?? conversation.conversationId}>
                   <button
                     type="button"
-                    className={classes(`group-row ${selected ? "is-selected" : ""}`)}
+                    className={cx(navigationStyles["group-row"], selected && navigationStyles["is-selected"])}
                     data-ui-team-row
                     aria-current={selected ? "page" : undefined}
                     onClick={() => {
                       onNavigate();
+                      if (conversation.navigation !== undefined) { conversation.navigation.select(); return; }
                       void dispatch({
                         type: "select-team-conversation",
                         conversationId: conversation.conversationId,
@@ -249,9 +218,9 @@ export function Sidebar({
                     }}
                   >
                     <UsersRound size={15} aria-label={t(conversation.mode === "coordinated" ? "coordinatedGroup" : "discussionGroup")} />
-                    <span>{conversation.title}</span>
+                    <span>{conversation.title}{conversation.navigation?.locationLabel === undefined ? null : <small className={navigationStyles["group-location"]}>{conversation.navigation.locationLabel}</small>}</span>
                     {conversation.activeRound ? (
-                      <span className={classes("group-live-dot")} title={t("agentsResponding")} aria-label={t("agentsResponding")} />
+                      <span className={navigationStyles["group-live-dot"]} title={t("agentsResponding")} aria-label={t("agentsResponding")} />
                     ) : (
                       <small>{conversation.activeAgentCount}</small>
                     )}
@@ -262,29 +231,31 @@ export function Sidebar({
           </ul>
         </section>
         )}
+        {navigation?.status}
         {activeSessions.length > 0 && <section aria-label={t("activeConversations")} data-ui-recents>
           {recencyGroups.map(({ group, rows }) => (
             <div key={group} data-ui-recency-group={group}>
-              <div className={classes("sidebar-heading")} id={`recency-${group}`}>
+              <div className={navigationStyles["sidebar-heading"]} id={`recency-${group}`}>
                 <span>{t(`recency.${group}`)}</span>
               </div>
-              <ul className={classes("session-list")} aria-labelledby={`recency-${group}`}>
+              <ul className={navigationStyles["session-list"]} aria-labelledby={`recency-${group}`}>
                 {rows.map((session) => (
                   <SessionRow
-                    key={session.sessionId}
+                    key={session.navigation?.key ?? session.sessionId}
                     session={session}
-                    dispatch={dispatch}
+                    dispatch={session.navigation?.dispatch ?? dispatch}
                     pendingActionTypes={pendingActionTypes}
-                    menuOpen={openMenuSessionId === session.sessionId}
-                    editing={editingSessionId === session.sessionId}
-                    setMenuOpen={(open) => setSessionMenu(session.sessionId, open)}
+                    menuOpen={openMenuSessionId === (session.navigation?.key ?? session.sessionId)}
+                    editing={editingSessionId === (session.navigation?.key ?? session.sessionId)}
+                    setMenuOpen={(open) => setSessionMenu(session.navigation?.key ?? session.sessionId, open)}
                     beginRename={() => {
                       setOpenMenuSessionId(undefined);
-                      setEditingSessionId(session.sessionId);
+                      setEditingSessionId(session.navigation?.key ?? session.sessionId);
                     }}
                     finishRename={() => setEditingSessionId(undefined)}
                     onSelect={() => {
                       onNavigate();
+                      if (session.navigation !== undefined) { session.navigation.select(); return; }
                       void dispatch({
                         type: "select-session",
                         sessionId: session.sessionId,
@@ -296,9 +267,9 @@ export function Sidebar({
             </div>
           ))}
         </section>}
-        {state.archivedSessions.length > 0 ? (
+        {(navigation?.archived ?? state.archivedSessions).length > 0 ? (
           <details
-            className={classes("archived-sessions")}
+            className={navigationStyles["archived-sessions"]}
             data-ui-archived-sessions
             open={archivedSectionOpen}
             onToggle={(event) => {
@@ -309,93 +280,31 @@ export function Sidebar({
               <span><ChevronDown size={13} aria-hidden="true" /> {t("archived")}</span>
               <span>{archivedSessions.length}</span>
             </summary>
-            <ul className={classes("session-list")} aria-label={t("archivedConversations")}>
+            <ul className={navigationStyles["session-list"]} aria-label={t("archivedConversations")}>
               {archivedSessions.map((session) => (
                 <SessionRow
-                  key={session.sessionId}
+                  key={session.navigation?.key ?? session.sessionId}
                   session={session}
-                  dispatch={dispatch}
+                  dispatch={session.navigation?.dispatch ?? dispatch}
                   pendingActionTypes={pendingActionTypes}
-                  menuOpen={openMenuSessionId === session.sessionId}
+                  menuOpen={openMenuSessionId === (session.navigation?.key ?? session.sessionId)}
                   editing={false}
-                  setMenuOpen={(open) => setSessionMenu(session.sessionId, open)}
+                  setMenuOpen={(open) => setSessionMenu(session.navigation?.key ?? session.sessionId, open)}
                 />
               ))}
             </ul>
           </details>
         ) : null}
         {searching && matchCount === 0 ? (
-          <p className={classes("session-empty")} data-ui-session-empty>{t("noMatches")}</p>
+          <p className={navigationStyles["session-empty"]} data-ui-session-empty>{t("noMatches")}</p>
         ) : null}
       </div>
-      <dialog
-        ref={createDialog}
-        className={classes("group-create-dialog")}
-        data-ui-team-create-dialog
-        aria-labelledby="group-create-title"
-        onCancel={(event) => {
-          if (pendingActionTypes.has("create-team-conversation")) { event.preventDefault(); return; }
-          setCreatingGroup(false);
-        }}
-        onClose={() => setCreatingGroup(false)}
-        onClick={(event) => {
-          if (event.target === event.currentTarget && !pendingActionTypes.has("create-team-conversation")) setCreatingGroup(false);
-        }}
-      >
-        <form onSubmit={(event) => void createGroup(event)}>
-          <header>
-            <h2 id="group-create-title">{t("newGroup")}</h2>
-            <button type="button" aria-label={t("cancel")} title={t("cancel")} disabled={pendingActionTypes.has("create-team-conversation")} onClick={() => { setGroupTitle(""); setCreatingGroup(false); }}><X size={16} /></button>
-          </header>
-          <label className={classes("group-create-field")}>
-            <span>{t("groupName")}</span>
-            <input
-              ref={groupTitleInput}
-              value={groupTitle}
-              onChange={(event) => setGroupTitle(event.target.value)}
-              disabled={pendingActionTypes.has("create-team-conversation")}
-            />
-          </label>
-          <fieldset className={classes("group-create-field")} data-ui-team-create-mode>
-            <legend>{t("groupMode")}</legend>
-            <div className={classes("group-mode-selector")}>
-              <label>
-                <input
-                  type="radio"
-                  name="group-mode"
-                  value="coordinated"
-                  checked={groupMode === "coordinated"}
-                  disabled={!canCreateCoordinated || pendingActionTypes.has("create-team-conversation")}
-                  onChange={() => setGroupMode("coordinated")}
-                />
-                <Crown size={12} aria-hidden="true" />
-                <span>{t("coordinated")}</span>
-              </label>
-              <label>
-                <input
-                  type="radio"
-                  name="group-mode"
-                  value="discussion"
-                  checked={groupMode === "discussion"}
-                  disabled={!canCreateDiscussion || pendingActionTypes.has("create-team-conversation")}
-                  onChange={() => setGroupMode("discussion")}
-                />
-                <MessagesSquare size={12} aria-hidden="true" />
-                <span>{t("discussion")}</span>
-              </label>
-            </div>
-          </fieldset>
-          <footer>
-            <button type="button" disabled={pendingActionTypes.has("create-team-conversation")} onClick={() => { setGroupTitle(""); setCreatingGroup(false); }}>{t("cancel")}</button>
-            <button type="submit" disabled={groupTitle.trim().length === 0 || pendingActionTypes.has("create-team-conversation")}><Check size={14} aria-hidden="true" />{t("createGroup")}</button>
-          </footer>
-        </form>
-      </dialog>
-      <div className={classes("sidebar-footer")}>
+      {creatingGroup ? <TeamCreateDialog snapshot={snapshot} dispatch={dispatchResult} onClose={() => setCreatingGroup(false)} onCreated={mode => { setCreatingGroup(false); setGroupsExpanded(true); onNavigate(); onGroupCreated(mode); }} /> : null}
+      <div className={navigationStyles["sidebar-footer"]}>
       {footer}
       <button
         type="button"
-        className={classes("settings-button")}
+        className={navigationStyles["settings-button"]}
         data-ui-action="open-settings"
         aria-label={t("openSettings")}
         onClick={() => {
@@ -411,21 +320,14 @@ export function Sidebar({
   );
 }
 
-function createRequestId(): string {
-  const randomUuid = globalThis.crypto?.randomUUID;
-  if (randomUuid === undefined) {
-    throw new Error("The browser client requires crypto.randomUUID");
-  }
-  return randomUuid.call(globalThis.crypto);
-}
 
 function matchingSessions(
-  sessions: readonly RecentSessionRow[],
+  sessions: readonly NavigationSession[],
   normalizedSearch: string,
-): readonly RecentSessionRow[] {
+): readonly NavigationSession[] {
   return normalizedSearch.length === 0
     ? sessions
     : sessions.filter((session) =>
-        session.label.toLocaleLowerCase().includes(normalizedSearch),
+        session.label.toLocaleLowerCase().includes(normalizedSearch) || session.navigation?.locationLabel?.toLocaleLowerCase().includes(normalizedSearch) === true,
       );
 }

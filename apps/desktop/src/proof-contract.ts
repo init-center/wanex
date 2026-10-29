@@ -397,9 +397,9 @@ export interface WanexDesktopTeamProofResult {
   readonly groupCreated: boolean;
   readonly groupSelected: boolean;
   readonly groupTitleVisible: boolean;
-  readonly coordinatedModeDefault: boolean;
-  readonly zeroAgentStateTruthful: boolean;
-  readonly coordinatorRequired: boolean;
+  readonly discussionModeDefault: boolean;
+  readonly initialMembersReady: boolean;
+  readonly initialCoordinatorAssigned: boolean;
   readonly coordinatorAssigned: boolean;
   readonly coordinatorMemberGuards: boolean;
   readonly contextAutoOpened: boolean;

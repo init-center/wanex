@@ -1,9 +1,10 @@
-import { Check, Wrench } from "lucide-react";
+import interactionsStyles from "./interactions.module.css";
+import sharedStyles from "../shared/styles.module.css";
+import { Check, Wrench } from "../icons/index.js";
 import { useState, type FormEvent, type ReactNode } from "react";
 import type { ConversationViewModel, Snapshot } from "../../application/model.js";
 import type { Client } from "../../client/contracts.js";
 import type { ConversationRecoveryItem } from "@wanex/assistant";
-import { classes } from "../classes.js";
 import { useAppTranslation } from "../../i18n/provider.js";
 
 export function CapabilityRequestCard({
@@ -48,15 +49,15 @@ export function CapabilityRequestCard({
   }
 
   return (
-    <aside className={classes("capability-card")} data-ui-capability={request.operation} data-capability-current={current ? "true" : "false"}>
-      <div className={classes("card-heading")}><div><span className={classes("eyebrow")}>{t("capabilityStep")}</span><h2>{request.operation === "image.generate" ? t("imageSetup") : t("capabilitySetup", { operation: request.operation })}</h2></div><Wrench size={16} aria-hidden="true" /></div>
-      <ul>{request.requirements.map((item) => <li key={`${item.requirement}:${item.status}`}><span className={classes(`capability-status is-${item.status}`)} />{t(`capabilityStatuses.${item.status}`)}<details><summary>{t("diagnostics")}</summary><p>{item.reason}</p></details></li>)}</ul>
+    <aside className={interactionsStyles["capability-card"]} data-ui-capability={request.operation} data-capability-current={current ? "true" : "false"}>
+      <div className={interactionsStyles["card-heading"]}><div><span className={interactionsStyles["eyebrow"]}>{t("capabilityStep")}</span><h2>{request.operation === "image.generate" ? t("imageSetup") : t("capabilitySetup", { operation: request.operation })}</h2></div><Wrench size={16} aria-hidden="true" /></div>
+      <ul>{request.requirements.map((item) => <li key={`${item.requirement}:${item.status}`}><span className={interactionsStyles["capability-status"]} data-ui-capability-status={item.status} />{t(`capabilityStatuses.${item.status}`)}<details><summary>{t("diagnostics")}</summary><p>{item.reason}</p></details></li>)}</ul>
       {setupAvailable ? (
-        <form className={classes("capability-form")} data-ui-capability-form onSubmit={(event) => void setup(event)}>
-          <label><span>{t("imageModel")}</span><input value={modelId} onChange={(event) => setModelId(event.target.value)} placeholder={t("modelId")} required maxLength={256} /></label>
+        <form className={interactionsStyles["capability-form"]} data-ui-capability-form onSubmit={(event) => void setup(event)}>
+          <label><span>{t("imageModel")}</span><input data-ui-field value={modelId} onChange={(event) => setModelId(event.target.value)} placeholder={t("modelId")} required maxLength={256} /></label>
           <button type="submit" disabled={busy || modelId.trim().length === 0}><Check size={14} /> {t("configureContinue")}</button>
         </form>
-      ) : request.setupRequired ? <p className={classes("muted")}>{t("capabilitySettings")}</p> : null}
+      ) : request.setupRequired ? <p className={sharedStyles["muted"]}>{t("capabilitySettings")}</p> : null}
     </aside>
   );
 }

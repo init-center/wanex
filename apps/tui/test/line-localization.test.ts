@@ -159,6 +159,10 @@ describe("line terminal localization", () => {
   it("renders typed activity semantics, plural branches, and numbers without touching literal values", () => {
     const zh = createLineLocalization("zh-CN")
     expect(renderTerminalActivityMessage({ code: "read_file" }, zh)).toBe("读取文件")
+    expect(renderTerminalActivityMessage({ code: "propose_memory" }, zh)).toBe("提出记忆建议")
+    expect(renderTerminalActivityMessage({ code: "read_group_history" }, zh)).toBe("读取群组消息")
+    expect(renderTerminalActivityMessage({ code: "propose_memory" })).toBe("Suggest a memory")
+    expect(renderTerminalActivityMessage({ code: "read_group_history" })).toBe("Read group messages")
     expect(renderTerminalActivityMessage({ code: "review_previous_operations" }, zh)).toBe("查看原操作")
     expect(renderTerminalActivityMessage({ code: "review_previous_operations" })).toBe("Review previous operations")
     expect(renderTerminalActivityMessage({ code: "already_matches" }, zh)).toBe("内容已符合要求，无需写入")

@@ -19,15 +19,8 @@ export {
   handleSurfaceTransportRequest,
 } from "./transport.js";
 export { createSurfaceHostEndpoint } from "./host.js";
-export {
-  isSurfaceDescriptor,
-  isSurfaceEvent,
-  isSurfaceEventPage,
-} from "./validation.js";
-export type {
-  SurfaceHostEndpoint,
-  SurfaceHostEndpointOptions,
-} from "./host.js";
+export { isSurfaceDescriptor, isSurfaceEvent, isSurfaceEventPage } from "./validation.js";
+export type { SurfaceHostEndpoint, SurfaceHostEndpointOptions } from "./host.js";
 export type {
   MessageSurfaceClientTransportOptions,
   SurfaceCommandTransportRequest,
@@ -148,7 +141,7 @@ export type {
   ScheduleDefinitionSpec,
   ScheduleListReadModel,
   ScheduleMutationResult,
-  SetScheduleEnabledRequest
+  SetScheduleEnabledRequest,
 } from "../schedule/model.js";
 export type {
   DecidePlanProposalRequest,
@@ -186,6 +179,15 @@ export type {
   WorkspaceFolderReadModel,
   WorkspaceFoldersReadModel,
 } from "../workspace-folders.js";
-export type { ConfigureWorkspacePermissionsRequest, WorkspacePermissionsReadModel } from "../workspace-permissions.js";
+export type {
+  ConfigureWorkspacePermissionsRequest,
+  WorkspacePermissionsReadModel,
+} from "../workspace-permissions.js";
 export { isOperationDetailReadModel } from "../operation-details.js";
-export type { OperationDetailReadModel, OperationDetailRequest, OperationDetailBlock } from "../operation-details.js";
+export type {
+  OperationDetailReadModel,
+  OperationDetailRequest,
+  OperationDetailBlock,
+} from "../operation-details.js";
+
+export { isSurfaceCommandValue } from "./validation.js";

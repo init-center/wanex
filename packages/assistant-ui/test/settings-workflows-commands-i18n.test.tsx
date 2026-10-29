@@ -121,7 +121,7 @@ it("keeps provider loads, drafts and focus stable while language changes during 
     readSnapshot: vi.fn(), dispatchAction: vi.fn(), listProviders, saveProvider: vi.fn(), removeProvider: vi.fn(),
     refreshModelCatalog: vi.fn(async () => ({ kind: "web.model-catalog-refreshed" as const, revision: "r1", providerCount: 1, modelCount: 2, suggestions: {} })),
   };
-  const mounted = await render(<ModelsSection client={client} onboarding={false} onSnapshot={vi.fn()} onError={vi.fn()} />);
+  const mounted = await render(<ModelsSection client={client} onSnapshot={vi.fn()} onError={vi.fn()} />);
   const draft = element<HTMLInputElement>('input[name="conversationModelId"]');
   draft.value = "vendor/model-do-not-translate";
   draft.focus();
@@ -152,7 +152,7 @@ it("preserves an edited provider and pending discovery while translating its dir
     discoverProviderModels: vi.fn(() => pending.promise),
     saveProvider: vi.fn<NonNullable<Client["saveProvider"]>>(async () => ({ kind: "web.provider-mutated", providers, snapshot: {} as Snapshot })),
   };
-  const mounted = await render(<ModelsSection client={client} onboarding={false} onSnapshot={vi.fn()} onError={vi.fn()} />);
+  const mounted = await render(<ModelsSection client={client} onSnapshot={vi.fn()} onError={vi.fn()} />);
   expect(document.querySelector('[data-ui-provider-form]')).toBeNull();
   await act(async () => element<HTMLButtonElement>('[data-ui-provider-edit="openai"]').click());
   const form = element<HTMLFormElement>('[data-ui-provider-form]');

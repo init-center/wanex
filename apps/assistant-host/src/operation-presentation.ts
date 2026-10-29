@@ -29,6 +29,8 @@ const owners: Readonly<Record<string, { readonly name: string; readonly summary:
   "wanex.app.image-analyze": { name: "image_analyze", summary: "analyze_image", detailBody: true },
   "wanex.app.image-generate": { name: "image_generate", summary: "generate_image", detailBody: true },
   "wanex.app.tool.capability-request": { name: "capability_request", summary: "check_capability" },
+  "wanex.assistant.memory-proposal": {name: "team_propose_memory", summary: "propose_memory"},
+  "wanex.assistant.team-history": {name: "team_read_history", summary: "read_group_history"},
   "wanex.team.tool.delegate": { name: "team_delegate", summary: "delegate_work" },
 };
 

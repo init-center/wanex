@@ -11,7 +11,10 @@
     "./plugin-management": "./src/plugin-management/index.ts",
     "./schedule": "./src/schedule/index.ts",
     "./team": "./src/team/index.ts",
-    "./surface": "./src/surface/client.ts"
+    "./surface": "./src/surface/client.ts",
+    "./assistants": "./src/assistants.ts",
+    "./memories": "./src/memories.ts",
+    "./projects": "./src/projects.ts"
   },
   "scripts": {
     "check": "tsc --noEmit && tsc -p tsconfig.test.json",

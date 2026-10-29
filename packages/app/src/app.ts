@@ -283,9 +283,9 @@ export async function createWanexApp(
     trustedExecution: {
       async prepareExecutionBinding(request) {
         assertActive()
-        const modelEndpointId =
+        const modelEndpointId = request.modelEndpointId ??
           await requireWanexAppActiveModelEndpointId(runtime.storage)
-        activeModelEndpointId = modelEndpointId
+        if (request.modelEndpointId === undefined) activeModelEndpointId = modelEndpointId
         return await host.prepareExecutionBinding({
           ...request,
           modelEndpointId

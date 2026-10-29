@@ -1,6 +1,6 @@
 import { useAppTranslation } from "../../i18n/provider.js";
 import { useState, type ReactNode } from "react";
-import { Check, CornerUpLeft, ListEnd, Pencil, Trash2, X } from "lucide-react";
+import { Check, CornerUpLeft, ListEnd, Pencil, Trash2, X } from "../icons/index.js";
 import type { QueuedMessageReadModel } from "@wanex/assistant";
 import type { DispatchAction } from "../shared/action.js";
 import { IconButton } from "../shared/icon-button.js";

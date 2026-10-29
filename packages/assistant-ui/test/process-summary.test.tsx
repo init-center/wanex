@@ -123,3 +123,11 @@ it("preserves a running response when the timeline reader leaves the bottom with
   await render("succeeded", true, "history");
   expect(node.querySelector("button")?.getAttribute("aria-expanded")).toBe("false");
 });
+
+it("keeps suspended delegation live, visible and timed until completion", async () => {
+  await act(async () => root.render(<ProcessSummary state="waiting" activityKind="waiting" activityLabel="Waiting for members" createdAt={Date.now() - 2000} hasAnswer={false} hasDetails><p>Delegated review</p></ProcessSummary>));
+  expect(node.querySelector("button")?.getAttribute("aria-expanded")).toBe("true");
+  expect(node.querySelector('[data-ui-process-indicator="waiting"]')).not.toBeNull();
+  expect(node.querySelector('[role="status"]')?.textContent).toBe("Waiting for members");
+  expect(node.querySelector('[role="timer"]')).not.toBeNull();
+});

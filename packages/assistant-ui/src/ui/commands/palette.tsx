@@ -1,7 +1,9 @@
+import commandsStyles from "./styles.module.css";
+import sharedStyles from "../shared/styles.module.css";
 import { useAppTranslation } from "../../i18n/provider.js";
 import type { TFunction } from "i18next";
 import { commandTitle, commandCategory } from "./presentation.js";
-import { ArrowLeft, Check, Command, Search, X } from "lucide-react";
+import { ArrowLeft, Check, Command, Search, X } from "../icons/index.js";
 import {
   useEffect,
   useId,
@@ -18,7 +20,7 @@ import type {
   Snapshot,
 } from "../../application/model.js";
 import { validateCommandInputDraftWithMessages, type CommandInputDraftIssue } from "../../application/commands/input/validation.js";
-import { classes } from "../classes.js";
+import { cx } from "../cx.js";
 import type { DispatchAction } from "../shared/action.js";
 import { useFocusBoundary } from "../shared/focus-boundary.js";
 import {
@@ -188,14 +190,14 @@ export function CommandPalette({
   return (
     <section
       ref={panelRef}
-      className={classes("command-palette")}
+      className={commandsStyles["command-palette"]}
       role="dialog"
       aria-modal="false"
       aria-label={t("commands")}
       data-ui-command-palette
       onKeyDown={closeFromKeyboard}
     >
-      <header className={classes("command-header")}>
+      <header className={commandsStyles["command-header"]}>
         {stage === "catalog" ? <Command size={16} /> : (
           <button type="button" aria-label={t("backToCommands")} title={t("back")} onClick={backToCatalog}>
             <ArrowLeft size={15} />
@@ -282,10 +284,10 @@ function CommandCatalog({
     }
   }
   return (
-    <div className={classes("command-catalog")}>
-      <label className={classes("command-search")}>
+    <div className={commandsStyles["command-catalog"]}>
+      <label className={commandsStyles["command-search"]} data-ui-field-container>
         <Search size={14} />
-        <span className={classes("sr-only")}>{t("searchCommands")}</span>
+        <span className={sharedStyles["sr-only"]}>{t("searchCommands")}</span>
         <input
           data-ui-command-search
           role="combobox"
@@ -304,7 +306,7 @@ function CommandCatalog({
         />
       </label>
       {commands.length === 0 ? (
-        <p className={classes("command-empty")}>{t("noMatchingCommands")}</p>
+        <p className={commandsStyles["command-empty"]}>{t("noMatchingCommands")}</p>
       ) : (
         <ul id={listId} role="listbox" aria-label={t("availableCommands")}>
           {commands.map((command, index) => (
@@ -315,7 +317,7 @@ function CommandCatalog({
                 id={`${listId}-${index}`}
                 tabIndex={-1}
                 aria-selected={index === activeIndex}
-                className={classes(index === activeIndex ? "is-active" : "")}
+                className={index === activeIndex ? commandsStyles["is-active"] : ""}
                 data-ui-command={command.id}
                 onPointerMove={() => setActiveIndex(index)}
                 onClick={() => selectCommand(command)}
@@ -347,7 +349,7 @@ function CommandInput({
   const { t } = useAppTranslation("commands");
   const [issues, setIssues] = useState<readonly CommandInputDraftIssue[]>([]);
   if (command.input.mode === "unsupported") {
-    return <p className={classes("command-unavailable")} role="status">{t(command.input.reason === "open_object" ? "unsupportedOpen" : "unsupportedBounds")}</p>;
+    return <p className={commandsStyles["command-unavailable"]} role="status">{t(command.input.reason === "open_object" ? "unsupportedOpen" : "unsupportedBounds")}</p>;
   }
   if (command.input.mode !== "generated") return null;
   const root = command.input.root;
@@ -360,7 +362,7 @@ function CommandInput({
     onSubmit(value);
   }
   return (
-    <form className={classes("command-input")} data-ui-command-input onSubmit={submit}>
+    <form className={commandsStyles["command-input"]} data-ui-command-input onSubmit={submit}>
       <CommandInputFields
         control={root}
         value={value}
@@ -392,8 +394,8 @@ function CommandReview({
   if (preview === undefined) return <CommandPending label={t("reviewingCommand")} />;
   const runnable = preview.state === "runnable";
   return (
-    <div className={classes("command-review")} data-ui-command-preview={preview.state}>
-      <div className={classes(runnable ? "command-verdict is-ready" : "command-verdict is-rejected")}>
+    <div className={commandsStyles["command-review"]} data-ui-command-preview={preview.state}>
+      <div className={runnable ? cx(commandsStyles["command-verdict"], commandsStyles["is-ready"]) : cx(commandsStyles["command-verdict"], commandsStyles["is-rejected"])}>
         {runnable ? <Check size={16} /> : <X size={16} />}
         <span><strong>{commandTitle(command, t)}</strong><small>{runnable ? t("commandRunnable") : preview.message}</small></span>
       </div>
@@ -447,18 +449,14 @@ function CommandResult({
     ? trackedActivity?.message ?? execution.message
     : t(`execution.${trackedActivity.messageCode}`);
   return (
-    <div className={classes("command-review")} data-ui-command-execution={state}>
-      <div className={classes(
-        completed
-          ? "command-verdict is-ready"
-          : pending
-            ? "command-verdict is-pending"
-            : "command-verdict is-rejected",
-      )}>
+    <div className={commandsStyles["command-review"]} data-ui-command-execution={state}>
+      <div className={completed
+    ? cx(commandsStyles["command-verdict"], commandsStyles["is-ready"]) : pending
+    ? cx(commandsStyles["command-verdict"], commandsStyles["is-pending"]) : cx(commandsStyles["command-verdict"], commandsStyles["is-rejected"])}>
         {completed
           ? <Check size={16} />
           : pending
-            ? <span className={classes("spinner")} />
+            ? <span className={sharedStyles["spinner"]} data-ui-spinner />
             : <X size={16} />}
         <span><strong>{commandTitle(command, t)}</strong><small>{message}</small></span>
       </div>
@@ -472,7 +470,7 @@ function CommandResult({
 }
 
 function CommandPending({ label }: { readonly label: string }): ReactNode {
-  return <p className={classes("command-pending")} role="status"><span className={classes("spinner")} />{label}</p>;
+  return <p className={commandsStyles["command-pending"]} role="status"><span className={sharedStyles["spinner"]} data-ui-spinner />{label}</p>;
 }
 
 function filterCommands(

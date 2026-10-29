@@ -1,7 +1,7 @@
+import settingsStyles from "./styles.module.css";
 import * as AlertDialog from "@radix-ui/react-alert-dialog";
 import { useLayoutEffect, useRef, type ReactElement, type RefObject } from "react";
 import { usePortalContainer } from "../primitives/portal.js";
-import { classes } from "../classes.js";
 
 export { Title, Description } from "@radix-ui/react-alert-dialog";
 
@@ -32,7 +32,7 @@ export function SettingsSubdialog({
     <AlertDialog.Root open onOpenChange={(open) => { if (!open && !isBusy()) void cancel(); }}>
       <AlertDialog.Portal container={usePortalContainer()}>
         <AlertDialog.Overlay
-          className={classes("settings-subdialog-layer")}
+          className={settingsStyles["settings-subdialog-layer"]}
           data-ui-settings-subdialog
           onPointerDown={(event) => {
             // AlertDialog prevents dismissal, not the browser's focus reset on

@@ -1,4 +1,3 @@
-import { screenStatus } from "../../i18n/screen.js"
 import {
   createScreenLocalization,
   type ScreenLocalization,
@@ -11,10 +10,10 @@ import type {
   TUI
 } from "@earendil-works/pi-tui"
 import type {
-  HomeReadModel,
   TeamConversationPageReadModel,
   TeamParticipantReadModel
 } from "@wanex/assistant"
+import type { AssistantProfile } from "@wanex/assistant/assistants"
 import type { TuiFullScreenClient } from "../types.js"
 import {
   TuiConfirmationOverlay,
@@ -40,12 +39,12 @@ export function createTuiTeamDetails(options: {
   readonly client: Pick<
     TuiFullScreenClient,
     | "addTeamParticipant"
+    | "listAssistants"
     | "updateTeamParticipant"
     | "setTeamCoordinator"
     | "closeTeamConversation"
   >
   readonly canOpen: () => boolean
-  readonly home: () => HomeReadModel | undefined
   readonly page: () => TeamConversationPageReadModel | undefined
   readonly conversationId: () => string | undefined
   readonly perform: (action: () => Promise<void>) => Promise<void>
@@ -89,7 +88,7 @@ export function createTuiTeamDetails(options: {
           return screen.t("addAgent")
         },
         get description() {
-          return screen.t("addAnExistingAgentConversation")
+          return screen.t("addAnAssistantFromLibrary")
         }
       },
       ...page.participants.map((participant) => ({
@@ -119,7 +118,7 @@ export function createTuiTeamDetails(options: {
         onCancel: close,
         onSelect: (item) => {
           if (item.value === "add-agent") {
-            showAddAgent(token)
+            void showAddAgent(token)
           } else if (item.value === "close-group") {
             showCloseConfirmation(page, token)
           } else if (item.value.startsWith("participant:")) {
@@ -134,45 +133,56 @@ export function createTuiTeamDetails(options: {
     )
   }
 
-  function showAddAgent(token: number): void {
-    const page = currentPage(token)
-    const sessions = (options.home()?.assistant.sessions.recent ?? [])
-      .filter((session) => session.kind === "agent")
-    if (page === undefined || sessions.length === 0) {
-      options.rejected(screen.message("noAgentConversationsAreAvailable"))
-      showMenu(token)
-      return
-    }
-    show(
+  async function showAddAgent(token: number): Promise<void> {
+    hide()
+    await options.perform(async () => {
+      const result = await options.client.listAssistants()
+      const page = currentPage(token)
+      if (page === undefined) return
+      if (!result.ok) {
+        options.rejected(result.error.message)
+        showMenu(token)
+        return
+      }
+      const profiles = result.value.available ? result.value.assistants.filter(profile => !profile.archived && !page.participants.some(member => member.state !== "left" && member.assistant?.id === profile.id)) : []
+      if (profiles.length === 0) {
+        options.rejected(screen.message("noAssistantsAreAvailable"))
+        showMenu(token)
+        return
+      }
+      show(
       new TuiSelectOverlay(
-        () => screen.t("addAgent"), sessions.map((session) => ({
-          value: session.sessionId,
+        () => screen.t("addAgent"), profiles.map((profile) => ({
+          value: profile.id,
           get label() {
-            return session.title ?? screen.t("untitledAgent")
+            return profile.name
           },
           get description() {
-            return screen.t("existingAgentConversation", {
-              p0: screenStatus(session.status, screen)
-            })
+            return profile.description
           }
         })), {
         selectedIndex: 0,
         theme: options.theme,
         onCancel: () => showMenu(token),
-        onSelect: (item) => void addAgent(item.value, token)
+        onSelect: (item) => {
+          const profile = profiles.find(candidate => candidate.id === item.value)
+          if (profile !== undefined) void addAgent(profile, token)
+        }
       }, screen),
       token
-    )
+      )
+    })
   }
 
-  async function addAgent(agentSessionId: string, token: number): Promise<void> {
+  async function addAgent(profile: AssistantProfile, token: number): Promise<void> {
     const conversationId = conversationAtOpen
     if (!isCurrent(token) || conversationId === undefined) return
     hide()
     await options.perform(async () => {
       const result = await options.client.addTeamParticipant({
         conversationId,
-        agentSessionId,
+        assistantId: profile.id,
+        expectedRevision: profile.revision,
         idempotencyKey: createTeamIdempotencyKey("participant")
       })
       if (!isCurrent(token)) return

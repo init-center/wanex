@@ -1,3 +1,4 @@
+import type { DesktopNavigationState } from "./navigation-store.js";
 import type {
   Action,
   ActionResult,
@@ -12,9 +13,10 @@ import type {
 import { MAX_CONVERSATION_ATTACHMENT_BYTES } from "@wanex/assistant-ui/client/contracts";
 
 export const DESKTOP_ASSISTANT_IPC = Object.freeze({
-  readState: "wanex.desktop.assistant.read-state",
-  activateServer: "wanex.desktop.assistant.activate-server",
-  activateLocal: "wanex.desktop.assistant.activate-local",
+  readNavigation: "wanex.desktop.assistant.read-navigation",
+  writeNavigation: "wanex.desktop.assistant.write-navigation",
+  connectServer: "wanex.desktop.assistant.connect-server",
+  disconnectServer: "wanex.desktop.assistant.disconnect-server",
   readSnapshot: "wanex.desktop.assistant.read-snapshot",
   dispatchAction: "wanex.desktop.assistant.dispatch-action",
   uploadAttachment: "wanex.desktop.assistant.upload-attachment",
@@ -38,15 +40,10 @@ export type DesktopAssistantLocation =
   | DesktopAssistantLocalLocation
   | DesktopAssistantServerLocation;
 
-export interface DesktopAssistantActivation {
+export interface DesktopAssistantConnection {
   readonly generation: number;
   readonly location: DesktopAssistantServerLocation;
   readonly snapshot: Snapshot;
-}
-
-export interface DesktopAssistantLocalActivation {
-  readonly generation: number;
-  readonly location: DesktopAssistantLocalLocation;
 }
 
 export interface DesktopAssistantEvent {
@@ -55,14 +52,10 @@ export interface DesktopAssistantEvent {
 }
 
 export interface DesktopAssistantRendererBridge {
-  readState(): Promise<DesktopAssistantActivation | DesktopAssistantLocalActivation>;
-  activateServer(request: {
-    readonly expectedGeneration: number;
-    readonly profileId: string;
-  }): Promise<DesktopAssistantActivation>;
-  activateLocal(request: {
-    readonly expectedGeneration: number;
-  }): Promise<DesktopAssistantLocalActivation>;
+  readNavigation(): Promise<DesktopNavigationState>;
+  writeNavigation(state: DesktopNavigationState): Promise<void>;
+  connectServer(request: { readonly profileId: string }): Promise<DesktopAssistantConnection>;
+  disconnectServer(generation: number): Promise<void>;
   readSnapshot(generation: number): Promise<Snapshot>;
   dispatchAction(request: {
     readonly generation: number;
@@ -84,12 +77,12 @@ export interface DesktopAssistantRendererBridge {
     readonly delivery: Pick<PreparedResourceDelivery, "kind" | "url">;
   }): Promise<void>;
   openExternalUrl(url: string): Promise<void>;
-  subscribe(listener: (event: DesktopAssistantEvent) => void): () => void;
+  subscribe(generation: number, listener: (event: DesktopAssistantEvent) => void): () => void;
 }
 
 export interface DesktopAssistantEventRelay {
   publish(event: DesktopAssistantEvent): void;
-  subscribe(listener: (event: DesktopAssistantEvent) => void): () => void;
+  subscribe(generation: number, listener: (event: DesktopAssistantEvent) => void): () => void;
 }
 
 export function createDesktopAssistantEventRelay(
@@ -98,24 +91,17 @@ export function createDesktopAssistantEventRelay(
   if (!Number.isSafeInteger(capacity) || capacity < 2) {
     throw new Error("Assistant event relay capacity is invalid");
   }
-  const listeners = new Set<(event: DesktopAssistantEvent) => void>();
+  const listeners = new Map<number, Set<(event: DesktopAssistantEvent) => void>>();
   let pending: DesktopAssistantEvent[] = [];
+  let overflowGeneration = -1;
   return {
     publish(event) {
-      if (listeners.size === 0) {
-        if (
-          pending.length > 0 &&
-          pending[pending.length - 1]?.generation !== event.generation
-        ) {
-          pending = [];
-        }
+      if (!listeners.has(event.generation)) {
         if (pending.length >= capacity) {
-          pending = [
-            {
-              generation: event.generation,
-              event: { kind: "snapshot-invalidated" },
-            },
-          ];
+          const generations = new Set([...pending.map(value => value.generation), event.generation]);
+          // A scalar watermark also bounds memory across repeated disconnected generations.
+          for (const generation of generations) overflowGeneration = Math.max(overflowGeneration, generation);
+          pending = [];
           return;
         }
         pending.push(event);
@@ -123,10 +109,14 @@ export function createDesktopAssistantEventRelay(
       }
       deliver(event);
     },
-    subscribe(listener) {
-      listeners.add(listener);
-      const replay = pending;
-      pending = [];
+    subscribe(generation, listener) {
+      const group = listeners.get(generation) ?? new Set<(event: DesktopAssistantEvent) => void>();
+      group.add(listener);
+      listeners.set(generation, group);
+      const replay: DesktopAssistantEvent[] = generation <= overflowGeneration
+        ? [{ generation, event: { kind: "snapshot-invalidated" } }]
+        : pending.filter(event => event.generation === generation);
+      pending = pending.filter(event => event.generation !== generation);
       for (const event of replay) {
         try {
           listener(event);
@@ -134,12 +124,12 @@ export function createDesktopAssistantEventRelay(
           // One Renderer listener cannot affect later event delivery.
         }
       }
-      return () => listeners.delete(listener);
+      return () => { group.delete(listener); if (group.size === 0) listeners.delete(generation); };
     },
   };
 
   function deliver(event: DesktopAssistantEvent): void {
-    for (const listener of listeners) {
+    for (const listener of listeners.get(event.generation) ?? []) {
       try {
         listener(event);
       } catch {
@@ -149,27 +139,11 @@ export function createDesktopAssistantEventRelay(
   }
 }
 
-export function isDesktopAssistantActivation(
+export function isDesktopAssistantConnection(
   value: unknown,
-): value is DesktopAssistantActivation {
+): value is DesktopAssistantConnection {
   if (!isRecord(value) || !validGeneration(value.generation)) return false;
   return isServerLocation(value.location) && isSnapshot(value.snapshot);
-}
-
-export function isDesktopAssistantLocalActivation(
-  value: unknown,
-): value is DesktopAssistantLocalActivation {
-  return isRecord(value) &&
-    validGeneration(value.generation) &&
-    isRecord(value.location) &&
-    value.location.kind === "local";
-}
-
-export function isDesktopAssistantState(
-  value: unknown,
-): value is DesktopAssistantActivation | DesktopAssistantLocalActivation {
-  return isDesktopAssistantActivation(value) ||
-    isDesktopAssistantLocalActivation(value);
 }
 
 export function isDesktopAssistantEvent(

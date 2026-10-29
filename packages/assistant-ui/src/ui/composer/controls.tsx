@@ -1,3 +1,5 @@
+import composerStyles from "./styles.module.css";
+import sharedStyles from "../shared/styles.module.css";
 import { useAppTranslation } from "../../i18n/provider.js";
 import {
   Command,
@@ -8,11 +10,10 @@ import {
   Plus,
   Sparkles,
   X,
-} from "lucide-react";
+} from "../icons/index.js";
 import { useRef, type ReactNode } from "react";
 import type { Snapshot } from "../../application/model.js";
 import type { Client } from "../../client/contracts.js";
-import { classes } from "../classes.js";
 import { formatResourceSize } from "../resources/card.js";
 import { ResourceImagePreview } from "../resources/preview.js";
 import type { DispatchAction } from "../shared/action.js";
@@ -52,11 +53,11 @@ export function AttachmentTray({
   const describedBy = imagesDescribedByLabel(snapshot.view, t);
   if (attachments.length === 0) return null;
   return (
-    <ol className={classes("attachment-tray")} aria-label={t("attachments")}>
+    <ol className={composerStyles["attachment-tray"]} aria-label={t("attachments")}>
       {attachments.map((attachment) => (
         <li
           key={attachment.resourceId}
-          className={classes("attachment")}
+          className={composerStyles["attachment"]}
           data-ui-attachment={attachment.resourceId}
           data-ui-resource-id={attachment.resourceId}
         >
@@ -72,9 +73,9 @@ export function AttachmentTray({
                 : { sessionId: snapshot.conversation.sessionId })}
             />
           ) : (
-            <span className={classes("attachment-icon")}><FilePlus2 size={16} /></span>
+            <span className={sharedStyles["attachment-icon"]}><FilePlus2 size={16} /></span>
           )}
-          <span className={classes("attachment-copy")}>
+          <span className={composerStyles["attachment-copy"]}>
             <strong>{attachment.label ?? t(`attachmentKind.${attachment.resourceKind}`)}</strong>
             <small>
               {attachment.mediaType ?? attachment.resourceKind} · {formatResourceSize(attachment.sizeBytes)}
@@ -152,7 +153,7 @@ export function ComposerAddMenu({
     <>
       <input
         ref={fileInput}
-        className={classes("sr-only")}
+        className={sharedStyles["sr-only"]}
         data-ui-attachment-input
         type="file"
         multiple
@@ -171,7 +172,7 @@ export function ComposerAddMenu({
           <button
             ref={trigger}
             type="button"
-            className={classes("icon-button")}
+            className={sharedStyles["icon-button"]} data-ui-icon-button
             data-ui-action="open-add-menu"
             aria-label={t("add")}
             title={t("addMenu")}

@@ -134,13 +134,13 @@ pub use team::{
     ListTeamConversations, ListTeamDeliveries, ListTeamDiscussionRounds, ListTeamMessages,
     ListTeamParticipants, ListTeamRoutingDecisions, MaterializeTeamDelivery,
     MaterializeTeamDeliveryReceipt, ProjectTeamDeliveryOutcome, ProjectTeamDeliveryOutcomeReceipt,
-    PutTeamConversation, PutTeamParticipant, ReadTeamConversationPage, RouteTeamDelivery,
-    RouteTeamMessage, RouteTeamMessageReceipt, SetTeamConversationLead, TeamConversationPage,
-    TeamConversationPageCursor, TeamConversationRecord, TeamDelegationOperationRecord,
-    TeamDelegationTaskRecord, TeamDeliveryChildTurnPlan, TeamDeliveryMaterializationContext,
-    TeamDeliveryRecord, TeamDiscussionRoundRecord, TeamDiscussionRoundResult, TeamMessageRecord,
-    TeamParticipantRecord, TeamRoutingDecisionRecord, TeamTarget, UpdateTeamConversationState,
-    UpdateTeamParticipantState,
+    ProvisionTeamConversation, PutTeamConversation, PutTeamParticipant, ReadTeamConversationPage,
+    RouteTeamDelivery, RouteTeamMessage, RouteTeamMessageReceipt, SetTeamConversationLead,
+    TeamAdmissionCondition, TeamConversationPage, TeamConversationPageCursor,
+    TeamConversationRecord, TeamDelegationOperationRecord, TeamDelegationTaskRecord,
+    TeamDeliveryChildTurnPlan, TeamDeliveryMaterializationContext, TeamDeliveryRecord,
+    TeamDiscussionRoundRecord, TeamDiscussionRoundResult, TeamMessageRecord, TeamParticipantRecord,
+    TeamRoutingDecisionRecord, TeamTarget, UpdateTeamConversationState, UpdateTeamParticipantState,
 };
 
 pub use tools::{

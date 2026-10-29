@@ -1,55 +1,68 @@
+import { AssistantAvatar } from "../assistant-avatar/index.js";
+import { Select } from "../primitives/select.js";
+import { CircleStop, AtSign } from "../icons/index.js";
+import teamStyles from "./styles.module.css";
+import composerStyles from "../composer/styles.module.css";
+import sharedStyles from "../shared/styles.module.css";
 import { useAppTranslation } from "../../i18n/provider.js";
-import { Send } from "lucide-react";
+import { ArrowUp } from "../icons/index.js";
 import {
-  useEffect,
-  useRef,
   useState,
+  useRef,
   type FormEvent,
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
 } from "react";
 import type { Snapshot } from "../../application/model.js";
 import type { DispatchAction } from "../shared/action.js";
-import { classes } from "../classes.js";
 import type { ControlsTranslator } from "../../i18n/controls.js";
+
+interface TeamDraft {
+  readonly text: string;
+  readonly target?: string;
+  readonly admissionKey?: string;
+}
 
 export function TeamComposer({
   snapshot,
   dispatch,
+  drafts,
 }: {
   readonly snapshot: Snapshot;
   readonly dispatch: DispatchAction;
+  readonly drafts: Map<string, TeamDraft>;
 }): ReactNode {
   const { t } = useAppTranslation("controls");
-  const [draft, setDraft] = useState("");
+  const draftKey = `team:${snapshot.team.conversationId}`;
+  const [entry, renderDraft] = useState<TeamDraft>(drafts.get(draftKey) ?? { text: "" });
+  const draft = entry.text;
+  const target = entry.target ?? "all";
+  const setEntry = (value: TeamDraft) => {
+    drafts.set(draftKey, value);
+    renderDraft(value);
+  };
+  const [stopping, setStopping] = useState(false);
   const [sending, setSending] = useState(false);
-  const draftRevision = useRef(0);
-  const idempotency = useRef<{
-    readonly conversationId: string;
-    readonly revision: number;
-    readonly key: string;
-  } | undefined>(undefined);
+  const sendingRef = useRef(false);
   const conversationId = snapshot.team.conversationId;
   const page = snapshot.team.page;
   const availability = teamComposerAvailability(snapshot, t);
   const coordinated = page?.conversation.mode === "coordinated";
+  const targetValid =
+    coordinated ||
+    target === "all" ||
+    page?.participants.some(
+      (member) =>
+        member.participantId === target && member.state === "active" && member.kind === "agent",
+    );
   const coordinator = coordinated
     ? page.participants.find(
-        (participant) =>
-          participant.participantId === page.conversation.coordinatorParticipantId,
+        (participant) => participant.participantId === page.conversation.coordinatorParticipantId,
       )
     : undefined;
 
-  useEffect(() => {
-    setDraft("");
-    draftRevision.current += 1;
-    idempotency.current = undefined;
-  }, [conversationId]);
-
   function updateDraft(value: string): void {
-    draftRevision.current += 1;
-    idempotency.current = undefined;
-    setDraft(value);
+    setEntry({ text: value, target });
   }
 
   function submit(event?: FormEvent<HTMLFormElement>): void {
@@ -58,53 +71,36 @@ export function TeamComposer({
     if (
       conversationId === undefined ||
       !availability.canSubmit ||
-      sending ||
+      !targetValid ||
+      sendingRef.current ||
       text.length === 0
-    ) return;
-    const revision = draftRevision.current;
-    const key = idempotencyForRevision(conversationId, revision);
+    )
+      return;
+    const submitted = { ...entry, admissionKey: entry.admissionKey ?? createIdempotencyKey() };
+    setEntry(submitted);
+    sendingRef.current = true;
     setSending(true);
     void dispatch({
       type: "submit-team-round",
       input: {
         conversationId,
         text,
-        idempotencyKey: key,
+        idempotencyKey: submitted.admissionKey,
+        ...(coordinated || target === "all" ? {} : { targetParticipantId: target }),
       },
-    }).then((succeeded) => {
-      if (succeeded && draftRevision.current === revision) {
-        draftRevision.current += 1;
-        idempotency.current = undefined;
-        setDraft("");
-      }
-    }).finally(() => setSending(false));
-  }
-
-  function idempotencyForRevision(
-    selectedConversationId: string,
-    revision: number,
-  ): string {
-    const current = idempotency.current;
-    if (
-      current?.conversationId === selectedConversationId &&
-      current.revision === revision
-    ) return current.key;
-    const key = createIdempotencyKey();
-    idempotency.current = {
-      conversationId: selectedConversationId,
-      revision,
-      key,
-    };
-    return key;
+    })
+      .then((succeeded) => {
+        if (succeeded && drafts.get(draftKey) === submitted) setEntry({ text: "", target });
+      })
+      .finally(() => {
+        sendingRef.current = false;
+        setSending(false);
+      });
   }
 
   return (
-    <div className={classes("team-composer-dock")} data-ui-team-composer-dock>
-      <form
-        className={classes("team-composer-surface")}
-        data-ui-team-composer
-        onSubmit={submit}
-      >
+    <div className={teamStyles["team-composer-dock"]} data-ui-team-composer-dock>
+      <form className={teamStyles["team-composer-surface"]} data-ui-team-composer onSubmit={submit}>
         <textarea
           name="team-message"
           value={draft}
@@ -114,29 +110,93 @@ export function TeamComposer({
           aria-label={t("messageTheGroup")}
           disabled={!availability.canDraft || sending}
         />
+        <div className={teamStyles["team-recipient"]}>
+          <AtSign size={15} aria-hidden="true" />
+          {coordinated ? (
+            <span>{coordinator?.displayName ?? t("coordinatorRequired")}</span>
+          ) : (
+            <Select
+              variant="compact"
+              label={t("teamRecipient")}
+              value={target}
+              onValueChange={(value) => setEntry({ text: draft, target: value })}
+              options={[
+                { value: "all", label: t("allMembers") },
+                ...(!targetValid
+                  ? [{ value: target, label: t("recipientUnavailable"), disabled: true }]
+                  : []),
+                ...(page?.participants ?? [])
+                  .filter((item) => item.kind === "agent" && item.state === "active")
+                  .map((item) => ({
+                    value: item.participantId,
+                    label: item.displayName,
+                    icon: (
+                      <AssistantAvatar
+                        identity={item.assistant?.id ?? item.participantId}
+                        avatarId={item.avatarId}
+                        size={24}
+                      />
+                    ),
+                  })),
+              ]}
+            />
+          )}
+          {page?.rounds.some((round) => round.status === "running") ? (
+            <button
+              type="button"
+              className={teamStyles["team-stop"]}
+              disabled={stopping}
+              onClick={() => {
+                setStopping(true);
+                void Promise.all(
+                  page.rounds
+                    .filter((round) => round.status === "running")
+                    .map((round) =>
+                      dispatch({
+                        type: "stop-team-round",
+                        input: {
+                          conversationId: page.conversation.conversationId,
+                          roundId: round.roundId,
+                        },
+                      }),
+                    ),
+                ).finally(() => setStopping(false));
+              }}
+            >
+              <CircleStop size={14} />
+              {t("stopRound")}
+            </button>
+          ) : null}
+        </div>
         <button
           type="submit"
-          className={classes("send-button")}
-          disabled={!availability.canSubmit || sending || draft.trim().length === 0}
+          className={composerStyles["send-button"]}
+          disabled={!availability.canSubmit || !targetValid || sending || draft.trim().length === 0}
           aria-label={t("sendToGroup")}
           title={t("sendToGroup")}
         >
-          {sending ? <span className={classes("spinner")} /> : <Send size={17} />}
+          {sending ? (
+            <span className={sharedStyles["spinner"]} data-ui-spinner />
+          ) : (
+            <ArrowUp size={18} />
+          )}
         </button>
       </form>
-      <div className={classes("team-composer-meta")} aria-live="polite">
-        <span>{availability.message}</span>
-        {page === undefined ? null : (
-          <span>{coordinated
-            ? coordinator?.displayName ?? t("coordinatorRequired")
-            : t("activeAgents", { count: page.conversation.activeAgentCount })}</span>
-        )}
+      <div className={teamStyles["team-composer-meta"]} aria-live="polite">
+        {!targetValid ? (
+          <span>{t("recipientUnavailable")}</span>
+        ) : !availability.canSubmit ? (
+          <span>{availability.message}</span>
+        ) : null}
       </div>
     </div>
   );
 }
 
-function teamComposerAvailability(snapshot: Snapshot, t: ControlsTranslator): {
+function teamComposerAvailability(
+  snapshot: Snapshot,
+  t: ControlsTranslator,
+): {
   readonly canDraft: boolean;
   readonly canSubmit: boolean;
   readonly message: string;
@@ -175,9 +235,10 @@ function teamComposerAvailability(snapshot: Snapshot, t: ControlsTranslator): {
   return {
     canDraft: true,
     canSubmit: true,
-    message: page.conversation.mode === "coordinated"
-      ? t("coordinatedResponse")
-      : t("allAgentsMayRespond"),
+    message:
+      page.conversation.mode === "coordinated"
+        ? t("coordinatedResponse")
+        : t("allAgentsMayRespond"),
   };
 }
 

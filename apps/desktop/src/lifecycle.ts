@@ -4,6 +4,7 @@ export interface WanexDesktopOwnedLifecycle {
 }
 
 export interface WanexDesktopOwnedResourceClosers {
+  readonly renderer?: () => Promise<void>
   readonly serverConnections?: () => Promise<void>
   readonly assistant?: () => Promise<void>
 }
@@ -12,6 +13,7 @@ export async function closeWanexDesktopOwnedResources(
   closers: WanexDesktopOwnedResourceClosers,
 ): Promise<void> {
   const results = await Promise.allSettled([
+    closers.renderer?.(),
     closers.serverConnections?.(),
     closers.assistant?.(),
   ])

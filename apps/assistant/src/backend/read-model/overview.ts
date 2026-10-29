@@ -24,6 +24,7 @@ export interface ReadBackendOverviewHost {
     options?: BackendDiagnosticsOptions
   ): Promise<AppDiagnosticsSnapshot>
   readRecentSessions(request?: {
+    readonly unscopedOnly?: boolean
     readonly kind?: "chat" | "agent"
     readonly status?: "active" | "archived"
     readonly limit?: number
@@ -41,11 +42,13 @@ export async function readBackendOverview(
     host.readDiagnostics(options),
     host.readRecentSessions({
       kind: "agent",
+      unscopedOnly: true,
       status: "active",
       limit: options?.recentSessionLimit ?? 5
     }),
     host.readRecentSessions({
       kind: "agent",
+      unscopedOnly: true,
       status: "archived",
       limit: options?.recentSessionLimit ?? 5
     })

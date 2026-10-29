@@ -15,6 +15,21 @@ afterEach(async () => {
 });
 
 describe("ConfirmDialog", () => {
+  it("returns focus to the external opener after cancellation", async () => {
+    function Host(): ReactNode {
+      const [open, setOpen] = useState(false);
+      return <><button data-opener onClick={() => setOpen(true)}>Open</button>
+        <ConfirmDialog open={open} title="Remove?" description="Sure?" confirmLabel="Remove"
+          onConfirm={() => undefined} onCancel={() => setOpen(false)} /></>;
+    }
+    await render(<Host />);
+    const opener = document.querySelector<HTMLButtonElement>("[data-opener]")!;
+    await act(async () => { opener.focus(); opener.click(); });
+    expect(document.activeElement?.textContent).toBe("Cancel");
+    await act(async () => { (document.activeElement as HTMLButtonElement).click(); });
+    await vi.waitFor(() => expect(document.activeElement).toBe(opener));
+  });
+
   it("starts on Cancel, cancels on Escape and confirms exactly once", async () => {
     const confirmed = vi.fn();
     const cancelled = vi.fn();

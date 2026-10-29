@@ -1,3 +1,5 @@
+import settingsStyles from "./styles.module.css";
+import sharedStyles from "../shared/styles.module.css";
 import { settingsMessage, SettingsDisplayError, renderSettingsMessage, type SettingsFeedback } from "./messages.js";
 import { useAppTranslation } from "../../i18n/provider.js";
 import {
@@ -8,7 +10,7 @@ import {
   Power,
   Trash2,
   X,
-} from "lucide-react"
+} from "../icons/index.js"
 import { Select } from "../primitives/select.js"
 import {
   useMemo,
@@ -32,7 +34,7 @@ import type {
   ScheduleTrigger,
 } from "@wanex/assistant"
 import type { DispatchActionResult } from "../shared/action.js"
-import { classes } from "../classes.js"
+import { cx } from "../cx.js";
 import { ScheduleRemoveDialog } from "./schedule-dialogs.js"
 import { useSettingsOperation } from "./use-operation.js"
 
@@ -201,15 +203,15 @@ export function SchedulesSection({
   }
 
   return (
-    <section className={classes("settings-section schedule-section")} data-ui-schedule-settings>
-      <div className={classes("settings-heading schedule-heading")}>
+    <section className={settingsStyles["schedule-section"]} data-ui-schedule-settings>
+      <div className={cx(settingsStyles["settings-heading"], settingsStyles["schedule-heading"])}>
         <div><CalendarClock size={15} /><strong>{t("schedules")}</strong></div>
         {scheduleSettings.state === "ready" &&
           scheduleSettings.availability?.capabilities.canCreate ? (
           <button
             ref={addButton}
             type="button"
-            className={classes("schedule-add")}
+            className={settingsStyles["schedule-add"]}
             disabled={busy || form !== undefined}
             onClick={beginCreate}
             data-ui-schedule-create
@@ -220,36 +222,36 @@ export function SchedulesSection({
       </div>
 
       {scheduleSettings.state === "failed" ? (
-        <p className={classes("settings-error")} role="alert" data-ui-schedule-error>
+        <p className={settingsStyles["settings-error"]} role="alert" data-ui-schedule-error>
           {scheduleSettings.message ?? t("schedulesLoadFailed")}
         </p>
       ) : scheduleSettings.state === "unavailable" ? (
-        <p className={classes("muted")} data-ui-schedule-unavailable>
+        <p className={sharedStyles["muted"]} data-ui-schedule-unavailable>
           {scheduleSettings.availability?.reason === "not_configured" ? t("schedulesNotConfigured") : scheduleSettings.message ?? t("schedulesUnavailable")}
         </p>
       ) : scheduleSettings.schedules.length === 0 && form === undefined ? (
-        <p className={classes("muted schedule-empty")} data-ui-schedule-empty>
+        <p className={cx(sharedStyles["muted"], settingsStyles["schedule-empty"])} data-ui-schedule-empty>
           {t("schedulesEmpty")}
         </p>
       ) : null}
 
       {scheduleSettings.state === "ready" && scheduleSettings.schedules.length > 0 ? (
-        <ul className={classes("schedule-list")} aria-label={t("schedules")} data-ui-schedule-list>
+        <ul className={settingsStyles["schedule-list"]} aria-label={t("schedules")} data-ui-schedule-list>
           {scheduleSettings.schedules.map((schedule) => (
-            <li key={schedule.scheduleId} className={classes("schedule-row")} data-ui-schedule={schedule.scheduleId}>
-              <div className={classes("schedule-summary")}>
-                <div className={classes("schedule-title-line")}>
+            <li key={schedule.scheduleId} className={settingsStyles["schedule-row"]} data-ui-schedule={schedule.scheduleId}>
+              <div className={settingsStyles["schedule-summary"]}>
+                <div className={settingsStyles["schedule-title-line"]}>
                   <strong>{schedule.title ?? t("untitledSchedule")}</strong>
-                  <span className={classes(`schedule-state schedule-state-${schedule.status.state}`)}>{t(`scheduleStates.${schedule.status.state}`)}</span>
+                  <span className={settingsStyles["schedule-state"]} data-ui-schedule-state={schedule.status.state}>{t(`scheduleStates.${schedule.status.state}`)}</span>
                 </div>
                 <span>{scheduleTrigger(schedule.trigger, t, i18n.language)}</span>
                 <small>{scheduleNextRun(schedule.status, t, i18n.language)} · {scheduleOutcome(schedule, t, i18n.language)}</small>
               </div>
-              <div className={classes("schedule-controls")}>
+              <div className={settingsStyles["schedule-controls"]}>
                 {scheduleSettings.availability?.capabilities.canSetEnabled ? (
                   <button
                     type="button"
-                    className={classes("icon-button")}
+                    className={sharedStyles["icon-button"]} data-ui-icon-button
                     disabled={busy}
                     onClick={() => void setEnabled(schedule.scheduleId, schedule.revision, !schedule.enabled)}
                     aria-label={t(schedule.enabled ? "disableName" : "enableName", { name: schedule.title ?? t("schedule") })}
@@ -262,7 +264,7 @@ export function SchedulesSection({
                 {scheduleSettings.availability?.capabilities.canEdit ? (
                   <button
                     type="button"
-                    className={classes("icon-button")}
+                    className={sharedStyles["icon-button"]} data-ui-icon-button
                     disabled={busy}
                     onClick={() => void beginEdit(schedule.scheduleId)}
                     aria-label={t("editName", { name: schedule.title ?? t("schedule") })}
@@ -275,7 +277,7 @@ export function SchedulesSection({
                 {scheduleSettings.availability?.capabilities.canRemove ? (
                   <button
                     type="button"
-                    className={classes("icon-button danger-icon")}
+                    className={cx(sharedStyles["icon-button"], settingsStyles["danger-icon"])} data-ui-icon-button
                     disabled={busy}
                     onClick={(event) => beginRemove(schedule, event.currentTarget)}
                     aria-label={t("removeName", { name: schedule.title ?? t("schedule") })}
@@ -306,8 +308,8 @@ export function SchedulesSection({
         />
       )}
 
-      {error === undefined || removeTarget !== undefined ? null : <p className={classes("settings-error")} role="alert" data-ui-schedule-feedback>{renderSettingsMessage(t, error)}</p>}
-      {status === undefined ? null : <p className={classes("success")} role="status" data-ui-schedule-status>{renderSettingsMessage(t, status)}</p>}
+      {error === undefined || removeTarget !== undefined ? null : <p className={settingsStyles["settings-error"]} role="alert" data-ui-schedule-feedback>{renderSettingsMessage(t, error)}</p>}
+      {status === undefined ? null : <p className={settingsStyles["success"]} role="status" data-ui-schedule-status>{renderSettingsMessage(t, status)}</p>}
       {removeTarget === undefined ? null : (
         <ScheduleRemoveDialog
           schedule={removeTarget}
@@ -348,20 +350,20 @@ function ScheduleForm({
     value: ScheduleFormState[K],
   ): void => setForm({ ...form, [key]: value })
   return (
-    <form className={classes("schedule-form")} data-ui-schedule-form onSubmit={(event) => void save(event)}>
-      <div className={classes("schedule-form-heading")}>
+    <form className={settingsStyles["schedule-form"]} data-ui-schedule-form onSubmit={(event) => void save(event)}>
+      <div className={settingsStyles["schedule-form-heading"]}>
         <strong>{form.scheduleId === undefined ? t("newSchedule") : t("editSchedule")}</strong>
-        <button type="button" className={classes("icon-button")} onClick={cancel} aria-label={t("closeScheduleForm")} title={t("closeScheduleForm")}>
+        <button type="button" className={sharedStyles["icon-button"]} data-ui-icon-button onClick={cancel} aria-label={t("closeScheduleForm")} title={t("closeScheduleForm")}>
           <X size={15} />
         </button>
       </div>
       <label>
         <span>{t("name")}</span>
-        <input name="title" value={form.title} maxLength={200} onChange={(event) => update("title", event.target.value)} placeholder={t("optional")} />
+        <input data-ui-field name="title" value={form.title} maxLength={200} onChange={(event) => update("title", event.target.value)} placeholder={t("optional")} />
       </label>
-      <label className={classes("schedule-form-wide")}>
+      <label className={settingsStyles["schedule-form-wide"]}>
         <span>{t("prompt")}</span>
-        <textarea name="prompt" value={form.prompt} required maxLength={65_536} rows={3} onChange={(event) => update("prompt", event.target.value)} placeholder={t("promptHint")} />
+        <textarea data-ui-field name="prompt" value={form.prompt} required maxLength={65_536} rows={3} onChange={(event) => update("prompt", event.target.value)} placeholder={t("promptHint")} />
       </label>
       <label>
         <span>{t("trigger")}</span>
@@ -370,16 +372,16 @@ function ScheduleForm({
           options={[{ value: "once", label: t("once") }, { value: "interval", label: t("interval") }, { value: "cron", label: t("cron") }]} />
       </label>
       {form.triggerKind === "once" ? (
-        <label><span>{t("runAt")}</span><input name="onceAt" type="datetime-local" required value={form.onceAt} onChange={(event) => update("onceAt", event.target.value)} /></label>
+        <label><span>{t("runAt")}</span><input data-ui-field name="onceAt" type="datetime-local" required value={form.onceAt} onChange={(event) => update("onceAt", event.target.value)} /></label>
       ) : form.triggerKind === "interval" ? (
         <>
-          <label><span>{t("startAt")}</span><input name="intervalAnchorAt" type="datetime-local" required value={form.intervalAnchorAt} onChange={(event) => update("intervalAnchorAt", event.target.value)} /></label>
-          <label><span>{t("repeat")}</span><span className={classes("schedule-inline-field")}><input name="intervalValue" type="number" min={1} required value={form.intervalValue} onChange={(event) => update("intervalValue", event.target.value)} /><Select name="intervalUnit" label={t("repeatUnit")} value={form.intervalUnit} onValueChange={(value) => update("intervalUnit", value as IntervalUnit)} options={(["seconds", "minutes", "hours", "days"] as const).map((value) => ({ value, label: t(`units.${value}`) }))} /></span></label>
+          <label><span>{t("startAt")}</span><input data-ui-field name="intervalAnchorAt" type="datetime-local" required value={form.intervalAnchorAt} onChange={(event) => update("intervalAnchorAt", event.target.value)} /></label>
+          <label><span>{t("repeat")}</span><span className={settingsStyles["schedule-inline-field"]}><input data-ui-field name="intervalValue" type="number" min={1} required value={form.intervalValue} onChange={(event) => update("intervalValue", event.target.value)} /><Select name="intervalUnit" label={t("repeatUnit")} value={form.intervalUnit} onValueChange={(value) => update("intervalUnit", value as IntervalUnit)} options={(["seconds", "minutes", "hours", "days"] as const).map((value) => ({ value, label: t(`units.${value}`) }))} /></span></label>
         </>
       ) : (
         <>
-          <label><span>{t("cronExpression")}</span><input name="cronExpression" required maxLength={256} value={form.cronExpression} onChange={(event) => update("cronExpression", event.target.value)} placeholder="0 9 * * 1-5" /></label>
-          <label><span>{t("timeZone")}</span><input name="timeZone" required maxLength={128} value={form.timeZone} onChange={(event) => update("timeZone", event.target.value)} /></label>
+          <label><span>{t("cronExpression")}</span><input data-ui-field name="cronExpression" required maxLength={256} value={form.cronExpression} onChange={(event) => update("cronExpression", event.target.value)} placeholder="0 9 * * 1-5" /></label>
+          <label><span>{t("timeZone")}</span><input data-ui-field name="timeZone" required maxLength={128} value={form.timeZone} onChange={(event) => update("timeZone", event.target.value)} /></label>
         </>
       )}
       <label>
@@ -420,8 +422,8 @@ function ScheduleForm({
           onValueChange={(value) => update("misfirePolicy", value as ScheduleFormState["misfirePolicy"])}
           options={[{ value: "fire_once", label: t("runAfterReconnect") }, { value: "skip", label: t("skipMissed") }]} />
       </label>
-      <label className={classes("checkbox schedule-form-wide")}><input name="enabled" type="checkbox" checked={form.enabled} onChange={(event) => update("enabled", event.target.checked)} /><span>{t("enabled")}</span></label>
-      <div className={classes("inline-actions schedule-form-wide")}>
+      <label className={cx(settingsStyles["checkbox"], settingsStyles["schedule-form-wide"])}><input name="enabled" type="checkbox" checked={form.enabled} onChange={(event) => update("enabled", event.target.checked)} /><span>{t("enabled")}</span></label>
+      <div className={cx(sharedStyles["inline-actions"], settingsStyles["schedule-form-wide"])} data-ui-inline-actions>
         <button type="submit" disabled={busy}><Check size={14} /> {form.scheduleId === undefined ? t("createSchedule") : t("saveChanges")}</button>
         <button type="button" disabled={busy} onClick={cancel}>{t("cancel")}</button>
       </div>

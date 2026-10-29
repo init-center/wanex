@@ -4,17 +4,23 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { buildBrowser } from "../../../scripts/toolchain/browser-build.mjs";
+import { createCssModuleTypes } from "../../../scripts/toolchain/css-modules.mjs";
 import { browserLicenseNotices } from "../../../scripts/browser-license-notices.mjs";
+import { writeMotionTokens } from "./motion-tokens.mjs";
 
 const packageRoot = dirname(dirname(fileURLToPath(import.meta.url)));
 const check = process.argv.includes("--check");
 const output = await mkdtemp(join(tmpdir(), "wanex-browser-build-"));
 try {
+  await writeMotionTokens({ check });
   const providerMarkLicense = await readFile(join(packageRoot, "src/assets/provider-marks/LICENSE"), "utf8");
+  const cssTypes = createCssModuleTypes({ check });
   const browser = await buildBrowser({
     root: packageRoot, entry: join(packageRoot, "src/client/browser-entry.tsx"), outDir: output,
+    cssModules: { getJSON: cssTypes.getJSON },
     banner: `/*! Bundled provider marks: LobeHub lobe-icons v6.0.0\n${providerMarkLicense.trim()}\n*/`,
   });
+  await cssTypes.finish(join(packageRoot, "src"));
   const diagram = await buildBrowser({
     root: packageRoot, entry: join(packageRoot, "src/client/diagram-entry.ts"), outDir: output,
     fileName: "diagram.js", format: "es",

@@ -26,4 +26,15 @@ describe("desktop lifecycle", () => {
     expect(shouldShutdownAfterWindowAllClosed("win32", "open")).toBe(true);
     expect(shouldShutdownAfterWindowAllClosed("linux", "closed")).toBe(false);
   });
+
+  it("joins the renderer and all backend closers even when one fails", async () => {
+    const calls: string[] = [];
+    const failure = new Error("development renderer close failed");
+    await expect(closeWanexDesktopOwnedResources({
+      renderer: async () => { calls.push("renderer"); throw failure; },
+      assistant: async () => { await Promise.resolve(); calls.push("assistant"); },
+      serverConnections: async () => { calls.push("server"); },
+    })).rejects.toBe(failure);
+    expect(calls.sort()).toEqual(["assistant", "renderer", "server"]);
+  });
 });

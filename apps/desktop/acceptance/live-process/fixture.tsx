@@ -1,3 +1,6 @@
+import shellStyles from "../../../../packages/assistant-ui/src/ui/shell/styles.module.css";
+import navigationStyles from "../../../../packages/assistant-ui/src/ui/navigation/styles.module.css";
+import composerStyles from "../../../../packages/assistant-ui/src/ui/composer/styles.module.css";
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
@@ -7,7 +10,6 @@ import { idleConversation } from "../../../../packages/assistant-ui/src/applicat
 import { stream } from "../../../../packages/assistant-ui/test/support/stream.js";
 import { ConversationTimeline } from "../../../../packages/assistant-ui/src/ui/conversation/timeline.js";
 import { AppLanguageProvider } from "../../../../packages/assistant-ui/src/i18n/provider.js";
-import { classes } from "../../../../packages/assistant-ui/src/ui/classes.js";
 import "../../../../packages/assistant-ui/src/assets/styles.css";
 
 type Phase = "waiting" | "reasoning" | "tools" | "responding" | "succeeded" | "empty" | "failed" | "approval" | "cancelled";
@@ -71,10 +73,10 @@ function Fixture() {
       setHistory(options.history ?? false); setSequence(1); setCreatedAt(Date.now() - 2000); ledger.detailReads.length = 0;
     }),
   });
-  return <AppLanguageProvider locale={locale}><div className={classes("shell")} lang={locale} data-ui-assistant-shell data-theme={new URLSearchParams(location.search).get("theme") ?? "light"}>
-    <header className={classes("topbar")}>Wanex</header>
-    <main className={classes("main")}><ConversationTimeline key={sessionId} snapshot={snapshot} client={client} dispatch={async () => true} onSnapshot={() => {}} onError={message => { throw new Error(message); }} />
-      <footer className={classes("composer-dock")}><div className={classes("composer-surface")}><textarea aria-label="Message" placeholder={locale === "zh-CN" ? "发送消息" : "Message"} /></div></footer>
+  return <AppLanguageProvider locale={locale}><div className={shellStyles["shell"]} lang={locale} data-ui-assistant-shell data-theme={new URLSearchParams(location.search).get("theme") ?? "light"}>
+    <header className={navigationStyles["topbar"]}>Wanex</header>
+    <main className={shellStyles["main"]}><ConversationTimeline key={sessionId} snapshot={snapshot} client={client} dispatch={async () => true} onSnapshot={() => {}} onError={message => { throw new Error(message); }} />
+      <footer className={composerStyles["composer-dock"]}><div className={composerStyles["composer-surface"]}><textarea aria-label="Message" placeholder={locale === "zh-CN" ? "发送消息" : "Message"} /></div></footer>
     </main>
   </div></AppLanguageProvider>;
 }

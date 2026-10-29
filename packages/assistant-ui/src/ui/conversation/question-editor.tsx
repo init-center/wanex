@@ -1,10 +1,10 @@
+import conversationStyles from "./styles.module.css";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { ConversationHistoryRow } from "../../application/model.js";
 import type { DispatchAction } from "../shared/action.js";
 import { requestKey } from "../shared/request-key.js";
 import { useAppTranslation } from "../../i18n/provider.js";
 import { MessageCopyAction } from "./content.js";
-import { classes } from "../classes.js";
 
 type EditSource = NonNullable<ConversationHistoryRow["editSource"]> & {
   readonly expectedHistoryRevision: string;
@@ -57,7 +57,7 @@ export function QuestionEditor({ text, source, sessionId, disabled, dispatch, on
     } catch { setFailed(true); }
     finally { inFlight.current = false; setPending(false); }
   }
-  return <form className={classes("question-editor")} data-ui-question-editor onSubmit={event => { event.preventDefault(); void send(); }}>
+  return <form className={conversationStyles["question-editor"]} data-ui-question-editor data-ui-field-container onSubmit={event => { event.preventDefault(); void send(); }}>
     <textarea ref={input} aria-label={t("editQuestion")} value={draft} maxLength={65_536} disabled={pending}
       rows={3} onChange={event => { setDraft(event.target.value); setFailed(false); }}
       onCompositionStart={() => { composing.current = true; }} onCompositionEnd={() => { composing.current = false; }}
@@ -67,10 +67,10 @@ export function QuestionEditor({ text, source, sessionId, disabled, dispatch, on
         if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); void send(); }
       }} />
     {attachments}
-    <p className={classes("question-edit-note")}>{t(effectsPossible ? "editConsequencesWithEffects" : "editConsequences")}</p>
-    {stale ? <p role="status" className={classes("question-edit-note")}>{t("editHistoryChanged")}</p> : null}
-    {failed ? <p role="alert" className={classes("question-edit-error")}>{t("editFailed")}</p> : null}
-    <div className={classes("question-edit-actions")}>
+    <p className={conversationStyles["question-edit-note"]}>{t(effectsPossible ? "editConsequencesWithEffects" : "editConsequences")}</p>
+    {stale ? <p role="status" className={conversationStyles["question-edit-note"]}>{t("editHistoryChanged")}</p> : null}
+    {failed ? <p role="alert" className={conversationStyles["question-edit-error"]}>{t("editFailed")}</p> : null}
+    <div className={conversationStyles["question-edit-actions"]}>
       {stale ? <MessageCopyAction rowId={`edit:${captured.rowId}`} text={draft} /> : null}
       {stale && onRefresh !== undefined ? <button type="button" data-variant="quiet" disabled={pending || disabled} onClick={onRefresh}>{t("reviewEditAgain")}</button> : null}
       <button type="button" data-ui-cancel-question data-variant="quiet" disabled={pending} onClick={onCancel}>{t("cancelEdit")}</button>

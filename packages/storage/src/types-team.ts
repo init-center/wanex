@@ -15,6 +15,7 @@ import type {
   MaterializeTeamDeliveryRequest,
   ProjectTeamDeliveryOutcomeReceipt,
   ProjectTeamDeliveryOutcomeRequest,
+  ProvisionTeamConversationRequest,
   PutTeamConversationRequest,
   PutTeamParticipantRequest,
   ReadTeamConversationPageRequest,
@@ -36,6 +37,8 @@ import type {
 } from "@wanex/protocol"
 
 export interface TeamStore {
+  provisionTeamConversation(request: ProvisionTeamConversationRequest): Promise<TeamConversationRecord>
+  provisionTeamParticipant(request: PutTeamParticipantRequest): Promise<TeamParticipantRecord>
   putTeamConversation(
     request: PutTeamConversationRequest
   ): Promise<TeamConversationRecord>

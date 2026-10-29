@@ -10,6 +10,17 @@ export async function dispatchAction(
     ? undefined
     : { requestId: actionOptions.requestId }
   switch (action.type) {
+    case "read-team-execution":return options.client.readTrackedConversationOperation(action.input,requestOptions)
+    case "read-projects":return options.client.readProjects(action.input,requestOptions)
+    case "pick-project":return options.client.pickProject(requestOptions)
+    case "link-project":return options.client.linkProject(action.input,requestOptions)
+    case "read-used-memory": return await options.client.readUsedMemory(action.input, requestOptions)
+    case "read-memories": return await options.client.readMemories(action.input, requestOptions)
+    case "save-memory": return await options.client.saveMemory(action.input, requestOptions)
+    case "decide-memory": return await options.client.decideMemory(action.input, requestOptions)
+    case "configure-memory": return await options.client.configureMemory(action.input, requestOptions)
+    case "list-assistants": return await options.client.listAssistants(requestOptions)
+    case "save-assistant": return await options.client.saveAssistant(action.input, requestOptions)
     case "read-operation-detail": return await options.client.readOperationDetail(action.input, requestOptions)
     case "refresh":
       return await options.client.status(requestOptions)
@@ -173,6 +184,8 @@ export async function dispatchAction(
       return await options.client.updateTeamParticipant(action.input, requestOptions)
     case "set-team-coordinator":
       return await options.client.setTeamCoordinator(action.input, requestOptions)
+    case "stop-team-round":
+      return await options.client.stopTeamRound(action.input, requestOptions)
     case "submit-team-round":
       return await options.client.submitTeamRound(action.input, requestOptions)
     case "load-earlier-team-history":

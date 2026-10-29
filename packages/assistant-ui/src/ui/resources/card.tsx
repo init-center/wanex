@@ -1,3 +1,4 @@
+import resourcesStyles from "./styles.module.css";
 import { useAppTranslation } from "../../i18n/provider.js";
 import {
   AudioLines,
@@ -9,13 +10,12 @@ import {
   Globe2,
   ScrollText,
   SquareCode,
-} from "lucide-react";
+} from "../icons/index.js";
 import type { ReactNode } from "react";
 import type { ConversationHistoryRow } from "../../application/model.js";
 import type { Client } from "../../client/contracts.js";
 import { ResourceMediaPlayback } from "./media.js";
 import { ResourceImagePreview } from "./preview.js";
-import { classes } from "../classes.js";
 import type { AppLocale } from "@wanex/assistant/localization";
 
 type ConversationResourcePart = Extract<
@@ -46,7 +46,7 @@ export function ResourceCard({
 
   return (
     <div
-      className={classes("resource-block")}
+      className={resourcesStyles["resource-block"]}
       data-ui-resource={resource.resourceId}
       data-ui-resource-kind={resource.kind}
       data-ui-resource-media-type={resource.mediaType ?? ""}
@@ -72,16 +72,16 @@ export function ResourceCard({
           {...(sessionId === undefined ? {} : { sessionId })}
         />
       ) : null}
-      {previewable ? null : <div className={classes("resource")} data-ui-resource-presentation={resource.kind}>
-        <span className={classes("resource-kind-icon")} data-ui-resource-icon aria-hidden="true">
+      {previewable ? null : <div className={resourcesStyles["resource"]} data-ui-resource-presentation={resource.kind}>
+        <span className={resourcesStyles["resource-kind-icon"]} data-ui-resource-icon aria-hidden="true">
           <ResourceKindIcon kind={resource.kind} />
         </span>
-        <span className={classes("resource-copy")}>
+        <span className={resourcesStyles["resource-copy"]}>
           <strong>{resourceLabel}</strong>
           <small>{resource.mediaType ?? resource.kind} · {formatResourceSize(resource.sizeBytes, i18n.language === "zh-CN" ? "zh-CN" : "en")}</small>
         </span>
         {previewable || playable ? null : (
-          <span className={classes("resource-availability")}>{t("noPreview")}</span>
+          <span className={resourcesStyles["resource-availability"]}>{t("noPreview")}</span>
         )}
       </div>}
     </div>

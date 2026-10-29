@@ -4,10 +4,7 @@ import {
   type SurfaceCommandDescriptor,
 } from "@wanex/assistant";
 
-export type RemoteAssistantSurfaceCommandKind =
-  | "read"
-  | "command"
-  | "unavailable";
+export type RemoteAssistantSurfaceCommandKind = "read" | "command" | "unavailable";
 
 const ALL_COMMANDS = new Set<SurfaceCommand>(Object.values(SURFACE_COMMANDS));
 
@@ -75,6 +72,16 @@ const REMOTE_COMMAND_POLICY = {
   [SURFACE_COMMANDS.regenerateTrackedConversationOperation]: "command",
   [SURFACE_COMMANDS.resolveTrackedConversationApproval]: "command",
   [SURFACE_COMMANDS.resolveTrackedConversationRecovery]: "command",
+  [SURFACE_COMMANDS.readProjects]: "read",
+  [SURFACE_COMMANDS.pickProject]: "command",
+  [SURFACE_COMMANDS.linkProject]: "command",
+  [SURFACE_COMMANDS.readUsedMemory]: "read",
+  [SURFACE_COMMANDS.readMemories]: "read",
+  [SURFACE_COMMANDS.saveMemory]: "command",
+  [SURFACE_COMMANDS.decideMemory]: "command",
+  [SURFACE_COMMANDS.configureMemory]: "command",
+  [SURFACE_COMMANDS.listAssistants]: "read",
+  [SURFACE_COMMANDS.saveAssistant]: "command",
   [SURFACE_COMMANDS.listTeamConversations]: "read",
   [SURFACE_COMMANDS.readTeamConversation]: "read",
   [SURFACE_COMMANDS.selectTeamConversation]: "command",
@@ -84,6 +91,7 @@ const REMOTE_COMMAND_POLICY = {
   [SURFACE_COMMANDS.updateTeamParticipant]: "command",
   [SURFACE_COMMANDS.setTeamCoordinator]: "command",
   [SURFACE_COMMANDS.submitTeamRound]: "command",
+  [SURFACE_COMMANDS.stopTeamRound]: "command",
   [SURFACE_COMMANDS.readPluginManagement]: "unavailable",
   [SURFACE_COMMANDS.requestLocalPluginReview]: "unavailable",
   [SURFACE_COMMANDS.approveLocalPluginReview]: "unavailable",

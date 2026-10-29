@@ -2,7 +2,7 @@
 import { createRequire } from "node:module"
 import { spawn } from "node:child_process"
 import { fileURLToPath } from "node:url"
-import { mkdtemp, writeFile, rm, mkdir } from "node:fs/promises"
+import { mkdtemp, writeFile, rm, mkdir, readFile } from "node:fs/promises"
 import { join } from "node:path"
 import { resolvePackageBinary } from "./process-step.mjs"
 
@@ -41,12 +41,13 @@ try {
   await expect(counter).toHaveText("before:1")
   await writeFile(join(directory, "Counter.tsx"), component("after"))
   await expect(counter).toHaveText("after:1", { timeout: 10000 })
-  await writeFile(join(directory, "counter.module.css"), ".value { color: rgb(4,5,6); }")
+  await writeFile(join(directory, "counter.module.css"), ".value { color: rgb(4,5,6); } .updated { color: green; }")
   await expect(counter).toHaveCSS("color", "rgb(4, 5, 6)", { timeout: 10000 })
+  await expect.poll(() => readFile(join(directory, "counter.module.d.css.ts"), "utf8")).toContain('readonly "updated": string')
   const violations = await page.evaluate(() => window.devCsp)
   if (pageErrors.length || violations.length) throw new Error(JSON.stringify({ pageErrors, violations }))
   await page.screenshot({ path: join(evidenceRoot, "screenshot.png") })
-  console.log(JSON.stringify({ actualUI: true, reactStatePreserved: true, cssHMR: true, CSPViolations: violations.length, pageErrors: pageErrors.length }))
+  console.log(JSON.stringify({ actualUI: true, reactStatePreserved: true, cssHMR: true, cssTypesUpdated: true, CSPViolations: violations.length, pageErrors: pageErrors.length }))
 } finally {
   try { await browser?.close() }
   finally {

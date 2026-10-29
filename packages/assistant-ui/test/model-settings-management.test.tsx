@@ -51,7 +51,7 @@ function FocusBoundary({ children }: { readonly children: ReactNode }) {
 }
 async function mount(owner: Client, locale: "en" | "zh-CN", focusBoundary = false) {
   const i18n = createAppI18n(locale), onSnapshot = vi.fn();
-  const models = <ModelsSection client={owner} onboarding={false} onSnapshot={onSnapshot} onError={vi.fn()} />;
+  const models = <ModelsSection client={owner} onSnapshot={onSnapshot} onError={vi.fn()} />;
   await act(async () => root.render(<I18nextProvider i18n={i18n}>
     {focusBoundary ? <FocusBoundary>{models}</FocusBoundary> : models}
   </I18nextProvider>));
@@ -136,7 +136,7 @@ it.each(["en", "zh-CN"] as const)("uses one bundled decorative brand mark per id
       expect(svg.querySelector("title, image, use")).toBeNull();
       expect(svg.getAttribute("width")).toBe("20");
       expect(svg.getAttribute("height")).toBe("20");
-      if (mark === "custom") expect(svg.classList.contains("lucide-unplug")).toBe(true);
+      if (mark === "custom") expect(svg.getAttribute("data-ui-icon")).toBe("ProviderEndpoint");
       else {
         expect(svg.querySelectorAll("path")).toHaveLength(1);
         expect(svg.getAttribute("fill")).toBe("currentColor");
@@ -148,7 +148,7 @@ it.each(["en", "zh-CN"] as const)("uses one bundled decorative brand mark per id
       }
     }
   }
-  expect(document.querySelector(".lucide-cloud")).toBeNull();
+  expect(document.querySelector("[data-ui-icon=Cloud]")).toBeNull();
   expectNoMutations(owner);
 });
 
@@ -171,7 +171,7 @@ it.each(["en", "zh-CN"] as const)("keeps icon-only catalog refresh named, guarde
     expect(refresh.disabled).toBe(pending);
     expect(refresh.querySelectorAll("svg")).toHaveLength(1);
     expect(refresh.querySelector("svg")?.getAttribute("aria-hidden")).toBe("true");
-    expect(refresh.querySelector(pending ? ".lucide-loader-circle" : ".lucide-refresh-cw")).not.toBeNull();
+    expect(refresh.querySelector(pending ? "[data-ui-icon=LoaderCircle]" : "[data-ui-icon=RefreshCw]")).not.toBeNull();
   };
   assertRefresh(false);
   for (const success of [true, false]) {

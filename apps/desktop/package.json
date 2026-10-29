@@ -11,6 +11,7 @@
   },
   "scripts": {
     "start": "node ./scripts/start.mjs",
+    "dev": "node ./scripts/dev.mjs",
     "check": "tsc --noEmit && tsc -p tsconfig.test.json",
     "test": "node ../../scripts/run-package-test.mjs",
     "test:installed": "node ./scripts/test-installed.mjs",
@@ -29,7 +30,6 @@
     "@wanex/protocol": "workspace:*",
     "@wanex/runtime": "workspace:*",
     "@wanex/workspace": "workspace:*",
-    "lucide-react": "^1.28.0",
     "react": "^19.2.8",
     "react-dom": "^19.2.8"
   },

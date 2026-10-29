@@ -1,0 +1,34 @@
+/* Generated from Vite CSS Modules exports. Do not edit. */
+declare const styles: {
+  readonly "generation-dots": string;
+  readonly "generation-frame": string;
+  readonly "generation-preview": string;
+  readonly "generation-size": string;
+  readonly "generation-status": string;
+  readonly "generation-wave": string;
+  readonly "image-actions": string;
+  readonly "image-caption": string;
+  readonly "image-save-error": string;
+  readonly "image-shell": string;
+  readonly "image-viewer": string;
+  readonly "is-compact": string;
+  readonly "is-failed": string;
+  readonly "is-retry": string;
+  readonly "is-running": string;
+  readonly "resource": string;
+  readonly "resource-availability": string;
+  readonly "resource-block": string;
+  readonly "resource-copy": string;
+  readonly "resource-kind-icon": string;
+  readonly "resource-media": string;
+  readonly "resource-media-action": string;
+  readonly "resource-media-audio": string;
+  readonly "resource-media-shell": string;
+  readonly "resource-media-status": string;
+  readonly "resource-media-video": string;
+  readonly "resource-preview": string;
+  readonly "resource-preview-failed": string;
+  readonly "resource-preview-placeholder": string;
+  readonly "spin": string;
+};
+export default styles;

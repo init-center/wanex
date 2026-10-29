@@ -1,6 +1,6 @@
-import { ChevronDown } from "lucide-react";
+import composerStyles from "./styles.module.css";
+import { ChevronDown } from "../icons/index.js";
 import { forwardRef, type ComponentPropsWithoutRef, type ReactNode } from "react";
-import { classes } from "../classes.js";
 
 /** A quiet pill that opens a menu describing where or with what the next message runs. */
 export const ComposerContextChip = forwardRef<
@@ -12,7 +12,7 @@ export const ComposerContextChip = forwardRef<
   }
 >(function ComposerContextChip({ icon, label, busy = false, ...rest }, ref) {
   return (
-    <button ref={ref} type="button" className={classes("context-chip")} aria-busy={busy} {...rest}>
+    <button ref={ref} type="button" className={composerStyles["context-chip"]} aria-busy={busy} {...rest}>
       {icon}
       <span>{label}</span>
       <ChevronDown size={13} aria-hidden="true" />

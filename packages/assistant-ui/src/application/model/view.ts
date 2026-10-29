@@ -532,6 +532,10 @@ export interface PluginManagementActionOutput {
 }
 
 export type ActionOutput =
+  | {readonly kind:"web.team-execution";readonly result:import("@wanex/assistant").ReadTrackedConversationOperationResult}
+  | {readonly kind:"web.projects";readonly result:import("@wanex/assistant/projects").ProjectPage|import("@wanex/assistant/projects").PickProjectResult|import("@wanex/assistant/projects").LinkProjectResult}
+  | {readonly kind: "web.memory"; readonly result: import("@wanex/assistant/memories").MemoryPage | import("@wanex/assistant/memories").MemoryMutationResult | import("@wanex/assistant/memories").UsedMemory}
+  | { readonly kind: "web.assistant-library"; readonly result: import("@wanex/assistant").AssistantLibrary | import("@wanex/assistant").SaveAssistantResult }
   | { readonly kind: "web.replaced-history"; readonly result: Extract<ConversationHistorySourceResult, { readonly kind: "assistant.session-transcript.found" }> }
   | { readonly kind: "web.operation-detail"; readonly result: import("@wanex/assistant").OperationDetailReadModel }
   | PluginManagementActionOutput

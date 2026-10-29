@@ -1,3 +1,6 @@
+import { isProjectResult } from "../../projects.js";
+import { isUsedMemory, isMemoryPage, isMemoryMutation } from "../../memories.js";
+import { isAssistantLibrary, isSaveAssistantResult } from "../../assistants.js";
 import type { SurfaceCommand } from "../model.js";
 import { isOperationDetailReadModel } from "../../operation-details.js";
 import {
@@ -27,28 +30,42 @@ import {
 import {
   isScheduleDefinitionReadResult,
   isScheduleListReadModel,
-  isScheduleMutationResult
+  isScheduleMutationResult,
 } from "./schedule.js";
 
-export function isSurfaceCommandValue(
-  value: unknown,
-  command: SurfaceCommand,
-): boolean {
+export function isSurfaceCommandValue(value: unknown, command: SurfaceCommand): boolean {
   switch (command) {
-    case "readOperationDetail": return isOperationDetailReadModel(value);
+    case "readProjects":
+    case "pickProject":
+    case "linkProject":
+      return isProjectResult(value);
+    case "readUsedMemory":
+      return isUsedMemory(value);
+    case "readMemories":
+      return isMemoryPage(value);
+    case "saveMemory":
+    case "decideMemory":
+    case "configureMemory":
+      return isMemoryMutation(value);
+    case "listAssistants":
+      return isAssistantLibrary(value);
+    case "saveAssistant":
+      return isSaveAssistantResult(value);
+    case "readOperationDetail":
+      return isOperationDetailReadModel(value);
     case "readWorkspaceChange":
     case "decideWorkspaceChange":
     case "applyWorkspaceChange":
     case "undoWorkspaceChange":
     case "reapplyWorkspaceChange":
-      return isRecord(value)
+      return isRecord(value);
     case "listWorkspaceFolders":
     case "configureWorkspacePermissions":
     case "grantWorkspaceFolder":
     case "regrantWorkspaceFolder":
     case "setWorkspaceFolderAccess":
     case "revokeWorkspaceFolder":
-      return isWorkspaceFoldersReadModel(value)
+      return isWorkspaceFoldersReadModel(value);
     case "readPluginManagement":
       return isPluginManagementReadResult(value);
     case "requestLocalPluginReview":
@@ -75,6 +92,7 @@ export function isSurfaceCommandValue(
     case "selectTeamConversation":
     case "createTeamConversation":
     case "closeTeamConversation":
+    case "stopTeamRound":
     case "setTeamCoordinator":
       return isTeamConversationSummary(value);
     case "addTeamParticipant":
@@ -146,47 +164,63 @@ function isWorkspaceFoldersReadModel(value: unknown): boolean {
     (value.permissions === undefined || isWorkspacePermissions(value.permissions)) &&
     Array.isArray(value.folders) &&
     value.folders.length <= 64 &&
-    value.folders.every((folder) =>
-      isRecord(folder) &&
-      Object.keys(folder).length === 4 &&
-      typeof folder.grantId === "string" &&
-      typeof folder.name === "string" &&
-      typeof folder.displayPath === "string" && folder.displayPath.length > 0 &&
-      isAccess(folder.access)
+    value.folders.every(
+      (folder) =>
+        isRecord(folder) &&
+        Object.keys(folder).length === 4 &&
+        typeof folder.grantId === "string" &&
+        typeof folder.name === "string" &&
+        typeof folder.displayPath === "string" &&
+        folder.displayPath.length > 0 &&
+        isAccess(folder.access),
     ) &&
     Array.isArray(value.recent) &&
     value.recent.length <= 64 &&
-    value.recent.every((folder) =>
-      isRecord(folder) &&
-      Object.keys(folder).length === 3 &&
-      typeof folder.recentRef === "string" &&
-      typeof folder.name === "string" &&
-      isAccess(folder.access)
+    value.recent.every(
+      (folder) =>
+        isRecord(folder) &&
+        Object.keys(folder).length === 3 &&
+        typeof folder.recentRef === "string" &&
+        typeof folder.name === "string" &&
+        isAccess(folder.access),
     )
   );
 }
 
 function isWorkspacePermissions(value: unknown): boolean {
-  const preset = (item: unknown) => item === "read_only" || item === "workspace_edit" || item === "full_access";
+  const preset = (item: unknown) =>
+    item === "read_only" || item === "workspace_edit" || item === "full_access";
   const fileMode = (item: unknown) => item === "read_only" || item === "workspace_write";
-  const commandMode = (item: unknown) => item === "unavailable" || item === "read_only" || item === "workspace_write";
-  const programPolicy = (item: unknown) => item === "unavailable" || item === "exact" || item === "unrestricted";
-  return isRecord(value) && typeof value.hostId === "string" &&
-    (value.revision === null || (Number.isSafeInteger(value.revision) && (value.revision as number) >= 0)) &&
-    preset(value.preset) && value.network === "selected_routes" &&
-    Array.isArray(value.allowedPresets) && value.allowedPresets.length > 0 && value.allowedPresets.every(preset) && value.allowedPresets.includes(value.preset) &&
-    value.reviewer === "user" && (value.enforcement === "library_guard" || value.enforcement === "os") &&
+  const commandMode = (item: unknown) =>
+    item === "unavailable" || item === "read_only" || item === "workspace_write";
+  const programPolicy = (item: unknown) =>
+    item === "unavailable" || item === "exact" || item === "unrestricted";
+  return (
+    isRecord(value) &&
+    typeof value.hostId === "string" &&
+    (value.revision === null ||
+      (Number.isSafeInteger(value.revision) && (value.revision as number) >= 0)) &&
+    preset(value.preset) &&
+    value.network === "selected_routes" &&
+    Array.isArray(value.allowedPresets) &&
+    value.allowedPresets.length > 0 &&
+    value.allowedPresets.every(preset) &&
+    value.allowedPresets.includes(value.preset) &&
+    value.reviewer === "user" &&
+    (value.enforcement === "library_guard" || value.enforcement === "os") &&
     isRecord(value.execution) &&
     isRecord(value.execution.fileSystem) &&
     fileMode(value.execution.fileSystem.mode) &&
     value.execution.fileSystem.scope === "authorized_roots" &&
-    (value.execution.fileSystem.enforcement === "library_guard" || value.execution.fileSystem.enforcement === "os") &&
+    (value.execution.fileSystem.enforcement === "library_guard" ||
+      value.execution.fileSystem.enforcement === "os") &&
     isRecord(value.execution.commands) &&
     typeof value.execution.commands.available === "boolean" &&
     commandMode(value.execution.commands.mode) &&
     value.execution.commands.scope === "selected_root" &&
     programPolicy(value.execution.commands.programPolicy) &&
-    (value.execution.commands.enforcement === "none" || value.execution.commands.enforcement === "os") &&
+    (value.execution.commands.enforcement === "none" ||
+      value.execution.commands.enforcement === "os") &&
     (value.execution.commands.available
       ? value.execution.commands.mode !== "unavailable" &&
         value.execution.commands.programPolicy !== "unavailable" &&
@@ -195,13 +229,23 @@ function isWorkspacePermissions(value: unknown): boolean {
         value.execution.commands.programPolicy === "unavailable" &&
         value.execution.commands.enforcement === "none") &&
     isRecord(value.execution.network) &&
-    (value.execution.network.approval === "selected_routes" || value.execution.network.approval === "unrestricted") &&
-    value.execution.network.approval === (value.execution.commands.available && value.preset !== "read_only" ? "unrestricted" : "selected_routes") &&
-    (value.execution.network.commandAccess === "denied" || value.execution.network.commandAccess === "unrestricted") &&
-    value.execution.network.commandAccess === (value.execution.commands.available && value.preset !== "read_only" ? "unrestricted" : "denied") &&
+    (value.execution.network.approval === "selected_routes" ||
+      value.execution.network.approval === "unrestricted") &&
+    value.execution.network.approval ===
+      (value.execution.commands.available && value.preset !== "read_only"
+        ? "unrestricted"
+        : "selected_routes") &&
+    (value.execution.network.commandAccess === "denied" ||
+      value.execution.network.commandAccess === "unrestricted") &&
+    value.execution.network.commandAccess ===
+      (value.execution.commands.available && value.preset !== "read_only"
+        ? "unrestricted"
+        : "denied") &&
     isRecord(value.execution.approval) &&
     value.execution.approval.reviewer === "user" &&
-    (value.execution.approval.outOfScope === "ask" || value.execution.approval.outOfScope === "auto_within_host_ceiling");
+    (value.execution.approval.outOfScope === "ask" ||
+      value.execution.approval.outOfScope === "auto_within_host_ceiling")
+  );
 }
 
 function isGoalReadResult(value: unknown): boolean {
@@ -245,11 +289,7 @@ function isGoalReadModel(value: unknown): boolean {
 }
 
 function isGoalCriterion(value: unknown): boolean {
-  return (
-    isRecord(value) &&
-    typeof value.id === "string" &&
-    typeof value.description === "string"
-  );
+  return isRecord(value) && typeof value.id === "string" && typeof value.description === "string";
 }
 
 function isGoalStopPolicy(value: unknown): boolean {
@@ -356,8 +396,7 @@ function isPlanGenerationReadResult(value: unknown): boolean {
     return typeof value.operationId === "string";
   }
   return (
-    value.kind === "assistant.plan-generation.found" &&
-    isPlanGenerationReadModel(value.generation)
+    value.kind === "assistant.plan-generation.found" && isPlanGenerationReadModel(value.generation)
   );
 }
 
@@ -377,13 +416,29 @@ function isPlanGenerationReadModel(value: unknown): boolean {
   }
   switch (value.state) {
     case "running":
-      return value.finishedAt === undefined && value.proposalId === undefined && value.error === undefined;
+      return (
+        value.finishedAt === undefined &&
+        value.proposalId === undefined &&
+        value.error === undefined
+      );
     case "succeeded":
-      return typeof value.finishedAt === "number" && typeof value.proposalId === "string" && value.error === undefined;
+      return (
+        typeof value.finishedAt === "number" &&
+        typeof value.proposalId === "string" &&
+        value.error === undefined
+      );
     case "failed":
-      return typeof value.finishedAt === "number" && isSideQuerySafeError(value.error) && value.proposalId === undefined;
+      return (
+        typeof value.finishedAt === "number" &&
+        isSideQuerySafeError(value.error) &&
+        value.proposalId === undefined
+      );
     case "cancelled":
-      return typeof value.finishedAt === "number" && value.proposalId === undefined && value.error === undefined;
+      return (
+        typeof value.finishedAt === "number" &&
+        value.proposalId === undefined &&
+        value.error === undefined
+      );
     default:
       return false;
   }
@@ -395,10 +450,7 @@ function isPlanProposalReadResult(value: unknown): boolean {
   if (value.kind === "assistant.plan-proposal.missing") {
     return typeof value.proposalId === "string";
   }
-  return (
-    value.kind === "assistant.plan-proposal.found" &&
-    isPlanProposalReadModel(value.proposal)
-  );
+  return value.kind === "assistant.plan-proposal.found" && isPlanProposalReadModel(value.proposal);
 }
 
 function isPlanProposalReadModel(value: unknown): boolean {
@@ -432,10 +484,7 @@ function isSideQueryReadResult(value: unknown): boolean {
   if (value.kind === "assistant.side-query.missing") {
     return typeof value.queryId === "string";
   }
-  return (
-    value.kind === "assistant.side-query.found" &&
-    isSideQueryReadModel(value.query)
-  );
+  return value.kind === "assistant.side-query.found" && isSideQueryReadModel(value.query);
 }
 
 function isSideQueryReadModel(value: unknown): boolean {
@@ -458,13 +507,29 @@ function isSideQueryReadModel(value: unknown): boolean {
   }
   switch (value.state) {
     case "running":
-      return value.finishedAt === undefined && value.answerText === undefined && value.error === undefined;
+      return (
+        value.finishedAt === undefined &&
+        value.answerText === undefined &&
+        value.error === undefined
+      );
     case "succeeded":
-      return typeof value.finishedAt === "number" && typeof value.answerText === "string" && value.error === undefined;
+      return (
+        typeof value.finishedAt === "number" &&
+        typeof value.answerText === "string" &&
+        value.error === undefined
+      );
     case "failed":
-      return typeof value.finishedAt === "number" && isSideQuerySafeError(value.error) && value.answerText === undefined;
+      return (
+        typeof value.finishedAt === "number" &&
+        isSideQuerySafeError(value.error) &&
+        value.answerText === undefined
+      );
     case "cancelled":
-      return typeof value.finishedAt === "number" && value.answerText === undefined && value.error === undefined;
+      return (
+        typeof value.finishedAt === "number" &&
+        value.answerText === undefined &&
+        value.error === undefined
+      );
     default:
       return false;
   }

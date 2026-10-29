@@ -4,13 +4,13 @@ import type {
   PreparedResourceDelivery,
 } from "@wanex/assistant-ui/client";
 import type {
-  DesktopAssistantActivation,
+  DesktopAssistantConnection,
   DesktopAssistantRendererBridge,
 } from "../../assistant/bridge.js";
 
 export function createDesktopRemoteAssistantClient(
   bridge: DesktopAssistantRendererBridge,
-  activation: DesktopAssistantActivation,
+  activation: DesktopAssistantConnection,
 ): Client {
   return Object.freeze({
     async readInitialSnapshot() {
@@ -62,7 +62,7 @@ export function createDesktopRemoteAssistantClient(
       await bridge.openExternalUrl(url);
     },
     subscribe(listener: (event: ClientEvent) => void) {
-      return bridge.subscribe((envelope) => {
+      return bridge.subscribe(activation.generation, (envelope) => {
         if (envelope.generation === activation.generation) {
           listener(envelope.event);
         }

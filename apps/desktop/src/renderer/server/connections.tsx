@@ -2,39 +2,34 @@ import {
   AlertTriangle,
   Pencil,
   Plus,
-  Server,
   Trash2,
-  X,
-} from "lucide-react";
-import * as Dialog from "@radix-ui/react-dialog";
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+} from "@wanex/assistant-ui/icons";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { DesktopServerProfile } from "../../server/profile.js";
 import type { ServerProfileClient } from "./client.js";
 import { ServerProfileForm } from "./profile-form.js";
 import { desktopDisplayError, useDesktopTranslation, type DesktopDisplayError } from "../i18n.js";
 
-interface DialogLifetime {
+interface SectionLifetime {
   active: boolean;
   pending: boolean;
   refresh: { preferredId: string | undefined } | undefined;
 }
 
-export function ConnectionsDialog({
+export function ConnectionsSection({
   client,
   profiles,
   loading,
   loadError,
   onProfilesChanged,
-  onClose,
-  returnFocusRef,
+  onPendingChange,
 }: {
   readonly client: ServerProfileClient;
   readonly profiles: readonly DesktopServerProfile[];
   readonly loading: boolean;
   readonly loadError: string | undefined;
   readonly onProfilesChanged: (profiles: readonly DesktopServerProfile[]) => void;
-  readonly onClose: () => void;
-  readonly returnFocusRef?: RefObject<HTMLButtonElement | null>;
+  readonly onPendingChange?: (pending: boolean) => void;
 }): ReactNode {
   const t = useDesktopTranslation();
   const [selectedId, setSelectedId] = useState(profiles[0]?.profileId);
@@ -43,14 +38,14 @@ export function ConnectionsDialog({
   const [pending, setPending] = useState(false);
   const [refreshRequired, setRefreshRequired] = useState(false);
   const [error, setError] = useState<DesktopDisplayError & { readonly refreshFailed: boolean }>();
-  const dialogRef = useRef<HTMLDivElement | null>(null);
+  const sectionRef = useRef<HTMLElement | null>(null);
   const addRef = useRef<HTMLButtonElement | null>(null);
   const editRef = useRef<HTMLButtonElement | null>(null);
   const removeRef = useRef<HTMLButtonElement | null>(null);
   const cancelRemoveRef = useRef<HTMLButtonElement | null>(null);
   const refreshRef = useRef<HTMLButtonElement | null>(null);
   const focusAfterRender = useRef<(() => HTMLElement | null) | undefined>(undefined);
-  const owner = useRef<DialogLifetime>({ active: false, pending: false, refresh: undefined });
+  const owner = useRef<SectionLifetime>({ active: false, pending: false, refresh: undefined });
   const selected = profiles.find((profile) => profile.profileId === selectedId);
 
   useEffect(() => {
@@ -61,7 +56,7 @@ export function ConnectionsDialog({
   }, [profiles, selectedId]);
 
   useLayoutEffect(() => {
-    const current: DialogLifetime = { active: true, pending: false, refresh: undefined };
+    const current: SectionLifetime = { active: true, pending: false, refresh: undefined };
     owner.current = current;
     setPending(false);
     setRefreshRequired(false);
@@ -69,8 +64,8 @@ export function ConnectionsDialog({
     setRemovePending(false);
     setError(undefined);
     focusAfterRender.current = undefined;
-    return () => { current.active = false; };
-  }, [client]);
+    return () => { current.active = false; onPendingChange?.(false); };
+  }, [client, onPendingChange]);
 
   useLayoutEffect(() => {
     if (pending) return;
@@ -92,8 +87,9 @@ export function ConnectionsDialog({
     const current = owner.current;
     if (!current.active || current.pending || (action !== undefined && current.refresh !== undefined)) return;
     current.pending = true;
+    onPendingChange?.(true);
     const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    dialogRef.current?.focus();
+    sectionRef.current?.focus();
     setPending(true);
     setError(undefined);
     try {
@@ -120,7 +116,8 @@ export function ConnectionsDialog({
     } finally {
       current.pending = false;
       if (current.active) {
-        if (document.activeElement === dialogRef.current) {
+        onPendingChange?.(false);
+        if (document.activeElement === sectionRef.current) {
           focusAfterRender.current = () => current.refresh !== undefined ? refreshRef.current
             : previousFocus?.isConnected && !previousFocus.matches(":disabled") ? previousFocus : addRef.current;
         }
@@ -130,61 +127,18 @@ export function ConnectionsDialog({
   }
 
   return (
-    <Dialog.Root open onOpenChange={(next) => { if (!next && !owner.current.pending) onClose(); }}>
-    <div className="connection-overlay" data-ui-connections-overlay>
-      <Dialog.Overlay className="connection-backdrop" onPointerDown={(event) => {
-        if (owner.current.pending) event.preventDefault();
-      }} />
-      <Dialog.Content
-        ref={dialogRef}
-        className="connections-dialog"
-        data-ui-connections-dialog
-        aria-busy={pending}
-        onEscapeKeyDown={(event) => {
-          if (owner.current.pending) event.preventDefault();
-          else if (editing !== undefined || removePending) {
-            event.preventDefault();
-            cancelSection();
-          }
-        }}
-        onInteractOutside={(event) => { if (owner.current.pending) event.preventDefault(); }}
-        onPointerDownOutside={(event) => {
-          if (!owner.current.pending) return;
-          event.preventDefault();
-          event.detail.originalEvent.preventDefault();
-        }}
-        onCloseAutoFocus={(event) => {
-          event.preventDefault();
-          const target = returnFocusRef?.current;
-          if (target?.isConnected && !target.disabled) target.focus();
-        }}
-      >
-        <header className="connection-header">
-          <div>
-            <Dialog.Title>{t("connections")}</Dialog.Title>
-            <Dialog.Description>{t("connectionsDescription")}</Dialog.Description>
-          </div>
-          <button
-            type="button"
-            className="connection-close"
-            aria-label={t("closeConnections")}
-            title={t("close")}
-            disabled={pending}
-            onClick={() => { if (!owner.current.pending) onClose(); }}
-          >
-            <X size={16} />
-          </button>
-        </header>
-        {loadError === undefined && error === undefined ? null : (
-          <div className="review-error" role="alert">
-            <AlertTriangle size={15} />
-            <span>{error === undefined ? loadError : error.refreshFailed
-              ? t("connectionRefreshFailed", { message: error.detail ?? t(error.key) })
-              : error.detail ?? t(error.key)}</span>
-            {!refreshRequired ? null : <button ref={refreshRef} type="button" className="quiet-button" disabled={pending} onClick={() => void run()}>{t("refreshConnections")}</button>}
-          </div>
-        )}
-        <div className="server-profile-actions">
+    <section
+      ref={sectionRef} className="connections-section" data-ui-connections-section
+      tabIndex={-1} aria-busy={pending}
+      onKeyDown={event => {
+        if (event.key !== "Escape") return;
+        if (owner.current.pending || editing !== undefined || removePending) {
+          event.preventDefault(); event.stopPropagation();
+          if (!owner.current.pending) cancelSection();
+        }
+      }}
+    >
+        <header className="connection-header"><h2>{t("connections")}</h2>
           <button
             ref={addRef}
             type="button"
@@ -200,6 +154,17 @@ export function ConnectionsDialog({
           >
             <Plus size={14} /> {t("addServer")}
           </button>
+        </header>
+        {loadError === undefined && error === undefined ? null : (
+          <div className="review-error" role="alert">
+            <AlertTriangle size={15} />
+            <span>{error === undefined ? loadError : error.refreshFailed
+              ? t("connectionRefreshFailed", { message: error.detail ?? t(error.key) })
+              : error.detail ?? t(error.key)}</span>
+            {!refreshRequired ? null : <button ref={refreshRef} type="button" className="quiet-button" disabled={pending} onClick={() => void run()}>{t("refreshConnections")}</button>}
+          </div>
+        )}
+        <div className="server-profile-actions">
           {selected === undefined ? null : (
             <>
               <button
@@ -279,7 +244,6 @@ export function ConnectionsDialog({
           <p className="muted-copy">{t("loadingConnections")}</p>
         ) : profiles.length === 0 ? (
           <div className="connections-empty">
-            <Server size={18} />
             <p>{t("noServers")}</p>
           </div>
         ) : (
@@ -288,7 +252,8 @@ export function ConnectionsDialog({
               <li key={profile.profileId}>
                 <button
                   type="button"
-                  className={profile.profileId === selectedId ? "session-item is-selected" : "session-item"}
+                  className="server-profile-row"
+                  aria-pressed={profile.profileId === selectedId}
                   data-ui-server-profile={profile.profileId}
                   disabled={pending || refreshRequired}
                   onClick={() => {
@@ -306,8 +271,6 @@ export function ConnectionsDialog({
             ))}
           </ul>
         )}
-      </Dialog.Content>
-    </div>
-    </Dialog.Root>
+    </section>
   );
 }

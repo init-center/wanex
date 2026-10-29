@@ -73,11 +73,34 @@ describe("Desktop remote Assistant Renderer client", () => {
     relay.publish({ generation: 1, event: { kind: "snapshot-invalidated" } });
     const events: DesktopAssistantEvent[] = [];
 
-    relay.subscribe((event) => events.push(event));
+    relay.subscribe(1, (event) => events.push(event));
 
     expect(events).toEqual([
       { generation: 1, event: { kind: "snapshot-invalidated" } },
     ]);
+  });
+
+  it("recovers each generation after repeated cross-connection buffer overflow", () => {
+    const relay = createDesktopAssistantEventRelay(2);
+    for (let generation = 1; generation <= 300; generation += 1) {
+      relay.publish({ generation, event: { kind: "stream-state", state: "open" } });
+    }
+    for (const generation of [1, 150, 300]) {
+      const events: DesktopAssistantEvent[] = [];
+      relay.subscribe(generation, event => events.push(event));
+      expect(events).toEqual([{ generation, event: { kind: "snapshot-invalidated" } }]);
+    }
+  });
+
+  it("buffers a new connection's events even while another connection has listeners", () => {
+    const relay = createDesktopAssistantEventRelay(4);
+    const first: DesktopAssistantEvent[] = [], second: DesktopAssistantEvent[] = [];
+    relay.subscribe(1, event => first.push(event));
+    relay.publish({ generation: 2, event: { kind: "snapshot-invalidated" } });
+    relay.publish({ generation: 1, event: { kind: "stream-state", state: "open" } });
+    relay.subscribe(2, event => second.push(event));
+    expect(first).toEqual([{ generation: 1, event: { kind: "stream-state", state: "open" } }]);
+    expect(second).toEqual([{ generation: 2, event: { kind: "snapshot-invalidated" } }]);
   });
 
   it("forwards Workspace approval as an ordinary Assistant surface action", async () => {
@@ -132,9 +155,10 @@ function bridge(): {
     openedExternalUrls,
     publish(event) { for (const listener of listeners) listener(event); },
     bridge: {
-      async readState() { return { generation: 0, location: { kind: "local" } }; },
-      async activateServer() { throw new Error("not used"); },
-      async activateLocal() { throw new Error("not used"); },
+        async readNavigation() { return { history: "[]", preferredLocation: "local" }; },
+    async writeNavigation() {},
+    async disconnectServer() {},
+    async connectServer() { throw new Error("not used"); },
       async readSnapshot(generation) {
         readGenerations.push(generation);
         return current;
@@ -174,7 +198,7 @@ function bridge(): {
         resourceReleases.push(request);
       },
       async openExternalUrl(url) { openedExternalUrls.push(url); },
-      subscribe(listener) {
+      subscribe(_generation, listener) {
         listeners.add(listener);
         return () => listeners.delete(listener);
       },

@@ -1,3 +1,4 @@
+import { saveTestAssistant } from "./support/team.js";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -318,6 +319,7 @@ describe("remote Assistant Agent Host composition", () => {
         input: {
           mode: "discussion",
           title: "Remote Assistant group",
+          members: await Promise.all(["Alpha", "Beta"].map(name => saveTestAssistant(host.shell.assistants, {name, instructions: "Review", access: "read_only"}))),
           idempotencyKey: "remote-controller-team",
         },
       }, { requestId: "remote-controller-team-request" })).resolves.toMatchObject({

@@ -15,6 +15,7 @@ import {
   type MaterializeTeamDeliveryRequest,
   type ProjectTeamDeliveryOutcomeReceipt,
   type ProjectTeamDeliveryOutcomeRequest,
+  type ProvisionTeamConversationRequest,
   type PutTeamConversationRequest,
   type PutTeamParticipantRequest,
   type ReadTeamConversationPageRequest,
@@ -79,6 +80,26 @@ import { RpcStoreFacetBase } from "./rpc-store-base.js"
 import type { TeamStorageRpcCommand } from "./generated/storage-rpc.js"
 
 export class TeamStoreMethods extends RpcStoreFacetBase {
+  async provisionTeamConversation(request: ProvisionTeamConversationRequest): Promise<TeamConversationRecord> {
+    const [first, ...rest] = request.participants.map(toRpcPutTeamParticipantRequest);
+    if (first === undefined) throw new Error("Initial team membership is empty");
+    return fromRpcTeamConversationRecord(await this.callTeam({
+      command: "provision-team-conversation",
+      request: {
+        conversation: toRpcPutTeamConversationRequest(request.conversation),
+        participants: [first, ...rest],
+        lead_participant_id: request.leadParticipantId ?? null,
+        admission_conditions: (request.admissionConditions ?? []).map(condition => ({ key: condition.key, expected_revision: condition.expectedRevision })),
+      },
+    }));
+  }
+
+  async provisionTeamParticipant(request: PutTeamParticipantRequest): Promise<TeamParticipantRecord> {
+    return fromRpcTeamParticipantRecord(await this.callTeam({
+      command: "provision-team-participant", request: toRpcPutTeamParticipantRequest(request)
+    }))
+  }
+
   async putTeamConversation(
     request: PutTeamConversationRequest
   ): Promise<TeamConversationRecord> {

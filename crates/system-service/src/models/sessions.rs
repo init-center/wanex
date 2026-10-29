@@ -42,6 +42,7 @@ pub struct SessionStateTransition {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ListSessions {
+    pub unscoped_only: bool,
     pub kind: Option<String>,
     pub status: Option<String>,
     pub updated_before: Option<i64>,

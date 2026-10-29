@@ -34,8 +34,8 @@ describe("one assistant activity area", () => {
     await act(async () => root.render(<ConversationActivity conversation={{ ...running(), transientAssistant: stream("Earlier thought", "reasoning") }} dispatch={async () => true} parts={parts} />));
     const toggle = container.querySelector<HTMLButtonElement>('[data-ui-process-summary] > button')!;
     expect(toggle.textContent).toContain(state === "running" ? "Executing tools" : state === "approval_required" ? "Waiting for approval" : "Waiting to continue");
-    expect(toggle.querySelector(state === "running" ? '.lucide-folder-open' : '.lucide-clock3')).not.toBeNull();
-    expect(toggle.querySelector('.lucide-brain, .lucide-loader-circle')).toBeNull();
+    expect(toggle.querySelector(state === "running" ? '[data-ui-icon=FolderOpen]' : '[data-ui-icon=Clock3]')).not.toBeNull();
+    expect(toggle.querySelector('[data-ui-icon=Brain], [data-ui-icon=LoaderCircle]')).toBeNull();
     expect(toggle.querySelector('[role="status"]')?.className).toBe("");
     if (toggle.getAttribute("aria-expanded") === "false") await act(async () => toggle.click());
     expect(container.querySelector('[data-ui-reasoning]')?.getAttribute("aria-busy")).toBe("false");
@@ -122,14 +122,14 @@ describe("one assistant activity area", () => {
     expect(container.querySelectorAll('[data-ui-conversation-activity]')).toHaveLength(1);
     expect(container.textContent).toContain("Waiting for response");
     expect(container.querySelector('[data-ui-reasoning]')).toBeNull();
-    expect(container.querySelector('[data-ui-process-indicator="model"] .lucide-atom')).not.toBeNull();
-    expect(container.querySelector('.lucide-brain, .lucide-loader-circle')).toBeNull();
+    expect(container.querySelector('[data-ui-process-indicator="model"] [data-ui-icon=Atom]')).not.toBeNull();
+    expect(container.querySelector('[data-ui-icon=Brain], [data-ui-icon=LoaderCircle]')).toBeNull();
     await render({ ...running(), transientAssistant: stream("Actual returned reasoning", "reasoning") });
     const disclosure = container.querySelector<HTMLButtonElement>('[data-ui-process-summary] > button')!;
     expect(disclosure.getAttribute("aria-expanded")).toBe("true");
     expect(disclosure.textContent).toContain("Thinking");
-    expect(disclosure.querySelector('[data-ui-process-indicator="model"] .lucide-atom')).not.toBeNull();
-    expect(disclosure.querySelectorAll('[data-ui-process-indicator] .lucide-chevron-down')).toHaveLength(1);
+    expect(disclosure.querySelector('[data-ui-process-indicator="model"] [data-ui-icon=Atom]')).not.toBeNull();
+    expect(disclosure.querySelectorAll('[data-ui-process-indicator] [data-ui-icon=ChevronDown]')).toHaveLength(1);
     expect(disclosure.querySelector(':scope > svg')).toBeNull();
     expect(container.querySelector('[data-ui-conversation-progress]')).toBeNull();
     expect(container.querySelector('[data-ui-reasoning]')?.textContent).toContain("Actual returned reasoning");
@@ -138,14 +138,14 @@ describe("one assistant activity area", () => {
     } });
     expect(disclosure.getAttribute("aria-expanded")).toBe("true");
     expect(container.querySelector('[data-ui-conversation-progress]')).toBeNull();
-    expect(disclosure.querySelector('.lucide-brain, .lucide-loader-circle')).toBeNull();
+    expect(disclosure.querySelector('[data-ui-icon=Brain], [data-ui-icon=LoaderCircle]')).toBeNull();
   });
 
   it.each(["queued", "cancel_requested"] as const)("keeps %s distinct from model thinking without a rotating loader", async state => {
     await render({ ...running(), state });
     const indicator = container.querySelector('[data-ui-process-indicator="waiting"]');
-    expect(indicator?.querySelector('.lucide-clock3')).not.toBeNull();
-    expect(container.querySelector('.lucide-atom, .lucide-brain, .lucide-loader-circle')).toBeNull();
+    expect(indicator?.querySelector('[data-ui-icon=Clock3]')).not.toBeNull();
+    expect(container.querySelector('[data-ui-icon=Atom], [data-ui-icon=Brain], [data-ui-icon=LoaderCircle]')).toBeNull();
     expect(container.querySelector('[data-ui-process-summary] > button')).toBeNull();
   });
 

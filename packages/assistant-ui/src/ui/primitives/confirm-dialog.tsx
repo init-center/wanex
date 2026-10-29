@@ -1,6 +1,6 @@
 import * as AlertDialog from "@radix-ui/react-alert-dialog";
-import { CircleAlert, X } from "lucide-react";
-import type { ReactNode } from "react";
+import { CircleAlert, X } from "../icons/index.js";
+import { useLayoutEffect, useRef, type ReactNode } from "react";
 import { usePortalContainer } from "./portal.js";
 import styles from "./styles.module.css";
 import { useAppTranslation } from "../../i18n/provider.js";
@@ -43,11 +43,24 @@ export function ConfirmDialog({
   readonly onCancel: () => void;
 }): ReactNode {
   const { t } = useAppTranslation("controls");
+  const returnFocus = useRef<HTMLElement | null>(null);
+  const content = useRef<HTMLDivElement | null>(null);
+  const currentlyOpen = useRef(open);
+  useLayoutEffect(() => { currentlyOpen.current = open; }, [open]);
   return (
     <AlertDialog.Root open={open} onOpenChange={(next) => { if (!next && !busy) onCancel(); }}>
       <AlertDialog.Portal container={usePortalContainer()}>
         <AlertDialog.Overlay className={styles.overlay} />
-        <AlertDialog.Content className={styles.dialog}
+        <AlertDialog.Content ref={content} className={styles.dialog} inert={!open}
+          onOpenAutoFocus={() => { returnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null; }}
+          onCloseAutoFocus={(event) => {
+            // This controlled dialog has no Radix Trigger. Restore its actual
+            // opener, unless another interaction already moved focus during exit.
+            event.preventDefault();
+            const target = returnFocus.current;
+            if (currentlyOpen.current || (document.activeElement !== document.body && !content.current?.contains(document.activeElement))) return;
+            if (target?.isConnected && !target.matches(":disabled") && !target.closest("[inert], [hidden]")) target.focus({ preventScroll: true });
+          }}
           onEscapeKeyDown={(event) => { event.stopPropagation(); if (busy) event.preventDefault(); }}
           {...(qa === undefined ? {} : { "data-ui-confirm-dialog": qa })}>
           {showClose ? (

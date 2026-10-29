@@ -31,6 +31,7 @@ mod outcome;
 mod outcome_projection;
 mod page;
 mod participant;
+mod provision;
 mod repository;
 mod round;
 mod routing;

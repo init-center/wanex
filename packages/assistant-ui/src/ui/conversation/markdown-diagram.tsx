@@ -1,4 +1,4 @@
-import { Maximize2, X } from "lucide-react";
+import { Maximize2, X } from "../icons/index.js";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useAppTranslation } from "../../i18n/provider.js";
 import styles from "./markdown.module.css";

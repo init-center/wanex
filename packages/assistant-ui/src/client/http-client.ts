@@ -50,6 +50,8 @@ export function createHttpClient(
   let streamStarted = false;
   let streamAbort: AbortController | undefined;
   let streamId: string | undefined;
+  let reconnect: ReturnType<typeof setTimeout> | undefined;
+  let retryDelay = 250;
   let lastSequence: number | undefined;
 
   const mcpSettings = options.mcpSettingsPath === undefined
@@ -251,14 +253,12 @@ export function createHttpClient(
     ...(mcpSettings === undefined ? {} : { mcpSettings }),
     subscribe(listener) {
       listeners.add(listener);
-      if (!streamStarted && options.eventStreamPath !== undefined) {
-        streamStarted = true;
-        streamAbort = new AbortController();
-        void consumeEventStream(options.eventStreamPath);
-      }
+      startStream();
       return () => {
         listeners.delete(listener);
         if (listeners.size === 0) {
+          clearTimeout(reconnect);
+          reconnect = undefined;
           streamAbort?.abort();
           streamAbort = undefined;
           streamStarted = false;
@@ -424,6 +424,23 @@ export function createHttpClient(
     return payload;
   }
 
+  function startStream(): void {
+    // The directory can subscribe before its first read. Start from that read's
+    // cursor instead of replaying an unbounded cold-start backlog into the UI.
+    if (streamStarted || reconnect !== undefined || listeners.size === 0 || streamId === undefined || options.eventStreamPath === undefined) return;
+    streamStarted = true;
+    const abort = new AbortController();
+    streamAbort = abort;
+    void consumeEventStream(options.eventStreamPath).finally(() => {
+      if (streamAbort !== abort) return;
+      streamStarted = false;
+      streamAbort = undefined;
+      if (listeners.size === 0 || abort.signal.aborted) return;
+      reconnect = setTimeout(() => { reconnect = undefined; startStream(); }, retryDelay);
+      retryDelay = Math.min(retryDelay * 2, 5_000);
+    });
+  }
+
   async function consumeEventStream(path: string): Promise<void> {
     try {
       const abort = streamAbort;
@@ -490,6 +507,7 @@ export function createHttpClient(
         return;
       }
       const admission = admitStreamSequence(payload.streamId, event.sequence);
+      if (admission !== "gap") retryDelay = 250;
       if (admission === "covered") return;
       if (admission === "gap") {
         emit({ kind: "snapshot-invalidated" });
@@ -517,6 +535,7 @@ export function createHttpClient(
     }
     streamId = snapshot.eventStreamId;
     lastSequence = snapshot.eventCursor;
+    startStream();
   }
 
   function admitStreamSequence(

@@ -1,5 +1,5 @@
+import sharedStyles from "./styles.module.css";
 import type { ReactNode } from "react";
-import { classes } from "../classes.js";
 
 export function IconButton({
   label,
@@ -17,7 +17,7 @@ export function IconButton({
   return (
     <button
       type="button"
-      className={classes("icon-button")}
+      className={sharedStyles["icon-button"]} data-ui-icon-button
       onClick={onClick}
       disabled={disabled}
       {...(qa === undefined ? {} : { "data-ui-action": qa })}

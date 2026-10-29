@@ -7,7 +7,15 @@
 .approval-details dl > div { display: grid; grid-template-columns: minmax(84px, .32fr) minmax(0, 1fr); gap: 12px; padding: 4px 0; font-size: var(--font-size-sm); line-height: 18px; }
 .approval-details dt { color: var(--color-text-muted); }
 .approval-details dd { min-width: 0; margin: 0; color: var(--color-text); white-space: pre-wrap; overflow-wrap: anywhere; }
-.inline-actions button { display: inline-flex; align-items: center; gap: 6px; }
-.inline-actions button[data-ui-approval-decision="approve_once"] { color: var(--color-on-ink); background: var(--color-ink); border-color: var(--color-ink); }
-.inline-actions button[data-ui-approval-decision="approve_once"]:hover:not(:disabled) { background: var(--color-ink-hover); border-color: var(--color-ink-hover); }
-.inline-actions button:disabled { cursor: wait; }
+.approval-details summary { width: fit-content; color: var(--color-text-secondary); font-size: var(--font-size-sm); font-weight: 560; cursor: pointer; user-select: none; }
+.approval-details summary:hover { color: var(--color-text); }
+.approval-details > summary { list-style: none; display: flex; align-items: center; gap: 8px; }
+.approval-details > summary::-webkit-details-marker { display: none; }
+.approval-details > summary::before { content: ""; width: 6px; height: 6px; flex: 0 0 auto; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(-45deg); transition: transform var(--motion-control) var(--ease-control); }
+.approval-details[open] > summary::before { transform: rotate(45deg); }
+.approval-details::details-content {
+  block-size: 0;
+  overflow: clip;
+  transition: block-size var(--motion-disclosure) var(--ease-out), content-visibility var(--motion-disclosure) allow-discrete;
+}
+.approval-details[open]::details-content { block-size: auto; }

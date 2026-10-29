@@ -24921,6 +24921,7 @@ impl ::std::convert::TryFrom<::std::string::String> for ListSessionsCommandComma
 #[doc = "    \"limit\","]
 #[doc = "    \"scope\","]
 #[doc = "    \"status\","]
+#[doc = "    \"unscoped_only\","]
 #[doc = "    \"updated_after\","]
 #[doc = "    \"updated_before\""]
 #[doc = "  ],"]
@@ -24939,6 +24940,9 @@ impl ::std::convert::TryFrom<::std::string::String> for ListSessionsCommandComma
 #[doc = "    },"]
 #[doc = "    \"status\": {"]
 #[doc = "      \"$ref\": \"#/$defs/NullableSessionStatusWire\""]
+#[doc = "    },"]
+#[doc = "    \"unscoped_only\": {"]
+#[doc = "      \"type\": \"boolean\""]
 #[doc = "    },"]
 #[doc = "    \"updated_after\": {"]
 #[doc = "      \"$ref\": \"#/$defs/NullableInteger\""]
@@ -24959,6 +24963,7 @@ pub struct ListSessionsWire {
     pub limit: NullableUnsigned32,
     pub scope: NullableSessionScopeWire,
     pub status: NullableSessionStatusWire,
+    pub unscoped_only: bool,
     pub updated_after: NullableInteger,
     pub updated_before: NullableInteger,
 }
@@ -36758,6 +36763,296 @@ impl ::std::convert::TryFrom<&::std::string::String>
 impl ::std::convert::TryFrom<::std::string::String>
     for ProviderOutputResourceProvenanceCauseWireKind
 {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: ::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+#[doc = "`ProvisionTeamConversationCommand`"]
+#[doc = r""]
+#[doc = r" <details><summary>JSON schema</summary>"]
+#[doc = r""]
+#[doc = r" ```json"]
+#[doc = "{"]
+#[doc = "  \"type\": \"object\","]
+#[doc = "  \"required\": ["]
+#[doc = "    \"command\","]
+#[doc = "    \"request\""]
+#[doc = "  ],"]
+#[doc = "  \"properties\": {"]
+#[doc = "    \"command\": {"]
+#[doc = "      \"type\": \"string\","]
+#[doc = "      \"enum\": ["]
+#[doc = "        \"provision-team-conversation\""]
+#[doc = "      ]"]
+#[doc = "    },"]
+#[doc = "    \"request\": {"]
+#[doc = "      \"$ref\": \"#/$defs/ProvisionTeamConversationWire\""]
+#[doc = "    }"]
+#[doc = "  },"]
+#[doc = "  \"additionalProperties\": false"]
+#[doc = "}"]
+#[doc = r" ```"]
+#[doc = r" </details>"]
+#[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct ProvisionTeamConversationCommand {
+    pub command: ProvisionTeamConversationCommandCommand,
+    pub request: ProvisionTeamConversationWire,
+}
+#[doc = "`ProvisionTeamConversationCommandCommand`"]
+#[doc = r""]
+#[doc = r" <details><summary>JSON schema</summary>"]
+#[doc = r""]
+#[doc = r" ```json"]
+#[doc = "{"]
+#[doc = "  \"type\": \"string\","]
+#[doc = "  \"enum\": ["]
+#[doc = "    \"provision-team-conversation\""]
+#[doc = "  ]"]
+#[doc = "}"]
+#[doc = r" ```"]
+#[doc = r" </details>"]
+#[derive(
+    :: serde :: Deserialize,
+    :: serde :: Serialize,
+    Clone,
+    Copy,
+    Debug,
+    Eq,
+    Hash,
+    Ord,
+    PartialEq,
+    PartialOrd,
+)]
+pub enum ProvisionTeamConversationCommandCommand {
+    #[serde(rename = "provision-team-conversation")]
+    ProvisionTeamConversation,
+}
+impl ::std::fmt::Display for ProvisionTeamConversationCommandCommand {
+    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+        match *self {
+            Self::ProvisionTeamConversation => f.write_str("provision-team-conversation"),
+        }
+    }
+}
+impl ::std::str::FromStr for ProvisionTeamConversationCommandCommand {
+    type Err = self::error::ConversionError;
+    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+        match value {
+            "provision-team-conversation" => Ok(Self::ProvisionTeamConversation),
+            _ => Err("invalid value".into()),
+        }
+    }
+}
+impl ::std::convert::TryFrom<&str> for ProvisionTeamConversationCommandCommand {
+    type Error = self::error::ConversionError;
+    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<&::std::string::String> for ProvisionTeamConversationCommandCommand {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: &::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<::std::string::String> for ProvisionTeamConversationCommandCommand {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: ::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+#[doc = "`ProvisionTeamConversationWire`"]
+#[doc = r""]
+#[doc = r" <details><summary>JSON schema</summary>"]
+#[doc = r""]
+#[doc = r" ```json"]
+#[doc = "{"]
+#[doc = "  \"type\": \"object\","]
+#[doc = "  \"required\": ["]
+#[doc = "    \"admission_conditions\","]
+#[doc = "    \"conversation\","]
+#[doc = "    \"lead_participant_id\","]
+#[doc = "    \"participants\""]
+#[doc = "  ],"]
+#[doc = "  \"properties\": {"]
+#[doc = "    \"admission_conditions\": {"]
+#[doc = "      \"type\": \"array\","]
+#[doc = "      \"items\": {"]
+#[doc = "        \"type\": \"object\","]
+#[doc = "        \"required\": ["]
+#[doc = "          \"expected_revision\","]
+#[doc = "          \"key\""]
+#[doc = "        ],"]
+#[doc = "        \"properties\": {"]
+#[doc = "          \"expected_revision\": {"]
+#[doc = "            \"type\": \"integer\","]
+#[doc = "            \"minimum\": 1.0"]
+#[doc = "          },"]
+#[doc = "          \"key\": {"]
+#[doc = "            \"type\": \"string\""]
+#[doc = "          }"]
+#[doc = "        },"]
+#[doc = "        \"additionalProperties\": false"]
+#[doc = "      },"]
+#[doc = "      \"maxItems\": 64"]
+#[doc = "    },"]
+#[doc = "    \"conversation\": {"]
+#[doc = "      \"$ref\": \"#/$defs/PutTeamConversationWire\""]
+#[doc = "    },"]
+#[doc = "    \"lead_participant_id\": {"]
+#[doc = "      \"$ref\": \"#/$defs/NullableString\""]
+#[doc = "    },"]
+#[doc = "    \"participants\": {"]
+#[doc = "      \"type\": \"array\","]
+#[doc = "      \"items\": {"]
+#[doc = "        \"$ref\": \"#/$defs/PutTeamParticipantWire\""]
+#[doc = "      },"]
+#[doc = "      \"maxItems\": 64,"]
+#[doc = "      \"minItems\": 1"]
+#[doc = "    }"]
+#[doc = "  },"]
+#[doc = "  \"additionalProperties\": false"]
+#[doc = "}"]
+#[doc = r" ```"]
+#[doc = r" </details>"]
+#[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct ProvisionTeamConversationWire {
+    pub admission_conditions: ::std::vec::Vec<ProvisionTeamConversationWireAdmissionConditionsItem>,
+    pub conversation: PutTeamConversationWire,
+    pub lead_participant_id: NullableString,
+    pub participants: ::std::vec::Vec<PutTeamParticipantWire>,
+}
+#[doc = "`ProvisionTeamConversationWireAdmissionConditionsItem`"]
+#[doc = r""]
+#[doc = r" <details><summary>JSON schema</summary>"]
+#[doc = r""]
+#[doc = r" ```json"]
+#[doc = "{"]
+#[doc = "  \"type\": \"object\","]
+#[doc = "  \"required\": ["]
+#[doc = "    \"expected_revision\","]
+#[doc = "    \"key\""]
+#[doc = "  ],"]
+#[doc = "  \"properties\": {"]
+#[doc = "    \"expected_revision\": {"]
+#[doc = "      \"type\": \"integer\","]
+#[doc = "      \"minimum\": 1.0"]
+#[doc = "    },"]
+#[doc = "    \"key\": {"]
+#[doc = "      \"type\": \"string\""]
+#[doc = "    }"]
+#[doc = "  },"]
+#[doc = "  \"additionalProperties\": false"]
+#[doc = "}"]
+#[doc = r" ```"]
+#[doc = r" </details>"]
+#[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct ProvisionTeamConversationWireAdmissionConditionsItem {
+    pub expected_revision: ::std::num::NonZeroU64,
+    pub key: ::std::string::String,
+}
+#[doc = "`ProvisionTeamParticipantCommand`"]
+#[doc = r""]
+#[doc = r" <details><summary>JSON schema</summary>"]
+#[doc = r""]
+#[doc = r" ```json"]
+#[doc = "{"]
+#[doc = "  \"type\": \"object\","]
+#[doc = "  \"required\": ["]
+#[doc = "    \"command\","]
+#[doc = "    \"request\""]
+#[doc = "  ],"]
+#[doc = "  \"properties\": {"]
+#[doc = "    \"command\": {"]
+#[doc = "      \"type\": \"string\","]
+#[doc = "      \"enum\": ["]
+#[doc = "        \"provision-team-participant\""]
+#[doc = "      ]"]
+#[doc = "    },"]
+#[doc = "    \"request\": {"]
+#[doc = "      \"$ref\": \"#/$defs/PutTeamParticipantWire\""]
+#[doc = "    }"]
+#[doc = "  },"]
+#[doc = "  \"additionalProperties\": false"]
+#[doc = "}"]
+#[doc = r" ```"]
+#[doc = r" </details>"]
+#[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct ProvisionTeamParticipantCommand {
+    pub command: ProvisionTeamParticipantCommandCommand,
+    pub request: PutTeamParticipantWire,
+}
+#[doc = "`ProvisionTeamParticipantCommandCommand`"]
+#[doc = r""]
+#[doc = r" <details><summary>JSON schema</summary>"]
+#[doc = r""]
+#[doc = r" ```json"]
+#[doc = "{"]
+#[doc = "  \"type\": \"string\","]
+#[doc = "  \"enum\": ["]
+#[doc = "    \"provision-team-participant\""]
+#[doc = "  ]"]
+#[doc = "}"]
+#[doc = r" ```"]
+#[doc = r" </details>"]
+#[derive(
+    :: serde :: Deserialize,
+    :: serde :: Serialize,
+    Clone,
+    Copy,
+    Debug,
+    Eq,
+    Hash,
+    Ord,
+    PartialEq,
+    PartialOrd,
+)]
+pub enum ProvisionTeamParticipantCommandCommand {
+    #[serde(rename = "provision-team-participant")]
+    ProvisionTeamParticipant,
+}
+impl ::std::fmt::Display for ProvisionTeamParticipantCommandCommand {
+    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+        match *self {
+            Self::ProvisionTeamParticipant => f.write_str("provision-team-participant"),
+        }
+    }
+}
+impl ::std::str::FromStr for ProvisionTeamParticipantCommandCommand {
+    type Err = self::error::ConversionError;
+    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+        match value {
+            "provision-team-participant" => Ok(Self::ProvisionTeamParticipant),
+            _ => Err("invalid value".into()),
+        }
+    }
+}
+impl ::std::convert::TryFrom<&str> for ProvisionTeamParticipantCommandCommand {
+    type Error = self::error::ConversionError;
+    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<&::std::string::String> for ProvisionTeamParticipantCommandCommand {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: &::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<::std::string::String> for ProvisionTeamParticipantCommandCommand {
     type Error = self::error::ConversionError;
     fn try_from(
         value: ::std::string::String,
@@ -52750,6 +53045,12 @@ impl ::std::convert::TryFrom<::std::string::String> for TeamRoutingOutcomeWire {
 #[doc = "    },"]
 #[doc = "    {"]
 #[doc = "      \"$ref\": \"#/$defs/ProjectTeamDeliveryOutcomeCommand\""]
+#[doc = "    },"]
+#[doc = "    {"]
+#[doc = "      \"$ref\": \"#/$defs/ProvisionTeamParticipantCommand\""]
+#[doc = "    },"]
+#[doc = "    {"]
+#[doc = "      \"$ref\": \"#/$defs/ProvisionTeamConversationCommand\""]
 #[doc = "    }"]
 #[doc = "  ]"]
 #[doc = "}"]
@@ -52785,6 +53086,8 @@ pub enum TeamStorageRpcCommand {
     MaterializeTeamDeliveryCommand(MaterializeTeamDeliveryCommand),
     FailTeamDeliveryMaterializationCommand(FailTeamDeliveryMaterializationCommand),
     ProjectTeamDeliveryOutcomeCommand(ProjectTeamDeliveryOutcomeCommand),
+    ProvisionTeamParticipantCommand(ProvisionTeamParticipantCommand),
+    ProvisionTeamConversationCommand(ProvisionTeamConversationCommand),
 }
 impl ::std::convert::From<PutTeamConversationCommand> for TeamStorageRpcCommand {
     fn from(value: PutTeamConversationCommand) -> Self {
@@ -52911,6 +53214,16 @@ impl ::std::convert::From<FailTeamDeliveryMaterializationCommand> for TeamStorag
 impl ::std::convert::From<ProjectTeamDeliveryOutcomeCommand> for TeamStorageRpcCommand {
     fn from(value: ProjectTeamDeliveryOutcomeCommand) -> Self {
         Self::ProjectTeamDeliveryOutcomeCommand(value)
+    }
+}
+impl ::std::convert::From<ProvisionTeamParticipantCommand> for TeamStorageRpcCommand {
+    fn from(value: ProvisionTeamParticipantCommand) -> Self {
+        Self::ProvisionTeamParticipantCommand(value)
+    }
+}
+impl ::std::convert::From<ProvisionTeamConversationCommand> for TeamStorageRpcCommand {
+    fn from(value: ProvisionTeamConversationCommand) -> Self {
+        Self::ProvisionTeamConversationCommand(value)
     }
 }
 #[doc = "`TeamTargetKindWire`"]
@@ -60060,4 +60373,4 @@ impl ::std::convert::TryFrom<::std::string::String> for WriteAtomicFileCommandCo
 }
 
 pub const STORAGE_RPC_SCHEMA_SHA256: &str =
-    "7a71d3dbd908586d3dd61d166d4df0b215359b4b65ccc51e7004ffd485256b5a";
+    "7cfbff50bd2ddcc5ed04c724a18c74ce5bc88a5d5ade90eb4fec790f8c6e4170";

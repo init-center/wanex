@@ -1,3 +1,4 @@
+import { sanitizeNavigationState } from "./assistant/navigation-store.js";
 import { contextBridge, ipcRenderer } from "electron";
 import { DESKTOP_LOCALIZATION_IPC, isDesktopDisplayLocale, isDesktopLocalizationState, type DesktopLocalizationBridge } from "./localization/bridge.js";
 
@@ -25,12 +26,10 @@ import {
   isDesktopAssistantActionResult,
   isDesktopAssistantAttachmentUploadRequest,
   isDesktopAssistantAttachmentUploadResult,
-  isDesktopAssistantActivation,
+  isDesktopAssistantConnection,
   isDesktopAssistantEvent,
-  isDesktopAssistantLocalActivation,
   isDesktopLoopbackPreviewUrl,
   isDesktopAssistantSnapshot,
-  isDesktopAssistantState,
   isDesktopPreparedResourceDelivery,
   type DesktopAssistantRendererBridge,
 } from "./assistant/bridge.js";
@@ -62,31 +61,12 @@ contextBridge.exposeInMainWorld("wanexServer", Object.freeze(serverBridge));
 
 const assistantEventRelay = createDesktopAssistantEventRelay();
 const assistantBridge: DesktopAssistantRendererBridge = {
-  readState: async () => {
-    const value = await ipcRenderer.invoke(DESKTOP_ASSISTANT_IPC.readState);
-    if (!isDesktopAssistantState(value)) {
-      throw new Error("Assistant location state is invalid");
-    }
-    return value;
-  },
-  activateServer: async (request) => {
-    const value = await ipcRenderer.invoke(
-      DESKTOP_ASSISTANT_IPC.activateServer,
-      request,
-    );
-    if (!isDesktopAssistantActivation(value)) {
-      throw new Error("Assistant server activation is invalid");
-    }
-    return value;
-  },
-  activateLocal: async (request) => {
-    const value = await ipcRenderer.invoke(
-      DESKTOP_ASSISTANT_IPC.activateLocal,
-      request,
-    );
-    if (!isDesktopAssistantLocalActivation(value)) {
-      throw new Error("Assistant local activation is invalid");
-    }
+  readNavigation: async () => sanitizeNavigationState(await ipcRenderer.invoke(DESKTOP_ASSISTANT_IPC.readNavigation)),
+  writeNavigation: async state => { await ipcRenderer.invoke(DESKTOP_ASSISTANT_IPC.writeNavigation, sanitizeNavigationState(state)); },
+  disconnectServer: async (generation) => { await ipcRenderer.invoke(DESKTOP_ASSISTANT_IPC.disconnectServer, generation); },
+  connectServer: async (request) => {
+    const value = await ipcRenderer.invoke(DESKTOP_ASSISTANT_IPC.connectServer, request);
+    if (!isDesktopAssistantConnection(value)) throw new Error("Assistant server connection is invalid");
     return value;
   },
   readSnapshot: async (generation) => {
@@ -144,8 +124,8 @@ const assistantBridge: DesktopAssistantRendererBridge = {
     }
     await ipcRenderer.invoke(DESKTOP_ASSISTANT_IPC.openExternalUrl, url);
   },
-  subscribe(listener) {
-    return assistantEventRelay.subscribe(listener);
+  subscribe(generation, listener) {
+    return assistantEventRelay.subscribe(generation, listener);
   },
 };
 

@@ -120,6 +120,8 @@ export interface PrepareSessionTurnExecutionBindingRequest {
   /** Reuses the parent's process-local dynamic context generation exactly. */
   readonly inheritedContextIdentity?: SessionTurnAgentContextIdentity
   readonly modelEndpointId?: string
+  /** Optional assistant-level reasoning override, validated against the admitted model. */
+  readonly reasoningOptionId?: string
   readonly maxOutputTokens?: number
   readonly executionEnvironment?: ExecutionEnvironmentBinding
   readonly applicationScope?: ApplicationScopeBinding

@@ -391,7 +391,7 @@ async function bundleDesktopPreload() {
   })
 }
 
-async function createWanexSourceResolver() {
+export async function createWanexSourceResolver() {
   const packageDirs = [
     "packages/protocol",
     "packages/storage",

@@ -1,7 +1,7 @@
+import settingsStyles from "./styles.module.css";
 import { useState, type ReactNode } from "react";
 import type { Provider, ProviderPresetId } from "../../client/contracts.js";
 import { useAppTranslation } from "../../i18n/provider.js";
-import { classes } from "../classes.js";
 import { Select } from "../primitives/select.js";
 import { ModelPicker } from "./model-picker.js";
 import styles from "./provider-form.module.css";
@@ -26,7 +26,7 @@ export function ProviderOptions({ presetId, editing, disabled, imageModels, cata
   const conversation = editing?.endpoints.find(endpoint => endpoint.model.operations.includes("conversation"));
   const image = editing?.endpoints.find(endpoint => endpoint.model.operations.includes("image.generate"));
   const custom = presetId === "openai-compatible";
-  return <details className={`${classes("settings-advanced")} ${styles.optional}`} data-ui-provider-advanced>
+  return <details className={`${settingsStyles["settings-advanced"]} ${styles.optional}`} data-ui-provider-advanced>
     <summary>{t(custom ? "optionalModelCapabilities" : "optionalImageGeneration")}</summary>
     <div className={styles.optionalFields}>
       {custom ? <fieldset className={styles.group} disabled={disabled}>
@@ -53,7 +53,7 @@ export function ProviderOptions({ presetId, editing, disabled, imageModels, cata
         </label>
         {reasoningMode === "openai-effort" || reasoningMode === "deepseek-effort" ? <label>
           <span>{t("reasoningSupportedValues")}</span>
-          <input name="conversationReasoningValues" type="text" maxLength={1024} required disabled={disabled}
+          <input data-ui-field name="conversationReasoningValues" type="text" maxLength={1024} required disabled={disabled}
             placeholder="low, medium, high" defaultValue={conversation?.model.reasoning?.options.map(option => option.value).join(", ") ?? ""} />
           <small className={styles.hint}>{t("reasoningDeclarationHint")}</small>
         </label> : null}

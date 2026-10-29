@@ -3804,6 +3804,8 @@ interface ListSessionsRequest {
     // (undocumented)
     readonly status?: SessionStatus;
     // (undocumented)
+    readonly unscopedOnly?: boolean;
+    // (undocumented)
     readonly updatedAfter?: number;
     // (undocumented)
     readonly updatedBefore?: number;
@@ -3821,6 +3823,8 @@ export interface ListSessionsWire {
     scope: NullableSessionScopeWire;
     // (undocumented)
     status: NullableSessionStatusWire;
+    // (undocumented)
+    unscoped_only: boolean;
     // (undocumented)
     updated_after: NullableInteger;
     // (undocumented)
@@ -5776,6 +5780,35 @@ interface ProviderState {
     readonly replayPolicy: "required" | "optional" | "forbidden";
     // (undocumented)
     readonly stateKind: "reasoning" | "thinking" | "tool_replay" | "response_id" | "opaque";
+}
+
+// @public (undocumented)
+export interface ProvisionTeamConversationCommand {
+    // (undocumented)
+    command: "provision-team-conversation";
+    // (undocumented)
+    request: ProvisionTeamConversationWire;
+}
+
+// @public (undocumented)
+export interface ProvisionTeamConversationWire {
+    admission_conditions: {
+        key: string;
+        expected_revision: number;
+    }[];
+    // (undocumented)
+    conversation: PutTeamConversationWire;
+    // (undocumented)
+    lead_participant_id: NullableString;
+    participants: [PutTeamParticipantWire, ...PutTeamParticipantWire[]];
+}
+
+// @public (undocumented)
+export interface ProvisionTeamParticipantCommand {
+    // (undocumented)
+    command: "provision-team-participant";
+    // (undocumented)
+    request: PutTeamParticipantWire;
 }
 
 // @public (undocumented)
@@ -8359,7 +8392,7 @@ export interface SteerSessionTurnWire {
 }
 
 // @public (undocumented)
-export const STORAGE_RPC_SCHEMA_SHA256: "7a71d3dbd908586d3dd61d166d4df0b215359b4b65ccc51e7004ffd485256b5a";
+export const STORAGE_RPC_SCHEMA_SHA256: "7cfbff50bd2ddcc5ed04c724a18c74ce5bc88a5d5ade90eb4fec790f8c6e4170";
 
 // @public (undocumented)
 export interface StorageHandle {
@@ -8905,7 +8938,7 @@ export type TeamParticipantStateWire = "active" | "muted" | "left";
 export type TeamRoutingOutcomeWire = "deliver" | "blocked";
 
 // @public (undocumented)
-export type TeamStorageRpcCommand = PutTeamConversationCommand | GetTeamConversationCommand | ListTeamConversationsCommand | UpdateTeamConversationStateCommand | SetTeamConversationLeadCommand | PutTeamParticipantCommand | ListTeamParticipantsCommand | UpdateTeamParticipantStateCommand | AdmitTeamMessageCommand | GetTeamMessageCommand | ListTeamMessagesCommand | RouteTeamMessageCommand | GetTeamRoutingDecisionByMessageCommand | ListTeamRoutingDecisionsCommand | ListTeamDeliveriesCommand | GetTeamDiscussionRoundCommand | ListTeamDiscussionRoundsCommand | GetTeamDelegationOperationCommand | GetTeamDelegationOperationByToolExecutionCommand | ListTeamDelegationTasksCommand | ReadTeamConversationPageCommand | GetTeamDeliveryMaterializationContextCommand | MaterializeTeamDeliveryCommand | FailTeamDeliveryMaterializationCommand | ProjectTeamDeliveryOutcomeCommand;
+export type TeamStorageRpcCommand = PutTeamConversationCommand | GetTeamConversationCommand | ListTeamConversationsCommand | UpdateTeamConversationStateCommand | SetTeamConversationLeadCommand | PutTeamParticipantCommand | ListTeamParticipantsCommand | UpdateTeamParticipantStateCommand | AdmitTeamMessageCommand | GetTeamMessageCommand | ListTeamMessagesCommand | RouteTeamMessageCommand | GetTeamRoutingDecisionByMessageCommand | ListTeamRoutingDecisionsCommand | ListTeamDeliveriesCommand | GetTeamDiscussionRoundCommand | ListTeamDiscussionRoundsCommand | GetTeamDelegationOperationCommand | GetTeamDelegationOperationByToolExecutionCommand | ListTeamDelegationTasksCommand | ReadTeamConversationPageCommand | GetTeamDeliveryMaterializationContextCommand | MaterializeTeamDeliveryCommand | FailTeamDeliveryMaterializationCommand | ProjectTeamDeliveryOutcomeCommand | ProvisionTeamParticipantCommand | ProvisionTeamConversationCommand;
 
 // @public (undocumented)
 export type TeamTargetKindWire = "participant" | "lead" | "all";

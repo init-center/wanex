@@ -1,3 +1,5 @@
+import { createStoredAssistantLibrary } from "../src/assistants/store.js";
+import { createEmptyTeamFixture, saveTestAssistant } from "./support/team.js";
 import { createHash } from "node:crypto"
 import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
@@ -51,65 +53,36 @@ describe("Local Team conversation adapter", () => {
     })).toString("base64url"))).toThrow(/cursor is invalid/)
   })
 
-  it("recovers create after the conversation commit and isolates listeners", async () => {
+  it("atomically creates initial members, reuses exact retries and isolates listeners", async () => {
     const { runtime, adapter } = await createHarness()
-    const idempotencyKey = "team-adapter-partial-create"
-    const digest = stableDigest(idempotencyKey)
-    const conversationId = `team_assistant_${digest.slice(0, 32)}`
-    await runtime.createConversation({
-      id: conversationId,
-      principalId: "assistant-host-team",
-      mode: "peer",
-      idempotencyKey: `assistant-team-create:${digest}`
-    })
-
+    const idempotencyKey = "team-adapter-create"
+    const conversationId = `team_assistant_${stableDigest(idempotencyKey).slice(0, 32)}`
+    const members = await Promise.all(["Alpha", "Beta"].map(name => saveTestAssistant(adapter.assistants, {name, instructions: "Review", access: "read_only"})))
     const observed: string[] = []
-    adapter.port.subscribeInvalidations(() => {
-      throw new Error("listener failure")
-    })
-    adapter.port.subscribeInvalidations((event) => observed.push(event.cause))
-
-    const created = await adapter.port.createConversation({
-      mode: "discussion",
-      idempotencyKey
-    })
-    const replayed = await adapter.port.createConversation({
-      mode: "discussion",
-      idempotencyKey
-    })
+    adapter.port.subscribeInvalidations(() => { throw new Error("listener failure") })
+    adapter.port.subscribeInvalidations(event => observed.push(event.cause))
+    const request = {mode: "discussion" as const, idempotencyKey, members}
+    const created = await adapter.port.createConversation(request)
+    const replayed = await adapter.port.createConversation(request)
     const participants = await runtime.listParticipants(conversationId)
-
     expect(created.conversationId).toBe(conversationId)
     expect(replayed.conversationId).toBe(conversationId)
-    expect(participants).toMatchObject([{
-      kind: "user",
-      state: "active",
-      principalId: "assistant-host-user",
-      displayName: "You"
-    }])
-    expect(observed).toEqual([
-      "conversation_changed",
-      "participants_changed",
-      "conversation_changed",
-      "participants_changed"
-    ])
-
+    expect(participants).toHaveLength(3)
+    expect(participants.filter(member => member.kind === "agent")).toHaveLength(2)
+    expect(new Set(participants.filter(member => member.kind === "agent").map(member => member.agentSessionId)).size).toBe(2)
+    expect(observed).toEqual(["conversation_changed", "conversation_changed"])
     adapter.dispose()
-    adapter.notify({
-      conversationId,
-      cause: "round_changed",
-      at: Date.now()
-    })
-    expect(observed).toHaveLength(4)
+    adapter.notify({conversationId, cause: "round_changed", at: Date.now()})
+    expect(observed).toHaveLength(2)
   })
 
   it("rejects invalid participant operations and a round without agents", async () => {
     const { storage, runtime, adapter } = await createHarness()
-    const first = await adapter.port.createConversation({
+    const first = await createEmptyTeamFixture({assistants: adapter.assistants, teamConversations: adapter.port}, {
       mode: "discussion",
       idempotencyKey: "team-adapter-validation-first"
     })
-    const second = await adapter.port.createConversation({
+    const second = await createEmptyTeamFixture({assistants: adapter.assistants, teamConversations: adapter.port}, {
       mode: "discussion",
       idempotencyKey: "team-adapter-validation-second"
     })
@@ -136,11 +109,9 @@ describe("Local Team conversation adapter", () => {
     })).rejects.toThrow(/does not belong/)
 
     await storage.createSession({ id: "ses_team_adapter_valid", kind: "agent" })
-    const agent = await adapter.port.addParticipant({
-      conversationId: first.conversationId,
-      agentSessionId: "ses_team_adapter_valid",
-      idempotencyKey: "team-adapter-valid-agent"
-    })
+    const agent = await adapter.port.addParticipant({conversationId: first.conversationId,
+idempotencyKey: "team-adapter-valid-agent",
+...await saveTestAssistant(adapter.assistants, {name: "ses_team_adapter_valid", instructions: "Review the task", access: "workspace"})})
     await expect(adapter.port.updateParticipant({
       conversationId: first.conversationId,
       participantId: agent.participantId,
@@ -187,7 +158,7 @@ describe("Local Team conversation adapter", () => {
 
   it("does not let an injected user replace the deterministic local author", async () => {
     const { storage, runtime, adapter } = await createHarness()
-    const conversation = await adapter.port.createConversation({
+    const conversation = await createEmptyTeamFixture({assistants: adapter.assistants, teamConversations: adapter.port}, {
       mode: "discussion",
       idempotencyKey: "team-adapter-local-author"
     })
@@ -202,11 +173,9 @@ describe("Local Team conversation adapter", () => {
       kind: "user"
     })
     await storage.createSession({ id: "ses_team_adapter_author", kind: "agent" })
-    await adapter.port.addParticipant({
-      conversationId: conversation.conversationId,
-      agentSessionId: "ses_team_adapter_author",
-      idempotencyKey: "team-adapter-author-agent"
-    })
+    await adapter.port.addParticipant({conversationId: conversation.conversationId,
+idempotencyKey: "team-adapter-author-agent",
+...await saveTestAssistant(adapter.assistants, {name: "ses_team_adapter_author", instructions: "Review the task", access: "workspace"})})
 
     await expect(adapter.port.submitRound({
       conversationId: conversation.conversationId,
@@ -217,24 +186,18 @@ describe("Local Team conversation adapter", () => {
 
   it("fans out to an exact agent snapshot and fences overlapping rounds", async () => {
     const { storage, runtime, adapter } = await createHarness()
-    const conversation = await adapter.port.createConversation({
+    const conversation = await createEmptyTeamFixture({assistants: adapter.assistants, teamConversations: adapter.port}, {
       mode: "discussion",
       idempotencyKey: "team-adapter-fanout-conversation"
     })
     await storage.createSession({ id: "ses_team_adapter_alpha", kind: "agent" })
     await storage.createSession({ id: "ses_team_adapter_beta", kind: "agent" })
-    const alpha = await adapter.port.addParticipant({
-      conversationId: conversation.conversationId,
-      agentSessionId: "ses_team_adapter_alpha",
-      displayName: "Alpha",
-      idempotencyKey: "team-adapter-alpha"
-    })
-    const beta = await adapter.port.addParticipant({
-      conversationId: conversation.conversationId,
-      agentSessionId: "ses_team_adapter_beta",
-      displayName: "Beta",
-      idempotencyKey: "team-adapter-beta"
-    })
+    const alpha = await adapter.port.addParticipant({conversationId: conversation.conversationId,
+idempotencyKey: "team-adapter-alpha",
+...await saveTestAssistant(adapter.assistants, {name: "Alpha", instructions: "Review the task", access: "workspace"})})
+    const beta = await adapter.port.addParticipant({conversationId: conversation.conversationId,
+idempotencyKey: "team-adapter-beta",
+...await saveTestAssistant(adapter.assistants, {name: "Beta", instructions: "Review the task", access: "workspace"})})
     const request = {
       conversationId: conversation.conversationId,
       text: "Review this in one finite round.",
@@ -277,25 +240,19 @@ describe("Local Team conversation adapter", () => {
 
   it("maps coordinated groups to canonical lead CAS and one lead route", async () => {
     const { storage, runtime, adapter } = await createHarness()
-    const conversation = await adapter.port.createConversation({
+    const conversation = await createEmptyTeamFixture({assistants: adapter.assistants, teamConversations: adapter.port}, {
       mode: "coordinated",
       title: "Coordinated review",
       idempotencyKey: "team-adapter-coordinated-conversation"
     })
     await storage.createSession({ id: "ses_team_coordinator", kind: "agent" })
     await storage.createSession({ id: "ses_team_specialist", kind: "agent" })
-    const coordinator = await adapter.port.addParticipant({
-      conversationId: conversation.conversationId,
-      agentSessionId: "ses_team_coordinator",
-      displayName: "Coordinator",
-      idempotencyKey: "team-adapter-coordinator"
-    })
-    const specialist = await adapter.port.addParticipant({
-      conversationId: conversation.conversationId,
-      agentSessionId: "ses_team_specialist",
-      displayName: "Specialist",
-      idempotencyKey: "team-adapter-specialist"
-    })
+    const coordinator = await adapter.port.addParticipant({conversationId: conversation.conversationId,
+idempotencyKey: "team-adapter-coordinator",
+...await saveTestAssistant(adapter.assistants, {name: "Coordinator", instructions: "Review the task", access: "workspace"})})
+    const specialist = await adapter.port.addParticipant({conversationId: conversation.conversationId,
+idempotencyKey: "team-adapter-specialist",
+...await saveTestAssistant(adapter.assistants, {name: "Specialist", instructions: "Review the task", access: "workspace"})})
 
     const assigned = await adapter.port.setCoordinator({
       conversationId: conversation.conversationId,
@@ -342,6 +299,50 @@ describe("Local Team conversation adapter", () => {
   })
 })
 
+it("atomically provisions isolated members, fences concurrent names/capacity, and reuses only exact retries", async () => {
+  const {storage, adapter} = await createHarness()
+  const first = await createEmptyTeamFixture({assistants: adapter.assistants, teamConversations: adapter.port}, {mode: "discussion", idempotencyKey: "isolated-first"})
+  const second = await createEmptyTeamFixture({assistants: adapter.assistants, teamConversations: adapter.port}, {mode: "discussion", idempotencyKey: "isolated-second"})
+  const definition = {name: "Reviewer", instructions: "Inspect changes", access: "read_only" as const}
+  const request = {conversationId: first.conversationId,
+idempotencyKey: "reviewer",
+...await saveTestAssistant(adapter.assistants, definition)}
+  const member = await adapter.port.addParticipant(request)
+  expect(await adapter.port.addParticipant(request)).toEqual(member)
+  const other = await adapter.port.addParticipant({...request, conversationId: second.conversationId})
+  expect(other.sessionId).not.toBe(member.sessionId)
+  expect(await storage.getSession(member.sessionId!)).toMatchObject({scope: {kind: "team", id: first.conversationId}})
+  expect(await storage.listSessionMessages({sessionId: member.sessionId!})).toEqual([])
+  await expect(adapter.port.addParticipant({...request, ...await saveTestAssistant(adapter.assistants, {...definition, instructions: "Different"})})).rejects.toThrow()
+  const raw = {id: "atomic-member", conversationId: first.conversationId, principalId: "atomic", kind: "agent" as const, displayName: "Parallel", agentSessionId: "atomic-session"}
+  const raced = await Promise.allSettled([storage.provisionTeamParticipant(raw), storage.provisionTeamParticipant({...raw, id: "atomic-member-2", agentSessionId: "atomic-session-2"})])
+  expect(raced.filter(result => result.status === "fulfilled")).toHaveLength(1)
+  await expect(storage.provisionTeamParticipant({...raw,id:"same-principal-renamed",displayName:"Renamed",agentSessionId:"renamed-session"})).rejects.toThrow(/conflict/)
+  expect(await storage.getSession("renamed-session")).toBeNull()
+  const missingSession = raced[0]!.status === "rejected" ? "atomic-session" : "atomic-session-2"
+  expect(await storage.getSession(missingSession)).toBeNull()
+  await storage.createSession({id: "private-existing", kind: "agent"})
+  await expect(storage.provisionTeamParticipant({...raw, id: "reject-private", displayName: "Private", agentSessionId: "private-existing"})).rejects.toThrow()
+  expect((await storage.listTeamParticipants({conversationId: first.conversationId})).some(item => item.id === "reject-private")).toBe(false)
+  const page = await adapter.port.readConversationPage({conversationId: second.conversationId, limit: 10})
+  expect(page?.assistants).toEqual(expect.arrayContaining([expect.objectContaining({id: request.assistantId})]))
+})
+
+it("stops queued work durably and accepts a subsequent finite round without replaying the stopped one", async () => {
+  const {runtime, adapter} = await createHarness()
+  const group = await createEmptyTeamFixture({assistants: adapter.assistants, teamConversations: adapter.port}, {mode: "discussion", idempotencyKey: "stop-group"})
+  await adapter.port.addParticipant({conversationId: group.conversationId,
+idempotencyKey: "worker",
+...await saveTestAssistant(adapter.assistants, {name: "Worker", instructions: "Review", access: "workspace"})})
+  const round = await adapter.port.submitRound({conversationId: group.conversationId, text: "First", idempotencyKey: "first"})
+  await adapter.port.stopRound({conversationId: group.conversationId, roundId: round.round.roundId})
+  expect((await runtime.listDeliveries({messageId: round.message.messageId}))[0]?.state).toBe("cancelled")
+  const next = await adapter.port.submitRound({conversationId: group.conversationId, text: "Second", idempotencyKey: "second"})
+  expect(next.round.status).toBe("running")
+  await adapter.port.stopRound({conversationId: group.conversationId, roundId: round.round.roundId})
+  expect((await runtime.listDeliveries({messageId: next.message.messageId}))[0]?.state).toBe("queued")
+})
+
 async function createHarness() {
   const storeDir = await mkdtemp(join(tmpdir(), "wanex-local-team-adapter-"))
   tempDirs.push(storeDir)
@@ -353,9 +354,9 @@ async function createHarness() {
   })
   stores.push(storage)
   const runtime = new TeamConversationRuntime({ storage })
-  const adapter = createLocalTeamConversationAdapter({ runtime })
+  const adapter = createLocalTeamConversationAdapter({ runtime, storage, teamStorage: storage })
   disposers.push(() => adapter.dispose())
-  return { storage, runtime, adapter }
+  return { storage, runtime, adapter: {...adapter, assistants: createStoredAssistantLibrary(storage)} }
 }
 
 function stableDigest(value: string): string {

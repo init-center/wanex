@@ -165,7 +165,6 @@ export function createTuiFullScreen(
       plan?.isOpen() !== true &&
       goal?.isOpen() !== true &&
       sideQuery?.isOpen() !== true,
-    home: () => state.home,
     page: () => state.team,
     conversationId: () => teamConversationIdFromSelection(currentSelection()),
     perform,

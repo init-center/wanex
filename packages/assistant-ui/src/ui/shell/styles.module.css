@@ -1,27 +1,11 @@
 .shell { position: relative; isolation: isolate; height: 100vh; height: 100dvh; min-height: 0; display: flex; flex-direction: column; overflow: hidden; color: var(--color-text); background: var(--color-canvas); }
-.message-header, .card-heading, .context-panel-header, .inline-actions, .composer-meta, .turn-actions { display: flex; align-items: center; }
-.layout { --conversation-inset: var(--size-sidebar); position: relative; isolation: isolate; flex: 1; min-height: 0; display: grid; grid-template-columns: var(--size-sidebar) minmax(0, 1fr) auto; grid-template-rows: var(--size-topbar) minmax(0, 1fr); overflow: hidden; background: transparent; transition: grid-template-columns var(--motion-base) var(--ease-out); }
-.layout > .topbar { grid-column: 1 / -1; grid-row: 1; }
-.layout > .sidebar { grid-column: 1; grid-row: 2; }
+.layout { --conversation-inset: var(--size-sidebar); position: relative; isolation: isolate; flex: 1; min-height: 0; display: grid; grid-template-columns: var(--size-sidebar) minmax(0, 1fr) auto; grid-template-rows: var(--size-topbar) minmax(0, 1fr); overflow: hidden; background: transparent; transition: grid-template-columns var(--motion-disclosure) var(--ease-out); }
+.layout > [data-ui-topbar] { grid-column: 1 / -1; grid-row: 1; }
+.layout > [data-ui-session-drawer] { grid-column: 1; grid-row: 2; }
 .layout > .main { grid-column: 2; grid-row: 2; }
-.layout > .context-panel { grid-column: 3; grid-row: 2; }
+.layout > [data-ui-context-panel] { grid-column: 3; grid-row: 2; }
 @media (min-width: 781px) {
   .layout.is-sidebar-collapsed { --conversation-inset: var(--size-sidebar-rail); grid-template-columns: var(--size-sidebar-rail) minmax(0, 1fr) auto; }
-  .layout.is-sidebar-collapsed .sidebar-full { display: none; }
-  .layout.is-sidebar-collapsed .sidebar { padding: 10px 6px; overflow: visible; }
-}
-.secondary-action, .inline-actions button {
-  min-height: 34px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 7px;
-  padding: 0 11px;
-  color: var(--color-text);
-  background: var(--color-surface);
-  border: 1px solid var(--color-line-strong);
-  border-radius: 9px;
-  transition: background 140ms ease, border-color 140ms ease, color 140ms ease;
 }
 
 /* The conversation area is one warm surface; soft glows give it depth without cards. */
@@ -47,7 +31,7 @@
     radial-gradient(ellipse 60% 48% at 38% 0%, var(--color-glow-a), transparent 70%),
     radial-gradient(ellipse 52% 46% at 100% 100%, var(--color-glow-b), transparent 72%),
     var(--color-canvas);
-  transition: left var(--motion-base) var(--ease-out);
+  transition: left var(--motion-disclosure) var(--ease-out);
 }
 .main.is-empty {
   justify-content: flex-start;
@@ -63,3 +47,20 @@
 .availability-notice button:hover:not(:disabled) { background: var(--color-surface); }
 .error { width: min(760px, calc(100% - 64px)); display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin: 12px auto 0; padding: 11px 13px; color: var(--color-danger); background: var(--color-danger-soft); border: 1px solid var(--color-danger-line); border-radius: 12px; font-size: var(--font-size-xs); line-height: 18px; }
 .error button { display: grid; place-items: center; padding: 2px; color: inherit; background: transparent; border: 0; border-radius: 6px; }
+@media (max-width: 1100px) {
+  .shell { --size-sidebar: 220px; }
+}
+@media (max-width: 780px) {
+  .layout { --conversation-inset: 0px; grid-template-columns: minmax(0, 1fr) auto; }
+  .layout > .main { grid-column: 1; }
+  .layout > [data-ui-context-panel] { grid-column: 2; }
+}
+@media (pointer: coarse) {
+  .shell { --size-topbar: 48px; --size-session-row: 44px; }
+}
+@media (max-width: 620px) {
+  .availability-notice { width: calc(100% - 24px); grid-template-columns: auto minmax(0, 1fr); }
+  .availability-notice button { grid-column: 2; justify-self: start; }
+}
+
+.layout.is-behind-settings { visibility: hidden; }

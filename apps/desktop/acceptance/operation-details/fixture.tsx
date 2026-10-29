@@ -1,10 +1,11 @@
+import shellStyles from "../../../../packages/assistant-ui/src/ui/shell/styles.module.css";
+import conversationStyles from "../../../../packages/assistant-ui/src/ui/conversation/styles.module.css";
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
 import type { ConversationActivityMessage, OperationDetailReadModel } from "@wanex/assistant";
 import type { Client } from "../../../../packages/assistant-ui/src/client/contracts.js";
 import type { Snapshot } from "../../../../packages/assistant-ui/src/application/model.js";
-import { classes } from "../../../../packages/assistant-ui/src/ui/classes.js";
 import { ToolActivity, type ConversationToolPart } from "../../../../packages/assistant-ui/src/ui/conversation/tool-activity.js";
 import { OperationDetailContext } from "../../../../packages/assistant-ui/src/ui/conversation/operation-details.js";
 import { ConversationScrollArea } from "../../../../packages/assistant-ui/src/ui/primitives/scroll-area.js";
@@ -55,9 +56,9 @@ function Fixture() {
   const [locale, setLocale] = useState<"en" | "zh-CN">("en");
   const owner = useConversationScrollOwnership({ sessionKey: "fixture", canonicalRevision: String(tail), transientRevision: String(tail) });
   Object.assign(window, { evidence, captured, setLocale: (next: "en" | "zh-CN") => flushSync(() => setLocale(next)), append: () => flushSync(() => setTail(n => n + 1)), revoke: () => { evidence.revoked = true; flushSync(() => setAccess("revoked")); } });
-  return <AppLanguageProvider locale={locale}><div lang={locale} data-ui-assistant-shell data-theme={new URLSearchParams(location.search).get("theme") ?? "light"} className={classes("shell")}>
-    <main className={classes("main")}><ConversationScrollArea ref={owner.viewportRef} className={classes("timeline")} onScroll={owner.handleScroll} data-ui-conversation-timeline aria-label="Conversation messages">
-      <div ref={owner.contentRef} className={classes("timeline-content")}>
+  return <AppLanguageProvider locale={locale}><div lang={locale} data-ui-assistant-shell data-theme={new URLSearchParams(location.search).get("theme") ?? "light"} className={shellStyles["shell"]}>
+    <main className={shellStyles["main"]}><ConversationScrollArea ref={owner.viewportRef} className={conversationStyles["timeline"]} onScroll={owner.handleScroll} data-ui-conversation-timeline aria-label="Conversation messages">
+      <div ref={owner.contentRef} className={conversationStyles["timeline-content"]}>
         {Array.from({ length: 20 }, (_, i) => <p key={i}>Earlier message {i}</p>)}
         <OperationDetailContext.Provider value={{ client, sessionId: "fixture", accessKey }}><ToolActivity tools={tools.slice(0, 6)} />{tools.slice(6).map(tool => <ToolActivity key={tool.key} tools={[tool]} />)}</OperationDetailContext.Provider>
         {Array.from({ length: tail }, (_, i) => <p key={i}>New streamed output {i}</p>)}

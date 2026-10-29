@@ -170,15 +170,15 @@ export const installedTuiProofPath = join(
 
 export function installedTuiTeamAgentSetupReadySteps() {
   return [
-    "expect -re {Add an agent before sending \\|[^\\r\\n]*Enter send}",
+    "expect -re {(?:Send|One coordinated response) \\|[^\\r\\n]*Enter send}",
     "send -- \"\\033OR\"",
     "expect -exact \"Group details\"",
     "send -- \"\\r\"",
     "expect -exact $secondary_prompt",
     "send -- \"\\r\"",
     "expect -exact \"Agent added\"",
-    "expect -exact \"Agent | Active\"",
-    "expect -exact \"Group details\""
+    "expect -exact \"Group details\"",
+    "expect -exact \"Installed reviewer | Active\""
   ]
 }
 
@@ -204,9 +204,18 @@ export function installedTuiTeamJourneySteps() {
     "send -- \"$team_title\\r\"",
     "expect -exact \"Group mode\"",
     "send -- \"\\r\"",
+    "expect -exact \"Choose group members\"",
+    "send -- \"\\r\"",
+    "send -- \"\\033\\\[B\"",
+    "send -- \"\\r\"",
+    "send -- \"\\033\\\[B\"",
+    "send -- \"\\033\\\[B\"",
+    "send -- \"\\r\"",
     "expect -exact \"Group created\"",
     "expect -exact $team_title",
     ...installedTuiTeamAgentSetupReadySteps(),
+    "send -- \"\\033\\\[B\"",
+    "send -- \"\\033\\\[B\"",
     "send -- \"\\033\\\[B\"",
     "send -- \"\\033\\\[B\"",
     "send -- \"\\r\"",
@@ -387,6 +396,7 @@ export async function proveInstalledTui(options = {}) {
             ? await runInstalledFullScreenTui({
               projectDir: installed.projectDir,
               provider: provider.fixture,
+              nativePackage,
               secondaryProvider: secondaryProvider.fixture
             })
           : {
@@ -742,6 +752,18 @@ async function runInstalledFullScreenTui(options) {
     stderr = providerResult.stderr
     await assertNoProcessContaining(storeDir)
 
+    const fixture = resolveStepCommand({
+      command: "vpx",
+      args: [
+        join(workspaceRoot, "scripts/prove-tui-assistant-fixture.ts"),
+        storeDir,
+        join(options.projectDir, "node_modules", options.nativePackage.name, options.nativePackage.targetId, "wanex-system-service"),
+        secondaryUserText
+      ]
+    })
+    await execFileAsync(fixture.command, fixture.args, { cwd: workspaceRoot, env: environment })
+    await assertNoProcessContaining(storeDir)
+
     const teamResult = await runInstalledTuiPtyJourney({
       script: teamExpectScript,
       transcript: teamTranscript,
@@ -972,7 +994,8 @@ async function runInstalledFullScreenTui(options) {
     assistantText: options.provider.assistantText,
     team: {
       mode: "coordinated",
-      existingAgentAdded: true,
+      assistantMembersSelected: 2,
+      assistantAdded: true,
       coordinatorAssigned: true,
       publicReply: installedTeamAssistantText,
       originalSessionRestored: true

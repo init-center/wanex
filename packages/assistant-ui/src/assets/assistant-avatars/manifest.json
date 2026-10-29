@@ -1,0 +1,258 @@
+[
+  {
+    "id": "pearl",
+    "name": [
+      "戴珍珠耳环的少女",
+      "Girl with a pearl earring"
+    ],
+    "caption": [
+      "维米尔 · 约1665",
+      "Vermeer · c.1665"
+    ],
+    "cues": [
+      "斜裹蓝巾、金色垂布、回眸与珍珠",
+      "Diagonal blue wrap, gold drape, turned face and pearl"
+    ],
+    "file": "pearl.svg",
+    "reference": "https://commons.wikimedia.org/wiki/File:1665_Girl_with_a_Pearl_Earring.jpg",
+    "original": {
+      "file": "pearl.jpg",
+      "work": "Girl with a Pearl Earring",
+      "artist": [
+        "约翰内斯·维米尔",
+        "Johannes Vermeer"
+      ],
+      "date": [
+        "约1665",
+        "c.1665"
+      ],
+      "rights": "Public domain (Commons metadata)",
+      "sha256": "f69258c17e9c34a0a08a9f64c1d4d8f844f1a353d915941b60694abe2939cd95"
+    },
+    "source": "New source-led vector drawing for the Wanex prototype; independent paths. Reproduction credit belongs to the original artwork."
+  },
+  {
+    "id": "mona",
+    "name": [
+      "蒙娜丽莎",
+      "Mona Lisa"
+    ],
+    "caption": [
+      "达·芬奇 · 16世纪初",
+      "Leonardo · early 16th century"
+    ],
+    "cues": [
+      "深色薄纱、中分长发、偏转椭圆脸与微笑",
+      "Dark veil, centre part, turned oval face and quiet smile"
+    ],
+    "file": "mona.svg",
+    "reference": "https://commons.wikimedia.org/wiki/File:Mona_Lisa.jpg",
+    "original": {
+      "file": "mona.jpg",
+      "work": "Mona Lisa",
+      "artist": [
+        "列奥纳多·达·芬奇",
+        "Leonardo da Vinci"
+      ],
+      "date": [
+        "16世纪初",
+        "Early 16th century"
+      ],
+      "rights": "Public domain (Commons metadata)",
+      "sha256": "90c5b71d90a3195e1df3b9d3aa727238f01b519cfad55b06cc263c5f1bcebedb"
+    },
+    "source": "New source-led vector drawing for the Wanex prototype; independent paths. Reproduction credit belongs to the original artwork."
+  },
+  {
+    "id": "leonardo",
+    "name": [
+      "达·芬奇",
+      "Leonardo"
+    ],
+    "caption": [
+      "莫尔根版画 · 1817",
+      "Morghen engraving · 1817"
+    ],
+    "cues": [
+      "柔软折帽、略侧脸、波浪长发与垂落长须",
+      "Soft folded cap, turned face, wavy hair and flowing beard"
+    ],
+    "file": "leonardo.svg",
+    "reference": "https://commons.wikimedia.org/wiki/File:Leonardo_da_Vinci_LACMA_19.4.22.jpg",
+    "original": {
+      "file": "leonardo.jpg",
+      "work": "Leonardo da Vinci",
+      "artist": [
+        "拉斐尔·莫尔根",
+        "Raphael Morghen"
+      ],
+      "date": [
+        "1817 · 身后肖像",
+        "1817 · Posthumous portrait"
+      ],
+      "rights": "Public domain (Commons metadata)",
+      "sha256": "3dbb8039a0ce04675f464b4069e31eb3fce1c1c8d86ddbbdf27f152f685117e1"
+    },
+    "source": "New source-led vector drawing for the Wanex prototype; independent paths. Reproduction credit belongs to the original artwork."
+  },
+  {
+    "id": "rembrandt",
+    "name": [
+      "伦勃朗",
+      "Rembrandt"
+    ],
+    "caption": [
+      "自画像 · 1659",
+      "Self-portrait · 1659"
+    ],
+    "cues": [
+      "宽扁黑贝雷帽、灰色鬓发、圆脸与短髭",
+      "Broad black beret, grey side hair, full face and short moustache"
+    ],
+    "file": "rembrandt.svg",
+    "reference": "https://commons.wikimedia.org/wiki/File:Rembrandt_van_Rijn_-_Self-Portrait_-_Google_Art_Project.jpg",
+    "original": {
+      "file": "rembrandt.jpg",
+      "work": "Self-portrait",
+      "artist": [
+        "伦勃朗·范·莱因",
+        "Rembrandt van Rijn"
+      ],
+      "date": [
+        "1659",
+        "1659"
+      ],
+      "rights": "Public domain (Commons metadata)",
+      "sha256": "86ade7217e9c09655b993ec008843f3866714a19916fecc40f34b6cdcb12b4b0"
+    },
+    "source": "New source-led vector drawing for the Wanex prototype; independent paths. Reproduction credit belongs to the original artwork."
+  },
+  {
+    "id": "vangogh",
+    "name": [
+      "梵高",
+      "Van Gogh"
+    ],
+    "caption": [
+      "包扎着耳朵的自画像 · 1889",
+      "Self-portrait with bandaged ear · 1889"
+    ],
+    "cues": [
+      "蓝色皮帽、白色绷带、铜色鬓发与绿色外衣",
+      "Blue fur cap, white bandage, copper sideburns and green coat"
+    ],
+    "file": "vangogh.svg",
+    "reference": "https://commons.wikimedia.org/wiki/File:Vincent_van_Gogh_-_Self-portrait_with_bandaged_ear_(1889,_Courtauld_Institute).jpg",
+    "original": {
+      "file": "vangogh.jpg",
+      "work": "Self-Portrait with Bandaged Ear",
+      "artist": [
+        "文森特·梵高",
+        "Vincent van Gogh"
+      ],
+      "date": [
+        "1889 · 考陶尔德收藏",
+        "1889 · Courtauld collection"
+      ],
+      "rights": "Public domain (Commons metadata)",
+      "sha256": "7d37616e304a7a3797af8f935835405e547d9153429ada9c5fa628d9710a5018"
+    },
+    "source": "New source-led vector drawing for the Wanex prototype; independent paths. Reproduction credit belongs to the original artwork."
+  },
+  {
+    "id": "ada",
+    "name": [
+      "阿达",
+      "Ada Lovelace"
+    ],
+    "caption": [
+      "沙隆肖像 · 约1840",
+      "Chalon portrait · c.1840"
+    ],
+    "cues": [
+      "两侧卷发、金色额带、偏侧花饰与深色披纱",
+      "Side rolls, gold bands, offset floral headpiece and dark veil"
+    ],
+    "file": "ada.svg",
+    "reference": "https://commons.wikimedia.org/wiki/File:Ada_Lovelace_portrait.jpg",
+    "original": {
+      "file": "ada.jpg",
+      "work": "Portrait of Ada King, Countess of Lovelace",
+      "artist": [
+        "阿尔弗雷德·爱德华·沙隆",
+        "Alfred Edward Chalon"
+      ],
+      "date": [
+        "约1840",
+        "c.1840"
+      ],
+      "rights": "Public domain (Commons metadata)",
+      "sha256": "e4d7b452d9eb3cf0e32f95e3d262848ea0802534d214e73843335cc3de238b50"
+    },
+    "source": "New source-led vector drawing for the Wanex prototype; independent paths. Reproduction credit belongs to the original artwork."
+  },
+  {
+    "id": "beethoven",
+    "name": [
+      "贝多芬",
+      "Beethoven"
+    ],
+    "caption": [
+      "施蒂勒肖像 · 1820",
+      "Stieler portrait · 1820"
+    ],
+    "cues": [
+      "上扬灰发、浓眉、白色高领与红领巾",
+      "Swept grey hair, strong brows, high white collar and red scarf"
+    ],
+    "file": "beethoven.svg",
+    "reference": "https://commons.wikimedia.org/wiki/File:Joseph_Karl_Stieler%27s_Beethoven_mit_dem_Manuskript_der_Missa_solemnis.jpg",
+    "original": {
+      "file": "beethoven.jpg",
+      "work": "Beethoven with the manuscript of the Missa solemnis",
+      "artist": [
+        "约瑟夫·卡尔·施蒂勒",
+        "Joseph Karl Stieler"
+      ],
+      "date": [
+        "1820",
+        "1820"
+      ],
+      "rights": "Public domain (Commons metadata)",
+      "sha256": "9bcdf743cea059dddbc764e398993ba5190dd89f16a5e604671cdc82c07f2e24"
+    },
+    "source": "New source-led vector drawing for the Wanex prototype; independent paths. Reproduction credit belongs to the original artwork."
+  },
+  {
+    "id": "newton",
+    "name": [
+      "牛顿",
+      "Newton"
+    ],
+    "caption": [
+      "克内勒肖像 · 1689",
+      "Kneller portrait · 1689"
+    ],
+    "cues": [
+      "偏分灰长发、宽幅波浪、长脸与白领口",
+      "Side-parted grey hair, broad waves, long face and white collar"
+    ],
+    "file": "newton.svg",
+    "reference": "https://commons.wikimedia.org/wiki/File:Portrait_of_Sir_Isaac_Newton,_1689_(brightened).jpg",
+    "original": {
+      "file": "newton.jpg",
+      "work": "Portrait of Sir Isaac Newton",
+      "artist": [
+        "戈弗雷·克内勒",
+        "Godfrey Kneller"
+      ],
+      "date": [
+        "1689",
+        "1689"
+      ],
+      "rights": "Public domain (Commons metadata)",
+      "sha256": "62ee93256d2e708b21ef1de8b9299a8a2f712de59a524731ad4679c50fb6ca3c"
+    },
+    "source": "New source-led vector drawing for the Wanex prototype; independent paths. Reproduction credit belongs to the original artwork."
+  }
+]

@@ -44,35 +44,52 @@ export async function runWanexDesktopTeamProof(
   }, 10_000, "assistant_ready")
   const journeyPreparation = performance.now() - startedAt
 
-  ready.newGroup.click()
+  const settings = ready.surface.querySelector<HTMLButtonElement>('button[aria-label="Open settings"]')
+  if (!settings) throw new Error("Desktop Team proof Settings is unavailable")
+  settings.click()
+  const assistantsNav = await waitForDom(() => document.querySelector<HTMLButtonElement>('[data-ui-settings-nav="assistants"]') ?? undefined, 5_000, "assistant_settings")
+  assistantsNav.click()
+  for (const name of [expected.agentSessionTitle, "Independent reviewer"]) {
+    const create = await waitForDom(() => {
+      const button = document.querySelector<HTMLButtonElement>('[data-ui-action="new-assistant"]')
+      return button && !button.disabled ? button : undefined
+    }, 5_000, "new_assistant")
+    create.click()
+    const editor = await waitForDom(() => {
+      const input = document.querySelector<HTMLInputElement>('input[name="assistantName"]')
+      const save = document.querySelector<HTMLButtonElement>('[data-ui-action="save-assistant"]')
+      return input && save ? {input, save} : undefined
+    }, 5_000, "assistant_editor")
+    setControlValue(editor.input, name)
+    await waitForDom(() => !editor.save.disabled ? true : undefined, 5_000, "assistant_save_ready")
+    editor.save.click()
+    await waitForDom(() => document.querySelector('#assistant-tab-memory') ?? undefined, 5_000, "assistant_saved")
+    const back = document.querySelector<HTMLButtonElement>('[data-ui-assistant-settings]>button')
+    if (!back) throw new Error("Assistant list action missing")
+    back.click()
+  }
+  document.querySelector<HTMLButtonElement>('[data-ui-action="close-settings"]')?.click()
+  const newGroup = await waitForDom(() => ready.surface.querySelector<HTMLButtonElement>('button[aria-label="New group"]') ?? undefined, 5_000, "group_action")
+  newGroup.click()
   const groupForm = await waitForDom(() => {
-    const dialog = ready.surface.querySelector('[data-ui-team-create-dialog][open]')
-    const input = dialog?.querySelector('label input:not([type="radio"])')
-    const coordinatedMode = dialog?.querySelector(
-      'input[name="group-mode"][value="coordinated"]',
-    )
-    const discussionMode = dialog?.querySelector(
-      'input[name="group-mode"][value="discussion"]',
-    )
+    const dialog = document.querySelector('[data-ui-team-create-dialog]')
+    const input = dialog?.querySelector('form>label input')
     const form = input?.closest("form")
     const create = form?.querySelector('button[type="submit"]')
-    return input instanceof HTMLInputElement &&
-        coordinatedMode instanceof HTMLInputElement &&
-        discussionMode instanceof HTMLInputElement &&
-        form instanceof HTMLFormElement &&
-        create instanceof HTMLButtonElement
-      ? { create, form, input, coordinatedMode, discussionMode }
-      : undefined
+    const members = [...(dialog?.querySelectorAll<HTMLInputElement>('input[type="checkbox"]') ?? [])]
+    return input instanceof HTMLInputElement && form instanceof HTMLFormElement && create instanceof HTMLButtonElement && members.length === 2
+      ? {dialog: dialog!, create, form, input, members} : undefined
   }, 5_000, "group_form")
-  const coordinatedModeDefault =
-    groupForm.coordinatedMode.checked && !groupForm.discussionMode.checked
+  const discussion = [...groupForm.dialog.querySelectorAll<HTMLButtonElement>('button[aria-pressed]')].find(button => button.textContent === "Discussion")
+  const discussionModeDefault = discussion?.getAttribute("aria-pressed") === "true"
   setControlValue(groupForm.input, expected.groupTitle)
-  const createGroup = await waitForDom(
-    () => !groupForm.create.disabled ? groupForm.create : undefined,
-    5_000,
-    "group_create_ready",
-  )
-  createGroup.click()
+  for (const member of groupForm.members) member.click()
+  groupForm.dialog.querySelector<HTMLElement>('details>summary')?.click()
+  const coordinated = [...groupForm.dialog.querySelectorAll<HTMLButtonElement>('button[aria-pressed]')].find(button => button.textContent === "Coordinated")
+  if (!coordinated) throw new Error("Coordinated mode missing")
+  coordinated.click()
+  await waitForDom(() => !groupForm.create.disabled ? true : undefined, 5_000, "group_create_ready")
+  groupForm.create.click()
 
   const groupRow = await waitForDom(() => {
     const row = [...ready.surface.querySelectorAll("[data-ui-team-row]")]
@@ -103,12 +120,8 @@ export async function runWanexDesktopTeamProof(
   }, 10_000, "group_selected")
 
   const groupTitleVisible = ready.surface.textContent?.includes(expected.groupTitle) === true
-  const zeroAgentStateTruthful =
-    team.send.disabled &&
-    team.textarea.disabled === false &&
-    team.main.textContent?.includes("Add an agent before sending") === true
-  const coordinatorRequired =
-    team.main.textContent?.includes("Coordinator required") === true
+  const initialMembersReady = team.textarea.disabled === false &&
+    !team.main.textContent?.includes("Add an agent before sending")
   const sessionOnlyComposerAbsent =
     team.main.querySelector("[data-ui-composer]") === null
   const sessionOnlyControlsAbsent = [
@@ -119,69 +132,14 @@ export async function runWanexDesktopTeamProof(
 
   const context = await waitForDom(() => {
     const panel = ready.surface.querySelector("[data-ui-team-context]")
-    const select = panel?.querySelector('[data-ui-select="agentSessionId"]')
-    const form = select?.closest("form")
-    const add = form?.querySelector('button[type="submit"]')
-    if (
-      !(panel instanceof HTMLElement) ||
-      !(select instanceof HTMLButtonElement) ||
-      !(form instanceof HTMLFormElement) ||
-      !(add instanceof HTMLButtonElement)
-    ) return undefined
-    return { add, panel, select, form }
+    return panel instanceof HTMLElement ? {panel} : undefined
   }, 10_000, "team_context")
   const contextAutoOpened = context.panel.isConnected
-
-  context.select.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }))
-  const agentOption = await waitForDom(() => {
-    const option = [...document.querySelectorAll('[role="option"][data-ui-select-option]')]
-      .find((candidate) => candidate.textContent?.includes(expected.agentSessionTitle) === true)
-    return option instanceof HTMLElement ? option : undefined
-  }, 5_000, "team_agent_choice")
-  agentOption.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }))
-  await waitForDom(() => context.select.getAttribute("aria-expanded") === "false" ? true : undefined, 5_000, "team_agent_choice_closed")
-  const addParticipant = await waitForDom(
-    () => context.panel.isConnected && !context.add.disabled
-      ? context.add
-      : undefined,
-    5_000,
-    "participant_add_ready",
-  )
-  addParticipant.click()
   const participant = await waitForDom(() => {
-    const rows = [...context.panel.querySelectorAll(
-      '[data-ui-team-participant-state="active"]',
-    )]
-    const matching = rows.filter((candidate) =>
-      candidate.textContent?.includes(expected.agentSessionTitle) === true
-    )
-    return matching.length === 0
-      ? undefined
-      : { row: matching[0]!, count: matching.length }
-  }, 10_000, "participant_added", () => {
-    const current = ready.surface.querySelector("[data-ui-team-context]")
-    return [
-      `original_${context.panel.isConnected ? "connected" : "detached"}`,
-      `current_${current === null ? "missing" : "present"}`,
-      `active_${String(current?.querySelectorAll(
-        '[data-ui-team-participant-state="active"]',
-      ).length ?? 0)}`,
-      `error_${ready.surface.querySelector("[data-ui-error]") === null ? "absent" : "present"}`,
-    ].join("_")
-  })
-
-  const assignCoordinator = await waitForDom(() => {
-    const button = [...context.panel.querySelectorAll("button")].find((candidate) =>
-      candidate.getAttribute("aria-label") ===
-        `Make ${expected.agentSessionTitle} coordinator`
-    )
-    return button instanceof HTMLButtonElement && !button.disabled
-      ? button
-      : undefined
-  }, 10_000, "coordinator_action")
-  const coordinatorRequiredAfterAdmission =
-    team.main.textContent?.includes("Choose a coordinator before sending") === true
-  assignCoordinator.click()
+    const matching = [...context.panel.querySelectorAll('[data-ui-team-participant-state="active"]')].filter(row => row.textContent?.includes(expected.agentSessionTitle))
+    return matching.length === 1 ? {row: matching[0]!, count: matching.length} : undefined
+  }, 10_000, "initial_members")
+  const initialCoordinatorAssigned = context.panel.querySelector('[data-ui-team-coordinator="true"]')?.textContent?.includes(expected.agentSessionTitle) === true
   const coordinatorState = await waitForDom(() => {
     const status = context.panel.querySelector("[data-ui-team-coordinator]")
     const row = context.panel.querySelector(
@@ -320,9 +278,9 @@ export async function runWanexDesktopTeamProof(
     groupCreated: true,
     groupSelected: true,
     groupTitleVisible,
-    coordinatedModeDefault,
-    zeroAgentStateTruthful,
-    coordinatorRequired: coordinatorRequired && coordinatorRequiredAfterAdmission,
+    discussionModeDefault,
+    initialMembersReady,
+    initialCoordinatorAssigned,
     coordinatorAssigned,
     coordinatorMemberGuards,
     contextAutoOpened,
@@ -410,7 +368,7 @@ export async function runWanexDesktopTeamProof(
     if (text.includes("Choose a coordinator before sending")) {
       return "coordinator_required"
     }
-    if (text.includes("Waiting for the current round to finish")) {
+    if (text.includes("Draft the next message while this round runs")) {
       return "active_round"
     }
     if (text.includes("Connect a model in Settings to send")) {

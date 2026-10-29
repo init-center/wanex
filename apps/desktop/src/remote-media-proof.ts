@@ -122,6 +122,20 @@ export async function runWanexDesktopRemoteMediaProof(
   }
 
   async function select(control: HTMLElement, value: string): Promise<void> {
+    const existing = [...document.querySelectorAll('[data-ui-session-reference]')].find(row => {
+      try { return JSON.parse(row.getAttribute('data-ui-session-reference') ?? 'null')?.[0] === value; } catch { return false; }
+    })?.querySelector('[data-ui-session-select]');
+    if (existing instanceof HTMLButtonElement) { existing.click(); return; }
+    if (!control.hasAttribute('data-ui-assistant-location-control')) {
+      const create = document.querySelector('[data-ui-action="new-conversation"]');
+      if (!(create instanceof HTMLButtonElement)) throw new Error('New conversation is unavailable');
+      create.click();
+      const until = performance.now() + 5_000;
+      while (performance.now() < until && document.querySelector('[data-ui-assistant-location-control]') === null) await new Promise(resolve => setTimeout(resolve, 25));
+      const current = document.querySelector('[data-ui-assistant-location-control]');
+      if (!(current instanceof HTMLElement)) throw new Error('New conversation location is unavailable');
+      control = current;
+    }
     // The location control is a menu: open it as a pointer would, then choose the item.
     control.dispatchEvent(new PointerEvent("pointerdown", {
       button: 0,
@@ -249,7 +263,10 @@ export async function runWanexDesktopRemoteMediaProof(
   }).wanexServer;
   const assistantBridge = (globalThis as typeof globalThis & {
     wanexAssistant?: {
-      readState(): Promise<{ readonly generation: number }>;
+      readNavigation(): Promise<{ readonly history: string; readonly preferredLocation: string }>;
+      writeNavigation(state: { readonly history: string; readonly preferredLocation: string }): Promise<void>;
+      connectServer(request: { readonly profileId: string }): Promise<{ readonly generation: number }>;
+      disconnectServer(generation: number): Promise<void>;
       uploadAttachment(request: {
         readonly generation: number;
         readonly content: Uint8Array;
@@ -270,10 +287,10 @@ export async function runWanexDesktopRemoteMediaProof(
   });
 
   const location = await waitFor(() => {
-    const control = document.querySelector('[aria-label="Chat execution location"]');
+    const control = (document.querySelector('[aria-label="Chat execution location"]') ?? document.querySelector('[data-ui-action="new-conversation"]'));
     return control instanceof HTMLButtonElement &&
       !control.disabled &&
-      control.getAttribute("data-ui-location-options")?.split(" ").includes(`server:${expected.profileId}`) === true
+      (control.hasAttribute("data-ui-action") || control.getAttribute("data-ui-location-options")?.split(" ").includes(`server:${expected.profileId}`) === true)
       ? control
       : undefined;
   }, 15_000, "server location");
@@ -337,7 +354,7 @@ export async function runWanexDesktopRemoteMediaProof(
     const attachmentDraftEmpty =
       shell.querySelectorAll("[data-ui-attachment]").length === 0;
     const localLocation = await waitFor(() => {
-      const control = document.querySelector('[aria-label="Chat execution location"]');
+      const control = (document.querySelector('[aria-label="Chat execution location"]') ?? document.querySelector('[data-ui-action="new-conversation"]'));
       return control instanceof HTMLButtonElement && !control.disabled
         ? control
         : undefined;
@@ -348,12 +365,18 @@ export async function runWanexDesktopRemoteMediaProof(
         ? true
         : undefined,
     15_000, "restore capability retirement");
+    const connection = await assistantBridge.connectServer({ profileId: expected.profileId });
+    await assistantBridge.disconnectServer(connection.generation);
     const html = document.documentElement.innerHTML;
     const remoteEvidenceHidden =
       !html.includes("wrd_") &&
       !html.includes("x-wanex-resource-grant") &&
       !html.includes("/v1/assistant/resource") &&
       !html.includes("/v1/assistant/attachment");
+    // Subsequent installed journeys intentionally create local conversations. Reset
+    // their fixture preference through Main, independently of which history is open.
+    const navigation = await assistantBridge.readNavigation();
+    await assistantBridge.writeNavigation({ ...navigation, preferredLocation: "local" });
     const completedAt = performance.now();
     return {
       step: expected.step,
@@ -492,9 +515,9 @@ export async function runWanexDesktopRemoteMediaProof(
   }, 30_000, "generated remote image");
   const settledAt = performance.now();
 
-  const stale = await assistantBridge.readState();
+  const stale = await assistantBridge.connectServer({ profileId: expected.profileId });
   const localLocation = await waitFor(() => {
-    const control = document.querySelector('[aria-label="Chat execution location"]');
+    const control = (document.querySelector('[aria-label="Chat execution location"]') ?? document.querySelector('[data-ui-action="new-conversation"]'));
     return control instanceof HTMLButtonElement && !control.disabled
       ? control
       : undefined;
@@ -505,6 +528,8 @@ export async function runWanexDesktopRemoteMediaProof(
       ? true
       : undefined,
   15_000, "local retirement");
+  // Navigation keeps connections alive. Explicitly retire this connection to test stale authority.
+  await assistantBridge.disconnectServer(stale.generation);
   let staleUploadRejected = false;
   try {
     await assistantBridge.uploadAttachment({
@@ -518,7 +543,7 @@ export async function runWanexDesktopRemoteMediaProof(
       error.message.includes("generation is stale");
   }
   const serverLocation = await waitFor(() => {
-    const control = document.querySelector('[aria-label="Chat execution location"]');
+    const control = (document.querySelector('[aria-label="Chat execution location"]') ?? document.querySelector('[data-ui-action="new-conversation"]'));
     return control instanceof HTMLButtonElement && !control.disabled
       ? control
       : undefined;
@@ -532,7 +557,7 @@ export async function runWanexDesktopRemoteMediaProof(
   const staleUploadAbsent =
     reactivated.querySelectorAll("[data-ui-attachment]").length === 0;
   const localAgain = await waitFor(() => {
-    const control = document.querySelector('[aria-label="Chat execution location"]');
+    const control = (document.querySelector('[aria-label="Chat execution location"]') ?? document.querySelector('[data-ui-action="new-conversation"]'));
     return control instanceof HTMLButtonElement && !control.disabled
       ? control
       : undefined;

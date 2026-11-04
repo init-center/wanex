@@ -147,6 +147,7 @@ export function runDesktopChild(plan, options = {}) {
 
 function normalDesktopEnvironment(options) {
   const environment = { ...options.env }
+  for (const key of Object.keys(environment)) if (key.startsWith("WANEX_DESKTOP_ACCEPTANCE_")) delete environment[key]
   for (const key of DESKTOP_PROOF_ENVIRONMENT_KEYS) {
     delete environment[key]
   }

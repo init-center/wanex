@@ -9,6 +9,7 @@ import { writeMotionTokens } from "../../../packages/assistant-ui/scripts/motion
 import { createDesktopStartPlan } from "./start.mjs";
 import { createWanexSourceResolver, stageDesktopCredentialArtifact, workspaceRoot } from "./build.mjs";
 import { createDevelopmentLoop } from "./development-loop.mjs";
+import { assertDesktopAcceptanceShutdown } from "./acceptance/evidence.mjs";
 
 export async function startDesktopDevelopment({ root = workspaceRoot, env = process.env, log = console.log } = {}) {
   const base = join(root, "target/development/desktop");
@@ -59,7 +60,13 @@ export async function startDesktopDevelopment({ root = workspaceRoot, env = proc
       } catch (error) { await rm(outDir, { recursive: true, force: true }); throw error; }
     },
     async launch(artifact) {
-      const childEnv = { ...plan.desktop.env, NODE_ENV: "development" };
+      const childEnv = { ...plan.desktop.env, NODE_ENV: "development",
+        ...(env.WANEX_DESKTOP_ACCEPTANCE_MODE !== undefined && env.WANEX_DESKTOP_DEV_USER_DATA ? {
+          WANEX_DESKTOP_PROOF_USER_DATA: env.WANEX_DESKTOP_DEV_USER_DATA,
+          WANEX_DESKTOP_ACCEPTANCE_MODE: env.WANEX_DESKTOP_ACCEPTANCE_MODE ?? "background",
+          WANEX_DESKTOP_ACCEPTANCE_SUITE: "integration",
+        } : {}),
+      };
       delete childEnv.ELECTRON_RUN_AS_NODE;
       const args = [...(env.WANEX_DESKTOP_DEV_INSPECT === "1" ? ["--remote-debugging-port=0"] : []), artifact.outDir];
       const child = spawn(plan.desktop.command, args, { cwd: root, env: childEnv, stdio: "inherit", windowsHide: true });
@@ -68,7 +75,15 @@ export async function startDesktopDevelopment({ root = workspaceRoot, env = proc
       // Install a handler immediately, including when launch itself fails.
       void exited.catch(error => { finished = error; finish(); });
       let stopping;
-      return { exited, close() { return stopping ??= stopChild(child, exited); } };
+      return { exited, close() { return stopping ??= (async () => {
+        await stopChild(child, exited);
+        if (childEnv.WANEX_DESKTOP_ACCEPTANCE_MODE !== undefined) {
+          await assertDesktopAcceptanceShutdown(childEnv.WANEX_DESKTOP_PROOF_USER_DATA, child.pid, {
+            suite: childEnv.WANEX_DESKTOP_ACCEPTANCE_SUITE,
+            interactive: childEnv.WANEX_DESKTOP_ACCEPTANCE_MODE === "interactive",
+          });
+        }
+      })(); } };
     },
   });
   const stop = () => { finish(); void loop.close().catch(error => { finished = error; }); };

@@ -17,17 +17,6 @@
   color: var(--color-text-muted);
   text-align: center;
 }
-.team-empty > span {
-  width: 38px;
-  height: 38px;
-  display: grid;
-  place-items: center;
-  margin-bottom: 13px;
-  color: var(--color-text-secondary);
-  background: var(--color-surface);
-  border: 1px solid var(--color-line);
-  border-radius: var(--radius-card);
-}
 .team-empty h2 {
   margin: 0 0 7px;
   color: var(--color-text);
@@ -178,7 +167,8 @@
   width: 100%;
   min-height: 44px;
   max-height: 180px;
-  resize: vertical;
+  resize: none;
+  field-sizing: content;
   padding: 2px 4px 10px;
   color: var(--color-text);
   background: transparent;
@@ -209,7 +199,7 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 7px 12px;
-  margin: -7px 0 18px;
+  margin: -6px 0 20px;
   padding-bottom: 14px;
   color: var(--color-text-muted);
   border-bottom: 1px solid var(--color-line);
@@ -240,33 +230,11 @@
   margin: 0;
   color: var(--color-text-secondary);
   font-size: var(--font-size-2xs);
-  font-weight: 650;
+  font-weight: 500;
 }
 .team-context-heading > span {
   color: var(--color-text-muted);
   font-size: var(--font-size-2xs);
-}
-.team-coordinator-section {
-  padding-bottom: 2px;
-}
-.team-coordinator-status {
-  min-height: 34px;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  color: var(--color-text-secondary);
-}
-.team-coordinator-status svg {
-  color: var(--color-accent);
-}
-.team-coordinator-status strong {
-  min-width: 0;
-  overflow: hidden;
-  color: var(--color-text);
-  font-size: var(--font-size-2xs);
-  font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 .team-coordinator-error {
   margin: 5px 0 0;
@@ -305,7 +273,7 @@
   overflow: hidden;
   color: var(--color-text);
   font-size: var(--font-size-md);
-  font-weight: 600;
+  font-weight: 500;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -324,63 +292,6 @@
   width: 32px;
   height: 32px;
 }
-.team-participant-list > li[data-ui-team-coordinator="true"] .team-participant-icon {
-  color: var(--color-accent);
-  background: var(--color-accent-soft);
-}
-.team-close-button,
-.team-close-confirmation button {
-  min-height: 34px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  padding: 0 10px;
-  color: var(--color-text-secondary);
-  background: var(--color-surface);
-  border: 1px solid var(--color-line);
-  border-radius: var(--radius-action);
-  font-size: var(--font-size-2xs);
-}
-.team-close-button:hover:not(:disabled),
-.team-close-confirmation button:hover:not(:disabled) {
-  color: var(--color-text);
-  background: var(--color-control-hover);
-}
-.team-close-confirmation button:disabled {
-  color: var(--color-text-muted);
-  background: var(--color-surface-subtle);
-}
-.team-danger-zone {
-  padding-top: 16px;
-  border-top: 1px solid var(--color-line);
-}
-.team-close-button {
-  color: var(--color-danger);
-}
-.team-close-confirmation {
-  padding: 10px;
-  background: var(--color-danger-soft);
-  border: 1px solid var(--color-danger-line);
-  border-radius: 8px;
-}
-.team-close-confirmation p {
-  margin: 0 0 9px;
-  color: var(--color-danger);
-  font-size: var(--font-size-2xs);
-  line-height: 16px;
-}
-.team-close-confirmation > div {
-  display: flex;
-  justify-content: flex-end;
-  gap: 6px;
-}
-.team-close-confirmation button.is-danger {
-  color: var(--color-on-accent);
-  background: var(--color-danger);
-  border-color: var(--color-danger);
-}
-
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   .team-composer-surface {
     background: var(--color-surface);
@@ -416,6 +327,7 @@
 .team-member-form {
   display: grid;
   gap: 12px;
+  padding: 12px 0 4px;
 }
 .team-recipient {
   min-width: 0;
@@ -558,8 +470,9 @@
   margin: 0;
 }
 .team-member-picker {
+  display: grid;
+  gap: 6px;
   padding: 4px;
-  background: var(--color-surface-subtle);
   border-radius: var(--radius-card);
 }
 .team-member-choice {
@@ -572,7 +485,14 @@
   cursor: pointer;
 }
 .team-member-choice:has(input:checked) {
+  background: var(--color-control-selected);
+}
+.team-member-choice:hover:has(input:not(:disabled):not(:checked)) {
   background: var(--color-control-hover);
+}
+.team-member-choice:has(input:focus-visible) {
+  outline: var(--outline-focus);
+  outline-offset: -2px;
 }
 .team-member-choice input {
   flex: 0 0 auto;
@@ -580,20 +500,121 @@
   height: 18px;
   accent-color: var(--color-ink);
 }
-.team-create-options {
-  margin-top: 18px;
+.team-create-mode {
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
 }
-.team-create-options > summary {
-  padding-block: 10px;
+.team-create-mode legend {
+  margin-bottom: 9px;
+  padding: 0;
+  font-weight: 500;
+}
+.team-create-mode > div {
+  margin-bottom: 0;
+}
+.team-create-mode p {
+  margin: 8px 0 0;
   color: var(--color-text-secondary);
   font-size: var(--font-size-sm);
-  cursor: pointer;
+  line-height: 1.6;
+}
+.team-member-heading {
+  display: grid;
+  gap: 4px;
+}
+.team-member-heading > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.team-member-heading h3 {
+  margin: 0;
+  font-size: var(--font-size-md);
+  font-weight: 500;
+}
+.team-member-heading small {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
+}
+.team-member-heading p {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+  line-height: 1.6;
+}
+.team-member-search {
+  display: block;
+  width: 100%;
+  margin-top: 12px;
+}
+.team-member-picker {
+  max-height: min(336px, 30dvh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.team-member-choice small {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.team-member-choice:has(input:disabled) {
+  cursor: default;
+}
+.team-member-choice:has(input:disabled:not(:checked)) {
+  opacity: 0.55;
+}
+.team-member-choice input {
+  margin: 0;
+}
+.team-create-dialog input[aria-invalid="true"] {
+  border-color: var(--color-danger);
+}
+.team-field-error {
+  color: var(--color-danger);
+  font-size: var(--font-size-sm);
+}
+.team-composer-meta button {
+  display: inline-flex;
+  align-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--color-text-secondary);
+  font-size: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 .team-member-hint {
   margin: 4px 0;
   color: var(--color-text-muted);
   font-size: var(--font-size-sm);
   line-height: 1.6;
+}
+.team-portraits {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 28px;
+  flex: 0 0 auto;
+}
+.team-portraits > svg {
+  flex: 0 0 auto;
+}
+.team-portraits > svg + svg {
+  margin-inline-start: -12px;
+}
+.team-empty-members {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-bottom: 12px;
 }
 .team-member-activity {
   min-width: 0;
@@ -624,20 +645,6 @@
 .team-message.is-user > [data-ui-message-actions] {
   justify-content: flex-end;
 }
-.team-project-name {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 12px 0 6px;
-  font-size: var(--font-size-md);
-}
-.team-project-path {
-  overflow-wrap: anywhere;
-  color: var(--color-text-muted);
-  font-size: var(--font-size-sm);
-  line-height: 1.6;
-  margin: 0 0 12px;
-}
 .team-project-actions {
   display: flex;
   align-items: center;
@@ -647,6 +654,7 @@
 .team-project-editor {
   display: grid;
   gap: 12px;
+  padding: 8px 0 12px;
 }
 .team-project-editor > button {
   justify-self: start;
@@ -662,9 +670,7 @@
 }
 @media (pointer: coarse) {
   .team-stop,
-  .team-round-summary,
-  .team-close-button,
-  .team-close-confirmation button {
+  .team-round-summary {
     min-height: 44px;
   }
   .team-participant-actions [data-ui-icon-button] {
@@ -682,4 +688,68 @@
   cursor: pointer;
   min-height: 32px;
   padding-block: 8px;
+}
+
+/* Group details: one member list, with secondary settings revealed on demand. */
+.team-context-title {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.team-header-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+}
+.team-context-heading h3 > span {
+  margin-inline-start: 5px;
+  color: var(--color-text-muted);
+  font-weight: 400;
+}
+.team-context-settings {
+  display: grid;
+  gap: 4px;
+  margin-top: 20px;
+  padding-top: 12px;
+  border-top: 1px solid var(--color-line);
+}
+.team-setting-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 8px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--color-text);
+  font-size: var(--font-size-md);
+  line-height: var(--line-height-ui);
+  text-align: start;
+  cursor: pointer;
+}
+.team-setting-row:hover:not(:disabled) {
+  background: var(--color-control-hover);
+}
+.team-setting-row > svg {
+  flex: none;
+  color: var(--color-text-secondary);
+}
+.team-setting-row > span {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+.team-setting-row small {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+  overflow-wrap: anywhere;
+}
+.team-member-empty p {
+  margin: 0 0 8px;
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-secondary);
+  color: var(--color-text-secondary);
 }

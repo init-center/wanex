@@ -123,7 +123,7 @@ fn run_locked_transaction(
     mut input: impl BufRead,
     mut output: impl Write,
 ) -> Result<()> {
-    let lock = crate::atomic_file::open_path_write_lock_file(lock_path)?;
+    let lock = crate::workspace_lock::open_workspace_mutation_lock_file(lock_path)?;
     lock.lock()?;
     write_frame(
         &mut output,

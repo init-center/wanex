@@ -12,6 +12,7 @@ import type {
   SteerTrackedConversationOperationRequest,
   SubmitConversationOperationRequest,
 } from "../../model.js";
+import { parseAssistantId } from "../../assistants.js";
 import {
   optionalJsonField,
   optionalStringField,
@@ -29,6 +30,9 @@ export function parseSurfaceConversationSubmitRequest(
 ): SubmitConversationOperationRequest {
   const record = parseRecord(input, "submitConversationOperation input");
   return {
+    ...(record.assistantId === undefined ? {} : { assistantId: record.assistantId === null ? null : parseAssistantId(record.assistantId) }),
+    ...optionalStringField(record, "modelEndpointId", "submitConversationOperation input"),
+    ...(record.reasoningOptionId === undefined ? {} : { reasoningOptionId: record.reasoningOptionId === null ? null : parseString(record.reasoningOptionId, "reasoningOptionId") }),
     ...(record.edit === undefined ? {} : { edit: parseEditSource(record.edit) }),
     text: parseText(record.text, "submitConversationOperation input.text"),
     ...optionalStringField(record, "sessionId", "submitConversationOperation input"),

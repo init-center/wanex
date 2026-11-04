@@ -40,10 +40,14 @@ export interface ToolDescriptor {
   readonly description: string
   readonly inputSchema: ToolInputSchema
   readonly risk: ToolRisk
-  /** Trusted implementation contract: only authorization state can change.
-   * Does not grant access, imply read-only execution, or permit attempt replay.
+  /** Trusted implementation contract. Isolated effects stay in an owned task
+   * and proposal records, never the original workspace. Neither scope grants
+   * access, implies read-only execution, or permits attempt replay.
    */
-  readonly effectScope?: "authorization"
+  readonly effectScope?: "authorization" | "isolated"
+  /** Trusted target-resolution contract: uses the execution-bound workspace,
+   * including isolated tasks; never falls through to original roots/grants. */
+  readonly executionTarget?: "workspace"
   readonly idempotent: boolean
   readonly concurrency: ToolConcurrency
   readonly resultMode: ToolResultMode

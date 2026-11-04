@@ -1,6 +1,6 @@
 import { expect, it, vi } from "vite-plus/test";
 import type { Controller, Snapshot } from "@wanex/assistant-ui";
-import { desktopProofClientLanguages, prepareDesktopProofLanguage } from "../src/proof/localization.js";
+import { desktopProofClientLanguages, prepareDesktopProofLanguage } from "../src/acceptance/localization.js";
 import { createDesktopNativeLocalization } from "../src/localization/native.js";
 
 it("keeps actual device languages outside the English fixture", () => {

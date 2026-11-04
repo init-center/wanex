@@ -101,8 +101,9 @@ it("keeps explicit memory, pending proposals and group scopes separate; replaces
       source: { messageId: "source", excerpt: "The release date is Friday." },
     });
     expect(
-      (await recallMemories(storage, storage, "asst_writer", "group")).map((record) => record.text),
-    ).toEqual(["Use clear examples.", "Release on Thursday."]);
+      (await recallMemories(storage, storage, "asst_writer", "group", "clear examples release")).map((record) => record.text).sort(),
+    ).toEqual(["Release on Thursday.", "Use clear examples."]);
+    expect(await recallMemories(storage, storage, "asst_writer", "group", "unrelated astronomy")).toEqual([]);
     await expect(
       memory.save({
         scope: assistantScope,
@@ -151,19 +152,24 @@ it("keeps explicit memory, pending proposals and group scopes separate; replaces
       kind: "agent",
       agentSessionId: "member-session",
     });
-    await prepareMemoryContext(storage, storage, member, "asst_writer", "running-turn");
+    await prepareMemoryContext(storage, storage, member, "asst_writer", "running-turn", "source");
     const frozen = await readMemoryContext(storage, storage, member, "asst_writer", "running-turn");
     await frozen.verify();
+    expect(frozen.records.map(record => record.id)).toEqual(["mem_release"]);
+    await memory.save({ scope: groupScope, id: "mem_release", expectedRevision: 2, text: "Release on Monday.", state: "saved" });
+    await prepareMemoryContext(storage, storage, member, "asst_writer", "running-turn", "source");
+    expect((await readMemoryContext(storage, storage, member, "asst_writer", "running-turn")).records).toEqual(frozen.records);
+    await expect(prepareMemoryContext(storage, storage, member, "asst_writer", "foreign-turn", "missing-source")).rejects.toThrow(/outside/);
     await memory.save({
       scope: groupScope,
       id: "mem_release",
-      expectedRevision: 2,
+      expectedRevision: 3,
       text: "",
       state: "forgotten",
     });
     await expect(frozen.verify()).rejects.toThrow(/forgotten/);
     expect(
-      (await recallMemories(storage, storage, "asst_writer", "group")).map((record) => record.id),
+      (await recallMemories(storage, storage, "asst_writer", "group", "clear examples release")).map((record) => record.id),
     ).toEqual(["mem_preference"]);
     await expect(
       proposeGroupMemory(storage, storage, { ...proposal, id: "mem_resurrected" }),
@@ -174,7 +180,7 @@ it("keeps explicit memory, pending proposals and group scopes separate; replaces
       recall: false,
       suggestions: false,
     });
-    expect(await recallMemories(storage, storage, "asst_writer", "group")).toEqual([]);
+    expect(await recallMemories(storage, storage, "asst_writer", "group", "clear examples release")).toEqual([]);
     expect((await memory.read({ scope: assistantScope })).records).toHaveLength(1);
     await storage.dispose();
     storage = createStorageTestStore(options);
@@ -183,8 +189,17 @@ it("keeps explicit memory, pending proposals and group scopes separate; replaces
       (await memory.read({ scope: groupScope })).records.find(
         (record) => record.id === "mem_release",
       ),
-    ).toMatchObject({ state: "forgotten", text: "", revision: 3 });
+    ).toMatchObject({ state: "forgotten", text: "", revision: 4 });
     expect((await memory.read({ scope: groupScope, recordId: "mem_release" })).history).toEqual([]);
+    await memory.configure({ assistantId: "asst_writer", expectedRevision: 2, recall: true, suggestions: false });
+    for (let index = 0; index < 12; index++) {
+      await memory.save({ scope: groupScope, id: `mem_short_${index}`, expectedRevision: null, text: `Rollout decision ${index}`, state: "saved" });
+      await memory.save({ scope: groupScope, id: `mem_large_${index}`, expectedRevision: null, text: `部署区域${"甲".repeat(1900)}${index}`, state: "saved" });
+    }
+    expect(await recallMemories(storage, storage, "asst_writer", "group", "rollout")).toHaveLength(10);
+    const bounded = await recallMemories(storage, storage, "asst_writer", "group", "部署区域");
+    expect(bounded).toHaveLength(2);
+    expect(bounded.reduce((sum, record) => sum + Buffer.byteLength(record.text), 0)).toBeLessThanOrEqual(16000);
   } finally {
     await storage.dispose();
     await rm(dir, { recursive: true, force: true });
@@ -258,7 +273,7 @@ it("settles a pending memory exactly once under concurrent confirmation", async 
       "assistant.memory.saved",
     ]);
     expect(
-      (await recallMemories(storage, storage, "asst_worker", "group")).map((record) => record.id),
+      (await recallMemories(storage, storage, "asst_worker", "group", "approved design")).map((record) => record.id),
     ).toEqual(["mem_pending"]);
   } finally {
     await storage.dispose();

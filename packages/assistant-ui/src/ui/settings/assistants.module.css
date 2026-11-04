@@ -229,6 +229,28 @@
   gap: 8px;
   flex-wrap: wrap;
 }
+.rulesActions button {
+  padding-inline: 10px;
+  min-height: 32px;
+  font-size: var(--font-size-sm);
+}
+.importStatus {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+}
+.importStatus button {
+  min-height: 28px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--color-text);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
 .footer {
   position: sticky;
   bottom: calc(-1 * var(--assistant-editor-bottom-inset, 0px));

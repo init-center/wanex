@@ -75,3 +75,11 @@ describe("new turn eligibility after tool execution", () => {
     expect(toolExecutionBlocksRegeneration({ ...execution, descriptor: null }, {})).toBe(true)
   })
 })
+
+it("admits isolated mutation contracts without granting regeneration or replay exemptions", () => {
+  const registry = new ToolRegistry();
+  registry.register({ ...authorization, effectScope: "isolated", idempotent: false });
+  const { execution } = fixture();
+  expect(toolExecutionBlocksRegeneration({ ...execution, descriptor: { ...execution.descriptor, effectScope: "isolated" } }, { toolSnapshot: registry.snapshot() as unknown as JsonValue })).toBe(true);
+  expect(() => new ToolRegistry().register({ ...authorization, effectScope: "isolated", risk: "read_only" })).toThrow();
+});

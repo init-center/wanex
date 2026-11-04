@@ -7,6 +7,19 @@ import { flushSync } from "react-dom";
 import { ConversationScrollArea } from "../../../../packages/assistant-ui/src/ui/primitives/scroll-area.js";
 import { useConversationScrollOwnership } from "../../../../packages/assistant-ui/src/ui/conversation/scroll.js";
 import "../../../../packages/assistant-ui/src/assets/styles.css";
+import "./fixture.css";
+
+function NativeFixture() {
+  const lines = Array.from({ length: 40 }, (_, i) => `Line ${i}: a native scroll container.`);
+  return <main className="native-scrollbar-fixture">
+    <h1>Native scroll surfaces</h1>
+    <section data-native-list tabIndex={0} aria-label="Scrollable list">
+      {lines.map(line => <p key={line}>{line}</p>)}
+    </section>
+    <textarea data-native-textarea aria-label="Long text" defaultValue={lines.join("\n")} />
+    <pre data-native-code tabIndex={0} aria-label="Scrollable code">{lines.map(line => line.repeat(4)).join("\n")}</pre>
+  </main>;
+}
 
 function Fixture() {
   const [lines, setLines] = useState(40);
@@ -32,4 +45,8 @@ function Fixture() {
   </main></div>;
 }
 
-createRoot(document.getElementById("root")!).render(<Fixture />);
+const query = new URLSearchParams(location.search);
+createRoot(document.getElementById("root")!).render(query.has("native") ?
+  <div data-ui-assistant-shell data-theme={query.get("theme") ?? "light"} className={shellStyles.shell}>
+    <NativeFixture />
+  </div> : <Fixture />);

@@ -2,6 +2,7 @@ import { readProjectLink, readKnowledgeProject, assertKnowledgeProject } from ".
 import { createHash } from "node:crypto";
 import type { MemoryRecord } from "@wanex/assistant/memories";
 import { memoryUsageKey, readMemoryUsage } from "./memory-evidence.js";
+import { memoryQuery } from "./memory-retrieval.js";
 import type { CoreStore } from "@wanex/storage";
 import type { TeamStore } from "@wanex/storage/team";
 import type { TeamParticipantRecord } from "@wanex/protocol";
@@ -20,9 +21,18 @@ export async function prepareMemoryContext(
   member: TeamParticipantRecord,
   assistantId: string,
   turnId: string,
+  sourceMessageId: string,
 ): Promise<void> {
   const key = memoryUsageKey(member.agentSessionId!, turnId);
   if ((await storage.getConfigEntry(key)) !== null) return;
+  const source = await teams.getTeamMessage(sourceMessageId);
+  const participants = await teams.listTeamParticipants({ conversationId: member.conversationId });
+  const current = participants.find(participant => participant.id === member.id);
+  if (current?.state !== "active" || current.agentSessionId !== member.agentSessionId ||
+      (await teams.getTeamConversation(member.conversationId))?.principalId !== "assistant-host-team" ||
+      source?.conversationId !== member.conversationId || !participants.some(participant => participant.id === source.authorParticipantId))
+    throw new Error("Memory retrieval source is outside this group");
+  const query = memoryQuery(source.content.filter(part => part.type === "text").map(part => part.text).join("\n"));
   const settings = await readMemorySettings(storage, assistantId);
   const projectLink = await readProjectLink(storage, teams, member.conversationId);
   const records = await recallMemories(
@@ -30,6 +40,7 @@ export async function prepareMemoryContext(
     teams,
     assistantId,
     member.conversationId,
+    query,
     projectLink.project?.id ?? null,
   );
   const value = {
@@ -38,6 +49,7 @@ export async function prepareMemoryContext(
     sessionId: member.agentSessionId!,
     turnId,
     suggestions: settings.suggestions,
+    retrieval: { version: 1, sourceMessageId, querySha256: hash(query) },
     ...(projectLink.project === null
       ? {}
       : { projectId: projectLink.project.id, projectLinkRevision: projectLink.revision }),

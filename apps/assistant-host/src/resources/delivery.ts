@@ -159,6 +159,16 @@ export function createResourceDeliveryPort(
           "resource delivery audience does not match"
         )
       }
+      if (!(await options.authorizer.authorize({
+        resourceId: grant.resourceId,
+        expectedSha256: grant.sha256,
+        purpose: grant.purpose,
+        ...(grant.sessionId === undefined ? {} : { sessionId: grant.sessionId })
+      }))) {
+        grant.abort.abort()
+        grants.delete(tokenHash)
+        throw deliveryError(403, "resource_delivery_forbidden", "resource access was revoked")
+      }
       return openDelivery(resources, grant, {
         ...request,
         signal: request.signal === undefined

@@ -66,7 +66,7 @@ it("binds directory knowledge explicitly, preserves scope through restart, revok
       text: "project-only-781",
       state: "saved",
     });
-    expect(await recallMemories(storage, storage, "asst_worker", "first")).toEqual([]);
+    expect(await recallMemories(storage, storage, "asst_worker", "first", "project shared")).toEqual([]);
     await expect(
       projects.link({ conversationId: "foreign", projectId: project.id, expectedRevision: null }),
     ).rejects.toThrow(/unavailable/);
@@ -81,9 +81,9 @@ it("binds directory knowledge explicitly, preserves scope through restart, revok
       await projects.link({ conversationId: "first", projectId: null, expectedRevision: null }),
     ).toMatchObject({ kind: "assistant.project-link-conflict" });
     expect(
-      (await recallMemories(storage, storage, "asst_worker", "first")).map((record) => record.text),
+      (await recallMemories(storage, storage, "asst_worker", "first", "project shared")).map((record) => record.text),
     ).toEqual(["project-only-781"]);
-    expect(await recallMemories(storage, storage, "asst_worker", "second")).toEqual([]);
+    expect(await recallMemories(storage, storage, "asst_worker", "second", "project shared")).toEqual([]);
     await storage.admitTeamMessage({
       id: "source-first",
       conversationId: "first",
@@ -125,13 +125,13 @@ it("binds directory knowledge explicitly, preserves scope through restart, revok
       kind: "agent",
       agentSessionId: "member-session",
     });
-    await prepareMemoryContext(storage, storage, member, "asst_worker", "turn");
+    await prepareMemoryContext(storage, storage, member, "asst_worker", "turn", "source-first");
     const frozen = await readMemoryContext(storage, storage, member, "asst_worker", "turn");
     await frozen.verify();
     expect(frozen.records.some((record) => record.scope.kind === "project")).toBe(true);
     await projects.link({ conversationId: "first", projectId: null, expectedRevision: 1 });
     await expect(frozen.verify()).rejects.toThrow(/access changed/);
-    expect(await recallMemories(storage, storage, "asst_worker", "first")).toEqual([]);
+    expect(await recallMemories(storage, storage, "asst_worker", "first", "project shared")).toEqual([]);
     await projects.link({
       conversationId: "second",
       projectId: project.id,
@@ -142,12 +142,12 @@ it("binds directory knowledge explicitly, preserves scope through restart, revok
     projects = createStoredProjects(storage, storage);
     expect((await projects.read({ conversationId: "second" })).link.project).toEqual(project);
     expect(
-      (await recallMemories(storage, storage, "asst_worker", "second")).map((record) => record.id),
+      (await recallMemories(storage, storage, "asst_worker", "second", "project shared")).map((record) => record.id),
     ).toContain("mem_project");
     await rename(directory, join(dir, "moved"));
     await mkdir(directory);
     await expect(assertKnowledgeProject(storage, project.id)).rejects.toThrow(/identity changed/);
-    await expect(recallMemories(storage, storage, "asst_worker", "second")).rejects.toThrow(
+    await expect(recallMemories(storage, storage, "asst_worker", "second", "project shared")).rejects.toThrow(
       /identity changed/,
     );
   } finally {

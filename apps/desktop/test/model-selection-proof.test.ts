@@ -3,21 +3,21 @@ import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test"
 import {
   wanexDesktopProviderLifecycleProofFactorySource,
   type WanexDesktopProviderLifecycleProofFactory,
-} from "../src/provider-lifecycle-proof.js"
-import { wanexDesktopProviderRelaunchProofScript } from "../src/provider-relaunch-proof-script.js"
-import { runWanexDesktopProviderMediaRoutingProof } from "../src/provider-media-routing-proof.js"
-import type { WanexDesktopProviderJourneyProofContext } from "../src/provider-multimodal-proof.js"
+} from "../src/acceptance/embedded/provider-lifecycle-proof.js"
+import { wanexDesktopProviderRelaunchProofScript } from "../src/acceptance/embedded/provider-relaunch-proof-script.js"
+import { runWanexDesktopProviderMediaRoutingProof } from "../src/acceptance/embedded/provider-media-routing-proof.js"
+import type { WanexDesktopProviderJourneyProofContext } from "../src/acceptance/embedded/provider-multimodal-proof.js"
 import {
   WANEX_DESKTOP_PROOF_RELAUNCH_MODEL_ID,
   WANEX_DESKTOP_PROOF_IMAGE_GENERATION_MODEL_ID,
   WANEX_DESKTOP_PROOF_IMAGE_UNDERSTANDING_MODEL_ID,
-} from "../src/proof-contract.js"
+} from "../src/acceptance/embedded/proof-contract.js"
 
 beforeEach(() => {
   vi.useFakeTimers()
   document.body.innerHTML = `<main data-ui-assistant-shell>
     <button data-ui-action="open-settings">Settings</button>
-    <section data-ui-settings-panel><div data-ui-provider-settings></div>
+    <section data-ui-settings-panel><button data-ui-settings-nav="models">Models</button><div data-ui-provider-settings></div>
       <button type="button" data-ui-action="add-provider">Add provider</button>
       <p data-ui-provider-status></p><button data-ui-settings-nav="appearance">Appearance</button>
       <div data-ui-appearance-settings></div>

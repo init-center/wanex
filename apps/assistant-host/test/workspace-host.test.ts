@@ -23,6 +23,8 @@ import { createWorkspaceMutationTools } from "../src/workspace/mutation-tools.js
 import { createIsolatedChangeTools } from "../src/workspace/isolated-changes/tools.js"
 import { createWorkspaceController } from "../src/workspace/controller.js"
 import { resolveAssistantContext } from "../src/context/resolve.js"
+import { agentTaskPolicy } from "../src/agent-tasks/context.js"
+import { LocalToolPermissionPolicy } from "../src/provider/tool-permission.js"
 
 const serviceBin = join(import.meta.dirname, `../../../target/debug/wanex-system-service${process.platform === "win32" ? ".exe" : ""}`)
 const execFileAsync = promisify(execFile)
@@ -686,7 +688,7 @@ describe("Assistant Host durable workspace", () => {
     expect(await isolatedWorktreePaths(first)).toHaveLength(1);
   });
 
-  it("retains applied worktree evidence when profile verification fails", async () => {
+  it("publishes incomplete changes when verification fails with proven cleanup", async () => {
     const { started, first } = await setup({
       writable: true,
       isolation: true,
@@ -706,7 +708,8 @@ describe("Assistant Host durable workspace", () => {
     const result = execution.content?.find(part => part.type === "json")?.value as any;
     expect(execution.state).toBe("failed");
     expect(result).toMatchObject({
-      state: "attention",
+      state: "released",
+      outcome: "proposed",
       code: "profile_command_failed",
       profile: {
         preparation: { status: "not_configured" },
@@ -718,10 +721,11 @@ describe("Assistant Host durable workspace", () => {
       }
     });
     const workspace = createWorkspaceStore(started.runtime.transport);
-    expect(await workspace.listWorkspaceChangeProposals({})).toHaveLength(0);
+    expect(await workspace.listWorkspaceChangeProposals({})).toMatchObject([{ metadata: { incomplete: true, executionOutcome: "failed" } }]);
     const worktrees = await isolatedWorktreePaths(first);
-    expect(worktrees).toHaveLength(1);
-    expect(await readFile(join(worktrees[0]!, "same.txt"), "utf8")).toBe("APPLIED_IN_WORKTREE");
+    expect(worktrees).toHaveLength(0);
+    const changes = await workspace.getWorkspaceChangeSet({ changeSetId: result.changeSetId });
+    expect(changes?.changeSet.changes[0]?.targetText).toBe("APPLIED_IN_WORKTREE");
     expect(await readFile(join(first, "same.txt"), "utf8")).toBe("FIRST_FILE");
   });
 
@@ -1027,7 +1031,8 @@ describe("Assistant Host durable workspace", () => {
     for (const path of [first, second, storeDir]) expect(text).not.toContain(path)
     expect(await started.runtime.storage.listToolExecutions({ turnId: turn.id })).toEqual([])
     expect(await started.workspace!.port.readAuthority()).toEqual(authority)
-    expect(turn.executionBinding.permissionSnapshot).toMatchObject({ implementationId: "wanex.assistant.workspace.access-policy" })
+    expect(started.workspace!.toolPermissionPolicy.snapshot()).toMatchObject({ implementationId: "wanex.assistant.workspace.access-policy" })
+    expect(turn.executionBinding.permissionSnapshot).toEqual(agentTaskPolicy(started.workspace!.toolPermissionPolicy).snapshot())
     const publicMessages = await started.runtime.storage.listSessionMessages({ sessionId: turn.sessionId })
     expect(publicMessages.map(({ role }) => role)).toEqual(["user", "assistant"])
     expect(JSON.stringify(publicMessages)).not.toContain("# Trusted execution environment")
@@ -1053,7 +1058,7 @@ describe("Assistant Host durable workspace", () => {
     expect(text).toContain("Built-in workspace file tools are not composed")
     expect(text).not.toContain("workspace_read_text")
     expect(turn.executionBinding.executionEnvironment).toBeUndefined()
-    expect(turn.executionBinding.permissionSnapshot).toMatchObject({ implementationId: "wanex.assistant-host.tool-policy" })
+    expect(turn.executionBinding.permissionSnapshot).toEqual(agentTaskPolicy(new LocalToolPermissionPolicy()).snapshot())
     expect(await started.runtime.storage.listToolExecutions({ turnId: turn.id })).toEqual([])
   })
 

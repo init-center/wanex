@@ -285,6 +285,7 @@ function createApplyTool(options: WorkspaceMutationToolOptions): ToolDefinition 
   const writableRoots = options.generation.roots.filter(({ root }) => root.effects.some((effect) => effect !== "read"))
   return {
     name: "workspace_apply_changeset",
+    executionTarget: "workspace",
     description: "Apply bounded text changes to explicitly writable authorized roots. Each change must specify exactly one of rootId or grantId inside changes[i], never at the top level and never both. Use a rootId from the environment context or a grantId from workspace_list_folders/access approval. Atomic saving requires read, write, create and remove on the target directory. Each root is committed independently. For update/delete supply baseSha256 from workspace_read_text; complete baseText is optional. For update use edits:[{oldText,newText}] for unique exact snippet replacements, or targetText for a full replacement, never both. All snippets refer to the same original version. Create requires targetText.",
     inputSchema: {
       type: "object",

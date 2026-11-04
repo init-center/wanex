@@ -1,6 +1,8 @@
 use crate::event_store::append_event_tx;
 mod apply_claim;
 mod task;
+pub(crate) use task::get_run_tx as task_run_tx;
+pub(crate) use task::mark_expired_execution_attention_tx;
 mod transaction;
 
 use crate::rows::{

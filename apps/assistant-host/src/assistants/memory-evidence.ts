@@ -14,6 +14,7 @@ export async function readMemoryUsage(
   const key = memoryUsageKey(member.agentSessionId!, turnId);
   const entry = await storage.getConfigEntry(key);
   const value = entry?.value as Record<string, unknown> | undefined;
+  const retrieval = value?.retrieval as Record<string, unknown> | undefined;
   if (
     !entry ||
     entry.revision !== 1 ||
@@ -22,6 +23,8 @@ export async function readMemoryUsage(
     value?.sessionId !== member.agentSessionId ||
     value?.turnId !== turnId ||
     typeof value?.suggestions !== "boolean" ||
+    retrieval?.version !== 1 || typeof retrieval.sourceMessageId !== "string" || !retrieval.sourceMessageId ||
+    typeof retrieval.querySha256 !== "string" || !/^[a-f0-9]{64}$/u.test(retrieval.querySha256) ||
     (value.projectId !== undefined &&
       (typeof value.projectId !== "string" ||
         !/^prj_[a-f0-9]{64}$/u.test(value.projectId) ||

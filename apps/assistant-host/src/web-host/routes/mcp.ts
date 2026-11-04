@@ -30,6 +30,40 @@ export async function handleMcpSettings(request: {
     return
   }
   const body = await readJsonBody(request.request, request.maxBodyBytes)
+  if (body && typeof body === "object" && !Array.isArray(body)) {
+    const raw = body as Record<string, unknown>;
+    if (["begin-auth", "auth-status", "cancel-auth"].includes(raw.operation as string)) {
+      const row = raw.request as Record<string, unknown>;
+      if (!row || typeof row !== "object" || Object.keys(raw).some(k => k !== "request" && k !== "operation")) throw new WebHostHttpError(400, "invalid_mcp_request", "Invalid authentication request");
+      try {
+        let result;
+        if (raw.operation === "begin-auth") {
+          if (!request.settings.beginAuth || Object.keys(row).some(k => !["serverId", "expectedRevision"].includes(k)) || typeof row.serverId !== "string" || !/^[a-z0-9][a-z0-9._-]{0,63}$/u.test(row.serverId) || !Number.isSafeInteger(row.expectedRevision)) throw new Error();
+          result = await request.settings.beginAuth({ serverId: row.serverId, expectedRevision: row.expectedRevision as number });
+        } else {
+          if (Object.keys(row).some(k => k !== "state") || typeof row.state !== "string" || !/^[a-zA-Z0-9_-]{32,64}$/u.test(row.state)) throw new Error();
+          if (raw.operation === "auth-status") { if (!request.settings.authStatus) throw new Error(); result = await request.settings.authStatus({ state: row.state }); }
+          else { await request.settings.cancelAuth?.({ state: row.state }); result = { status: "cancelled" }; }
+        }
+        sendJson(request.response, 200, { ok: true, kind: "web.mcp-settings-response", operation: raw.operation, result }); return;
+      } catch { throw new WebHostHttpError(400, "mcp_auth_failed", "Authentication could not be completed"); }
+    }
+    const operations = ["read-detail", "catalog", "preview-resource", "preview-prompt"];
+    if (typeof raw.operation === "string" && operations.includes(raw.operation)) {
+      if (Object.keys(raw).some(k => k !== "operation" && k !== "request") || !raw.request || typeof raw.request !== "object" || Array.isArray(raw.request)) throw new WebHostHttpError(400, "invalid_mcp_request", "Invalid MCP request");
+      const input = raw.request as Record<string, unknown>;
+      const allowed = raw.operation === "preview-resource" ? ["serverId", "uri"] : raw.operation === "preview-prompt" ? ["serverId", "name", "arguments"] : ["serverId"];
+      if (Object.keys(input).some(k => !allowed.includes(k)) || typeof input.serverId !== "string" || !/^[a-z0-9][a-z0-9._-]{0,63}$/u.test(input.serverId)) throw new WebHostHttpError(400, "invalid_mcp_request", "Invalid MCP identity");
+      try {
+        let result;
+        if (raw.operation === "read-detail") { if (!request.settings.readDetail) throw new Error(); result = await request.settings.readDetail({ serverId: input.serverId }); }
+        else if (raw.operation === "catalog") { if (!request.settings.catalog) throw new Error(); result = await request.settings.catalog({ serverId: input.serverId }); }
+        else if (raw.operation === "preview-resource") { if (!request.settings.previewResource || typeof input.uri !== "string" || input.uri.length > 4096) throw new Error(); result = await request.settings.previewResource({ serverId: input.serverId, uri: input.uri }); }
+        else { if (!request.settings.previewPrompt || typeof input.name !== "string" || input.name.length > 256 || !input.arguments || typeof input.arguments !== "object" || Array.isArray(input.arguments)) throw new Error(); result = await request.settings.previewPrompt({ serverId: input.serverId, name: input.name, arguments: input.arguments as Record<string,string> }); }
+        sendJson(request.response, 200, { ok: true, kind: "web.mcp-settings-response", operation: raw.operation, result }); return;
+      } catch { throw new WebHostHttpError(400, "mcp_detail_unavailable", "MCP detail could not be read"); }
+    }
+  }
   let command
   try {
     command = parseLocalMcpSettingsCommand(body)

@@ -137,7 +137,7 @@ and do not claim a host-cache reset. Native performance gates use both a median
 ceiling and a hard maximum: sustained regressions fail the median, while one
 pathological launch still cannot exceed the hard physical boundary.
 
-The Desktop proof has a different fixed contract: exactly one first launch
+The separate foreground Desktop performance suite has a fixed contract: exactly one first launch
 followed by four warm launches against the same installed package and user-data
 root. It reports the first-launch timing directly and the warm median, maximum,
 and raw timings. A single first launch on a shared hosted runner is not a
@@ -159,7 +159,13 @@ correctness. Full proof and process wall times remain in receipts so liveness
 and hosted-run cost are visible, but they are not treated as one user-facing
 operation.
 
-The release-blocking Desktop proof owns functional distribution behavior, not
+The default background installed Desktop proof runs one lifecycle sample plus
+the full restart journeys, with no native clipboard writes or visible windows.
+The separate native suite checks the real clipboard and visible/focused window
+on a dedicated runner. All three suites use the same verified package; their
+reports cannot substitute for one another. See [Desktop acceptance](desktop-acceptance.md).
+
+The release-blocking Desktop functional proof owns distribution behavior, not
 the temporary Assistant UI composition. It requires the packaged Renderer to
 complete Provider onboarding/edit/removal/fallback, canonical conversations,
 the supported Assistant workflow journeys, privacy checks, shutdown, and process

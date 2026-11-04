@@ -150,7 +150,6 @@ export interface ViewModel {
   readonly goalCanStart: boolean
   readonly groupCount: number
   readonly teamState: TeamViewModel["state"]
-  readonly teamCanSubmit: boolean
   readonly team: TeamViewModel
   readonly conversationAttachments: readonly AttachmentDraft[]
   readonly workspaceFolders: WorkspaceFoldersViewModel

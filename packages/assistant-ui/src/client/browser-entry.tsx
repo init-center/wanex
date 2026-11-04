@@ -22,6 +22,7 @@ const resourceDeliveryPreparePath = script.dataset.resourceDeliveryPreparePath;
 const providerManagementPath = script.dataset.providerManagementPath;
 const modelCatalogRefreshPath = script.dataset.modelCatalogRefreshPath;
 const capabilitySetupPath = script.dataset.capabilitySetupPath;
+const skillSettingsPath = script.dataset.skillSettingsPath;
 const mcpSettingsPath = script.dataset.mcpSettingsPath;
 const client = createHttpClient({
   requestPath,
@@ -34,6 +35,7 @@ const client = createHttpClient({
   ...(providerManagementPath === undefined ? {} : { providerManagementPath }),
   ...(modelCatalogRefreshPath === undefined ? {} : { modelCatalogRefreshPath }),
   ...(capabilitySetupPath === undefined ? {} : { capabilitySetupPath }),
+  ...(skillSettingsPath === undefined ? {} : { skillSettingsPath }),
   ...(mcpSettingsPath === undefined ? {} : { mcpSettingsPath }),
 });
 mountClient({ root, client, onLanguageChange: locale => { document.documentElement.lang = locale; } });

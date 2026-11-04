@@ -127,6 +127,7 @@ function parseCredentialSetup(input: unknown): LocalMcpCredentialSetupRequest {
     "value",
   ])
   const transport = transportKind(request.transport, "transport")
+  if (transport === "streamable_http" && typeof request.value === "string" && /[\r\n]/u.test(request.value)) throw invalid("value", "Header values must not contain line breaks")
   return {
     serverId: serverId(request.serverId),
     transport,
@@ -144,7 +145,10 @@ function parseSaveServer(input: unknown): LocalMcpSettingsSaveServerRequest {
     "requestTimeoutMs",
     "serverId",
     "transport",
+    "protocolVersion",
   ])
+  const transport = parseTransport(request.transport)
+  if (transport.kind !== "stdio" && transport.mode === "sse" && request.protocolVersion === "2026-07-28") throw invalid("protocolVersion", "SSE requires a legacy protocol")
   return {
     serverId: serverId(request.serverId),
     expectedRevision: nullableExpectedRevision(
@@ -165,7 +169,8 @@ function parseSaveServer(input: unknown): LocalMcpSettingsSaveServerRequest {
       MIN_TIMEOUT_MS,
       MAX_TIMEOUT_MS
     ),
-    transport: parseTransport(request.transport),
+    ...(request.protocolVersion === undefined ? {} : { protocolVersion: protocolPreference(request.protocolVersion) }),
+    transport,
   }
 }
 
@@ -216,7 +221,7 @@ function parseTransport(input: unknown): LocalMcpSettingsTransportInput {
         MAX_ARGUMENTS,
         MAX_ARGUMENT_BYTES
       ),
-      cwd: requiredTrimmedString(
+      cwd: boundedString(
         transport.cwd,
         "transport.cwd",
         MAX_PATH_BYTES
@@ -233,10 +238,15 @@ function parseTransport(input: unknown): LocalMcpSettingsTransportInput {
     "headers",
     "kind",
     "url",
+    "oauth",
+    "mode",
   ])
+  if (transport.oauth === true && namedValues(transport.headers, kind, "transport.headers").some(value => value.name.toLowerCase() === "authorization")) throw new Error("Browser authentication cannot also use an Authorization header");
   return {
     kind,
     url: safeHttpUrl(transport.url, "transport.url"),
+    ...(transport.mode === undefined ? {} : { mode: remotePreference(transport.mode) }),
+    ...(transport.oauth === undefined ? {} : { oauth: requiredBoolean(transport.oauth, "transport.oauth") }),
     headers: namedValues(
       transport.headers,
       kind,
@@ -271,6 +281,8 @@ function namedValues(
 
 function valueSource(input: unknown, field: string): LocalMcpSettingsValueInput {
   const candidate = requiredRecord(input, field)
+  if (candidate.kind === "empty") { exactRecord(candidate, field, ["kind"]); return { kind: "empty" }; }
+  if (candidate.kind === "keep") { exactRecord(candidate, field, ["kind"]); return { kind: "keep" }; }
   if (candidate.kind === "credential") {
     const source = exactRecord(candidate, field, ["kind", "setupId"])
     return {
@@ -460,4 +472,13 @@ function boundedString(input: unknown, field: string, maxBytes: number): string 
 
 function invalid(field: string, message: string): LocalMcpSettingsValidationError {
   return new LocalMcpSettingsValidationError(field, message)
+}
+
+function protocolPreference(value: unknown): "auto" | "legacy" | "2026-07-28" {
+  if (value !== "auto" && value !== "legacy" && value !== "2026-07-28") throw invalid("protocolVersion", "Unsupported protocol preference")
+  return value
+}
+function remotePreference(value: unknown): "auto" | "streamable_http" | "sse" {
+  if (value !== "auto" && value !== "streamable_http" && value !== "sse") throw invalid("transport.mode", "Unsupported remote transport preference")
+  return value
 }

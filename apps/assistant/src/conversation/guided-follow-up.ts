@@ -1,14 +1,11 @@
 import { createHash } from "node:crypto";
+import { prepareConversationAssistant } from "./assistant.js";
 import type { BackendShell } from "@wanex/assistant/backend";
 import {
   attachmentDraftsForConversation,
   clearAttachmentDraftsForConversation,
 } from "../attachments/service.js";
-import {
-  copyState,
-  resolveSessionId,
-  type StateCoordinator,
-} from "../state/assistant.js";
+import { copyState, resolveSessionId, type StateCoordinator } from "../state/assistant.js";
 import type {
   QueueGuidedFollowUpRequest,
   QueueGuidedFollowUpResult,
@@ -26,6 +23,7 @@ import {
 } from "./tracking.js";
 
 export async function queueGuidedFollowUp(request: {
+  readonly assistants?: import("../assistants.js").ConversationAssistantPort;
   readonly backend: BackendShell;
   readonly state: StateCoordinator;
   readonly input: QueueGuidedFollowUpRequest;
@@ -36,10 +34,7 @@ export async function queueGuidedFollowUp(request: {
       return {
         value: rejected("no_session", "select a session before queueing"),
       };
-    const requestId = normalizeRequiredString(
-      request.input.requestId,
-      "queue requestId",
-    );
+    const requestId = normalizeRequiredString(request.input.requestId, "queue requestId");
     const digest = createHash("sha256")
       .update(JSON.stringify([sessionId, requestId]))
       .digest("hex");
@@ -49,9 +44,7 @@ export async function queueGuidedFollowUp(request: {
       turnId: `turn_queue_${digest}`,
       jobId: `job_queue_${digest}`,
     };
-    const textDigest = createHash("sha256")
-      .update(request.input.text)
-      .digest("hex");
+    const textDigest = createHash("sha256").update(request.input.text).digest("hex");
     const queue = await request.backend.commands.readConversationQueue({
       sessionId,
       lookupTurnId: identity.turnId,
@@ -59,15 +52,10 @@ export async function queueGuidedFollowUp(request: {
     if (queue.lookup !== undefined) {
       if (
         queue.lookup.input.origin?.metadata?.queueTextDigest !== textDigest ||
-        queue.lookup.input.origin?.metadata?.parentOperationId !==
-          request.input.operationId
+        queue.lookup.input.origin?.metadata?.parentOperationId !== request.input.operationId
       ) {
         return {
-          value: rejected(
-            "idempotency_conflict",
-            "queue request identity was reused",
-            sessionId,
-          ),
+          value: rejected("idempotency_conflict", "queue request identity was reused", sessionId),
         };
       }
       const next = copyState(state);
@@ -77,16 +65,11 @@ export async function queueGuidedFollowUp(request: {
         ),
       );
       if (next.conversationAttachmentDrafts[sessionId] !== undefined) {
-        next.conversationAttachmentDrafts[sessionId] =
-          next.conversationAttachmentDrafts[sessionId]!.filter(
-            (attachment) => !admittedResources.has(attachment.resourceId),
-          );
+        next.conversationAttachmentDrafts[sessionId] = next.conversationAttachmentDrafts[
+          sessionId
+        ]!.filter((attachment) => !admittedResources.has(attachment.resourceId));
       }
-      const read = await readTrackedOperationWithPromotion(
-        request.backend,
-        next,
-        sessionId,
-      );
+      const read = await readTrackedOperationWithPromotion(request.backend, next, sessionId);
       if (read.value.kind !== "assistant.conversation-operation.found")
         throw new Error("admitted queue session is not readable");
       return { value: read.value, next: read.next ?? next };
@@ -107,13 +90,10 @@ export async function queueGuidedFollowUp(request: {
         ),
       };
     }
-    const source =
-      await request.backend.commands.readConversationOperation(reference);
+    const source = await request.backend.commands.readConversationOperation(reference);
     if (
       source.kind !== "found" ||
-      !["queued", "running", "waiting", "cancel_requested"].includes(
-        source.operation.state,
-      )
+      !["queued", "running", "waiting", "cancel_requested"].includes(source.operation.state)
     ) {
       return {
         value: rejected(
@@ -123,7 +103,12 @@ export async function queueGuidedFollowUp(request: {
         ),
       };
     }
-    const readiness = await readProviderReadiness(request.backend);
+    const assistant = await prepareConversationAssistant(
+      request.assistants,
+      sessionId,
+      request.input.text,
+    );
+    const readiness = await readProviderReadiness(request.backend, assistant.model.modelEndpointId);
     if (!readiness.canRun)
       return {
         value: rejected(
@@ -142,6 +127,7 @@ export async function queueGuidedFollowUp(request: {
         ),
       };
     await request.backend.commands.submitConversationOperation({
+      ...assistant.model,
       ...identity,
       content: conversationContent(request.input.text, attachments),
       idempotencyKey: `assistant:queue:${digest}`,
@@ -153,17 +139,14 @@ export async function queueGuidedFollowUp(request: {
         sourceRef: "assistant.queue",
         parentRef: reference.turnId,
         metadata: {
+          ...assistant.metadata,
           queueTextDigest: textDigest,
           parentOperationId: request.input.operationId,
         },
       },
     });
     const next = clearAttachmentDraftsForConversation(state, sessionId);
-    const read = await readTrackedOperationWithPromotion(
-      request.backend,
-      next,
-      sessionId,
-    );
+    const read = await readTrackedOperationWithPromotion(request.backend, next, sessionId);
     if (read.value.kind !== "assistant.conversation-operation.found")
       throw new Error("queued conversation is not readable");
     return { value: read.value, next: read.next ?? next };
@@ -194,8 +177,7 @@ export async function mutateQueuedMessage(request: {
       requestId: input.requestId,
     });
     const item = queue.items.find(
-      (candidate) =>
-        conversationOperationId(turnReference(candidate.turn)) === input.itemId,
+      (candidate) => conversationOperationId(turnReference(candidate.turn)) === input.itemId,
     );
     let status: MutateQueuedMessageResult["status"] = "not_queued";
     if (queue.receipt !== undefined) {
@@ -207,8 +189,7 @@ export async function mutateQueuedMessage(request: {
       if (
         input.action === "steer" &&
         (target === undefined ||
-          conversationOperationId(turnReference(target)) !==
-            input.operationId ||
+          conversationOperationId(turnReference(target)) !== input.operationId ||
           target.currentAttemptId === undefined)
       ) {
         status = "target_changed";
@@ -230,11 +211,7 @@ export async function mutateQueuedMessage(request: {
         status = receipt.status;
       }
     }
-    const read = await readTrackedOperationWithPromotion(
-      request.backend,
-      state,
-      input.sessionId,
-    );
+    const read = await readTrackedOperationWithPromotion(request.backend, state, input.sessionId);
     return {
       value: {
         kind: "assistant.conversation-queue.mutated" as const,

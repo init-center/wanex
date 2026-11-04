@@ -32,6 +32,7 @@ export interface CreateTurnExecutionBindingRequest {
   readonly maxOutputTokens?: number
   readonly agentContext?: PreparedAgentContext
   readonly executionEnvironment?: ExecutionEnvironmentBinding
+  readonly workspaceRoots?: SessionTurnExecutionBinding["workspaceRoots"]
   readonly applicationScope?: ApplicationScopeBinding
   readonly recovery?: SessionTurnRecoveryBinding
   readonly resources?: readonly ResourceInputEvidence[]
@@ -73,6 +74,7 @@ export function createTurnExecutionBinding(
     ...(request.executionEnvironment === undefined
       ? {}
       : { executionEnvironment: request.executionEnvironment }),
+    ...(request.workspaceRoots === undefined ? {} : { workspaceRoots: normalizeWorkspaceRoots(request.workspaceRoots) }),
     ...(request.applicationScope === undefined
       ? {}
       : { applicationScope: request.applicationScope }),
@@ -142,6 +144,7 @@ export function assertTurnExecutionBindingValid(
     "turn recovery idempotentToolMaxAttempts"
   )
   assertContextEvidence(binding.contextEvidence)
+  if (binding.workspaceRoots !== undefined) normalizeWorkspaceRoots(binding.workspaceRoots)
   if (binding.admissionConditions !== undefined) {
     normalizeAdmissionConditions(binding.admissionConditions)
   }
@@ -151,6 +154,20 @@ export function assertTurnExecutionBindingValid(
   if (binding.applicationScope !== undefined) {
     assertApplicationScopeBindingValid(binding.applicationScope)
   }
+}
+
+function normalizeWorkspaceRoots(roots: NonNullable<SessionTurnExecutionBinding["workspaceRoots"]>) {
+  if (roots.length > 32) throw new Error("turn workspace roots exceed limit")
+  const ids = new Set<string>()
+  return roots.map(root => {
+    const identity = root.rootIdentity
+    if (Object.keys(root).length !== 2 || Object.keys(identity).length !== 5 ||
+        [root.workspaceId, identity.hostId, identity.generationKey, identity.rootId, identity.device, identity.inode]
+          .some(value => typeof value !== "string" || !value || value.length > 1024 || /[\u0000-\u001f]/u.test(value)) || ids.has(root.workspaceId))
+      throw new Error("invalid turn workspace root identity")
+    ids.add(root.workspaceId)
+    return { workspaceId: root.workspaceId, rootIdentity: { ...identity } }
+  })
 }
 
 function normalizeAdmissionConditions(

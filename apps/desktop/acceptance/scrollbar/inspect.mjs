@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -12,6 +12,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "../../../..");
 const assets = await mkdtemp(join(tmpdir(), "wanex-scrollbar-"));
 const output = process.argv[2] ?? assets;
+await mkdir(output, { recursive: true });
 await buildBrowser({ root: join(root, "packages/assistant-ui"), entry: join(here, "fixture.tsx"), outDir: assets });
 const script = await readFile(join(assets, "app.js"), "utf8");
 const stylesheet = await readFile(join(assets, "app.css"), "utf8");
@@ -21,7 +22,9 @@ const server = createServer((request, response) => {
   sendHtml(response, '<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/app.css"></head><body><div id="root"></div><script src="/app.js"></script></body></html>');
 });
 await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
-const browser = await chromium.launch({ channel: "chrome", headless: true });
+// Headless Chromium otherwise hides native thumbs, invalidating appearance and
+// pointer acceptance even though computed pseudo-element styles look correct.
+const browser = await chromium.launch({ channel: "chrome", headless: true, ignoreDefaultArgs: ["--hide-scrollbars"] });
 const evidence = [];
 try {
   for (const theme of ["light", "dark"]) for (const width of [1440, 390, 320]) {
@@ -106,8 +109,61 @@ try {
     await viewport.hover();
     await thumb.waitFor({ state: "visible" });
     await assertSingle();
+    await page.goto(`http://127.0.0.1:${server.address().port}/?theme=${theme}&native`);
+    const list = page.locator("[data-native-list]");
+    await list.waitFor();
+    for (const surface of [list, page.locator("[data-native-textarea]"), page.locator("[data-native-code]")]) {
+      const appearance = await surface.evaluate(node => {
+        const style = pseudo => getComputedStyle(node, pseudo);
+        return {
+          scrolls: node.scrollHeight > node.clientHeight,
+          width: style("::-webkit-scrollbar").width,
+          height: style("::-webkit-scrollbar").height,
+          rail: style("::-webkit-scrollbar").backgroundColor,
+          track: style("::-webkit-scrollbar-track").backgroundColor,
+          piece: style("::-webkit-scrollbar-track-piece").backgroundColor,
+          corner: style("::-webkit-scrollbar-corner").backgroundColor,
+          buttons: style("::-webkit-scrollbar-button").display,
+          border: style("::-webkit-scrollbar-thumb").borderLeftWidth,
+          clip: style("::-webkit-scrollbar-thumb").backgroundClip,
+          gutter: getComputedStyle(node).scrollbarGutter,
+        };
+      });
+      assert.deepEqual(appearance, {
+        scrolls: true, width: "12px", height: "12px",
+        rail: "rgba(0, 0, 0, 0)", track: "rgba(0, 0, 0, 0)",
+        piece: "rgba(0, 0, 0, 0)", corner: "rgba(0, 0, 0, 0)",
+        buttons: "none", border: "3px", clip: "padding-box", gutter: "stable",
+      });
+    }
+    await page.mouse.move(0, 0);
+    await page.screenshot({ path: join(output, `${theme}-${width}-native.png`) });
+    await list.hover();
+    await page.mouse.wheel(0, 100);
+    await page.waitForFunction(() => document.querySelector("[data-native-list]").scrollTop > 0);
+    await list.focus();
+    await page.keyboard.press("End");
+    await page.waitForFunction(() => {
+      const node = document.querySelector("[data-native-list]");
+      return node.scrollHeight - node.clientHeight - node.scrollTop <= 1;
+    });
+    await list.evaluate(node => { node.scrollTop = 0; });
+    const nativeBounds = await list.boundingBox();
+    await page.mouse.move(nativeBounds.x + nativeBounds.width - 7, nativeBounds.y + 12);
+    await page.mouse.down();
+    await page.mouse.move(nativeBounds.x + nativeBounds.width - 7, nativeBounds.y + 92, { steps: 8 });
+    await page.mouse.up();
+    assert(await list.evaluate(node => node.scrollTop > 0), "The narrow native thumb remains draggable");
+    const code = page.locator("[data-native-code]");
+    await code.focus();
+    await page.keyboard.press("ArrowRight");
+    await page.waitForFunction(() => document.querySelector("[data-native-code]").scrollLeft > 0);
+    await page.screenshot({ path: join(output, `${theme}-${width}-native-scrolled.png`) });
+    await page.emulateMedia({ forcedColors: "active" });
+    assert.equal(await list.evaluate(node => getComputedStyle(node).scrollbarColor), "auto");
+    await page.screenshot({ path: join(output, `${theme}-${width}-forced-colors.png`) });
     assert.deepEqual(errors, []);
-    evidence.push({ theme, width, productionCsp: true, nativeHidden: true, soleEdgeTrack: true, wheel: true, drag: true, readerOwnership: true, nestedBoundary: true, hoverLifecycle: true, resize: true, noOverflowTrack: true, sessionChange: true });
+    evidence.push({ theme, width, productionCsp: true, nativeHidden: true, soleEdgeTrack: true, wheel: true, drag: true, readerOwnership: true, nestedBoundary: true, hoverLifecycle: true, resize: true, noOverflowTrack: true, sessionChange: true, nativeTransparentSurfaces: 3, nativeDrag: true, nativeKeyboard: true, horizontal: true, forcedColors: true });
     await page.close();
   }
   await writeFile(join(output, "evidence.json"), JSON.stringify(evidence, null, 2));

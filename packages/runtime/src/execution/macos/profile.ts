@@ -18,6 +18,7 @@ export interface MacosSeatbeltProfileRoot {
 
 interface MatchedRoot extends MacosSeatbeltProfileRoot {
   readonly effects: readonly ExecutionFileEffect[]
+  readonly readOnlyPaths?: readonly string[]
 }
 
 export interface MacosSeatbeltProfileRequest {
@@ -63,9 +64,15 @@ export function projectMacosSeatbeltProfile(
   const removeRoots: string[] = []
   const mutableRoots: string[] = []
   const modeRoots: string[] = []
+  const protectedRoots: string[] = []
 
   for (const [index, root] of roots.entries()) {
     const path = absolutePath(root.path, `filesystem root ${root.id}`)
+    for (const [part, relative] of (root.readOnlyPaths ?? []).entries()) {
+      const name = `PROTECTED_ROOT_${index}_${part}`
+      definitions.push({ name, path: `${path}/${relative}` })
+      protectedRoots.push(name)
+    }
     const effects = new Set(root.effects)
     if (effects.has("read")) {
       const name = `READ_ROOT_${index}`
@@ -115,15 +122,15 @@ export function projectMacosSeatbeltProfile(
     MACOS_SEATBELT_PLATFORM_DEFAULTS,
     allowMetadata("WORKING_DIRECTORY"),
     allowPath("file-read* file-test-existence", readRoots),
-    allowPath("file-write-data", writeRoots),
-    allowPath("file-write-create", createRoots),
+    allowPath("file-write-data", writeRoots, protectedRoots),
+    allowPath("file-write-create", createRoots, protectedRoots),
     ...modeRoots.map(name =>
-      `(allow file-write-mode (require-all (subpath (param "${name}")) (vnode-type REGULAR-FILE)))`),
+      `(allow file-write-mode (require-all ${writablePath(name, protectedRoots)} (vnode-type REGULAR-FILE)))`),
     // Allow the native copier to preserve current access records on staging files.
     // No directory, arbitrary xattr, or existing destination metadata writes.
     ...modeRoots.map(name =>
-      `(allow file-write-xattr (require-all (subpath (param "${name}")) (vnode-type REGULAR-FILE) (regex #"/\\.wanex-[0-9a-f]+-[0-9]+\\.tmp$") (xattr "com.apple.macl")))`),
-    allowPath("file-write-unlink", removeRoots),
+      `(allow file-write-xattr (require-all ${writablePath(name, protectedRoots)} (vnode-type REGULAR-FILE) (regex #"/\\.wanex-[0-9a-f]+-[0-9]+\\.tmp$") (xattr "com.apple.macl")))`),
+    allowPath("file-write-unlink", removeRoots, protectedRoots),
     executable === undefined
       ? ""
       : allowPath(
@@ -138,6 +145,7 @@ export function projectMacosSeatbeltProfile(
       (name) =>
         `(deny file-write-unlink (require-all (literal (param \"${name}\")) (vnode-type DIRECTORY)))`,
     ),
+    ...protectedRoots.map(name => `(deny file-write* (subpath (param "${name}")))`),
     networkPolicy(policy.network),
   ].filter((section) => section.length > 0)
 
@@ -178,10 +186,17 @@ function allowMetadata(name: string): string {
 function allowPath(
   actions: string,
   names: readonly string[],
+  excluded: readonly string[] = [],
 ): string {
   if (names.length === 0) return ""
-  const filters = names.map((name) => `(subpath (param \"${name}\"))`)
+  const filters = names.map((name) => writablePath(name, excluded))
   return `(allow ${actions}\n  ${filters.join("\n  ")})`
+}
+
+function writablePath(name: string, excluded: readonly string[]): string {
+  const path = `(subpath (param "${name}"))`
+  if (excluded.length === 0) return path
+  return `(require-all ${path} ${excluded.map(entry => `(require-not (subpath (param "${entry}")))`).join(" ")})`
 }
 
 function networkPolicy(network: ExecutionPolicySnapshot["network"]): string {
@@ -205,7 +220,7 @@ function matchRoots(
     if (path === undefined) {
       throw new Error(`execution filesystem root binding is missing: ${root.id}`)
     }
-    return { id: root.id, path, effects: root.effects }
+    return { id: root.id, path, effects: root.effects, ...(root.readOnlyPaths === undefined ? {} : { readOnlyPaths: root.readOnlyPaths }) }
   })
 }
 

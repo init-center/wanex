@@ -57,7 +57,7 @@ function StepRow({ tool, open, visible, onToggle }: { readonly tool: Conversatio
     label: activityValue(detail.label, activityT, i18n.language), value: activityValue(detail.value, activityT, i18n.language),
   }));
   const targets = tool.activityMessages?.targets ?? presentation?.targets ?? [];
-  const summary = tool.activityMessages === undefined ? presentation?.summary ?? humanizeToolName(tool.name, t("tool")) : activityMessage(tool.activityMessages.summary, activityT, i18n.language);
+  const summary = tool.name === "agent_delegate" ? t("delegateTasks") : tool.activityMessages === undefined ? presentation?.summary ?? humanizeToolName(tool.name, t("tool")) : activityMessage(tool.activityMessages.summary, activityT, i18n.language);
   const expandable = targets.length > 1 || rich || additionalDetails.length > 0;
   const generatingImage = tool.activityMessages?.summary.code === "generate_image" && tool.state === "running";
   const [prefetch, setPrefetch] = useState(false);

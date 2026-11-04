@@ -152,6 +152,8 @@ import type {
 } from "../model.js";
 
 export interface SurfaceClient {
+  requestComposerPrediction(input: import("../../composer-predictions.js").ComposerPredictionRequest): Promise<SurfaceClientCommandEnvelope<import("../../composer-predictions.js").ComposerPredictionResult>>;
+  cancelComposerPrediction(input: { readonly requestId: string }): Promise<SurfaceClientCommandEnvelope<{ readonly kind: "assistant.composer-prediction.canceled" }>>;
   descriptor(): Promise<SurfaceClientDescriptorResult>;
   status(options?: SurfaceClientRequestOptions): Promise<SurfaceClientCommandEnvelope<ShellStatus>>;
   readHome(

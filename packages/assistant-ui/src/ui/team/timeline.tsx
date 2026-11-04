@@ -16,7 +16,6 @@ import {
   CircleAlert,
   CircleDashed,
   LoaderCircle,
-  MessageSquare,
   Minus,
   UserRound,
   X,
@@ -159,9 +158,20 @@ export function TeamTimeline({
             />
           ) : page.messages.length === 0 ? (
             <div className={teamStyles["team-empty"]}>
-              <span aria-hidden="true">
-                <MessageSquare size={20} />
-              </span>
+              <div className={teamStyles["team-empty-members"]} aria-hidden="true">
+                {page.participants
+                  .filter((member) => member.kind === "agent" && member.state === "active")
+                  .slice(0, 4)
+                  .map((member) => (
+                    <AssistantAvatar
+                      key={member.participantId}
+                      identity={member.assistant?.id ?? member.participantId}
+                      avatarId={member.avatarId}
+                      size={48}
+                      motion="static"
+                    />
+                  ))}
+              </div>
               <h2>{t("startGroup")}</h2>
               <p>
                 {page.conversation.mode === "coordinated"
@@ -200,7 +210,7 @@ export function TeamTimeline({
                             preserveReading={showJumpToLatest}
                           />
                         )
-                      ) : (
+                      ) : published.conversation.operation?.childTasks?.length ? undefined : (
                         <TeamMemberActivity
                           member={published}
                           published
@@ -218,13 +228,14 @@ export function TeamTimeline({
                     ?.filter(
                       (work) =>
                         work.sourceMessageId === message.messageId &&
-                        work.replyMessageId === undefined,
+                        (work.replyMessageId === undefined ||
+                          (work.conversation.operation?.childTasks?.length ?? 0) > 0),
                     )
                     .map((work) => (
                       <TeamMemberActivity
                         key={`${work.participantId}:${work.turnId}`}
                         member={work}
-                        published={false}
+                        published={work.replyMessageId !== undefined}
                         snapshot={snapshot}
                         dispatch={dispatch}
                         client={client}
@@ -299,6 +310,7 @@ function TeamMessage({
               participant?.assistant?.id ??
               message.authorParticipantId
             }
+            motion="static"
             avatarId={
               message.authorSnapshot ? message.authorSnapshot.avatarId : participant?.avatarId
             }

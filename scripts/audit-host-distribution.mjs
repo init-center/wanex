@@ -29,6 +29,7 @@ if (import.meta.main) {
     const desktop = targetBudget?.desktop === undefined
       ? undefined
       : await readJson(options.desktopReceiptPath)
+    const desktopPerformance = targetBudget?.desktop === undefined ? undefined : await readJson(options.desktopPerformanceReceiptPath)
     const desktopDistribution = targetBudget?.desktop === undefined
       ? undefined
       : await readJson(options.desktopDistributionReceiptPath)
@@ -39,7 +40,7 @@ if (import.meta.main) {
       targetId: options.targetId,
       budget,
       native,
-      ...(desktop === undefined ? {} : { desktop }),
+      ...(desktop === undefined ? {} : { desktop, desktopPerformance }),
       ...(desktopDistribution === undefined ? {} : { desktopDistribution }),
       ...(tui === undefined ? {} : { tui })
     })
@@ -72,6 +73,7 @@ export function parseHostDistributionAuditArgs(args) {
     workspaceRoot,
     "target/distribution/desktop/desktop-report.json"
   )
+  let desktopPerformanceReceiptPath = join(workspaceRoot, "target/distribution/desktop/desktop-performance-report.json")
   let desktopDistributionReceiptPath = join(
     workspaceRoot,
     "target/distribution/desktop/desktop-distribution-receipt.json"
@@ -88,6 +90,7 @@ export function parseHostDistributionAuditArgs(args) {
       "--budget",
       "--native-receipt",
       "--desktop-receipt",
+      "--desktop-performance-receipt",
       "--desktop-distribution-receipt",
       "--tui-receipt"
     ].includes(name)) {
@@ -98,6 +101,7 @@ export function parseHostDistributionAuditArgs(args) {
     if (name === "--target") targetId = value
     if (name === "--budget") budgetPath = resolve(value)
     if (name === "--native-receipt") nativeReceiptPath = resolve(value)
+    if (name === "--desktop-performance-receipt") desktopPerformanceReceiptPath = resolve(value)
     if (name === "--desktop-receipt") desktopReceiptPath = resolve(value)
     if (name === "--desktop-distribution-receipt") {
       desktopDistributionReceiptPath = resolve(value)
@@ -110,6 +114,7 @@ export function parseHostDistributionAuditArgs(args) {
     budgetPath,
     nativeReceiptPath,
     desktopReceiptPath,
+    desktopPerformanceReceiptPath,
     desktopDistributionReceiptPath,
     tuiReceiptPath
   }
@@ -252,11 +257,21 @@ export function auditHostDistributionData(request) {
       desktop.installed,
       "Desktop installed proof"
     )
+    const desktopPerformance = requireRecord(request.desktopPerformance, "Desktop performance receipt")
+    expectEqual(failures, "Desktop integration suite", desktop.acceptance?.suite, "integration")
+    expectEqual(failures, "Desktop integration mode", desktop.acceptance?.mode, "background")
+    expectEqual(failures, "Desktop performance receipt kind", desktopPerformance.kind, "wanex.desktop.proof-receipt")
+    expectEqual(failures, "Desktop performance success", desktopPerformance.ok, true)
+    expectEqual(failures, "Desktop performance suite", desktopPerformance.acceptance?.suite, "performance")
+    expectEqual(failures, "Desktop performance mode", desktopPerformance.acceptance?.mode, "interactive")
+    expectEqual(failures, "Desktop performance target", `${desktopPerformance.packaged?.platform}-${desktopPerformance.packaged?.arch}`, request.targetId)
+    expectEqual(failures, "Desktop performance process cleanup", desktopPerformance.noOwnedProcessAfterRun, true)
+    expectEqual(failures, "Desktop performance same artifact", desktopPerformance.immutableResources?.appAsarSha256, desktop.immutableResources?.appAsarSha256)
     const declaredSummary = requireRecord(
-      desktop.summary,
+      desktopPerformance.summary,
       "Desktop proof summary"
     )
-    const samples = requireArray(desktop.samples, "Desktop proof samples")
+    const samples = requireArray(desktopPerformance.samples, "Desktop performance samples")
     const schedule = requireRecord(
       desktop.schedule,
       "Desktop Schedule proof summary"
@@ -289,7 +304,7 @@ export function auditHostDistributionData(request) {
     expectEqual(
       failures,
       "Desktop sample count",
-      desktop.sampleCount,
+      desktopPerformance.sampleCount,
       DESKTOP_PROOF_SAMPLE_COUNT
     )
     if (JSON.stringify(declaredSummary) !== JSON.stringify(summary)) {

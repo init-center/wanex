@@ -1,4 +1,5 @@
-import { WanexMcpRuntimeClient } from "@wanex/mcp/client"
+import { WanexMcpRuntimeClient, McpConnectionError, McpUnauthorizedError, type McpOAuthProvider } from "@wanex/mcp/client"
+import { oauthTransportFetch } from "./oauth.js"
 import {
   NativeChildSupervisor,
   NativeExecutionEnvironment,
@@ -20,6 +21,7 @@ import type {
 const PREPARE_CONCURRENCY = 4
 
 interface PreparedMcpMember {
+  readonly capabilityRevision: string
   readonly client: WanexMcpRuntimeClient
   readonly scope?: ExecutionScope
   readonly registry: ToolRegistry
@@ -30,6 +32,7 @@ export async function prepareLocalMcpComposition(options: {
   readonly storage: Pick<CoreStore, "listConfigEntries">
   readonly secretResolver: SecretResolverPort
   readonly serviceBin?: string
+  readonly oauthProvider?: (definition: LocalMcpServerDefinition) => Promise<McpOAuthProvider | undefined>
 }): Promise<LocalMcpComposition> {
   const loaded = await loadLocalMcpServerDefinitions(options.storage)
   const enabledStdio = loaded.definitions.some(
@@ -57,6 +60,7 @@ export async function prepareLocalMcpComposition(options: {
       async (definition) => await prepareDefinition({
         definition,
         secretResolver: options.secretResolver,
+        ...(options.oauthProvider === undefined ? {} : { oauthProvider: options.oauthProvider }),
         ...(executionEnvironment === undefined
           ? {}
           : { executionEnvironment }),
@@ -98,6 +102,7 @@ export async function prepareLocalMcpComposition(options: {
 
 async function prepareDefinition(options: {
   readonly definition: LocalMcpServerDefinition
+  readonly oauthProvider?: (definition: LocalMcpServerDefinition) => Promise<McpOAuthProvider | undefined>
   readonly secretResolver: SecretResolverPort
   readonly executionEnvironment?: ExecutionEnvironment
 }): Promise<PreparedMcpMember | {
@@ -157,6 +162,7 @@ async function prepareDefinition(options: {
         namePrefix: definition.serverId,
         connectTimeoutMs: definition.connectTimeoutMs,
         requestTimeoutMs: definition.requestTimeoutMs,
+        ...(definition.protocolVersion === undefined ? {} : { protocolVersion: definition.protocolVersion }),
         transport: {
           kind: "stdio",
           command: transport.command,
@@ -178,15 +184,21 @@ async function prepareDefinition(options: {
         definition.serverId
       )
       stage = "connect"
+      const authProvider = transport.oauth ? await options.oauthProvider?.(definition) : undefined;
+      if (transport.oauth && !authProvider) throw new McpUnauthorizedError();
       client = new WanexMcpRuntimeClient({
         id: definition.serverId,
         capabilityRevision: definition.capabilityRevision,
         namePrefix: definition.serverId,
         connectTimeoutMs: definition.connectTimeoutMs,
         requestTimeoutMs: definition.requestTimeoutMs,
+        ...(definition.protocolVersion === undefined ? {} : { protocolVersion: definition.protocolVersion }),
         transport: {
           kind: "streamable_http",
+          ...(transport.mode === undefined ? {} : { mode: transport.mode }),
           url: transport.url,
+          ...(authProvider === undefined ? {} : { authProvider }),
+          ...(authProvider === undefined ? {} : { fetch: oauthTransportFetch }),
           ...(headers.size === 0 ? {} : { headers: Object.fromEntries(headers) }),
         },
       })
@@ -195,6 +207,7 @@ async function prepareDefinition(options: {
     stage = "discover"
     const registry = await client.createRegistry()
     return {
+      capabilityRevision: definition.capabilityRevision,
       client,
       ...(scope === undefined ? {} : { scope }),
       registry,
@@ -202,9 +215,10 @@ async function prepareDefinition(options: {
         ...baseStatus,
         state: "ready",
         toolCount: registry.list().length,
+        ...(client.status().connection ? { connection: client.status().connection! } : {}),
       },
     }
-  } catch {
+  } catch (error) {
     await client?.dispose().catch(() => undefined)
     await scope?.close().catch(() => undefined)
     return {
@@ -212,7 +226,7 @@ async function prepareDefinition(options: {
       status: {
         ...baseStatus,
         state: "failed",
-        failure: failureForStage(stage),
+        failure: error instanceof McpUnauthorizedError ? "authentication_required" : error instanceof McpConnectionError ? error.category : failureForStage(stage),
       },
     }
   }
@@ -267,15 +281,25 @@ function createComposition(options: {
   let disposePromise: Promise<void> | undefined
   let disposed = false
   const statuses = freezeStatuses(options.statuses)
-  const stoppedStatuses = freezeStatuses(statuses.map((status) =>
-    status.state === "ready"
-      ? { ...status, state: "stopped" as const }
-      : status
-  ))
+  const stoppedStatuses = freezeStatuses(statuses.map((status) => {
+    if (status.state !== "ready") return status
+    const stopped = { ...status, state: "stopped" as const }
+    delete stopped.connection
+    return stopped
+  }))
+  function member(serverId: string, revision?: string) {
+    if (disposed) throw new Error("MCP composition is disposed");
+    const entry = options.members.find(m => m.status.serverId === serverId && m.client.status().started);
+    if (!entry || revision !== undefined && entry.capabilityRevision !== revision) throw new Error("MCP server configuration is not connected");
+    return entry;
+  }
   return {
     fingerprint: options.fingerprint,
     ...(options.tools === undefined ? {} : { tools: options.tools }),
     status: () => disposed ? stoppedStatuses : statuses,
+    async catalog(serverId, revision) { return await member(serverId, revision).client.readCatalog(); },
+    async previewResource(serverId, uri, revision) { return await member(serverId, revision).client.previewResource(uri); },
+    async previewPrompt(serverId, name, args, revision) { return await member(serverId, revision).client.previewPrompt(name, args); },
     dispose() {
       disposePromise ??= disposeComposition(options).then(() => {
         disposed = true

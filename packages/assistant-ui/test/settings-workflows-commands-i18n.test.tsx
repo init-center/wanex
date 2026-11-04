@@ -10,6 +10,7 @@ import { createAppI18n } from "../src/i18n/instance.js";
 import { settingsEn, settingsZhCN } from "../src/i18n/settings.js";
 import { workflowsEn, workflowsZhCN } from "../src/i18n/workflows.js";
 import { commandsEn, commandsZhCN } from "../src/i18n/commands.js";
+import { GeneralSection } from "../src/ui/settings/general.js";
 import { AppearanceSection } from "../src/ui/settings/appearance.js";
 import { ModelsSection } from "../src/ui/settings/models.js";
 import { McpSection } from "../src/ui/settings/mcp.js";
@@ -76,28 +77,27 @@ it("uses isolated offline resources, semantic feedback and unchanged unknown cap
 
 it("normalizes absent language to system and persists only the chosen canonical preference", async () => {
   const dispatch = vi.fn(async () => true);
-  const mounted = await render(<AppearanceSection snapshot={partialSnapshot()} dispatch={dispatch} />);
+  const mounted = await render(<GeneralSection snapshot={partialSnapshot()} dispatch={dispatch} />);
   const language = element<HTMLButtonElement>('[data-ui-select="language"]');
   expect(language.textContent).toContain("Follow system / 跟随系统");
   await chooseOption(language, "zh-CN");
   expect(dispatch).toHaveBeenCalledExactlyOnceWith({ type: "update-preferences", input: { preferences: { language: "zh-CN" } } });
   expect(language.textContent).toContain("Follow system / 跟随系统");
   await mounted.switchLanguage("zh-CN");
-  expect(element('[data-ui-preference="theme"][data-ui-preference-value="dark"]').textContent).toBe("深色");
-  expect(element('[data-ui-preference="density"][data-ui-preference-value="compact"]').textContent).toBe("紧凑");
+  expect(element("h2").textContent).toBe("通用");
   expect(dispatch).toHaveBeenCalledTimes(1);
 });
 
 it.each(["en", "zh-CN", "system"] as const)("restores the raw %s preference without translating its value", async (language) => {
   const snapshot = partialSnapshot({ status: { ok: true, value: { state: { preferences: { language } } } } as Snapshot["status"] });
-  await render(<AppearanceSection snapshot={snapshot} dispatch={vi.fn(async () => true)} />);
+  await render(<GeneralSection snapshot={snapshot} dispatch={vi.fn(async () => true)} />);
   expect(element('[data-ui-select="language"]').textContent).toContain(language === "en" ? "English" : language === "zh-CN" ? "简体中文" : "Follow system / 跟随系统");
 });
 
-it("keeps appearance menu identity and retranslates settled errors without dispatching again", async () => {
+it("keeps general menu identity and retranslates settled errors without dispatching again", async () => {
   const pending = deferred<boolean>();
   const dispatch = vi.fn(() => pending.promise);
-  const mounted = await render(<AppearanceSection snapshot={partialSnapshot()} dispatch={dispatch} />);
+  const mounted = await render(<GeneralSection snapshot={partialSnapshot()} dispatch={dispatch} />);
   const language = element<HTMLButtonElement>('[data-ui-select="language"]');
   await act(async () => language.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })));
   const option = element('[data-ui-select-option="en"]');
@@ -105,11 +105,11 @@ it("keeps appearance menu identity and retranslates settled errors without dispa
   expect(element('[data-ui-select-option="en"]')).toBe(option);
   expect(dispatch).not.toHaveBeenCalled();
   await act(async () => element('[role="listbox"]').dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
-  await act(async () => element<HTMLButtonElement>('[data-ui-preference="theme"][data-ui-preference-value="dark"]').click());
+  await act(async () => element<HTMLInputElement>('input[name="composerPredictions"]').click());
   await act(async () => pending.resolve(false));
-  expect(element('[role="alert"]').textContent).toBe("无法更新外观设置");
+  expect(element('[role="alert"]').textContent).toBe("设置未能更新");
   await mounted.switchLanguage("en");
-  expect(element('[role="alert"]').textContent).toBe("Appearance could not be updated");
+  expect(element('[role="alert"]').textContent).toBe("Preferences could not be updated");
   expect(element('[data-ui-select="language"]')).toBe(language);
   expect(dispatch).toHaveBeenCalledTimes(1);
 });
@@ -189,31 +189,35 @@ it("keeps MCP request identity, open forms and pending conflict feedback across 
   const servers: McpServerList = { kind: "assistant-host.mcp-servers", servers: [{ serverId: "raw.server", label: "Raw server name", enabled: true, configurationState: "valid", runtimeState: "ready", transport: "stdio", toolCount: 2, revision: 7 }] };
   const pending = deferred<McpServerMutationResult>();
   const client: McpSettingsClient = {
-    listServers: vi.fn(async () => servers), updateServer: vi.fn(() => pending.promise),
-    stageCredential: vi.fn(), saveServer: vi.fn(), setServerEnabled: vi.fn(), removeServer: vi.fn(), reloadServers: vi.fn(),
+    listServers: vi.fn(async () => servers), updateServer: vi.fn(), readDetail: vi.fn(async () => ({ serverId: "raw.server", revision: 7, label: "Raw server name", enabled: true, connectTimeoutMs: 10000, requestTimeoutMs: 30000, transport: { kind: "stdio" as const, command: "node", args: [], cwd: "/workspace", environment: [] } })), catalog: vi.fn(async () => ({ capabilities: { tools: true, resources: false, prompts: false }, tools: [], resources: [], prompts: [] })),
+    stageCredential: vi.fn(), saveServer: vi.fn(() => pending.promise), setServerEnabled: vi.fn(), removeServer: vi.fn(), reloadServers: vi.fn(),
   };
   const mounted = await render(<McpSection settings={client} />);
-  await act(async () => element<HTMLButtonElement>('button[aria-label="Rename Raw server name"]').click());
-  const form = element<HTMLFormElement>('[data-ui-mcp-form="rename"]');
+  await act(async () => element<HTMLButtonElement>('[data-ui-mcp-server="raw.server"] button').click());
+  await act(async () => { const button = [...document.querySelectorAll("button")].find(b => b.textContent === "Edit connection"); if (!button) throw new Error("Missing edit action"); button.click(); });
+  const form = element<HTMLFormElement>('[data-ui-mcp-form="edit"]');
   const name = element<HTMLInputElement>('input[name="label"]');
-  name.value = "Edited raw name";
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(name, "Edited raw name");
+    name.dispatchEvent(new Event("input", { bubbles: true }));
+  });
   name.focus();
   await mounted.switchLanguage("zh-CN");
-  expect(element('[data-ui-mcp-form="rename"]')).toBe(form);
+  expect(element('[data-ui-mcp-form="edit"]')).toBe(form);
   expect(document.activeElement).toBe(name);
   expect(name.value).toBe("Edited raw name");
-  expect(document.body.textContent).toContain("已连接");
-  expect(document.body.textContent).toContain("2 个工具");
+  expect(document.body.textContent).toContain("编辑连接");
   await act(async () => form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
-  expect(client.updateServer).toHaveBeenCalledExactlyOnceWith({ serverId: "raw.server", expectedRevision: 7, label: "Edited raw name" });
+  expect(client.saveServer).toHaveBeenCalledExactlyOnceWith({ serverId: "raw.server", expectedRevision: 7, label: "Edited raw name", enabled: true, connectTimeoutMs: 10000, requestTimeoutMs: 30000, transport: { kind: "stdio", command: "node", args: [], cwd: "/workspace", environment: [] } });
   await mounted.switchLanguage("en");
   await act(async () => pending.resolve({ kind: "conflict", serverId: "raw.server", expectedRevision: 7, currentRevision: 8, servers, reloadOutcome: "unchanged" }));
   expect(element('[data-ui-mcp-error]').textContent).toContain("This server changed elsewhere.");
   await mounted.switchLanguage("zh-CN");
   expect(element('[data-ui-mcp-error]').textContent).toContain("此服务器已在其他位置更改");
-  expect(element('[data-ui-mcp-form="rename"]')).toBe(form);
+  expect(element('[data-ui-mcp-form="edit"]')).toBe(form);
   expect(client.listServers).toHaveBeenCalledTimes(1);
-  expect(client.updateServer).toHaveBeenCalledTimes(1);
+  expect(client.saveServer).toHaveBeenCalledTimes(1);
+  expect(client.updateServer).not.toHaveBeenCalled();
 });
 
 it("keeps extension review, expiry and approval identity while translating owned evidence", async () => {
@@ -457,3 +461,18 @@ async function editWorkflowField(field: HTMLInputElement | HTMLTextAreaElement, 
     field.dispatchEvent(new Event("input", { bubbles: true }));
   });
 }
+
+it("keeps appearance choices canonical and retranslates them without resubmission", async () => {
+  const dispatch = vi.fn(async () => false);
+  const mounted = await render(<AppearanceSection snapshot={partialSnapshot()} dispatch={dispatch} />);
+  const dark = element<HTMLButtonElement>('[data-ui-preference="theme"][data-ui-preference-value="dark"]');
+  await act(async () => dark.click());
+  expect(dispatch).toHaveBeenCalledExactlyOnceWith({ type: "update-preferences", input: { preferences: { theme: "dark" } } });
+  expect(dark.getAttribute("aria-pressed")).toBe("false");
+  await mounted.switchLanguage("zh-CN");
+  expect(element('[data-ui-preference="theme"][data-ui-preference-value="dark"]')).toBe(dark);
+  expect(dark.textContent).toBe("深色");
+  expect(element('[data-ui-preference="density"][data-ui-preference-value="compact"]').textContent).toBe("紧凑");
+  expect(element('[role="alert"]').textContent).toBe("设置未能更新");
+  expect(dispatch).toHaveBeenCalledTimes(1);
+});

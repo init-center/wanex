@@ -1,3 +1,4 @@
+import type { McpProtocolPreference, McpRemoteTransportPreference, McpConnectionInfo, McpConnectionFailure } from "@wanex/mcp/client"
 import type { ToolRegistry } from "@wanex/runtime/tools"
 
 export type LocalMcpValueSource =
@@ -20,7 +21,9 @@ export type LocalMcpTransportDefinition =
     }
   | {
       readonly kind: "streamable_http"
+      readonly mode?: McpRemoteTransportPreference
       readonly url: string
+      readonly oauth?: boolean
       readonly headers: readonly LocalMcpNamedValue[]
     }
 
@@ -32,12 +35,13 @@ export interface LocalMcpServerDefinition {
   readonly capabilityRevision: string
   readonly connectTimeoutMs: number
   readonly requestTimeoutMs: number
+  readonly protocolVersion?: McpProtocolPreference
   readonly transport: LocalMcpTransportDefinition
 }
 
 export type LocalMcpServerState = "ready" | "failed" | "stopped"
 
-export type LocalMcpFailureCategory =
+export type LocalMcpFailureCategory = McpConnectionFailure
   | "invalid_definition"
   | "server_limit_exceeded"
   | "credential_unavailable"
@@ -45,6 +49,7 @@ export type LocalMcpFailureCategory =
   | "connect_failed"
   | "discovery_failed"
   | "tool_collision"
+  | "authentication_required"
 
 export interface LocalMcpServerStatus {
   readonly serverId?: string
@@ -52,12 +57,16 @@ export interface LocalMcpServerStatus {
   readonly state: LocalMcpServerState
   readonly transport?: LocalMcpTransportDefinition["kind"]
   readonly toolCount: number
+  readonly connection?: McpConnectionInfo
   readonly failure?: LocalMcpFailureCategory
 }
 
 export interface LocalMcpComposition {
   readonly fingerprint: string
   readonly tools?: ToolRegistry
+  catalog?(serverId: string, capabilityRevision?: string): Promise<import("@wanex/mcp/client").McpCatalog>
+  previewResource?(serverId: string, uri: string, capabilityRevision?: string): Promise<import("@wanex/mcp/client").McpContentPreview>
+  previewPrompt?(serverId: string, name: string, args: Readonly<Record<string, string>>, capabilityRevision?: string): Promise<import("@wanex/mcp/client").McpContentPreview>
   status(): readonly LocalMcpServerStatus[]
   dispose(): Promise<void>
 }

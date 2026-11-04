@@ -14,7 +14,8 @@
     "./surface": "./src/surface/client.ts",
     "./assistants": "./src/assistants.ts",
     "./memories": "./src/memories.ts",
-    "./projects": "./src/projects.ts"
+    "./projects": "./src/projects.ts",
+    "./skills": "./src/skills.ts"
   },
   "scripts": {
     "check": "tsc --noEmit && tsc -p tsconfig.test.json",

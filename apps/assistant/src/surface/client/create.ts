@@ -93,6 +93,8 @@ export function createSurfaceClient(transport: SurfaceClientTransport): SurfaceC
     dispatchTyped<T>({ transport, events, command, input, options });
 
   return {
+    requestComposerPrediction: input => send(SURFACE_COMMANDS.requestComposerPrediction, input, undefined),
+    cancelComposerPrediction: input => send(SURFACE_COMMANDS.cancelComposerPrediction, input, undefined),
     async descriptor() {
       try {
         const descriptor = await transport.descriptor();

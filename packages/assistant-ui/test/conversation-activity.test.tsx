@@ -26,6 +26,21 @@ const render = async (conversation: ConversationViewModel, dispatch: DispatchAct
 };
 
 describe("one assistant activity area", () => {
+  it("shows delegated progress once and retains a later failed admission beside completed children", async () => {
+    const parts = [{ key: "delegate", type: "tool" as const, name: "agent_delegate", state: "waiting" as const }];
+    await act(async () => root.render(<ConversationActivity conversation={{ ...running(), state: "waiting" }}
+      dispatch={async () => true} parts={parts}
+      childTasks={[{ id: "child", name: "Review", state: "running", text: "", truncated: false }]} />));
+    expect(container.textContent).toContain("Working on delegated tasks");
+    expect(container.querySelector("[data-ui-tool]")).toBeNull();
+    expect(container.querySelector("[data-ui-process-summary] > button")).toBeNull();
+    await act(async () => root.render(<ConversationActivity conversation={running()}
+      dispatch={async () => true} parts={[{ ...parts[0]!, state: "failed" }]}
+      childTasks={[{ id: "child", name: "Review", state: "succeeded", text: "Done", truncated: false }]} />));
+    expect(container.querySelector("[data-ui-tool]")).not.toBeNull();
+    expect(container.textContent).toContain("Delegate tasks");
+    expect(container.textContent).not.toContain("Working on delegated tasks");
+  });
   it.each(["running", "approval_required", "approved", "waiting"] as const)("uses authoritative %s tools rather than stale streamed reasoning for activity", async state => {
     const parts = [
       { key: "tool", type: "tool" as const, name: "workspace_read_text", state },

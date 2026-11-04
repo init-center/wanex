@@ -57,12 +57,25 @@ pub(crate) fn workspace_mutation_lock_path(root: &Path) -> Result<PathBuf> {
     }
 }
 
+pub(crate) fn open_workspace_mutation_lock_file(lock_path: &Path) -> io::Result<fs::File> {
+    // flock on Unix permits an exclusive advisory lock on a read-only
+    // descriptor. Linked worktrees must never need writable Git control data.
+    #[cfg(unix)]
+    if lock_path.file_name().is_some_and(|name| name == ".git") {
+        if !fs::symlink_metadata(lock_path)?.is_file() {
+            return Err(io::Error::other("linked Git marker must be a regular file"));
+        }
+        return fs::File::open(lock_path);
+    }
+    open_path_write_lock_file(lock_path)
+}
+
 fn hold_workspace_lock(
     lock_path: &Path,
     control: &Receiver<io::Result<()>>,
     mut output: impl Write,
 ) -> Result<()> {
-    let lock = open_path_write_lock_file(lock_path)?;
+    let lock = open_workspace_mutation_lock_file(lock_path)?;
     loop {
         match lock.try_lock() {
             Ok(()) => break,
@@ -108,6 +121,25 @@ mod tests {
     use std::fs;
     use std::sync::mpsc;
     use tempfile::tempdir;
+
+    #[test]
+    #[cfg(unix)]
+    fn read_only_git_marker_preserves_exclusive_locking() {
+        use super::open_workspace_mutation_lock_file;
+        let root = tempdir().unwrap();
+        let marker = root.path().join(".git");
+        fs::write(&marker, "gitdir: ../control").unwrap();
+        let first = open_workspace_mutation_lock_file(&marker).unwrap();
+        first.lock().unwrap();
+        let second = open_workspace_mutation_lock_file(&marker).unwrap();
+        assert!(matches!(
+            second.try_lock(),
+            Err(std::fs::TryLockError::WouldBlock)
+        ));
+        drop(first);
+        second.try_lock().unwrap();
+        assert_eq!(fs::read_to_string(marker).unwrap(), "gitdir: ../control");
+    }
 
     #[test]
     fn acquisition_uses_a_versioned_single_line_protocol() {

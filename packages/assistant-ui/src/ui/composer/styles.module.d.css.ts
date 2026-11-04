@@ -1,5 +1,6 @@
 /* Generated from Vite CSS Modules exports. Do not edit. */
 declare const styles: {
+  readonly "assistant-option": string;
   readonly "attachment": string;
   readonly "attachment-button": string;
   readonly "attachment-copy": string;
@@ -8,6 +9,7 @@ declare const styles: {
   readonly "composer-context": string;
   readonly "composer-dock": string;
   readonly "composer-hint": string;
+  readonly "composer-input": string;
   readonly "composer-meta": string;
   readonly "composer-submit": string;
   readonly "composer-surface": string;
@@ -16,6 +18,7 @@ declare const styles: {
   readonly "context-chip": string;
   readonly "is-setup": string;
   readonly "model-picker": string;
+  readonly "permission-constraint": string;
   readonly "permission-folder-access": string;
   readonly "permission-folder-add": string;
   readonly "permission-folder-back": string;
@@ -34,6 +37,8 @@ declare const styles: {
   readonly "permission-modes": string;
   readonly "permission-popup": string;
   readonly "permission-positioner": string;
+  readonly "prediction-adopt": string;
+  readonly "prediction-text": string;
   readonly "reasoning-notice": string;
   readonly "send-button": string;
   readonly "stop-button": string;

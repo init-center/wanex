@@ -1,3 +1,5 @@
+#[path = "system_service/agent_tasks.rs"]
+mod agent_tasks;
 #[path = "system_service/bindings.rs"]
 mod bindings;
 #[path = "system_service/budget.rs"]

@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 import {
   wanexDesktopProviderLifecycleProofFactorySource,
   type WanexDesktopProviderLifecycleProofFactory
-} from "../src/provider-lifecycle-proof.js"
+} from "../src/acceptance/embedded/provider-lifecycle-proof.js"
 
 const source = "Verify the surviving Provider"
 const response = "Fallback reply"
@@ -52,7 +52,7 @@ function start() {
     fallbackResponse: response
   })
   const opened = vi.fn(() => {
-    element("main").insertAdjacentHTML("beforeend", `<section data-ui-settings-panel>
+    element("main").insertAdjacentHTML("beforeend", `<section data-ui-settings-panel><button data-ui-settings-nav="models">Models</button><div data-ui-provider-settings></div>
       <button data-ui-action="close-settings">Close</button>
       <ul><li data-ui-provider="primary" data-ui-conversation-model-id="primary">
         <button data-ui-provider-select="primary" aria-current="true">Primary</button></li>

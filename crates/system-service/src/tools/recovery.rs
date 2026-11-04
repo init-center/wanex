@@ -129,6 +129,15 @@ fn requeue_if_tool_recovery_complete_tx(
     turn: &crate::SessionTurnRecord,
     now: i64,
 ) -> Result<&'static str> {
+    let consumed_child: bool = tx.query_row(
+        "SELECT EXISTS(SELECT 1 FROM delegation_graph_node n JOIN delegation_graph g ON g.id=n.graph_id WHERE n.scheduler_job_id=? AND json_extract(g.metadata_json,'$.kind')='agent_tasks' AND n.state!='running')",
+        params![turn.job_id], |row| row.get(0),
+    )?;
+    if consumed_child {
+        return Err(SystemServiceError::Conflict(
+            "child task outcome has already been returned to its parent; start a new task".into(),
+        ));
+    }
     let remaining: bool = tx.query_row(
         "SELECT EXISTS(
            SELECT 1 FROM tool_execution
@@ -276,7 +285,7 @@ fn abandon_recovered_turn_tx(
     }
     let job = crate::scheduler::get_job_tx(tx, &turn.job_id)?;
     if let Some(grant_id) = &job.budget_grant_id {
-        crate::budget::commit_budget_grant_tx(tx, grant_id, now)?;
+        crate::scheduler::commit_job_budget_tx(tx, grant_id, now)?;
     }
     Ok(())
 }

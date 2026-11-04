@@ -11,16 +11,17 @@ export const defaultDesktopDistributionReceiptPath = join(
 
 if (import.meta.main) {
   const options = parseArgs(process.argv.slice(2))
-  const [electron, desktop, native] = await Promise.all([
+  const [electron, desktop, native, desktopNative] = await Promise.all([
     readJson(options.electronReceiptPath),
     readJson(options.desktopReceiptPath),
-    readJson(options.nativeReceiptPath)
+    readJson(options.nativeReceiptPath),
+    readJson(options.desktopNativeReceiptPath)
   ])
   const receipt = createDesktopDistributionReceipt({
     targetId: options.targetId,
     electron,
     desktop,
-    native
+    native, desktopNative
   })
   await mkdir(dirname(options.outputPath), { recursive: true })
   await writeFile(options.outputPath, `${JSON.stringify(receipt, null, 2)}\n`, "utf8")
@@ -38,6 +39,7 @@ export function parseArgs(args) {
       workspaceRoot,
       "target/distribution/desktop/desktop-report.json"
     ),
+    desktopNativeReceiptPath: join(workspaceRoot, "target/distribution/desktop/desktop-native-report.json"),
     nativeReceiptPath: join(
       workspaceRoot,
       "target/distribution/native-runtime-proof.json"
@@ -53,6 +55,7 @@ export function parseArgs(args) {
       "--electron-receipt",
       "--desktop-receipt",
       "--native-receipt",
+      "--desktop-native-receipt",
       "--output"
     ].includes(name)) {
       throw new Error(`unknown Desktop distribution argument: ${String(name)}`)
@@ -61,6 +64,7 @@ export function parseArgs(args) {
     if (name === "--target") parsed.targetId = value
     if (name === "--electron-receipt") parsed.electronReceiptPath = resolve(value)
     if (name === "--desktop-receipt") parsed.desktopReceiptPath = resolve(value)
+    if (name === "--desktop-native-receipt") parsed.desktopNativeReceiptPath = resolve(value)
     if (name === "--native-receipt") parsed.nativeReceiptPath = resolve(value)
     if (name === "--output") parsed.outputPath = resolve(value)
     index += 1
@@ -72,7 +76,7 @@ export function createDesktopDistributionReceipt({
   targetId,
   electron,
   desktop,
-  native
+  native, desktopNative
 }) {
   const target = parseTarget(targetId)
   assertRecord(electron, "Electron receipt")
@@ -103,10 +107,26 @@ export function createDesktopDistributionReceipt({
     throw new Error("Electron artifact filename must be a basename")
   }
 
+  assertRecord(desktopNative, "Desktop native interaction receipt")
+  assertEqual(desktop.acceptance?.suite, "integration", "Desktop integration suite")
+  assertEqual(desktop.acceptance?.mode, "background", "Desktop background mode")
+  assertEqual(desktopNative.ok, true, "Desktop native success")
+  assertEqual(desktopNative.acceptance?.suite, "native", "Desktop native suite")
+  assertEqual(desktopNative.acceptance?.mode, "interactive", "Desktop native mode")
+  assertEqual(desktopNative.acceptance?.nativeClipboardVerified, true, "Desktop native clipboard")
+  assertEqual(desktopNative.acceptance?.nativeWindowVerified, true, "Desktop native window")
+  assertEqual(desktopNative.kind, "wanex.desktop.proof-receipt", "Desktop native receipt kind")
+  assertEqual(`${desktopNative.packaged?.platform}-${desktopNative.packaged?.arch}`, targetId, "Desktop native target")
+  assertSha256(desktop.immutableResources?.appAsarSha256, "Desktop application sha256")
+  assertEqual(desktopNative.immutableResources?.appAsarSha256, desktop.immutableResources.appAsarSha256, "Desktop same application artifact")
+  assertEqual(desktopNative.noOwnedProcessAfterRun, true, "Desktop native process cleanup")
+
   const packaged = desktop.packaged
   const installed = desktop.installed
   const proof = {
     sampleCount: positiveInteger(desktop.sampleCount, "Desktop sample count"),
+    backgroundIntegrationVerified: true,
+    nativeClipboardVerified: true,
     executedFromInstalledCopy: installed?.executedFromInstalledCopy === true,
     packageShapeVerified: installed?.packageShapeVerified === true,
     noEpermRename: desktop.noEpermRename === true,
@@ -202,7 +222,7 @@ export function assertDesktopDistributionReceipt(receipt, options = {}) {
   assertExactKeys(receipt.electron, ["bytes", "fileName", "sha256", "target", "version"], "Desktop distribution Electron summary")
   assertExactKeys(receipt.package, ["asarBytes", "asarEntryCount", "credentialBytes", "credentialFileCount", "fileCount", "hasApplicationNodeModules", "hasAsarUnpacked", "nativeBytes", "nativeFileCount", "unpackedBytes"], "Desktop distribution package summary")
   assertExactKeys(receipt.native, ["executableBytes", "fileCount", "noNodeModulesBesideArtifact", "noOwnedProcessAfterRun", "verificationMs"], "Desktop distribution native summary")
-  assertExactKeys(receipt.proof, ["executedFromInstalledCopy", "noEpermRename", "noOwnedProcessAfterRun", "packageShapeVerified", "realDesktopDocument", "sampleCount", "screenshotsNonBlank"], "Desktop distribution proof summary")
+  assertExactKeys(receipt.proof, ["backgroundIntegrationVerified", "nativeClipboardVerified", "executedFromInstalledCopy", "noEpermRename", "noOwnedProcessAfterRun", "packageShapeVerified", "realDesktopDocument", "sampleCount", "screenshotsNonBlank"], "Desktop distribution proof summary")
   assertExactKeys(receipt.pathCase, ["nonAscii", "spaces"], "Desktop distribution path-case summary")
   assertEqual(receipt.electron.target, target.id, "Desktop distribution Electron target")
   assertPositiveInteger(receipt.electron.bytes, "Desktop distribution Electron bytes")
@@ -230,6 +250,8 @@ export function assertDesktopDistributionReceipt(receipt, options = {}) {
   assertEqual(receipt.package.credentialFileCount, 2, "Desktop distribution credential file count")
   assertEqual(receipt.package.hasApplicationNodeModules, false, "Desktop distribution node_modules exclusion")
   assertEqual(receipt.package.hasAsarUnpacked, false, "Desktop distribution ASAR unpacked exclusion")
+  assertEqual(receipt.proof.backgroundIntegrationVerified, true, "Desktop background integration")
+  assertEqual(receipt.proof.nativeClipboardVerified, true, "Desktop native clipboard")
   assertEqual(receipt.proof.executedFromInstalledCopy, true, "Desktop distribution installed execution")
   assertEqual(receipt.proof.packageShapeVerified, true, "Desktop distribution package shape")
   assertEqual(receipt.proof.noEpermRename, true, "Desktop distribution EPERM rename exclusion")

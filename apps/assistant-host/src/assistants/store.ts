@@ -77,7 +77,7 @@ export function createStoredAssistantLibrary(storage: CoreStore): AssistantLibra
           endpoint.protocol.id,
           request.definition.reasoningOptionId,
         );
-      } else if (request.definition.reasoningOptionId !== undefined) {
+      } else if (!request.archived && request.definition.reasoningOptionId !== undefined) {
         throw new Error("Assistant reasoning requires a selected model");
       }
       const key = PREFIX + request.id;

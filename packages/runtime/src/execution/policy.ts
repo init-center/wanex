@@ -104,7 +104,9 @@ export function normalizeExecutionPolicy(
       if (effects.some((effect) => !EXECUTION_FILE_EFFECTS.has(effect))) {
         throw new Error("execution filesystem root effect is invalid")
       }
-      return { id: root.id, effects }
+      const readOnlyPaths = root.readOnlyPaths === undefined ? undefined : [...new Set(root.readOnlyPaths)].sort()
+      if (readOnlyPaths !== undefined && (readOnlyPaths.length > 64 || readOnlyPaths.some(path => !path || path.length > 4096 || path.includes("\\") || path.split("/").some(part => !part || part === "." || part === ".." || /[\u0000-\u001f\u007f]/u.test(part))))) throw new Error("invalid execution read-only relative paths")
+      return { id: root.id, effects, ...(readOnlyPaths === undefined ? {} : { readOnlyPaths }) }
     })
     .sort((left, right) => left.id.localeCompare(right.id))
   if (new Set(roots.map((root) => root.id)).size !== roots.length) {

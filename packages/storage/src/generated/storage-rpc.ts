@@ -206,7 +206,8 @@ export type ToolsStorageRpcCommand =
   | ListToolExecutionsCommand
   | ListToolActivitiesCommand
   | ListToolExecutionAttemptsCommand;
-export type DeferredToolOperationWire = DeferredMediaGenerationOperationWire | DeferredTeamDelegationOperationWire;
+export type DeferredToolOperationWire =
+  DeferredMediaGenerationOperationWire | DeferredTeamDelegationOperationWire | DeferredAgentTasksOperationWire;
 export type NullableToolResultContentWire = [ToolResultContentPartWire, ...ToolResultContentPartWire[]] | null;
 export type ToolResultContentPartWire =
   ToolResultTextContentPartWire | ToolResultJsonContentPartWire | ToolResultResourceContentPartWire;
@@ -1701,6 +1702,39 @@ export interface DeferredTeamDelegationTaskWire {
   max_steps: NullableInteger;
   priority: NullableInteger;
 }
+export interface DeferredAgentTasksOperationWire {
+  kind: "agent_tasks";
+  graph_id: string;
+  /**
+   * @minItems 1
+   * @maxItems 2
+   */
+  tasks: [DeferredAgentTaskWire] | [DeferredAgentTaskWire, DeferredAgentTaskWire];
+}
+export interface DeferredAgentTaskWire {
+  id: string;
+  session_id: string;
+  input_id: string;
+  turn_id: string;
+  job_id: string;
+  name: string;
+  prompt: string;
+  execution_binding: JsonValue;
+  access: "read_only" | "isolated" | "isolated_workspace";
+  workspace?: DeferredAgentWorkspaceWire;
+}
+export interface DeferredAgentWorkspaceWire {
+  task_id: string;
+  workspace_id: string;
+  root_identity: WorkspaceTaskRootIdentityWire;
+}
+export interface WorkspaceTaskRootIdentityWire {
+  host_id: string;
+  generation_key: string;
+  root_id: string;
+  device: string;
+  inode: string;
+}
 export interface FinishToolExecutionCommand {
   command: "finish-tool-execution";
   request: FinishToolExecutionWire;
@@ -2120,13 +2154,6 @@ export interface BeginWorkspaceTaskRunWire {
   owner_id: string;
   claim_token: string;
   lease_ms: number;
-}
-export interface WorkspaceTaskRootIdentityWire {
-  host_id: string;
-  generation_key: string;
-  root_id: string;
-  device: string;
-  inode: string;
 }
 export interface WorkspaceTaskIsolationIdentityWire {
   id: string;
@@ -3353,4 +3380,4 @@ export interface StorageRpcError {
   message: string;
 }
 
-export const STORAGE_RPC_SCHEMA_SHA256 = "7cfbff50bd2ddcc5ed04c724a18c74ce5bc88a5d5ade90eb4fec790f8c6e4170" as const
+export const STORAGE_RPC_SCHEMA_SHA256 = "bfdbadee65ad48b5c60fd8b4b1e5ffd4c69e487cd1f367c406ac8c3304454e07" as const

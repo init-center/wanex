@@ -86,11 +86,14 @@ export class WorkspaceTaskRuntime {
     const principalId = request.principalId ?? this.defaultPrincipalId
     const isolationIdentity = taskIsolationIdentity(this.rootIdentity, taskId, request.strategy, request.access, this.gitWorktree)
     const isolationId = isolationIdentity.id
-    const policy = createWorkspaceTaskExecutionPolicy(
+    const basePolicy = createWorkspaceTaskExecutionPolicy(
       request.access,
       this.executionEnvironment.capabilities.process.cleanup,
       this.executionEnvironment.capabilities.isolation.enforcement
     )
+    const policy = request.strategy !== "git_worktree" ? basePolicy : {
+      ...basePolicy, filesystem: { ...basePolicy.filesystem, roots: basePolicy.filesystem.roots.map(root => ({ ...root, readOnlyPaths: [".git"] })) }
+    }
     const executionEnvironment = this.executionEnvironment.resolveBinding({ policy })
     const current = request.id === undefined
       ? null
@@ -196,11 +199,14 @@ export class WorkspaceTaskRuntime {
       throw new Error(`workspace task access is invalid: ${current.run.access}`)
     }
     const access = current.run.access
-    const policy = createWorkspaceTaskExecutionPolicy(
+    const basePolicy = createWorkspaceTaskExecutionPolicy(
       access,
       this.executionEnvironment.capabilities.process.cleanup,
       this.executionEnvironment.capabilities.isolation.enforcement
     )
+    const policy = current.run.strategy !== "git_worktree" ? basePolicy : {
+      ...basePolicy, filesystem: { ...basePolicy.filesystem, roots: basePolicy.filesystem.roots.map(root => ({ ...root, readOnlyPaths: [".git"] })) }
+    }
     const executionEnvironment = this.executionEnvironment.resolveBinding({ policy })
     const attemptId = `wtat_${randomUUID().replaceAll("-", "")}`
     const claimToken = randomBytes(32).toString("hex")

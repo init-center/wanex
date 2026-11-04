@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { prepareAcceptancePage } from "../apps/desktop/acceptance/session.mjs";
 import assert from "node:assert/strict";
 import { spawn, execFile } from "node:child_process";
 import { promisify } from "node:util";
@@ -126,7 +127,7 @@ let child = spawn(process.execPath, [join(root, "apps/desktop/scripts/dev.mjs")]
     ...process.env,
     WANEX_DESKTOP_DEV_PORT: "0",
     WANEX_DESKTOP_DEV_USER_DATA: profile,
-    WANEX_DESKTOP_DEV_INSPECT: "1",
+    WANEX_DESKTOP_ACCEPTANCE_MODE: "background", WANEX_DESKTOP_DEV_INSPECT: "1",
   },
   stdio: ["ignore", "pipe", "pipe"],
 });
@@ -157,7 +158,7 @@ try {
     .toBe(true);
   const debugPort = (await readFile(join(profile, "DevToolsActivePort"), "utf8")).split("\n")[0];
   browser = await chromium.connectOverCDP(`http://127.0.0.1:${debugPort}`);
-  page = browser.contexts()[0].pages()[0];
+  page = browser.contexts()[0].pages()[0]; await prepareAcceptancePage(page);
   page.setDefaultTimeout(10000);
   page.on("pageerror", (error) => errors.push(error.message));
   page.on("console", (message) => {
@@ -188,7 +189,7 @@ try {
   await expect(page.locator("[data-ui-settings-panel]")).toHaveCount(0);
   await page.getByRole("button", { name: /^(Open settings|打开设置)$/i }).click();
   const settings = page.locator("[data-ui-settings-panel]");
-  await expect(settings).toHaveAttribute("data-ui-settings-section", "assistants");
+  await expect(settings).toHaveAttribute("data-ui-settings-section", "general");
   await expect(page.locator('[data-ui-settings-nav="models"]')).toBeVisible();
   await expect(page.locator('[data-ui-settings-nav="connections"]')).toBeVisible();
   await page.locator('[data-ui-settings-nav="appearance"]').click();
@@ -263,6 +264,9 @@ try {
   await assertEditorSurface(emptyGroup);
   await capture("empty-group-light.png");
   await emptyGroup.locator('[data-ui-action="new-group-assistant"]').click();
+  await expect(
+    emptyGroup.getByRole("button", { name: /^(Back to group|返回群组)$/ }),
+  ).toBeVisible();
   await emptyGroup.locator("#assistant-tab-capabilities").click();
   const readSwitch = emptyGroup.locator('[data-ui-assistant-tool="workspaceRead"]');
   await readSwitch.focus();
@@ -303,6 +307,42 @@ try {
     .locator("[data-ui-assistant-settings] textarea")
     .first()
     .fill("Evaluate the proposal and report concise findings.");
+  const rules = page.locator("#assistant-rules");
+  await rules.fill("Preserve original rules.");
+  await page
+    .locator('[data-ui-assistant-settings] input[type="file"]')
+    .setInputFiles({
+      name: "AGENTS.md",
+      mimeType: "text/markdown",
+      buffer: Buffer.from("Imported review rules."),
+    });
+  await expect(rules).toHaveValue("Imported review rules.");
+  const undoImport = page.getByRole("button", { name: /^(Undo|撤销)$/, exact: true });
+  await expect(undoImport).toBeVisible();
+  await undoImport.click();
+  await expect(rules).toHaveValue("Preserve original rules.");
+  await expect(undoImport).toHaveCount(0);
+  await page
+    .locator('[data-ui-assistant-settings] input[type="file"]')
+    .setInputFiles({
+      name: "AGENTS.md",
+      mimeType: "text/markdown",
+      buffer: Buffer.from("Second import"),
+    });
+  await rules.fill("Preserve original rules.");
+  await expect(undoImport).toHaveCount(0);
+  const ruleButtons = page
+    .locator("[data-ui-assistant-settings] button")
+    .filter({ has: page.locator('[data-ui-icon="FileImport"], [data-ui-icon="FileExport"]') });
+  await expect(ruleButtons).toHaveCount(2);
+  for (const button of await ruleButtons.all())
+    assert(
+      await button.evaluate(
+        (node) =>
+          ["flex", "inline-flex"].includes(getComputedStyle(node).display) &&
+          getComputedStyle(node).alignItems === "center",
+      ),
+    );
   // Follow-default clears model-scoped reasoning; the selected override must
   // later reach the controlled Provider, beyond merely saving form state.
   await page.getByRole("combobox", { name: /^(Default model|默认模型)$/ }).click();
@@ -332,7 +372,15 @@ try {
   await page.getByRole("button", { name: /^(New group|新建群组)$/ }).click();
   const dialog = page.locator("[data-ui-team-create-dialog]");
   await dialog.locator("form>label input").fill("Architecture team");
-  await dialog.locator('input[type="checkbox"]').check();
+  const firstCheckbox = dialog.locator('input[type="checkbox"]').first();
+  await firstCheckbox.focus();
+  await page.keyboard.press("Space");
+  await expect(firstCheckbox).toBeChecked();
+  assert.equal(await firstCheckbox.evaluate((node) => getComputedStyle(node).borderRadius), "5px");
+  assert.equal(await firstCheckbox.evaluate((node) => getComputedStyle(node).appearance), "none");
+  await page.emulateMedia({ forcedColors: "active" });
+  assert.equal(await firstCheckbox.evaluate((node) => getComputedStyle(node).appearance), "auto");
+  await page.emulateMedia({ forcedColors: "none" });
   await dialog.locator('[data-ui-action="new-group-assistant"]').click();
   await dialog.locator('input[name="assistantName"]').fill("Reviewer");
   await chooseAvatar("ada");
@@ -347,14 +395,32 @@ try {
   await dialog.locator('[data-ui-action="save-assistant"]').click();
   await expect(dialog.locator("form>label input")).toHaveValue("Architecture team");
   await expect(dialog.locator('input[type="checkbox"]:checked')).toHaveCount(2);
-  await dialog.locator("details>summary").click();
+  await expect(dialog.locator("[data-ui-team-mode]")).toBeVisible();
   await dialog.getByRole("button", { name: /^(Coordinated|协作)$/ }).click();
+  await expect(dialog.locator("[data-ui-member-count]")).toContainText("2 / 8");
+  await expect(dialog.locator("[data-ui-team-mode]").locator("details")).toHaveCount(0);
+  for (const width of [1440, 768, 390]) {
+    await page.setViewportSize({ width, height: 1000 });
+    await expect(
+      dialog.getByRole("button", { name: /^(Coordinated|协作)$/, exact: true }),
+    ).toBeInViewport();
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await capture(`create-group-${width}.png`);
+  }
+  await page.setViewportSize({ width: 1440, height: 1000 });
   await capture("create-group.png");
   await dialog.locator('button[type="submit"]').click();
   await expect(dialog).toHaveCount(0);
   const memberForm = page.locator("[data-ui-team-member-form]");
+  await expect(memberForm).toBeHidden();
+  await page.locator('[data-ui-add-team-member]').click();
   await expect(memberForm).toBeVisible();
-  await expect(memberForm.locator('button[type="submit"] [data-ui-icon="Plus"]')).toBeVisible();
+  await expect(page.locator('[data-ui-add-team-member] [data-ui-icon="Plus"]')).toBeVisible();
+  await expect(memberForm).toContainText(/All available assistants are already in this group|可用助手都已加入本群/);
+  await expect(memberForm.locator('[data-ui-manage-assistants]')).toBeVisible();
+  await expect(memberForm.locator('[role="combobox"], button[type="submit"]')).toHaveCount(0);
+  await memberForm.locator('[data-ui-cancel-member]').click();
+  await expect(page.locator('[data-ui-add-team-member]')).toBeFocused();
   await expect(
     page.locator('[data-ui-team-composer] button[type="submit"] [data-ui-icon="ArrowUp"]'),
   ).toHaveAttribute("width", "18");
@@ -362,7 +428,7 @@ try {
   await expect(page.locator('[data-ui-team-participant-state="active"]')).toHaveCount(2);
   await expect(page.locator('[data-ui-team-context] [data-ui-icon="Coordination"]')).toBeVisible();
   await expect(page.locator('[data-ui-icon="Crown"]')).toHaveCount(0);
-  const coordinatorStatus = page.locator("div[data-ui-team-coordinator]");
+  const coordinatorStatus = page.locator('li[data-ui-team-coordinator="true"]');
   await expect(coordinatorStatus.locator('[data-ui-avatar="leonardo"]')).toBeVisible();
   await expect(
     page.locator('[data-ui-team-participant-state="active"] [data-ui-avatar="ada"]'),
@@ -379,14 +445,14 @@ try {
   await expect(currentMemberMenu.getByRole("menuitem").first()).toBeFocused();
   await capture("group-member-menu-light.png");
   await page.keyboard.press("Enter");
-  await expect(coordinatorStatus).toHaveText("Reviewer");
+  await expect(coordinatorStatus.locator("strong")).toHaveText("Reviewer");
   await expect(participantActions("Reviewer")).toBeFocused();
   // Restore the fixture coordinator before its controlled delegation journey.
   await participantActions("Coordinator").click();
   await currentMemberMenu
     .getByRole("menuitem", { name: /^(Make coordinator|设为协调者)$/ })
     .click();
-  await expect(coordinatorStatus).toHaveText("Coordinator");
+  await expect(coordinatorStatus.locator("strong")).toHaveText("Coordinator");
   await participantActions("Reviewer").click();
   await currentMemberMenu.getByRole("menuitem", { name: /^(Mute member|禁言成员)$/ }).click();
   await expect(page.locator('[data-ui-team-participant-state="muted"]')).toHaveCount(1);
@@ -417,7 +483,7 @@ try {
   const addProjectMemory = knowledge.getByRole("button", { name: /^(Add memory|添加记忆)$/ });
   await expect(addProjectMemory).toBeEnabled();
   await addProjectMemory.click();
-  await knowledge.locator("textarea").fill("PROJECT-88: the shared directory decision.");
+  await knowledge.locator("textarea").fill("PROJECT-88: architecture design review uses the shared directory.");
   await knowledge.locator('button[type="submit"]').click();
   await expect(knowledge.locator("[data-ui-memory-record]")).toContainText("PROJECT-88");
   await capture("project-knowledge.png");
@@ -468,7 +534,17 @@ try {
   await sources.locator('button[aria-label^="Close"], button[aria-label^="关闭"]').click();
   await expect(page.locator("[data-ui-memory-scope]")).toHaveCount(0);
   await page.getByRole("button", { name: /^(Close group details|关闭群组详情)$/ }).click();
+  const sidebarGroup = page.locator("[data-ui-team-row]").filter({ hasText: "Architecture team" });
+  await expect(sidebarGroup.locator("[data-ui-team-portraits] [data-ui-avatar]")).toHaveCount(2);
+  await expect(sidebarGroup).toContainText(/Coordinated|协作/);
   const composer = page.locator("[data-ui-team-composer] textarea");
+  assert.equal(await composer.evaluate((node) => getComputedStyle(node).resize), "none");
+  const shortHeight = await composer.evaluate((node) => node.getBoundingClientRect().height);
+  await composer.fill(Array.from({ length: 12 }, (_, i) => `Line ${i}`).join("\n"));
+  const tallHeight = await composer.evaluate((node) => node.getBoundingClientRect().height);
+  assert(tallHeight > shortHeight && tallHeight <= 180);
+  await composer.fill("");
+  assert.equal(await composer.evaluate((node) => node.getBoundingClientRect().height), shortHeight);
   await composer.fill("Review this architecture.");
   await page.locator('[data-ui-team-composer] button[type="submit"]').click();
   await expect(page.locator("[data-ui-team-work]").first()).toBeVisible();
@@ -485,6 +561,16 @@ try {
     .locator("[data-ui-transient-assistant]");
   await reviewerStream.scrollIntoViewIfNeeded();
   await expect(reviewerStream).toBeInViewport();
+  const workingAvatar = reviewerStream.locator("xpath=..").locator("header [data-ui-avatar]");
+  await expect(workingAvatar).toHaveAttribute("data-ui-avatar-motion", "working");
+  await workingAvatar.scrollIntoViewIfNeeded();
+  await expect(workingAvatar).not.toHaveAttribute("data-ui-avatar-paused", "");
+  assert(
+    await workingAvatar.evaluate((node) =>
+      node.getAnimations({ subtree: true }).some((animation) => animation.playState === "running"),
+    ),
+    "Current member's avatar animates in Electron",
+  );
   await capture("group-streaming.png");
   release?.();
   hold = false;
@@ -553,6 +639,10 @@ try {
   await page.locator('[data-ui-team-composer] button[type="submit"]').click();
   const approval = page.locator("[data-ui-team-work] [data-ui-approval]");
   await expect(approval).toBeVisible();
+  await expect(approval.locator("xpath=..").locator("header [data-ui-avatar]")).toHaveAttribute(
+    "data-ui-avatar-motion",
+    "static",
+  );
   await capture("group-approval.png");
   await approval.locator('[data-ui-approval-decision="approve_once"]').click();
   await expect(approval).toHaveCount(0);
@@ -571,12 +661,13 @@ try {
   assert(!JSON.stringify(requests.at(-1).messages).includes("REVIEW-43"));
   assert(!JSON.stringify(requests.at(-1).messages).includes("REVIEW-42"));
   await page.getByRole("button", { name: /^(Open settings|打开设置)$/i }).click();
-  await page.getByRole("button", { name: /^(Appearance|外观)$/ }).click();
+  await page.locator('[data-ui-settings-nav="appearance"]').click();
   await page.locator('[data-ui-preference="theme"][data-ui-preference-value="dark"]').click();
+  await page.locator('[data-ui-settings-nav="general"]').click();
   await expect(page.locator('[data-ui-select="language"]')).toBeEnabled();
   await page.locator('[data-ui-select="language"]').click();
   await page.getByRole("option", { name: "English", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Appearance", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "General", exact: true })).toBeVisible();
   await page.locator('[data-ui-action="close-settings"]').click();
   await expect(page.getByRole("heading", { name: "Architecture team", exact: true })).toBeVisible();
   await capture("group-dark-en.png");
@@ -688,6 +779,18 @@ try {
     page.locator("[data-ui-team-message]").filter({ hasText: "Group review complete." }),
   ).toHaveCount(1);
   await expect(page.locator('[data-ui-team-message] [data-ui-avatar="ada"]')).toBeVisible();
+  assert(
+    await page
+      .locator("[data-ui-team-message] [data-ui-avatar]")
+      .evaluateAll((nodes) =>
+        nodes.every(
+          (node) =>
+            node.dataset.uiAvatarMotion === "static" &&
+            node.getAnimations({ subtree: true }).length === 0,
+        ),
+      ),
+    "Historical avatars stay static",
+  );
   await capture("discussion-target.png");
   // An explicit appearance update changes current membership, not already published replies.
   await page.getByRole("button", { name: /^Open settings$/i, exact: true }).click();
@@ -699,6 +802,18 @@ try {
   await expect(page.locator("[data-ui-assistant-settings]")).toHaveAttribute("aria-busy", "false");
   await page.locator('[data-ui-action="close-settings"]').first().click();
   await expect(page.locator('[data-ui-team-message] [data-ui-avatar="ada"]')).toBeVisible();
+  assert(
+    await page
+      .locator("[data-ui-team-message] [data-ui-avatar]")
+      .evaluateAll((nodes) =>
+        nodes.every(
+          (node) =>
+            node.dataset.uiAvatarMotion === "static" &&
+            node.getAnimations({ subtree: true }).length === 0,
+        ),
+      ),
+    "Historical avatars stay static",
+  );
 
   const initialRows = (await promisify(execFile)("ps", ["-axo", "pid=,ppid="])).stdout
     .trim()
@@ -711,7 +826,7 @@ try {
   }
   await browser.close();
   stop();
-  await exited;
+  assert.equal((await exited).code, 0, "Desktop development must shut down without acceptance violations");
   await expect
     .poll(() =>
       [...previousOwned].every((pid) => {
@@ -731,7 +846,7 @@ try {
       ...process.env,
       WANEX_DESKTOP_DEV_PORT: "0",
       WANEX_DESKTOP_DEV_USER_DATA: profile,
-      WANEX_DESKTOP_DEV_INSPECT: "1",
+      WANEX_DESKTOP_ACCEPTANCE_MODE: "background", WANEX_DESKTOP_DEV_INSPECT: "1",
     },
     stdio: ["ignore", "pipe", "pipe"],
   });
@@ -751,7 +866,7 @@ try {
     .toBe(true);
   const restartPort = (await readFile(join(profile, "DevToolsActivePort"), "utf8")).split("\n")[0];
   browser = await chromium.connectOverCDP(`http://127.0.0.1:${restartPort}`);
-  page = browser.contexts()[0].pages()[0];
+  page = browser.contexts()[0].pages()[0]; await prepareAcceptancePage(page);
   page.setDefaultTimeout(10000);
   page.on("pageerror", (error) => errors.push(error.message));
   page.on("console", (message) => {
@@ -982,10 +1097,15 @@ async function assertNativeScrollbar(owner) {
     width: getComputedStyle(el, "::-webkit-scrollbar").width,
     border: getComputedStyle(el, "::-webkit-scrollbar-thumb").borderLeftWidth,
     clip: getComputedStyle(el, "::-webkit-scrollbar-thumb").backgroundClip,
+    background: getComputedStyle(el, "::-webkit-scrollbar").backgroundColor,
+    track: getComputedStyle(el, "::-webkit-scrollbar-track").backgroundColor,
   }));
   assert.deepEqual(
     result,
-    { width: "12px", border: "3px", clip: "padding-box" },
+    {
+      width: "12px", border: "3px", clip: "padding-box",
+      background: "rgba(0, 0, 0, 0)", track: "rgba(0, 0, 0, 0)",
+    },
     "Actual renderer applies the shared scrollbar under CSP",
   );
 }
@@ -1041,6 +1161,7 @@ async function capturePolishStates() {
     );
     if ((await themeButton.getAttribute("aria-pressed")) !== "true") await themeButton.click();
     await expect(themeButton).toHaveAttribute("aria-pressed", "true");
+    await page.locator('[data-ui-settings-nav="general"]').click();
     await page.locator('[data-ui-select="language"]').click();
     await page
       .getByRole("option", { name: locale === "en" ? "English" : "简体中文", exact: true })
@@ -1160,6 +1281,8 @@ async function chooseAvatar(id) {
   await trigger.click();
   const picker = page.locator("[data-ui-avatar-picker]");
   await expect(picker).toBeVisible();
+  await expect(picker.locator('[role="radio"]')).toHaveCount(8);
+  await expect(picker.locator('[data-ui-avatar-motion="preview"]')).toHaveCount(1);
   await expect(picker.getByRole("radio")).toHaveCount(8);
   await expect(picker.locator('[aria-checked="true"]')).toBeFocused();
   await picker.locator(`[data-ui-avatar-choice="${id}"]`).click();
@@ -1185,6 +1308,14 @@ async function inspectAvatarPicker(label) {
   const picker = page.locator("[data-ui-avatar-picker]");
   await expect(picker).toBeVisible();
   await expect(picker.locator('[aria-checked="true"]')).toBeFocused();
+  const nestedBackdrop = await picker.evaluate((node) => {
+    if (!node.closest("[data-ui-team-create-dialog]")) return undefined;
+    const rect = node.previousElementSibling.getBoundingClientRect();
+    return { left: rect.left, top: rect.top, right: rect.right - innerWidth, bottom: rect.bottom - innerHeight };
+  });
+  if (nestedBackdrop !== undefined)
+    assert.deepEqual(nestedBackdrop, { left: 0, top: 0, right: 0, bottom: 0 },
+      "The nested avatar backdrop covers the native dialog and its scrollbar gutter");
   await page.keyboard.press("End");
   await expect(picker.locator('[data-ui-avatar-choice="newton"]')).toBeFocused();
   await page.keyboard.press("ArrowRight");
@@ -1197,8 +1328,17 @@ async function inspectAvatarPicker(label) {
   await expect
     .poll(() =>
       picker
-        .locator("img")
-        .evaluateAll((images) => images.every((image) => image.complete && image.naturalWidth > 0)),
+        .locator("[data-ui-avatar]")
+        .evaluateAll(
+          (portraits) =>
+            portraits.length === 9 &&
+            portraits.every(
+              (portrait) =>
+                portrait instanceof SVGSVGElement &&
+                portrait.viewBox.baseVal.width === 256 &&
+                portrait.querySelectorAll('ellipse[fill="#302923"]').length === 2,
+            ),
+        ),
     )
     .toBe(true);
   const metrics = await picker.evaluate((el) => {

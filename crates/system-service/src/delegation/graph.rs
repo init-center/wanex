@@ -18,6 +18,15 @@ impl SystemService {
         request: &PutDelegationGraph,
     ) -> Result<DelegationGraphRecord> {
         validate_put_graph(request)?;
+        if request
+            .metadata
+            .as_ref()
+            .is_some_and(|m| m["kind"] == "agent_tasks")
+        {
+            return Err(crate::SystemServiceError::Invariant(
+                "agent task graphs require atomic Tool admission".into(),
+            ));
+        }
         let id = request
             .id
             .clone()
@@ -152,6 +161,7 @@ impl SystemService {
                 request.graph_id
             ))
         })?;
+        crate::agent_tasks::reject_reserved(&existing)?;
         validate_graph_transition(&existing.state, &request.state)?;
         tx.execute(
             "UPDATE delegation_graph

@@ -60,6 +60,23 @@ pnpm build:desktop
 pnpm proof:desktop
 ```
 
+The default proof runs hidden, with isolated user data and controlled OS effects.
+It does not show or focus windows, display native dialogs, send notifications,
+open other apps or write the system clipboard. Functional UI copying uses a
+virtual clipboard. Normal `start:desktop` and `dev:desktop` still show the app.
+
+Native clipboard/window checks and startup performance run separately on a
+dedicated runner, using the exact package verified by the background proof:
+
+```bash
+pnpm proof:desktop -- --suite native --interactive
+pnpm proof:desktop -- --suite performance --interactive
+```
+
+These explicit commands can affect the desktop. They are not required for
+ordinary local acceptance. See [Desktop acceptance](../../docs/architecture/desktop-acceptance.md)
+for evidence boundaries and code ownership.
+
 `proof:desktop` refreshes and verifies the current host native artifact as part
 of packaging. Use the matching target identifier with `stage:native` when you
 need to stage a native artifact independently on Intel macOS or Windows. The proof drives
@@ -78,7 +95,7 @@ Session title while the complete rich heading and code remain visible in the
 conversation. The proof-only Provider fixture and generated credential remain
 outside the packaged ASAR and production dependency closure.
 
-The proof also runs a separate twenty-process same-profile relaunch journey. Only
+The proof also runs a separate twenty-one-process same-profile relaunch journey. Only
 the first packaged process receives the raw credential and configures the
 Provider. Later credential-free processes reopen the same canonical Session,
 continue its conversation, cancel one response after transient output, verify
@@ -97,7 +114,7 @@ conversation Turn in the same Session. Another credential-free process starts
 one bounded Goal, observes App coordinate two ordinary attempt Turns, and
 renders failed-then-passed independent verification plus terminal success. The
 final two processes remove the Provider through the trusted Host and verify the
-unconfigured blocked state. All 36 Provider requests are authorized, and only
+unconfigured blocked state. All 38 Provider requests are authorized, and only
 the configuration process receives the raw credential. All receipts are
 bounded and secret-free; this is
 acceptance coverage, not a production restart mode.
@@ -150,10 +167,12 @@ The latest evidence is written to:
 - `/Users/asuna/workspace/my/wanex/target/distribution/desktop/desktop-proof-narrow.png`.
 
 The report records content dimensions separately from physical screenshot
-dimensions and DPI scale. The proof passed with five lifecycle samples,
-36 authorized Provider requests, no `EPERM` rename, no owned-process residue,
+dimensions and DPI scale. The background proof passed with one lifecycle sample
+and the full restart journeys, 38 authorized Provider requests, no `EPERM` rename, no owned-process residue,
 and an ASAR containing only `main.cjs`, `preload.cjs`, and `package.json` with no application
-`node_modules`.
+`node_modules`. The performance report contains the separate five foreground
+lifecycle samples; the native interaction report records real clipboard/window
+evidence. Both are required by the CI distribution gate.
 
 ## Unified Workspace boundary
 

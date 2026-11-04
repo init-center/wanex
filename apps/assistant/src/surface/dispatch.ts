@@ -1,3 +1,5 @@
+import { parseComposerPredictionRequest } from "../composer-predictions.js";
+import { record, requiredString, SurfaceValidationError } from "./input/common.js";
 import { parseReadProjects, parseLinkProject } from "../projects.js";
 import {
   parseReadUsedMemoryRequest,
@@ -91,6 +93,12 @@ export async function runSurfaceCommand(
   request: SurfaceCommandRequest,
 ): Promise<unknown> {
   switch (request.command as SurfaceCommand) {
+    case "requestComposerPrediction": return app.requestComposerPrediction(parseComposerPredictionRequest(request.input));
+    case "cancelComposerPrediction": {
+      const input = record(request.input, "cancel composer prediction");
+      if (Object.keys(input).length !== 1 || typeof input.requestId !== "string" || input.requestId.length > 256) throw new SurfaceValidationError("Invalid prediction cancellation");
+      return app.cancelComposerPrediction({ requestId: requiredString(input, "requestId") });
+    }
     case "status":
       expectSurfaceNoInput(request.input, "status");
       return app.status();

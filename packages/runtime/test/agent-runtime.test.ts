@@ -599,6 +599,8 @@ describe("@wanex/runtime/host agent runtime", () => {
     })
 
     try {
+      const source = await runtime.prepareExecutionBinding({sessionId: "ses_inheritance_source", inputId: "inp_inheritance_source", turnId: "turn_inheritance_source", content: [{type:"text", id:"source_part", text:"source"}]});
+      source.context.rollback();
       const prepared = await runtime.prepareExecutionBinding({
         sessionId: "ses_agent_runtime_inheritance",
         inputId: "inp_agent_runtime_inheritance",
@@ -608,9 +610,7 @@ describe("@wanex/runtime/host agent runtime", () => {
           id: "part_agent_runtime_inheritance",
           text: "inherit context"
         }],
-        inheritedContextBinding: {
-          digest: "parent-binding",
-        } as never,
+        inheritedContextBinding: source.binding,
         inheritedContextIdentity,
       })
       expect(observedPhase).toBe("inheritance")

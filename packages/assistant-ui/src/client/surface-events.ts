@@ -32,11 +32,16 @@ export function projectSurfaceEvent(
       ...(conversation?.kind !== "assistant.conversation.operation-invalidated"
         ? {}
         : {
+            ...(conversation.conversationId === undefined ? {} : { conversationId: conversation.conversationId }),
+            ...(conversation.attention === undefined ? {} : { attention: conversation.attention }),
             operationId: conversation.operationId,
             sessionId: conversation.sessionId,
             ...(conversation.completedInvocationId === undefined ? {} : { completedInvocationId: conversation.completedInvocationId }),
           }),
     };
+  }
+  if (event.type === "assistant.surface.team.invalidated" && event.team?.attention && event.team.conversationId) {
+    return { kind: "snapshot-invalidated", conversationId: event.team.conversationId, attention: event.team.attention };
   }
   return invalidatesSnapshot(event.type)
     ? { kind: "snapshot-invalidated" }

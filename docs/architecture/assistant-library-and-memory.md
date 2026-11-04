@@ -5,6 +5,9 @@ These are application records stored with Config CAS, not Runtime tools, credent
 or file grants. The generic Team kernel still owns isolated execution Sessions,
 routing, delivery and cancellation.
 
+Ordinary conversation selection and the subsequent dynamic-child-task route are
+documented in [Assistant execution and delegation](assistant-execution-and-delegation.md).
+
 ## Assistant identity and execution versions
 
 An `asst_*` identity remains stable when its name, identity, working rules, model
@@ -228,3 +231,20 @@ was checked in twelve Settings/nested-group states across two locales, both them
 and 1440/768/390 widths. Historical Ada remains after the same assistant is changed
 to Mona and the app restarts. This is scoped dev-client acceptance, not a new
 whole-repository or packaged release gate.
+
+## Relevant recall — 1892
+
+Saved records are retrieved against the exact public source message captured in
+member admission. The Host validates the source group/member boundary, normalizes
+bounded English words and Chinese character pairs, excludes common function words
+and ranks lexical matches with frequency/length weighting. Recency breaks ties;
+it does not make an unrelated record relevant. No match means no injected memory.
+Only confirmed records from the assistant, current group and explicitly linked
+project participate; pending suggestions and other groups never enter the pool.
+
+Existing limits remain ten records and 16000 bytes. The immutable usage record
+captures source identity/query digest and selected record text/versions once.
+Resumption uses this evidence; edits affect subsequent admissions. Forgotten
+records, revoked membership and changed project links retain their existing live
+checks. This is bounded lexical retrieval, not embedding search or cross-language
+semantic matching, and it makes no extra Provider request.

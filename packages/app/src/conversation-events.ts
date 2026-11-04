@@ -39,7 +39,7 @@ export class WanexAppConversationEventHub implements WanexAppEvents {
   readonly observeExecutionStage: AgentRuntimeExecutionStageObserver = (event) => {
     if (this.disposed || event.sessionId === undefined || event.inputId === undefined ||
         event.turnId === undefined || event.jobId === undefined) return
-    if (event.stage !== "context_compaction_applied" && event.stage !== "tool_batch_preflight_started" &&
+    if (event.stage !== "turn_attempt_started" && event.stage !== "context_compaction_applied" && event.stage !== "tool_batch_preflight_started" &&
         event.stage !== "tool_execution_begin_completed" &&
         event.stage !== "tool_execution_settled" && event.stage !== "tool_result_persisted") return
     const completedInvocationId = this.invocationByInput.get(event.inputId)

@@ -1,3 +1,4 @@
+import { prepareAcceptancePage } from "../session.mjs";
 import { chromium } from '@playwright/test'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -46,5 +47,6 @@ export async function connectDesktopPage(application, userDataDir) {
     await browser.close()
     throw new Error('Expected exactly one attached Desktop page')
   }
+  await prepareAcceptancePage(pages[0]);
   return { browser, page: pages[0] }
 }

@@ -1,3 +1,4 @@
+import { formatWanexDesktopError } from "../src/errors.ts";
 import { createPackage } from "@electron/asar";
 import { chmod, cp, mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -39,11 +40,10 @@ import {
 } from "../scripts/proof/failure-report.mjs";
 import {
   requiredWanexDesktopPackagedProofStep,
-} from "../src/packaged-renderer-proof.ts";
+} from "../src/acceptance/embedded/packaged-renderer-proof.ts";
 import {
   createWanexDesktopProofFailureReceipt,
-  formatWanexDesktopError,
-} from "../src/proof-failure.ts";
+} from "../src/acceptance/embedded/proof-failure.ts";
 import {
   electronArtifactChecksum,
   electronArtifactFileName,
@@ -902,6 +902,22 @@ describe("Desktop packaging policy", () => {
           path: "/v1/relaunch/chat/completions",
           model: "desktop-proof-relaunch-model",
           authorized: true,
+          imageInputCount: 0,
+          imageMediaTypes: [],
+          imageBytes: 0,
+          teamPhase: "round",
+          teamInputImageCount: 0,
+          teamInputImageBytes: 0,
+        }],
+        "relaunch-team",
+      ),
+    ).not.toThrow();
+    expect(() =>
+      assertRelaunchJourneyFixtureRequests(
+        [{
+          path: "/v1/relaunch/chat/completions",
+          model: "desktop-proof-relaunch-model",
+          authorized: true,
           imageInputCount: 1,
           imageMediaTypes: ["image/png"],
           imageBytes: 68,
@@ -911,7 +927,7 @@ describe("Desktop packaging policy", () => {
         }],
         "relaunch-team",
       ),
-    ).not.toThrow();
+    ).toThrow("Team Provider requests are invalid");
     expect(() =>
       assertRelaunchJourneyFixtureRequests(
         [{
@@ -1177,6 +1193,8 @@ describe("Desktop packaging policy", () => {
       "pnpm --filter @wanex/desktop test:installed",
       "pnpm --filter @wanex/desktop prepare:electron",
       "pnpm proof:desktop",
+      "pnpm proof:desktop -- --suite native --interactive",
+      "pnpm proof:desktop -- --suite performance --interactive",
       "pnpm proof:native-runtime -- --artifact-dir target/distribution/native",
       "pnpm proof:tui -- --native-artifact-dir target/distribution/native",
       "pnpm proof:desktop-distribution -- --target win32-x64",
@@ -1196,6 +1214,7 @@ describe("Desktop packaging policy", () => {
     expect(workflow).toContain("if: always()");
     for (const receipt of [
       "native-runtime-proof.json", "desktop-report.json",
+      "desktop-native-report.json", "desktop-performance-report.json",
       "desktop-distribution-receipt.json", "host-distribution-audit-win32-x64.json",
       "target/distribution/tui",
     ]) expect(workflow).toContain(receipt);
@@ -1278,6 +1297,10 @@ describe("Desktop packaging policy", () => {
     expect(sourceGateOrder.every((index) => index >= 0)).toBe(true);
     expect(sourceGateOrder).toEqual([...sourceGateOrder].sort((a, b) => a - b));
     expect(workflow).toContain("run: pnpm proof:desktop");
+    expect(workflow).toContain("run: pnpm proof:desktop -- --suite native --interactive");
+    expect(workflow).toContain("run: pnpm proof:desktop -- --suite performance --interactive");
+    expect(workflow).toContain("target/distribution/desktop/desktop-native-report.json");
+    expect(workflow).toContain("target/distribution/desktop/desktop-performance-report.json");
     expect(workflow).toContain(
       "- if: matrix.desktop\n        run: pnpm --filter @wanex/desktop test:installed\n",
     );

@@ -1,0 +1,36 @@
+import type { Snapshot } from "../model.js";
+import { conversationModelEndpoints } from "../conversation/endpoints.js";
+
+export interface TeamModelIssue {
+  readonly kind: "missingDefault" | "missingModel" | "missingCredential";
+  readonly names: string;
+}
+
+/** Display preflight for the actual recipients. Host admission remains authoritative. */
+export function teamModelIssue(snapshot: Snapshot, target = "all"): TeamModelIssue | undefined {
+  const page = snapshot.team.page;
+  if (!page) return undefined;
+  const endpoints = conversationModelEndpoints(snapshot, false);
+  const recipients = page.participants.filter(
+    (member) =>
+      member.kind === "agent" &&
+      member.state === "active" &&
+      (page.conversation.mode === "coordinated"
+        ? member.participantId === page.conversation.coordinatorParticipantId
+        : target === "all" || member.participantId === target),
+  );
+  for (const member of recipients) {
+    const assistant = page.assistants.find((item) => item.id === member.assistant?.id);
+    if (!assistant) return { kind: "missingModel", names: member.displayName };
+    const id = assistant.modelEndpointId ?? snapshot.view.settings.profile.activeModelEndpointId;
+    const endpoint = endpoints.find((item) => item.id === id);
+    if (!endpoint)
+      return {
+        kind: assistant.modelEndpointId ? "missingModel" : "missingDefault",
+        names: member.displayName,
+      };
+    if (endpoint.protocol.id !== "fake" && !endpoint.credentialConfigured)
+      return { kind: "missingCredential", names: member.displayName };
+  }
+  return undefined;
+}

@@ -472,6 +472,9 @@ impl SystemService {
             DeferredToolOperation::TeamDelegation { .. } => {
                 self.defer_tool_execution_to_team_delegation(request)
             }
+            DeferredToolOperation::AgentTasks { graph_id, tasks } => {
+                self.defer_tool_execution_to_agent_tasks(request, graph_id, tasks)
+            }
         }
     }
 }

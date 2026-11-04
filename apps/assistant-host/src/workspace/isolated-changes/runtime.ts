@@ -16,7 +16,10 @@ export async function openIsolatedTask(options: WorkspaceToolFactoryOptions, roo
     policy: {
       revision: 1,
       filesystem: {
-        roots: [{ id: "repository", effects: ["read"] }, { id: "isolation", effects: ["read", "write", "create", "remove"] }],
+        // Only Host-owned Git snapshot/collection helpers receive this control
+        // scope. Git needs its common lock, objects and refs in the repository.
+        // The task handler and project commands use the separate worktree scope.
+        roots: [{ id: "repository", effects: ["read", "write", "create", "remove"] }, { id: "isolation", effects: ["read", "write", "create", "remove"] }],
         maxReadBytes: 50 * 1024 * 1024, maxDirectoryEntries: 100_000
       },
       process: { oneShot: true, managed: true, cleanup: options.environment.capabilities.process.cleanup, environmentVariables: [] },

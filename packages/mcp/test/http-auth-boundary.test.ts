@@ -47,7 +47,7 @@ describe("MCP HTTP authentication boundary", () => {
         requestTimeoutMs: 5_000
       })
 
-      await expect(client.start()).rejects.toThrow(/401|unauthorized/i)
+      await expect(client.start()).rejects.toMatchObject({ category: "authentication_required" })
       expect(client.status()).toEqual({ started: false, disposed: false })
       await expect(client.discoverTools()).rejects.toThrow("MCP client is not started")
       expect(initializeRequests).toEqual([{

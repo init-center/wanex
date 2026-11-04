@@ -36,7 +36,7 @@ describe("Desktop distribution receipt", () => {
       targetId: "darwin-arm64",
       electron: electronReceipt(),
       desktop: desktopReceipt(),
-      native: nativeReceipt()
+      native: nativeReceipt(), desktopNative: desktopNativeReceipt()
     })
     expect(receipt).toEqual({
       kind: "wanex.desktop.distribution-receipt",
@@ -74,7 +74,9 @@ describe("Desktop distribution receipt", () => {
         noOwnedProcessAfterRun: true
       },
       proof: {
-        sampleCount: 5,
+        sampleCount: 1,
+        backgroundIntegrationVerified: true,
+        nativeClipboardVerified: true,
         executedFromInstalledCopy: true,
         packageShapeVerified: true,
         noEpermRename: true,
@@ -91,7 +93,7 @@ describe("Desktop distribution receipt", () => {
     expect(() => assertDesktopDistributionReceipt(receipt, {
       targetId: "darwin-arm64",
       desktop: desktopReceipt(),
-      native: nativeReceipt()
+      native: nativeReceipt(), desktopNative: desktopNativeReceipt()
     })).not.toThrow()
   })
 
@@ -100,7 +102,7 @@ describe("Desktop distribution receipt", () => {
       targetId: "darwin-arm64",
       electron: electronReceipt(),
       desktop: desktopReceipt(),
-      native: nativeReceipt()
+      native: nativeReceipt(), desktopNative: desktopNativeReceipt()
     })
     expect(() => assertDesktopDistributionReceipt({
       ...base,
@@ -114,12 +116,27 @@ describe("Desktop distribution receipt", () => {
       targetId: "darwin-arm64",
       electron: electronReceipt(),
       desktop: { ...desktopReceipt(), noEpermRename: false },
-      native: nativeReceipt()
+      native: nativeReceipt(), desktopNative: desktopNativeReceipt()
     })).toThrow("distribution proof requirements")
     expect(() => assertDesktopDistributionReceipt({
       ...base,
       native: { ...base.native, executableBytes: base.package.nativeBytes + 1 }
     })).toThrow("smaller than its proved executable")
+  })
+
+  it("requires distinct native interaction evidence from the same application artifact", () => {
+    const base = { targetId: "darwin-arm64", electron: electronReceipt(), desktop: desktopReceipt(),
+      native: nativeReceipt(), desktopNative: desktopNativeReceipt() }
+    for (const desktopNative of [undefined, desktopReceipt(),
+      { ...desktopNativeReceipt(), acceptance: { ...desktopNativeReceipt().acceptance, nativeClipboardVerified: false } },
+      { ...desktopNativeReceipt(), acceptance: { ...desktopNativeReceipt().acceptance, nativeWindowVerified: false } },
+      { ...desktopNativeReceipt(), immutableResources: { appAsarSha256: "c".repeat(64) } },
+      { ...desktopNativeReceipt(), noOwnedProcessAfterRun: false }]) {
+      expect(() => createDesktopDistributionReceipt({ ...base, desktopNative })).toThrow()
+    }
+    expect(() => createDesktopDistributionReceipt({ ...base,
+      desktop: { ...desktopReceipt(), acceptance: { suite: "performance", mode: "interactive" } }
+    })).toThrow("Desktop integration suite")
   })
 })
 
@@ -163,7 +180,9 @@ function desktopReceipt() {
       packageShapeVerified: true,
       executedFromInstalledCopy: true
     },
-    sampleCount: 5,
+    acceptance: { suite: "integration", mode: "background" },
+    immutableResources: { appAsarSha256: "b".repeat(64) },
+    sampleCount: 1,
     samples: [],
     summary: {},
     screenshotsNonBlank: true,
@@ -196,4 +215,8 @@ function nativeReceipt() {
     noNodeModulesBesideArtifact: true,
     noOwnedProcessAfterRun: true
   }
+}
+
+function desktopNativeReceipt() {
+  return { ...desktopReceipt(), acceptance: { suite: "native", mode: "interactive", nativeClipboardVerified: true, nativeWindowVerified: true } }
 }

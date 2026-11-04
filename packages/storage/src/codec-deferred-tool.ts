@@ -10,6 +10,7 @@ import type {
 } from "./generated/storage-rpc.js"
 import { expectString, isRecord, toRpcJsonValue } from "./codec-helpers.js"
 import { fromRpcMediaGenerationOperation } from "./codec-media-generation.js"
+import { fromRpcDelegationGraphRecord, fromRpcDelegationGraphNodeRecord } from "./codec-graph-records.js"
 import {
   fromRpcDeferredTeamDelegationOperationReceipt,
   toRpcDeferredTeamDelegationOperation
@@ -55,6 +56,14 @@ function toRpcDeferredToolOperation(
       }
     case "team_delegation":
       return toRpcDeferredTeamDelegationOperation(operation)
+    case "agent_tasks":
+      return { kind: operation.kind, graph_id: operation.graphId,
+        tasks: operation.tasks.map(task => ({ id: task.id, access: task.access, name: task.name, prompt: task.prompt,
+          ...(task.workspace === undefined ? {} : { workspace: { task_id: task.workspace.taskId, workspace_id: task.workspace.workspaceId,
+            root_identity: { host_id: task.workspace.rootIdentity.hostId, generation_key: task.workspace.rootIdentity.generationKey,
+              root_id: task.workspace.rootIdentity.rootId, device: task.workspace.rootIdentity.device, inode: task.workspace.rootIdentity.inode } } }),
+          session_id: task.sessionId, input_id: task.inputId, turn_id: task.turnId,
+          job_id: task.jobId, execution_binding: toRpcJsonValue(task.executionBinding as unknown as JsonValue) })) as Extract<DeferredToolOperationWire, {kind: "agent_tasks"}>["tasks"] }
   }
 }
 
@@ -70,6 +79,18 @@ export function fromRpcDeferToolExecutionReceipt(
   }
   const operation = receipt.operation
   const kind = expectString(operation.kind, "deferred Tool operation kind")
+  if (kind === "agent_tasks") {
+    if (!Array.isArray(operation.nodes) || !Array.isArray(operation.jobs)) throw new Error("Invalid agent task receipt")
+    return {
+      turn: fromRpcSessionTurnRecord(receipt.turn ?? null),
+      sessionAttempt: fromRpcSessionAttemptRecord(receipt.session_attempt ?? null),
+      sessionJob: fromRpcSchedulerJobRecord(receipt.session_job ?? null),
+      toolExecution: fromRpcToolExecutionRecord(receipt.tool_execution ?? null),
+      toolInvocationAttempt: fromRpcToolExecutionAttemptRecord(receipt.tool_invocation_attempt ?? null),
+      operation: { kind, graph: fromRpcDelegationGraphRecord(operation.graph ?? null),
+        nodes: operation.nodes.map(fromRpcDelegationGraphNodeRecord), jobs: operation.jobs.map(fromRpcSchedulerJobRecord) }
+    }
+  }
   if (kind === "team_delegation") {
     return {
       turn: fromRpcSessionTurnRecord(receipt.turn ?? null),

@@ -142,6 +142,10 @@ impl SystemService {
         let now = crate::util::now_ms();
         let mut conn = self.connect()?;
         let tx = crate::db::begin_write_transaction(&mut conn)?;
+        crate::agent_tasks::reject_reserved(
+            &crate::delegation::get_graph_tx(&tx, &request.graph_id)?
+                .ok_or_else(|| SystemServiceError::Invariant("missing graph".into()))?,
+        )?;
         let Some(node_id) = find_materializable_node_tx(&tx, request)? else {
             tx.commit()?;
             return Ok(None);

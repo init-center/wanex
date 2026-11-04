@@ -94,6 +94,8 @@ function persistedStateToJson(
       preferences: {
         theme: state.ui.preferences.theme,
         density: state.ui.preferences.density,
+        ...(state.ui.preferences.backgroundNotifications === undefined ? {} : { backgroundNotifications: state.ui.preferences.backgroundNotifications }),
+        ...(state.ui.preferences.composerPredictions === undefined ? {} : { composerPredictions: state.ui.preferences.composerPredictions }),
         ...(state.ui.preferences.language === undefined ? {} : { language: state.ui.preferences.language })
       }
     },
@@ -252,7 +254,9 @@ function persistedPreferencesFromJson(
   const theme = requiredEnum(value.theme, themes, "preferences.theme")
   const density = requiredEnum(value.density, densities, "preferences.density")
   const language = value.language === undefined ? undefined : requiredEnum(value.language, languages, "preferences.language")
-  return { theme, density, ...(language === undefined ? {} : { language }) }
+  if (value.backgroundNotifications !== undefined && typeof value.backgroundNotifications !== "boolean") throw new Error("Invalid notification preference");
+  if (value.composerPredictions !== undefined && typeof value.composerPredictions !== "boolean") throw new Error("Invalid composer prediction preference");
+  return { theme, density, ...(value.backgroundNotifications === undefined ? {} : { backgroundNotifications: value.backgroundNotifications }), ...(language === undefined ? {} : { language }), ...(value.composerPredictions === undefined ? {} : { composerPredictions: value.composerPredictions }) }
 }
 
 function persistedConversationReferences(

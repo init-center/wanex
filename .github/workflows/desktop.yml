@@ -121,6 +121,12 @@ jobs:
         run: pnpm --filter @wanex/desktop prepare:electron
       - if: matrix.desktop
         run: pnpm proof:desktop
+      - if: matrix.desktop
+        name: Native desktop interaction acceptance
+        run: pnpm proof:desktop -- --suite native --interactive
+      - if: matrix.desktop
+        name: Desktop startup performance
+        run: pnpm proof:desktop -- --suite performance --interactive
       - run: pnpm proof:native-runtime -- --artifact-dir target/distribution/native
       - if: matrix.target == 'linux-x64'
         run: node ./scripts/run-linux-keyring-session.mjs pnpm proof:tui -- --native-artifact-dir target/distribution/native
@@ -148,7 +154,11 @@ jobs:
             target/distribution/host-distribution-audit-${{ matrix.target }}.json
             target/distribution/desktop/electron-artifact.json
             target/distribution/desktop/desktop-report.json
+            target/distribution/desktop/desktop-native-report.json
+            target/distribution/desktop/desktop-performance-report.json
             target/distribution/desktop/desktop-distribution-receipt.json
             target/distribution/desktop/desktop-proof-normal.png
             target/distribution/desktop/desktop-proof-narrow.png
+            target/distribution/desktop/desktop-native-*.png
+            target/distribution/desktop/desktop-performance-*.png
             target/sdk/native/${{ matrix.target }}

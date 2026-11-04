@@ -1071,6 +1071,49 @@ interface CreateSessionCommand {
 export const createWorkspaceStore: (transport: StorageTransport) => WorkspaceStore;
 
 // @public (undocumented)
+interface DeferredAgentTasksOperationWire {
+    // (undocumented)
+    graph_id: string;
+    // (undocumented)
+    kind: "agent_tasks";
+    tasks: [DeferredAgentTaskWire] | [DeferredAgentTaskWire, DeferredAgentTaskWire];
+}
+
+// @public (undocumented)
+interface DeferredAgentTaskWire {
+    // (undocumented)
+    access: "read_only" | "isolated" | "isolated_workspace";
+    // (undocumented)
+    execution_binding: JsonValue$1;
+    // (undocumented)
+    id: string;
+    // (undocumented)
+    input_id: string;
+    // (undocumented)
+    job_id: string;
+    // (undocumented)
+    name: string;
+    // (undocumented)
+    prompt: string;
+    // (undocumented)
+    session_id: string;
+    // (undocumented)
+    turn_id: string;
+    // (undocumented)
+    workspace?: DeferredAgentWorkspaceWire;
+}
+
+// @public (undocumented)
+interface DeferredAgentWorkspaceWire {
+    // (undocumented)
+    root_identity: WorkspaceTaskRootIdentityWire;
+    // (undocumented)
+    task_id: string;
+    // (undocumented)
+    workspace_id: string;
+}
+
+// @public (undocumented)
 interface DeferredMediaGenerationOperationWire {
     // (undocumented)
     binding: JsonValue$1;
@@ -1130,7 +1173,7 @@ interface DeferredTeamDelegationTaskWire {
 }
 
 // @public (undocumented)
-type DeferredToolOperationWire = DeferredMediaGenerationOperationWire | DeferredTeamDelegationOperationWire;
+type DeferredToolOperationWire = DeferredMediaGenerationOperationWire | DeferredTeamDelegationOperationWire | DeferredAgentTasksOperationWire;
 
 // @public (undocumented)
 interface DeferToolExecutionCommand {
@@ -1317,6 +1360,7 @@ interface ExecutionFileSystemPolicy {
     readonly roots: readonly {
         readonly id: string;
         readonly effects: readonly ExecutionFileEffect[];
+        readonly readOnlyPaths?: readonly string[];
     }[];
 }
 

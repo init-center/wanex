@@ -10,6 +10,14 @@ export async function createController(
   const surface = await createSurface(options)
 
   return {
+    composerPredictions: {
+      async request(input) {
+        const result = await options.client.requestComposerPrediction(input);
+        if (!result.ok) throw new Error("Prediction unavailable");
+        return result.value;
+      },
+      async cancel(input) { await options.client.cancelComposerPrediction(input); },
+    },
     snapshot() {
       return surface.snapshot()
     },

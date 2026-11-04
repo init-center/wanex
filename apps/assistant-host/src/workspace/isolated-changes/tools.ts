@@ -7,6 +7,7 @@ import { readOnlyPolicy, type WorkspaceToolFactoryOptions } from "../model.js"
 import { workspaceInput, requiredWorkspaceString } from "../input.js"
 import { digest } from "../store.js"
 import { openIsolatedTask } from "./runtime.js"
+import { isolatedChangeRuntimeBinding, isolatedChangeTaskId } from "./identity.js"
 import {
   failedWorkspaceTaskMaterializationStage,
   failedWorkspaceTaskPreviewStage,
@@ -44,8 +45,8 @@ export function createIsolatedChangeTools(options: WorkspaceToolFactoryOptions):
       properties: { ...WORKSPACE_CHANGESET_INPUT_SCHEMA.properties, rootId: { type: "string", minLength: 1, maxLength: 128 } },
       required: ["rootId", "changes"]
     },
-    runtimeBinding: createToolRuntimeBinding({ implementationId: "wanex.assistant.workspace.prepare-isolated-changes", implementationRevision: "1", configuration: { generationKey: options.generationKey } }),
-    risk: "mutating", idempotent: false, concurrency: "exclusive", resultMode: "immediate",
+    runtimeBinding: isolatedChangeRuntimeBinding(options.generationKey),
+    risk: "mutating", effectScope: "isolated", idempotent: false, concurrency: "exclusive", resultMode: "immediate",
     annotations: { destructiveHint: false, openWorldHint: false },
     async invoke(invocation) {
       await options.assertAuthority()
@@ -65,7 +66,7 @@ export function createIsolatedChangeTools(options: WorkspaceToolFactoryOptions):
         const effect = change.kind === "create" ? "create" : change.kind === "delete" ? "remove" : "write"
         if (!root.effects.includes(effect)) throw new Error(`workspace root does not allow ${change.kind}`)
       }
-      const taskId = `wtsk_${digest([options.generationKey, rootId, invocation.principalId, invocation.sessionId, invocation.turnId, invocation.toolCallId, input])}`
+      const taskId = isolatedChangeTaskId(options.generationKey, rootId, invocation)
       const profileScope = await options.environment.bind({
         scopeId: `${options.generationKey.replace(/[^A-Za-z0-9_.:-]/gu, "_")}:profile:${root.id}:${invocation.idempotencyKey}`,
         policy: profileSourcePolicy(root),
@@ -189,6 +190,13 @@ export function createIsolatedChangeTools(options: WorkspaceToolFactoryOptions):
               verificationStage = failedProfileStage(loadedProfile.profile, "verify", error, context.signal?.aborted === true)
               profileFailureCode = profileErrorCode(error)
               if (context.signal?.aborted === true || isAbortError(error)) throw error
+              if (error instanceof WorkspaceTaskProfileError && error.code === "profile_command_failed" && error.cleanupProven) {
+                try { await options.assertAuthority() }
+                catch { throw new WorkspaceTaskAttentionError({ message: "workspace authority changed during isolated verification" }) }
+                // A known test failure is reviewable partial work. The existing
+                // Task owner collects it only after proving scope cleanup.
+                throw error
+              }
               throw profileAttention(error)
             }
             try {

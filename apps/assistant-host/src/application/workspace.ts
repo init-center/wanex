@@ -2,6 +2,7 @@ import type { AssistantHost, StartAssistantHostOptions } from "../model.js"
 import { resolve } from "node:path"
 import { resolveLocalStore } from "@wanex/storage"
 import { createWorkspaceStore } from "@wanex/storage/workspace"
+import { createDelegationStore } from "@wanex/storage/delegation"
 import { createWorkspaceController } from "../workspace/controller.js"
 import { createIsolatedChangeTools } from "../workspace/isolated-changes/tools.js"
 import { createWorkspaceMutationTools } from "../workspace/mutation-tools.js"
@@ -35,6 +36,7 @@ export async function startWorkspaceAssistantHostInternal(
       await createWorkspaceController(runtime.storage, workspace, {
         serviceBin,
         workspaceStore: createWorkspaceStore(runtime.transport),
+        delegationStore: createDelegationStore(runtime.transport),
         ...(workspace.taskProfilePolicy === undefined ? {} : { taskProfilePolicy: workspace.taskProfilePolicy }),
         createMutationTools: (context) => [
           ...createWorkspaceMutationTools(context),

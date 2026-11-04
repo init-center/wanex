@@ -8,13 +8,13 @@ import {
   type WorkspaceProgramPolicy,
 } from "@wanex/workspace/tools"
 import type { WorkspaceStore } from "@wanex/storage/workspace"
-import { SkillActivationTool, renderInstructionSnapshot } from "@wanex/runtime/context"
+import { SkillActivationTool } from "@wanex/runtime/context"
 import type { ExecutionEnvironment } from "@wanex/runtime/execution"
 import { ToolRegistry, createToolRuntimeBinding, jsonToolResultContent, type ToolDefinition, type ToolInvocation } from "@wanex/runtime/tools"
 import type { JsonValue } from "@wanex/protocol"
-import { discoveryFileSystem, discoverRoot, withFileSystem } from "./context.js"
-import { contains, json } from "./store.js"
-import type { RootContext, WorkspaceGeneration } from "./model.js"
+import { discoveryFileSystem, scopedWorkspaceReadContext, withFileSystem } from "./context.js"
+import { contains } from "./store.js"
+import type { WorkspaceGeneration } from "./model.js"
 import { requiredWorkspaceString, workspaceInput } from "./input.js"
 import { workspaceActivity } from "./activity.js"
 import {
@@ -219,18 +219,10 @@ export function workspaceTools(options: {
         const result = await tool.invoke({ ...invocation, input: { path: relative(entry.path, canonical), ...(input.cursor === undefined ? {} : { cursor: input.cursor }), ...(input.startLine === undefined ? {} : { startLine: input.startLine }), ...(input.lineCount === undefined ? {} : { lineCount: input.lineCount }) } })
         if (result.outcome !== "succeeded") return result
         if (extraRoot !== undefined) return result
-        const contextual = await contextForPath(
+        const context = await scopedWorkspaceReadContext(
           selectedEntry ?? { root: entry, instructions: generation.instructions, skills: generation.skills },
-          dirname(canonical),
-          fs
+          dirname(canonical), fs
         )
-        const context = {
-          rootId: entry.id,
-          instructions: renderInstructionSnapshot({ snapshot: contextual.instructions }),
-          instructionEvidence: json(contextual.instructions.sources.map(({ path, hash }) => ({ path: relative(entry.path, path), hash }))),
-          skills: json(contextual.skills.sources.map(({ name, description, hash, bodyHash }) => ({ name, description, hash, bodyHash })))
-        }
-        if (Buffer.byteLength(JSON.stringify(context)) > 65_536) throw new Error("workspace scoped context exceeds 64 KiB; narrow the selected context")
         return {
           ...result,
           content: [...result.content, ...jsonToolResultContent(context)]
@@ -376,7 +368,9 @@ export function workspaceTools(options: {
   const guarded = new ToolRegistry()
   for (const descriptor of registry.list()) {
     const tool = registry.get(descriptor.name)!
-    guarded.register({ ...tool, ...workspaceActivity(tool.name, generation), invoke: (invocation) => options.accessCoordinator.runTool(generation, tool, invocation, () => tool.invoke(invocation)) })
+    guarded.register({ ...tool,
+      ...(["workspace_read_text", "workspace_read_image", "workspace_list_directory", "workspace_exec"].includes(tool.name) ? { executionTarget: "workspace" as const } : {}),
+      ...workspaceActivity(tool.name, generation), invoke: (invocation) => options.accessCoordinator.runTool(generation, tool, invocation, () => tool.invoke(invocation)) })
   }
   return guarded
 }
@@ -419,20 +413,5 @@ function createReviewTool(options: {
       const publicOperations = operations.map(modelChangeOperation)
       return { outcome: "succeeded", toolCallId: invocation.toolCallId, content: jsonToolResultContent(JSON.parse(JSON.stringify({ changeSet: publicChangeSet, operations: publicOperations })) as JsonValue) }
     }
-  }
-}
-
-async function contextForPath(entry: RootContext, cwd: string, fs: import("@wanex/runtime/execution").ExecutionFileSystem): Promise<RootContext> {
-  const discovered = await discoverRoot(entry.root, fs, cwd)
-  const frozenPaths = new Set(entry.instructions.sources.map((source) => source.path))
-  return {
-    root: entry.root,
-    instructions: {
-      ...discovered.instructions,
-      sources: [...entry.instructions.sources.filter((source) => contains(dirname(source.path), cwd)), ...discovered.instructions.sources.filter((source) => !frozenPaths.has(source.path))]
-        .sort((a, b) => a.path.length - b.path.length || a.order - b.order)
-        .map((source, order) => ({ ...source, order, target: relative(entry.root.path, source.path) }))
-    },
-    skills: entry.skills
   }
 }

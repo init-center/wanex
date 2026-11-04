@@ -5,6 +5,7 @@ import {
 } from "@wanex/assistant/memories";
 import type { CoreStore } from "@wanex/storage";
 import type { TeamStore } from "@wanex/storage/team";
+import { readConversationMemory } from "./conversation-memory.js";
 import { readMemoryUsage } from "./memory-evidence.js";
 
 export async function readUsedMemory(
@@ -15,6 +16,36 @@ export async function readUsedMemory(
   const request = parseReadUsedMemoryRequest(input);
   const session = await storage.getSession(request.sessionId);
   const turn = await storage.getSessionTurn(request.turnId);
+  if (session && turn?.sessionId === session.id && session.scope === undefined) {
+    const refs =
+      turn.executionBinding.admissionConditions?.filter((condition) =>
+        condition.key.startsWith("assistant.conversation-memory."),
+      ) ?? [];
+    if (refs.length === 0) return { kind: "assistant.memory-use", available: false, records: [] };
+    if (refs.length !== 1) throw new Error("Ambiguous assistant memory evidence");
+    const reference = refs[0]!;
+    const entry = await storage.getConfigEntry(reference.key);
+    const value = entry?.value as { assistantId?: unknown; revision?: unknown } | undefined;
+    if (typeof value?.assistantId !== "string" || !Number.isSafeInteger(value.revision))
+      throw new Error("Invalid assistant memory evidence");
+    const context = await readConversationMemory(
+      storage,
+      reference.key,
+      value.assistantId,
+      value.revision as number,
+    );
+    if (
+      reference.expectedRevision !== context.condition.expectedRevision ||
+      reference.expectedValueDigest !== context.condition.expectedValueDigest
+    )
+      throw new Error("Memory execution evidence changed");
+    const invocations = await storage.listProviderInvocations({ turnId: turn.id });
+    return {
+      kind: "assistant.memory-use",
+      available: invocations.length > 0,
+      records: invocations.length ? context.records : [],
+    };
+  }
   if (
     session?.scope?.kind !== "team" ||
     !turn ||

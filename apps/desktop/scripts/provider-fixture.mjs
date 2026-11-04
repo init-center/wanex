@@ -52,7 +52,7 @@ import {
   WANEX_DESKTOP_PROOF_SCHEDULE_PROMPT,
   WANEX_DESKTOP_PROOF_SCHEDULE_RESTORED_RESPONSE,
   WANEX_DESKTOP_PROOF_TEAM_MESSAGE,
-} from "../src/proof-contract.ts"
+} from "../src/acceptance/embedded/proof-contract.ts"
 
 const MAX_REQUEST_BYTES = 1024 * 1024
 const IMAGE_GENERATION_TOOL_CALL_ID = "call_desktop_proof_image_generate"

@@ -26,6 +26,20 @@ afterEach(async () => {
 })
 
 describe("Assistant Host MCP generation controller", () => {
+  it("preserves selected subsets and admits an assistant with no MCP tools without recreating capabilities", async () => {
+    const server = await startMcpServer();
+    const config = mutableConfigStorage(configEntry(serverDefinition("selected", server.url())));
+    const controller = await createController(config);
+    const admitted = requireResolved(controller.resolve(request("none", "admission")));
+    const empty = { digest: "none", toolSnapshot: { tools: [] } } as unknown as SessionTurnExecutionBinding;
+    admitted.lease?.commit(empty);
+    expect(controller.resolve({ ...request("none", "execution"), executionBinding: empty, contextIdentity: admitted.contextIdentity! })).toBeUndefined();
+    const selected = requireResolved(controller.resolve(request("subset", "admission")));
+    const exact = binding(selected, "subset");
+    selected.lease?.commit(exact);
+    expect(requireResolved(controller.resolve({ ...request("subset", "execution"), executionBinding: exact })).context?.tools?.snapshot()).toEqual(selected.context?.tools?.snapshot());
+    observeTerminal(controller, "subset");
+  });
   it("keeps two pending admissions exact across reload and releases each owner once", async () => {
     const server = await startMcpServer()
     const config = mutableConfigStorage(

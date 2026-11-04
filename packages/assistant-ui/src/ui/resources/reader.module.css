@@ -1,0 +1,16 @@
+.panel { width: clamp(360px, 40vw, 640px); min-width: 0; min-height: 0; display: flex; flex-direction: column; color: var(--color-text); background: var(--color-surface); border-left: 1px solid var(--color-line-muted); }
+.header { flex: 0 0 auto; min-height: 52px; display: flex; align-items: center; gap: 10px; padding: 10px 18px; }
+.header > strong { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 550; }
+.body { flex: 1; min-height: 0; overflow: auto; padding: 12px 24px 32px; overflow-wrap: anywhere; contain: inline-size; }
+.list { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; }
+.list button { width: 100%; min-height: 48px; display: flex; align-items: center; gap: 10px; padding: 10px; border: 0; border-radius: var(--radius-control); color: var(--color-text); background: transparent; text-align: left; }
+.list button:hover { background: var(--color-control-hover); }
+.list button > span { min-width: 0; overflow-wrap: anywhere; }
+.list small { margin-left: auto; color: var(--color-text-muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.text { margin: 0; font: 13px/1.7 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.notice { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; color: var(--color-text-secondary); font-size: 13px; }
+.notice button { padding: 6px 10px; border: 1px solid var(--color-line); border-radius: var(--radius-control); background: transparent; color: inherit; }
+@media (max-width: 1100px) {
+  .panel { position: fixed; inset: var(--size-topbar) 0 0; z-index: 42; width: 100vw; border-left: 0; }
+}
+@media (pointer: coarse) { .header button, .notice button { min-width: 44px; min-height: 44px; } }

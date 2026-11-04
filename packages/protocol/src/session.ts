@@ -100,8 +100,14 @@ export interface SessionTurnExecutionBinding {
   readonly toolSnapshot?: JsonValue
   readonly permissionSnapshot?: JsonValue
   readonly executionEnvironment?: ExecutionEnvironmentBinding
+  readonly workspaceRoots?: readonly SessionTurnWorkspaceRoot[]
   readonly applicationScope?: ApplicationScopeBinding
   readonly admissionConditions?: readonly SessionTurnAdmissionCondition[]
+}
+
+export interface SessionTurnWorkspaceRoot {
+  readonly workspaceId: string
+  readonly rootIdentity: import("./workspace-task.js").WorkspaceTaskRootIdentity
 }
 
 export interface SessionTurnAdmissionCondition {

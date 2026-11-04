@@ -31,6 +31,14 @@ afterEach(async () => {
 });
 
 describe("Workspace review interaction", () => {
+  it("identifies retained partial work before approval without adding a second review workflow", async () => {
+    await mount({ change: { ...change, incomplete: true } });
+    expect(document.querySelector('[role="status"]')?.textContent).toContain("This task did not finish");
+    expect(button("Approve").disabled).toBe(false);
+    expect(button("Review changes").disabled).toBe(false);
+    expect(button("Reject").disabled).toBe(false);
+    expect(document.querySelectorAll('[data-ui-workspace-change]')).toHaveLength(1);
+  });
   it.each(["success", "failure"])("keeps explicit retry focus stable through loading and %s", async (outcome) => {
     const held = deferred<ActionResult>();
     const dispatch = vi.fn<Client["dispatchAction"]>()

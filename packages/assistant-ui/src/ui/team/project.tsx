@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Project, Plus } from "../icons/index.js";
+import { ChevronRight, Project, Plus } from "../icons/index.js";
 import { isProjectResult, type ProjectPage } from "@wanex/assistant/projects";
 import type { Action } from "../../application/model.js";
 import type { DispatchActionResult } from "../shared/action.js";
@@ -89,43 +89,28 @@ export function GroupProject({
       input: { conversationId, projectId, expectedRevision: page?.link.revision ?? null },
     });
   return (
-    <section className={styles["team-context-section"]} data-ui-group-project>
-      <div className={styles["team-context-heading"]}>
-        <h3>{t("project")}</h3>
-      </div>
-      {page?.link.project ? (
-        <>
-          <p className={styles["team-project-name"]}>
-            <Project size={16} />
-            <strong>{page.link.project.name}</strong>
-          </p>
-          <p className={styles["team-project-path"]}>{page.link.project.displayPath}</p>
-          <div className={styles["team-project-actions"]}>
-            <button
-              type="button"
-              className={buttons.button}
-              data-variant="quiet"
-              data-size="compact"
-              disabled={busy}
-              onClick={() => setUnlink(true)}
-            >
-              {t("unlinkProject")}
-            </button>
-          </div>
-        </>
-      ) : null}
-      {!editing && !page?.link.project ? (
-        <button
-          type="button"
-          className={buttons.button}
-          data-size="compact"
-          disabled={busy || !page}
-          onClick={() => setEditing(true)}
-        >
-          <Project size={15} />
-          {t("linkDirectory")}
-        </button>
-      ) : null}
+    <section data-ui-group-project>
+      <button
+        type="button"
+        className={styles["team-setting-row"]}
+        disabled={busy || !page}
+        aria-expanded={editing}
+        onClick={() => {
+          setSelected(page?.link.project?.id ?? "none");
+          setEditing((value) => !value);
+        }}
+      >
+        <Project size={17} aria-hidden="true" />
+        <span>
+          <span>{page?.link.project?.name ?? t("linkDirectory")}</span>
+          {page?.link.project ? (
+            <small>{page.link.project.displayPath}</small>
+          ) : !page && !error ? (
+            <small>{t("projectLoading")}</small>
+          ) : null}
+        </span>
+        <ChevronRight size={15} aria-hidden="true" />
+      </button>
       {editing && page ? (
         <div className={styles["team-project-editor"]}>
           <Select
@@ -157,6 +142,18 @@ export function GroupProject({
           )}
           <p className={styles["team-member-hint"]}>{t("projectHint")}</p>
           <div className={styles["team-project-actions"]}>
+            {page.link.project ? (
+              <button
+                type="button"
+                className={buttons.button}
+                data-variant="quiet"
+                data-size="compact"
+                disabled={busy}
+                onClick={() => setUnlink(true)}
+              >
+                {t("unlinkProject")}
+              </button>
+            ) : null}
             <button
               type="button"
               className={buttons.button}

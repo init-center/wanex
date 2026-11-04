@@ -11,6 +11,7 @@ import {
 import type { Action } from "../../application/model.js";
 import type { DispatchActionResult } from "../shared/action.js";
 import { useAppTranslation } from "../../i18n/provider.js";
+import { Switch } from "../primitives/switch.js";
 import { ConfirmDialog } from "../primitives/confirm-dialog.js";
 import { PortalContainerProvider, usePortalContainer } from "../primitives/portal.js";
 import type { SettingsNavigationGuard } from "./assistants.js";
@@ -479,9 +480,7 @@ export function MemoryPanel({
                 {t(key === "recall" ? "useSaved" : "suggestions")}
                 {key === "suggestions" ? <small>{t("suggestionsHint")}</small> : null}
               </span>
-              <input
-                type="checkbox"
-                role="switch"
+              <Switch
                 checked={page.settings![key]}
                 disabled={busy}
                 onChange={(event) =>

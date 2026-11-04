@@ -72,6 +72,8 @@ export interface WanexAppConversationOperationCommands {
 }
 
 export interface WanexAppSubmitConversationOperationRequest {
+  readonly modelEndpointId?: string;
+  readonly reasoningOptionId?: string | null;
   readonly content: readonly UserMessageInputPart[];
   readonly sessionId?: SessionId;
   readonly principalId?: string;

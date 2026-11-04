@@ -225,7 +225,7 @@ it("runs isolated members with their own model and role, public context, real de
       scope: { kind: "project", id: pickedProject.project.id },
       id: "mem_project",
       expectedRevision: null,
-      text: "directory-knowledge-503",
+      text: "directory-knowledge-503: review within the project directory.",
       state: "saved",
     });
     const assistantMemoryScope = { kind: "assistant" as const, id: "asst_lead" };
@@ -234,14 +234,14 @@ it("runs isolated members with their own model and role, public context, real de
       scope: assistantMemoryScope,
       id: "mem_preference",
       expectedRevision: null,
-      text: "preference-private-v1-861",
+      text: "preference-private-v1-861: review with clear examples.",
       state: "saved",
     });
     await host.shell.memory.save({
       scope: groupMemoryScope,
       id: "mem_group",
       expectedRevision: null,
-      text: "group-shared-memory-920",
+      text: "group-shared-memory-920: review the shared proposal before publishing.",
       state: "saved",
     });
     const startIndex = requests.length;
@@ -275,7 +275,7 @@ it("runs isolated members with their own model and role, public context, real de
       scope: assistantMemoryScope,
       id: "mem_preference",
       expectedRevision: 1,
-      text: "preference-private-v2-153",
+      text: "preference-private-v2-153: review with concrete examples.",
       state: "saved",
     });
     releaseReview();
@@ -315,7 +315,7 @@ it("runs isolated members with their own model and role, public context, real de
     const reviewRequest = groupRequests.find((request) => request.model === "reviewer-model")!;
     expect(reviewRequest).toBeDefined();
     expect(JSON.stringify(reviewRequest.messages)).toContain("group-shared-memory-920");
-    expect(JSON.stringify(reviewRequest.messages)).not.toContain("preference-private-v1-861");
+    expect(JSON.stringify(reviewRequest.messages)).not.toContain("preference-private-v1-861: review with clear examples.");
     expect(JSON.stringify(reviewRequest.messages)).toContain("reviewer-role-271");
     expect(reviewRequest.tools?.some((tool) => tool.function.name === "team_delegate")).toBe(false);
     expect(reviewRequest.tools?.some((tool) => tool.function.name === "workspace_read_text")).toBe(
@@ -338,14 +338,14 @@ it("runs isolated members with their own model and role, public context, real de
     expect(JSON.stringify(resumedLead)).toContain("review-result-729");
     expect(JSON.stringify(resumedLead.messages)).toContain("leader-role-314");
     expect(JSON.stringify(resumedLead.messages)).not.toContain("persona-v2-sentinel");
-    expect(JSON.stringify(resumedLead.messages)).toContain("preference-private-v1-861");
-    expect(JSON.stringify(resumedLead.messages)).not.toContain("preference-private-v2-153");
+    expect(JSON.stringify(resumedLead.messages)).toContain("preference-private-v1-861: review with clear examples.");
+    expect(JSON.stringify(resumedLead.messages)).not.toContain("preference-private-v2-153: review with concrete examples.");
     expect(await storage.listSessionMessages({ sessionId: "private-chat" })).toEqual(privateBefore);
     expect(page.page.assistants).toHaveLength(2);
     expect(page.page.work.some((item) => item.participantId === reviewer.participantId)).toBe(true);
     await host.shell.teamConversations.submitRound({
       conversationId: team.conversationId,
-      text: "Summarize the earlier public answer.",
+      text: "Summarize the earlier public review answer.",
       idempotencyKey: "round-2",
     });
     await expect
@@ -362,7 +362,7 @@ it("runs isolated members with their own model and role, public context, real de
       .toBe(0);
     expect(JSON.stringify(requests.at(-1)?.messages)).toContain("public-answer-541");
     expect(JSON.stringify(requests.at(-1)?.messages)).toContain("persona-v2-sentinel");
-    expect(JSON.stringify(requests.at(-1)?.messages)).toContain("preference-private-v2-153");
+    expect(JSON.stringify(requests.at(-1)?.messages)).toContain("preference-private-v2-153: review with concrete examples.");
     const firstLeadTurn = (await storage.listSessionTurns({ sessionId: leader.sessionId! })).find(
       (turn) =>
         turn.executionBinding.admissionConditions?.some(
@@ -374,12 +374,13 @@ it("runs isolated members with their own model and role, public context, real de
     ).toMatchObject({
       kind: "assistant.memory-use",
       available: true,
-      records: [
-        { id: "mem_preference", revision: 1, text: "preference-private-v1-861" },
-        { id: "mem_group" },
-        { id: "mem_project", scope: { kind: "project", id: pickedProject.project.id } },
-      ],
+      records: expect.arrayContaining([
+        expect.objectContaining({ id: "mem_preference", revision: 1, text: "preference-private-v1-861: review with clear examples." }),
+        expect.objectContaining({ id: "mem_group" }),
+        expect.objectContaining({ id: "mem_project", scope: { kind: "project", id: pickedProject.project.id } }),
+      ]),
     });
+    expect((await host.shell.memory.used({ sessionId: leader.sessionId!, turnId: firstLeadTurn.id })).records).toHaveLength(3);
     await host.shell.memory.save({
       scope: assistantMemoryScope,
       id: "mem_preference",
@@ -389,7 +390,7 @@ it("runs isolated members with their own model and role, public context, real de
     });
     await host.shell.teamConversations.submitRound({
       conversationId: team.conversationId,
-      text: "Summarize after the preference was forgotten.",
+      text: "Summarize the proposal review after the preference was forgotten.",
       idempotencyKey: "round-3",
     });
     await expect
@@ -404,8 +405,8 @@ it("runs isolated members with their own model and role, public context, real de
         { timeout: 15_000 },
       )
       .toBe(0);
-    expect(JSON.stringify(requests.at(-1)?.messages)).not.toContain("preference-private-v1-861");
-    expect(JSON.stringify(requests.at(-1)?.messages)).not.toContain("preference-private-v2-153");
+    expect(JSON.stringify(requests.at(-1)?.messages)).not.toContain("preference-private-v1-861: review with clear examples.");
+    expect(JSON.stringify(requests.at(-1)?.messages)).not.toContain("preference-private-v2-153: review with concrete examples.");
     expect(JSON.stringify(requests.at(-1)?.messages)).toContain("group-shared-memory-920");
     const beforeExact = host.shell.readSettings().state;
     const historical = await host.shell.readTrackedConversationOperation({
@@ -527,7 +528,7 @@ it("runs isolated members with their own model and role, public context, real de
     ).toMatchObject({ kind: "assistant.memory.saved", record: { state: "saved" } });
     await host.shell.teamConversations.submitRound({
       conversationId: team.conversationId,
-      text: "Use the confirmed group decision",
+      text: "Use the confirmed group decision about publish approval",
       idempotencyKey: "round-confirmed",
     });
     await expect

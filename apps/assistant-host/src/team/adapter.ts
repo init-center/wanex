@@ -1,4 +1,8 @@
-import { assistantAvatarId } from "@wanex/assistant/assistants";
+import {
+  assistantAvatarId,
+  summarizeAssistant,
+  type AssistantProfile,
+} from "@wanex/assistant/assistants";
 import { readUsedMemory } from "../assistants/memory-use.js";
 import type { TeamMemberWork } from "@wanex/assistant/team";
 import { memberForSession, readMemberSelection } from "./context.js";
@@ -43,7 +47,7 @@ const MAX_TEAM_LIST_LIMIT = 100;
 
 export interface LocalTeamConversationAdapter {
   readonly port: TeamConversationPort;
-  notify(event: TeamPortInvalidation): void;
+  notify(event: TeamPortInvalidation & { readonly deliveryId?: string }): void;
   dispose(): void;
 }
 
@@ -70,7 +74,37 @@ export function createLocalTeamConversationAdapter(options: {
   );
   return {
     port,
-    notify: (event) => events.notify(event),
+    notify: (event) => {
+      events.notify(event);
+      if (event.cause !== "round_changed" || !event.deliveryId || !event.conversationId) return;
+      // Each member outcome may arrive separately; only the durable round settles the group.
+      void (async () => {
+        const context = await options.runtime.getDeliveryMaterializationContext(event.deliveryId!);
+        if (
+          !context ||
+          context.conversation.id !== event.conversationId ||
+          context.conversation.principalId !== LOCAL_TEAM_PRINCIPAL
+        )
+          return;
+        const round = await options.runtime.getDiscussionRound(context.delivery.discussionRoundId);
+        if (
+          !round ||
+          round.conversationId !== event.conversationId ||
+          round.state === "open" ||
+          round.outcome === "cancelled"
+        )
+          return;
+        const state = round.outcome === "completed" ? "completed" : "failed";
+        events.notify({
+          ...event,
+          attention: {
+            id: `round:${round.id}:${state}`,
+            state,
+            at: round.closedAt ?? round.updatedAt,
+          },
+        });
+      })().catch(() => {});
+    },
     dispose: () => events.dispose(),
   };
 }
@@ -107,11 +141,14 @@ function createPort(
     },
     async listConversations(request) {
       const conversations = await listAssistantConversations(runtime, request);
+      const profiles = (await createStoredAssistantLibrary(storage).list()).assistants;
       return {
         kind: "assistant.team-conversation-list",
         availability: this.readAvailability(),
         conversations: await Promise.all(
-          conversations.map(async (conversation) => await projectSummary(runtime, conversation)),
+          conversations.map(
+            async (conversation) => await projectSummary(runtime, conversation, storage, profiles),
+          ),
         ),
       };
     },
@@ -244,19 +281,16 @@ function createPort(
       });
       return {
         ...projected,
+        conversation: {
+          ...projected.conversation,
+          memberPreviews: previewMembers(participants, profiles),
+        },
         participants: currentParticipants,
         messages,
-        assistants: profiles.map(
-          ({ id, revision, name, description, archived, updatedAt, avatarId }) => ({
-            avatarId: assistantAvatarId(id, avatarId),
-            id,
-            revision,
-            name,
-            description,
-            archived,
-            updatedAt,
-          }),
-        ),
+        assistants: profiles.map((profile) => ({
+          ...summarizeAssistant(profile),
+          avatarId: assistantAvatarId(profile.id, profile.avatarId),
+        })),
         work,
       };
     },
@@ -317,7 +351,7 @@ function createPort(
         ...(lead === undefined ? {} : { leadParticipantId: lead }),
       });
       events.notify({ conversationId, cause: "conversation_changed", at: conversation.updatedAt });
-      return await projectSummary(runtime, conversation);
+      return await projectSummary(runtime, conversation, storage);
     },
     async closeConversation(request) {
       await requireOpenAssistantConversation(runtime, request.conversationId);
@@ -335,7 +369,7 @@ function createPort(
         cause: "conversation_changed",
         at: conversation.updatedAt,
       });
-      return await projectSummary(runtime, conversation);
+      return await projectSummary(runtime, conversation, storage);
     },
     async addParticipant(request) {
       const conversation = await requireOpenAssistantConversation(runtime, request.conversationId);
@@ -378,13 +412,13 @@ function createPort(
         cause: "conversation_changed",
         at: conversation.updatedAt,
       });
-      return await projectSummary(runtime, conversation);
+      return await projectSummary(runtime, conversation, storage);
     },
     async stopRound(request) {
       const conversation = await requireOpenAssistantConversation(runtime, request.conversationId);
       await stopTeamRound(storage, runtime, request);
       events.notify({ conversationId: conversation.id, cause: "round_changed", at: Date.now() });
-      return await projectSummary(runtime, conversation);
+      return await projectSummary(runtime, conversation, storage);
     },
     async submitRound(request) {
       const receipt = await submitRound(runtime, request);
@@ -428,6 +462,8 @@ async function listAssistantConversations(
 async function projectSummary(
   runtime: TeamConversationRuntime,
   conversation: TeamConversationRecord,
+  storage: CoreStore,
+  profiles?: readonly AssistantProfile[],
 ) {
   const [participants, rounds] = await Promise.all([
     runtime.listParticipants(conversation.id),
@@ -437,7 +473,28 @@ async function projectSummary(
       limit: 1,
     }),
   ]);
-  return projectTeamConversationSummary({ conversation, participants, rounds });
+  const library = profiles ?? (await createStoredAssistantLibrary(storage).list()).assistants;
+  return {
+    ...projectTeamConversationSummary({ conversation, participants, rounds }),
+    memberPreviews: previewMembers(participants, library),
+  };
+}
+
+function previewMembers(
+  participants: readonly TeamParticipantRecord[],
+  profiles: readonly AssistantProfile[],
+) {
+  return [...participants]
+    .filter((member) => member.kind === "agent" && member.state === "active")
+    .sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id))
+    .flatMap((source) => {
+      const member = projectMember(source);
+      const profile = profiles.find((item) => item.id === member.assistant?.id);
+      return profile
+        ? [{ assistantId: profile.id, avatarId: assistantAvatarId(profile.id, profile.avatarId) }]
+        : [];
+    })
+    .slice(0, 2);
 }
 
 async function requireAgentParticipant(

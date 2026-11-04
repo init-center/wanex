@@ -1,3 +1,5 @@
+import { createStorageTestStore } from "@wanex/storage/testing"
+import { EchoTool, ToolRegistry } from "@wanex/runtime/tools"
 import { describe, expect, it } from "vite-plus/test"
 import {
   createAppExtensionCatalog,
@@ -81,6 +83,34 @@ describe("@wanex/app extension contributions", () => {
     } finally {
       await app.dispose()
     }
+  })
+
+  it.each([false, true])("keeps explicitly closed contexts final through admission and execution (closed=%s)", async closed => {
+    const storeDir = await createStoreDir()
+    const tools = new ToolRegistry()
+    tools.register(new EchoTool())
+    const app = await createWanexApp({
+      storage: { kind: "local-system-service", storeDir }, artifacts: { explicitPath: serviceBin },
+      modelEndpoint: fakeModelEndpoint, runtimeContext: { tools },
+      runtimeContextResolver: (_request, context) => ({ ...(context === undefined ? {} : { context }), ...(closed ? { toolComposition: "closed" as const } : {}) }),
+      extensions: { source: createStaticAppExtensionCatalogSource({ revision: "closed-composition",
+        snapshot: resolveAppExtensionContributions([instructionContribution({ id: "closed.rule", text: "EXTENSION_RULE" })]),
+      }) },
+    })
+    const storage = createStorageTestStore({ kind: "local-system-service", mode: "persistent", storeDir, serviceBin })
+    try {
+      const result = await app.commands.runAgentTurn({ sessionId: "closed-context", content: [{ type: "text", text: "answer" }] })
+      const turn = (await storage.listSessionTurns({ sessionId: result.sessionId }))[0]!
+      expect(turn.state).toBe("succeeded")
+      const snapshot = turn.executionBinding.toolSnapshot as { tools: { descriptor: { name: string } }[] }
+      const names = snapshot.tools.map(tool => tool.descriptor.name)
+      expect(names).toContain("echo")
+      expect(names.includes("capability_request")).toBe(!closed)
+      if (closed) {
+        expect(names).toEqual(["echo"])
+        expect(turn.executionBinding.contextEvidence?.instructions?.sourceCount ?? 0).toBe(0)
+      } else expect(turn.executionBinding.contextEvidence?.instructions?.sourceCount).toBe(1)
+    } finally { await app.dispose(); await storage.dispose() }
   })
 
   it("preserves extension skill source hashes in prepared agent context", async () => {

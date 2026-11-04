@@ -11,6 +11,15 @@ integers. Streamable HTTP credentials belong in trusted request headers, not
 in the URL. Header values are live connection inputs and are excluded from
 Tool binding evidence.
 
+Clients use the official v2 client with automatic modern/legacy protocol
+negotiation by default. `protocolVersion` may select `legacy` or pin
+`2026-07-28`. HTTP `mode` selects automatic, `streamable_http` or legacy `sse`.
+Automatic SSE fallback is limited to unstructured POST 400/404/405 responses;
+authentication, network errors and pinned modern connections never downgrade.
+`status().connection` reports the actual transport and negotiated revision.
+Safe `McpConnectionError.category` values support product diagnostics without
+exposing server responses. The existing server integration remains on its SDK.
+
 Stdio clients require an explicit `cwd` and a borrowed Wanex Execution scope
 whose admitted process policy is managed with `durable_supervisor` cleanup.
 The transport uses the official SDK framing and protocol client, but starts

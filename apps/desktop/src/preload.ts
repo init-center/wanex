@@ -1,3 +1,4 @@
+import { NOTIFICATION_IPC, isAttentionNotification, isAttentionTarget } from "./notifications/bridge.js";
 import { sanitizeNavigationState } from "./assistant/navigation-store.js";
 import { contextBridge, ipcRenderer } from "electron";
 import { DESKTOP_LOCALIZATION_IPC, isDesktopDisplayLocale, isDesktopLocalizationState, type DesktopLocalizationBridge } from "./localization/bridge.js";
@@ -61,6 +62,15 @@ contextBridge.exposeInMainWorld("wanexServer", Object.freeze(serverBridge));
 
 const assistantEventRelay = createDesktopAssistantEventRelay();
 const assistantBridge: DesktopAssistantRendererBridge = {
+  async notifyAttention(value) {
+    if (!isAttentionNotification(value)) throw new Error("Invalid notification");
+    return (await ipcRenderer.invoke(NOTIFICATION_IPC.show, value)) === true;
+  },
+  subscribeAttentionActivation(listener) {
+    const receive = (_event: Electron.IpcRendererEvent, value: unknown) => { if (isAttentionTarget(value)) listener(value); };
+    ipcRenderer.on(NOTIFICATION_IPC.activate, receive);
+    return () => { ipcRenderer.removeListener(NOTIFICATION_IPC.activate, receive); };
+  },
   readNavigation: async () => sanitizeNavigationState(await ipcRenderer.invoke(DESKTOP_ASSISTANT_IPC.readNavigation)),
   writeNavigation: async state => { await ipcRenderer.invoke(DESKTOP_ASSISTANT_IPC.writeNavigation, sanitizeNavigationState(state)); },
   disconnectServer: async (generation) => { await ipcRenderer.invoke(DESKTOP_ASSISTANT_IPC.disconnectServer, generation); },

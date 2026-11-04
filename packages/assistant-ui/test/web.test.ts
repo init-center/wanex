@@ -50,6 +50,42 @@ afterEach(async () => {
 });
 
 describe("@wanex/assistant-ui", () => {
+  it("fences opt-in prediction identities and keeps held generation outside the mutation queue", async () => {
+    let calls = 0, disposed = 0;
+    let entered!: () => void, release!: () => void;
+    const started = new Promise<void>(resolve => { entered = resolve; });
+    const held = new Promise<void>(resolve => { release = resolve; });
+    const canceled: string[] = [];
+    await withWebSurface(async ({ client, surface }) => {
+      const submit = await surface.dispatchAction({ type: "submit-conversation", input: { text: "Plan the next step" } });
+      const sessionId = submit.snapshot.conversation.sessionId!;
+      const settled = await waitForConversationTerminal(surface, sessionId);
+      const operationId = settled.conversation.operationId!;
+      const controller = await createController({ client });
+      const input = { sessionId, operationId, requestId: "prediction-reader" };
+      const off = await handleRequest(controller, { kind: "web.request", operation: "requestComposerPrediction", input });
+      expect(off).toMatchObject({ ok: true, prediction: { text: null } }); expect(calls).toBe(0);
+      await controller.dispatchAction({ type: "update-preferences", input: { preferences: { composerPredictions: true } } });
+      const invalid = await handleRequest(controller, { kind: "web.request", operation: "requestComposerPrediction", input: { ...input, turnId: "renderer-supplied" } });
+      expect(invalid.ok).toBe(false); expect(calls).toBe(0);
+      const stale = await handleRequest(controller, { kind: "web.request", operation: "requestComposerPrediction", input: { ...input, operationId: "stale" } });
+      expect(stale).toMatchObject({ ok: true, prediction: { text: null } }); expect(calls).toBe(0);
+      const pending = handleRequest(controller, { kind: "web.request", operation: "requestComposerPrediction", input });
+      await started;
+      const mutation = await controller.dispatchAction({ type: "set-layout", input: { layout: "split" } });
+      expect(mutation.ok).toBe(true);
+      const before = controller.snapshot();
+      await handleRequest(controller, { kind: "web.request", operation: "cancelComposerPrediction", input: { requestId: input.requestId } });
+      expect(canceled).toEqual([input.requestId]);
+      release(); await pending;
+      expect(controller.snapshot()).toBe(before);
+    }, { composerPredictions: {
+      async request(input) { calls++; expect(input.turnId).toBeTruthy(); expect(input.operationId).not.toBe(input.turnId); entered(); await held; return { kind: "assistant.composer-prediction", operationId: input.operationId, text: null }; },
+      cancel(requestId) { canceled.push(requestId); }, invalidate() {}, dispose() { disposed++; },
+    } });
+    expect(calls).toBe(1); expect(disposed).toBe(0);
+  });
+
   it("edits historical questions without preserving superseded expanded rows, and reads old records without changing the current snapshot", async () => {
     await withWebSurface(async ({ app, surface }) => {
       const submitted = await surface.dispatchAction({ type: "submit-conversation", input: { text: "first original question" } });
@@ -567,7 +603,7 @@ describe("@wanex/assistant-ui", () => {
         descriptor: {
           ok: true,
           value: {
-            commandCount: 98,
+            commandCount: 100,
           },
         },
         view: {
@@ -625,7 +661,7 @@ describe("@wanex/assistant-ui", () => {
               rendererMayReceiveServiceBinaryPath: false,
             },
           },
-          commandCount: 98,
+          commandCount: 100,
           commandPaletteCount: 1,
           commandPalette: {
             kind: "web.command-palette",
@@ -2223,7 +2259,7 @@ async function withWebSurface(
     readonly surface: Awaited<ReturnType<typeof createSurface>>;
     readonly observed: SurfaceTransportRequest[];
   }) => Promise<void>,
-  shellOptions: Pick<ShellOptions, "extensions" | "assistantCommands" | "schedules" | "operationDetails"> = {},
+  shellOptions: Pick<ShellOptions, "extensions" | "assistantCommands" | "schedules" | "operationDetails" | "composerPredictions"> = {},
 ): Promise<void> {
   const storeDir = await createStoreDir();
   const app = await createShell({

@@ -17,7 +17,7 @@ export function createWanexAppConversationOperationCommands(
     },
     async submitConversationOperation(request) {
       context.assertActive()
-      const modelEndpointId = await context.refreshActiveModelEndpointId()
+      const modelEndpointId = request.modelEndpointId ?? await context.refreshActiveModelEndpointId()
       const receipt = await context.conversationOperations.submit({
         request,
         modelEndpointId

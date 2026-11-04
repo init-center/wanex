@@ -243,7 +243,7 @@ export async function executeAgentTurn(
           control
         )
       }
-      const settlement = await context.session.settleTurn({
+      const settlement = await context.settleTurn({
         ...executionIdentity(execution),
         outcome: "recovery_required",
         error: {
@@ -276,7 +276,7 @@ export async function executeAgentTurn(
       openProviderInvocation
         ? "recovery_required"
         : "failed"
-    const settlement = await context.session.settleTurn({
+    const settlement = await context.settleTurn({
       ...executionIdentity(execution),
       outcome,
       error:
@@ -292,7 +292,7 @@ export async function executeAgentTurn(
       reason: normalized.message
     })
     return {
-      outcome,
+      outcome: settlement.turn.state as import("./types.js").ExecuteTurnSettlementResult["outcome"],
       steps: Math.max(0, step - 1),
       settlement,
       error: normalized
@@ -399,7 +399,7 @@ async function settleOrContinueAfterFinalProvider(
   try {
     const response = completion.response
     context.observeStage("turn_settlement_started", execution, { step })
-    const settlement = await context.session.settleTurn({
+    const settlement = await context.settleTurn({
       ...executionIdentity(execution),
       outcome: "succeeded",
       providerInvocationId: completion.invocationId,
@@ -410,7 +410,7 @@ async function settleOrContinueAfterFinalProvider(
     context.observeStage("turn_settled", execution, { step })
     return {
       status: "settled",
-      result: { outcome: "succeeded", steps: step, settlement }
+      result: { outcome: settlement.turn.state as import("./types.js").ExecuteTurnSettlementResult["outcome"], steps: step, settlement }
     }
   } catch (error) {
     const control = await context.drainTurnControls(execution, false)
@@ -421,6 +421,7 @@ async function settleOrContinueAfterFinalProvider(
       }
     }
     if (await hasPendingSteer(context, execution)) {
+      if (context.executionCompletion.started) throw new RecoveryEvidenceError("turn control arrived after execution resource completion")
       return await checkpointFinalProviderForSteer(
         context,
         execution,
@@ -583,13 +584,13 @@ async function settleControlRequest(
     return await settleInterrupted(context, execution, steps, control.reason)
   }
   context.observeStage("turn_settlement_started", execution, { step: steps })
-  const settlement = await context.session.settleTurn({
+  const settlement = await context.settleTurn({
     ...executionIdentity(execution),
     outcome: "cancelled",
     ...(control.reason === undefined ? {} : { reason: control.reason })
   })
   context.observeStage("turn_settled", execution, { step: steps })
-  return { outcome: "cancelled", steps, settlement }
+  return { outcome: settlement.turn.state as import("./types.js").ExecuteTurnSettlementResult["outcome"], steps, settlement }
 }
 
 async function settleInterrupted(
@@ -599,13 +600,13 @@ async function settleInterrupted(
   reason: string | undefined
 ): Promise<ExecuteTurnResult> {
   context.observeStage("turn_settlement_started", execution, { step: steps })
-  const settlement = await context.session.settleTurn({
+  const settlement = await context.settleTurn({
     ...executionIdentity(execution),
     outcome: "interrupted",
     ...(reason === undefined ? {} : { reason })
   })
   context.observeStage("turn_settled", execution, { step: steps })
-  return { outcome: "interrupted", steps, settlement }
+  return { outcome: settlement.turn.state as import("./types.js").ExecuteTurnSettlementResult["outcome"], steps, settlement }
 }
 
 function executionIdentity(execution: ExecuteTurnRequest["execution"]) {

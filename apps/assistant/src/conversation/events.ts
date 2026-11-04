@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { BackendShell } from "@wanex/assistant/backend"
 import { conversationOperationId } from "./operation.js"
 import { conversationActivityId } from "./projection.js"
@@ -22,10 +23,14 @@ type ConversationEventBackend = {
 }
 
 export function createConversationEventHub(request: {
+  readonly tasks?: import("./tasks.js").ConversationTaskPort
   readonly backend: ConversationEventBackend
+  readonly readAttentionTarget?: import("../model.js").ShellOptions["readAttentionTarget"]
 }): ConversationEventHub {
   const listeners = new Set<ConversationEventListener>()
   const activeAttemptByOperation = new Map<string, string>()
+  const parents = new Map<string, Awaited<ReturnType<import("./tasks.js").ConversationTaskPort["parent"]>>>()
+  const childAttempts = new Set<string>()
   let sequence = 0
   let disposed = false
   let tail: Promise<void> = Promise.resolve()
@@ -40,11 +45,47 @@ export function createConversationEventHub(request: {
           return
         }
         const reference = event.reference
+        if (request.tasks) {
+          const key = JSON.stringify(reference);
+          if (!parents.has(key)) {
+            if (parents.size >= 256) parents.delete(parents.keys().next().value!);
+            parents.set(key, await request.tasks.parent(reference));
+          }
+          const parent = parents.get(key);
+          if (parent) {
+            // Child text never enters the parent transcript or stream. One first
+            // delta per attempt plus durable lifecycle changes refresh status.
+            const attempt = event.kind === "wanex-app.conversation.assistant-part-delta" ? `${key}:${event.attemptId}` : undefined;
+            if (attempt === undefined || !childAttempts.has(attempt)) {
+              if (attempt) { if (childAttempts.size >= 256) childAttempts.clear(); childAttempts.add(attempt); }
+              sequence += 1;
+              emit({kind: "assistant.conversation.operation-invalidated", sequence, at: event.at, operationId: conversationOperationId(parent), sessionId: parent.sessionId, cause: "execution_progress"});
+            }
+            return;
+          }
+        }
         const operationId = conversationOperationId(reference)
         if (event.kind === "wanex-app.conversation.operation-invalidated") {
           if (event.cause !== "execution_progress") activeAttemptByOperation.delete(operationId)
+          let attention: import("./model.js").ConversationAttention | undefined;
+          if (event.cause === "execution_settled" || event.cause === "execution_suspended") {
+            // Read the exact durable operation; stream termination carries no outcome.
+            const durable = await request.backend.commands.readConversationOperation(reference).catch(() => undefined);
+            if (durable?.kind === "found") {
+              const operation = durable.operation;
+              const state = operation.state === "succeeded" ? "completed"
+                : operation.state === "failed" ? "failed"
+                : operation.state === "recovery_required" || operation.state === "interrupted" ? "review"
+                : operation.state === "waiting" && (operation.approvals?.items.length ?? 0) > 0 ? "approval" : undefined;
+              if (state) attention = { at: event.at, state, id: createHash("sha256").update(JSON.stringify([reference, state, state === "approval" ? operation.approvals?.items.map(item => [item.executionId, item.approvalRevision]) : state])).digest("hex") };
+            }
+          }
+          const target = attention && request.readAttentionTarget ? await request.readAttentionTarget(reference.sessionId).catch(() => undefined) : { kind: "session" as const };
+          if (!target || (target.kind === "group" && (attention?.state === "completed" || attention?.state === "failed"))) attention = undefined;
           sequence += 1
           emit({
+            ...(attention && target?.kind === "group" ? { conversationId: target.conversationId } : {}),
+            ...(attention === undefined ? {} : { attention }),
             kind: "assistant.conversation.operation-invalidated",
             sequence,
             at: event.at,
@@ -128,6 +169,8 @@ export function createConversationEventHub(request: {
       await tail
       listeners.clear()
       activeAttemptByOperation.clear()
+      parents.clear()
+      childAttempts.clear()
     }
   }
 }

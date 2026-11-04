@@ -1,5 +1,6 @@
 import { assertKnowledgeProject, readKnowledgeProject, readProjectLink } from "./projects.js";
 import { readUsedMemory } from "./memory-use.js";
+import { relevantMemories } from "./memory-retrieval.js";
 import { createHash } from "node:crypto";
 import {
   isMemoryRecord,
@@ -438,6 +439,7 @@ export async function recallMemories(
   teams: TeamStore,
   assistantId: string,
   conversationId: string,
+  query: string,
   frozenProjectId?: string | null,
 ): Promise<MemoryRecord[]> {
   if (!(await readMemorySettings(storage, assistantId)).recall) return [];
@@ -461,16 +463,30 @@ export async function recallMemories(
       return (await list(storage, scope)).filter((record) => record.state === "saved");
     }),
   );
-  const max = Math.max(...collections.map((collection) => collection.length));
-  for (let index = 0; index < max && records.length < 10; index++) {
-    for (const collection of collections) {
-      const record = collection[index];
-      if (!record || records.length >= 10) continue;
-      const size = Buffer.byteLength(record.text);
-      if (bytes + size > 16000) continue;
-      bytes += size;
-      records.push(record);
-    }
+  for (const record of relevantMemories(collections.flat(), query)) {
+    if (records.length >= 10) break;
+    const size = Buffer.byteLength(record.text);
+    if (bytes + size > 16000) continue;
+    bytes += size;
+    records.push(record);
+  }
+  return records;
+}
+
+/** Ordinary conversations recall only this assistant's explicitly saved memory. */
+export async function recallAssistantMemories(storage: CoreStore, assistantId: string, query: string): Promise<MemoryRecord[]> {
+  if (!(await readMemorySettings(storage, assistantId)).recall) return [];
+  const records: MemoryRecord[] = [];
+  let bytes = 0;
+  let evidenceBytes = 2;
+  for (const record of relevantMemories((await list(storage, { kind: "assistant", id: assistantId })).filter(record => record.state === "saved"), query)) {
+    if (records.length >= 10) break;
+    const size = Buffer.byteLength(record.text);
+    const evidenceSize = Buffer.byteLength(JSON.stringify(record)) + 1;
+    if (bytes + size > 16000 || evidenceBytes + evidenceSize > 32768) continue;
+    bytes += size;
+    evidenceBytes += evidenceSize;
+    records.push(record);
   }
   return records;
 }

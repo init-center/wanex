@@ -35,6 +35,9 @@ impl SystemService {
         let mut conn = self.connect()?;
         let tx = crate::db::begin_write_transaction(&mut conn)?;
 
+        if let Some(graph) = get_graph_tx(&tx, &request.graph_id)? {
+            crate::agent_tasks::reject_reserved(&graph)?;
+        }
         if get_graph_tx(&tx, &request.graph_id)?.is_none() {
             return Err(SystemServiceError::Invariant(format!(
                 "delegation graph does not exist: {}",
@@ -187,6 +190,10 @@ impl SystemService {
                 request.node_id
             ))
         })?;
+        crate::agent_tasks::reject_reserved(
+            &get_graph_tx(&tx, &existing.graph_id)?
+                .ok_or_else(|| SystemServiceError::Invariant("missing graph".into()))?,
+        )?;
         validate_node_transition(&existing.state, &request.state)?;
         tx.execute(
             "UPDATE delegation_graph_node
@@ -248,6 +255,10 @@ impl SystemService {
                 request.node_id
             ))
         })?;
+        crate::agent_tasks::reject_reserved(
+            &get_graph_tx(&tx, &existing.graph_id)?
+                .ok_or_else(|| SystemServiceError::Invariant("missing graph".into()))?,
+        )?;
         tx.execute(
             "UPDATE delegation_graph_node
              SET scheduler_job_id = ?, updated_at = ?

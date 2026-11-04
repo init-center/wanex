@@ -12,6 +12,7 @@ import { AppExtensionSourceKind } from '@wanex/extension';
 import { AppExtensionSourceScope } from '@wanex/extension';
 import { AppExtensionTrustLevel } from '@wanex/extension';
 import { BootstrapWanexStorageOptions } from '@wanex/runtime/bootstrap';
+import { ExecutionCompletionResource } from '@wanex/runtime/execution';
 import { MediaGenerationCapability } from '@wanex/runtime/media-generation';
 import { ModelEndpointSummary } from '@wanex/runtime/provider';
 import { PreparedAgentContext } from '@wanex/runtime/context';
@@ -269,6 +270,7 @@ interface ExecutionFileSystemPolicy {
     readonly roots: readonly {
         readonly id: string;
         readonly effects: readonly ExecutionFileEffect[];
+        readonly readOnlyPaths?: readonly string[];
     }[];
 }
 
@@ -1645,6 +1647,8 @@ interface SessionTurnExecutionBinding {
     readonly resources: readonly ResourceInputEvidence[];
     // (undocumented)
     readonly toolSnapshot?: JsonValue;
+    // (undocumented)
+    readonly workspaceRoots?: readonly SessionTurnWorkspaceRoot[];
 }
 
 // @public (undocumented)
@@ -1723,6 +1727,14 @@ interface SessionTurnRecoveryBinding {
 
 // @public (undocumented)
 type SessionTurnState = "queued" | "running" | "waiting" | "cancel_requested" | "succeeded" | "failed" | "cancelled" | "interrupted" | "recovery_required";
+
+// @public (undocumented)
+interface SessionTurnWorkspaceRoot {
+    // (undocumented)
+    readonly rootIdentity: WorkspaceTaskRootIdentity;
+    // (undocumented)
+    readonly workspaceId: string;
+}
 
 // @public (undocumented)
 interface SubmitSessionTurnReceipt {
@@ -3753,7 +3765,12 @@ interface WanexAppRuntimeContextResolution {
     // (undocumented)
     readonly executionEnvironment?: ExecutionEnvironmentBinding;
     // (undocumented)
+    readonly executionResource?: ExecutionCompletionResource;
+    // (undocumented)
     readonly lease?: SessionTurnAgentContextLease;
+    readonly toolComposition?: "closed";
+    // (undocumented)
+    readonly workspaceRoots?: SessionTurnExecutionBinding["workspaceRoots"];
 }
 
 // @public (undocumented)
@@ -4217,9 +4234,13 @@ export interface WanexAppSubmitConversationOperationRequest {
     // (undocumented)
     readonly jobId?: string;
     // (undocumented)
+    readonly modelEndpointId?: string;
+    // (undocumented)
     readonly origin?: SessionInputOrigin;
     // (undocumented)
     readonly principalId?: string;
+    // (undocumented)
+    readonly reasoningOptionId?: string | null;
     // (undocumented)
     readonly regeneratesTurnId?: string;
     // (undocumented)
@@ -4371,6 +4392,20 @@ export interface WanexAppWorkflowEnvelopeNormalizedResult {
     readonly envelope: WanexAppNormalizedWorkflowEnvelope;
     // (undocumented)
     readonly kind: "normalized";
+}
+
+// @public (undocumented)
+interface WorkspaceTaskRootIdentity {
+    // (undocumented)
+    readonly device: string;
+    // (undocumented)
+    readonly generationKey: string;
+    // (undocumented)
+    readonly hostId: string;
+    // (undocumented)
+    readonly inode: string;
+    // (undocumented)
+    readonly rootId: string;
 }
 
 // (No @packageDocumentation comment for this package)

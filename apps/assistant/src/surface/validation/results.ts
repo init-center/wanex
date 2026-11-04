@@ -1,3 +1,4 @@
+import { isComposerPredictionResult } from "../../composer-predictions.js";
 import { isProjectResult } from "../../projects.js";
 import { isUsedMemory, isMemoryPage, isMemoryMutation } from "../../memories.js";
 import { isAssistantLibrary, isSaveAssistantResult } from "../../assistants.js";
@@ -35,6 +36,8 @@ import {
 
 export function isSurfaceCommandValue(value: unknown, command: SurfaceCommand): boolean {
   switch (command) {
+    case "requestComposerPrediction": return isComposerPredictionResult(value);
+    case "cancelComposerPrediction": return isRecord(value) && value.kind === "assistant.composer-prediction.canceled";
     case "readProjects":
     case "pickProject":
     case "linkProject":

@@ -29,7 +29,11 @@
       "rights": "Public domain (Commons metadata)",
       "sha256": "f69258c17e9c34a0a08a9f64c1d4d8f844f1a353d915941b60694abe2939cd95"
     },
-    "source": "New source-led vector drawing for the Wanex prototype; independent paths. Reproduction credit belongs to the original artwork."
+    "source": "Original Wanex vector drawing, reviewed 2026-11-04; independent paths based on the referenced public-domain artwork.",
+    "drawing": {
+      "revision": "wrap-folds",
+      "sha256": "466680727db40e7c3c5e2ec47dc2cbcd99d881dfcd528518b985a9a7afdb38bb"
+    }
   },
   {
     "id": "mona",
@@ -42,8 +46,8 @@
       "Leonardo · early 16th century"
     ],
     "cues": [
-      "深色薄纱、中分长发、偏转椭圆脸与微笑",
-      "Dark veil, centre part, turned oval face and quiet smile"
+      "外缘薄纱、中分长发与偏转圆脸",
+      "Outer veil, centre-parted long hair and turned rounded face"
     ],
     "file": "mona.svg",
     "reference": "https://commons.wikimedia.org/wiki/File:Mona_Lisa.jpg",
@@ -61,7 +65,11 @@
       "rights": "Public domain (Commons metadata)",
       "sha256": "90c5b71d90a3195e1df3b9d3aa727238f01b519cfad55b06cc263c5f1bcebedb"
     },
-    "source": "New source-led vector drawing for the Wanex prototype; independent paths. Reproduction credit belongs to the original artwork."
+    "source": "Original Wanex vector drawing, reviewed 2026-11-04; independent paths based on the referenced public-domain artwork.",
+    "drawing": {
+      "revision": "materials-v2",
+      "sha256": "5250752fdc189eaa0c8fcd27a8983e11178378e0906336aee9e47e6d8fdf6fa5"
+    }
   },
   {
     "id": "leonardo",
@@ -93,7 +101,11 @@
       "rights": "Public domain (Commons metadata)",
       "sha256": "3dbb8039a0ce04675f464b4069e31eb3fce1c1c8d86ddbbdf27f152f685117e1"
     },
-    "source": "New source-led vector drawing for the Wanex prototype; independent paths. Reproduction credit belongs to the original artwork."
+    "source": "Original Wanex vector drawing, reviewed 2026-11-04; independent paths based on the referenced public-domain artwork.",
+    "drawing": {
+      "revision": "materials-v2",
+      "sha256": "7acfc55643187bc70440ec912db72e686768c719b57982dfd51f64e3347c5bb7"
+    }
   },
   {
     "id": "rembrandt",
@@ -106,8 +118,8 @@
       "Self-portrait · 1659"
     ],
     "cues": [
-      "宽扁黑贝雷帽、灰色鬓发、圆脸与短髭",
-      "Broad black beret, grey side hair, full face and short moustache"
+      "宽扁软帽、灰色鬓发与偏转圆脸",
+      "Broad soft beret, grey side hair and turned rounded face"
     ],
     "file": "rembrandt.svg",
     "reference": "https://commons.wikimedia.org/wiki/File:Rembrandt_van_Rijn_-_Self-Portrait_-_Google_Art_Project.jpg",
@@ -125,7 +137,11 @@
       "rights": "Public domain (Commons metadata)",
       "sha256": "86ade7217e9c09655b993ec008843f3866714a19916fecc40f34b6cdcb12b4b0"
     },
-    "source": "New source-led vector drawing for the Wanex prototype; independent paths. Reproduction credit belongs to the original artwork."
+    "source": "Original Wanex vector drawing, reviewed 2026-11-04; independent paths based on the referenced public-domain artwork.",
+    "drawing": {
+      "revision": "materials-v2",
+      "sha256": "723f78e32f3272dbff046ae7de3e16957cbdf00161316dcd0573e909cce20dc8"
+    }
   },
   {
     "id": "vangogh",
@@ -138,8 +154,8 @@
       "Self-portrait with bandaged ear · 1889"
     ],
     "cues": [
-      "蓝色皮帽、白色绷带、铜色鬓发与绿色外衣",
-      "Blue fur cap, white bandage, copper sideburns and green coat"
+      "蓝色布帽、深色毛皮翻边、白色绷带与小绿领",
+      "Blue cloth crown, dark fur turn-up, white bandage and small green collar"
     ],
     "file": "vangogh.svg",
     "reference": "https://commons.wikimedia.org/wiki/File:Vincent_van_Gogh_-_Self-portrait_with_bandaged_ear_(1889,_Courtauld_Institute).jpg",
@@ -157,7 +173,11 @@
       "rights": "Public domain (Commons metadata)",
       "sha256": "7d37616e304a7a3797af8f935835405e547d9153429ada9c5fa628d9710a5018"
     },
-    "source": "New source-led vector drawing for the Wanex prototype; independent paths. Reproduction credit belongs to the original artwork."
+    "source": "Original Wanex vector drawing, reviewed 2026-11-04; independent paths based on the referenced public-domain artwork.",
+    "drawing": {
+      "revision": "materials-v2",
+      "sha256": "20e5cb5183d249d31cd298b55de499ce70f4ed40535721b679c6389f4d832c06"
+    }
   },
   {
     "id": "ada",
@@ -189,7 +209,11 @@
       "rights": "Public domain (Commons metadata)",
       "sha256": "e4d7b452d9eb3cf0e32f95e3d262848ea0802534d214e73843335cc3de238b50"
     },
-    "source": "New source-led vector drawing for the Wanex prototype; independent paths. Reproduction credit belongs to the original artwork."
+    "source": "Original Wanex vector drawing, reviewed 2026-11-04; independent paths based on the referenced public-domain artwork.",
+    "drawing": {
+      "revision": "materials-v2",
+      "sha256": "42e685b337d0eeea914707d6f2073bdfb89896566e9740fcd4dda49928024706"
+    }
   },
   {
     "id": "beethoven",
@@ -202,8 +226,8 @@
       "Stieler portrait · 1820"
     ],
     "cues": [
-      "上扬灰发、浓眉、白色高领与红领巾",
-      "Swept grey hair, strong brows, high white collar and red scarf"
+      "上扬灰发、白色高领与红领巾",
+      "Swept grey hair, high white collar and red scarf"
     ],
     "file": "beethoven.svg",
     "reference": "https://commons.wikimedia.org/wiki/File:Joseph_Karl_Stieler%27s_Beethoven_mit_dem_Manuskript_der_Missa_solemnis.jpg",
@@ -221,7 +245,11 @@
       "rights": "Public domain (Commons metadata)",
       "sha256": "9bcdf743cea059dddbc764e398993ba5190dd89f16a5e604671cdc82c07f2e24"
     },
-    "source": "New source-led vector drawing for the Wanex prototype; independent paths. Reproduction credit belongs to the original artwork."
+    "source": "Original Wanex vector drawing, reviewed 2026-11-04; independent paths based on the referenced public-domain artwork.",
+    "drawing": {
+      "revision": "materials-v2",
+      "sha256": "324c4b89a8a1230835f62ef098305039d9fc4feb011ba1dd47f5657f98e6f2ce"
+    }
   },
   {
     "id": "newton",
@@ -253,6 +281,10 @@
       "rights": "Public domain (Commons metadata)",
       "sha256": "62ee93256d2e708b21ef1de8b9299a8a2f712de59a524731ad4679c50fb6ca3c"
     },
-    "source": "New source-led vector drawing for the Wanex prototype; independent paths. Reproduction credit belongs to the original artwork."
+    "source": "Original Wanex vector drawing, reviewed 2026-11-04; independent paths based on the referenced public-domain artwork.",
+    "drawing": {
+      "revision": "materials-v2",
+      "sha256": "eaa8924210e62bdab547c0c892f832aa5c6a769c38eaa39d19d89681a58be7e6"
+    }
   }
 ]

@@ -578,6 +578,7 @@ describe("durable tool execution storage", () => {
       await expect(
         fixture.store.deferToolExecution(request)
       ).resolves.toEqual(receipt)
+      if (receipt.operation.kind !== "media_generation") throw new Error("expected media generation receipt");
       await expect(
         fixture.store.getMediaGenerationOperation({
           operationId: receipt.operation.record.id

@@ -913,11 +913,14 @@ function validateDescriptor(tool: ToolDefinition): void {
   if (tool.risk === "mutating" && tool.concurrency === "parallel_safe") {
     throw new Error(`mutating tool cannot be parallel_safe: ${tool.name}`)
   }
+  if (tool.executionTarget !== undefined && (tool.executionTarget !== "workspace" || tool.resultMode !== "immediate")) {
+    throw new Error("workspace execution targets require an immediate Tool")
+  }
   if (tool.effectScope !== undefined && (
-    tool.effectScope !== "authorization" || tool.risk !== "mutating" ||
-    !tool.idempotent || tool.concurrency !== "exclusive" || tool.resultMode !== "immediate"
+    !["authorization", "isolated"].includes(tool.effectScope) || tool.risk !== "mutating" ||
+    (tool.effectScope === "authorization" && !tool.idempotent) || tool.concurrency !== "exclusive" || tool.resultMode !== "immediate"
   )) {
-    throw new Error(`authorization effect scope requires an idempotent exclusive immediate mutating tool: ${tool.name}`)
+    throw new Error(`effect scope requires an exclusive immediate mutating tool; authorization must be idempotent: ${tool.name}`)
   }
   if (tool.presentResult !== undefined && tool.presentCall === undefined) {
     throw new Error(`tool result presentation requires presentCall: ${tool.name}`)
@@ -994,6 +997,7 @@ function projectDescriptor(tool: ToolDefinition): ToolDescriptor {
     inputSchema: tool.inputSchema,
     risk: tool.risk,
     ...(tool.effectScope === undefined ? {} : { effectScope: tool.effectScope }),
+    ...(tool.executionTarget === undefined ? {} : { executionTarget: tool.executionTarget }),
     idempotent: tool.idempotent,
     concurrency: tool.concurrency,
     resultMode: tool.resultMode,

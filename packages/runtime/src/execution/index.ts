@@ -38,5 +38,6 @@ export type {
   AgentRuntimeExecutionStageObserver
 } from "./stage.js"
 export type * from "./types.js"
+export type { ExecutionCompletionResource, ExecutionCompletionOutcome } from "./completion-resource.js"
 export type * from "./supervisor-types.js"
 export type * from "./worker/types.js"

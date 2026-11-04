@@ -1,5 +1,5 @@
 export type ResourceDeliveryPurpose = "preview" | "media"
-export type ResourceDeliveryKind = "image" | "audio" | "video"
+export type ResourceDeliveryKind = "image" | "audio" | "video" | "document" | "artifact" | "file" | "log" | "patch"
 
 export interface ResourceDeliveryAuthorizationRequest {
   readonly resourceId: string

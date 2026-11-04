@@ -34,6 +34,7 @@ interface LocalMcpGenerationControllerOptions {
   readonly storage: Pick<CoreStore, "listConfigEntries">
   readonly secretResolver: SecretResolverPort
   readonly serviceBin?: string
+  readonly oauthProvider?: (definition: import("./model.js").LocalMcpServerDefinition) => Promise<import("@wanex/mcp/client").McpOAuthProvider | undefined>
 }
 
 export interface LocalMcpReloadResult {
@@ -47,6 +48,9 @@ export interface LocalMcpGenerationController {
   ): ResolvedSessionTurnAgentContext | undefined
   observeTurnLifecycle(signal: RuntimeHostSessionTurnLifecycleSignal): void
   reload(options?: { readonly force?: boolean }): Promise<LocalMcpReloadResult>
+  catalog?(serverId: string, capabilityRevision?: string): Promise<import("@wanex/mcp/client").McpCatalog>
+  previewResource?(serverId: string, uri: string, capabilityRevision?: string): Promise<import("@wanex/mcp/client").McpContentPreview>
+  previewPrompt?(serverId: string, name: string, args: Readonly<Record<string, string>>, capabilityRevision?: string): Promise<import("@wanex/mcp/client").McpContentPreview>
   status(): readonly LocalMcpServerStatus[]
   dispose(): Promise<void>
 }
@@ -66,6 +70,7 @@ class LocalMcpGenerationControllerImpl
   readonly #pendingByTurn = new Map<string, number>()
   readonly #earlyTerminalTurns = new Set<string>()
   readonly #backgroundDisposals = new Set<Promise<void>>()
+  readonly #reads = new Set<Promise<unknown>>()
   readonly #cleanupFailures: unknown[] = []
   #active: McpGeneration
   #nextSequence = 1
@@ -151,6 +156,19 @@ class LocalMcpGenerationControllerImpl
     return reload
   }
 
+  async #read<T>(operation: (composition: LocalMcpComposition) => Promise<T>): Promise<T> {
+    if (this.#disposed) throw new Error("MCP controller is disposed");
+    const generation = this.#active, token = Symbol("catalog read");
+    generation.pending.add(token);
+    const work = operation(generation.composition);
+    this.#reads.add(work);
+    try { return await work; }
+    finally { this.#reads.delete(work); generation.pending.delete(token); this.#scheduleDisposalIfUnused(generation); }
+  }
+  async catalog(serverId: string, revision?: string) { return this.#read(async c => { if (!c.catalog) throw new Error("Catalog unavailable"); return c.catalog(serverId, revision); }); }
+  async previewResource(serverId: string, uri: string, revision?: string) { return this.#read(async c => { if (!c.previewResource) throw new Error("Resources unavailable"); return c.previewResource(serverId, uri, revision); }); }
+  async previewPrompt(serverId: string, name: string, args: Readonly<Record<string, string>>, revision?: string) { return this.#read(async c => { if (!c.previewPrompt) throw new Error("Prompts unavailable"); return c.previewPrompt(serverId, name, args, revision); }); }
+
   status(): readonly LocalMcpServerStatus[] {
     return this.#active.composition.status()
   }
@@ -160,6 +178,7 @@ class LocalMcpGenerationControllerImpl
     this.#disposed = true
     this.#disposePromise = (async () => {
       await this.#reloadTail.catch(() => undefined)
+      await Promise.allSettled([...this.#reads])
       this.#owners.clear()
       this.#pendingByTurn.clear()
       this.#earlyTerminalTurns.clear()
@@ -294,6 +313,8 @@ class LocalMcpGenerationControllerImpl
     executionBinding: SessionTurnExecutionBinding,
     claimOwner: boolean
   ): McpGeneration | undefined {
+    const snapshot = executionBinding.toolSnapshot;
+    if (isRecord(snapshot) && Array.isArray(snapshot.tools) && !snapshot.tools.some(isMcpToolEvidence)) return undefined;
     const turnKey = contextTurnKey(request)
     const owner = this.#owners.get(turnKey)
     if (owner !== undefined) {
@@ -395,8 +416,8 @@ function bindingContainsGeneration(
       .filter(isMcpToolEvidence)
       .map((tool) => stableJson(tool))
   )
-  return mcpEvidence.size === generation.evidence.size &&
-    [...generation.evidence].every((tool) => mcpEvidence.has(tool))
+  return mcpEvidence.size > 0 &&
+    [...mcpEvidence].every((tool) => generation.evidence.has(tool))
 }
 
 function isMcpToolEvidence(value: unknown): boolean {

@@ -27,7 +27,7 @@ import {
   WANEX_DESKTOP_PROOF_SIDE_QUERY_PARENT_PARTIAL_RESPONSE,
   WANEX_DESKTOP_PROOF_SIDE_QUERY_PARENT_TEXT,
   WANEX_DESKTOP_PROOF_SIDE_QUERY_QUESTION,
-} from "../src/proof-contract.ts"
+} from "../src/acceptance/embedded/proof-contract.ts"
 
 const fixtures = []
 

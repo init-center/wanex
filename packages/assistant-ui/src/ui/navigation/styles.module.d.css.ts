@@ -1,6 +1,7 @@
 /* Generated from Vite CSS Modules exports. Do not edit. */
 declare const styles: {
   readonly "archived-sessions": string;
+  readonly "attention-dot": string;
   readonly "desktop-sidebar-toggle": string;
   readonly "group-add": string;
   readonly "group-disclosure": string;
@@ -8,6 +9,7 @@ declare const styles: {
   readonly "group-list": string;
   readonly "group-live-dot": string;
   readonly "group-location": string;
+  readonly "group-mode": string;
   readonly "group-row": string;
   readonly "is-selected": string;
   readonly "mobile-nav-button": string;

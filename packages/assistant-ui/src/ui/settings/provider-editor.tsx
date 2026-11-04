@@ -1,3 +1,4 @@
+import { Switch } from "../primitives/switch.js";
 import settingsStyles from "./styles.module.css";
 import { Download, LoaderCircle } from "../icons/index.js";
 import type { FormEvent, ReactNode, Ref } from "react";
@@ -88,7 +89,7 @@ export function ProviderEditor({ formRef, generation, presetId, editing, busy, b
       catalogAvailable={catalogAvailable} onDirty={onDirty} />
     {offerDefaultChoice ? <label className={styles.toggleRow}>
       <span><strong>{t("makeDefaultModel")}</strong><small>{t("defaultModelHint")}</small></span>
-      <input name="makeConversationActive" type="checkbox" role="switch" disabled={disabled} defaultChecked={false} />
+      <Switch name="makeConversationActive" disabled={disabled} defaultChecked={false} />
     </label> : <input name="makeConversationActive" type="hidden" value="on" />}
     <div className={styles.editorActions}>
       <button type="submit" className={styles.primaryButton} disabled={disabled || !modelReady || !providersReady || Boolean(editing && !dirty)}>

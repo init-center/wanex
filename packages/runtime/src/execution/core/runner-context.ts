@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto"
+import { ExecutionCompletionOwner } from "../completion-resource.js"
 import type {
   PreparedProviderReplayMessage,
   ProviderAdapter,
@@ -57,6 +58,7 @@ export class AgentRunnerExecutionContext {
   private readonly contextCompiler: WanexAgentRunnerOptions["contextCompiler"]
   private readonly compactContext: ContextCapacityCompactor | undefined
   private readonly describeImages: WanexAgentRunnerOptions["describeImages"]
+  readonly executionCompletion: ExecutionCompletionOwner
 
   constructor(options: WanexAgentRunnerOptions) {
     this.session = options.session
@@ -65,11 +67,16 @@ export class AgentRunnerExecutionContext {
     this.contextCompiler = options.contextCompiler
     this.compactContext = options.compactContext
     this.describeImages = options.describeImages
+    this.executionCompletion = options.executionCompletion ?? new ExecutionCompletionOwner()
     this.timeoutMs = options.timeoutMs
     this.toolPermissionPolicy = options.toolPermissionPolicy
     this.toolMaxConcurrency = options.toolMaxConcurrency ?? 4
     this.observeProviderEvent = options.observeProviderEvent
     this.observeExecutionStage = options.observeExecutionStage
+  }
+
+  async settleTurn(request: import("@wanex/protocol").SettleSessionTurnRequest) {
+    return await this.session.settleTurn(await this.executionCompletion.prepareSettlement(request))
   }
 
   observeStage(

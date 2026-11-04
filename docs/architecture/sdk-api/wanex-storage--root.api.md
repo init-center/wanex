@@ -187,6 +187,16 @@ export interface AdmitTeamMessageWire {
 }
 
 // @public (undocumented)
+interface AgentTaskWorkspaceBinding {
+    // (undocumented)
+    readonly rootIdentity: WorkspaceTaskRootIdentity;
+    // (undocumented)
+    readonly taskId: string;
+    // (undocumented)
+    readonly workspaceId: string;
+}
+
+// @public (undocumented)
 export interface AppendEventCommand {
     // (undocumented)
     command: "append-event";
@@ -1605,6 +1615,83 @@ export function createStorageHandleFromTransport(transport: StorageTransport, op
 // @public (undocumented)
 export function createStorageProcessTreeTerminator(): StorageProcessTreeTerminator;
 
+// @public
+interface DeferredAgentTaskRequest {
+    // (undocumented)
+    readonly access: "read_only" | "isolated" | "isolated_workspace";
+    // (undocumented)
+    readonly executionBinding: SessionTurnExecutionBinding;
+    // (undocumented)
+    readonly id: string;
+    // (undocumented)
+    readonly inputId: string;
+    // (undocumented)
+    readonly jobId: string;
+    // (undocumented)
+    readonly name: string;
+    // (undocumented)
+    readonly prompt: string;
+    // (undocumented)
+    readonly sessionId: string;
+    // (undocumented)
+    readonly turnId: string;
+    // (undocumented)
+    readonly workspace?: AgentTaskWorkspaceBinding;
+}
+
+// @public (undocumented)
+interface DeferredAgentTasksOperationRequest {
+    // (undocumented)
+    readonly graphId: string;
+    // (undocumented)
+    readonly kind: "agent_tasks";
+    // (undocumented)
+    readonly tasks: readonly DeferredAgentTaskRequest[];
+}
+
+// @public (undocumented)
+export interface DeferredAgentTasksOperationWire {
+    // (undocumented)
+    graph_id: string;
+    // (undocumented)
+    kind: "agent_tasks";
+    tasks: [DeferredAgentTaskWire] | [DeferredAgentTaskWire, DeferredAgentTaskWire];
+}
+
+// @public (undocumented)
+export interface DeferredAgentTaskWire {
+    // (undocumented)
+    access: "read_only" | "isolated" | "isolated_workspace";
+    // (undocumented)
+    execution_binding: JsonValue;
+    // (undocumented)
+    id: string;
+    // (undocumented)
+    input_id: string;
+    // (undocumented)
+    job_id: string;
+    // (undocumented)
+    name: string;
+    // (undocumented)
+    prompt: string;
+    // (undocumented)
+    session_id: string;
+    // (undocumented)
+    turn_id: string;
+    // (undocumented)
+    workspace?: DeferredAgentWorkspaceWire;
+}
+
+// @public (undocumented)
+export interface DeferredAgentWorkspaceWire {
+    // (undocumented)
+    root_identity: WorkspaceTaskRootIdentityWire;
+    // (undocumented)
+    task_id: string;
+    // (undocumented)
+    workspace_id: string;
+}
+
 // @public (undocumented)
 interface DeferredMediaGenerationOperationReceipt {
     // (undocumented)
@@ -1753,13 +1840,18 @@ export interface DeferredTeamDelegationTaskWire {
 }
 
 // @public (undocumented)
-type DeferredToolOperationReceipt = DeferredMediaGenerationOperationReceipt | DeferredTeamDelegationOperationReceipt;
+type DeferredToolOperationReceipt = DeferredMediaGenerationOperationReceipt | DeferredTeamDelegationOperationReceipt | {
+    readonly kind: "agent_tasks";
+    readonly graph: DelegationGraphRecord;
+    readonly nodes: readonly DelegationGraphNodeRecord[];
+    readonly jobs: readonly SchedulerJobRecord[];
+};
 
 // @public (undocumented)
-type DeferredToolOperationRequest = DeferredMediaGenerationOperationRequest | DeferredTeamDelegationOperationRequest;
+type DeferredToolOperationRequest = DeferredMediaGenerationOperationRequest | DeferredTeamDelegationOperationRequest | DeferredAgentTasksOperationRequest;
 
 // @public (undocumented)
-export type DeferredToolOperationWire = DeferredMediaGenerationOperationWire | DeferredTeamDelegationOperationWire;
+export type DeferredToolOperationWire = DeferredMediaGenerationOperationWire | DeferredTeamDelegationOperationWire | DeferredAgentTasksOperationWire;
 
 // @public (undocumented)
 export interface DeferToolExecutionCommand {
@@ -2124,6 +2216,7 @@ interface ExecutionFileSystemPolicy {
     readonly roots: readonly {
         readonly id: string;
         readonly effects: readonly ExecutionFileEffect[];
+        readonly readOnlyPaths?: readonly string[];
     }[];
 }
 
@@ -7993,6 +8086,8 @@ interface SessionTurnExecutionBinding {
     readonly resources: readonly ResourceInputEvidence[];
     // (undocumented)
     readonly toolSnapshot?: JsonValue$1;
+    // (undocumented)
+    readonly workspaceRoots?: readonly SessionTurnWorkspaceRoot[];
 }
 
 // @public (undocumented)
@@ -8096,6 +8191,14 @@ type SessionTurnState = "queued" | "running" | "waiting" | "cancel_requested" | 
 
 // @public (undocumented)
 export type SessionTurnStateWire = "queued" | "running" | "waiting" | "cancel_requested" | "succeeded" | "failed" | "cancelled" | "interrupted" | "recovery_required";
+
+// @public (undocumented)
+interface SessionTurnWorkspaceRoot {
+    // (undocumented)
+    readonly rootIdentity: WorkspaceTaskRootIdentity;
+    // (undocumented)
+    readonly workspaceId: string;
+}
 
 // @public (undocumented)
 export interface SetTeamConversationLeadCommand {
@@ -8392,7 +8495,7 @@ export interface SteerSessionTurnWire {
 }
 
 // @public (undocumented)
-export const STORAGE_RPC_SCHEMA_SHA256: "7cfbff50bd2ddcc5ed04c724a18c74ce5bc88a5d5ade90eb4fec790f8c6e4170";
+export const STORAGE_RPC_SCHEMA_SHA256: "bfdbadee65ad48b5c60fd8b4b1e5ffd4c69e487cd1f367c406ac8c3304454e07";
 
 // @public (undocumented)
 export interface StorageHandle {
@@ -9614,6 +9717,20 @@ export interface WorkspaceTaskPreparedIsolationWire {
     base_revision: string;
     // (undocumented)
     runtime_ref: string;
+}
+
+// @public (undocumented)
+interface WorkspaceTaskRootIdentity {
+    // (undocumented)
+    readonly device: string;
+    // (undocumented)
+    readonly generationKey: string;
+    // (undocumented)
+    readonly hostId: string;
+    // (undocumented)
+    readonly inode: string;
+    // (undocumented)
+    readonly rootId: string;
 }
 
 // @public (undocumented)

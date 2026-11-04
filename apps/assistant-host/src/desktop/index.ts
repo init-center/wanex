@@ -37,6 +37,7 @@ function createDesktopMainHost(
     settings: local.settings,
     modelEndpoints: local.modelEndpoints,
     mcpSettings: local.mcpSettings,
+    ...(local.skillLibrary === undefined ? {} : { skillLibrary: local.skillLibrary }),
     providers: local.providers,
     modelCatalog: local.modelCatalog,
     attachments: local.attachments,

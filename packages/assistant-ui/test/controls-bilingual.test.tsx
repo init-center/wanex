@@ -77,13 +77,13 @@ function teamSnapshot(): Snapshot {
       kind: "web.team", state: "ready", conversationId: "team_raw", conversations: [],
       page: {
         kind: "assistant.team-conversation-page",
-    work: [], assistants: [{id: "asst_researcher", revision: 1, name: "Researcher", description: "", identity: "Find primary sources.", workingRules: "", access: "workspace", archived: false, updatedAt: 1}], observedAt: 1,
+    work: [], assistants: [{id: "asst_reviewer", revision: 1, name: "Reviewer", description: "", archived: false, updatedAt: 1}, {id: "asst_researcher", revision: 1, name: "Researcher", description: "", identity: "Find primary sources.", workingRules: "", access: "workspace", archived: false, updatedAt: 1}], observedAt: 1,
         conversation: { conversationId: "team_raw", title: "New conversation", mode: "coordinated", state: "open", activeAgentCount: 1, participantCount: 1, activeRound: false, createdAt: 1, updatedAt: 1, coordinatorParticipantId: "participant_raw" },
-        participants: [{ participantId: "participant_raw", kind: "agent", state: "active", displayName: "Reviewer <raw>", role: "Review code", createdAt: 1, updatedAt: 1 }],
+        participants: [{ assistant: {id: "asst_reviewer", revision: 1}, participantId: "participant_raw", kind: "agent", state: "active", displayName: "Reviewer <raw>", role: "Review code", createdAt: 1, updatedAt: 1 }],
         messages: [], rounds: [], deliveries: [],
       },
     },
-    view: { title: "New conversation", settings: {profile: {endpoints: []}}, providerRunGate: { canRun: true, state: "ready", status: "ready" }, recentSessions: [] },
+    view: { title: "New conversation", settings: {profile: {activeModelEndpointId: "endpoint_team", endpoints: [{id: "endpoint_team", protocol: {id: "fake"}, model: {operations:["conversation"], inputModalities:["text"], outputModalities:["text"]}, credentialConfigured: false}]}}, providerRunGate: { activeEndpointId: "endpoint_team", canRun: true, state: "ready", status: "ready" }, recentSessions: [] },
   } as unknown as Snapshot;
 }
 
@@ -159,6 +159,22 @@ it("keeps session rename drafts and focus while changing accessible names", asyn
   expect(dispatch).toHaveBeenCalledExactlyOnceWith({ type: "rename-session", input: { sessionId: "session_raw", title: "Edited user title", expectedRevision: 7 } });
 });
 
+it("shows a read-only assistant limit without mutating the session grant", async () => {
+  const dispatch = vi.fn(async () => true);
+  const snapshot = { conversation: { sessionId: "session_raw" }, view: { workspaceFolders: {
+    available: true, folders: [], recent: [],
+    permissions: { hostId: "local", revision: 1, preset: "workspace_edit", allowedPresets: ["read_only", "workspace_edit", "full_access"], execution: { commands: { available: true } } },
+  } } } as unknown as Snapshot;
+  await render(<PermissionSelector snapshot={snapshot} busy={false} dispatch={dispatch} readOnly />);
+  expect(element("[data-ui-permission-selector]").getAttribute("data-ui-permission-selector")).toBe("read_only");
+  await click("[data-ui-permission-selector]");
+  expect(document.querySelector<HTMLButtonElement>('[data-ui-permission-mode="workspace_edit"] button')?.disabled).toBe(true);
+  expect(document.querySelector<HTMLButtonElement>('[data-ui-permission-mode="full_access"] button')?.disabled).toBe(true);
+  await act(async () => document.querySelector<HTMLButtonElement>('[data-ui-permission-mode="read_only"] button')!.click());
+  expect(dispatch).not.toHaveBeenCalled();
+  expect(snapshot.view.workspaceFolders.permissions?.preset).toBe("workspace_edit");
+});
+
 it("keeps raw folder authority and names in Chinese controls", async () => {
   const dispatch = vi.fn(async () => true);
   const snapshot = { conversation: { sessionId: "session_raw" }, view: { workspaceFolders: {
@@ -225,7 +241,7 @@ it("retains queue edit state and revision without mutations on a language switch
 
 it("retains group drafts and retry idempotency through language changes", async () => {
   const dispatch = vi.fn(async () => false);
-  await render(<TeamComposer drafts={new Map()} snapshot={teamSnapshot()} dispatch={dispatch} />);
+  await render(<TeamComposer onOpenModels={() => {}} drafts={new Map()} snapshot={teamSnapshot()} dispatch={dispatch} />);
   const input = element<HTMLTextAreaElement>("textarea");
   await edit(input, "User message unchanged");
   await click('button[type="submit"]');
@@ -238,6 +254,25 @@ it("retains group drafts and retry idempotency through language changes", async 
   await click('button[type="submit"]');
   expect(dispatch).toHaveBeenCalledTimes(2);
   expect(dispatch.mock.calls[1]).toEqual(dispatch.mock.calls[0]);
+});
+
+it("opens model setup without losing the group draft and hides setup behind higher-priority round feedback", async () => {
+  const original = teamSnapshot();
+  const missing = {...original, view: {...original.view, settings: {...original.view.settings, profile: {...original.view.settings.profile, activeModelEndpointId: undefined}}}} as unknown as Snapshot;
+  const open = vi.fn(), dispatch = vi.fn(async () => false), drafts = new Map();
+  await render(<TeamComposer onOpenModels={open} drafts={drafts} snapshot={missing} dispatch={dispatch} />);
+  await edit(element<HTMLTextAreaElement>("textarea"), "Keep this group question");
+  await click('[data-ui-team-composer-dock] > div button');
+  expect(open).toHaveBeenCalledOnce();
+  expect(element<HTMLTextAreaElement>("textarea").value).toBe("Keep this group question");
+  expect(dispatch).not.toHaveBeenCalled();
+  await switchLanguage("zh-CN");
+  expect(container.textContent).toContain("连接模型");
+  expect(element<HTMLTextAreaElement>("textarea").value).toBe("Keep this group question");
+  const running = {...missing, team: {...missing.team, page: {...missing.team.page!, conversation: {...missing.team.page!.conversation, activeRound: true}}}} as Snapshot;
+  await render(<TeamComposer onOpenModels={open} drafts={drafts} snapshot={running} dispatch={dispatch} />);
+  expect(container.querySelector('[data-ui-team-composer-dock] > div button')).toBeNull();
+  expect(element<HTMLTextAreaElement>("textarea").value).toBe("Keep this group question");
 });
 
 it("rerenders a stored coordinator conflict key without another dispatch", async () => {
@@ -340,6 +375,7 @@ it("invites a saved assistant without private chats and preserves failed admissi
   const dispatch = vi.fn(async () => false);
   await render(<TeamContext dispatchResult={async () => undefined} snapshot={snapshot} dispatch={dispatch} pendingActionTypes={new Set()} onClose={() => undefined}/>);
   expect(container.querySelector('[data-ui-select="agentSessionId"]')).toBeNull();
+  await click('[data-ui-add-team-member]');
   await chooseOption(element('[data-ui-team-member-form] [role="combobox"]'), "asst_researcher");
   await click('[data-ui-team-member-form] button[type="submit"]');
   expect(dispatch).toHaveBeenCalledWith({type: "add-team-participant", input: {conversationId: "team_raw", assistantId: "asst_researcher", expectedRevision: 1, idempotencyKey: expect.any(String)}});
@@ -419,10 +455,10 @@ it("renders the group context as a modal panel on narrow layouts", async () => {
 it("keeps group drafts through group changes and ordinary chat unmounts", async () => {
   const drafts = new Map<string, {readonly text: string}>();
   const snapshot = teamSnapshot(); const dispatch = vi.fn(async () => true);
-  await render(<TeamComposer key="first" drafts={drafts} snapshot={snapshot} dispatch={dispatch}/>);
+  await render(<TeamComposer onOpenModels={() => {}} key="first" drafts={drafts} snapshot={snapshot} dispatch={dispatch}/>);
   await edit(element<HTMLTextAreaElement>('textarea'), "Keep this group draft");
   await render(<div>Another conversation</div>);
-  await render(<TeamComposer key="first" drafts={drafts} snapshot={snapshot} dispatch={dispatch}/>);
+  await render(<TeamComposer onOpenModels={() => {}} key="first" drafts={drafts} snapshot={snapshot} dispatch={dispatch}/>);
   expect(element<HTMLTextAreaElement>('textarea').value).toBe("Keep this group draft");
   expect(dispatch).not.toHaveBeenCalled();
 });
@@ -430,11 +466,42 @@ it("keeps group drafts through group changes and ordinary chat unmounts", async 
 it("retains an uncertain group submission identity across unmounts", async () => {
   const drafts = new Map<string, {readonly text: string}>();
   const snapshot = teamSnapshot(); const dispatch = vi.fn(async () => false);
-  await render(<TeamComposer drafts={drafts} snapshot={snapshot} dispatch={dispatch}/>);
+  await render(<TeamComposer onOpenModels={() => {}} drafts={drafts} snapshot={snapshot} dispatch={dispatch}/>);
   await edit(element<HTMLTextAreaElement>("textarea"), "Retry this exact task");
   await click('button[type="submit"]');
   await render(<div>Another conversation</div>);
-  await render(<TeamComposer drafts={drafts} snapshot={snapshot} dispatch={dispatch}/>);
+  await render(<TeamComposer onOpenModels={() => {}} drafts={drafts} snapshot={snapshot} dispatch={dispatch}/>);
   await click('button[type="submit"]');
+  expect(dispatch.mock.calls[1]).toEqual(dispatch.mock.calls[0]);
+});
+
+
+it("explains exhausted member choices and offers assistant management without mutating the group", async () => {
+  const original = teamSnapshot();
+  const snapshot = {...original, team: {...original.team, page: {...original.team.page!, assistants: original.team.page!.assistants.slice(0, 1)}}} as Snapshot;
+  const dispatch = vi.fn(async () => true), manage = vi.fn();
+  await render(<TeamContext snapshot={snapshot} dispatch={dispatch} dispatchResult={async () => undefined} pendingActionTypes={new Set()} onClose={() => {}} onOpenAssistants={manage} />);
+  expect(element('[data-ui-add-team-member]').getAttribute("aria-expanded")).toBe("false");
+  await click('[data-ui-add-team-member]');
+  expect(container.textContent).toContain("All available assistants are already in this group.");
+  expect(container.querySelector('[data-ui-team-member-form] [role="combobox"]')).toBeNull();
+  expect(container.querySelector('[data-ui-team-member-form] button[type="submit"]')).toBeNull();
+  await click('[data-ui-manage-assistants]');
+  expect(manage).toHaveBeenCalledOnce();
+  expect(dispatch).not.toHaveBeenCalled();
+  await click('[data-ui-cancel-member]');
+  expect(document.activeElement).toBe(element('[data-ui-add-team-member]'));
+});
+
+it("preserves the member draft and admission identity when its form is collapsed and reopened", async () => {
+  const dispatch = vi.fn(async () => false);
+  await render(<TeamContext snapshot={teamSnapshot()} dispatch={dispatch} dispatchResult={async () => undefined} pendingActionTypes={new Set()} onClose={() => {}} />);
+  await click('[data-ui-add-team-member]');
+  await chooseOption(element('[data-ui-team-member-form] [role="combobox"]'), "asst_researcher");
+  await click('[data-ui-team-member-form] button[type="submit"]');
+  await click('[data-ui-cancel-member]');
+  await click('[data-ui-add-team-member]');
+  expect(element('[data-ui-team-member-form] [role="combobox"]').textContent).toContain("Researcher");
+  await click('[data-ui-team-member-form] button[type="submit"]');
   expect(dispatch.mock.calls[1]).toEqual(dispatch.mock.calls[0]);
 });

@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
 
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
-import { runWanexDesktopRendererProof } from "../src/proof.js";
-import type { WanexDesktopRendererLayoutProofFactory } from "../src/renderer-layout-proof.js";
+import { runWanexDesktopRendererProof } from "../src/acceptance/embedded/proof.js";
+import type { WanexDesktopRendererLayoutProofFactory } from "../src/acceptance/embedded/renderer-layout-proof.js";
 
 afterEach(async () => {
   await vi.runAllTimersAsync();

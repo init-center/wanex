@@ -5,7 +5,7 @@ import {
   useState,
 } from "react";
 import type { Snapshot, ConversationViewModel } from "../../application/model.js";
-import type { Client } from "../../client/contracts.js";
+import type { Client, ClientEvent } from "../../client/contracts.js";
 import { preserveExpandedConversationHistory } from "../../application/conversation/projection.js";
 import { appendAssistantPart, checkpointAssistantStream, mergeAssistantStreams, shouldDiscardAssistantStream,
   type AssistantStream } from "../../application/conversation/stream.js";
@@ -20,6 +20,7 @@ interface BufferedAssistantContent {
 export function useSnapshotSync(
   client: Client,
   initialSnapshot: Snapshot | undefined,
+  onClientEvent?: (event: ClientEvent) => void,
 ): {
   readonly snapshot: Snapshot | undefined;
   readonly snapshotError: string | undefined;
@@ -36,6 +37,8 @@ export function useSnapshotSync(
   readonly retrySnapshot: () => void;
   readonly reportRefreshFailure: (message: string, requestGeneration: number) => void;
 } {
+  const clientEventObserver = useRef(onClientEvent);
+  clientEventObserver.current = onClientEvent;
   const [snapshot, setSnapshot] = useState<Snapshot | undefined>(
     initialSnapshot,
   );
@@ -128,6 +131,7 @@ export function useSnapshotSync(
           const matched = current === undefined ? undefined : matchingConversation(current, event);
           if (matched?.operation?.capabilities.terminal === true || matched?.state === "recovery_required") return;
           if (matched?.operation?.activeAttemptId !== undefined && matched.operation.activeAttemptId !== event.attemptId) return;
+          clientEventObserver.current?.(event);
           bufferAssistantDelta(bufferedAssistantContent.current, event);
           if (current !== undefined) {
             const next = applyBufferedAssistantContent(

@@ -115,6 +115,10 @@ export interface WanexApp {
 }
 
 export interface WanexAppRuntimeContextResolution {
+  /** Host has finalized the Tool set; do not append extension or capability Tools. */
+  readonly toolComposition?: "closed"
+  readonly workspaceRoots?: import("@wanex/protocol").SessionTurnExecutionBinding["workspaceRoots"]
+  readonly executionResource?: import("@wanex/runtime/execution").ExecutionCompletionResource
   /** Complete replacement; omission retains the prepared default context. */
   readonly context?: PreparedAgentContext
   readonly contextIdentity?: SessionTurnAgentContextIdentity

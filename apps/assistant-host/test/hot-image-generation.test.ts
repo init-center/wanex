@@ -379,8 +379,8 @@ describe("Assistant Host hot image generation", () => {
           )
           .map((event) => event.cause),
       ).toEqual([
-        "execution_progress", "execution_progress", "execution_suspended",
-        "execution_progress", "execution_progress", "execution_progress",
+        "execution_progress", "execution_progress", "execution_progress", "execution_suspended",
+        "execution_progress", "execution_progress", "execution_progress", "execution_progress",
         "execution_progress", "execution_settled",
       ]);
     });
@@ -428,6 +428,7 @@ describe("Assistant Host hot image generation", () => {
       body: {
         model: "gpt-5.2",
         tools: [
+          { type: "function", function: { name: "agent_delegate" } },
           { type: "function", function: { name: "image_generate" } },
         ],
       },

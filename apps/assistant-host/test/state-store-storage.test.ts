@@ -44,6 +44,18 @@ describe("Assistant Host storage-backed state store", () => {
     }
   })
 
+  it("persists explicit opt-in and opt-out predictions without enabling absent preferences", async () => {
+    const storage = await createStorage();
+    const store = createStorageStateStore({ storage });
+    const state = { ui: { layout: "single" as const, mode: "chat" as const, preferences: { theme: "system" as const, density: "comfortable" as const } }, trackedConversationOperations: {}, conversationAttachmentDrafts: {} };
+    for (const composerPredictions of [undefined, true, false]) {
+      const next = { ...state, ui: { ...state.ui, preferences: { ...state.ui.preferences, ...(composerPredictions === undefined ? {} : { composerPredictions }) } } };
+      await store.save(next); await expect(createStorageStateStore({ storage }).load()).resolves.toEqual({ found: true, state: next });
+    }
+    await storage.putConfig(STATE_CONFIG_KEY, { ...state, ui: { ...state.ui, preferences: { ...state.ui.preferences, composerPredictions: "true" } } });
+    await expect(store.load()).rejects.toThrow("prediction preference");
+  });
+
   it("persists assistant state through the trusted local storage boundary", async () => {
     const storage = await createStorage()
     const first = createStorageStateStore({ storage })

@@ -48,6 +48,27 @@ function fixture() {
 }
 
 describe("cross-location conversation directory", () => {
+  it("marks exact background outcomes once using the existing stream and clears replaced connections", async () => {
+    const f = fixture();
+    const notify = vi.fn(async () => true);
+    f.bridge.notifyAttention = notify;
+    const a = await f.directory.connect("server:a");
+    await a.client.readSnapshot();
+    const target = { key: a.key, generation: a.generation, scope: "session" as const, id: "same-session" };
+    const event: ClientEvent = { kind: "snapshot-invalidated", sessionId: target.id, attention: { id: "done", at: Date.now(), state: "completed" } };
+    f.emit(a.generation, event);
+    expect(f.directory.attention.read(target)).toBe("completed");
+    expect(notify).not.toHaveBeenCalled(); // opt-in only
+    f.directory.setAttentionView(target);
+    expect(f.directory.attention.read(target)).toBeUndefined();
+    f.emit(a.generation, event);
+    expect(f.directory.attention.read(target)).toBeUndefined();
+    f.directory.setAttentionView(undefined);
+    f.emit(a.generation, { ...event, attention: { ...event.attention!, id: "later" } });
+    f.directory.setProfiles([]);
+    expect(f.directory.attention.read(target)).toBeUndefined();
+    f.directory.close();
+  });
   it("routes identical session IDs and drafts to their original connections", async () => {
     const f = fixture();
     const [a, b] = await Promise.all([f.directory.connect("server:a"), f.directory.connect("server:b")]);

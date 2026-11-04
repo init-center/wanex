@@ -255,10 +255,11 @@ function readPolicyRoot(
   label: string
 ): ExecutionPolicySnapshot["filesystem"]["roots"][number] {
   if (!isRecord(value)) throw new Error(`${label} must be an object`)
-  requireExactKeys(value, ["id", "effects"], label)
+  requireExactKeys(value, ["id", "effects", ...("readOnlyPaths" in value ? ["readOnlyPaths"] : [])], label)
   return {
     id: expectBoundedString(value.id, `${label}.id`),
-    effects: readEffects(value.effects, `${label}.effects`)
+    effects: readEffects(value.effects, `${label}.effects`),
+    ...(value.readOnlyPaths === undefined ? {} : { readOnlyPaths: readReadOnlyPaths(value.readOnlyPaths) })
   }
 }
 
@@ -312,4 +313,13 @@ function expectAllowed<T extends string>(
   const string = expectString(value, label)
   if (!allowed.includes(string as T)) throw new Error(`${label} is invalid`)
   return string as T
+}
+
+function readReadOnlyPaths(value: JsonValue): readonly string[] {
+  if (!Array.isArray(value) || value.length > 64) throw new Error("invalid read-only paths")
+  return value.map((item, index) => {
+    const path = expectString(item, "read-only path")
+    if (!path || path.length > 4096 || path.includes("\\") || path.split("/").some(p => !p || p === "." || p === ".." || /[\u0000-\u001f]/u.test(p)) || (index > 0 && (value[index - 1] as string) >= path)) throw new Error("invalid read-only path")
+    return path
+  })
 }

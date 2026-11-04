@@ -630,6 +630,24 @@ fn enforces_fenced_orchestrated_direct_routing_policy() {
 
 #[test]
 fn atomically_admits_lead_delegation_without_expanding_public_team_delivery() {
+    run_lead_delegation(None);
+}
+#[test]
+fn private_children_require_exact_live_coordinator_task_authority() {
+    for case in [
+        "valid",
+        "origin",
+        "muted",
+        "muted_lead",
+        "closed_round",
+        "operation",
+        "node",
+        "changed_lead",
+    ] {
+        run_lead_delegation(Some(case));
+    }
+}
+fn run_lead_delegation(private_child_case: Option<&str>) {
     let dir = tempdir().unwrap();
     let service = SystemService::open(dir.path()).unwrap();
     let suffix = "atomic_lead_delegation";
@@ -675,6 +693,15 @@ fn atomically_admits_lead_delegation_without_expanding_public_team_delivery() {
                 idempotency_key: None,
             })
             .unwrap();
+        if private_child_case.is_some() {
+            rusqlite::Connection::open(service.db_path())
+                .unwrap()
+                .execute(
+                    "UPDATE session SET scope_kind='team',scope_id=? WHERE id=?",
+                    rusqlite::params![conversation.id, session_id],
+                )
+                .unwrap();
+        }
         agents.push((role, participant, session_id));
     }
     let lead = &agents[0];
@@ -834,7 +861,14 @@ fn atomically_admits_lead_delegation_without_expanding_public_team_delivery() {
             child_job_id: format!("job_{suffix}_{key}"),
             input_idempotency_key: format!("team-delegation-input-{suffix}-{key}"),
             job_idempotency_key: format!("team-delegation-job-{suffix}-{key}"),
-            execution_binding: test_execution_binding(&format!("{suffix}_{key}")),
+            execution_binding: {
+                let mut binding = test_execution_binding(&format!("{suffix}_{key}"));
+                if private_child_case.is_some() {
+                    binding["toolSnapshot"] = json!({"tools":[]});
+                    super::support::refresh_execution_binding_digest(&mut binding);
+                }
+                binding
+            },
             max_steps: Some(8),
             priority: Some(2),
         }
@@ -1027,6 +1061,109 @@ fn atomically_admits_lead_delegation_without_expanding_public_team_delivery() {
             assert_eq!(jobs.len(), 2);
         }
         _ => panic!("expected Team delegation replay"),
+    }
+    if let Some(case) = private_child_case {
+        let job = claim_session_turn_job(&service, "parent_worker", 60_000).unwrap();
+        let task = tasks.iter().find(|t| t.child_job_id == job.id).unwrap();
+        let parent = wanex_system_service::SubmitSessionTurnReceipt {
+            admission: wanex_system_service::AdmissionReceipt {
+                input_id: task.child_input_id.clone(),
+                session_id: task.target_session_id.clone(),
+                durability: "persisted".into(),
+                status: "accepted".into(),
+            },
+            turn: service
+                .get_session_turn(&task.child_turn_id)
+                .unwrap()
+                .unwrap(),
+            job: job.clone(),
+        };
+        let request = super::agent_tasks::begin_agent_tasks_with_job(
+            &service,
+            "coordinator_child",
+            &parent,
+            job,
+        );
+        match case {
+            "origin" => {
+                fault
+                    .execute(
+                        "UPDATE session_input SET origin_json='{}' WHERE id=?",
+                        [&task.child_input_id],
+                    )
+                    .unwrap();
+            }
+            "muted" => {
+                fault
+                    .execute(
+                        "UPDATE team_participant SET state='muted' WHERE id=?",
+                        [&task.target_participant_id],
+                    )
+                    .unwrap();
+            }
+            "muted_lead" => {
+                fault
+                    .execute(
+                        "UPDATE team_participant SET state='muted' WHERE id=?",
+                        [&lead.1.id],
+                    )
+                    .unwrap();
+            }
+            "closed_round" => {
+                fault
+                    .execute(
+                        "UPDATE team_discussion_round SET state='closed' WHERE id=?",
+                        [&delivery.discussion_round_id],
+                    )
+                    .unwrap();
+            }
+            "operation" => {
+                fault
+                    .execute(
+                        "UPDATE team_delegation_operation SET state='failed' WHERE id=?",
+                        [&operation.id],
+                    )
+                    .unwrap();
+            }
+            "node" => {
+                fault
+                    .execute(
+                        "UPDATE delegation_graph_node SET state='succeeded' WHERE id=?",
+                        [&task.graph_node_id],
+                    )
+                    .unwrap();
+            }
+            "changed_lead" => {
+                fault
+                    .execute(
+                        "UPDATE team_conversation SET lead_participant_id=? WHERE id=?",
+                        rusqlite::params![task.target_participant_id, conversation.id],
+                    )
+                    .unwrap();
+            }
+            _ => {}
+        }
+        let result = service.defer_tool_execution(&request);
+        assert_eq!(
+            result.is_ok(),
+            case == "valid",
+            "private child authority {case}: {result:?}"
+        );
+        assert_eq!(
+            service
+                .get_session("ses_child_coordinator_child_0")
+                .unwrap()
+                .is_some(),
+            case == "valid"
+        );
+        let roster = service
+            .list_team_participants(&wanex_system_service::ListTeamParticipants {
+                conversation_id: conversation.id.clone(),
+                state: None,
+            })
+            .unwrap();
+        assert_eq!(roster.len(), 5);
+        return;
     }
     let claimed_a = claim_session_turn_job(&service, "delegated_worker_a", 60_000).unwrap();
     let claimed_b = claim_session_turn_job(&service, "delegated_worker_b", 60_000).unwrap();

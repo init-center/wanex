@@ -13,6 +13,7 @@ import type { WanexSessionCore } from "../../sessions/index.js"
 import type { WanexWorker } from "../../jobs/index.js"
 import type { TurnControlEventObserver } from "./turn-control-observer.js"
 import type { AgentRuntimeExecutionStageObserver } from "../stage.js"
+import type { ExecutionCompletionResource } from "../completion-resource.js"
 
 export interface SessionTurnJobPayload {
   readonly sessionId: string
@@ -64,7 +65,10 @@ export interface ResolvedSessionTurnAgentContext {
   readonly contextIdentity?: SessionTurnAgentContextIdentity
   readonly lease?: SessionTurnAgentContextLease
   readonly executionEnvironment?: ExecutionEnvironmentBinding
+  readonly workspaceRoots?: import("@wanex/protocol").SessionTurnExecutionBinding["workspaceRoots"]
   readonly admissionConditions?: readonly SessionTurnAdmissionCondition[]
+  /** Execution only; never acquired at admission or inheritance. */
+  readonly executionResource?: ExecutionCompletionResource
 }
 
 export type SessionTurnAgentContextResolver = (

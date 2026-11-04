@@ -169,7 +169,9 @@ function optionalConversationEvent(value: unknown): boolean {
         value.cause === "execution_suspended" ||
         value.cause === "execution_progress" ||
         value.cause === "queue_changed") &&
-      (value.completedInvocationId === undefined || typeof value.completedInvocationId === "string")
+      (value.completedInvocationId === undefined || typeof value.completedInvocationId === "string") &&
+      (value.conversationId === undefined || typeof value.conversationId === "string") &&
+      (value.attention === undefined || (isRecord(value.attention) && Number.isSafeInteger(value.attention.at) && Number(value.attention.at) >= 0 && typeof value.attention.id === "string" && value.attention.id.length > 0 && value.attention.id.length <= 256 && ["completed", "approval", "failed", "review"].includes(String(value.attention.state))))
     );
   }
   return (

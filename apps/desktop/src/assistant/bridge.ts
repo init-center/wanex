@@ -52,6 +52,8 @@ export interface DesktopAssistantEvent {
 }
 
 export interface DesktopAssistantRendererBridge {
+  notifyAttention?(value: import("../notifications/bridge.js").AttentionNotification): Promise<boolean>;
+  subscribeAttentionActivation?(listener: (target: import("../notifications/bridge.js").AttentionTarget) => void): () => void;
   readNavigation(): Promise<DesktopNavigationState>;
   writeNavigation(state: DesktopNavigationState): Promise<void>;
   connectServer(request: { readonly profileId: string }): Promise<DesktopAssistantConnection>;
@@ -269,7 +271,12 @@ export function isDesktopPreparedResourceDelivery(
     !/^[a-f0-9]{64}$/u.test(value.sha256) ||
     (value.resourceKind !== "image" &&
       value.resourceKind !== "audio" &&
-      value.resourceKind !== "video") ||
+      value.resourceKind !== "video" &&
+      value.resourceKind !== "document" &&
+      value.resourceKind !== "artifact" &&
+      value.resourceKind !== "file" &&
+      value.resourceKind !== "log" &&
+      value.resourceKind !== "patch") ||
     typeof value.mediaType !== "string" ||
     value.mediaType.length === 0 ||
     (value.purpose !== "preview" && value.purpose !== "media") ||
@@ -313,7 +320,8 @@ function isClientEvent(value: unknown): value is ClientEvent {
   }
   if (value.kind === "snapshot-invalidated") {
     return optionalString(value.operationId) && optionalString(value.sessionId) &&
-      optionalString(value.completedInvocationId);
+      optionalString(value.completedInvocationId) && optionalString(value.conversationId) &&
+      (value.attention === undefined || (isRecord(value.attention) && Number.isSafeInteger(value.attention.at) && Number(value.attention.at) >= 0 && typeof value.attention.id === "string" && value.attention.id.length > 0 && value.attention.id.length <= 256 && ["completed", "approval", "failed", "review"].includes(String(value.attention.state))));
   }
   return value.kind === "assistant-part-delta" &&
     typeof value.operationId === "string" &&

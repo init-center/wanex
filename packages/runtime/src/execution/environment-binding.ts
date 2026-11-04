@@ -188,7 +188,16 @@ function policy(binding: ExecutionEnvironmentBinding): void {
   let previousRoot: string | undefined
   for (const root of binding.policy.filesystem.roots) {
     const value = record(root, "execution environment filesystem root")
-    exactKeys(value, ["id", "effects"], "execution environment filesystem root")
+    exactKeys(value, ["id", "effects", ...("readOnlyPaths" in value ? ["readOnlyPaths"] : [])], "execution environment filesystem root")
+    if (root.readOnlyPaths !== undefined) {
+      const paths = root.readOnlyPaths
+      if (!Array.isArray(paths) || paths.length > 64 || paths.some((path, index) =>
+        typeof path !== "string" || !path || path.length > 4096 || path.includes("\\") ||
+        path.split("/").some(part => !part || part === "." || part === ".." || /[\u0000-\u001f\u007f]/u.test(part)) ||
+        (index > 0 && paths[index - 1]! >= path))) {
+        throw new Error("execution environment read-only paths are not canonical")
+      }
+    }
     opaqueId(root.id, "execution environment filesystem root id")
     if (previousRoot !== undefined && previousRoot >= root.id) {
       throw new Error("execution environment filesystem roots are not canonical")

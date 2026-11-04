@@ -77,10 +77,15 @@ export async function createWanexApp(
         configured
       )
       try {
-        const base = await extensions.prepareAgentContext(
-          contextualRuntime?.context ?? configured
-        )
-        const context = await prepareWanexAppModelCapabilityContext({
+        const resolved = contextualRuntime?.context ?? configured
+        const closed = contextualRuntime?.toolComposition === "closed"
+        const base = closed ? resolved : await extensions.prepareAgentContext(resolved)
+        const context = closed ? {
+          ...base,
+          ...(request.executionBinding === undefined ? {} : {
+            capabilityRoutes: request.executionBinding.capabilityRoutes
+          })
+        } : await prepareWanexAppModelCapabilityContext({
           storage: runtime.storage,
           isModelEndpointExecutable,
           ...(options.secretResolver === undefined
@@ -92,6 +97,8 @@ export async function createWanexApp(
             : { executionBinding: request.executionBinding })
         })
         return {
+          ...(contextualRuntime?.workspaceRoots === undefined ? {} : { workspaceRoots: contextualRuntime.workspaceRoots }),
+          ...(contextualRuntime?.executionResource === undefined ? {} : { executionResource: contextualRuntime.executionResource }),
           ...(contextualRuntime?.executionEnvironment === undefined
             ? {} : { executionEnvironment: contextualRuntime.executionEnvironment }),
           ...(contextualRuntime?.admissionConditions === undefined
@@ -105,6 +112,7 @@ export async function createWanexApp(
             : { lease: contextualRuntime.lease })
         }
       } catch (error) {
+        await contextualRuntime?.executionResource?.complete({ outcome: "failed" })
         contextualRuntime?.lease?.rollback()
         throw error
       }

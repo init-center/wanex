@@ -111,7 +111,7 @@ function normalizedPaths(paths: readonly string[] | undefined): readonly string[
 }
 
 function pathspecs(paths: readonly string[]): readonly string[] {
-  return paths.map(path => `:(literal)${path}`)
+  return [...paths.map(path => `:(literal)${path}`), ":(glob,exclude)**/.wanex/locks/**"]
 }
 
 function validateProjectionPath(path: string): void {

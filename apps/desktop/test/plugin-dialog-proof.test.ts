@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import {
   runWanexDesktopPluginInstallProof,
   runWanexDesktopPluginRestoreProof,
-} from "../src/plugin-management-proof.js";
+} from "../src/acceptance/embedded/plugin-management-proof.js";
 
 afterEach(() => {
   vi.useRealTimers();

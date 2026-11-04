@@ -129,6 +129,7 @@ describe("Assistant Host MCP composition", () => {
         state: "ready",
         transport: "streamable_http",
         toolCount: 1,
+        connection: { transport: "streamable_http", protocolVersion: "2025-11-25" },
       },
       {
         serverId: "unavailable",
@@ -136,7 +137,7 @@ describe("Assistant Host MCP composition", () => {
         state: "failed",
         transport: "streamable_http",
         toolCount: 0,
-        failure: "connect_failed",
+        failure: "endpoint_unavailable",
       },
     ])
     expect(composition.tools?.list().map((tool) => tool.name)).toEqual([
@@ -172,6 +173,7 @@ describe("Assistant Host MCP composition", () => {
         state: "ready",
         transport: "stdio",
         toolCount: 5,
+        connection: { transport: "stdio", protocolVersion: "2025-11-25" },
       },
     ])
     expect(composition.tools?.list().map((tool) => tool.name)).toEqual([
@@ -246,6 +248,7 @@ describe("Assistant Host MCP composition", () => {
         state: "ready",
         transport: "streamable_http",
         toolCount: 1,
+        connection: { transport: "streamable_http", protocolVersion: "2025-11-25" },
       },
     ])
     expect(composition.tools?.list().map((tool) => tool.name)).toEqual([

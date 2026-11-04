@@ -1,4 +1,3 @@
-use crate::budget::commit_budget_grant_tx;
 use crate::event_store::append_event_tx;
 use crate::rows::row_to_scheduler_job;
 use crate::{
@@ -213,7 +212,7 @@ impl SystemService {
             now,
         )?;
         if let Some(grant_id) = &existing.budget_grant_id {
-            commit_budget_grant_tx(&tx, grant_id, now)?;
+            commit_job_budget_tx(&tx, grant_id, now)?;
         }
         if existing.kind == "team.delivery" {
             crate::team::sync_team_delivery_cancelled_tx(
@@ -455,7 +454,7 @@ fn complete_job_tx_internal(
         now,
     )?;
     if let Some(grant_id) = &existing.budget_grant_id {
-        commit_budget_grant_tx(tx, grant_id, now)?;
+        commit_job_budget_tx(tx, grant_id, now)?;
     }
     get_optional_job_tx(tx, &request.job_id)
 }
@@ -544,7 +543,7 @@ pub(crate) fn fail_job_tx(
             now,
         )?;
         if let Some(grant_id) = &job.budget_grant_id {
-            commit_budget_grant_tx(tx, grant_id, now)?;
+            commit_job_budget_tx(tx, grant_id, now)?;
         }
     }
     let updated_job = get_optional_job_tx(tx, &request.job_id)?;
@@ -631,11 +630,12 @@ pub(crate) fn settle_job_without_retry_tx(
         now,
     )?;
     if let Some(grant_id) = &existing.budget_grant_id {
-        commit_budget_grant_tx(tx, grant_id, now)?;
+        commit_job_budget_tx(tx, grant_id, now)?;
     }
     let job = get_job_tx(tx, settlement.job_id)?;
     crate::team::enqueue_team_delivery_outcome_tx(tx, &job, now)?;
     crate::team::settle_team_delegation_child_tx(tx, &job, now)?;
+    crate::agent_tasks::settle_child_tx(tx, &job, now)?;
     Ok(job)
 }
 
@@ -666,11 +666,12 @@ pub(crate) fn cancel_unstarted_job_tx(
     }
     append_scheduler_event_tx(tx, "scheduler.job.cancelled", job_id, &error, now)?;
     if let Some(grant_id) = &existing.budget_grant_id {
-        commit_budget_grant_tx(tx, grant_id, now)?;
+        commit_job_budget_tx(tx, grant_id, now)?;
     }
     let job = get_job_tx(tx, job_id)?;
     crate::team::enqueue_team_delivery_outcome_tx(tx, &job, now)?;
     crate::team::settle_team_delegation_child_tx(tx, &job, now)?;
+    crate::agent_tasks::settle_child_tx(tx, &job, now)?;
     Ok(job)
 }
 
@@ -784,7 +785,7 @@ fn reset_expired_leases_tx(tx: &rusqlite::Transaction<'_>, now: i64) -> Result<(
             )?;
         }
     }
-    Ok(())
+    crate::agent_tasks::reconcile_expired_workspace_tasks_tx(tx, now)
 }
 
 fn ready_candidates_tx(
@@ -928,4 +929,22 @@ pub(crate) fn get_job_tx(
 ) -> Result<SchedulerJobRecord> {
     get_optional_job_tx(tx, job_id)?
         .ok_or_else(|| SystemServiceError::Invariant(format!("scheduler job not found: {job_id}")))
+}
+
+// A deferred parent and its children share one reservation. A child's terminal
+// transition cannot close the grant while another linked job still uses it.
+pub(crate) fn commit_job_budget_tx(
+    tx: &rusqlite::Transaction<'_>,
+    grant_id: &str,
+    now: i64,
+) -> Result<()> {
+    let active: bool = tx.query_row(
+        "SELECT EXISTS(SELECT 1 FROM scheduler_job WHERE budget_grant_id=? AND state NOT IN ('succeeded','failed','cancelled'))",
+        params![grant_id], |row| row.get(0),
+    )?;
+    let pending_resource: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM delegation_graph_node n JOIN delegation_graph g ON g.id=n.graph_id JOIN scheduler_job j ON j.id=n.scheduler_job_id WHERE j.budget_grant_id=? AND json_extract(g.metadata_json,'$.kind')='agent_tasks' AND n.state='running')",params![grant_id],|r|r.get(0))?;
+    if !active && !pending_resource {
+        crate::budget::commit_budget_grant_tx(tx, grant_id, now)?;
+    }
+    Ok(())
 }

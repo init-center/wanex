@@ -14,6 +14,7 @@ declare const styles: {
   readonly "heading": string;
   readonly "hidden": string;
   readonly "hint": string;
+  readonly "importStatus": string;
   readonly "list": string;
   readonly "notice": string;
   readonly "profile": string;

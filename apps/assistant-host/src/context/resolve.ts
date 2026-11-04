@@ -19,7 +19,7 @@ export async function resolveAssistantContext(options: {
   readonly request: ResolveSessionTurnAgentContextRequest;
   readonly base?: PreparedAgentContext;
   readonly workspace?: WorkspaceEnvironmentContext;
-  readonly teamText?: string;
+  readonly assistantText?: string;
   readonly beforeCompile?: () => Promise<void>;
 }): Promise<{
   readonly context?: PreparedAgentContext;
@@ -27,7 +27,7 @@ export async function resolveAssistantContext(options: {
 }> {
   const { storage, request, base } = options;
   const bound =
-    request.phase === "inheritance" && options.teamText !== undefined
+    request.phase === "inheritance" && options.assistantText !== undefined
       ? undefined
       : (request.executionBinding ??
         (request.phase === "admission"
@@ -52,7 +52,7 @@ export async function resolveAssistantContext(options: {
     entry = saved;
   } else {
     const value = {
-      text: [assistantInstructions(options.workspace), options.teamText]
+      text: [assistantInstructions(options.workspace), options.assistantText]
         .filter(Boolean)
         .join("\n\n"),
     };

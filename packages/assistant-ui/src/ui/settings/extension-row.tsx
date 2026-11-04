@@ -4,6 +4,7 @@ import { useAppTranslation } from "../../i18n/provider.js";
 import { RefreshCw, Trash2 } from "../icons/index.js";
 import type { ReactNode } from "react";
 import type { PluginInstalledVersionSummary } from "@wanex/assistant/plugin-management";
+import { Switch } from "../primitives/switch.js";
 import { cx } from "../cx.js";
 import {
   capabilitySummary,
@@ -57,20 +58,16 @@ export function ExtensionRow({
       </div>
       <div className={settingsStyles["extension-controls"]}>
         {removed ? <span className={settingsStyles["extension-removed"]}>{t("removed")}</span> : (
-          <label className={settingsStyles["extension-toggle"]}>
-            <input
-              type="checkbox"
-              checked={active}
-              disabled={busy}
-              onChange={() => void setState(
-                install,
-                active ? "disabled" : "installed",
-              )}
-              aria-label={t(active ? "disableName" : "enableName", { name: install.displayName })}
-              data-ui-extension-toggle
-            />
-            <span aria-hidden="true" />
-          </label>
+          <Switch
+            checked={active}
+            disabled={busy}
+            onChange={() => void setState(
+              install,
+              active ? "disabled" : "installed",
+            )}
+            aria-label={t(active ? "disableName" : "enableName", { name: install.displayName })}
+            data-ui-extension-toggle
+          />
         )}
         {install.runtimeState === "attention_required" ? (
           <button

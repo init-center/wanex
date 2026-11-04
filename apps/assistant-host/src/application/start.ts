@@ -89,6 +89,7 @@ export async function startAssistantWebApp(
       modelCatalog,
       capabilitySetup,
       mcpSettings: assistant.mcpSettings,
+      ...(assistant.skillLibrary === undefined ? {} : { skillLibrary: assistant.skillLibrary }),
       ...(options.web ?? {}),
       browserAssets: options.browserAssets,
     })
@@ -128,6 +129,7 @@ function createAssistantWebAppHandle(request: {
     teamConversations: request.assistant.shell.teamConversations,
     modelEndpoints: request.assistant.shell.modelEndpoints,
     mcpSettings: request.assistant.mcpSettings,
+    ...(request.assistant.skillLibrary === undefined ? {} : { skillLibrary: request.assistant.skillLibrary }),
     providers: request.providers,
     mediaProviders: request.mediaProviders,
     modelCatalog: request.modelCatalog,

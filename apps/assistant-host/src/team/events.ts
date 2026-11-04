@@ -14,6 +14,7 @@ export function createLocalTeamInvalidationHub(): LocalTeamInvalidationHub {
       if (disposed) return
       const projected: TeamPortInvalidation = {
         cause: event.cause,
+        ...(event.attention === undefined ? {} : { attention: event.attention }),
         at: event.at,
         ...(event.conversationId === undefined
           ? {}

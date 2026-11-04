@@ -50,6 +50,16 @@ describe("public conversation content and progress", () => {
     hub.observeExecutionStage({ ...stage, stage: "tool_execution_settled" });
     expect(events).toHaveLength(2);
   });
+  it("invalidates only after a Turn attempt is durably started, before Provider output", () => {
+    const hub = new WanexAppConversationEventHub();
+    const events: WanexAppConversationEvent[] = [];
+    hub.subscribeConversationEvents(event => events.push(event));
+    const stage = {kind:"wanex-runtime.execution-stage" as const,sessionId:"s",inputId:"i",turnId:"t",jobId:"j"};
+    hub.observeExecutionStage({...stage,stage:"worker_claimed"});expect(events).toEqual([]);
+    hub.observeExecutionStage({...stage,stage:"turn_attempt_started",attemptId:"a"});
+    expect(events).toEqual([expect.objectContaining({cause:"execution_progress",reference:{sessionId:"s",inputId:"i",turnId:"t",jobId:"j"}})]);
+    hub.dispose();
+  });
   it("invalidates applied context compaction through the existing exact execution reference", () => {
     const hub = new WanexAppConversationEventHub();
     const events: WanexAppConversationEvent[] = [];

@@ -1,3 +1,4 @@
+import type { ComposerPredictionRequest, ComposerPredictionResult } from "@wanex/assistant/surface"
 import type {
   HomeOptions
 } from "@wanex/assistant/surface"
@@ -9,12 +10,20 @@ export type RequestOperation =
   | "refresh"
   | "reconcileEvents"
   | "dispatchAction"
+  | "requestComposerPrediction"
+  | "cancelComposerPrediction"
 
 export type Request =
   | SnapshotRequest
   | RefreshRequest
   | ReconcileEventsRequest
   | DispatchActionRequest
+  | ComposerPredictionWebRequest
+
+export type ComposerPredictionWebRequest = RequestBase & (
+  | { readonly operation: "requestComposerPrediction"; readonly input: ComposerPredictionRequest }
+  | { readonly operation: "cancelComposerPrediction"; readonly input: { readonly requestId: string } }
+)
 
 export interface RequestBase {
   readonly kind: "web.request"
@@ -42,6 +51,7 @@ export interface DispatchActionRequest extends RequestBase {
 }
 
 export type ApplicationResponse =
+  | ComposerPredictionWebResponse
   | SnapshotResponse
   | DispatchActionResponse
   | RequestErrorResponse
@@ -51,7 +61,7 @@ export interface SnapshotResponse {
   readonly ok: true
   readonly operation: Exclude<
     RequestOperation,
-    "dispatchAction"
+    "dispatchAction" | "requestComposerPrediction" | "cancelComposerPrediction"
   >
   readonly requestId?: string
   readonly snapshot: Snapshot
@@ -87,3 +97,12 @@ export type RequestErrorCode =
 export interface ReconcileEventsOptions {
   readonly limit?: number
 }
+
+export type ComposerPredictionWebResponse = {
+  readonly kind: "web.response";
+  readonly ok: true;
+  readonly requestId?: string;
+} & (
+  | { readonly operation: "requestComposerPrediction"; readonly prediction: ComposerPredictionResult }
+  | { readonly operation: "cancelComposerPrediction" }
+)

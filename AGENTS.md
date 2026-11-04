@@ -26,6 +26,62 @@ Do not pull upper-layer concerns into lower-layer packages.
 
 ## Authoritative Current Route (Revised 2026-10-20)
 
+Desktop acceptance now defaults to background integration: no visible/focused
+window, system clipboard writes, native dialogs, notifications or external app
+launches. Use isolated profiles and controlled effects; violations fail. Keep
+native clipboard/window verification and foreground performance in explicit
+`--suite native|performance --interactive` jobs on dedicated CI/benchmark runners,
+reusing the same verified package. Do not run these interactive suites on the
+user's desktop during ordinary work. Background timings are diagnostic only.
+Keep all functional restart coverage, authority checks and deadlines. See
+`docs/architecture/desktop-acceptance.md`. Embedded proof scripts belong under
+`apps/desktop/src/acceptance/embedded`; external drivers under `acceptance/`,
+orchestration under `scripts/`. Real startup/error helpers remain production-owned.
+Historical foreground proofs below do not prescribe the default local workflow.
+
+Implementation/1902 MCP configuration is complete. Form/JSON share bounded
+normalization, exact argument arrays and credential staging/CAS; import previews
+never execute and partial-success retries exclude saved entries. Default protocol
+and remote transport negotiate automatically; advanced overrides expose legacy,
+pinned2026-07-28, Streamable HTTP and legacy SSE. Official client2.4.0 owns modern
+metadata and distinct probe IDs; keep manual bounded pagination and supplied
+toolDefinition to prevent SDK tool-call replay. Only an observed stdio probe close
+allows one fresh legacy process after joined supervisor cleanup. Blank cwd uses
+private Host mcp-workdirs, never launch cwd. Connection details expose safe actual
+transport/revision and semantic failures. Host scope is unchanged. MCP29/UI755/
+Host650 (serial) plus final Host MCP29, type checks/root lint pass. Background
+development Electron passes67 screenshots, actual asserted locale/theme, zero
+model requests/shown/focused windows/owned processes. No installed/native gate or
+commit/push claimed. Production dependency audit is clean; complete audit retains
+two existing glob/minimatch development-tool advisories. See skills-and-mcp.md
+and target/1902-* final logs; preserve failed initial evidence and all deadlines.
+
+Implementation/1901 Settings consistency is complete: General (language, prediction,
+notification) and Appearance (theme previews/density) are separate. General is the
+first offered section; preserve remembered Client-scoped selection and explicit
+model/connection entry. Settings categories have distinct rounded icon silhouettes;
+conversation Atom is unchanged. Use shared Select/Combobox and Switch (including
+model, extension and memory preferences), canonical field focus/radius tokens and
+44px coarse-pointer targets. Skill scope/picker share one selector; cancelled picks
+preserve scope. Advanced MCP fields use a compact disclosure. Empty provider setup
+uses the ordinary content width and no duplicate Add action. UI737, generation/type,
+root lint and background Desktop Settings checks pass:56 screenshots, six
+width/theme/language configurations plus touch/forced colors, zero shown/focused
+windows, zero model requests and clean shutdown. This is development Electron
+acceptance, not a new installed/native/full-workspace gate. See styles.md.
+
+Implementation/1900 background acceptance and proof ownership cleanup is complete.
+Installed background proof passes 22 launches/relaunches, 38 authorized local
+fixture requests, nonblank screenshots, zero shown/focused windows and no owned
+process. Development Skill/MCP proof also passes with zero shown/focused windows,
+zero model requests and clean shutdown. Late isolation failures are fatal to the
+development launcher and its external drivers. Native interaction and performance
+jobs are configured and their gates tested; neither was executed on the user's
+desktop in this change. Preserve the existing restart coverage and CSS-E file.
+Embedded acceptance remains bundled; no production-bundle removal is claimed.
+
+
+
 User review rejected1858 as proof of full visual fidelity: navigation retained
 old glyphs and window title placement. External1859 corrects these against the
 actual approved HTML prototype. Keep Plus new-conversation/new-group actions,

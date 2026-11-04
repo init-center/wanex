@@ -13,6 +13,7 @@
   --color-surface-subtle: light-dark(#f5f2ee, #211e1b);
   --color-overlay-solid: light-dark(rgb(252 250 247 / 98%), rgb(32 29 26 / 98%));
   --color-control-hover: light-dark(rgb(58 44 32 / 6%), rgb(255 240 225 / 7%));
+  --color-control-selected: light-dark(rgb(58 44 32 / 8%), rgb(255 240 225 / 11%));
   --color-navigation-selected: light-dark(rgb(58 44 32 / 7%), rgb(255 240 225 / 9%));
   --color-backdrop: light-dark(rgb(36 28 20 / 26%), rgb(0 0 0 / 52%));
   --color-glow-a: light-dark(rgb(246 205 176 / 58%), rgb(160 88 44 / 16%));
@@ -33,8 +34,9 @@
   --color-focus: light-dark(rgb(180 90 38 / 45%), rgb(232 150 106 / 60%));
   --outline-focus: 2px solid var(--color-focus);
   --shadow-field-focus: 0 0 0 3px var(--color-accent-soft);
-  --color-scrollbar-thumb: light-dark(rgb(58 44 32 / 24%), rgb(255 240 225 / 24%));
-  --color-scrollbar-active: light-dark(rgb(58 44 32 / 42%), rgb(255 240 225 / 42%));
+  --color-scrollbar-thumb: light-dark(rgb(0 0 0 / 16%), rgb(255 255 255 / 20%));
+  --color-scrollbar-hover: light-dark(rgb(0 0 0 / 26%), rgb(255 255 255 / 30%));
+  --color-scrollbar-active: light-dark(rgb(0 0 0 / 34%), rgb(255 255 255 / 38%));
 
   /* Accent and ink (primary actions) */
   --color-accent: light-dark(#b45a26, #e8966a);

@@ -36,7 +36,7 @@ async function send(text, answer) {
 }
 async function language(locale) {
   await page.locator('[data-ui-action="open-settings"]').click()
-  await page.locator('[data-ui-settings-nav="appearance"]').click()
+  await page.locator('[data-ui-settings-nav="general"]').click()
   await page.locator('[data-ui-select="language"]').click()
   await page.locator(`[data-ui-select-option="${locale}"]`).click()
   await expect(page.locator('[data-ui-product-renderer]')).toHaveAttribute('lang', locale)

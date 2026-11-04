@@ -1,3 +1,5 @@
+import { validSkillResult, validMcpDetail, validMcpServerList, validMcpCatalog, validMcpPreview, validAuthStart } from "./capability-validation.js";
+import type { SkillLibraryPort } from "@wanex/assistant/skills";
 import type {
   Action,
   Snapshot,
@@ -15,13 +17,14 @@ import type {
   McpServerList,
   McpServerMutationResult,
   McpSettingsClient,
+  McpServerDetail, McpCatalog, McpContentPreview,
   McpSettingsResultBase,
   PreparedResourceDelivery,
   ProviderList,
   ProviderMutationResult,
   SaveProviderRequest,
 } from "./contracts.js";
-import { isSurfaceEvent, type SurfaceEvent } from "@wanex/assistant/surface";
+import { isComposerPredictionResult, isSurfaceEvent, type SurfaceEvent } from "@wanex/assistant/surface";
 import { projectSurfaceEvent } from "./surface-events.js";
 import { reasoningTemplates, modelSuggestions, providerModelList, ProviderModelDiscoveryError } from "./model-discovery.js";
 
@@ -33,6 +36,7 @@ export interface HttpClientOptions {
   readonly providerManagementPath?: string;
   readonly modelCatalogRefreshPath?: string;
   readonly capabilitySetupPath?: string;
+  readonly skillSettingsPath?: string;
   readonly mcpSettingsPath?: string;
   readonly hostSessionToken: string;
   readonly fetch?: typeof globalThis.fetch;
@@ -48,6 +52,7 @@ export function createHttpClient(
   const listeners = new Set<(event: ClientEvent) => void>();
   const activeResourceDeliveryUrls = new Set<string>();
   let streamStarted = false;
+  let streamNeedsReset = false;
   let streamAbort: AbortController | undefined;
   let streamId: string | undefined;
   let reconnect: ReturnType<typeof setTimeout> | undefined;
@@ -59,6 +64,16 @@ export function createHttpClient(
     : createMcpSettingsClient(options.mcpSettingsPath);
 
   const client: Client = {
+    composerPredictions: {
+      async request(input) {
+        const response = await sendRequest({ kind: "web.request", operation: "requestComposerPrediction", input });
+        if (!response.ok || response.operation !== "requestComposerPrediction" || !isComposerPredictionResult(response.prediction) || response.prediction.operationId !== input.operationId) throw new Error("Prediction unavailable");
+        return response.prediction;
+      },
+      async cancel(input) {
+        await sendRequest({ kind: "web.request", operation: "cancelComposerPrediction", input });
+      },
+    },
     async readInitialSnapshot() {
       return await readCanonicalSnapshot("snapshot");
     },
@@ -84,13 +99,7 @@ export function createHttpClient(
         };
       }
       if (response.operation !== "dispatchAction") {
-        adoptSnapshotCursor(response.snapshot);
-        return {
-          ok: false,
-          action: action.type,
-          message: "The host returned a non-action response",
-          snapshot: response.snapshot,
-        };
+        throw new Error("The host returned a non-action response");
       }
       adoptSnapshotCursor(response.actionResult.snapshot);
       return response.actionResult;
@@ -250,6 +259,14 @@ export function createHttpClient(
         snapshot: payload.snapshot,
       };
     },
+    ...(options.skillSettingsPath === undefined ? {} : { skillLibrary: Object.fromEntries(
+      ["list", "detail", "preview", "import", "setEnabled", "remove"].map(operation => [operation, async (request: unknown = {}) => {
+        const response = await sendHostJson(options.skillSettingsPath!, "POST", { operation, request });
+        const payload = await readHostJson<{ ok?: boolean; result?: unknown }>(response);
+        if (!response.ok || payload.ok !== true || !validSkillResult(operation, payload.result)) throw hostResponseError(payload, response, "Skill settings failed");
+        return payload.result;
+      }])
+    ) as unknown as SkillLibraryPort }),
     ...(mcpSettings === undefined ? {} : { mcpSettings }),
     subscribe(listener) {
       listeners.add(listener);
@@ -273,7 +290,7 @@ export function createHttpClient(
       operation,
     });
     if (!response.ok) throw new Error(response.error.message);
-    if (response.operation === "dispatchAction") {
+    if (response.operation !== "snapshot" && response.operation !== "refresh" && response.operation !== "reconcileEvents") {
       throw new Error("The host returned an action response for a snapshot read");
     }
     adoptSnapshotCursor(response.snapshot);
@@ -307,6 +324,13 @@ export function createHttpClient(
 
   function createMcpSettingsClient(path: string): McpSettingsClient {
     return {
+      beginAuth: request => sendMcpCommand(path, "begin-auth", request, validAuthStart),
+      authStatus: request => sendMcpCommand(path, "auth-status", request, (v): v is { status: "pending" | "complete" | "failed" | "cancelled" } => isRecord(v) && ["pending", "complete", "failed", "cancelled"].includes(v.status as string)),
+      cancelAuth: request => sendMcpCommand(path, "cancel-auth", request, isRecord),
+      readDetail: request => sendMcpCommand<McpServerDetail>(path, "read-detail", request, validMcpDetail),
+      catalog: request => sendMcpCommand<McpCatalog>(path, "catalog", request, validMcpCatalog),
+      previewResource: request => sendMcpCommand<McpContentPreview>(path, "preview-resource", request, validMcpPreview),
+      previewPrompt: request => sendMcpCommand<McpContentPreview>(path, "preview-prompt", request, validMcpPreview),
       async listServers() {
         const response = await sendHostJson(path, "GET");
         const payload = await readHostJson<McpServerListPayload>(response);
@@ -492,6 +516,7 @@ export function createHttpClient(
         if (validCursor(payload.streamId, payload.latestSequence)) {
           streamId = payload.streamId;
           lastSequence = payload.latestSequence;
+          streamNeedsReset = false;
         }
         emit({ kind: "snapshot-invalidated" });
         return;
@@ -530,11 +555,18 @@ export function createHttpClient(
   }): void {
     if (snapshot.eventStreamId === undefined) return;
     if (streamId === snapshot.eventStreamId && lastSequence !== undefined) {
-      lastSequence = Math.max(lastSequence, snapshot.eventCursor);
+      // A refresh can finish before an already queued stream frame. Keep that
+      // frame: attention is an event, whereas ordinary invalidations are covered
+      // by the snapshot. A genuine stream gap still requires a canonical reset.
+      if (!streamStarted || streamNeedsReset) {
+        lastSequence = Math.max(lastSequence, snapshot.eventCursor);
+        streamNeedsReset = false;
+      }
       return;
     }
     streamId = snapshot.eventStreamId;
     lastSequence = snapshot.eventCursor;
+    streamNeedsReset = false;
     startStream();
   }
 
@@ -547,9 +579,9 @@ export function createHttpClient(
       lastSequence = sequence;
       return "admit";
     }
-    if (nextStreamId !== streamId) return "gap";
+    if (nextStreamId !== streamId) { streamNeedsReset = true; return "gap"; }
     if (sequence <= lastSequence) return "covered";
-    if (sequence !== lastSequence + 1) return "gap";
+    if (sequence !== lastSequence + 1) { streamNeedsReset = true; return "gap"; }
     lastSequence = sequence;
     return "admit";
   }
@@ -725,22 +757,6 @@ function splitFrames(input: string): {
 
 function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function validMcpServerList(value: unknown): value is McpServerList {
-  if (!isRecord(value) || value.kind !== "assistant-host.mcp-servers" ||
-    !Array.isArray(value.servers)) return false;
-  return value.servers.every((server) =>
-    isRecord(server) &&
-    typeof server.configurationState === "string" &&
-    typeof server.runtimeState === "string" &&
-    Number.isSafeInteger(server.toolCount) &&
-    !Object.hasOwn(server, "command") &&
-    !Object.hasOwn(server, "cwd") &&
-    !Object.hasOwn(server, "headers") &&
-    !Object.hasOwn(server, "environment") &&
-    !Object.hasOwn(server, "secretRef")
-  );
 }
 
 function validMcpSettingsResult(value: unknown): value is McpSettingsResultBase {

@@ -64,6 +64,7 @@ export interface WanexAgentRuntimeOptions {
 }
 
 export interface SubmitUserTurnRequest {
+  readonly reasoningOptionId?: string | null
   readonly content: readonly UserMessageInputPart[]
   readonly sessionId?: SessionId
   readonly sessionScope?: SessionScope

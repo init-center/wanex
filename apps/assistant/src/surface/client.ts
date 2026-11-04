@@ -191,3 +191,6 @@ export type {
 } from "../operation-details.js";
 
 export { isSurfaceCommandValue } from "./validation.js";
+
+export { parseComposerPredictionRequest, isComposerPredictionResult } from "../composer-predictions.js";
+export type { ComposerPredictionRequest, ComposerPredictionResult, ComposerPredictionClient } from "../composer-predictions.js";

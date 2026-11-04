@@ -3,9 +3,19 @@ import type {
   ExecutionCapabilitySnapshot,
   ExecutionPolicySnapshot,
 } from "@wanex/protocol"
-import { assertExecutionPolicySupported } from "../src/execution/policy.js"
+import { normalizeExecutionPolicy, assertExecutionPolicySupported } from "../src/execution/policy.js"
 
 describe("execution policy capability matching", () => {
+  it("normalizes bounded relative read-only paths and rejects escapes", () => {
+    const withPaths = (paths: readonly string[]) => {
+      const base = policy();
+      return { ...base, filesystem: { ...base.filesystem, roots: [{ id: "workspace", effects: ["read", "write"] as const, readOnlyPaths: paths }] } };
+    };
+    expect(normalizeExecutionPolicy(withPaths(["nested/file", ".git", ".git"])).filesystem.roots[0]?.readOnlyPaths).toEqual([".git", "nested/file"]);
+    for (const path of ["", "/absolute", "../escape", "a/../b", "a//b", "a/./b", "a/", "a\\b", "a\u007f", "a\u0000"]) expect(() => normalizeExecutionPolicy(withPaths([path]))).toThrow();
+    expect(() => normalizeExecutionPolicy(withPaths(Array.from({ length: 65 }, (_, i) => `path${i}`)))).toThrow();
+  });
+
   it("accepts a policy that is covered by the provider snapshot", () => {
     expect(() =>
       assertExecutionPolicySupported(

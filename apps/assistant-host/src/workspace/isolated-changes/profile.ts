@@ -49,7 +49,8 @@ export class WorkspaceTaskProfileError extends Error {
       readonly commandCount: number
       readonly optionalFailures: number
     },
-    readonly materialization?: WorkspaceTaskMaterializationProgress
+    readonly materialization?: WorkspaceTaskMaterializationProgress,
+    readonly cleanupProven = false
   ) {
     super(message)
     this.name = "WorkspaceTaskProfileError"
@@ -120,7 +121,7 @@ export function failedWorkspaceTaskPreviewStage(
 export async function runWorkspaceTaskProfileStage(options: {
   readonly profile: WorkspaceTaskProfile | undefined
   readonly phase: "prepare" | "verify"
-  readonly taskOptions: WorkspaceToolFactoryOptions
+  readonly taskOptions: Pick<WorkspaceToolFactoryOptions, "taskProfilePolicy">
   readonly rootDir: string
   readonly process: ExecutionProcess
   readonly signal?: RuntimeAbortSignal
@@ -211,7 +212,9 @@ async function runProfileStage(
       throw new WorkspaceTaskProfileError(
         "profile_command_failed",
         `task profile ${phase} command failed`,
-        { commandCount: commands.length, optionalFailures }
+        { commandCount: commands.length, optionalFailures },
+        undefined,
+        result.cleanup !== "failed"
       )
     }
     if (!passed) optionalFailures += 1

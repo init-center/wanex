@@ -1,3 +1,4 @@
+import { handleSkillSettings } from "./routes/skills.js";
 import type { IncomingMessage, ServerResponse } from "node:http"
 import { handleRequest, type Controller } from "@wanex/assistant-ui"
 import {
@@ -40,6 +41,8 @@ export interface WebRequestContext {
   readonly mediaProviders?: WebNodeRequestHandlerOptions["mediaProviders"]
   readonly modelCatalog?: WebNodeRequestHandlerOptions["modelCatalog"]
   readonly capabilitySetup?: WebNodeRequestHandlerOptions["capabilitySetup"]
+  readonly skillLibrary?: WebNodeRequestHandlerOptions["skillLibrary"]
+  readonly skillSettingsPath?: string
   readonly mcpSettings?: WebNodeRequestHandlerOptions["mcpSettings"]
   readonly browserAssets: NonNullable<
     WebNodeRequestHandlerOptions["browserAssets"]
@@ -93,6 +96,7 @@ export async function routeWebRequest(request: WebRequestContext): Promise<void>
           ...(request.capabilitySetupPath === undefined
             ? {}
             : { capabilitySetupPath: request.capabilitySetupPath }),
+          ...(request.skillSettingsPath === undefined ? {} : { skillSettingsPath: request.skillSettingsPath }),
           ...(request.mcpSettingsPath === undefined
             ? {}
             : { mcpSettingsPath: request.mcpSettingsPath }),
@@ -209,6 +213,12 @@ export async function routeWebRequest(request: WebRequestContext): Promise<void>
         mediaProviders
       })
       return
+    }
+    if (request.skillSettingsPath !== undefined && path === request.skillSettingsPath) {
+      if (request.request.method !== "POST") { methodNotAllowed(request.response, "Skill settings requires POST"); return; }
+      requireHostSession(request);
+      await handleSkillSettings({ ...(request.skillLibrary === undefined ? {} : { library: request.skillLibrary }), request: request.request, response: request.response });
+      return;
     }
     if (
       request.mcpSettingsPath !== undefined &&

@@ -1,4 +1,7 @@
 #!/usr/bin/env node
+import { parseDesktopProofOptions, acceptanceEnvironment } from "./acceptance/plan.mjs";
+import { assertDesktopIsolationEvidence } from "./acceptance/evidence.mjs";
+export { assertDesktopIsolationEvidence } from "./acceptance/evidence.mjs";
 import { execFile, spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import {
@@ -24,12 +27,12 @@ import {
   credentialArtifactDir,
   nativeArtifactDir,
   packageDesktop,
+  packageOutputDir,
   packagedExecutable,
   desktopResourcesDir,
   workspaceRoot,
 } from "./build.mjs";
 import {
-  DESKTOP_PROOF_SAMPLE_COUNT,
   summarizeDesktopSamples,
 } from "./metrics.mjs";
 import { listenDesktopProofProvider, seedDesktopDirectImage } from "./provider-fixture.mjs";
@@ -86,12 +89,14 @@ import {
   WANEX_DESKTOP_PROOF_REMOTE_ASSISTANT_RELEASE_MARKER,
   WANEX_DESKTOP_PROOF_REMOTE_MULTIMODAL_RESPONSE,
   WANEX_DESKTOP_PROOF_SELECTED_MODEL_ID,
-} from "../src/proof-contract.ts";
+} from "../src/acceptance/embedded/proof-contract.ts";
 
 const execFileAsync = promisify(execFile);
 const require = createRequire(import.meta.url);
 
 const DESKTOP_PROOF_ENVIRONMENT_KEYS = [
+  "WANEX_DESKTOP_ACCEPTANCE_MODE",
+  "WANEX_DESKTOP_ACCEPTANCE_SUITE",
   "WANEX_DESKTOP_E2E_EXECUTABLE",
   "WANEX_DESKTOP_E2E_OUTPUT",
   "WANEX_DESKTOP_PROOF_RECEIPT",
@@ -111,20 +116,14 @@ const DESKTOP_PROOF_ENVIRONMENT_KEYS = [
 ];
 
 if (import.meta.main) {
-  assertCanonicalProofArgs(process.argv.slice(2));
-  const receipt = await proveDesktop();
+  const options = parseDesktopProofOptions(process.argv.slice(2));
+  const receipt = await proveDesktop(options);
   process.stdout.write(`${JSON.stringify(receipt, null, 2)}\n`);
 }
 
-export function assertCanonicalProofArgs(args) {
-  for (const arg of args) {
-    if (arg !== "--") {
-      throw new Error(`unknown Desktop proof argument: ${arg}`);
-    }
-  }
-}
+export function assertCanonicalProofArgs(args) { parseDesktopProofOptions(args); }
 
-export async function proveDesktop() {
+export async function proveDesktop(options = parseDesktopProofOptions([])) {
   const proofRoot = await mkdtemp(join(tmpdir(), "Wanex 桌面 证明-"));
   const userDataDir = join(proofRoot, "用户 数据");
   const proofCredential = `wanex-desktop-proof-${randomUUID()}`;
@@ -133,8 +132,9 @@ export async function proveDesktop() {
   });
   let packagedServer;
   let activeProviderRequestOffset = 0;
+  let accepted = false;
   try {
-    const buildReceipt = await packageDesktop();
+    const buildReceipt = options.suite === "integration" ? await packageDesktop() : await reuseDesktopProofPackage();
     const installed = await materializeInstalledDesktop({
       sourcePackageDir: buildReceipt.packaged.packageDir,
       installationRoot: join(proofRoot, "已安装 Wanex Desktop"),
@@ -163,7 +163,7 @@ export async function proveDesktop() {
     });
     const samples = [];
     let retainedScreenshot;
-    for (let index = 0; index < DESKTOP_PROOF_SAMPLE_COUNT; index += 1) {
+    for (let index = 0; index < options.sampleCount; index += 1) {
       const receiptPath = join(proofRoot, `runtime-receipt-${index}.json`);
       const normalScreenshotPath = join(
         proofRoot,
@@ -180,6 +180,7 @@ export async function proveDesktop() {
           run(
             executable,
             {
+              ...acceptanceEnvironment({}, { userDataPath: userDataDir, suite: options.suite, interactive: options.interactive }),
               WANEX_DESKTOP_PROOF_RECEIPT: receiptPath,
               WANEX_DESKTOP_PROOF_NORMAL_SCREENSHOT: normalScreenshotPath,
               WANEX_DESKTOP_PROOF_NARROW_SCREENSHOT: narrowScreenshotPath,
@@ -196,6 +197,7 @@ export async function proveDesktop() {
       );
       const runtime = JSON.parse(await readFile(receiptPath, "utf8"));
       assertRuntimeReceipt(runtime);
+      assertDesktopIsolationEvidence(runtime.acceptance, options);
       assertProviderFixtureRequests(provider.requests.slice(requestOffset));
       const normalScreenshot = await readFile(normalScreenshotPath);
       const narrowScreenshot = await readFile(narrowScreenshotPath);
@@ -225,7 +227,7 @@ export async function proveDesktop() {
       });
     }
     activeProviderRequestOffset = provider.requests.length;
-    const relaunch = await proveDesktopRelaunchJourneys({
+    const relaunch = options.suite === "performance" ? undefined : await proveDesktopRelaunchJourneys({
       packageDir: installed.packageDir,
       executable,
       proofRoot,
@@ -234,6 +236,7 @@ export async function proveDesktop() {
       credential: proofCredential,
       plugins: pluginFixtures,
       packagedServer,
+      acceptance: options,
     });
     const immutableAfter = await hashImmutableResources(installed.packageDir);
     if (JSON.stringify(immutableAfter) !== JSON.stringify(immutableBefore)) {
@@ -242,8 +245,9 @@ export async function proveDesktop() {
     if (retainedScreenshot === undefined) {
       throw new Error("Desktop proof did not capture a screenshot");
     }
-    const normalScreenshotFile = "desktop-proof-normal.png";
-    const narrowScreenshotFile = "desktop-proof-narrow.png";
+    const screenshotPrefix = options.suite === "integration" ? "desktop-proof" : `desktop-${options.suite}`;
+    const normalScreenshotFile = `${screenshotPrefix}-normal.png`;
+    const narrowScreenshotFile = `${screenshotPrefix}-narrow.png`;
     await writeFile(
       join(distributionRoot, normalScreenshotFile),
       retainedScreenshot.normal,
@@ -289,9 +293,12 @@ export async function proveDesktop() {
       },
       sampleCount: samples.length,
       samples,
-      summary: summarizeDesktopSamples(samples),
-      relaunch,
-      schedule: relaunch.schedule,
+      acceptance: { suite: options.suite, mode: options.interactive ? "interactive" : "background",
+        systemEffects: "controlled",
+        foregroundPerformance: options.suite === "performance", nativeClipboardVerified: relaunch?.steps.find(item => item.step === "relaunch-chat")?.runtime.renderer.nativeClipboardVerified === true,
+        nativeWindowVerified: relaunch?.steps.find(item => item.step === "relaunch-chat")?.runtime.renderer.nativeWindowVerified === true },
+      ...(options.suite === "performance" ? { summary: summarizeDesktopSamples(samples) } : {}),
+      ...(relaunch === undefined ? {} : { relaunch, schedule: relaunch.schedule }),
       providerFixture: {
         requestCount: provider.requests.length,
         allAuthorized: provider.requests.every((request) => request.authorized),
@@ -308,10 +315,11 @@ export async function proveDesktop() {
       throw new Error("Desktop proof receipt leaked the Provider credential");
     }
     await writeFile(
-      join(distributionRoot, "desktop-report.json"),
+      join(distributionRoot, options.suite === "integration" ? "desktop-report.json" : `desktop-${options.suite}-report.json`),
       `${JSON.stringify(receipt, null, 2)}\n`,
       "utf8",
     );
+    accepted = true;
     return receipt;
   } catch (error) {
     await writeDesktopFailureReport({
@@ -319,13 +327,15 @@ export async function proveDesktop() {
       proofRoot,
       providerRequests: provider.requests.slice(activeProviderRequestOffset),
       providerResponses: provider.responses.slice(activeProviderRequestOffset),
+      fileName: options.suite === "integration" ? "desktop-report.json" : `desktop-${options.suite}-report.json`,
     });
     throw error;
   } finally {
+    if (!accepted) console.error(`Desktop proof artifacts preserved: ${proofRoot}`);
     await Promise.all([
       provider.close(),
       packagedServer?.close(),
-      removeDesktopProofRoot(proofRoot),
+      ...(accepted ? [removeDesktopProofRoot(proofRoot)] : []),
     ]);
   }
 }
@@ -480,6 +490,7 @@ export async function proveDesktopRelaunchJourneys(options) {
       serviceBin: join(nativeDir, ...target.systemService.path.split("/")) });
     await writeFile(join(options.proofRoot, "direct-image-fixture.json"), JSON.stringify(directImage));
     await runRelaunchStep("relaunch-chat");
+    if (options.acceptance?.suite !== "native") {
     await runRelaunchStep("relaunch-remote-assistant", {
       WANEX_DESKTOP_PROOF_REMOTE_SERVER_URL: options.packagedServer.serverUrl,
       WANEX_DESKTOP_PROOF_REMOTE_PROFILE_ID:
@@ -531,6 +542,7 @@ export async function proveDesktopRelaunchJourneys(options) {
       ]),
     });
     await runRelaunchStep("relaunch-plugin-restore");
+    }
     await runRelaunchStep("relaunch-cleanup");
     cleanupRequired = false;
     await runRelaunchStep("relaunch-unconfigured");
@@ -567,6 +579,7 @@ export async function proveDesktopRelaunchJourneys(options) {
     credentialPassedProcessCount: 1,
     sameProfile: true,
     chatRelaunchReceivedCredential: false,
+    ...(options.acceptance?.suite === "native" ? {} : {
     remoteAssistantRelaunchReceivedCredential: false,
     remoteAssistantRestoreRelaunchReceivedCredential: false,
     remoteMediaRelaunchReceivedCredential: false,
@@ -583,8 +596,10 @@ export async function proveDesktopRelaunchJourneys(options) {
     teamRelaunchReceivedCredential: false,
     pluginInstallRelaunchReceivedCredential: false,
     pluginRestoreRelaunchReceivedCredential: false,
+    }),
     cleanupRelaunchReceivedCredential: false,
     finalRelaunchReceivedCredential: false,
+    ...(options.acceptance?.suite === "native" ? {} : {
     schedule: {
       intervalSeconds: WANEX_DESKTOP_PROOF_SCHEDULE_INTERVAL_SECONDS,
       heldForMs: WANEX_DESKTOP_PROOF_SCHEDULE_HOLD_MS,
@@ -598,7 +613,7 @@ export async function proveDesktopRelaunchJourneys(options) {
       disabledQuietWindowVerified: true,
       sameProfileRestored: true,
       removed: true,
-    },
+    } }),
     steps,
   };
 
@@ -606,6 +621,7 @@ export async function proveDesktopRelaunchJourneys(options) {
     const receiptPath = join(options.proofRoot, `${step}-receipt.json`);
     const requestOffset = options.provider.requests.length;
     const environment = {
+      ...acceptanceEnvironment({}, { userDataPath: options.userDataDir, suite: options.acceptance?.suite, interactive: options.acceptance?.interactive }),
       WANEX_DESKTOP_PROOF_RECEIPT: receiptPath,
       WANEX_DESKTOP_PROOF_USER_DATA: options.userDataDir,
       WANEX_DESKTOP_PROOF_PROFILE_ID: profileId,
@@ -677,6 +693,13 @@ export async function proveDesktopRelaunchJourneys(options) {
       );
     }
     const runtime = JSON.parse(await readFile(receiptPath, "utf8"));
+    assertDesktopIsolationEvidence(runtime.acceptance, options.acceptance ?? parseDesktopProofOptions([]));
+    if (step === "relaunch-chat") {
+      const native = options.acceptance?.suite === "native";
+      if (runtime.renderer.clipboardCopyVerified !== true || runtime.renderer.clipboardReadDenied !== true ||
+          runtime.renderer.nativeClipboardVerified !== native || runtime.renderer.clipboardMode !== (native ? "native" : "virtual") ||
+          (native && runtime.renderer.nativeWindowVerified !== true)) throw new Error("Desktop clipboard/native evidence is missing or has the wrong mode");
+    }
     assertRelaunchJourneyRuntimeReceipt(runtime, step, {
       allowAlreadyClean: behavior.allowAlreadyClean === true,
     });
@@ -1067,9 +1090,9 @@ function assertTeamFixtureRequests(requests) {
     request.teamPhase !== "round" ||
     request.teamInputImageCount !== 0 ||
     request.teamInputImageBytes !== 0 ||
-    request.imageInputCount !== 1 ||
-    request.imageBytes !== 68 ||
-    JSON.stringify(request.imageMediaTypes) !== JSON.stringify(["image/png"]) ||
+    request.imageInputCount !== 0 ||
+    request.imageBytes !== 0 ||
+    JSON.stringify(request.imageMediaTypes) !== JSON.stringify([]) ||
     retained.includes(WANEX_DESKTOP_PROOF_TEAM_MESSAGE)
   ) {
     throw new Error(`Desktop Team Provider requests are invalid: ${retained}`);
@@ -2098,6 +2121,7 @@ async function hashImmutableResources(packageDir) {
     throw new Error("packaged Desktop native target is missing");
   }
   return {
+    appAsarSha256: await sha256(join(resourcesDir, "app.asar")),
     nativeManifestSha256: await sha256(
       join(nativeDir, "runtime-artifacts.json"),
     ),
@@ -2229,6 +2253,12 @@ async function assertNoOwnedProcess(userDataDir) {
   if (commands.includes(userDataDir)) {
     throw new Error("Desktop left an owned process after shutdown");
   }
+  const reports = (await readdir(userDataDir)).filter(name => /^acceptance-\d+\.json$/.test(name));
+  if (!reports.length) throw new Error("Desktop acceptance shutdown evidence is missing");
+  for (const name of reports) {
+    const evidence = JSON.parse(await readFile(join(userDataDir, name), "utf8"));
+    assertDesktopIsolationEvidence(evidence, { suite: evidence.suite, interactive: evidence.mode === "interactive" });
+  }
 }
 
 function commandOutput(command, args) {
@@ -2280,4 +2310,18 @@ function formatChildOutput(stdout, stderr, runtimeReceipt = "") {
       : `runtime receipt:\n${runtimeReceipt}`,
   ].filter(Boolean);
   return details.length === 0 ? "" : `\n${details.join("\n")}`;
+}
+
+
+async function reuseDesktopProofPackage() {
+  const integration = JSON.parse(await readFile(join(distributionRoot, "desktop-report.json"), "utf8"));
+  if (integration.ok !== true || integration.acceptance?.suite !== "integration" || integration.acceptance?.mode !== "background" ||
+      integration.host?.platform !== process.platform || integration.host?.arch !== process.arch) throw new Error("Run the background installed Desktop proof before native/performance acceptance");
+  const entries = await readdir(packageOutputDir, { withFileTypes: true });
+  const name = entries.find(entry => entry.isDirectory() && entry.name.endsWith(`-${process.platform}-${process.arch}`))?.name;
+  if (!name) throw new Error("Installed Desktop package is missing");
+  const packageDir = join(packageOutputDir, name);
+  const packaged = await auditPackagedDesktop({ packageDir, stagedNativeDir: nativeArtifactDir, stagedCredentialDir: credentialArtifactDir });
+  if (JSON.stringify(await hashImmutableResources(packageDir)) !== JSON.stringify(integration.immutableResources)) throw new Error("Desktop package differs from the background proof artifact");
+  return { staging: integration.staging, credential: integration.credential, packaged };
 }

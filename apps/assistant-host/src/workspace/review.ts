@@ -1,4 +1,6 @@
 import { createHash } from "node:crypto"
+import { isolatedChildExecutions, isolatedChildWorkspaceRuns } from "../agent-tasks/changes.js"
+import { isolatedChangeRuntimeBinding, isolatedChangeTaskId } from "./isolated-changes/identity.js"
 import { basename } from "node:path"
 import type { CoreStore } from "@wanex/storage"
 import type { WorkspaceStore } from "@wanex/storage/workspace"
@@ -19,7 +21,7 @@ const MAX_CHANGES_PER_CALL = 8
 const MAX_PREVIEW_BYTES = 256 * 1024
 const MAX_CONFLICTS = 32
 const DIRECT_TOOL = "workspace_apply_changeset"
-const PROPOSAL_TOOLS = new Set(["workspace_prepare_isolated_changes", "workspace_propose_changes"])
+const PROPOSAL_TOOLS = new Set(["workspace_prepare_isolated_changes", "workspace_propose_changes", "agent_delegate"])
 
 interface ChangeRefPayload {
   readonly sessionId: string
@@ -28,6 +30,7 @@ interface ChangeRefPayload {
   readonly toolCallId: string
   readonly changeSetId: string
   readonly changeKind: WorkspaceChangeKind
+  readonly delegation?: { readonly turnId: string; readonly sourceMessageId: string; readonly toolCallId: string }
 }
 
 interface ResolvedChange {
@@ -46,6 +49,7 @@ interface ResolvedChange {
 export function createWorkspaceReviewPort(options: {
   readonly coreStore: CoreStore
   readonly workspaceStore: WorkspaceStore
+  readonly delegationStore?: import("@wanex/storage/delegation").DelegationStore
   readonly accessStore: WorkspaceAccessStore
   readonly requireGrant: WorkspaceAccessCoordinator["requireGrant"]
   readonly environment: ExecutionEnvironment
@@ -80,7 +84,7 @@ export function createWorkspaceReviewPort(options: {
         await proposals.rejectProposal({ proposalId: source.proposal.id, actorId: "assistant-user", operationId, reason: "user rejected workspace change" })
         if (source.run !== undefined) {
           await options.previews?.stopByRunId(source.run.run.id, {
-            sessionId: request.sessionId,
+            sessionId: source.execution.sessionId,
             principalId: source.execution.principalId
           }).catch(() => {})
         }
@@ -101,7 +105,7 @@ export function createWorkspaceReviewPort(options: {
         const operation = await applyProposal(source, request, options)
         if (operation.status === "applied" && source.run !== undefined) {
           await options.previews?.stopByRunId(source.run.run.id, {
-            sessionId: request.sessionId,
+            sessionId: source.execution.sessionId,
             principalId: source.execution.principalId
           }).catch(() => {})
         }
@@ -115,17 +119,32 @@ export function createWorkspaceReviewPort(options: {
   async function changesForToolCall(sessionId: string, toolCall: WorkspaceChangeToolCall): Promise<readonly WorkspaceChangeSummary[]> {
     if (toolCall.turnId.length === 0 || toolCall.sourceMessageId.length === 0) return []
     const execution = await options.coreStore.getToolExecutionByCall({ turnId: toolCall.turnId, sourceMessageId: toolCall.sourceMessageId, toolCallId: toolCall.toolCallId })
-    if (execution === null || execution.toolName !== toolCall.toolName || (execution.toolName !== DIRECT_TOOL && !PROPOSAL_TOOLS.has(execution.toolName))) return []
+    if (execution === null || execution.sessionId !== sessionId || execution.toolName !== toolCall.toolName) return []
+    if (execution.toolName === "agent_delegate" && options.delegationStore) {
+      const changes: WorkspaceChangeSummary[] = []
+      for (const child of await isolatedChildExecutions(options.coreStore, options.delegationStore, execution)) {
+        if (child.toolName !== "workspace_prepare_isolated_changes") continue
+        changes.push(...await summaries(child, { turnId: execution.turnId, sourceMessageId: execution.sourceMessageId, toolCallId: execution.toolCallId }))
+        if (changes.length >= MAX_CHANGES_PER_CALL) break
+      }
+      changes.push(...await summaries(execution))
+      return changes.slice(0, MAX_CHANGES_PER_CALL)
+    }
+    return await summaries(execution)
+
+    async function summaries(execution: NonNullable<Awaited<ReturnType<CoreStore["getToolExecutionByCall"]>>>, delegation?: ChangeRefPayload["delegation"]): Promise<readonly WorkspaceChangeSummary[]> {
+    if (execution.toolName !== DIRECT_TOOL && !PROPOSAL_TOOLS.has(execution.toolName)) return []
     const changeKind = execution.toolName === DIRECT_TOOL ? "direct" : "proposal"
     const result: WorkspaceChangeSummary[] = []
-    for (const changeSetId of resultChangeSetIds(execution).slice(0, MAX_CHANGES_PER_CALL)) {
+    for (const { changeSetId } of (await changeEvidence(execution, options)).slice(0, MAX_CHANGES_PER_CALL)) {
       try {
-        result.push(projectSummary(await resolvePayload({ sessionId, turnId: execution.turnId, sourceMessageId: execution.sourceMessageId, toolCallId: execution.toolCallId, changeSetId, changeKind }, execution, options), sessionId))
+        result.push(projectSummary(await resolvePayload({ sessionId, turnId: execution.turnId, sourceMessageId: execution.sourceMessageId, toolCallId: execution.toolCallId, changeSetId, changeKind, ...(delegation === undefined ? {} : { delegation }) }, execution, options), sessionId))
       } catch {
         // A failed or partially persisted tool call is not a change card.
       }
     }
     return result
+    }
   }
 
   async function mutateChange(request: WorkspaceChangeMutationRequest, operation: "undo" | "reapply"): Promise<WorkspaceChangeMutationResult> {
@@ -152,9 +171,15 @@ export function createWorkspaceReviewPort(options: {
 async function resolveChange(request: WorkspaceChangeReference, options: Parameters<typeof createWorkspaceReviewPort>[0]): Promise<ResolvedChange> {
   const ref = decodeChangeRef(request.changeRef, request.sessionId)
   const execution = await options.coreStore.getToolExecutionByCall({ turnId: ref.turnId, sourceMessageId: ref.sourceMessageId, toolCallId: ref.toolCallId })
-  if (execution === null || execution.sessionId !== request.sessionId ||
+  if (execution === null ||
       (ref.changeKind === "direct" ? execution.toolName !== DIRECT_TOOL : !PROPOSAL_TOOLS.has(execution.toolName)) ||
-      !resultChangeSetIds(execution).includes(ref.changeSetId)) throw unavailable()
+      !(await changeEvidence(execution, options)).some((evidence) => evidence.changeSetId === ref.changeSetId)) throw unavailable()
+  if (ref.delegation !== undefined) {
+    if (!options.delegationStore || ref.changeKind !== "proposal" || execution.toolName !== "workspace_prepare_isolated_changes") throw unavailable()
+    const parent = await options.coreStore.getToolExecutionByCall(ref.delegation)
+    if (!parent || parent.sessionId !== request.sessionId ||
+        !(await isolatedChildExecutions(options.coreStore, options.delegationStore, parent)).some((child) => child.id === execution.id)) throw unavailable()
+  } else if (execution.sessionId !== request.sessionId) throw unavailable()
   return await resolvePayload(ref, execution, options)
 }
 
@@ -170,11 +195,12 @@ async function resolvePayload(ref: ChangeRefPayload, execution: NonNullable<Awai
   let mutationAllowed = root !== undefined
   try { await options.assertMutation?.(execution) } catch { mutationAllowed = false }
   if (ref.changeKind === "direct") return { ref, execution, changeSet, operations, generation, mutationAllowed, ...(root === undefined ? {} : { root }) }
-  const proposalId = resultProposalId(execution, ref.changeSetId)
+  const evidence = (await changeEvidence(execution, options)).find((item) => item.changeSetId === ref.changeSetId)
+  const proposalId = evidence?.proposalId
   if (proposalId === undefined) throw unavailable()
   const history = await requireHistory(proposalId, options.workspaceStore)
   if (history === null || history.changeSet === null || history.changeSet.id !== changeSet.id) throw unavailable()
-  const taskId = resultTaskId(execution, ref.changeSetId)
+  const taskId = evidence?.taskId
   const run = taskId === undefined ? undefined : await options.workspaceStore.getWorkspaceTaskRun({ runId: taskId })
   if (run !== undefined && (run === null || run.run.proposalId !== proposalId)) throw unavailable()
   return { ref, execution, changeSet, operations, proposal: history.proposal, history, mutationAllowed, ...(run === null || run === undefined ? {} : { run }), generation, ...(root === undefined ? {} : { root }) }
@@ -184,6 +210,7 @@ async function resolveRoot(execution: ResolvedChange["execution"], generation: W
   const input = execution.input
   if (!isObject(input)) return undefined
   const configured = generation.roots.find(({ root }) => root.id === rootId)?.root
+  if (execution.toolName === "agent_delegate") return configured
   if (PROPOSAL_TOOLS.has(execution.toolName)) {
     if (input.rootId === rootId) return configured
     if (typeof input.grantId !== "string") return undefined
@@ -239,7 +266,44 @@ function projectSummary(source: ResolvedChange, sessionId: string): WorkspaceCha
   const status = source.proposal === undefined ? directStatus(source.changeSet, latest) : proposalStatus(source.proposal, source.changeSet, latest)
   const actions: WorkspaceChangeAction[] = !source.mutationAllowed || source.root === undefined ? [] : source.proposal === undefined ? status === "applied" ? ["undo"] : status === "undone" ? ["reapply"] : [] : source.proposal.state === "open" ? ["approve", "reject"] : source.proposal.state === "approved" ? ["apply", "reject"] : status === "applied" ? ["undo"] : status === "undone" ? ["reapply"] : []
   const title = source.proposal?.title ?? source.changeSet.title
-  return { kind: "assistant.workspace-change", changeRef: encodeChangeRef(source.ref), changeKind: source.ref.changeKind, folder: basename(source.root?.path ?? "Workspace"), ...(title === undefined ? {} : { title }), status, available: source.root !== undefined, actions, totalFileCount: source.changeSet.changeSet.changes.length, files: source.changeSet.changeSet.changes.slice(0, MAX_FILES).map((change) => ({ path: change.path, kind: change.kind })) }
+  const incomplete = isObject(source.proposal?.metadata) && source.proposal.metadata.incomplete === true
+  return { kind: "assistant.workspace-change", changeRef: encodeChangeRef(source.ref), changeKind: source.ref.changeKind, folder: basename(source.root?.path ?? "Workspace"), ...(title === undefined ? {} : { title }), ...(incomplete ? { incomplete: true } : {}), status, available: source.root !== undefined, actions, totalFileCount: source.changeSet.changeSet.changes.length, files: source.changeSet.changeSet.changes.slice(0, MAX_FILES).map((change) => ({ path: change.path, kind: change.kind })) }
+}
+
+async function changeEvidence(execution: ResolvedChange["execution"], options: Parameters<typeof createWorkspaceReviewPort>[0]): Promise<readonly { changeSetId: string; proposalId?: string; taskId?: string }[]> {
+  if (execution.toolName === "agent_delegate" && options.delegationStore) {
+    return (await isolatedChildWorkspaceRuns(options.coreStore, options.delegationStore, options.workspaceStore, execution)).flatMap(({ run }) =>
+      run.changeSetId === undefined || run.proposalId === undefined ? [] : [{ changeSetId: run.changeSetId, proposalId: run.proposalId, taskId: run.id }])
+  }
+
+  const ids = resultChangeSetIds(execution)
+  if (ids.length) return ids.map((changeSetId) => {
+    const proposalId = resultProposalId(execution, changeSetId), taskId = resultTaskId(execution, changeSetId)
+    return { changeSetId, ...(proposalId === undefined ? {} : { proposalId }), ...(taskId === undefined ? {} : { taskId }) }
+  })
+  // Cancelled Tools deliberately have no result content. Resolve only this exact
+  // implementation's released TaskRun; never manufacture a canonical Tool result.
+  if (execution.state !== "cancelled" || execution.toolName !== "workspace_prepare_isolated_changes" ||
+      !isObject(execution.input) || typeof execution.input.rootId !== "string" ||
+      !isObject(execution.descriptor) || execution.descriptor.effectScope !== "isolated") return []
+  const turn = await options.coreStore.getSessionTurn(execution.turnId)
+  if (!turn || turn.sessionId !== execution.sessionId) return []
+  const references = turn.executionBinding.admissionConditions?.filter(({ key }) => /^assistant\.workspace\..+\.generation\./u.test(key)) ?? []
+  if (references.length !== 1) return []
+  const key = references[0]!.key
+  if (digest(execution.descriptor.runtimeBinding) !== digest(isolatedChangeRuntimeBinding(key))) return []
+  const generation = await options.loadGeneration(key)
+  const root = generation.roots.find(({ root }) => root.id === (execution.input as { rootId: string }).rootId)?.root
+  if (!root) return []
+  const taskId = isolatedChangeTaskId(key, root.id, execution)
+  const task = await options.workspaceStore.getWorkspaceTaskRun({ runId: taskId })
+  if (!task || task.run.state !== "released" || task.run.executionOutcome !== "cancelled" ||
+      task.run.strategy !== "git_worktree" || task.run.principalId !== execution.principalId ||
+      task.run.workspaceId !== `${key}:${root.id}` || task.run.rootIdentity.generationKey !== key ||
+      task.run.rootIdentity.hostId !== generation.hostId || task.run.rootIdentity.rootId !== root.id ||
+      task.run.rootIdentity.device !== root.device || task.run.rootIdentity.inode !== root.inode ||
+      !task.run.proposalId || !task.run.changeSetId) return []
+  return [{ changeSetId: task.run.changeSetId, proposalId: task.run.proposalId, taskId }]
 }
 
 function mutationResult(source: ResolvedChange, operation: WorkspaceChangeOperationRecord, sessionId: string): WorkspaceChangeMutationResult {
@@ -321,6 +385,7 @@ export function decodeChangeRef(value: string, sessionId: string): ChangeRefPayl
   let parsed: unknown
   try { parsed = JSON.parse(Buffer.from(body, "base64url").toString("utf8")) } catch { throw unavailable() }
   if (!isObject(parsed) || parsed.sessionId !== sessionId || typeof parsed.turnId !== "string" || typeof parsed.sourceMessageId !== "string" || typeof parsed.toolCallId !== "string" || typeof parsed.changeSetId !== "string" || (parsed.changeKind !== "direct" && parsed.changeKind !== "proposal")) throw unavailable()
+  if (parsed.delegation !== undefined && (!isObject(parsed.delegation) || typeof parsed.delegation.turnId !== "string" || typeof parsed.delegation.sourceMessageId !== "string" || typeof parsed.delegation.toolCallId !== "string")) throw unavailable()
   return parsed as unknown as ChangeRefPayload
 }
 

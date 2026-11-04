@@ -13,6 +13,32 @@ const TOKEN_A = `wrd_${"a".repeat(43)}`
 const TOKEN_B = `wrd_${"b".repeat(43)}`
 
 describe("Assistant Host resource delivery", () => {
+  it("delivers bounded immutable Markdown through the same scoped preview grant and rechecks revoked access", async () => {
+    const content = new TextEncoder().encode("# 成果\n\nSafe **Markdown**.");
+    const resource: ResourceRecord = { ...imageResource(content), kind: "document", mediaType: "text/markdown" };
+    let allowed = true;
+    const port = createResourceDeliveryPort(resourceReads(resource, content, []), { authorizer: { authorize: async request => allowed && request.sessionId === "session-a" }, createToken: () => TOKEN_A });
+    const prepared = await prepareImage(port, resource);
+    expect(prepared.resourceKind).toBe("document");
+    expect(await collect((await port.open({ token: prepared.token, method: "GET" })).body)).toEqual(content);
+    allowed = false;
+    await expect(port.open({ token: prepared.token, method: "GET" })).rejects.toMatchObject({ code: "resource_delivery_forbidden" });
+    expect(port.activeGrantCount()).toBe(0);
+    port.close();
+  });
+
+  it.each([
+    ["text/html", 10], ["image/svg+xml", 10], ["text/markdown", 262145]
+  ])("rejects unsafe or oversized text preview %s/%s before reading bytes", async (mediaType, sizeBytes) => {
+    const content = new TextEncoder().encode("unsafe");
+    const resource: ResourceRecord = { ...imageResource(content), kind: "document", mediaType, sizeBytes };
+    const reads: Array<{ readonly offset: number; readonly limit: number }> = [];
+    const port = createResourceDeliveryPort(resourceReads(resource, content, reads), allowAll({ tokens: [TOKEN_A] }));
+    await expect(prepareImage(port, resource)).rejects.toMatchObject({ code: sizeBytes > 262144 ? "resource_too_large" : "unsupported_resource_delivery" });
+    expect(reads).toEqual([]);
+    port.close();
+  });
+
   it("authorizes one immutable resource and streams complete bytes with integrity headers", async () => {
     const content = new Uint8Array([1, 2, 3, 4, 5])
     const resource = imageResource(content)

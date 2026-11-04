@@ -37,7 +37,7 @@ const OPERATION_SELECT: &str = "SELECT
     state, idempotency_key, created_at, updated_at, finished_at
  FROM team_delegation_operation";
 
-const TASK_SELECT: &str = "SELECT
+pub(super) const TASK_SELECT: &str = "SELECT
     id, operation_id, graph_node_id, target_participant_id, target_session_id,
     prompt, child_input_id, child_turn_id, child_job_id,
     input_idempotency_key, job_idempotency_key, execution_binding_json,
@@ -66,7 +66,8 @@ impl SystemService {
                 graph_id,
                 tasks,
             },
-            DeferredToolOperation::MediaGeneration { .. } => {
+            DeferredToolOperation::MediaGeneration { .. }
+            | DeferredToolOperation::AgentTasks { .. } => {
                 return Err(SystemServiceError::Invariant(
                     "team delegation handler received a non-Team operation".to_string(),
                 ));
@@ -729,7 +730,7 @@ fn find_operation_by_tool_tx(
     .map_err(Into::into)
 }
 
-fn get_operation_tx(
+pub(super) fn get_operation_tx(
     tx: &rusqlite::Transaction<'_>,
     operation_id: &str,
 ) -> Result<Option<TeamDelegationOperationRecord>> {

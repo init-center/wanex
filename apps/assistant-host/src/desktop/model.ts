@@ -1,3 +1,4 @@
+import type { SkillLibraryPort } from "@wanex/assistant/skills";
 import type {
   ApplicationResponse
 } from "@wanex/assistant-ui"
@@ -24,6 +25,7 @@ export interface DesktopMainHost {
   readonly url: string
   readonly settings: AssistantWebApp["settings"]
   readonly modelEndpoints: AssistantWebApp["modelEndpoints"]
+  readonly skillLibrary?: SkillLibraryPort
   readonly mcpSettings: AssistantWebApp["mcpSettings"]
   readonly providers: AssistantWebApp["providers"]
   readonly modelCatalog: AssistantWebApp["modelCatalog"]

@@ -40,9 +40,11 @@ pub(crate) fn request_session_turn_cancel_tx(
         let approval_execution_id = pending_tool_approval_identity_tx(tx, &turn.id)?;
         let linked_media = linked_media_identity_tx(tx, &turn.id)?;
         let linked_team = crate::team::find_waiting_team_delegation_operation_tx(tx, &turn.id)?;
+        let linked_tasks = crate::agent_tasks::waiting_graph_tx(tx, &turn.id)?;
         let owner_count = usize::from(approval_execution_id.is_some())
             + usize::from(linked_media.is_some())
-            + usize::from(linked_team.is_some());
+            + usize::from(linked_team.is_some())
+            + usize::from(linked_tasks.is_some());
         if owner_count != 1 {
             return Err(SystemServiceError::Invariant(format!(
                 "waiting session turn must have exactly one durable suspension owner, found {owner_count}"
@@ -74,6 +76,8 @@ pub(crate) fn request_session_turn_cancel_tx(
             let (_operation_id, job_id) =
                 request_linked_media_cancel_tx(tx, &turn, &request.reason, now)?;
             vec![job_id]
+        } else if linked_tasks.is_some() {
+            crate::agent_tasks::cancel_tx(tx, &cancel_requested_turn, &request.reason, now)?
         } else {
             crate::team::request_team_delegation_cancel_tx(
                 tx,
@@ -133,7 +137,12 @@ pub(crate) fn request_session_turn_cancel_tx(
     if turn.state == "cancel_requested" {
         let linked = linked_media_identity_tx(tx, &turn.id)?;
         let linked_team = crate::team::find_waiting_team_delegation_operation_tx(tx, &turn.id)?;
-        if linked.is_some() && linked_team.is_some() {
+        let linked_tasks = crate::agent_tasks::waiting_graph_tx(tx, &turn.id)?;
+        if usize::from(linked.is_some())
+            + usize::from(linked_team.is_some())
+            + usize::from(linked_tasks.is_some())
+            > 1
+        {
             return Err(SystemServiceError::Invariant(
                 "cancel-requested Turn has multiple deferred owners".to_string(),
             ));
@@ -145,6 +154,8 @@ pub(crate) fn request_session_turn_cancel_tx(
         } else if linked_team.is_some() {
             crate::team::request_team_delegation_cancel_tx(tx, &turn, &request.reason, now)?
                 .unwrap_or_default()
+        } else if linked_tasks.is_some() {
+            crate::agent_tasks::cancel_tx(tx, &turn, &request.reason, now)?
         } else {
             Vec::new()
         };

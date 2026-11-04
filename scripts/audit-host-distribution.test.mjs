@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test"
 import {
-  auditHostDistributionData,
+  auditHostDistributionData as auditData,
   parseHostDistributionAuditArgs
 } from "./audit-host-distribution.mjs"
 import { createDesktopDistributionReceipt } from "./desktop-distribution-receipt.mjs"
@@ -17,8 +17,8 @@ describe("host distribution budget", () => {
     [1, "rendererPostSettlement", "Desktop warm Renderer post-settlement maximum ms"]
   ])("bounds sample %i %s independently", (sampleIndex, metric, failureLabel) => {
     const desktop = desktopReceipt()
-    desktop.samples[sampleIndex].runtime.timingsMs[metric] = 101
-    desktop.summary = summarizeDesktopSamples(desktop.samples)
+    desktop.performance.samples[sampleIndex].runtime.timingsMs[metric] = 101
+    desktop.performance.summary = summarizeDesktopSamples(desktop.performance.samples)
     const result = auditHostDistributionData({
       targetId: "darwin-arm64",
       budget: budget(true),
@@ -62,6 +62,23 @@ describe("host distribution budget", () => {
       targetId: "linux-x64",
       failures: []
     })
+  })
+
+  it("keeps performance evidence separate and bound to the functional application artifact", () => {
+    const desktop = desktopReceipt()
+    const request = { targetId: "darwin-arm64", budget: budget(true), native: darwinNativeReceipt(), desktop,
+      desktopDistribution: distributionReceipt(desktop, darwinNativeReceipt()) }
+    expect(() => auditData(request)).toThrow("Desktop performance receipt")
+    for (const performance of [
+      { ...desktop.performance, acceptance: { suite: "integration", mode: "background" } },
+      { ...desktop.performance, immutableResources: { appAsarSha256: "c".repeat(64) } },
+      { ...desktop.performance, ok: false },
+      { ...desktop.performance, noOwnedProcessAfterRun: false },
+    ]) {
+      expect(auditData({ ...request, desktopPerformance: performance }).ok).toBe(false)
+    }
+    expect(auditData({ ...request, desktop: { ...desktop, acceptance: { suite: "performance", mode: "interactive" } },
+      desktopPerformance: desktop.performance }).failures).toEqual(expect.arrayContaining([expect.stringContaining("Desktop integration suite")]))
   })
 
   it("accepts an installed TUI receipt within its target contract", () => {
@@ -114,8 +131,8 @@ describe("host distribution budget", () => {
     native.summary = summarizeNativeRuntimeSamples(native.samples)
     desktop.packaged.unpackedBytes = 101
     desktop.packaged.hasApplicationNodeModules = true
-    desktop.samples[0].runtime.timingsMs.interactiveTotal = 201
-    desktop.summary = summarizeDesktopSamples(desktop.samples)
+    desktop.performance.samples[0].runtime.timingsMs.interactiveTotal = 201
+    desktop.performance.summary = summarizeDesktopSamples(desktop.performance.samples)
     const result = auditHostDistributionData({
       targetId: "darwin-arm64",
       budget: budget(true),
@@ -197,8 +214,8 @@ describe("host distribution budget", () => {
 
   it("reports the first-launch target without making one shared-runner sample an SLO", () => {
     const targetMiss = desktopReceipt()
-    targetMiss.samples[0].runtime.timingsMs.interactiveTotal = 101
-    targetMiss.summary = summarizeDesktopSamples(targetMiss.samples)
+    targetMiss.performance.samples[0].runtime.timingsMs.interactiveTotal = 101
+    targetMiss.performance.summary = summarizeDesktopSamples(targetMiss.performance.samples)
     const advised = auditHostDistributionData({
       targetId: "darwin-arm64",
       budget: budget(true),
@@ -219,8 +236,8 @@ describe("host distribution budget", () => {
     })
 
     const hardMiss = desktopReceipt()
-    hardMiss.samples[0].runtime.timingsMs.interactiveTotal = 201
-    hardMiss.summary = summarizeDesktopSamples(hardMiss.samples)
+    hardMiss.performance.samples[0].runtime.timingsMs.interactiveTotal = 201
+    hardMiss.performance.summary = summarizeDesktopSamples(hardMiss.performance.samples)
     const failed = auditHostDistributionData({
       targetId: "darwin-arm64",
       budget: budget(true),
@@ -275,10 +292,10 @@ describe("host distribution budget", () => {
 
   it("enforces warm median ceilings independently from the cold sample", () => {
     const desktop = desktopReceipt()
-    desktop.samples.slice(1, 4).forEach((sample) => {
+    desktop.performance.samples.slice(1, 4).forEach((sample) => {
       sample.runtime.timingsMs.interactiveTotal = 101
     })
-    desktop.summary = summarizeDesktopSamples(desktop.samples)
+    desktop.performance.summary = summarizeDesktopSamples(desktop.performance.samples)
     const result = auditHostDistributionData({
       targetId: "darwin-arm64",
       budget: budget(true),
@@ -293,8 +310,8 @@ describe("host distribution budget", () => {
 
   it("retains a hard warm ceiling for one pathological sample", () => {
     const desktop = desktopReceipt()
-    desktop.samples[3].runtime.timingsMs.interactiveTotal = 201
-    desktop.summary = summarizeDesktopSamples(desktop.samples)
+    desktop.performance.samples[3].runtime.timingsMs.interactiveTotal = 201
+    desktop.performance.summary = summarizeDesktopSamples(desktop.performance.samples)
     const result = auditHostDistributionData({
       targetId: "darwin-arm64",
       budget: budget(true),
@@ -311,10 +328,10 @@ describe("host distribution budget", () => {
 
   it("uses statistical artifact verification gates without hiding regressions", () => {
     const sustained = desktopReceipt()
-    sustained.samples.slice(1, 4).forEach((sample) => {
+    sustained.performance.samples.slice(1, 4).forEach((sample) => {
       sample.runtime.timingsMs.artifactVerification = 101
     })
-    sustained.summary = summarizeDesktopSamples(sustained.samples)
+    sustained.performance.summary = summarizeDesktopSamples(sustained.performance.samples)
     expect(auditHostDistributionData({
       targetId: "darwin-arm64",
       budget: budget(true),
@@ -328,8 +345,8 @@ describe("host distribution budget", () => {
     ])
 
     const pathological = desktopReceipt()
-    pathological.samples[2].runtime.timingsMs.artifactVerification = 201
-    pathological.summary = summarizeDesktopSamples(pathological.samples)
+    pathological.performance.samples[2].runtime.timingsMs.artifactVerification = 201
+    pathological.performance.summary = summarizeDesktopSamples(pathological.performance.samples)
     expect(auditHostDistributionData({
       targetId: "darwin-arm64",
       budget: budget(true),
@@ -348,8 +365,8 @@ describe("host distribution budget", () => {
 
   it("bounds asynchronous settlement separately from interactive startup", () => {
     const desktop = desktopReceipt()
-    desktop.samples[2].runtime.timingsMs.conversationSettlement = 101
-    desktop.summary = summarizeDesktopSamples(desktop.samples)
+    desktop.performance.samples[2].runtime.timingsMs.conversationSettlement = 101
+    desktop.performance.summary = summarizeDesktopSamples(desktop.performance.samples)
     const result = auditHostDistributionData({
       targetId: "darwin-arm64",
       budget: budget(true),
@@ -366,7 +383,7 @@ describe("host distribution budget", () => {
 
   it("rejects a declared Desktop summary that differs from raw samples", () => {
     const desktop = desktopReceipt()
-    desktop.summary.cold.timingsMs.interactiveTotal = 49
+    desktop.performance.summary.cold.timingsMs.interactiveTotal = 49
     const result = auditHostDistributionData({
       targetId: "darwin-arm64",
       budget: budget(true),
@@ -560,7 +577,7 @@ function desktopReceipt() {
       }
     }
   }))
-  return {
+  const receipt = {
     kind: "wanex.desktop.proof-receipt",
     ok: true,
     pathCase: { spaces: true, nonAscii: true },
@@ -585,7 +602,9 @@ function desktopReceipt() {
       packageShapeVerified: true,
       executedFromInstalledCopy: true
     },
-    sampleCount: 5,
+    acceptance: { suite: "integration", mode: "background" },
+    immutableResources: { appAsarSha256: "b".repeat(64) },
+    sampleCount: 1,
     samples,
     summary: summarizeDesktopSamples(samples),
     realDesktopDocument: true,
@@ -604,6 +623,11 @@ function desktopReceipt() {
       removed: true
     }
   }
+  const performance = { ...receipt, acceptance: { suite: "performance", mode: "interactive" }, sampleCount: 5 }
+  delete receipt.summary
+  receipt.samples = samples.slice(0, 1)
+  return { ...receipt, performance }
+
 }
 
 function distributionReceipt(desktop, native) {
@@ -619,7 +643,7 @@ function distributionReceipt(desktop, native) {
       sha256: "a".repeat(64)
     },
     desktop,
-    native
+    native, desktopNative: { ...desktop, acceptance: { suite: "native", mode: "interactive", nativeClipboardVerified: true, nativeWindowVerified: true } }
   })
 }
 
@@ -674,4 +698,8 @@ function tuiReceipt() {
     registryRequests: 3,
     nativeTarget: "linux-x64"
   }
+}
+
+function auditHostDistributionData(request) {
+  return auditData({ ...request, ...(request.desktop ? { desktopPerformance: request.desktop.performance } : {}) })
 }

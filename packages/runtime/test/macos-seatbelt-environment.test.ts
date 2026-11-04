@@ -1,6 +1,6 @@
 import { createServer } from "node:net"
 import { execFile } from "node:child_process"
-import { chmod, mkdtemp, readFile, realpath, rm, stat, writeFile } from "node:fs/promises"
+import { chmod, mkdir, symlink, mkdtemp, readFile, realpath, rm, stat, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { promisify } from "node:util"
@@ -19,6 +19,42 @@ const serviceBin = join(
 const execFileAsync = promisify(execFile)
 
 describe.runIf(process.platform === "darwin")("macOS Seatbelt environment", () => {
+  it("protects Git control paths in both library access and real sandboxed commands", async () => {
+    const root = await mkdtemp(join(tmpdir(), "wanex-seatbelt-protected-"));
+    const outside = await mkdtemp(join(tmpdir(), "wanex-seatbelt-original-"));
+    const environment = createEnvironment("seatbelt_protected");
+    try {
+      await writeFile(join(root, ".git"), "gitdir: original-control");
+      await mkdir(join(root, "nested"));
+      await writeFile(join(root, "nested/protected.txt"), "CONTROL");
+      await symlink(join(root, "nested/protected.txt"), join(root, "alias"));
+      await writeFile(join(outside, "note.txt"), "ORIGINAL");
+      const base = policy();
+      const scope = await environment.bind({ scopeId: "scope_protected", policy: {
+        ...base, filesystem: { ...base.filesystem, roots: [{ id: "workspace", effects: ["create", "read", "remove", "write"], readOnlyPaths: [".git", "nested/protected.txt"] }] },
+      }, fileSystemRoots: [{ id: "workspace", path: root }], supervisorClaim: claim("scope_protected") });
+      try {
+        expect(new TextDecoder().decode(await scope.fileSystem.read(join(root, ".git")))).toContain("gitdir");
+        await expect(scope.fileSystem.copyFile(join(root, ".git"), join(root, "nested/protected.txt"), { overwrite: true })).rejects.toThrow();
+        await expect(scope.fileSystem.remove(join(root, ".git"))).rejects.toThrow();
+        await expect(scope.fileSystem.remove(join(root, "nested"), { recursive: true })).rejects.toThrow();
+        await expect(scope.fileSystem.remove(join(root, "alias"))).rejects.toThrow();
+        const result = await scope.process.execute({ program: process.execPath, cwd: root, args: ["-e", [
+          "const fs=require('node:fs');const r={}",
+          "for(const path of ['.git','nested/protected.txt','alias',process.argv[1]]){try{fs.writeFileSync(path,'BAD');r[path]='allowed'}catch(e){r[path]=e.code}}",
+          "try{fs.renameSync('.git','.git-backup');r.rename='allowed'}catch(e){r.rename=e.code}",
+          "fs.writeFileSync('ordinary.txt','OK');process.stdout.write(JSON.stringify(r))",
+        ].join(";"), join(outside, "note.txt")] });
+        expect(result).toMatchObject({ exitCode: 0, cleanup: "completed" });
+        for (const [path, code] of Object.entries(JSON.parse(result.stdout.text))) expect(code, path + ": " + result.stdout.text).toMatch(/^(EACCES|EPERM)$/);
+        expect(await readFile(join(root, ".git"), "utf8")).toBe("gitdir: original-control");
+        expect(await readFile(join(root, "nested/protected.txt"), "utf8")).toBe("CONTROL");
+        expect(await readFile(join(outside, "note.txt"), "utf8")).toBe("ORIGINAL");
+        expect(await readFile(join(root, "ordinary.txt"), "utf8")).toBe("OK");
+      } finally { await scope.close(); }
+    } finally { await environment.close(); await rm(root, { recursive: true, force: true }); await rm(outside, { recursive: true, force: true }); }
+  });
+
   it("restores only the access marker on regular transaction staging files inside a writable root", async () => {
     const root = await mkdtemp(join(tmpdir(), "wanex-seatbelt-xattr-")), outside = await mkdtemp(join(tmpdir(), "wanex-seatbelt-xattr-outside-"))
     const staged = join(root, ".wanex-" + "a".repeat(64) + "-0.tmp")

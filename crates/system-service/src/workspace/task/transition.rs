@@ -82,6 +82,9 @@ fn transition_release(
             now,
         )?;
     }
+    if finalize {
+        crate::agent_tasks::settle_workspace_task_tx(&tx, run.job_id.as_deref(), now)?;
+    }
     let snapshot = snapshot_tx(&tx, require_run_tx(&tx, &request.run_id)?)?;
     tx.commit()?;
     Ok(snapshot)

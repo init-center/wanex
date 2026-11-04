@@ -1,8 +1,10 @@
+import { AssistantCapabilities } from "./assistant-capabilities.js";
+import type { Client } from "../../client/contracts.js";
 import { AssistantAvatar } from "../assistant-avatar/index.js";
 import { AssistantAvatarPicker } from "../assistant-avatar/picker.js";
 import { MemoryPanel } from "./memory.js";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { ArrowLeft, Archive, ChevronRight, Download, Plus, Upload } from "../icons/index.js";
+import { ArrowLeft, Archive, ChevronRight, FileExport, FileImport, Plus } from "../icons/index.js";
 import {
   isAssistantLibrary,
   ASSISTANT_AVATAR_IDS,
@@ -41,17 +43,23 @@ function edit(profile: AssistantProfile): SaveAssistantRequest {
 }
 
 export function AssistantsSection({
+  client,
   snapshot,
   dispatch,
   navigationGuard,
   initialCreate = false,
+  returnLabel,
   onDone,
+  onStartConversation,
 }: {
+  readonly client?: Pick<Client, "skillLibrary" | "mcpSettings">;
   readonly snapshot: Snapshot;
   readonly dispatch: DispatchActionResult;
   readonly navigationGuard: SettingsNavigationGuard;
   readonly initialCreate?: boolean;
+  readonly returnLabel?: string;
   readonly onDone?: (profile: AssistantProfile | undefined) => void;
+  readonly onStartConversation?: (profile: AssistantProfile) => void;
 }): ReactNode {
   const { t } = useAppTranslation("assistants");
   const [profiles, setProfiles] = useState<readonly AssistantProfile[]>([]);
@@ -67,6 +75,7 @@ export function AssistantsSection({
   const [conflict, setConflict] = useState<AssistantProfile | null>();
   const [leave, setLeave] = useState<{ run: () => void }>();
   const [archiving, setArchiving] = useState<AssistantProfile>();
+  const [importUndo, setImportUndo] = useState<{ id: string; before: string; after: string }>();
   const memoryGuard = useRef<SettingsNavigationGuard["current"]>(undefined);
   const live = useRef(true);
   const draftRef = useRef(draft);
@@ -154,6 +163,7 @@ export function AssistantsSection({
     setNotice(undefined);
     setError(undefined);
     setConflict(undefined);
+    setImportUndo(undefined);
   }
   function go(next: () => void): void {
     navigationGuard.current?.(next);
@@ -162,6 +172,7 @@ export function AssistantsSection({
     key: K,
     value: AssistantDefinition[K],
   ): void {
+    if (key === "workingRules") setImportUndo(undefined);
     setDraft((current) =>
       current === undefined
         ? undefined
@@ -207,6 +218,7 @@ export function AssistantsSection({
       }
       setArchiving(undefined);
       setNotice("saved");
+      setImportUndo(undefined);
       onDone?.(result.assistant);
     } catch {
       if (live.current) setError("saveFailed");
@@ -224,8 +236,9 @@ export function AssistantsSection({
       const text = new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer());
       if (text.length > 32_000 || /[\u0000-\u0008\u000b\u000c\u000e-\u001f]/u.test(text))
         throw new Error("Invalid rule text");
-      if (live.current && draftRef.current === captured) {
+      if (captured && live.current && draftRef.current === captured) {
         change("workingRules", text);
+        setImportUndo({ id: captured.id, before: captured.definition.workingRules, after: text });
         setError(undefined);
       }
     } catch {
@@ -347,7 +360,7 @@ export function AssistantsSection({
             }
           >
             <ArrowLeft size={16} />
-            {t("allAssistants")}
+            {returnLabel ?? t("allAssistants")}
           </button>
           <div className={styles.profile}>
             <AssistantAvatarPicker
@@ -362,24 +375,37 @@ export function AssistantsSection({
               {draft.definition.description ? <p>{draft.definition.description}</p> : null}
             </div>
             {selected ? (
-              <button
-                type="button"
-                className={shared["icon-button"]}
-                disabled={busy}
-                aria-label={t(selected.archived ? "restore" : "archive")}
-                title={t(selected.archived ? "restore" : "archive")}
-                onClick={() =>
-                  go(() => {
-                    if (selected.archived) void save({ ...edit(selected), archived: false });
-                    else {
-                      open(selected);
-                      setArchiving(selected);
-                    }
-                  })
-                }
-              >
-                <Archive size={18} />
-              </button>
+              <>
+                {onStartConversation && !selected.archived ? (
+                  <button
+                    type="button"
+                    className={buttons.button}
+                    data-ui-action="assistant-start-conversation"
+                    disabled={busy}
+                    onClick={() => go(() => onStartConversation(selected))}
+                  >
+                    {t("startConversation")}
+                  </button>
+                ) : null}
+                <button
+                  type="button"
+                  className={shared["icon-button"]}
+                  disabled={busy}
+                  aria-label={t(selected.archived ? "restore" : "archive")}
+                  title={t(selected.archived ? "restore" : "archive")}
+                  onClick={() =>
+                    go(() => {
+                      if (selected.archived) void save({ ...edit(selected), archived: false });
+                      else {
+                        open(selected);
+                        setArchiving(selected);
+                      }
+                    })
+                  }
+                >
+                  <Archive size={18} />
+                </button>
+              </>
             ) : null}
           </div>
           <div className={styles.tabs} role="tablist" aria-label={t("assistants")}>
@@ -541,7 +567,7 @@ export function AssistantsSection({
                           disabled={busy}
                           onClick={() => importInput.current?.click()}
                         >
-                          <Upload size={14} />
+                          <FileImport size={16} />
                           {t("importRules")}
                         </button>
                         <button
@@ -550,7 +576,7 @@ export function AssistantsSection({
                           data-variant="quiet"
                           onClick={exportRules}
                         >
-                          <Download size={14} />
+                          <FileExport size={16} />
                           {t("exportRules")}
                         </button>
                       </div>
@@ -564,6 +590,26 @@ export function AssistantsSection({
                       disabled={busy}
                       onChange={(event) => change("workingRules", event.target.value)}
                     />
+                    {importUndo &&
+                    importUndo.id === draft.id &&
+                    importUndo.after === draft.definition.workingRules ? (
+                      <div className={styles.importStatus} role="status">
+                        <span>{t("rulesImported")}</span>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => {
+                            if (
+                              draftRef.current?.id === importUndo.id &&
+                              draftRef.current.definition.workingRules === importUndo.after
+                            )
+                              change("workingRules", importUndo.before);
+                          }}
+                        >
+                          {t("undoImport")}
+                        </button>
+                      </div>
+                    ) : null}
                     <small className={styles.hint}>{t("rulesSource")}</small>
                     {instructionsTooLarge ? (
                       <p className={styles.error} role="alert">
@@ -671,6 +717,7 @@ export function AssistantsSection({
                       </label>
                     ))}
                   </fieldset>
+                  {client ? <AssistantCapabilities client={client} definition={draft.definition} disabled={busy} onChange={definition => setDraft({ ...draft, definition })}/> : null}
                   <p className={styles.hint}>{t("accessHint")}</p>
                 </div>
               </div>

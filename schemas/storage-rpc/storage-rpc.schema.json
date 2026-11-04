@@ -13198,6 +13198,9 @@
         },
         {
           "$ref": "#/$defs/DeferredTeamDelegationOperationWire"
+        },
+        {
+          "$ref": "#/$defs/DeferredAgentTasksOperationWire"
         }
       ]
     },
@@ -14076,6 +14079,123 @@
         },
         "request": {
           "$ref": "#/$defs/ProvisionTeamConversationWire"
+        }
+      }
+    },
+    "DeferredAgentTaskWire": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "session_id",
+        "input_id",
+        "turn_id",
+        "job_id",
+        "name",
+        "prompt",
+        "execution_binding",
+        "access"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512
+        },
+        "session_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512
+        },
+        "input_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512
+        },
+        "turn_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512
+        },
+        "job_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "prompt": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32768
+        },
+        "execution_binding": {
+          "$ref": "#/$defs/JsonValue"
+        },
+        "access": {
+          "type": "string",
+          "enum": [
+            "read_only",
+            "isolated",
+            "isolated_workspace"
+          ]
+        },
+        "workspace": {
+          "$ref": "#/$defs/DeferredAgentWorkspaceWire"
+        }
+      }
+    },
+    "DeferredAgentTasksOperationWire": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "graph_id",
+        "tasks"
+      ],
+      "properties": {
+        "kind": {
+          "const": "agent_tasks"
+        },
+        "graph_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512
+        },
+        "tasks": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 2,
+          "items": {
+            "$ref": "#/$defs/DeferredAgentTaskWire"
+          }
+        }
+      }
+    },
+    "DeferredAgentWorkspaceWire": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "task_id",
+        "workspace_id",
+        "root_identity"
+      ],
+      "properties": {
+        "task_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "workspace_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        },
+        "root_identity": {
+          "$ref": "#/$defs/WorkspaceTaskRootIdentityWire"
         }
       }
     }

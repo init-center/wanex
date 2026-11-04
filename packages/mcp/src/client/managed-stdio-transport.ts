@@ -1,9 +1,8 @@
 import {
   ReadBuffer,
   serializeMessage
-} from "@modelcontextprotocol/sdk/shared/stdio.js"
-import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js"
-import type { JSONRPCMessage } from "@modelcontextprotocol/sdk/types.js"
+} from "@modelcontextprotocol/client"
+import type { Transport, JSONRPCMessage } from "@modelcontextprotocol/client"
 import type { ManagedExecutionProcess } from "@wanex/runtime/execution"
 import type { WanexMcpStdioClientTransportConfig } from "./types.js"
 
@@ -25,8 +24,16 @@ export class WanexManagedStdioClientTransport implements Transport {
   #pump: Promise<void> | undefined
   #closePromise: Promise<void> | undefined
   #closeNotified = false
+  #probing = false
+  #closedWhileProbing = false
 
-  constructor(config: WanexMcpStdioClientTransportConfig) {
+  // Standard stdio accessors identify this binding to SDK negotiation. Native
+  // process identities and stderr remain owned by the execution supervisor.
+  get pid(): undefined { return undefined }
+  get stderr(): null { return null }
+  get closedWhileProbing(): boolean { return this.#closedWhileProbing }
+
+  constructor(config: WanexMcpStdioClientTransportConfig, private readonly signal?: AbortSignal) {
     this.#config = config
     this.#readBuffer = new ReadBuffer({
       maxBufferSize: config.maxBufferSize ?? DEFAULT_MAX_BUFFER_SIZE
@@ -45,6 +52,7 @@ export class WanexManagedStdioClientTransport implements Transport {
       program: this.#config.command,
       ...(this.#config.args === undefined ? {} : { args: this.#config.args }),
       cwd: this.#config.cwd,
+      ...(this.signal === undefined ? {} : { signal: this.signal }),
       ...(this.#config.env === undefined
         ? {}
         : { environment: this.#config.env }),
@@ -61,6 +69,7 @@ export class WanexManagedStdioClientTransport implements Transport {
   async send(message: JSONRPCMessage): Promise<void> {
     const process = this.#process
     if (process === undefined) throw new Error("MCP managed stdio transport is not connected")
+    if ("method" in message) this.#probing = message.method === "server/discover"
     await process.write(serializeMessage(message))
   }
 
@@ -159,6 +168,7 @@ export class WanexManagedStdioClientTransport implements Transport {
   #notifyClose(): void {
     if (this.#closeNotified) return
     this.#closeNotified = true
+    this.#closedWhileProbing = this.#probing
     this.onclose?.()
   }
 

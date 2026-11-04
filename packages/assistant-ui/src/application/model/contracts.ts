@@ -29,6 +29,7 @@ export interface Surface {
 }
 
 export interface Controller {
+  readonly composerPredictions?: import("@wanex/assistant/surface").ComposerPredictionClient
   snapshot(): Snapshot
   refresh(options?: HomeOptions): Promise<Snapshot>
   reconcileEvents(

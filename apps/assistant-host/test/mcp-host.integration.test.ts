@@ -16,6 +16,8 @@ import {
   type LocalMcpServerDefinition,
 } from "../src/mcp/index.js"
 import type { LocalModelEndpointOptions } from "../src/model.js"
+import { agentTaskPolicy } from "../src/agent-tasks/context.js"
+import { LocalToolPermissionPolicy } from "../src/provider/tool-permission.js"
 
 const serviceBin = join(
   import.meta.dirname,
@@ -88,6 +90,7 @@ describe("Assistant Host MCP integration", () => {
       state: "ready",
       transport: "streamable_http",
       toolCount: 1,
+      connection: { transport: "streamable_http", protocolVersion: "2025-11-25" },
     }])
     await expect(host.mcpSettings.readServers()).resolves.toMatchObject({
       kind: "assistant-host.mcp-servers",
@@ -122,9 +125,7 @@ describe("Assistant Host MCP integration", () => {
       instructions: { sourceCount: 2, state: "available" },
       skills: { sourceCount: 1, state: "available" }
     })
-    expect(binding.binding.permissionSnapshot).toMatchObject({
-      implementationId: "wanex.assistant-host.tool-policy"
-    })
+    expect(binding.binding.permissionSnapshot).toEqual(agentTaskPolicy(new LocalToolPermissionPolicy()).snapshot())
     expect(binding.binding.admissionConditions!.filter(({ key }) => key.startsWith("assistant.context."))).toHaveLength(1)
     binding.context.rollback()
 

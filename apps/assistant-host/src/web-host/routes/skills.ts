@@ -1,0 +1,28 @@
+import type { IncomingMessage, ServerResponse } from "node:http";
+import type { SkillLibraryPort } from "@wanex/assistant/skills";
+import { readJsonBody } from "../request-body.js";
+import { sendJson } from "../response.js";
+import { WebHostHttpError } from "../http-error.js";
+
+export async function handleSkillSettings(input: { readonly library?: SkillLibraryPort; readonly request: IncomingMessage; readonly response: ServerResponse }): Promise<void> {
+  if (!input.library) throw new WebHostHttpError(404, "not_found", "Skill settings are unavailable");
+  try {
+    const raw = await readJsonBody(input.request, 3 * 1024 * 1024);
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new Error("Invalid command");
+    const { operation, request, ...extra } = raw as Record<string, unknown>;
+    if (Object.keys(extra).length || !request || typeof request !== "object" || Array.isArray(request)) throw new Error("Invalid command");
+    const row = request as Record<string, unknown>;
+    const allowed: Record<string, readonly string[]> = { list: ["projectId"], detail: ["id", "projectId"], preview: ["files"], import: ["token", "projectId", "expectedRevision"], setEnabled: ["id", "projectId", "enabled", "expectedRevision"], remove: ["id", "projectId", "expectedRevision"] };
+    if (typeof operation !== "string" || !Object.hasOwn(allowed, operation) || Object.keys(row).some(key => !allowed[operation]!.includes(key))) throw new Error("Invalid command");
+    for (const key of ["id", "projectId", "token"]) if (row[key] !== undefined && (typeof row[key] !== "string" || (row[key] as string).length > 128 || !/^[a-zA-Z0-9_-]+$/u.test(row[key] as string))) throw new Error("Invalid identity");
+    if (["detail", "remove", "setEnabled"].includes(operation) && !row.id) throw new Error("Missing identity");
+    if (operation === "import" && !row.token) throw new Error("Missing import preview");
+    if (["import", "remove", "setEnabled"].includes(operation) && !(operation === "import" && row.expectedRevision === null) && (!Number.isSafeInteger(row.expectedRevision) || (row.expectedRevision as number) < 1)) throw new Error("Invalid revision");
+    if (operation === "setEnabled" && typeof row.enabled !== "boolean") throw new Error("Invalid enabled value");
+    // Each public method performs package, scope, CAS and filesystem validation as well.
+    const result = await (input.library[operation as keyof SkillLibraryPort] as (request: unknown) => Promise<unknown>)(request);
+    sendJson(input.response, 200, { ok: true, result });
+  } catch {
+    throw new WebHostHttpError(400, "skill_settings_failed", "Skill operation could not be completed; check the folder and refresh before retrying");
+  }
+}

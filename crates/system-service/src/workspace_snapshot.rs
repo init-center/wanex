@@ -210,7 +210,7 @@ fn create_snapshot(
     git_output(
         repository_root,
         git_bin,
-        &["add", "-A", "--", "."],
+        &["add", "-A", "--", ".", ":(glob,exclude)**/.wanex/locks/**"],
         &index_env,
     )?;
     reject_special_objects(repository_root, git_bin, &index_env)?;

@@ -1,4 +1,5 @@
 import { TeamCreateDialog } from "../team/create.js";
+import { TeamPortraits } from "../team/portraits.js";
 import type { SessionNavigation, NavigationSession, NavigationTeam } from "../../client/contracts.js";
 import navigationStyles from "./styles.module.css";
 import sharedStyles from "../shared/styles.module.css";
@@ -8,7 +9,6 @@ import {
   Plus,
   Search,
   Settings2,
-  UsersRound,
 } from "../icons/index.js";
 import {
   useLayoutEffect,
@@ -29,6 +29,7 @@ import { SessionRow } from "./session-row.js";
 import { useSidebarHover } from "./use-sidebar-hover.js";
 
 export function Sidebar({
+  inactive = false,
   navigation,
   snapshot,
   dispatch,
@@ -49,6 +50,7 @@ export function Sidebar({
   readonly dispatch: DispatchAction;
   readonly dispatchResult: DispatchActionResult;
   readonly pendingActionTypes: ReadonlySet<Action["type"]>;
+  readonly inactive?: boolean;
   readonly drawerOpen: boolean;
   readonly collapsed: boolean;
   readonly expandSidebar: () => void;
@@ -107,6 +109,7 @@ export function Sidebar({
       id="conversation-navigation"
       className={navigationStyles["sidebar"]}
       aria-label={t("navigation")}
+      inert={inactive ? true : undefined}
       role={drawerOpen ? "dialog" : undefined}
       aria-modal={drawerOpen ? "true" : undefined}
       data-ui-session-drawer
@@ -217,13 +220,13 @@ export function Sidebar({
                       });
                     }}
                   >
-                    <UsersRound size={15} aria-label={t(conversation.mode === "coordinated" ? "coordinatedGroup" : "discussionGroup")} />
+                    <TeamPortraits members={conversation.memberPreviews} />
                     <span>{conversation.title}{conversation.navigation?.locationLabel === undefined ? null : <small className={navigationStyles["group-location"]}>{conversation.navigation.locationLabel}</small>}</span>
-                    {conversation.activeRound ? (
-                      <span className={navigationStyles["group-live-dot"]} title={t("agentsResponding")} aria-label={t("agentsResponding")} />
-                    ) : (
-                      <small>{conversation.activeAgentCount}</small>
-                    )}
+                    <small className={navigationStyles["group-mode"]}>
+                      {conversation.attention ? <span className={navigationStyles["attention-dot"]} data-ui-attention={conversation.attention} role="img" aria-label={t(`attention.${conversation.attention}`)} title={t(`attention.${conversation.attention}`)} /> : null}
+                      {conversation.activeRound ? <span className={navigationStyles["group-live-dot"]} title={t("agentsResponding")} aria-label={t("agentsResponding")} /> : null}
+                      {t(conversation.mode === "coordinated" ? "coordinated" : "discussion")}
+                    </small>
                   </button>
                 </li>
               );

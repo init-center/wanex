@@ -1,14 +1,15 @@
 import { mkdir, readFile, readdir, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { distributionRoot } from "../build.mjs"
-import { boundedAssistantHostDiagnostics } from "../../src/proof/assistant-diagnostics.ts"
+import { boundedAssistantHostDiagnostics } from "../../src/acceptance/assistant-diagnostics.ts"
 
 export async function writeDesktopFailureReport({
   error,
   proofRoot,
   providerRequests = [],
   providerResponses = [],
-  outputRoot = distributionRoot
+  outputRoot = distributionRoot,
+  fileName = "desktop-report.json"
 }) {
   const runtimeFailures = await readRuntimeFailures(proofRoot)
   const report = {
@@ -21,7 +22,7 @@ export async function writeDesktopFailureReport({
   }
   await mkdir(outputRoot, { recursive: true })
   await writeFile(
-    join(outputRoot, "desktop-report.json"),
+    join(outputRoot, fileName),
     `${JSON.stringify(report, null, 2)}\n`,
     "utf8"
   )

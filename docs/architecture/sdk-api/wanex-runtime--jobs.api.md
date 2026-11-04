@@ -61,6 +61,16 @@ interface AdmitSessionInputRequest {
 }
 
 // @public (undocumented)
+interface AgentTaskWorkspaceBinding {
+    // (undocumented)
+    readonly rootIdentity: WorkspaceTaskRootIdentity;
+    // (undocumented)
+    readonly taskId: string;
+    // (undocumented)
+    readonly workspaceId: string;
+}
+
+// @public (undocumented)
 interface AppendSessionMessageRequest {
     // (undocumented)
     readonly attemptId: SessionAttemptId;
@@ -400,6 +410,40 @@ interface CreateSessionRequest {
     readonly title?: string;
 }
 
+// @public
+interface DeferredAgentTaskRequest {
+    // (undocumented)
+    readonly access: "read_only" | "isolated" | "isolated_workspace";
+    // (undocumented)
+    readonly executionBinding: SessionTurnExecutionBinding;
+    // (undocumented)
+    readonly id: string;
+    // (undocumented)
+    readonly inputId: string;
+    // (undocumented)
+    readonly jobId: string;
+    // (undocumented)
+    readonly name: string;
+    // (undocumented)
+    readonly prompt: string;
+    // (undocumented)
+    readonly sessionId: string;
+    // (undocumented)
+    readonly turnId: string;
+    // (undocumented)
+    readonly workspace?: AgentTaskWorkspaceBinding;
+}
+
+// @public (undocumented)
+interface DeferredAgentTasksOperationRequest {
+    // (undocumented)
+    readonly graphId: string;
+    // (undocumented)
+    readonly kind: "agent_tasks";
+    // (undocumented)
+    readonly tasks: readonly DeferredAgentTaskRequest[];
+}
+
 // @public (undocumented)
 interface DeferredMediaGenerationOperationReceipt {
     // (undocumented)
@@ -489,10 +533,15 @@ interface DeferredTeamDelegationTaskRequest {
 }
 
 // @public (undocumented)
-type DeferredToolOperationReceipt = DeferredMediaGenerationOperationReceipt | DeferredTeamDelegationOperationReceipt;
+type DeferredToolOperationReceipt = DeferredMediaGenerationOperationReceipt | DeferredTeamDelegationOperationReceipt | {
+    readonly kind: "agent_tasks";
+    readonly graph: DelegationGraphRecord;
+    readonly nodes: readonly DelegationGraphNodeRecord[];
+    readonly jobs: readonly SchedulerJobRecord[];
+};
 
 // @public (undocumented)
-type DeferredToolOperationRequest = DeferredMediaGenerationOperationRequest | DeferredTeamDelegationOperationRequest;
+type DeferredToolOperationRequest = DeferredMediaGenerationOperationRequest | DeferredTeamDelegationOperationRequest | DeferredAgentTasksOperationRequest;
 
 // @public (undocumented)
 interface DeferToolExecutionReceipt {
@@ -722,6 +771,7 @@ interface ExecutionFileSystemPolicy {
     readonly roots: readonly {
         readonly id: string;
         readonly effects: readonly ExecutionFileEffect[];
+        readonly readOnlyPaths?: readonly string[];
     }[];
 }
 
@@ -2449,6 +2499,8 @@ interface SessionTurnExecutionBinding {
     readonly resources: readonly ResourceInputEvidence[];
     // (undocumented)
     readonly toolSnapshot?: JsonValue;
+    // (undocumented)
+    readonly workspaceRoots?: readonly SessionTurnWorkspaceRoot[];
 }
 
 // @public (undocumented)
@@ -2511,6 +2563,14 @@ type SessionTurnSettlementOutcome = "succeeded" | "failed" | "cancelled" | "inte
 
 // @public (undocumented)
 type SessionTurnState = "queued" | "running" | "waiting" | "cancel_requested" | "succeeded" | "failed" | "cancelled" | "interrupted" | "recovery_required";
+
+// @public (undocumented)
+interface SessionTurnWorkspaceRoot {
+    // (undocumented)
+    readonly rootIdentity: WorkspaceTaskRootIdentity;
+    // (undocumented)
+    readonly workspaceId: string;
+}
 
 // @public (undocumented)
 interface SettleSessionTurnReceipt {
@@ -3410,6 +3470,20 @@ export type WorkerRunOnceResult = {
     readonly job: SchedulerJobRecord | null;
     readonly error: Error;
 };
+
+// @public (undocumented)
+interface WorkspaceTaskRootIdentity {
+    // (undocumented)
+    readonly device: string;
+    // (undocumented)
+    readonly generationKey: string;
+    // (undocumented)
+    readonly hostId: string;
+    // (undocumented)
+    readonly inode: string;
+    // (undocumented)
+    readonly rootId: string;
+}
 
 // (No @packageDocumentation comment for this package)
 

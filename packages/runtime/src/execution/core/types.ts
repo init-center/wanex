@@ -17,6 +17,7 @@ import type {
   ToolRegistry
 } from "../../tools/index.js"
 import type { AgentRuntimeExecutionStageObserver } from "../stage.js"
+import type { ExecutionCompletionOwner } from "../completion-resource.js"
 
 export interface WanexAgentRunnerOptions {
   readonly session: WanexSessionCore
@@ -31,6 +32,8 @@ export interface WanexAgentRunnerOptions {
   readonly timeoutMs?: number
   readonly observeProviderEvent?: ProviderEventObserver
   readonly observeExecutionStage?: AgentRuntimeExecutionStageObserver
+  /** @internal */
+  readonly executionCompletion?: ExecutionCompletionOwner
 }
 
 export interface ActiveTurnAttempt {

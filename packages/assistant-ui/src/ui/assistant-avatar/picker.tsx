@@ -80,16 +80,9 @@ export function AssistantAvatarPicker({
               <X size={18} />
             </Dialog.Cancel>
           </header>
-          <div className={styles.preview}>
-            <AssistantAvatar identity={identity} avatarId={pending} size={76} />
-            <div>
-              <strong>{t(`avatar_${pending}`)}</strong>
-              <span>{t(`avatarCaption_${pending}`)}</span>
-            </div>
-            <div className={styles.samples} aria-hidden="true">
-              <AssistantAvatar identity={identity} avatarId={pending} size={24} />
-              <AssistantAvatar identity={identity} avatarId={pending} size={32} />
-            </div>
+          <div className={styles.preview} data-ui-avatar-preview>
+            <AssistantAvatar identity={identity} avatarId={pending} size={76} motion="preview" />
+            <strong>{t(`avatar_${pending}`)}</strong>
           </div>
           <div
             className={styles.grid}
@@ -130,7 +123,7 @@ export function AssistantAvatarPicker({
                 onClick={() => setPending(id)}
               >
                 <AssistantAvatar identity={identity} avatarId={id} size={54} />
-                <span>{t(`avatar_${id}`)}</span>
+                <span>{id === "pearl" ? t("avatarShort_pearl") : t(`avatar_${id}`)}</span>
                 <Check className={styles.check} size={13} aria-hidden="true" />
               </button>
             ))}

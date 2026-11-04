@@ -475,7 +475,7 @@ export function ModelsSection({
             onClick={() => void refreshCatalog()} title={t("updateModelsHint")}>
             {catalogRefreshing ? <LoaderCircle className={styles.spinning} size={17} aria-hidden="true" /> : <RefreshCw size={17} aria-hidden="true" />}
           </button> : null}
-          {providerManagementAvailable ? <button type="button" className={styles.primaryButton}
+          {providerManagementAvailable && mode !== "new" ? <button type="button" className={styles.primaryButton}
             data-ui-action="add-provider" disabled={busy} onClick={() => navigate({ kind: "new" })}>
             <Plus size={16} aria-hidden="true" />{t("addProvider")}
           </button> : null}

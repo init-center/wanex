@@ -1,4 +1,5 @@
-import { test, expect, _electron as electron } from '@playwright/test'
+import { launchInstalledDesktop, assertAcceptanceIsolation } from "../session.mjs";
+import { test, expect } from '@playwright/test'
 import { readFile, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { connectDesktopPage } from './connection.mjs'
@@ -10,7 +11,7 @@ import {
   WANEX_DESKTOP_PROOF_RELAUNCH_RESPONSE as response,
   WANEX_DESKTOP_PROOF_RELAUNCH_FOLLOW_UP as followUp,
   WANEX_DESKTOP_PROOF_RELAUNCH_MODEL_ID as modelId,
-} from '../../src/proof-contract.ts'
+} from '../../src/acceptance/embedded/proof-contract.ts'
 
 test('installed Desktop restores its conversation and sends a follow-up', async () => {
   const required = key => {
@@ -22,16 +23,8 @@ test('installed Desktop restores its conversation and sends a follow-up', async 
   const userDataDir = required('WANEX_DESKTOP_PROOF_USER_DATA')
   const profileId = required('WANEX_DESKTOP_PROOF_PROFILE_ID')
   const directImage = JSON.parse(await readFile(join(dirname(receiptPath), 'direct-image-fixture.json'), 'utf8'))
-  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) =>
-    !key.startsWith('WANEX_DESKTOP_PROOF_') && !key.startsWith('WANEX_DESKTOP_E2E_') &&
-    key !== 'WANEX_SYSTEM_SERVICE_BINARY' && key !== 'ELECTRON_RUN_AS_NODE'
-  ))
-  const application = await electron.launch({
-    executablePath: required('WANEX_DESKTOP_E2E_EXECUTABLE'),
-    env: { ...env, WANEX_DESKTOP_PROOF_USER_DATA: userDataDir, WANEX_DESKTOP_PROFILE_ID: profileId },
-    chromiumSandbox: true,
-    timeout: 10000,
-  })
+
+  const application = await launchInstalledDesktop({ executablePath: required("WANEX_DESKTOP_E2E_EXECUTABLE"), userDataDir, profileId, env: process.env })
   const child = application.process()
   let browser
   let runtime
@@ -68,7 +61,13 @@ test('installed Desktop restores its conversation and sends a follow-up', async 
     const assistants = page.locator('[data-ui-conversation-row][data-ui-role="assistant"]')
     await expect(users.filter({ hasText: heading }).filter({ hasText: code })).toHaveCount(1)
     await expect(assistants.filter({ hasText: response })).toHaveCount(1)
-    await exerciseClipboard({ application, page, users, assistants })
+    const nativeWindowVerified = process.env.WANEX_DESKTOP_ACCEPTANCE_SUITE === "native"
+      ? await application.evaluate(({ BrowserWindow }) => {
+        const window = BrowserWindow.getAllWindows()[0]
+        return window.isVisible() && window.isFocused()
+      }) : false
+    if (process.env.WANEX_DESKTOP_ACCEPTANCE_SUITE === "native") expect(nativeWindowVerified).toBe(true)
+    const clipboardEvidence = await exerciseClipboard({ application, page, users, assistants })
     expect(sessionId).toBe(directImage.sessionId)
     const imageRow = assistants.filter({ hasText: 'Installed direct image before' })
     await expect(imageRow).toContainText('Installed direct image after')
@@ -128,9 +127,10 @@ test('installed Desktop restores its conversation and sends a follow-up', async 
         assistantVisible: true, responseVisible: true, followUpSessionPreserved: true,
         followUpResponseVisible: true, providerEvidenceRedacted: true,
         directImageRestored: true, directImagePreviewVisible: true,
-        clipboardCopyVerified: true, clipboardReadDenied: true,
+        ...clipboardEvidence, nativeWindowVerified,
         ...workspace,
       },
+      acceptance: await assertAcceptanceIsolation(application),
       privacy: { exposesStorePath: false, exposesServiceBinaryPath: false,
         exposesSecrets: false, exposesRawStorageClient: false, exposesElectronApi: false },
     }
@@ -142,11 +142,12 @@ test('installed Desktop restores its conversation and sends a follow-up', async 
 })
 
 async function exerciseClipboard({ application, page, users, assistants }) {
+  const native = process.env.WANEX_DESKTOP_ACCEPTANCE_SUITE === "native"
   // Keep native clipboard data in the test process only; never in logs or receipts.
-  const saved = await application.evaluate(({ clipboard }) => ({
+  const saved = native ? await application.evaluate(({ clipboard }) => ({
     text: clipboard.readText(), html: clipboard.readHTML(), rtf: clipboard.readRTF(),
     image: clipboard.readImage().toDataURL(), bookmark: clipboard.readBookmark(),
-  }))
+  })) : undefined
   let lastCopied
   try {
     for (const [button, expected] of [
@@ -164,13 +165,15 @@ async function exerciseClipboard({ application, page, users, assistants }) {
       await button.click()
       await expect(button).toHaveAttribute('data-ui-copy-state', 'succeeded')
       lastCopied = expected
-      expect(await application.evaluate(({ clipboard }, text) => clipboard.readText() === text, expected)).toBe(true)
+      if (native) expect(await application.evaluate(({ clipboard }, text) => clipboard.readText() === text, expected)).toBe(true)
+      else expect(await page.evaluate(() => window.__wanexAcceptanceClipboard.at(-1))).toBe(expected)
     }
     expect(await page.evaluate(async () => {
       try { await navigator.clipboard.readText(); return false } catch { return true }
     })).toBe(true)
+    return { clipboardCopyVerified: true, clipboardReadDenied: true, nativeClipboardVerified: native, clipboardMode: native ? "native" : "virtual" }
   } finally {
-    await application.evaluate(({ clipboard, nativeImage }, { saved, lastCopied }) => {
+    if (native) await application.evaluate(({ clipboard, nativeImage }, { saved, lastCopied }) => {
       // Do not overwrite a new clipboard value copied by the user during the test.
       if (lastCopied === undefined || clipboard.readText() !== lastCopied) return
       clipboard.write({ text: saved.text, html: saved.html, rtf: saved.rtf,

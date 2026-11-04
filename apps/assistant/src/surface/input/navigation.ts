@@ -131,6 +131,8 @@ export function parseSurfacePreferencesPatch(input: unknown): UpdatePreferencesR
     ...optionalTheme(preferences),
     ...optionalDensity(preferences),
     ...optionalLanguage(preferences),
+    ...(preferences.backgroundNotifications === undefined ? {} : { backgroundNotifications: notificationPreference(preferences.backgroundNotifications) }),
+    ...(preferences.composerPredictions === undefined ? {} : { composerPredictions: predictionPreference(preferences.composerPredictions) }),
   };
   return { preferences: patch };
 }
@@ -241,4 +243,14 @@ export function parseSurfaceReadSessionTranscriptRequest(
     ...optionalStringField(record, "cursor", "readSessionTranscript input"),
     ...optionalPositiveIntegerField(record, "limit", "readSessionTranscript input"),
   };
+}
+
+function predictionPreference(value: unknown): boolean {
+  if (typeof value !== "boolean") throw new SurfaceValidationError("composerPredictions must be a boolean");
+  return value;
+}
+
+function notificationPreference(value: unknown): boolean {
+  if (typeof value !== "boolean") throw new SurfaceValidationError("backgroundNotifications must be a boolean");
+  return value;
 }

@@ -1,7 +1,7 @@
 .root { min-width: 0; font-size: var(--font-size-sm); }
 .header { margin-bottom: 20px; }
 .titleRow { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 14px; }
-.titleRow h1 { margin: 0; font-size: 22px; font-weight: 600; line-height: 1.4; }
+.titleRow h1 { margin: 0; font-size: var(--font-size-3xl); font-weight: 650; line-height: 1.2; letter-spacing: -.01em; }
 .toolbar { display: flex; align-items: center; gap: 8px; }
 .catalogRow { display: flex; justify-content: flex-end; min-height: 18px; margin-top: 6px; }
 .catalogFeedback { color: var(--color-text-secondary); font-size: var(--font-size-xs); line-height: 1.5; overflow-wrap: anywhere; }
@@ -55,8 +55,8 @@
 .editorHeader { margin-bottom: 20px; }
 .form { max-width: 600px; width: 100%; display: grid; gap: 20px; }
 .form label { font-weight: 500; }
-.form input:not([type="checkbox"]) { min-height: 38px; border-radius: var(--radius-control); font-size: var(--font-size-sm); }
-.form button[data-ui-select] { min-height: 38px; font-size: var(--font-size-sm); }
+.form input:not([type="checkbox"]) { min-height: 40px; border-radius: var(--radius-control); font-size: var(--font-size-md); }
+.form button[data-ui-select] { min-height: 40px; font-size: var(--font-size-md); }
 .group { min-width: 0; display: grid; gap: 14px; margin: 0; padding: 0; border: 0; }
 .group > legend { padding: 0; margin-bottom: 8px; color: var(--color-text); font-size: var(--font-size-xs); font-weight: 500; }
 .group > legend.visuallyHidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
@@ -68,14 +68,9 @@
 .discovery { display: flex; align-items: flex-start; flex-direction: column; gap: 8px; }
 .discovery .quietButton { min-height: 30px; padding: 4px 9px; font-size: var(--font-size-xs); }
 .form label.toggleRow { display: flex; flex-direction: row; align-items: center; justify-content: space-between; gap: 16px; font-weight: 400; font-size: var(--font-size-sm); }
-.toggleRow > span { display: grid; gap: 4px; min-width: 0; }
+.toggleRow > span:first-child { display: grid; gap: 4px; min-width: 0; }
 .toggleRow strong { color: var(--color-text); font-weight: 500; }
 .toggleRow small { color: var(--color-text-muted); font-size: var(--font-size-xs); line-height: 1.5; }
-.form .toggleRow input { appearance: none; position: relative; flex: 0 0 36px; width: 36px; min-height: 22px; height: 22px; margin: 0; padding: 2px; border: 1px solid var(--color-line-strong); border-radius: 11px; background: var(--color-control-hover); cursor: pointer; }
-.toggleRow input::before { content: ""; display: block; width: 16px; height: 16px; border-radius: 50%; background: var(--color-text-muted); transition: transform var(--motion-control) var(--ease-control); }
-.toggleRow input:checked { background: var(--color-ink); border-color: var(--color-ink); }
-.toggleRow input:checked::before { background: var(--color-on-ink); transform: translateX(14px); }
-.toggleRow input:disabled { opacity: .5; cursor: default; }
 .editorActions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding-top: 16px; border-top: 1px solid var(--color-line-muted); }
 .confirmation { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; margin: 0 0 20px; padding: 12px 14px; border: 1px solid var(--color-line-strong); border-radius: 12px; background: var(--color-surface); }
 .confirmationCopy { min-width: 0; flex: 1 1 240px; }
@@ -103,10 +98,12 @@
   .summaryRows > div { grid-template-columns: minmax(0, 1fr); gap: 5px; }
   .form { max-width: none; }
 }
-@media (prefers-reduced-motion: reduce) { .spinning { animation: none; } .toggleRow input::before { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .spinning { animation: none; } }
 @media (pointer: coarse) {
   .primaryButton, .quietButton, .dangerButton, .iconButton, .refreshButton, .backButton { min-height: 44px; }
   .iconButton, .refreshButton { width: 44px; height: 44px; }
   .form input:not([type="checkbox"]), .form button[data-ui-select] { min-height: 44px; }
 }
-@media (forced-colors: active) { .form .toggleRow input { appearance: auto; } .toggleRow input::before { display: none; } .providerIcon [data-ui-provider-mark] { color: CanvasText; } }
+@media (forced-colors: active) { .providerIcon [data-ui-provider-mark] { color: CanvasText; } }
+
+.workspace:not([data-has-providers]) .form { max-width: none; }

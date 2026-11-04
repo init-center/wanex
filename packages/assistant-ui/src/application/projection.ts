@@ -106,12 +106,6 @@ export function buildViewModel(
       !isLiveGoalState(snapshot.goal.state),
     groupCount: snapshot.team.conversations.length,
     teamState: snapshot.team.state,
-    teamCanSubmit:
-      snapshot.team.state === "ready" &&
-      snapshot.team.page !== undefined &&
-      snapshot.team.page.conversation.activeAgentCount > 0 &&
-      !snapshot.team.page.conversation.activeRound &&
-      providerRunGate.canRun,
     team: snapshot.team,
     conversationAttachments: snapshot.attachments.ok
       ? snapshot.attachments.value.attachments

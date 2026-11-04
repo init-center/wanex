@@ -44,6 +44,7 @@ export function createTeamConversationService(options: {
     sequence += 1;
     const projected: TeamInvalidatedEvent = {
       kind: "assistant.team.invalidated",
+      ...(event.attention === undefined ? {} : { attention: event.attention }),
       sequence,
       cause: event.cause,
       at: event.at,

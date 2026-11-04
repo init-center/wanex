@@ -1,3 +1,4 @@
+import type { SkillLibraryPort } from "@wanex/assistant/skills";
 import type {
   ConversationOperationFoundResult,
   ConversationOperationRejectedResult,
@@ -207,6 +208,7 @@ export interface AssistantHost {
   readonly modelEndpoints: ModelEndpointCommands;
   /** Trusted composition capability; never project into a Renderer or remote contract. */
   readonly secretResolver: SecretResolverPort;
+  readonly skillLibrary?: SkillLibraryPort;
   readonly mcpSettings: LocalMcpSettingsPort;
   readonly attachments: LocalAttachmentUploadPort;
   readonly resourceDeliveries: ResourceDeliveryPort;
@@ -218,6 +220,7 @@ export interface AssistantWebApp {
   readonly shell: Shell;
   readonly teamConversations: Shell["teamConversations"];
   readonly modelEndpoints: ModelEndpointCommands;
+  readonly skillLibrary?: SkillLibraryPort;
   readonly mcpSettings: LocalMcpSettingsPort;
   readonly providers: LocalProviderCommands;
   readonly mediaProviders: LocalMediaProviderCommands;

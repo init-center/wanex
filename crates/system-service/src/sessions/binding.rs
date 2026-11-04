@@ -37,6 +37,7 @@ pub(crate) fn execution_binding_digest(binding: &serde_json::Value) -> Result<St
         "toolSnapshot",
         "permissionSnapshot",
         "executionEnvironment",
+        "workspaceRoots",
         "applicationScope",
     ];
     if object
@@ -105,6 +106,41 @@ pub(crate) fn execution_binding_digest(binding: &serde_json::Value) -> Result<St
     validate_recovery_binding(recovery)?;
     if let Some(context_evidence) = object.get("contextEvidence") {
         validate_context_evidence(context_evidence)?;
+    }
+    if let Some(value) = object.get("workspaceRoots") {
+        let roots = value
+            .as_array()
+            .filter(|roots| roots.len() <= 32)
+            .ok_or_else(|| {
+                SystemServiceError::InvalidJobRequest("invalid workspace roots".into())
+            })?;
+        let mut ids = std::collections::HashSet::new();
+        for root in roots {
+            let root = root.as_object().ok_or_else(|| {
+                SystemServiceError::InvalidJobRequest("invalid workspace root".into())
+            })?;
+            require_exact_keys(root, &["workspaceId", "rootIdentity"], "workspace root")?;
+            let id = binding_string(root, "workspaceId")?;
+            if id.is_empty() || id.len() > 1024 || !ids.insert(id) {
+                return Err(SystemServiceError::InvalidJobRequest(
+                    "invalid workspace root identity".into(),
+                ));
+            }
+            let identity = binding_object(root, "rootIdentity", "workspace root")?;
+            require_exact_keys(
+                identity,
+                &["hostId", "generationKey", "rootId", "device", "inode"],
+                "workspace root identity",
+            )?;
+            for key in ["hostId", "generationKey", "rootId", "device", "inode"] {
+                let value = binding_string(identity, key)?;
+                if value.is_empty() || value.len() > 1024 || value.chars().any(char::is_control) {
+                    return Err(SystemServiceError::InvalidJobRequest(
+                        "invalid workspace root identity".into(),
+                    ));
+                }
+            }
+        }
     }
     crate::session_admission::validate_admission_conditions(binding)?;
     if let Some(execution_environment) = object.get("executionEnvironment") {

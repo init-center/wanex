@@ -116,7 +116,7 @@ pub(super) fn require_run_tx(tx: &Transaction<'_>, run_id: &str) -> Result<Works
     })
 }
 
-pub(super) fn get_run_tx(
+pub(crate) fn get_run_tx(
     tx: &Transaction<'_>,
     run_id: &str,
 ) -> Result<Option<WorkspaceTaskRunRecord>> {

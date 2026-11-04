@@ -55,7 +55,7 @@ async function send(prompt, effort, name = 'a') {
   await expect(page.locator('[data-ui-assistant-response]').filter({ hasText: `verified:${prompt}:reasoning-${name}:${effort}` })).toHaveCount(1)
 }
 async function language(locale) {
-  await page.locator('[data-ui-action="open-settings"]').click(); await page.locator('[data-ui-settings-nav="appearance"]').click()
+  await page.locator('[data-ui-action="open-settings"]').click(); await page.locator('[data-ui-settings-nav="general"]').click()
   await page.locator('[data-ui-select="language"]').click(); await page.locator(`[data-ui-select-option="${locale}"]`).click()
   await expect(page.locator('[data-ui-product-renderer]')).toHaveAttribute('lang', locale)
   await page.locator('[data-ui-action="close-settings"]').click()
@@ -101,7 +101,7 @@ try {
   await language('zh-CN'); await expect(page.locator('[data-ui-reasoning-selector]')).toHaveText('最高')
   await page.locator('[data-ui-reasoning-selector]').click(); await expect(page.getByRole('menu', { name: '思考强度' })).toBeVisible()
   await page.screenshot({ animations: 'disabled', path: join(screenshots, 'chinese-options.png') }); await page.keyboard.press('Escape')
-  await page.locator('[data-ui-action="open-settings"]').click(); await page.locator('[data-ui-settings-nav="appearance"]').click()
+  await page.locator('[data-ui-action="open-settings"]').click(); await page.locator('[data-ui-settings-nav="general"]').click()
   await page.locator('[data-ui-preference="theme"][data-ui-preference-value="dark"]').click(); await expect(page.locator('[data-ui-assistant-shell]')).toHaveAttribute('data-theme', 'dark'); await page.locator('[data-ui-action="close-settings"]').click()
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(760, 800))
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false)

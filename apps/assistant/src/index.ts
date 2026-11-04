@@ -31,3 +31,7 @@ export type * from "./workspace-permissions.js"
 export { projectConversationToolExecutionState } from "./conversation/tool-state.js"
 
 export type * from "./memories.js";
+
+export type * from "./composer-predictions.js";
+
+export type * from "./conversation/tasks.js";

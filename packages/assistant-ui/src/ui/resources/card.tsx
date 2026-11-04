@@ -1,3 +1,5 @@
+import { resourceResultKey, useOpenResult } from "./results.js";
+import { canReadText } from "./text.js";
 import resourcesStyles from "./styles.module.css";
 import { useAppTranslation } from "../../i18n/provider.js";
 import {
@@ -40,6 +42,8 @@ export function ResourceCard({
   readonly sessionId?: string;
 }): ReactNode {
   const { t, i18n } = useAppTranslation("controls");
+  const openResult = useOpenResult();
+  const { t: resourceT } = useAppTranslation("resources");
   const resourceLabel = label ?? t(`resourceKind.${resource.kind}`);
   const previewable = resource.kind === "image";
   const playable = resource.kind === "audio" || resource.kind === "video";
@@ -80,7 +84,9 @@ export function ResourceCard({
           <strong>{resourceLabel}</strong>
           <small>{resource.mediaType ?? resource.kind} · {formatResourceSize(resource.sizeBytes, i18n.language === "zh-CN" ? "zh-CN" : "en")}</small>
         </span>
-        {previewable || playable ? null : (
+        {!previewable && !playable && openResult && sessionId && canReadText(resource) ? (
+          <button type="button" className={resourcesStyles["resource-open"]} onClick={() => openResult(resourceResultKey(sessionId, resource))}>{resourceT("openResult")}</button>
+        ) : previewable || playable ? null : (
           <span className={resourcesStyles["resource-availability"]}>{t("noPreview")}</span>
         )}
       </div>}

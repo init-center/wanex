@@ -15,6 +15,8 @@ describe("Desktop direct development start", () => {
     const workspaceRoot = join("", "workspace", "wanex");
     const inheritedEnvironment = {
       KEEP_ME: "retained",
+      WANEX_DESKTOP_ACCEPTANCE_MODE: "background",
+      WANEX_DESKTOP_ACCEPTANCE_SUITE: "native",
       WANEX_DESKTOP_PROFILE_ID: "fresh-development-profile",
       WANEX_DESKTOP_PROOF_RECEIPT: "forbidden-receipt.json",
       WANEX_DESKTOP_PROOF_NORMAL_SCREENSHOT: "forbidden-normal-proof.png",
@@ -74,6 +76,8 @@ describe("Desktop direct development start", () => {
         ),
       },
     });
+    expect(plan.desktop.env).not.toHaveProperty("WANEX_DESKTOP_ACCEPTANCE_MODE");
+    expect(plan.desktop.env).not.toHaveProperty("WANEX_DESKTOP_ACCEPTANCE_SUITE");
     expect(plan.desktop.env).not.toHaveProperty(
       "WANEX_DESKTOP_PROOF_RECEIPT",
     );

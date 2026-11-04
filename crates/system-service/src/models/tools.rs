@@ -25,6 +25,33 @@ pub enum DeferredToolOperation {
         graph_id: String,
         tasks: Vec<DeferredTeamDelegationTask>,
     },
+    AgentTasks {
+        graph_id: String,
+        tasks: Vec<DeferredAgentTask>,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DeferredAgentTask {
+    pub id: String,
+    pub access: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workspace: Option<DeferredAgentWorkspace>,
+    pub name: String,
+    pub prompt: String,
+    pub session_id: String,
+    pub input_id: String,
+    pub turn_id: String,
+    pub job_id: String,
+    pub execution_binding: Value,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct DeferredAgentWorkspace {
+    pub task_id: String,
+    pub workspace_id: String,
+    pub root_identity: crate::WorkspaceTaskRootIdentity,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -64,6 +91,11 @@ pub struct DeferToolExecution {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum DeferredToolOperationReceipt {
+    AgentTasks {
+        graph: Box<DelegationGraphRecord>,
+        nodes: Vec<DelegationGraphNodeRecord>,
+        jobs: Vec<SchedulerJobRecord>,
+    },
     MediaGeneration {
         record: Box<MediaGenerationOperationRecord>,
         job: Box<SchedulerJobRecord>,

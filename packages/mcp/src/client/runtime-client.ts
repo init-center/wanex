@@ -1,7 +1,5 @@
-import { Client } from "@modelcontextprotocol/sdk/client/index.js"
-import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js"
-import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js"
-import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js"
+import type { Client, CallToolResult } from "@modelcontextprotocol/client"
+import { connectMcpClient } from "./connection.js"
 import type { JsonValue, ToolResultContentPart } from "@wanex/protocol"
 import {
   assertExecutionEnvironmentBindingValid,
@@ -17,17 +15,20 @@ import {
   type ToolRisk
 } from "@wanex/runtime/tools"
 import type {
+  McpCatalog,
+  McpContentPreview,
+  McpConnectionInfo,
   WanexMcpClientStatus,
   WanexMcpClientTransportConfig,
   WanexMcpRuntimeClientOptions
 } from "./types.js"
-import { WanexManagedStdioClientTransport } from "./managed-stdio-transport.js"
 
 export const WANEX_MCP_CLIENT = "wanex-mcp-client" as const
 
 export class WanexMcpRuntimeClient {
   private readonly options: WanexMcpRuntimeClientOptions
   private client: Client | undefined
+  private connection: McpConnectionInfo | undefined
   private started = false
   private disposed = false
   private lifecycle: Promise<void> = Promise.resolve()
@@ -44,7 +45,7 @@ export class WanexMcpRuntimeClient {
   }
 
   status(): WanexMcpClientStatus {
-    return { started: this.started, disposed: this.disposed }
+    return { started: this.started, disposed: this.disposed, ...(this.started && this.connection ? { connection: this.connection } : {}) }
   }
 
   async start(): Promise<void> {
@@ -56,45 +57,80 @@ export class WanexMcpRuntimeClient {
   }
 
   private async startNow(): Promise<void> {
-    const client = new Client(
-      { name: `wanex-${this.options.id}`, version: "0.0.0" },
-      { capabilities: {} }
-    )
+    const connected = await connectMcpClient(this.options)
+    const client = connected.client
+    this.client = client
+    this.connection = connected.connection
     client.onclose = () => {
       if (this.client !== client) return
       this.client = undefined
       this.started = false
+      this.connection = undefined
     }
-    this.client = client
-    try {
-      await client.connect(createClientTransport(this.options.transport), {
-        timeout: this.options.connectTimeoutMs
-      })
-      if (this.client !== client) {
-        throw new Error("MCP client closed during initialization")
-      }
-      this.started = true
-    } catch (error) {
-      if (this.client === client) this.client = undefined
-      this.started = false
-      await client.close().catch(() => undefined)
-      throw error
-    }
+    this.started = true
   }
 
   async discoverTools(): Promise<ToolDefinition[]> {
     const client = this.requireClient()
-    const tools: ToolDefinition[] = []
-    let cursor: string | undefined
-    do {
-      const page = await client.listTools(
-        cursor === undefined ? undefined : { cursor },
-        this.requestOptions(undefined)
-      )
-      tools.push(...page.tools.map((tool) => this.adaptTool(tool)))
-      cursor = page.nextCursor
-    } while (cursor !== undefined)
-    return tools
+    if (!client.getServerCapabilities()?.tools) return [];
+    const tools = await this.pages(async cursor => {
+      const page = await client.request({ method: "tools/list", ...(cursor === undefined ? {} : { params: { cursor } }) }, this.requestOptions(undefined));
+      return { items: page.tools, nextCursor: page.nextCursor };
+    });
+    return tools.map(tool => this.adaptTool(tool));
+  }
+
+  async readCatalog(): Promise<McpCatalog> {
+    const client = this.requireClient();
+    const caps = client.getServerCapabilities();
+    const tools = caps?.tools ? await this.pages(async cursor => {
+      const page = await client.request({ method: "tools/list", ...(cursor === undefined ? {} : { params: { cursor } }) }, this.requestOptions(undefined));
+      return { items: page.tools, nextCursor: page.nextCursor };
+    }) : [];
+    const resources = caps?.resources ? await this.pages(async cursor => {
+      const page = await client.request({ method: "resources/list", ...(cursor === undefined ? {} : { params: { cursor } }) }, this.requestOptions(undefined));
+      return { items: page.resources, nextCursor: page.nextCursor };
+    }) : [];
+    const prompts = caps?.prompts ? await this.pages(async cursor => {
+      const page = await client.request({ method: "prompts/list", ...(cursor === undefined ? {} : { params: { cursor } }) }, this.requestOptions(undefined));
+      return { items: page.prompts, nextCursor: page.nextCursor };
+    }) : [];
+    const result: McpCatalog = {
+      capabilities: { tools: !!caps?.tools, resources: !!caps?.resources, prompts: !!caps?.prompts },
+      tools: tools.map(t => ({ name: bounded(t.name, 256), ...(t.title === undefined ? {} : { title: bounded(t.title, 512) }), ...(t.description === undefined ? {} : { description: bounded(t.description, 8192) }), inputSchema: jsonValue(t.inputSchema) })),
+      resources: resources.map(r => ({ name: bounded(r.name, 256), uri: bounded(r.uri, 4096), ...(r.description === undefined ? {} : { description: bounded(r.description, 8192) }), ...(r.mimeType === undefined ? {} : { mimeType: bounded(r.mimeType, 256) }) })),
+      prompts: prompts.map(p => ({ name: bounded(p.name, 256), ...(p.description === undefined ? {} : { description: bounded(p.description, 8192) }), arguments: (p.arguments ?? []).map(a => ({ name: bounded(a.name, 256), required: a.required === true, ...(a.description === undefined ? {} : { description: bounded(a.description, 2048) }) })) })),
+    };
+    if (Buffer.byteLength(JSON.stringify(result)) > 512 * 1024) throw new Error("MCP catalog exceeds limit");
+    return result;
+  }
+
+  async previewResource(uri: string): Promise<McpContentPreview> {
+    const catalog = await this.readCatalog();
+    if (!catalog.resources.some(r => r.uri === uri)) throw new Error("Resource is not in the current server catalog");
+    const result = await this.requireClient().readResource({ uri }, this.requestOptions(undefined));
+    return contentPreview(result.contents.flatMap(c => "text" in c && typeof c.text === "string" ? [c.text] : []));
+  }
+
+  async previewPrompt(name: string, args: Readonly<Record<string, string>>): Promise<McpContentPreview> {
+    const prompt = (await this.readCatalog()).prompts.find(p => p.name === name);
+    if (!prompt || Object.keys(args).length > 32 || Object.entries(args).some(([key, value]) => !prompt.arguments.some(a => a.name === key) || typeof value !== "string" || value.length > 16_384) || prompt.arguments.some(a => a.required && !args[a.name])) throw new Error("Invalid prompt arguments");
+    const result = await this.requireClient().getPrompt({ name, arguments: { ...args } }, this.requestOptions(undefined));
+    return contentPreview(result.messages.flatMap(m => m.content.type === "text" ? [m.content.text] : []));
+  }
+
+  private async pages<T>(read: (cursor: string | undefined) => Promise<{ items: T[]; nextCursor: string | undefined }>): Promise<T[]> {
+    const result: T[] = [], seen = new Set<string>();
+    let cursor: string | undefined;
+    for (let pageNumber = 0; pageNumber < 16; pageNumber++) {
+      const page = await read(cursor);
+      result.push(...page.items);
+      if (result.length > 256 || Buffer.byteLength(JSON.stringify(result)) > 512 * 1024) throw new Error("MCP directory exceeds limit");
+      if (page.nextCursor === undefined) return result;
+      if (seen.has(page.nextCursor)) throw new Error("MCP directory repeated its cursor");
+      seen.add(page.nextCursor); cursor = page.nextCursor;
+    }
+    throw new Error("MCP directory page limit exceeded");
   }
 
   async createRegistry(): Promise<ToolRegistry> {
@@ -158,15 +194,16 @@ export class WanexMcpRuntimeClient {
         implementationRevision: this.options.capabilityRevision,
         configuration: mcpToolConfiguration(this.options)
       }),
-      invoke: async (invocation) => await this.invokeRemote(remoteName, invocation)
+      invoke: async (invocation) => await this.invokeRemote(remote, invocation)
     }
   }
 
   private async invokeRemote(
-    remoteName: string,
+    remote: RemoteTool,
     invocation: ToolInvocation
   ): Promise<ToolExecutionResult> {
     const client = this.requireClient()
+    const remoteName = remote.name
     const args = asArguments(invocation.input)
     const signal = bridgeAbortSignal(invocation.signal)
     try {
@@ -174,8 +211,7 @@ export class WanexMcpRuntimeClient {
       try {
         result = await client.callTool(
           { name: remoteName, arguments: args },
-          undefined,
-          this.requestOptions(signal.signal)
+          { ...this.requestOptions(signal.signal), toolDefinition: remote }
         )
       } catch {
         return {
@@ -326,12 +362,14 @@ function mcpToolConfiguration(
     : {
         kind: options.transport.kind,
         url: options.transport.url,
+        mode: options.transport.mode ?? "auto",
         headerNames: Object.keys(options.transport.headers ?? {})
           .map((name) => name.toLowerCase())
           .sort()
       }
   return {
     transport,
+    protocolVersion: options.protocolVersion ?? "auto",
     namePrefix: options.namePrefix ?? null,
     connectTimeoutMs: options.connectTimeoutMs,
     requestTimeoutMs: options.requestTimeoutMs
@@ -339,17 +377,6 @@ function mcpToolConfiguration(
 }
 
 type RemoteTool = Awaited<ReturnType<Client["listTools"]>>["tools"][number]
-
-function createClientTransport(config: WanexMcpClientTransportConfig): Transport {
-  if (config.kind === "stdio") {
-    return new WanexManagedStdioClientTransport(config)
-  }
-  return new StreamableHTTPClientTransport(new URL(config.url), {
-    ...(config.headers === undefined
-      ? {}
-      : { requestInit: { headers: { ...config.headers } } })
-  }) as unknown as Transport
-}
 
 function validateStdioTransport(
   config: Extract<WanexMcpClientTransportConfig, { readonly kind: "stdio" }>
@@ -422,4 +449,13 @@ function bridgeAbortSignal(signal: ToolInvocation["signal"]): {
       signal.removeEventListener("abort", abort)
     }
   }
+}
+
+function bounded(value: string, maximum: number): string {
+  if (value.length > maximum || value.includes("\0")) throw new Error("MCP directory field exceeds limit");
+  return value;
+}
+function contentPreview(parts: readonly string[]): McpContentPreview {
+  const text = parts.join("\n\n");
+  return { text: text.slice(0, 131072), truncated: text.length > 131072 };
 }

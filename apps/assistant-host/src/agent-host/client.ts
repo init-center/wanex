@@ -273,7 +273,7 @@ function parsePreparedResourceDelivery(
     !isResourceDeliveryToken(token) ||
     value.resourceId !== request.resourceId ||
     value.sha256 !== request.expectedSha256 ||
-    (resourceKind !== "image" && resourceKind !== "audio" && resourceKind !== "video") ||
+    (resourceKind !== "image" && resourceKind !== "audio" && resourceKind !== "video" && resourceKind !== "document" && resourceKind !== "artifact" && resourceKind !== "file" && resourceKind !== "log" && resourceKind !== "patch") ||
     !isBoundedIdentity(mediaType) ||
     !isPositiveSafeInteger(sizeBytes) ||
     value.purpose !== request.purpose ||

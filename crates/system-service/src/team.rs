@@ -23,6 +23,7 @@ use rusqlite::{params, params_from_iter, OptionalExtension, ToSql};
 use std::collections::HashSet;
 use uuid::Uuid;
 
+mod child_tasks;
 mod conversation;
 mod delegation;
 mod materialization;
@@ -37,6 +38,7 @@ mod round;
 mod routing;
 mod validation;
 
+pub(crate) use child_tasks::validate_private_child_parent_tx;
 pub(crate) use delegation::{
     find_waiting_team_delegation_operation_tx, request_team_delegation_cancel_tx,
     settle_team_delegation_child_tx,

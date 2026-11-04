@@ -145,15 +145,15 @@ pub use team::{
 
 pub use tools::{
     BeginToolExecution, BeginToolExecutionReceipt, DeferToolExecution, DeferToolExecutionReceipt,
-    DeferredTeamDelegationTask, DeferredToolOperation, DeferredToolOperationReceipt,
-    FinishToolExecution, GetToolExecutionByCall, ListToolActivities, ListToolExecutionAttempts,
-    ListToolExecutions, RequireToolExecutionRecovery, RequireToolExecutionRecoveryReceipt,
-    ResolveToolExecutionApproval, ResolveToolExecutionApprovalReceipt,
-    ResolveToolExecutionRecovery, ResolveToolExecutionRecoveryReceipt, ToolActivityEvidence,
-    ToolActivityPresentation, ToolActivityPresentationDetail, ToolActivityRecord,
-    ToolExecutionApprovalDecisionRecord, ToolExecutionApprovalSuspensionReceipt,
-    ToolExecutionAttemptRecord, ToolExecutionRecord, ToolExecutionRecoveryDecisionRecord,
-    ToolResultContentPart,
+    DeferredAgentTask, DeferredAgentWorkspace, DeferredTeamDelegationTask, DeferredToolOperation,
+    DeferredToolOperationReceipt, FinishToolExecution, GetToolExecutionByCall, ListToolActivities,
+    ListToolExecutionAttempts, ListToolExecutions, RequireToolExecutionRecovery,
+    RequireToolExecutionRecoveryReceipt, ResolveToolExecutionApproval,
+    ResolveToolExecutionApprovalReceipt, ResolveToolExecutionRecovery,
+    ResolveToolExecutionRecoveryReceipt, ToolActivityEvidence, ToolActivityPresentation,
+    ToolActivityPresentationDetail, ToolActivityRecord, ToolExecutionApprovalDecisionRecord,
+    ToolExecutionApprovalSuspensionReceipt, ToolExecutionAttemptRecord, ToolExecutionRecord,
+    ToolExecutionRecoveryDecisionRecord, ToolResultContentPart,
 };
 
 pub use workspace::{

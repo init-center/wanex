@@ -1,10 +1,12 @@
 import { AssistantAvatar } from "../assistant-avatar/index.js";
+import { assistantIsWorking } from "../assistant-avatar/working.js";
 import { UsedMemoryDisclosure } from "../settings/used-memory.js";
 import { useState, type ReactNode } from "react";
 import type { Snapshot } from "../../application/model.js";
 import type { Client } from "../../client/contracts.js";
 import type { DispatchAction } from "../shared/action.js";
 import { TimelineRow } from "../conversation/timeline.js";
+import { ChildTasks } from "../conversation/child-tasks.js";
 import { ConversationActivity } from "../conversation/activity.js";
 import { ConversationRichText } from "../conversation/content.js";
 import { assistantStreamText } from "../../application/conversation/stream.js";
@@ -72,6 +74,7 @@ export function TeamMemberActivity({
           <AssistantAvatar
             identity={participant?.assistant?.id ?? member.participantId}
             avatarId={member.avatarId}
+            motion={assistantIsWorking(conversation) ? "working" : "static"}
           />
           <strong>{member.displayName ?? participant?.displayName}</strong>
           {conversation.canCancel ? (
@@ -102,40 +105,40 @@ export function TeamMemberActivity({
       >
         <ConversationActivity
           conversation={conversation}
+          childTasks={conversation.operation.childTasks ?? []}
           dispatch={dispatch}
           parts={[...rows.flatMap((row) => row.parts), ...stream]}
           showFeedback
           preserveReading={preserveReading}
         />
-        {!published ? (
-          <>
-            {rows.map((row) => (
-              <TimelineRow
-                key={row.id}
-                row={row}
-                timestamp={row.createdAt}
-                hideProcess
-                grouped
-                client={client}
-                dispatch={dispatch}
-                currentCapabilityRowIds={rowIds}
-                {...(conversation.operationId === undefined
-                  ? {}
-                  : { operationId: conversation.operationId })}
-                {...(conversation.sessionId === undefined
-                  ? {}
-                  : { sessionId: conversation.sessionId })}
-                onSnapshot={onSnapshot}
-                onError={onError}
-              />
-            ))}
-            {text && active ? (
-              <div data-ui-transient-assistant>
-                <ConversationRichText source={text} />
-              </div>
-            ) : null}
-          </>
-        ) : null}
+        <ChildTasks tasks={conversation.operation.childTasks ?? []} />
+        <>
+          {rows.map((row) => (
+            <TimelineRow
+              key={row.id}
+              row={published ? { ...row, parts: [], capabilityRequests: [] } : row}
+              timestamp={row.createdAt}
+              hideProcess
+              grouped
+              client={client}
+              dispatch={dispatch}
+              currentCapabilityRowIds={rowIds}
+              {...(conversation.operationId === undefined
+                ? {}
+                : { operationId: conversation.operationId })}
+              {...(conversation.sessionId === undefined
+                ? {}
+                : { sessionId: conversation.sessionId })}
+              onSnapshot={onSnapshot}
+              onError={onError}
+            />
+          ))}
+          {!published && text && active ? (
+            <div data-ui-transient-assistant>
+              <ConversationRichText source={text} />
+            </div>
+          ) : null}
+        </>
       </OperationDetailContext.Provider>
       {(conversation.operation.approvals?.items.length ?? 0) > 0 ? (
         <ApprovalPanel snapshot={{ ...snapshot, conversation }} dispatch={dispatch} />

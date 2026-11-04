@@ -39,7 +39,7 @@ import type {
 import { openNavigationCache } from "./assistant/navigation-cache.js";
 import { AssistantDirectory } from "./assistant/directory.js";
 import type { NavigationSession } from "@wanex/assistant-ui/client";
-import { markDesktopRendererRootCommit } from "../proof/startup.js";
+import { markDesktopRendererRootCommit } from "./startup.js";
 import { resolveLocale, type AppLocale } from "@wanex/assistant-ui/localization";
 import type { DesktopLocalizationBridge } from "../localization/bridge.js";
 import { DesktopLanguageProvider, desktopDisplayError, useDesktopTranslation, type DesktopDisplayError } from "./i18n.js";
@@ -226,6 +226,20 @@ function DirectoryWorkspace({ directory, profiles, profilesLoading, locationClie
     return () => { current = false; };
   }, [directory, profiles, profilesLoading]);
   const workspace = directory.get(route.key) ?? directory.get("local")!;
+  const selectedScope = workspace.snapshot?.view.selection?.kind === "team" ? "group" : "session";
+  const selectedId = selectedScope === "group" && workspace.snapshot?.view.selection?.kind === "team" ? workspace.snapshot.view.selection.conversationId : workspace.snapshot?.conversation.sessionId;
+  useEffect(() => {
+    const update = () => directory.setAttentionView(document.hasFocus() && document.visibilityState === "visible" && selectedId ? { key: workspace.key, generation: workspace.generation, scope: selectedScope, id: selectedId } : undefined);
+    update(); window.addEventListener("focus", update); window.addEventListener("blur", update); document.addEventListener("visibilitychange", update);
+    return () => { directory.setAttentionView(undefined); window.removeEventListener("focus", update); window.removeEventListener("blur", update); document.removeEventListener("visibilitychange", update); };
+  }, [directory, workspace.key, workspace.generation, selectedScope, selectedId]);
+  const attentionNavigate = useRef(navigate);
+  attentionNavigate.current = navigate;
+  useEffect(() => locationClient?.subscribeAttentionActivation?.(target => {
+    const entry = directory.get(target.key);
+    if (!entry || entry.generation !== target.generation) return;
+    void attentionNavigate.current(target.key, target.scope === "session" ? target.id : undefined, false, target.scope === "group" ? target.id : undefined);
+  }), [directory, locationClient]);
 
   async function navigate(key: string, sessionId?: string, chooseLocation = false, teamId?: string): Promise<void> {
     const currentSelection = workspace.snapshot?.view.selection;
@@ -263,6 +277,7 @@ function DirectoryWorkspace({ directory, profiles, profilesLoading, locationClie
     const sessions = archived ? summary.archived : summary.recent;
     return (sessions ?? []).map(session => ({
       ...session,
+      ...(entry === undefined || !directory.attention.read({ key: entry.key, generation: entry.generation, scope: "session", id: session.sessionId }) ? {} : { attention: directory.attention.read({ key: entry.key, generation: entry.generation, scope: "session", id: session.sessionId })! }),
       selected: entry !== undefined && entry === workspace && entry.snapshot?.view.selection?.kind !== "team" && entry.snapshot?.conversation.sessionId === session.sessionId,
       navigation: {
         key: JSON.stringify([summary.key, session.sessionId]),
@@ -314,7 +329,9 @@ function DirectoryWorkspace({ directory, profiles, profilesLoading, locationClie
       {...(onSettingsRequestHandled === undefined ? {} : { onSettingsRequestHandled })}
       sessionNavigation={{
         sessions: rows(false), archived: rows(true),
-        groups: directory.list().flatMap(entry => (entry.index?.team.conversations ?? []).map(group => ({ ...group, navigation: {
+        groups: directory.list().flatMap(entry => (entry.index?.team.conversations ?? []).map(group => ({ ...group,
+          ...(directory.attention.read({ key: entry.key, generation: entry.generation, scope: "group", id: group.conversationId }) ? { attention: directory.attention.read({ key: entry.key, generation: entry.generation, scope: "group", id: group.conversationId })! } : {}),
+          navigation: {
           key: JSON.stringify([entry.key, group.conversationId]),
           ...(entry.location.kind === "server" ? { locationLabel: entry.location.name } : {}),
           selected: entry === workspace && entry.snapshot?.view.selection?.kind === "team" && entry.snapshot.view.selection.conversationId === group.conversationId,

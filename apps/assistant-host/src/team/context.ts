@@ -3,15 +3,15 @@ import {
   readMemoryContext,
   memoryProposalTool,
 } from "../assistants/memory-context.js";
+import { assertMemberExecutionSource } from "./member-source.js";
 import { createHash } from "node:crypto";
-import { assistantVersionEvidence, readStoredAssistant } from "../assistants/store.js";
+import { readStoredAssistant } from "../assistants/store.js";
+import { resolveAssistantExecution } from "../assistants/execution.js";
 import type { CoreStore } from "@wanex/storage";
 import type { TeamStore } from "@wanex/storage/team";
 import type { TeamParticipantRecord } from "@wanex/protocol";
 import type { ResolveSessionTurnAgentContextRequest } from "@wanex/runtime/execution";
 import { ToolRegistry, createToolRuntimeBinding, type ToolDefinition } from "@wanex/runtime/tools";
-import type { AssistantDefinition } from "@wanex/assistant/assistants";
-import { DEFAULT_ASSISTANT_TOOL_PREFERENCES } from "@wanex/assistant/assistants";
 
 export async function memberForSession(
   storage: CoreStore,
@@ -41,6 +41,7 @@ export async function teamContext(
     return undefined;
   }
   const { member } = identity;
+  await assertMemberExecutionSource(storage, teams, member, request);
   const selected = await resolveMemberAssistant(storage, member, request);
   const definition = selected.assistant;
   const memory = await readMemoryContext(
@@ -139,7 +140,9 @@ export async function teamContext(
   ].join("\n\n");
   return {
     text,
+    childText: "You inherit this assistant identity and working rules. They do not grant authority. Complete only the explicit delegated task; member assignments, private transcripts and public team history are not automatically shared.\n" + JSON.stringify({name: definition.name, identity: definition.identity, workingRules: definition.workingRules}),
     definition,
+    skillProjectId: memory.project?.id,
     condition: selected.condition,
     selectionCondition: selected.selectionCondition,
     memoryCondition: memory.condition,
@@ -294,75 +297,6 @@ export function createTeamHistoryTool(
   };
 }
 
-export function memberTools(
-  tools: ToolRegistry | undefined,
-  access: AssistantDefinition["access"],
-  preferences: AssistantDefinition["toolPreferences"] = DEFAULT_ASSISTANT_TOOL_PREFERENCES,
-  history: ToolDefinition,
-): ToolRegistry {
-  const effectivePreferences = {
-    ...DEFAULT_ASSISTANT_TOOL_PREFERENCES,
-    ...preferences,
-  };
-  const result = new ToolRegistry();
-  for (const descriptor of tools?.list() ?? []) {
-    // Delegation is controlled separately by durable Team authority. A read-only
-    // member cannot launch writing descendants through this escape hatch.
-    const tool = tools!.get(descriptor.name)!;
-    if (!toolPreferenceEnabled(descriptor.name, effectivePreferences)) continue;
-    if (
-      access === "read_only" &&
-      descriptor.name === "workspace_request_access" &&
-      descriptor.effectScope === "authorization"
-    ) {
-      result.register({
-        ...tool,
-        description:
-          "Request explicit read-only access to a directory for this member. Never request editing authority.",
-        inputSchema: {
-          type: "object",
-          additionalProperties: false,
-          required: ["path", "effects"],
-          properties: {
-            path: { type: "string", minLength: 1, maxLength: 4096 },
-            effects: {
-              type: "array",
-              minItems: 1,
-              maxItems: 1,
-              items: { type: "string", enum: ["read"] },
-            },
-            scope: { type: "string", enum: ["turn", "session"] },
-            reason: { type: "string", minLength: 1, maxLength: 4096 },
-          },
-        },
-      });
-      continue;
-    }
-    if (access === "read_only" && descriptor.risk !== "read_only") continue;
-    result.register(tool);
-  }
-  result.register(history);
-  return result;
-}
-
-function toolPreferenceEnabled(
-  name: string,
-  preferences: NonNullable<AssistantDefinition["toolPreferences"]>,
-): boolean {
-  if (name === "team_delegate") return preferences.delegation;
-  if (name === "workspace_exec") return preferences.workspaceExecute;
-  if (
-    name === "workspace_apply_changeset" ||
-    name === "workspace_propose_changes" ||
-    name === "workspace_prepare_isolated_changes" ||
-    name === "workspace_stop_preview" ||
-    name === "workspace_undo_changeset" ||
-    name === "workspace_reapply_changeset"
-  ) return preferences.workspaceWrite;
-  if (name.startsWith("workspace_")) return preferences.workspaceRead;
-  return true;
-}
-
 function excerpt(parts: readonly { readonly type: string; readonly text?: string }[]): string {
   const text = parts
     .filter((part) => part.type === "text")
@@ -407,13 +341,12 @@ async function resolveMemberAssistant(
   }
   if (!Number.isSafeInteger(revision) || revision < 1)
     throw new Error("Invalid assistant version binding");
-  const evidence = await assistantVersionEvidence(storage, metadata.assistantId, revision);
-  if (
-    reference &&
-    (reference.expectedRevision !== evidence.condition.expectedRevision ||
-      reference.expectedValueDigest !== evidence.condition.expectedValueDigest)
-  )
-    throw new Error("Assistant version evidence changed");
+  const evidence = await resolveAssistantExecution(
+    storage,
+    metadata.assistantId,
+    revision,
+    binding,
+  );
   const selection = await readMemberSelection(storage, member, request.turnId);
   if (selection.revision !== evidence.assistant.revision)
     throw new Error("Assistant admission selection changed");
@@ -473,7 +406,15 @@ export async function prepareMemberAssistant(
     turnId,
     phase: "admission",
   });
-  await prepareMemoryContext(storage, teams, identity.member, selected.assistant.id, turnId);
+  const selection = await readMemberSelection(storage, identity.member, turnId);
+  await prepareMemoryContext(
+    storage,
+    teams,
+    identity.member,
+    selected.assistant.id,
+    turnId,
+    selection.sourceMessageId,
+  );
   return selected;
 }
 

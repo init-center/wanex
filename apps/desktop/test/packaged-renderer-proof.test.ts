@@ -2,10 +2,10 @@ import { describe, expect, it } from "vite-plus/test";
 import type { BrowserWindow } from "electron";
 import {
   runWanexDesktopPackagedRendererProof,
-} from "../src/packaged-renderer-proof.js";
+} from "../src/acceptance/embedded/packaged-renderer-proof.js";
 import type {
   WanexDesktopRemoteMediaRendererEvidence,
-} from "../src/remote-media-proof.js";
+} from "../src/acceptance/embedded/remote-media-proof.js";
 
 describe("Desktop packaged Renderer proof boundary", () => {
   it("probes every distinct strict capability and removes URLs from retained evidence", async () => {

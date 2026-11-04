@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 import type { Action, ActionResult, Snapshot } from "../src/application/model.js";
 import type { AssistantProfile } from "@wanex/assistant/assistants";
 import { AssistantsSection, type SettingsNavigationGuard } from "../src/ui/settings/assistants.js";
+import { ComposerAssistantPicker } from "../src/ui/composer/assistant-picker.js";
 import { TeamCreateDialog } from "../src/ui/team/create.js";
 import { AppLanguageProvider } from "../src/i18n/provider.js";
 
@@ -93,6 +94,42 @@ function dispatchFor(initial: readonly AssistantProfile[]) {
     },
   };
 }
+
+it("loads the optional composer picker on demand, excludes archived identities and preserves locale search", async () => {
+  const reviewer = profile("asst_reviewer", "Reviewer");
+  const backend = dispatchFor([reviewer, { ...profile("asst_old", "Old"), archived: true }]);
+  const onChange = vi.fn();
+  const node = (locale: "en" | "zh-CN", busy = false) => <AppLanguageProvider locale={locale}>
+    <ComposerAssistantPicker selected={null} busy={busy} dispatch={backend.dispatch} onChange={onChange} />
+  </AppLanguageProvider>;
+  const root = await render(node("en"));
+  expect(backend.calls).toHaveLength(0);
+  expect(document.querySelector("[data-ui-assistant-selector]")?.textContent).toContain("General");
+  await click("[data-ui-assistant-selector]");
+  await vi.waitFor(() => expect(document.querySelector('[data-ui-assistant-option="asst_reviewer"]')).not.toBeNull());
+  expect(document.querySelector('[data-ui-assistant-option="asst_old"]')).toBeNull();
+  await input('[data-ui-assistant-popup] input', "Review");
+  await act(async () => root.render(node("zh-CN")));
+  expect((document.querySelector('[data-ui-assistant-popup] input') as HTMLInputElement).value).toBe("Review");
+  expect(onChange).not.toHaveBeenCalled();
+  await click('[data-ui-assistant-option="asst_reviewer"]');
+  expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ id: "asst_reviewer", name: "Reviewer" }));
+  await act(async () => root.render(node("zh-CN", true)));
+  expect((document.querySelector("[data-ui-assistant-selector]") as HTMLButtonElement).disabled).toBe(true);
+});
+
+it("starts from a saved assistant through the existing dirty draft guard", async () => {
+  const reviewer = profile("asst_reviewer", "Reviewer");
+  const backend = dispatchFor([reviewer]);
+  const start = vi.fn();
+  await render(<AppLanguageProvider locale="en"><AssistantsSection snapshot={snapshot} dispatch={backend.dispatch} navigationGuard={{ current: undefined }} onStartConversation={start} /></AppLanguageProvider>);
+  await vi.waitFor(() => expect(document.querySelector("[data-ui-assistant-open]")).not.toBeNull());
+  await click("[data-ui-assistant-open]");
+  await input('input[name="assistantName"]', "Unsaved name");
+  await click('[data-ui-action="assistant-start-conversation"]');
+  expect(start).not.toHaveBeenCalled();
+  expect(document.querySelector('[role="alertdialog"]')).not.toBeNull();
+});
 
 it("preserves an assistant draft across locale changes, protects navigation and retains conflict evidence", async () => {
   const writer = profile("asst_writer", "Writer");
@@ -292,6 +329,119 @@ it("previews avatars in a local draft, cancels without changes and commits only 
   await act(async () => guard.current?.(leave));
   expect(leave).not.toHaveBeenCalled();
   expect(document.querySelector('[role="alertdialog"]')).not.toBeNull();
+});
+
+it("keeps mode visible, filters members without losing selection, and names the inline return destination", async () => {
+  const backend = dispatchFor(
+    Array.from({ length: 8 }, (_, i) => profile(`asst_${i}`, `Researcher ${i}`)),
+  );
+  await render(
+    <TeamCreateDialog
+      snapshot={snapshot}
+      dispatch={backend.dispatch}
+      onClose={() => {}}
+      onCreated={() => {}}
+    />,
+  );
+  await vi.waitFor(() =>
+    expect(document.querySelectorAll('input[type="checkbox"]')).toHaveLength(8),
+  );
+  expect(document.querySelector("[data-ui-team-mode]")?.closest("details")).toBeNull();
+  await click('input[type="checkbox"]');
+  await input('input[type="search"]', "Researcher 7");
+  expect(document.querySelectorAll('input[type="checkbox"]')).toHaveLength(1);
+  await click('input[type="checkbox"]');
+  expect(document.querySelector("[data-ui-member-count]")?.textContent).toContain("2 / 8");
+  await input('input[type="search"]', "");
+  expect(document.querySelectorAll('input[type="checkbox"]:checked')).toHaveLength(2);
+  await click('[data-ui-action="new-group-assistant"]');
+  expect(document.querySelector("[data-ui-assistant-settings]")?.textContent).toContain(
+    "Back to group",
+  );
+});
+
+it("defaults to the available mode and rejects an unsupported mode", async () => {
+  const backend = dispatchFor([profile("asst_a", "A"), profile("asst_b", "B")]);
+  const onlyCoordinated = {
+    ...snapshot,
+    team: {
+      ...snapshot.team,
+      availability: {
+        ...snapshot.team.availability!,
+        capabilities: { ...snapshot.team.availability!.capabilities, canCreateDiscussion: false },
+      },
+    },
+  };
+  await render(
+    <TeamCreateDialog
+      snapshot={onlyCoordinated}
+      dispatch={backend.dispatch}
+      onClose={() => {}}
+      onCreated={() => {}}
+    />,
+  );
+  await vi.waitFor(() =>
+    expect(document.querySelectorAll('input[type="checkbox"]')).toHaveLength(2),
+  );
+  const modes = document.querySelectorAll<HTMLButtonElement>("[data-ui-team-mode] button");
+  expect(modes[0]!.disabled).toBe(true);
+  expect(modes[1]!.getAttribute("aria-pressed")).toBe("true");
+  await input("[data-ui-team-create-dialog] form>label input", "Review");
+  for (const checkbox of document.querySelectorAll<HTMLInputElement>('input[type="checkbox"]'))
+    await act(async () => checkbox.click());
+  await submit("[data-ui-team-create-dialog] form");
+  expect(backend.calls.find((action) => action.type === "create-team-conversation")).toMatchObject({
+    input: { mode: "coordinated" },
+  });
+});
+
+it("undoes only the imported working rules and drops undo after manual edits", async () => {
+  const backend = dispatchFor([profile("asst_writer", "Writer")]);
+  await render(
+    <AssistantsSection
+      snapshot={snapshot}
+      dispatch={backend.dispatch}
+      navigationGuard={{ current: undefined }}
+    />,
+  );
+  await vi.waitFor(() => expect(document.querySelector("[data-ui-assistant-open]")).not.toBeNull());
+  await click("[data-ui-assistant-open]");
+  async function importText(text: string) {
+    const file = new File([text], "AGENTS.md", { type: "text/markdown" });
+    Object.defineProperty(file, "arrayBuffer", {
+      value: async () => new TextEncoder().encode(text).buffer,
+    });
+    const fileInput = document.querySelector<HTMLInputElement>('input[type="file"]')!;
+    Object.defineProperty(fileInput, "files", { configurable: true, value: [file] });
+    await act(async () => fileInput.dispatchEvent(new Event("change", { bubbles: true })));
+  }
+  await importText("Imported instructions");
+  expect(document.querySelector<HTMLTextAreaElement>("#assistant-rules")?.value).toBe(
+    "Imported instructions",
+  );
+  const undo = [...document.querySelectorAll<HTMLButtonElement>("button")].find(
+    (node) => node.textContent === "Undo",
+  )!;
+  await act(async () => undo.click());
+  expect(document.querySelector<HTMLTextAreaElement>("#assistant-rules")?.value).toBe(
+    "Preserve evidence",
+  );
+  expect(backend.calls.filter((action) => action.type === "save-assistant")).toHaveLength(0);
+  await importText("Second import");
+  await act(async () => {
+    const field = document.querySelector<HTMLTextAreaElement>("#assistant-rules")!;
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(
+      field,
+      "My newer edit",
+    );
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  expect([...document.querySelectorAll("button")].some((node) => node.textContent === "Undo")).toBe(
+    false,
+  );
+  expect(document.querySelector<HTMLTextAreaElement>("#assistant-rules")?.value).toBe(
+    "My newer edit",
+  );
 });
 
 async function render(node: ReactNode): Promise<Root> {

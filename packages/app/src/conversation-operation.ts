@@ -122,6 +122,7 @@ export class WanexAppConversationOperationController {
         ? {}
         : { idempotencyKey: options.request.idempotencyKey }),
       modelEndpointId: options.modelEndpointId,
+      ...(options.request.reasoningOptionId === undefined ? {} : { reasoningOptionId: options.request.reasoningOptionId }),
       ...(options.request.origin === undefined
         ? {}
         : { origin: options.request.origin }),

@@ -1,3 +1,4 @@
+import type { SkillLibraryPort } from "@wanex/assistant/skills";
 import type { IncomingMessage, Server, ServerResponse } from "node:http";
 import type { Controller } from "@wanex/assistant-ui";
 import type { SurfaceClient } from "@wanex/assistant/surface";
@@ -37,6 +38,7 @@ export interface WebNodeRequestHandlerOptions {
   /** Present only for trusted local capability setup and linked continuation. */
   readonly capabilitySetup?: LocalCapabilitySetupCommands;
   /** Constrained MCP settings commands owned by the trusted local Host. */
+  readonly skillLibrary?: SkillLibraryPort;
   readonly mcpSettings?: LocalMcpSettingsPort;
   /** Fixed generated browser assets supplied by a trusted composition owner. */
   readonly browserAssets: WebBrowserAssets;

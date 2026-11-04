@@ -1,0 +1,93 @@
+.avatar-motion-fixture {
+  padding: 28px;
+  max-width: 920px;
+  width: 100%;
+  margin: 0 auto;
+  overflow-y: auto;
+}
+.avatar-motion-fixture h1 {
+  font-size: 24px;
+  line-height: 32px;
+  margin: 0 0 24px;
+}
+.avatar-motion-catalog {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: 8px;
+}
+.avatar-motion-catalog button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  background: transparent;
+  color: inherit;
+  border: 0;
+  border-radius: 12px;
+  padding: 12px 0;
+  font: inherit;
+  cursor: pointer;
+}
+.avatar-motion-catalog span {
+  font-size: 12px;
+}
+.avatar-motion-profile,
+.avatar-motion-controls,
+.avatar-motion-samples {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 20px;
+  margin: 28px 0;
+}
+.avatar-motion-profile label,
+.avatar-motion-controls label {
+  display: grid;
+  gap: 8px;
+}
+.avatar-motion-controls button,
+.avatar-motion-fixture input,
+.avatar-motion-fixture select {
+  font: inherit;
+  min-height: 40px;
+  border: 1px solid var(--color-line);
+  border-radius: 12px;
+  background: var(--color-surface);
+  color: inherit;
+  padding: 8px 12px;
+}
+[data-history] {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 24px 0;
+}
+.avatar-motion-scroll-space {
+  height: 900px;
+}
+.avatar-artwork-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px;
+  margin-block: 20px;
+}
+.avatar-artwork-row > span {
+  flex: 0 0 80px;
+}
+.avatar-artwork-pair {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.avatar-artwork-pair img {
+  display: block;
+}
+@media (max-width: 760px) {
+  .avatar-motion-fixture {
+    padding: 20px;
+  }
+  .avatar-motion-catalog {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}

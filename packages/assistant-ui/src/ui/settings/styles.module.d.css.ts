@@ -17,7 +17,6 @@ declare const styles: {
   readonly "extension-review-list": string;
   readonly "extension-row": string;
   readonly "extension-summary": string;
-  readonly "extension-toggle": string;
   readonly "extension-warning": string;
   readonly "extensions-section": string;
   readonly "field-hint": string;
@@ -71,5 +70,8 @@ declare const styles: {
   readonly "settings-subdialog-layer": string;
   readonly "settings-subheading": string;
   readonly "success": string;
+  readonly "theme-options": string;
+  readonly "theme-preview": string;
+  readonly "theme-setting": string;
 };
 export default styles;

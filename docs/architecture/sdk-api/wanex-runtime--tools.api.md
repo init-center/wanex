@@ -9,6 +9,16 @@ import { SchedulerStore } from '@wanex/storage';
 import { ToolExecutionStore } from '@wanex/storage';
 
 // @public (undocumented)
+interface AgentTaskWorkspaceBinding {
+    // (undocumented)
+    readonly rootIdentity: WorkspaceTaskRootIdentity;
+    // (undocumented)
+    readonly taskId: string;
+    // (undocumented)
+    readonly workspaceId: string;
+}
+
+// @public (undocumented)
 export class AllowAllToolsPolicy implements ToolPermissionPolicy {
     // (undocumented)
     authorize(): Promise<ToolPermissionDecision>;
@@ -32,6 +42,18 @@ interface ApplicationScopeBinding {
 type CapabilityRouteSource = "configured" | "single_candidate";
 
 // @public (undocumented)
+export function createAgentDelegateTool(options: {
+    readonly binding?: SessionTurnExecutionBinding;
+    readonly contextIdentity?: SessionTurnAgentContextIdentity;
+    readonly allowIsolated?: boolean;
+    readonly workspaceRoots?: readonly {
+        readonly workspaceId: string;
+        readonly rootIdentity: WorkspaceTaskRootIdentity;
+    }[];
+    prepare(request: PrepareAgentTaskRequest): Promise<PreparedSessionTurnExecutionBinding>;
+}): ToolDefinition;
+
+// @public (undocumented)
 export function createToolResourceOutputPort(storage: Pick<CoreStore, "getResource" | "ingestResource" | "recordResourceProvenance">, identity: ToolResourcePortIdentity): ToolResourceOutputPort;
 
 // @public (undocumented)
@@ -45,6 +67,40 @@ export interface CreateToolRuntimeBindingOptions {
     readonly implementationId: string;
     // (undocumented)
     readonly implementationRevision: string;
+}
+
+// @public
+interface DeferredAgentTaskRequest {
+    // (undocumented)
+    readonly access: "read_only" | "isolated" | "isolated_workspace";
+    // (undocumented)
+    readonly executionBinding: SessionTurnExecutionBinding;
+    // (undocumented)
+    readonly id: string;
+    // (undocumented)
+    readonly inputId: string;
+    // (undocumented)
+    readonly jobId: string;
+    // (undocumented)
+    readonly name: string;
+    // (undocumented)
+    readonly prompt: string;
+    // (undocumented)
+    readonly sessionId: string;
+    // (undocumented)
+    readonly turnId: string;
+    // (undocumented)
+    readonly workspace?: AgentTaskWorkspaceBinding;
+}
+
+// @public (undocumented)
+interface DeferredAgentTasksOperationRequest {
+    // (undocumented)
+    readonly graphId: string;
+    // (undocumented)
+    readonly kind: "agent_tasks";
+    // (undocumented)
+    readonly tasks: readonly DeferredAgentTaskRequest[];
 }
 
 // @public (undocumented)
@@ -136,10 +192,15 @@ interface DeferredTeamDelegationTaskRequest {
 }
 
 // @public (undocumented)
-type DeferredToolOperationReceipt = DeferredMediaGenerationOperationReceipt | DeferredTeamDelegationOperationReceipt;
+type DeferredToolOperationReceipt = DeferredMediaGenerationOperationReceipt | DeferredTeamDelegationOperationReceipt | {
+    readonly kind: "agent_tasks";
+    readonly graph: DelegationGraphRecord;
+    readonly nodes: readonly DelegationGraphNodeRecord[];
+    readonly jobs: readonly SchedulerJobRecord[];
+};
 
 // @public (undocumented)
-type DeferredToolOperationRequest = DeferredMediaGenerationOperationRequest | DeferredTeamDelegationOperationRequest;
+type DeferredToolOperationRequest = DeferredMediaGenerationOperationRequest | DeferredTeamDelegationOperationRequest | DeferredAgentTasksOperationRequest;
 
 // @public (undocumented)
 export interface DeferredToolOperationSettlement {
@@ -341,6 +402,7 @@ interface ExecutionFileSystemPolicy {
     readonly roots: readonly {
         readonly id: string;
         readonly effects: readonly ExecutionFileEffect[];
+        readonly readOnlyPaths?: readonly string[];
     }[];
 }
 
@@ -726,6 +788,48 @@ interface ModelReasoning {
 export function normalizeToolResultContent(content: readonly ToolResultContentPart[]): readonly ToolResultContentPart[];
 
 // @public (undocumented)
+export interface PrepareAgentTaskRequest {
+    // (undocumented)
+    readonly content: readonly {
+        readonly type: "text";
+        readonly id: string;
+        readonly text: string;
+    }[];
+    // (undocumented)
+    readonly inheritedContextBinding: SessionTurnExecutionBinding;
+    // (undocumented)
+    readonly inheritedContextIdentity?: SessionTurnAgentContextIdentity;
+    // (undocumented)
+    readonly inputId: string;
+    // (undocumented)
+    readonly maxOutputTokens: number;
+    // (undocumented)
+    readonly origin: SessionInputOrigin;
+    // (undocumented)
+    readonly sessionId: string;
+    // (undocumented)
+    readonly turnId: string;
+}
+
+// @public (undocumented)
+interface PreparedSessionTurnContext {
+    // (undocumented)
+    commit(): void;
+    // (undocumented)
+    readonly identity?: SessionTurnAgentContextIdentity;
+    // (undocumented)
+    rollback(): void;
+}
+
+// @public (undocumented)
+interface PreparedSessionTurnExecutionBinding {
+    // (undocumented)
+    readonly binding: SessionTurnExecutionBinding;
+    // (undocumented)
+    readonly context: PreparedSessionTurnContext;
+}
+
+// @public (undocumented)
 type PrincipalId = string;
 
 // @public (undocumented)
@@ -929,6 +1033,21 @@ type SessionId = string;
 type SessionInputId = string;
 
 // @public (undocumented)
+interface SessionInputOrigin {
+    // (undocumented)
+    readonly kind: SessionInputOriginKind;
+    // (undocumented)
+    readonly metadata?: Readonly<Record<string, JsonValue>>;
+    // (undocumented)
+    readonly parentRef?: string;
+    // (undocumented)
+    readonly sourceRef?: string;
+}
+
+// @public (undocumented)
+type SessionInputOriginKind = "interactive" | "scheduler" | "connector" | "agent" | "plan" | "objective" | "system" | (string & {});
+
+// @public (undocumented)
 interface SessionTurnAdmissionCondition {
     // (undocumented)
     readonly expectedRevision: number | null;
@@ -936,6 +1055,14 @@ interface SessionTurnAdmissionCondition {
     // (undocumented)
     readonly key: string;
 }
+
+// @public
+type SessionTurnAgentContextIdentity = symbol & {
+    readonly [sessionTurnAgentContextIdentityBrand]: true;
+};
+
+// @public (undocumented)
+const sessionTurnAgentContextIdentityBrand: unique symbol;
 
 // @public (undocumented)
 interface SessionTurnCompletionBinding {
@@ -991,6 +1118,8 @@ interface SessionTurnExecutionBinding {
     readonly resources: readonly ResourceInputEvidence[];
     // (undocumented)
     readonly toolSnapshot?: JsonValue;
+    // (undocumented)
+    readonly workspaceRoots?: readonly SessionTurnWorkspaceRoot[];
 }
 
 // @public (undocumented)
@@ -1042,6 +1171,14 @@ interface SessionTurnRecoveryBinding {
 
 // @public (undocumented)
 type SessionTurnState = "queued" | "running" | "waiting" | "cancel_requested" | "succeeded" | "failed" | "cancelled" | "interrupted" | "recovery_required";
+
+// @public (undocumented)
+interface SessionTurnWorkspaceRoot {
+    // (undocumented)
+    readonly rootIdentity: WorkspaceTaskRootIdentity;
+    // (undocumented)
+    readonly workspaceId: string;
+}
 
 // @public (undocumented)
 interface TeamDelegationOperationRecord {
@@ -1243,7 +1380,8 @@ export interface ToolDescriptor {
     readonly concurrency: ToolConcurrency;
     // (undocumented)
     readonly description: string;
-    readonly effectScope?: "authorization";
+    readonly effectScope?: "authorization" | "isolated";
+    readonly executionTarget?: "workspace";
     // (undocumented)
     readonly idempotent: boolean;
     // (undocumented)
@@ -1642,6 +1780,20 @@ export interface ToolRuntimeBinding {
     readonly implementationId: string;
     // (undocumented)
     readonly implementationRevision: string;
+}
+
+// @public (undocumented)
+interface WorkspaceTaskRootIdentity {
+    // (undocumented)
+    readonly device: string;
+    // (undocumented)
+    readonly generationKey: string;
+    // (undocumented)
+    readonly hostId: string;
+    // (undocumented)
+    readonly inode: string;
+    // (undocumented)
+    readonly rootId: string;
 }
 
 // (No @packageDocumentation comment for this package)

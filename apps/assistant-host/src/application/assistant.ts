@@ -1,7 +1,21 @@
+import { prepareMcpWorkingDirectory } from "../mcp/working-directory.js";
+import { createMcpOAuthController, type McpOAuthController } from "../mcp/oauth.js";
+import { resolveSkillLibraryContext } from "../skills/context.js";
+import { createSkillLibrary, type SkillLibrary } from "../skills/library.js";
+import { resolveLocalStore } from "@wanex/storage";
+import { resolve } from "node:path";
+import { SkillActivationTool, SkillContextCompiler, SemanticContextCompiler } from "@wanex/runtime/context";
+import { createComposerPredictions } from "../composer-predictions.js";
+import type { ComposerPredictionPort } from "@wanex/assistant";
 import { createStoredProjects } from "../assistants/projects.js";
 import { createStoredAssistantMemory } from "../assistants/memory.js";
 import { createStoredAssistantLibrary } from "../assistants/store.js";
-import { teamContext, memberTools, prepareMemberAssistant } from "../team/context.js";
+import {
+  createConversationAssistants,
+  conversationAssistantContext,
+} from "../assistants/conversation.js";
+import { assistantTools } from "../assistants/tools.js";
+import { teamContext, prepareMemberAssistant } from "../team/context.js";
 import {
   bootstrapWanexStorage,
   type BootstrappedWanexStorage,
@@ -71,11 +85,21 @@ import {
   type LocalMcpSettingsPort,
 } from "../mcp/index.js";
 import { ToolRegistry } from "@wanex/runtime/tools";
+import { createAgentDelegateTool } from "@wanex/runtime/tools";
+import { createDelegationStore } from "@wanex/storage/delegation";
+import { createConversationTasks } from "../agent-tasks/presentation.js";
+import {
+  childTaskContext,
+  childTaskTools,
+  hasDelegate,
+  agentTaskPolicy,
+} from "../agent-tasks/context.js";
 import type { WorkspaceController } from "../workspace/controller.js";
 import type { WorkspaceHostOptions } from "../workspace/model.js";
 import { resolveAssistantContext } from "../context/resolve.js";
 
 export interface StartedAssistantHost {
+  readonly composerPredictions: ComposerPredictionPort;
   readonly workspace?: WorkspaceController;
   readonly runtime: BootstrappedWanexStorage;
   readonly shell: Shell;
@@ -89,9 +113,11 @@ export interface StartedAssistantHost {
   readonly resourceDeliveries: ReturnType<typeof createResourceDeliveryPort>;
   readonly pluginComposition?: LocalPluginCompositionBinding;
   readonly pluginExecutionEnvironment?: ExecutionEnvironment;
+  readonly mcpOAuth: McpOAuthController;
   readonly mcpController: LocalMcpGenerationController;
   readonly mcpManagement: LocalMcpManagementPort;
   readonly mcpSettings: LocalMcpSettingsPort;
+  readonly skillLibrary?: SkillLibrary;
 }
 
 export interface AssistantHostWorkspaceFactory {
@@ -136,7 +162,12 @@ export async function startAssistantHostInternal(
   const runtime = await bootstrapWanexStorage({
     storage: toBootstrapStorage(options.storage, options.serviceBin),
   });
+  const skillLibrary = options.storage.kind === "injected" ? undefined : createSkillLibrary({
+    storage: runtime.storage,
+    directory: resolve(options.storage.kind === "store-dir" ? options.storage.storeDir : resolveLocalStore(options.storage).storeDir, "skill-packages"),
+  });
   const teamStorage = createTeamStore(runtime.transport);
+  const delegationStorage = createDelegationStore(runtime.transport);
   const scheduleAdapter = createLocalScheduleAdapter({ storage: runtime.storage });
   let shell: Shell | undefined;
   let surface: SurfaceAdapter | undefined;
@@ -145,10 +176,16 @@ export async function startAssistantHostInternal(
   let pluginComposition: LocalPluginCompositionBinding | undefined;
   let pluginExecutionEnvironment: ExecutionEnvironment | undefined;
   let mcpController: LocalMcpGenerationController | undefined;
+  let mcpOAuth: McpOAuthController | undefined;
   let mcpManagement: LocalMcpManagementPort | undefined;
   let mcpSettings: LocalMcpSettingsPort | undefined;
   let resourceDeliveries: ResourceDeliveryPort | undefined;
   let workspace: WorkspaceController | undefined;
+  const composerPredictions = createComposerPredictions({
+    storage: runtime.storage,
+    secretResolver: secrets.secretResolver,
+    enabled: () => shell?.status().state.preferences.composerPredictions === true,
+  });
   const teamConversations = new TeamConversationRuntime({
     storage: teamStorage,
     principalId: "assistant-host-team",
@@ -222,7 +259,9 @@ export async function startAssistantHostInternal(
       // immediately after restart, so the grant must be reconciled first.
       await workspace.reconcile();
     }
+    mcpOAuth = createMcpOAuthController({ storage: runtime.storage, secrets: secrets.credentialStore, policy: wanexLocalCredentialPolicy({ namespace: secrets.namespace, scheme: secrets.credentialStore.scheme }), reload: async () => mcpController?.reload({ force: true }) });
     mcpController = await createLocalMcpGenerationController({
+      oauthProvider: definition => mcpOAuth!.provider(definition),
       storage: runtime.storage,
       secretResolver: secrets.secretResolver,
       ...(runtime.artifacts.systemService?.path === undefined && options.serviceBin === undefined
@@ -238,6 +277,12 @@ export async function startAssistantHostInternal(
     mcpSettings = createLocalMcpSettings({
       storage: runtime.storage,
       management: mcpManagement,
+      ...(options.storage.kind === "injected" ? {} : {
+        defaultWorkingDirectory: serverId => prepareMcpWorkingDirectory(
+          resolve(options.storage.kind === "store-dir" ? options.storage.storeDir : resolveLocalStore(options.storage as Exclude<typeof options.storage, { kind: "injected" }>).storeDir, "mcp-workdirs"), serverId),
+      }),
+      controller: mcpController,
+      oauth: mcpOAuth,
       credentialStore: secrets.credentialStore,
       credentialPolicy: wanexLocalCredentialPolicy({
         namespace: secrets.namespace,
@@ -268,6 +313,18 @@ export async function startAssistantHostInternal(
     const startedMcpController = mcpController;
     const detailWorkspace = workspace;
     shell = await createShell({
+      workerCount: 2,
+      readAttentionTarget: async (sessionId) => {
+        const session = await runtime.storage.getSession(sessionId);
+        if (!session) return undefined;
+        if (!session.scope) return { kind: "session" as const };
+        if (session.scope.kind !== "team") return undefined;
+        const group = await teamStorage.getTeamConversation(session.scope.id);
+        if (group?.principalId !== "assistant-host-team" || group.state !== "open")
+          return undefined;
+        return { kind: "group" as const, conversationId: group.id };
+      },
+      composerPredictions,
       storage: {
         kind: "injected",
         handle: {
@@ -291,54 +348,120 @@ export async function startAssistantHostInternal(
         toolPermissionPolicy: workspace?.toolPermissionPolicy ?? new LocalToolPermissionPolicy(),
       },
       runtimeContextResolver: async (request, defaultContext) => {
-        const mcp = startedMcpController.resolve(request);
+        const child = await childTaskContext(runtime.storage, delegationStorage, request);
+        // The waiting parent retains its MCP generation until all children settle.
+        // A child is a narrowed projection, not a new full-generation owner.
+        const mcp = startedMcpController.resolve(child?.sourceRequest ?? request);
+        let ownedExecutionResource: import("@wanex/runtime/execution").ExecutionCompletionResource | undefined;
         try {
           const team = await resolveTeamContext(
             request.phase === "admission" || mcp?.contextIdentity === undefined
               ? request
               : { ...request, contextIdentity: mcp.contextIdentity },
           );
-          const memberContext = await teamContext(runtime.storage, teamStorage, request);
+          const memberContext = await teamContext(runtime.storage, teamStorage, child?.sourceRequest ?? request);
+          const conversationContext =
+            memberContext === undefined
+              ? await conversationAssistantContext(runtime.storage, child?.sourceRequest ?? request)
+              : undefined;
+          const profileContext = memberContext ?? conversationContext;
           // Only a verified, isolated Team member can provision a fresh agent
           // workspace. Ordinary background origins retain their original boundary.
-          const workspaceContext = await workspace?.resolve(request, defaultContext, {
-            allowFreshWorkspace: memberContext !== undefined,
+          const skillRequest = child?.sourceRequest ?? request;
+          const selectedSkillProjects = workspace && skillRequest.phase === "admission" && !(await runtime.storage.getSessionTurn(skillRequest.turnId))?.executionBinding
+            ? await workspace.selectedSkillProjects(skillRequest.sessionId) : undefined;
+          const skillAdmission = await resolveSkillLibraryContext(runtime.storage, skillLibrary, skillRequest, profileContext?.definition.skills, memberContext?.skillProjectId, selectedSkillProjects);
+          const skillBase = skillAdmission === undefined ? defaultContext : {
+            ...defaultContext, skillSnapshot: { ...skillAdmission.snapshot, sources: [...(defaultContext?.skillSnapshot?.sources ?? []), ...skillAdmission.snapshot.sources] },
+            contextCompiler: new SkillContextCompiler({ snapshot: skillAdmission.snapshot, downstream: defaultContext?.contextCompiler ?? new SemanticContextCompiler({ epochStore: runtime.storage }) }),
+          };
+          const workspaceContext = await workspace?.resolve(request, skillBase, {
+            ...(skillAdmission === undefined ? {} : { skillFilter: skillAdmission.include, skillConditions: skillAdmission.conditions }),
+            allowFreshWorkspace: memberContext !== undefined && child === undefined,
+            ...(child?.workspace === undefined ? {} : { isolatedWorkspace: child.workspace }),
           });
-          const base = workspaceContext?.context ?? defaultContext;
-          const mergedTools = mergeToolRegistries(
-            base?.tools,
-            mergeToolRegistries(mcp?.context?.tools, team?.tools),
-          );
-          const tools =
-            memberContext === undefined
+          ownedExecutionResource = workspaceContext?.executionResource;
+          const base = workspaceContext?.context ?? skillBase;
+          if (!workspaceContext && skillAdmission?.snapshot.sources.length) {
+            const registry = new ToolRegistry();
+            for (const descriptor of base?.tools?.list() ?? []) {
+              if (descriptor.name !== "activate_skill") registry.register(base!.tools!.get(descriptor.name)!);
+            }
+            registry.register(new SkillActivationTool({ snapshot: skillBase!.skillSnapshot! }));
+            (base as { tools?: ToolRegistry }).tools = registry;
+          }
+          const mergedTools = mergeToolRegistries(base?.tools, mcp?.context?.tools, team?.tools);
+          let tools =
+            profileContext === undefined
               ? mergedTools
-              : memberTools(
+              : assistantTools(
                   mergedTools,
-                  memberContext.definition.access,
-                  memberContext.definition.toolPreferences,
-                  memberContext.historyTool,
+                  profileContext.definition.access,
+                  profileContext.definition.toolPreferences,
+                  memberContext?.historyTool,
+                  profileContext.definition.mcpServerIds,
                 );
           if (memberContext?.proposalTool) tools!.register(memberContext.proposalTool);
+          const workspaceRoots = profileContext?.definition.access === "read_only" ||
+            tools?.get("workspace_apply_changeset") === undefined ||
+            (child !== undefined && child.access !== "isolated_workspace")
+            ? [] : workspaceContext?.workspaceRoots ?? [];
+          if (child !== undefined) tools = childTaskTools(tools, child.binding, child.access);
+          else if (
+            (memberContext !== undefined || request.origin === undefined || request.origin.kind === "interactive") &&
+            profileContext?.definition.toolPreferences?.delegation !== false &&
+            (request.phase === "admission" || hasDelegate(request.executionBinding))
+          ) {
+            tools ??= new ToolRegistry();
+            tools.register(
+              createAgentDelegateTool({
+                workspaceRoots,
+                allowIsolated: tools.list().some((d) => d.effectScope === "isolated"),
+                ...(request.phase === "admission" ? {} : { binding: request.executionBinding }),
+                ...(request.phase === "admission" || request.contextIdentity === undefined
+                  ? {}
+                  : { contextIdentity: request.contextIdentity }),
+                prepare: async (childRequest) => {
+                  if (!shell) throw new Error("Assistant shell is not ready for child tasks");
+                  return shell.trustedExecution.prepareExecutionBinding(childRequest);
+                },
+              }),
+            );
+          }
+          const taskPolicy =
+            (child !== undefined || tools?.get("agent_delegate") !== undefined) &&
+            base?.toolPermissionPolicy !== undefined
+              ? agentTaskPolicy(base.toolPermissionPolicy)
+              : undefined;
           const product = await resolveAssistantContext({
-            ...(memberContext === undefined
+            ...(profileContext === undefined
               ? {}
-              : { teamText: memberContext.text, beforeCompile: memberContext.verify }),
+              : { assistantText: child !== undefined && memberContext !== undefined ? memberContext.childText : profileContext.text, beforeCompile: profileContext.verify }),
             storage: runtime.storage,
             request,
-            base: { ...base, ...(tools === undefined ? {} : { tools }) },
+            base: {
+              ...base,
+              ...(tools === undefined ? {} : { tools }),
+              ...(taskPolicy === undefined ? {} : { toolPermissionPolicy: taskPolicy }),
+            },
             ...(workspaceContext === undefined
               ? {}
               : { workspace: workspaceContext.environmentContext }),
           });
           const conditions = [
+            ...(skillAdmission === undefined ? [] : skillAdmission.conditions),
             ...(workspaceContext?.admissionConditions ?? []).filter(
               ({ key }) =>
                 !key.startsWith("assistant.memory.usage.") &&
+                !key.startsWith("assistant.conversation-memory.") &&
                 !key.startsWith("assistant.library.version.") &&
                 !key.startsWith("assistant.library.admission.") &&
                 (product.condition === undefined || !key.startsWith("assistant.context.")),
             ),
             ...(product.condition === undefined ? [] : [product.condition]),
+            ...(conversationContext === undefined
+              ? []
+              : [conversationContext.condition, conversationContext.memoryCondition]),
             ...(memberContext === undefined
               ? []
               : [
@@ -347,14 +470,23 @@ export async function startAssistantHostInternal(
                   memberContext.memoryCondition,
                 ]),
           ];
+          const uniqueConditions = new Map<string, typeof conditions[number]>();
+          for (const condition of conditions) {
+            const previous = uniqueConditions.get(condition.key);
+            if (previous && (previous.expectedRevision !== condition.expectedRevision || previous.expectedValueDigest !== condition.expectedValueDigest)) throw new Error("Admission context changed during preparation");
+            uniqueConditions.set(condition.key, condition);
+          }
           return {
             ...workspaceContext,
+            workspaceRoots,
+            ...(child === undefined ? {} : { toolComposition: "closed" as const }),
             ...(product.context === undefined ? {} : { context: product.context }),
-            ...(conditions.length === 0 ? {} : { admissionConditions: conditions }),
+            ...(uniqueConditions.size === 0 ? {} : { admissionConditions: [...uniqueConditions.values()] }),
             ...(mcp?.contextIdentity === undefined ? {} : { contextIdentity: mcp.contextIdentity }),
             ...(mcp?.lease === undefined ? {} : { lease: mcp.lease }),
           };
         } catch (error) {
+          await ownedExecutionResource?.complete({ outcome: "failed" });
           mcp?.lease?.rollback();
           throw error;
         }
@@ -370,6 +502,8 @@ export async function startAssistantHostInternal(
         options.workspace?.selectProjectDirectory,
       ),
       assistants: createStoredAssistantLibrary(runtime.storage),
+      conversationAssistants: createConversationAssistants(runtime.storage),
+      conversationTasks: createConversationTasks(runtime.storage, delegationStorage),
       memory: createStoredAssistantMemory(runtime.storage, teamStorage),
       teamConversations: teamAdapter.port,
       schedules: scheduleAdapter.port,
@@ -448,6 +582,7 @@ export async function startAssistantHostInternal(
     });
     await scheduleController.start();
     return {
+      composerPredictions,
       runtime,
       ...(workspace === undefined ? {} : { workspace }),
       shell,
@@ -460,14 +595,18 @@ export async function startAssistantHostInternal(
       attachments,
       resourceDeliveries,
       mcpController,
+      mcpOAuth,
       mcpManagement,
       mcpSettings,
+      ...(skillLibrary === undefined ? {} : { skillLibrary }),
       ...(pluginComposition === undefined ? {} : { pluginComposition }),
       ...(pluginExecutionEnvironment === undefined ? {} : { pluginExecutionEnvironment }),
     };
   } catch (error) {
     try {
       await closeStartedAssistantHost({
+        composerPredictions,
+        ...(skillLibrary === undefined ? {} : { skillLibrary }),
         runtime,
         ...(workspace === undefined ? {} : { workspace }),
         shell,
@@ -479,6 +618,7 @@ export async function startAssistantHostInternal(
         ...(pluginComposition === undefined ? {} : { pluginComposition }),
         ...(pluginExecutionEnvironment === undefined ? {} : { pluginExecutionEnvironment }),
         ...(mcpController === undefined ? {} : { mcpController }),
+        ...(mcpOAuth === undefined ? {} : { mcpOAuth }),
         ...(resourceDeliveries === undefined ? {} : { resourceDeliveries }),
       });
     } catch (cleanupError) {
@@ -499,6 +639,7 @@ export function createAssistantHostHandle(started: StartedAssistantHost): Assist
     modelEndpoints: started.shell.modelEndpoints,
     secretResolver: started.secrets.secretResolver,
     mcpSettings: started.mcpSettings,
+    ...(started.skillLibrary === undefined ? {} : { skillLibrary: started.skillLibrary }),
     attachments: started.attachments,
     resourceDeliveries: started.resourceDeliveries,
     async close() {
@@ -509,6 +650,8 @@ export function createAssistantHostHandle(started: StartedAssistantHost): Assist
 }
 
 export async function closeStartedAssistantHost(request: {
+  readonly composerPredictions?: ComposerPredictionPort;
+  readonly skillLibrary?: SkillLibrary;
   readonly workspace?: WorkspaceController;
   readonly runtime: BootstrappedWanexStorage;
   readonly shell: Shell | undefined;
@@ -520,10 +663,12 @@ export async function closeStartedAssistantHost(request: {
   readonly pluginComposition?: LocalPluginCompositionBinding;
   readonly pluginExecutionEnvironment?: ExecutionEnvironment;
   readonly mcpController?: LocalMcpGenerationController;
+  readonly mcpOAuth?: McpOAuthController;
   readonly resourceDeliveries?: ResourceDeliveryPort;
 }): Promise<void> {
   let firstError: unknown;
   for (const close of [
+    async () => request.composerPredictions?.dispose(),
     async () => request.resourceDeliveries?.close(),
     async () => await request.scheduleController?.dispose(),
     async () => await request.pluginComposition?.stop(),
@@ -534,7 +679,9 @@ export async function closeStartedAssistantHost(request: {
     async () => request.scheduleAdapter.dispose(),
     async () => await request.pluginComposition?.dispose(),
     async () => await request.pluginExecutionEnvironment?.close(),
+    async () => await request.mcpOAuth?.dispose(),
     async () => await request.mcpController?.dispose(),
+    async () => await request.skillLibrary?.dispose(),
     async () => await request.workspace?.close(),
     async () => await request.runtime.dispose(),
   ]) {
@@ -548,13 +695,13 @@ export async function closeStartedAssistantHost(request: {
 }
 
 function mergeToolRegistries(
-  first: ToolRegistry | undefined,
-  second: ToolRegistry | undefined,
+  ...registries: readonly (ToolRegistry | undefined)[]
 ): ToolRegistry | undefined {
-  if (first === undefined) return second;
-  if (second === undefined || first === second) return first;
+  if (registries.every((registry) => registry === undefined)) return undefined;
+  // Per-turn tools belong to this composition, never to a borrowed generation.
   const merged = new ToolRegistry();
-  for (const registry of [first, second]) {
+  for (const registry of new Set(registries)) {
+    if (registry === undefined) continue;
     for (const descriptor of registry.list()) {
       const definition = registry.get(descriptor.name);
       if (definition === undefined) {

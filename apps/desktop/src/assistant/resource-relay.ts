@@ -414,7 +414,12 @@ function validateDelivery(
     !/^[a-f0-9]{64}$/u.test(delivery.sha256) ||
     (delivery.resourceKind !== "image" &&
       delivery.resourceKind !== "audio" &&
-      delivery.resourceKind !== "video") ||
+      delivery.resourceKind !== "video" &&
+      delivery.resourceKind !== "document" &&
+      delivery.resourceKind !== "artifact" &&
+      delivery.resourceKind !== "file" &&
+      delivery.resourceKind !== "log" &&
+      delivery.resourceKind !== "patch") ||
     typeof delivery.mediaType !== "string" ||
     delivery.mediaType.length === 0 ||
     !Number.isSafeInteger(delivery.sizeBytes) ||

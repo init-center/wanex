@@ -147,9 +147,13 @@ export interface CommandPortJsonResult {
 }
 
 export interface ShellOptions extends BackendAppOptions {
+  readonly conversationTasks?: import("./conversation/tasks.js").ConversationTaskPort;
+  readonly readAttentionTarget?: (sessionId: string) => Promise<{ readonly kind: "session" } | { readonly kind: "group"; readonly conversationId: string } | undefined>;
+  readonly composerPredictions?: import("./composer-predictions.js").ComposerPredictionPort;
   readonly projects?: import("./projects.js").ProjectsPort;
   readonly memory?: import("./memories.js").AssistantMemoryPort;
   readonly assistants?: import("./assistants.js").AssistantLibraryPort;
+  readonly conversationAssistants?: import("./assistants.js").ConversationAssistantPort;
   readonly activityPresentation?: ConversationActivityPresentationPort;
   readonly operationDetails?: OperationDetailPort;
   readonly workspaceReview?: WorkspaceReviewPort;
@@ -193,6 +197,8 @@ export type DensityPreference = "comfortable" | "compact";
 export interface RendererPreferences {
   /** Absence in existing preferences means follow the client's system language. */
   readonly language?: LanguagePreference;
+  readonly backgroundNotifications?: boolean;
+  readonly composerPredictions?: boolean;
   readonly theme: ThemePreference;
   readonly density: DensityPreference;
 }
@@ -242,6 +248,7 @@ export interface HomeOptions {
 }
 
 export interface HomeReadModel {
+  readonly conversationAssistant?: import("./assistants.js").ConversationAssistantSelection;
   readonly kind: "assistant.home";
   readonly state: StateSnapshot;
   readonly assistant: BackendOverviewReadModel;
@@ -319,6 +326,8 @@ export interface CommandPortSummary {
 }
 
 export interface Shell {
+  requestComposerPrediction(input: import("./composer-predictions.js").ComposerPredictionRequest): Promise<import("./composer-predictions.js").ComposerPredictionResult>;
+  cancelComposerPrediction(input: { readonly requestId: string }): { readonly kind: "assistant.composer-prediction.canceled" };
   readonly projects: import("./projects.js").ProjectsPort;
   readonly memory: import("./memories.js").AssistantMemoryPort;
   readonly assistants: import("./assistants.js").AssistantLibraryPort;

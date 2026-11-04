@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { prepareAcceptancePage } from "../apps/desktop/acceptance/session.mjs";
 import assert from "node:assert/strict";
 import { spawn, execFileSync } from "node:child_process";
 import { createRequire } from "node:module";
@@ -13,7 +14,7 @@ await mkdir(evidenceRoot, { recursive: true });
 const output = await mkdtemp(join(evidenceRoot, "run-")), profile = join(output, "profile");
 const paths = Object.fromEntries(Object.entries({ main: "apps/desktop/src/main.ts", preload: "apps/desktop/src/preload.ts", component: "packages/assistant-ui/src/ui/composer/context-chip.tsx", css: "apps/desktop/src/renderer/styles.css" }).map(([key, path]) => [key, join(root, path)]));
 const sources = Object.fromEntries(await Promise.all(Object.entries(paths).map(async ([key, path]) => [key, await readFile(path, "utf8")])));
-const child = spawn(process.execPath, [join(root, "apps/desktop/scripts/dev.mjs")], { cwd: root, env: { ...process.env, WANEX_DESKTOP_DEV_PORT: "0", WANEX_DESKTOP_DEV_USER_DATA: profile, WANEX_DESKTOP_DEV_INSPECT: "1" }, stdio: ["ignore", "pipe", "pipe"] });
+const child = spawn(process.execPath, [join(root, "apps/desktop/scripts/dev.mjs")], { cwd: root, env: { ...process.env, WANEX_DESKTOP_DEV_PORT: "0", WANEX_DESKTOP_DEV_USER_DATA: profile, WANEX_DESKTOP_ACCEPTANCE_MODE: "background", WANEX_DESKTOP_DEV_INSPECT: "1" }, stdio: ["ignore", "pipe", "pipe"] });
 let stdout = "", stderr = "", browser, page;
 let interrupted = false;
 child.stdout.on("data", data => { stdout += data; });
@@ -38,6 +39,7 @@ async function connect(generation) {
   const port = (await readFile(join(profile, "DevToolsActivePort"), "utf8")).split("\n")[0];
   browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`);
   page = browser.contexts()[0].pages()[0];
+  await prepareAcceptancePage(page);
   page.setDefaultTimeout(10000);
   page.on("pageerror", error => pageErrors.push(error.message));
   await expect(page.locator("[data-ui-assistant-shell]")).toBeVisible();

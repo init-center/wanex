@@ -1,3 +1,4 @@
+import { parseComposerPredictionRequest } from "@wanex/assistant/surface"
 import type {
   Action,
   Controller,
@@ -63,6 +64,16 @@ export async function handleRequest(
         requestId: request.requestId,
         snapshot: await controller.reconcileEvents(request.options)
       })
+    case "requestComposerPrediction":
+      return { kind: "web.response", ok: true, operation: request.operation,
+        ...optionalRequestId(request.requestId),
+        prediction: await controller.composerPredictions?.request(request.input) ?? {
+          kind: "assistant.composer-prediction", operationId: request.input.operationId, text: null,
+        },
+      }
+    case "cancelComposerPrediction":
+      await controller.composerPredictions?.cancel(request.input)
+      return { kind: "web.response", ok: true, operation: request.operation, ...optionalRequestId(request.requestId) }
     case "dispatchAction": {
       const actionResult = await controller.dispatchAction(
         request.action,
@@ -140,6 +151,17 @@ export function parseRequest(
         ...optionalRequestId(requestId.value),
         ...optionalReconcileOptions(reconcileOptions.value)
       })
+    }
+    case "requestComposerPrediction":
+    case "cancelComposerPrediction": {
+      try {
+        const input = operation.value === "requestComposerPrediction"
+          ? parseComposerPredictionRequest(record.value.input)
+          : parseComposerPredictionCancel(record.value.input)
+        return ok({ kind: "web.request", operation: operation.value, ...optionalRequestId(requestId.value), input } as Request)
+      } catch {
+        return withRequestContext(requestId.value, operation.value, { code: "invalid_request", field: "input", message: "Invalid composer prediction request" })
+      }
     }
     case "dispatchAction": {
       const action = readAction(record.value.action)
@@ -605,4 +627,9 @@ function optionalReconcileOptions(
   options: ReconcileEventsOptions | undefined
 ): { readonly options?: ReconcileEventsOptions } {
   return options === undefined ? {} : { options }
+}
+
+function parseComposerPredictionCancel(input: unknown): { readonly requestId: string } {
+  if (!isRecord(input) || Object.keys(input).length !== 1 || typeof input.requestId !== "string" || input.requestId.trim().length === 0 || input.requestId.length > 256) throw new Error("Invalid prediction cancellation")
+  return { requestId: input.requestId }
 }

@@ -108,12 +108,7 @@
   font-size: var(--font-size-sm);
   line-height: 1.6;
 }
-.settings input {
-  flex: 0 0 auto;
-  width: 18px;
-  height: 18px;
-  accent-color: var(--color-ink);
-}
+
 .dialog {
   width: min(700px, calc(100vw - 32px));
   max-height: calc(100dvh - 48px);

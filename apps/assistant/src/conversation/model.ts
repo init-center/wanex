@@ -13,14 +13,13 @@ import type {
 import type { WorkspaceChangeSummary } from "../workspace-review.js";
 
 export interface TrustedConversationSubmissionIdentity {
-  readonly idempotencyKeyDigest: string
-  readonly requestFingerprint: string
+  readonly idempotencyKeyDigest: string;
+  readonly requestFingerprint: string;
 }
 
-export interface TrustedConversationOperationReference
-  extends BackendConversationOperationReference {
+export interface TrustedConversationOperationReference extends BackendConversationOperationReference {
   /** Trusted-only transport-retry evidence; never project it to a renderer. */
-  readonly submission?: TrustedConversationSubmissionIdentity
+  readonly submission?: TrustedConversationSubmissionIdentity;
 }
 
 export interface ConversationQuestionReference {
@@ -33,6 +32,10 @@ export interface EditConversationSource extends ConversationQuestionReference {
 }
 
 export interface SubmitConversationOperationRequest {
+  /** Omit to continue the session's assistant; null explicitly selects the default. */
+  readonly assistantId?: string | null;
+  readonly modelEndpointId?: string;
+  readonly reasoningOptionId?: string | null;
   readonly edit?: EditConversationSource;
   readonly text: string;
   readonly sessionId?: string;
@@ -59,7 +62,13 @@ export interface MutateQueuedMessageRequest {
 
 export interface MutateQueuedMessageResult {
   readonly kind: "assistant.conversation-queue.mutated";
-  readonly status: "applied" | "not_queued" | "revision_conflict" | "target_changed" | "unsupported_content" | "steering_pending";
+  readonly status:
+    | "applied"
+    | "not_queued"
+    | "revision_conflict"
+    | "target_changed"
+    | "unsupported_content"
+    | "steering_pending";
   readonly conversation: ReadTrackedConversationOperationResult;
 }
 
@@ -95,9 +104,16 @@ export interface ConversationHistoryPage {
 }
 
 export interface ConversationHistoryRow {
+  readonly assistant?: import("../assistants.js").AssistantSummary;
+  readonly childTasks?: readonly import("./tasks.js").ConversationTask[];
   readonly editSource?: ConversationQuestionReference;
   readonly superseded?: boolean;
-  readonly process?: { readonly key: string; readonly state: string; readonly createdAt: number; readonly finishedAt?: number };
+  readonly process?: {
+    readonly key: string;
+    readonly state: string;
+    readonly createdAt: number;
+    readonly finishedAt?: number;
+  };
   readonly id: string;
   readonly kind: "input" | "message";
   readonly role: "user" | "assistant" | "tool" | "system";
@@ -149,22 +165,81 @@ export interface ConversationToolPart extends ConversationPresentationPartBase {
 }
 
 export type ConversationActivityMessage =
-  | { readonly code:
-      | "read_file" | "read_image" | "list_directory" | "list_folders"
-      | "apply_changes" | "applied_changes" | "review_changes" | "review_previous_operations" | "prepare_changes" | "stop_preview"
-      | "undo_changes" | "reapply_changes" | "activate_skill" | "request_access"
-      | "access_granted" | "access_granted_automatically"
-      | "changes_need_review" | "analyze_image" | "generate_image" | "check_capability"
-      | "capability_checked" | "capability_setup" | "propose_memory" | "read_group_history" | "delegate_work" | "run_command"
-      | "outcome" | "file_bytes" | "returned_bytes" | "output" | "entries" | "preview"
-      | "capability" | "images" | "reference_images" | "format" | "image_bytes" | "exit_code" | "duration"
-      | "completed" | "not_completed" | "needs_recovery" | "failed" | "stopped" | "denied"
-      | "truncated" | "not_applied" | "already_matches" | "baseline_conflict" | "undone" | "reapplied"
-      | "create" | "update" | "delete"
-      | "image_understanding" | "image_generation" | "conversation" | "video_generation"
-      | "audio_generation" | "audio_transcription" | "allow_access_turn" | "allow_access_session"
-      | "directory" | "effects" | "reason" | "scope" | "read" | "write" | "remove"
-      | "turn" | "session" | "directory_access_requested" }
+  | {
+      readonly code:
+        | "read_file"
+        | "read_image"
+        | "list_directory"
+        | "list_folders"
+        | "apply_changes"
+        | "applied_changes"
+        | "review_changes"
+        | "review_previous_operations"
+        | "prepare_changes"
+        | "stop_preview"
+        | "undo_changes"
+        | "reapply_changes"
+        | "activate_skill"
+        | "request_access"
+        | "access_granted"
+        | "access_granted_automatically"
+        | "changes_need_review"
+        | "analyze_image"
+        | "generate_image"
+        | "check_capability"
+        | "capability_checked"
+        | "capability_setup"
+        | "propose_memory"
+        | "read_group_history"
+        | "delegate_work"
+        | "run_command"
+        | "outcome"
+        | "file_bytes"
+        | "returned_bytes"
+        | "output"
+        | "entries"
+        | "preview"
+        | "capability"
+        | "images"
+        | "reference_images"
+        | "format"
+        | "image_bytes"
+        | "exit_code"
+        | "duration"
+        | "completed"
+        | "not_completed"
+        | "needs_recovery"
+        | "failed"
+        | "stopped"
+        | "denied"
+        | "truncated"
+        | "not_applied"
+        | "already_matches"
+        | "baseline_conflict"
+        | "undone"
+        | "reapplied"
+        | "create"
+        | "update"
+        | "delete"
+        | "image_understanding"
+        | "image_generation"
+        | "conversation"
+        | "video_generation"
+        | "audio_generation"
+        | "audio_transcription"
+        | "allow_access_turn"
+        | "allow_access_session"
+        | "directory"
+        | "effects"
+        | "reason"
+        | "scope"
+        | "read"
+        | "write"
+        | "remove"
+        | "turn"
+        | "session"
+        | "directory_access_requested";
+    }
   | { readonly code: "directory_index" | "entry_index" | "root_index"; readonly index: number }
   | { readonly code: "more_entries" | "more_results" | "entries_truncated"; readonly count: number }
   | { readonly code: "roots_applied"; readonly completed: number; readonly total: number }
@@ -190,7 +265,10 @@ export interface ConversationActivityMessages {
 export interface ConversationActivityPresentationPort {
   listPresentations(request: {
     readonly sessionId: string;
-    readonly tools: readonly Pick<ConversationToolPart, "detailRef" | "name" | "state" | "presentation">[];
+    readonly tools: readonly Pick<
+      ConversationToolPart,
+      "detailRef" | "name" | "state" | "presentation"
+    >[];
   }): Promise<readonly ConversationActivityPresentationEntry[]>;
 }
 
@@ -250,7 +328,7 @@ export interface CapabilityRequirement {
 }
 
 export interface ReadTrackedConversationOperationRequest {
-  readonly turnId?:string;
+  readonly turnId?: string;
   readonly sessionId?: string;
 }
 
@@ -320,11 +398,9 @@ export type ReadTrackedConversationOperationResult =
   | ConversationOperationUntrackedResult
   | ConversationOperationMissingResult;
 
-export type RegenerateTrackedConversationOperationResult =
-  SubmitConversationOperationResult;
+export type RegenerateTrackedConversationOperationResult = SubmitConversationOperationResult;
 
-export type ContinueCapabilityRequestResult =
-  SubmitConversationOperationResult;
+export type ContinueCapabilityRequestResult = SubmitConversationOperationResult;
 
 export type ResolveTrackedConversationRecoveryResult =
   | ConversationRecoveryResolvedResult
@@ -344,10 +420,7 @@ export interface ConversationApprovalResolvedResult {
 export interface ConversationRecoveryResolvedResult {
   readonly kind: "assistant.conversation-recovery.resolved";
   readonly decision: ConversationRecoveryDecision;
-  readonly action:
-    | "waiting_for_other_recovery"
-    | "turn_requeued"
-    | "turn_abandoned";
+  readonly action: "waiting_for_other_recovery" | "turn_requeued" | "turn_abandoned";
   readonly operation: ReadTrackedConversationOperationResult;
 }
 
@@ -427,7 +500,14 @@ export interface ConversationOperationRejectedResult {
 }
 
 export interface ConversationOperationReadModel {
-  readonly statistics?: NonNullable<Extract<import("@wanex/assistant/backend").BackendConversationOperationReadResult, { readonly kind: "found" }>["operation"]["statistics"]>;
+  readonly assistant?: import("../assistants.js").AssistantSummary;
+  readonly childTasks?: readonly import("./tasks.js").ConversationTask[];
+  readonly statistics?: NonNullable<
+    Extract<
+      import("@wanex/assistant/backend").BackendConversationOperationReadResult,
+      { readonly kind: "found" }
+    >["operation"]["statistics"]
+  >;
   readonly restartBlocked?: boolean;
   readonly kind: "assistant.conversation-operation";
   readonly operationId: string;
@@ -506,7 +586,15 @@ export interface ConversationOperationTranscript {
 }
 
 export interface ConversationOperationTranscriptRow {
-  readonly process?: { readonly key: string; readonly state: string; readonly createdAt: number; readonly finishedAt?: number };
+  readonly workspaceChanges?: readonly WorkspaceChangeSummary[];
+  readonly assistant?: import("../assistants.js").AssistantSummary;
+  readonly childTasks?: readonly import("./tasks.js").ConversationTask[];
+  readonly process?: {
+    readonly key: string;
+    readonly state: string;
+    readonly createdAt: number;
+    readonly finishedAt?: number;
+  };
   readonly key: string;
   readonly kind: "input" | "message";
   readonly role: "user" | "assistant" | "tool" | "system";
@@ -528,9 +616,7 @@ export type ConversationOperationError =
   | ConversationOperationCapacityError;
 
 export interface ConversationOperationRuntimeError {
-  readonly code:
-    | "conversation_operation_failed"
-    | "conversation_operation_recovery_required";
+  readonly code: "conversation_operation_failed" | "conversation_operation_recovery_required";
   readonly category: "runtime";
   readonly message: string;
 }
@@ -544,10 +630,7 @@ export interface ConversationOperationCapacityError {
 }
 
 export interface ConversationOperationCapacityEvidence {
-  readonly reasons: readonly (
-    | "input_tokens_exceeded"
-    | "input_resources_exceeded"
-  )[];
+  readonly reasons: readonly ("input_tokens_exceeded" | "input_resources_exceeded")[];
   readonly inputTokens: number;
   readonly inputTokenCeiling?: number;
   readonly inputResources: number;
@@ -610,14 +693,10 @@ export interface ConversationRecoveryAttempt {
 }
 
 export interface ConversationEvents {
-  subscribeConversationEvents(
-    listener: ConversationEventListener,
-  ): ConversationEventUnsubscribe;
+  subscribeConversationEvents(listener: ConversationEventListener): ConversationEventUnsubscribe;
 }
 
-export type ConversationEventListener = (
-  event: ConversationEvent,
-) => void;
+export type ConversationEventListener = (event: ConversationEvent) => void;
 
 export type ConversationEventUnsubscribe = () => void;
 
@@ -636,7 +715,15 @@ export interface ConversationAssistantPartDeltaEvent {
   readonly truncated: boolean;
 }
 
+export interface ConversationAttention {
+  readonly at: number;
+  readonly id: string;
+  readonly state: "completed" | "approval" | "failed" | "review";
+}
+
 export interface ConversationOperationInvalidatedEvent {
+  readonly attention?: ConversationAttention;
+  readonly conversationId?: string;
   readonly kind: "assistant.conversation.operation-invalidated";
   readonly sequence: number;
   readonly at: number;

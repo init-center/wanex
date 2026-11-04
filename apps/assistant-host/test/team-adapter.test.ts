@@ -4,7 +4,7 @@ import { createHash } from "node:crypto"
 import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { afterEach, describe, expect, it } from "vite-plus/test"
+import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 import {
   createStorageTestStore,
   type StorageTestStore
@@ -35,6 +35,39 @@ afterEach(async () => {
 })
 
 describe("Local Team conversation adapter", () => {
+  it("projects only exact closed-round outcomes and ignores open, cancelled and foreign rounds", async () => {
+    const { runtime, adapter } = await createHarness();
+    const group = await createEmptyTeamFixture({ assistants: adapter.assistants, teamConversations: adapter.port }, { mode: "discussion", idempotencyKey: "attention-group" });
+    await adapter.port.addParticipant({ conversationId: group.conversationId, idempotencyKey: "attention-agent", ...await saveTestAssistant(adapter.assistants, { name: "Reviewer", instructions: "Review", access: "read_only" }) });
+    const receipt = await adapter.port.submitRound({ conversationId: group.conversationId, text: "Review", idempotencyKey: "attention-round" });
+    const source = (await runtime.getDiscussionRound(receipt.round.roundId))!;
+    const read = vi.spyOn(runtime, "getDiscussionRound");
+    const notices: import("@wanex/assistant/team").TeamPortInvalidation[] = [];
+    adapter.port.subscribeInvalidations(event => { if (event.attention) notices.push(event); });
+    const signal = { conversationId: group.conversationId, deliveryId: receipt.deliveries[0]!.deliveryId, cause: "round_changed" as const, at: Date.now() };
+    for (const round of [source, { ...source, state: "closed" as const, outcome: "cancelled" as const }, { ...source, conversationId: "foreign", state: "closed" as const, outcome: "completed" as const }]) {
+      read.mockResolvedValueOnce(round);
+      adapter.notify(signal);
+      await new Promise(resolve => setTimeout(resolve, 10));
+      expect(notices).toEqual([]);
+    }
+    for (const outcome of ["completed", "partial", "failed"] as const) {
+      read.mockResolvedValueOnce({ ...source, state: "closed", outcome, closedAt: 100 });
+      adapter.notify(signal);
+      await expect.poll(() => notices.length).toBe(outcome === "completed" ? 1 : outcome === "partial" ? 2 : 3);
+    }
+    expect(notices.map(event => event.attention)).toEqual([
+      { id: `round:${source.id}:completed`, state: "completed", at: 100 },
+      { id: `round:${source.id}:failed`, state: "failed", at: 100 },
+      { id: `round:${source.id}:failed`, state: "failed", at: 100 },
+    ]);
+    expect(read).toHaveBeenCalledWith(source.id);
+    adapter.dispose();
+    adapter.notify(signal);
+    await new Promise(resolve => setTimeout(resolve, 10));
+    expect(notices).toHaveLength(3);
+  });
+
   it("uses a strict opaque cursor contract", () => {
     const cursor = { createdAt: 1_234, messageId: "tmsg_cursor" }
     const encoded = encodeTeamPageCursor(cursor)
@@ -75,6 +108,72 @@ describe("Local Team conversation adapter", () => {
     adapter.notify({conversationId, cause: "round_changed", at: Date.now()})
     expect(observed).toHaveLength(2)
   })
+
+  it("projects at most two real current member portraits without private assistant instructions", async () => {
+    const { runtime, adapter } = await createHarness();
+    const members = await Promise.all(
+      ["Alpha", "Beta", "Gamma"].map((name) =>
+        saveTestAssistant(adapter.assistants, {
+          name,
+          instructions: "PRIVATE-IDENTITY",
+          access: "read_only",
+        }),
+      ),
+    );
+    const group = await adapter.port.createConversation({
+      mode: "discussion",
+      members,
+      idempotencyKey: "portrait-projection",
+    });
+    const profiles = (await adapter.assistants.list()).assistants;
+    const first = profiles.find((profile) => profile.id === group.memberPreviews![0]!.assistantId)!;
+    await adapter.assistants.save({
+      id: first.id,
+      expectedRevision: first.revision,
+      archived: false,
+      definition: {
+        name: first.name,
+        description: first.description,
+        identity: first.identity,
+        workingRules: "PRIVATE-RULES",
+        access: first.access,
+        avatarId: "pearl",
+      },
+    });
+    const list = await adapter.port.listConversations({ state: "open" });
+    const previews = list.conversations[0]!.memberPreviews!;
+    expect(previews).toHaveLength(2);
+    expect(previews.find((preview) => preview.assistantId === first.id)?.avatarId).toBe("pearl");
+    expect(
+      previews.every((preview) =>
+        members.some((member) => member.assistantId === preview.assistantId),
+      ),
+    ).toBe(true);
+    expect(JSON.stringify(list)).not.toMatch(
+      /PRIVATE-IDENTITY|PRIVATE-RULES|workingRules|modelEndpointId/,
+    );
+    const page = await adapter.port.readConversationPage({
+      conversationId: group.conversationId,
+      limit: 10,
+    });
+    expect(page?.conversation.memberPreviews).toEqual(previews);
+    const firstMember = (await runtime.listParticipants(group.conversationId)).find(
+      (member) =>
+        member.metadata &&
+        typeof member.metadata === "object" &&
+        !Array.isArray(member.metadata) &&
+        (member.metadata as Record<string, unknown>).assistantId === first.id,
+    )!;
+    await adapter.port.updateParticipant({
+      conversationId: group.conversationId,
+      participantId: firstMember.id,
+      state: "left",
+    });
+    const remaining = (await adapter.port.listConversations({ state: "open" })).conversations[0]!
+      .memberPreviews!;
+    expect(remaining).toHaveLength(2);
+    expect(remaining.some((preview) => preview.assistantId === first.id)).toBe(false);
+  });
 
   it("rejects invalid participant operations and a round without agents", async () => {
     const { storage, runtime, adapter } = await createHarness()

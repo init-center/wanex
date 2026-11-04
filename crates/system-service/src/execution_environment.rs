@@ -184,7 +184,32 @@ fn validate_policy(value: &Value, label: &str) -> ValidationResult<()> {
     for (index, root) in roots.iter().enumerate() {
         let root_label = format!("{label}.filesystem.roots.{index}");
         let root = object(root, &root_label)?;
-        exact_keys(root, &["id", "effects"], &root_label)?;
+        if root.contains_key("readOnlyPaths") {
+            exact_keys(root, &["id", "effects", "readOnlyPaths"], &root_label)?;
+            let paths = root["readOnlyPaths"]
+                .as_array()
+                .filter(|paths| paths.len() <= 64)
+                .ok_or_else(|| format!("{root_label}.readOnlyPaths is invalid"))?;
+            let mut previous: Option<&str> = None;
+            for path in paths {
+                let path = path
+                    .as_str()
+                    .ok_or_else(|| format!("{root_label}.readOnlyPaths is invalid"))?;
+                if path.is_empty()
+                    || path.len() > 4096
+                    || path.contains('\\')
+                    || path.split('/').any(|p| {
+                        p.is_empty() || p == "." || p == ".." || p.chars().any(char::is_control)
+                    })
+                    || previous.is_some_and(|p| p >= path)
+                {
+                    return Err(format!("{root_label}.readOnlyPaths is invalid"));
+                }
+                previous = Some(path);
+            }
+        } else {
+            exact_keys(root, &["id", "effects"], &root_label)?;
+        }
         let id = bounded_string(root.get("id"), &format!("{root_label}.id"))?;
         if previous_root.is_some_and(|previous| previous >= id) {
             return Err(format!("{label}.filesystem.roots must use canonical order"));

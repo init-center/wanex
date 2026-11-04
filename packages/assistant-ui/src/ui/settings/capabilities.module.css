@@ -1,0 +1,59 @@
+.page { min-width: 0; display: flex; flex-direction: column; gap: 24px; font-size: var(--font-size-md); line-height: var(--line-height-ui); }
+.page h2 { margin: 0; font-size: var(--font-size-3xl); font-weight: 650; line-height: 1.2; letter-spacing: -.01em; overflow-wrap: anywhere; }
+.heading, .toolbar, .actions, .row, .fieldLine { display: flex; align-items: center; gap: 12px; }
+.heading { justify-content: space-between; flex-wrap: wrap; }
+.toolbar { flex-wrap: wrap; gap: 10px; }
+.field, .search { width: 100%; min-width: 0; min-height: 40px; padding: 9px 12px; color: var(--color-text); background: var(--color-surface); border: 1px solid var(--color-line-strong); border-radius: var(--radius-control); font: inherit; font-weight: 400; }
+.search { flex: 1 1 180px; min-height: var(--size-action-compact); padding-block: 6px; }
+.fieldLine { flex-wrap: wrap; }
+.fieldLine > :not(button) { flex: 1 1 150px; min-width: 0; }
+.fieldLine > button { flex: none; width: 36px; padding-inline: 0; }
+.list { display: flex; flex-direction: column; gap: 8px; list-style: none; margin: 0; padding: 0; }
+.row { justify-content: space-between; padding: 16px; background: var(--color-surface); border: 1px solid var(--color-line-muted); border-radius: var(--radius-card); min-width: 0; }
+.rowMain { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; flex: 1; min-width: 0; padding: 0; text-align: left; color: inherit; background: none; border: 0; font: inherit; border-radius: var(--radius-row); }
+.rowMain strong { font-weight: 560; overflow-wrap: anywhere; }
+.rowMain span, .muted { color: var(--color-text-secondary); overflow-wrap: anywhere; }
+.rowMain small { color: var(--color-text-muted); font-size: var(--font-size-xs); }
+.button { display: inline-flex; justify-content: center; align-items: center; gap: 6px; min-height: var(--size-action-compact); flex-shrink: 0; padding: 6px 14px; border: 1px solid var(--color-line-strong); border-radius: var(--radius-action); background: var(--color-surface); color: var(--color-text); font: inherit; font-weight: 550; cursor: pointer; }
+.button:hover:not(:disabled) { background: var(--color-control-hover); }
+.button[data-primary="true"] { background: var(--color-ink); color: var(--color-on-ink); border-color: var(--color-ink); }
+.button[data-primary="true"]:hover:not(:disabled) { background: var(--color-ink-hover); }
+.button[data-danger="true"] { color: var(--color-danger); }
+.button:disabled { opacity: .5; cursor: default; }
+.button svg { flex: none; }
+.actions { flex-wrap: wrap; gap: 8px; }
+.panel { min-width: 0; display: flex; flex-direction: column; gap: 16px; padding: 20px; border: 1px solid var(--color-line-muted); border-radius: var(--radius-card); background: var(--color-surface); }
+.panel h3, .panel p { margin: 0; }
+.panel h3, .disclosureFields h3 { margin: 0; font-size: var(--font-size-md); font-weight: 560; }
+.form { display: flex; flex-direction: column; gap: 20px; }
+.form label:not(.check):not(.toggleRow), .panel label:not(.check):not(.toggleRow) { min-width: 0; display: flex; flex-direction: column; gap: 8px; font-size: var(--font-size-sm); font-weight: 500; }
+.form textarea { min-height: 88px; resize: none; }
+.form input, .form [data-ui-select] { font-weight: 400; }
+.code { max-width: 100%; margin: 0; padding: 14px; overflow: auto; max-height: 360px; white-space: pre-wrap; overflow-wrap: anywhere; border-radius: var(--radius-control); background: var(--color-canvas); font: var(--font-size-xs)/1.65 var(--font-family-mono, monospace); }
+.path { display: block; font: var(--font-size-xs)/1.6 var(--font-family-mono, monospace); overflow-wrap: anywhere; }
+.empty { margin: 0; padding: 24px 0; color: var(--color-text-secondary); }
+.error { margin: 0; color: var(--color-danger); }
+.rowMain .error { color: var(--color-danger); }
+.hidden { display: none; }
+.filters { display: flex; align-self: flex-start; flex-wrap: wrap; gap: 4px; padding: 3px; background: var(--color-control-hover); border-radius: var(--radius-action); }
+.filters button { min-height: 32px; padding: 6px 13px; border: 0; border-radius: var(--radius-action); background: transparent; color: var(--color-text-secondary); font: inherit; }
+.filters button[aria-pressed="true"] { color: var(--color-text); background: var(--color-surface); }
+.disclosure { min-width: 0; }
+.disclosure > summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 40px; padding-block: 8px; color: var(--color-text-secondary); font-size: var(--font-size-sm); font-weight: 500; list-style: none; cursor: pointer; border-radius: var(--radius-row); }
+.disclosure > summary::-webkit-details-marker { display: none; }
+.disclosure > summary::after { content: ""; flex: none; width: 7px; height: 7px; margin-inline: 3px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(45deg); }
+.disclosure[open] > summary::after { transform: rotate(225deg); }
+.disclosure > summary:hover { color: var(--color-text); }
+.disclosure > pre { margin-top: 12px; }
+.disclosureFields { display: flex; flex-direction: column; gap: 18px; padding-block: 12px 4px; }
+.selection { display: flex; flex-direction: column; gap: 12px; border: 0; margin: 0; padding: 0; min-width: 0; }
+.selection legend { font-weight: 560; margin-bottom: 12px; }
+.check { display: flex; flex-direction: row; align-items: center; gap: 10px; font-weight: 400; }
+.check input { margin: 0; }
+.check small { display: block; color: var(--color-text-secondary); font-size: var(--font-size-xs); }
+.toggleRow { display: flex; flex-direction: row; align-items: center; gap: 10px; font-size: var(--font-size-sm); font-weight: 400; }
+@media (max-width: 600px) { .panel { padding: 16px; } .row { padding: 14px; } .toolbar { gap: 10px; } .toolbar .search { flex-basis: 100%; } }
+@media (pointer: coarse) { .button, .search, .filters button, .disclosure > summary { min-height: 44px; } .check, .toggleRow { min-height: 44px; } }
+
+.jsonField { min-height: 280px !important; max-height: 480px; white-space: pre; overflow: auto; tab-size: 2; font-family: var(--font-family-mono, monospace); line-height: 1.65; }
+.form .argumentField { min-height: 40px; max-height: 160px; line-height: 20px; overflow: auto; }

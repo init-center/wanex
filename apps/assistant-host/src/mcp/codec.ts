@@ -33,6 +33,7 @@ export function decodeLocalMcpServerEntry(
     "requestTimeoutMs",
     "serverId",
     "transport",
+    "protocolVersion",
   ])
   if (value.kind !== "assistant-host.mcp-server") {
     throw new Error("MCP server definition kind is invalid")
@@ -66,6 +67,7 @@ export function decodeLocalMcpServerEntry(
       MIN_TIMEOUT_MS,
       MAX_TIMEOUT_MS
     ),
+    ...(value.protocolVersion === undefined ? {} : { protocolVersion: protocolPreference(value.protocolVersion) }),
     transport: decodeTransport(value.transport),
   })
 }
@@ -81,6 +83,7 @@ export function encodeLocalMcpServerDefinition(
     capabilityRevision: definition.capabilityRevision,
     connectTimeoutMs: definition.connectTimeoutMs,
     requestTimeoutMs: definition.requestTimeoutMs,
+    ...(definition.protocolVersion === undefined ? {} : { protocolVersion: definition.protocolVersion }),
     transport: definition.transport.kind === "stdio"
       ? {
           kind: definition.transport.kind,
@@ -93,6 +96,8 @@ export function encodeLocalMcpServerDefinition(
       : {
           kind: definition.transport.kind,
           url: definition.transport.url,
+          ...(definition.transport.mode === undefined ? {} : { mode: definition.transport.mode }),
+          ...(definition.transport.oauth === undefined ? {} : { oauth: definition.transport.oauth }),
           headers: definition.transport.headers.map(encodeNamedValue),
         },
   }
@@ -141,10 +146,14 @@ function decodeTransport(value: unknown): LocalMcpTransportDefinition {
       "headers",
       "kind",
       "url",
+      "oauth",
+      "mode",
     ])
     return Object.freeze({
       kind: "streamable_http",
       url: safeHttpUrl(http.url),
+      ...(http.mode === undefined ? {} : { mode: remotePreference(http.mode) }),
+      ...(http.oauth === undefined ? {} : { oauth: requiredBoolean(http.oauth, "MCP OAuth") }),
       headers: Object.freeze(namedValues(
         http.headers,
         "header",
@@ -310,4 +319,13 @@ function boundedInteger(
     throw new Error(`${label} must be between ${minimum} and ${maximum}`)
   }
   return value as number
+}
+
+function protocolPreference(value: unknown): "auto" | "legacy" | "2026-07-28" {
+  if (value !== "auto" && value !== "legacy" && value !== "2026-07-28") throw new Error("MCP protocol preference is invalid")
+  return value
+}
+function remotePreference(value: unknown): "auto" | "streamable_http" | "sse" {
+  if (value !== "auto" && value !== "streamable_http" && value !== "sse") throw new Error("MCP remote transport preference is invalid")
+  return value
 }

@@ -3,6 +3,7 @@
   flex: 0 0 auto;
   object-fit: contain;
   user-select: none;
+  overflow: visible;
 }
 .edit {
   position: relative;
@@ -70,25 +71,11 @@
   gap: 14px;
   padding: 4px 24px 20px;
 }
-.preview > div:not(.samples) {
-  display: grid;
-  gap: 4px;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
 .preview strong {
+  min-width: 0;
+  text-wrap: pretty;
   font-size: 15px;
   font-weight: 500;
-}
-.preview span {
-  font-size: var(--font-size-sm);
-  color: var(--color-text-muted);
-}
-.samples {
-  display: flex;
-  align-items: flex-end;
-  gap: 8px;
-  margin-inline-start: auto;
 }
 .grid {
   display: grid;
@@ -104,26 +91,25 @@
   justify-content: flex-start;
   gap: 8px;
   min-width: 0;
-  min-height: 96px;
-  padding: 10px 4px 12px;
-  border: 1.5px solid transparent;
+  min-height: 94px;
+  padding: 10px 6px;
+  border: 1px solid transparent;
   border-radius: 14px;
   background: transparent;
   color: var(--color-text);
   cursor: pointer;
 }
 .choice > span {
-  min-height: 36px;
   font-size: var(--font-size-sm);
   line-height: 18px;
   text-align: center;
-  overflow-wrap: anywhere;
+  text-wrap: balance;
 }
 .choice[aria-checked="true"] {
-  background: var(--color-surface-subtle);
-  border-color: var(--color-text-secondary);
+  background: var(--color-control-selected);
+  border-color: var(--color-line-strong);
 }
-.choice:hover {
+.choice[aria-checked="false"]:hover {
   background: var(--color-control-hover);
 }
 .check {
@@ -148,11 +134,9 @@
   .preview {
     padding-inline: 18px;
   }
-  .samples {
-    display: none;
-  }
   .grid {
-    gap: 4px;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
     padding-inline: 12px;
   }
   .footer {
@@ -169,4 +153,213 @@
   .choice[aria-checked="true"] {
     border-color: Highlight;
   }
+}
+
+/* Approved character choreography; independent of generic control transitions. */
+.body {
+  transform-box: view-box;
+  transform-origin: 128px 230px;
+}
+.look,
+.eye {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.portrait {
+  --avatar-phase: 0s;
+}
+.portrait[data-ui-avatar="mona"] {
+  --avatar-phase: -1.7s;
+}
+.portrait[data-ui-avatar="leonardo"] {
+  --avatar-phase: -3.1s;
+}
+.portrait[data-ui-avatar="rembrandt"] {
+  --avatar-phase: -4.6s;
+}
+.portrait[data-ui-avatar="vangogh"] {
+  --avatar-phase: -6.2s;
+}
+.portrait[data-ui-avatar="ada"] {
+  --avatar-phase: -7.7s;
+}
+.portrait[data-ui-avatar="beethoven"] {
+  --avatar-phase: -9.2s;
+}
+.portrait[data-ui-avatar="newton"] {
+  --avatar-phase: -10.6s;
+}
+.portrait[data-ui-avatar-motion="working"] .body {
+  animation: avatar-work-body 12s ease-in-out var(--avatar-phase) infinite;
+}
+.portrait[data-ui-avatar-motion="working"] .look {
+  animation: avatar-work-look 12s ease-in-out var(--avatar-phase) infinite;
+}
+.portrait[data-ui-avatar-motion="working"] .eye {
+  animation: avatar-work-blink 12s ease-in-out var(--avatar-phase) infinite;
+}
+.portrait[data-ui-avatar-greeting] .body {
+  animation: avatar-greet-body 2.4s ease-in-out both;
+}
+.portrait[data-ui-avatar-greeting] .look {
+  animation: avatar-greet-look 2.4s ease-in-out both;
+}
+.portrait[data-ui-avatar-greeting] .eye {
+  animation: avatar-greet-blink 2.4s ease-in-out both;
+}
+.portrait[data-ui-avatar-paused] .body,
+.portrait[data-ui-avatar-paused] .look,
+.portrait[data-ui-avatar-paused] .eye {
+  animation-play-state: paused;
+}
+@keyframes avatar-greet-body {
+  0%,
+  17%,
+  100% {
+    transform: translateY(0) rotate(0) scale(1);
+  }
+  8% {
+    transform: translateY(-2px) rotate(-2deg) scale(1.012);
+  }
+  25% {
+    transform: translateY(0) rotate(1deg) scale(1);
+  }
+  36% {
+    transform: translateY(1px) rotate(0) scale(1.05, 0.94);
+    animation-timing-function: cubic-bezier(0.16, 0.7, 0.3, 1);
+  }
+  48% {
+    transform: translateY(var(--avatar-hop, -13px)) rotate(-1.5deg)
+      scale(0.97, var(--avatar-stretch, 1.035));
+    animation-timing-function: cubic-bezier(0.55, 0, 0.85, 0.45);
+  }
+  60% {
+    transform: translateY(1px) rotate(0) scale(1.065, 0.925);
+  }
+  70% {
+    transform: translateY(-4px) rotate(0.7deg) scale(0.99, 1.02);
+  }
+  81% {
+    transform: translateY(0) rotate(0) scale(1.012, 0.988);
+  }
+  91% {
+    transform: translateY(0) rotate(0) scale(1);
+  }
+}
+@keyframes avatar-greet-look {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  10%,
+  21% {
+    transform: translateX(-5px);
+  }
+  29%,
+  43% {
+    transform: translateX(4px);
+  }
+  54%,
+  88% {
+    transform: translateX(0);
+  }
+}
+@keyframes avatar-greet-blink {
+  0%,
+  18%,
+  25%,
+  69%,
+  77%,
+  100% {
+    transform: scaleY(1);
+  }
+  21.5%,
+  73% {
+    transform: scaleY(0.12);
+  }
+}
+@keyframes avatar-work-body {
+  0%,
+  24%,
+  42%,
+  61%,
+  85%,
+  100% {
+    transform: translateY(0) rotate(0) scale(1);
+  }
+  12% {
+    transform: translateY(-1px) rotate(-0.5deg) scale(1.012, 1.018);
+  }
+  34% {
+    transform: translateY(-1px) rotate(0.6deg) scale(1.01, 1.014);
+  }
+  64% {
+    transform: translateY(0) scale(1.035, 0.96);
+    animation-timing-function: cubic-bezier(0.16, 0.7, 0.3, 1);
+  }
+  67% {
+    transform: translateY(var(--avatar-work-hop, -9px)) rotate(-0.8deg) scale(0.98, 1.018);
+    animation-timing-function: cubic-bezier(0.55, 0, 0.85, 0.45);
+  }
+  70% {
+    transform: translateY(0) rotate(0) scale(1.045, 0.95);
+  }
+  73% {
+    transform: translateY(-2px) scale(0.995, 1.01);
+  }
+  77% {
+    transform: translateY(0) scale(1);
+  }
+}
+@keyframes avatar-work-look {
+  0%,
+  19%,
+  42%,
+  100% {
+    transform: translateX(0);
+  }
+  6%,
+  13% {
+    transform: translateX(-4px);
+  }
+  28%,
+  36% {
+    transform: translateX(4px);
+  }
+}
+@keyframes avatar-work-blink {
+  0%,
+  16%,
+  19%,
+  47%,
+  50%,
+  88%,
+  91%,
+  100% {
+    transform: scaleY(1);
+  }
+  17.5%,
+  48.5%,
+  89.5% {
+    transform: scaleY(0.12);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .portrait .body,
+  .portrait .look,
+  .portrait .eye {
+    animation: none !important;
+    transform: none !important;
+  }
+}
+
+.portrait[data-ui-avatar-greeted] {
+  --avatar-phase: 0s;
+}
+.portrait[data-ui-avatar="leonardo"],
+.portrait[data-ui-avatar="beethoven"],
+.portrait[data-ui-avatar="newton"] {
+  --avatar-hop: -8px;
+  --avatar-stretch: 1.018;
+  --avatar-work-hop: -6px;
 }

@@ -51,6 +51,7 @@ export function createWebNodeRequestHandler(
     options.capabilitySetup === undefined
       ? undefined
       : DEFAULT_CAPABILITY_SETUP_PATH
+  const skillSettingsPath = options.skillLibrary === undefined ? undefined : "/wanex/assistant/skills"
   const mcpSettingsPath =
     options.mcpSettings === undefined ? undefined : DEFAULT_MCP_SETTINGS_PATH
   const maxAttachmentBytes = normalizeMaxAttachmentBytes(
@@ -88,6 +89,7 @@ export function createWebNodeRequestHandler(
       ...(options.capabilitySetup === undefined
         ? {}
         : { capabilitySetup: options.capabilitySetup }),
+      ...(options.skillLibrary === undefined ? {} : { skillLibrary: options.skillLibrary }),
       ...(options.mcpSettings === undefined
         ? {}
         : { mcpSettings: options.mcpSettings }),
@@ -109,6 +111,7 @@ export function createWebNodeRequestHandler(
         ? {}
         : { modelCatalogRefreshPath }),
       ...(capabilitySetupPath === undefined ? {} : { capabilitySetupPath }),
+      ...(skillSettingsPath === undefined ? {} : { skillSettingsPath }),
       ...(mcpSettingsPath === undefined ? {} : { mcpSettingsPath }),
       maxAttachmentBytes,
       hostSessionToken,

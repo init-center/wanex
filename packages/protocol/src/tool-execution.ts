@@ -185,9 +185,36 @@ export interface DeferredTeamDelegationOperationRequest {
   readonly tasks: readonly DeferredTeamDelegationTaskRequest[]
 }
 
+export interface AgentTaskWorkspaceBinding {
+  readonly taskId: string
+  readonly workspaceId: string
+  readonly rootIdentity: import("./workspace-task.js").WorkspaceTaskRootIdentity
+}
+
+/** Optional durable child execution, independent of group membership. */
+export interface DeferredAgentTaskRequest {
+  readonly id: string
+  readonly access: "read_only" | "isolated" | "isolated_workspace"
+  readonly workspace?: AgentTaskWorkspaceBinding
+  readonly name: string
+  readonly prompt: string
+  readonly sessionId: string
+  readonly inputId: string
+  readonly turnId: string
+  readonly jobId: string
+  readonly executionBinding: SessionTurnExecutionBinding
+}
+
+export interface DeferredAgentTasksOperationRequest {
+  readonly kind: "agent_tasks"
+  readonly graphId: string
+  readonly tasks: readonly DeferredAgentTaskRequest[]
+}
+
 export type DeferredToolOperationRequest =
   | DeferredMediaGenerationOperationRequest
   | DeferredTeamDelegationOperationRequest
+  | DeferredAgentTasksOperationRequest
 
 export interface DeferredMediaGenerationOperationReceipt {
   readonly kind: "media_generation"
@@ -208,6 +235,8 @@ export interface DeferredTeamDelegationOperationReceipt {
 export type DeferredToolOperationReceipt =
   | DeferredMediaGenerationOperationReceipt
   | DeferredTeamDelegationOperationReceipt
+  | { readonly kind: "agent_tasks"; readonly graph: DelegationGraphRecord;
+      readonly nodes: readonly DelegationGraphNodeRecord[]; readonly jobs: readonly SchedulerJobRecord[] }
 
 export interface DeferToolExecutionRequest {
   readonly sessionId: string

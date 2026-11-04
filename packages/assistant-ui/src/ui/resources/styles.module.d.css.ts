@@ -26,6 +26,7 @@ declare const styles: {
   readonly "resource-media-shell": string;
   readonly "resource-media-status": string;
   readonly "resource-media-video": string;
+  readonly "resource-open": string;
   readonly "resource-preview": string;
   readonly "resource-preview-failed": string;
   readonly "resource-preview-placeholder": string;

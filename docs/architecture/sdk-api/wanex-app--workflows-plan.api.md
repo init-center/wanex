@@ -151,6 +151,7 @@ interface ExecutionFileSystemPolicy {
     readonly roots: readonly {
         readonly id: string;
         readonly effects: readonly ExecutionFileEffect[];
+        readonly readOnlyPaths?: readonly string[];
     }[];
 }
 
@@ -912,6 +913,8 @@ interface SessionTurnExecutionBinding {
     readonly resources: readonly ResourceInputEvidence[];
     // (undocumented)
     readonly toolSnapshot?: JsonValue;
+    // (undocumented)
+    readonly workspaceRoots?: readonly SessionTurnWorkspaceRoot[];
 }
 
 // @public (undocumented)
@@ -963,6 +966,14 @@ interface SessionTurnRecoveryBinding {
 
 // @public (undocumented)
 type SessionTurnState = "queued" | "running" | "waiting" | "cancel_requested" | "succeeded" | "failed" | "cancelled" | "interrupted" | "recovery_required";
+
+// @public (undocumented)
+interface SessionTurnWorkspaceRoot {
+    // (undocumented)
+    readonly rootIdentity: WorkspaceTaskRootIdentity;
+    // (undocumented)
+    readonly workspaceId: string;
+}
 
 // @public (undocumented)
 interface SubmitSessionTurnReceipt {
@@ -1037,6 +1048,20 @@ interface ToolResultTextContentPart {
 
 // @public (undocumented)
 export const WANEX_APP_PLAN_WORKFLOW: "wanex-app-plan-workflow";
+
+// @public (undocumented)
+interface WorkspaceTaskRootIdentity {
+    // (undocumented)
+    readonly device: string;
+    // (undocumented)
+    readonly generationKey: string;
+    // (undocumented)
+    readonly hostId: string;
+    // (undocumented)
+    readonly inode: string;
+    // (undocumented)
+    readonly rootId: string;
+}
 
 // (No @packageDocumentation comment for this package)
 

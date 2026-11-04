@@ -440,6 +440,7 @@ describe("@wanex/workspace/tasks", () => {
         executionEnvironment: taskExecutionBinding(
           environment.executionEnvironment,
           "writable",
+          true,
         ),
       },
     });
@@ -1729,14 +1730,16 @@ function deferred() {
 function taskExecutionBinding(
   environment: import("@wanex/runtime/execution").ExecutionEnvironment,
   access: "read_only" | "writable",
+  gitWorktree = false,
 ) {
-  return environment.resolveBinding({
-    policy: createWorkspaceTaskExecutionPolicy(
-      access,
-      environment.capabilities.process.cleanup,
-      environment.capabilities.isolation.enforcement,
-    ),
-  });
+  const policy = createWorkspaceTaskExecutionPolicy(
+    access,
+    environment.capabilities.process.cleanup,
+    environment.capabilities.isolation.enforcement,
+  );
+  return environment.resolveBinding({ policy: gitWorktree ? {
+    ...policy, filesystem: { ...policy.filesystem, roots: policy.filesystem.roots.map(root => ({ ...root, readOnlyPaths: [".git"] })) },
+  } : policy });
 }
 
 class RecordingIsolationAdapter implements WorkspaceIsolationAdapter {

@@ -13,7 +13,7 @@ import { ProductRenderer } from "./product.js";
 import {
   markDesktopRendererBootstrap,
   observeDesktopInitialSnapshot,
-} from "../proof/startup.js";
+} from "./startup.js";
 
 markDesktopRendererBootstrap();
 
@@ -48,6 +48,12 @@ const createLocalAssistantClient = (): AssistantClient => {
     ...(script.dataset.capabilitySetupPath === undefined
       ? {}
       : { capabilitySetupPath: script.dataset.capabilitySetupPath }),
+    ...(script.dataset.mcpSettingsPath === undefined
+      ? {}
+      : { mcpSettingsPath: script.dataset.mcpSettingsPath }),
+    ...(script.dataset.skillSettingsPath === undefined
+      ? {}
+      : { skillSettingsPath: script.dataset.skillSettingsPath }),
   }));
   return bridge === undefined ? client : {
     ...client,

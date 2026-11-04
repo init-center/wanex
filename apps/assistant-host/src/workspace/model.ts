@@ -59,6 +59,7 @@ export interface WorkspaceHostOptions {
 export interface WorkspaceControllerDependencies {
   readonly serviceBin: string;
   readonly workspaceStore: WorkspaceStore;
+  readonly delegationStore?: import("@wanex/storage/delegation").DelegationStore;
   readonly taskProfilePolicy?: WorkspaceTaskProfilePolicy;
   readonly createMutationTools?: (
     options: WorkspaceToolFactoryOptions,
@@ -85,6 +86,7 @@ export interface WorkspaceContext {
 }
 
 export interface WorkspaceEnvironmentContext {
+  readonly isolation?: "git_worktree";
   readonly defaultWorkspace?: { readonly rootId: string; readonly kind: "session_owned" };
   readonly permissions?: {
     readonly preset: import("@wanex/assistant").WorkspacePermissionPreset;

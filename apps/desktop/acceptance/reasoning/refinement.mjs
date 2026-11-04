@@ -21,7 +21,7 @@ async function launch() {
 }
 async function close() { await browser?.close(); browser = undefined; if (app) { const child = app.process(); await app.close(); app = undefined; assert.equal(child.exitCode, 0) } }
 async function language(locale) {
-  await page.locator('[data-ui-action="open-settings"]').click(); await page.locator('[data-ui-settings-nav="appearance"]').click()
+  await page.locator('[data-ui-action="open-settings"]').click(); await page.locator('[data-ui-settings-nav="general"]').click()
   await page.locator('[data-ui-select="language"]').click(); await page.locator(`[data-ui-select-option="${locale}"]`).click()
   await expect(page.locator('[data-ui-product-renderer]')).toHaveAttribute('lang', locale); await page.locator('[data-ui-action="close-settings"]').click()
 }

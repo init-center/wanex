@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vite-plus/test"
+import { describe, expect, it, vi } from "vite-plus/test"
 import type { BackendShell } from "../src/backend/index.js"
 import { createConversationEventHub } from "../src/conversation/events.js"
 import { conversationActivityId } from "../src/conversation/projection.js"
@@ -12,6 +12,19 @@ type ConversationEventBackend = {
 }
 
 describe("assistant conversation event filtering", () => {
+  it.each([
+    ["succeeded", "completed"], ["failed", "failed"], ["recovery_required", "review"], ["interrupted", "review"], ["cancelled", undefined], ["running", undefined], ["waiting", "approval"]
+  ] as const)("publishes attention only from the exact durable %s state", async (state, expected) => {
+    let emit!: Parameters<ConversationEventBackend["events"]["subscribeConversationEvents"]>[0];
+    const reference = { sessionId: "s", inputId: "i", turnId: "t", jobId: "j" };
+    const read = vi.fn(async () => ({ kind: "found", reference, operation: { ...reference, state, createdAt: 1, updatedAt: 2, transcript: { rows: [], totalRows: 0, truncated: false }, ...(state === "waiting" ? { approvals: { items: [{ executionId: "e", approvalRevision: 1 }] } } : {}) } }));
+    const backend = { events: { subscribeConversationEvents(listener: typeof emit) { emit = listener; return () => {}; } }, commands: { readConversationOperation: read } } as unknown as ConversationEventBackend;
+    const hub = createConversationEventHub({ backend }); const listener = vi.fn(); hub.subscribeConversationEvents(listener);
+    emit({ kind: "wanex-app.conversation.operation-invalidated", reference, cause: state === "waiting" ? "execution_suspended" : "execution_settled", at: 100, sequence: 1 });
+    await settleEventQueue();
+    expect(listener.mock.calls[0]?.[0]?.attention?.state).toBe(expected);
+    expect(read).toHaveBeenCalledWith(reference); await hub.dispose();
+  });
   it("emits durable active foreground and background attempts and isolates presentation listeners", async () => {
     const reference = {
       sessionId: "ses_assistant_event_filter",
@@ -205,7 +218,7 @@ describe("assistant conversation event filtering", () => {
       sessionId: reference.sessionId,
       text: "replaced operation"
     })
-    expect(durableReadCount).toBe(4)
+    expect(durableReadCount).toBe(5)
 
     await hub.dispose()
     await hub.dispose()
@@ -216,3 +229,20 @@ describe("assistant conversation event filtering", () => {
 async function settleEventQueue(): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve, 0))
 }
+
+it("projects child lifecycle into parent invalidation without publishing child text or attention", async () => {
+  let source!: Parameters<ConversationEventBackend["events"]["subscribeConversationEvents"]>[0];
+  const child={sessionId:"child",turnId:"ct",inputId:"ci",jobId:"cj"};
+  const parent={sessionId:"parent",turnId:"pt",inputId:"pi",jobId:"pj"};
+  const backend={events:{subscribeConversationEvents(listener:typeof source){source=listener;return ()=>{};}},commands:{readConversationOperation:vi.fn()}} as unknown as ConversationEventBackend;
+  const tasks={read:vi.fn(async()=>[]),parent:vi.fn(async()=>parent)};
+  const hub=createConversationEventHub({backend,tasks});const listener=vi.fn();hub.subscribeConversationEvents(listener);
+  for (let i=0;i<3;i++) source({kind:"wanex-app.conversation.assistant-part-delta",sequence:i,at:1,reference:child,attemptId:"a",invocationId:"v",partType:"text",partId:"part",text:"private-child-stream",truncated:false});
+  source({kind:"wanex-app.conversation.operation-invalidated",sequence:4,at:2,reference:child,cause:"execution_settled"});
+  await settleEventQueue();
+  expect(listener).toHaveBeenCalledTimes(2);
+  for (const [event] of listener.mock.calls) expect(event).toMatchObject({kind:"assistant.conversation.operation-invalidated",sessionId:"parent",cause:"execution_progress"});
+  expect(JSON.stringify(listener.mock.calls)).not.toContain("private-child-stream");
+  expect(JSON.stringify(listener.mock.calls)).not.toContain("attention");expect(tasks.parent).toHaveBeenCalledTimes(1);
+  await hub.dispose();
+});

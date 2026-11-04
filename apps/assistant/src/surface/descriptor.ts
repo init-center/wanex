@@ -7,6 +7,8 @@ import {
 } from "./model.js";
 
 export const surfaceCommandDescriptors: readonly SurfaceCommandDescriptor[] = [
+  { command: SURFACE_COMMANDS.requestComposerPrediction, title: "Predict next message", input: "composer-prediction", mutatesState: false },
+  { command: SURFACE_COMMANDS.cancelComposerPrediction, title: "Cancel message prediction", input: "composer-prediction-cancel", mutatesState: false },
   {
     command: SURFACE_COMMANDS.readProjects,
     title: "readProjects",

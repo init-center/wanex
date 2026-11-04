@@ -79,6 +79,8 @@ export interface WorkspaceChangeSummary {
   /** Display name of the folder the change belongs to; never a path. */
   readonly folder: string
   readonly title?: string
+  /** Durable owner evidence that this proposal came from unfinished work. */
+  readonly incomplete?: boolean
   readonly status: WorkspaceChangeStatus
   /** False when the folder was removed or its authority is no longer valid. */
   readonly available: boolean

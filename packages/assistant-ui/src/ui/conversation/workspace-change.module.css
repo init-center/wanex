@@ -62,3 +62,13 @@
 .workspace-change-actions svg[data-open="true"] { transform: rotate(180deg); }
 .workspace-change { animation: arrive var(--motion-enter) var(--ease-out) both; }
 .workspace-change, .workspace-change-status { transition: border-color var(--motion-disclosure) var(--ease-out), background-color var(--motion-disclosure) var(--ease-out), color var(--motion-disclosure) var(--ease-out); }
+
+.document-tabs { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 8px 0 20px; }
+.document-tabs button { min-height: 32px; padding: 6px 10px; border: 0; border-radius: var(--radius-control); background: transparent; color: var(--color-text-secondary); }
+.document-tabs button[aria-pressed="true"] { background: var(--color-control-hover); color: var(--color-text); }
+.document-tabs > span { margin-left: auto; font-size: 12px; color: var(--color-text-muted); }
+@media (pointer: coarse) { .document-tabs button { min-height: 44px; } }
+
+.workspace-change.is-reader { margin: 0; padding: 0; border: 0; background: transparent; border-radius: 0; }
+.is-reader .workspace-change-title { font-size: 12px; color: var(--color-text-muted); }
+.is-reader [data-ui-result-document] > h3 { margin: 0 0 16px; font-size: 12px; color: var(--color-text-muted); font-weight: 400; }

@@ -20,6 +20,7 @@ interface NativeFileSystemRoot {
   readonly id: string;
   readonly path: string;
   readonly effects: ReadonlySet<ExecutionFileEffect>;
+  readonly readOnlyPaths: readonly string[];
 }
 
 export class NativeExecutionFileSystem implements ExecutionFileSystem {
@@ -45,6 +46,7 @@ export class NativeExecutionFileSystem implements ExecutionFileSystem {
       readonly id: string;
       readonly path: string;
       readonly effects: readonly ExecutionFileEffect[];
+      readonly readOnlyPaths?: readonly string[];
     }[];
     readonly maxReadBytes: number;
     readonly maxDirectoryEntries: number;
@@ -74,6 +76,7 @@ export class NativeExecutionFileSystem implements ExecutionFileSystem {
         id: root.id,
         path: canonical,
         effects: new Set(root.effects),
+        readOnlyPaths: (root.readOnlyPaths ?? []).map(path => resolve(canonical, path)),
       });
     }
     return new NativeExecutionFileSystem({
@@ -312,6 +315,7 @@ export class NativeExecutionFileSystem implements ExecutionFileSystem {
             entry.effects.has(effect) && contained(entry.path, projected),
         );
         if (root === undefined) throw accessDenied(input);
+        if (effect !== "read" && root.readOnlyPaths.some(path => contained(path, projected) || (effect === "remove" && contained(projected, path)))) throw accessDenied(input);
         if (requireTarget && current !== target) {
           throw Object.assign(
             new Error("execution filesystem path does not exist"),

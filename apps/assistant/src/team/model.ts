@@ -25,6 +25,11 @@ export type TeamConversationState = "open" | "paused" | "closed" | "cancelled";
 export type TeamConversationMode = "discussion" | "coordinated";
 
 export interface TeamConversationSummary {
+  /** Bounded Host presentation evidence; no private assistant instructions. */
+  readonly memberPreviews?: readonly {
+    readonly assistantId: string;
+    readonly avatarId: AssistantAvatarId;
+  }[];
   readonly conversationId: string;
   readonly title: string;
   readonly mode: TeamConversationMode;
@@ -195,6 +200,7 @@ export type TeamInvalidationCause =
   | "delivery_changed";
 
 export interface TeamPortInvalidation {
+  readonly attention?: import("../conversation/model.js").ConversationAttention;
   readonly conversationId?: string;
   readonly cause: TeamInvalidationCause;
   readonly at: number;

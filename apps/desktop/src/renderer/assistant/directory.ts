@@ -1,3 +1,5 @@
+import { ConversationAttention } from "./attention.js";
+import type { AttentionTarget } from "../../notifications/bridge.js";
 import { cleanRows, profileFingerprint, readHistory, writeHistory, type CachedHistory, type HistoryStorage } from "../../assistant/history-cache.js";
 import type { Action, Snapshot } from "@wanex/assistant-ui";
 import type { Client, ClientEvent } from "@wanex/assistant-ui/client";
@@ -10,7 +12,7 @@ export interface WorkspaceEntry {
   readonly generation: number;
   readonly location: DesktopAssistantLocation;
   readonly client: Client;
-  readonly drafts: Map<string, { readonly text: string }>;
+  readonly drafts: Map<string, { readonly text: string; readonly target?: string; readonly admissionKey?: string }>;
   readonly conversations: Map<string, Snapshot>;
   readonly workflowDrafts: Map<string, Readonly<Record<string, string>>>;
   invalidate(): void;
@@ -22,6 +24,8 @@ export interface WorkspaceEntry {
 
 /** A navigation index, never an execution authority. IDs stay inside their owning Client. */
 export class AssistantDirectory {
+  readonly attention = new ConversationAttention();
+  setAttentionView(target: AttentionTarget | undefined): void { if (this.attention.view(target)) this.changed(); }
   private readonly entries = new Map<string, WorkspaceEntry>();
   private readonly pending = new Map<string, Promise<WorkspaceEntry>>();
   private readonly navigations = new Map<string, Promise<boolean>>();
@@ -223,6 +227,7 @@ export class AssistantDirectory {
     };
     const client: Client = {
       ...source,
+      supportsNativeNotifications: this.bridge?.notifyAttention !== undefined,
       async readInitialSnapshot() {
         if (disposed) throw new Error("Conversation location changed");
         if (entry.snapshot !== undefined) return entry.snapshot;
@@ -249,12 +254,19 @@ export class AssistantDirectory {
     const entry: WorkspaceEntry = {
       key, generation, location, client, drafts: new Map(), workflowDrafts: new Map(), conversations: new Map(),
       invalidate: () => { for (const listener of listeners) listener({ kind: "snapshot-invalidated" }); }, snapshot: initial, index: initial, unavailable: false,
-      dispose: () => { disposed = true; remove(); listeners.clear(); },
+      dispose: () => { disposed = true; this.attention.forget(key, generation); remove(); listeners.clear(); },
     };
     const initialScope = initial?.view.selection?.kind === "team" ? `team:${initial.view.selection.conversationId}` : initial?.conversation.sessionId;
     if (initial !== undefined && initialScope !== undefined) entry.conversations.set(initialScope, initial);
     const remove = source.subscribe?.(event => {
       if (disposed) return;
+      const notice = this.attention.accept(key, generation, event);
+      if (notice) {
+        this.changed();
+        const snapshot = entry.snapshot;
+        const preferences = snapshot?.settings?.ok ? snapshot.settings.value?.renderer?.preferences : snapshot?.status?.ok ? snapshot.status.value?.state?.preferences : undefined;
+        if (preferences?.backgroundNotifications === true) void this.bridge?.notifyAttention?.(notice).catch(() => {});
+      }
       if (event.kind === "stream-state") {
         entry.unavailable = event.state === "unavailable" || event.state === "reconnecting";
         this.changed();

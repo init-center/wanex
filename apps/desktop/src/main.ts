@@ -1,3 +1,8 @@
+import { formatWanexDesktopError } from "./errors.js";
+import { runPackagedAcceptance } from "./acceptance/packaged.js";
+import { resolveDesktopAcceptancePolicy } from "./acceptance/environment.js";
+import { DesktopAcceptanceRuntime } from "./acceptance/runtime.js";
+import { installAttentionNotifications } from "./notifications/ipc.js";
 import { createDesktopNavigationStore } from "./assistant/navigation-store.js";
 import { performance } from "node:perf_hooks";
 import { join, parse } from "node:path";
@@ -9,6 +14,7 @@ import {
   dialog,
   ipcMain,
   Menu,
+  Notification,
   protocol,
   shell,
   type Event as ElectronEvent,
@@ -33,14 +39,8 @@ import {
   shouldShutdownAfterWindowAllClosed,
 } from "./lifecycle.js";
 import {
-  requiredWanexDesktopPackagedProofStep,
-  runWanexDesktopPackagedRendererProof,
-  DesktopRendererProofError,
-} from "./packaged-renderer-proof.js";
-import {
   createWanexDesktopProofFailureReceipt,
-  formatWanexDesktopError,
-} from "./proof-failure.js";
+} from "./acceptance/embedded/proof-failure.js";
 import {
   createWanexDesktopNavigationPolicy,
   allowsDesktopPermission,
@@ -56,10 +56,8 @@ import {
 } from "./extensions.js";
 import {
   WANEX_DESKTOP_PLUGIN_PROOF_EXPECTED,
-  WANEX_DESKTOP_PROOF_REMOTE_CREDENTIAL,
-} from "./proof-contract.js";
+} from "./acceptance/embedded/proof-contract.js";
 import { desktopRendererAssets } from "./renderer-assets.js";
-import { waitForDesktopInteractive } from "./proof/startup.js";
 import { createDesktopServerProfileCatalog } from "./server/profile-catalog.js";
 import {
   createDesktopServerConnectionManager,
@@ -84,7 +82,7 @@ import {
 } from "./instance-lock.js";
 import { createDesktopNativeLocalization } from "./localization/native.js";
 import { installDesktopLocalizationIpc } from "./localization/ipc.js";
-import { desktopProofClientLanguages, prepareDesktopProofLanguage } from "./proof/localization.js";
+import { desktopProofClientLanguages, prepareDesktopProofLanguage } from "./acceptance/localization.js";
 import {
   createDesktopWorkspaceTaskProfilePolicy,
   formatWorkspaceTaskProfileTrustDetail,
@@ -111,6 +109,8 @@ const proofStep = process.env.WANEX_DESKTOP_PROOF_STEP;
 const proofExtensionSelections =
   process.env.WANEX_DESKTOP_PROOF_EXTENSION_SELECTIONS;
 const LOCAL_WORKSPACE_HOST_ID = "local-assistant";
+const acceptancePolicy = resolveDesktopAcceptancePolicy(process.env);
+const acceptance = acceptancePolicy === undefined ? undefined : new DesktopAcceptanceRuntime(acceptancePolicy, app);
 
 if (desktopDevelopment !== undefined) {
   if (app.isPackaged) throw new Error("Desktop development cannot run as a packaged application");
@@ -136,6 +136,7 @@ let assistantLocations: DesktopAssistantLocationOwner | undefined;
 let removeServerIpc: (() => void) | undefined;
 let removeAssistantIpc: (() => void) | undefined;
 let removeResourceProtocol: (() => void) | undefined;
+let removeAttentionIpc: (() => void) | undefined;
 let removeLocalizationIpc: (() => void) | undefined;
 let nativeLocalization: ReturnType<typeof createDesktopNativeLocalization> | undefined;
 let window: BrowserWindow | undefined;
@@ -151,6 +152,8 @@ const lifecycle = createWanexDesktopOwnedLifecycle(async () => {
     windowNavigation = undefined;
     const ownedDevelopmentRenderer = developmentRenderer;
     developmentRenderer = undefined;
+    removeAttentionIpc?.();
+    removeAttentionIpc = undefined;
     removeLocalizationIpc?.();
     removeLocalizationIpc = undefined;
     removeResourceProtocol?.();
@@ -180,7 +183,7 @@ const lifecycle = createWanexDesktopOwnedLifecycle(async () => {
         : { assistant: () => ownedAssistant.close() }),
     });
   } finally {
-    instanceLock.release();
+    try { await acceptance?.finish(); } finally { instanceLock.release(); }
   }
 });
 
@@ -324,9 +327,7 @@ async function start(): Promise<void> {
         await selectLocalExtensionDirectory(async () => {
           const options = requiredNativeLocalization().directoryDialog("extension");
           const owner = window;
-          return owner === undefined || owner.isDestroyed()
-            ? await dialog.showOpenDialog(options)
-            : await dialog.showOpenDialog(owner, options);
+          return await openDirectoryDialog(options, owner);
         })),
   };
   const pluginComposition =
@@ -379,9 +380,8 @@ async function start(): Promise<void> {
             noLink: true,
           };
           const owner = window;
-          const result = owner === undefined || owner.isDestroyed()
-            ? await dialog.showMessageBox(message)
-            : await dialog.showMessageBox(owner, message);
+          const result = acceptance !== undefined ? acceptance.messageBox(message)
+            : owner === undefined || owner.isDestroyed() ? await dialog.showMessageBox(message) : await dialog.showMessageBox(owner, message);
           return result.response === 0;
         },
       }),
@@ -398,6 +398,12 @@ async function start(): Promise<void> {
     : initialSnapshot.status.ok ? initialSnapshot.status.value.state.preferences : undefined;
   requiredNativeLocalization().restorePreference(preferences?.language);
   updateNativeMenu();
+  removeAttentionIpc = installAttentionNotifications({
+    ipcMain, getWindow: () => window,
+    locale: () => requiredNativeLocalization().state.locale,
+    supported: () => acceptance !== undefined || Notification.isSupported(),
+    create: options => acceptance !== undefined ? acceptance.createNotification() : new Notification(options),
+  });
   removeLocalizationIpc = installDesktopLocalizationIpc({
     ipcMain,
     getWindow: () => window,
@@ -453,7 +459,8 @@ async function start(): Promise<void> {
     owner: assistantLocations,
     getWindow: () => window,
     openExternalUrl: async (url) => {
-      await shell.openExternal(url);
+      if (acceptance !== undefined) acceptance.recordExternal();
+      else await shell.openExternal(url);
     },
   });
   removeServerIpc = installDesktopServerIpc({
@@ -472,7 +479,12 @@ async function start(): Promise<void> {
 
   if (proofReceiptPath !== undefined) {
     failurePhase = "renderer_proof";
-    await runPackagedProof({
+    await runPackagedAcceptance({
+      activeWindow: window, processStartedAt, proofStep, proofProviderBaseUrl, proofProviderCredential,
+      proofRemoteServerUrl, proofRemoteProfileId, proofRemoteProfileName, proofNormalScreenshotPath, proofNarrowScreenshotPath,
+      acceptance, lifecycle, removeProofProviders, writeProofReceipt,
+      setPhase: value => { failurePhase = value; }, finish: () => { exitAllowed = true; app.exit(0); },
+      timings: {
       appReadyAt,
       prerequisitesStartedAt,
       artifactVerifiedAt,
@@ -481,10 +493,11 @@ async function start(): Promise<void> {
       hostReadyAt,
       rendererReadyAt,
       ...(service.targetId === undefined ? {} : { targetId: service.targetId }),
+      },
     });
     return;
   }
-  window.show();
+  presentWindow(window);
   if (developmentRenderer !== undefined) console.log(`Wanex desktop development: ${developmentRenderer.url}`);
 }
 
@@ -500,9 +513,7 @@ function desktopProofDiagnostic(operation: string, error?: unknown): void {
 function installAppLifecycle(): void {
   app.on("second-instance", () => {
     if (window === undefined || window.isDestroyed()) return;
-    if (window.isMinimized()) window.restore();
-    window.show();
-    window.focus();
+    presentWindow(window, true);
   });
   app.on("activate", () => {
     if (
@@ -515,7 +526,7 @@ function installAppLifecycle(): void {
       window = createdWindow.window;
       windowNavigation = createdWindow.navigation;
       windowNavigation.bindOwnedOrigin(rendererUrl);
-      void window.loadURL(rendererUrl).then(() => window?.show());
+      void window.loadURL(rendererUrl).then(() => { if (window) presentWindow(window); });
     }
   });
   app.on("window-all-closed", () => {
@@ -546,6 +557,7 @@ function createAssistantWindow(chrome: WanexDesktopWindowChromePolicy): {
     minWidth: 760,
     minHeight: 560,
     show: false,
+    ...(acceptancePolicy?.mode === "background" ? { focusable: false, skipTaskbar: true } : {}),
     autoHideMenuBar: true,
     title: chrome.title,
     ...(chrome.titleBarStyle === undefined
@@ -553,6 +565,7 @@ function createAssistantWindow(chrome: WanexDesktopWindowChromePolicy): {
       : { titleBarStyle: chrome.titleBarStyle }),
     backgroundColor: "#ffffff",
     webPreferences: {
+      backgroundThrottling: acceptancePolicy?.mode !== "background",
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
@@ -570,7 +583,7 @@ function createAssistantWindow(chrome: WanexDesktopWindowChromePolicy): {
     event.preventDefault(),
   );
   created.webContents.session.setPermissionRequestHandler(
-    (contents, permission, callback, details) => callback(allowsDesktopPermission(navigation, {
+    (contents, permission, callback, details) => callback((acceptancePolicy === undefined || acceptancePolicy.suite === "native") && allowsDesktopPermission(navigation, {
       permission,
       ownedContents: contents === created.webContents,
       mainFrame: details.isMainFrame,
@@ -579,7 +592,7 @@ function createAssistantWindow(chrome: WanexDesktopWindowChromePolicy): {
     })),
   );
   created.webContents.session.setPermissionCheckHandler((contents, permission, _origin, details) =>
-    allowsDesktopPermission(navigation, {
+    (acceptancePolicy === undefined || acceptancePolicy.suite === "native") && allowsDesktopPermission(navigation, {
       permission,
       ownedContents: contents === created.webContents,
       mainFrame: details.isMainFrame,
@@ -595,14 +608,23 @@ function createAssistantWindow(chrome: WanexDesktopWindowChromePolicy): {
   return { window: created, navigation };
 }
 
+function presentWindow(owner: BrowserWindow, focus = false): void {
+  if (acceptance !== undefined) { acceptance.present(owner, focus); return; }
+  if (owner.isMinimized()) owner.restore();
+  owner.show();
+  if (focus) owner.focus();
+}
+
+async function openDirectoryDialog(options: Electron.OpenDialogOptions, owner: BrowserWindow | undefined) {
+  if (acceptance !== undefined) return acceptance.openDialog(options);
+  return owner === undefined || owner.isDestroyed() ? dialog.showOpenDialog(options) : dialog.showOpenDialog(owner, options);
+}
+
 /** Trusted native picker for folders the user adds to a conversation. */
 async function selectWorkspaceDirectory(kind:"folder"|"project"): Promise<string | undefined> {
   const owner = window;
   const options = requiredNativeLocalization().directoryDialog(kind);
-  const result =
-    owner === undefined || owner.isDestroyed()
-      ? await dialog.showOpenDialog(options)
-      : await dialog.showOpenDialog(owner, options);
+  const result = await openDirectoryDialog(options, owner);
   if (result.canceled || result.filePaths.length !== 1) return undefined;
   const selected = result.filePaths[0];
   return selected === undefined || selected.length === 0 ? undefined : selected;
@@ -662,196 +684,16 @@ async function createDesktopCredentialStore(storage: LocalStorageConfig) {
   });
 }
 
-async function runPackagedProof(timings: {
-  readonly appReadyAt: number;
-  readonly prerequisitesStartedAt: number;
-  readonly artifactVerifiedAt: number;
-  readonly credentialResolvedAt: number;
-  readonly prerequisitesReadyAt: number;
-  readonly hostReadyAt: number;
-  readonly rendererReadyAt: number;
-  readonly targetId?: string;
-}): Promise<void> {
-  const activeWindow = window;
-  if (activeWindow === undefined)
-    throw new Error("desktop proof window is missing");
-  activeWindow.show();
-  const rendererStartupMs = (await activeWindow.webContents.executeJavaScript(
-    `(${waitForDesktopInteractive.toString()})()`,
-    true,
-  )) as import("./proof/startup.js").DesktopRendererStartupTimings;
-  const interactiveAt = performance.now();
-  const step = requiredWanexDesktopPackagedProofStep(proofStep);
-  const renderer = await runWanexDesktopPackagedRendererProof({
-    window: activeWindow,
-    step,
-    ...(proofProviderBaseUrl === undefined
-      ? {}
-      : { providerBaseUrl: proofProviderBaseUrl }),
-    ...(proofProviderCredential === undefined
-      ? {}
-      : { providerCredential: proofProviderCredential }),
-    ...(proofRemoteServerUrl === undefined
-      ? {}
-      : { remoteServerUrl: proofRemoteServerUrl }),
-    ...(step === "relaunch-remote-assistant" ||
-    step === "relaunch-remote-assistant-restore" ||
-    step === "relaunch-remote-media" ||
-    step === "relaunch-remote-media-restore"
-      ? { remoteCredential: WANEX_DESKTOP_PROOF_REMOTE_CREDENTIAL }
-      : {}),
-    ...(proofRemoteProfileId === undefined
-      ? {}
-      : { remoteProfileId: proofRemoteProfileId }),
-    ...(proofRemoteProfileName === undefined
-      ? {}
-      : { remoteProfileName: proofRemoteProfileName }),
-    ...(step === "relaunch-remote-media" ||
-    step === "relaunch-remote-media-restore"
-      ? {
-          probeResourceCapability: async (url: string) => {
-            const response = await activeWindow.webContents.session.fetch(url, {
-              method: "HEAD",
-              cache: "no-store",
-            });
-            return response.status;
-          },
-        }
-      : {}),
-  });
-  if (!renderer.ok) throw new DesktopRendererProofError(renderer);
-  process.stdout.write("WANEX_DESKTOP_PROOF_RENDERER_COMPLETED\n");
-  let screenshots;
-  if (step === "lifecycle") {
-    failurePhase = "normal_screenshot";
-    activeWindow.setContentSize(1280, 748, false);
-    await waitForRendererPaint(activeWindow);
-    const normalScreenshot = await captureProofScreenshot(
-      activeWindow,
-      requiredProofValue(proofNormalScreenshotPath, "normal screenshot path"),
-    );
-
-    failurePhase = "narrow_screenshot";
-    activeWindow.setContentSize(760, 748, false);
-    await waitForRendererPaint(activeWindow);
-    const narrowScreenshot = await captureProofScreenshot(
-      activeWindow,
-      requiredProofValue(proofNarrowScreenshotPath, "narrow screenshot path"),
-    );
-    screenshots = { normal: normalScreenshot, narrow: narrowScreenshot };
-  }
-  failurePhase = "proof_cleanup";
-  if (step === "lifecycle") await removeProofProviders();
-  const shutdownStartedAt = performance.now();
-  process.stdout.write("WANEX_DESKTOP_PROOF_SHUTDOWN_STARTED\n");
-  await lifecycle.close();
-  process.stdout.write("WANEX_DESKTOP_PROOF_SHUTDOWN_COMPLETED\n");
-  const stoppedAt = performance.now();
-  await writeProofReceipt({
-    kind: "wanex.desktop.runtime-receipt",
-    ok: true,
-    proofStep: step,
-    ...(timings.targetId === undefined ? {} : { target: timings.targetId }),
-    renderer,
-    ...(screenshots === undefined ? {} : { screenshots }),
-    privacy: {
-      exposesStorePath: false,
-      exposesServiceBinaryPath: false,
-      exposesSecrets: false,
-      exposesRawStorageClient: false,
-      exposesElectronApi: false,
-    },
-    timingsMs: {
-      processToAppReady: elapsed(processStartedAt, timings.appReadyAt),
-      windowInitialization: elapsed(
-        timings.appReadyAt,
-        timings.prerequisitesStartedAt,
-      ),
-      artifactVerification: elapsed(
-        timings.prerequisitesStartedAt,
-        timings.artifactVerifiedAt,
-      ),
-      credentialResolution: elapsed(
-        timings.prerequisitesStartedAt,
-        timings.credentialResolvedAt,
-      ),
-      startupPrerequisites: elapsed(
-        timings.prerequisitesStartedAt,
-        timings.prerequisitesReadyAt,
-      ),
-      hostStartup: elapsed(timings.prerequisitesReadyAt, timings.hostReadyAt),
-      rendererNavigation: elapsed(
-        timings.hostReadyAt,
-        timings.rendererReadyAt,
-      ),
-      rendererInteractive: elapsed(timings.rendererReadyAt, interactiveAt),
-      journeyPreparation: renderer.timingsMs.journeyPreparation,
-      conversationSettlement: renderer.timingsMs.conversationSettlement,
-      rendererPostSettlement: renderer.timingsMs.rendererPostSettlement,
-      shutdown: elapsed(shutdownStartedAt, stoppedAt),
-      interactiveTotal: elapsed(processStartedAt, interactiveAt),
-      proofTotal: elapsed(processStartedAt, stoppedAt),
-    },
-    rendererStartupMs,
-  });
-  exitAllowed = true;
-  app.exit(0);
-}
-
-async function waitForRendererPaint(
-  activeWindow: BrowserWindow,
-): Promise<void> {
-  await activeWindow.webContents.executeJavaScript(
-    "new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))",
-    true,
-  );
-}
-
-async function captureProofScreenshot(
-  activeWindow: BrowserWindow,
-  path: string,
-): Promise<{
-  readonly contentWidth: number;
-  readonly contentHeight: number;
-  readonly pixelWidth: number;
-  readonly pixelHeight: number;
-  readonly scaleFactor: number;
-  readonly bytes: number;
-  readonly nonBlank: boolean;
-}> {
-  const screenshot = await activeWindow.webContents.capturePage();
-  const png = screenshot.toPNG();
-  const bitmap = screenshot.toBitmap();
-  const size = screenshot.getSize();
-  const contentSize = activeWindow.getContentSize();
-  const contentWidth = contentSize[0] ?? 0;
-  const contentHeight = contentSize[1] ?? 0;
-  if (contentWidth <= 0 || contentHeight <= 0) {
-    throw new Error("desktop Assistant content size is invalid");
-  }
-  const evidence = {
-    contentWidth,
-    contentHeight,
-    pixelWidth: size.width,
-    pixelHeight: size.height,
-    scaleFactor: round(size.width / contentWidth),
-    bytes: png.byteLength,
-    nonBlank: hasVisiblePixelVariation(bitmap),
-  };
-  if (!evidence.nonBlank) {
-    throw new Error("desktop Assistant screenshot is blank");
-  }
-  await writeFile(path, png);
-  return evidence;
-}
-
 async function shutdown(code: number): Promise<void> {
   exitCode = code;
   try {
     await lifecycle.close();
+  } catch (error) {
+    exitCode = 1;
+    console.error(formatWanexDesktopError(error));
   } finally {
     exitAllowed = true;
-    app.exit(code);
+    app.exit(exitCode);
   }
 }
 
@@ -882,28 +724,4 @@ async function writeProofReceipt(value: unknown): Promise<void> {
     `${JSON.stringify(value, null, 2)}\n`,
     "utf8",
   );
-}
-
-function elapsed(start: number, end: number): number {
-  return round(end - start);
-}
-
-function round(value: number): number {
-  return Math.round(value * 100) / 100;
-}
-
-function hasVisiblePixelVariation(bitmap: Buffer): boolean {
-  if (bitmap.byteLength < 8) return false;
-  const first = bitmap.subarray(0, 4);
-  for (let offset = 4; offset + 3 < bitmap.byteLength; offset += 4) {
-    if (
-      bitmap[offset] !== first[0] ||
-      bitmap[offset + 1] !== first[1] ||
-      bitmap[offset + 2] !== first[2] ||
-      bitmap[offset + 3] !== first[3]
-    ) {
-      return true;
-    }
-  }
-  return false;
 }

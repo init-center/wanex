@@ -46,3 +46,6 @@
 .resource-media-video { aspect-ratio: 16 / 9; max-height: 420px; background: var(--color-media-canvas); }
 .resource { min-height: 40px; display: flex; align-items: center; gap: 10px; padding: 8px 12px; color: var(--color-text-secondary); background: var(--color-surface); border: 1px solid var(--color-line-muted); border-radius: var(--radius-control); font-size: var(--font-size-sm); }
 .resource small { margin-left: auto; color: var(--color-text-muted); text-transform: capitalize; }
+
+.resource-open { margin-left: auto; flex: 0 0 auto; min-height: 32px; padding: 5px 9px; border: 0; border-radius: var(--radius-control); color: var(--color-text-secondary); background: var(--color-control-hover); font-size: 12px; }
+@media (pointer: coarse) { .resource-open { min-height: 44px; } }

@@ -200,6 +200,9 @@ fn classify_recovery_tx(
     tx: &rusqlite::Transaction<'_>,
     turn: &SessionTurnRecord,
 ) -> Result<RecoveryClassification> {
+    if crate::agent_tasks::has_workspace_execution_tx(tx, &turn.job_id)? {
+        return Ok(recovery_required("isolated_workspace_owner_lost"));
+    }
     if turn.state == "cancel_requested" {
         return Ok(recovery_required("cancel_requested_owner_lost"));
     }
@@ -566,10 +569,11 @@ pub(crate) fn require_session_turn_recovery_tx(
     crate::scheduler::append_scheduler_event_tx(tx, "scheduler.job.failed", &job.id, &error, now)?;
     if !requirement.retain_budget {
         if let Some(grant_id) = &job.budget_grant_id {
-            crate::budget::commit_budget_grant_tx(tx, grant_id, now)?;
+            crate::scheduler::commit_job_budget_tx(tx, grant_id, now)?;
         }
     }
     let terminal_job = crate::scheduler::get_job_tx(tx, &job.id)?;
     crate::team::settle_team_delegation_child_tx(tx, &terminal_job, now)?;
+    crate::agent_tasks::settle_child_tx(tx, &terminal_job, now)?;
     Ok(())
 }

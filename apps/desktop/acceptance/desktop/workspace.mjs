@@ -61,20 +61,9 @@ export async function exerciseWorkspace({ application, page, directory, sessionI
   await expect(directoryActivity.locator('[data-ui-operation-detail] li')).toHaveCount(0)
   await assertFolders(0)
   await assertFiles(['before\n', 'before\n'])
-  // Replace only the OS picker, not the grant action, IPC or trusted Host.
-  await application.evaluate(({ dialog }, paths) => {
-    const original = dialog.showOpenDialog
-    let index = 0
-    dialog.showOpenDialog = async (...args) => {
-      const options = args.at(-1)
-      if (options.title !== 'Add folder to conversation' || !options.properties.includes('openDirectory')) {
-        throw new Error('Unexpected directory selection')
-      }
-      const path = paths[index++]
-      if (!path) throw new Error('Unexpected extra directory selection')
-      if (index === paths.length) dialog.showOpenDialog = original
-      return { canceled: false, filePaths: [path] }
-    }
+  // Script only the OS picker; grant actions, IPC and Host authority remain real.
+  await application.evaluate(({ app }, paths) => {
+    for (const path of paths) app.__wanexAcceptance.enqueueDialog("open", { canceled: false, filePaths: [path] })
   }, roots)
   for (const [index] of workspaceFolderNames.entries()) {
     await page.locator('[data-ui-action="open-add-menu"]').press('ArrowDown')
@@ -170,9 +159,12 @@ export async function exerciseWorkspace({ application, page, directory, sessionI
     const card = cards.filter({ hasText: name })
     await expect(card).toHaveCount(1)
     await card.getByRole('button', { name: 'Review changes', exact: true }).click()
-    const diff = card.locator('[data-ui-diff-file="note.txt"]')
+    const reader = page.locator('[data-ui-results-reader]')
+    const diff = reader.locator('[data-ui-diff-file="note.txt"]')
     await expect(diff).toContainText('before')
     await expect(diff).toContainText(`after-${index}`)
+    await reader.locator('[data-ui-action="close-results"]').click()
+    await expect(reader).toHaveCount(0)
     await card.getByRole('button', { name: 'Undo', exact: true }).click()
     await expect(card.getByRole('button', { name: 'Reapply', exact: true })).toBeEnabled()
     expected[index] = 'before\n'

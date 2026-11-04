@@ -1,3 +1,4 @@
+import { isTeamConversationSummary } from "../src/surface/validation/team.js";
 import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -33,6 +34,30 @@ afterEach(async () => {
 })
 
 describe("Assistant Team boundary", () => {
+  it("admits bounded portrait evidence while rejecting private fields, unknown artwork, duplicates and oversized arrays", () => {
+    const summary = {
+      conversationId: "team_portraits",
+      title: "Review",
+      mode: "discussion",
+      state: "open",
+      participantCount: 4,
+      activeAgentCount: 3,
+      activeRound: false,
+      createdAt: 1,
+      updatedAt: 2,
+    };
+    const member = { assistantId: "asst_writer", avatarId: "pearl" };
+    expect(isTeamConversationSummary({ ...summary, memberPreviews: [member] })).toBe(true);
+    for (const invalid of [
+      [{ ...member, identity: "private" }],
+      [{ ...member, assistantId: "../escape" }],
+      [{ ...member, avatarId: "unknown" }],
+      [member, member],
+      [member, { ...member, assistantId: "asst_a" }, { ...member, assistantId: "asst_b" }],
+    ])
+      expect(isTeamConversationSummary({ ...summary, memberPreviews: invalid })).toBe(false);
+  });
+
   it("stays truthful without a configured Team port", async () => {
     const stateStore = createMemoryStateStore({
       selection: { kind: "team", conversationId: "team_missing" }

@@ -45,6 +45,7 @@ export interface LocalMcpServerReadModel {
   readonly toolCount: number
   readonly revision?: number
   readonly credentialState?: LocalMcpCredentialState
+  readonly connection?: import("@wanex/mcp/client").McpConnectionInfo
   readonly runtimeFailure?: LocalMcpFailureCategory
 }
 
@@ -422,6 +423,7 @@ function projectServer(
     ...(configurationFailure === undefined ? {} : { configurationFailure }),
     runtimeState: live?.state ?? "absent",
     toolCount: live?.toolCount ?? 0,
+    ...(live?.connection === undefined ? {} : { connection: live.connection }),
     ...(live?.failure === undefined ? {} : { runtimeFailure: live.failure }),
   }
 }

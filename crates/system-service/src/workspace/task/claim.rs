@@ -26,6 +26,7 @@ impl SystemService {
         let mut conn = self.connect()?;
         let tx = crate::db::begin_immediate_write_transaction(&mut conn)?;
 
+        crate::agent_tasks::validate_workspace_task_tx(&tx, request)?;
         if let Some(existing) = get_run_tx(&tx, &request.id)? {
             assert_same_run(&existing, request)?;
             let result = existing_claim_result(&tx, existing, request, &token_hash, now)?;

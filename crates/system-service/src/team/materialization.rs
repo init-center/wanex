@@ -420,7 +420,7 @@ fn load_materialization_context_tx(
     }))
 }
 
-fn build_child_plan(
+pub(super) fn build_child_plan(
     participant: &TeamParticipantRecord,
     message: &TeamMessageRecord,
     delivery: &TeamDeliveryRecord,

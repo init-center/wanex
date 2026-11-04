@@ -228,9 +228,14 @@ export class WanexAgentRuntime {
   async prepareUserTurn(
     request: SubmitUserTurnRequest
   ): Promise<PreparedUserTurn> {
-    const modelEndpoint = await this.resolveAdmissionModelEndpoint(
+    const admittedModelEndpoint = await this.resolveAdmissionModelEndpoint(
       request.modelEndpointId
     )
+    const { reasoningOptionId: endpointReasoning, ...endpointWithoutReasoning } = admittedModelEndpoint
+    const modelEndpoint = request.reasoningOptionId === undefined
+      ? admittedModelEndpoint
+      : normalizeModelEndpoint({ ...endpointWithoutReasoning,
+          ...(request.reasoningOptionId === null ? {} : { reasoningOptionId: request.reasoningOptionId }) })
     const title = request.title ?? deriveAutomaticSessionTitle(request.content)
     const existingSession = request.sessionId === undefined
       ? null
@@ -277,6 +282,10 @@ export class WanexAgentRuntime {
       })
     let executionBinding: SessionTurnExecutionBinding
     try {
+      if (resolved?.executionResource !== undefined) {
+        await resolved.executionResource.complete({ outcome: "abandoned" })
+        throw new Error("execution resources cannot be acquired during admission or inheritance")
+      }
       const agentContext = resolved?.context ?? this.staticAgentContext
       const executionEnvironment = resolvePreparedEnvironment(
         request.executionEnvironment, resolved?.executionEnvironment
@@ -288,6 +297,7 @@ export class WanexAgentRuntime {
           : { maxOutputTokens: request.maxOutputTokens }),
         resources: admitted.resources,
         ...(this.recovery === undefined ? {} : { recovery: this.recovery }),
+        ...(resolved?.workspaceRoots === undefined ? {} : { workspaceRoots: resolved.workspaceRoots }),
         ...(executionEnvironment === undefined
           ? {}
           : { executionEnvironment }),
@@ -349,9 +359,9 @@ export class WanexAgentRuntime {
   async prepareExecutionBinding(
     request: PrepareSessionTurnExecutionBindingRequest
   ): Promise<PreparedSessionTurnExecutionBinding> {
-    const admittedModelEndpoint = await this.resolveAdmissionModelEndpoint(
-      request.modelEndpointId
-    )
+    const admittedModelEndpoint = request.modelEndpointId === undefined && request.inheritedContextBinding !== undefined
+      ? modelEndpointFromExecutionBinding(request.inheritedContextBinding.modelEndpoint)
+      : await this.resolveAdmissionModelEndpoint(request.modelEndpointId)
     const modelEndpoint = request.reasoningOptionId === undefined
       ? admittedModelEndpoint
       : normalizeModelEndpoint({
@@ -406,6 +416,10 @@ export class WanexAgentRuntime {
     }
     let binding: SessionTurnExecutionBinding
     try {
+      if (resolved?.executionResource !== undefined) {
+        await resolved.executionResource.complete({ outcome: "abandoned" })
+        throw new Error("execution resources cannot be acquired during admission or inheritance")
+      }
       const agentContext = resolved?.context ?? this.staticAgentContext
       const executionEnvironment = resolvePreparedEnvironment(
         request.executionEnvironment, resolved?.executionEnvironment
@@ -417,6 +431,7 @@ export class WanexAgentRuntime {
           ? {}
           : { maxOutputTokens: request.maxOutputTokens }),
         ...(this.recovery === undefined ? {} : { recovery: this.recovery }),
+        ...(resolved?.workspaceRoots === undefined ? {} : { workspaceRoots: resolved.workspaceRoots }),
         ...(executionEnvironment === undefined
           ? {}
           : { executionEnvironment }),

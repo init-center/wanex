@@ -46,6 +46,27 @@ afterEach(async () => {
 })
 
 describe("@wanex/workspace/git", () => {
+  it("excludes reserved transaction locks from snapshots and collected proposals", async () => {
+    const { repoDir, worktreeParentDir, locator, executionScope } = await createEnvironment();
+    await mkdir(join(repoDir, ".wanex/locks/targets"), { recursive: true });
+    await writeFile(join(repoDir, ".wanex/locks/targets/existing.lock"), "");
+    const isolation = new GitWorktreeIsolationAdapter({ rootIdentity: await readWorkspaceTestRootIdentity(repoDir), repositoryId: "repo_git_runtime", locator, snapshot: new ProcessWorkspaceSnapshotClient(), executionScope });
+    const lease = await isolation.prepare({ workspaceId: "workspace_locks", isolationId: "wiso_locks" });
+    try {
+      await expect(readFile(join(lease.rootDir, ".wanex/locks/targets/existing.lock"))).rejects.toMatchObject({ code: "ENOENT" });
+      await mkdir(join(lease.rootDir, "nested/.wanex/locks/targets"), { recursive: true });
+      await mkdir(join(lease.rootDir, ".wanex/locks/targets"), { recursive: true });
+      await writeFile(join(lease.rootDir, "nested/.wanex/locks/targets/new.lock"), "");
+      await writeFile(join(lease.rootDir, ".wanex/locks/targets/new.lock"), "");
+      await writeFile(join(lease.rootDir, ".wanex/project.json"), "{}\n");
+      const runtime = new WorkspaceGitRuntime({ repositoryId: "repo_git_runtime", worktreeParent: worktreeParentDir, executionScope });
+      const result = await runtime.collectWorktree({ lease, changeSetId: "cs_locks" });
+      expect(result.status).toBe("changes");
+      expect(result.diff).toEqual([{ status: "A", path: ".wanex/project.json" }]);
+      expect(await readFile(join(repoDir, ".wanex/locks/targets/existing.lock"), "utf8")).toBe("");
+    } finally { await isolation.release(lease); }
+  });
+
   it("preserves UTF-8 BOM in frozen worktree text", async () => {
     const { repoDir, worktreeParentDir, locator, executionScope } = await createEnvironment()
     const isolation = new GitWorktreeIsolationAdapter({ rootIdentity: await readWorkspaceTestRootIdentity(repoDir), repositoryId: "repo_git_runtime", locator, snapshot: new ProcessWorkspaceSnapshotClient(), executionScope })

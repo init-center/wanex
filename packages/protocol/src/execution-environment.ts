@@ -4,6 +4,7 @@ export interface ExecutionFileSystemPolicy {
   readonly roots: readonly {
     readonly id: string
     readonly effects: readonly ExecutionFileEffect[]
+    readonly readOnlyPaths?: readonly string[]
   }[]
   readonly maxReadBytes: number
   readonly maxDirectoryEntries: number

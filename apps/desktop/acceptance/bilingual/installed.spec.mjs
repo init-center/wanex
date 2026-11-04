@@ -1,4 +1,5 @@
-import { test, expect, _electron as electron } from '@playwright/test'
+import { launchInstalledDesktop, assertAcceptanceIsolation } from "../session.mjs";
+import { test, expect } from '@playwright/test'
 import { connectDesktopPage } from '../desktop/connection.mjs'
 import { mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -14,10 +15,7 @@ test('installed Desktop restores Chinese and localizes native and renderer contr
   const userDataDir = required('WANEX_DESKTOP_BILINGUAL_USER_DATA')
   const profileId = required('WANEX_DESKTOP_BILINGUAL_PROFILE_ID')
   const executablePath = required('WANEX_DESKTOP_E2E_EXECUTABLE')
-  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) =>
-    !key.startsWith('WANEX_DESKTOP_PROOF_') && !key.startsWith('WANEX_DESKTOP_E2E_') &&
-    key !== 'WANEX_SYSTEM_SERVICE_BINARY' && key !== 'ELECTRON_RUN_AS_NODE'
-  ))
+
   let application
   let browser
   let page
@@ -28,9 +26,7 @@ test('installed Desktop restores Chinese and localizes native and renderer contr
     if (screenshots) await page.screenshot({ path: join(screenshots, `${name}.png`) })
   }
   async function launch() {
-    application = await electron.launch({ executablePath,
-      env: { ...env, WANEX_DESKTOP_PROOF_USER_DATA: userDataDir, WANEX_DESKTOP_PROFILE_ID: profileId },
-      chromiumSandbox: true, timeout: 10000 })
+    application = await launchInstalledDesktop({ executablePath, userDataDir, profileId, env: process.env })
     const connection = await connectDesktopPage(application, userDataDir)
     browser = connection.browser
     page = connection.page
@@ -54,17 +50,19 @@ test('installed Desktop restores Chinese and localizes native and renderer contr
       browser = undefined
       if (application) {
         const child = application.process()
+        await assertAcceptanceIsolation(application)
         await application.close()
         expect(child.exitCode).toBe(0)
         application = undefined
       }
     }
   }
-  async function appearance() {
+  async function generalSettings() {
     await page.locator('[data-ui-action="open-settings"]').click()
-    await page.locator('[data-ui-settings-nav="appearance"]').click()
+    await page.locator('[data-ui-settings-nav="general"]').click()
   }
   async function language(locale) {
+    await page.locator('[data-ui-settings-nav="general"]').click()
     await page.locator('[data-ui-select="language"]').click()
     await page.locator(`[data-ui-select-option="${locale}"]`).click()
     if (locale !== 'system') await expect(page.locator('[data-ui-product-renderer]')).toHaveAttribute('lang', locale)
@@ -105,16 +103,16 @@ test('installed Desktop restores Chinese and localizes native and renderer contr
       await expect(page.locator('[data-ui-settings-nav="appearance"]')).toBeVisible()
       await page.locator('[data-ui-action="close-settings"]').click()
     }
-    // A configured fixture profile exposes Appearance without contacting a Provider.
-    await appearance()
+    // A configured fixture profile exposes General without contacting a Provider.
+    await generalSettings()
     await language('en')
-    await capture('english-appearance')
+    await capture('english-general')
     await expect.poll(nativeCopyLabel).toBe('Copy')
     await page.locator('[data-ui-settings-nav="extensions"]').click()
     await cancelPicker(() => page.locator('[data-ui-extension-add]').click(), 'Add local extension', 'Review extension')
     await page.locator('[data-ui-settings-nav="appearance"]').click()
     await language('zh-CN')
-    await capture('chinese-appearance')
+    await capture('chinese-general')
     await expect.poll(nativeCopyLabel).toBe('复制')
     await expect(page.locator('html')).toHaveAttribute('lang', 'zh-CN')
     await expect(page.locator('[data-app-root]')).toHaveAttribute('lang', 'zh-CN')
@@ -146,7 +144,7 @@ test('installed Desktop restores Chinese and localizes native and renderer contr
     await launch()
     await expect(page.locator('[data-ui-product-renderer]')).toHaveAttribute('lang', 'zh-CN')
     await expect.poll(nativeCopyLabel).toBe('复制')
-    await appearance()
+    await generalSettings()
     await expect(page.locator('[data-ui-select="language"]')).toContainText('简体中文')
     await capture('chinese-restored')
     await language('system')

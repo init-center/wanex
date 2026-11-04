@@ -238,6 +238,7 @@ export function readExecutionBinding(value: JsonValue | undefined): SessionTurnE
       ...("toolSnapshot" in value ? ["toolSnapshot"] : []),
       ...("permissionSnapshot" in value ? ["permissionSnapshot"] : []),
       ...("executionEnvironment" in value ? ["executionEnvironment"] : []),
+      ...("workspaceRoots" in value ? ["workspaceRoots"] : []),
       ...("applicationScope" in value ? ["applicationScope"] : [])
     ],
     "execution_binding"
@@ -274,6 +275,7 @@ export function readExecutionBinding(value: JsonValue | undefined): SessionTurnE
       recovery
     },
     {
+      workspaceRoots: readWorkspaceRoots(value.workspaceRoots),
       contextEvidence: readContextEvidence(value.contextEvidence),
       admissionConditions: readAdmissionConditions(value.admissionConditions),
       toolSnapshot: value.toolSnapshot,
@@ -498,4 +500,20 @@ function expectAttemptState(
     throw new Error(`invalid session attempt state: ${state}`)
   }
   return state
+}
+
+function readWorkspaceRoots(value: JsonValue | undefined): SessionTurnExecutionBinding["workspaceRoots"] {
+  if (value === undefined) return undefined
+  if (!Array.isArray(value) || value.length > 32) throw new Error("invalid workspace roots")
+  const ids = new Set<string>()
+  return value.map(item => {
+    if (!isRecord(item) || !isRecord(item.rootIdentity)) throw new Error("invalid workspace root")
+    requireExactKeys(item, ["workspaceId", "rootIdentity"], "workspace root")
+    requireExactKeys(item.rootIdentity, ["hostId", "generationKey", "rootId", "device", "inode"], "workspace root identity")
+    const text = (v: JsonValue | undefined) => { const text = expectString(v, "workspace root identity"); if (!text || text.length > 1024 || /[\u0000-\u001f]/u.test(text)) throw new Error("invalid workspace root identity"); return text }
+    const workspaceId = text(item.workspaceId), root = item.rootIdentity
+    if (ids.has(workspaceId)) throw new Error("duplicate workspace root")
+    ids.add(workspaceId)
+    return { workspaceId, rootIdentity: { hostId: text(root.hostId), generationKey: text(root.generationKey), rootId: text(root.rootId), device: text(root.device), inode: text(root.inode) } }
+  })
 }

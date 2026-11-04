@@ -151,7 +151,14 @@ describe("@wanex/app durable conversation operations", () => {
       const receipt = await app.commands.submitConversationOperation({ sessionId: "activity-integration",
         content: [{ type: "text", text: "Read the fixture and answer" }] })
       await withTimeout(reasoningSeen.promise, integrationDeadlockTimeoutMs, "reasoning did not stream before completion")
-      expect(observed[0]).toMatchObject({ partType: "reasoning", text: "Checking the actual tool result",
+      expect(observed).toHaveLength(2)
+      expect(observed[0]).toEqual({
+        kind: "wanex-app.conversation.operation-invalidated", sequence: 1, at: expect.any(Number),
+        reference: { sessionId: receipt.sessionId, inputId: receipt.inputId, turnId: receipt.turnId, jobId: receipt.jobId },
+        cause: "execution_progress"
+      })
+      expect(observed[1]).toMatchObject({ kind: "wanex-app.conversation.assistant-part-delta", sequence: 2,
+        partType: "reasoning", text: "Checking the actual tool result",
         attemptId: expect.any(String), invocationId: expect.any(String) })
       for await (const chunk of openAIToolCallResponse("read_fixture", "call_activity", {}).body) {
         firstStream!.enqueue(encoder.encode(chunk))
@@ -278,10 +285,22 @@ describe("@wanex/app durable conversation operations", () => {
         })
       })
 
-      expect(observed).toHaveLength(2)
-      expect(observed[0]).toMatchObject({
-        kind: "wanex-app.conversation.assistant-part-delta",
+      expect(observed).toHaveLength(3)
+      expect(observed[0]).toEqual({
+        kind: "wanex-app.conversation.operation-invalidated",
         sequence: 1,
+        at: expect.any(Number),
+        reference: {
+          sessionId: receipt.sessionId,
+          inputId: receipt.inputId,
+          turnId: receipt.turnId,
+          jobId: receipt.jobId
+        },
+        cause: "execution_progress"
+      })
+      expect(observed[1]).toMatchObject({
+        kind: "wanex-app.conversation.assistant-part-delta",
+        sequence: 2,
         reference: {
           sessionId: receipt.sessionId,
           inputId: receipt.inputId,
@@ -293,9 +312,9 @@ describe("@wanex/app durable conversation operations", () => {
         text: answer.slice(0, 16_384),
         truncated: true
       })
-      expect(observed[1]).toEqual({
+      expect(observed[2]).toEqual({
         kind: "wanex-app.conversation.operation-invalidated",
-        sequence: 2,
+        sequence: 3,
         at: expect.any(Number),
         reference: {
           sessionId: receipt.sessionId,
@@ -322,7 +341,7 @@ describe("@wanex/app durable conversation operations", () => {
           operation: { state: "succeeded" }
         })
       })
-      expect(observed).toHaveLength(2)
+      expect(observed).toHaveLength(3)
     } finally {
       unsubscribe()
       await app.dispose()
@@ -1159,9 +1178,11 @@ describe("@wanex/app durable conversation operations", () => {
       expect(observed.filter((event) =>
         event.kind === "wanex-app.conversation.operation-invalidated"
       ).map((event) => event.cause)).toEqual([
+        "execution_progress", // Initial durable attempt start.
         "execution_progress",
         "execution_progress",
         "execution_suspended",
+        "execution_progress", // Approved attempt starts before Provider output.
         "execution_progress",
         "execution_progress",
         "execution_progress",

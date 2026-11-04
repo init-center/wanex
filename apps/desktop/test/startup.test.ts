@@ -5,7 +5,7 @@ import {
   markDesktopRendererRootCommit,
   observeDesktopInitialSnapshot,
   waitForDesktopInteractive,
-} from "../src/proof/startup.js"
+} from "../src/renderer/startup.js"
 
 const onboarding = `<main data-ui-assistant-shell><section data-ui-settings-panel>
   <form data-ui-provider-form data-ui-provider-saving="false"><input name="conversationModelId"><input name="credential">
@@ -15,6 +15,12 @@ const selectableOnboarding = onboarding.replace('<input name="conversationModelI
 const conversation = `<main data-ui-assistant-shell><form data-ui-composer>
   <textarea name="text"></textarea><button type="submit" disabled>Send</button></form>
   <button type="button" data-ui-model-selector data-ui-active-endpoint="model">Model</button></main>`
+const firstRun = `<main data-ui-assistant-shell><div data-ui-provider-state="blocked"></div>
+  <form data-ui-composer><textarea name="text"></textarea><button type="submit" disabled>Send</button>
+  <button type="button" data-ui-action="open-settings">Connect model</button></form></main>`
+const groupConversation = `<main data-ui-assistant-shell><div data-ui-provider-state="ready"></div>
+  <section data-ui-team-main><form data-ui-team-composer><textarea name="team-message"></textarea>
+  <button type="submit" disabled>Send to group</button></form></section></main>`
 
 beforeEach(async () => {
   performance.clearMarks()
@@ -41,7 +47,7 @@ afterEach(() => {
 })
 
 describe("Desktop first interactive boundary", () => {
-  it.each([onboarding, selectableOnboarding, conversation])("waits for a usable surface and paint without submitting a form", async (html) => {
+  it.each([onboarding, selectableOnboarding, conversation, firstRun, groupConversation])("waits for a usable surface and paint without submitting a form", async (html) => {
     document.body.innerHTML = html
     const submit = vi.fn()
     document.querySelector("form")!.addEventListener("submit", submit)
@@ -56,6 +62,28 @@ describe("Desktop first interactive boundary", () => {
     })
     expect(settled).toHaveBeenCalledOnce()
     expect(submit).not.toHaveBeenCalled()
+  })
+
+  it.each(["disabled", "hidden", "inert", "missing", "provider-blocked"])("rejects an unusable group %s route", async state => {
+    document.body.innerHTML = groupConversation
+    const input = document.querySelector<HTMLTextAreaElement>('textarea[name="team-message"]')!
+    if (state === "disabled") input.disabled = true
+    if (state === "hidden") input.hidden = true
+    if (state === "inert") input.setAttribute("inert", "")
+    if (state === "missing") input.remove()
+    if (state === "provider-blocked") document.querySelector('[data-ui-provider-state]')!.setAttribute("data-ui-provider-state", "blocked")
+    await expect(waitForDesktopInteractive(50)).rejects.toThrow("interactive onboarding form or composer")
+  })
+
+  it.each(["disabled", "hidden", "inert", "missing", "send-enabled"])("rejects an unusable first-run %s route", async state => {
+    document.body.innerHTML = firstRun
+    const setup = document.querySelector<HTMLButtonElement>('[data-ui-action="open-settings"]')!
+    if (state === "disabled") setup.disabled = true
+    if (state === "hidden") setup.hidden = true
+    if (state === "inert") setup.setAttribute("inert", "")
+    if (state === "missing") setup.remove()
+    if (state === "send-enabled") document.querySelector<HTMLButtonElement>('button[type="submit"]')!.disabled = false
+    await expect(waitForDesktopInteractive(50)).rejects.toThrow("interactive onboarding form or composer")
   })
 
   it("accepts an empty catalog only when the explicit manual path is usable", async () => {

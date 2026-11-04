@@ -263,3 +263,76 @@ Input/output/cache categories retain Provider semantics and are not summed into 
 billing total. Request duration and average output include waiting. Persistent
 TTFT, session-wide totals, normalized cache-hit percentages and a live compiled
 context breakdown are not yet implemented and must not be inferred from estimates.
+
+
+## Optional next-message suggestions
+
+The General settings page exposes an explicit, persisted `composerPredictions`
+opt-in, absent/false by default. Enabling it makes an additional call to the
+current model after a newly observed successful individual-chat response. Opening
+or reloading completed history never schedules a prediction. Groups are excluded;
+a member response is not the group's next-question boundary.
+
+Suggestions appear as ghost text inside the empty native textarea, using its font,
+position and existing height. Focused fine-pointer UI shows a quiet Tab action;
+coarse-pointer UI shows a 44px adoption target. Tab adopts an editable draft,
+Escape dismisses, and Enter retains its existing send behavior. Predictions never
+count as draft content. Native composition and key code 229 bypass shortcuts;
+typing, attachments, navigation, visibility loss and settings overlays suppress
+or cancel advisory work. Clearing text never revives a dismissed suggestion.
+There is no loading indicator or user-facing error for an absent prediction.
+
+Assistant resolves the public session/operation identity to its private tracked
+turn and requires successful completion and the saved opt-in. Host owns one
+shared, cancelable ephemeral request per session/turn, with a bounded cache and
+no automatic retry. The UI borrows the existing event subscription and uses its
+own completion/admission observation; prediction HTTP calls bypass the mutation
+queue and never refresh or replace the canonical snapshot. Host constructs and
+disposes the prediction controller; Shell borrows it.
+
+The Host reads up to 64 recent canonical messages, selects bounded user/final
+assistant text (up to 12 excerpts and 6KB), and skips resources, commentary,
+reasoning and tool payloads. It uses existing Provider adapters with no tool
+registry, memory lookup, resource delivery or Agent loop. A 10s deadline, bounded
+output and declared low/disabled reasoning choices constrain the optional call;
+model input/context limits are checked conservatively. Invalid/overlong output,
+Provider errors or stale source/configuration yield no suggestion. Safe reported
+usage is returned separately and never added to the completed turn's statistics.
+This is not durable conversation content or a new execution/permission grant.
+
+Before and after inference and before publishing cached results, Host checks
+canonical history, the latest successful turn, unscoped agent-session ownership,
+and current endpoint/config revisions. Late results cannot replace user text or
+appear in a different conversation. Group-level suggestions need a separate
+round-completion/context contract; per-member inference is intentionally absent.
+
+## Results reader and background attention
+
+An optional results reader opens admitted resources and workspace changes from the
+loaded conversation. It sits beside the chat on wide windows and becomes one
+focused reading page at 1100px and below. Opening it keeps the conversation and
+composer mounted; switching conversation clears its selection. Existing media
+and exact workspace review/apply/undo owners remain authoritative. A saved file
+preview explicitly describes its saved version, not the current filesystem.
+
+Text previews reuse scoped immutable delivery grants. Document/artifact/file/log/
+patch resources with plain text, Markdown, JSON, CSV or diff MIME types are capped
+at 256 KiB, fetched only when opened, bounded and SHA-256 checked before rendering.
+Markdown uses the existing safe renderer. HTML/PDF execution and arbitrary file
+paths are outside this reader. Closing, replacing or switching releases leases.
+
+Desktop displays unread attention for background replies, approvals, failures and
+recovery. Only exact durable operation/closed-round evidence produces it; stream
+closure is not completion. Group completion is summarized once per round rather
+than once per member. State is scoped to Host, connection generation and target;
+viewing the focused conversation clears it. Historical stream cursors and exact
+notice identities own replay suppression, independent of remote clock skew.
+Concurrent snapshot refreshes do not erase queued attention frames; true stream
+gaps still recover through canonical snapshots.
+
+Native background notifications are optional and off by default in General
+settings. They contain generic localized status, no conversation text. The main
+process owns their lifecycle and accepts only the owned main frame. Repeated
+outcomes are deduplicated; a newer notice replaces the older one for that target.
+Click navigation checks current connection generation and never restarts work.
+This is running-client attention, not a persistent cross-device notification inbox.

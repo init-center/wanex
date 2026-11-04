@@ -52,6 +52,7 @@ export function isTeamConversationSummary(value: unknown): value is TeamConversa
       "activeRound",
       "createdAt",
       "updatedAt",
+      "memberPreviews",
     ]) &&
     nonEmptyString(value.conversationId) &&
     typeof value.title === "string" &&
@@ -61,10 +62,30 @@ export function isTeamConversationSummary(value: unknown): value is TeamConversa
     ["open", "paused", "closed", "cancelled"].includes(String(value.state)) &&
     isNonNegativeSafeInteger(value.participantCount) &&
     isNonNegativeSafeInteger(value.activeAgentCount) &&
+    (value.memberPreviews === undefined ||
+      (Array.isArray(value.memberPreviews) &&
+        value.memberPreviews.length <= 2 &&
+        value.memberPreviews.every(
+          (member) =>
+            exactRecord(member, ["assistantId", "avatarId"]) &&
+            validAssistantId(member.assistantId) &&
+            isAssistantAvatarId(member.avatarId),
+        ) &&
+        new Set(value.memberPreviews.map((member) => member.assistantId)).size ===
+          value.memberPreviews.length)) &&
     typeof value.activeRound === "boolean" &&
     timestamp(value.createdAt) &&
     timestamp(value.updatedAt)
   );
+}
+
+function validAssistantId(value: unknown): boolean {
+  try {
+    parseAssistantId(value);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export function isTeamParticipantReadModel(value: unknown): value is TeamParticipantReadModel {
@@ -109,7 +130,7 @@ export function isTeamRoundReceipt(value: unknown): value is TeamRoundReceipt {
 
 export function isTeamInvalidatedEvent(value: unknown): value is TeamInvalidatedEvent {
   return (
-    exactRecord(value, ["kind", "sequence", "conversationId", "cause", "at"]) &&
+    exactRecord(value, ["kind", "sequence", "conversationId", "cause", "at", "attention"]) &&
     value.kind === "assistant.team.invalidated" &&
     Number.isSafeInteger(value.sequence) &&
     (value.sequence as number) > 0 &&
@@ -121,7 +142,8 @@ export function isTeamInvalidatedEvent(value: unknown): value is TeamInvalidated
       "round_changed",
       "delivery_changed",
     ].includes(String(value.cause)) &&
-    timestamp(value.at)
+    timestamp(value.at) &&
+    (value.attention === undefined || (isRecord(value.attention) && Number.isSafeInteger(value.attention.at) && Number(value.attention.at) >= 0 && nonEmptyString(value.attention.id) && ["completed", "approval", "failed", "review"].includes(String(value.attention.state))))
   );
 }
 

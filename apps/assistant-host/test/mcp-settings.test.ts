@@ -613,3 +613,34 @@ function fakeController(): LocalMcpGenerationController {
     async dispose() {},
   }
 }
+
+it("projects editable config without secrets and keeps only exact saved credential slots across a CAS edit", async () => {
+  const fixture = createFixture();
+  const setup = await stageCredential(fixture);
+  const saved = await fixture.settings.saveServer(saveRequest(setup.setupId));
+  expect(saved.kind).toBe("applied");
+  const detail = await fixture.settings.readDetail!({ serverId: SERVER_ID });
+  expect(detail.transport).toMatchObject({ kind: "streamable_http", headers: [{ name: "authorization", source: { kind: "keep" } }] });
+  expect(JSON.stringify(detail)).not.toContain("private-token");
+  expect(JSON.stringify(detail)).not.toContain("ref");
+  const refs = fixture.secrets.refs();
+  const result = await fixture.settings.saveServer({ ...detail, expectedRevision: detail.revision, label: "Edited", transport: { kind: "streamable_http", url: "https://changed.example/mcp", headers: [{ name: "authorization", source: { kind: "keep" } }] } });
+  expect(result.kind).toBe("applied");
+  expect(fixture.secrets.refs()).toEqual(refs);
+  const next = await fixture.settings.readDetail!({ serverId: SERVER_ID });
+  await expect(fixture.settings.saveServer({ ...next, expectedRevision: next.revision, transport: { kind: "streamable_http", url: "https://changed.example/mcp", headers: [{ name: "other", source: { kind: "keep" } }] } })).rejects.toThrow("slot unavailable");
+  expect(fixture.secrets.refs()).toEqual(refs);
+});
+
+it("persists protocol and transport preferences and resolves blank cwd through the Host owner", async () => {
+  const fixture = createFixture();
+  const settings = createLocalMcpSettings({ storage: fixture.storage, management: fixture.management, credentialStore: fixture.secrets, credentialPolicy: fixture.policy, defaultWorkingDirectory: async id => `/private/mcp-workdirs/${id}` });
+  const request = saveRequest("unused", { protocolVersion: "2026-07-28", transport: { kind: "streamable_http", url: "https://example.test/mcp", mode: "streamable_http", headers: [{ name: "x-empty", source: { kind: "empty" } }] } });
+  expect((await settings.saveServer(request)).kind).toBe("applied");
+  expect(fixture.storage.definition(SERVER_ID)).toMatchObject({ protocolVersion: "2026-07-28", transport: { mode: "streamable_http", headers: [{ name: "x-empty", source: { kind: "literal", value: "" } }] } });
+  expect(fixture.secrets.refs()).toEqual([]);
+  const detail = await settings.readDetail!({ serverId: SERVER_ID });
+  expect(detail).toMatchObject({ protocolVersion: "2026-07-28", transport: { mode: "streamable_http", headers: [{ source: { kind: "keep" } }] } });
+  expect((await settings.saveServer({ ...request, expectedRevision: detail.revision, protocolVersion: "legacy", transport: { kind: "stdio", command: "node", args: ["one two", ""], cwd: "", environment: [] } })).kind).toBe("applied");
+  expect((await settings.readDetail!({ serverId: SERVER_ID })).transport).toMatchObject({ cwd: `/private/mcp-workdirs/${SERVER_ID}`, args: ["one two", ""] });
+});

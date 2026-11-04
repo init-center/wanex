@@ -12,7 +12,8 @@ import { isProcessPart, type ResponsePart } from "./response-groups.js";
 import { ContextCompaction } from "./context-compaction.js";
 import { useAppTranslation } from "../../i18n/provider.js";
 
-export function ConversationActivity({ conversation, dispatch, parts: suppliedParts, process, showFeedback = true, preserveReading = false }: {
+export function ConversationActivity({ childTasks = [], conversation, dispatch, parts: suppliedParts, process, showFeedback = true, preserveReading = false }: {
+  readonly childTasks?: readonly import("@wanex/assistant").ConversationTask[];
   readonly conversation: ConversationViewModel;
   readonly dispatch: DispatchAction;
   readonly parts?: readonly ResponsePart[];
@@ -21,10 +22,13 @@ export function ConversationActivity({ conversation, dispatch, parts: suppliedPa
   readonly preserveReading?: boolean;
 }): ReactNode {
   const { t } = useAppTranslation("conversation");
-  const parts = suppliedParts ?? [
+  const parts = (suppliedParts ?? [
     ...(conversation.operation?.transcript.rows.flatMap(row => row.parts) ?? []),
     ...(conversation.transientAssistant?.parts.map((part, index) => ({ ...part, key: `stream:${index}` })) ?? []),
-  ];
+  ]).filter(part => !(childTasks.length > 0 && part.type === "tool" && part.name === "agent_delegate" &&
+    (["running", "waiting", "succeeded"].includes(part.state) ||
+      (part.state === "failed" && childTasks.some(task => task.state === "cancelled" || task.state === "stopping")))));
+  const activeChildren = childTasks.some(task => ["queued", "running", "waiting", "stopping"].includes(task.state));
   const processParts = parts.filter(part => isProcessPart(part) &&
     ((part.type !== "reasoning" && part.type !== "text") || part.text.trim().length > 0));
   const hasAnswer = parts.some(part => part.type === "resource" ||
@@ -38,6 +42,7 @@ export function ConversationActivity({ conversation, dispatch, parts: suppliedPa
   const pendingTool = processParts.some(part => part.type === "tool" && (part.state === "approved" || part.state === "waiting"));
   const runningTool = processParts.some(part => part.type === "tool" && part.state === "running");
   const activityLabel = state === "cancel_requested" ? t("stopping")
+    : activeChildren ? t("delegatingTasks")
     : state === "queued" ? t("queued")
     : state === "waiting" ? waitingTool || (conversation.operation?.approvals?.items.length ?? 0) > 0 ? t("waitingApproval") : t("waitingContinuation")
     : state === "running" ? waitingTool || (showFeedback && (conversation.operation?.approvals?.items.length ?? 0) > 0) ? t("waitingApproval")
@@ -45,11 +50,11 @@ export function ConversationActivity({ conversation, dispatch, parts: suppliedPa
       : showFeedback && conversation.transientAssistant?.phase === "text" ? t("responding") : t("waitingResponse")
     : undefined;
   const thinking = state === "running" && !waitingTool && !pendingTool && !runningTool && !(showFeedback && (conversation.operation?.approvals?.items.length ?? 0) > 0) && streamedReasoning;
-  const activityKind = state === "waiting" || state === "queued" || state === "cancel_requested" || waitingTool || pendingTool ||
+  const activityKind = activeChildren && state !== "cancel_requested" ? "tools" : state === "waiting" || state === "queued" || state === "cancel_requested" || waitingTool || pendingTool ||
     (showFeedback && (conversation.operation?.approvals?.items.length ?? 0) > 0) ? "waiting"
     : runningTool ? "tools" : "model";
   const activeReasoningKey = thinking ? `stream:${streamParts!.length - 1}` : undefined;
-  const hasActivity = processParts.length > 0 || process?.finishedAt !== undefined ||
+  const hasActivity = childTasks.length > 0 || processParts.length > 0 || process?.finishedAt !== undefined ||
     (showFeedback && (conversation.operation?.finishedAt !== undefined ||
     conversation.state === "running" || conversation.state === "queued" ||
     conversation.state === "cancel_requested" || conversation.state === "failed" ||

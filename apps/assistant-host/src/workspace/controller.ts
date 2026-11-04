@@ -1,3 +1,5 @@
+import { projectSkillId } from "../skills/library.js";
+import { openChildWorkspace } from "./isolated-child.js"
 import { realpath, stat } from "node:fs/promises"
 import { isAbsolute, relative, resolve } from "node:path"
 import type { CoreStore, ConfigEntryRecord } from "@wanex/storage"
@@ -32,6 +34,7 @@ import { createRetainedOperations } from "./retained-operations.js"
 const MAX_GENERATION_BYTES = 524_288
 
 export interface WorkspaceController {
+  selectedSkillProjects(sessionId: string): Promise<{ paths: readonly string[]; conditions: readonly import("@wanex/protocol").SessionTurnAdmissionCondition[] }>
   assertDetailRead(execution: ToolExecutionRecord): Promise<void>
   assertDetailReads(executions: readonly ToolExecutionRecord[]): Promise<ReadonlySet<string>>
   readonly port: WorkspaceHostPort
@@ -39,7 +42,7 @@ export interface WorkspaceController {
   readonly folders: WorkspaceFolderPort
   readonly toolPermissionPolicy: ToolPermissionPolicy
   readonly toolApprovalContinuation: RuntimeHostToolApprovalContinuation
-  resolve(request: ResolveSessionTurnAgentContextRequest, base?: PreparedAgentContext, admission?: { readonly allowFreshWorkspace: boolean }): Promise<(ResolvedSessionTurnAgentContext & { readonly environmentContext: WorkspaceEnvironmentContext }) | undefined>
+  resolve(request: ResolveSessionTurnAgentContextRequest, base?: PreparedAgentContext, admission?: { readonly allowFreshWorkspace: boolean; readonly isolatedWorkspace?: import("@wanex/protocol").AgentTaskWorkspaceBinding; readonly skillFilter?: (source: import("@wanex/runtime/context").SkillSource) => boolean; readonly skillConditions?: readonly import("@wanex/protocol").SessionTurnAdmissionCondition[] }): Promise<(ResolvedSessionTurnAgentContext & { readonly environmentContext: WorkspaceEnvironmentContext }) | undefined>
   reconcile(): Promise<void>
   close(): Promise<void>
 }
@@ -181,6 +184,7 @@ export async function createWorkspaceController(storage: CoreStore, options: Wor
   const review = createWorkspaceReviewPort({
     coreStore: storage,
     workspaceStore: dependencies.workspaceStore,
+    ...(dependencies.delegationStore === undefined ? {} : { delegationStore: dependencies.delegationStore }),
     accessStore,
     requireGrant: (invocation, grantId, effects) => accessCoordinator.requireGrant(invocation, grantId, effects),
     environment,
@@ -255,6 +259,15 @@ export async function createWorkspaceController(storage: CoreStore, options: Wor
     toolPermissionPolicy: accessCoordinator.policy,
     toolApprovalContinuation: accessCoordinator.continuation,
     reconcile: async () => await track(() => accessCoordinator.reconcile()),
+    async selectedSkillProjects(sessionId) {
+      return track(async () => {
+        const current = await authority(), key = contextKey(opaque(sessionId));
+        const selected = await storage.getConfigEntry(key), selection = selectedContext(selected?.value ?? null);
+        const roots = authorityRoots(current);
+        if (selection.rootIds.some(id => !roots.some(root => root.id === id))) throw new Error("Workspace selection changed");
+        return { paths: roots.filter(root => selection.rootIds.includes(root.id)).map(root => root.path), conditions: [condition(authorityKey, current), condition(key, selected)] };
+      });
+    },
     async resolve(request, base, admission) {
       return await track(async () => {
         const prior = request.phase === "admission" ? await storage.getSessionTurn(request.turnId) : null
@@ -286,15 +299,17 @@ export async function createWorkspaceController(storage: CoreStore, options: Wor
           const contextRoots = [...roots, ...(owned === undefined ? [] : [owned.root])]
           const discovered = await withFileSystem(environment, contextRoots, async (fs) => {
             const entries = []
-            for (const root of contextRoots) entries.push(await discoverRoot(root, fs,
-              selection.cwd !== undefined && contains(root.path, selection.cwd) ? selection.cwd : root.path))
+            for (const root of contextRoots) {
+              const entry = await discoverRoot(root, fs, selection.cwd !== undefined && contains(root.path, selection.cwd) ? selection.cwd : root.path);
+              entries.push({ ...entry, skills: { ...entry.skills, sources: entry.skills.sources.map(source => ({ ...source, id: projectSkillId(source.directory) })).filter(source => admission?.skillFilter?.(source) !== false) } });
+            }
             return entries
           })
           generation = {
             hostId, authority: current, selection, permissions: admittedPermissions.snapshot,
             ...(owned === undefined ? {} : { taskDirectory: owned }),
             ...(options.worktreeDirectory === undefined ? {} : { worktreeDirectory: resolve(options.worktreeDirectory) }),
-            conditions: [condition(authorityKey, current), condition(selectedKey, selected), admittedPermissions.condition, ...(owned === undefined ? [] : [owned.condition])],
+            conditions: [...(admission?.skillConditions ?? []), condition(authorityKey, current), condition(selectedKey, selected), admittedPermissions.condition, ...(owned === undefined ? [] : [owned.condition])],
             roots: discovered,
             ...selectedSnapshots(discovered, selection.rootIds, base)
           }
@@ -364,12 +379,25 @@ export async function createWorkspaceController(storage: CoreStore, options: Wor
             ...await permissions.inherit(request.sessionId, bound?.admissionConditions, generation.permissions!),
           ]
           : bound?.admissionConditions?.filter((item) => item.key !== key) ?? generation.conditions
+        const workspaceRoots = environment.capabilities.isolation.enforcement !== "os" || generation.permissions?.preset === "read_only" || generation.worktreeDirectory === undefined ? [] :
+          generation.roots.filter(({ root }) => ["read", "write", "create", "remove"].every(effect => root.effects.includes(effect as typeof root.effects[number]))).map(({ root }) => ({
+            workspaceId: `${key}:${root.id}`,
+            rootIdentity: { hostId, generationKey: key, rootId: root.id, device: root.device, inode: root.inode },
+          }))
+        const isolated = admission?.isolatedWorkspace === undefined || request.phase !== "execution" ? undefined :
+          await openChildWorkspace({ coreStore: storage, generation, generationKey: key, environment, serviceBin: dependencies.serviceBin,
+            workspaceStore: dependencies.workspaceStore, taskProfilePolicy: dependencies.taskProfilePolicy,
+            previews, accessStore, accessCoordinator, assertAuthority: () => assertAuthority(generation) },
+            admission.isolatedWorkspace, request, tools, commandPrograms)
         return {
+          ...(isolated === undefined ? {} : { executionResource: isolated.executionResource }),
+          workspaceRoots: admission?.isolatedWorkspace === undefined ? workspaceRoots : workspaceRoots.filter(root => root.workspaceId === admission.isolatedWorkspace!.workspaceId),
           environmentContext: {
+            ...(admission?.isolatedWorkspace === undefined ? {} : { isolation: "git_worktree" as const }),
             hostId: generation.hostId,
             ...(generation.taskDirectory === undefined ? {} : { defaultWorkspace: { rootId: generation.taskDirectory.root.id, kind: "session_owned" as const } }),
-            cwd: selectedWorkingDirectory(generation),
-            roots: generation.roots.map(({ root }) => ({ rootId: root.id, effects: generation.permissions?.preset === "read_only" ? ["read"] as const : root.effects })),
+            cwd: admission?.isolatedWorkspace === undefined ? selectedWorkingDirectory(generation) : { rootId: admission.isolatedWorkspace.rootIdentity.rootId, relativePath: "." },
+            roots: generation.roots.filter(({ root }) => admission?.isolatedWorkspace === undefined || root.id === admission.isolatedWorkspace.rootIdentity.rootId).map(({ root }) => ({ rootId: root.id, effects: generation.permissions?.preset === "read_only" ? ["read"] as const : root.effects })),
             ...(generation.permissions === undefined ? {} : {
               permissions: {
                 preset: generation.permissions.preset,
@@ -381,7 +409,7 @@ export async function createWorkspaceController(storage: CoreStore, options: Wor
             }),
           },
           context: {
-            ...base, tools,
+            ...base, tools: isolated?.tools ?? tools,
             instructionSnapshot: generation.instructions,
             skillSnapshot: generation.skills,
             contextCompiler: generationCompiler(generation, storage, () => assertAuthority(generation), retainedOperations.context)

@@ -3,6 +3,11 @@ import type { ResourceDeliveryPurpose } from "./model.js"
 import type { ResourceDeliveryKind } from "./model.js"
 import { ResourceDeliveryError } from "./model.js"
 
+export const MAX_TEXT_PREVIEW_BYTES = 256 * 1024
+
+const textKinds = new Set<ResourceKind>(["document", "artifact", "file", "log", "patch"])
+const textMediaTypes = new Set(["text/plain", "text/markdown", "text/x-markdown", "application/json", "text/csv", "text/x-diff"])
+
 export const MAX_IMAGE_PREVIEW_BYTES = 25 * 1024 * 1024
 export const MAX_AUDIO_DELIVERY_BYTES = 256 * 1024 * 1024
 export const MAX_VIDEO_DELIVERY_BYTES = 1024 * 1024 * 1024
@@ -84,6 +89,9 @@ export function deliverySizeLimit(
   mediaType: string,
   purpose: ResourceDeliveryPurpose
 ): number | undefined {
+  if (purpose === "preview" && textKinds.has(kind) && textMediaTypes.has(mediaType)) {
+    return MAX_TEXT_PREVIEW_BYTES
+  }
   if (
     purpose === "preview" &&
     kind === "image" &&

@@ -7,30 +7,30 @@ html[data-window-chrome="integrated-macos"] .settings-page::before { content: ""
 html[data-window-chrome="integrated-macos"] .settings-nav { padding-top: 48px; }
 .settings-nav ul { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 0; list-style: none; }
 .settings-nav-title { margin: 18px 10px 8px; color: var(--color-text-muted); font-size: var(--font-size-xs); font-weight: 600; line-height: 16px; }
-.settings-back, .settings-nav-item { width: 100%; min-height: 36px; display: flex; align-items: center; gap: 11px; padding: 0 10px; color: var(--color-text); text-align: left; white-space: nowrap; background: transparent; border: 0; border-radius: 9px; font-size: var(--font-size-sm); transition: background var(--motion-feedback) var(--ease-out), color var(--motion-feedback) var(--ease-out); }
+.settings-back, .settings-nav-item { width: 100%; min-height: 36px; display: flex; align-items: center; gap: 11px; padding: 0 10px; color: var(--color-text); text-align: left; white-space: nowrap; background: transparent; border: 0; border-radius: var(--radius-control); font-size: var(--font-size-sm); transition: background var(--motion-feedback) var(--ease-out), color var(--motion-feedback) var(--ease-out); }
 .settings-back { color: var(--color-text-secondary); }
 .settings-back:hover, .settings-nav-item:hover { color: var(--color-text); background: var(--color-control-hover); }
 .settings-back svg, .settings-nav-item svg { flex: 0 0 auto; color: var(--color-text-muted); }
-.settings-nav-item[aria-current="page"] { background: var(--color-control-hover); font-weight: 600; }
+.settings-nav-item[aria-current="page"] { background: var(--color-control-hover); font-weight: 550; }
 .settings-nav-item[aria-current="page"] svg { color: var(--color-text); }
 
 .settings-content { min-width: 0; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; }
 .settings-content:has([data-ui-assistant-settings]) { scroll-padding-block-end: 96px; }
 .settings-content-inner { width: min(720px, 100%); margin: 0 auto; padding: 44px 32px 72px; }
-.settings-page[data-ui-settings-section="models"] .settings-content-inner { width: min(1120px, 100%); }
+.settings-page[data-ui-settings-section="models"]:has([data-ui-provider-count]:not([data-ui-provider-count="0"])) .settings-content-inner { width: min(1120px, 100%); }
 html[data-window-chrome="integrated-macos"] .settings-content-inner { padding-top: 56px; }
 
 /* A section's own heading is the page title; its icon only helps in the navigation. */
 .settings-heading, .settings-heading > div { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .settings-heading { margin-bottom: 22px; }
 .settings-heading > div > svg { display: none; }
-.settings-heading strong { color: var(--color-text); font-size: var(--font-size-3xl); font-weight: 650; line-height: 1.2; letter-spacing: -0.01em; }
+.settings-heading h2, .settings-heading strong { margin: 0; color: var(--color-text); font-size: var(--font-size-3xl); font-weight: 650; line-height: 1.2; letter-spacing: -0.01em; }
 .settings-subheading { margin: 28px 0 12px; color: var(--color-text); font-size: var(--font-size-md); font-weight: 600; }
 .settings-quiet-action { min-height: 32px; display: inline-flex; align-items: center; gap: 6px; padding: 0 12px; color: var(--color-text-secondary); background: transparent; border: 1px solid var(--color-line-strong); border-radius: 999px; font-size: var(--font-size-sm); white-space: nowrap; }
 .settings-quiet-action:hover:not(:disabled) { color: var(--color-text); background: var(--color-control-hover); }
 
 /* Preferences are rows in one card: title and explanation on the left, the control on the right. */
-.settings-group { background: var(--color-surface); border: 1px solid var(--color-line-muted); border-radius: var(--radius-card); box-shadow: var(--shadow-control); }
+.settings-group { background: var(--color-surface); border: 1px solid var(--color-line-muted); border-radius: var(--radius-card); }
 .settings-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 24px; padding: 14px 16px; }
 .settings-row + .settings-row { border-top: 1px solid var(--color-line-muted); }
 .settings-row-copy { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
@@ -67,7 +67,7 @@ html[data-window-chrome="integrated-macos"] .settings-content-inner { padding-to
 
 .settings-form { max-width: 520px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
 .settings-form label:not(.checkbox), .schedule-form label:not(.checkbox) { min-width: 0; display: flex; flex-direction: column; gap: 6px; color: var(--color-text-secondary); font-size: var(--font-size-xs); font-weight: 560; }
-.settings-form input, .settings-form select, .schedule-form input, .schedule-form select, .schedule-form textarea, .mcp-form textarea { width: 100%; min-height: 40px; padding: 0 12px; color: var(--color-text); background: var(--color-surface); border: 1px solid var(--color-line-strong); border-radius: var(--radius-control); font: inherit; font-size: var(--font-size-md); transition: border-color var(--motion-feedback) var(--ease-out), box-shadow var(--motion-feedback) var(--ease-out); }
+.settings-form input:not([type="checkbox"]):not([type="hidden"]), .settings-form select, .schedule-form input:not([type="checkbox"]):not([type="hidden"]), .schedule-form select, .schedule-form textarea, .mcp-form textarea { width: 100%; min-height: 40px; padding: 0 12px; color: var(--color-text); background: var(--color-surface); border: 1px solid var(--color-line-strong); border-radius: var(--radius-control); font: inherit; font-size: var(--font-size-md); transition: border-color var(--motion-feedback) var(--ease-out), box-shadow var(--motion-feedback) var(--ease-out); }
 .field-hint { color: var(--color-text-muted); font-size: var(--font-size-xs); font-weight: 400; line-height: 16px; }
 .settings-form .checkbox input, .schedule-form .checkbox input { width: 16px; min-width: 16px; height: 16px; min-height: 16px; margin: 0; padding: 0; accent-color: var(--color-accent); border-radius: 4px; }
 .settings-form .checkbox, .settings-form [data-ui-inline-actions], .settings-advanced { grid-column: 1 / -1; }
@@ -119,14 +119,6 @@ html[data-window-chrome="integrated-macos"] .settings-content-inner { padding-to
 .extension-summary p { margin: 6px 0 2px; overflow-wrap: anywhere; color: var(--color-text-secondary); font-size: var(--font-size-sm); line-height: 18px; }
 .extension-summary small { color: var(--color-text-muted); font-size: var(--font-size-xs); }
 .extension-controls { display: flex; align-items: center; gap: 6px; }
-.extension-toggle { position: relative; width: 36px; height: 22px; display: inline-flex; flex: 0 0 auto; }
-.extension-toggle input { position: absolute; width: 1px; height: 1px; margin: 0; opacity: 0; }
-.extension-toggle span { width: 36px; height: 22px; display: block; background: var(--color-line-strong); border-radius: 11px; cursor: pointer; transition: background var(--motion-feedback) var(--ease-out); }
-.extension-toggle span::after { content: ""; width: 18px; height: 18px; display: block; margin: 2px; background: var(--color-surface); border-radius: 50%; box-shadow: var(--shadow-control); transition: transform var(--motion-control) var(--ease-control); }
-.extension-toggle input:checked + span { background: var(--color-accent); }
-.extension-toggle input:checked + span::after { transform: translateX(14px); }
-.extension-toggle input:focus-visible + span { outline: var(--outline-focus); outline-offset: 0; }
-.extension-toggle input:disabled + span { cursor: default; opacity: .55; }
 .danger-icon { color: var(--color-danger); }
 .extension-diagnostic { grid-column: 1 / -1; margin: 0; padding: 8px 10px; color: var(--color-danger); background: var(--color-danger-soft); border-radius: 8px; font-size: var(--font-size-sm); line-height: 18px; }
 .extension-attention { display: flex; align-items: flex-start; gap: 8px; padding: 10px 12px; color: var(--color-danger); background: var(--color-danger-soft); border: 1px solid var(--color-danger-line); border-radius: var(--radius-control); font-size: var(--font-size-sm); line-height: 19px; }
@@ -170,7 +162,8 @@ html[data-window-chrome="integrated-macos"] .settings-content-inner { padding-to
 .schedule-form [data-ui-inline-actions] button { display: inline-flex; align-items: center; gap: 6px; }
 
 @media (max-width: 560px) {
-  .settings-row { grid-template-columns: 1fr; align-items: stretch; gap: 10px; }
+  .settings-row { gap: 16px; }
+  .settings-row:has(.segmented-control) { grid-template-columns: 1fr; gap: 10px; }
   .segmented-control { width: 100%; }
   .mcp-list > li, .schedule-row, .extension-row { grid-template-columns: minmax(0, 1fr); }
   .mcp-states, .mcp-controls, .schedule-controls, .extension-controls { justify-content: flex-end; }
@@ -193,3 +186,24 @@ html[data-window-chrome="integrated-macos"] .settings-content-inner { padding-to
   .settings-back, .settings-nav-item { width: auto; }
   .settings-content-inner, html[data-window-chrome="integrated-macos"] .settings-content-inner { padding: 24px 16px 48px; }
 }
+
+/* The preview is a theme choice, not an illustration or another settings card. */
+.theme-setting { min-width: 0; margin: 0 0 28px; padding: 0; border: 0; }
+.theme-setting legend { margin-bottom: 12px; padding: 0; font-size: var(--font-size-md); font-weight: 560; }
+.theme-options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.theme-options button { min-width: 0; padding: 6px 6px 10px; display: grid; gap: 10px; color: var(--color-text-secondary); background: transparent; border: 1px solid transparent; border-radius: var(--radius-card); font-size: var(--font-size-sm); }
+.theme-options button:hover:not(:disabled) { background: var(--color-control-hover); }
+.theme-options button[aria-pressed="true"] { color: var(--color-text); border-color: var(--color-text-secondary); background: var(--color-surface); }
+.theme-preview { height: 82px; min-width: 0; display: grid; grid-template-columns: 27% minmax(0, 1fr); overflow: hidden; border: 1px solid #d7d8dc; border-radius: var(--radius-control); background: #fafafa; }
+.theme-preview > span:first-child { background: #e9eaed; }
+.theme-preview > span:last-child { display: flex; flex-direction: column; align-items: flex-start; gap: 7px; padding: 16px 12px; }
+.theme-preview i { display: block; height: 5px; width: 80%; background: #c8cad0; border-radius: 4px; }
+.theme-preview i:nth-child(2) { width: 56%; }
+.theme-preview i:last-child { width: 66%; }
+.theme-preview[data-theme-preview="dark"] { background: #27282d; border-color: #505158; }
+.theme-preview[data-theme-preview="dark"] > span:first-child, .theme-preview[data-theme-preview="system"] > span:first-child { background: #36373e; }
+.theme-preview[data-theme-preview="dark"] i { background: #676972; }
+@media (max-width: 600px) { .theme-options { gap: 6px; } .theme-preview { height: 66px; } .theme-preview > span:last-child { padding: 12px 8px; } }
+@media (forced-colors: active) { .theme-options button[aria-pressed="true"] { border-color: Highlight; outline: 1px solid Highlight; outline-offset: -3px; } .theme-preview { forced-color-adjust: none; } }
+
+@media (pointer: coarse) { .settings-back, .settings-nav-item, .segmented-control button { min-height: 44px; } }

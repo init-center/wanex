@@ -196,6 +196,7 @@ export function SessionRow({
           {session.archived ? (
             <div className={cx(navigationStyles["session-primary"], navigationStyles["session-primary-static"])}>
               <span data-ui-session-title>{session.label}</span>
+              {session.attention ? <span className={navigationStyles["attention-dot"]} data-ui-attention={session.attention} role="img" aria-label={t(`attention.${session.attention}`)} title={t(`attention.${session.attention}`)} /> : null}
               <small data-ui-session-location={session.navigation?.locationLabel === undefined ? undefined : true} title={session.navigation?.locationLabel}>{session.navigation?.locationLabel ?? statusLabel}</small>
             </div>
           ) : (
@@ -207,6 +208,7 @@ export function SessionRow({
               onClick={onSelect}
             >
               <span data-ui-session-title>{session.label}</span>
+              {session.attention ? <span className={navigationStyles["attention-dot"]} data-ui-attention={session.attention} role="img" aria-label={t(`attention.${session.attention}`)} title={t(`attention.${session.attention}`)} /> : null}
               <small data-ui-session-location={session.navigation?.locationLabel === undefined ? undefined : true} title={session.navigation?.locationLabel}>{session.navigation?.locationLabel ?? statusLabel}</small>
             </button>
           )}

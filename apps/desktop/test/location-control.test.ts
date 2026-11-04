@@ -4,7 +4,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { AssistantLocationControl } from "../src/renderer/product.js";
-import { openLocationMenu } from "../src/remote-assistant-proof.js";
+import { openLocationMenu } from "../src/acceptance/embedded/remote-assistant-proof.js";
 
 let root: Root | undefined;
 beforeEach(() => vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true));

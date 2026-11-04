@@ -217,6 +217,7 @@ class NativeExecutionScope implements ExecutionScope {
       readonly id: string;
       readonly path: string;
       readonly effects: readonly import("./types.js").ExecutionFileEffect[];
+      readonly readOnlyPaths?: readonly string[];
     }[];
     readonly strategy: NativeExecutionEnvironmentOptions["strategy"];
     readonly launchEnvironment: Readonly<Record<string, string>>;
@@ -439,6 +440,7 @@ function matchFileSystemRoots(
   readonly id: string;
   readonly path: string;
   readonly effects: readonly import("./types.js").ExecutionFileEffect[];
+      readonly readOnlyPaths?: readonly string[];
 }[] {
   const paths = new Map(bindings.map((binding) => [binding.id, binding.path]));
   if (
@@ -454,7 +456,7 @@ function matchFileSystemRoots(
         `execution filesystem root binding is missing: ${root.id}`,
       );
     }
-    return { id: root.id, path, effects: root.effects };
+    return { id: root.id, path, effects: root.effects, ...(root.readOnlyPaths === undefined ? {} : { readOnlyPaths: root.readOnlyPaths }) };
   });
 }
 

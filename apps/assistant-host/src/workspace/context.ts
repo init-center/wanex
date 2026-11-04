@@ -1,9 +1,10 @@
 import { randomUUID } from "node:crypto"
-import { relative } from "node:path"
-import { discoverInstructionSnapshot, discoverSkillSnapshot, InstructionContextCompiler, SkillContextCompiler, SemanticContextCompiler, DEFAULT_CONTEXT_TOKEN_ESTIMATOR, type PreparedAgentContext, type InstructionSnapshot, type SkillSnapshot } from "@wanex/runtime/context"
+import { dirname, relative } from "node:path"
+import { renderInstructionSnapshot, discoverInstructionSnapshot, discoverSkillSnapshot, InstructionContextCompiler, SkillContextCompiler, SemanticContextCompiler, DEFAULT_CONTEXT_TOKEN_ESTIMATOR, type PreparedAgentContext, type InstructionSnapshot, type SkillSnapshot } from "@wanex/runtime/context"
 import type { ExecutionEnvironment, ExecutionFileSystem } from "@wanex/runtime/execution"
 import type { CoreStore } from "@wanex/storage"
 import type { RootContext, RootIdentity, WorkspaceGeneration } from "./model.js"
+import { contains } from "./store.js"
 import { readOnlyPolicy } from "./model.js"
 
 export function discoveryFileSystem(fs: ExecutionFileSystem) {
@@ -79,4 +80,31 @@ export function generationCompiler(generation: WorkspaceGeneration, storage: Cor
       return { ...result, messages: [...result.messages, message], stats: { ...result.stats, tokenEstimateBefore: result.stats.tokenEstimateBefore + extra, tokenEstimateAfter: result.stats.tokenEstimateAfter + extra } }
     }
   }
+}
+
+async function contextForPath(entry: RootContext, cwd: string, fs: import("@wanex/runtime/execution").ExecutionFileSystem): Promise<RootContext> {
+  const discovered = await discoverRoot(entry.root, fs, cwd)
+  const frozenPaths = new Set(entry.instructions.sources.map((source) => source.path))
+  return {
+    root: entry.root,
+    instructions: {
+      ...discovered.instructions,
+      sources: [...entry.instructions.sources.filter((source) => contains(dirname(source.path), cwd)), ...discovered.instructions.sources.filter((source) => !frozenPaths.has(source.path))]
+        .sort((a, b) => a.path.length - b.path.length || a.order - b.order)
+        .map((source, order) => ({ ...source, order, target: relative(entry.root.path, source.path) }))
+    },
+    skills: entry.skills
+  }
+}
+
+export async function scopedWorkspaceReadContext(entry: RootContext, cwd: string, fs: ExecutionFileSystem) {
+  const contextual = await contextForPath(entry, cwd, fs)
+  const context = {
+    rootId: entry.root.id,
+    instructions: renderInstructionSnapshot({ snapshot: contextual.instructions }),
+    instructionEvidence: contextual.instructions.sources.map(({ path, hash }) => ({ path: relative(entry.root.path, path), hash })),
+    skills: contextual.skills.sources.map(({ name, description, hash, bodyHash }) => ({ name, description, hash, bodyHash }))
+  }
+  if (Buffer.byteLength(JSON.stringify(context)) > 65_536) throw new Error("workspace scoped context exceeds 64 KiB; narrow the selected context")
+  return JSON.parse(JSON.stringify(context)) as import("@wanex/protocol").JsonValue
 }

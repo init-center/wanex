@@ -1,3 +1,4 @@
+import { Switch } from "../primitives/switch.js";
 import settingsStyles from "./styles.module.css";
 import { useState, type ReactNode } from "react";
 import type { Provider, ProviderPresetId } from "../../client/contracts.js";
@@ -34,12 +35,12 @@ export function ProviderOptions({ presetId, editing, disabled, imageModels, cata
         <p className={styles.hint}>{t("customCapabilitiesHint")}</p>
         <label className={styles.toggleRow}>
           <span>{t("acceptsImages")}</span>
-          <input name="conversationInputImage" type="checkbox" role="switch"
+          <Switch name="conversationInputImage"
             defaultChecked={conversation?.model.inputModalities.includes("image")} />
         </label>
         <label className={styles.toggleRow}>
           <span>{t("toolCalling")}</span>
-          <input name="conversationToolCalling" type="checkbox" role="switch"
+          <Switch name="conversationToolCalling"
             defaultChecked={conversation?.model.features.includes("tool_calling")} />
         </label>
         <label><span>{t("reasoningTemplate")}</span>
@@ -65,7 +66,7 @@ export function ProviderOptions({ presetId, editing, disabled, imageModels, cata
           disabled={disabled} manualFallback={custom || !catalogAvailable} {...(onDirty ? { onReady: onDirty } : {})} />
         {custom ? <label className={styles.toggleRow}>
           <span>{t("referenceImages")}</span>
-          <input name="imageGenerationAcceptsImages" type="checkbox" role="switch" disabled={disabled}
+          <Switch name="imageGenerationAcceptsImages" disabled={disabled}
             defaultChecked={image?.model.inputModalities.includes("image")} />
         </label> : null}
       </div>

@@ -1,4 +1,6 @@
 export * from "./builtins.js"
+export { createAgentDelegateTool } from "./agent-tasks.js"
+export type { PrepareAgentTaskRequest } from "./agent-tasks.js"
 export * from "./capability-materialization.js"
 export { createToolRuntimeBinding } from "./evidence.js"
 export type { CreateToolRuntimeBindingOptions } from "./evidence.js"

@@ -9,6 +9,8 @@ declare const styles: {
   readonly "diff-row": string;
   readonly "diff-sign": string;
   readonly "diff-text": string;
+  readonly "document-tabs": string;
+  readonly "is-reader": string;
   readonly "is-settled": string;
   readonly "review-spin": string;
   readonly "workspace-change": string;

@@ -1,3 +1,4 @@
+import { conversationOperationId } from "./conversation/projection.js";
 import { turnReference } from "./conversation/tracking.js";
 import { createProjects } from "./projects.js";
 import { createAssistantMemory } from "./memories.js";
@@ -112,6 +113,7 @@ const availableThemes = ["system", "light", "dark"] as const;
 const availableDensities = ["comfortable", "compact"] as const;
 
 export async function createShell(options: ShellOptions): Promise<Shell> {
+  const conversationAssistants = options.conversationAssistants;
   const stateStore = options.stateStore ?? createNoopStateStore();
   const loadedState = await stateStore.load();
   const backend = await createBackendShell(options);
@@ -122,6 +124,10 @@ export async function createShell(options: ShellOptions): Promise<Shell> {
   });
   const conversationEvents = createConversationEventHub({
     backend,
+    ...(options.conversationTasks === undefined ? {} : { tasks: options.conversationTasks }),
+    ...(options.readAttentionTarget === undefined
+      ? {}
+      : { readAttentionTarget: options.readAttentionTarget }),
   });
   const commandCatalogEvents = createCommandCatalogEventHub({
     ...(options.extensions?.source === undefined ? {} : { source: options.extensions.source }),
@@ -155,7 +161,91 @@ export async function createShell(options: ShellOptions): Promise<Shell> {
     ...(options.workspaceFolders === undefined ? {} : { port: options.workspaceFolders }),
   });
 
+  const unsubscribePredictions = conversationEvents.subscribeConversationEvents((event) => {
+    if (
+      event.kind === "assistant.conversation.assistant-part-delta" ||
+      event.cause === "queue_changed"
+    )
+      options.composerPredictions?.invalidate(event.sessionId);
+  });
+
+  async function withConversationAssistant<
+    T extends
+      | import("./conversation/model.js").SubmitConversationOperationResult
+      | import("./conversation/model.js").ReadTrackedConversationOperationResult,
+  >(result: T, turnId?: string): Promise<T> {
+    if (
+      (conversationAssistants === undefined && options.conversationTasks === undefined) ||
+      result.kind !== "assistant.conversation-operation.found"
+    )
+      return result;
+    const reference = state.trackedConversationOperations[result.operation.sessionId];
+    const exactTurn =
+      turnId ??
+      (reference && conversationOperationId(reference) === result.operation.operationId
+        ? reference.turnId
+        : undefined);
+    if (exactTurn === undefined) return result;
+    const referenceForRead = { sessionId: result.operation.sessionId, turnId: exactTurn };
+    const [selection, childTasks] = await Promise.all([
+      conversationAssistants?.read(referenceForRead),
+      options.conversationTasks?.read(referenceForRead),
+    ]);
+    const assistant = selection?.assistant;
+    const additions = {
+      ...(assistant ? { assistant } : {}),
+      ...(childTasks?.length ? { childTasks } : {}),
+    };
+    return {
+      ...result,
+      operation: {
+        ...result.operation,
+        ...additions,
+        transcript: {
+          ...result.operation.transcript,
+          rows: result.operation.transcript.rows.map((row) =>
+            row.role === "assistant" ? { ...row, ...additions } : row,
+          ),
+        },
+      },
+    };
+  }
+
   return {
+    async requestComposerPrediction(input) {
+      const absent = {
+        kind: "assistant.composer-prediction" as const,
+        operationId: input.operationId,
+        text: null,
+      };
+      if (
+        !state.preferences.composerPredictions ||
+        selectedSessionId(state) !== input.sessionId ||
+        options.composerPredictions === undefined
+      )
+        return absent;
+      const reference = state.trackedConversationOperations[input.sessionId];
+      if (reference === undefined || conversationOperationId(reference) !== input.operationId)
+        return absent;
+      const current = await backend.commands.readConversationOperation(reference);
+      if (
+        current.kind !== "found" ||
+        current.operation.state !== "succeeded" ||
+        !state.preferences.composerPredictions
+      )
+        return absent;
+      const result = await options.composerPredictions.request({
+        ...input,
+        turnId: reference.turnId,
+      });
+      return selectedSessionId(state) !== input.sessionId || !state.preferences.composerPredictions
+        ? absent
+        : result;
+    },
+    cancelComposerPrediction(input) {
+      options.composerPredictions?.cancel(input.requestId);
+      return { kind: "assistant.composer-prediction.canceled" };
+    },
     ...(options.workspaceReview === undefined ? {} : { workspaceReview: options.workspaceReview }),
     ...(options.operationDetails === undefined
       ? {}
@@ -192,12 +282,25 @@ export async function createShell(options: ShellOptions): Promise<Shell> {
       };
     },
     async readHome(options) {
-      return await readHome(backend, stateCoordinator, teams.commands, options);
+      const home = await readHome(backend, stateCoordinator, teams.commands, options);
+      return {
+        ...home,
+        ...(conversationAssistants === undefined || home.state.selection?.kind === "team"
+          ? {}
+          : {
+              conversationAssistant: await conversationAssistants.read(
+                selectedSessionId(state) === undefined
+                  ? {}
+                  : { sessionId: selectedSessionId(state)! },
+              ),
+            }),
+      };
     },
     readSettings() {
       return readSettings(backend, state);
     },
     async selectSession(request) {
+      if (selectedSessionId(state) !== request.sessionId) options.composerPredictions?.invalidate();
       const sessionId = normalizeRequiredString(request.sessionId, "sessionId");
       const session = await backend.commands.readSession({ sessionId });
       if (session.kind === "wanex-app.session.missing") {
@@ -236,6 +339,7 @@ export async function createShell(options: ShellOptions): Promise<Shell> {
       return await backend.commands.restoreSession(request);
     },
     async startNewConversation() {
+      options.composerPredictions?.invalidate();
       return await stateCoordinator.mutate(async (current) => {
         const next = copyState(current);
         delete next.selection;
@@ -263,6 +367,8 @@ export async function createShell(options: ShellOptions): Promise<Shell> {
       });
     },
     async updatePreferences(request) {
+      if (request.preferences.composerPredictions === false)
+        options.composerPredictions?.invalidate();
       return await stateCoordinator.mutate(async (current) => {
         const next = {
           ...copyState(current),
@@ -276,7 +382,10 @@ export async function createShell(options: ShellOptions): Promise<Shell> {
     },
     modelEndpoints: {
       readActiveModelEndpoint: backend.commands.readActiveModelEndpoint,
-      setActiveModelEndpoint: backend.commands.setActiveModelEndpoint,
+      setActiveModelEndpoint: async (request) => {
+        options.composerPredictions?.invalidate();
+        return backend.commands.setActiveModelEndpoint(request);
+      },
       upsertModelEndpoint: backend.commands.upsertModelEndpoint,
       replaceConnectedModelEndpoints: backend.commands.replaceConnectedModelEndpoints,
       removeModelEndpointConnection: backend.commands.removeModelEndpointConnection,
@@ -331,6 +440,8 @@ export async function createShell(options: ShellOptions): Promise<Shell> {
         options.workspaceReview,
         options.activityPresentation,
         request,
+        conversationAssistants,
+        options.conversationTasks,
       );
     },
     async prepareConversationAttachment(request) {
@@ -353,28 +464,39 @@ export async function createShell(options: ShellOptions): Promise<Shell> {
       });
     },
     async submitConversationOperation(request) {
-      return await submitConversationOperation({
+      options.composerPredictions?.invalidate(request.sessionId);
+      const result = await submitConversationOperation({
+        ...(options.conversationAssistants === undefined
+          ? {}
+          : { assistants: options.conversationAssistants }),
         backend,
         state: stateCoordinator,
         input: request,
       });
+      return await withConversationAssistant(result);
     },
     async mutateQueuedMessage(input) {
-      return mutateQueuedMessage({ backend, state: stateCoordinator, input });
+      const result = await mutateQueuedMessage({ backend, state: stateCoordinator, input });
+      return { ...result, conversation: await withConversationAssistant(result.conversation) };
     },
     async queueGuidedFollowUp(request: QueueGuidedFollowUpRequest) {
-      return await queueGuidedFollowUp({
-        backend,
-        state: stateCoordinator,
-        input: request,
-      });
+      return await withConversationAssistant(
+        await queueGuidedFollowUp({
+          backend,
+          state: stateCoordinator,
+          input: request,
+          ...(conversationAssistants === undefined ? {} : { assistants: conversationAssistants }),
+        }),
+      );
     },
     async steerTrackedConversationOperation(request: SteerTrackedConversationOperationRequest) {
-      return await steerTrackedConversationOperation({
-        backend,
-        state: stateCoordinator,
-        input: request,
-      });
+      return await withConversationAssistant(
+        await steerTrackedConversationOperation({
+          backend,
+          state: stateCoordinator,
+          input: request,
+        }),
+      );
     },
     async startSideQuery(request: StartSideQueryRequest) {
       return await sideQueries.start(request);
@@ -406,6 +528,9 @@ export async function createShell(options: ShellOptions): Promise<Shell> {
     },
     async readTrackedConversationOperation(request = {}) {
       const result = await readTrackedConversationOperation({
+        ...(options.workspaceReview === undefined
+          ? {}
+          : { workspaceReview: options.workspaceReview }),
         backend,
         state: stateCoordinator,
         input: request,
@@ -426,45 +551,58 @@ export async function createShell(options: ShellOptions): Promise<Shell> {
         exact === undefined
           ? state.trackedConversationOperations[result.operation.sessionId]
           : turnReference(exact.turn);
-      return {
-        ...result,
-        operation: await attachConversationOperationActivityMessages(
-          result.operation,
-          reference,
-          options.activityPresentation,
-        ),
-      };
+      return await withConversationAssistant(
+        {
+          ...result,
+          operation: await attachConversationOperationActivityMessages(
+            result.operation,
+            reference,
+            options.activityPresentation,
+          ),
+        },
+        reference?.turnId,
+      );
     },
     async cancelTrackedConversationOperation(request) {
-      return await cancelTrackedConversationOperation({
+      const result = await cancelTrackedConversationOperation({
         backend,
         state,
         input: request,
       });
+      return { ...result, operation: await withConversationAssistant(result.operation) };
     },
     async regenerateTrackedConversationOperation(request) {
-      return await regenerateTrackedConversationOperation({
-        backend,
-        state: stateCoordinator,
-        input: request,
-      });
+      return await withConversationAssistant(
+        await regenerateTrackedConversationOperation({
+          backend,
+          state: stateCoordinator,
+          input: request,
+          ...(conversationAssistants === undefined ? {} : { assistants: conversationAssistants }),
+        }),
+      );
     },
     async continueCapabilityRequest(request: ContinueCapabilityRequestRequest) {
-      return await continueCapabilityRequest({
-        backend,
-        state: stateCoordinator,
-        input: request,
-      });
+      return await withConversationAssistant(
+        await continueCapabilityRequest({
+          backend,
+          state: stateCoordinator,
+          input: request,
+          ...(conversationAssistants === undefined ? {} : { assistants: conversationAssistants }),
+        }),
+      );
     },
     async resolveTrackedConversationRecovery(request: ResolveTrackedConversationRecoveryRequest) {
-      return await resolveTrackedConversationRecovery({
+      const result = await resolveTrackedConversationRecovery({
         backend,
         state: stateCoordinator,
         input: request,
       });
+      return result.kind !== "assistant.conversation-recovery.resolved"
+        ? result
+        : { ...result, operation: await withConversationAssistant(result.operation) };
     },
     async resolveTrackedConversationApproval(request) {
-      return await resolveTrackedConversationApproval({
+      const result = await resolveTrackedConversationApproval({
         backend,
         state: stateCoordinator,
         input: request,
@@ -472,8 +610,13 @@ export async function createShell(options: ShellOptions): Promise<Shell> {
           ? {}
           : { runApproval: options.workspaceFolders.runApproval }),
       });
+      return result.kind !== "assistant.conversation-approval.resolved"
+        ? result
+        : { ...result, operation: await withConversationAssistant(result.operation) };
     },
     async dispose() {
+      unsubscribePredictions();
+      options.composerPredictions?.invalidate();
       commandCatalogEvents.dispose();
       commandExecutionEvents.dispose();
       await conversationEvents.dispose();
@@ -587,6 +730,8 @@ async function readSessionTranscript(
   workspaceReview: WorkspaceReviewPort | undefined,
   activityPresentation: ConversationActivityPresentationPort | undefined,
   request?: ReadSessionTranscriptRequest,
+  assistants?: import("./assistants.js").ConversationAssistantPort,
+  tasks?: import("./conversation/tasks.js").ConversationTaskPort,
 ): Promise<SessionTranscriptReadResult> {
   const sessionId = resolveSessionId(state, request?.sessionId);
   if (sessionId === undefined) {
@@ -607,16 +752,49 @@ async function readSessionTranscript(
         }),
     ...(request?.limit === undefined ? {} : { limit: request.limit }),
   });
+  const projected = projectConversationHistory(transcript);
+  const authors = new Map<string, import("./assistants.js").AssistantSummary | null>();
+  const tasksByTurn = new Map<
+    string,
+    readonly import("./conversation/tasks.js").ConversationTask[]
+  >();
+  const turnIds = [
+    ...new Set(
+      transcript.rows
+        .filter((row) => row.role === "assistant" && row.turnId !== undefined)
+        .map((row) => row.turnId!),
+    ),
+  ];
+  await Promise.all(
+    turnIds.map(async (turnId) => {
+      const [selection, childTasks] = await Promise.all([
+        assistants?.read({ sessionId, turnId }),
+        tasks?.read({ sessionId, turnId }),
+      ]);
+      if (selection) authors.set(turnId, selection.assistant);
+      if (childTasks?.length) tasksByTurn.set(turnId, childTasks);
+    }),
+  );
+  const sourceById = new Map(
+    transcript.rows.map((row) => [conversationHistoryRowId(sessionId, row), row]),
+  );
+  const history = {
+    ...projected,
+    rows: projected.rows.map((row) => {
+      const turnId = sourceById.get(row.id)?.turnId;
+      const assistant = turnId === undefined ? undefined : authors.get(turnId);
+      const childTasks = turnId === undefined ? undefined : tasksByTurn.get(turnId);
+      return row.role === "assistant"
+        ? { ...row, ...(assistant ? { assistant } : {}), ...(childTasks ? { childTasks } : {}) }
+        : row;
+    }),
+  };
   return {
     kind: "assistant.session-transcript.found",
     sessionId,
     transcript: await attachConversationActivityMessages(
       sessionId,
-      await attachWorkspaceChanges(
-        projectConversationHistory(transcript),
-        transcript,
-        workspaceReview,
-      ),
+      await attachWorkspaceChanges(history, transcript, workspaceReview),
       activityPresentation,
     ),
   };

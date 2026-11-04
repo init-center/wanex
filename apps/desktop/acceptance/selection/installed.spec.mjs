@@ -1,4 +1,5 @@
-import { test, expect, _electron as electron } from '@playwright/test'
+import { launchInstalledDesktop, assertAcceptanceIsolation } from "../session.mjs";
+import { test, expect } from '@playwright/test'
 import { mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { connectDesktopPage } from '../desktop/connection.mjs'
@@ -18,10 +19,7 @@ test('installed Desktop discovers, selects and restores an exact model across la
   const baseUrl = required('WANEX_DESKTOP_SELECTION_PROVIDER_URL')
   const screenshots = required('WANEX_DESKTOP_SELECTION_SCREENSHOTS')
   await mkdir(screenshots, { recursive: true })
-  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) =>
-    !key.startsWith('WANEX_DESKTOP_PROOF_') && !key.startsWith('WANEX_DESKTOP_E2E_') &&
-    key !== 'WANEX_SYSTEM_SERVICE_BINARY' && key !== 'ELECTRON_RUN_AS_NODE'
-  ))
+
   let application
   let browser
   let page
@@ -31,9 +29,7 @@ test('installed Desktop discovers, selects and restores an exact model across la
   const modelId = selectableModelIds[0]
   const conversationSearch = '[aria-label="Model"] [data-ui-model-search], [aria-label="模型"] [data-ui-model-search]'
   async function launch() {
-    application = await electron.launch({ executablePath,
-      env: { ...env, WANEX_DESKTOP_PROOF_USER_DATA: userDataDir, WANEX_DESKTOP_PROFILE_ID: profileId },
-      chromiumSandbox: true, timeout: 10000 })
+    application = await launchInstalledDesktop({ executablePath, userDataDir, profileId, env: process.env })
     const connection = await connectDesktopPage(application, userDataDir)
     browser = connection.browser
     page = connection.page
@@ -56,6 +52,7 @@ test('installed Desktop discovers, selects and restores an exact model across la
       browser = undefined
       if (application) {
         const child = application.process()
+        await assertAcceptanceIsolation(application)
         await application.close()
         application = undefined
         expect(child.exitCode).toBe(0)
@@ -63,7 +60,7 @@ test('installed Desktop discovers, selects and restores an exact model across la
     }
   }
   async function language(locale) {
-    await page.locator('[data-ui-settings-nav="appearance"]').click()
+    await page.locator('[data-ui-settings-nav="general"]').click()
     await page.locator('[data-ui-select="language"]').click()
     await page.locator(`[data-ui-select-option="${locale}"]`).click()
     await expect(page.locator('[data-ui-product-renderer]')).toHaveAttribute('lang', locale)

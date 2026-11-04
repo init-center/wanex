@@ -1,3 +1,4 @@
+import type { AssistantSkillSelection } from "./skills.js";
 /** Stable bundled appearance IDs; artwork and localized labels belong to the UI. */
 export const ASSISTANT_AVATAR_IDS = [
   "pearl",
@@ -34,6 +35,9 @@ export interface AssistantDefinition {
   /** Preferences only; Host authority and task grants remain authoritative. */
   /** Omitted values are normalized to all enabled when a profile is read. */
   readonly toolPreferences?: AssistantToolPreferences;
+  readonly skills?: AssistantSkillSelection;
+  /** Omitted means all currently enabled servers; [] means none. */
+  readonly mcpServerIds?: readonly string[];
   readonly access: "read_only" | "workspace";
 }
 
@@ -80,6 +84,63 @@ export interface AssistantLibraryPort {
   save(request: SaveAssistantRequest): Promise<SaveAssistantResult>;
 }
 
+/** Trusted Host composition; the renderer selects identities, never instruction text. */
+export interface ConversationAssistantPort {
+  prepare(request: {
+    readonly sessionId?: string;
+    readonly assistantId?: string | null;
+    readonly turnId?: string;
+    readonly modelEndpointId?: string;
+    readonly reasoningOptionId?: string | null;
+    readonly text?: string;
+  }): Promise<{
+    readonly assistant: AssistantSummary | null;
+    readonly modelEndpointId?: string;
+    readonly reasoningOptionId?: string | null;
+    readonly overrides?: ConversationAssistantSelection["overrides"];
+    readonly contextRef?: string;
+  }>;
+  read(request: {
+    readonly sessionId?: string;
+    readonly turnId?: string;
+  }): Promise<ConversationAssistantSelection>;
+}
+
+export interface ConversationAssistantSelection {
+  readonly assistant: AssistantSummary | null;
+  readonly overrides?: {
+    readonly modelEndpointId?: string;
+    readonly reasoningOptionId?: string | null;
+  };
+}
+
+export function summarizeAssistant(profile: AssistantProfile): AssistantSummary {
+  const {
+    id,
+    revision,
+    name,
+    description,
+    archived,
+    updatedAt,
+    avatarId,
+    modelEndpointId,
+    reasoningOptionId,
+    access,
+  } = profile;
+  return {
+    id,
+    revision,
+    name,
+    description,
+    archived,
+    updatedAt,
+    access,
+    ...(avatarId === undefined ? {} : { avatarId }),
+    ...(reasoningOptionId === undefined ? {} : { reasoningOptionId }),
+    ...(modelEndpointId === undefined ? {} : { modelEndpointId }),
+  };
+}
+
 function record(value: unknown): Record<string, unknown> {
   if (value === null || typeof value !== "object" || Array.isArray(value))
     throw new Error("Invalid assistant record");
@@ -120,6 +181,8 @@ export function parseAssistantDefinition(value: unknown): AssistantDefinition {
     "modelEndpointId",
     "reasoningOptionId",
     "toolPreferences",
+    "skills",
+    "mcpServerIds",
     "access",
   ]);
   if (row.access !== "read_only" && row.access !== "workspace")
@@ -137,6 +200,17 @@ export function parseAssistantDefinition(value: unknown): AssistantDefinition {
     )
   )
     throw new Error("Invalid assistant tool preferences");
+  const ids = (value: unknown): readonly string[] => {
+    if (!Array.isArray(value) || value.length > 256 || value.some(id => typeof id !== "string" || id.length > 128 || !/^[a-zA-Z0-9_.:-]+$/u.test(id)) || new Set(value).size !== value.length) throw new Error("Invalid assistant capability identities");
+    return [...value] as string[];
+  };
+  let skills: AssistantSkillSelection | undefined;
+  if (row.skills !== undefined) {
+    const selection = record(row.skills);
+    if (selection.mode === "automatic") { fields(selection, ["mode"]); skills = { mode: "automatic" }; }
+    else if (selection.mode === "selected") { fields(selection, ["mode", "ids"]); skills = { mode: "selected", ids: ids(selection.ids) }; }
+    else throw new Error("Invalid assistant Skill selection");
+  }
   const definition: AssistantDefinition = {
     ...(row.avatarId === undefined ? {} : { avatarId: row.avatarId as AssistantAvatarId }),
     name: text(row.name, 80, true).trim(),
@@ -144,6 +218,8 @@ export function parseAssistantDefinition(value: unknown): AssistantDefinition {
     identity: text(row.identity, 16_000),
     workingRules: text(row.workingRules, 32_000),
     access: row.access,
+    ...(skills === undefined ? {} : { skills }),
+    ...(row.mcpServerIds === undefined ? {} : { mcpServerIds: ids(row.mcpServerIds) }),
     ...(row.modelEndpointId === undefined
       ? {}
       : { modelEndpointId: text(row.modelEndpointId, 256, true).trim() }),
@@ -243,8 +319,16 @@ export function createAssistantLibrary(port?: AssistantLibraryPort): AssistantLi
 /** Bounded picker/list projection; identity and rules are read through Settings. */
 export type AssistantSummary = Pick<
   AssistantProfile,
-  "id" | "revision" | "name" | "description" | "archived" | "updatedAt" | "avatarId"
->;
+  | "id"
+  | "revision"
+  | "name"
+  | "description"
+  | "archived"
+  | "updatedAt"
+  | "avatarId"
+  | "modelEndpointId"
+  | "reasoningOptionId"
+> & { readonly access?: AssistantDefinition["access"] };
 export function isAssistantSummary(value: unknown): value is AssistantSummary {
   if (
     value === null ||
@@ -252,11 +336,22 @@ export function isAssistantSummary(value: unknown): value is AssistantSummary {
     Array.isArray(value) ||
     Object.keys(value).some(
       (key) =>
-        !["id", "revision", "name", "description", "archived", "updatedAt", "avatarId"].includes(
-          key,
-        ),
+        ![
+          "id",
+          "revision",
+          "name",
+          "description",
+          "archived",
+          "updatedAt",
+          "avatarId",
+          "modelEndpointId",
+          "reasoningOptionId",
+          "access",
+        ].includes(key),
     )
   )
+    return false;
+  if ("access" in value && value.access !== "read_only" && value.access !== "workspace")
     return false;
   return isAssistantProfile({ ...value, identity: "", workingRules: "", access: "read_only" });
 }

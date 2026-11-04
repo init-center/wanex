@@ -76,6 +76,8 @@ import type {
 } from "../workspace-review.js";
 
 export const SURFACE_COMMANDS = {
+  requestComposerPrediction: "requestComposerPrediction",
+  cancelComposerPrediction: "cancelComposerPrediction",
   readOperationDetail: "readOperationDetail",
   status: "status",
   readHome: "readHome",
@@ -213,6 +215,8 @@ export type WorkspaceReviewCommandResult =
   | WorkspaceChangeMutationResult;
 
 export type SurfaceCommandInputKind =
+  | "composer-prediction"
+  | "composer-prediction-cancel"
   | "operation-detail-reference"
   | "none"
   | "home-options"
@@ -312,6 +316,8 @@ export interface SurfaceErrorEnvelope {
 }
 
 export type SurfaceCommandValue =
+  | import("../composer-predictions.js").ComposerPredictionResult
+  | { readonly kind: "assistant.composer-prediction.canceled" }
   | ShellStatus
   | HomeReadModel
   | SettingsReadModel

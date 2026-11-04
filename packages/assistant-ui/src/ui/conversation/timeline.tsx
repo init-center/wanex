@@ -1,3 +1,6 @@
+import { ChildTasks } from "./child-tasks.js";
+import { AssistantAvatar } from "../assistant-avatar/index.js";
+import type { AssistantSummary } from "@wanex/assistant/assistants";
 import conversationStyles from "./styles.module.css";
 import {
   ArrowDown,
@@ -12,15 +15,8 @@ import {
   UserRound,
 } from "../icons/index.js";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import type {
-  WorkspaceChangeReadModel,
-  WorkspaceChangeSummary,
-} from "@wanex/assistant";
-import type {
-  ConversationHistoryRow,
-  Action,
-  Snapshot,
-} from "../../application/model.js";
+import type { WorkspaceChangeReadModel, WorkspaceChangeSummary } from "@wanex/assistant";
+import type { ConversationHistoryRow, Action, Snapshot } from "../../application/model.js";
 import type { Client } from "../../client/contracts.js";
 import { WorkspaceChangeCard } from "./workspace-change.js";
 import { OperationDetailContext, useOperationAccessKey } from "./operation-details.js";
@@ -29,10 +25,7 @@ import { emptyStateSuggestions, type EmptyStateSuggestion } from "./suggestions.
 import { requestKey } from "../shared/request-key.js";
 import { ResourceCard } from "../resources/card.js";
 import type { DispatchAction } from "../shared/action.js";
-import {
-  ConversationRichText,
-  projectMessageClipboardText,
-} from "./content.js";
+import { ConversationRichText, projectMessageClipboardText } from "./content.js";
 import { ApprovalPanel } from "./approval.js";
 import { CapabilityRequestCard } from "./interactions.js";
 import { RecoveryPanel } from "./recovery.js";
@@ -47,10 +40,7 @@ import { assistantStreamText } from "../../application/conversation/stream.js";
 import { useConversationScrollOwnership } from "./scroll.js";
 import { ConversationMap } from "./conversation-map.js";
 import { useAppTranslation } from "../../i18n/provider.js";
-import {
-  ToolActivity,
-  type ConversationToolPart,
-} from "./tool-activity.js";
+import { ToolActivity, type ConversationToolPart } from "./tool-activity.js";
 
 export function ConversationTimeline({
   snapshot,
@@ -69,61 +59,180 @@ export function ConversationTimeline({
 }): ReactNode {
   const { t } = useAppTranslation("conversation");
   const conversation = snapshot.conversation;
-  type EditingQuestion = { readonly row: ConversationHistoryRow; readonly text: string; readonly source: NonNullable<ConversationHistoryRow["editSource"]> & { readonly expectedHistoryRevision: string } };
+  type EditingQuestion = {
+    readonly row: ConversationHistoryRow;
+    readonly text: string;
+    readonly source: NonNullable<ConversationHistoryRow["editSource"]> & {
+      readonly expectedHistoryRevision: string;
+    };
+  };
   const restoreQuestionFocus = useRef<string | undefined>(undefined);
-  const [questionDrafts, setQuestionDrafts] = useState<Readonly<Record<string, EditingQuestion>>>({});
+  const [questionDrafts, setQuestionDrafts] = useState<Readonly<Record<string, EditingQuestion>>>(
+    {},
+  );
   const sessionId = conversation.sessionId;
   const editing = sessionId === undefined ? undefined : questionDrafts[sessionId];
   const editBusy = !conversation.canSubmit || (conversation.queuedMessages?.length ?? 0) > 0;
-  const sourceStillCurrent = editing !== undefined && conversation.historyRows.some(row => row.id === editing.row.id && !row.superseded);
-  const editStale = editing !== undefined && (!sourceStillCurrent || editing.source.expectedHistoryRevision !== conversation.history?.revision);
+  const sourceStillCurrent =
+    editing !== undefined &&
+    conversation.historyRows.some((row) => row.id === editing.row.id && !row.superseded);
+  const editStale =
+    editing !== undefined &&
+    (!sourceStillCurrent ||
+      editing.source.expectedHistoryRevision !== conversation.history?.revision);
   function openQuestion(row: ConversationHistoryRow): void {
     const history = conversation.history;
-    if (sessionId === undefined || row.editSource === undefined || row.superseded || history?.revision === undefined || editBusy) return;
-    const element = [...contentRef.current?.querySelectorAll<HTMLElement>("[data-ui-conversation-row]") ?? []].find(element => element.dataset.uiConversationRow === row.id);
+    if (
+      sessionId === undefined ||
+      row.editSource === undefined ||
+      row.superseded ||
+      history?.revision === undefined ||
+      editBusy
+    )
+      return;
+    const element = [
+      ...(contentRef.current?.querySelectorAll<HTMLElement>("[data-ui-conversation-row]") ?? []),
+    ].find((element) => element.dataset.uiConversationRow === row.id);
     if (element !== undefined) navigateToElement(element);
-    setQuestionDrafts(previous => ({ ...previous, [sessionId]: {
-      row, text: row.parts.flatMap(part => part.type === "text" ? [part.text] : []).join("\n\n"),
-      source: { ...row.editSource!, expectedHistoryRevision: history.revision! }
-    } }));
+    setQuestionDrafts((previous) => ({
+      ...previous,
+      [sessionId]: {
+        row,
+        text: row.parts.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n\n"),
+        source: { ...row.editSource!, expectedHistoryRevision: history.revision! },
+      },
+    }));
   }
   function closeQuestion(): void {
     if (sessionId === undefined) return;
-    setQuestionDrafts(previous => { const next = { ...previous }; delete next[sessionId]; return next; });
+    setQuestionDrafts((previous) => {
+      const next = { ...previous };
+      delete next[sessionId];
+      return next;
+    });
   }
   function renderQuestionEditor(): ReactNode {
     if (editing === undefined || sessionId === undefined) return null;
     const row = editing.row;
-    const sourceIndex = conversation.historyRows.findIndex(candidate => candidate.id === row.id);
-    const operations = sourceIndex < 0 ? [] : conversation.historyRows.slice(sourceIndex + 1).filter(candidate => candidate.parts.some(part => part.type === "tool") || (candidate.workspaceChanges?.length ?? 0) > 0);
-    return <article key={`editing:${sessionId}`} className={cx(conversationStyles["message"], conversationStyles["is-user"])} data-ui-editing-question={row.id}>
-      <QuestionEditor key={editing.source.expectedHistoryRevision} text={editing.text} value={editing.text} source={editing.source} sessionId={sessionId} disabled={editBusy} stale={editStale} dispatch={dispatch}
-        effectsPossible={operations.length > 0 || conversation.historyPage.liveRowsTruncated}
-        onDraftChange={text => setQuestionDrafts(previous => previous[sessionId] === undefined ? previous : { ...previous, [sessionId]: { ...previous[sessionId]!, text } })}
-        onCancel={() => { restoreQuestionFocus.current = editing.row.id; closeQuestion(); }} onSent={closeQuestion}
-        {...(sourceStillCurrent && conversation.history?.revision !== undefined ? { onRefresh: () => {
-          const history = conversation.history!;
-          setQuestionDrafts(previous => previous[sessionId] === undefined ? previous : { ...previous, [sessionId]: { ...previous[sessionId]!, source: { ...previous[sessionId]!.source, expectedHistoryRevision: history.revision! } } });
-        } } : {})}
-        attachments={row.parts.filter(part => part.type === "resource").map(part => <ResourceCard key={part.key} client={client} resource={part} sessionId={sessionId} {...(part.kind === "image" ? { label: resourceImageLabel(part, row.role, t) } : {})} />)} />
-      {operations.length === 0 ? null : <details className={conversationStyles["replaced-history"]} data-ui-edit-operations>
-        <summary>{t("reviewOriginalOperations")}</summary>
-        <div className={conversationStyles["replaced-history-content"]}>
-          {operations.map(operation => <TimelineRow key={operation.id} row={{ ...operation, parts: operation.parts.filter(part => part.type === "tool"), capabilityRequests: [] }} timestamp={operation.createdAt} hideProcess={false} client={client} dispatch={dispatch} sessionId={sessionId} currentCapabilityRowIds={new Set()} onSnapshot={onSnapshot} onError={onError} />)}
-        </div>
-      </details>}
-    </article>;
+    const sourceIndex = conversation.historyRows.findIndex((candidate) => candidate.id === row.id);
+    const operations =
+      sourceIndex < 0
+        ? []
+        : conversation.historyRows
+            .slice(sourceIndex + 1)
+            .filter(
+              (candidate) =>
+                candidate.parts.some((part) => part.type === "tool") ||
+                (candidate.workspaceChanges?.length ?? 0) > 0,
+            );
+    return (
+      <article
+        key={`editing:${sessionId}`}
+        className={cx(conversationStyles["message"], conversationStyles["is-user"])}
+        data-ui-editing-question={row.id}
+      >
+        <QuestionEditor
+          key={editing.source.expectedHistoryRevision}
+          text={editing.text}
+          value={editing.text}
+          source={editing.source}
+          sessionId={sessionId}
+          disabled={editBusy}
+          stale={editStale}
+          dispatch={dispatch}
+          effectsPossible={operations.length > 0 || conversation.historyPage.liveRowsTruncated}
+          onDraftChange={(text) =>
+            setQuestionDrafts((previous) =>
+              previous[sessionId] === undefined
+                ? previous
+                : { ...previous, [sessionId]: { ...previous[sessionId]!, text } },
+            )
+          }
+          onCancel={() => {
+            restoreQuestionFocus.current = editing.row.id;
+            closeQuestion();
+          }}
+          onSent={closeQuestion}
+          {...(sourceStillCurrent && conversation.history?.revision !== undefined
+            ? {
+                onRefresh: () => {
+                  const history = conversation.history!;
+                  setQuestionDrafts((previous) =>
+                    previous[sessionId] === undefined
+                      ? previous
+                      : {
+                          ...previous,
+                          [sessionId]: {
+                            ...previous[sessionId]!,
+                            source: {
+                              ...previous[sessionId]!.source,
+                              expectedHistoryRevision: history.revision!,
+                            },
+                          },
+                        },
+                  );
+                },
+              }
+            : {})}
+          attachments={row.parts
+            .filter((part) => part.type === "resource")
+            .map((part) => (
+              <ResourceCard
+                key={part.key}
+                client={client}
+                resource={part}
+                sessionId={sessionId}
+                {...(part.kind === "image" ? { label: resourceImageLabel(part, row.role, t) } : {})}
+              />
+            ))}
+        />
+        {operations.length === 0 ? null : (
+          <details className={conversationStyles["replaced-history"]} data-ui-edit-operations>
+            <summary>{t("reviewOriginalOperations")}</summary>
+            <div className={conversationStyles["replaced-history-content"]}>
+              {operations.map((operation) => (
+                <TimelineRow
+                  key={operation.id}
+                  row={{
+                    ...operation,
+                    parts: operation.parts.filter((part) => part.type === "tool"),
+                    capabilityRequests: [],
+                  }}
+                  timestamp={operation.createdAt}
+                  hideProcess={false}
+                  client={client}
+                  dispatch={dispatch}
+                  sessionId={sessionId}
+                  currentCapabilityRowIds={new Set()}
+                  onSnapshot={onSnapshot}
+                  onError={onError}
+                />
+              ))}
+            </div>
+          </details>
+        )}
+      </article>
+    );
   }
 
-  const operationAccessKey = useOperationAccessKey(conversation.sessionId, snapshot.workspaceFolders);
+  const operationAccessKey = useOperationAccessKey(
+    conversation.sessionId,
+    snapshot.workspaceFolders,
+  );
   const transientText = assistantStreamText(conversation.transientAssistant);
-  const currentRowIds = new Set(conversation.operation?.transcript.rows.map(row => row.key) ?? []);
-  const currentProcessKeys = new Set(conversation.operation?.transcript.rows.flatMap(row => row.process === undefined ? [] : [row.process.key]) ?? []);
-  for (const row of conversation.historyRows) if (row.process !== undefined && currentProcessKeys.has(row.process.key)) currentRowIds.add(row.id);
+  const currentRowIds = new Set(
+    conversation.operation?.transcript.rows.map((row) => row.key) ?? [],
+  );
+  const currentProcessKeys = new Set(
+    conversation.operation?.transcript.rows.flatMap((row) =>
+      row.process === undefined ? [] : [row.process.key],
+    ) ?? [],
+  );
+  for (const row of conversation.historyRows)
+    if (row.process !== undefined && currentProcessKeys.has(row.process.key))
+      currentRowIds.add(row.id);
   const canonicalRevision = [
-    conversation.historyRows
-      .map((row) => `${row.id}:${row.updatedAt}:${row.status}`)
-      .join(","),
+    conversation.historyRows.map((row) => `${row.id}:${row.updatedAt}:${row.status}`).join(","),
     conversation.operation?.updatedAt ?? "",
   ].join("|");
   const {
@@ -146,7 +255,9 @@ export function ConversationTimeline({
     if (editing !== undefined || restoreQuestionFocus.current === undefined) return;
     const id = restoreQuestionFocus.current;
     restoreQuestionFocus.current = undefined;
-    const row = [...contentRef.current?.querySelectorAll<HTMLElement>("[data-ui-conversation-row]") ?? []].find(element => element.dataset.uiConversationRow === id);
+    const row = [
+      ...(contentRef.current?.querySelectorAll<HTMLElement>("[data-ui-conversation-row]") ?? []),
+    ].find((element) => element.dataset.uiConversationRow === id);
     row?.querySelector<HTMLButtonElement>("[data-ui-edit-question]")?.focus();
   }, [editing, sessionId]);
   const currentCapabilityRowIds = new Set(
@@ -154,9 +265,7 @@ export function ConversationTimeline({
       .filter((row) => row.capabilityRequests.length > 0)
       .map((row) => row.key) ?? [],
   );
-  const [historyLoadState, setHistoryLoadState] = useState<
-    "idle" | "loading" | "failed"
-  >("idle");
+  const [historyLoadState, setHistoryLoadState] = useState<"idle" | "loading" | "failed">("idle");
   const [historyLoadError, setHistoryLoadError] = useState<string>();
   useEffect(() => {
     setHistoryLoadState("idle");
@@ -166,11 +275,7 @@ export function ConversationTimeline({
   async function loadEarlierHistory(): Promise<void> {
     const sessionId = conversation.sessionId;
     const cursor = conversation.historyPage.nextCursor;
-    if (
-      sessionId === undefined ||
-      cursor === undefined ||
-      historyLoadState === "loading"
-    ) return;
+    if (sessionId === undefined || cursor === undefined || historyLoadState === "loading") return;
     setHistoryLoadState("loading");
     setHistoryLoadError(undefined);
     try {
@@ -190,58 +295,170 @@ export function ConversationTimeline({
       setHistoryLoadState("idle");
     } catch (reason) {
       setHistoryLoadState("failed");
-      setHistoryLoadError(
-        reason instanceof Error ? reason.message : t("historyFailed"),
-      );
+      setHistoryLoadError(reason instanceof Error ? reason.message : t("historyFailed"));
     }
   }
   const rows: ReactNode[] = [];
-  const units = [...groupResponses(conversation.historyRows, currentRowIds, conversation.operationId)];
-  const currentGroup = units.filter(unit => unit.kind === "response" && unit.rows.some(row => currentRowIds.has(row.id))).at(-1);
-  const needsTail = currentGroup === undefined || units.slice(units.indexOf(currentGroup) + 1).some(unit => unit.kind !== "row" || !isContextRow(unit.row));
-  const tailIdentity = conversation.operationId ?? (conversation.transientAssistant === undefined ? undefined : `stream:${conversation.transientAssistant.attemptId}`);
+  const units = [
+    ...groupResponses(conversation.historyRows, currentRowIds, conversation.operationId),
+  ];
+  const currentGroup = units
+    .filter(
+      (unit) => unit.kind === "response" && unit.rows.some((row) => currentRowIds.has(row.id)),
+    )
+    .at(-1);
+  const needsTail =
+    currentGroup === undefined ||
+    units
+      .slice(units.indexOf(currentGroup) + 1)
+      .some((unit) => unit.kind !== "row" || !isContextRow(unit.row));
+  const tailIdentity =
+    conversation.operationId ??
+    (conversation.transientAssistant === undefined
+      ? undefined
+      : `stream:${conversation.transientAssistant.attemptId}`);
   const tailUnit = units.at(-1);
   const tailAnchor = tailUnit?.kind === "row" ? tailUnit.row.id : undefined;
-  if (needsTail && tailIdentity !== undefined) units.push({ kind: "response", key: tailAnchor === undefined ? `${tailIdentity}:head:0` : `response:${tailAnchor}:0`, rows: [] });
+  if (needsTail && tailIdentity !== undefined)
+    units.push({
+      kind: "response",
+      key: tailAnchor === undefined ? `${tailIdentity}:head:0` : `response:${tailAnchor}:0`,
+      rows: [],
+    });
   for (const unit of units) {
-    const props = { client, dispatch, currentCapabilityRowIds, onSnapshot, onError, conversation, ...(editing === undefined ? { onEditQuestion: openQuestion } : {}),
+    const props = {
+      client,
+      dispatch,
+      currentCapabilityRowIds,
+      onSnapshot,
+      onError,
+      conversation,
+      ...(editing === undefined ? { onEditQuestion: openQuestion } : {}),
       ...(conversation.operationId === undefined ? {} : { operationId: conversation.operationId }),
-      ...(conversation.sessionId === undefined ? {} : { sessionId: conversation.sessionId }) };
+      ...(conversation.sessionId === undefined ? {} : { sessionId: conversation.sessionId }),
+    };
     if (unit.kind === "row") {
-      if (editing?.row.id === unit.row.id) { rows.push(renderQuestionEditor()); continue; }
-      rows.push(<TimelineRow key={unit.row.id} row={unit.row} timestamp={unit.row.createdAt} hideProcess={false} {...props} />);
+      if (editing?.row.id === unit.row.id) {
+        rows.push(renderQuestionEditor());
+        continue;
+      }
+      rows.push(
+        <TimelineRow
+          key={unit.row.id}
+          row={unit.row}
+          timestamp={unit.row.createdAt}
+          hideProcess={false}
+          {...props}
+        />,
+      );
       continue;
     }
-    const current = needsTail ? unit === units.at(-1) && unit.rows.length === 0 : unit === currentGroup;
-    const parts = unit.rows.flatMap(row => row.parts);
-    const streamParts = current ? conversation.transientAssistant?.parts.map((part, index) => ({ ...part, key: `stream:${index}` })) ?? [] : [];
-    const visibleRows = unit.rows.map(row => ({ ...row, parts: row.parts.filter(part => !isProcessPart(part)) }));
-    const copyText = visibleRows.map(projectMessageClipboardText).filter((text): text is string => text !== undefined).join("\n\n");
+    const current = needsTail
+      ? unit === units.at(-1) && unit.rows.length === 0
+      : unit === currentGroup;
+    const parts = unit.rows.flatMap((row) => row.parts);
+    const streamParts = current
+      ? (conversation.transientAssistant?.parts.map((part, index) => ({
+          ...part,
+          key: `stream:${index}`,
+        })) ?? [])
+      : [];
+    const visibleRows = unit.rows.map((row) => ({
+      ...row,
+      parts: row.parts.filter((part) => !isProcessPart(part)),
+    }));
+    const copyText = visibleRows
+      .map(projectMessageClipboardText)
+      .filter((text): text is string => text !== undefined)
+      .join("\n\n");
     const process = unit.process;
-    const laterSegment = process !== undefined && units.some(other => other.kind === "response" && other !== unit && other.process?.key === process.key && units.indexOf(other) > units.indexOf(unit));
-    const activityProcess = laterSegment ? {state: "succeeded"} : process ?? (current ? undefined : {state: "unknown"});
-    const lastAssistantRow = unit.rows.filter(row => row.role === "assistant").at(-1);
+    const laterSegment =
+      process !== undefined &&
+      units.some(
+        (other) =>
+          other.kind === "response" &&
+          other !== unit &&
+          other.process?.key === process.key &&
+          units.indexOf(other) > units.indexOf(unit),
+      );
+    const activityProcess = laterSegment
+      ? { state: "succeeded" }
+      : (process ?? (current ? undefined : { state: "unknown" }));
+    const lastAssistantRow = unit.rows.filter((row) => row.role === "assistant").at(-1);
     const footerId = lastAssistantRow?.id ?? conversation.operationId ?? unit.key;
-    const timestamp = laterSegment ? lastAssistantRow?.createdAt : current ? conversation.operation?.finishedAt
-      : process?.finishedAt ?? (process === undefined ? lastAssistantRow?.createdAt : undefined);
-    rows.push(<article key={unit.key} className={cx(conversationStyles["message"], conversationStyles["is-assistant"])} data-ui-assistant-response={unit.key} data-ui-response-target={footerId}>
-      <ConversationActivity conversation={conversation} dispatch={dispatch} parts={[...parts, ...streamParts]}
-        showFeedback={current} preserveReading={current && showJumpToLatest}
-        {...(activityProcess === undefined ? {} : {process:activityProcess})} />
-      {visibleRows.map(row => <TimelineRow key={row.id} row={row} timestamp={row.createdAt}
-        hideProcess={true} grouped={true} {...props} />)}
-      {current && transientText !== undefined ? <div className={conversationStyles["message-body"]} data-ui-transient-assistant>
-        <ConversationRichText source={transientText} />
-      </div> : null}
-      <MessageActions rowId={footerId} {...(copyText.length === 0 ? {} : {text:copyText})}
-        {...(timestamp === undefined ? {} : {timestamp})} {...(current ? {conversation} : {})} dispatch={dispatch} />
-    </article>);
+    const timestamp = laterSegment
+      ? lastAssistantRow?.createdAt
+      : current
+        ? conversation.operation?.finishedAt
+        : (process?.finishedAt ??
+          (process === undefined ? lastAssistantRow?.createdAt : undefined));
+    const author =
+      lastAssistantRow?.assistant ?? (current ? conversation.operation?.assistant : undefined);
+    const childTasks = (current ? conversation.operation?.childTasks : undefined) ?? (!laterSegment ? lastAssistantRow?.childTasks : undefined) ?? [];
+    rows.push(
+      <article
+        key={unit.key}
+        className={cx(conversationStyles["message"], conversationStyles["is-assistant"])}
+        data-ui-assistant-response={unit.key}
+        data-ui-response-target={footerId}
+      >
+        {author ? (
+          <MessageHeader label={author.name} meta={undefined} role="assistant" assistant={author} />
+        ) : null}
+        <ConversationActivity
+          conversation={conversation}
+          childTasks={childTasks}
+          dispatch={dispatch}
+          parts={[...parts, ...streamParts]}
+          showFeedback={current}
+          preserveReading={current && showJumpToLatest}
+          {...(activityProcess === undefined ? {} : { process: activityProcess })}
+        />
+        <ChildTasks tasks={childTasks} />
+        {visibleRows.map((row) => (
+          <TimelineRow
+            key={row.id}
+            row={row}
+            timestamp={row.createdAt}
+            hideProcess={true}
+            grouped={true}
+            {...props}
+          />
+        ))}
+        {current && transientText !== undefined ? (
+          <div className={conversationStyles["message-body"]} data-ui-transient-assistant>
+            <ConversationRichText source={transientText} />
+          </div>
+        ) : null}
+        <MessageActions
+          rowId={footerId}
+          {...(copyText.length === 0 ? {} : { text: copyText })}
+          {...(timestamp === undefined ? {} : { timestamp })}
+          {...(current ? { conversation } : {})}
+          dispatch={dispatch}
+        />
+      </article>,
+    );
   }
   if (editing !== undefined && !sourceStillCurrent) rows.push(renderQuestionEditor());
-  if (units.length === 0) rows.push(<ConversationActivity key="activity" conversation={conversation} dispatch={dispatch} />);
+  if (units.length === 0)
+    rows.push(
+      <ConversationActivity key="activity" conversation={conversation} dispatch={dispatch} />,
+    );
   return (
-    <OperationDetailContext.Provider value={{ client, sessionId: conversation.sessionId, accessKey: operationAccessKey }}><ConversationScrollArea
-        overlay={<ConversationMap key={conversation.sessionId ?? "new"} rows={conversation.historyRows} viewportRef={viewportRef} contentRef={contentRef} navigate={navigateToElement} />}
+    <OperationDetailContext.Provider
+      value={{ client, sessionId: conversation.sessionId, accessKey: operationAccessKey }}
+    >
+      <ConversationScrollArea
+        overlay={
+          <ConversationMap
+            key={conversation.sessionId ?? "new"}
+            rows={conversation.historyRows}
+            viewportRef={viewportRef}
+            contentRef={contentRef}
+            navigate={navigateToElement}
+          />
+        }
         ref={viewportRef}
         className={conversationStyles["timeline"]}
         role="log"
@@ -261,7 +478,17 @@ export function ConversationTimeline({
           : { "data-ui-operation-id": conversation.operationId })}
       >
         <div ref={contentRef} className={conversationStyles["timeline-content"]}>
-          {(conversation.history?.revisions.length ?? 0) > 0 && conversation.sessionId !== undefined ? <ReplacedHistory key={`${conversation.sessionId}:${conversation.history!.revisions.at(-1)!.id}`} sessionId={conversation.sessionId} client={client} dispatch={dispatch} onSnapshot={onSnapshot} onError={onError} /> : null}
+          {(conversation.history?.revisions.length ?? 0) > 0 &&
+          conversation.sessionId !== undefined ? (
+            <ReplacedHistory
+              key={`${conversation.sessionId}:${conversation.history!.revisions.at(-1)!.id}`}
+              sessionId={conversation.sessionId}
+              client={client}
+              dispatch={dispatch}
+              onSnapshot={onSnapshot}
+              onError={onError}
+            />
+          ) : null}
           {conversation.historyPage.hasMore ? (
             <div className={conversationStyles["history-loader"]} data-ui-history-loader>
               <button
@@ -276,9 +503,7 @@ export function ConversationTimeline({
                 )}
                 {t(historyLoadState === "loading" ? "historyLoading" : "historyLoad")}
               </button>
-              {historyLoadError === undefined ? null : (
-                <span role="alert">{historyLoadError}</span>
-              )}
+              {historyLoadError === undefined ? null : <span role="alert">{historyLoadError}</span>}
             </div>
           ) : null}
           {conversation.historyPage.liveRowsTruncated ? (
@@ -295,22 +520,23 @@ export function ConversationTimeline({
               text={item.text}
             />
           ))}
-          {(conversation.operation?.approvals?.items.length ?? 0) > 0
-            ? <ApprovalPanel snapshot={snapshot} dispatch={dispatch} />
-            : null}
+          {(conversation.operation?.approvals?.items.length ?? 0) > 0 ? (
+            <ApprovalPanel snapshot={snapshot} dispatch={dispatch} />
+          ) : null}
           <RecoveryPanel conversation={conversation} dispatch={dispatch} />
         </div>
-      {showJumpToLatest ? (
-        <button
-          type="button"
-          className={conversationStyles["jump-latest"]}
-          data-ui-action="jump-to-latest"
-          onClick={jumpToLatest}
-        >
-          <ArrowDown size={14} aria-hidden="true" /> {t("jumpLatest")}
-        </button>
-      ) : null}
-    </ConversationScrollArea></OperationDetailContext.Provider>
+        {showJumpToLatest ? (
+          <button
+            type="button"
+            className={conversationStyles["jump-latest"]}
+            data-ui-action="jump-to-latest"
+            onClick={jumpToLatest}
+          >
+            <ArrowDown size={14} aria-hidden="true" /> {t("jumpLatest")}
+          </button>
+        ) : null}
+      </ConversationScrollArea>
+    </OperationDetailContext.Provider>
   );
 }
 
@@ -318,13 +544,7 @@ export function ConversationTimeline({
 export function EmptyGreeting({ now = new Date() }: { readonly now?: Date }): ReactNode {
   const { t } = useAppTranslation("conversation");
   const hour = now.getHours();
-  const greeting = hour < 5
-    ? "late"
-    : hour < 12
-      ? "morning"
-      : hour < 18
-        ? "afternoon"
-        : "evening";
+  const greeting = hour < 5 ? "late" : hour < 12 ? "morning" : hour < 18 ? "afternoon" : "evening";
   return (
     <div className={conversationStyles["empty-heading"]}>
       <h2>{t(greeting)}</h2>
@@ -358,7 +578,11 @@ export function QuickStarts({
     } else if (suggestion.kind === "regrant") {
       void dispatch({
         type: "regrant-workspace-folder",
-        input: { ...session, recentRef: suggestion.recentRef, idempotencyKey: requestKey("folder-reuse") },
+        input: {
+          ...session,
+          recentRef: suggestion.recentRef,
+          idempotencyKey: requestKey("folder-reuse"),
+        },
       });
     } else {
       void dispatch({
@@ -370,7 +594,11 @@ export function QuickStarts({
   return (
     <div className={conversationStyles["empty"]}>
       {canRun ? (
-        <div className={conversationStyles["quick-starts"]} data-ui-quick-starts aria-label={t("suggestions")}>
+        <div
+          className={conversationStyles["quick-starts"]}
+          data-ui-quick-starts
+          aria-label={t("suggestions")}
+        >
           {suggestions.map((suggestion) => (
             <button
               key={suggestion.key}
@@ -418,24 +646,39 @@ export function TimelineRow({
   readonly onEditQuestion?: (row: ConversationHistoryRow) => void;
 }): ReactNode {
   const { t } = useAppTranslation("conversation");
-  const role = row.role === "user"
-    ? "user"
-    : row.role === "assistant"
-      ? "assistant"
-      : "system";
+  const role = row.role === "user" ? "user" : row.role === "assistant" ? "assistant" : "system";
   const isToolRow = row.role === "tool";
   const status = messageStatusLabel(row.status);
   const clipboardText = projectMessageClipboardText(row);
   const history = conversation?.history;
-  const canEdit = role === "user" && !row.superseded && row.editSource !== undefined && sessionId !== undefined && history?.revision !== undefined;
-  const busy = conversation !== undefined && (!conversation.canSubmit || (conversation.queuedMessages?.length ?? 0) > 0);
+  const canEdit =
+    role === "user" &&
+    !row.superseded &&
+    row.editSource !== undefined &&
+    sessionId !== undefined &&
+    history?.revision !== undefined;
+  const busy =
+    conversation !== undefined &&
+    (!conversation.canSubmit || (conversation.queuedMessages?.length ?? 0) > 0);
 
-  const visibleParts = hideProcess ? row.parts.filter(part => part.type !== "reasoning" && part.type !== "tool") : row.parts;
-  if (visibleParts.length > 0 && visibleParts.every(part => part.type === "context_compaction")) return <ContextCompaction occurredAt={row.createdAt} />;
-  if (visibleParts.length === 0 && row.capabilityRequests.length === 0 && (row.workspaceChanges?.length ?? 0) === 0) return null;
+  const visibleParts = hideProcess
+    ? row.parts.filter((part) => part.type !== "reasoning" && part.type !== "tool")
+    : row.parts;
+  if (visibleParts.length > 0 && visibleParts.every((part) => part.type === "context_compaction"))
+    return <ContextCompaction occurredAt={row.createdAt} />;
+  if (
+    visibleParts.length === 0 &&
+    row.capabilityRequests.length === 0 &&
+    (row.workspaceChanges?.length ?? 0) === 0
+  )
+    return null;
   return (
     <article
-      className={grouped ? conversationStyles["response-row"] : cx(conversationStyles["message"], conversationStyles[`is-${role}`])}
+      className={
+        grouped
+          ? conversationStyles["response-row"]
+          : cx(conversationStyles["message"], conversationStyles[`is-${role}`])
+      }
       data-ui-conversation-row={row.id}
       data-ui-role={role}
     >
@@ -453,7 +696,8 @@ export function TimelineRow({
             return <ToolActivity key={group.key} tools={group.tools} />;
           }
           const part = group.part;
-          if (part.type === "context_compaction") return <ContextCompaction key={part.key} occurredAt={part.occurredAt} />;
+          if (part.type === "context_compaction")
+            return <ContextCompaction key={part.key} occurredAt={part.occurredAt} />;
           if (part.type === "reasoning") {
             return <Reasoning key={part.key} text={part.text} />;
           }
@@ -493,11 +737,20 @@ export function TimelineRow({
           onError={onError}
         />
       ))}
-      {!grouped && (role === "assistant" || role === "user") ? <MessageActions rowId={row.id}
-        {...(canEdit && !busy && onEditQuestion !== undefined ? { onEdit: () => onEditQuestion(row) } : {})}
-        {...(clipboardText === undefined ? {} : {text:clipboardText})}
-        timestamp={role === "user" ? timestamp : conversation?.operation?.finishedAt ?? timestamp}
-        {...(conversation === undefined || role === "user" ? {} : {conversation})} dispatch={dispatch} /> : null}
+      {!grouped && (role === "assistant" || role === "user") ? (
+        <MessageActions
+          rowId={row.id}
+          {...(canEdit && !busy && onEditQuestion !== undefined
+            ? { onEdit: () => onEditQuestion(row) }
+            : {})}
+          {...(clipboardText === undefined ? {} : { text: clipboardText })}
+          timestamp={
+            role === "user" ? timestamp : (conversation?.operation?.finishedAt ?? timestamp)
+          }
+          {...(conversation === undefined || role === "user" ? {} : { conversation })}
+          dispatch={dispatch}
+        />
+      ) : null}
     </article>
   );
 }
@@ -519,35 +772,60 @@ function PendingMessage({
       className={conversationStyles["pending"]}
       data-ui-pending="steering"
       data-ui-pending-state={state}
-      {...(operationId === undefined
-        ? {}
-        : { "data-ui-pending-operation-id": operationId })}
+      {...(operationId === undefined ? {} : { "data-ui-pending-operation-id": operationId })}
     >
-      <MessageHeader label={label} meta={t("pending")} role="status" /><p>{text}</p>
+      <MessageHeader label={label} meta={t("pending")} role="status" />
+      <p>{text}</p>
     </article>
   );
 }
 
-function MessageHeader({ label, meta, role, working = false }: {
+function MessageHeader({
+  label,
+  meta,
+  role,
+  assistant,
+  working = false,
+}: {
   readonly label: string;
   readonly meta: string | undefined;
   readonly role: "user" | "assistant" | "system" | "status";
   readonly working?: boolean;
+  readonly assistant?: AssistantSummary;
 }): ReactNode {
-  const avatar = role === "assistant"
-    ? working
-      ? <LoaderCircle size={14} className={conversationStyles["is-running"]} />
-      : <Assistant size={14} />
-    : role === "user"
-      ? <UserRound size={14} />
-      : role === "status"
-        ? <LoaderCircle size={14} />
-        : <CircleAlert size={14} />;
+  const avatar = assistant ? (
+    <AssistantAvatar
+      identity={assistant.id}
+      avatarId={assistant.avatarId}
+      size={24}
+      motion="static"
+    />
+  ) : role === "assistant" ? (
+    working ? (
+      <LoaderCircle size={14} className={conversationStyles["is-running"]} />
+    ) : (
+      <Assistant size={14} />
+    )
+  ) : role === "user" ? (
+    <UserRound size={14} />
+  ) : role === "status" ? (
+    <LoaderCircle size={14} />
+  ) : (
+    <CircleAlert size={14} />
+  );
   return (
-    <header className={conversationStyles["message-header"]} data-ui-message-header>
-      <span className={conversationStyles["message-avatar"]} aria-hidden="true">{avatar}</span>
+    <header
+      className={conversationStyles["message-header"]}
+      data-ui-message-header
+      data-ui-assistant-author={assistant?.id}
+    >
+      <span className={conversationStyles["message-avatar"]} aria-hidden="true">
+        {avatar}
+      </span>
       <strong>{label}</strong>
-      {meta === undefined ? null : <span className={conversationStyles["message-meta"]}>{meta}</span>}
+      {meta === undefined ? null : (
+        <span className={conversationStyles["message-meta"]}>{meta}</span>
+      )}
     </header>
   );
 }
@@ -569,9 +847,7 @@ type TimelinePartGroup =
       readonly tools: readonly ConversationToolPart[];
     };
 
-function groupTimelineParts(
-  parts: readonly TimelinePart[],
-): readonly TimelinePartGroup[] {
+function groupTimelineParts(parts: readonly TimelinePart[]): readonly TimelinePartGroup[] {
   const groups: TimelinePartGroup[] = [];
   for (const part of parts) {
     if (part.type !== "tool") {
@@ -604,17 +880,28 @@ function resourceImageLabel(
   role: ConversationHistoryRow["role"],
   t: (key: "attachedImage" | "generatedImage" | "readImage" | "toolImage") => string,
 ): string {
-  if (part.origin === "user_attachment" || (part.origin === undefined && role === "user")) return t("attachedImage");
-  if (part.origin === "model_output" || (part.origin === undefined && role === "assistant")) return t("generatedImage");
+  if (part.origin === "user_attachment" || (part.origin === undefined && role === "user"))
+    return t("attachedImage");
+  if (part.origin === "model_output" || (part.origin === undefined && role === "assistant"))
+    return t("generatedImage");
   if (part.sourceToolName === "workspace_read_image") return t("readImage");
   if (part.sourceToolName === "image_generate") return t("generatedImage");
   return t("toolImage");
 }
 
 /** Read-only old conversation; its captured change cards retain their own authority checks. */
-function ReplacedHistory({ sessionId, client, dispatch, onSnapshot, onError }: {
-  readonly sessionId: string; readonly client: Client; readonly dispatch: DispatchAction;
-  readonly onSnapshot: (snapshot: Snapshot) => void; readonly onError: (message: string) => void;
+function ReplacedHistory({
+  sessionId,
+  client,
+  dispatch,
+  onSnapshot,
+  onError,
+}: {
+  readonly sessionId: string;
+  readonly client: Client;
+  readonly dispatch: DispatchAction;
+  readonly onSnapshot: (snapshot: Snapshot) => void;
+  readonly onError: (message: string) => void;
 }): ReactNode {
   const { t } = useAppTranslation("conversation");
   const [rows, setRows] = useState<readonly ConversationHistoryRow[]>([]);
@@ -624,24 +911,60 @@ function ReplacedHistory({ sessionId, client, dispatch, onSnapshot, onError }: {
   const [failed, setFailed] = useState(false);
   async function load(): Promise<void> {
     if (pending) return;
-    setPending(true); setFailed(false);
+    setPending(true);
+    setFailed(false);
     try {
-      const result = await client.dispatchAction({ type: "read-replaced-history", input: { sessionId, limit: 60, ...(cursor === undefined ? {} : { cursor }) } });
-      if (!result.ok || result.output?.kind !== "web.replaced-history") { setFailed(true); return; }
+      const result = await client.dispatchAction({
+        type: "read-replaced-history",
+        input: { sessionId, limit: 60, ...(cursor === undefined ? {} : { cursor }) },
+      });
+      if (!result.ok || result.output?.kind !== "web.replaced-history") {
+        setFailed(true);
+        return;
+      }
       const history = result.output.result.transcript;
-      setRows(previous => [...history.rows.filter(row => row.superseded), ...previous]);
-      setCursor(history.page.nextCursor); setLoaded(true);
-    } catch { setFailed(true); }
-    finally { setPending(false); }
+      setRows((previous) => [...history.rows.filter((row) => row.superseded), ...previous]);
+      setCursor(history.page.nextCursor);
+      setLoaded(true);
+    } catch {
+      setFailed(true);
+    } finally {
+      setPending(false);
+    }
   }
-  return <details className={conversationStyles["replaced-history"]} data-ui-replaced-history onToggle={event => { if (event.currentTarget.open && !loaded && !pending) void load(); }}>
-    <summary>{t("replacedHistory")}</summary>
-    <div className={conversationStyles["replaced-history-content"]}>
-      <p>{t("replacedHistoryNote")}</p>
-      {pending ? <span role="status">{t("historyLoading")}</span> : null}
-      {failed ? <p role="alert">{t("historyFailed")}</p> : null}
-      {(failed || cursor !== undefined) && !pending ? <button type="button" onClick={() => void load()}>{t(failed ? "historyRetry" : "historyLoad")}</button> : null}
-      {rows.map(row => <TimelineRow key={row.id} row={row} timestamp={row.createdAt} hideProcess={false} currentCapabilityRowIds={new Set()} sessionId={sessionId} client={client} dispatch={dispatch} onSnapshot={onSnapshot} onError={onError} />)}
-    </div>
-  </details>;
+  return (
+    <details
+      className={conversationStyles["replaced-history"]}
+      data-ui-replaced-history
+      onToggle={(event) => {
+        if (event.currentTarget.open && !loaded && !pending) void load();
+      }}
+    >
+      <summary>{t("replacedHistory")}</summary>
+      <div className={conversationStyles["replaced-history-content"]}>
+        <p>{t("replacedHistoryNote")}</p>
+        {pending ? <span role="status">{t("historyLoading")}</span> : null}
+        {failed ? <p role="alert">{t("historyFailed")}</p> : null}
+        {(failed || cursor !== undefined) && !pending ? (
+          <button type="button" onClick={() => void load()}>
+            {t(failed ? "historyRetry" : "historyLoad")}
+          </button>
+        ) : null}
+        {rows.map((row) => (
+          <TimelineRow
+            key={row.id}
+            row={row}
+            timestamp={row.createdAt}
+            hideProcess={false}
+            currentCapabilityRowIds={new Set()}
+            sessionId={sessionId}
+            client={client}
+            dispatch={dispatch}
+            onSnapshot={onSnapshot}
+            onError={onError}
+          />
+        ))}
+      </div>
+    </details>
+  );
 }

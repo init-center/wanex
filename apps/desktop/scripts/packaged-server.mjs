@@ -8,7 +8,7 @@ import {
   WANEX_DESKTOP_PROOF_IMAGE_GENERATION_MODEL_ID,
   WANEX_DESKTOP_PROOF_REMOTE_ASSISTANT_MODEL_ID,
   WANEX_DESKTOP_PROOF_REMOTE_CREDENTIAL
-} from "../src/proof-contract.ts"
+} from "../src/acceptance/embedded/proof-contract.ts"
 
 const execFileAsync = promisify(execFile)
 const providerCredentialEnvironmentName =

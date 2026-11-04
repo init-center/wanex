@@ -6,8 +6,9 @@
 .timeline::-webkit-scrollbar { display: none; width: 0; height: 0; }
 .timeline-scrollbar { display: flex; width: 12px; padding: 2px 3px; background: transparent; touch-action: none; user-select: none; }
 .timeline-thumb { flex: 1; position: relative; background: var(--color-scrollbar-thumb); border-radius: 6px; }
-.timeline-thumb:hover { background: var(--color-scrollbar-active); }
-@media (forced-colors: active) { .timeline-thumb { background: ButtonText; } .timeline-thumb:hover { background: Highlight; } }
+.timeline-thumb:hover { background: var(--color-scrollbar-hover); }
+.timeline-thumb:active { background: var(--color-scrollbar-active); }
+@media (forced-colors: active) { .timeline-thumb { background: ButtonText; } .timeline-thumb:hover, .timeline-thumb:active { background: Highlight; } }
 .timeline-thumb::before { content: ""; position: absolute; inset: -2px -3px; min-height: 24px; }
 .timeline:focus-visible { outline: var(--outline-focus); outline-offset: -2px; }
 .response-row { margin-bottom: 12px; }
@@ -47,6 +48,7 @@
 .message.is-streaming .message-avatar { color: var(--color-accent); }
 .message.is-streaming .message-avatar .is-running { animation: spin 1.2s linear infinite; }
 .message-header { min-width: 0; display: flex; align-items: center; gap: 7px; margin-bottom: 9px; color: var(--color-text-secondary); font-size: var(--font-size-xs); }
+[data-ui-assistant-author] .message-avatar { width: 24px; height: 24px; }
 .message-header strong { color: var(--color-text); font-size: var(--font-size-sm); font-weight: 600; }
 .message-meta { margin-left: auto; color: var(--color-text-muted); font-size: var(--font-size-xs); }
 .message-avatar { width: 18px; height: 18px; flex: 0 0 auto; display: grid; place-items: center; color: var(--color-text-muted); background: transparent; border: 0; }

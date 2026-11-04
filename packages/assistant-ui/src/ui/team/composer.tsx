@@ -1,5 +1,6 @@
 import { AssistantAvatar } from "../assistant-avatar/index.js";
 import { Select } from "../primitives/select.js";
+import { teamModelIssue } from "../../application/team/model-readiness.js";
 import { CircleStop, AtSign } from "../icons/index.js";
 import teamStyles from "./styles.module.css";
 import composerStyles from "../composer/styles.module.css";
@@ -27,26 +28,29 @@ export function TeamComposer({
   snapshot,
   dispatch,
   drafts,
+  onOpenModels,
 }: {
   readonly snapshot: Snapshot;
   readonly dispatch: DispatchAction;
   readonly drafts: Map<string, TeamDraft>;
+  readonly onOpenModels: () => void;
 }): ReactNode {
   const { t } = useAppTranslation("controls");
   const draftKey = `team:${snapshot.team.conversationId}`;
-  const [entry, renderDraft] = useState<TeamDraft>(drafts.get(draftKey) ?? { text: "" });
+  const [, renderDraft] = useState(0);
+  const entry = drafts.get(draftKey) ?? { text: "" };
   const draft = entry.text;
   const target = entry.target ?? "all";
   const setEntry = (value: TeamDraft) => {
     drafts.set(draftKey, value);
-    renderDraft(value);
+    renderDraft(value => value + 1);
   };
   const [stopping, setStopping] = useState(false);
   const [sending, setSending] = useState(false);
   const sendingRef = useRef(false);
   const conversationId = snapshot.team.conversationId;
   const page = snapshot.team.page;
-  const availability = teamComposerAvailability(snapshot, t);
+  const availability = teamComposerAvailability(snapshot, t, target);
   const coordinated = page?.conversation.mode === "coordinated";
   const targetValid =
     coordinated ||
@@ -188,6 +192,15 @@ export function TeamComposer({
         ) : !availability.canSubmit ? (
           <span>{availability.message}</span>
         ) : null}
+        {targetValid && availability.modelIssue ? (
+          <button type="button" onClick={onOpenModels}>
+            {t(
+              availability.modelIssue.kind === "missingDefault"
+                ? "connectModel"
+                : "configureModels",
+            )}
+          </button>
+        ) : null}
       </div>
     </div>
   );
@@ -196,10 +209,12 @@ export function TeamComposer({
 function teamComposerAvailability(
   snapshot: Snapshot,
   t: ControlsTranslator,
+  target: string,
 ): {
   readonly canDraft: boolean;
   readonly canSubmit: boolean;
   readonly message: string;
+  readonly modelIssue?: ReturnType<typeof teamModelIssue>;
 } {
   const team = snapshot.team;
   const page = team.page;
@@ -229,8 +244,21 @@ function teamComposerAvailability(
   if (page.conversation.activeRound) {
     return { canDraft: true, canSubmit: false, message: t("waitForRound") };
   }
-  if (!snapshot.view.providerRunGate.canRun) {
-    return { canDraft: true, canSubmit: false, message: t("connectModelToSend") };
+  const modelIssue = teamModelIssue(snapshot, target);
+  if (modelIssue) {
+    return {
+      canDraft: true,
+      canSubmit: false,
+      modelIssue,
+      message: t(
+        modelIssue.kind === "missingDefault"
+          ? "teamDefaultModelMissing"
+          : modelIssue.kind === "missingModel"
+            ? "teamMemberModelMissing"
+            : "teamMemberCredentialMissing",
+        { names: modelIssue.names },
+      ),
+    };
   }
   return {
     canDraft: true,

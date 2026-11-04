@@ -1,3 +1,4 @@
+import type { SkillLibraryPort } from "@wanex/assistant/skills";
 import type { ModelEndpointReadModel } from "@wanex/assistant";
 type ModelReasoning = NonNullable<ModelEndpointReadModel["model"]["reasoning"]>;
 import type {
@@ -121,6 +122,10 @@ export interface CapabilitySetupResult {
   readonly snapshot: Snapshot;
 }
 
+export type McpProtocolPreference = "auto" | "legacy" | "2026-07-28";
+export type McpRemoteTransportPreference = "auto" | "streamable_http" | "sse";
+export interface McpConnectionInfo { readonly transport: "stdio" | "streamable_http" | "sse"; readonly protocolVersion: string }
+
 export type McpTransportKind = "stdio" | "streamable_http";
 
 export interface McpServer {
@@ -140,6 +145,7 @@ export interface McpServer {
   readonly revision?: number;
   readonly credentialState?: "not_required" | "configured" | "unavailable";
   readonly runtimeFailure?: string;
+  readonly connection?: McpConnectionInfo;
 }
 
 export interface McpServerList {
@@ -147,10 +153,7 @@ export interface McpServerList {
   readonly servers: readonly McpServer[];
 }
 
-export interface McpValueInput {
-  readonly kind: "credential";
-  readonly setupId: string;
-}
+export type McpValueInput = { readonly kind: "credential"; readonly setupId: string } | { readonly kind: "keep" } | { readonly kind: "empty" };
 
 export interface McpNamedValueInput {
   readonly name: string;
@@ -168,7 +171,9 @@ export type McpTransportInput =
     }
   | {
       readonly kind: "streamable_http";
+      readonly mode?: McpRemoteTransportPreference;
       readonly url: string;
+      readonly oauth?: boolean;
       readonly headers: readonly McpNamedValueInput[];
     };
 
@@ -179,6 +184,7 @@ export interface McpSaveServerRequest {
   readonly enabled: boolean;
   readonly connectTimeoutMs: number;
   readonly requestTimeoutMs: number;
+  readonly protocolVersion?: McpProtocolPreference;
   readonly transport: McpTransportInput;
 }
 
@@ -208,7 +214,26 @@ export type McpServerMutationResult =
       readonly credentialCleanupPending?: boolean;
     });
 
+export interface McpServerDetail {
+  readonly serverId: string; readonly revision: number; readonly label: string; readonly enabled: boolean;
+  readonly protocolVersion?: McpProtocolPreference;
+  readonly connectTimeoutMs: number; readonly requestTimeoutMs: number; readonly transport: McpTransportInput;
+}
+export interface McpCatalog {
+  readonly capabilities: { readonly tools: boolean; readonly resources: boolean; readonly prompts: boolean };
+  readonly tools: readonly { readonly name: string; readonly title?: string; readonly description?: string; readonly inputSchema: unknown }[];
+  readonly resources: readonly { readonly name: string; readonly uri: string; readonly description?: string; readonly mimeType?: string }[];
+  readonly prompts: readonly { readonly name: string; readonly description?: string; readonly arguments: readonly { readonly name: string; readonly description?: string; readonly required: boolean }[] }[];
+}
+export interface McpContentPreview { readonly text: string; readonly truncated: boolean }
 export interface McpSettingsClient {
+  beginAuth?(request: { readonly serverId: string; readonly expectedRevision: number }): Promise<{ readonly state: string; readonly authorizationUrl: string }>;
+  authStatus?(request: { readonly state: string }): Promise<{ readonly status: "pending" | "complete" | "failed" | "cancelled" }>;
+  cancelAuth?(request: { readonly state: string }): Promise<unknown>;
+  readDetail?(request: { readonly serverId: string }): Promise<McpServerDetail>;
+  catalog?(request: { readonly serverId: string }): Promise<McpCatalog>;
+  previewResource?(request: { readonly serverId: string; readonly uri: string }): Promise<McpContentPreview>;
+  previewPrompt?(request: { readonly serverId: string; readonly name: string; readonly arguments: Readonly<Record<string, string>> }): Promise<McpContentPreview>;
   listServers(): Promise<McpServerList>;
   stageCredential(request: {
     readonly serverId: string;
@@ -241,7 +266,7 @@ export interface PreparedResourceDelivery {
   readonly url: string;
   readonly resourceId: string;
   readonly sha256: string;
-  readonly resourceKind: "image" | "video" | "audio";
+  readonly resourceKind: "image" | "video" | "audio" | "document" | "artifact" | "file" | "log" | "patch";
   readonly mediaType: string;
   readonly sizeBytes: number;
   readonly purpose: "preview" | "media";
@@ -255,6 +280,8 @@ export type ClientEvent =
       readonly operationId?: string;
       readonly sessionId?: string;
       readonly completedInvocationId?: string;
+      readonly attention?: { readonly at: number; readonly id: string; readonly state: "completed" | "approval" | "failed" | "review" };
+      readonly conversationId?: string;
     }
   | {
       readonly kind: "assistant-part-delta";
@@ -275,6 +302,8 @@ export type ClientEvent =
     };
 
 export interface Client {
+  readonly supportsNativeNotifications?: boolean;
+  readonly composerPredictions?: import("@wanex/assistant/surface").ComposerPredictionClient;
   readInitialSnapshot?(): Promise<Snapshot>;
   readSnapshot(): Promise<Snapshot>;
   dispatchAction(
@@ -311,12 +340,14 @@ export interface Client {
     readonly operation: "image.generate";
     readonly imageGenerationModelId: string;
   }): Promise<CapabilitySetupResult>;
+  readonly skillLibrary?: SkillLibraryPort;
   readonly mcpSettings?: McpSettingsClient;
   subscribe?(listener: (event: ClientEvent) => void): () => void;
 }
 
 /** Presentation-only navigation across independently owned Clients. */
 export type NavigationSession = import("../application/model.js").RecentSessionRow & {
+  readonly attention?: "completed" | "approval" | "failed" | "review";
   readonly navigation?: {
     readonly key: string;
     readonly locationLabel?: string;
@@ -327,6 +358,7 @@ export type NavigationSession = import("../application/model.js").RecentSessionR
 };
 
 export type NavigationTeam = Snapshot["team"]["conversations"][number] & {
+  readonly attention?: "completed" | "approval" | "failed" | "review";
   readonly navigation?: { readonly key: string; readonly locationLabel?: string; readonly selected: boolean; readonly select: () => void };
 };
 export interface SessionNavigation {
@@ -353,7 +385,7 @@ export interface AppProps {
   readonly openSettingsSection?: "connections";
   readonly onSettingsRequestHandled?: () => void;
   /** Borrowed per-Client draft store; never shared across execution locations. */
-  readonly drafts?: Map<string, { readonly text: string }>;
+  readonly drafts?: Map<string, { readonly text: string; readonly target?: string; readonly admissionKey?: string }>;
   readonly workflowDrafts?: Map<string, Readonly<Record<string, string>>>;
   readonly headerActions?: import("react").ReactNode;
   readonly navigationFooter?: import("react").ReactNode;

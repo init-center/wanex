@@ -189,6 +189,8 @@ export function createSurfaceClient(transport: SurfaceClientTransport): SurfaceC
         input,
         options,
       ),
+    readContextCompaction: (input, options) => send<import("../../context-compaction.js").ContextCompactionResult>(SURFACE_COMMANDS.readContextCompaction, input, options),
+    compactContext: (input, options) => send<import("../../context-compaction.js").ContextCompactionResult>(SURFACE_COMMANDS.compactContext, input, options),
     submitConversationOperation: (input, options) =>
       send<SubmitConversationOperationResult>(
         SURFACE_COMMANDS.submitConversationOperation,

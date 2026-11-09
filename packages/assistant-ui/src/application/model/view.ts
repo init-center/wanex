@@ -531,6 +531,7 @@ export interface PluginManagementActionOutput {
 }
 
 export type ActionOutput =
+  | { readonly kind: "web.context-compaction"; readonly result: import("@wanex/assistant").ContextCompactionResult }
   | {readonly kind:"web.team-execution";readonly result:import("@wanex/assistant").ReadTrackedConversationOperationResult}
   | {readonly kind:"web.projects";readonly result:import("@wanex/assistant/projects").ProjectPage|import("@wanex/assistant/projects").PickProjectResult|import("@wanex/assistant/projects").LinkProjectResult}
   | {readonly kind: "web.memory"; readonly result: import("@wanex/assistant/memories").MemoryPage | import("@wanex/assistant/memories").MemoryMutationResult | import("@wanex/assistant/memories").UsedMemory}

@@ -275,6 +275,8 @@ export interface SurfaceClient {
     input: RemoveConversationAttachmentRequest,
     options?: SurfaceClientRequestOptions,
   ): Promise<SurfaceClientCommandEnvelope<RemoveConversationAttachmentResult>>;
+  readContextCompaction(input: import("../../context-compaction.js").ContextCompactionRequest, options?: SurfaceClientRequestOptions): Promise<SurfaceClientCommandEnvelope<import("../../context-compaction.js").ContextCompactionResult>>;
+  compactContext(input: import("../../context-compaction.js").CompactContextRequest, options?: SurfaceClientRequestOptions): Promise<SurfaceClientCommandEnvelope<import("../../context-compaction.js").ContextCompactionResult>>;
   submitConversationOperation(
     input: SubmitConversationOperationRequest,
     options?: SurfaceClientRequestOptions,

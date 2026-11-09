@@ -67,3 +67,14 @@ it("counts the whole session by distinct turns and steps and keeps the latest co
     },
   });
 });
+
+it("refreshes the context estimate after an activated summary without rewriting billed usage or a newer request", () => {
+  const record = invocation("one", { inputTokens: 10000, outputTokens: 300 });
+  const records = [{ ...record, responseCheckpoint: { ...record.responseCheckpoint!, contextUsage: {
+    systemPromptTokens: 100, toolDefinitionTokens: 200, conversationTokens: 9000, inputTokens: 9300, contextWindowTokens: 100000,
+  } } }];
+  const compressed = projectConversationStatistics(reference, records, [], { activatedAt: 200, conversationTokens: 1000 });
+  expect(compressed).toMatchObject({ inputTokens: 10000, outputTokens: 300, contextUsage: { systemPromptTokens: 100, toolDefinitionTokens: 200, conversationTokens: 1000, inputTokens: 1300 } });
+  const newer = projectConversationStatistics(reference, records, [], { activatedAt: 50, conversationTokens: 1 });
+  expect(newer?.contextUsage?.inputTokens).toBe(9300);
+});

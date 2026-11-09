@@ -1,3 +1,4 @@
+import { createContextCompaction } from "../context-compaction.js";
 import { prepareMcpWorkingDirectory } from "../mcp/working-directory.js";
 import { createMcpOAuthController, type McpOAuthController } from "../mcp/oauth.js";
 import { resolveSkillLibraryContext } from "../skills/context.js";
@@ -99,6 +100,7 @@ import type { WorkspaceHostOptions } from "../workspace/model.js";
 import { resolveAssistantContext } from "../context/resolve.js";
 
 export interface StartedAssistantHost {
+  readonly contextCompaction: ReturnType<typeof createContextCompaction>;
   readonly composerPredictions: ComposerPredictionPort;
   readonly workspace?: WorkspaceController;
   readonly runtime: BootstrappedWanexStorage;
@@ -186,6 +188,7 @@ export async function startAssistantHostInternal(
     secretResolver: secrets.secretResolver,
     enabled: () => shell?.status().state.preferences.composerPredictions === true,
   });
+  const contextCompaction = createContextCompaction({ storage: runtime.storage, secretResolver: secrets.secretResolver });
   const teamConversations = new TeamConversationRuntime({
     storage: teamStorage,
     principalId: "assistant-host-team",
@@ -324,6 +327,7 @@ export async function startAssistantHostInternal(
           return undefined;
         return { kind: "group" as const, conversationId: group.id };
       },
+      contextCompaction,
       composerPredictions,
       storage: {
         kind: "injected",
@@ -582,6 +586,7 @@ export async function startAssistantHostInternal(
     });
     await scheduleController.start();
     return {
+      contextCompaction,
       composerPredictions,
       runtime,
       ...(workspace === undefined ? {} : { workspace }),
@@ -605,6 +610,7 @@ export async function startAssistantHostInternal(
   } catch (error) {
     try {
       await closeStartedAssistantHost({
+        contextCompaction,
         composerPredictions,
         ...(skillLibrary === undefined ? {} : { skillLibrary }),
         runtime,
@@ -650,6 +656,7 @@ export function createAssistantHostHandle(started: StartedAssistantHost): Assist
 }
 
 export async function closeStartedAssistantHost(request: {
+  readonly contextCompaction?: ReturnType<typeof createContextCompaction>;
   readonly composerPredictions?: ComposerPredictionPort;
   readonly skillLibrary?: SkillLibrary;
   readonly workspace?: WorkspaceController;
@@ -668,6 +675,7 @@ export async function closeStartedAssistantHost(request: {
 }): Promise<void> {
   let firstError: unknown;
   for (const close of [
+    async () => await request.contextCompaction?.close(),
     async () => request.composerPredictions?.dispose(),
     async () => request.resourceDeliveries?.close(),
     async () => await request.scheduleController?.dispose(),

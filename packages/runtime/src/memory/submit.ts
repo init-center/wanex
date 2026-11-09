@@ -19,7 +19,7 @@ export async function submitMemoryCompactionJob(
     kind: "memory.compaction",
     principalId: request.principalId,
     payload: memoryCompactionPayloadToJson(payload),
-    concurrencyKey: `memory.compaction:${request.evidence.sessionId}`,
+    concurrencyKey: request.concurrencyKey ?? `memory.compaction:${request.evidence.sessionId}`,
     ...(request.scheduledAt === undefined
       ? {}
       : { scheduledAt: request.scheduledAt }),

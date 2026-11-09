@@ -5,16 +5,36 @@
 .trigger:focus-visible { outline: var(--outline-focus); outline-offset: 0; }
 .rate, .cache { color: var(--color-text-muted); }
 .positioner { z-index: 70; }
-.popup { width: min(320px, calc(100vw - 24px)); max-height: min(480px, var(--available-height)); overflow-y: auto; padding: 16px; color: var(--color-text); background: var(--color-surface); border: 1px solid var(--color-line-muted); border-radius: 8px; box-shadow: var(--shadow-soft); font-size: 13px; line-height: 22px; }
+.popup { width: min(320px, calc(100vw - 24px)); max-height: min(480px, var(--available-height)); overflow-y: auto; padding: 16px; color: var(--color-text); background: var(--color-surface); border: 1px solid var(--color-line-muted); border-radius: var(--radius-card); box-shadow: var(--shadow-soft); font-size: 13px; line-height: 22px; }
+.contextPopup { transform-origin: var(--transform-origin); transition: opacity var(--motion-enter) var(--ease-out), transform var(--motion-panel) var(--ease-panel); }
+.contextPopup[data-starting-style] { opacity: 0; transform: translateY(3px) scale(.985); }
+.contextPopup[data-ending-style] { opacity: 0; transform: translateY(2px) scale(.99); transition-duration: var(--motion-exit); pointer-events: none; }
 .title { margin: 0; font-size: 14px; line-height: 22px; font-weight: 600; }
 .coverage { margin: 5px 0 12px; color: var(--color-text-secondary); font-size: 12px; }
 .contextHeading { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; }
 .contextHeading > span { flex-shrink: 0; color: var(--color-text-secondary); font-size: 12px; font-variant-numeric: tabular-nums; }
 .contextRing { flex: none; overflow: visible; color: var(--color-text-muted); }
 .contextRingTrack { fill: none; stroke: var(--color-line-muted); stroke-width: 2; }
-.contextRingValue { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
-.contextBar { display: flex; gap: 1px; width: 100%; height: 4px; margin: 10px 0 14px; overflow: hidden; background: var(--color-line-muted); border-radius: 999px; }
-.contextBarSegment { flex: none; min-width: 2px; height: 100%; background: currentColor; border-radius: 1px; }
+.contextRingValue { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; transition: stroke-dashoffset var(--motion-context) var(--ease-context); }
+.contextBarRow { display: flex; align-items: center; gap: 8px; min-height: 24px; margin: 4px 0 12px; }
+.contextBar { display: flex; flex: 1; min-width: 0; height: 8px; overflow: hidden; background: var(--color-line-muted); border-radius: 999px; }
+.compactButton { display: inline-grid; flex: none; align-items: center; justify-items: center; min-height: 24px; padding: 0; border: 0; border-radius: var(--radius-action); background: transparent; color: var(--color-text); font: inherit; font-size: 12px; line-height: 18px; white-space: nowrap; cursor: pointer; }
+/* Keep the visible surface compact when touch expands the button's hit area. */
+.compactButton::before { content: ""; grid-area: 1 / 1; box-sizing: border-box; width: 100%; height: 24px; border: 1px solid var(--color-line-strong); border-radius: inherit; background: var(--color-surface-subtle); }
+.compactButton > span { grid-area: 1 / 1; padding-inline: 7px; }
+.compactMeasure { visibility: hidden; }
+.compactButton:hover:not(:disabled)::before { background: var(--color-control-hover); }
+.compactButton:active:not(:disabled)::before { background: var(--color-control-selected); }
+.compactButton:focus-visible { outline: var(--outline-focus); outline-offset: 0; }
+.compactButton:disabled { color: var(--color-text-muted); cursor: not-allowed; }
+.compactButton[aria-busy="true"] { cursor: progress; }
+.compactButton:disabled::before { border-color: var(--color-line); }
+.compactFeedback { margin: -4px 0 12px; color: var(--color-text-secondary); font-size: 12px; line-height: 18px; }
+.contextBarSegment { flex: none; min-width: 0; height: 100%; background: currentColor; transition: width var(--motion-context) var(--ease-context); }
+.contextBarSegment:last-child { border-start-end-radius: 999px; border-end-end-radius: 999px; }
+.contextMessages { background: transparent; overflow: hidden; }
+.contextMessageCells { display: flex; width: 100%; height: 100%; gap: 0; }
+.contextMessageCells > span { flex: 1; min-width: 0; height: 100%; background: currentColor; }
 .contextRows { display: grid; gap: 8px; }
 .contextRow { display: grid; grid-template-columns: 10px minmax(0, 1fr) auto; align-items: center; gap: 12px; }
 .contextSwatch { width: 10px; height: 10px; background: currentColor; border-radius: 2px; }
@@ -32,4 +52,18 @@
   .status { gap: 4px; }
   .trigger { flex: 1 1 160px; min-height: 36px; justify-content: flex-start; padding-inline: 10px; }
 }
-@media (pointer: coarse) { .trigger { min-height: 44px; } }
+@media (pointer: coarse) {
+  .trigger, .compactButton { min-height: 44px; }
+  .compactButton { min-width: 44px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .contextPopup, .contextRingValue, .contextBarSegment { transition: none; }
+  .contextPopup[data-starting-style], .contextPopup[data-ending-style] { transform: none; }
+}
+@media (forced-colors: active) {
+  .compactButton::before { border-color: ButtonText; background: ButtonFace; }
+  .compactButton:disabled::before { border-color: GrayText; }
+  .contextBar { outline: 1px solid CanvasText; }
+  .contextBarSegment { color: Highlight; }
+  .contextSwatch { outline: 1px solid CanvasText; }
+}

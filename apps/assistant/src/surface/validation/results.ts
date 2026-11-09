@@ -1,4 +1,5 @@
 import { isComposerPredictionResult } from "../../composer-predictions.js";
+import { isContextCompactionResult } from "../../context-compaction.js";
 import { isProjectResult } from "../../projects.js";
 import { isUsedMemory, isMemoryPage, isMemoryMutation } from "../../memories.js";
 import { isAssistantLibrary, isSaveAssistantResult } from "../../assistants.js";
@@ -36,6 +37,8 @@ import {
 
 export function isSurfaceCommandValue(value: unknown, command: SurfaceCommand): boolean {
   switch (command) {
+    case "readContextCompaction":
+    case "compactContext": return isContextCompactionResult(value);
     case "requestComposerPrediction": return isComposerPredictionResult(value);
     case "cancelComposerPrediction": return isRecord(value) && value.kind === "assistant.composer-prediction.canceled";
     case "readProjects":

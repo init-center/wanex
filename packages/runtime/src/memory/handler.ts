@@ -24,6 +24,7 @@ export function createMemoryCompactionJobHandler(
     )
     return await executeContextEpoch({
       storage: options.storage,
+      ...(options.enforceMinimumTokenSavings === undefined ? {} : { enforceMinimumTokenSavings: options.enforceMinimumTokenSavings }),
       job,
       epochId: contextEpochIdForJob(job.id),
       evidence: payload.evidence,

@@ -366,6 +366,8 @@ const ACTION_TYPES = {
   "revoke-workspace-folder": true,
   "read-workspace-change": true,
   "read-operation-detail": true,
+  "read-context-compaction": true,
+  "compact-context": true,
   "decide-workspace-change": true,
   "apply-workspace-change": true,
   "undo-workspace-change": true,

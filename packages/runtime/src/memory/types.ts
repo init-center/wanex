@@ -23,6 +23,7 @@ export interface MemoryCompactionJobPayload {
 }
 
 export interface SubmitMemoryCompactionJobRequest {
+  readonly concurrencyKey?: string
   readonly id?: string
   readonly principalId: string
   readonly evidence: ContextCompactionEvidence
@@ -64,6 +65,7 @@ export interface MemoryCompactionPlan {
 }
 
 export interface MemoryCompactionHandlerOptions {
+  readonly enforceMinimumTokenSavings?: boolean
   readonly storage: CoreStore
   readonly directProvider?: ProviderAdapter
   readonly secretResolver?: SecretResolverPort

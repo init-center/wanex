@@ -1845,6 +1845,7 @@ describe("@wanex/assistant", () => {
       })
       expect(JSON.stringify(descriptor)).not.toContain("readResourceContent")
       expect(descriptor.commands.map((command) => command.command)).toEqual([
+        "readContextCompaction", "compactContext",
         "requestComposerPrediction", "cancelComposerPrediction",
         "readProjects", "pickProject", "linkProject", "readUsedMemory", "readMemories", "saveMemory", "decideMemory", "configureMemory", "listAssistants", "saveAssistant",
         "readOperationDetail",
@@ -2895,7 +2896,7 @@ describe("@wanex/assistant", () => {
         ok: true,
         value: {
           kind: "assistant.surface-descriptor",
-          commandCount: 100
+          commandCount: 102
         }
       })
       const commandCatalog = await client.readAssistantCommands({
@@ -3132,7 +3133,7 @@ describe("@wanex/assistant", () => {
         ok: true,
         value: {
           kind: "assistant.surface-descriptor",
-          commandCount: 100
+          commandCount: 102
         }
       })
 
@@ -3275,7 +3276,7 @@ describe("@wanex/assistant", () => {
         ok: true,
         value: {
           kind: "assistant.surface-descriptor",
-          commandCount: 100
+          commandCount: 102
         }
       })
       expect(selected).toMatchObject({

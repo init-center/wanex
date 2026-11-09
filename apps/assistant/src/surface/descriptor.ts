@@ -7,6 +7,8 @@ import {
 } from "./model.js";
 
 export const surfaceCommandDescriptors: readonly SurfaceCommandDescriptor[] = [
+  { command: SURFACE_COMMANDS.readContextCompaction, title: "Read context compaction", input: "context-compaction", mutatesState: false },
+  { command: SURFACE_COMMANDS.compactContext, title: "Compact conversation context", input: "context-compaction", mutatesState: true },
   { command: SURFACE_COMMANDS.requestComposerPrediction, title: "Predict next message", input: "composer-prediction", mutatesState: false },
   { command: SURFACE_COMMANDS.cancelComposerPrediction, title: "Cancel message prediction", input: "composer-prediction-cancel", mutatesState: false },
   {

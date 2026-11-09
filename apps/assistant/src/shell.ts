@@ -258,6 +258,10 @@ export async function createShell(options: ShellOptions): Promise<Shell> {
     planEvents: plans.events,
     goalEvents: goals.events,
     teamEvents: teams.events,
+    contextCompaction: options.contextCompaction ?? {
+      async read({ sessionId }) { return { kind: "assistant.context-compaction", sessionId, state: "idle", canCompact: false, reason: "unavailable" }; },
+      async compact({ sessionId }) { return { kind: "assistant.context-compaction", sessionId, state: "idle", canCompact: false, reason: "unavailable" }; },
+    },
     projects: createProjects(options.projects),
     assistants: createAssistantLibrary(options.assistants),
     memory: createAssistantMemory(options.memory),

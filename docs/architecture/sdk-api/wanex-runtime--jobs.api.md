@@ -19,6 +19,28 @@ interface ActiveAbortReason {
 }
 
 // @public (undocumented)
+export class ActiveExecutionAbortRegistry {
+    // (undocumented)
+    abort(identity: ActiveExecutionIdentity, reason: ActiveAbortReason): boolean;
+    // (undocumented)
+    abortAll(reason: ActiveAbortReason): number;
+    // (undocumented)
+    abortAttempt(attemptId: string, reason: ActiveAbortReason): boolean;
+    // (undocumented)
+    register(identity: ActiveExecutionIdentity, controller: AbortController): ActiveExecutionRegistration;
+    // (undocumented)
+    get size(): number;
+}
+
+// @public (undocumented)
+interface ActiveExecutionIdentity {
+    // (undocumented)
+    readonly attemptId?: string;
+    // (undocumented)
+    readonly jobId: SchedulerJobId;
+}
+
+// @public (undocumented)
 interface ActiveExecutionRegistration {
     // (undocumented)
     abort(reason: ActiveAbortReason): boolean;
@@ -2124,6 +2146,9 @@ export type RuntimeWorkerLoop = WorkerLoop;
 
 // @public (undocumented)
 type SchedulerEventType = "scheduler.job.enqueued" | "scheduler.job.claimed" | "scheduler.job.heartbeat" | "scheduler.job.succeeded" | "scheduler.job.retry_scheduled" | "scheduler.job.failed" | "scheduler.job.cancelled";
+
+// @public (undocumented)
+type SchedulerJobId = string;
 
 // @public (undocumented)
 type SchedulerJobKind = "session.turn" | "workspace.task" | "team.delivery" | "team.delivery.outcome" | "plugin.action" | "channel.delivery" | "gateway.delivery" | "memory.compaction" | "resource.cleanup" | "budget.grant_expire" | "provider.retry" | "config.sync" | "media.generate";

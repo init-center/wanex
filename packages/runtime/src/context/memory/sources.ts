@@ -42,6 +42,18 @@ export function prepareForcedContextCompaction(
   return prepareContextCompactionInternal(input, true)
 }
 
+/** User requests bypass the waterline, never savings or complete-turn boundaries. */
+export function prepareManualContextCompaction(input: PrepareContextCompactionInput): PreparedContextCompaction {
+  const prepared = prepareForcedContextCompaction({
+    ...input,
+    policy: { keepRecentTokens: 0, minimumRecentTurns: 2, ...input.policy }
+  })
+  if (prepared.decision === "submit" && prepared.tokenSavings < prepared.policy!.minimumTokenSavings) {
+    return skipped("insufficient_savings", prepared.tokenEstimateBefore, prepared.policy, prepared.projectedTokenEstimateAfter)
+  }
+  return prepared
+}
+
 function prepareContextCompactionInternal(
   input: PrepareContextCompactionInput & {
     readonly inputTokenCeiling?: number

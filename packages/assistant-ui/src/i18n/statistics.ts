@@ -1,4 +1,12 @@
 export const statisticsEn = {
+  compact: "Compress", compacting: "Compressing", compactRetry: "Retry",
+  compactDescription: "Summarize older messages with the conversation model. Keep the latest two turns and the full chat history.",
+  compactLoadFailed: "Couldn't check compression status. Retry to check again.", compactFailed: "Compression failed. The previous context is still in use.",
+  compactReason_busy: "Wait for the current work to finish.", compactReason_unavailable: "Compression is unavailable for this conversation.",
+  compactReason_no_compactable_turns: "No older conversation to compress.", compactReason_insufficient_savings: "Compressing this history would not save enough context.",
+  compactReason_model_limit_unknown: "The model's context limit is not configured.", compactReason_unsafe_turn_boundary: "This history has unfinished work that cannot be compressed.",
+  compactReason_summary_input_too_large: "The history exceeds this model's summary input limit.", compactReason_retained_tail_too_large: "The recent messages exceed this model's summary budget.",
+  compactReason_source_changed: "The conversation changed. Check its current status and try again.",
   title: "Session statistics", performanceTitle: "Session statistics", usageTitle: "Token usage",
   counts: "{{turns}} turns {{steps}} steps",
   inputShort: "{{value}} in", outputShort: "{{value}} out",
@@ -10,6 +18,14 @@ export const statisticsEn = {
   systemPrompt: "System prompt", toolDefinitions: "Tool definitions", messages: "Messages", approximateTokens: "~{{value}} tok",
 } as const;
 export const statisticsZhCN = {
+  compact: "压缩", compacting: "压缩中", compactRetry: "重试",
+  compactDescription: "使用此会话的模型总结较早消息，保留最近两轮对话和完整聊天记录。",
+  compactLoadFailed: "暂时无法确认压缩状态，请重试查询。", compactFailed: "压缩未完成，仍使用原有上下文。",
+  compactReason_busy: "请等待当前任务结束。", compactReason_unavailable: "此会话暂不支持压缩。",
+  compactReason_no_compactable_turns: "暂无可压缩的早期对话。", compactReason_insufficient_savings: "当前历史较短，压缩无法节省足够空间。",
+  compactReason_model_limit_unknown: "尚未配置模型的上下文容量。", compactReason_unsafe_turn_boundary: "历史中有尚未结束的任务，暂不能压缩。",
+  compactReason_summary_input_too_large: "历史内容超过此模型的摘要输入容量。", compactReason_retained_tail_too_large: "最近消息超过此模型的摘要预算。",
+  compactReason_source_changed: "对话已发生变化，请重新查看后再试。",
   title: "会话统计", performanceTitle: "会话统计", usageTitle: "Token 用量",
   counts: "{{turns}} 轮 {{steps}} 步",
   inputShort: "输入 {{value}}", outputShort: "输出 {{value}}",

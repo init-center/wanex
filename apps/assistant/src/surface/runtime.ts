@@ -105,6 +105,9 @@ export function createSurfaceAdapter(
       schedule,
     });
   });
+  const unsubscribeContextCompaction = app.contextCompaction.subscribe?.(() => {
+    events.record({ type: "assistant.surface.state_changed", command: SURFACE_COMMANDS.readContextCompaction });
+  });
   let disposed = false;
 
   return {
@@ -134,6 +137,7 @@ export function createSurfaceAdapter(
       unsubscribeTeams();
       unsubscribePluginManagement();
       unsubscribeSchedules();
+      unsubscribeContextCompaction?.();
       events.dispose();
     },
   };

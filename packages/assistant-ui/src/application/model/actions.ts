@@ -58,6 +58,8 @@ import type {
 } from "../execution/model.js"
 
 export type Action =
+  | { readonly type: "read-context-compaction"; readonly input: import("@wanex/assistant").ContextCompactionRequest }
+  | { readonly type: "compact-context"; readonly input: import("@wanex/assistant").CompactContextRequest }
   | {readonly type:"read-team-execution";readonly input:{readonly sessionId:string;readonly turnId:string}}
   | {readonly type:"read-projects";readonly input:import("@wanex/assistant/projects").ReadProjectsRequest}
   | {readonly type:"pick-project"}

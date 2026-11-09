@@ -54,3 +54,31 @@ it("keeps explicit zero usage and shows current context composition without expl
   expect(document.body.textContent).not.toContain("billing total");
   expect(document.body.textContent).not.toContain("includes waiting");
 });
+
+it("preserves an open context reader across updates, resets capacity and retains exact zero segments", async () => {
+  const render = async (messages: number, capacity = 1000) => {
+    await act(async () => root.render(<ConversationStatistics statistics={{
+      scope: "session", turns: 2, steps: 3, providerInvocations: 3, reportedInvocations: 3,
+      contextUsage: { systemPromptTokens: 0, toolDefinitionTokens: 0, conversationTokens: messages,
+        inputTokens: messages, contextWindowTokens: capacity },
+    }} />));
+  };
+  await render(600);
+  const trigger = document.querySelector<HTMLButtonElement>('[data-ui-statistics-trigger="context"]')!;
+  await act(async () => trigger.click());
+  const popup = document.querySelector('[data-ui-statistics-details]');
+  const ring = trigger.querySelector('[data-ui-context-ring]');
+  const messages = document.querySelector('[data-ui-context-segment="messages"]');
+  await render(100);
+  expect(document.querySelector('[data-ui-statistics-details]')).toBe(popup);
+  expect(trigger.querySelector('[data-ui-context-ring]')).toBe(ring);
+  expect(document.querySelector('[data-ui-context-segment="messages"]')).toBe(messages);
+  expect(popup?.textContent).toContain("Context used 10%");
+  await render(100, 2000);
+  expect(document.querySelector('[data-ui-statistics-details]')).toBe(popup);
+  expect(trigger.querySelector('[data-ui-context-ring]')).not.toBe(ring);
+  expect(popup?.textContent).toContain("Context used 5%");
+  await render(0, 2000);
+  expect(popup?.textContent).toContain("Context used 0%");
+  expect(Array.from(document.querySelectorAll<HTMLElement>('[data-ui-context-segment]'), node => node.style.width)).toEqual(["0%", "0%", "0%"]);
+});

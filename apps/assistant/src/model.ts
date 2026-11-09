@@ -147,6 +147,7 @@ export interface CommandPortJsonResult {
 }
 
 export interface ShellOptions extends BackendAppOptions {
+  readonly contextCompaction?: import("./context-compaction.js").ContextCompactionPort;
   readonly conversationTasks?: import("./conversation/tasks.js").ConversationTaskPort;
   readonly readAttentionTarget?: (sessionId: string) => Promise<{ readonly kind: "session" } | { readonly kind: "group"; readonly conversationId: string } | undefined>;
   readonly composerPredictions?: import("./composer-predictions.js").ComposerPredictionPort;
@@ -326,6 +327,7 @@ export interface CommandPortSummary {
 }
 
 export interface Shell {
+  readonly contextCompaction: import("./context-compaction.js").ContextCompactionPort;
   requestComposerPrediction(input: import("./composer-predictions.js").ComposerPredictionRequest): Promise<import("./composer-predictions.js").ComposerPredictionResult>;
   cancelComposerPrediction(input: { readonly requestId: string }): { readonly kind: "assistant.composer-prediction.canceled" };
   readonly projects: import("./projects.js").ProjectsPort;

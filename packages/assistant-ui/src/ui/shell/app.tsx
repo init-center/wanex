@@ -1019,8 +1019,10 @@ function AppView({
         </form>
       </div>
       <ConversationStatistics
-        key={conversation.operationId ?? "new"}
+        key={conversation.sessionId ?? "new"}
         statistics={conversation.operation?.statistics}
+        client={client} sessionId={conversation.sessionId} busy={!conversation.canSubmit || conversation.state === "recovery_required"}
+        onSnapshot={adoptArrivedSnapshot}
       />
     </div>
   );

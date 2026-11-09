@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto"
+import { SemanticContextCompiler, DEFAULT_CONTEXT_TOKEN_ESTIMATOR } from "@wanex/runtime/context"
 import type { SessionMessageRecord, ToolActivityRecord } from "@wanex/protocol"
 import type { WanexRuntimeHost } from "@wanex/runtime/host"
 import {
@@ -291,7 +292,29 @@ export class WanexAppConversationOperationController {
       )),
       this.#storage.listToolExecutions({ sessionId: reference.sessionId }),
     ])
-    const statistics = projectConversationStatistics(reference, sessionInvocations.flat(), sessionTools)
+    const invocations = sessionInvocations.flat()
+    const epoch = await this.#storage.getActiveContextEpoch({ sessionId: reference.sessionId })
+    const latestContext = invocations
+      .filter(item => item.responseCheckpoint?.contextUsage !== undefined)
+      .sort((a, b) => b.startedAt - a.startedAt)[0]
+    let currentContext: { activatedAt: number; conversationTokens: number } | undefined
+    if (epoch?.activatedAt !== undefined && latestContext !== undefined && epoch.activatedAt > latestContext.startedAt) {
+      // Freeze the exact epoch used for both the timestamp and message projection.
+      const compiled = await new SemanticContextCompiler({
+        epochStore: { getActiveContextEpoch: async () => epoch }
+      }).compile({
+        sessionId: reference.sessionId,
+        inputs: [],
+        messages: await this.#storage.listSessionMessages({ sessionId: reference.sessionId })
+      })
+      currentContext = {
+        activatedAt: epoch.activatedAt,
+        conversationTokens: DEFAULT_CONTEXT_TOKEN_ESTIMATOR.estimateMessagesTokens(
+          compiled.messages.filter(message => message.role !== "system")
+        )
+      }
+    }
+    const statistics = projectConversationStatistics(reference, invocations, sessionTools, currentContext)
     if (!isTerminalOperationState(state)) {
       const [approvalExecutions, pendingSteeringControls, messages] = await Promise.all([
         state === "waiting"

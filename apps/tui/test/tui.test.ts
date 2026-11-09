@@ -706,7 +706,7 @@ describe("@wanex/tui", () => {
           ok: true,
           value: {
             kind: "assistant.surface-descriptor",
-            commandCount: 100
+            commandCount: 102
           }
         },
         status: {
@@ -758,7 +758,7 @@ describe("@wanex/tui", () => {
         ready: true,
         mode: "chat",
         layout: "single",
-        commandCount: 100,
+        commandCount: 102,
         assistantCommandCount: 14,
         statusCount: 8
       })
@@ -975,7 +975,7 @@ describe("@wanex/tui", () => {
         ok: true,
         value: {
           kind: "assistant.surface-descriptor",
-          commandCount: 100
+          commandCount: 102
         }
       })
       expect(status).toMatchObject({

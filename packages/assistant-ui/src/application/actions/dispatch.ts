@@ -10,6 +10,8 @@ export async function dispatchAction(
     ? undefined
     : { requestId: actionOptions.requestId }
   switch (action.type) {
+    case "read-context-compaction": return options.client.readContextCompaction(action.input, requestOptions)
+    case "compact-context": return options.client.compactContext(action.input, requestOptions)
     case "read-team-execution":return options.client.readTrackedConversationOperation(action.input,requestOptions)
     case "read-projects":return options.client.readProjects(action.input,requestOptions)
     case "pick-project":return options.client.pickProject(requestOptions)

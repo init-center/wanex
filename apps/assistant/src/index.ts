@@ -1,4 +1,5 @@
 export * from "./assistants.js"
+export * from "./context-compaction.js"
 export * from "./shell.js"
 export * from "./provider/setup.js"
 export * from "./provider/media-setup.js"

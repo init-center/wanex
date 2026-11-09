@@ -50,6 +50,38 @@ afterEach(async () => {
 });
 
 describe("@wanex/assistant-ui", () => {
+  it("carries explicit compaction through the typed Surface without replacing the reader snapshot", async () => {
+    let reads = 0, starts = 0;
+    let invalidate!: () => void;
+    const ready = { kind: "assistant.context-compaction" as const, sessionId: "session", state: "idle" as const, canCompact: true, sourceDigest: "a".repeat(64) };
+    const input = { sessionId: "session", sourceDigest: ready.sourceDigest, requestId: "explicit-click" };
+    await withWebSurface(async ({ surface, observed, assistantSurface }) => {
+      const events: string[] = [];
+      const unsubscribe = assistantSurface.subscribeSurfaceEvents(event => { events.push(event.type); });
+      invalidate();
+      expect(events).toContain("assistant.surface.state_changed");
+      unsubscribe();
+      const before = surface.snapshot();
+      const preview = await surface.dispatchAction({ type: "read-context-compaction", input: { sessionId: "session" } });
+      expect(preview).toMatchObject({ ok: true, output: { kind: "web.context-compaction", result: ready } });
+      expect(surface.snapshot()).toBe(before);
+      const compacted = await surface.dispatchAction({ type: "compact-context", input });
+      expect(compacted).toMatchObject({ ok: true, output: { kind: "web.context-compaction", result: { state: "queued", operationId: "queued-job" } } });
+      expect(surface.snapshot()).toBe(before);
+      expect(reads).toBe(1); expect(starts).toBe(1);
+      expect(observed.filter(request => request.operation === "dispatchSurfaceCommand" && request.command.command === "compactContext")).toHaveLength(1);
+      expect(assistantSurface.descriptor().commands.find(command => command.command === "compactContext")).toMatchObject({ mutatesState: true });
+      const invalid = await assistantSurface.dispatchSurfaceCommand({ command: "compactContext", input: { ...input, endpoint: "renderer-supplied" } });
+      expect(invalid.ok).toBe(false); expect(starts).toBe(1);
+      const malformed = await surface.dispatchAction({ type: "compact-context", input: { ...input, sourceDigest: "not-a-digest" } });
+      expect(malformed.ok).toBe(false); expect(starts).toBe(1);
+    }, { contextCompaction: {
+      subscribe(listener) { invalidate = listener; return () => {}; },
+      async read() { reads++; return ready; },
+      async compact(request) { expect(request).toEqual(input); starts++; return { ...ready, state: "queued", canCompact: false, operationId: "queued-job" }; },
+    } });
+  });
+
   it("fences opt-in prediction identities and keeps held generation outside the mutation queue", async () => {
     let calls = 0, disposed = 0;
     let entered!: () => void, release!: () => void;
@@ -603,7 +635,7 @@ describe("@wanex/assistant-ui", () => {
         descriptor: {
           ok: true,
           value: {
-            commandCount: 100,
+            commandCount: 102,
           },
         },
         view: {
@@ -661,7 +693,7 @@ describe("@wanex/assistant-ui", () => {
               rendererMayReceiveServiceBinaryPath: false,
             },
           },
-          commandCount: 100,
+          commandCount: 102,
           commandPaletteCount: 1,
           commandPalette: {
             kind: "web.command-palette",
@@ -2259,7 +2291,7 @@ async function withWebSurface(
     readonly surface: Awaited<ReturnType<typeof createSurface>>;
     readonly observed: SurfaceTransportRequest[];
   }) => Promise<void>,
-  shellOptions: Pick<ShellOptions, "extensions" | "assistantCommands" | "schedules" | "operationDetails" | "composerPredictions"> = {},
+  shellOptions: Pick<ShellOptions, "extensions" | "assistantCommands" | "schedules" | "operationDetails" | "composerPredictions" | "contextCompaction"> = {},
 ): Promise<void> {
   const storeDir = await createStoreDir();
   const app = await createShell({

@@ -1328,6 +1328,9 @@ interface PreparedProviderToolResultResourcePart extends ToolResultResourceConte
     readonly originalResource?: ResourceInputEvidence;
 }
 
+// @public
+export function prepareManualContextCompaction(input: PrepareContextCompactionInput): PreparedContextCompaction;
+
 // @public (undocumented)
 type PrincipalId = string;
 

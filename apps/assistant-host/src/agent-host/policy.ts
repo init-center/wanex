@@ -11,6 +11,8 @@ const ALL_COMMANDS = new Set<SurfaceCommand>(Object.values(SURFACE_COMMANDS));
 // This exhaustive map is the remote authority boundary. A new Surface command
 // must receive an explicit security review before this package can compile.
 const REMOTE_COMMAND_POLICY = {
+  [SURFACE_COMMANDS.readContextCompaction]: "read",
+  [SURFACE_COMMANDS.compactContext]: "command",
   [SURFACE_COMMANDS.requestComposerPrediction]: "command",
   [SURFACE_COMMANDS.cancelComposerPrediction]: "command",
   [SURFACE_COMMANDS.status]: "read",

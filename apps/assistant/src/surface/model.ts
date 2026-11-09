@@ -76,6 +76,8 @@ import type {
 } from "../workspace-review.js";
 
 export const SURFACE_COMMANDS = {
+  readContextCompaction: "readContextCompaction",
+  compactContext: "compactContext",
   requestComposerPrediction: "requestComposerPrediction",
   cancelComposerPrediction: "cancelComposerPrediction",
   readOperationDetail: "readOperationDetail",
@@ -215,6 +217,7 @@ export type WorkspaceReviewCommandResult =
   | WorkspaceChangeMutationResult;
 
 export type SurfaceCommandInputKind =
+  | "context-compaction"
   | "composer-prediction"
   | "composer-prediction-cancel"
   | "operation-detail-reference"
@@ -316,6 +319,7 @@ export interface SurfaceErrorEnvelope {
 }
 
 export type SurfaceCommandValue =
+  | import("../context-compaction.js").ContextCompactionResult
   | import("../composer-predictions.js").ComposerPredictionResult
   | { readonly kind: "assistant.composer-prediction.canceled" }
   | ShellStatus

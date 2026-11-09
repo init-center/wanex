@@ -5,6 +5,7 @@ export { resolveContextCompactionPolicy } from "./policy.js"
 export { contextDigest, contextTextDigest, stableContextJson } from "./digest.js"
 export {
   prepareContextCompaction,
+  prepareManualContextCompaction,
   reconstructContextCompaction,
   validateActiveEpoch
 } from "./sources.js"

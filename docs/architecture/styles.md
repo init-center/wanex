@@ -14,7 +14,7 @@ Motion 返回的实际时长与 easing 一起保存，不将输入 duration 误�
 
 组件引用语义变量：`--motion-feedback`、`--motion-enter`、`--motion-exit`、
 `--motion-disclosure`，以及配对的 `--motion-control/--ease-control` 和
-`--motion-panel/--ease-panel`。持续加载状态的周期独立于这些交互时长。
+`--motion-panel/--ease-panel`、`--motion-context/--ease-context`。持续加载状态的周期独立于这些交互时长。
 CSS spring 是预先采样的曲线；快速反向切换使用浏览器的 transition 接续，
 不宣称具备运行时物理弹簧的速度继承。若未来引入拖拽等连续手势，再评估 Motion runtime。
 
@@ -29,6 +29,18 @@ Base UI 模型搜索的 portal 保持立即 HTML-hidden，只增加入场动画�
 减少动态效果时同时消除动画/过渡的时长和延迟。浏览器验收：
 `node apps/desktop/acceptance/motion/inspect.mjs <output-directory>`，使用实际 Host CSP、
 生产组件、真实键盘/指针输入，并记录视频、进退场事件与焦点结果。
+
+上下文入口沿用现有圆环和构成浮层。圆环与色带共用 Motion 生成的无回弹曲线
+（当前实际时长 650ms）；占用下降时，消息色带短暂分块后收拢，稳定态合为连续色带。
+分块纯属装饰，不表示消息条数、删除条数或压缩进度；数值立即显示真实的新数据。
+基础数据来自最近带 contextUsage 的已完成 Provider checkpoint。若之后有已激活的压缩摘要，
+按同一摘要和保留消息重新估算对话部分，沿用 checkpoint 的系统/工具开销；不会改写历史计费用量。
+不增加实时压缩进度推断。
+统计组件以 Session 为身份，跨轮更新保留浮层与焦点；切换 Session、改变上下文容量、
+首次打开浮层均建立新的视觉基线，不补播历史变化。隐藏页面取消分块，减少动态效果时
+直接更新。连续更新使用浏览器 transition 接续，分块效果取消旧实例并释放监听器。
+验收入口为 `apps/desktop/acceptance/context-motion/inspect.mjs`，仅运行后台浏览器。
+占用条右侧的手动压缩行为见 [手动压缩上下文](manual-context-compaction.md)。
 
 ## 规则归属
 

@@ -1,4 +1,5 @@
 import {isSurfaceCommandValue} from "@wanex/assistant/surface";
+import { isContextCompactionResult } from "@wanex/assistant/surface";
 import {isProjectResult} from "@wanex/assistant/projects";
 import { isUsedMemory, isMemoryPage, isMemoryMutation } from "@wanex/assistant/memories";
 import { isAssistantLibrary, isSaveAssistantResult } from "@wanex/assistant/assistants";
@@ -183,10 +184,11 @@ export async function createSurface(
           team: snapshot.team,
           workbench: snapshot.workbench
         })
-        if (action.type !== "read-operation-detail" && action.type !== "read-replaced-history") snapshot = result.snapshot
-        return action.type === "read-operation-detail" || action.type === "read-replaced-history" ? { ...result, snapshot } : result
+        if (action.type !== "read-operation-detail" && action.type !== "read-replaced-history" && action.type !== "read-context-compaction" && action.type !== "compact-context") snapshot = result.snapshot
+        return action.type === "read-operation-detail" || action.type === "read-replaced-history" || action.type === "read-context-compaction" || action.type === "compact-context" ? { ...result, snapshot } : result
       }
       // Evidence reads neither mutate the snapshot nor wait behind its writers.
+      if (action.type === "read-context-compaction" || action.type === "compact-context") return execute()
       if (action.type === "read-replaced-history") return execute()
       if (action.type !== "read-operation-detail") return mutateSnapshot(execute)
       if (actionOptions?.requestId !== undefined) return execute()
@@ -713,7 +715,14 @@ async function dispatchAction(request: {
     const memoryOutput = ["read-used-memory", "read-memories", "save-memory", "decide-memory", "configure-memory"].includes(request.action.type) && transition.actionResult.ok && (isMemoryPage(transition.actionResult.value) || isMemoryMutation(transition.actionResult.value) || isUsedMemory(transition.actionResult.value)) ? {kind: "web.memory" as const, result: transition.actionResult.value} : undefined
     const projectOutput=["read-projects","pick-project","link-project"].includes(request.action.type) && transition.actionResult.ok && isProjectResult(transition.actionResult.value)?{kind:"web.projects" as const,result:transition.actionResult.value}:undefined
     const executionOutput=request.action.type==="read-team-execution" && transition.actionResult.ok && isSurfaceCommandValue(transition.actionResult.value,"readTrackedConversationOperation")?{kind:"web.team-execution" as const,result:transition.actionResult.value as import("@wanex/assistant").ReadTrackedConversationOperationResult}:undefined
-    const output = executionOutput ?? projectOutput ?? memoryOutput ?? assistantOutput ?? pluginOutput ?? scheduleOutput ?? workspaceChangeOutput ?? detailOutput ?? historyOutput
+    const compactionOutput = (request.action.type === "read-context-compaction" || request.action.type === "compact-context") && transition.actionResult.ok && isContextCompactionResult(transition.actionResult.value)
+      ? { kind: "web.context-compaction" as const, result: transition.actionResult.value } : undefined
+    const output = compactionOutput ?? executionOutput ?? projectOutput ?? memoryOutput ?? assistantOutput ?? pluginOutput ?? scheduleOutput ?? workspaceChangeOutput ?? detailOutput ?? historyOutput
+    if (request.action.type === "read-context-compaction" || request.action.type === "compact-context") {
+      return transition.actionResult.ok && compactionOutput !== undefined
+        ? { ok: true, action: request.action.type, snapshot: request.previousSnapshot, output: compactionOutput }
+        : { ok: false, action: request.action.type, snapshot: request.previousSnapshot, message: "Context compaction is unavailable" }
+    }
     if (request.action.type === "read-team-execution" || request.action.type === "read-projects" || request.action.type === "pick-project" || request.action.type === "link-project" || request.action.type === "read-used-memory" || request.action.type === "read-memories" || request.action.type === "list-assistants" || request.action.type === "read-operation-detail" || request.action.type === "read-replaced-history") {
       if (isFailedActionResult(transition.actionResult)) return { ok: false, action: request.action.type, snapshot: request.previousSnapshot, message: transition.actionResult.error.message };
       return {

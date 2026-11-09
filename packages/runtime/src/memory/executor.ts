@@ -27,6 +27,7 @@ import type {
 
 export interface ExecuteContextEpochRequest {
   readonly storage: CoreStore
+  readonly enforceMinimumTokenSavings?: boolean
   readonly job: SchedulerJobRecord
   readonly epochId: string
   readonly evidence: ContextCompactionEvidence
@@ -157,6 +158,9 @@ export async function executeContextEpoch(
         summary,
         request.tokenEstimator ?? DEFAULT_CONTEXT_TOKEN_ESTIMATOR
       )
+      if (request.enforceMinimumTokenSavings && evidence.tokenEstimateBefore - tokenEstimateAfter < evidence.policy.minimumTokenSavings) {
+        throw new Error("Context summary did not meet the minimum token savings")
+      }
       epoch = await request.storage.finishContextEpochGeneration({
         epochId: request.epochId,
         ...identity,

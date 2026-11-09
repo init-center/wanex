@@ -5,6 +5,7 @@ export function projectConversationStatistics(
   reference: Pick<WanexAppConversationOperationReference, "sessionId">,
   records: readonly ProviderInvocationRecord[],
   tools: readonly ToolExecutionRecord[] = [],
+  currentContext?: { readonly activatedAt: number; readonly conversationTokens: number },
 ): WanexAppConversationStatistics | undefined {
   const unique = new Map<string, ProviderInvocationRecord>();
   for (const record of records) {
@@ -49,9 +50,14 @@ export function projectConversationStatistics(
   if (decodeDuration !== undefined) sums.decodeDurationMs = decodeDuration;
   const decodeTokens = sumRecorded(decode.map(item => item.tokens));
   if (decodeTokens !== undefined) sums.decodeTokens = decodeTokens;
-  const latestContext = invocations
+  const latestContextInvocation = invocations
     .filter(record => record.responseCheckpoint?.contextUsage !== undefined)
-    .sort((left, right) => right.startedAt - left.startedAt)[0]?.responseCheckpoint?.contextUsage;
+    .sort((left, right) => right.startedAt - left.startedAt)[0];
+  let latestContext = latestContextInvocation?.responseCheckpoint?.contextUsage;
+  if (latestContext !== undefined && currentContext !== undefined && currentContext.activatedAt > latestContextInvocation!.startedAt) {
+    latestContext = { ...latestContext, conversationTokens: currentContext.conversationTokens,
+      inputTokens: latestContext.systemPromptTokens + latestContext.toolDefinitionTokens + currentContext.conversationTokens };
+  }
   return {
     scope: "session",
     turns: new Set(invocations.map(record => record.turnId)).size,

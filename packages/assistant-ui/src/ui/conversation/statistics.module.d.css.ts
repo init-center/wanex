@@ -1,14 +1,21 @@
 /* Generated from Vite CSS Modules exports. Do not edit. */
 declare const styles: {
   readonly "cache": string;
+  readonly "compactButton": string;
+  readonly "compactFeedback": string;
+  readonly "compactMeasure": string;
   readonly "contextAmount": string;
   readonly "contextBar": string;
+  readonly "contextBarRow": string;
   readonly "contextBarSegment": string;
   readonly "contextHeading": string;
   readonly "contextLabel": string;
+  readonly "contextMessageCells": string;
+  readonly "contextMessages": string;
   readonly "contextPartMessages": string;
   readonly "contextPartSystem": string;
   readonly "contextPartTools": string;
+  readonly "contextPopup": string;
   readonly "contextRing": string;
   readonly "contextRingTrack": string;
   readonly "contextRingValue": string;

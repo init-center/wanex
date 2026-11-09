@@ -1448,6 +1448,8 @@ export interface MemoryCompactionHandlerOptions {
     // (undocumented)
     readonly directProvider?: ProviderAdapter;
     // (undocumented)
+    readonly enforceMinimumTokenSavings?: boolean;
+    // (undocumented)
     readonly now?: () => number;
     // (undocumented)
     readonly retention?: MemoryCompactionRetentionPolicy;
@@ -3095,6 +3097,8 @@ export function submitMemoryCompactionJob(storage: CoreStore, request: SubmitMem
 export interface SubmitMemoryCompactionJobRequest {
     // (undocumented)
     readonly budgetGrantId?: string;
+    // (undocumented)
+    readonly concurrencyKey?: string;
     // (undocumented)
     readonly evidence: ContextCompactionEvidence;
     // (undocumented)

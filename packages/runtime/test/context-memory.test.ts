@@ -11,6 +11,7 @@ import {
   contextTextDigest,
   estimatePartTokens,
   prepareContextCompaction,
+  prepareManualContextCompaction,
   reconstructContextCompaction,
   resolveContextCompactionPolicy,
   type ContextTokenEstimator
@@ -23,6 +24,18 @@ import {
 } from "../src/tools/index.js"
 
 describe("@wanex/runtime/context semantic memory", () => {
+  it("manual compaction bypasses the waterline while retaining two complete turns and requiring worthwhile savings", () => {
+    const input = { sessionId: "ses_context", messages: simpleConversation(), turns: [turn("turn_1", "succeeded"), turn("turn_2", "succeeded"), turn("turn_3", "succeeded")], activeEpoch: null,
+      modelEndpoint: executionBinding("manual", 100000, 500).modelEndpoint, tokenEstimator: characterTokenEstimator() };
+    expect(prepareContextCompaction(input).reason).toBe("below_waterline");
+    const manual = prepareManualContextCompaction(input);
+    expect(manual.decision).toBe("submit");
+    expect(manual.evidence?.cutSequence).toBe(2);
+    expect(manual.evidence?.retainedFromSequence).toBe(3);
+    expect(prepareManualContextCompaction({ ...input, messages: input.messages.slice(2) }).reason).toBe("no_compactable_turns");
+    expect(prepareManualContextCompaction({ ...input, policy: { minimumTokenSavings: 10000 } }).reason).toBe("insufficient_savings");
+    expect(prepareManualContextCompaction({ ...input, turns: [turn("turn_1", "running"), turn("turn_2", "succeeded"), turn("turn_3", "succeeded")] }).reason).toBe("unsafe_turn_boundary");
+  });
   it("uses declared model limits and skips unknown input limits", () => {
     const unknown = executionBinding("unknown").modelEndpoint
     expect(resolveContextCompactionPolicy(unknown)).toBeNull()

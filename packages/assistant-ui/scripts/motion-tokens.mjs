@@ -4,7 +4,7 @@ import { spring } from "motion";
 // Motion owns the spring solver. Emit external CSS so component libraries keep
 // their focus/presence ownership and no animation runtime enters the client.
 export function motionTokens() {
-  const springs = Object.entries({ control: 180, panel: 220 }).map(([name, duration]) => {
+  const springs = Object.entries({ control: 180, panel: 220, context: 620 }).map(([name, duration]) => {
     const css = String(spring({ keyframes: [0, 1], duration, bounce: 0 }));
     const separator = css.indexOf(" ");
     return `  --motion-${name}: ${css.slice(0, separator)};\n  --ease-${name}: ${css.slice(separator + 1)};`;

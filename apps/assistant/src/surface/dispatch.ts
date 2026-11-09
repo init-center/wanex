@@ -1,4 +1,5 @@
 import { parseComposerPredictionRequest } from "../composer-predictions.js";
+import { parseContextCompactionRequest, parseCompactContextRequest } from "../context-compaction.js";
 import { record, requiredString, SurfaceValidationError } from "./input/common.js";
 import { parseReadProjects, parseLinkProject } from "../projects.js";
 import {
@@ -93,6 +94,8 @@ export async function runSurfaceCommand(
   request: SurfaceCommandRequest,
 ): Promise<unknown> {
   switch (request.command as SurfaceCommand) {
+    case "readContextCompaction": return app.contextCompaction.read(parseContextCompactionRequest(request.input));
+    case "compactContext": return app.contextCompaction.compact(parseCompactContextRequest(request.input));
     case "requestComposerPrediction": return app.requestComposerPrediction(parseComposerPredictionRequest(request.input));
     case "cancelComposerPrediction": {
       const input = record(request.input, "cancel composer prediction");

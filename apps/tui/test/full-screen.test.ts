@@ -3813,7 +3813,7 @@ class FullScreenClientFixture implements TuiFullScreenClient {
       objective: input.objective,
       boundaries: input.boundaries ?? [],
       constraints: input.constraints ?? [],
-      successCriteria: input.successCriteria.map((description, index) => ({
+      successCriteria: (input.successCriteria ?? [input.objective]).map((description, index) => ({
         id: `opaque-criterion-${index + 1}`,
         description,
       })),

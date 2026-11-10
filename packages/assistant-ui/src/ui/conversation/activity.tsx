@@ -41,7 +41,8 @@ export function ConversationActivity({ childTasks = [], conversation, dispatch, 
   const waitingTool = processParts.some(part => part.type === "tool" && part.state === "approval_required");
   const pendingTool = processParts.some(part => part.type === "tool" && (part.state === "approved" || part.state === "waiting"));
   const runningTool = processParts.some(part => part.type === "tool" && part.state === "running");
-  const activityLabel = state === "cancel_requested" ? t("stopping")
+  const waitingQuestion = conversation.operation?.userInputs?.some(item => item.state === "pending") === true;
+  const activityLabel = waitingQuestion && state === "waiting" ? t("waitingAnswer") : state === "cancel_requested" ? t("stopping")
     : activeChildren ? t("delegatingTasks")
     : state === "queued" ? t("queued")
     : state === "waiting" ? waitingTool || (conversation.operation?.approvals?.items.length ?? 0) > 0 ? t("waitingApproval") : t("waitingContinuation")

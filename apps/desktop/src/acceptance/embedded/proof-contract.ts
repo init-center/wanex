@@ -127,6 +127,8 @@ export const WANEX_DESKTOP_PROOF_IMAGE_GENERATION_RESPONSE =
   "The Wanex proof image is ready";
 export const WANEX_DESKTOP_PROOF_PLAN_REQUEST =
   "Plan the next safe Wanex proof step";
+export const WANEX_DESKTOP_PROOF_PLAN_QUESTION = "Which scope should this plan cover?";
+export const WANEX_DESKTOP_PROOF_PLAN_ANSWER = "Keep the existing permission boundary";
 export const WANEX_DESKTOP_PROOF_PLAN_TITLE = "Reviewed Wanex proof plan";
 export const WANEX_DESKTOP_PROOF_PLAN_SUMMARY =
   "Execute one approved step through the canonical conversation path";
@@ -514,7 +516,7 @@ export interface WanexDesktopProviderRelaunchProofResult {
   readonly imageEditResourceEvidenceValid: boolean;
   readonly imageEditResourcePreviewVisible: boolean;
   readonly planGenerated: boolean;
-  readonly planOpenBeforeApproval: boolean;
+  readonly planReadyBeforeApproval: boolean;
   readonly planExecutionAbsentBeforeApproval: boolean;
   readonly planApproved: boolean;
   readonly planExecuted: boolean;

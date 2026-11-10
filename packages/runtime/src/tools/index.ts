@@ -1,4 +1,5 @@
 export * from "./builtins.js"
+export { createUserInputTool, parseUserInputQuestions } from "./user-input.js"
 export { createAgentDelegateTool } from "./agent-tasks.js"
 export type { PrepareAgentTaskRequest } from "./agent-tasks.js"
 export * from "./capability-materialization.js"

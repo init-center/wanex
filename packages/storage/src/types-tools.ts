@@ -20,6 +20,7 @@ import type {
 } from "@wanex/protocol"
 
 export interface ToolExecutionStore {
+  resolveToolUserInput(request: import("@wanex/protocol").ResolveToolUserInputRequest): Promise<ToolExecutionRecord>
   beginToolExecution(
     request: BeginToolExecutionRequest
   ): Promise<BeginToolExecutionReceipt>

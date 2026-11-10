@@ -34,6 +34,47 @@ afterEach(async () => {
 })
 
 describe("@wanex/assistant Plan journey", () => {
+  it("executes a completed conversational plan through the Surface and replays a lost response safely", async () => {
+    const storeDir = await createStoreDir();
+    const provider = await listenPlanProvider(true);
+    const storage = createStorageTestStore({ kind: "local-system-service", mode: "oneshot", storeDir, serviceBin });
+    await storage.createSession({ id: "conversational-plan", title: "Plan", kind: "agent" });
+    const app = await createShell({ storage: { kind: "local-system-service", storeDir }, artifacts: { explicitPath: serviceBin }, modelEndpoint: modelEndpoint(provider.baseUrl), secretResolver: secretResolver(), stateStore: createMemoryStateStore() });
+    const adapter = createSurfaceAdapter(app);
+    const client = createSurfaceClient(createInProcessSurfaceClientTransport(adapter));
+    try {
+      await app.selectSession({ sessionId: "conversational-plan" });
+      const source = await client.submitConversationOperation({ text: "Investigate and plan", conversationMode: "plan" });
+      expect(source.ok).toBe(true);
+      let current = await app.readTrackedConversationOperation();
+      for (let count = 0; count < 100; count++) {
+        current = await app.readTrackedConversationOperation();
+        if (current.kind === "assistant.conversation-operation.found" && current.operation.state === "succeeded") break;
+        await delay(10);
+      }
+      if (current.kind !== "assistant.conversation-operation.found") throw new Error("Plan source missing");
+      expect(current.operation.plan).toEqual({ ready: true });
+      const input = { conversation: { sessionId: "conversational-plan", operationId: current.operation.operationId }, expectedRevision: 1, idempotencyKey: "conversation-execute" };
+      const executed = await client.executePlanProposal(input);
+      expect(executed).toMatchObject({ ok: true });
+      if (!executed.ok) throw new Error("Plan was not executed");
+      expect(executed.value.proposal).toMatchObject({ revision: 2, state: "approved", title: "Canonical Assistant Plan", execution: { turnId: expect.any(String) } });
+      const replay = await client.executePlanProposal(input);
+      expect(replay.ok).toBe(true);
+      if (replay.ok) expect(replay.value.proposal.execution).toMatchObject({ inputId: executed.value.proposal.execution!.inputId, turnId: executed.value.proposal.execution!.turnId, jobId: executed.value.proposal.execution!.jobId, boundAt: executed.value.proposal.execution!.boundAt });
+      expect((await storage.listPlanProposals({ sourceSessionId: "conversational-plan" }))).toHaveLength(1);
+      const operations = await storage.listPlanProposalOperations({ proposalId: executed.value.proposal.proposalId });
+      expect(operations.map(item => item.operation)).toEqual(["approve"]);
+      const wrong = await client.executePlanProposal({ ...input, conversation: { ...input.conversation, operationId: "different-response" } });
+      expect(wrong.ok).toBe(false);
+      const remounted = await client.executePlanProposal({ ...input, idempotencyKey: "remounted-button" });
+      expect(remounted.ok).toBe(true);
+      if (remounted.ok) expect(remounted.value.proposal.execution).toMatchObject({ inputId: executed.value.proposal.execution!.inputId, turnId: executed.value.proposal.execution!.turnId, jobId: executed.value.proposal.execution!.jobId, boundAt: executed.value.proposal.execution!.boundAt });
+      expect(await storage.listPlanProposals({ sourceSessionId: "conversational-plan" })).toHaveLength(1);
+      expect(await storage.listSessionTurns({ sessionId: "conversational-plan" })).toHaveLength(2);
+    } finally { await adapter.dispose(); await app.dispose(); await storage.dispose(); }
+  });
+
   it("generates, reviews, executes, and retains only opaque Assistant identities", async () => {
     const storeDir = await createStoreDir()
     const provider = await listenPlanProvider()
@@ -334,7 +375,7 @@ async function waitForClientPlanGeneration(
   throw new Error("Surface Plan generation did not settle")
 }
 
-async function listenPlanProvider(): Promise<{ readonly baseUrl: string }> {
+async function listenPlanProvider(conversational = false): Promise<{ readonly baseUrl: string }> {
   let requestCount = 0
   const server = createServer(async (request, response) => {
     for await (const _chunk of request) {
@@ -343,7 +384,7 @@ async function listenPlanProvider(): Promise<{ readonly baseUrl: string }> {
     requestCount += 1
     const content =
       requestCount === 1
-        ? JSON.stringify({
+        ? conversational ? "<proposed_plan>\n# Canonical Assistant Plan\n\nReview before canonical execution.\n\n1. Review the Plan.\n</proposed_plan>" : JSON.stringify({
             title: "Canonical Assistant Plan",
             summary: "Review before canonical execution",
             steps: [{ id: "review", title: "Review the Plan" }]

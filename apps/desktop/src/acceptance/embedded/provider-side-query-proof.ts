@@ -96,17 +96,8 @@ export async function runWanexDesktopProviderSideQueryAdmissionProof(
       : undefined
   }, "side_query_parent_running")
 
-  const workflowsItem = await openAddMenuItem(running.workflows, "open-workflows")
-  workflowsItem.click()
-  const asideTab = await waitFor(() => {
-    const candidate = document.querySelector(
-      '[data-ui-workflow-tab="aside"]'
-    )
-    return candidate instanceof HTMLButtonElement && !candidate.disabled
-      ? candidate
-      : undefined
-  }, "side_query_workflows_open")
-  asideTab.click()
+  const item = await openAddMenuItem(running.workflows, "open-aside")
+  item.click()
   const queryForm = await waitFor(() => {
     const form = document.querySelector("[data-ui-side-query-form]")
     const textarea = form?.querySelector('textarea[name="question"]')
@@ -175,9 +166,9 @@ export async function runWanexDesktopProviderSideQueryAdmissionProof(
       document.querySelector(
         `[data-ui-side-query="${answered.queryId}"]`
       ) === null &&
-      !document.querySelector("[data-ui-workflows-panel]")
+      !document.querySelector("[data-ui-conversation-action-panel]")
         ?.textContent?.includes(expected.question) &&
-      !document.querySelector("[data-ui-workflows-panel]")
+      !document.querySelector("[data-ui-conversation-action-panel]")
         ?.textContent?.includes(expected.answer) &&
       transcriptMatchesParentOnly() &&
       selectedSessionId() === sessionId

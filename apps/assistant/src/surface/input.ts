@@ -30,6 +30,7 @@ export {
   parseSurfaceCancelConversationRequest,
   parseSurfaceConversationRegenerateRequest,
   parseSurfaceConversationRecoveryRequest,
+  parseSurfaceUserInputAnswer,
   parseSurfaceConversationApprovalRequest,
 } from "./input/conversation.js";
 export {

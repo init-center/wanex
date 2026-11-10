@@ -40,6 +40,8 @@ export interface WanexAppConversationStatistics {
 }
 
 export interface WanexAppConversationOperationCommands {
+  answerConversationUserInput(request: WanexAppConversationOperationReference & { readonly executionId: string; readonly response: import("@wanex/protocol").UserInputResponse }): Promise<void>;
+
   readConversationQueue(request: import("@wanex/protocol").ReadSessionTurnQueueRequest): Promise<import("@wanex/protocol").SessionTurnQueueSnapshot>;
   mutateConversationQueue(request: import("@wanex/protocol").MutateSessionTurnQueueRequest): Promise<import("@wanex/protocol").MutateSessionTurnQueueReceipt>;
   submitConversationOperation(
@@ -172,6 +174,8 @@ export type WanexAppConversationOperationState =
   | "recovery_required";
 
 export interface WanexAppConversationOperationReadModel extends WanexAppConversationOperationReference {
+  readonly conversationMode?: "default" | "plan";
+  readonly plan?: { readonly ready: boolean };
   readonly statistics?: WanexAppConversationStatistics;
   readonly restartBlocked?: boolean;
   readonly state: WanexAppConversationOperationState;
@@ -183,6 +187,7 @@ export interface WanexAppConversationOperationReadModel extends WanexAppConversa
   readonly result?: WanexAppConversationOperationResult;
   readonly error?: WanexAppConversationOperationError;
   readonly recovery?: WanexAppConversationOperationRecoveryReview;
+  readonly userInputs?: readonly import("@wanex/protocol").ConversationUserInput[];
   readonly approvals?: WanexAppConversationOperationApprovalReview;
   readonly steering?: WanexAppConversationOperationSteeringReview;
 }
@@ -367,6 +372,7 @@ export interface WanexAppConversationOperationTranscript {
 }
 
 export interface WanexAppConversationOperationTranscriptRow {
+  readonly presentation?: "plan_execution";
   /** Durable source identity for exact read-only detail correlation. */
   readonly recordId?: string;
   readonly process?: { readonly key: string; readonly state: string; readonly createdAt: number; readonly finishedAt?: number };

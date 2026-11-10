@@ -69,6 +69,9 @@ export interface CreateToolRuntimeBindingOptions {
     readonly implementationRevision: string;
 }
 
+// @public (undocumented)
+export function createUserInputTool(): ToolDefinition;
+
 // @public
 interface DeferredAgentTaskRequest {
     // (undocumented)
@@ -192,7 +195,9 @@ interface DeferredTeamDelegationTaskRequest {
 }
 
 // @public (undocumented)
-type DeferredToolOperationReceipt = DeferredMediaGenerationOperationReceipt | DeferredTeamDelegationOperationReceipt | {
+type DeferredToolOperationReceipt = {
+    readonly kind: "user_input";
+} | DeferredMediaGenerationOperationReceipt | DeferredTeamDelegationOperationReceipt | {
     readonly kind: "agent_tasks";
     readonly graph: DelegationGraphRecord;
     readonly nodes: readonly DelegationGraphNodeRecord[];
@@ -200,7 +205,9 @@ type DeferredToolOperationReceipt = DeferredMediaGenerationOperationReceipt | De
 };
 
 // @public (undocumented)
-type DeferredToolOperationRequest = DeferredMediaGenerationOperationRequest | DeferredTeamDelegationOperationRequest | DeferredAgentTasksOperationRequest;
+type DeferredToolOperationRequest = {
+    readonly kind: "user_input";
+} | DeferredMediaGenerationOperationRequest | DeferredTeamDelegationOperationRequest | DeferredAgentTasksOperationRequest;
 
 // @public (undocumented)
 export interface DeferredToolOperationSettlement {
@@ -786,6 +793,9 @@ interface ModelReasoning {
 
 // @public (undocumented)
 export function normalizeToolResultContent(content: readonly ToolResultContentPart[]): readonly ToolResultContentPart[];
+
+// @public (undocumented)
+export function parseUserInputQuestions(value: unknown): readonly UserInputQuestion[];
 
 // @public (undocumented)
 export interface PrepareAgentTaskRequest {
@@ -1780,6 +1790,26 @@ export interface ToolRuntimeBinding {
     readonly implementationId: string;
     // (undocumented)
     readonly implementationRevision: string;
+}
+
+// @public
+interface UserInputOption {
+    // (undocumented)
+    readonly description?: string;
+    // (undocumented)
+    readonly id: string;
+    // (undocumented)
+    readonly label: string;
+}
+
+// @public (undocumented)
+interface UserInputQuestion {
+    // (undocumented)
+    readonly id: string;
+    // (undocumented)
+    readonly options: readonly UserInputOption[];
+    // (undocumented)
+    readonly question: string;
 }
 
 // @public (undocumented)

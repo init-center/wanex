@@ -1,7 +1,8 @@
 import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { afterEach, describe, expect, it } from "vite-plus/test"
+import { afterEach, describe, expect, it, vi } from "vite-plus/test"
+import { SecretResolver, StaticSecretProvider } from "@wanex/runtime/secrets";
 import { WanexRuntimeHost } from "@wanex/runtime/host"
 import { writeModelEndpoint } from "@wanex/runtime/provider"
 import {
@@ -12,6 +13,7 @@ import {
   PlanWorkflow,
   type PlanWorkflowRuntimePort
 } from "../src/workflows/plan/index.js"
+import { captureConversationPlan, proposedPlanText } from "../src/workflows/plan/conversation.js";
 import { appTestModelEndpoint } from "./model-endpoint-fixture.js"
 
 const serviceBin = join(
@@ -33,6 +35,7 @@ const hosts: WanexRuntimeHost[] = []
 const workflows: PlanWorkflow[] = []
 
 afterEach(async () => {
+  vi.unstubAllGlobals();
   while (workflows.length > 0) {
     workflows.pop()?.dispose()
   }
@@ -51,6 +54,46 @@ afterEach(async () => {
 })
 
 describe("@wanex/app-plan-workflow", () => {
+  it("captures completed conversational plans without another Provider call and executes exactly once", async () => {
+    const text = "<proposed_plan>\n# Improve the composer\n\nRead the sources, implement the change, and verify it.\n</proposed_plan>";
+    const { workflow, storage, host } = await createRuntime(text);
+    const sessionId = "ses_conversation_plan";
+    await createSourceSession(storage, sessionId);
+    await conversationEndpoint(storage, text);
+    const source = await host.submitUserTurn({ sessionId, modelEndpointId: "conversation", content: [{ type: "text", text: "Plan the change" }], origin: { kind: "interactive", metadata: { conversationMode: "plan" } } });
+    await host.runOnce();
+    const proposal = await captureConversationPlan(storage, sessionId, source.turnId);
+    expect(proposal).toMatchObject({ revision: 1, state: "open", title: "Improve the composer", summary: "# Improve the composer\n\nRead the sources, implement the change, and verify it.", source: { sessionId, headTurnId: source.turnId } });
+    expect(await captureConversationPlan(storage, sessionId, source.turnId)).toEqual(proposal);
+    expect(await storage.listProviderInvocations({ turnId: source.turnId })).toHaveLength(1);
+    await workflow.approveProposal({ proposalId: proposal.id, expectedRevision: 1, actorId: "user", idempotencyKey: "approve-conversation" });
+    const request = { proposalId: proposal.id, expectedRevision: 2, modelEndpointId: "conversation", idempotencyKey: "execute-conversation" };
+    const execution = await workflow.executeProposal(request);
+    expect((await workflow.executeProposal(request)).submission.turn.id).toBe(execution.submission.turn.id);
+    expect(execution.submission.turn.executionBinding).not.toEqual((await storage.getSessionTurn(source.turnId))!.executionBinding);
+    expect(execution.submission.turn.state).toBe("queued");
+  });
+
+  it.each(["normal", "partial", "stale", "missing-block"] as const)("rejects an ineligible conversation plan: %s", async mode => {
+    const { storage, host } = await createRuntime(mode === "missing-block" ? "A discussion, not a final plan" : "<proposed_plan>\n# A plan\nDo the work\n</proposed_plan>");
+    const sessionId = `ses_plan_${mode}`;
+    await createSourceSession(storage, sessionId);
+    await conversationEndpoint(storage, mode === "missing-block" ? "A discussion" : "<proposed_plan>\n# A plan\nDo the work\n</proposed_plan>");
+    const source = await host.submitUserTurn({ sessionId, modelEndpointId: "conversation", content: [{ type: "text", text: "Plan" }], origin: { kind: "interactive", metadata: mode === "normal" ? {} : { conversationMode: "plan" } } });
+    if (mode !== "partial") await host.runOnce();
+    if (mode === "stale") { await host.submitUserTurn({ sessionId, modelEndpointId: "conversation", content: [{ type: "text", text: "Newer work" }] }); await host.runOnce(); }
+    await expect(captureConversationPlan(storage, sessionId, source.turnId)).rejects.toThrow("no longer current");
+    expect(await storage.listPlanProposals({ sourceSessionId: sessionId })).toEqual([]);
+  });
+
+  it("recognizes only one complete plan outside fenced code", () => {
+    const parse = (text: string) => proposedPlanText([{ id: "text", type: "text", text }]);
+    expect(parse("```xml\n<proposed_plan>\nexample\n</proposed_plan>\n```" )).toBeUndefined();
+    expect(parse("<proposed_plan>\nunfinished")).toBeUndefined();
+    expect(parse("<proposed_plan>\na\n</proposed_plan>\n<proposed_plan>\nb\n</proposed_plan>")).toBeUndefined();
+    expect(parse("<proposed_plan>\n# Plan\n```xml\n<proposed_plan>\nexample\n</proposed_plan>\n```\n</proposed_plan>" )).toContain("example");
+  });
+
   it("generates a durable proposal with exact source and Provider evidence", async () => {
     const { workflow, storage } = await createRuntime()
     await createSourceSession(storage, "ses_plan_generate")
@@ -386,6 +429,7 @@ async function createRuntime(responseText = generatedPlan): Promise<{
   const host = new WanexRuntimeHost({
     storage,
     workerCount: 1,
+    secretResolver: new SecretResolver([new StaticSecretProvider({ values: { "static://conversation-test": "local-test-key" } })]),
     fakeResponseText: responseText
   })
   hosts.push(host)
@@ -427,4 +471,10 @@ async function generateProposal(
 function trackWorkflow(workflow: PlanWorkflow): PlanWorkflow {
   workflows.push(workflow)
   return workflow
+}
+
+async function conversationEndpoint(storage: StorageTestStore, text: string): Promise<void> {
+  const chunks = [ { choices: [{ delta: { content: text }, finish_reason: null }] }, { choices: [{ delta: {}, finish_reason: "stop" }] } ];
+  vi.stubGlobal("fetch", vi.fn(async () => new Response(chunks.map(chunk => `data: ${JSON.stringify(chunk)}\n\n`).join("") + "data: [DONE]\n\n", { status: 200, headers: { "content-type": "text/event-stream" } })));
+  await writeModelEndpoint(storage, appTestModelEndpoint({ endpointId: "conversation", providerId: "test", protocolId: "openai-chat-completions", modelId: "local-test", baseUrl: "http://127.0.0.1:1/v1", secretRef: "static://conversation-test" }));
 }

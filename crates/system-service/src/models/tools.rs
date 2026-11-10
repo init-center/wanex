@@ -13,6 +13,7 @@ use serde_json::Value;
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum DeferredToolOperation {
+    UserInput {},
     MediaGeneration {
         binding: Value,
         priority: Option<i64>,
@@ -91,6 +92,7 @@ pub struct DeferToolExecution {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum DeferredToolOperationReceipt {
+    UserInput {},
     AgentTasks {
         graph: Box<DelegationGraphRecord>,
         nodes: Vec<DelegationGraphNodeRecord>,
@@ -108,6 +110,20 @@ pub enum DeferredToolOperationReceipt {
         dependencies: Vec<DelegationGraphDependencyRecord>,
         jobs: Vec<SchedulerJobRecord>,
     },
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ResolveToolUserInput {
+    pub session_id: String,
+    pub turn_id: String,
+    pub input_id: String,
+    pub job_id: String,
+    pub execution_id: String,
+    pub source_message_id: String,
+    pub tool_call_id: String,
+    pub expected_created_at: i64,
+    pub response: Value,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

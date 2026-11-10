@@ -13231,6 +13231,9 @@ impl<'de> ::serde::Deserialize<'de> for DeferredTeamDelegationTaskWireTargetSess
 #[doc = "    },"]
 #[doc = "    {"]
 #[doc = "      \"$ref\": \"#/$defs/DeferredAgentTasksOperationWire\""]
+#[doc = "    },"]
+#[doc = "    {"]
+#[doc = "      \"$ref\": \"#/$defs/DeferredUserInputOperationWire\""]
 #[doc = "    }"]
 #[doc = "  ]"]
 #[doc = "}"]
@@ -13242,6 +13245,7 @@ pub enum DeferredToolOperationWire {
     MediaGenerationOperationWire(DeferredMediaGenerationOperationWire),
     TeamDelegationOperationWire(DeferredTeamDelegationOperationWire),
     AgentTasksOperationWire(DeferredAgentTasksOperationWire),
+    UserInputOperationWire(DeferredUserInputOperationWire),
 }
 impl ::std::convert::From<DeferredMediaGenerationOperationWire> for DeferredToolOperationWire {
     fn from(value: DeferredMediaGenerationOperationWire) -> Self {
@@ -13256,6 +13260,105 @@ impl ::std::convert::From<DeferredTeamDelegationOperationWire> for DeferredToolO
 impl ::std::convert::From<DeferredAgentTasksOperationWire> for DeferredToolOperationWire {
     fn from(value: DeferredAgentTasksOperationWire) -> Self {
         Self::AgentTasksOperationWire(value)
+    }
+}
+impl ::std::convert::From<DeferredUserInputOperationWire> for DeferredToolOperationWire {
+    fn from(value: DeferredUserInputOperationWire) -> Self {
+        Self::UserInputOperationWire(value)
+    }
+}
+#[doc = "`DeferredUserInputOperationWire`"]
+#[doc = r""]
+#[doc = r" <details><summary>JSON schema</summary>"]
+#[doc = r""]
+#[doc = r" ```json"]
+#[doc = "{"]
+#[doc = "  \"type\": \"object\","]
+#[doc = "  \"required\": ["]
+#[doc = "    \"kind\""]
+#[doc = "  ],"]
+#[doc = "  \"properties\": {"]
+#[doc = "    \"kind\": {"]
+#[doc = "      \"type\": \"string\","]
+#[doc = "      \"enum\": ["]
+#[doc = "        \"user_input\""]
+#[doc = "      ]"]
+#[doc = "    }"]
+#[doc = "  },"]
+#[doc = "  \"additionalProperties\": false"]
+#[doc = "}"]
+#[doc = r" ```"]
+#[doc = r" </details>"]
+#[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct DeferredUserInputOperationWire {
+    pub kind: DeferredUserInputOperationWireKind,
+}
+#[doc = "`DeferredUserInputOperationWireKind`"]
+#[doc = r""]
+#[doc = r" <details><summary>JSON schema</summary>"]
+#[doc = r""]
+#[doc = r" ```json"]
+#[doc = "{"]
+#[doc = "  \"type\": \"string\","]
+#[doc = "  \"enum\": ["]
+#[doc = "    \"user_input\""]
+#[doc = "  ]"]
+#[doc = "}"]
+#[doc = r" ```"]
+#[doc = r" </details>"]
+#[derive(
+    :: serde :: Deserialize,
+    :: serde :: Serialize,
+    Clone,
+    Copy,
+    Debug,
+    Eq,
+    Hash,
+    Ord,
+    PartialEq,
+    PartialOrd,
+)]
+pub enum DeferredUserInputOperationWireKind {
+    #[serde(rename = "user_input")]
+    UserInput,
+}
+impl ::std::fmt::Display for DeferredUserInputOperationWireKind {
+    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+        match *self {
+            Self::UserInput => f.write_str("user_input"),
+        }
+    }
+}
+impl ::std::str::FromStr for DeferredUserInputOperationWireKind {
+    type Err = self::error::ConversionError;
+    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+        match value {
+            "user_input" => Ok(Self::UserInput),
+            _ => Err("invalid value".into()),
+        }
+    }
+}
+impl ::std::convert::TryFrom<&str> for DeferredUserInputOperationWireKind {
+    type Error = self::error::ConversionError;
+    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<&::std::string::String> for DeferredUserInputOperationWireKind {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: &::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<::std::string::String> for DeferredUserInputOperationWireKind {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: ::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
     }
 }
 #[doc = "`DelegationDependencyKindWire`"]
@@ -45597,6 +45700,169 @@ pub struct ResolveToolExecutionRecoveryWire {
     pub principal_id: ::std::string::String,
     pub reason: ::std::string::String,
 }
+#[doc = "`ResolveToolUserInputCommand`"]
+#[doc = r""]
+#[doc = r" <details><summary>JSON schema</summary>"]
+#[doc = r""]
+#[doc = r" ```json"]
+#[doc = "{"]
+#[doc = "  \"type\": \"object\","]
+#[doc = "  \"required\": ["]
+#[doc = "    \"command\","]
+#[doc = "    \"request\""]
+#[doc = "  ],"]
+#[doc = "  \"properties\": {"]
+#[doc = "    \"command\": {"]
+#[doc = "      \"type\": \"string\","]
+#[doc = "      \"enum\": ["]
+#[doc = "        \"resolve-tool-user-input\""]
+#[doc = "      ]"]
+#[doc = "    },"]
+#[doc = "    \"request\": {"]
+#[doc = "      \"$ref\": \"#/$defs/ResolveToolUserInputWire\""]
+#[doc = "    }"]
+#[doc = "  },"]
+#[doc = "  \"additionalProperties\": false"]
+#[doc = "}"]
+#[doc = r" ```"]
+#[doc = r" </details>"]
+#[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct ResolveToolUserInputCommand {
+    pub command: ResolveToolUserInputCommandCommand,
+    pub request: ResolveToolUserInputWire,
+}
+#[doc = "`ResolveToolUserInputCommandCommand`"]
+#[doc = r""]
+#[doc = r" <details><summary>JSON schema</summary>"]
+#[doc = r""]
+#[doc = r" ```json"]
+#[doc = "{"]
+#[doc = "  \"type\": \"string\","]
+#[doc = "  \"enum\": ["]
+#[doc = "    \"resolve-tool-user-input\""]
+#[doc = "  ]"]
+#[doc = "}"]
+#[doc = r" ```"]
+#[doc = r" </details>"]
+#[derive(
+    :: serde :: Deserialize,
+    :: serde :: Serialize,
+    Clone,
+    Copy,
+    Debug,
+    Eq,
+    Hash,
+    Ord,
+    PartialEq,
+    PartialOrd,
+)]
+pub enum ResolveToolUserInputCommandCommand {
+    #[serde(rename = "resolve-tool-user-input")]
+    ResolveToolUserInput,
+}
+impl ::std::fmt::Display for ResolveToolUserInputCommandCommand {
+    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+        match *self {
+            Self::ResolveToolUserInput => f.write_str("resolve-tool-user-input"),
+        }
+    }
+}
+impl ::std::str::FromStr for ResolveToolUserInputCommandCommand {
+    type Err = self::error::ConversionError;
+    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+        match value {
+            "resolve-tool-user-input" => Ok(Self::ResolveToolUserInput),
+            _ => Err("invalid value".into()),
+        }
+    }
+}
+impl ::std::convert::TryFrom<&str> for ResolveToolUserInputCommandCommand {
+    type Error = self::error::ConversionError;
+    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<&::std::string::String> for ResolveToolUserInputCommandCommand {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: &::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<::std::string::String> for ResolveToolUserInputCommandCommand {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: ::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+#[doc = "`ResolveToolUserInputWire`"]
+#[doc = r""]
+#[doc = r" <details><summary>JSON schema</summary>"]
+#[doc = r""]
+#[doc = r" ```json"]
+#[doc = "{"]
+#[doc = "  \"type\": \"object\","]
+#[doc = "  \"required\": ["]
+#[doc = "    \"execution_id\","]
+#[doc = "    \"expected_created_at\","]
+#[doc = "    \"input_id\","]
+#[doc = "    \"job_id\","]
+#[doc = "    \"response\","]
+#[doc = "    \"session_id\","]
+#[doc = "    \"source_message_id\","]
+#[doc = "    \"tool_call_id\","]
+#[doc = "    \"turn_id\""]
+#[doc = "  ],"]
+#[doc = "  \"properties\": {"]
+#[doc = "    \"execution_id\": {"]
+#[doc = "      \"type\": \"string\""]
+#[doc = "    },"]
+#[doc = "    \"expected_created_at\": {"]
+#[doc = "      \"type\": \"integer\""]
+#[doc = "    },"]
+#[doc = "    \"input_id\": {"]
+#[doc = "      \"type\": \"string\""]
+#[doc = "    },"]
+#[doc = "    \"job_id\": {"]
+#[doc = "      \"type\": \"string\""]
+#[doc = "    },"]
+#[doc = "    \"response\": {"]
+#[doc = "      \"$ref\": \"#/$defs/UserInputResponseWire\""]
+#[doc = "    },"]
+#[doc = "    \"session_id\": {"]
+#[doc = "      \"type\": \"string\""]
+#[doc = "    },"]
+#[doc = "    \"source_message_id\": {"]
+#[doc = "      \"type\": \"string\""]
+#[doc = "    },"]
+#[doc = "    \"tool_call_id\": {"]
+#[doc = "      \"type\": \"string\""]
+#[doc = "    },"]
+#[doc = "    \"turn_id\": {"]
+#[doc = "      \"type\": \"string\""]
+#[doc = "    }"]
+#[doc = "  },"]
+#[doc = "  \"additionalProperties\": false"]
+#[doc = "}"]
+#[doc = r" ```"]
+#[doc = r" </details>"]
+#[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct ResolveToolUserInputWire {
+    pub execution_id: ::std::string::String,
+    pub expected_created_at: i64,
+    pub input_id: ::std::string::String,
+    pub job_id: ::std::string::String,
+    pub response: UserInputResponseWire,
+    pub session_id: ::std::string::String,
+    pub source_message_id: ::std::string::String,
+    pub tool_call_id: ::std::string::String,
+    pub turn_id: ::std::string::String,
+}
 #[doc = "`ResourceInputEvidenceWire`"]
 #[doc = r""]
 #[doc = r" <details><summary>JSON schema</summary>"]
@@ -56665,6 +56931,9 @@ impl ::std::convert::TryFrom<::std::string::String> for ToolResultTextContentPar
 #[doc = "    },"]
 #[doc = "    {"]
 #[doc = "      \"$ref\": \"#/$defs/ListToolExecutionAttemptsCommand\""]
+#[doc = "    },"]
+#[doc = "    {"]
+#[doc = "      \"$ref\": \"#/$defs/ResolveToolUserInputCommand\""]
 #[doc = "    }"]
 #[doc = "  ]"]
 #[doc = "}"]
@@ -56684,6 +56953,7 @@ pub enum ToolsStorageRpcCommand {
     ListToolExecutionsCommand(ListToolExecutionsCommand),
     ListToolActivitiesCommand(ListToolActivitiesCommand),
     ListToolExecutionAttemptsCommand(ListToolExecutionAttemptsCommand),
+    ResolveToolUserInputCommand(ResolveToolUserInputCommand),
 }
 impl ::std::convert::From<BeginToolExecutionCommand> for ToolsStorageRpcCommand {
     fn from(value: BeginToolExecutionCommand) -> Self {
@@ -56738,6 +57008,11 @@ impl ::std::convert::From<ListToolActivitiesCommand> for ToolsStorageRpcCommand 
 impl ::std::convert::From<ListToolExecutionAttemptsCommand> for ToolsStorageRpcCommand {
     fn from(value: ListToolExecutionAttemptsCommand) -> Self {
         Self::ListToolExecutionAttemptsCommand(value)
+    }
+}
+impl ::std::convert::From<ResolveToolUserInputCommand> for ToolsStorageRpcCommand {
+    fn from(value: ResolveToolUserInputCommand) -> Self {
+        Self::ResolveToolUserInputCommand(value)
     }
 }
 #[doc = "`Unsigned32`"]
@@ -57865,6 +58140,361 @@ impl ::std::convert::TryFrom<::std::string::String> for UpdateTeamParticipantSta
 pub struct UpdateTeamParticipantStateWire {
     pub participant_id: ::std::string::String,
     pub state: TeamParticipantStateWire,
+}
+#[doc = "`UserInputAnswerWire`"]
+#[doc = r""]
+#[doc = r" <details><summary>JSON schema</summary>"]
+#[doc = r""]
+#[doc = r" ```json"]
+#[doc = "{"]
+#[doc = "  \"type\": \"object\","]
+#[doc = "  \"required\": ["]
+#[doc = "    \"questionId\""]
+#[doc = "  ],"]
+#[doc = "  \"properties\": {"]
+#[doc = "    \"optionId\": {"]
+#[doc = "      \"type\": \"string\","]
+#[doc = "      \"maxLength\": 64"]
+#[doc = "    },"]
+#[doc = "    \"questionId\": {"]
+#[doc = "      \"type\": \"string\","]
+#[doc = "      \"maxLength\": 64"]
+#[doc = "    },"]
+#[doc = "    \"text\": {"]
+#[doc = "      \"type\": \"string\","]
+#[doc = "      \"maxLength\": 4000"]
+#[doc = "    }"]
+#[doc = "  },"]
+#[doc = "  \"additionalProperties\": false"]
+#[doc = "}"]
+#[doc = r" ```"]
+#[doc = r" </details>"]
+#[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct UserInputAnswerWire {
+    #[serde(
+        rename = "optionId",
+        default,
+        skip_serializing_if = "::std::option::Option::is_none"
+    )]
+    pub option_id: ::std::option::Option<UserInputAnswerWireOptionId>,
+    #[serde(rename = "questionId")]
+    pub question_id: UserInputAnswerWireQuestionId,
+    #[serde(default, skip_serializing_if = "::std::option::Option::is_none")]
+    pub text: ::std::option::Option<UserInputAnswerWireText>,
+}
+#[doc = "`UserInputAnswerWireOptionId`"]
+#[doc = r""]
+#[doc = r" <details><summary>JSON schema</summary>"]
+#[doc = r""]
+#[doc = r" ```json"]
+#[doc = "{"]
+#[doc = "  \"type\": \"string\","]
+#[doc = "  \"maxLength\": 64"]
+#[doc = "}"]
+#[doc = r" ```"]
+#[doc = r" </details>"]
+#[derive(:: serde :: Serialize, Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+#[serde(transparent)]
+pub struct UserInputAnswerWireOptionId(::std::string::String);
+impl ::std::ops::Deref for UserInputAnswerWireOptionId {
+    type Target = ::std::string::String;
+    fn deref(&self) -> &::std::string::String {
+        &self.0
+    }
+}
+impl ::std::convert::From<UserInputAnswerWireOptionId> for ::std::string::String {
+    fn from(value: UserInputAnswerWireOptionId) -> Self {
+        value.0
+    }
+}
+impl ::std::str::FromStr for UserInputAnswerWireOptionId {
+    type Err = self::error::ConversionError;
+    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+        if value.chars().count() > 64usize {
+            return Err("longer than 64 characters".into());
+        }
+        Ok(Self(value.to_string()))
+    }
+}
+impl ::std::convert::TryFrom<&str> for UserInputAnswerWireOptionId {
+    type Error = self::error::ConversionError;
+    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<&::std::string::String> for UserInputAnswerWireOptionId {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: &::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<::std::string::String> for UserInputAnswerWireOptionId {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: ::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl<'de> ::serde::Deserialize<'de> for UserInputAnswerWireOptionId {
+    fn deserialize<D>(deserializer: D) -> ::std::result::Result<Self, D::Error>
+    where
+        D: ::serde::Deserializer<'de>,
+    {
+        ::std::string::String::deserialize(deserializer)?
+            .parse()
+            .map_err(|e: self::error::ConversionError| {
+                <D::Error as ::serde::de::Error>::custom(e.to_string())
+            })
+    }
+}
+#[doc = "`UserInputAnswerWireQuestionId`"]
+#[doc = r""]
+#[doc = r" <details><summary>JSON schema</summary>"]
+#[doc = r""]
+#[doc = r" ```json"]
+#[doc = "{"]
+#[doc = "  \"type\": \"string\","]
+#[doc = "  \"maxLength\": 64"]
+#[doc = "}"]
+#[doc = r" ```"]
+#[doc = r" </details>"]
+#[derive(:: serde :: Serialize, Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+#[serde(transparent)]
+pub struct UserInputAnswerWireQuestionId(::std::string::String);
+impl ::std::ops::Deref for UserInputAnswerWireQuestionId {
+    type Target = ::std::string::String;
+    fn deref(&self) -> &::std::string::String {
+        &self.0
+    }
+}
+impl ::std::convert::From<UserInputAnswerWireQuestionId> for ::std::string::String {
+    fn from(value: UserInputAnswerWireQuestionId) -> Self {
+        value.0
+    }
+}
+impl ::std::str::FromStr for UserInputAnswerWireQuestionId {
+    type Err = self::error::ConversionError;
+    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+        if value.chars().count() > 64usize {
+            return Err("longer than 64 characters".into());
+        }
+        Ok(Self(value.to_string()))
+    }
+}
+impl ::std::convert::TryFrom<&str> for UserInputAnswerWireQuestionId {
+    type Error = self::error::ConversionError;
+    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<&::std::string::String> for UserInputAnswerWireQuestionId {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: &::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<::std::string::String> for UserInputAnswerWireQuestionId {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: ::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl<'de> ::serde::Deserialize<'de> for UserInputAnswerWireQuestionId {
+    fn deserialize<D>(deserializer: D) -> ::std::result::Result<Self, D::Error>
+    where
+        D: ::serde::Deserializer<'de>,
+    {
+        ::std::string::String::deserialize(deserializer)?
+            .parse()
+            .map_err(|e: self::error::ConversionError| {
+                <D::Error as ::serde::de::Error>::custom(e.to_string())
+            })
+    }
+}
+#[doc = "`UserInputAnswerWireText`"]
+#[doc = r""]
+#[doc = r" <details><summary>JSON schema</summary>"]
+#[doc = r""]
+#[doc = r" ```json"]
+#[doc = "{"]
+#[doc = "  \"type\": \"string\","]
+#[doc = "  \"maxLength\": 4000"]
+#[doc = "}"]
+#[doc = r" ```"]
+#[doc = r" </details>"]
+#[derive(:: serde :: Serialize, Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+#[serde(transparent)]
+pub struct UserInputAnswerWireText(::std::string::String);
+impl ::std::ops::Deref for UserInputAnswerWireText {
+    type Target = ::std::string::String;
+    fn deref(&self) -> &::std::string::String {
+        &self.0
+    }
+}
+impl ::std::convert::From<UserInputAnswerWireText> for ::std::string::String {
+    fn from(value: UserInputAnswerWireText) -> Self {
+        value.0
+    }
+}
+impl ::std::str::FromStr for UserInputAnswerWireText {
+    type Err = self::error::ConversionError;
+    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+        if value.chars().count() > 4000usize {
+            return Err("longer than 4000 characters".into());
+        }
+        Ok(Self(value.to_string()))
+    }
+}
+impl ::std::convert::TryFrom<&str> for UserInputAnswerWireText {
+    type Error = self::error::ConversionError;
+    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<&::std::string::String> for UserInputAnswerWireText {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: &::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<::std::string::String> for UserInputAnswerWireText {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: ::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl<'de> ::serde::Deserialize<'de> for UserInputAnswerWireText {
+    fn deserialize<D>(deserializer: D) -> ::std::result::Result<Self, D::Error>
+    where
+        D: ::serde::Deserializer<'de>,
+    {
+        ::std::string::String::deserialize(deserializer)?
+            .parse()
+            .map_err(|e: self::error::ConversionError| {
+                <D::Error as ::serde::de::Error>::custom(e.to_string())
+            })
+    }
+}
+#[doc = "`UserInputResponseWire`"]
+#[doc = r""]
+#[doc = r" <details><summary>JSON schema</summary>"]
+#[doc = r""]
+#[doc = r" ```json"]
+#[doc = "{"]
+#[doc = "  \"type\": \"object\","]
+#[doc = "  \"required\": ["]
+#[doc = "    \"answers\","]
+#[doc = "    \"status\""]
+#[doc = "  ],"]
+#[doc = "  \"properties\": {"]
+#[doc = "    \"answers\": {"]
+#[doc = "      \"type\": \"array\","]
+#[doc = "      \"items\": {"]
+#[doc = "        \"$ref\": \"#/$defs/UserInputAnswerWire\""]
+#[doc = "      },"]
+#[doc = "      \"maxItems\": 3"]
+#[doc = "    },"]
+#[doc = "    \"status\": {"]
+#[doc = "      \"type\": \"string\","]
+#[doc = "      \"enum\": ["]
+#[doc = "        \"answered\","]
+#[doc = "        \"skipped\""]
+#[doc = "      ]"]
+#[doc = "    }"]
+#[doc = "  },"]
+#[doc = "  \"additionalProperties\": false"]
+#[doc = "}"]
+#[doc = r" ```"]
+#[doc = r" </details>"]
+#[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct UserInputResponseWire {
+    pub answers: ::std::vec::Vec<UserInputAnswerWire>,
+    pub status: UserInputResponseWireStatus,
+}
+#[doc = "`UserInputResponseWireStatus`"]
+#[doc = r""]
+#[doc = r" <details><summary>JSON schema</summary>"]
+#[doc = r""]
+#[doc = r" ```json"]
+#[doc = "{"]
+#[doc = "  \"type\": \"string\","]
+#[doc = "  \"enum\": ["]
+#[doc = "    \"answered\","]
+#[doc = "    \"skipped\""]
+#[doc = "  ]"]
+#[doc = "}"]
+#[doc = r" ```"]
+#[doc = r" </details>"]
+#[derive(
+    :: serde :: Deserialize,
+    :: serde :: Serialize,
+    Clone,
+    Copy,
+    Debug,
+    Eq,
+    Hash,
+    Ord,
+    PartialEq,
+    PartialOrd,
+)]
+pub enum UserInputResponseWireStatus {
+    #[serde(rename = "answered")]
+    Answered,
+    #[serde(rename = "skipped")]
+    Skipped,
+}
+impl ::std::fmt::Display for UserInputResponseWireStatus {
+    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+        match *self {
+            Self::Answered => f.write_str("answered"),
+            Self::Skipped => f.write_str("skipped"),
+        }
+    }
+}
+impl ::std::str::FromStr for UserInputResponseWireStatus {
+    type Err = self::error::ConversionError;
+    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+        match value {
+            "answered" => Ok(Self::Answered),
+            "skipped" => Ok(Self::Skipped),
+            _ => Err("invalid value".into()),
+        }
+    }
+}
+impl ::std::convert::TryFrom<&str> for UserInputResponseWireStatus {
+    type Error = self::error::ConversionError;
+    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<&::std::string::String> for UserInputResponseWireStatus {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: &::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<::std::string::String> for UserInputResponseWireStatus {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: ::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
 }
 #[doc = "`WorkspaceChangeOperationWire`"]
 #[doc = r""]
@@ -61346,4 +61976,4 @@ impl ::std::convert::TryFrom<::std::string::String> for WriteAtomicFileCommandCo
 }
 
 pub const STORAGE_RPC_SCHEMA_SHA256: &str =
-    "bfdbadee65ad48b5c60fd8b4b1e5ffd4c69e487cd1f367c406ac8c3304454e07";
+    "790bd70dad2e9f4c9c38235dce575119327e6f2046a8604328014f7f1fbede13";

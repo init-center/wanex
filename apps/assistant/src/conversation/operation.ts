@@ -140,6 +140,7 @@ export async function submitConversationOperation(request: {
     const attachments =
       request.input.edit === undefined ? attachmentDraftsForConversation(state, sessionId) : [];
     let content = conversationContent(request.input.text, attachments);
+    let conversationMode = request.input.conversationMode;
     let historyRevision: SessionHistoryRevisionRequest | undefined;
     if (request.input.edit !== undefined) {
       if (sessionId === undefined || idempotencyKey === undefined)
@@ -226,6 +227,8 @@ export async function submitConversationOperation(request: {
         };
       }
       const original = sourceConversationContent(source, trusted.inputId);
+      // Editing an existing plan must not silently restore write authority.
+      if (source.operation.plan !== undefined) conversationMode = "plan";
       if (original === undefined)
         return {
           value: rejected(
@@ -333,6 +336,7 @@ export async function submitConversationOperation(request: {
         kind: "interactive",
         sourceRef: request.input.edit === undefined ? "assistant" : "assistant.edit",
         metadata: {
+          ...(conversationMode === undefined ? {} : { conversationMode }),
           ...conversationAssistantMetadata(selected),
           ...(request.input.edit === undefined || submission === undefined
             ? {}
@@ -583,7 +587,7 @@ export async function regenerateTrackedConversationOperation(request: {
       origin: {
         kind: "interactive",
         sourceRef: "assistant.regenerate",
-        metadata: { ...assistant.metadata, operationId: conversationOperationId(reference) },
+        metadata: { ...assistant.metadata, ...(source.operation.plan === undefined ? {} : { conversationMode: "plan" }), operationId: conversationOperationId(reference) },
       },
       intent: "normal",
     });
@@ -740,6 +744,7 @@ export async function continueCapabilityRequest(request: {
           ...assistant.metadata,
           operationId: conversationOperationId(reference),
           capability: request.input.operation,
+          ...(source.operation.plan === undefined ? {} : { conversationMode: "plan" }),
         },
       },
       intent: "normal",

@@ -1329,14 +1329,23 @@ function assertRemoteMediaFixtureRequests(requests) {
 }
 
 function assertPlanFixtureRequests(requests) {
-  const [generation, execution] = requests;
+  const [generation, clarification, ...executions] = requests;
+  const execution = executions[0];
   const retained = JSON.stringify(requests);
   if (
-    requests.length !== 2 ||
+    requests.length !== 5 ||
     generation?.authorized !== true ||
     !generation.path.endsWith("/chat/completions") ||
     generation.model !== WANEX_DESKTOP_PROOF_RELAUNCH_MODEL_ID ||
     generation.planPhase !== "generation" ||
+    generation.planQuestionPhase !== "ask" ||
+    clarification?.authorized !== true ||
+    !clarification.path.endsWith("/chat/completions") ||
+    clarification.model !== WANEX_DESKTOP_PROOF_RELAUNCH_MODEL_ID ||
+    clarification.planPhase !== "generation" ||
+    clarification.planQuestionPhase !== "answered" ||
+    clarification.imageInputCount !== 1 || clarification.imageBytes !== 68 ||
+    JSON.stringify(clarification.imageMediaTypes) !== JSON.stringify(["image/png"]) ||
     generation.imageInputCount !== 1 ||
     generation.imageBytes !== 68 ||
     JSON.stringify(generation.imageMediaTypes) !==
@@ -1345,6 +1354,8 @@ function assertPlanFixtureRequests(requests) {
     !execution.path.endsWith("/chat/completions") ||
     execution.model !== WANEX_DESKTOP_PROOF_RELAUNCH_MODEL_ID ||
     execution.planPhase !== "execution" ||
+    JSON.stringify(executions.map(item => item.planExecutionPhase)) !== JSON.stringify(["write", "read", "verified"]) ||
+    executions.some(item => !item.authorized || !item.path.endsWith("/chat/completions") || item.model !== WANEX_DESKTOP_PROOF_RELAUNCH_MODEL_ID || item.planPhase !== "execution" || item.imageInputCount !== 1 || item.imageBytes !== 68 || JSON.stringify(item.imageMediaTypes) !== JSON.stringify(["image/png"])) ||
     execution.imageInputCount !== 1 ||
     execution.imageBytes !== 68 ||
     JSON.stringify(execution.imageMediaTypes) !==
@@ -1773,7 +1784,7 @@ export function assertRelaunchJourneyRuntimeReceipt(
       renderer.assistantVisible !== true ||
       renderer.responseVisible !== true ||
       renderer.planGenerated !== true ||
-      renderer.planOpenBeforeApproval !== true ||
+      renderer.planReadyBeforeApproval !== true ||
       renderer.planExecutionAbsentBeforeApproval !== true ||
       renderer.planApproved !== true ||
       renderer.planExecuted !== true ||

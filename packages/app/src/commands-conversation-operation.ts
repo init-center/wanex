@@ -5,6 +5,7 @@ export function createWanexAppConversationOperationCommands(
   context: WanexAppCommandContext
 ): WanexAppConversationOperationCommands {
   return {
+    async answerConversationUserInput(request) { context.assertActive(); await context.conversationOperations.answerUserInput(request) },
     async readConversationQueue(request) {
       context.assertActive()
       return context.runtime.storage.readSessionTurnQueue(request)

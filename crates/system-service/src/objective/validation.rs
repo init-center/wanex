@@ -100,7 +100,14 @@ pub(super) fn validate_objective_turn(
             .and_then(|value| value.get("sourceRef"))
             .and_then(|value| value.as_str())
             != Some(objective.id.as_str())
-        || origin.is_some_and(|value| value.len() != 2)
+        || origin.is_some_and(|value| {
+            value
+                .keys()
+                .any(|key| !matches!(key.as_str(), "kind" | "sourceRef" | "metadata"))
+                || value
+                    .get("metadata")
+                    .is_some_and(|metadata| !metadata.is_object())
+        })
     {
         return Err(SystemServiceError::Invariant(
             "objective attempt requires an exact Objective origin".to_string(),

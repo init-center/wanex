@@ -349,11 +349,11 @@ export async function runWanexDesktopRendererProof(
       settled.surface.querySelector("[data-ui-session-list]") !== null &&
       settled.surface.querySelector('[data-ui-conversation-main][aria-label="Conversation"]') !== null &&
       settled.surface.querySelector("[data-ui-settings-panel]") === null &&
-      settled.surface.querySelector("[data-ui-workflows-panel]") === null
+      settled.surface.querySelector("[data-ui-conversation-action-panel]") === null
     const workflowsContextual =
       workflowTrigger instanceof HTMLButtonElement &&
       !workflowTrigger.disabled &&
-      settled.surface.querySelector("[data-ui-workflows-panel]") === null
+      settled.surface.querySelector("[data-ui-conversation-action-panel]") === null
     const composerControlsComplete =
       composer instanceof HTMLFormElement &&
       modelSelect instanceof HTMLButtonElement &&

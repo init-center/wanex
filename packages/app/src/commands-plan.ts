@@ -31,7 +31,8 @@ export function createWanexAppPlanCommands(
     },
     async executePlanProposal(request) {
       context.assertActive()
-      const modelEndpointId = await context.refreshActiveModelEndpointId()
+      const selected = request.originMetadata?.assistantModelEndpointId
+      const modelEndpointId = typeof selected === "string" ? selected : await context.refreshActiveModelEndpointId()
       return await context.planWorkflow.executeProposal({
         ...request,
         modelEndpointId

@@ -1,5 +1,5 @@
 import recoveryStyles from "./recovery.module.css";
-import workflowsStyles from "../workflows/styles.module.css";
+import formStyles from "../shared/forms.module.css";
 import { AlertTriangle, ChevronDown, RotateCcw } from "../icons/index.js";
 import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import type { ConversationRecoveryDecision, ConversationRecoveryItem } from "@wanex/assistant";
@@ -96,7 +96,7 @@ function RecoveryItem({ item, sessionId, dispatch }: {
       {confirmations.length === 0 ? null : <details className={recoveryStyles["recovery-advanced"]} data-ui-recovery-advanced
         open={advancedOpen} onToggle={event => setAdvancedOpen(event.currentTarget.open)}>
         <summary>{t("advancedRecovery")}</summary>
-        {advancedOpen ? <form className={cx(workflowsStyles["workflow-form"], recoveryStyles["recovery-form"])} onSubmit={submit}>
+        {advancedOpen ? <form className={cx(formStyles["form"], recoveryStyles["recovery-form"])} onSubmit={submit}>
           <label><span>{t("nextAction")}</span><Select label={t("nextAction")} value={decision ?? ""} disabled={busy}
             onValueChange={value => { if ((value === "confirm_succeeded" || value === "confirm_failed") && confirmations.includes(value)) setDecision(value); }}
             options={confirmations.map(value => ({ value, label: t(`decisions.${value}`) }))} /></label>

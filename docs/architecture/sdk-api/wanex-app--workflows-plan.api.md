@@ -76,9 +76,13 @@ export interface ExecutePlanProposalRequest {
     // (undocumented)
     readonly modelEndpointId?: string;
     // (undocumented)
+    readonly originMetadata?: Readonly<Record<string, JsonValue>>;
+    // (undocumented)
     readonly principalId?: PrincipalId;
     // (undocumented)
     readonly proposalId: string;
+    // (undocumented)
+    readonly reasoningOptionId?: string | null;
 }
 
 // @public (undocumented)
@@ -203,6 +207,7 @@ export interface GeneratePlanProposalRequest {
     readonly sessionId: string;
     // (undocumented)
     readonly signal?: RuntimeAbortSignal;
+    readonly sourceTurnId?: string;
 }
 
 // @public (undocumented)

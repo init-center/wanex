@@ -11,6 +11,7 @@ import type {
   ToolActivityRecord,
 } from "@wanex/protocol";
 import { projectWanexAppSessionTranscriptReadModel } from "./read-model.js";
+import { proposedPlanText } from "./workflows/plan/conversation.js";
 import { projectWanexAppConversationOperationError } from "./conversation-operation-error.js";
 import type { WanexAppConversationStatistics } from "./types-conversation-operation.js";
 import type {
@@ -127,6 +128,10 @@ export function projectWanexAppConversationOperation(request: {
     reference: request.reference,
     operation: {
       ...request.reference,
+      conversationMode: request.input.origin?.metadata?.conversationMode === "plan" ? "plan" : "default",
+      ...(request.input.origin?.metadata?.conversationMode === "plan" ? {
+        plan: { ready: state === "succeeded" && proposedPlanText(request.messages.at(-1)?.content ?? []) !== undefined },
+      } : {}),
       ...(request.statistics === undefined ? {} : { statistics: request.statistics }),
       state,
       createdAt: request.job.createdAt,
@@ -385,6 +390,7 @@ export function projectWanexAppConversationOperationProgress(request: {
   readonly job: SchedulerJobRecord;
   readonly turn: SessionTurnRecord;
   readonly reference: WanexAppConversationOperationReference;
+  readonly input: SessionInputRecord;
   readonly messages: readonly SessionMessageRecord[];
   readonly toolActivities: readonly ToolActivityRecord[];
   readonly transcriptLimit?: number;
@@ -396,6 +402,8 @@ export function projectWanexAppConversationOperationProgress(request: {
     reference: request.reference,
     operation: {
       ...request.reference,
+      conversationMode: request.input.origin?.metadata?.conversationMode === "plan" ? "plan" : "default",
+      ...(request.input.origin?.metadata?.conversationMode === "plan" ? { plan: { ready: false } } : {}),
       ...(request.statistics === undefined ? {} : { statistics: request.statistics }),
       state: normalizeWanexAppConversationOperationState(
         request.job.state,
@@ -407,7 +415,7 @@ export function projectWanexAppConversationOperationProgress(request: {
         ? {}
         : { activeAttemptId: request.turn.currentAttemptId }),
       transcript: projectBoundedTranscript(projectWanexAppSessionTranscriptReadModel(request.reference.sessionId, {
-        inputs: [], messages: request.messages, turns: [request.turn], toolActivities: request.toolActivities,
+        inputs: [request.input], messages: request.messages, turns: [request.turn], toolActivities: request.toolActivities,
       }).rows, normalizeTranscriptLimit(request.transcriptLimit), request.reference.inputId),
       ...(request.approvals === undefined
         ? {}
@@ -478,10 +486,11 @@ function projectBoundedTranscriptRow(
     typeof projectWanexAppSessionTranscriptReadModel
   >["rows"][number],
 ): WanexAppConversationOperationTranscriptRow {
-  const text = truncateText(row.text, MAX_TRANSCRIPT_ROW_TEXT_CHARS);
+  const text = truncateText(row.presentation === "plan_execution" ? "" : row.text, MAX_TRANSCRIPT_ROW_TEXT_CHARS);
   return {
     id: row.id,
     recordId: row.recordId,
+    ...(row.presentation === undefined ? {} : { presentation: row.presentation }),
     kind: row.kind,
     role: row.role,
     status: row.status,

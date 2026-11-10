@@ -165,7 +165,7 @@ export async function readSubmittedOperation(
   };
 }
 
-export async function readProviderReadiness(backend: BackendShell, modelEndpointId?: string) {
+export async function readProviderReadiness(backend: { readonly commands: Pick<BackendShell["commands"], "listModelEndpoints"> }, modelEndpointId?: string) {
   const endpoints = await backend.commands.listModelEndpoints();
   return projectProviderReadiness(
     modelEndpointId === undefined ? endpoints : { ...endpoints, activeEndpointId: modelEndpointId },

@@ -37,6 +37,7 @@ import type {
   WanexAppSubmitConversationOperationRequest
 } from "./types-conversation-operation.js"
 import {
+  parseUserInputQuestions,
   normalizeToolResultContent,
   toolExecutionBlocksRegeneration,
   toolResultContentDigest
@@ -316,7 +317,7 @@ export class WanexAppConversationOperationController {
     }
     const statistics = projectConversationStatistics(reference, invocations, sessionTools, currentContext)
     if (!isTerminalOperationState(state)) {
-      const [approvalExecutions, pendingSteeringControls, messages] = await Promise.all([
+      const [approvalExecutions, pendingSteeringControls, messages, inputs] = await Promise.all([
         state === "waiting"
           ? this.#storage.listToolExecutions({
               turnId: reference.turnId,
@@ -334,25 +335,30 @@ export class WanexAppConversationOperationController {
               limit: 17
             })
           : Promise.resolve([]),
-        this.#storage.listSessionMessages({ sessionId: reference.sessionId, turnIds: [reference.turnId] })
+        this.#storage.listSessionMessages({ sessionId: reference.sessionId, turnIds: [reference.turnId] }),
+        this.#storage.listSessionInputs({ sessionId: reference.sessionId })
       ])
+      const input = inputs.find(candidate => candidate.id === reference.inputId)
+      if (input === undefined) return { kind: "missing", reference }
       const approvals = approvalExecutions.length === 0
         ? undefined
         : projectWanexAppConversationOperationApprovals(approvalExecutions)
       const steering = pendingSteeringControls.length === 0
         ? undefined
         : projectWanexAppConversationOperationSteering(pendingSteeringControls)
-      return projectWanexAppConversationOperationProgress({
+      const projected = projectWanexAppConversationOperationProgress({
         ...(statistics === undefined ? {} : { statistics }),
         job,
         turn,
         reference,
+        input,
         messages,
         toolActivities: await this.readToolActivities(reference.sessionId, messages),
         ...(request.transcriptLimit === undefined ? {} : { transcriptLimit: request.transcriptLimit }),
         ...(approvals === undefined ? {} : { approvals }),
         ...(steering === undefined ? {} : { steering })
       })
+      return { ...projected, operation: { ...projected.operation, userInputs: projectUserInputs(sessionTools.filter(tool => tool.turnId === reference.turnId), state) } }
     }
     const [session, inputs, messages, recoveryExecutions] = await Promise.all([
       this.#storage.getSession(reference.sessionId),
@@ -402,6 +408,7 @@ export class WanexAppConversationOperationController {
         : { transcriptLimit: request.transcriptLimit })
     })
     return { ...projected, operation: { ...projected.operation,
+      userInputs: projectUserInputs(executions, state),
       restartBlocked: executions.length >= 1000 || executions.some(execution =>
         toolExecutionBlocksRegeneration(execution, turn.executionBinding))
     } }
@@ -477,6 +484,20 @@ export class WanexAppConversationOperationController {
       recoveryRevision: receipt.recoveryDecision.recoveryRevision,
       createdAt: receipt.recoveryDecision.createdAt
     }
+  }
+
+  async answerUserInput(request: import("./types-conversation-operation.js").WanexAppConversationOperationReference & {
+    readonly executionId: string; readonly response: import("@wanex/protocol").UserInputResponse;
+  }): Promise<void> {
+    this.#assertActive();
+    const reference = normalizeReference(request);
+    const execution = await this.#storage.getToolExecution(request.executionId);
+    if (!execution || execution.sessionId !== reference.sessionId || execution.turnId !== reference.turnId || execution.inputId !== reference.inputId)
+      throw new Error("User input request is unavailable");
+    await this.#storage.resolveToolUserInput({ ...reference, executionId: execution.id,
+      sourceMessageId: execution.sourceMessageId, toolCallId: execution.toolCallId,
+      expectedCreatedAt: execution.createdAt, response: request.response });
+    this.#host.wake();
   }
 
   async listApprovals(
@@ -720,4 +741,19 @@ function isTerminalOperationState(
 
 async function delay(ms: number): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve, ms))
+}
+
+function projectUserInputs(executions: readonly import("@wanex/protocol").ToolExecutionRecord[], state: string): readonly import("@wanex/protocol").ConversationUserInput[] {
+  return executions.filter(execution => execution.toolName === "request_user_input" &&
+    (execution.descriptor as { runtimeBinding?: { implementationId?: string } }).runtimeBinding?.implementationId === "wanex.runtime.user-input")
+    .slice(-32).flatMap(execution => {
+      if (!["waiting", "succeeded", "failed"].includes(execution.state)) return [];
+      const questions = parseUserInputQuestions(execution.input);
+      const result = execution.content?.find(part => part.type === "json");
+      const response = result?.type === "json" ? (result.value as unknown as {response?: import("@wanex/protocol").UserInputResponse}).response : undefined;
+      return [{ requestId: execution.id, questions,
+        state: execution.state === "waiting" && state === "waiting" ? "pending" as const :
+          response?.status === "answered" ? "answered" as const : response?.status === "skipped" ? "skipped" as const : "cancelled" as const,
+        ...(response === undefined ? {} : { response }) }];
+    });
 }

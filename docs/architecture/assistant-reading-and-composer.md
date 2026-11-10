@@ -18,6 +18,114 @@ filters configured endpoints and does not discover or invoke a Provider.
 Workflow and command drafts are session-scoped presentation state, not execution
 permission. Reopening a command restores parameters, never a prior authorization.
 
+## Structured clarification
+
+Ordinary root conversations and Plan mode expose `request_user_input` when the
+admitted tool snapshot includes it. The model may ask one to three bounded
+plain-text questions, each with up to four options or free text. It should ask
+only for unresolved decisions and use this tool alone in its batch. Group members,
+delegated children and unattended background work do not inherit an interactive
+question channel.
+
+The question card takes the composer's place while pending. Options have no
+preselection and never send on click; free text can replace or supplement a choice.
+Multiple questions use Back/Next with all answers sent together. Collapse keeps a
+visible waiting entry. Session/request-scoped drafts survive collapse and UI
+navigation; an unsuccessful send preserves the answer for retry. The main draft
+stays mounted and returns when the question settles. Skip explicitly returns an
+unanswered result; Stop cancels the turn. Neither grants permission or approves a
+plan. Application controls are localized; model questions and user answers remain
+unaltered plain text.
+
+The system service owns one atomic deferred-tool handoff, releasing the worker and
+job lease while waiting. Questions belong to the immutable execution input and
+answers to its terminal result, so no second question table or in-memory waiter
+owns recovery. Restart restores the same request without a Provider call or tool
+replay. The safe surface uses opaque request identities; the native transaction
+checks exact Session/Turn/input/job/source/call/creation evidence, question IDs,
+option membership and bounded text. Matching retries succeed without a second
+state transition; conflicting, stale and cross-session answers fail. Questions retain their
+full text while activity previews have independent UTF-8 byte bounds.
+
+## Conversation actions
+
+The composer add menu offers Plan mode, Set goal and Temporary question directly.
+There is no combined Workflows panel. The existing task management destination
+continues to own scheduled/background work.
+
+Plan mode uses the ordinary streamed conversation, including clarification and
+read-only investigation. A compact composer control shows the mode and exits it.
+The Host restricts the admitted tool registry and permission policy to reads under
+existing authority; instructions alone do not enforce this restriction. Commands,
+writes, delegation and additional permission requests are excluded. The mode is
+closed to later automatic tool composition, including media generation. Delegation
+is excluded before policy wrapping so admission and execution reconstruct the same
+frozen permission evidence for both the default and a selected assistant. The mode is
+captured in input origin evidence and survives active projections, queued follow-ups,
+regeneration, historical question edits and restart. An assistant's identity, model selection and narrower
+capabilities remain in force.
+
+A single complete `proposed_plan` block outside code fences marks a final plan.
+The conversation renders its Markdown without protocol delimiters. Only a completed
+current plan exposes Implement this plan; a discussion or partial response cannot
+be approved. Execution captures the exact durable response and immutable Provider
+checkpoint without a second generation call, then uses the existing proposal
+approval/execution transaction and source-head checks. Retried execution keeps its
+identity and cannot create duplicate work. Implementation leaves Plan mode, preserves
+the chosen assistant and rechecks ordinary permissions; approving a plan grants no
+new filesystem or tool authority.
+
+Approved execution receives a fresh workspace context under current permissions,
+after the Host checks the persisted approval, revision, Session and exact execution
+binding. A Plan origin alone conveys no authority. The execution retains the source
+conversation's model and selected assistant; independent Plan workflow calls retain
+their ordinary active-model selection. Restart and a remounted execution button
+reuse the proposal's one execution, including when the original acknowledgment was
+lost. The admitted input projects its actual mode, so stale local mode drafts cannot
+put an accepted execution back into Plan mode after reload.
+
+The conversation shows only a localized “Implement this plan” confirmation. Its
+presentation marker derives from input provenance, never an English text prefix.
+Canonical input content stays intact for the model and safe regeneration; Assistant
+history and live projections remove internal instructions from visible parts and
+copy actions. Synthetic confirmations are not editable questions. As with ordinary
+conversation, a mutation blocks regeneration; a read-only execution can retry
+without duplicating the user confirmation or exposing internal protocol text.
+
+Plan acceptance performs an actual file write and reads the file back before the
+controlled Provider returns its completion text. Host integration also verifies
+read-only assistants, permissions revoked before execution, model preservation,
+execution retries and restart. Desktop acceptance runs in the isolated background
+suite described in `desktop-acceptance.md`.
+
+Goal and Plan can be chosen before the first message. Goal selection changes the
+main composer; submitting the objective creates the ordinary conversation and Goal.
+There is no Goal setup form or required scheduling/verification input. Internal
+attempt limits and independent verification still bound autonomous execution.
+The chosen assistant, model, reasoning and attached resources are frozen for Goal
+continuations and restart. A durable, bounded input seed preserves exact retries;
+start acknowledgments consume only the resources admitted with that seed.
+A compact row above the composer shows the objective and actual state, with
+pause/resume and details. Settled state stays available for review; there is no
+percentage inferred from attempt counts. The details panel shows the full objective
+and an initially collapsed execution history. It does not edit an admitted contract.
+
+Changing Plan during a response selects the mode for the next queued message;
+it never changes already admitted work. Choosing Plan pauses an active Goal before
+switching modes, and stale asynchronous callbacks cannot affect another draft.
+Temporary questions appear only after a main conversation exists. Their rich-text
+answers stay outside the main history. Bring into conversation appends the question
+and answer to the existing draft for review, without submitting it. Panel drafts are
+isolated by session, closing restores focus, and narrow screens use a modal drawer
+with a keyboard focus boundary.
+
+The UI retains existing theme/radius/focus tokens and reduced-motion behavior.
+Acceptance covers light/dark, Chinese/English, 1440/768/390px, real pointer and
+keyboard interaction under the Host CSP, plus hidden installed Electron journeys.
+Native focus and OS effects are reserved for dedicated interactive runners.
+
+## Host context and permissions
+
 Host-supplied composer context remains available after a conversation starts.
 Desktop uses it for local/server execution navigation and connection management;
 it is an actionable control, not an empty-state description. Its presence does

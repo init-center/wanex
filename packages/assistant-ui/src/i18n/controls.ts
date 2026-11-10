@@ -3,6 +3,7 @@ import type { TFunction } from "i18next";
 export type ControlsTranslator = TFunction<"controls">;
 
 export const controlsEn = {
+  planMode: "Plan mode", setGoal: "Set goal", temporaryQuestion: "Temporary question",
   adoptPrediction: "Use suggested message", adopt: "Use", predictionHelp: "Suggested message: {{text}}. Press Tab to use it, or Escape to dismiss.",
   reasoningChoiceReset: "Model capabilities changed. Your previous “{{level}}” choice was reset to model default.", reasoningAcknowledge: "Got it",
   reasoningIntensity: "Thinking effort", reasoningDefault: "Model default", reasoningBudget: "{{count}} tokens",
@@ -76,8 +77,6 @@ export const controlsEn = {
   allowFolderEdits: "Allow edits in {{name}}",
   commands: "Commands",
   extensionAction: "Run an action from an installed extension",
-  workflows: "Workflows",
-  workflowDescription: "Plan first, set a goal, or ask aside",
   connectModel: "Connect a model",
   model: "Model",
   chooseModel: "Choose a model",
@@ -217,6 +216,7 @@ export const controlsEn = {
 };
 
 export const controlsZhCN: typeof controlsEn = {
+  planMode: "计划模式", setGoal: "设置目标", temporaryQuestion: "临时提问",
   adoptPrediction: "采用建议提问", adopt: "采用", predictionHelp: "建议提问：{{text}}。按 Tab 采用，按 Esc 忽略。",
   configureModels: "配置模型",
   teamDefaultModelMissing: "请为{{names}}选择默认模型",
@@ -240,7 +240,7 @@ export const controlsZhCN: typeof controlsEn = {
   add: "添加", addMenu: "添加内容", stopResponse: "停止当前回复", addFiles: "添加照片或文件", attachNextMessage: "附加到下一条消息", imagesDescribedBy: "此模型的图像由 {{name}} 描述",
   folderWriteUnavailable: "对话权限为只读", noCommands: "暂无可用命令", searchModels: "搜索模型", noModels: "没有匹配的模型",
   addFolder: "添加文件夹", folderScope: "添加可访问的工作区，是否可修改取决于对话权限", recentFolders: "最近的文件夹", readOnly: "只读", canEdit: "可编辑", lockFolderReadOnly: "将{{name}}锁定为只读", allowFolderEdits: "允许修改{{name}}",
-  commands: "命令", extensionAction: "运行已安装扩展中的操作", workflows: "工作流", workflowDescription: "先规划、设置目标或另行提问", connectModel: "连接模型", model: "模型", chooseModel: "选择模型",
+  commands: "命令", extensionAction: "运行已安装扩展中的操作", connectModel: "连接模型", model: "模型", chooseModel: "选择模型",
   conversationFolders: "此对话中的文件夹", noConversationFolders: "此对话尚未添加文件夹。", manageFolders: "管理文件夹", folderPermissions: "文件夹访问权限", folderPermissionsScope: "访问权限仅适用于此对话。", backToAccessModes: "返回权限模式", folderAccessLabel: "{{name}}的访问权限", removeFolderAccess: "移除访问权限", removeNamedFolderAccess: "移除对{{name}}的访问权限", folderChangeFailed: "无法更新访问权限，请重试。", noFolders: "未添加目录", folderCount_one: "{{count}} 个目录", folderCount_other: "{{count}} 个目录", allowEdits: "允许修改", makeReadOnly: "设为只读", remove: "移除", removeFolder: "移除文件夹", removeNamedFolder: "移除文件夹 {{name}}", queuedMessages: "待发送消息", editQueuedMessage: "编辑待发送消息", starting: "正在开始…", queueChanged: "此消息已更改。取消编辑以加载最新文本。", guideResponse: "引导当前回复", deleteQueuedMessage: "删除待发送消息", saveQueuedMessage: "保存待发送消息", cancelEditing: "取消编辑",
   attachmentCount_one: "{{count}} 个附件", attachmentCount_other: "{{count}} 个附件", nextInstruction: "添加下一条指令...", askAnything: "有什么想问的...",
   uploadUnavailable: "此主机不支持附件上传", uploadTooLarge: "附件超过 {{bytes}} 字节", uploadFailed: "附件上传失败",

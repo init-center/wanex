@@ -29,6 +29,8 @@ import {
   WANEX_DESKTOP_PROOF_GUIDED_PARENT_PARTIAL_RESPONSE,
   WANEX_DESKTOP_PROOF_GUIDED_PARENT_TEXT,
   WANEX_DESKTOP_PROOF_PLAN_REQUEST,
+  WANEX_DESKTOP_PROOF_PLAN_QUESTION,
+  WANEX_DESKTOP_PROOF_PLAN_ANSWER,
   WANEX_DESKTOP_PROOF_PLAN_RESPONSE,
   WANEX_DESKTOP_PROOF_PLAN_STEP_ID,
   WANEX_DESKTOP_PROOF_PLAN_STEP_TITLE,
@@ -121,6 +123,8 @@ export async function listenDesktopProofProvider(options) {
       const imageGenerationPhase = readImageGenerationPhase(body)
       const goal = readGoalPhase(body)
       const planPhase = readPlanPhase(body)
+      const planQuestion = planPhase === "generation" ? planQuestionReply(body) : undefined
+      const planExecution = planPhase === "execution" ? planExecutionReply(body) : undefined
       const cancelRegenerate = readCancelRegeneratePhase(body)
       const guidedFollowUpPhase = readGuidedFollowUpPhase(body)
       const sideQueryPhase = readSideQueryProofPhase(body)
@@ -149,6 +153,8 @@ export async function listenDesktopProofProvider(options) {
           ? {}
           : { goalPhase: goal.phase, goalAttempt: goal.attempt }),
         ...(planPhase === undefined ? {} : { planPhase }),
+        ...(planQuestion === undefined ? {} : { planQuestionPhase: planQuestion.phase }),
+        ...(planExecution === undefined ? {} : { planExecutionPhase: planExecution.phase }),
         ...(cancelRegenerate
           ? {
               cancelRegeneratePhase:
@@ -385,18 +391,17 @@ export async function listenDesktopProofProvider(options) {
         return
       }
       if (planPhase === "generation") {
-        writeTextEventStream(response, JSON.stringify({
-          title: WANEX_DESKTOP_PROOF_PLAN_TITLE,
-          summary: WANEX_DESKTOP_PROOF_PLAN_SUMMARY,
-          steps: [{
-            id: WANEX_DESKTOP_PROOF_PLAN_STEP_ID,
-            title: WANEX_DESKTOP_PROOF_PLAN_STEP_TITLE
-          }]
-        }))
+        if (planQuestion.phase === "ask") {
+          writeEventStream(response, { choices: [{ delta: { tool_calls: [{ index: 0, id: "desktop-plan-question", type: "function", function: {
+            name: "request_user_input", arguments: JSON.stringify({ questions: [{ id: "scope", question: WANEX_DESKTOP_PROOF_PLAN_QUESTION, options: [{ id: "current", label: "Current conversation" }, { id: "all", label: "All conversations" }] }] }),
+          } }] }, finish_reason: "tool_calls" }] })
+          return
+        }
+        writeTextEventStream(response, `<proposed_plan>\n# ${WANEX_DESKTOP_PROOF_PLAN_TITLE}\n\n${WANEX_DESKTOP_PROOF_PLAN_SUMMARY}\n\n1. ${WANEX_DESKTOP_PROOF_PLAN_STEP_TITLE}\n</proposed_plan>`)
         return
       }
       if (planPhase === "execution") {
-        writeTextEventStream(response, WANEX_DESKTOP_PROOF_PLAN_RESPONSE)
+        writeEventStream(response, { choices: [{ delta: planExecution.delta, finish_reason: planExecution.finish }] })
         return
       }
       if (imageGenerationPhase === "tool_call") {
@@ -667,9 +672,7 @@ function readPlanPhase(body) {
     .find((message) => message?.role === "user")
   const text = messageText(latestUser)
   if (
-    text.includes(WANEX_DESKTOP_PROOF_PLAN_REQUEST) &&
-    text.includes("Analyze the conversation and the planning request") &&
-    text.includes("Return exactly one JSON object")
+    text === WANEX_DESKTOP_PROOF_PLAN_REQUEST
   ) {
     return "generation"
   }
@@ -683,12 +686,39 @@ function readPlanPhase(body) {
   return undefined
 }
 
+function planQuestionReply(body) {
+  const results = body.messages.slice(body.messages.findLastIndex(message => message.role === "user") + 1).filter(message => message.role === "tool")
+  if (!body.tools.some(tool => tool.function?.name === "request_user_input")) throw new Error("Plan clarification tool unavailable")
+  if (results.length === 0) return { phase: "ask" }
+  const answer = JSON.parse(results[0].content).find(part => part.type === "json")?.value
+  if (results.length !== 1 || results[0].tool_call_id !== "desktop-plan-question" || answer?.response?.status !== "answered" || answer.response.answers?.[0]?.questionId !== "scope" || answer.response.answers[0].optionId !== "current" || answer.response.answers[0].text !== WANEX_DESKTOP_PROOF_PLAN_ANSWER || answer.questions?.[0]?.question !== WANEX_DESKTOP_PROOF_PLAN_QUESTION) throw new Error("User clarification did not reach the model intact")
+  return { phase: "answered" }
+}
+
+function planExecutionReply(body) {
+  const messages = body.messages ?? []
+  const results = messages.slice(messages.findLastIndex(message => message.role === "user") + 1).filter(message => message.role === "tool")
+  const readTool = body.tools?.find(tool => tool.function?.name === "workspace_read_text")
+  const rootId = readTool?.function.description.split("Available root IDs: ")[1]?.split(",")[0]?.trim()
+  if (!rootId || !body.tools.some(tool => tool.function?.name === "workspace_apply_changeset")) throw new Error("Approved plan requires real workspace tools")
+  const call = (phase, name, input) => ({ phase, delta: { tool_calls: [{ index: 0, id: `desktop-plan-${phase}`, type: "function", function: { name, arguments: JSON.stringify(input) } }] }, finish: "tool_calls" })
+  const path = "approved-plan-proof.txt", text = "Written by the approved plan.\n"
+  if (results.length === 0) return call("write", "workspace_apply_changeset", { changes: [{ rootId, path, kind: "create", targetText: text }] })
+  const applied = JSON.parse(results[0].content).find(part => part.type === "json")?.value?.roots
+  if (results[0].tool_call_id !== "desktop-plan-write" || !Array.isArray(applied) || applied.length !== 1 || applied[0].outcome !== "succeeded") throw new Error("Approved plan file write failed")
+  if (results.length === 1) return call("read", "workspace_read_text", { rootId, path })
+  const content = JSON.parse(results[1].content).find(part => part.type === "json" && typeof part.value?.text === "string")?.value
+  if (results.length !== 2 || results[1].tool_call_id !== "desktop-plan-read" || content?.text !== text || content.truncated !== false) throw new Error("Approved plan file verification failed")
+  return { phase: "verified", delta: { content: WANEX_DESKTOP_PROOF_PLAN_RESPONSE }, finish: "stop" }
+}
+
 function readGoalPhase(body) {
   if (!Array.isArray(body?.messages)) return undefined
   const latestUser = [...body.messages]
     .reverse()
     .find((message) => message?.role === "user")
   const text = messageText(latestUser)
+  if (text === WANEX_DESKTOP_PROOF_GOAL_OBJECTIVE) return { phase: "execution", attempt: 1 }
   if (!text.includes(WANEX_DESKTOP_PROOF_GOAL_OBJECTIVE)) return undefined
   const marker = text.includes("WANEX_GOAL_VERIFIER_V1")
     ? "verifier"

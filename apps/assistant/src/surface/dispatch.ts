@@ -21,6 +21,7 @@ import {
   parseSurfaceCancelConversationRequest,
   parseSurfaceConversationReadRequest,
   parseSurfaceConversationRegenerateRequest,
+  parseSurfaceUserInputAnswer,
   parseSurfaceConversationApprovalRequest,
   parseSurfaceConversationRecoveryRequest,
   parseSurfaceConversationSubmitRequest,
@@ -275,6 +276,7 @@ export async function runSurfaceCommand(
       return await app.resolveTrackedConversationRecovery(
         parseSurfaceConversationRecoveryRequest(request.input),
       );
+    case "answerConversationUserInput": return await app.answerConversationUserInput(parseSurfaceUserInputAnswer(request.input));
     case "resolveTrackedConversationApproval":
       return await app.resolveTrackedConversationApproval(
         parseSurfaceConversationApprovalRequest(request.input),

@@ -1,7 +1,7 @@
 import settingsStyles from "./styles.module.css";
 import interactionsStyles from "../conversation/interactions.module.css";
 import sharedStyles from "../shared/styles.module.css";
-import workflowsStyles from "../workflows/styles.module.css";
+import formStyles from "../shared/forms.module.css";
 import { renderSettingsMessage, type SettingsFeedback } from "./messages.js";
 import { useAppTranslation } from "../../i18n/provider.js";
 import { ShieldAlert, X } from "../icons/index.js";
@@ -107,7 +107,7 @@ export function ReviewDialog({
           </button>
           <button
             type="button"
-            className={workflowsStyles["primary-action"]}
+            className={formStyles["primary-action"]}
             disabled={busy}
             onClick={() => void approve()}
             data-ui-extension-approve

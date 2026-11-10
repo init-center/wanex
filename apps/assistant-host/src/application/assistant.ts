@@ -1,4 +1,6 @@
 import { createContextCompaction } from "../context-compaction.js";
+import { approvedPlanExecution } from "../context/plan-execution.js";
+import { createPlanStore } from "@wanex/storage/plan";
 import { prepareMcpWorkingDirectory } from "../mcp/working-directory.js";
 import { createMcpOAuthController, type McpOAuthController } from "../mcp/oauth.js";
 import { resolveSkillLibraryContext } from "../skills/context.js";
@@ -86,7 +88,7 @@ import {
   type LocalMcpSettingsPort,
 } from "../mcp/index.js";
 import { ToolRegistry } from "@wanex/runtime/tools";
-import { createAgentDelegateTool } from "@wanex/runtime/tools";
+import { createUserInputTool, createAgentDelegateTool } from "@wanex/runtime/tools";
 import { createDelegationStore } from "@wanex/storage/delegation";
 import { createConversationTasks } from "../agent-tasks/presentation.js";
 import {
@@ -98,6 +100,7 @@ import {
 import type { WorkspaceController } from "../workspace/controller.js";
 import type { WorkspaceHostOptions } from "../workspace/model.js";
 import { resolveAssistantContext } from "../context/resolve.js";
+import { planningInstructions, planningTools, planningPolicy } from "../context/planning.js";
 
 export interface StartedAssistantHost {
   readonly contextCompaction: ReturnType<typeof createContextCompaction>;
@@ -353,6 +356,8 @@ export async function startAssistantHostInternal(
       },
       runtimeContextResolver: async (request, defaultContext) => {
         const child = await childTaskContext(runtime.storage, delegationStorage, request);
+        const planExecution = child === undefined && await approvedPlanExecution(createPlanStore(runtime.transport), request);
+        const planning = (child?.sourceRequest ?? request).origin?.metadata?.conversationMode === "plan";
         // The waiting parent retains its MCP generation until all children settle.
         // A child is a narrowed projection, not a new full-generation owner.
         const mcp = startedMcpController.resolve(child?.sourceRequest ?? request);
@@ -369,8 +374,8 @@ export async function startAssistantHostInternal(
               ? await conversationAssistantContext(runtime.storage, child?.sourceRequest ?? request)
               : undefined;
           const profileContext = memberContext ?? conversationContext;
-          // Only a verified, isolated Team member can provision a fresh agent
-          // workspace. Ordinary background origins retain their original boundary.
+          // Verified Team members, approved Plans and user-submitted Goals can provision a fresh
+          // workspace. Other background origins retain their original boundary.
           const skillRequest = child?.sourceRequest ?? request;
           const selectedSkillProjects = workspace && skillRequest.phase === "admission" && !(await runtime.storage.getSessionTurn(skillRequest.turnId))?.executionBinding
             ? await workspace.selectedSkillProjects(skillRequest.sessionId) : undefined;
@@ -381,7 +386,7 @@ export async function startAssistantHostInternal(
           };
           const workspaceContext = await workspace?.resolve(request, skillBase, {
             ...(skillAdmission === undefined ? {} : { skillFilter: skillAdmission.include, skillConditions: skillAdmission.conditions }),
-            allowFreshWorkspace: memberContext !== undefined && child === undefined,
+            allowFreshWorkspace: child === undefined && (planExecution || memberContext !== undefined || (request.origin?.kind === "objective" && request.origin.metadata?.conversationGoal === true)),
             ...(child?.workspace === undefined ? {} : { isolatedWorkspace: child.workspace }),
           });
           ownedExecutionResource = workspaceContext?.executionResource;
@@ -412,7 +417,8 @@ export async function startAssistantHostInternal(
             ? [] : workspaceContext?.workspaceRoots ?? [];
           if (child !== undefined) tools = childTaskTools(tools, child.binding, child.access);
           else if (
-            (memberContext !== undefined || request.origin === undefined || request.origin.kind === "interactive") &&
+            !planning &&
+            (planExecution || memberContext !== undefined || request.origin === undefined || request.origin.kind === "interactive" || (request.origin.kind === "objective" && request.origin.metadata?.conversationGoal === true)) &&
             profileContext?.definition.toolPreferences?.delegation !== false &&
             (request.phase === "admission" || hasDelegate(request.executionBinding))
           ) {
@@ -437,16 +443,26 @@ export async function startAssistantHostInternal(
             base?.toolPermissionPolicy !== undefined
               ? agentTaskPolicy(base.toolPermissionPolicy)
               : undefined;
+          if (child === undefined && memberContext === undefined &&
+            ((request.origin === undefined || request.origin.kind === "interactive") || planExecution) &&
+            (await runtime.storage.getSession(request.sessionId))?.scope === undefined &&
+            (request.phase === "admission" || hasUserInput(request.executionBinding))) {
+            tools ??= new ToolRegistry();
+            tools.register(createUserInputTool());
+          }
+          if (planning) tools = planningTools(tools);
           const product = await resolveAssistantContext({
             ...(profileContext === undefined
               ? {}
               : { assistantText: child !== undefined && memberContext !== undefined ? memberContext.childText : profileContext.text, beforeCompile: profileContext.verify }),
             storage: runtime.storage,
             request,
+            ...(planning ? { assistantText: [child !== undefined && memberContext !== undefined ? memberContext.childText : profileContext?.text, planningInstructions].filter(Boolean).join("\n\n") } : {}),
             base: {
               ...base,
               ...(tools === undefined ? {} : { tools }),
               ...(taskPolicy === undefined ? {} : { toolPermissionPolicy: taskPolicy }),
+              ...(planning ? { toolPermissionPolicy: planningPolicy(taskPolicy ?? base?.toolPermissionPolicy) } : {}),
             },
             ...(workspaceContext === undefined
               ? {}
@@ -483,7 +499,7 @@ export async function startAssistantHostInternal(
           return {
             ...workspaceContext,
             workspaceRoots,
-            ...(child === undefined ? {} : { toolComposition: "closed" as const }),
+            ...(child === undefined && !planning ? {} : { toolComposition: "closed" as const }),
             ...(product.context === undefined ? {} : { context: product.context }),
             ...(uniqueConditions.size === 0 ? {} : { admissionConditions: [...uniqueConditions.values()] }),
             ...(mcp?.contextIdentity === undefined ? {} : { contextIdentity: mcp.contextIdentity }),
@@ -747,4 +763,9 @@ function toBootstrapStorage(
     storeDir: storage.storeDir,
     ...artifact,
   };
+}
+
+function hasUserInput(binding: import("@wanex/protocol").SessionTurnExecutionBinding | undefined): boolean {
+  const snapshot = binding?.toolSnapshot as { tools?: {descriptor?: {name?: string}}[] } | undefined;
+  return snapshot?.tools?.some(item => item.descriptor?.name === "request_user_input") === true;
 }

@@ -44,10 +44,22 @@ import {
   fromRpcSessionTurnRecord
 } from "./codec-session-turn-records.js"
 import { assertArray, isRecord } from "./codec-helpers.js"
-import type { ToolsStorageRpcCommand } from "./generated/storage-rpc.js"
+import type { ToolsStorageRpcCommand, UserInputResponseWire } from "./generated/storage-rpc.js"
 import { RpcStoreFacetBase } from "./rpc-store-base.js"
 
 export class ToolExecutionStoreMethods extends RpcStoreFacetBase {
+  async resolveToolUserInput(request: import("@wanex/protocol").ResolveToolUserInputRequest): Promise<ToolExecutionRecord> {
+    if (request.response.answers.length > 3) throw new Error("User input supports at most three answers")
+    const answers = request.response.answers.map(answer => ({ ...answer })) as UserInputResponseWire["answers"]
+    const value = await this.callTools({ command: "resolve-tool-user-input", request: {
+      session_id: request.sessionId, turn_id: request.turnId, input_id: request.inputId,
+      job_id: request.jobId, execution_id: request.executionId, source_message_id: request.sourceMessageId,
+      tool_call_id: request.toolCallId, expected_created_at: request.expectedCreatedAt,
+      response: { status: request.response.status, answers },
+    } });
+    return fromRpcToolExecutionRecord(value);
+  }
+
   async beginToolExecution(request: BeginToolExecutionRequest): Promise<BeginToolExecutionReceipt> {
     const value = await this.callTools({
       command: "begin-tool-execution",

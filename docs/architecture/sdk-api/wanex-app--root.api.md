@@ -138,6 +138,18 @@ type ConfigEventType = "config.updated";
 type ContextEventType = "context.compaction.planned" | "context.compaction.applied" | "context.compaction.skipped" | "context.epoch.created" | "context.epoch.activated" | "context.epoch.superseded";
 
 // @public (undocumented)
+interface ConversationUserInput {
+    // (undocumented)
+    readonly questions: readonly UserInputQuestion[];
+    // (undocumented)
+    readonly requestId: string;
+    // (undocumented)
+    readonly response?: UserInputResponse;
+    // (undocumented)
+    readonly state: "pending" | "answered" | "skipped" | "cancelled";
+}
+
+// @public (undocumented)
 export function createWanexApp(options: WanexAppOptions): Promise<WanexApp>;
 
 // @public (undocumented)
@@ -195,9 +207,13 @@ interface ExecutePlanProposalRequest {
     // (undocumented)
     readonly modelEndpointId?: string;
     // (undocumented)
+    readonly originMetadata?: Readonly<Record<string, JsonValue>>;
+    // (undocumented)
     readonly principalId?: PrincipalId;
     // (undocumented)
     readonly proposalId: string;
+    // (undocumented)
+    readonly reasoningOptionId?: string | null;
 }
 
 // @public (undocumented)
@@ -322,6 +338,7 @@ interface GeneratePlanProposalRequest {
     readonly sessionId: string;
     // (undocumented)
     readonly signal?: RuntimeAbortSignal;
+    readonly sourceTurnId?: string;
 }
 
 // @public (undocumented)
@@ -1890,6 +1907,44 @@ interface ToolResultTextContentPart {
 }
 
 // @public (undocumented)
+interface UserInputAnswer {
+    // (undocumented)
+    readonly optionId?: string;
+    // (undocumented)
+    readonly questionId: string;
+    // (undocumented)
+    readonly text?: string;
+}
+
+// @public
+interface UserInputOption {
+    // (undocumented)
+    readonly description?: string;
+    // (undocumented)
+    readonly id: string;
+    // (undocumented)
+    readonly label: string;
+}
+
+// @public (undocumented)
+interface UserInputQuestion {
+    // (undocumented)
+    readonly id: string;
+    // (undocumented)
+    readonly options: readonly UserInputOption[];
+    // (undocumented)
+    readonly question: string;
+}
+
+// @public (undocumented)
+interface UserInputResponse {
+    // (undocumented)
+    readonly answers: readonly UserInputAnswer[];
+    // (undocumented)
+    readonly status: "answered" | "skipped";
+}
+
+// @public (undocumented)
 type UserMessageInputPart = UserTextMessageInputPart | UserResourceMessageInputPart;
 
 // @public (undocumented)
@@ -2346,6 +2401,11 @@ interface WanexAppConversationOperationCapacityEvidence {
 // @public (undocumented)
 export interface WanexAppConversationOperationCommands {
     // (undocumented)
+    answerConversationUserInput(request: WanexAppConversationOperationReference & {
+        readonly executionId: string;
+        readonly response: UserInputResponse;
+    }): Promise<void>;
+    // (undocumented)
     cancelConversationOperation(request: WanexAppCancelConversationOperationRequest): Promise<WanexAppCancelConversationOperationReceipt>;
     // (undocumented)
     interruptConversationOperation(request: WanexAppInterruptConversationOperationRequest): Promise<WanexAppInterruptConversationOperationReceipt>;
@@ -2429,11 +2489,17 @@ export interface WanexAppConversationOperationReadModel extends WanexAppConversa
     // (undocumented)
     readonly approvals?: WanexAppConversationOperationApprovalReview;
     // (undocumented)
+    readonly conversationMode?: "default" | "plan";
+    // (undocumented)
     readonly createdAt: number;
     // (undocumented)
     readonly error?: WanexAppConversationOperationError;
     // (undocumented)
     readonly finishedAt?: number;
+    // (undocumented)
+    readonly plan?: {
+        readonly ready: boolean;
+    };
     // (undocumented)
     readonly recovery?: WanexAppConversationOperationRecoveryReview;
     // (undocumented)
@@ -2450,6 +2516,8 @@ export interface WanexAppConversationOperationReadModel extends WanexAppConversa
     readonly transcript: WanexAppConversationOperationTranscript;
     // (undocumented)
     readonly updatedAt: number;
+    // (undocumented)
+    readonly userInputs?: readonly ConversationUserInput[];
 }
 
 // @public (undocumented)
@@ -2596,6 +2664,8 @@ export interface WanexAppConversationOperationTranscriptRow {
     readonly kind: "input" | "message";
     // (undocumented)
     readonly parts: readonly WanexAppSessionTranscriptPart[];
+    // (undocumented)
+    readonly presentation?: "plan_execution";
     // (undocumented)
     readonly process?: {
         readonly key: string;
@@ -2902,6 +2972,7 @@ export interface WanexAppGoalStopPolicy {
 
 // @public (undocumented)
 export interface WanexAppGoalView {
+    readonly admittedResourceIds?: readonly string[];
     // (undocumented)
     readonly attempts: readonly ObjectiveAttemptRecord[];
     // (undocumented)
@@ -4046,6 +4117,7 @@ export interface WanexAppSessionTranscriptRow {
     readonly kind: WanexAppSessionTranscriptRowKind;
     // (undocumented)
     readonly parts: readonly WanexAppSessionTranscriptPart[];
+    readonly presentation?: "plan_execution";
     // (undocumented)
     readonly process?: {
         readonly key: string;
@@ -4161,6 +4233,13 @@ export interface WanexAppStartGoalRequest {
     readonly boundaries?: readonly string[];
     // (undocumented)
     readonly constraints?: readonly string[];
+    readonly conversation?: {
+        readonly requestFingerprint?: string;
+        readonly content: readonly UserMessageInputPart[];
+        readonly modelEndpointId?: string;
+        readonly reasoningOptionId?: string | null;
+        readonly metadata?: Readonly<Record<string, JsonValue>>;
+    };
     // (undocumented)
     readonly id?: string;
     // (undocumented)

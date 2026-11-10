@@ -83,6 +83,7 @@ export interface DecidePlanProposalRequest {
 }
 
 export interface ExecutePlanProposalRequest {
+  readonly conversation?: { readonly sessionId: string; readonly operationId: string };
   readonly proposalId?: string
   readonly expectedRevision: number
   readonly idempotencyKey?: string

@@ -174,6 +174,7 @@ export function createWanexAppSystemCommands(
       const inputs = inputWindows.flatMap((rows) =>
         rows.slice(-MAX_TRANSCRIPT_INPUTS_PER_STATE),
       );
+      const sourceInputs = await transcriptSourceInputs(context, request.sessionId, messages, inputs);
       const nextBeforeSequence = messages[0]?.sequence;
       const contextEvents = [];
       // Filter before the native limit so unrelated events cannot crowd out a
@@ -190,7 +191,7 @@ export function createWanexAppSystemCommands(
       }
       const hasMore = nextBeforeSequence !== undefined && (await context.runtime.storage.listSessionMessages({ sessionId: request.sessionId, beforeSequence: nextBeforeSequence, limit: 1, includeSuperseded: request.includeSuperseded ?? false })).length > 0;
       const projected = projectWanexAppSessionTranscriptReadModel(request.sessionId, {
-        inputs,
+        inputs: [...new Map([...inputs, ...sourceInputs].map(input => [input.id, input])).values()],
         messages,
         turns,
         toolActivities: toolActivityWindows.flat(),
@@ -258,11 +259,26 @@ async function readExactTranscriptMessage(
   const messages = window.filter(message => message.sequence === sequence);
   const turnIds = [...new Set(messages.flatMap(message => message.turnId === undefined ? [] : [message.turnId]))];
   const turns = turnIds.length === 0 ? [] : await context.runtime.storage.listSessionTurns({ sessionId: request.sessionId, turnIds });
-  const projected = projectWanexAppSessionTranscriptReadModel(request.sessionId, { inputs: [], messages, turns }, {
+  const inputs = await transcriptSourceInputs(context, request.sessionId, messages);
+  const projected = projectWanexAppSessionTranscriptReadModel(request.sessionId, { inputs, messages, turns }, {
     limit: 1, hasMore: false, liveInputsTruncated: false,
   });
   return { ...projected, history, rows: projected.rows.map(row => history.revisions.some(revision =>
     sequence >= revision.fromSequence && sequence <= revision.throughSequence) ? { ...row, superseded: true } : row) };
+}
+
+/** Bounded exact input provenance, including completed and paged user messages. */
+async function transcriptSourceInputs(context: WanexAppCommandContext, sessionId: string, messages: readonly import("@wanex/protocol").SessionMessageRecord[], knownInputs: readonly import("@wanex/protocol").SessionInputRecord[] = []) {
+  const known = new Set(knownInputs.map(input => input.id));
+  const missing = messages.filter(message => message.role === "user" && message.inputId !== undefined && !known.has(message.inputId));
+  const inputIds = new Set(missing.map(message => message.inputId));
+  const turnIds = [...new Set(missing.map(message => message.turnId))];
+  const inputs: import("@wanex/protocol").SessionInputRecord[] = [];
+  for (const ids of chunk(turnIds, 8)) {
+    const queues = await Promise.all(ids.map(lookupTurnId => context.runtime.storage.readSessionTurnQueue({ sessionId, lookupTurnId })));
+    for (const queue of queues) if (queue.lookup?.input.sessionId === sessionId && inputIds.has(queue.lookup.input.id)) inputs.push(queue.lookup.input);
+  }
+  return inputs;
 }
 
 function normalizeSessionTranscriptLimit(limit: number | undefined): number {

@@ -1,0 +1,27 @@
+.card { width: min(100%, 760px); margin: 0 auto; display: flex; flex-direction: column; gap: 14px; padding: 18px; border-radius: var(--radius-composer, 20px); background: var(--color-surface); border: 1px solid var(--color-line-strong); max-height: min(520px, 65dvh); overflow-y: auto; }
+.heading { display: flex; align-items: flex-start; gap: 12px; }
+.heading h2 { flex: 1; min-width: 0; margin: 3px 0 0; font-size: var(--font-size-md); font-weight: 560; line-height: 1.6; overflow-wrap: anywhere; white-space: pre-wrap; }
+.heading h2:focus { outline: none; }
+.options { display: flex; flex-direction: column; gap: 5px; padding: 0; margin: 0; border: 0; min-width: 0; }
+.option { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; border: 1px solid transparent; border-radius: var(--radius-control); cursor: pointer; }
+.option:hover { background: var(--color-control-hover); }
+.option:has(input:checked) { background: var(--color-control-hover); border-color: var(--color-line-strong); }
+.option input { appearance: none; width: 16px; height: 16px; margin: 3px 0 0; flex: 0 0 16px; border: 1px solid var(--color-text-muted); border-radius: 50%; background: var(--color-surface); }
+.option input:checked { border: 5px solid var(--color-text); }
+.option > span { min-width: 0; display: flex; flex-direction: column; gap: 4px; font-size: var(--font-size-md); line-height: 1.55; overflow-wrap: anywhere; }
+.option small { color: var(--color-text-secondary); font-size: var(--font-size-sm); }
+.card textarea { width: 100%; min-height: 64px; max-height: 160px; field-sizing: content; resize: none; padding: 10px 12px; border: 1px solid var(--color-line-strong); border-radius: var(--radius-control); color: var(--color-text); background: var(--color-surface); font: inherit; line-height: 1.6; }
+.footer, .actions, .steps, .collapsed { display: flex; align-items: center; gap: 8px; }
+.footer { flex-wrap: wrap; }
+.actions { margin-left: auto; }
+.steps { font-size: var(--font-size-sm); color: var(--color-text-secondary); }
+.steps button, .collapsed button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 32px; padding: 0 8px; border: 0; border-radius: var(--radius-action); color: var(--color-text-secondary); background: transparent; }
+.submit { display: inline-flex; align-items: center; justify-content: center; min-height: 34px; padding: 0 16px; border: 0; border-radius: var(--radius-action); color: var(--color-on-ink); background: var(--color-ink); font-size: var(--font-size-sm); font-weight: 560; }
+.submit:hover:not(:disabled) { background: var(--color-ink-hover); }
+.card button, .collapsed button { cursor: pointer; }
+.card button:disabled, .card textarea:disabled { opacity: .45; cursor: default; }
+.collapsed { justify-content: space-between; padding: 8px 12px; background: var(--color-surface); border: 1px solid var(--color-line-strong); border-radius: var(--radius-control); }
+.error { margin: 0; font-size: var(--font-size-sm); color: var(--color-text-secondary); }
+@media (pointer: coarse) { .card button, .collapsed button, .option { min-height: 44px; } }
+@media (max-width: 480px) { .card { padding: 14px; gap: 10px; } .option { padding: 9px 8px; } }
+@media (forced-colors: active) { .option input { appearance: auto; } .option:has(input:checked) { border-color: Highlight; } }

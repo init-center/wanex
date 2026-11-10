@@ -29,7 +29,10 @@ export function parseSurfaceConversationSubmitRequest(
   input: unknown,
 ): SubmitConversationOperationRequest {
   const record = parseRecord(input, "submitConversationOperation input");
+  if (record.conversationMode !== undefined && record.conversationMode !== "plan")
+    throw new SurfaceValidationError("unsupported conversation mode");
   return {
+    ...(record.conversationMode === "plan" ? { conversationMode: "plan" as const } : {}),
     ...(record.assistantId === undefined ? {} : { assistantId: record.assistantId === null ? null : parseAssistantId(record.assistantId) }),
     ...optionalStringField(record, "modelEndpointId", "submitConversationOperation input"),
     ...(record.reasoningOptionId === undefined ? {} : { reasoningOptionId: record.reasoningOptionId === null ? null : parseString(record.reasoningOptionId, "reasoningOptionId") }),
@@ -47,12 +50,15 @@ export function parseSurfaceQueueGuidedFollowUpRequest(
 ): QueueGuidedFollowUpRequest {
   const record = parseRecord(input, "queueGuidedFollowUp input");
   for (const key of Object.keys(record))
-    if (!["operationId", "text", "sessionId"].includes(key))
+    if (!["operationId", "text", "sessionId", "conversationMode"].includes(key))
       throw new SurfaceValidationError(`unsupported queue field ${key}`);
+  if (record.conversationMode !== undefined && record.conversationMode !== "plan" && record.conversationMode !== "default")
+    throw new SurfaceValidationError("unsupported queued conversation mode");
   if (typeof record.text !== "string" || Buffer.byteLength(record.text, "utf8") > 16_384)
     throw new SurfaceValidationError("queue text exceeds 16384 bytes or is not text");
   return {
     requestId: parseString(requestId, "queue requestId"),
+    ...(record.conversationMode === undefined ? {} : { conversationMode: record.conversationMode as "plan" | "default" }),
     operationId: parseString(record.operationId, "queueGuidedFollowUp input.operationId"),
     text: parseText(record.text, "queueGuidedFollowUp input.text"),
     ...optionalStringField(record, "sessionId", "queueGuidedFollowUp input"),
@@ -304,4 +310,25 @@ function parseEditSource(
     cursor: field("cursor"),
     expectedHistoryRevision: field("expectedHistoryRevision"),
   };
+}
+
+export function parseSurfaceUserInputAnswer(input: unknown): import("../../conversation/model.js").AnswerConversationUserInputRequest {
+  const context = "answerConversationUserInput";
+  const record = parseRecord(input, context);
+  if (Object.keys(record).some(key => !["sessionId", "requestId", "response"].includes(key))) throw new SurfaceValidationError("Unexpected answer field");
+  const response = parseRecord(record.response, "answer response");
+  if (Object.keys(response).some(key => !["status", "answers"].includes(key)) ||
+      !["answered", "skipped"].includes(String(response.status)) || !Array.isArray(response.answers) || response.answers.length > 3)
+    throw new SurfaceValidationError("Invalid question response");
+  const answers = response.answers.map(value => {
+    const answer = parseRecord(value, "answer");
+    if (Object.keys(answer).some(key => !["questionId", "optionId", "text"].includes(key))) throw new SurfaceValidationError("Invalid answer field");
+    const questionId = parseString(answer.questionId, "questionId");
+    const option = optionalStringField(answer, "optionId", "answer");
+    const text = optionalStringField(answer, "text", "answer");
+    if (questionId.length > 64 || (option.optionId?.length ?? 0) > 64 || (text.text?.length ?? 0) > 8000) throw new SurfaceValidationError("Answer exceeds limits");
+    return { questionId, ...option, ...text };
+  });
+  return { sessionId: parseString(record.sessionId, "sessionId"), requestId: parseString(record.requestId, "requestId"),
+    response: { status: response.status as "answered" | "skipped", answers } };
 }

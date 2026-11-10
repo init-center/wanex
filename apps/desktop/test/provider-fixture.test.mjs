@@ -17,6 +17,8 @@ import {
   WANEX_DESKTOP_PROOF_GUIDED_PARENT_PARTIAL_RESPONSE,
   WANEX_DESKTOP_PROOF_GUIDED_PARENT_RESPONSE,
   WANEX_DESKTOP_PROOF_GUIDED_PARENT_TEXT,
+  WANEX_DESKTOP_PROOF_GOAL_OBJECTIVE,
+  WANEX_DESKTOP_PROOF_PLAN_REQUEST,
   WANEX_DESKTOP_PROOF_RELAUNCH_MODEL_ID,
   WANEX_DESKTOP_PROOF_SCHEDULE_FINAL_DELTA,
   WANEX_DESKTOP_PROOF_SCHEDULE_PARTIAL_RESPONSE,
@@ -501,3 +503,40 @@ async function waitFor(read, timeoutMs = 3_000) {
   }
   throw new Error("Provider fixture test timed out")
 }
+
+it.each([1, 2])("routes goal verifier attempt %i independently of earlier plan content", async (number) => {
+  const provider = await listenDesktopProofProvider({ credential: "fixture-only" });
+  try {
+    const response = await fetch(`${provider.baseUrl}/relaunch/chat/completions`, {
+      method: "POST",
+      headers: { authorization: "Bearer fixture-only", "content-type": "application/json" },
+      body: JSON.stringify({
+        model: WANEX_DESKTOP_PROOF_RELAUNCH_MODEL_ID,
+        messages: [{ role: "user", content: [
+          "WANEX_GOAL_VERIFIER_V1",
+          JSON.stringify({
+            objective: { text: WANEX_DESKTOP_PROOF_GOAL_OBJECTIVE },
+            attempt: { number },
+            transcript: JSON.stringify([{ role: "user", content: WANEX_DESKTOP_PROOF_PLAN_REQUEST }]),
+          }),
+        ].join("\n") }],
+        stream: true,
+      }),
+    });
+    expect(response.status).toBe(200);
+    const events = (await response.text()).split("\n")
+      .filter(line => line.startsWith("data: ") && line !== "data: [DONE]")
+      .map(line => JSON.parse(line.slice(6)));
+    const output = events.flatMap(event => event.choices).map(choice => choice.delta.content ?? "").join("");
+    expect(JSON.parse(output)).toMatchObject(number === 1
+      ? { disposition: "continue", result: "failed" }
+      : { disposition: "succeeded", result: "passed" });
+    expect(provider.requests).toEqual([expect.objectContaining({
+      goalPhase: "verifier", goalAttempt: number, authorized: true, imageInputCount: 0,
+    })]);
+    expect(provider.requests[0]).not.toHaveProperty("planPhase");
+    expect(provider.requests[0]).not.toHaveProperty("planQuestionPhase");
+  } finally {
+    await provider.close();
+  }
+});

@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto"
+import { captureConversationPlan } from "./conversation.js";
 import type {
   ExecuteApprovedPlanReceipt,
   PlanProposalOperationKind,
@@ -50,6 +51,10 @@ export class PlanWorkflow {
     request: GeneratePlanProposalRequest
   ): Promise<PlanProposalRecord> {
     this.assertActive()
+    if (request.sourceTurnId !== undefined) {
+      if (!request.sessionId || !request.sourceTurnId || request.sourceTurnId.length > 256) throw new Error("Invalid conversation plan source");
+      return captureConversationPlan(this.storage, request.sessionId, request.sourceTurnId);
+    }
     validateGenerateRequest(request)
     await this.requireIdleSourceSession(request.sessionId)
     const controller = new AbortController()
@@ -189,7 +194,10 @@ export class PlanWorkflow {
         ? {}
         : { modelEndpointId: request.modelEndpointId }),
       ...(request.maxSteps === undefined ? {} : { maxSteps: request.maxSteps }),
-      origin: { kind: "plan", sourceRef: proposal.id },
+      ...(request.reasoningOptionId === undefined ? {} : { reasoningOptionId: request.reasoningOptionId }),
+      origin: { kind: "plan", sourceRef: proposal.id, metadata: {
+        ...request.originMetadata, conversationMode: "default", planRevision: proposal.revision,
+      } },
       content: [
         {
           type: "text",

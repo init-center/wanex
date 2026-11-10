@@ -1,0 +1,14 @@
+.form { display: flex; flex-direction: column; gap: 14px; }
+.form label { display: flex; flex-direction: column; gap: 6px; color: var(--color-text-secondary); font-size: var(--font-size-xs); font-weight: 560; }
+.form textarea, .form input, .form select { width: 100%; min-height: 38px; padding: 9px 12px; color: var(--color-text); background: var(--color-surface); border: 1px solid var(--color-line-strong); border-radius: var(--radius-control); font: inherit; font-size: var(--font-size-md); font-weight: 400; line-height: 20px; transition: border-color var(--motion-feedback) var(--ease-out), box-shadow var(--motion-feedback) var(--ease-out); }
+.form textarea { min-height: 96px; }
+.form > .form-note { margin: 0; }
+.form button[type="submit"], .primary-action { min-height: 38px; display: inline-flex; align-items: center; justify-content: center; gap: 7px; padding: 0 16px; color: var(--color-on-ink); background: var(--color-ink); border: 1px solid var(--color-ink); border-radius: var(--radius-control); font-size: var(--font-size-sm); font-weight: 580; }
+.form > button, .primary-action { align-self: flex-start; }
+.form button[type="submit"]:hover:not(:disabled), .primary-action:hover:not(:disabled) { background: var(--color-ink-hover); border-color: var(--color-ink-hover); }
+.form button[type="submit"]:disabled, .primary-action:disabled { opacity: .42; }
+.form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.form textarea { resize: none; field-sizing: content; max-height: 240px; }
+.primary-action, .form button { cursor: pointer; }
+.primary-action:focus-visible { outline: var(--outline-focus); outline-offset: -2px; }
+@media (pointer: coarse) { .form button, .primary-action { min-height: 44px; } }

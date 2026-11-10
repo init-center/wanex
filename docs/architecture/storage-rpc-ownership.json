@@ -131,7 +131,8 @@
         "get-tool-execution-by-call",
         "list-tool-executions",
         "list-tool-activities",
-        "list-tool-execution-attempts"
+        "list-tool-execution-attempts",
+        "resolve-tool-user-input"
       ]
     },
     "media_generation": {

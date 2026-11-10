@@ -101,7 +101,6 @@ export function buildViewModel(
       snapshot.plan.generation?.state !== "running",
     goalState: snapshot.goal.state,
     goalCanStart:
-      selectedSessionId !== undefined &&
       providerRunGate.canRun &&
       !isLiveGoalState(snapshot.goal.state),
     groupCount: snapshot.team.conversations.length,

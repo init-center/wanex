@@ -193,7 +193,7 @@ export function createTuiGoal(options: {
           return [
             request.objective,
             screen.t("successCriteriaLabel", {
-              p0: request.successCriteria.length
+              p0: request.successCriteria?.length ?? 1
             }),
             screen.t("stopAfterAttemptsOrBlockedAttemptsInARow", {
               p0: request.stopPolicy?.maxAttempts ?? 8,

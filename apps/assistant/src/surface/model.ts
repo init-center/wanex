@@ -139,6 +139,7 @@ export const SURFACE_COMMANDS = {
   readTrackedConversationOperation: "readTrackedConversationOperation",
   cancelTrackedConversationOperation: "cancelTrackedConversationOperation",
   regenerateTrackedConversationOperation: "regenerateTrackedConversationOperation",
+  answerConversationUserInput: "answerConversationUserInput",
   resolveTrackedConversationApproval: "resolveTrackedConversationApproval",
   resolveTrackedConversationRecovery: "resolveTrackedConversationRecovery",
   listTeamConversations: "listTeamConversations",
@@ -269,6 +270,7 @@ export type SurfaceCommandInputKind =
   | "conversation-read"
   | "conversation-cancel"
   | "conversation-regenerate"
+  | "conversation-user-input"
   | "conversation-approval-resolve"
   | "conversation-recovery-resolve"
   | "knowledge-project"

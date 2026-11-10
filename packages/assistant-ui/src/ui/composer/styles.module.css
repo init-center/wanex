@@ -50,9 +50,6 @@
 .attachment-button:hover { color: var(--color-text); background: var(--color-control-hover); }
 .attachment-button input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
 .attachment-button:has(input:disabled) { cursor: not-allowed; opacity: .38; }
-.workflows-button { width: 32px; height: 32px; display: inline-grid; place-items: center; padding: 0; color: var(--color-text-muted); background: transparent; border: 0; border-radius: 9px; transition: background var(--motion-feedback) var(--ease-out), color var(--motion-feedback) var(--ease-out); }
-.workflows-button:hover:not(:disabled) { color: var(--color-accent); background: var(--color-accent-soft); }
-.workflows-button:disabled { opacity: .42; }
 .composer-hint { display: none; }
 
 .permission-positioner { z-index: 60; }

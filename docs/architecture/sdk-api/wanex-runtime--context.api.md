@@ -466,7 +466,9 @@ interface DeferredTeamDelegationTaskRequest {
 }
 
 // @public (undocumented)
-type DeferredToolOperationReceipt = DeferredMediaGenerationOperationReceipt | DeferredTeamDelegationOperationReceipt | {
+type DeferredToolOperationReceipt = {
+    readonly kind: "user_input";
+} | DeferredMediaGenerationOperationReceipt | DeferredTeamDelegationOperationReceipt | {
     readonly kind: "agent_tasks";
     readonly graph: DelegationGraphRecord;
     readonly nodes: readonly DelegationGraphNodeRecord[];
@@ -474,7 +476,9 @@ type DeferredToolOperationReceipt = DeferredMediaGenerationOperationReceipt | De
 };
 
 // @public (undocumented)
-type DeferredToolOperationRequest = DeferredMediaGenerationOperationRequest | DeferredTeamDelegationOperationRequest | DeferredAgentTasksOperationRequest;
+type DeferredToolOperationRequest = {
+    readonly kind: "user_input";
+} | DeferredMediaGenerationOperationRequest | DeferredTeamDelegationOperationRequest | DeferredAgentTasksOperationRequest;
 
 // @public (undocumented)
 interface DeferredToolOperationSettlement {

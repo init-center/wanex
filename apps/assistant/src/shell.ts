@@ -1,3 +1,4 @@
+import { conversationUserInputId } from "./conversation/projection.js";
 import { conversationOperationId } from "./conversation/projection.js";
 import { turnReference } from "./conversation/tracking.js";
 import { createProjects } from "./projects.js";
@@ -142,10 +143,11 @@ export async function createShell(options: ShellOptions): Promise<Shell> {
     state,
   });
   const plans = createPlanShell({
+    ...(options.conversationAssistants === undefined ? {} : { assistants: options.conversationAssistants }),
     backend,
     state: stateCoordinator,
   });
-  const goals = createGoalShell({ backend, state });
+  const goals = createGoalShell({ backend, state, coordinator: stateCoordinator, ...(options.conversationAssistants === undefined ? {} : { assistants: options.conversationAssistants }) });
   const teams = createTeamConversationService({
     state: stateCoordinator,
     ...(options.teamConversations === undefined ? {} : { port: options.teamConversations }),
@@ -605,6 +607,17 @@ export async function createShell(options: ShellOptions): Promise<Shell> {
         ? result
         : { ...result, operation: await withConversationAssistant(result.operation) };
     },
+    async answerConversationUserInput(request) {
+      const reference = stateCoordinator.state.trackedConversationOperations[request.sessionId];
+      if (!reference) throw new Error("Question is no longer available");
+      const source = await backend.commands.readConversationOperation(reference);
+      if (source.kind !== "found") throw new Error("Question is no longer available");
+      const execution = source.operation.userInputs?.find(item =>
+        conversationUserInputId(reference, item.requestId) === request.requestId);
+      if (!execution) throw new Error("Question is no longer available");
+      await backend.commands.answerConversationUserInput({ ...reference, executionId: execution.requestId, response: request.response });
+      return await readTrackedConversationOperation({ backend, state: stateCoordinator, input: { sessionId: request.sessionId } });
+    },
     async resolveTrackedConversationApproval(request) {
       const result = await resolveTrackedConversationApproval({
         backend,
@@ -812,12 +825,13 @@ function projectConversationHistory(
   );
   const timelineParts = projectConversationTimelineParts(transcript.sessionId, rows);
   const projectedRows = rows.flatMap((row, rowIndex) => {
-    const parts = timelineParts[rowIndex] ?? [];
+    const parts = row.presentation === "plan_execution" ? [] : timelineParts[rowIndex] ?? [];
     const capabilityRequests = projectCapabilityRequests(row.parts);
-    if (parts.length === 0 && capabilityRequests.length === 0) return [];
+    if (parts.length === 0 && capabilityRequests.length === 0 && row.presentation === undefined) return [];
     const editSource = projectQuestionReference(transcript.sessionId, row);
     return [
       {
+        ...(row.presentation === undefined ? {} : { presentation: row.presentation }),
         ...(editSource === undefined ? {} : { editSource }),
         ...(row.superseded === undefined ? {} : { superseded: row.superseded }),
         id: conversationHistoryRowId(transcript.sessionId, row),

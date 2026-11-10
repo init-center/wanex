@@ -4,6 +4,7 @@ import type {
   ReadGoalRequest,
   StartGoalRequest,
 } from "../../goal/model.js";
+import { parseSurfaceConversationSubmitRequest } from "./conversation.js";
 import {
   optionalBoundedIdentityField,
   optionalPositiveIntegerField,
@@ -31,15 +32,32 @@ export function parseSurfaceStartGoalRequest(input: unknown): StartGoalRequest {
   if (objective.length === 0) {
     throw new SurfaceValidationError(`${context}.objective must not be empty`);
   }
+  const selection = parseSurfaceConversationSubmitRequest({
+    text: objective,
+    assistantId: record.assistantId,
+    modelEndpointId: record.modelEndpointId,
+    reasoningOptionId: record.reasoningOptionId,
+  });
   return {
     objective,
+    ...(selection.assistantId === undefined ? {} : { assistantId: selection.assistantId }),
+    ...(selection.modelEndpointId === undefined
+      ? {}
+      : { modelEndpointId: selection.modelEndpointId }),
+    ...(selection.reasoningOptionId === undefined
+      ? {}
+      : { reasoningOptionId: selection.reasoningOptionId }),
     ...optionalBoundedIdentityField(record, "sessionId", context),
     boundaries: parseOptionalGoalTextList(record.boundaries, `${context}.boundaries`),
     constraints: parseOptionalGoalTextList(record.constraints, `${context}.constraints`),
-    successCriteria: parseRequiredGoalTextList(
-      record.successCriteria,
-      `${context}.successCriteria`,
-    ),
+    ...(record.successCriteria === undefined
+      ? {}
+      : {
+          successCriteria: parseRequiredGoalTextList(
+            record.successCriteria,
+            `${context}.successCriteria`,
+          ),
+        }),
     ...(record.stopPolicy === undefined
       ? {}
       : { stopPolicy: parseGoalStopPolicy(record.stopPolicy, `${context}.stopPolicy`) }),

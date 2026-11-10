@@ -32,6 +32,7 @@ export interface EditConversationSource extends ConversationQuestionReference {
 }
 
 export interface SubmitConversationOperationRequest {
+  readonly conversationMode?: "plan";
   /** Omit to continue the session's assistant; null explicitly selects the default. */
   readonly assistantId?: string | null;
   readonly modelEndpointId?: string;
@@ -44,6 +45,7 @@ export interface SubmitConversationOperationRequest {
 }
 
 export interface QueueGuidedFollowUpRequest {
+  readonly conversationMode?: "default" | "plan";
   readonly operationId: string;
   readonly text: string;
   readonly sessionId?: string;
@@ -104,6 +106,7 @@ export interface ConversationHistoryPage {
 }
 
 export interface ConversationHistoryRow {
+  readonly presentation?: "plan_execution";
   readonly assistant?: import("../assistants.js").AssistantSummary;
   readonly childTasks?: readonly import("./tasks.js").ConversationTask[];
   readonly editSource?: ConversationQuestionReference;
@@ -500,6 +503,9 @@ export interface ConversationOperationRejectedResult {
 }
 
 export interface ConversationOperationReadModel {
+  readonly userInputs?: readonly import("@wanex/protocol").ConversationUserInput[];
+  readonly conversationMode?: "default" | "plan";
+  readonly plan?: { readonly ready: boolean };
   readonly assistant?: import("../assistants.js").AssistantSummary;
   readonly childTasks?: readonly import("./tasks.js").ConversationTask[];
   readonly statistics?: NonNullable<
@@ -586,6 +592,7 @@ export interface ConversationOperationTranscript {
 }
 
 export interface ConversationOperationTranscriptRow {
+  readonly presentation?: "plan_execution";
   readonly workspaceChanges?: readonly WorkspaceChangeSummary[];
   readonly assistant?: import("../assistants.js").AssistantSummary;
   readonly childTasks?: readonly import("./tasks.js").ConversationTask[];
@@ -740,3 +747,9 @@ export interface ConversationOperationInvalidatedEvent {
 export type ConversationEvent =
   | ConversationAssistantPartDeltaEvent
   | ConversationOperationInvalidatedEvent;
+
+export interface AnswerConversationUserInputRequest {
+  readonly sessionId: string;
+  readonly requestId: string;
+  readonly response: import("@wanex/protocol").UserInputResponse;
+}

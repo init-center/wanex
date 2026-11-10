@@ -33,10 +33,12 @@ export function projectConversationOperation(
     { turnId: source.reference.turnId, state: operation.state },
   );
   const transcriptRows = operation.transcript.rows.flatMap((row, rowIndex) => {
-    const parts = timelineParts[rowIndex] ?? [];
+    if (row.role === "user" && row.regeneratesTurnId !== undefined) return [];
+    const parts = row.presentation === "plan_execution" ? [] : timelineParts[rowIndex] ?? [];
     const capabilityRequests = projectCapabilityRequests(row.parts);
-    if (parts.length === 0 && capabilityRequests.length === 0) return [];
+    if (parts.length === 0 && capabilityRequests.length === 0 && row.presentation === undefined) return [];
     return [{
+      ...(row.presentation === undefined ? {} : { presentation: row.presentation }),
       key: conversationHistoryRowId(source.reference.sessionId, row),
       kind: row.kind,
       role: row.role,
@@ -52,6 +54,11 @@ export function projectConversationOperation(
     kind: "assistant.conversation-operation.found",
     operation: {
       kind: "assistant.conversation-operation",
+      ...(operation.conversationMode === undefined ? {} : { conversationMode: operation.conversationMode }),
+      ...(operation.plan === undefined ? {} : { plan: operation.plan }),
+      ...(operation.userInputs === undefined ? {} : { userInputs: operation.userInputs.map(item => ({
+        ...item, requestId: conversationUserInputId(source.reference, item.requestId),
+      })) }),
       operationId: conversationOperationId(source.reference),
       sessionId: source.reference.sessionId,
       state: operation.state,
@@ -218,6 +225,7 @@ function stableOpaqueId(
     | "approval"
     | "recovery"
     | "reconciliation"
+    | "user_input"
     | "steering",
   reference: TrustedConversationOperationReference,
   suffix = "",
@@ -252,4 +260,8 @@ function projectSteeringText(
   return value.length <= maximum
     ? { value, truncated: false }
     : { value: value.slice(0, maximum), truncated: true };
+}
+
+export function conversationUserInputId(reference: TrustedConversationOperationReference, executionId: string): string {
+  return stableOpaqueId("user_input", reference, executionId);
 }

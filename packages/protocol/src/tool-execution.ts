@@ -212,6 +212,7 @@ export interface DeferredAgentTasksOperationRequest {
 }
 
 export type DeferredToolOperationRequest =
+  | { readonly kind: "user_input" }
   | DeferredMediaGenerationOperationRequest
   | DeferredTeamDelegationOperationRequest
   | DeferredAgentTasksOperationRequest
@@ -233,6 +234,7 @@ export interface DeferredTeamDelegationOperationReceipt {
 }
 
 export type DeferredToolOperationReceipt =
+  | { readonly kind: "user_input" }
   | DeferredMediaGenerationOperationReceipt
   | DeferredTeamDelegationOperationReceipt
   | { readonly kind: "agent_tasks"; readonly graph: DelegationGraphRecord;

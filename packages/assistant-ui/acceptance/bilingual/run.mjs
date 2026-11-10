@@ -205,14 +205,15 @@ try {
       await page.locator('[data-ui-add-menu]').waitFor();
       await assertBounds(page, result, `${language}-composer-menu`);
       await shot(page, result, `${language}-composer-menu`);
-      await page.locator('[data-ui-action="open-workflows"]').click();
-      await page.locator('[data-ui-workflows-panel]').waitFor();
-      for (const tab of ["plan", "goal", "aside"]) {
-        await page.locator(`[data-ui-workflow-tab="${tab}"]`).click();
-        await assertBounds(page, result, `${language}-workflow-${tab}`);
-        await shot(page, result, `${language}-workflow-${tab}`);
+      await page.keyboard.press("Escape");
+      for (const kind of ["goal", "aside"]) {
+        await page.locator('[data-ui-action="open-add-menu"]').click();
+        await page.locator(`[data-ui-action="open-${kind}"]`).click();
+        await page.locator('[data-ui-conversation-action-panel]').waitFor();
+        await assertBounds(page, result, `${language}-conversation-${kind}`);
+        await shot(page, result, `${language}-conversation-${kind}`);
+        await page.locator('[data-ui-close-action]').click();
       }
-      await page.locator('[data-ui-workflows-panel] > div > button').first().click();
     }
 
     await openNavigation(page, width);

@@ -150,10 +150,11 @@ pub use tools::{
     ListToolExecutionAttempts, ListToolExecutions, RequireToolExecutionRecovery,
     RequireToolExecutionRecoveryReceipt, ResolveToolExecutionApproval,
     ResolveToolExecutionApprovalReceipt, ResolveToolExecutionRecovery,
-    ResolveToolExecutionRecoveryReceipt, ToolActivityEvidence, ToolActivityPresentation,
-    ToolActivityPresentationDetail, ToolActivityRecord, ToolExecutionApprovalDecisionRecord,
-    ToolExecutionApprovalSuspensionReceipt, ToolExecutionAttemptRecord, ToolExecutionRecord,
-    ToolExecutionRecoveryDecisionRecord, ToolResultContentPart,
+    ResolveToolExecutionRecoveryReceipt, ResolveToolUserInput, ToolActivityEvidence,
+    ToolActivityPresentation, ToolActivityPresentationDetail, ToolActivityRecord,
+    ToolExecutionApprovalDecisionRecord, ToolExecutionApprovalSuspensionReceipt,
+    ToolExecutionAttemptRecord, ToolExecutionRecord, ToolExecutionRecoveryDecisionRecord,
+    ToolResultContentPart,
 };
 
 pub use workspace::{

@@ -1,3 +1,4 @@
+import { ImplementPlan } from "../conversation-actions/controls.js";
 import { ChildTasks } from "./child-tasks.js";
 import { AssistantAvatar } from "../assistant-avatar/index.js";
 import type { AssistantSummary } from "@wanex/assistant/assistants";
@@ -49,8 +50,10 @@ export function ConversationTimeline({
   onSnapshot,
   onError,
   embedded = false,
+  onPlanImplemented,
 }: {
   readonly embedded?: boolean;
+  readonly onPlanImplemented?: () => void;
   readonly snapshot: Snapshot;
   readonly dispatch: DispatchAction;
   readonly client: Client;
@@ -430,6 +433,7 @@ export function ConversationTimeline({
             <ConversationRichText source={transientText} />
           </div>
         ) : null}
+        {current ? <ImplementPlan key={conversation.operationId} snapshot={snapshot} dispatch={dispatch} {...(onPlanImplemented === undefined ? {} : { onImplemented: onPlanImplemented })} /> : null}
         <MessageActions
           rowId={footerId}
           {...(copyText.length === 0 ? {} : { text: copyText })}
@@ -466,6 +470,12 @@ export function ConversationTimeline({
         aria-live="polite"
         aria-relevant="additions text"
         data-ui-conversation-timeline
+        {...(snapshot.plan.proposal.kind === "assistant.plan-proposal.found" ? {
+          "data-ui-plan-proposal": snapshot.plan.proposal.proposal.proposalId,
+          "data-ui-plan-revision": snapshot.plan.proposal.proposal.revision,
+          "data-ui-plan-state": snapshot.plan.proposal.proposal.state,
+          "data-ui-plan-execution": snapshot.plan.proposal.proposal.execution?.jobState,
+        } : {})}
         data-ui-conversation-embedded={embedded ? "true" : undefined}
         data-ui-conversation-state={conversation.state}
         data-ui-history-expanded={conversation.historyExpanded ? "true" : "false"}
@@ -649,7 +659,7 @@ export function TimelineRow({
   const role = row.role === "user" ? "user" : row.role === "assistant" ? "assistant" : "system";
   const isToolRow = row.role === "tool";
   const status = messageStatusLabel(row.status);
-  const clipboardText = projectMessageClipboardText(row);
+  const clipboardText = row.presentation === "plan_execution" ? t("planExecution") : projectMessageClipboardText(row);
   const history = conversation?.history;
   const canEdit =
     role === "user" &&
@@ -667,7 +677,7 @@ export function TimelineRow({
   if (visibleParts.length > 0 && visibleParts.every((part) => part.type === "context_compaction"))
     return <ContextCompaction occurredAt={row.createdAt} />;
   if (
-    visibleParts.length === 0 &&
+    row.presentation === undefined && visibleParts.length === 0 &&
     row.capabilityRequests.length === 0 &&
     (row.workspaceChanges?.length ?? 0) === 0
   )
@@ -691,6 +701,7 @@ export function TimelineRow({
         />
       )}
       <div className={conversationStyles["message-body"]}>
+        {row.presentation === "plan_execution" ? <p data-ui-plan-confirmation>{t("planExecution")}</p> : null}
         {groupTimelineParts(visibleParts).map((group) => {
           if (group.type === "tools") {
             return <ToolActivity key={group.key} tools={group.tools} />;

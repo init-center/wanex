@@ -15,6 +15,7 @@ export function conversationSubmissionIdentity(
     | "assistantId"
     | "modelEndpointId"
     | "reasoningOptionId"
+    | "conversationMode"
   >,
 ): TrustedConversationSubmissionIdentity | undefined {
   if (request.idempotencyKey === undefined) return undefined;
@@ -26,6 +27,7 @@ export function conversationSubmissionIdentity(
         request.text,
         request.sessionId ?? null,
         request.principalId ?? null,
+        ...(request.conversationMode === undefined ? [] : [{ conversationMode: request.conversationMode }]),
         ...(request.assistantId === undefined &&
         request.modelEndpointId === undefined &&
         request.reasoningOptionId === undefined

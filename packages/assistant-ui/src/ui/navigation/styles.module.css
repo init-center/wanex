@@ -87,6 +87,7 @@ html[data-window-chrome="integrated-macos"] .topbar { padding-left: 84px; --wind
 }
 .nav-action:hover, .settings-button:hover, .new-button:hover { color: var(--color-text); background: var(--color-control-hover); }
 .nav-action svg, .settings-button svg { color: var(--color-text-muted); }
+.new-button { margin-bottom: 6px; }
 .new-button svg { color: var(--color-accent); }
 .nav-action kbd { margin-left: auto; color: var(--color-text-muted); font-family: inherit; font-size: var(--font-size-2xs); }
 

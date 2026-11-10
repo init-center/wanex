@@ -61,6 +61,7 @@ export async function createBackendApp(
       app.commands.listConversationOperationApprovals,
     readConversationOperationApproval:
       app.commands.readConversationOperationApproval,
+    answerConversationUserInput: app.commands.answerConversationUserInput,
     resolveConversationOperationApproval:
       app.commands.resolveConversationOperationApproval,
     resolveConversationOperationRecovery:

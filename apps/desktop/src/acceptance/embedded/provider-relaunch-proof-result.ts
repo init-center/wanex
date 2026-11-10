@@ -123,7 +123,7 @@ export function createWanexDesktopProviderRelaunchProofResult(
     imageEditResourcePreviewVisible:
       value.imageEditResourcePreviewVisible ?? false,
     planGenerated: value.planGenerated ?? false,
-    planOpenBeforeApproval: value.planOpenBeforeApproval ?? false,
+    planReadyBeforeApproval: value.planReadyBeforeApproval ?? false,
     planExecutionAbsentBeforeApproval:
       value.planExecutionAbsentBeforeApproval ?? false,
     planApproved: value.planApproved ?? false,

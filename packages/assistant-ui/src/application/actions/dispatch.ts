@@ -167,6 +167,7 @@ export async function dispatchAction(
         action.input,
         requestOptions
       )
+    case "answer-conversation-question": return await options.client.answerConversationUserInput(action.input, requestOptions)
     case "resolve-conversation-approval":
       return await options.client.resolveTrackedConversationApproval(
         action.input,

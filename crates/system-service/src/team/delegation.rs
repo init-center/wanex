@@ -66,7 +66,8 @@ impl SystemService {
                 graph_id,
                 tasks,
             },
-            DeferredToolOperation::MediaGeneration { .. }
+            DeferredToolOperation::UserInput {}
+            | DeferredToolOperation::MediaGeneration { .. }
             | DeferredToolOperation::AgentTasks { .. } => {
                 return Err(SystemServiceError::Invariant(
                     "team delegation handler received a non-Team operation".to_string(),

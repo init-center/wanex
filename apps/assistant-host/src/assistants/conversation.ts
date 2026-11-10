@@ -33,7 +33,7 @@ function selection(origin: SessionInputOrigin | undefined) {
   const id = origin?.metadata?.assistantId;
   if (id === undefined || id === null) return undefined;
   const revision = origin?.metadata?.assistantRevision;
-  if (origin?.kind !== "interactive" || !Number.isSafeInteger(revision) || (revision as number) < 1)
+  if ((origin?.kind !== "interactive" && origin?.kind !== "plan" && !(origin?.kind === "objective" && origin.metadata?.conversationGoal === true)) || !Number.isSafeInteger(revision) || (revision as number) < 1)
     throw new Error("Invalid conversation assistant selection");
   return { id: parseAssistantId(id), revision: revision as number };
 }

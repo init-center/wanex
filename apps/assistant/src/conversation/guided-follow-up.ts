@@ -52,6 +52,8 @@ export async function queueGuidedFollowUp(request: {
     if (queue.lookup !== undefined) {
       if (
         queue.lookup.input.origin?.metadata?.queueTextDigest !== textDigest ||
+        (queue.lookup.input.origin?.metadata?.queueConversationMode ?? "inherit") !==
+          (request.input.conversationMode ?? "inherit") ||
         queue.lookup.input.origin?.metadata?.parentOperationId !== request.input.operationId
       ) {
         return {
@@ -140,6 +142,13 @@ export async function queueGuidedFollowUp(request: {
         parentRef: reference.turnId,
         metadata: {
           ...assistant.metadata,
+          ...(request.input.conversationMode === "plan" ||
+          (request.input.conversationMode === undefined && source.operation.plan !== undefined)
+            ? { conversationMode: "plan" }
+            : {}),
+          ...(request.input.conversationMode === undefined
+            ? {}
+            : { queueConversationMode: request.input.conversationMode }),
           queueTextDigest: textDigest,
           parentOperationId: request.input.operationId,
         },

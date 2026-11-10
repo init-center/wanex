@@ -13,6 +13,11 @@ pub(super) fn handle_tools_request(
     request: ToolsStorageRpcCommand,
 ) -> Result<Value, SystemServiceError> {
     match request {
+        ToolsStorageRpcCommand::ResolveToolUserInputCommand(command) => {
+            let request: wanex_system_service::ResolveToolUserInput =
+                project_wire(command.request)?;
+            serde_json::to_value(service.resolve_tool_user_input(&request)?).map_err(Into::into)
+        }
         ToolsStorageRpcCommand::BeginToolExecutionCommand(command) => {
             let request: BeginToolExecution = project_wire(command.request)?;
             serde_json::to_value(service.begin_tool_execution(&request)?).map_err(Into::into)

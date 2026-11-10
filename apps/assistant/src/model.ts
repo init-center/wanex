@@ -433,6 +433,7 @@ export interface Shell {
   resolveTrackedConversationRecovery(
     request: ResolveTrackedConversationRecoveryRequest,
   ): Promise<ResolveTrackedConversationRecoveryResult>;
+  answerConversationUserInput(request: import("./conversation/model.js").AnswerConversationUserInputRequest): Promise<ReadTrackedConversationOperationResult>;
   resolveTrackedConversationApproval(
     request: ResolveTrackedConversationApprovalRequest,
   ): Promise<ResolveTrackedConversationApprovalResult>;

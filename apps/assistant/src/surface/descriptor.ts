@@ -492,6 +492,12 @@ export const surfaceCommandDescriptors: readonly SurfaceCommandDescriptor[] = [
     mutatesState: true,
   },
   {
+    command: SURFACE_COMMANDS.answerConversationUserInput,
+    title: "Answer conversation question",
+    input: "conversation-user-input",
+    mutatesState: false,
+  },
+  {
     command: SURFACE_COMMANDS.resolveTrackedConversationApproval,
     title: "Resolve tracked conversation approval",
     input: "conversation-approval-resolve",

@@ -1840,7 +1840,9 @@ export interface DeferredTeamDelegationTaskWire {
 }
 
 // @public (undocumented)
-type DeferredToolOperationReceipt = DeferredMediaGenerationOperationReceipt | DeferredTeamDelegationOperationReceipt | {
+type DeferredToolOperationReceipt = {
+    readonly kind: "user_input";
+} | DeferredMediaGenerationOperationReceipt | DeferredTeamDelegationOperationReceipt | {
     readonly kind: "agent_tasks";
     readonly graph: DelegationGraphRecord;
     readonly nodes: readonly DelegationGraphNodeRecord[];
@@ -1848,10 +1850,18 @@ type DeferredToolOperationReceipt = DeferredMediaGenerationOperationReceipt | De
 };
 
 // @public (undocumented)
-type DeferredToolOperationRequest = DeferredMediaGenerationOperationRequest | DeferredTeamDelegationOperationRequest | DeferredAgentTasksOperationRequest;
+type DeferredToolOperationRequest = {
+    readonly kind: "user_input";
+} | DeferredMediaGenerationOperationRequest | DeferredTeamDelegationOperationRequest | DeferredAgentTasksOperationRequest;
 
 // @public (undocumented)
-export type DeferredToolOperationWire = DeferredMediaGenerationOperationWire | DeferredTeamDelegationOperationWire | DeferredAgentTasksOperationWire;
+export type DeferredToolOperationWire = DeferredMediaGenerationOperationWire | DeferredTeamDelegationOperationWire | DeferredAgentTasksOperationWire | DeferredUserInputOperationWire;
+
+// @public (undocumented)
+export interface DeferredUserInputOperationWire {
+    // (undocumented)
+    kind: "user_input";
+}
 
 // @public (undocumented)
 export interface DeferToolExecutionCommand {
@@ -7050,6 +7060,58 @@ export interface ResolveToolExecutionRecoveryWire {
 }
 
 // @public (undocumented)
+export interface ResolveToolUserInputCommand {
+    // (undocumented)
+    command: "resolve-tool-user-input";
+    // (undocumented)
+    request: ResolveToolUserInputWire;
+}
+
+// @public
+interface ResolveToolUserInputRequest {
+    // (undocumented)
+    readonly executionId: string;
+    // (undocumented)
+    readonly expectedCreatedAt: number;
+    // (undocumented)
+    readonly inputId: string;
+    // (undocumented)
+    readonly jobId: string;
+    // (undocumented)
+    readonly response: UserInputResponse;
+    // (undocumented)
+    readonly sessionId: string;
+    // (undocumented)
+    readonly sourceMessageId: string;
+    // (undocumented)
+    readonly toolCallId: string;
+    // (undocumented)
+    readonly turnId: string;
+}
+
+// @public (undocumented)
+export interface ResolveToolUserInputWire {
+    // (undocumented)
+    execution_id: string;
+    // (undocumented)
+    expected_created_at: number;
+    // (undocumented)
+    input_id: string;
+    // (undocumented)
+    job_id: string;
+    // (undocumented)
+    response: UserInputResponseWire;
+    // (undocumented)
+    session_id: string;
+    // (undocumented)
+    source_message_id: string;
+    // (undocumented)
+    tool_call_id: string;
+    // (undocumented)
+    turn_id: string;
+}
+
+// @public (undocumented)
 interface ResourceContentChunk {
     // (undocumented)
     readonly content: Uint8Array;
@@ -8495,7 +8557,7 @@ export interface SteerSessionTurnWire {
 }
 
 // @public (undocumented)
-export const STORAGE_RPC_SCHEMA_SHA256: "bfdbadee65ad48b5c60fd8b4b1e5ffd4c69e487cd1f367c406ac8c3304454e07";
+export const STORAGE_RPC_SCHEMA_SHA256: "790bd70dad2e9f4c9c38235dce575119327e6f2046a8604328014f7f1fbede13";
 
 // @public (undocumented)
 export interface StorageHandle {
@@ -9386,6 +9448,8 @@ export interface ToolExecutionStore {
     resolveToolExecutionApproval(request: ResolveToolExecutionApprovalRequest): Promise<ResolveToolExecutionApprovalReceipt>;
     // (undocumented)
     resolveToolExecutionRecovery(request: ResolveToolExecutionRecoveryRequest): Promise<ResolveToolExecutionRecoveryReceipt>;
+    // (undocumented)
+    resolveToolUserInput(request: ResolveToolUserInputRequest): Promise<ToolExecutionRecord>;
 }
 
 // @public (undocumented)
@@ -9463,7 +9527,7 @@ export interface ToolResultTextContentPartWire {
 }
 
 // @public (undocumented)
-export type ToolsStorageRpcCommand = BeginToolExecutionCommand | DeferToolExecutionCommand | FinishToolExecutionCommand | RequireToolExecutionRecoveryCommand | ResolveToolExecutionRecoveryCommand | ResolveToolExecutionApprovalCommand | GetToolExecutionCommand | GetToolExecutionByCallCommand | ListToolExecutionsCommand | ListToolActivitiesCommand | ListToolExecutionAttemptsCommand;
+export type ToolsStorageRpcCommand = BeginToolExecutionCommand | DeferToolExecutionCommand | FinishToolExecutionCommand | RequireToolExecutionRecoveryCommand | ResolveToolExecutionRecoveryCommand | ResolveToolExecutionApprovalCommand | GetToolExecutionCommand | GetToolExecutionByCallCommand | ListToolExecutionsCommand | ListToolActivitiesCommand | ListToolExecutionAttemptsCommand | ResolveToolUserInputCommand;
 
 // @public (undocumented)
 export type Unsigned32 = number;
@@ -9606,6 +9670,42 @@ export interface UpdateTeamParticipantStateWire {
     participant_id: string;
     // (undocumented)
     state: TeamParticipantStateWire;
+}
+
+// @public (undocumented)
+interface UserInputAnswer {
+    // (undocumented)
+    readonly optionId?: string;
+    // (undocumented)
+    readonly questionId: string;
+    // (undocumented)
+    readonly text?: string;
+}
+
+// @public (undocumented)
+export interface UserInputAnswerWire {
+    // (undocumented)
+    optionId?: string;
+    // (undocumented)
+    questionId: string;
+    // (undocumented)
+    text?: string;
+}
+
+// @public (undocumented)
+interface UserInputResponse {
+    // (undocumented)
+    readonly answers: readonly UserInputAnswer[];
+    // (undocumented)
+    readonly status: "answered" | "skipped";
+}
+
+// @public (undocumented)
+export interface UserInputResponseWire {
+    // (undocumented)
+    answers: [] | [UserInputAnswerWire] | [UserInputAnswerWire, UserInputAnswerWire] | [UserInputAnswerWire, UserInputAnswerWire, UserInputAnswerWire];
+    // (undocumented)
+    status: "answered" | "skipped";
 }
 
 // @public (undocumented)

@@ -48,6 +48,7 @@ function toRpcDeferredToolOperation(
   operation: DeferredToolOperationRequest
 ): DeferredToolOperationWire {
   switch (operation.kind) {
+    case "user_input": return { kind: "user_input" }
     case "media_generation":
       return {
         kind: operation.kind,
@@ -79,6 +80,14 @@ export function fromRpcDeferToolExecutionReceipt(
   }
   const operation = receipt.operation
   const kind = expectString(operation.kind, "deferred Tool operation kind")
+  if (kind === "user_input") return {
+    turn: fromRpcSessionTurnRecord(receipt.turn ?? null),
+    sessionAttempt: fromRpcSessionAttemptRecord(receipt.session_attempt ?? null),
+    sessionJob: fromRpcSchedulerJobRecord(receipt.session_job ?? null),
+    toolExecution: fromRpcToolExecutionRecord(receipt.tool_execution ?? null),
+    toolInvocationAttempt: fromRpcToolExecutionAttemptRecord(receipt.tool_invocation_attempt ?? null),
+    operation: { kind },
+  }
   if (kind === "agent_tasks") {
     if (!Array.isArray(operation.nodes) || !Array.isArray(operation.jobs)) throw new Error("Invalid agent task receipt")
     return {

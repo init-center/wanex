@@ -376,6 +376,7 @@ const ACTION_TYPES = {
   "load-earlier-history": true,
   "cancel-conversation": true,
   "regenerate-conversation": true,
+  "answer-conversation-question": true,
   "resolve-conversation-approval": true,
   "resolve-conversation-recovery": true,
   "read-team-execution":true,

@@ -1039,7 +1039,13 @@ interface DeferredTeamDelegationTaskWire {
 }
 
 // @public (undocumented)
-type DeferredToolOperationWire = DeferredMediaGenerationOperationWire | DeferredTeamDelegationOperationWire | DeferredAgentTasksOperationWire;
+type DeferredToolOperationWire = DeferredMediaGenerationOperationWire | DeferredTeamDelegationOperationWire | DeferredAgentTasksOperationWire | DeferredUserInputOperationWire;
+
+// @public (undocumented)
+interface DeferredUserInputOperationWire {
+    // (undocumented)
+    kind: "user_input";
+}
 
 // @public (undocumented)
 interface DeferToolExecutionCommand {
@@ -4659,6 +4665,36 @@ interface ResolveToolExecutionRecoveryWire {
 }
 
 // @public (undocumented)
+interface ResolveToolUserInputCommand {
+    // (undocumented)
+    command: "resolve-tool-user-input";
+    // (undocumented)
+    request: ResolveToolUserInputWire;
+}
+
+// @public (undocumented)
+interface ResolveToolUserInputWire {
+    // (undocumented)
+    execution_id: string;
+    // (undocumented)
+    expected_created_at: number;
+    // (undocumented)
+    input_id: string;
+    // (undocumented)
+    job_id: string;
+    // (undocumented)
+    response: UserInputResponseWire;
+    // (undocumented)
+    session_id: string;
+    // (undocumented)
+    source_message_id: string;
+    // (undocumented)
+    tool_call_id: string;
+    // (undocumented)
+    turn_id: string;
+}
+
+// @public (undocumented)
 interface ResourceInputEvidenceWire {
     // (undocumented)
     kind: ResourceKindWire;
@@ -5606,7 +5642,7 @@ interface ToolResultTextContentPartWire {
 }
 
 // @public (undocumented)
-type ToolsStorageRpcCommand = BeginToolExecutionCommand | DeferToolExecutionCommand | FinishToolExecutionCommand | RequireToolExecutionRecoveryCommand | ResolveToolExecutionRecoveryCommand | ResolveToolExecutionApprovalCommand | GetToolExecutionCommand | GetToolExecutionByCallCommand | ListToolExecutionsCommand | ListToolActivitiesCommand | ListToolExecutionAttemptsCommand;
+type ToolsStorageRpcCommand = BeginToolExecutionCommand | DeferToolExecutionCommand | FinishToolExecutionCommand | RequireToolExecutionRecoveryCommand | ResolveToolExecutionRecoveryCommand | ResolveToolExecutionApprovalCommand | GetToolExecutionCommand | GetToolExecutionByCallCommand | ListToolExecutionsCommand | ListToolActivitiesCommand | ListToolExecutionAttemptsCommand | ResolveToolUserInputCommand;
 
 // @public (undocumented)
 type Unsigned32 = number;
@@ -5771,6 +5807,24 @@ interface UpdateTeamParticipantStateWire {
     participant_id: string;
     // (undocumented)
     state: TeamParticipantStateWire;
+}
+
+// @public (undocumented)
+interface UserInputAnswerWire {
+    // (undocumented)
+    optionId?: string;
+    // (undocumented)
+    questionId: string;
+    // (undocumented)
+    text?: string;
+}
+
+// @public (undocumented)
+interface UserInputResponseWire {
+    // (undocumented)
+    answers: [] | [UserInputAnswerWire] | [UserInputAnswerWire, UserInputAnswerWire] | [UserInputAnswerWire, UserInputAnswerWire, UserInputAnswerWire];
+    // (undocumented)
+    status: "answered" | "skipped";
 }
 
 // @public (undocumented)

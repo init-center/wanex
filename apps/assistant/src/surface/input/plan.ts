@@ -120,7 +120,13 @@ export function parseSurfaceExecutePlanProposalRequest(input: unknown): ExecuteP
   const context = "executePlanProposal input";
   const record = parseRecord(input, context);
   const maxSteps = optionalPositiveIntegerField(record, "maxSteps", context).maxSteps;
+  const conversation = record.conversation === undefined ? undefined : parseRecord(record.conversation, "conversation plan source");
+  if (conversation !== undefined && (record.proposalId !== undefined || record.expectedRevision !== 1)) throw new SurfaceValidationError("conversation plans require their original revision");
   return {
+    ...(conversation === undefined ? {} : { conversation: {
+      sessionId: parseRequiredBoundedIdentityField(conversation, "sessionId", context),
+      operationId: parseRequiredBoundedIdentityField(conversation, "operationId", context),
+    } }),
     ...optionalBoundedIdentityField(record, "proposalId", context),
     expectedRevision: parseRequiredPositiveIntegerField(record, "expectedRevision", context),
     ...optionalBoundedIdentityField(record, "idempotencyKey", context),

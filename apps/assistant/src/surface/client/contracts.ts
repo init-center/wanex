@@ -388,6 +388,10 @@ export interface SurfaceClient {
     input: ResolveTrackedConversationRecoveryRequest,
     options?: SurfaceClientRequestOptions,
   ): Promise<SurfaceClientCommandEnvelope<ResolveTrackedConversationRecoveryResult>>;
+  answerConversationUserInput(
+    input: import("../../conversation/model.js").AnswerConversationUserInputRequest,
+    options?: SurfaceClientRequestOptions,
+  ): Promise<SurfaceClientCommandEnvelope<ReadTrackedConversationOperationResult>>;
   resolveTrackedConversationApproval(
     input: ResolveTrackedConversationApprovalRequest,
     options?: SurfaceClientRequestOptions,

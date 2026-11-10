@@ -17,7 +17,8 @@ import { McpSection } from "../src/ui/settings/mcp.js";
 import { ReviewDialog } from "../src/ui/settings/extension-dialogs.js";
 import { ExtensionsSection } from "../src/ui/settings/extensions.js";
 import { SchedulesSection } from "../src/ui/settings/schedules.js";
-import { WorkflowsPanel } from "../src/ui/workflows/panel.js";
+import { ConversationActionPanel } from "../src/ui/conversation-actions/panel.js";
+import { ImplementPlan } from "../src/ui/conversation-actions/controls.js";
 import { CommandPalette } from "../src/ui/commands/palette.js";
 import { CommandInputFields } from "../src/ui/commands/input.js";
 import { projectCommandInput } from "../src/application/commands/input/projection.js";
@@ -277,23 +278,6 @@ it("keeps schedule create identity, controlled drafts and selections across loca
   expect(dispatch.mock.calls[1]![0]).toEqual(first);
 });
 
-it("keeps workflow draft and exact dispatch independent of display language", async () => {
-  const dispatch = vi.fn(async () => true);
-  const mounted = await render(<WorkflowFixture snapshot={partialSnapshot()} busy={false} dispatch={dispatch} onClose={vi.fn()} />);
-  const draft = element<HTMLTextAreaElement>('[data-ui-plan-form] textarea');
-  await editWorkflowField(draft, "Raw plan request /tmp/a.ts");
-  draft.focus();
-  await mounted.switchLanguage("zh-CN");
-  expect(element('[data-ui-plan-form] textarea')).toBe(draft);
-  expect(document.activeElement).toBe(draft);
-  expect(draft.value).toBe("Raw plan request /tmp/a.ts");
-  expect(element('[data-ui-workflow-tab="plan"]').textContent).toBe("计划尚未开始");
-  await act(async () => element<HTMLFormElement>('[data-ui-plan-form]').dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
-  expect(dispatch).toHaveBeenCalledExactlyOnceWith({ type: "start-plan-generation", input: { text: "Raw plan request /tmp/a.ts", sessionId: "session-raw" } });
-  await mounted.switchLanguage("en");
-  expect(dispatch).toHaveBeenCalledTimes(1);
-});
-
 it("translates canonical goal reasons and verification states without changing cancellation audit data", async () => {
   const goal: NonNullable<Snapshot["goal"]["goal"]> = {
     kind: "assistant.goal", goalId: "goal-raw", sessionId: "session-raw", revision: 8, state: "active", objective: "Raw objective",
@@ -313,46 +297,40 @@ it("translates canonical goal reasons and verification states without changing c
   expect(article.textContent).toContain("第 1 次尝试");
   expect(article.textContent).toContain("无法判定: Raw verification reason");
   expect(article.textContent).toContain("Raw objective");
-  expect(article.textContent).toContain("Raw criterion");
+  expect(element<HTMLDetailsElement>('[data-ui-goal-history]').open).toBe(false);
   expect(dispatch).not.toHaveBeenCalled();
   const cancel = [...article.querySelectorAll("button")].find((button) => button.textContent === "取消")!;
   await act(async () => cancel.click());
   expect(dispatch).toHaveBeenCalledExactlyOnceWith({ type: "cancel-goal", input: { goalId: "goal-raw", expectedRevision: 8, reason: "cancelled by user" } });
 });
 
-it("keeps open plan revisions and user-edited default values during language changes", async () => {
-  const proposal: Extract<Snapshot["plan"]["proposal"], { kind: "assistant.plan-proposal.found" }>["proposal"] = {
-    kind: "assistant.plan-proposal", proposalId: "proposal-raw", revision: 3, state: "open", title: "Raw proposal", summary: "Raw summary",
-    steps: [{ id: "step-raw", title: "Raw step" }], references: [], source: { sessionId: "session-raw", headSequence: 7 },
-    generation: { endpointId: "endpoint-raw", providerId: "provider-raw", modelId: "model-raw", generatedAt: 1 }, createdAt: 1, updatedAt: 2,
-  };
-  const dispatch = vi.fn(async () => true);
-  const mounted = await render(<WorkflowFixture snapshot={partialSnapshot({ plan: { kind: "web.plan", proposal: { kind: "assistant.plan-proposal.found", proposal } } })} busy={false} dispatch={dispatch} onClose={vi.fn()} />);
-  const details = element<HTMLDetailsElement>('[data-ui-plan-proposal] details');
-  details.open = true;
-  const title = element<HTMLInputElement>('[data-ui-plan-proposal] input[name="title"]');
-  await editWorkflowField(title, "Edited proposal stays raw");
-  title.focus();
+it("keeps the exact plan execution identity across language changes and duplicate presses", async () => {
+  const pending = deferred<boolean>();
+  const dispatch = vi.fn(() => pending.promise);
+  const snapshot = partialSnapshot({ conversation: { sessionId: "session-raw", operationId: "operation-raw", operation: { plan: { ready: true } } } as Snapshot["conversation"] });
+  const implemented = vi.fn();
+  const mounted = await render(<ImplementPlan snapshot={snapshot} dispatch={dispatch} onImplemented={implemented} />);
+  const button = element<HTMLButtonElement>('[data-ui-action="implement-conversation-plan"]');
   await mounted.switchLanguage("zh-CN");
-  expect(element('[data-ui-plan-proposal] details')).toBe(details);
-  expect(details.open).toBe(true);
-  expect(element('[data-ui-plan-proposal] input[name="title"]')).toBe(title);
-  expect(title.value).toBe("Edited proposal stays raw");
-  expect(document.activeElement).toBe(title);
-  expect(document.body.textContent).toContain("计划 · 待审核");
-  expect(document.body.textContent).toContain("Raw summary");
-  await act(async () => element<HTMLFormElement>('[data-ui-plan-proposal] form').dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
-  expect(dispatch).toHaveBeenCalledExactlyOnceWith({ type: "revise-plan-proposal", input: { proposalId: "proposal-raw", expectedRevision: 3, title: "Edited proposal stays raw", summary: "Raw summary", steps: [{ id: "step-1", title: "Raw step" }], references: [] } });
+  expect(element('[data-ui-action="implement-conversation-plan"]')).toBe(button);
+  expect(button.textContent).toContain("按此计划执行");
+  await act(async () => { button.click(); button.click(); });
+  expect(dispatch).toHaveBeenCalledTimes(1);
+  expect(dispatch.mock.calls[0]).toEqual([{ type: "execute-plan-proposal", input: { conversation: { sessionId: "session-raw", operationId: "operation-raw" }, expectedRevision: 1, idempotencyKey: expect.any(String) } }]);
+  await mounted.switchLanguage("en");
+  expect(button.disabled).toBe(true);
+  await act(async () => pending.resolve(true));
+  expect(implemented).toHaveBeenCalledTimes(1);
 });
 
 it("retranslates a failed aside fallback while retaining its question and dismiss identity", async () => {
   const dispatch = vi.fn(async () => true);
-  const mounted = await render(<WorkflowFixture snapshot={partialSnapshot({ sideQuery: { kind: "web.side-query", state: "failed", queryId: "query-raw", question: "Raw side question" } })} busy={false} dispatch={dispatch} onClose={vi.fn()} />);
+  const mounted = await render(<WorkflowFixture kind="aside" snapshot={partialSnapshot({ sideQuery: { kind: "web.side-query", state: "failed", queryId: "query-raw", question: "Raw side question" } })} busy={false} dispatch={dispatch} onClose={vi.fn()} />);
   const article = element('[data-ui-side-query="query-raw"]');
-  expect(element('[role="alert"]').textContent).toBe("Side question failed");
+  expect(element('[role="alert"]').textContent).toBe("Temporary question failed");
   await mounted.switchLanguage("zh-CN");
   expect(element('[data-ui-side-query="query-raw"]')).toBe(article);
-  expect(element('[role="alert"]').textContent).toBe("旁问失败");
+  expect(element('[role="alert"]').textContent).toBe("临时提问失败");
   expect(article.textContent).toContain("Raw side question");
   expect(dispatch).not.toHaveBeenCalled();
   await act(async () => element<HTMLButtonElement>('[data-ui-action="dismiss-side-query"]').click());
@@ -423,7 +401,7 @@ function partialSnapshot(overrides: Partial<Snapshot> = {}): Snapshot {
   return {
     settings: { ok: false }, status: { ok: false }, conversation: { sessionId: "session-raw" },
     plan: { proposal: { kind: "assistant.plan-proposal.no-selection" } }, goal: { state: "idle" }, sideQuery: { state: "idle" },
-    view: { theme: "system", density: "comfortable", planCanGenerate: true, goalCanStart: true, sideQueryCanStart: true, settings: { profile: { endpoints: [] } }, commandPreview: {}, commandExecution: {} },
+    view: { theme: "system", density: "comfortable", conversationCanSubmit: true, planCanGenerate: true, goalCanStart: true, sideQueryCanStart: true, settings: { profile: { endpoints: [] } }, commandPreview: {}, commandExecution: {} },
     ...overrides,
   } as Snapshot;
 }
@@ -450,9 +428,9 @@ async function render(node: ReactNode, locale: AppLocale = "en") {
   return { switchLanguage: async (next: AppLocale) => { await act(async () => { await i18n.changeLanguage(next); }); } };
 }
 
-function WorkflowFixture(props: Omit<ComponentProps<typeof WorkflowsPanel>, "draft" | "changeDraft">): ReactNode {
+function WorkflowFixture(props: Omit<ComponentProps<typeof ConversationActionPanel>, "draft" | "changeDraft" | "narrow" | "returnFocus" | "onAdopt" | "kind"> & { kind?: "goal" | "aside" }): ReactNode {
   const [draft, setDraft] = useState<Readonly<Record<string, string>>>({});
-  return <WorkflowsPanel {...props} draft={draft} changeDraft={(field, value, expected) => setDraft(previous => expected !== undefined && (previous[field] ?? "") !== expected ? previous : ({ ...previous, [field]: value }))} />;
+  return <ConversationActionPanel kind="goal" narrow={false} returnFocus={{ current: null }} onAdopt={() => {}} {...props} draft={draft} changeDraft={(field, value, expected) => setDraft(previous => expected !== undefined && (previous[field] ?? "") !== expected ? previous : ({ ...previous, [field]: value }))} />;
 }
 async function editWorkflowField(field: HTMLInputElement | HTMLTextAreaElement, value: string): Promise<void> {
   await act(async () => {

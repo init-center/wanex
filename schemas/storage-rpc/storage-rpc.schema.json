@@ -13201,6 +13201,9 @@
         },
         {
           "$ref": "#/$defs/DeferredAgentTasksOperationWire"
+        },
+        {
+          "$ref": "#/$defs/DeferredUserInputOperationWire"
         }
       ]
     },
@@ -13802,6 +13805,9 @@
         },
         {
           "$ref": "#/$defs/ListToolExecutionAttemptsCommand"
+        },
+        {
+          "$ref": "#/$defs/ResolveToolUserInputCommand"
         }
       ]
     },
@@ -14196,6 +14202,129 @@
         },
         "root_identity": {
           "$ref": "#/$defs/WorkspaceTaskRootIdentityWire"
+        }
+      }
+    },
+    "DeferredUserInputOperationWire": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind"
+      ],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "user_input"
+          ]
+        }
+      }
+    },
+    "ResolveToolUserInputWire": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "session_id",
+        "turn_id",
+        "input_id",
+        "job_id",
+        "execution_id",
+        "source_message_id",
+        "tool_call_id",
+        "response",
+        "expected_created_at"
+      ],
+      "properties": {
+        "session_id": {
+          "type": "string"
+        },
+        "turn_id": {
+          "type": "string"
+        },
+        "input_id": {
+          "type": "string"
+        },
+        "job_id": {
+          "type": "string"
+        },
+        "execution_id": {
+          "type": "string"
+        },
+        "source_message_id": {
+          "type": "string"
+        },
+        "tool_call_id": {
+          "type": "string"
+        },
+        "response": {
+          "$ref": "#/$defs/UserInputResponseWire"
+        },
+        "expected_created_at": {
+          "type": "integer"
+        }
+      }
+    },
+    "ResolveToolUserInputCommand": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "command",
+        "request"
+      ],
+      "properties": {
+        "command": {
+          "type": "string",
+          "enum": [
+            "resolve-tool-user-input"
+          ]
+        },
+        "request": {
+          "$ref": "#/$defs/ResolveToolUserInputWire"
+        }
+      }
+    },
+    "UserInputAnswerWire": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "questionId"
+      ],
+      "properties": {
+        "questionId": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "optionId": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "text": {
+          "type": "string",
+          "maxLength": 4000
+        }
+      }
+    },
+    "UserInputResponseWire": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status",
+        "answers"
+      ],
+      "properties": {
+        "status": {
+          "type": "string",
+          "enum": [
+            "answered",
+            "skipped"
+          ]
+        },
+        "answers": {
+          "type": "array",
+          "maxItems": 3,
+          "items": {
+            "$ref": "#/$defs/UserInputAnswerWire"
+          }
         }
       }
     }

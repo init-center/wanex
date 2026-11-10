@@ -119,6 +119,7 @@ export function projectWanexAppSessionTranscriptReadModel(
   const turns = new Map(
     (records.turns ?? []).map((turn) => [turn.id, turn] as const),
   );
+  const inputs = new Map(records.inputs.filter(input => input.sessionId === sessionId).map(input => [input.id, input]));
   const toolActivities = new Map(
     (records.toolActivities ?? []).flatMap((record) =>
       record.sessionId !== sessionId
@@ -148,7 +149,15 @@ export function projectWanexAppSessionTranscriptReadModel(
           toolActivities,
         ),
       ),
-    ].sort(compareTranscriptRows).flatMap(row => [row, ...projectContextEvents(sessionId, row, records.contextEvents ?? [])]),
+    ].sort(compareTranscriptRows).map(row => {
+      const origin = row.inputId === undefined ? undefined : inputs.get(row.inputId)?.origin;
+      if (row.role !== "user" || origin?.kind !== "plan" || !origin.sourceRef ||
+          origin.metadata?.conversationMode !== "default" || !Number.isSafeInteger(origin.metadata?.planRevision)) return row;
+      const { editSource: _edit, ...rest } = row;
+      // Keep canonical content for safe regeneration/capability continuation.
+      // The Assistant presentation boundary replaces it with localized confirmation.
+      return { ...rest, presentation: "plan_execution" as const };
+    }).flatMap(row => [row, ...projectContextEvents(sessionId, row, records.contextEvents ?? [])]),
   };
 }
 

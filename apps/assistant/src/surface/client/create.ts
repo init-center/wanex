@@ -268,6 +268,7 @@ export function createSurfaceClient(transport: SurfaceClientTransport): SurfaceC
         input,
         options,
       ),
+    answerConversationUserInput: (input, options) => send<ReadTrackedConversationOperationResult>(SURFACE_COMMANDS.answerConversationUserInput, input, options),
     resolveTrackedConversationApproval: (input, options) =>
       send<ResolveTrackedConversationApprovalResult>(
         SURFACE_COMMANDS.resolveTrackedConversationApproval,

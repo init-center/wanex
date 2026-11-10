@@ -37,6 +37,7 @@ export interface PlanShell {
 }
 
 export function createPlanShell(options: {
+  readonly assistants?: import("../assistants.js").ConversationAssistantPort;
   readonly backend: BackendShell
   readonly state: StateCoordinator
 }): PlanShell {

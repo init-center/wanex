@@ -1,5 +1,5 @@
 import sharedStyles from "./styles.module.css";
-import workflowsStyles from "../workflows/styles.module.css";
+import formStyles from "../shared/forms.module.css";
 import shellStyles from "../shell/styles.module.css";
 import { useAppTranslation } from "../../i18n/provider.js";
 import { CircleAlert, LoaderCircle, RotateCcw } from "../icons/index.js";
@@ -43,7 +43,7 @@ export function InitialUnavailable({
         <p>{message}</p>
         <button
           type="button"
-          className={workflowsStyles["primary-action"]}
+          className={formStyles["primary-action"]}
           disabled={retrying}
           onClick={retry}
         >

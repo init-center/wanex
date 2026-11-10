@@ -5538,98 +5538,125 @@ describe("Web client", () => {
     ).toBe("0");
   });
 
-  it("keeps Plan, Goal, and Side Query behind one contextual workflow panel", async () => {
-    const snapshot = {
-      ...baseSnapshot(),
-      view: { ...baseSnapshot().view, sideQueryCanStart: true },
-    };
+  it.each(["accepted", "rejected"] as const)("keeps Plan execution mode consistent after an %s submission", async outcome => {
+    const base = completedSnapshot();
+    const snapshot: Snapshot = { ...base, conversation: { ...base.conversation, operation: { ...base.conversation.operation!, conversationMode: "plan", plan: { ready: true } } } };
+    const executed: Snapshot = { ...base, generatedAt: base.generatedAt + 1, conversation: { ...base.conversation, operationId: "execution-operation", operation: { ...base.conversation.operation!, conversationMode: "default", operationId: "execution-operation" }, historyRows: [...base.conversation.historyRows, { id: "plan-confirmation", kind: "message", role: "user", status: "completed", createdAt: 3, updatedAt: 3, presentation: "plan_execution", parts: [], capabilityRequests: [] }] } };
     const actions: Action[] = [];
-    await mount(
-      createClient(snapshot, async (action) => {
-        actions.push(action);
-        return { ok: true, action: action.type, snapshot };
-      }),
-    );
+    const pending = deferred<ActionResult>();
+    await mount(createClient(snapshot, async action => { actions.push(action); return pending.promise; }), snapshot);
+    await chooseFromAddMenu("Plan mode");
+    await chooseFromAddMenu("Plan mode");
+    const textarea = requiredElement<HTMLTextAreaElement>('[data-ui-composer] textarea');
+    await setTextarea(textarea, "Keep my next question");
+    await act(async () => requiredElement<HTMLButtonElement>('[data-ui-action="implement-conversation-plan"]').click());
+    expect(document.querySelector('[data-ui-plan-mode]')).not.toBeNull();
+    expect(actions).toHaveLength(1);
+    if (outcome === "accepted") await act(async () => pending.resolve({ ok: true, action: "execute-plan-proposal", snapshot: executed }));
+    else await act(async () => pending.resolve({ ok: false, action: "execute-plan-proposal", snapshot, message: "Plan changed" }));
+    expect(textarea.value).toBe("Keep my next question");
+    expect(document.querySelector('[data-ui-plan-mode]') !== null).toBe(outcome === "rejected");
+    if (outcome === "accepted") {
+      expect(document.querySelector('[data-ui-plan-confirmation]')?.textContent).toBe("Implement this plan");
+      expect(document.querySelector('[data-ui-action="implement-conversation-plan"]')).toBeNull();
+      await mount(createClient(executed), executed);
+      expect(document.querySelector('[data-ui-plan-mode]')).toBeNull();
+    } else expect(requiredElement<HTMLButtonElement>('[data-ui-action="implement-conversation-plan"]').disabled).toBe(false);
+  });
 
-    await chooseFromAddMenu("Workflows");
-    const planForm = requiredElement<HTMLFormElement>("[data-ui-plan-form]");
-    planForm.querySelector<HTMLTextAreaElement>('textarea[name="text"]')!.value =
-      "Plan the renderer cutover";
-    await submitForm(planForm);
-
-    await act(async () => requiredButton("Goal").click());
-    const goalForm = requiredElement<HTMLFormElement>("[data-ui-goal-form]");
-    goalForm.querySelector<HTMLTextAreaElement>('textarea[name="objective"]')!.value =
-      "Finish the release gate";
-    goalForm.querySelector<HTMLTextAreaElement>('textarea[name="successCriteria"]')!.value =
-      "All tests pass\nOne renderer remains";
-    await submitForm(goalForm);
-
-    await act(async () => requiredButton("Ask aside").click());
-    const sideForm = requiredElement<HTMLFormElement>("[data-ui-side-query-form]");
-    sideForm.querySelector<HTMLTextAreaElement>('textarea[name="question"]')!.value =
-      "What changed in this task?";
-    await submitForm(sideForm);
-
+  it("starts Plan and Goal from the main composer without a configuration form", async () => {
+    const snapshot = { ...baseSnapshot(), view: { ...baseSnapshot().view, sideQueryCanStart: true } };
+    const actions: Action[] = [];
+    await mount(createClient(snapshot, async action => { actions.push(action); return { ok: true, action: action.type, snapshot }; }), snapshot);
+    await chooseFromAddMenu("Plan mode");
+    expect(document.querySelector('[data-ui-plan-mode]')).not.toBeNull();
+    const composer = requiredElement<HTMLTextAreaElement>('[data-ui-composer] textarea[name="text"]');
+    await setTextarea(composer, "Plan the renderer cutover");
+    await submitForm(requiredElement('[data-ui-composer]'));
+    await chooseFromAddMenu("Set goal");
+    expect(document.querySelector('[data-ui-plan-mode]')).toBeNull();
+    expect(document.querySelector('[data-ui-goal-mode]')).not.toBeNull();
+    expect(document.querySelector('[data-ui-conversation-action-panel]')).toBeNull();
+    await setTextarea(composer, "Finish the release gate");
+    await submitForm(requiredElement('[data-ui-composer]'));
+    await chooseFromAddMenu("Temporary question");
+    const side = requiredElement<HTMLFormElement>('[data-ui-side-query-form]');
+    side.querySelector<HTMLTextAreaElement>('textarea[name="question"]')!.value = "What changed in this task?";
+    await submitForm(side);
     expect(actions).toEqual([
-      {
-        type: "start-plan-generation",
-        input: { text: "Plan the renderer cutover", sessionId: "session_react" },
-      },
-      {
-        type: "start-goal",
-        input: {
-          sessionId: "session_react",
-          objective: "Finish the release gate",
-          successCriteria: ["All tests pass", "One renderer remains"],
-          boundaries: [],
-          constraints: [],
-          stopPolicy: { maxAttempts: 5, maxConsecutiveBlockedAttempts: 2 },
-        },
-      },
-      {
-        type: "start-side-query",
-        input: { question: "What changed in this task?" },
-      },
+      { type: "submit-conversation", input: { sessionId: "session_react", text: "Plan the renderer cutover", conversationMode: "plan" } },
+      { type: "start-goal", input: { sessionId: "session_react", objective: "Finish the release gate", idempotencyKey: expect.any(String) } },
+      { type: "start-side-query", input: { question: "What changed in this task?" } },
     ]);
   });
 
-  it("preserves workflow drafts across tabs and close/reopen with keyboard focus return", async () => {
-    const snapshot = {
-      ...baseSnapshot(),
-      view: { ...baseSnapshot().view, sideQueryCanStart: true },
-    };
-    const client = createClient(snapshot);
-    await mount(client, snapshot);
-    await chooseFromAddMenu("Workflows");
-    const plan = requiredElement<HTMLTextAreaElement>('[data-ui-plan-form] textarea[name="text"]');
-    await setTextarea(plan, "保留计划 / Keep the plan");
-    await act(async () => requiredButton("Goal").click());
-    const goal = requiredElement<HTMLTextAreaElement>(
-      '[data-ui-goal-form] textarea[name="objective"]',
-    );
-    await setTextarea(goal, "Keep the goal");
-    await act(async () => requiredButton("Close workflows").click());
+  it("preserves the composer draft when switching modes and keeps temporary questions independent", async () => {
+    const snapshot = { ...baseSnapshot(), view: { ...baseSnapshot().view, sideQueryCanStart: true } };
+    await mount(createClient(snapshot), snapshot);
+    const composer = requiredElement<HTMLTextAreaElement>('[data-ui-composer] textarea[name="text"]');
+    await setTextarea(composer, "Keep the main draft");
+    await chooseFromAddMenu("Set goal");
+    expect(composer.value).toBe("Keep the main draft");
+    await chooseFromAddMenu("Plan mode");
+    expect(composer.value).toBe("Keep the main draft");
+    expect(document.querySelector('[data-ui-goal-mode]')).toBeNull();
+    await chooseFromAddMenu("Temporary question");
+    await setTextarea(requiredElement('[data-ui-side-query-form] textarea'), "Keep the temporary question");
+    await act(async () => requiredButton("Close panel").click());
     expect(document.activeElement).toBe(requiredElement('[data-ui-action="open-add-menu"]'));
-    await chooseFromAddMenu("Workflows");
-    expect(
-      requiredElement<HTMLTextAreaElement>('[data-ui-goal-form] textarea[name="objective"]').value,
-    ).toBe("Keep the goal");
-    const goalTab = requiredElement<HTMLButtonElement>('[data-ui-workflow-tab="goal"]');
-    await act(async () =>
-      goalTab.dispatchEvent(
-        new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true, cancelable: true }),
-      ),
-    );
-    const planTab = requiredElement<HTMLButtonElement>('[data-ui-workflow-tab="plan"]');
-    expect(planTab.getAttribute("aria-selected")).toBe("true");
-    expect(document.activeElement).toBe(planTab);
-    expect(
-      requiredElement<HTMLTextAreaElement>('[data-ui-plan-form] textarea[name="text"]').value,
-    ).toBe("保留计划 / Keep the plan");
-    expect(
-      document.getElementById(planTab.getAttribute("aria-controls")!)?.getAttribute("role"),
-    ).toBe("tabpanel");
+    await chooseFromAddMenu("Temporary question");
+    expect(requiredElement<HTMLTextAreaElement>('[data-ui-side-query-form] textarea').value).toBe("Keep the temporary question");
+    expect(composer.value).toBe("Keep the main draft");
+  });
+
+  it("offers Goal and Plan before a first message and hides temporary questions", async () => {
+    const base = baseSnapshot();
+    const { sessionId: _session, operationId: _operationId, operation: _operation, ...empty } = base.conversation;
+    const snapshot = { ...base, conversation: { ...empty, historyRows: [], state: "idle" as const, canSubmit: true }, goal: { kind: "web.goal" as const, state: "no-session" as const } };
+    const actions: Action[] = [];
+    await mount(createClient(snapshot, async action => { actions.push(action); return { ok: true, action: action.type, snapshot }; }), snapshot);
+    await act(async () => openMenu(requiredButton("Add")));
+    expect(document.querySelector('[data-ui-action="open-aside"]')).toBeNull();
+    expect(requiredElement<HTMLButtonElement>('[data-ui-action="open-goal"]').getAttribute("aria-disabled")).not.toBe("true");
+    await act(async () => requiredElement<HTMLElement>('[data-ui-action="open-goal"]').click());
+    expect(actions).toEqual([]);
+    await setTextarea(requiredElement('[data-ui-composer] textarea'), "Complete and verify the task");
+    await submitForm(requiredElement('[data-ui-composer]'));
+    expect(actions).toEqual([{ type: "start-goal", input: { objective: "Complete and verify the task", idempotencyKey: expect.any(String) } }]);
+  });
+
+  it("retries an uncertain Goal with the same identity and preserves a newer draft", async () => {
+    const snapshot = baseSnapshot();
+    const actions: Action[] = [];
+    const accepted = deferred<ActionResult>();
+    await mount(createClient(snapshot, async action => {
+      actions.push(action);
+      if (actions.length === 1) throw new Error("connection lost before acknowledgment");
+      return accepted.promise;
+    }), snapshot);
+    await chooseFromAddMenu("Set goal");
+    const composer = requiredElement<HTMLTextAreaElement>('[data-ui-composer] textarea');
+    await setTextarea(composer, "Finish this objective once");
+    await submitComposer();
+    expect(composer.value).toBe("Finish this objective once");
+    await submitComposer();
+    expect(actions).toHaveLength(2);
+    expect(actions[0]).toEqual(actions[1]);
+    await setTextarea(composer, "Keep this newer draft");
+    await act(async () => accepted.resolve({ ok: true, action: "start-goal", snapshot }));
+    expect(composer.value).toBe("Keep this newer draft");
+  });
+
+  it.each(["plan", "default"] as const)("queues the selected %s mode while the current response continues", async mode => {
+    const snapshot = runningSnapshot();
+    const actions: Action[] = [];
+    await mount(createClient(snapshot, async action => { actions.push(action); return { ok: true, action: action.type, snapshot }; }), snapshot);
+    await chooseFromAddMenu("Plan mode");
+    expect(document.querySelector('[data-ui-plan-mode]')).not.toBeNull();
+    if (mode === "default") await act(async () => requiredButton("Leave plan mode").click());
+    await setTextarea(requiredElement('[data-ui-composer] textarea'), "For the next response");
+    await submitComposer();
+    expect(actions).toEqual([{ type: "queue-guided-follow-up", input: { sessionId: "session_react", operationId: "operation_react", text: "For the next response", conversationMode: mode } }]);
   });
 
   it.each(["accepted", "rejected", "newer draft"] as const)(
@@ -5682,8 +5709,7 @@ describe("Web client", () => {
         },
         initial,
       );
-      await chooseFromAddMenu("Workflows");
-      await act(async () => requiredButton("Ask aside").click());
+      await chooseFromAddMenu("Temporary question");
       await setTextarea(
         requiredElement('[data-ui-side-query-form] textarea[name="question"]'),
         "Processed question",
@@ -8621,6 +8647,24 @@ describe("global display language", () => {
     expect(readSnapshot).not.toHaveBeenCalled();
   });
 
+  it("keeps the Goal draft and textarea identity when the display language changes", async () => {
+    let snapshot = localized(baseSnapshot(), "en");
+    let notify: ((event: ClientEvent) => void) | undefined;
+    const actions: Action[] = [];
+    await mount({ ...createClient(snapshot, async action => { actions.push(action); return { ok: true, action: action.type, snapshot }; }), readSnapshot: async () => snapshot, subscribe: listener => { notify = listener; return () => {}; } }, snapshot);
+    await chooseFromAddMenu("Set goal");
+    const editor = requiredElement<HTMLTextAreaElement>('[data-ui-composer] textarea');
+    await setTextarea(editor, "User-authored objective stays intact");
+    await act(async () => editor.focus());
+    snapshot = localized({ ...snapshot, generatedAt: snapshot.generatedAt + 1, eventCursor: snapshot.eventCursor + 1 }, "zh-CN");
+    await act(async () => notify?.({ kind: "snapshot-invalidated" }));
+    await waitFor(() => editor.placeholder === "你希望达成什么目标？");
+    expect(requiredElement('[data-ui-composer] textarea')).toBe(editor);
+    expect(document.activeElement).toBe(editor);
+    expect(editor.value).toBe("User-authored objective stays intact");
+    expect(actions).toEqual([]);
+  });
+
   it("resolves system language on the device and leaves user-authored English titles intact", async () => {
     const node = document.createElement("div");
     document.body.append(node);
@@ -10716,3 +10760,20 @@ async function predictionFixture(
     },
   };
 }
+
+it("replaces the composer with a pending question and restores the ordinary draft after answering", async () => {
+  const base = completedSnapshot();
+  const sessionId = base.conversation.sessionId!;
+  const drafts = new Map([[sessionId, { text: "Keep my ordinary message" }]]);
+  const snapshot: Snapshot = { ...base, conversation: { ...base.conversation, state: "waiting", canSubmit: false, canCancel: true,
+    operation: { ...base.conversation.operation!, state: "waiting", userInputs: [{requestId:"question-card",state:"pending",questions:[{id:"scope",question:"Choose a scope",options:[{id:"one",label:"Current page"}]}]}] } } };
+  const client = createClient(snapshot, async action => ({ok:true,action:action.type,snapshot:{...base,conversation:{...base.conversation,operation:{...base.conversation.operation!,userInputs:[{requestId:"question-card",state:"answered",questions:[],response:{status:"answered",answers:[{questionId:"scope",optionId:"one"}]}}]}}}}));
+  await mount(client,snapshot,undefined,undefined,{drafts});
+  expect(document.querySelector("[data-ui-composer-surface]")?.hasAttribute("hidden")).toBe(true);
+  expect(document.querySelector("[data-ui-user-input]")?.textContent).toContain("Choose a scope");
+  await act(async () => (document.querySelector('[data-ui-user-input] input[type="radio"]') as HTMLInputElement).click());
+  await act(async () => (document.querySelector('[data-ui-user-input] button[type="submit"]') as HTMLButtonElement).click());
+  await waitFor(() => document.querySelector("[data-ui-user-input]") === null);
+  expect(document.querySelector("[data-ui-composer-surface]")?.hasAttribute("hidden")).toBe(false);
+  expect((document.querySelector("[data-ui-composer] textarea") as HTMLTextAreaElement).value).toBe("Keep my ordinary message");
+});

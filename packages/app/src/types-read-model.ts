@@ -111,6 +111,8 @@ export type WanexAppSessionTranscriptRole =
   | "system";
 
 export interface WanexAppSessionTranscriptRow {
+  /** App-owned synthetic confirmation; never execution authority. */
+  readonly presentation?: "plan_execution";
   readonly editSource?: { readonly inputId: string; readonly turnId: string; readonly jobId: string; readonly sourceMessageId: string };
   readonly superseded?: boolean;
   readonly process?: { readonly key: string; readonly state: string; readonly createdAt: number; readonly finishedAt?: number };

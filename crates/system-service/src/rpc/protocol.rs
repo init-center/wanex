@@ -372,7 +372,44 @@ fn schema_shape_matches(value: &Value, schema: &Value, root_schema: &Value) -> b
             {
                 return false;
             }
+            if resolved
+                .get("const")
+                .is_some_and(|expected| expected != field_value)
+            {
+                return false;
+            }
         }
     }
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn presence_validation_selects_const_discriminator_before_required_fields() {
+        let schema = json!({"oneOf":[
+            {"type":"object","required":["kind","graph_id"],"properties":{"kind":{"const":"agent_tasks"}}},
+            {"type":"object","required":["kind","questions"],"properties":{"kind":{"enum":["user_input"]}}}
+        ]});
+        assert!(validate_required_fields(
+            &json!({"kind":"user_input","questions":[]}),
+            &schema,
+            &schema,
+            "request"
+        )
+        .is_ok());
+        assert_eq!(
+            validate_required_fields(&json!({"kind":"user_input"}), &schema, &schema, "request")
+                .unwrap_err(),
+            "request is missing required field questions"
+        );
+        assert_eq!(
+            validate_required_fields(&json!({"kind":"agent_tasks"}), &schema, &schema, "request")
+                .unwrap_err(),
+            "request is missing required field graph_id"
+        );
+    }
 }

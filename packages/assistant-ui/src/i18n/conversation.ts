@@ -1,4 +1,12 @@
 export const conversationEn = {
+  waitingAnswer: "Waiting for your answer",
+  askUser: "Ask the user",
+  questionFreeText: "Or write your own answer",
+  questionSend: "Send", questionSending: "Sending…", questionSkip: "Skip", questionStop: "Stop",
+  questionPrevious: "Back", questionNext: "Next", questionCollapse: "Collapse question",
+  questionSendFailed: "Could not confirm your answer. Your draft is kept; try again.",
+
+  planExecution: "Implement this plan",
   delegatingTasks: "Working on delegated tasks",
   childTasks: "Delegated tasks",
   delegateTasks: "Delegate tasks",
@@ -213,6 +221,14 @@ export const conversationEn = {
 } as const;
 
 export const conversationZhCN = {
+  waitingAnswer: "等待你回答",
+  askUser: "向你提问",
+  questionFreeText: "或自行填写回答",
+  questionSend: "发送", questionSending: "发送中…", questionSkip: "跳过", questionStop: "停止",
+  questionPrevious: "上一题", questionNext: "下一题", questionCollapse: "收起问题",
+  questionSendFailed: "未能确认回答，草稿已保留，请重试。",
+
+  planExecution: "按此计划执行",
   delegatingTasks: "正在处理子任务",
   childTasks: "子任务",
   delegateTasks: "分派子任务",

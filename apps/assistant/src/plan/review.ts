@@ -1,4 +1,6 @@
+import { prepareConversationAssistant } from "../conversation/assistant.js";
 import { randomUUID } from "node:crypto"
+import { conversationOperationId } from "../conversation/projection.js";
 import type { WanexAppPlanProposalView } from "@wanex/app"
 import type {
   PlanProposalRecord,
@@ -197,19 +199,59 @@ export async function decidePlanProposal(request: {
 }
 
 export async function executePlanProposal(request: {
+  readonly assistants?: import("../assistants.js").ConversationAssistantPort;
   readonly backend: PlanBackend
   readonly state: StateCoordinator
   readonly input: ExecutePlanProposalRequest
 }): Promise<ExecutePlanProposalResult> {
-  const proposal = await requireSelectedProposal(request)
+  let proposal: PlanProposalRecord;
+  const source = request.input.conversation;
+  if (source !== undefined) {
+    let reference = request.state.state.trackedConversationOperations[source.sessionId];
+    if (selectedSessionId(request.state.state) !== source.sessionId || request.input.expectedRevision !== 1)
+      throw new Error("The plan response changed. Review the current conversation before executing.");
+    if (reference === undefined || conversationOperationId(reference) !== source.operationId) {
+      // A lost execution response may have already advanced the tracked turn. Only
+      // replay the selected proposal when both its original and execution identities match.
+      const current = reference === undefined ? undefined : (await request.backend.commands.readConversationQueue({ sessionId: source.sessionId, lookupTurnId: reference.turnId })).lookup;
+      const origin = current?.input.origin;
+      const selected = origin?.kind === "plan" ? origin.sourceRef : undefined;
+      const view = selected === undefined ? null : await request.backend.commands.readPlanProposal({ proposalId: selected });
+      const turnId = view?.proposal.source.headTurnId;
+      if (!turnId || view?.proposal.source.sessionId !== source.sessionId || !view.execution ||
+          reference?.turnId !== view.execution.turn.id)
+        throw new Error("The plan response changed. Review the current conversation before executing.");
+      const original = await request.backend.commands.readConversationQueue({ sessionId: source.sessionId, lookupTurnId: turnId });
+      if (!original.lookup) throw new Error("The plan source is unavailable");
+      reference = { sessionId: source.sessionId, inputId: original.lookup.input.id, turnId: original.lookup.turn.id, jobId: original.lookup.turn.jobId };
+      if (conversationOperationId(reference) !== source.operationId)
+        throw new Error("The plan response changed. Review the current conversation before executing.");
+    }
+    proposal = await request.backend.commands.generatePlanProposal({
+      sessionId: source.sessionId, sourceTurnId: reference.turnId, planningRequest: [],
+      idempotencyKey: `conversation-plan:${reference.turnId}`,
+    });
+  } else proposal = await requireSelectedProposal(request);
+  let revision = normalizeRevision(request.input.expectedRevision);
+  if (source !== undefined) {
+    const approval = await request.backend.commands.approvePlanProposal({
+      proposalId: proposal.id, expectedRevision: revision, actorId: PLAN_ACTOR_ID,
+      idempotencyKey: `approve-and-execute:${proposal.id}:${revision}`,
+    });
+    revision = approval.toRevision;
+  }
+  const assistant = proposal.execution === undefined ? await prepareConversationAssistant(request.assistants, proposal.source.sessionId, proposal.summary, proposal.source.headTurnId) : { model: {}, metadata: {} };
   const receipt = await request.backend.commands.executePlanProposal({
+    ...assistant.model,
+    originMetadata: {
+      ...assistant.metadata,
+      ...(assistant.model.modelEndpointId !== undefined
+        ? { assistantModelEndpointId: assistant.model.modelEndpointId }
+        : source === undefined ? {} : { assistantModelEndpointId: proposal.generation.endpointId }),
+    },
     proposalId: proposal.id,
-    expectedRevision: normalizeRevision(request.input.expectedRevision),
-    idempotencyKey: idempotencyKey(
-      request.input.idempotencyKey,
-      "execute",
-      proposal.id
-    ),
+    expectedRevision: revision,
+    idempotencyKey: source === undefined ? idempotencyKey(request.input.idempotencyKey, "execute", proposal.id) : `conversation-plan-execution:${proposal.id}:${revision}`,
     ...(request.input.maxSteps === undefined
       ? {}
       : { maxSteps: request.input.maxSteps })

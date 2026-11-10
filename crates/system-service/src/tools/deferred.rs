@@ -466,6 +466,7 @@ impl SystemService {
         request: &DeferToolExecution,
     ) -> Result<DeferToolExecutionReceipt> {
         match &request.operation {
+            DeferredToolOperation::UserInput {} => self.defer_tool_execution_to_user_input(request),
             DeferredToolOperation::MediaGeneration { binding, priority } => {
                 self.defer_tool_execution_to_media_generation(request, binding, *priority)
             }

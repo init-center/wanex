@@ -74,6 +74,7 @@ const REMOTE_COMMAND_POLICY = {
   [SURFACE_COMMANDS.readTrackedConversationOperation]: "read",
   [SURFACE_COMMANDS.cancelTrackedConversationOperation]: "command",
   [SURFACE_COMMANDS.regenerateTrackedConversationOperation]: "command",
+  [SURFACE_COMMANDS.answerConversationUserInput]: "command",
   [SURFACE_COMMANDS.resolveTrackedConversationApproval]: "command",
   [SURFACE_COMMANDS.resolveTrackedConversationRecovery]: "command",
   [SURFACE_COMMANDS.readProjects]: "read",

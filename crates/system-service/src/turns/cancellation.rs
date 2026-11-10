@@ -41,10 +41,12 @@ pub(crate) fn request_session_turn_cancel_tx(
         let linked_media = linked_media_identity_tx(tx, &turn.id)?;
         let linked_team = crate::team::find_waiting_team_delegation_operation_tx(tx, &turn.id)?;
         let linked_tasks = crate::agent_tasks::waiting_graph_tx(tx, &turn.id)?;
+        let linked_question = crate::tools::user_input::waiting_tx(tx, &turn.id)?;
         let owner_count = usize::from(approval_execution_id.is_some())
             + usize::from(linked_media.is_some())
             + usize::from(linked_team.is_some())
             + usize::from(linked_tasks.is_some());
+        let owner_count = owner_count + usize::from(linked_question.is_some());
         if owner_count != 1 {
             return Err(SystemServiceError::Invariant(format!(
                 "waiting session turn must have exactly one durable suspension owner, found {owner_count}"
@@ -71,6 +73,9 @@ pub(crate) fn request_session_turn_cancel_tx(
                 &request.reason,
                 now,
             )?;
+            Vec::new()
+        } else if let Some(execution_id) = linked_question {
+            crate::tools::user_input::cancel_tx(tx, &execution_id, now)?;
             Vec::new()
         } else if linked_media.is_some() {
             let (_operation_id, job_id) =

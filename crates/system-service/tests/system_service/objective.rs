@@ -587,3 +587,66 @@ fn objective_cancellation_waits_for_an_exact_running_turn_settlement() {
     assert!(cancelled.active_attempt_id.is_none());
     assert!(cancelled.closed_at.is_some());
 }
+
+#[test]
+fn objective_origin_preserves_metadata_without_changing_binding_or_retry_identity() {
+    let dir = tempdir().unwrap();
+    let service = SystemService::open(dir.path()).unwrap();
+    service
+        .create_session(Some("ses_metadata"), None, Some("agent"), None)
+        .unwrap();
+    let objective = service
+        .create_objective(&test_objective_request(
+            "objective_metadata",
+            "ses_metadata",
+            "metadata-create",
+            3,
+            None,
+        ))
+        .unwrap();
+    let mut request = test_objective_admission(
+        &objective.id,
+        objective.revision,
+        "initial",
+        "metadata-admit",
+        "ses_metadata",
+        "inp_metadata",
+        "turn_metadata",
+        "job_metadata",
+    );
+    for origin in [
+        json!({"kind":"objective", "sourceRef":objective.id, "metadata":[]}),
+        json!({"kind":"objective", "sourceRef":"another-objective", "metadata":{}}),
+        json!({"kind":"objective", "sourceRef":objective.id, "parentRef":"other"}),
+    ] {
+        request.turn.origin = Some(origin);
+        assert!(matches!(
+            service.admit_objective_attempt(&request).unwrap_err(),
+            SystemServiceError::Invariant(_)
+        ));
+    }
+    let origin = json!({"kind":"objective", "sourceRef":objective.id, "metadata":{"executionProfile":"selected", "revision":2}});
+    request.turn.origin = Some(origin.clone());
+    let (_, attempt, submission) =
+        expect_admitted(service.admit_objective_attempt(&request).unwrap());
+    let input = service
+        .list_session_inputs("ses_metadata")
+        .unwrap()
+        .remove(0);
+    assert_eq!(input.origin, Some(origin));
+    drop(service);
+    let service = SystemService::open(dir.path()).unwrap();
+    let (_, replay, replay_submission) =
+        expect_admitted(service.admit_objective_attempt(&request).unwrap());
+    assert_eq!(attempt, replay);
+    assert_eq!(submission.admission, replay_submission.admission);
+    assert_eq!(
+        service
+            .list_session_inputs("ses_metadata")
+            .unwrap()
+            .remove(0),
+        input
+    );
+    request.turn.origin.as_mut().unwrap()["metadata"]["revision"] = json!(3);
+    assert!(service.admit_objective_attempt(&request).is_err());
+}

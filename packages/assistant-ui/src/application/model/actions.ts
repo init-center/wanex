@@ -292,6 +292,10 @@ export type Action =
       readonly input: Omit<RegenerateTrackedConversationOperationRequest, "requestId">
     }
   | {
+      readonly type: "answer-conversation-question"
+      readonly input: import("@wanex/assistant").AnswerConversationUserInputRequest
+    }
+  | {
       readonly type: "resolve-conversation-approval"
       readonly input: ResolveTrackedConversationApprovalRequest
     }

@@ -37,6 +37,8 @@ export interface PlanWorkflowOptions {
 }
 
 export interface GeneratePlanProposalRequest {
+  /** Trusted capture of an existing conversational plan; never makes a model request. */
+  readonly sourceTurnId?: string;
   readonly id?: string
   readonly sessionId: string
   readonly principalId?: PrincipalId
@@ -68,6 +70,8 @@ export interface DecidePlanProposalRequest {
 }
 
 export interface ExecutePlanProposalRequest {
+  readonly originMetadata?: Readonly<Record<string, import("@wanex/protocol").JsonValue>>
+  readonly reasoningOptionId?: string | null
   readonly proposalId: string
   readonly expectedRevision: number
   readonly principalId?: PrincipalId

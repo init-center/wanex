@@ -28,6 +28,32 @@ const capabilityEvidence = {
 } as const;
 
 describe("Wanex App transcript projection", () => {
+  it("uses input provenance for Plan confirmations without changing ordinary user text", () => {
+    const input: SessionInputRecord = {
+      id: "plan-input", sessionId: "session", principalId: "user", inputType: "user", idempotencyKey: "plan",
+      status: "completed", createdAt: 1, updatedAt: 2,
+      origin: { kind: "plan", sourceRef: "proposal", metadata: { conversationMode: "default", planRevision: 2 } },
+      content: [{ id: "protocol", type: "text", text: "Execute approved plan: internal instructions" }],
+    };
+    const user = { ...message({ id: "confirmation", sequence: 1, turnId: "execution", role: "user", content: input.content }), inputId: input.id };
+    const turn = { id: user.turnId, primaryInputId: input.id, jobId: "job", createdAt: 1, state: "succeeded" } as SessionTurnRecord;
+    const project = (source: SessionInputRecord) => projectWanexAppSessionTranscriptReadModel("session", { inputs: [source], messages: [user], turns: [turn] }).rows[0]!;
+    const confirmation = project(input);
+    expect(confirmation).toMatchObject({ presentation: "plan_execution", text: "Execute approved plan: internal instructions", parts: [{ type: "text", text: "Execute approved plan: internal instructions" }] });
+    expect(confirmation).not.toHaveProperty("editSource");
+    for (const source of [
+      { ...input, origin: { kind: "interactive" as const } },
+      { ...input, origin: { kind: "plan" as const, sourceRef: "proposal", metadata: { conversationMode: "plan", planRevision: 2 } } },
+      { ...input, sessionId: "other" },
+    ]) {
+      expect(project(source)).not.toHaveProperty("presentation");
+      expect(project(source).text).toBe("Execute approved plan: internal instructions");
+      expect(project(source)).toHaveProperty("editSource");
+    }
+    const pending = projectWanexAppSessionTranscriptReadModel("session", { inputs: [{ ...input, status: "admitted" }], messages: [] });
+    expect(pending.rows[0]).toMatchObject({ presentation: "plan_execution", text: "Execute approved plan: internal instructions" });
+  });
+
   it("places only applied compactions at exact source boundaries, deduplicates epochs and omits private evidence", () => {
     const source = message({id:"source",sequence:1,turnId:"turn",role:"assistant",content:[{id:"text",type:"text",text:"Working"}]});
     const makeEvent = (id:string, type="context.compaction.applied", sessionId="session", messageId="source") => ({id,protocolVersion:1 as const,type,scope:{sessionId,messageId},payload:{detail:{epochId:"epoch-private",activatedAt:1234,summary:"SECRET",modelEndpoint:"PRIVATE"}},occurredAt:9000});

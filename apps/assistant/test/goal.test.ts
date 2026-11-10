@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vite-plus/test"
+import { describe, expect, it, vi } from "vite-plus/test"
 import type {
   ObjectiveRecord,
   ObjectiveState
@@ -21,7 +21,7 @@ import type { GoalReadModel } from "../src/goal/model.js"
 import { assistantTestModelEndpoint } from "./model-endpoint-fixture.js"
 
 describe("@wanex/assistant Goal journey", () => {
-  it("requires an active selected Session, criteria, and a runnable Provider", async () => {
+  it("allows a fresh goal and requires active existing Sessions, valid criteria and a runnable Provider", async () => {
     const fixture = createGoalFixture()
     const goal = createGoalShell({
       backend: fixture.backend,
@@ -30,9 +30,7 @@ describe("@wanex/assistant Goal journey", () => {
 
     try {
       delete fixture.state.selection
-      await expect(goal.start(goalStartRequest())).rejects.toThrow(
-        "select an active Session"
-      )
+      await expect(goal.start({ objective: "Start from an empty conversation", idempotencyKey: "fresh-goal" })).resolves.toMatchObject({ sessionId: expect.stringMatching(/^ses_goal_/), objective: "Start from an empty conversation" })
 
       fixture.state.selection = { kind: "session", sessionId: "ses_goal" }
       fixture.sessionStatus = "archived"
@@ -72,6 +70,24 @@ describe("@wanex/assistant Goal journey", () => {
       await goal.dispose()
     }
   })
+
+  it("consumes only acknowledged Goal attachments and preserves newer draft resources on replay", async () => {
+    const fixture = createGoalFixture();
+    const endpoint = await fixture.backend.commands.listModelEndpoints();
+    vi.spyOn(fixture.backend.commands, "listModelEndpoints").mockResolvedValue({ ...endpoint, endpoints: endpoint.endpoints.map(value => ({ ...value, model: { ...value.model, inputModalities: ["text", "document"] } })) });
+    const attachment = (resourceId: string) => ({ kind: "assistant.attachment" as const, resourceId, resourceKind: "document" as const, previewKind: "document" as const, state: "available" as const, sizeBytes: 10, sha256: "a".repeat(64), addedAt: 1 });
+    const initial = attachment("original-resource");
+    const newer = attachment("newer-resource");
+    fixture.state.conversationAttachmentDrafts.ses_goal = [initial, newer];
+    vi.spyOn(fixture.backend.commands, "startGoal").mockResolvedValue({ ...goalView({ id: "acknowledged-goal", state: "active" }), admittedResourceIds: [initial.resourceId] });
+    const shell = createGoalShell({ backend: fixture.backend, state: fixture.state });
+    try {
+      await shell.start(goalStartRequest());
+      expect(fixture.state.conversationAttachmentDrafts.ses_goal).toEqual([newer]);
+      await shell.start(goalStartRequest());
+      expect(fixture.state.conversationAttachmentDrafts.ses_goal).toEqual([newer]);
+    } finally { await shell.dispose(); }
+  });
 
   it("selects the live Session Goal and projects bounded public evidence only", async () => {
     const fixture = createGoalFixture()

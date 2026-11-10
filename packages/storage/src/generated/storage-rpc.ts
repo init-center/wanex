@@ -205,9 +205,13 @@ export type ToolsStorageRpcCommand =
   | GetToolExecutionByCallCommand
   | ListToolExecutionsCommand
   | ListToolActivitiesCommand
-  | ListToolExecutionAttemptsCommand;
+  | ListToolExecutionAttemptsCommand
+  | ResolveToolUserInputCommand;
 export type DeferredToolOperationWire =
-  DeferredMediaGenerationOperationWire | DeferredTeamDelegationOperationWire | DeferredAgentTasksOperationWire;
+  | DeferredMediaGenerationOperationWire
+  | DeferredTeamDelegationOperationWire
+  | DeferredAgentTasksOperationWire
+  | DeferredUserInputOperationWire;
 export type NullableToolResultContentWire = [ToolResultContentPartWire, ...ToolResultContentPartWire[]] | null;
 export type ToolResultContentPartWire =
   ToolResultTextContentPartWire | ToolResultJsonContentPartWire | ToolResultResourceContentPartWire;
@@ -1735,6 +1739,9 @@ export interface WorkspaceTaskRootIdentityWire {
   device: string;
   inode: string;
 }
+export interface DeferredUserInputOperationWire {
+  kind: "user_input";
+}
 export interface FinishToolExecutionCommand {
   command: "finish-tool-execution";
   request: FinishToolExecutionWire;
@@ -1856,6 +1863,37 @@ export interface ListToolExecutionAttemptsCommand {
 }
 export interface ListToolExecutionAttemptsWire {
   execution_id: string;
+}
+export interface ResolveToolUserInputCommand {
+  command: "resolve-tool-user-input";
+  request: ResolveToolUserInputWire;
+}
+export interface ResolveToolUserInputWire {
+  session_id: string;
+  turn_id: string;
+  input_id: string;
+  job_id: string;
+  execution_id: string;
+  source_message_id: string;
+  tool_call_id: string;
+  response: UserInputResponseWire;
+  expected_created_at: number;
+}
+export interface UserInputResponseWire {
+  status: "answered" | "skipped";
+  /**
+   * @maxItems 3
+   */
+  answers:
+    | []
+    | [UserInputAnswerWire]
+    | [UserInputAnswerWire, UserInputAnswerWire]
+    | [UserInputAnswerWire, UserInputAnswerWire, UserInputAnswerWire];
+}
+export interface UserInputAnswerWire {
+  questionId: string;
+  optionId?: string;
+  text?: string;
 }
 export interface PutWorkspaceChangeSetCommand {
   command: "put-workspace-change-set";
@@ -3380,4 +3418,4 @@ export interface StorageRpcError {
   message: string;
 }
 
-export const STORAGE_RPC_SCHEMA_SHA256 = "bfdbadee65ad48b5c60fd8b4b1e5ffd4c69e487cd1f367c406ac8c3304454e07" as const
+export const STORAGE_RPC_SCHEMA_SHA256 = "790bd70dad2e9f4c9c38235dce575119327e6f2046a8604328014f7f1fbede13" as const

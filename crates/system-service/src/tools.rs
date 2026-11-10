@@ -5,6 +5,7 @@ mod execution;
 mod identity;
 mod recovery;
 mod repository;
+pub(crate) mod user_input;
 mod validation;
 
 pub(crate) use deferred::{

@@ -2,13 +2,16 @@ import composerStyles from "./styles.module.css";
 import sharedStyles from "../shared/styles.module.css";
 import { useAppTranslation } from "../../i18n/provider.js";
 import {
+  Check,
   Command,
   FilePlus2,
   FolderOpen,
   History,
   Paperclip,
   Plus,
-  Sparkles,
+  ListChecks,
+  Target,
+  MessageSquare,
   X,
 } from "../icons/index.js";
 import { useRef, type ReactNode } from "react";
@@ -107,7 +110,7 @@ export function AttachmentTray({
 }
 /**
  * One "Add" menu replaces the separate attachment, folder, command and
- * workflow buttons: the composer shows a single entry point and the menu says
+ * task buttons: the composer shows a single entry point and the menu says
  * what each item does.
  */
 export function ComposerAddMenu({
@@ -115,7 +118,11 @@ export function ComposerAddMenu({
   busy,
   folderBusy,
   uploadFiles,
-  openWorkflows,
+  togglePlan,
+  planning,
+  modeBusy,
+  openGoal,
+  openAside,
   openCommands,
   dispatch,
 }: {
@@ -123,7 +130,11 @@ export function ComposerAddMenu({
   readonly busy: boolean;
   readonly folderBusy: boolean;
   readonly uploadFiles: (files: readonly File[]) => Promise<void>;
-  readonly openWorkflows: () => void;
+  readonly togglePlan: () => void;
+  readonly planning: boolean;
+  readonly modeBusy: boolean;
+  readonly openGoal: () => void;
+  readonly openAside: () => void;
   readonly openCommands: (returnTarget: HTMLElement | null) => void;
   readonly dispatch: DispatchAction;
 }): ReactNode {
@@ -132,6 +143,7 @@ export function ComposerAddMenu({
   const describedBy = imagesDescribedByLabel(state, t);
   const fileInput = useRef<HTMLInputElement | null>(null);
   const trigger = useRef<HTMLButtonElement | null>(null);
+  const panelOwnsFocus = useRef(false);
   const folders = state.workspaceFolders;
   const sessionId = snapshot.conversation.sessionId;
   const session = sessionId === undefined ? {} : { sessionId };
@@ -181,7 +193,10 @@ export function ComposerAddMenu({
             <Plus size={18} />
           </button>
         </MenuTrigger>
-        <MenuContent label={t("add")} data-ui-add-menu>
+        <MenuContent label={t("add")} data-ui-add-menu onCloseAutoFocus={event => {
+          if (panelOwnsFocus.current) event.preventDefault();
+          panelOwnsFocus.current = false;
+        }}>
           <MenuItem
             icon={<Paperclip size={16} />}
             title={t("addFiles")}
@@ -232,12 +247,9 @@ export function ComposerAddMenu({
             data-ui-action="open-commands"
             onSelect={() => openCommands(trigger.current)}
           />
-          <MenuItem
-            icon={<Sparkles size={16} />}
-            title={t("workflows")}
-            data-ui-action="open-workflows"
-            onSelect={openWorkflows}
-          />
+          <MenuItem icon={<ListChecks size={16} />} title={t("planMode")} trailing={planning ? <Check size={14} /> : undefined} data-ui-action="toggle-plan-mode" disabled={modeBusy} onSelect={() => { panelOwnsFocus.current = true; togglePlan(); }} />
+          <MenuItem icon={<Target size={16} />} title={t("setGoal")} data-ui-action="open-goal" disabled={modeBusy} onSelect={() => { panelOwnsFocus.current = true; openGoal(); }} />
+          {snapshot.conversation.sessionId === undefined ? null : <MenuItem icon={<MessageSquare size={16} />} title={t("temporaryQuestion")} data-ui-action="open-aside" onSelect={() => { panelOwnsFocus.current = true; openAside(); }} />}
         </MenuContent>
       </Menu>
     </>

@@ -83,6 +83,17 @@ const rehypePlugins: NonNullable<ComponentProps<typeof Markdown>["rehypePlugins"
 
 export const ConversationRichText = memo(function ConversationRichText({ source }: { readonly source: string }): ReactNode {
   return <div data-ui-rich-text className={styles.markdown}>
-    <Markdown remarkPlugins={remarkPlugins} rehypePlugins={rehypePlugins} components={components} skipHtml>{source}</Markdown>
+    <Markdown remarkPlugins={remarkPlugins} rehypePlugins={rehypePlugins} components={components} skipHtml>{visiblePlanMarkdown(source)}</Markdown>
   </div>;
 });
+
+// Protocol delimiters are standalone lines; code examples remain literal Markdown.
+function visiblePlanMarkdown(source: string): string {
+  let fence: string | undefined;
+  return source.split("\n").filter(line => {
+    const marker = line.match(/^ {0,3}(`{3,}|~{3,})/);
+    if (!fence && marker) fence = marker[1];
+    else if (fence && new RegExp(`^${fence[0]}{${fence.length},}\\s*$`).test(line.trim())) fence = undefined;
+    return fence || !/^<\/?proposed_plan>$/.test(line.trim());
+  }).join("\n");
+}

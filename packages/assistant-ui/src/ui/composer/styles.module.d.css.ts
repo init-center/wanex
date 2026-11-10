@@ -42,6 +42,5 @@ declare const styles: {
   readonly "reasoning-notice": string;
   readonly "send-button": string;
   readonly "stop-button": string;
-  readonly "workflows-button": string;
 };
 export default styles;

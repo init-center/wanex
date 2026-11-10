@@ -1,3 +1,4 @@
+import { UserInputCard } from "../composer/user-input.js";
 import { ResultsReader, useResultsSelection } from "../resources/reader.js";
 import { ResultReaderContext, conversationResults } from "../resources/results.js";
 import { FolderOpen } from "../icons/index.js";
@@ -29,7 +30,8 @@ import { conversationModelEndpoints } from "../../application/conversation/endpo
 import type { Action, Snapshot } from "../../application/model.js";
 import type { AppProps, Client, ClientEvent } from "../../client/contracts.js";
 import { SettingsPage, type SettingsSectionId } from "../settings/page.js";
-import { WorkflowsPanel } from "../workflows/panel.js";
+import { ConversationActionPanel, type ConversationPanelKind } from "../conversation-actions/panel.js";
+import { PlanModeControl, GoalModeControl, GoalProgress } from "../conversation-actions/controls.js";
 import { CommandPalette } from "../commands/palette.js";
 import { ConversationStatistics } from "../conversation/statistics.js";
 import { useFocusBoundary } from "../shared/focus-boundary.js";
@@ -187,6 +189,7 @@ function AppView({
   if (resultReader.entry && !results.some((entry) => entry.key === resultReader.entry!.key))
     results.unshift(resultReader.entry);
   const { t: resourceT } = useAppTranslation("resources");
+  const { t: workflowT } = useAppTranslation("workflows");
   const snapshotError = snapshotErrorIsFallback ? t("webRequestFailed") : rawSnapshotError;
   const canonicalLanguage = languagePreference(snapshot);
   const languageAvailable = snapshot?.status.ok === true || snapshot?.settings.ok === true;
@@ -229,6 +232,7 @@ function AppView({
     | undefined
   >(undefined);
   const retryAdmission = useRef<{ key: string; requestId: string } | undefined>(undefined);
+  const goalAdmission = useRef<{ key: string; action: Extract<Action, { type: "start-goal" }> } | undefined>(undefined);
   const draftSession = useRef<string | undefined>(undefined);
   draftSession.current = snapshot?.conversation.sessionId;
   const inFlightActions = useRef(new Map<string, Action["type"]>());
@@ -252,10 +256,36 @@ function AppView({
   }>();
   const [showSessions, setShowSessions] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
-  const [showWorkflows, setShowWorkflows] = useState(false);
+  const [actionPanel, setActionPanel] = useState<ConversationPanelKind>();
+  const actionReturnFocusRef = useRef<HTMLElement | null>(null);
+  const actionCloseFocus = useRef<"menu" | "composer" | undefined>(undefined);
+  useLayoutEffect(() => {
+    if (actionPanel !== undefined || actionCloseFocus.current === undefined) return;
+    const target = actionCloseFocus.current;
+    actionCloseFocus.current = undefined;
+    if (target === "composer") composerRef.current?.focus();
+    else shellElement?.querySelector<HTMLElement>('[data-ui-action="open-add-menu"]')?.focus();
+  }, [actionPanel, shellElement]);
   const [ownedWorkflowDrafts] = useState(() => new Map<string, Readonly<Record<string, string>>>());
   const workflowDrafts = suppliedWorkflowDrafts ?? ownedWorkflowDrafts;
   const [, renderWorkflowDrafts] = useState(0);
+  const modeScope = snapshot?.conversation.sessionId ?? "new";
+  const modeDraft = workflowDrafts.get(modeScope);
+  const modePreference = modeDraft?.planModeOperation === (snapshot?.conversation.operationId ?? "") ? modeDraft?.planMode : undefined;
+  const goalMode = workflowDrafts.get(modeScope)?.goalMode === "on";
+  const planning = modePreference === "on" || (modePreference !== "off" && (snapshot?.conversation.operation?.conversationMode === "plan" || snapshot?.conversation.operation?.plan !== undefined));
+  const setPlanning = (enabled: boolean): void => {
+    workflowDrafts.set(modeScope, { ...workflowDrafts.get(modeScope), planMode: enabled ? "on" : "off", planModeOperation: snapshot?.conversation.operationId ?? "", ...(enabled ? { goalMode: "off" } : {}) });
+    renderWorkflowDrafts(value => value + 1);
+    prediction.dismiss();
+  };
+  const setGoalMode = (enabled: boolean): void => {
+    workflowDrafts.set(modeScope, { ...workflowDrafts.get(modeScope), goalMode: enabled ? "on" : "off", ...(enabled ? { planMode: "off", planModeOperation: snapshot?.conversation.operationId ?? "" } : {}) });
+    renderWorkflowDrafts(value => value + 1);
+    prediction.dismiss();
+  };
+  useLayoutEffect(() => { setActionPanel(undefined); }, [snapshot?.conversation.sessionId]);
+
   const [showCommands, setShowCommands] = useState(false);
   const handledSettingsRequest = useRef<number | undefined>(undefined);
   const composerRef = useRef<HTMLTextAreaElement | null>(null);
@@ -308,13 +338,15 @@ function AppView({
           snapshot?.home.ok ? snapshot.home.value?.conversationAssistant?.assistant?.id : undefined,
           snapshot?.home.ok ? snapshot.home.value?.conversationAssistant?.overrides : undefined,
         ]) ||
+      planning ||
+      goalMode ||
       composing ||
       uploading ||
       connectionUnavailable === true ||
       navigationPending === true ||
       showSettings ||
       showCommands ||
-      showWorkflows ||
+      actionPanel !== undefined ||
       (snapshot?.view.conversationAttachments.length ?? 0) > 0 ||
       pendingActionTypes.has("submit-conversation") ||
       pendingActionTypes.has("edit-conversation") ||
@@ -446,12 +478,12 @@ function AppView({
   const composerMode: ComposerMode = canQueue ? "queue" : "submit";
   const actionEnabled =
     !currentAssistant?.archived &&
-    (composerMode === "submit"
+    (goalMode ? composerSnapshot!.view.providerRunGate.canRun && !["active", "paused", "blocked", "cancel_requested"].includes(snapshot.goal.state) : composerMode === "submit"
       ? composerSnapshot!.view.conversationCanSubmit
       : composerSnapshot!.view.conversationCanQueueFollowUp && canQueue);
   const draftEnabled = conversation.state !== "recovery_required";
   const hasDraft = draft.trim().length > 0 || state.conversationAttachments.length > 0 || uploading;
-  const showStop = conversation.canCancel && !hasDraft;
+  const showStop = conversation.canCancel && !hasDraft && !goalMode;
 
   async function dispatch(action: Action, clearDraftRevision?: number): Promise<boolean> {
     return (await dispatchResult(action, clearDraftRevision))?.ok === true;
@@ -506,6 +538,7 @@ function AppView({
     const submittedDraft = drafts.get(draftKey);
     const submittedDraftKey = draftKey;
     const submittedAssistantDraft = assistantDrafts.get(draftKey);
+    const submittedModeDraft = workflowDrafts.get(modeScope);
     const admissionKey =
       action.type === "queue-guided-follow-up" && clearDraftRevision !== undefined
         ? JSON.stringify([submittedSession, clearDraftRevision, action.input.text])
@@ -587,7 +620,12 @@ function AppView({
             ),
         );
       }
-      if (action.type === "submit-conversation" || action.type === "edit-conversation") {
+      if (action.type === "start-goal" && workflowDrafts.get(modeScope) === submittedModeDraft) {
+        workflowDrafts.set(modeScope, { ...submittedModeDraft, goalMode: "off" });
+        goalAdmission.current = undefined;
+        renderWorkflowDrafts(value => value + 1);
+      }
+      if (action.type === "submit-conversation" || action.type === "edit-conversation" || action.type === "start-goal") {
         setAssistantDrafts((current) => {
           if (current.get(submittedDraftKey) !== submittedAssistantDraft) return current;
           const next = new Map(current);
@@ -596,6 +634,10 @@ function AppView({
         });
       }
       if (action.type === "start-new-conversation") {
+        const nextDraft = { ...workflowDrafts.get("new") };
+        delete nextDraft.planMode;
+        delete nextDraft.goalMode;
+        workflowDrafts.set("new", nextDraft);
         setAssistantDrafts((current) => {
           const next = new Map(current);
           next.delete("__new__");
@@ -671,7 +713,7 @@ function AppView({
   function submitDraft(): void {
     const text = draft.trim();
     const submittedDraftRevision = draftRevision.current;
-    const actionType = composerActionType(composerMode);
+    const actionType = goalMode ? "start-goal" : composerActionType(composerMode);
     const uncertain = queueAdmission.current;
     if (
       uncertain?.key === JSON.stringify([conversation.sessionId, submittedDraftRevision, text]) &&
@@ -691,6 +733,19 @@ function AppView({
       return;
     const session =
       conversation.sessionId === undefined ? {} : { sessionId: conversation.sessionId };
+    const selection = {
+      ...(snapshot?.home.ok && snapshot.home.value?.conversationAssistant !== undefined ? { assistantId: currentAssistant?.id ?? null } : {}),
+      ...(assistantDraft.overrides?.modelEndpointId === undefined ? {} : { modelEndpointId: assistantDraft.overrides.modelEndpointId }),
+      ...(assistantDraft.overrides?.reasoningOptionId === undefined ? {} : { reasoningOptionId: assistantDraft.overrides.reasoningOptionId }),
+    };
+    if (goalMode) {
+      if (!text) return;
+      const input = { ...session, ...selection, objective: text };
+      const key = JSON.stringify([submittedDraftRevision, input, state.conversationAttachments]);
+      if (goalAdmission.current?.key !== key) goalAdmission.current = { key, action: { type: "start-goal", input: { ...input, idempotencyKey: createRequestId() } } };
+      void dispatch(goalAdmission.current.action, submittedDraftRevision);
+      return;
+    }
     if (composerMode === "queue" && conversation.operationId !== undefined) {
       void dispatch(
         {
@@ -699,6 +754,7 @@ function AppView({
             operationId: conversation.operationId,
             ...session,
             text,
+            conversationMode: planning ? "plan" : "default",
           },
         },
         submittedDraftRevision,
@@ -711,6 +767,7 @@ function AppView({
         input: {
           ...session,
           text,
+          ...(planning ? { conversationMode: "plan" as const } : {}),
           ...(snapshot?.home.ok && snapshot.home.value?.conversationAssistant !== undefined
             ? { assistantId: currentAssistant?.id ?? null }
             : {}),
@@ -726,19 +783,25 @@ function AppView({
     );
   }
 
+  function openConversationPanel(kind: ConversationPanelKind): void {
+    actionReturnFocusRef.current = shellElement?.querySelector<HTMLElement>('[data-ui-action="open-add-menu"]') ?? activeElement();
+    setShowSessions(false); setShowContext(false); setShowSettings(false); setShowCommands(false); resultReader.close();
+    setActionPanel(kind);
+  }
+
   function selectQuickStart(prompt: string): void {
     draftRevision.current += 1;
     setDraft(prompt);
     setTimeout(() => composerRef.current?.focus(), 0);
   }
 
-  const composerBusy = pendingActionTypes.has(composerActionType(composerMode));
+  const composerBusy = pendingActionTypes.has(goalMode ? "start-goal" : composerActionType(composerMode));
   const workflowBusy = [...pendingActionTypes].some(isWorkflowActionType);
 
   function openSessionNavigation(): void {
     sessionReturnFocusRef.current = activeElement();
     setShowContext(false);
-    setShowWorkflows(false);
+    setActionPanel(undefined);
     setShowCommands(false);
     setShowSessions(true);
   }
@@ -753,7 +816,7 @@ function AppView({
     if (section !== undefined) setSettingsSection(section);
     setShowSessions(false);
     setShowContext(false);
-    setShowWorkflows(false);
+    setActionPanel(undefined);
     setShowCommands(false);
     setShowSettings(true);
   }
@@ -779,6 +842,7 @@ function AppView({
         reason: "user requested cancellation",
       },
     });
+  const pendingQuestion = conversation.operation?.userInputs?.find(item => item.state === "pending");
   const composerDock = (
     <div
       className={composerStyles["composer-dock"]}
@@ -801,7 +865,10 @@ function AppView({
           {composerContext}
         </div>
       )}
-      <div className={composerStyles["composer-surface"]} data-ui-composer-surface>
+      <GoalProgress snapshot={snapshot} busy={workflowBusy} dispatch={dispatch} onDetails={() => openConversationPanel("goal")} />
+      {pendingQuestion && conversation.sessionId ? <UserInputCard key={`${conversation.sessionId}:${pendingQuestion.requestId}`}
+        request={pendingQuestion} sessionId={conversation.sessionId} dispatch={dispatch} drafts={drafts} onStop={() => void stopResponse()} /> : null}
+      <div className={composerStyles["composer-surface"]} data-ui-composer-surface hidden={pendingQuestion !== undefined}>
         <CommandPalette
           snapshot={snapshot}
           open={showCommands}
@@ -831,7 +898,7 @@ function AppView({
         <form
           className={composerStyles["composer"]}
           data-ui-composer
-          data-ui-composer-mode={composerMode}
+          data-ui-composer-mode={goalMode ? "goal" : composerMode}
           onSubmit={submit}
         >
           <div className={composerStyles["composer-input"]}>
@@ -850,9 +917,9 @@ function AppView({
                 setDraft(event.target.value);
               }}
               onKeyDown={submitFromKeyboard}
-              placeholder={prediction.text ? "" : composerPlaceholder(composerMode, controlsT)}
+              placeholder={prediction.text ? "" : goalMode ? workflowT("goalPlaceholder") : composerPlaceholder(composerMode, controlsT)}
               aria-describedby={prediction.text ? "composer-prediction-help" : undefined}
-              aria-label={t("message")}
+              aria-label={goalMode ? workflowT("goal") : t("message")}
               disabled={!draftEnabled || navigationPending}
             />
             {prediction.text ? (
@@ -892,15 +959,28 @@ function AppView({
                 uploadFiles={uploadFiles}
                 dispatch={dispatch}
                 openCommands={(returnTarget) => openCommandPalette(returnTarget)}
-                openWorkflows={() => {
-                  setShowSessions(false);
-                  setShowContext(false);
-                  setShowSettings(false);
-                  setShowCommands(false);
-                  resultReader.close();
-                  setShowWorkflows(true);
+                planning={planning}
+                modeBusy={composerBusy || workflowBusy || navigationPending === true}
+                togglePlan={() => {
+                  if (composerBusy || workflowBusy) return;
+                  const selectedMode = workflowDrafts.get(modeScope);
+                  const selectedSession = snapshot.conversation.sessionId;
+                  void (async () => {
+                    if (!planning && snapshot.goal.goal?.canPause && !await dispatch({ type: "pause-goal", input: { goalId: snapshot.goal.goal.goalId, expectedRevision: snapshot.goal.goal.revision } })) return;
+                    if (!lifetime.active || draftSession.current !== selectedSession || workflowDrafts.get(modeScope) !== selectedMode) return;
+                    setPlanning(!planning);
+                    composerRef.current?.focus();
+                  })();
                 }}
+                openGoal={() => {
+                  if (["active", "paused", "blocked", "cancel_requested"].includes(snapshot.goal.state)) openConversationPanel("goal");
+                  else { setGoalMode(!goalMode); composerRef.current?.focus(); }
+                }}
+                openAside={() => openConversationPanel("aside")}
+
               />
+              {planning ? <PlanModeControl disabled={composerBusy} onLeave={() => setPlanning(false)} /> : null}
+              {goalMode ? <GoalModeControl disabled={composerBusy} onLeave={() => setGoalMode(false)} /> : null}
               {snapshot.home.ok && snapshot.home.value?.conversationAssistant !== undefined ? (
                 <ComposerAssistantPicker
                   selected={currentAssistant}
@@ -1002,10 +1082,10 @@ function AppView({
                     !actionEnabled ||
                     composerBusy ||
                     uploading ||
-                    !hasDraft
+                    !hasDraft || (goalMode && draft.trim().length === 0)
                   }
-                  aria-label={t(composerMode === "queue" ? "queue" : "send")}
-                  title={t(composerMode === "queue" ? "queue" : "send")}
+                  aria-label={goalMode ? workflowT("startGoal") : t(composerMode === "queue" ? "queue" : "send")}
+                  title={goalMode ? workflowT("startGoal") : t(composerMode === "queue" ? "queue" : "send")}
                 >
                   {composerBusy ? (
                     <span className={sharedStyles["spinner"]} data-ui-spinner />
@@ -1032,7 +1112,7 @@ function AppView({
       <ResultReaderContext.Provider
         value={(key, entry) => {
           setShowContext(false);
-          setShowWorkflows(false);
+          setActionPanel(undefined);
           resultReader.show(key, entry);
         }}
       >
@@ -1076,7 +1156,7 @@ function AppView({
                     groupDetailsOpen: showContext,
                     toggleGroupDetails: () => {
                       resultReader.close();
-                      setShowWorkflows(false);
+                      setActionPanel(undefined);
                       if (!showContext) teamContextReturnFocusRef.current = activeElement();
                       setShowContext((current) => !current);
                     },
@@ -1097,7 +1177,7 @@ function AppView({
                       aria-expanded={resultReader.open}
                       onClick={() => {
                         setShowContext(false);
-                        setShowWorkflows(false);
+                        setActionPanel(undefined);
                         if (resultReader.open) resultReader.close();
                         else resultReader.show(results.length === 1 ? results[0]?.key : undefined);
                       }}
@@ -1126,7 +1206,7 @@ function AppView({
               />
             ) : null}
             <Sidebar
-              inactive={resultReader.open && narrowTeamContext}
+              inactive={(resultReader.open || actionPanel !== undefined) && narrowTeamContext}
               dispatchResult={dispatchResult}
               footer={navigationFooter}
               {...(sessionNavigation === undefined ? {} : { navigation: sessionNavigation })}
@@ -1140,7 +1220,7 @@ function AppView({
               onKeyDown={sessionFocusBoundary.handleKeyDown}
               onNavigate={() => {
                 closeSessionNavigation();
-                setShowWorkflows(false);
+                setActionPanel(undefined);
                 setShowCommands(false);
               }}
               onGroupCreated={(mode) => {
@@ -1158,7 +1238,7 @@ function AppView({
               aria-label={t(teamSelected ? "groupConversation" : "conversation")}
               inert={
                 showSessions ||
-                ((resultReader.open || (showContext && teamSelected)) && narrowTeamContext)
+                ((resultReader.open || actionPanel !== undefined || (showContext && teamSelected)) && narrowTeamContext)
                   ? true
                   : undefined
               }
@@ -1217,6 +1297,7 @@ function AppView({
                     client={client}
                     onSnapshot={adoptArrivedSnapshot}
                     onError={setError}
+                    onPlanImplemented={() => setPlanning(false)}
                   />
                   {conversationIsEmpty ? (
                     <div className={conversationStyles["empty-stage"]} data-ui-empty-stage>
@@ -1245,9 +1326,18 @@ function AppView({
                 onSnapshot={adoptArrivedSnapshot}
                 onError={setError}
               />
-            ) : showWorkflows ? (
-              <WorkflowsPanel
-                key={conversation.sessionId ?? "new"}
+            ) : actionPanel !== undefined ? (
+              <ConversationActionPanel
+                key={`${conversation.sessionId ?? "new"}:${actionPanel}`}
+                kind={actionPanel}
+                narrow={narrowTeamContext}
+                returnFocus={actionReturnFocusRef}
+                onAdopt={(text) => {
+                  draftRevision.current += 1;
+                  setDraft(draft.length ? `${draft}\n\n${text}` : text);
+                  actionCloseFocus.current = "composer";
+                  setActionPanel(undefined);
+                }}
                 snapshot={snapshot}
                 busy={workflowBusy || uploading}
                 dispatch={dispatch}
@@ -1263,10 +1353,8 @@ function AppView({
                   }
                 }}
                 onClose={() => {
-                  setShowWorkflows(false);
-                  shellElement
-                    ?.querySelector<HTMLButtonElement>('[data-ui-action="open-add-menu"]')
-                    ?.focus();
+                  actionCloseFocus.current = "menu";
+                  setActionPanel(undefined);
                 }}
               />
             ) : showContext && teamSelected ? (

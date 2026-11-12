@@ -12,6 +12,7 @@ import {
   type SideQueryReadModel
 } from "@wanex/assistant/surface"
 import { EnvSecretProvider, SecretResolver } from "@wanex/runtime/secrets"
+import { readProviderCallRecords } from "@wanex/runtime/provider"
 import {
   createStorageTestStore,
   type StorageTestStore
@@ -203,9 +204,33 @@ export const sideQueryScenario = createEvalScenario({
       app = undefined
 
       const durableAfter = await readDurableEvidence(storage)
+      const priorEventIds = new Set(durableBefore.sessions.flatMap(session => session.events.map(event => event.id)))
+      const newEvents = durableAfter.sessions.flatMap(session => session.events.filter(event => !priorEventIds.has(event.id)))
+      const unchangedAfter = {
+        ...durableAfter,
+        sessions: durableAfter.sessions.map(session => ({
+          ...session, events: session.events.filter(event => priorEventIds.has(event.id))
+        }))
+      }
       assert(
-        JSON.stringify(durableAfter) === JSON.stringify(durableBefore),
-        "success, cancellation, dismiss, and disposal must leave all durable evidence unchanged"
+        JSON.stringify(unchangedAfter) === JSON.stringify(durableBefore),
+        "success, cancellation, dismiss, and disposal must leave prior events and durable execution/context evidence unchanged"
+      )
+      const allowedFields = new Set(["callId", "purpose", "protocolId", "providerId", "modelId", "state", "startedAt", "finishedAt", "counts", "finishReason", "sequence"])
+      assert(newEvents.length === 6 && newEvents.every(event =>
+        event.type === "provider.call.accounted" && event.payload !== null &&
+        typeof event.payload === "object" && !Array.isArray(event.payload) &&
+        Object.keys(event.payload).every(key => allowedFields.has(key))
+      ), "ephemeral calls should add only bounded accounting events without prompt or answer content")
+      const [callsA, callsB] = await Promise.all([
+        readProviderCallRecords(storage, { sessionId: SESSION_A }),
+        readProviderCallRecords(storage, { sessionId: SESSION_B })
+      ])
+      assert(
+        callsA.length === 1 && callsA[0]?.state === "completed" && callsA[0].modelId === MODEL_A &&
+        callsB.length === 2 && callsB.every(call => call.state === "failed" && call.modelId === MODEL_B) &&
+        [...callsA, ...callsB].every(call => call.purpose === "side_query" && Object.keys(call.counts).length === 0),
+        "exact Session and Provider accounting should preserve unknown usage for one successful and two aborted requests"
       )
       assert(
         provider.calls.length === 5,
@@ -218,9 +243,10 @@ export const sideQueryScenario = createEvalScenario({
         successModelEndpointId: succeeded.modelEndpointId,
         cancelledState: cancelled.ok ? cancelled.value.state : "unknown",
         providerCallCount: provider.calls.length,
-        durableEvidenceBytes: JSON.stringify(durableAfter).length,
+        accountedCallCount: callsA.length + callsB.length,
+        durableEvidenceBytes: JSON.stringify(unchangedAfter).length,
         durableEvidenceUnchanged:
-          JSON.stringify(durableAfter) === JSON.stringify(durableBefore)
+          JSON.stringify(unchangedAfter) === JSON.stringify(durableBefore)
       }
     } finally {
       await surface?.dispose()

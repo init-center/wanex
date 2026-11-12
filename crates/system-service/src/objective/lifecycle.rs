@@ -1,14 +1,14 @@
 use super::{
     repository::{
         append_objective_state_event_tx, find_objective_by_create_key_tx, find_state_command_tx,
-        get_objective_tx, record_state_command_tx, update_objective_tx,
+        get_objective_attempt_tx, get_objective_tx, record_state_command_tx, update_objective_tx,
     },
     validation::{
         digest_request, map_live_objective_conflict, parse_json_value, require_matching_digest,
-        require_objective_revision, validate_bounded_text, validate_change_objective_state,
-        validate_non_empty, validate_optional_non_empty, validate_state_command,
-        validate_string_list, validate_verifier_kind, MAX_BLOCKED_ATTEMPTS, MAX_OBJECTIVE_ATTEMPTS,
-        MAX_OBJECTIVE_ITEMS, MAX_OBJECTIVE_TEXT_BYTES, MAX_REASON_BYTES,
+        require_objective_revision, require_terminal_attempt_turn_tx, validate_bounded_text,
+        validate_change_objective_state, validate_non_empty, validate_optional_non_empty,
+        validate_state_command, validate_string_list, validate_verifier_kind, MAX_BLOCKED_ATTEMPTS,
+        MAX_OBJECTIVE_ATTEMPTS, MAX_OBJECTIVE_ITEMS, MAX_OBJECTIVE_TEXT_BYTES, MAX_REASON_BYTES,
     },
 };
 use crate::{
@@ -284,8 +284,61 @@ impl SystemService {
         }
         let objective = get_objective_tx(&tx, &request.objective_id)?;
         require_objective_revision(&objective, request.expected_revision)?;
+        if request.reason_code.as_deref().is_some_and(|code| {
+            code != "user_paused"
+                && code != "verification_inconclusive"
+                && code != "execution_recovery_required"
+        }) || (command != "pause" && request.reason_code.is_some())
+        {
+            return Err(SystemServiceError::Invariant(
+                "invalid objective pause reason".into(),
+            ));
+        }
+        if request.reason_code.as_deref() == Some("verification_inconclusive") {
+            let attempt_id = objective.active_attempt_id.as_deref().ok_or_else(|| {
+                SystemServiceError::Conflict("verification pause requires an active attempt".into())
+            })?;
+            let attempt = get_objective_attempt_tx(&tx, attempt_id)?;
+            require_terminal_attempt_turn_tx(&tx, &attempt)?;
+        }
+        if request.reason_code.as_deref() == Some("execution_recovery_required") {
+            let attempt = get_objective_attempt_tx(
+                &tx,
+                objective.active_attempt_id.as_deref().ok_or_else(|| {
+                    SystemServiceError::Conflict("recovery pause requires an active attempt".into())
+                })?,
+            )?;
+            let turn = crate::sessions::get_turn_tx(&tx, &attempt.turn_id)?;
+            if turn.state != "recovery_required" {
+                return Err(SystemServiceError::Conflict(
+                    "recovery pause requires a recovery-required turn".into(),
+                ));
+            }
+        }
+        if command == "resume" && matches!(objective.state.as_str(), "paused" | "blocked") {
+            if let Some(attempt_id) = &objective.active_attempt_id {
+                let attempt = get_objective_attempt_tx(&tx, attempt_id)?;
+                let turn = crate::sessions::get_turn_tx(&tx, &attempt.turn_id)?;
+                if turn.state == "recovery_required" {
+                    crate::turns::abandon_provider_response_tx(
+                        &tx,
+                        &turn,
+                        "user continued goal after incomplete Provider response",
+                        now,
+                    )?;
+                }
+            }
+        }
         let (to_state, reason_code) = match (command, objective.state.as_str()) {
-            ("pause", "active" | "blocked") => ("paused", "user_paused"),
+            ("pause", "active" | "blocked") => (
+                "paused",
+                request.reason_code.as_deref().unwrap_or("user_paused"),
+            ),
+            ("pause", "paused")
+                if request.reason_code.as_deref() == Some("verification_inconclusive") =>
+            {
+                ("paused", "verification_inconclusive")
+            }
             ("resume", "paused" | "blocked") => ("active", "user_resumed"),
             _ => {
                 return Err(SystemServiceError::Conflict(format!(

@@ -39,6 +39,37 @@ fn non_successful_settlement_cannot_hide_an_open_provider_invocation() {
         &job,
         "worker_open_provider",
     );
+    let query = wanex_system_service::ListProviderInvocations {
+        session_id: Some(submitted.turn.session_id.clone()),
+        turn_id: None,
+    };
+    assert_eq!(
+        service.list_provider_invocations(&query).unwrap(),
+        vec![provider_invocation.clone()]
+    );
+    assert!(service
+        .list_provider_invocations(&wanex_system_service::ListProviderInvocations {
+            session_id: Some("foreign_session".into()),
+            turn_id: None,
+        })
+        .unwrap()
+        .is_empty());
+    for invalid in [
+        wanex_system_service::ListProviderInvocations {
+            session_id: None,
+            turn_id: None,
+        },
+        wanex_system_service::ListProviderInvocations {
+            session_id: Some(submitted.turn.session_id.clone()),
+            turn_id: Some(submitted.turn.id.clone()),
+        },
+        wanex_system_service::ListProviderInvocations {
+            session_id: Some(" ".into()),
+            turn_id: None,
+        },
+    ] {
+        assert!(service.list_provider_invocations(&invalid).is_err());
+    }
     let identity = SettleSessionTurn {
         session_id: submitted.turn.session_id.clone(),
         turn_id: submitted.turn.id.clone(),
@@ -61,7 +92,8 @@ fn non_successful_settlement_cannot_hide_an_open_provider_invocation() {
     assert_eq!(
         service
             .list_provider_invocations(&wanex_system_service::ListProviderInvocations {
-                turn_id: submitted.turn.id.clone(),
+                session_id: None,
+                turn_id: Some(submitted.turn.id.clone()),
             })
             .unwrap()[0]
             .state,
@@ -93,7 +125,8 @@ fn non_successful_settlement_cannot_hide_an_open_provider_invocation() {
     assert_eq!(settled.job.state, "failed");
     let stored_invocation = service
         .list_provider_invocations(&wanex_system_service::ListProviderInvocations {
-            turn_id: submitted.turn.id,
+            session_id: None,
+            turn_id: Some(submitted.turn.id),
         })
         .unwrap()
         .pop()
@@ -438,7 +471,8 @@ fn restart_never_replays_a_dispatched_provider_invocation() {
     assert_eq!(turn.state, "recovery_required");
     let invocations = recovered_service
         .list_provider_invocations(&wanex_system_service::ListProviderInvocations {
-            turn_id: submitted.turn.id,
+            session_id: None,
+            turn_id: Some(submitted.turn.id),
         })
         .unwrap();
     assert_eq!(invocations.len(), 1);

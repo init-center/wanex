@@ -525,10 +525,10 @@ function AppView({
     setPendingActionTypes(new Set(inFlightActions.current.values()));
     const ownsFailure =
       inlineFailure ||
-      action.type === "regenerate-conversation" ||
+      (action.type === "regenerate-conversation" || action.type === "continue-conversation") ||
       action.type === "edit-conversation";
     const retryKey =
-      action.type === "regenerate-conversation" ? JSON.stringify(action.input) : undefined;
+      (action.type === "regenerate-conversation" || action.type === "continue-conversation") ? JSON.stringify([action.type, action.input]) : undefined;
     if (retryKey !== undefined && retryAdmission.current?.key !== retryKey) {
       retryAdmission.current = { key: retryKey, requestId: createRequestId() };
     }
@@ -588,7 +588,7 @@ function AppView({
         draftSession.current === submittedSession &&
         (action.type === "submit-conversation" ||
           action.type === "edit-conversation" ||
-          action.type === "regenerate-conversation")
+          (action.type === "regenerate-conversation" || action.type === "continue-conversation"))
       )
         prediction.onAdmission(result.snapshot);
       adoptSnapshot(result.snapshot, requestGeneration);

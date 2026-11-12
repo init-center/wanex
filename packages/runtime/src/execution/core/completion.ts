@@ -19,7 +19,7 @@ export async function runProviderCompletion(
     readonly messages: readonly PreparedProviderReplayMessage[]
     readonly signal: RuntimeAbortSignal | undefined
     readonly timeoutMs: number | undefined
-    readonly maxOutputTokens: number
+    readonly maxOutputTokens: number | undefined
     readonly outputModalities: readonly ModelOutputModality[]
     readonly observe?: (event: ProviderObservedEvent) => void
     readonly checkpoint?: (event: ProviderEvent) => Promise<void>
@@ -37,7 +37,7 @@ export async function runProviderCompletion(
           request: {
             messages: request.messages,
             outputModalities: request.outputModalities,
-            maxOutputTokens: request.maxOutputTokens,
+            ...(request.maxOutputTokens === undefined ? {} : { maxOutputTokens: request.maxOutputTokens }),
             ...(signal === undefined ? {} : { signal }),
             ...(request.tools === undefined ? {} : { tools: request.tools }),
             ...(request.toolChoice === undefined

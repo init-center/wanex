@@ -10,7 +10,6 @@
 .contextPopup[data-starting-style] { opacity: 0; transform: translateY(3px) scale(.985); }
 .contextPopup[data-ending-style] { opacity: 0; transform: translateY(2px) scale(.99); transition-duration: var(--motion-exit); pointer-events: none; }
 .title { margin: 0; font-size: 14px; line-height: 22px; font-weight: 600; }
-.coverage { margin: 5px 0 12px; color: var(--color-text-secondary); font-size: 12px; }
 .contextHeading { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; }
 .contextHeading > span { flex-shrink: 0; color: var(--color-text-secondary); font-size: 12px; font-variant-numeric: tabular-nums; }
 .contextRing { flex: none; overflow: visible; color: var(--color-text-muted); }
@@ -44,6 +43,7 @@
 .contextPartTools { color: #8b5cf6; }
 .contextPartMessages { color: #3b82f6; }
 .popup dl { display: grid; gap: 7px; margin: 0; }
+.popup .title + dl { margin-top: 12px; }
 .popup dl > div { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; }
 .popup dt { color: var(--color-text-secondary); }
 .popup dd { flex-shrink: 0; margin: 0; font-variant-numeric: tabular-nums; }
@@ -67,3 +67,14 @@
   .contextBarSegment { color: Highlight; }
   .contextSwatch { outline: 1px solid CanvasText; }
 }
+
+.popup [data-ui-usage-subset] dt { padding-left: 12px; font-size: 12px; }
+
+.compactHint { position: relative; display: inline-flex; flex: none; border-radius: var(--radius-action); }
+.compactHint:focus-visible { outline: var(--outline-focus); outline-offset: 0; }
+.compactHint:is(:hover, :focus, :focus-within)::after { content: attr(data-hint); position: absolute; z-index: 2; inset-inline-end: 0; bottom: calc(100% + 8px); width: max-content; max-width: 240px; padding: 7px 10px; border-radius: var(--radius-control); background: var(--color-ink); color: var(--color-on-ink); font-size: 12px; line-height: 18px; pointer-events: none; }
+
+.capacityHint { flex: none; min-height: 28px; padding: 0 2px; border: 0; border-radius: var(--radius-control); background: transparent; color: var(--color-text-secondary); font: inherit; font-size: 12px; font-variant-numeric: tabular-nums; cursor: pointer; }
+.capacityHint:hover { background: var(--color-control-hover); }
+.capacityHint:focus-visible { outline: var(--outline-focus); outline-offset: 0; }
+@media (pointer: coarse) { .capacityHint { min-height: 44px; } }

@@ -309,9 +309,31 @@ describe("@wanex/app workflow commands", () => {
         message: "ephemeral query provider completion aborted"
       })
       await provider.responseClosed
-      await expect(
-        readDurableSessionSnapshot(storage, sessionId)
-      ).resolves.toEqual(before)
+      const after = await readDurableSessionSnapshot(storage, sessionId)
+      const existingIds = new Set(before.events.map(event => event.id))
+      const added = after.events.filter(event => !existingIds.has(event.id))
+      expect({ ...after, events: after.events.filter(event => existingIds.has(event.id)) }).toEqual(before)
+      expect(added).toEqual(["started", "failed"].map((state, index) => ({
+        id: expect.any(String),
+        protocolVersion: 1,
+        type: "provider.call.accounted",
+        scope: { sessionId },
+        occurredAt: expect.any(Number),
+        payload: {
+          callId: expect.any(String),
+          purpose: "side_query",
+          protocolId: "openai-chat-completions",
+          providerId: "openai-compatible",
+          modelId: "blocking-side-query-model",
+          state,
+          startedAt: added[0]?.occurredAt,
+          ...(state === "failed" ? { finishedAt: added[1]?.occurredAt } : {}),
+          counts: {},
+          sequence: index + 1
+        }
+      })))
+      expect((added[0]!.payload as { callId: string }).callId)
+        .toBe((added[1]!.payload as { callId: string }).callId)
     } finally {
       await storage.dispose()
       await app.dispose()

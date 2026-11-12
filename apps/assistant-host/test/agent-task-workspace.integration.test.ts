@@ -13,6 +13,7 @@ import { startWorkspaceAssistantHostInternal } from "../src/application/workspac
 
 it.each([
   "success",
+  "delivery",
   "team",
   "team_conflict",
   "conflict",
@@ -111,14 +112,14 @@ it.each([
         child && mode === "escape" && calls.length === 0
           ? {
               role: "assistant",
-              tool_calls: [...escapeInputs, { rootId: "project", path: "note.txt" }].map(
+              tool_calls: [...[...escapeInputs, { rootId: "project", path: "note.txt" }].map(
                 (input, index) => ({
                   index,
                   id: `escape-${index}`,
                   type: "function",
                   function: { name: "workspace_read_text", arguments: JSON.stringify(input) },
                 }),
-              ),
+              ), { index: escapeInputs.length + 1, id: "escape-delivery", type: "function", function: { name: "workspace_present_files", arguments: JSON.stringify({ files: [{ rootId: "project", path: join(project, "note.txt") }] }) } }],
             }
           : child
             ? reads === (mode === "escape" ? escapeInputs.length : 0)
@@ -149,8 +150,8 @@ it.each([
                           },
                         ],
                       })
-                    : !calls.includes("workspace_exec")
-                      ? call("workspace_exec", {
+                    : !calls.includes(mode === "delivery" ? "workspace_present_files" : "workspace_exec")
+                      ? mode === "delivery" ? call("workspace_present_files", { files: [{ rootId: "project", path: "note.txt" }] }) : call("workspace_exec", {
                           rootId: "project",
                           program: "node",
                           args: ["-e", command],
@@ -374,11 +375,7 @@ it.each([
       }
       expect(
         executions.filter((e) => e.toolName === "workspace_apply_changeset"),
-        JSON.stringify(
-          executions
-            .filter((e) => e.toolName === "workspace_apply_changeset")
-            .map((e) => ({ content: e.content, error: e.error })),
-        ),
+        JSON.stringify({ executions: executions.map(e => ({ toolName: e.toolName, state: e.state, error: e.error })), turns: (await host.runtime.storage.listSessionTurns({ sessionId: childSession.id })).map(turn => ({ state: turn.state, error: turn.error })) }),
       ).toMatchObject([{ state: "succeeded" }, { state: "succeeded" }]);
       const allReads = executions.filter((e) => e.toolName === "workspace_read_text");
       if (mode === "escape")
@@ -392,13 +389,24 @@ it.each([
       expect(JSON.stringify(reads[0]?.content)).toContain(
         "Keep changes limited to the assigned note.",
       );
-      expect(
-        executions.filter((e) => e.toolName === "workspace_exec"),
-        JSON.stringify(executions.find((e) => e.toolName === "workspace_exec")?.content),
-      ).toMatchObject([{ state: mode === "escape" ? "failed" : "succeeded" }]);
-      expect(
-        JSON.stringify(executions.find((e) => e.toolName === "workspace_exec")?.content),
-      ).toContain(mode === "escape" ? "FIXTURE_COMMAND_FAILURE" : "CHECK_AFTER");
+      if (mode === "delivery") {
+        const presented = executions.find(e => e.toolName === "workspace_present_files")!;
+        expect(presented.state, JSON.stringify(presented.error)).toBe("succeeded");
+        const resource = presented.content?.find(part => part.type === "resource");
+        if (!resource || resource.type !== "resource") throw new Error("Child delivery is missing");
+        const bytes = await host.runtime.storage.readResourceContent({ resourceId: resource.resourceId, expectedSha256: resource.sha256, offset: 0, limit: 1024 });
+        expect(new TextDecoder().decode(bytes!.content)).toBe("AFTER\n");
+        expect(await readFile(join(project, "note.txt"), "utf8")).toBe("BEFORE\n");
+      } else {
+        expect(
+          executions.filter((e) => e.toolName === "workspace_exec"),
+          JSON.stringify(executions.find((e) => e.toolName === "workspace_exec")?.content),
+        ).toMatchObject([{ state: mode === "escape" ? "failed" : "succeeded" }]);
+        expect(
+          JSON.stringify(executions.find((e) => e.toolName === "workspace_exec")?.content),
+        ).toContain(mode === "escape" ? "FIXTURE_COMMAND_FAILURE" : "CHECK_AFTER");
+      }
+      if (mode === "escape") expect(executions.filter(e => e.toolName === "workspace_present_files")).toMatchObject([{ state: "failed" }]);
       const runs = await workspace.listWorkspaceTaskRuns({});
       expect(runs).toHaveLength(1);
       if (mode === "unsafe_collection") {

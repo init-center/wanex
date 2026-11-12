@@ -7,7 +7,7 @@ import type {
 import type {
   SurfaceEvent
 } from "@wanex/assistant"
-import { appendAssistantPart, checkpointAssistantStream, shouldDiscardAssistantStream } from "./stream.js"
+import { appendAssistantPart, checkpointAssistantStream, reconnectAssistantStream, shouldDiscardAssistantStream } from "./stream.js"
 
 const emptyHistoryPage = {
   limit: 100,
@@ -52,7 +52,7 @@ export function projectConversationFromResult(
   if (result.kind === "assistant.conversation-operation.found") {
     const operation = result.operation
     const preserveTransient =
-      !shouldDiscardAssistantStream(operation.state) &&
+      !shouldDiscardAssistantStream(operation.state, operation.error?.code) &&
       previous?.operationId === operation.operationId &&
       (operation.activeAttemptId === undefined ||
         previous?.transientAssistant?.attemptId === operation.activeAttemptId)
@@ -81,6 +81,7 @@ export function projectConversationFromResult(
           operation.state === "cancel_requested"),
       canSteer: operation.capabilities.steerable,
       canCancel: operation.capabilities.cancellable,
+      canContinue: operation.capabilities.continuable === true,
       canRegenerate: operation.capabilities.regeneratable
     }
   }
@@ -275,7 +276,10 @@ export function applyConversationEvents(
       continue
     }
     if (delta.kind === "assistant.conversation.operation-invalidated") {
-      stream = checkpointAssistantStream(stream, delta.completedInvocationId, event.sequence, delta.at)
+      if (delta.reconnect !== undefined) {
+        if (conversation.operation?.activeAttemptId !== undefined && delta.reconnect.attemptId !== conversation.operation.activeAttemptId) continue
+        stream = reconnectAssistantStream(stream, delta.reconnect, delta.completedInvocationId, event.sequence, delta.at)
+      } else stream = checkpointAssistantStream(stream, delta.completedInvocationId, event.sequence, delta.at)
       matched = true
       continue
     }

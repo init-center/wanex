@@ -9,6 +9,7 @@ use crate::{
 use rusqlite::{params, OptionalExtension};
 use uuid::Uuid;
 mod checkpoint;
+mod retry;
 pub(crate) use checkpoint::{reject_uncheckpointed_images_tx, validate_publication_tx};
 
 const PROVIDER_INVOCATION_SELECT: &str = "SELECT id, session_id, turn_id,
@@ -95,12 +96,30 @@ impl SystemService {
         &self,
         request: &ListProviderInvocations,
     ) -> Result<Vec<ProviderInvocationRecord>> {
+        let (column, id) = match (&request.turn_id, &request.session_id) {
+            (Some(id), None) => ("turn_id", id),
+            (None, Some(id)) => ("session_id", id),
+            _ => {
+                return Err(SystemServiceError::InvalidInput(
+                    "provider invocation query requires exactly one session or turn".into(),
+                ))
+            }
+        };
+        if id.trim().is_empty() {
+            return Err(SystemServiceError::InvalidInput(
+                "provider invocation query scope is empty".into(),
+            ));
+        }
         let conn = self.connect()?;
+        let order = if request.turn_id.is_some() {
+            "step ASC, invocation_number ASC, id ASC"
+        } else {
+            "started_at ASC, step ASC, invocation_number ASC, id ASC"
+        };
         let mut stmt = conn.prepare(&format!(
-            "{PROVIDER_INVOCATION_SELECT} WHERE turn_id = ?
-             ORDER BY step ASC, invocation_number ASC, id ASC"
+            "{PROVIDER_INVOCATION_SELECT} WHERE {column} = ? ORDER BY {order}"
         ))?;
-        let rows = stmt.query_map(params![request.turn_id], row_to_provider_invocation)?;
+        let rows = stmt.query_map(params![id], row_to_provider_invocation)?;
         rows.collect::<rusqlite::Result<Vec<_>>>()
             .map_err(Into::into)
     }
@@ -157,8 +176,7 @@ pub(crate) fn begin_provider_invocation_tx(
             .and_then(serde_json::Value::as_bool)
             == Some(true);
         if request.invocation_number != previous.invocation_number + 1
-            || previous.state != "failed_before_output"
-            || previous.output_observed
+            || !retry::can_retry_tx(tx, &turn, &previous)?
             || !retryable
             || previous.request_digest != request.request_digest
             || previous.input_resources != request.input_resources
@@ -242,6 +260,14 @@ pub(crate) fn finish_provider_invocation_tx(
             "a complete response checkpoint cannot become a failed provider invocation".to_string(),
         ));
     }
+    if request.outcome == "interrupted" {
+        retry::validate_interruption_tx(
+            tx,
+            &crate::sessions::get_turn_tx(tx, &request.turn_id)?,
+            &existing,
+            request.error.as_ref(),
+        )?;
+    }
     if request.outcome == "succeeded" {
         if let Some(content) = &request.assistant_message {
             validate_publication_tx(tx, &existing, content, request.provider_state.as_ref())?;
@@ -268,7 +294,7 @@ pub(crate) fn finish_provider_invocation_tx(
             params![request.turn_id, request.attempt_id],
             |row| row.get(0),
         )?;
-        if !pending_steer {
+        if !pending_steer && !checkpoint_is_incomplete(&existing) {
             return Err(SystemServiceError::InvalidInput(
                 "non-terminal final provider finish requires a pending steer".to_string(),
             ));
@@ -294,7 +320,11 @@ pub(crate) fn finish_provider_invocation_tx(
                 attempt_id: Some(&request.attempt_id),
                 input_id: Some(&request.input_id),
                 role: "assistant",
-                status: "completed",
+                status: if checkpoint_is_incomplete(&existing) {
+                    "partial"
+                } else {
+                    "completed"
+                },
                 content,
                 provider_state: request.provider_state.as_ref(),
                 execution_binding_digest: &binding_digest,
@@ -379,6 +409,17 @@ pub(crate) fn finish_final_provider_invocation_tx(
     ) {
         return Err(SystemServiceError::Invariant(
             "final provider invocation is not open for settlement".to_string(),
+        ));
+    }
+    if checkpoint_is_incomplete(&invocation)
+        || request
+            .result
+            .as_ref()
+            .and_then(|value| value.get("finishReason"))
+            .is_some_and(|reason| reason != "stop")
+    {
+        return Err(SystemServiceError::InvalidInput(
+            "incomplete provider response cannot settle a successful turn".to_string(),
         ));
     }
     validate_publication_tx(
@@ -636,11 +677,37 @@ fn ensure_invocation_identity(
     Ok(())
 }
 
+fn checkpoint_is_incomplete(invocation: &ProviderInvocationRecord) -> bool {
+    invocation
+        .response_checkpoint
+        .as_ref()
+        .is_some_and(|response| {
+            response.get("rejectedToolCall").is_some()
+                || !matches!(
+                    response["finish"]["reason"].as_str(),
+                    Some("stop" | "tool_calls")
+                )
+                || response["parts"].as_array().is_some_and(|parts| {
+                    !parts.iter().any(|part| {
+                        part["type"] == "resource"
+                            || part["type"] == "tool_call"
+                            || (part["type"] == "text"
+                                && part["text"]
+                                    .as_str()
+                                    .is_some_and(|text| !text.trim().is_empty()))
+                    })
+                })
+        })
+}
+
 fn ensure_publication_identity(
     invocation: &ProviderInvocationRecord,
     identity: InvocationIdentity<'_>,
 ) -> Result<()> {
-    if invocation.state == "output_ready" && invocation.response_checkpoint.is_some() {
+    if (invocation.state == "output_ready"
+        || (invocation.state == "succeeded" && checkpoint_is_incomplete(invocation)))
+        && invocation.response_checkpoint.is_some()
+    {
         if invocation.session_id == identity.session_id
             && invocation.turn_id == identity.turn_id
             && invocation.input_id == identity.input_id
@@ -769,7 +836,7 @@ fn validate_finish(request: &FinishProviderInvocation) -> Result<()> {
     })?;
     if !matches!(
         request.outcome.as_str(),
-        "succeeded" | "failed_before_output" | "ambiguous"
+        "succeeded" | "failed_before_output" | "interrupted" | "ambiguous"
     ) {
         return Err(SystemServiceError::InvalidInput(
             "provider invocation outcome is invalid".to_string(),
@@ -808,5 +875,8 @@ fn validate_identity(identity: InvocationIdentity<'_>) -> Result<()> {
 }
 
 fn is_terminal(state: &str) -> bool {
-    matches!(state, "succeeded" | "failed_before_output" | "ambiguous")
+    matches!(
+        state,
+        "succeeded" | "failed_before_output" | "interrupted" | "ambiguous"
+    )
 }

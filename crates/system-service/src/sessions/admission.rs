@@ -68,6 +68,30 @@ pub(crate) fn submit_session_turn_tx(
 
     require_active_session_tx(tx, &request.session_id)?;
     let history_revision = super::history::validate_revision_tx(tx, request)?;
+    // Normal appends may pin a terminal head without replacing or replaying history.
+    if intent == "normal" {
+        if let Some(expected) = &request.expected_turn_id {
+            let source = get_turn_tx(tx, expected)?;
+            let successor: bool = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM session_turn WHERE session_id=? AND rowid>(SELECT rowid FROM session_turn WHERE id=?))",
+                params![request.session_id, expected], |row| row.get(0),
+            )?;
+            if source.session_id != request.session_id
+                || successor
+                || request.history_revision.is_some()
+                || request.regenerates_turn_id.is_some()
+                || !matches!(
+                    source.state.as_str(),
+                    "failed" | "succeeded" | "cancelled" | "interrupted"
+                )
+            {
+                return Err(SystemServiceError::Conflict(
+                    "append target is no longer the latest terminal turn".into(),
+                ));
+            }
+        }
+    }
+
     if let Some(source_id) = &request.regenerates_turn_id {
         let source = get_turn_tx(tx, source_id)?;
         let successor: bool = tx.query_row(
@@ -424,6 +448,7 @@ fn validate_turn_admission_policy(request: &SubmitSessionTurn) -> Result<()> {
         request.expected_turn_id.as_deref(),
     ) {
         ("normal", None, None) => Ok(()),
+        ("normal", None, Some(expected)) if !expected.is_empty() => Ok(()),
         ("follow_up", Some("queue_after_current"), Some(expected_turn_id))
             if !expected_turn_id.is_empty() =>
         {

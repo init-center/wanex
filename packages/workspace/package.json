@@ -12,6 +12,7 @@
     "./review": "./src/review/index.ts",
     "./transaction": "./src/transaction/index.ts",
     "./locator": "./src/locator/index.ts",
+    "./observations": "./src/observations/index.ts",
     "./snapshot": "./src/snapshot/index.ts",
     "./tools": "./src/tools/index.ts",
     "./tools/image": "./src/tools/read-image-tool.ts",

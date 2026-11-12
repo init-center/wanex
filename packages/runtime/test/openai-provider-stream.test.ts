@@ -7,7 +7,7 @@ import {
 import { testConversationModel } from "./model-endpoint-fixture.js"
 
 describe("OpenAI-compatible streaming provider", () => {
-  it("parses split SSE text, reasoning, tool calls, usage, and finish", async () => {
+  it.each(["completion_tokens_details", "output_tokens_details"])("parses split SSE text, reasoning, tool calls, usage, and finish (%s)", async detailsKey => {
     const requests: unknown[] = []
     const adapter = new OpenAICompatibleAdapter({
       providerId: "openai-compatible",
@@ -18,7 +18,7 @@ describe("OpenAI-compatible streaming provider", () => {
         'data: {"choices":[{"delta":{"reasoning_content":"think "}}]}\n\n',
         'data: {"choices":[{"delta":{"content":"do", "tool_calls":[{"index":0,"id":"call_1","function":{"name":"look","arguments":"{\\"q\\":"}}]}}]}\n\n',
         'data: {"choices":[{"delta":{"content":"ne","tool_calls":[{"index":0,"function":{"name":"up","arguments":"\\"wanex\\"}"}}]},"finish_reason":"tool_calls"}]}\n\n',
-        'data: {"choices":[],"usage":{"prompt_tokens":10,"completion_tokens":4,"output_tokens_details":{"reasoning_tokens":2}}}\n\n',
+        `data: {"choices":[],"usage":{"prompt_tokens":10,"completion_tokens":4,"${detailsKey}":{"reasoning_tokens":2},"prompt_tokens_details":{"cached_tokens":8}}}\n\n`,
         'data: [DONE]\n\n'
       ], requests)
     })
@@ -38,7 +38,7 @@ describe("OpenAI-compatible streaming provider", () => {
       { type: "text", text: "done" },
       { type: "tool_call", toolCallId: "call_1", toolName: "lookup", input: { q: "wanex" } }
     ])
-    expect(result.usage).toMatchObject({ inputTokens: 10, outputTokens: 4, reasoningTokens: 2 })
+    expect(result.usage).toMatchObject({ inputTokens: 10, outputTokens: 4, reasoningTokens: 2, cacheReadTokens: 8 })
     expect(result.finish.reason).toBe("tool_calls")
   })
 

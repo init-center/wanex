@@ -63,7 +63,7 @@ export function createRetainedOperations(options: {
         const changes = await options.review.listChanges({ sessionId, toolCalls: [{ key: "retained", turnId: source.turnId, sourceMessageId: source.id, toolCallId: call.toolCallId, toolName: call.toolName }] })
         const visible: JsonValue[] = []
         let remainingFiles = 8
-        for (const change of changes.flatMap(entry => entry.changes)) {
+        for (const change of changes.flatMap(entry => entry.changes).filter(change => change.changeKind !== "observed")) {
           if (!change.available) continue
           const ref = decodeChangeRef(change.changeRef, sessionId)
           if (ref.turnId !== source.turnId || ref.sourceMessageId !== source.id || ref.toolCallId !== call.toolCallId) throw new Error("retained changeset source does not match")

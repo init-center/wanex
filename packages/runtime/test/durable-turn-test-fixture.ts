@@ -20,7 +20,7 @@ export interface StartedTurnFixture {
     readonly leaseToken: string
     readonly principalId: string
     readonly maxSteps: number
-    readonly maxOutputTokens: number
+    readonly maxOutputTokens: number | undefined
     readonly recovery: import("@wanex/protocol").SessionTurnRecoveryBinding
   }
 }
@@ -31,6 +31,7 @@ export async function createStartedTurn(
     readonly suffix: string
     readonly content?: readonly MessagePart[]
     readonly modelEndpoint?: ModelEndpoint
+    readonly maxOutputTokens?: number
     readonly maxSteps?: number
     readonly sessionId?: string
     readonly leaseMs?: number
@@ -66,6 +67,7 @@ export async function createStartedTurn(
       ...(options.agentContext === undefined
         ? {}
         : { agentContext: options.agentContext }),
+      ...(options.maxOutputTokens === undefined ? {} : { maxOutputTokens: options.maxOutputTokens }),
       createdAt: 1
     }),
     maxSteps: options.maxSteps ?? 4

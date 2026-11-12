@@ -33,7 +33,7 @@ it("rejects ambiguous/unbounded handoffs before acquiring child contexts", async
   await expect(tool.invoke({ ...invocation, input: { tasks: [] } })).rejects.toThrow();
   expect(prepare).not.toHaveBeenCalled();
 });
-it("freezes explicit isolated child identities and caps inherited output, committing only on durable handoff", async () => {
+it("freezes explicit isolated child identities and preserves explicit inherited output, committing only on durable handoff", async () => {
   const context = { commit: vi.fn(), rollback: vi.fn() };
   const prepare = vi.fn(async (_request: PrepareAgentTaskRequest) => ({ binding, context }));
   const tool = createAgentDelegateTool({ binding, prepare });
@@ -44,7 +44,7 @@ it("freezes explicit isolated child identities and caps inherited output, commit
     throw new Error("missing handoff");
   expect(first.operation).toEqual(replay.operation);
   expect(prepare.mock.calls[0]?.[0]).toMatchObject({
-    maxOutputTokens: 4096,
+    maxOutputTokens: 8000,
     inheritedContextBinding: binding,
     origin: { kind: "agent", sourceRef: "t" },
   });

@@ -1,3 +1,4 @@
+import { automaticOutputLimit } from "../output-policy.js"
 import { reasoningRequestFields } from "../reasoning.js"
 import type {
   JsonValue,
@@ -60,6 +61,7 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
   readonly protocol = { id: "openai-chat-completions" } as const
   readonly providerId: string
   readonly model: ModelDescriptor
+  readonly defaultMaxOutputTokens: number | undefined
   protected readonly reasoningReplay: "optional" | "required" | "forbidden"
   private readonly baseUrl: string
   private readonly apiKey: string
@@ -74,6 +76,7 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
     this.baseUrl = options.baseUrl.replace(/\/+$/, "")
     this.apiKey = options.apiKey
     this.fetchImpl = options.fetch ?? globalProviderFetch
+    this.defaultMaxOutputTokens = automaticOutputLimit({ ...options, protocol: "openai-chat-completions" })
     this.reasoningReplay = this.model.behavior?.reasoningReplay ?? "optional"
   }
 
@@ -89,7 +92,8 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
       return
     }
 
-    const reasoning = reasoningRequestFields(this.model, this.protocol.id, this.options.reasoningOptionId, request.maxOutputTokens)
+    const maxOutputTokens = request.maxOutputTokens ?? this.defaultMaxOutputTokens
+    const reasoning = reasoningRequestFields(this.model, this.protocol.id, (request.reasoning === undefined ? this.options.reasoningOptionId : request.reasoning.optionId), maxOutputTokens)
     let response
     try {
       response = await this.fetchImpl(`${this.baseUrl}/chat/completions`, {
@@ -105,11 +109,11 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
           stream: true,
           stream_options: { include_usage: true },
           ...openAIToolRequestFields(request),
-          ...(request.maxOutputTokens === undefined
+          ...(maxOutputTokens === undefined
             ? {}
             : this.providerId === "openai" && this.model.reasoning?.kind === "openai-effort"
-              ? { max_completion_tokens: request.maxOutputTokens }
-              : { max_tokens: request.maxOutputTokens })
+              ? { max_completion_tokens: maxOutputTokens }
+              : { max_tokens: maxOutputTokens })
         }),
         ...(request.signal === undefined ? {} : { signal: request.signal })
       })
@@ -204,6 +208,8 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
         }
       })
     }
+    if (message.role === "assistant" && toolCalls.length === 0 &&
+        !message.content.some(part => part.type === "resource" || (part.type === "text" && part.text.length > 0))) return []
     const storedReasoningContent = findReasoningContent(
       message,
       this.providerId,
@@ -242,9 +248,11 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
     const tools = new Map<number, OpenAIToolStreamState>()
     let finish: ProviderFinishEvent | undefined
     let reasoning = ""
+    let done = false
 
     for await (const data of parseServerSentEvents(body)) {
       if (data === "[DONE]") {
+        done = true
         break
       }
       const chunk = expectRecord(JSON.parse(data), "OpenAI stream chunk")
@@ -312,7 +320,9 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
     }
 
     if (finish === undefined) {
-      yield this.protocolError("OpenAI stream ended without finish_reason")
+      yield done ? this.protocolError("OpenAI stream ended without finish_reason")
+        : providerErrorEvent({ providerId: this.providerId, modelId: this.model.id,
+            error: new Error("OpenAI connection closed before finish_reason"), phase: "stream" })
       return
     }
     for (const tool of [...tools.values()].sort((a, b) => a.index - b.index)) {
@@ -427,14 +437,16 @@ function normalizeOpenAIUsage(value: unknown): ProviderUsage | undefined {
   }
   const usage = expectRecord(value, "OpenAI usage")
   const details =
-    usage.output_tokens_details === undefined
+    (usage.completion_tokens_details ?? usage.output_tokens_details) === undefined
       ? undefined
-      : expectRecord(usage.output_tokens_details, "OpenAI output token details")
+      : expectRecord(usage.completion_tokens_details ?? usage.output_tokens_details, "OpenAI output token details")
+  const promptDetails = usage.prompt_tokens_details === undefined ? undefined
+    : expectRecord(usage.prompt_tokens_details, "OpenAI prompt token details")
   return {
     ...optionalToken(usage.prompt_tokens, "inputTokens", "OpenAI prompt tokens"),
     ...optionalToken(usage.completion_tokens, "outputTokens", "OpenAI completion tokens"),
     ...optionalToken(details?.reasoning_tokens, "reasoningTokens", "OpenAI reasoning tokens"),
-    ...optionalToken(usage.prompt_cache_hit_tokens, "cacheReadTokens", "OpenAI cache tokens"),
+    ...optionalToken(usage.prompt_cache_hit_tokens ?? promptDetails?.cached_tokens, "cacheReadTokens", "OpenAI cache tokens"),
     ...metadataField(jsonMetadata(usage, [
       "prompt_tokens",
       "completion_tokens",

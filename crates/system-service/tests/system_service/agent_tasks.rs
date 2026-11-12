@@ -3,6 +3,62 @@ use serde_json::json;
 use tempfile::tempdir;
 use wanex_system_service::*;
 
+#[test]
+fn agent_tasks_inherit_automatic_output_without_escaping_explicit_parent_limits() {
+    for (index, (parent, child, allowed)) in [
+        (json!({}), json!({}), true),
+        (json!({}), json!({"maxOutputTokens": 32768}), true),
+        (
+            json!({"maxOutputTokens": 32768}),
+            json!({"maxOutputTokens": 16384}),
+            true,
+        ),
+        (json!({"maxOutputTokens": 32768}), json!({}), false),
+        (
+            json!({"maxOutputTokens": 4096}),
+            json!({"maxOutputTokens": 8192}),
+            false,
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let directory = tempdir().unwrap();
+        let service = SystemService::open(directory.path()).unwrap();
+        let label = format!("output_{index}");
+        let session = format!("session_{label}");
+        service
+            .create_session(Some(&session), None, Some("agent"), None)
+            .unwrap();
+        let mut submit = test_turn_request(TestTurn {
+            session_id: &session,
+            input_id: &format!("input_{label}"),
+            turn_id: &format!("turn_{label}"),
+            job_id: &format!("job_{label}"),
+            principal_id: "tester",
+            idempotency_key: &label,
+            text: "delegate",
+        });
+        submit.execution_binding["completion"] = parent;
+        submit.execution_binding["toolSnapshot"] = json!({"tools": []});
+        refresh_execution_binding_digest(&mut submit.execution_binding);
+        let submitted = service.submit_session_turn(&submit).unwrap();
+        let mut request = begin_agent_tasks(&service, &label, &submitted);
+        if let DeferredToolOperation::AgentTasks { tasks, .. } = &mut request.operation {
+            for task in tasks {
+                task.execution_binding["completion"] = child.clone();
+                refresh_execution_binding_digest(&mut task.execution_binding);
+            }
+        }
+        let result = service.defer_tool_execution(&request);
+        assert_eq!(
+            result.is_ok(),
+            allowed,
+            "output policy case {index}: {result:?}"
+        );
+    }
+}
+
 fn fixture(
     service: &SystemService,
     label: &str,
@@ -642,7 +698,8 @@ fn agent_tasks_restart_collects_unknown_child_without_replaying_its_provider() {
     assert_eq!(
         service
             .list_provider_invocations(&ListProviderInvocations {
-                turn_id: child.turn_id.clone()
+                turn_id: Some(child.turn_id.clone()),
+                session_id: None,
             })
             .unwrap()
             .len(),

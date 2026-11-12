@@ -1,5 +1,5 @@
 import conversationStyles from "./styles.module.css";
-import { Pencil, RotateCcw, Square } from "../icons/index.js";
+import { Pencil, Play, RotateCcw, Square } from "../icons/index.js";
 import { useRef, useState, type ReactNode, type Ref } from "react";
 import type { ConversationViewModel } from "../../application/model.js";
 import type { DispatchAction } from "../shared/action.js";
@@ -20,10 +20,11 @@ export function MessageActions({ rowId, text, timestamp, conversation, dispatch,
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string>();
   const inFlight = useRef(false);
-  const canRetry = conversation?.state !== "succeeded" && conversation?.canRegenerate && conversation.operationId !== undefined &&
+  const canContinue = conversation?.canContinue === true;
+  const canRetry = conversation?.state !== "succeeded" && (conversation?.canRegenerate || canContinue) && conversation.operationId !== undefined &&
     conversation.sessionId !== undefined && (conversation.queuedMessages?.length ?? 0) === 0 &&
     ["succeeded", "failed", "cancelled", "interrupted", "rejected"].includes(conversation.state);
-  const label = t(conversation?.state === "succeeded" ? "regenerate" : "retry");
+  const label = t(canContinue ? "continueResponse" : conversation?.state === "succeeded" ? "regenerate" : "retry");
   const interrupted = conversation?.state === "cancelled" || conversation?.state === "interrupted";
   const date = timestamp !== undefined && Number.isFinite(timestamp) && timestamp >= 0
     ? new Date(timestamp) : undefined;
@@ -33,7 +34,7 @@ export function MessageActions({ rowId, text, timestamp, conversation, dispatch,
     setPending(true);
     setError(undefined);
     try {
-      const accepted = await dispatch({ type: "regenerate-conversation", input: {
+      const accepted = await dispatch({ type: canContinue ? "continue-conversation" : "regenerate-conversation", input: {
         operationId: conversation!.operationId!, sessionId: conversation!.sessionId!,
       } });
       if (!accepted) setError("retryFailed");
@@ -48,9 +49,9 @@ export function MessageActions({ rowId, text, timestamp, conversation, dispatch,
     {children}
     {onEdit === undefined ? null : <button ref={editButtonRef} type="button" data-ui-edit-question aria-label={t("editQuestion")} title={t("editQuestion")} onClick={onEdit}><Pencil size={14} aria-hidden="true" /></button>}
     {canRetry ? <button type="button" aria-label={label} title={label}
-      data-ui-action="regenerate-conversation" data-ui-retry-operation={conversation.operationId}
+      data-ui-action={canContinue ? "continue-conversation" : "regenerate-conversation"} data-ui-retry-operation={conversation?.operationId}
       disabled={pending} onClick={() => void retry()}>
-      <RotateCcw size={14} aria-hidden="true" />{interrupted ? label : null}
+      {canContinue ? <Play size={14} aria-hidden="true" /> : <RotateCcw size={14} aria-hidden="true" />}{interrupted || canContinue ? label : null}
     </button> : null}
     {date === undefined || !Number.isFinite(date.getTime()) ? null : <time dateTime={date.toISOString()}
       title={date.toLocaleString(i18n.language)} aria-label={date.toLocaleString(i18n.language)}>{date.toLocaleTimeString(i18n.language, { hour: "2-digit", minute: "2-digit", hour12: false })}</time>}

@@ -1,6 +1,35 @@
 import type { ModelReasoning } from "./model-reasoning.js"
 import type { JsonValue } from "./json.js"
 import type { ModelOptionDescriptor } from "./model-options.js"
+import type { RuntimeEventScope } from "./event-types.js"
+
+/** Inclusive, provider-reported counts. Cache is part of input; reasoning is part of output. */
+export interface ProviderTokenCounts {
+  readonly inputTokens?: number
+  readonly outputTokens?: number
+  readonly reasoningTokens?: number
+  readonly cacheReadTokens?: number
+  readonly cacheWriteTokens?: number
+}
+
+/** Accounting ownership does not add these messages to an auxiliary call's prompt. */
+export interface ProviderCallAttribution {
+  readonly scope: RuntimeEventScope
+  readonly purpose: string
+  readonly operationId?: string
+}
+
+export interface ProviderCallRecord extends ProviderCallAttribution {
+  readonly callId: string
+  readonly protocolId: string
+  readonly providerId: string
+  readonly modelId: string
+  readonly state: "started" | "completed" | "failed"
+  readonly startedAt: number
+  readonly finishedAt?: number
+  readonly counts: ProviderTokenCounts
+  readonly finishReason?: string
+}
 
 export interface ProviderState {
   readonly providerId: string

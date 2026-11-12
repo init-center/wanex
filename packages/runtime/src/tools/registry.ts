@@ -33,7 +33,7 @@ import type {
 } from "./types.js"
 
 type InputValidator = ((value: unknown) => boolean) & {
-  readonly errors?: unknown
+  readonly errors?: readonly { readonly instancePath: string; readonly keyword: string; readonly params: Readonly<Record<string, unknown>> }[] | null
 }
 
 /** @internal */
@@ -513,7 +513,14 @@ async function preflight(
   if (tool === undefined) return { status: "deny", reason: "tool_not_found" }
   const validator = await registry["validator"](tool.name, tool.inputSchema)
   if (!validator(request.call.input)) {
-    return { status: "deny", reason: "invalid_tool_input" }
+    // Schema coordinates only: never echo values or raw AJV params into durable results.
+    const issues = validator.errors ?? []
+    const fields = issues.filter(error => !["anyOf", "oneOf", "if"].includes(error.keyword))
+    const errors = (fields.length > 0 ? fields : issues).slice(0, 6)
+      .map(error => `${error.instancePath.slice(0, 160) || "/"}: ${error.keyword}${error.keyword === "required" ? ` ${String(error.params.missingProperty).slice(0, 80)}` : ""}`)
+    const details = errors.join("; ") || "input does not match the tool schema"
+    const reason = `invalid_tool_input: ${details}`
+    return { status: "deny", reason: Buffer.byteLength(reason, "utf8") <= 1024 ? reason : "invalid_tool_input: input does not match the tool schema" }
   }
   if (request.permissionPolicy === undefined) {
     return { status: "deny", reason: "permission_policy_missing" }

@@ -326,7 +326,6 @@ interface ProviderUsage {
     readonly cacheReadTokens?: number;
     // (undocumented)
     readonly cacheWriteTokens?: number;
-    // (undocumented)
     readonly inputTokens?: number;
     // (undocumented)
     readonly metadata?: Readonly<Record<string, JsonValue>>;

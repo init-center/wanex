@@ -46,7 +46,7 @@ export interface ActiveTurnAttempt {
   readonly leaseToken: string
   readonly principalId: string
   readonly maxSteps: number
-  readonly maxOutputTokens: number
+  readonly maxOutputTokens: number | undefined
   readonly recovery: import("@wanex/protocol").SessionTurnRecoveryBinding
   readonly budgetGrantId?: string
 }

@@ -26,6 +26,89 @@ Do not pull upper-layer concerns into lower-layer packages.
 
 ## Authoritative Current Route (Revised 2026-10-20)
 
+Implementation/1916 reasoning Markdown is complete; see external1917 and
+docs/architecture/assistant-reading-and-composer.md. Live and stored Reasoning
+reuse the existing safe AST/GFM/MathML/code renderer with compact typography;
+keep its240px viewport, reader-owned focus/selection/scroll, follow policy and
+chronological process owner. No second parser, dependency or resource authority.
+UI806, generated assets/types/root lint and fresh complete pnpm verify pass;
+all2748 frozen code/test/config/API hashes match. Eight actual-CSP headless
+browser cases/40 screenshots pass with zero external requests and unchanged
+disclosure/reader/lazy-detail assertions. Prior dirty work is preserved. No paid
+request, interactive/native desktop suite or commit/push; native pixel fidelity
+is not claimed. Failed initial acceptance evidence remains recorded.
+
+Implementation/1914 context compaction reliability and restrained feedback is
+complete; see external1915 and docs/architecture/manual-context-compaction.md.
+New frozen policies separate retained target4096 from physical initial16384 /
+ceiling32768, bounded by actual model/context capacity and an admitted low/default
+summary reasoning selection. Native rejected evidence and exact lease/attempt/
+policy guards permit bounded retries only for known unpublished truncation or
+transient failures. Unknown owner/commit outcomes never become paid replay.
+Exact-job Stop atomically cancels pending epochs; active success wins late Stop
+or acknowledgement failure. Preserve legacy frozen requests and old summaries.
+Statistics owns persistent compression tracking only when real statistics exist;
+popup dismissal keeps progress, absent statistics makes no request. Neutral
+success, typed bilingual failures, keyboard/touch hints and container-based
+composer layout replace clutter. Context calculation remains DSH aligned and
+unchanged. Goal notices require exact verified termination digests; HTML resources
+are bounded escaped source with plain-text HTTP delivery, never executed markup.
+Final1914 verify-frozen-final passes Runtime770+one existing skip/Host680/UI804/
+Assistant177/App196/Desktop291/Rust234/Eval64/SDK31/four consumers/packaged Server
+and installed TUI. Background production-renderer runs AmYsSj and LjhmpM pass38
+controlled requests/14 screenshots/five hidden launches, zero shown/focused
+windows/paid calls/system effects and clean credentials/process shutdown.2748
+code/test/config/API hashes match. Preserve failed gates and original assertions;
+small-context margin/prompt overhead, descriptor ordering and invisible-owner
+reads were fixed without weakening checks. Production JS audit passes; existing
+complete JS/Rust advisories remain unchanged. No dependency/package/database
+migration, real user conversation mutation, installed/native Desktop UI claim,
+commit or push. Restart the desktop process for backend/native changes.
+
+Implementation/1912 text-stream reconnection is complete; see external1913 and
+docs/architecture/output-completion.md. Native certifies typed interrupted
+invocations only under exact lease/binding/text-only/no-publication/no-unsettled-
+effect guards. New immutable bindings permit initial+five requests; durable
+counts/digests, bounded deterministic backoff/Retry-After, heartbeat and Stop
+survive takeover. Preserve completed tools and fence interrupted fragments through
+both Surface and desktop Client paths. One localized reconnect status retains
+timer/Stop ownership; exhaustion fails with provider_connection_lost and Continue.
+Transport EOF/socket/text-timeout may retry; protocol/cancel/media/crash/uncertain
+effects retain their proper boundaries. Historical bindings/records are unchanged.
+Final1912 verify-frozen-final passes Runtime768+one existing skip/Host677/UI797/
+Assistant177/App196/Desktop291/Rust233/Eval64/SDK31/four consumers/packaged Server
+and installed TUI. Final background production-renderer Desktop run-ZLudTS passes
+27 controlled requests/ten screenshots/three hidden launches, zero shown/focused
+windows/paid calls and clean effects/credentials/process shutdown.2739 source and
+31 API report hashes match after gates. Preserve failed evidence, including the
+corrected desktop Client reconnect forwarding. Production JS audit passes; existing
+complete JS and Rust advisories remain unchanged. No package/dependency/database
+migration, user-goal mutation, installed Desktop/native UI gate, commit or push.
+Restart the desktop process for backend/native changes; old paused goals still
+require explicit Resume under current guards.
+
+Implementation/1910 goal Provider recovery repair is complete; see external1911
+and docs/architecture/output-completion.md. Fully received malformed tool batches
+checkpoint bounded rejectedToolCall evidence, execute no sibling and correct at
+most twice under durable step/budget/cancel limits. Real incomplete/image/tool
+effects retain recovery. Explicit Goal Resume may abandon a missing text Provider
+response only under native exact guards, preserving its ambiguous invocation and
+prior effects; unresolved/unregistered calls block it. Use truthful recovery pause
+reasons and revision-scoped idempotency. Schema errors expose bounded coordinates,
+text edits expose failed indices/baseline mismatch, desktop declares curl and
+read-only Homebrew CA stores. No TLS bypass or automatic artifact publication.
+Final1910 verify-accepted passes Runtime752+one existing skip/Host677/UI793/
+Assistant177/App29/Desktop291/Rust233/Eval64/SDK31/four consumers/installed
+Server and TUI. Final background production Desktop run-oQH9so passes16 local
+fixture requests, restart/Continue/file delivery, zero shown/focused windows,
+zero paid calls and clean effects/credential/process shutdown.2735 source and31
+API report hashes match after gates. Keep initial failed report/diagnostic evidence.
+Production JS audit passes; complete audit retains two existing development
+advisories. Unchanged Rust lock has RUSTSEC-2026-0459 and0486 warning; no clean
+complete audit or unrelated dependency remediation is claimed. No user-goal
+mutation, new package/schema/dependency, native UI gate, commit or push.
+
+
 Desktop acceptance now defaults to background integration: no visible/focused
 window, system clipboard writes, native dialogs, notifications or external app
 launches. Use isolated profiles and controlled effects; violations fail. Keep

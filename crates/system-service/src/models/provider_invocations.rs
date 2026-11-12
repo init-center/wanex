@@ -96,5 +96,6 @@ pub struct FinishProviderInvocationReceipt {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ListProviderInvocations {
-    pub turn_id: String,
+    pub turn_id: Option<String>,
+    pub session_id: Option<String>,
 }

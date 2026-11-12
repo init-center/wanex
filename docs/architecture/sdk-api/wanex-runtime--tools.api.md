@@ -812,7 +812,7 @@ export interface PrepareAgentTaskRequest {
     // (undocumented)
     readonly inputId: string;
     // (undocumented)
-    readonly maxOutputTokens: number;
+    readonly maxOutputTokens?: number;
     // (undocumented)
     readonly origin: SessionInputOrigin;
     // (undocumented)
@@ -1076,8 +1076,7 @@ const sessionTurnAgentContextIdentityBrand: unique symbol;
 
 // @public (undocumented)
 interface SessionTurnCompletionBinding {
-    // (undocumented)
-    readonly maxOutputTokens: number;
+    readonly maxOutputTokens?: number;
 }
 
 // @public (undocumented)

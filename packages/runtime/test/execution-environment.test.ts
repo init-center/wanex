@@ -40,6 +40,16 @@ afterEach(async () => {
 });
 
 describe("@wanex/runtime/execution", () => {
+  it("bounds directory enumeration and releases its handle after limit rejection", async () => {
+    const cwd = await tempDir();
+    await Promise.all(Array.from({ length: 1025 }, (_, index) => writeFile(join(cwd, `file-${index}`), "")));
+    const scope = await directExecutionScope(cwd);
+    await expect(scope.fileSystem.list(cwd)).rejects.toThrow("directory exceeds 1024 entries");
+    await rm(join(cwd, "file-1024"));
+    expect(await scope.fileSystem.list(cwd)).toHaveLength(1024);
+    await scope.close();
+  });
+
   it("projects only reviewed native launch variables", () => {
     expect(
       reviewedNativeLaunchEnvironment({

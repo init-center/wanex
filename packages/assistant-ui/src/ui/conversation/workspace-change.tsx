@@ -130,7 +130,7 @@ export function WorkspaceChangeCard({
       if (outcome.kind === "assistant.workspace-change") {
         if (reading) {
           setDetail(outcome);
-          if (initiallyExpanded && "files" in outcome && "totalFileCount" in outcome)
+          if (initiallyExpanded && outcome.changeKind !== "observed" && "files" in outcome && "totalFileCount" in outcome)
             setShowDocument(
               (outcome as WorkspaceChangeReadModel).files.some(
                 (file) =>
@@ -186,7 +186,7 @@ export function WorkspaceChangeCard({
     void run({ type, input: { ...input(), idempotencyKey: requestKey("change-mutation") } });
 
   const tone = statusTone(summary.status);
-  const settled = summary.status === "applied" || summary.status === "undone";
+  const settled = summary.status === "observed" || summary.status === "applied" || summary.status === "undone";
   const fileCount = summary.totalFileCount;
   return (
     <section
@@ -210,17 +210,17 @@ export function WorkspaceChangeCard({
             </span>
             <div className={workspaceChangeStyles["workspace-change-title"]}>
               <strong>
-                {summary.title ?? t(summary.changeKind === "proposal" ? "proposed" : "changed")}
+                {summary.title ?? (summary.totalFileCount === 1 ? summary.files[0]?.path : undefined) ?? t(summary.changeKind === "proposal" ? "proposed" : "changed")}
               </strong>
               <span>
-                {summary.folder} · {t("files", { count: fileCount })}
+                {summary.folder} · {summary.totalFileCount === 1 && summary.files[0] ? t(`kinds.${summary.files[0].kind}`) : t("files", { count: fileCount })}
               </span>
             </div>
           </>
         )}
-        <span className={workspaceChangeStyles["workspace-change-status"]} data-tone={tone}>
+        {summary.changeKind === "observed" ? null : <span className={workspaceChangeStyles["workspace-change-status"]} data-tone={tone}>
           {t(`statuses.${summary.status}`)}
-        </span>
+        </span>}
       </header>
 
       {!summary.available ? (
@@ -228,6 +228,7 @@ export function WorkspaceChangeCard({
           {t("unavailable")}
         </p>
       ) : null}
+      {summary.observationPartial ? <p className={workspaceChangeStyles["workspace-change-more"]}>{t("observationPartial")}</p> : null}
       {summary.incomplete ? (
         <p className={workspaceChangeStyles["workspace-change-note"]} role="status">
           {t("incomplete")}
@@ -314,7 +315,7 @@ export function WorkspaceChangeCard({
               </button>
             </div>
           )}
-          {initiallyExpanded &&
+          {initiallyExpanded && summary.changeKind !== "observed" &&
           detail?.files.some(
             (file) =>
               /\.(md|markdown)$/i.test(file.path) &&

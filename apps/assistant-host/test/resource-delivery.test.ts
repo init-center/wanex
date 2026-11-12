@@ -27,8 +27,18 @@ describe("Assistant Host resource delivery", () => {
     port.close();
   });
 
+  it("delivers case-insensitive HTML only as immutable source bytes under the same authority", async () => {
+    const content = new TextEncoder().encode("<script>alert('blocked')</script>");
+    const resource: ResourceRecord = { ...imageResource(content), kind: "document", mediaType: "Text/Html" };
+    const port = createResourceDeliveryPort(resourceReads(resource, content, []), allowAll({ tokens: [TOKEN_A] }));
+    const prepared = await prepareImage(port,resource);
+    expect(prepared.mediaType).toBe("Text/Html");
+    expect(await collect((await port.open({token:prepared.token,method:"GET"})).body)).toEqual(content);
+    port.close();
+  });
+
   it.each([
-    ["text/html", 10], ["image/svg+xml", 10], ["text/markdown", 262145]
+    ["image/svg+xml", 10], ["text/markdown", 262145]
   ])("rejects unsafe or oversized text preview %s/%s before reading bytes", async (mediaType, sizeBytes) => {
     const content = new TextEncoder().encode("unsafe");
     const resource: ResourceRecord = { ...imageResource(content), kind: "document", mediaType, sizeBytes };

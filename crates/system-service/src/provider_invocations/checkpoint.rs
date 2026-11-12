@@ -40,14 +40,14 @@ impl SystemService {
             tx.commit()?;
             return Ok(Some(invocation));
         }
-        if invocation.state != "output_observed" || !invocation.output_observed {
-            return Err(invalid("provider checkpoint requires observed output"));
+        if !matches!(invocation.state.as_str(), "dispatched" | "output_observed") {
+            return Err(invalid("provider checkpoint requires an open invocation"));
         }
         let turn = crate::sessions::get_turn_tx(&tx, &request.turn_id)?;
         let resources = validate_response_tx(&tx, &request.response, &turn.execution_binding)?;
-        tx.execute("UPDATE provider_invocation SET state = 'output_ready', response_checkpoint_json = ?,
+        tx.execute("UPDATE provider_invocation SET state = 'output_ready', output_observed = 1, response_checkpoint_json = ?,
             response_digest = ?, provider_request_id = COALESCE(?, provider_request_id), updated_at = ?
-            WHERE id = ? AND state = 'output_observed'", params![
+            WHERE id = ? AND state IN ('dispatched', 'output_observed')", params![
             serde_json::to_string(&request.response)?, request.response_digest, request.provider_request_id, now, invocation.id
         ])?;
         for (part_id, resource) in resources {
@@ -158,15 +158,19 @@ fn validate_response_tx(
             "contextUsage",
             "metrics",
             "finish",
+            "rejectedToolCall",
         ],
     )?;
     let endpoint = &binding["modelEndpoint"];
     let finish = &response["finish"];
     object_keys(finish, &["type", "reason", "rawReason"])?;
     if finish["type"] != "finish"
-        || !matches!(finish["reason"].as_str(), Some("stop" | "tool_calls"))
+        || !matches!(
+            finish["reason"].as_str(),
+            Some("stop" | "tool_calls" | "length" | "content_filter" | "other")
+        )
     {
-        return Err(invalid("checkpoint requires a complete provider response"));
+        return Err(invalid("checkpoint requires terminal provider evidence"));
     }
     let states = response["providerState"]
         .as_array()
@@ -359,14 +363,42 @@ fn validate_response_tx(
             _ => return Err(invalid("checkpoint contains an unsupported provider part")),
         }
     }
-    if parts.is_empty()
-        || (resources.is_empty()
-            && !endpoint["model"]["outputModalities"]
-                .as_array()
-                .is_some_and(|values| values.iter().any(|value| value == "text")))
+    let rejected = response.get("rejectedToolCall");
+    if let Some(rejected) = rejected {
+        object_keys(rejected, &["index", "code", "inputBytes", "inputSha256"])?;
+        if rejected["index"]
+            .as_u64()
+            .is_none_or(|v| v > 9_007_199_254_740_991)
+            || rejected["inputBytes"]
+                .as_u64()
+                .is_none_or(|v| v > 9_007_199_254_740_991)
+            || !matches!(
+                rejected["code"].as_str(),
+                Some("invalid_json" | "invalid_object")
+            )
+            || !rejected["inputSha256"].as_str().is_some_and(|v| {
+                v.len() == 64
+                    && v.bytes()
+                        .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
+            })
+            || finish["reason"] != "tool_calls"
+            || !tools.is_empty()
+            || !resources.is_empty()
+            || !states.is_empty()
+        {
+            return Err(invalid("provider rejected tool evidence is invalid"));
+        }
+    }
+    if (resources.is_empty()
+        && !parts.is_empty()
+        && !endpoint["model"]["outputModalities"]
+            .as_array()
+            .is_some_and(|values| values.iter().any(|value| value == "text")))
+        || (!resources.is_empty()
+            && !matches!(finish["reason"].as_str(), Some("stop" | "tool_calls")))
         || resources.len() > 16
         || total > 50 * 1024 * 1024
-        || (finish["reason"] == "tool_calls") != !tools.is_empty()
+        || (rejected.is_none() && (finish["reason"] == "tool_calls") != !tools.is_empty())
     {
         return Err(invalid(
             "checkpoint content bounds, modality or tool finish evidence is invalid",

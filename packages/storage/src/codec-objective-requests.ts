@@ -65,6 +65,7 @@ export function toRpcChangeObjectiveStateRequest(
     objective_id: request.objectiveId,
     expected_revision: request.expectedRevision,
     reason: request.reason ?? null,
+    reason_code: "reasonCode" in request ? request.reasonCode ?? null : null,
     idempotency_key: request.idempotencyKey
   }
 }

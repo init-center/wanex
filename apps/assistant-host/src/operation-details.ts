@@ -34,7 +34,7 @@ export function createOperationDetailPort(options: {
         const blocks: OperationDetailBlock[] = projectCapturedDetail(execution, implementation);
         if (["workspace_apply_changeset", "workspace_prepare_isolated_changes"].includes(execution.toolName) && options.workspaceReview !== undefined) {
           const entries = await options.workspaceReview.listChanges({ sessionId: request.sessionId, toolCalls: [{ key: "source", turnId: execution.turnId, sourceMessageId: execution.sourceMessageId, toolCallId: execution.toolCallId, toolName: execution.toolName }] });
-          const changes = entries.flatMap(entry => entry.changes);
+          const changes = entries.flatMap(entry => entry.changes).filter(change => change.changeKind !== "observed");
           for (const change of changes.slice(0, 4)) {
             if (!change.available) throw unavailable();
             const detail = await options.workspaceReview.readChange({ sessionId: request.sessionId, changeRef: change.changeRef });

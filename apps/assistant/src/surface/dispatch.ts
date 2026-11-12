@@ -1,5 +1,5 @@
 import { parseComposerPredictionRequest } from "../composer-predictions.js";
-import { parseContextCompactionRequest, parseCompactContextRequest } from "../context-compaction.js";
+import { parseContextCompactionRequest, parseCompactContextRequest, parseCancelContextCompactionRequest } from "../context-compaction.js";
 import { record, requiredString, SurfaceValidationError } from "./input/common.js";
 import { parseReadProjects, parseLinkProject } from "../projects.js";
 import {
@@ -96,6 +96,7 @@ export async function runSurfaceCommand(
 ): Promise<unknown> {
   switch (request.command as SurfaceCommand) {
     case "readContextCompaction": return app.contextCompaction.read(parseContextCompactionRequest(request.input));
+    case "cancelContextCompaction": return app.contextCompaction.cancel(parseCancelContextCompactionRequest(request.input));
     case "compactContext": return app.contextCompaction.compact(parseCompactContextRequest(request.input));
     case "requestComposerPrediction": return app.requestComposerPrediction(parseComposerPredictionRequest(request.input));
     case "cancelComposerPrediction": {
@@ -270,6 +271,10 @@ export async function runSurfaceCommand(
       );
     case "regenerateTrackedConversationOperation":
       return await app.regenerateTrackedConversationOperation(
+        parseSurfaceConversationRegenerateRequest(request.input, request.requestId),
+      );
+    case "continueTrackedConversationOperation":
+      return await app.continueTrackedConversationOperation(
         parseSurfaceConversationRegenerateRequest(request.input, request.requestId),
       );
     case "resolveTrackedConversationRecovery":

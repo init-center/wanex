@@ -2661,6 +2661,7 @@
         "output_ready",
         "succeeded",
         "failed_before_output",
+        "interrupted",
         "ambiguous"
       ]
     },
@@ -2868,6 +2869,7 @@
           "enum": [
             "succeeded",
             "failed_before_output",
+            "interrupted",
             "ambiguous"
           ]
         },
@@ -2888,11 +2890,11 @@
     "ListProviderInvocationsWire": {
       "type": "object",
       "additionalProperties": false,
-      "required": [
-        "turn_id"
-      ],
       "properties": {
         "turn_id": {
+          "type": "string"
+        },
+        "session_id": {
           "type": "string"
         }
       }
@@ -4013,6 +4015,8 @@
         "output_observed",
         "succeeded",
         "failed_before_output",
+        "rejected",
+        "cancelled",
         "ambiguous"
       ]
     },
@@ -4161,6 +4165,7 @@
       "enum": [
         "succeeded",
         "failed_before_output",
+        "rejected",
         "ambiguous"
       ]
     },
@@ -8228,7 +8233,8 @@
         "objective_id",
         "expected_revision",
         "reason",
-        "idempotency_key"
+        "idempotency_key",
+        "reason_code"
       ],
       "properties": {
         "objective_id": {
@@ -8242,6 +8248,9 @@
         },
         "idempotency_key": {
           "type": "string"
+        },
+        "reason_code": {
+          "$ref": "#/$defs/NullableString"
         }
       }
     },

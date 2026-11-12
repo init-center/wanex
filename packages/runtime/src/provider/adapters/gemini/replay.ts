@@ -52,7 +52,7 @@ export function geminiReplay(messages: readonly PreparedProviderReplayMessage[],
       if (state.signature !== undefined) value.thoughtSignature = expectString(state.signature, "Gemini replay signature")
       return value
     })
-    contents.push({ role: message.role === "assistant" ? "model" : "user", parts })
+    if (parts.length > 0) contents.push({ role: message.role === "assistant" ? "model" : "user", parts })
   }
   if (pending.length > 0) throw new Error("missing Gemini tool results")
   return contents

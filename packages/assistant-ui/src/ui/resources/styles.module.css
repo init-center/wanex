@@ -49,3 +49,11 @@
 
 .resource-open { margin-left: auto; flex: 0 0 auto; min-height: 32px; padding: 5px 9px; border: 0; border-radius: var(--radius-control); color: var(--color-text-secondary); background: var(--color-control-hover); font-size: 12px; }
 @media (pointer: coarse) { .resource-open { min-height: 44px; } }
+
+.delivered-file { width: min(420px, 100%); margin: 12px 0; text-align: start; cursor: pointer; min-height: 56px; }
+.delivered-file:hover { background: var(--color-control-hover); }
+.delivered-file:focus-visible { outline: var(--outline-focus); outline-offset: 0; }
+.delivered-file > svg:last-child { margin-left: auto; flex-shrink: 0; }
+.delivered-file .resource-copy { flex: 1; }
+.delivered-file .resource-copy strong { overflow-wrap: anywhere; font-weight: 500; }
+.delivered-file .resource-copy small { margin-left: 0; }

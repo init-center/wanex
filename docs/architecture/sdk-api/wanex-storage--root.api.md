@@ -932,6 +932,8 @@ export interface ChangeObjectiveStateWire {
     objective_id: string;
     // (undocumented)
     reason: NullableString;
+    // (undocumented)
+    reason_code: NullableString;
 }
 
 // @public (undocumented)
@@ -1355,7 +1357,7 @@ export type ConnectorSessionStateWire = "connecting" | "connected" | "disconnect
 export type ConnectorStorageRpcCommand = PutConnectorRegistrationCommand | ListConnectorRegistrationsCommand | UpdateConnectorRegistrationStateCommand | PutConnectorCredentialCommand | ListConnectorCredentialsCommand | RevokeConnectorCredentialCommand | StartConnectorSessionCommand | HeartbeatConnectorSessionCommand | FinishConnectorSessionCommand | ListConnectorSessionsCommand;
 
 // @public (undocumented)
-export type ContextEpochGenerationOutcomeWire = "succeeded" | "failed_before_output" | "ambiguous";
+export type ContextEpochGenerationOutcomeWire = "succeeded" | "failed_before_output" | "rejected" | "ambiguous";
 
 // @public (undocumented)
 export interface ContextEpochMutationIdentityWire {
@@ -1480,7 +1482,7 @@ export interface ContextStore {
 }
 
 // @public (undocumented)
-type ContextSummaryGenerationState = "prepared" | "dispatched" | "output_observed" | "succeeded" | "failed_before_output" | "ambiguous";
+type ContextSummaryGenerationState = "prepared" | "dispatched" | "output_observed" | "succeeded" | "failed_before_output" | "rejected" | "cancelled" | "ambiguous";
 
 // @public (undocumented)
 interface ContextSummaryUsage {
@@ -2462,6 +2464,9 @@ type FinishContextEpochGenerationRequest = {
     readonly outcome: "failed_before_output";
     readonly retryable: boolean;
 } | {
+    readonly outcome: "rejected";
+    readonly retryable: boolean;
+} | {
     readonly outcome: "ambiguous";
     readonly retryable?: never;
 });
@@ -2529,7 +2534,7 @@ interface FinishProviderInvocationRequest {
     // (undocumented)
     readonly leaseToken: string;
     // (undocumented)
-    readonly outcome: "succeeded" | "failed_before_output" | "ambiguous";
+    readonly outcome: "succeeded" | "failed_before_output" | "interrupted" | "ambiguous";
     // (undocumented)
     readonly providerRequestId?: string;
     // (undocumented)
@@ -2559,7 +2564,7 @@ export interface FinishProviderInvocationWire {
     // (undocumented)
     lease_token: string;
     // (undocumented)
-    outcome: "succeeded" | "failed_before_output" | "ambiguous";
+    outcome: "succeeded" | "failed_before_output" | "interrupted" | "ambiguous";
     // (undocumented)
     provider_request_id: NullableString;
     // (undocumented)
@@ -3726,15 +3731,20 @@ export interface ListProviderInvocationsCommand {
 }
 
 // @public (undocumented)
-interface ListProviderInvocationsRequest {
-    // (undocumented)
+type ListProviderInvocationsRequest = {
     readonly turnId: SessionTurnId;
-}
+    readonly sessionId?: never;
+} | {
+    readonly sessionId: SessionId;
+    readonly turnId?: never;
+};
 
 // @public (undocumented)
 export interface ListProviderInvocationsWire {
     // (undocumented)
-    turn_id: string;
+    session_id?: string;
+    // (undocumented)
+    turn_id?: string;
 }
 
 // @public (undocumented)
@@ -5803,7 +5813,7 @@ interface ProviderInvocationRecord {
 }
 
 // @public (undocumented)
-type ProviderInvocationState = "dispatched" | "output_observed" | "output_ready" | "succeeded" | "failed_before_output" | "ambiguous";
+type ProviderInvocationState = "dispatched" | "output_observed" | "output_ready" | "succeeded" | "failed_before_output" | "interrupted" | "ambiguous";
 
 // @public (undocumented)
 interface ProviderOutputResourceProvenanceCause {
@@ -5860,6 +5870,12 @@ interface ProviderResponseCheckpoint {
     }>[];
     // (undocumented)
     readonly providerState: readonly ProviderState[];
+    readonly rejectedToolCall?: {
+        readonly index: number;
+        readonly code: "invalid_json" | "invalid_object";
+        readonly inputBytes: number;
+        readonly inputSha256: string;
+    };
     // (undocumented)
     readonly usage?: {
         readonly inputTokens?: number;
@@ -8045,8 +8061,7 @@ interface SessionTurnAdmissionCondition {
 
 // @public (undocumented)
 interface SessionTurnCompletionBinding {
-    // (undocumented)
-    readonly maxOutputTokens: number;
+    readonly maxOutputTokens?: number;
 }
 
 // @public (undocumented)
@@ -8557,7 +8572,7 @@ export interface SteerSessionTurnWire {
 }
 
 // @public (undocumented)
-export const STORAGE_RPC_SCHEMA_SHA256: "790bd70dad2e9f4c9c38235dce575119327e6f2046a8604328014f7f1fbede13";
+export const STORAGE_RPC_SCHEMA_SHA256: "aa1ac7a7dcb8a6166134165fd125ea2c74a3b434c025249a66962093ef63e23e";
 
 // @public (undocumented)
 export interface StorageHandle {

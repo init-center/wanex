@@ -866,7 +866,7 @@ interface FinishProviderInvocationRequest {
     // (undocumented)
     readonly leaseToken: string;
     // (undocumented)
-    readonly outcome: "succeeded" | "failed_before_output" | "ambiguous";
+    readonly outcome: "succeeded" | "failed_before_output" | "interrupted" | "ambiguous";
     // (undocumented)
     readonly providerRequestId?: string;
     // (undocumented)
@@ -1054,10 +1054,13 @@ interface ListJobsRequest {
 }
 
 // @public (undocumented)
-interface ListProviderInvocationsRequest {
-    // (undocumented)
+type ListProviderInvocationsRequest = {
     readonly turnId: SessionTurnId;
-}
+    readonly sessionId?: never;
+} | {
+    readonly sessionId: SessionId;
+    readonly turnId?: never;
+};
 
 // @public (undocumented)
 interface ListSessionAttemptsRequest {
@@ -1642,7 +1645,7 @@ interface ProviderInvocationRecord {
 }
 
 // @public (undocumented)
-type ProviderInvocationState = "dispatched" | "output_observed" | "output_ready" | "succeeded" | "failed_before_output" | "ambiguous";
+type ProviderInvocationState = "dispatched" | "output_observed" | "output_ready" | "succeeded" | "failed_before_output" | "interrupted" | "ambiguous";
 
 // @public (undocumented)
 interface ProviderOutputResourceProvenanceCause {
@@ -1689,6 +1692,12 @@ interface ProviderResponseCheckpoint {
     }>[];
     // (undocumented)
     readonly providerState: readonly ProviderState[];
+    readonly rejectedToolCall?: {
+        readonly index: number;
+        readonly code: "invalid_json" | "invalid_object";
+        readonly inputBytes: number;
+        readonly inputSha256: string;
+    };
     // (undocumented)
     readonly usage?: {
         readonly inputTokens?: number;
@@ -2431,8 +2440,7 @@ interface SessionTurnAdmissionCondition {
 
 // @public (undocumented)
 interface SessionTurnCompletionBinding {
-    // (undocumented)
-    readonly maxOutputTokens: number;
+    readonly maxOutputTokens?: number;
 }
 
 // @public (undocumented)

@@ -7,7 +7,7 @@ import {
 import type { Snapshot, ConversationViewModel } from "../../application/model.js";
 import type { Client, ClientEvent } from "../../client/contracts.js";
 import { preserveExpandedConversationHistory } from "../../application/conversation/projection.js";
-import { appendAssistantPart, checkpointAssistantStream, mergeAssistantStreams, shouldDiscardAssistantStream,
+import { appendAssistantPart, checkpointAssistantStream, reconnectAssistantStream, mergeAssistantStreams, shouldDiscardAssistantStream,
   type AssistantStream } from "../../application/conversation/stream.js";
 const MAX_BUFFERED_CONVERSATIONS = 8;
 type StreamState = "connecting" | "open" | "reconnecting" | "unavailable";
@@ -153,7 +153,23 @@ export function useSnapshotSync(
           event.sessionId !== undefined
         ) {
           const pending = bufferedAssistantContent.current.get(event.sessionId);
-          if (pending?.operationId === event.operationId) {
+          if (event.reconnect !== undefined) {
+            const current = snapshotRef.current;
+            const matched = current === undefined ? undefined : matchingConversation(current, event);
+            if (matched?.operation?.capabilities.terminal !== true && matched?.state !== "recovery_required" &&
+                (matched?.operation?.activeAttemptId === undefined || matched.operation.activeAttemptId === event.reconnect.attemptId)) {
+              const stream = reconnectAssistantStream(pending?.operationId === event.operationId ? pending.stream : matched?.transientAssistant,
+                event.reconnect, event.completedInvocationId, event.reconnect.sequence, event.reconnect.at);
+              bufferedAssistantContent.current.delete(event.sessionId);
+              bufferedAssistantContent.current.set(event.sessionId, { operationId: event.operationId, stream });
+              trimAssistantBuffer(bufferedAssistantContent.current);
+              if (current !== undefined) {
+                const next = applyBufferedAssistantContent(current, bufferedAssistantContent.current);
+                snapshotRef.current = next;
+                setSnapshot(next);
+              }
+            }
+          } else if (pending?.operationId === event.operationId) {
             if (event.completedInvocationId === undefined) {
               bufferedAssistantContent.current.delete(event.sessionId);
               const current = snapshotRef.current;
@@ -267,6 +283,10 @@ function bufferAssistantDelta(
     operationId: event.operationId,
     stream,
   });
+  trimAssistantBuffer(buffered);
+}
+
+function trimAssistantBuffer(buffered: Map<string, BufferedAssistantContent>): void {
   while (buffered.size > MAX_BUFFERED_CONVERSATIONS) {
     const oldest = buffered.keys().next().value as string | undefined;
     if (oldest === undefined) break;
@@ -287,7 +307,7 @@ function mapConversations(snapshot: Snapshot, project: (conversation: Conversati
 
 function applyBufferedAssistantContent(snapshot: Snapshot, buffered: ReadonlyMap<string, BufferedAssistantContent>): Snapshot {
   return mapConversations(snapshot, conversation => {
-    if (shouldDiscardAssistantStream(conversation.state)) return withoutConversationStream(conversation);
+    if (shouldDiscardAssistantStream(conversation.state, conversation.operation?.error?.code)) return withoutConversationStream(conversation);
     const pending = conversation.sessionId === undefined ? undefined : buffered.get(conversation.sessionId);
     if (pending === undefined || conversation.operationId !== undefined && conversation.operationId !== pending.operationId ||
       conversation.operation?.activeAttemptId !== undefined && conversation.operation.activeAttemptId !== pending.stream.attemptId) return conversation;
@@ -302,7 +322,7 @@ function preserveTransientAssistantContent(current: Snapshot | undefined, candid
     const previous = [current.conversation, ...(current.team.work ?? []).map(item => item.conversation)].find(item => item.sessionId === next.sessionId);
     if (previous === undefined) return next;
     const conversation = preserveExpandedConversationHistory(previous, next);
-    if (shouldDiscardAssistantStream(conversation.state)) return withoutConversationStream(conversation);
+    if (shouldDiscardAssistantStream(conversation.state, conversation.operation?.error?.code)) return withoutConversationStream(conversation);
     const transient = previous.transientAssistant;
     if (transient === undefined || candidate.eventStreamId !== current.eventStreamId || conversation.operationId !== previous.operationId ||
       conversation.operation?.activeAttemptId !== undefined && conversation.operation.activeAttemptId !== transient.attemptId) return conversation;

@@ -1,4 +1,5 @@
 export const activityEn = {
+  present_files: "Deliver files",
   read_file: "Read file",
   read_image: "Read image",
   list_directory: "List directory",
@@ -79,6 +80,7 @@ export const activityEn = {
 } as const;
 
 export const activityZhCN = {
+  present_files: "交付文件",
   read_file: "读取文件",
   read_image: "读取图片",
   list_directory: "列出目录内容",

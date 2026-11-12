@@ -3,6 +3,7 @@ import { canReadText } from "./text.js";
 import resourcesStyles from "./styles.module.css";
 import { useAppTranslation } from "../../i18n/provider.js";
 import {
+  ChevronRight,
   AudioLines,
   File,
   FileCode,
@@ -27,7 +28,7 @@ type ConversationResourcePart = Extract<
 
 export type ResourcePresentation = Pick<
   ConversationResourcePart,
-  "resourceId" | "sha256" | "sizeBytes" | "kind" | "mediaType"
+  "resourceId" | "sha256" | "sizeBytes" | "kind" | "mediaType" | "label"
 >;
 
 export function ResourceCard({
@@ -44,9 +45,20 @@ export function ResourceCard({
   const { t, i18n } = useAppTranslation("controls");
   const openResult = useOpenResult();
   const { t: resourceT } = useAppTranslation("resources");
-  const resourceLabel = label ?? t(`resourceKind.${resource.kind}`);
+  const resourceLabel = label ?? resource.label ?? t(`resourceKind.${resource.kind}`);
   const previewable = resource.kind === "image";
   const playable = resource.kind === "audio" || resource.kind === "video";
+
+  if (resource.label && openResult && sessionId && canReadText(resource)) {
+    return <button type="button" className={`${resourcesStyles.resource} ${resourcesStyles["delivered-file"]}`}
+      data-ui-resource={resource.resourceId} data-ui-resource-kind={resource.kind} data-ui-resource-sha256={resource.sha256} data-ui-resource-size={resource.sizeBytes} data-ui-resource-media-type={resource.mediaType} data-ui-delivered-file
+      aria-label={resourceLabel} title={resourceLabel}
+      onClick={() => openResult(resourceResultKey(sessionId, resource))}>
+      <span className={resourcesStyles["resource-kind-icon"]} aria-hidden="true"><ResourceKindIcon kind={resource.kind} /></span>
+      <span className={resourcesStyles["resource-copy"]}><strong>{resourceLabel}</strong><small>{formatResourceSize(resource.sizeBytes, i18n.language === "zh-CN" ? "zh-CN" : "en")}</small></span>
+      <ChevronRight size={16} aria-hidden="true" />
+    </button>;
+  }
 
   return (
     <div

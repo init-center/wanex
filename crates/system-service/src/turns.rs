@@ -6,7 +6,7 @@ mod repository;
 mod settlement;
 mod validation;
 
-pub(crate) use cancellation::request_session_turn_cancel_tx;
+pub(crate) use cancellation::{abandon_provider_response_tx, request_session_turn_cancel_tx};
 
 pub(crate) use recovery::{
     fail_session_turn_job_tx, reconcile_expired_session_turn_job_tx, recovery_bounds,

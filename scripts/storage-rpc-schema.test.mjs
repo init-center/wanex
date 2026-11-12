@@ -1339,6 +1339,11 @@ function toolsRequests() {
         reason: "approved", idempotency_key: "tool-approval-schema"
       }
     },
+    {
+      command: "resolve-tool-user-input",
+      request: { session_id: "session", turn_id: "turn", input_id: "input", job_id: "job_schema", execution_id: "toolx",
+        source_message_id: "message_source", tool_call_id: "call", expected_created_at: 1, response: { status: "skipped", answers: [] } }
+    },
     { command: "get-tool-execution", execution_id: "toolx" },
     {
       command: "get-tool-execution-by-call",
@@ -1593,6 +1598,7 @@ function objectiveRequests() {
         objective_id: "objective_schema",
         expected_revision: 1,
         reason: null,
+        reason_code: "verification_inconclusive",
         idempotency_key: "objective-pause-schema"
       }
     },
@@ -1602,6 +1608,7 @@ function objectiveRequests() {
         objective_id: "objective_schema",
         expected_revision: 2,
         reason: null,
+        reason_code: null,
         idempotency_key: "objective-resume-schema"
       }
     },

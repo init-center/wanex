@@ -38,6 +38,7 @@ import {
 export function isSurfaceCommandValue(value: unknown, command: SurfaceCommand): boolean {
   switch (command) {
     case "readContextCompaction":
+    case "cancelContextCompaction":
     case "compactContext": return isContextCompactionResult(value);
     case "requestComposerPrediction": return isComposerPredictionResult(value);
     case "cancelComposerPrediction": return isRecord(value) && value.kind === "assistant.composer-prediction.canceled";
@@ -324,6 +325,8 @@ function isGoalStateReason(value: unknown): boolean {
     value.code === "created" ||
     value.code === "user_paused" ||
     value.code === "user_resumed" ||
+    value.code === "verification_inconclusive" ||
+    value.code === "execution_recovery_required" ||
     value.code === "verification_succeeded" ||
     value.code === "verification_blocked" ||
     value.code === "max_attempts" ||
@@ -370,6 +373,7 @@ function isGoalVerification(value: unknown): boolean {
   return (
     isRecord(value) &&
     typeof value.requirementId === "string" &&
+    (value.reasonCode === undefined || ["provider_response_abandoned", "output_limit", "content_filter", "empty_response", "incomplete_response", "invalid_tool_call", "provider_connection_lost"].includes(String(value.reasonCode))) &&
     (value.result === "passed" ||
       value.result === "failed" ||
       value.result === "inconclusive" ||

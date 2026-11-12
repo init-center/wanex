@@ -8,7 +8,7 @@ const DEFAULT_MAX_SUMMARY_OUTPUT_TOKENS = 4_096
 const DEFAULT_MAX_SERIALIZED_TOOL_RESULT_CHARS = 2_000
 const DEFAULT_MINIMUM_TOKEN_SAVINGS = 1_024
 const DEFAULT_MINIMUM_RECENT_TURNS = 2
-const DEFAULT_MAX_PROVIDER_ATTEMPTS = 2
+const DEFAULT_MAX_PROVIDER_ATTEMPTS = 3
 
 export function resolveContextCompactionPolicy(
   modelEndpoint: ModelEndpointExecutionBinding,
@@ -83,6 +83,7 @@ function resolveContextCompactionPolicyInternal(
     throw new Error("context keepRecentTokens must be smaller than the waterline")
   }
   const modelMaxOutputTokens = modelEndpoint.model.limits?.maxOutputTokens
+  if (modelMaxOutputTokens !== undefined) positiveInteger(modelMaxOutputTokens, "model maxOutputTokens")
   const maxSummaryOutputTokens = positiveInteger(
     Math.min(
       override.maxSummaryOutputTokens ?? DEFAULT_MAX_SUMMARY_OUTPUT_TOKENS,
@@ -101,6 +102,7 @@ function resolveContextCompactionPolicyInternal(
       "context minimumRecentTurns"
     ),
     maxSummaryOutputTokens,
+    generation: summaryGeneration(modelEndpoint),
     maxSerializedToolResultChars: positiveInteger(
       override.maxSerializedToolResultChars ??
         DEFAULT_MAX_SERIALIZED_TOOL_RESULT_CHARS,
@@ -129,4 +131,12 @@ function nonNegativeInteger(value: number, label: string): number {
     throw new Error(`${label} must be a non-negative safe integer`)
   }
   return value
+}
+
+function summaryGeneration(endpoint: ModelEndpointExecutionBinding) {
+  const maximum = Math.min(32_768, endpoint.model.limits?.maxOutputTokens ?? 32_768, Math.max(1, Math.floor(endpoint.model.limits!.contextWindowTokens! / 2)))
+  const options = endpoint.model.reasoning?.options ?? []
+  const selected = ["none", "minimal", "low"].flatMap(value => options.filter(option => option.value === value))[0]
+    ?? options.filter(option => typeof option.value === "number" && option.value < Math.min(16_384, maximum)).sort((a,b) => Number(a.value) - Number(b.value))[0]
+  return { initialOutputTokens: Math.min(16_384, maximum), maxOutputTokens: maximum, ...(selected === undefined ? {} : { reasoningOptionId: selected.id }) }
 }

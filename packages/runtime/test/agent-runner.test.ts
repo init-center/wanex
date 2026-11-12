@@ -1,8 +1,8 @@
-import { mkdtemp, rm } from "node:fs/promises"
+import { mkdtemp, rm, writeFile, readFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { setTimeout as delay } from "node:timers/promises"
-import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 import type {
   JsonValue,
   MediaGenerationModelEndpoint,
@@ -81,15 +81,85 @@ afterEach(async () => {
 })
 
 describe("Runtime exact turn runner", () => {
+  it.each([
+    ["anthropic-messages", { inputTokens: 10, outputTokens: 20, cacheReadTokens: 80, cacheWriteTokens: 10 }],
+    ["gemini-generate-content", { inputTokens: 100, outputTokens: 8, reasoningTokens: 12 }],
+    ["openai-chat-completions", { inputTokens: 100, outputTokens: 20, cacheReadTokens: 80, reasoningTokens: 12 }],
+  ])("charges inclusive provider tokens to the existing budget owner for %s", async (protocol, usage) => {
+    const fixture = await createStartedTurn(requireTestStore(), { suffix: "budget_normalization" });
+    const recorded = vi.spyOn(fixture.session, "recordBudgetUsage").mockImplementation(async request => ({ created: true, entry: { ...request, id: "entry", createdAt: 1 } }));
+    const base = new FakeProviderAdapter({ responseText: "unused" });
+    const provider: ProviderAdapter = { ...base, protocol: { id: protocol }, buildReplayMessages: messages => base.buildReplayMessages(messages),
+      async *stream() { yield { type: "text_delta", partId: "answer", delta: "Done" }; yield { type: "usage", usage }; yield { type: "finish", reason: "stop" }; } };
+    const result = await new WanexAgentRunner({ session: fixture.session, provider }).executeTurn({
+      execution: { ...fixture.execution, budgetGrantId: "grant" }, heartbeat: async () => {},
+    });
+    expect(result.outcome).toBe("succeeded");
+    expect(recorded).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ grantId: "grant", usage: { tokens: 120 }, source: "provider" }));
+    recorded.mockRestore();
+  });
+
   it("keeps a length-limited terminal response partial rather than calling it a final answer", async () => {
     const fixture = await createStartedTurn(requireTestStore(), {suffix:"runner_partial"});
     const base = new FakeProviderAdapter({responseText:"unused"});
     const provider:ProviderAdapter={...base,buildReplayMessages:messages=>base.buildReplayMessages(messages),
       async *stream(){yield {type:"text_delta",partId:"partial",delta:"Incomplete answer"};yield {type:"finish",reason:"length"};}};
-    await new WanexAgentRunner({session:fixture.session,provider}).executeTurn({execution:fixture.execution,heartbeat:async()=>{}});
+    const result = await new WanexAgentRunner({session:fixture.session,provider}).executeTurn({execution:fixture.execution,heartbeat:async()=>{}});
+    expect(result.outcome).toBe("failed");
+    expectSettled(result);
+    expect(result.settlement.turn.error).toMatchObject({ code: "output_limit" });
     const messages=await fixture.session.listMessages({sessionId:fixture.execution.sessionId});
-    expect(messages.filter(message=>message.role==="assistant")).toMatchObject([{outputPhase:"partial_answer",content:[{text:"Incomplete answer"}]}]);
+    expect(messages.filter(message=>message.role==="assistant")).toHaveLength(2);
+    for (const message of messages.filter(message => message.role === "assistant")) expect(message).toMatchObject({ status: "partial", outputPhase: "partial_answer", content: [{ text: "Incomplete answer" }] });
   });
+  it("continues reasoning-only truncation after one durable file write without repeating the effect", async () => {
+    const fixture = await createStartedTurn(requireTestStore(), { suffix: "output_limit_write" });
+    const output = join(tempDirs[0]!, "weather.json");
+    let writes = 0;
+    const tools = new ToolRegistry();
+    tools.register({ name: "write_weather", description: "Write fixture data", inputSchema: { type: "object", properties: {} },
+      risk: "mutating", idempotent: false, concurrency: "exclusive", resultMode: "immediate",
+      runtimeBinding: createToolRuntimeBinding({ implementationId: "wanex.test.write-weather", implementationRevision: "1" }),
+      async invoke(invocation) { writes++; await writeFile(output, '{"weather":"sunny"}');
+        return { outcome: "succeeded", toolCallId: invocation.toolCallId, content: jsonToolResultContent({ written: true }) }; }
+    });
+    const base = new FakeProviderAdapter({ responseText: "unused" });
+    let calls = 0;
+    const requests: ProviderRequest[] = [];
+    const provider: ProviderAdapter = { ...base, buildReplayMessages: messages => base.buildReplayMessages(messages),
+      async *stream(request) {
+        requests.push(request); calls++;
+        if (calls === 1) {
+          yield { type: "tool_call_start", index: 0, toolCallId: "write_once" };
+          yield { type: "tool_call_delta", toolCallId: "write_once", toolNameDelta: "write_weather", inputJsonDelta: "{}" };
+          yield { type: "tool_call_end", toolCallId: "write_once" };
+          yield { type: "usage", usage: { inputTokens: 10, outputTokens: 5 } };
+          yield { type: "finish", reason: "tool_calls" };
+        } else if (calls === 2) {
+          yield { type: "reasoning_delta", partId: "thinking", delta: "Data is written; next I need to report the result", visibility: "assistant" };
+          yield { type: "usage", usage: { inputTokens: 20, outputTokens: 4096 } };
+          yield { type: "finish", reason: "length" };
+        } else {
+          yield { type: "text_delta", partId: "answer", delta: "Weather data has been saved." };
+          yield { type: "usage", usage: { inputTokens: 30, outputTokens: 8 } };
+          yield { type: "finish", reason: "stop" };
+        }
+      }
+    };
+    const result = await new WanexAgentRunner({ session: fixture.session, provider, tools, toolPermissionPolicy: new AllowAllToolsPolicy() })
+      .executeTurn({ execution: fixture.execution, heartbeat: async () => {} });
+    expect(result.outcome).toBe("succeeded");
+    expect(calls).toBe(3);
+    expect(writes).toBe(1);
+    expect(await readFile(output, "utf8")).toBe('{"weather":"sunny"}');
+    expect(requests[2]!.messages.flatMap(message => message.content)).toContainEqual(expect.objectContaining({ type: "tool_result", toolCallId: "write_once" }));
+    const invocations = await fixture.session.listProviderInvocations({ turnId: fixture.execution.turnId });
+    expect(invocations.map(invocation => invocation.responseCheckpoint?.finish.reason)).toEqual(["tool_calls", "length", "stop"]);
+    expect(invocations[1]!.responseCheckpoint?.usage?.outputTokens).toBe(4096);
+    const messages = await fixture.session.listMessages({ sessionId: fixture.execution.sessionId });
+    expect(messages.filter(message => message.role === "assistant").map(message => message.outputPhase)).toEqual(["commentary", "partial_answer", "final_answer"]);
+  });
+
   it("settles one exact started attempt with a canonical assistant message", async () => {
     const storage = requireTestStore()
     const fixture = await createStartedTurn(storage, { suffix: "runner_final" })
@@ -1055,7 +1125,7 @@ describe("Runtime exact turn runner", () => {
     expect(provider.calls).toBe(0)
   })
 
-  it("fails closed as recovery-required after observed provider output", async () => {
+  it("fails an exhausted retryable text-stream interruption without inventing tool recovery", async () => {
     const storage = requireTestStore()
     const fixture = await createStartedTurn(storage, {
       suffix: "runner_ambiguous"
@@ -1070,11 +1140,13 @@ describe("Runtime exact turn runner", () => {
       heartbeat: async () => {}
     })
 
-    expect(result.outcome).toBe("recovery_required")
+    expect(result.outcome).toBe("failed")
     expectSettled(result)
-    expect(result.settlement.turn.state).toBe("recovery_required")
-    expect(result.settlement.attempt.state).toBe("recovery_required")
+    expect(result.settlement.turn.state).toBe("failed")
+    expect(result.settlement.attempt.state).toBe("failed")
     expect(result.settlement.job.state).toBe("failed")
+    expect(result.settlement.turn.error).toMatchObject({ code: "provider_connection_lost" })
+    expect((await fixture.session.listProviderInvocations({ turnId: fixture.execution.turnId })).map(p => p.state)).toEqual(Array(6).fill("interrupted"))
   })
 
   it("fails a bounded turn that never reaches a final response", async () => {

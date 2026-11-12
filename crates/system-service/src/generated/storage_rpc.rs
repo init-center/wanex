@@ -5121,7 +5121,8 @@ pub struct CancelJobWire {
 #[doc = "    \"expected_revision\","]
 #[doc = "    \"idempotency_key\","]
 #[doc = "    \"objective_id\","]
-#[doc = "    \"reason\""]
+#[doc = "    \"reason\","]
+#[doc = "    \"reason_code\""]
 #[doc = "  ],"]
 #[doc = "  \"properties\": {"]
 #[doc = "    \"expected_revision\": {"]
@@ -5134,6 +5135,9 @@ pub struct CancelJobWire {
 #[doc = "      \"type\": \"string\""]
 #[doc = "    },"]
 #[doc = "    \"reason\": {"]
+#[doc = "      \"$ref\": \"#/$defs/NullableString\""]
+#[doc = "    },"]
+#[doc = "    \"reason_code\": {"]
 #[doc = "      \"$ref\": \"#/$defs/NullableString\""]
 #[doc = "    }"]
 #[doc = "  },"]
@@ -5148,6 +5152,7 @@ pub struct ChangeObjectiveStateWire {
     pub idempotency_key: ::std::string::String,
     pub objective_id: ::std::string::String,
     pub reason: NullableString,
+    pub reason_code: NullableString,
 }
 #[doc = "`ChannelBindingStateWire`"]
 #[doc = r""]
@@ -9451,6 +9456,7 @@ impl ::std::convert::From<ListConnectorSessionsCommand> for ConnectorStorageRpcC
 #[doc = "  \"enum\": ["]
 #[doc = "    \"succeeded\","]
 #[doc = "    \"failed_before_output\","]
+#[doc = "    \"rejected\","]
 #[doc = "    \"ambiguous\""]
 #[doc = "  ]"]
 #[doc = "}"]
@@ -9473,6 +9479,8 @@ pub enum ContextEpochGenerationOutcomeWire {
     Succeeded,
     #[serde(rename = "failed_before_output")]
     FailedBeforeOutput,
+    #[serde(rename = "rejected")]
+    Rejected,
     #[serde(rename = "ambiguous")]
     Ambiguous,
 }
@@ -9481,6 +9489,7 @@ impl ::std::fmt::Display for ContextEpochGenerationOutcomeWire {
         match *self {
             Self::Succeeded => f.write_str("succeeded"),
             Self::FailedBeforeOutput => f.write_str("failed_before_output"),
+            Self::Rejected => f.write_str("rejected"),
             Self::Ambiguous => f.write_str("ambiguous"),
         }
     }
@@ -9491,6 +9500,7 @@ impl ::std::str::FromStr for ContextEpochGenerationOutcomeWire {
         match value {
             "succeeded" => Ok(Self::Succeeded),
             "failed_before_output" => Ok(Self::FailedBeforeOutput),
+            "rejected" => Ok(Self::Rejected),
             "ambiguous" => Ok(Self::Ambiguous),
             _ => Err("invalid value".into()),
         }
@@ -9739,6 +9749,8 @@ impl ::std::convert::From<GetActiveContextEpochCommand> for ContextStorageRpcCom
 #[doc = "    \"output_observed\","]
 #[doc = "    \"succeeded\","]
 #[doc = "    \"failed_before_output\","]
+#[doc = "    \"rejected\","]
+#[doc = "    \"cancelled\","]
 #[doc = "    \"ambiguous\""]
 #[doc = "  ]"]
 #[doc = "}"]
@@ -9767,6 +9779,10 @@ pub enum ContextSummaryGenerationStateWire {
     Succeeded,
     #[serde(rename = "failed_before_output")]
     FailedBeforeOutput,
+    #[serde(rename = "rejected")]
+    Rejected,
+    #[serde(rename = "cancelled")]
+    Cancelled,
     #[serde(rename = "ambiguous")]
     Ambiguous,
 }
@@ -9778,6 +9794,8 @@ impl ::std::fmt::Display for ContextSummaryGenerationStateWire {
             Self::OutputObserved => f.write_str("output_observed"),
             Self::Succeeded => f.write_str("succeeded"),
             Self::FailedBeforeOutput => f.write_str("failed_before_output"),
+            Self::Rejected => f.write_str("rejected"),
+            Self::Cancelled => f.write_str("cancelled"),
             Self::Ambiguous => f.write_str("ambiguous"),
         }
     }
@@ -9791,6 +9809,8 @@ impl ::std::str::FromStr for ContextSummaryGenerationStateWire {
             "output_observed" => Ok(Self::OutputObserved),
             "succeeded" => Ok(Self::Succeeded),
             "failed_before_output" => Ok(Self::FailedBeforeOutput),
+            "rejected" => Ok(Self::Rejected),
+            "cancelled" => Ok(Self::Cancelled),
             "ambiguous" => Ok(Self::Ambiguous),
             _ => Err("invalid value".into()),
         }
@@ -16172,6 +16192,7 @@ impl ::std::convert::TryFrom<::std::string::String> for FinishProviderInvocation
 #[doc = "      \"enum\": ["]
 #[doc = "        \"succeeded\","]
 #[doc = "        \"failed_before_output\","]
+#[doc = "        \"interrupted\","]
 #[doc = "        \"ambiguous\""]
 #[doc = "      ]"]
 #[doc = "    },"]
@@ -16222,6 +16243,7 @@ pub struct FinishProviderInvocationWire {
 #[doc = "  \"enum\": ["]
 #[doc = "    \"succeeded\","]
 #[doc = "    \"failed_before_output\","]
+#[doc = "    \"interrupted\","]
 #[doc = "    \"ambiguous\""]
 #[doc = "  ]"]
 #[doc = "}"]
@@ -16244,6 +16266,8 @@ pub enum FinishProviderInvocationWireOutcome {
     Succeeded,
     #[serde(rename = "failed_before_output")]
     FailedBeforeOutput,
+    #[serde(rename = "interrupted")]
+    Interrupted,
     #[serde(rename = "ambiguous")]
     Ambiguous,
 }
@@ -16252,6 +16276,7 @@ impl ::std::fmt::Display for FinishProviderInvocationWireOutcome {
         match *self {
             Self::Succeeded => f.write_str("succeeded"),
             Self::FailedBeforeOutput => f.write_str("failed_before_output"),
+            Self::Interrupted => f.write_str("interrupted"),
             Self::Ambiguous => f.write_str("ambiguous"),
         }
     }
@@ -16262,6 +16287,7 @@ impl ::std::str::FromStr for FinishProviderInvocationWireOutcome {
         match value {
             "succeeded" => Ok(Self::Succeeded),
             "failed_before_output" => Ok(Self::FailedBeforeOutput),
+            "interrupted" => Ok(Self::Interrupted),
             "ambiguous" => Ok(Self::Ambiguous),
             _ => Err("invalid value".into()),
         }
@@ -24661,10 +24687,10 @@ impl ::std::convert::TryFrom<::std::string::String> for ListProviderInvocationsC
 #[doc = r" ```json"]
 #[doc = "{"]
 #[doc = "  \"type\": \"object\","]
-#[doc = "  \"required\": ["]
-#[doc = "    \"turn_id\""]
-#[doc = "  ],"]
 #[doc = "  \"properties\": {"]
+#[doc = "    \"session_id\": {"]
+#[doc = "      \"type\": \"string\""]
+#[doc = "    },"]
 #[doc = "    \"turn_id\": {"]
 #[doc = "      \"type\": \"string\""]
 #[doc = "    }"]
@@ -24676,7 +24702,18 @@ impl ::std::convert::TryFrom<::std::string::String> for ListProviderInvocationsC
 #[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
 #[serde(deny_unknown_fields)]
 pub struct ListProviderInvocationsWire {
-    pub turn_id: ::std::string::String,
+    #[serde(default, skip_serializing_if = "::std::option::Option::is_none")]
+    pub session_id: ::std::option::Option<::std::string::String>,
+    #[serde(default, skip_serializing_if = "::std::option::Option::is_none")]
+    pub turn_id: ::std::option::Option<::std::string::String>,
+}
+impl ::std::default::Default for ListProviderInvocationsWire {
+    fn default() -> Self {
+        Self {
+            session_id: Default::default(),
+            turn_id: Default::default(),
+        }
+    }
 }
 #[doc = "`ListReadyDelegationGraphNodesCommand`"]
 #[doc = r""]
@@ -37659,6 +37696,7 @@ pub struct ProjectTeamDeliveryOutcomeWire {
 #[doc = "    \"output_ready\","]
 #[doc = "    \"succeeded\","]
 #[doc = "    \"failed_before_output\","]
+#[doc = "    \"interrupted\","]
 #[doc = "    \"ambiguous\""]
 #[doc = "  ]"]
 #[doc = "}"]
@@ -37687,6 +37725,8 @@ pub enum ProviderInvocationStateWire {
     Succeeded,
     #[serde(rename = "failed_before_output")]
     FailedBeforeOutput,
+    #[serde(rename = "interrupted")]
+    Interrupted,
     #[serde(rename = "ambiguous")]
     Ambiguous,
 }
@@ -37698,6 +37738,7 @@ impl ::std::fmt::Display for ProviderInvocationStateWire {
             Self::OutputReady => f.write_str("output_ready"),
             Self::Succeeded => f.write_str("succeeded"),
             Self::FailedBeforeOutput => f.write_str("failed_before_output"),
+            Self::Interrupted => f.write_str("interrupted"),
             Self::Ambiguous => f.write_str("ambiguous"),
         }
     }
@@ -37711,6 +37752,7 @@ impl ::std::str::FromStr for ProviderInvocationStateWire {
             "output_ready" => Ok(Self::OutputReady),
             "succeeded" => Ok(Self::Succeeded),
             "failed_before_output" => Ok(Self::FailedBeforeOutput),
+            "interrupted" => Ok(Self::Interrupted),
             "ambiguous" => Ok(Self::Ambiguous),
             _ => Err("invalid value".into()),
         }
@@ -61976,4 +62018,4 @@ impl ::std::convert::TryFrom<::std::string::String> for WriteAtomicFileCommandCo
 }
 
 pub const STORAGE_RPC_SCHEMA_SHA256: &str =
-    "790bd70dad2e9f4c9c38235dce575119327e6f2046a8604328014f7f1fbede13";
+    "aa1ac7a7dcb8a6166134165fd125ea2c74a3b434c025249a66962093ef63e23e";

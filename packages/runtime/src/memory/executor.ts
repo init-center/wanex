@@ -1,3 +1,4 @@
+import { setTimeout as sleep } from "node:timers/promises"
 import {
   contextTextDigest,
   DEFAULT_CONTEXT_TOKEN_ESTIMATOR,
@@ -13,7 +14,7 @@ import type {
 } from "@wanex/protocol"
 import type { CoreStore } from "@wanex/storage"
 import {
-  consumeTextProviderStream,
+  consumeAccountedTextProviderStream,
   ProviderStreamError,
   type ProviderAdapter,
   type ProviderTurnResult
@@ -131,81 +132,70 @@ export async function executeContextEpoch(
       ...identity
     })
     let outputObserved = false
+    let response: ProviderTurnResult | undefined
+    let summary: string
+    let tokenEstimateAfter: number
+    const allowance = generationAllowance(evidence, epoch.generationAttempt)
     try {
-      const response = await consumeTextProviderStream({
+      response = await consumeAccountedTextProviderStream({
         provider: request.provider,
+        accounting: { store: request.storage, scope: { sessionId: evidence.sessionId }, purpose: "context_compaction", operationId: request.epochId },
         request: {
           messages: reconstructed.providerMessages,
           outputModalities: ["text"],
           signal: request.signal,
-          maxOutputTokens: evidence.policy.maxSummaryOutputTokens
+          maxOutputTokens: allowance,
+          ...(evidence.policy.generation ? { reasoning: { ...(evidence.policy.generation.reasoningOptionId === undefined ? {} : { optionId: evidence.policy.generation.reasoningOptionId }) } } : {})
         },
         checkpoint: async (event) => {
           if (!outputObserved && isProviderOutput(event.type)) {
-            outputObserved = true
             epoch = await request.storage.markContextEpochOutputObserved({
-              epochId: request.epochId,
-              ...identity,
-              generationAttempt: epoch.generationAttempt
+              epochId: request.epochId, ...identity, generationAttempt: epoch.generationAttempt
             })
+            outputObserved = true
           }
         }
       })
-      const summary = validatedSummary(response)
-      const summaryDigest = contextTextDigest(summary)
-      const tokenEstimateAfter = actualTokenEstimateAfter(
-        evidence,
-        summary,
-        request.tokenEstimator ?? DEFAULT_CONTEXT_TOKEN_ESTIMATOR
-      )
+      summary = validatedSummary(response)
+      tokenEstimateAfter = actualTokenEstimateAfter(evidence, summary, request.tokenEstimator ?? DEFAULT_CONTEXT_TOKEN_ESTIMATOR)
       if (request.enforceMinimumTokenSavings && evidence.tokenEstimateBefore - tokenEstimateAfter < evidence.policy.minimumTokenSavings) {
-        throw new Error("Context summary did not meet the minimum token savings")
+        throw new SummaryRejectedError("summary_not_useful")
       }
-      epoch = await request.storage.finishContextEpochGeneration({
-        epochId: request.epochId,
-        ...identity,
-        generationAttempt: epoch.generationAttempt,
-        outcome: "succeeded",
-        summary,
-        summaryDigest,
-        ...(response.usage === undefined ? {} : { usage: response.usage }),
-        tokenEstimateAfter,
-        tokenSavings: Math.max(0, evidence.tokenEstimateBefore - tokenEstimateAfter)
-      })
     } catch (error) {
-      const ambiguous =
-        outputObserved ||
-        (error instanceof ProviderStreamError && error.detail.outputObserved) ||
-        !(error instanceof ProviderStreamError)
-      epoch = ambiguous
-        ? await request.storage.finishContextEpochGeneration({
-            epochId: request.epochId,
-            ...identity,
-            generationAttempt: epoch.generationAttempt,
-            outcome: "ambiguous",
-            error: providerFailure(error, true)
-          })
-        : await request.storage.finishContextEpochGeneration({
-            epochId: request.epochId,
-            ...identity,
-            generationAttempt: epoch.generationAttempt,
-            outcome: "failed_before_output",
-            retryable: error.detail.retryable,
-            error: providerFailure(error, false)
-          })
-      if (epoch.state === "building") continue
-      await appendEvent(request, "context.compaction.failed", {
-        sessionId: evidence.sessionId,
-        epochId: request.epochId,
-        generationState: epoch.generationState
+      // Explicit cancellation owns the terminal native transition. Owner loss must
+      // remain recoverable without turning an uncertain dispatch into a paid retry.
+      if (request.signal.aborted) throw error
+      const knownRejection = evidence.policy.generation !== undefined &&
+        (error instanceof SummaryRejectedError || error instanceof ProviderStreamError && (outputObserved || error.detail.outputObserved || error.detail.retryable))
+      const code = error instanceof SummaryRejectedError ? error.code : error instanceof ProviderStreamError && !["network", "timeout", "rate_limit", "server"].includes(error.detail.category) ? "summary_invalid" : "summary_interrupted"
+      const retryable = error instanceof SummaryRejectedError
+        ? code === "summary_truncated" && evidence.policy.generation !== undefined && allowance < evidence.policy.generation.maxOutputTokens
+        : error instanceof ProviderStreamError && error.detail.retryable &&
+          ["network", "timeout", "rate_limit", "server"].includes(error.detail.category)
+      const ambiguous = !knownRejection && (outputObserved || !(error instanceof ProviderStreamError) || error.detail.outputObserved)
+      const failure = { ...providerFailure(error, ambiguous), ...(knownRejection ? { code } : {}) }
+      epoch = await request.storage.finishContextEpochGeneration({
+        epochId: request.epochId, ...identity, generationAttempt: epoch.generationAttempt,
+        ...(knownRejection ? { outcome: "rejected" as const, retryable } : ambiguous ? { outcome: "ambiguous" as const } : { outcome: "failed_before_output" as const, retryable }),
+        error: failure,
+        ...(response?.usage === undefined ? {} : { usage: response.usage })
       })
-      if (ambiguous) {
-        throw new ContextEpochRecoveryRequiredError(
-          error instanceof Error ? error.message : String(error)
-        )
+      if (epoch.state === "building") {
+        const advice = error instanceof ProviderStreamError ? error.detail.retryAfterMs ?? 0 : 0
+        await waitBeforeRetry(request, Math.max(Math.min(5_000, 250 * 2 ** (epoch.generationAttempt - 1)), advice))
+        continue
       }
+      await appendEvent(request, "context.compaction.failed", { sessionId: evidence.sessionId, epochId: request.epochId, generationState: epoch.generationState })
+      if (ambiguous) throw new ContextEpochRecoveryRequiredError(error instanceof Error ? error.message : String(error))
       throw error
     }
+    // Commit failures are never classified as Provider failures or replayed.
+    epoch = await request.storage.finishContextEpochGeneration({
+      epochId: request.epochId, ...identity, generationAttempt: epoch.generationAttempt,
+      outcome: "succeeded", summary, summaryDigest: contextTextDigest(summary),
+      ...(response.usage === undefined ? {} : { usage: response.usage }),
+      tokenEstimateAfter, tokenSavings: Math.max(0, evidence.tokenEstimateBefore - tokenEstimateAfter)
+    })
     break
   }
   epoch = await activateEpoch(request, epoch, identity)
@@ -319,17 +309,17 @@ async function failAmbiguousOwnerLoss(
 
 function validatedSummary(response: ProviderTurnResult): string {
   if (response.finish.reason !== "stop") {
-    throw new Error(`context summary finished with ${response.finish.reason}`)
+    throw new SummaryRejectedError(response.finish.reason === "length" ? "summary_truncated" : "summary_invalid")
   }
   if (response.parts.some((part) => part.type === "tool_call")) {
-    throw new Error("context summary Provider emitted a Tool call")
+    throw new SummaryRejectedError("summary_invalid")
   }
   const text = response.parts
     .filter((part) => part.type === "text")
     .map((part) => part.text)
     .join("")
     .trim()
-  if (text.length === 0) throw new Error("context summary Provider returned empty text")
+  if (text.length === 0) throw new SummaryRejectedError("summary_invalid")
   return text
 }
 
@@ -347,14 +337,14 @@ function actualTokenEstimateAfter(
   ])
 }
 
-function providerFailure(error: unknown, ambiguous: boolean): JsonValue {
+function providerFailure(error: unknown, ambiguous: boolean): Record<string, JsonValue> {
   if (error instanceof ProviderStreamError) {
     return {
       name: error.name,
       message: error.message,
       ambiguous,
-      provider: error.detail
-    } as unknown as JsonValue
+      provider: error.detail as unknown as JsonValue
+    }
   }
   return {
     name: error instanceof Error ? error.name : "Error",
@@ -394,4 +384,31 @@ async function appendEvent(
     payload,
     ...(request.now === undefined ? {} : { now: request.now })
   })
+}
+
+class SummaryRejectedError extends Error {
+  constructor(readonly code: "summary_truncated" | "summary_invalid" | "summary_not_useful") {
+    super(code)
+    this.name = "SummaryRejectedError"
+  }
+}
+
+function generationAllowance(evidence: ContextCompactionEvidence, attempt: number): number {
+  const generation = evidence.policy.generation
+  return generation ? Math.min(generation.maxOutputTokens, generation.initialOutputTokens * 2 ** Math.min(30, attempt - 1)) : evidence.policy.maxSummaryOutputTokens
+}
+
+async function waitBeforeRetry(request: ExecuteContextEpochRequest, milliseconds: number): Promise<void> {
+  const until = Date.now() + milliseconds
+  while (Date.now() < until) {
+    if (request.signal.aborted) throw new Error("context compaction cancelled during retry")
+    await request.heartbeat()
+    const controller = new AbortController()
+    const abort = () => controller.abort()
+    try {
+      request.signal.addEventListener("abort", abort, { once: true })
+      if (request.signal.aborted) controller.abort()
+      await sleep(Math.min(1000, Math.max(0, until - Date.now())), undefined, { signal: controller.signal })
+    } finally { request.signal.removeEventListener("abort", abort) }
+  }
 }

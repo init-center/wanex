@@ -138,6 +138,9 @@ type ConfigEventType = "config.updated";
 type ContextEventType = "context.compaction.planned" | "context.compaction.applied" | "context.compaction.skipped" | "context.epoch.created" | "context.epoch.activated" | "context.epoch.superseded";
 
 // @public (undocumented)
+type ConversationTermination = "output_limit" | "content_filter" | "empty_response" | "incomplete_response" | "invalid_tool_call" | "provider_connection_lost";
+
+// @public (undocumented)
 interface ConversationUserInput {
     // (undocumented)
     readonly questions: readonly UserInputQuestion[];
@@ -880,7 +883,7 @@ interface ObjectiveStateReason {
 }
 
 // @public (undocumented)
-type ObjectiveStateReasonCode = "created" | "user_paused" | "user_resumed" | "verification_succeeded" | "verification_blocked" | "max_attempts" | "deadline" | "budget" | "verification_failed" | "cancel_requested" | "cancelled" | "unrecoverable_failure";
+type ObjectiveStateReasonCode = "created" | "user_paused" | "user_resumed" | "verification_inconclusive" | "execution_recovery_required" | "verification_succeeded" | "verification_blocked" | "max_attempts" | "deadline" | "budget" | "verification_failed" | "cancel_requested" | "cancelled" | "unrecoverable_failure";
 
 // @public (undocumented)
 interface ObjectiveStopPolicy {
@@ -1612,8 +1615,7 @@ interface SessionTurnAdmissionCondition {
 
 // @public (undocumented)
 interface SessionTurnCompletionBinding {
-    // (undocumented)
-    readonly maxOutputTokens: number;
+    readonly maxOutputTokens?: number;
 }
 
 // @public (undocumented)
@@ -2453,6 +2455,12 @@ export interface WanexAppConversationOperationInvalidatedEvent {
     // (undocumented)
     readonly kind: "wanex-app.conversation.operation-invalidated";
     // (undocumented)
+    readonly reconnect?: {
+        readonly attemptId: string;
+        readonly retryCount: number;
+        readonly maxRetries: number;
+    };
+    // (undocumented)
     readonly reference: WanexAppConversationOperationReference;
     // (undocumented)
     readonly sequence: number;
@@ -2624,7 +2632,7 @@ interface WanexAppConversationOperationRuntimeError {
     // (undocumented)
     readonly category: "runtime";
     // (undocumented)
-    readonly code: "conversation_operation_failed" | "conversation_operation_recovery_required";
+    readonly code: "conversation_operation_failed" | "conversation_operation_recovery_required" | "output_limit" | "content_filter" | "empty_response" | "incomplete_response" | "invalid_tool_call" | "provider_connection_lost";
     // (undocumented)
     readonly message: string;
 }
@@ -2665,7 +2673,7 @@ export interface WanexAppConversationOperationTranscriptRow {
     // (undocumented)
     readonly parts: readonly WanexAppSessionTranscriptPart[];
     // (undocumented)
-    readonly presentation?: "plan_execution";
+    readonly presentation?: "plan_execution" | "goal_continuation";
     // (undocumented)
     readonly process?: {
         readonly key: string;
@@ -2692,11 +2700,11 @@ export interface WanexAppConversationOperationTranscriptRow {
 
 // @public
 export interface WanexAppConversationStatistics {
+    readonly cacheInputTokens?: number;
     // (undocumented)
     readonly cacheReadTokens?: number;
     // (undocumented)
     readonly cacheWriteTokens?: number;
-    // (undocumented)
     readonly contextUsage?: {
         readonly systemPromptTokens: number;
         readonly toolDefinitionTokens: number;
@@ -2726,6 +2734,7 @@ export interface WanexAppConversationStatistics {
     readonly steps: number;
     // (undocumented)
     readonly toolDurationMs?: number;
+    readonly totalTokens?: number;
     // (undocumented)
     readonly ttftDurationMs?: number;
     // (undocumented)
@@ -2975,6 +2984,7 @@ export interface WanexAppGoalView {
     readonly admittedResourceIds?: readonly string[];
     // (undocumented)
     readonly attempts: readonly ObjectiveAttemptRecord[];
+    readonly executionNotices?: Readonly<Record<string, "provider_response_abandoned" | ConversationTermination>>;
     // (undocumented)
     readonly objective: ObjectiveRecord;
     // (undocumented)
@@ -4078,6 +4088,8 @@ export interface WanexAppSessionTranscriptResourcePart extends WanexAppSessionTr
     // (undocumented)
     readonly kind: ResourceKind;
     // (undocumented)
+    readonly label?: string;
+    // (undocumented)
     readonly mediaType?: string;
     // (undocumented)
     readonly origin?: "user_attachment" | "model_output" | "tool_output";
@@ -4117,9 +4129,10 @@ export interface WanexAppSessionTranscriptRow {
     readonly kind: WanexAppSessionTranscriptRowKind;
     // (undocumented)
     readonly parts: readonly WanexAppSessionTranscriptPart[];
-    readonly presentation?: "plan_execution";
+    readonly presentation?: "plan_execution" | "goal_continuation";
     // (undocumented)
     readonly process?: {
+        readonly termination?: string;
         readonly key: string;
         readonly state: string;
         readonly createdAt: number;

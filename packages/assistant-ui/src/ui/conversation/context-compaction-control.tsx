@@ -6,19 +6,13 @@ import type { Snapshot } from "../../application/model.js";
 import { useAppTranslation } from "../../i18n/provider.js";
 import styles from "./statistics.module.css";
 
-export function ContextCompactionControl({
-  client,
-  sessionId,
-  busy,
-  onSnapshot,
-  children,
-}: {
+interface CompactionProps {
   readonly client?: Client | undefined;
   readonly sessionId?: string | undefined;
   readonly busy?: boolean | undefined;
   readonly onSnapshot?: ((snapshot: Snapshot) => void) | undefined;
-  readonly children: ReactNode;
-}): ReactNode {
+}
+export function useContextCompaction({ client, sessionId, busy, onSnapshot }: CompactionProps) {
   const { t } = useAppTranslation("statistics");
   const [result, setResult] = useState<ContextCompactionResult>();
   const [error, setError] = useState(false);
@@ -31,6 +25,11 @@ export function ContextCompactionControl({
   const completed = useRef<string | undefined>(undefined);
   const onSnapshotRef = useRef(onSnapshot);
   onSnapshotRef.current = onSnapshot;
+  useEffect(() => {
+    setResult(undefined); setError(false); setSourceChanged(false); setSubmitting(false);
+    pending.current = undefined; completed.current = undefined; locked.current = false;
+    return () => { ++generation.current; pending.current = undefined; };
+  }, [client, sessionId]);
   useEffect(() => {
     if (!client || !sessionId) return;
     let live = true;
@@ -81,13 +80,7 @@ export function ContextCompactionControl({
       document.removeEventListener("visibilitychange", visibility);
     };
   }, [client, sessionId, attempt, busy]);
-  useEffect(
-    () => () => {
-      ++generation.current;
-      pending.current = undefined;
-    },
-    [client, sessionId],
-  );
+
 
   async function compact() {
     if (!client || !sessionId || locked.current || busy) return;
@@ -122,14 +115,13 @@ export function ContextCompactionControl({
     } catch {
       if (current === generation.current) setError(true);
     } finally {
-      locked.current = false;
-      if (current === generation.current) setSubmitting(false);
+      if (current === generation.current) { locked.current = false; setSubmitting(false); }
     }
   }
   const working =
     submitting || (!error && (result?.state === "queued" || result?.state === "running"));
   const label = working
-    ? t("compacting")
+    ? t((result?.attempt ?? 0) > 1 ? "compactRetrying" : "compacting")
     : error || result?.state === "failed"
       ? t("compactRetry")
       : t("compact");
@@ -139,11 +131,44 @@ export function ContextCompactionControl({
     : reason
       ? t(`compactReason_${reason}`)
       : t("compactDescription");
+  async function stop() {
+    if (!client || !sessionId || !result?.operationId || locked.current) return;
+    locked.current = true;
+    setSubmitting(true);
+    const current = ++generation.current;
+    try {
+      const response = await client.dispatchAction({ type: "cancel-context-compaction", input: { sessionId, operationId: result.operationId } });
+      if (current !== generation.current) return;
+      const value = response.output?.kind === "web.context-compaction" ? response.output.result : undefined;
+      if (!response.ok || !isContextCompactionResult(value) || value.sessionId !== sessionId) throw new Error("Invalid compaction cancellation");
+      setResult(value);
+      setError(false);
+    } catch { if (current === generation.current) setError(true); }
+    finally {
+      if (current === generation.current) { locked.current = false; setSubmitting(false); setAttempt(value => value + 1); }
+    }
+  }
+  return { result, error, sourceChanged, working, label, title, compact, stop, busy, available: !!client && !!sessionId };
+}
+
+type Controller = ReturnType<typeof useContextCompaction>;
+export function ContextCompactionControl(props: CompactionProps & { readonly children: ReactNode; readonly controller?: Controller }): ReactNode {
+  return props.controller ? <CompactionView controller={props.controller}>{props.children}</CompactionView> : <StandaloneCompaction {...props} />;
+}
+function StandaloneCompaction(props: CompactionProps & { readonly children: ReactNode }): ReactNode {
+  const controller = useContextCompaction(props);
+  return <CompactionView controller={controller}>{props.children}</CompactionView>;
+}
+function CompactionView({ controller, children }: { readonly controller: Controller; readonly children: ReactNode }): ReactNode {
+  const { t } = useAppTranslation("statistics");
+  const button = useRef<HTMLButtonElement>(null);
+  const { result, error, sourceChanged, working, label, title, compact, stop, busy, available } = controller;
   return (
     <>
       <div className={styles.contextBarRow}>
         {children}
-        {!client || !sessionId ? null : (
+        {!available ? null : (
+          <span className={styles.compactHint} tabIndex={busy || !working && !error && result?.canCompact !== true ? 0 : -1} aria-label={title} data-hint={title} onClick={event => { if (event.target === event.currentTarget) event.currentTarget.focus(); }}>
           <button
             type="button"
             className={styles.compactButton}
@@ -153,13 +178,16 @@ export function ContextCompactionControl({
             aria-busy={working}
             onClick={() => void compact()}
             data-ui-compact-context
+            ref={button}
           >
             <span className={styles.compactMeasure} aria-hidden="true">
               {t("compacting")}
             </span>
             <span>{label}</span>
           </button>
+          </span>
         )}
+        {(result?.state === "running" || result?.state === "queued") && result.operationId ? <button type="button" className={styles.compactButton} aria-label={t("compactStop")} onClick={event => { const target = event.currentTarget; void stop().then(() => { if (target.ownerDocument.activeElement === target || target.ownerDocument.activeElement === target.ownerDocument.body) button.current?.focus({ preventScroll: true }); }); }} data-ui-stop-compaction><span>{t("compactStop")}</span></button> : null}
       </div>
       {error ? (
         <p className={styles.compactFeedback} role="alert">
@@ -167,7 +195,7 @@ export function ContextCompactionControl({
         </p>
       ) : result?.state === "failed" ? (
         <p className={styles.compactFeedback} role="alert">
-          {t("compactFailed")}
+          {result.failure ? t(`compactFailure_${result.failure}`) : t("compactFailed")}
         </p>
       ) : !working && sourceChanged ? (
         <p className={styles.compactFeedback} role="status">

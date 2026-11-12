@@ -191,6 +191,7 @@ export function createSurfaceClient(transport: SurfaceClientTransport): SurfaceC
       ),
     readContextCompaction: (input, options) => send<import("../../context-compaction.js").ContextCompactionResult>(SURFACE_COMMANDS.readContextCompaction, input, options),
     compactContext: (input, options) => send<import("../../context-compaction.js").ContextCompactionResult>(SURFACE_COMMANDS.compactContext, input, options),
+    cancelContextCompaction: (input, options) => send<import("../../context-compaction.js").ContextCompactionResult>(SURFACE_COMMANDS.cancelContextCompaction, input, options),
     submitConversationOperation: (input, options) =>
       send<SubmitConversationOperationResult>(
         SURFACE_COMMANDS.submitConversationOperation,
@@ -259,6 +260,12 @@ export function createSurfaceClient(transport: SurfaceClientTransport): SurfaceC
     regenerateTrackedConversationOperation: (input, options) =>
       send<RegenerateTrackedConversationOperationResult>(
         SURFACE_COMMANDS.regenerateTrackedConversationOperation,
+        input,
+        options,
+      ),
+    continueTrackedConversationOperation: (input, options) =>
+      send<RegenerateTrackedConversationOperationResult>(
+        SURFACE_COMMANDS.continueTrackedConversationOperation,
         input,
         options,
       ),

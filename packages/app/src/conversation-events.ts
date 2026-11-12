@@ -39,15 +39,22 @@ export class WanexAppConversationEventHub implements WanexAppEvents {
   readonly observeExecutionStage: AgentRuntimeExecutionStageObserver = (event) => {
     if (this.disposed || event.sessionId === undefined || event.inputId === undefined ||
         event.turnId === undefined || event.jobId === undefined) return
-    if (event.stage !== "turn_attempt_started" && event.stage !== "context_compaction_applied" && event.stage !== "tool_batch_preflight_started" &&
+    if (event.stage !== "provider_reconnecting" && event.stage !== "turn_attempt_started" && event.stage !== "provider_response_published" && event.stage !== "context_compaction_applied" && event.stage !== "tool_batch_preflight_started" &&
         event.stage !== "tool_execution_begin_completed" &&
         event.stage !== "tool_execution_settled" && event.stage !== "tool_result_persisted") return
-    const completedInvocationId = this.invocationByInput.get(event.inputId)
+    const reconnect = event.stage === "provider_reconnecting" && event.attemptId !== undefined &&
+      Number.isSafeInteger(event.retryCount) && Number.isSafeInteger(event.maxRetries) &&
+      event.retryCount! > 0 && event.retryCount! <= event.maxRetries! ? {
+        attemptId: event.attemptId, retryCount: event.retryCount!, maxRetries: event.maxRetries!
+      } : undefined
+    if (event.stage === "provider_reconnecting" && reconnect === undefined) return
+    const completedInvocationId = event.invocationId ?? this.invocationByInput.get(event.inputId)
     this.sequence += 1
     this.emit({
       kind: "wanex-app.conversation.operation-invalidated", sequence: this.sequence, at: Date.now(),
       reference: { sessionId: event.sessionId, inputId: event.inputId, turnId: event.turnId, jobId: event.jobId },
       cause: "execution_progress",
+      ...(reconnect === undefined ? {} : { reconnect }),
       ...(completedInvocationId === undefined ? {} : { completedInvocationId })
     })
   }

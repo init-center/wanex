@@ -87,7 +87,7 @@ export function GoalProgress({
         <span>{goal.objective}</span>
       </button>
       <span className={styles["goal-state"]} role="status">
-        {workflowState(goal.state, t)}
+        {workflowState(["verification_inconclusive", "execution_recovery_required"].includes(goal.reason.code) ? goal.reason.code : goal.state, t)}
       </span>
       {goal.canPause && !goal.canResume ? (
         <button
@@ -108,13 +108,13 @@ export function GoalProgress({
           type="button"
           className={styles["quiet-action"]}
           data-ui-action="resume-goal"
-          aria-label={t("resume")}
-          title={t("resume")}
+          aria-label={t(goal.reason.code === "verification_inconclusive" ? "retryVerification" : "resume")}
+          title={t(goal.reason.code === "verification_inconclusive" ? "retryVerification" : "resume")}
           disabled={busy}
           onClick={() => change("resume-goal")}
         >
           <Play size={15} />
-          <span>{t("resume")}</span>
+          <span>{t(goal.reason.code === "verification_inconclusive" ? "retryVerification" : "resume")}</span>
         </button>
       ) : null}
       <Menu modal={false}>

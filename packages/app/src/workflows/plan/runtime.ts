@@ -31,7 +31,6 @@ import {
 } from "@wanex/runtime/host"
 
 const DEFAULT_PRINCIPAL_ID = "app-plan-workflow"
-const DEFAULT_MAX_OUTPUT_TOKENS = 4096
 const MAX_PLANNING_REQUEST_BYTES = 256 * 1024
 
 export class PlanWorkflow {
@@ -79,10 +78,10 @@ export class PlanWorkflow {
         toolPolicy: "none",
         memoryPolicy: "exclude",
         persistence: "none",
-        maxOutputTokens:
-          request.maxOutputTokens ?? DEFAULT_MAX_OUTPUT_TOKENS,
+        ...(request.maxOutputTokens === undefined ? {} : { maxOutputTokens: request.maxOutputTokens }),
         signal: controller.signal
       })
+      if (result.finishReason !== undefined && result.finishReason !== "stop") throw new Error("Plan generation did not finish; incomplete output cannot be approved")
       const source = result.evidence.source
       if (source === undefined || source.sessionId !== request.sessionId) {
         throw new Error("plan generation did not return exact Session source evidence")
@@ -388,9 +387,8 @@ function validateGenerateRequest(request: GeneratePlanProposalRequest): void {
       `plan generation planningRequest exceeds ${MAX_PLANNING_REQUEST_BYTES} bytes`
     )
   }
-  const maxOutputTokens =
-    request.maxOutputTokens ?? DEFAULT_MAX_OUTPUT_TOKENS
-  if (!Number.isSafeInteger(maxOutputTokens) || maxOutputTokens <= 0) {
+  const maxOutputTokens = request.maxOutputTokens
+  if (maxOutputTokens !== undefined && (!Number.isSafeInteger(maxOutputTokens) || maxOutputTokens <= 0)) {
     throw new Error("plan generation maxOutputTokens must be a positive integer")
   }
 }

@@ -2,10 +2,11 @@ import { createHash } from "node:crypto"
 import type {
   ModelCapabilityRouteExecutionBinding,
   ResourceInputEvidence,
+  RuntimeEventScope,
   RuntimeAbortSignal
 } from "@wanex/protocol"
 import type { CoreStore } from "@wanex/storage"
-import { consumeTextProviderStream } from "../provider/consume.js"
+import { consumeAccountedTextProviderStream } from "../provider/accounting.js"
 import type {
   PreparedProviderReplayMessage,
   PreparedProviderReplayPart,
@@ -27,6 +28,7 @@ const IMAGE_DESCRIPTION_PROMPT = [
 
 export type ImageDescriptionStore = Pick<
   CoreStore,
+  | "appendEvent"
   | "getResource"
   | "prepareImageResource"
   | "readResourceContent"
@@ -51,6 +53,7 @@ export function createImageDescriber(options: {
   readonly storage: ImageDescriptionStore
   readonly route: ModelCapabilityRouteExecutionBinding
   readonly provider: ProviderAdapter
+  readonly accountingScope?: RuntimeEventScope
 }): ImageDescriber {
   const endpointDigest = options.route.modelEndpoint.endpointDigest
   const modelId = options.route.modelEndpoint.model.id
@@ -71,7 +74,8 @@ export function createImageDescriber(options: {
         await readExactResourceBytes(options.storage, cached.resource)
       ).toString("utf8")
     }
-    const response = await consumeTextProviderStream({
+    const response = await consumeAccountedTextProviderStream({
+      accounting: { store: options.storage, scope: options.accountingScope ?? {}, purpose: "image_description", operationId: descriptionKey },
       provider: options.provider,
       request: {
         outputModalities: ["text"],

@@ -14,8 +14,10 @@ export type AgentRuntimeExecutionStage =
   | "recovery_checkpoint_read"
   | "provider_request_prepared"
   | "context_compaction_applied"
+  | "provider_reconnecting"
   | "provider_invocation_started"
   | "provider_invocation_succeeded"
+  | "provider_response_published"
   | "tool_batch_preflight_started"
   | "tool_batch_preflight_completed"
   | "tool_execution_begin_requested"
@@ -33,7 +35,10 @@ export interface AgentRuntimeExecutionStageEvent {
   readonly turnId?: string
   readonly jobId?: string
   readonly attemptId?: string
+  readonly invocationId?: string
   readonly step?: number
+  readonly retryCount?: number
+  readonly maxRetries?: number
   readonly toolCount?: number
 }
 

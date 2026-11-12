@@ -160,10 +160,7 @@ describe("DeepSeek provider fidelity", () => {
       role: "assistant",
       content: [reasoning]
     }])
-    expect(reasoningOnly).toEqual({
-      role: "assistant",
-      content: ""
-    })
+    expect(reasoningOnly).toBeUndefined()
 
     const [toolCall] = adapter.buildReplayMessages([{
       role: "assistant",

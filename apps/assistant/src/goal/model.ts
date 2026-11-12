@@ -114,6 +114,7 @@ export interface GoalAttemptReadModel {
   };
   readonly verifications: readonly {
     readonly requirementId: string;
+    readonly reasonCode?: "provider_response_abandoned" | "output_limit" | "content_filter" | "empty_response" | "incomplete_response" | "invalid_tool_call" | "provider_connection_lost";
     readonly result: ObjectiveVerificationResult;
     readonly reason?: string;
     readonly createdAt: number;

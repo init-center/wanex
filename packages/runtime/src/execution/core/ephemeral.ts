@@ -1,7 +1,9 @@
 import { createHash } from "node:crypto"
 import type { ContextCompiler } from "../../context/memory/index.js"
 import {
-  consumeTextProviderStream,
+  consumeAccountedTextProviderStream,
+  providerTokenCounts,
+  type ProviderAccountingStore,
   type ProviderAdapter
 } from "../../provider/index.js"
 import type {
@@ -19,6 +21,7 @@ import { modelEndpointDigest } from "../../provider/index.js"
 import type { ImageDescriber } from "../../resources/image-description.js"
 
 export interface EphemeralSideQueryRuntimeOptions {
+  readonly accountingStore: ProviderAccountingStore
   readonly session: WanexSessionCore
   readonly provider: ProviderAdapter
   readonly modelEndpoint: ModelEndpoint
@@ -40,6 +43,10 @@ export async function runEphemeralSideQuery(
   throwIfAborted(request.signal, "ephemeral query")
 
   assertProviderMatchesEndpoint(options.provider, options.modelEndpoint)
+  if (request.expectedModelEndpointDigest !== undefined &&
+      request.expectedModelEndpointDigest !== modelEndpointDigest(options.modelEndpoint)) {
+    throw new Error("ephemeral query model endpoint changed")
+  }
 
   const sourceMessages =
     request.sessionId === undefined
@@ -85,7 +92,9 @@ export async function runEphemeralSideQuery(
   }
   const response = await runCancellable(
     (signal) =>
-      consumeTextProviderStream({
+      consumeAccountedTextProviderStream({
+        accounting: { store: options.accountingStore,
+          ...(request.accounting ?? { scope: request.sessionId === undefined ? {} : { sessionId: request.sessionId }, purpose: "side_query" }) },
         provider: options.provider,
         request: {
           ...providerRequest,
@@ -108,6 +117,9 @@ export async function runEphemeralSideQuery(
 
   return {
     output: response.parts,
+    callId: response.callId,
+    usage: providerTokenCounts(response.usage, options.provider.protocol.id),
+    finishReason: response.finish.reason,
     evidence: {
       ...(request.sessionId === undefined
         ? {}
@@ -189,6 +201,9 @@ function stableJson(value: unknown): string {
 function validateEphemeralQueryRequest(
   request: RunEphemeralSideQueryRequest
 ): void {
+  if (request.sessionId !== undefined && request.accounting?.scope.sessionId !== undefined && request.sessionId !== request.accounting.scope.sessionId) {
+    throw new Error("ephemeral accounting session does not match its context")
+  }
   if (request.question.length === 0) {
     throw new Error("ephemeral query question must not be empty")
   }

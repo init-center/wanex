@@ -60,6 +60,7 @@ import type {
 export type Action =
   | { readonly type: "read-context-compaction"; readonly input: import("@wanex/assistant").ContextCompactionRequest }
   | { readonly type: "compact-context"; readonly input: import("@wanex/assistant").CompactContextRequest }
+  | { readonly type: "cancel-context-compaction"; readonly input: import("@wanex/assistant").CancelContextCompactionRequest }
   | {readonly type:"read-team-execution";readonly input:{readonly sessionId:string;readonly turnId:string}}
   | {readonly type:"read-projects";readonly input:import("@wanex/assistant/projects").ReadProjectsRequest}
   | {readonly type:"pick-project"}
@@ -288,7 +289,7 @@ export type Action =
       readonly input: CancelTrackedConversationOperationRequest
     }
   | {
-      readonly type: "regenerate-conversation"
+      readonly type: "regenerate-conversation" | "continue-conversation"
       readonly input: Omit<RegenerateTrackedConversationOperationRequest, "requestId">
     }
   | {

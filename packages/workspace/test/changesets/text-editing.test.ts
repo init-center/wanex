@@ -57,3 +57,9 @@ describe("materialized text editing", () => {
     await expect(materializeChangeSet(reader(base), edit(base))).rejects.toMatchObject({ code: "materialized_limit" })
   })
 })
+
+it("identifies the failing edit in an atomic batch without echoing content", async () => {
+  await expect(materializeChangeSet(reader("one two"), { id: "diagnostic", changes: [{ path: "f", kind: "update", baseSha256: sha256Text("one two"),
+    edits: [{ oldText: "one", newText: "three" }, { oldText: "private-missing-text", newText: "four" }] }] }))
+    .rejects.toMatchObject({ code: "no_match", path: "f", editIndex: 1, message: "Edit 2: oldText was not found; read the relevant lines again" })
+})

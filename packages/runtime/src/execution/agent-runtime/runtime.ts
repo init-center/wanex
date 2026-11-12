@@ -15,7 +15,6 @@ import {
   FakeProviderAdapter,
   normalizeModelEndpoint,
   requireModelEndpoint,
-  resolveModelEndpoint,
   type ProviderAdapter
 } from "../../provider/index.js"
 import type {
@@ -164,7 +163,7 @@ export class WanexAgentRuntime {
     request: RunEphemeralSideQueryRequest
   ): Promise<EphemeralQueryResult> {
     const { modelEndpoint, provider } = await this.resolveEphemeralExecution(
-      request.modelEndpointId
+      request.modelEndpointId, request.reasoningOptionId
     )
     const imageRoute = modelEndpoint.model.inputModalities.includes("image")
       ? undefined
@@ -175,6 +174,7 @@ export class WanexAgentRuntime {
     const describeImages = imageRoute === undefined
       ? undefined
       : createImageDescriber({
+          accountingScope: request.accounting?.scope ?? (request.sessionId === undefined ? {} : { sessionId: request.sessionId }),
           storage: this.storage,
           route: imageRoute,
           provider: await providerFromModelEndpoint(
@@ -185,6 +185,7 @@ export class WanexAgentRuntime {
     return await runEphemeralSideQuery(
       {
         session: this.session,
+        accountingStore: this.storage,
         provider,
         modelEndpoint,
         ...(describeImages === undefined ? {} : { describeImages }),
@@ -229,7 +230,7 @@ export class WanexAgentRuntime {
     request: SubmitUserTurnRequest
   ): Promise<PreparedUserTurn> {
     const admittedModelEndpoint = await this.resolveAdmissionModelEndpoint(
-      request.modelEndpointId
+      request.modelEndpointId, request.reasoningOptionId
     )
     const { reasoningOptionId: endpointReasoning, ...endpointWithoutReasoning } = admittedModelEndpoint
     const modelEndpoint = request.reasoningOptionId === undefined
@@ -485,7 +486,8 @@ export class WanexAgentRuntime {
   }
 
   private async resolveAdmissionModelEndpoint(
-    modelEndpointId: string | undefined
+    modelEndpointId: string | undefined,
+    reasoningOptionId?: string | null
   ): Promise<ModelEndpoint> {
     const endpointId = modelEndpointId ?? this.defaultModelEndpointId
     if (endpointId !== undefined) {
@@ -500,18 +502,17 @@ export class WanexAgentRuntime {
   }
 
   private async resolveEphemeralExecution(
-    modelEndpointId: string | undefined
+    modelEndpointId: string | undefined,
+    reasoningOptionId?: string | null
   ): Promise<{ readonly modelEndpoint: ModelEndpoint; readonly provider: ProviderAdapter }> {
     const endpointId = modelEndpointId ?? this.defaultModelEndpointId
     if (endpointId !== undefined) {
-      const modelEndpoint = requireConversationModelEndpoint(
-        await requireModelEndpoint(this.storage, endpointId)
-      )
-      const provider = await resolveModelEndpoint(
-        this.storage,
-        endpointId,
-        this.secretResolver
-      )
+      const stored = await requireModelEndpoint(this.storage, endpointId)
+      const { reasoningOptionId: _reasoning, ...withoutReasoning } = stored
+      const modelEndpoint = requireConversationModelEndpoint(reasoningOptionId === undefined ? stored : normalizeModelEndpoint({
+        ...withoutReasoning, ...(reasoningOptionId === null ? {} : { reasoningOptionId }),
+      }))
+      const provider = await providerFromModelEndpoint(modelEndpoint, this.secretResolver)
       return { modelEndpoint, provider }
     }
     if (this.directProvider !== undefined) {

@@ -213,3 +213,6 @@ summary.step-heading { cursor: pointer; }
 .timeline[data-ui-conversation-embedded="true"] { height: auto; max-height: 280px; padding: 4px 0 0; }
 [data-ui-conversation-embedded="true"] .timeline-content { min-height: 0; width: 100%; }
 [data-ui-conversation-embedded="true"] .message { margin-bottom: 16px; }
+
+.message-actions:has([data-ui-action="continue-conversation"]) { opacity: 1; --message-action-events: auto; }
+.message-actions > [data-ui-action="continue-conversation"] { width: auto; display: inline-flex; gap: 5px; padding-inline: 9px; border-radius: 999px; }

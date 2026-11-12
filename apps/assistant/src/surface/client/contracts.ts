@@ -277,6 +277,7 @@ export interface SurfaceClient {
   ): Promise<SurfaceClientCommandEnvelope<RemoveConversationAttachmentResult>>;
   readContextCompaction(input: import("../../context-compaction.js").ContextCompactionRequest, options?: SurfaceClientRequestOptions): Promise<SurfaceClientCommandEnvelope<import("../../context-compaction.js").ContextCompactionResult>>;
   compactContext(input: import("../../context-compaction.js").CompactContextRequest, options?: SurfaceClientRequestOptions): Promise<SurfaceClientCommandEnvelope<import("../../context-compaction.js").ContextCompactionResult>>;
+  cancelContextCompaction(input: import("../../context-compaction.js").CancelContextCompactionRequest, options?: SurfaceClientRequestOptions): Promise<SurfaceClientCommandEnvelope<import("../../context-compaction.js").ContextCompactionResult>>;
   submitConversationOperation(
     input: SubmitConversationOperationRequest,
     options?: SurfaceClientRequestOptions,
@@ -381,6 +382,10 @@ export interface SurfaceClient {
     options?: SurfaceClientRequestOptions,
   ): Promise<SurfaceClientCommandEnvelope<CancelTrackedConversationOperationResult>>;
   regenerateTrackedConversationOperation(
+    input: Omit<RegenerateTrackedConversationOperationRequest, "requestId">,
+    options: SurfaceClientRequestOptions & { readonly requestId: string },
+  ): Promise<SurfaceClientCommandEnvelope<RegenerateTrackedConversationOperationResult>>;
+  continueTrackedConversationOperation(
     input: Omit<RegenerateTrackedConversationOperationRequest, "requestId">,
     options: SurfaceClientRequestOptions & { readonly requestId: string },
   ): Promise<SurfaceClientCommandEnvelope<RegenerateTrackedConversationOperationResult>>;

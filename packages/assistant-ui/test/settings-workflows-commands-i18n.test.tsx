@@ -18,7 +18,7 @@ import { ReviewDialog } from "../src/ui/settings/extension-dialogs.js";
 import { ExtensionsSection } from "../src/ui/settings/extensions.js";
 import { SchedulesSection } from "../src/ui/settings/schedules.js";
 import { ConversationActionPanel } from "../src/ui/conversation-actions/panel.js";
-import { ImplementPlan } from "../src/ui/conversation-actions/controls.js";
+import { GoalProgress, ImplementPlan } from "../src/ui/conversation-actions/controls.js";
 import { CommandPalette } from "../src/ui/commands/palette.js";
 import { CommandInputFields } from "../src/ui/commands/input.js";
 import { projectCommandInput } from "../src/application/commands/input/projection.js";
@@ -262,7 +262,9 @@ it("keeps schedule create identity, controlled drafts and selections across loca
     Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(prompt, "Do not translate this prompt");
     prompt.dispatchEvent(new Event("input", { bubbles: true }));
   });
-  await chooseOption(element<HTMLButtonElement>('[data-ui-select="intervalUnit"]'), "days");
+  const intervalUnit = element<HTMLButtonElement>('[data-ui-select="intervalUnit"]');
+  await chooseOption(intervalUnit, "days");
+  await vi.waitFor(() => expect(document.activeElement).toBe(intervalUnit));
   prompt.focus();
   await mounted.switchLanguage("zh-CN");
   expect(element('[data-ui-schedule-form]')).toBe(form);
@@ -302,6 +304,40 @@ it("translates canonical goal reasons and verification states without changing c
   const cancel = [...article.querySelectorAll("button")].find((button) => button.textContent === "取消")!;
   await act(async () => cancel.click());
   expect(dispatch).toHaveBeenCalledExactlyOnceWith({ type: "cancel-goal", input: { goalId: "goal-raw", expectedRevision: 8, reason: "cancelled by user" } });
+});
+
+it("localizes only proven runtime continuation notices and preserves model-authored reasons", async () => {
+  const goal: NonNullable<Snapshot["goal"]["goal"]> = {
+    kind: "assistant.goal", goalId:"notice",sessionId:"session",revision:2,state:"active",objective:"Goal",boundaries:[],constraints:[],successCriteria:[],stopPolicy:{maxAttempts:5,maxConsecutiveBlockedAttempts:2},reason:{code:"created"},attemptCount:1,
+    attempts:[{attemptId:"attempt",attemptNumber:1,inputId:"input",turnId:"turn",jobId:"job",trigger:"initial",boundAt:1,review:{disposition:"continue",createdAt:2},verifications:[{requirementId:"verification",result:"failed",reason:"Internal English audit reason",reasonCode:"provider_response_abandoned",createdAt:2}]}],
+    canPause:true,canResume:false,canCancel:true,createdAt:1,updatedAt:2
+  };
+  const mounted=await render(<WorkflowFixture snapshot={partialSnapshot({goal:{kind:"web.goal",state:"active",goal}})} busy={false} dispatch={vi.fn(async()=>true)} onClose={vi.fn()}/>);
+  expect(element("[data-ui-goal-verification]").textContent).toBe("Continued with completed tool results retained");
+  await mounted.switchLanguage("zh-CN");
+  expect(element("[data-ui-goal-verification]").textContent).toBe("已继续，保留此前完成的工具结果");
+  expect(document.body.textContent).not.toContain("Internal English audit reason");
+});
+
+it("offers explicit verification retry in both languages without exposing raw failure details", async () => {
+  const goal: NonNullable<Snapshot["goal"]["goal"]> = {
+    kind: "assistant.goal", goalId: "goal-check", sessionId: "session", revision: 3, state: "paused", objective: "Write once",
+    boundaries: [], constraints: [], successCriteria: [], stopPolicy: { maxAttempts: 3, maxConsecutiveBlockedAttempts: 1 },
+    reason: { code: "verification_inconclusive", detail: "PRIVATE_JSON_PARSE_ERROR" }, attemptCount: 1, activeAttemptId: "attempt",
+    attempts: [{ attemptId: "attempt", attemptNumber: 1, inputId: "input", turnId: "turn", jobId: "job", trigger: "initial", boundAt: 1, verifications: [] }],
+    canPause: false, canResume: true, canCancel: true, createdAt: 1, updatedAt: 2,
+  };
+  const dispatch = vi.fn(async () => true);
+  const snapshot = partialSnapshot({ goal: { kind: "web.goal", state: "paused", goal } });
+  const mounted = await render(<><GoalProgress snapshot={snapshot} busy={false} dispatch={dispatch} onDetails={() => {}} /><WorkflowFixture snapshot={snapshot} busy={false} dispatch={dispatch} onClose={vi.fn()} /></>);
+  expect(element('[data-ui-goal-progress]').textContent).toContain("Retry verification");
+  await mounted.switchLanguage("zh-CN");
+  expect(element('[data-ui-goal-progress]').textContent).toContain("核验未完成");
+  expect(element('[data-ui-goal-progress]').textContent).toContain("重试核验");
+  expect(document.body.textContent).not.toContain("PRIVATE_JSON_PARSE_ERROR");
+  const retry = element<HTMLButtonElement>('[data-ui-goal-progress] [data-ui-action="resume-goal"]');
+  await act(async () => retry.click());
+  expect(dispatch).toHaveBeenCalledExactlyOnceWith({ type: "resume-goal", input: { goalId: "goal-check", expectedRevision: 3 } });
 });
 
 it("keeps the exact plan execution identity across language changes and duplicate presses", async () => {

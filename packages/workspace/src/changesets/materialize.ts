@@ -29,7 +29,7 @@ export async function materializeChangeSet(reader: WorkspaceReader, intent: Chan
       const current = await reader.readText(change.path)
       if (current === null) throw new WorkspaceEditInputError("missing_file", change.path, "The edit target no longer exists; read again")
       if (sha256Text(current) !== (change.baseSha256 ?? sha256Text(baseText!))) {
-        throw new WorkspaceEditInputError("stale_version", change.path, "The file version changed; read again and create a new edit")
+        throw new WorkspaceEditInputError("stale_version", change.path, "The submitted baseline does not match this file; read the target file again and use its own sha256")
       }
       baseText = current
     }
@@ -56,10 +56,10 @@ export async function materializeChangeSet(reader: WorkspaceReader, intent: Chan
 }
 
 export function applyTextEdits(base: string, edits: NonNullable<FileChangeIntent["edits"]>, path: string): string {
-  const located = edits.map(edit => {
+  const located = edits.map((edit, editIndex) => {
     const start = base.indexOf(edit.oldText)
-    if (start < 0) throw new WorkspaceEditInputError("no_match", path, "oldText was not found; read the relevant lines again")
-    if (base.indexOf(edit.oldText, start + 1) >= 0) throw new WorkspaceEditInputError("ambiguous_match", path, "oldText matches more than once; include more surrounding context")
+    if (start < 0) throw new WorkspaceEditInputError("no_match", path, `Edit ${editIndex + 1}: oldText was not found; read the relevant lines again`, { editIndex })
+    if (base.indexOf(edit.oldText, start + 1) >= 0) throw new WorkspaceEditInputError("ambiguous_match", path, `Edit ${editIndex + 1}: oldText matches more than once; include more surrounding context`, { editIndex })
     return { ...edit, start, end: start + edit.oldText.length }
   }).sort((left, right) => left.start - right.start)
   for (let index = 1; index < located.length; index++) {

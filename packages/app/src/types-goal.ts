@@ -74,4 +74,6 @@ export interface WanexAppGoalView {
   readonly attempts: readonly ObjectiveAttemptRecord[];
   readonly reviews: readonly ObjectiveAttemptReviewRecord[];
   readonly verifications: readonly ObjectiveVerificationRecord[];
+  /** App-owned terminal evidence; model-authored verification prose stays intact. */
+  readonly executionNotices?: Readonly<Record<string, "provider_response_abandoned" | import("./conversation-termination.js").ConversationTermination>>;
 }

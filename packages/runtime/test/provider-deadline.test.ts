@@ -76,7 +76,7 @@ describe("provider response progress deadlines", () => {
       const result = consumeTextProviderStream({ provider, request: { messages: [] } }).catch(error => error)
       await requested
       await vi.advanceTimersByTimeAsync(120_000)
-      expect(await result).toMatchObject({ detail: { category: "timeout", phase: "request", retryable: false } })
+      expect(await result).toMatchObject({ detail: { category: "timeout", phase: "request", retryable: true } })
       await closed
     } finally {
       server.closeAllConnections()
@@ -93,7 +93,7 @@ describe("provider response progress deadlines", () => {
     expect(settled).not.toHaveBeenCalled()
     expect(pending.signal()?.aborted).toBe(false)
     await vi.advanceTimersByTimeAsync(1)
-    expect(await result).toMatchObject({ detail: { category: "timeout", phase: "request", retryable: false, outputObserved: false } })
+    expect(await result).toMatchObject({ detail: { category: "timeout", phase: "request", retryable: true, outputObserved: false } })
     expect(pending.signal()?.aborted).toBe(true)
     expect(vi.getTimerCount()).toBe(0)
   })
@@ -107,7 +107,7 @@ describe("provider response progress deadlines", () => {
     await vi.advanceTimersByTimeAsync(30_000)
     pending.release({ type: "usage", usage: { inputTokens: 3, outputTokens: 0 } })
     await vi.advanceTimersByTimeAsync(30_000)
-    expect(await result).toMatchObject({ detail: { category: "timeout", retryable: false } })
+    expect(await result).toMatchObject({ detail: { category: "timeout", retryable: true } })
     expect(vi.getTimerCount()).toBe(0)
   })
 

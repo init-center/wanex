@@ -29,6 +29,11 @@ export interface WanexAppConversationStatistics {
   readonly reasoningTokens?: number;
   readonly cacheReadTokens?: number;
   readonly cacheWriteTokens?: number;
+  /** Sum only paired, provider-reported input/output counts; coverage is reportedInvocations. */
+  readonly totalTokens?: number;
+  /** Input denominator with complete cache-read coverage; absent for mixed/unknown coverage. */
+  readonly cacheInputTokens?: number;
+  /** Provider-anchored current-context estimate; component estimates need not sum to the total. */
   readonly contextUsage?: {
     readonly systemPromptTokens: number;
     readonly toolDefinitionTokens: number;
@@ -372,7 +377,7 @@ export interface WanexAppConversationOperationTranscript {
 }
 
 export interface WanexAppConversationOperationTranscriptRow {
-  readonly presentation?: "plan_execution";
+  readonly presentation?: "plan_execution" | "goal_continuation";
   /** Durable source identity for exact read-only detail correlation. */
   readonly recordId?: string;
   readonly process?: { readonly key: string; readonly state: string; readonly createdAt: number; readonly finishedAt?: number };
@@ -404,7 +409,7 @@ export type WanexAppConversationOperationError =
 export interface WanexAppConversationOperationRuntimeError {
   readonly code:
     | "conversation_operation_failed"
-    | "conversation_operation_recovery_required";
+    | "conversation_operation_recovery_required" | "output_limit" | "content_filter" | "empty_response" | "incomplete_response" | "invalid_tool_call" | "provider_connection_lost";
   readonly category: "runtime";
   readonly message: string;
 }

@@ -28,8 +28,6 @@ it("journals a text-model response, rejects forged image authority and publishes
     const forged = { ...request.response, parts: [...request.response.parts, { type: "resource" as const, id: "forged-image", resourceId: image.id,
       sha256: image.sha256, sizeBytes: image.sizeBytes, kind: "image" as const, mediaType: "image/png" }] };
     await expect(storage.checkpointProviderInvocation({ ...request, response: forged, responseDigest: digest(forged) })).rejects.toThrow(/image output/);
-    const empty = { ...request.response, parts: [] };
-    await expect(storage.checkpointProviderInvocation({ ...request, response: empty, responseDigest: digest(empty) })).rejects.toThrow(/bounds/);
     return await storage.checkpointProviderInvocation(request);
   });
   const context = new AgentRunnerExecutionContext({ session: f.session, provider });

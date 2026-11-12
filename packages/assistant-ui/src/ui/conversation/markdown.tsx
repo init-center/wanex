@@ -81,8 +81,8 @@ const rehypePlugins: NonNullable<ComponentProps<typeof Markdown>["rehypePlugins"
   output: "mathml", trust: false, maxExpand: 1000, maxSize: 10, throwOnError: false, strict: "ignore",
 }]];
 
-export const ConversationRichText = memo(function ConversationRichText({ source }: { readonly source: string }): ReactNode {
-  return <div data-ui-rich-text className={styles.markdown}>
+export const ConversationRichText = memo(function ConversationRichText({ source, compact = false }: { readonly source: string; readonly compact?: boolean }): ReactNode {
+  return <div data-ui-rich-text className={compact ? `${styles.markdown} ${styles.compact}` : styles.markdown}>
     <Markdown remarkPlugins={remarkPlugins} rehypePlugins={rehypePlugins} components={components} skipHtml>{visiblePlanMarkdown(source)}</Markdown>
   </div>;
 });

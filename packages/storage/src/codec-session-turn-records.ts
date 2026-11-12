@@ -372,7 +372,8 @@ function readCompletionBinding(
   if (!isRecord(value)) {
     throw new Error("execution_binding.completion must be an object")
   }
-  requireExactKeys(value, ["maxOutputTokens"], "execution_binding.completion")
+  requireExactKeys(value, value.maxOutputTokens === undefined ? [] : ["maxOutputTokens"], "execution_binding.completion")
+  if (value.maxOutputTokens === undefined) return {}
   const maxOutputTokens = expectNumber(
     value.maxOutputTokens,
     "execution_binding.completion.maxOutputTokens"

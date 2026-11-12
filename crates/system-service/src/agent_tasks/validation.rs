@@ -73,6 +73,16 @@ pub(super) fn validate(
         }
         let child = &task.execution_binding;
         let source = &parent.execution_binding;
+        let child_limit = child["completion"].get("maxOutputTokens");
+        let parent_limit = source["completion"].get("maxOutputTokens");
+        let output_within_parent = match (parent_limit, child_limit) {
+            (None, None) => true,
+            (None, Some(child)) => child.as_u64().is_some_and(|n| n > 0),
+            (Some(parent), Some(child)) => child
+                .as_u64()
+                .is_some_and(|n| n > 0 && parent.as_u64().is_some_and(|maximum| n <= maximum)),
+            (Some(_), None) => false,
+        };
         if let Some(roots) = child.get("workspaceRoots") {
             let roots = roots
                 .as_array()
@@ -100,15 +110,7 @@ pub(super) fn validate(
             .as_array()
             .is_some_and(Vec::is_empty)
             || !child["resources"].as_array().is_some_and(Vec::is_empty)
-            || !child["completion"]["maxOutputTokens"]
-                .as_i64()
-                .is_some_and(|n| {
-                    n > 0
-                        && n <= 4096
-                        && n <= source["completion"]["maxOutputTokens"]
-                            .as_i64()
-                            .unwrap_or(0)
-                })
+            || !output_within_parent
         {
             return Err(invalid(
                 "agent task exceeds its inherited resource/output limit",

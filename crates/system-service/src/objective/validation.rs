@@ -323,6 +323,8 @@ pub(super) fn validate_reason_code(code: &str) -> Result<()> {
         "created"
             | "user_paused"
             | "user_resumed"
+            | "verification_inconclusive"
+            | "execution_recovery_required"
             | "verification_succeeded"
             | "verification_blocked"
             | "max_attempts"

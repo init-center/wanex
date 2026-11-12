@@ -41,6 +41,7 @@ export const en = {
     unchangedLines_other: "{{count, number}} unchanged lines",
     diffShortened: "Preview is shortened for large files.",
     statuses: {
+      observed: "Observed",
       applied: "applied", undone: "undone", conflicted: "conflicted",
       proposed: "proposed", approved: "approved", rejected: "rejected",
       failed: "failed", needs_attention: "needs attention",
@@ -55,7 +56,7 @@ export const en = {
       read_range_invalid: "The requested reading position is invalid. Read by line number, or use the continuation returned by the previous read.",
       read_encoding_invalid: "This file is not UTF-8 text. Use a reader for its file format.",
       edit_basis_invalid: "The original text does not agree with the file version. Read again and use the returned hash; supplying the full original text is optional.",
-      edit_version_changed: "The file content or attributes changed. Read it again and prepare a new edit.",
+      edit_version_changed: "The submitted baseline does not match this file. Read the target again and prepare a new edit.",
       edit_no_match: "The original snippet was not found. Read the relevant lines again.",
       edit_ambiguous: "The original snippet matches more than once. Include more surrounding context.",
       edit_overlap: "The proposed replacements overlap. Combine them into one edit.",

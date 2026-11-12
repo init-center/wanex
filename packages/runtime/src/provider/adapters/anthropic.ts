@@ -1,3 +1,4 @@
+import { automaticOutputLimit, outputHeadroom } from "../output-policy.js"
 import { reasoningRequestFields } from "../reasoning.js"
 import type {
   JsonValue,
@@ -67,6 +68,8 @@ export class AnthropicAdapter implements ProviderAdapter {
   readonly providerId: string
   readonly model: ModelDescriptor
   private readonly baseUrl: string
+  readonly defaultMaxOutputTokens: number
+  readonly outputHeadroomTokens: number
   private readonly apiKey: string
   private readonly version: string
   private readonly fetchImpl: ProviderFetch
@@ -82,6 +85,8 @@ export class AnthropicAdapter implements ProviderAdapter {
     this.version = options.protocolVersion ?? "2023-06-01"
     this.protocol = { id: "anthropic-messages", version: this.version }
     this.fetchImpl = options.fetch ?? globalProviderFetch
+    this.defaultMaxOutputTokens = automaticOutputLimit({ ...options, protocol: "anthropic-messages" })!
+    this.outputHeadroomTokens = outputHeadroom(this.model, undefined, options.reasoningOptionId)
   }
 
   async *stream(request: ProviderRequest): AsyncIterable<ProviderEvent> {
@@ -95,7 +100,8 @@ export class AnthropicAdapter implements ProviderAdapter {
       })
       return
     }
-    const reasoning = reasoningRequestFields(this.model, this.protocol.id, this.options.reasoningOptionId, request.maxOutputTokens)
+    const maxOutputTokens = request.maxOutputTokens ?? this.defaultMaxOutputTokens
+    const reasoning = reasoningRequestFields(this.model, this.protocol.id, (request.reasoning === undefined ? this.options.reasoningOptionId : request.reasoning.optionId), maxOutputTokens)
     let response
     try {
       response = await this.fetchImpl(`${this.baseUrl}/messages`, {
@@ -111,7 +117,7 @@ export class AnthropicAdapter implements ProviderAdapter {
           messages: this.buildReplayMessages(request.messages),
           ...anthropicSystemField(request.messages),
           ...anthropicToolRequestFields(request),
-          max_tokens: request.maxOutputTokens ?? 4096,
+          max_tokens: maxOutputTokens,
           stream: true
         }),
         ...(request.signal === undefined ? {} : { signal: request.signal })
@@ -162,10 +168,8 @@ export class AnthropicAdapter implements ProviderAdapter {
         return []
       }
       if (message.role === "assistant") {
-        return [{
-          role: "assistant",
-          content: anthropicAssistantContent(message.content, this.model.id)
-        }]
+        const content = anthropicAssistantContent(message.content, this.model.id)
+        return content.length === 0 ? [] : [{ role: "assistant", content }]
       }
       if (message.role === "tool") {
         if (message.content.some((part) => part.type !== "tool_result")) {
@@ -326,7 +330,8 @@ export class AnthropicAdapter implements ProviderAdapter {
     }
 
     if (!stopped) {
-      yield this.protocolError("Anthropic stream ended without message_stop")
+      yield providerErrorEvent({ providerId: this.providerId, modelId: this.model.id,
+        error: new Error("Anthropic connection closed before message_stop"), phase: "stream" })
       return
     }
     if (finish === undefined) {
@@ -504,6 +509,7 @@ function anthropicAssistantContent(parts: readonly MessagePart[], modelId: strin
       return []
     }
     const payload = expectRecord(state.payload, "Anthropic thinking state")
+    if (typeof payload.signature !== "string" || payload.signature.length === 0) return []
     return [{
       type: "thinking",
       thinking: expectString(payload.thinking, "Anthropic thinking"),

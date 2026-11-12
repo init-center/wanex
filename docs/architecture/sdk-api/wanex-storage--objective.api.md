@@ -593,6 +593,8 @@ interface ChangeObjectiveStateWire {
     objective_id: string;
     // (undocumented)
     reason: NullableString;
+    // (undocumented)
+    reason_code: NullableString;
 }
 
 // @public (undocumented)
@@ -880,7 +882,7 @@ type ConnectorSessionStateWire = "connecting" | "connected" | "disconnected" | "
 type ConnectorStorageRpcCommand = PutConnectorRegistrationCommand | ListConnectorRegistrationsCommand | UpdateConnectorRegistrationStateCommand | PutConnectorCredentialCommand | ListConnectorCredentialsCommand | RevokeConnectorCredentialCommand | StartConnectorSessionCommand | HeartbeatConnectorSessionCommand | FinishConnectorSessionCommand | ListConnectorSessionsCommand;
 
 // @public (undocumented)
-type ContextEpochGenerationOutcomeWire = "succeeded" | "failed_before_output" | "ambiguous";
+type ContextEpochGenerationOutcomeWire = "succeeded" | "failed_before_output" | "rejected" | "ambiguous";
 
 // @public (undocumented)
 interface ContextEpochMutationIdentityWire {
@@ -1552,7 +1554,7 @@ interface FinishProviderInvocationWire {
     // (undocumented)
     lease_token: string;
     // (undocumented)
-    outcome: "succeeded" | "failed_before_output" | "ambiguous";
+    outcome: "succeeded" | "failed_before_output" | "interrupted" | "ambiguous";
     // (undocumented)
     provider_request_id: NullableString;
     // (undocumented)
@@ -2535,7 +2537,9 @@ interface ListProviderInvocationsCommand {
 // @public (undocumented)
 interface ListProviderInvocationsWire {
     // (undocumented)
-    turn_id: string;
+    session_id?: string;
+    // (undocumented)
+    turn_id?: string;
 }
 
 // @public (undocumented)
@@ -3885,7 +3889,7 @@ interface ObjectiveStateReason {
 }
 
 // @public (undocumented)
-type ObjectiveStateReasonCode = "created" | "user_paused" | "user_resumed" | "verification_succeeded" | "verification_blocked" | "max_attempts" | "deadline" | "budget" | "verification_failed" | "cancel_requested" | "cancelled" | "unrecoverable_failure";
+type ObjectiveStateReasonCode = "created" | "user_paused" | "user_resumed" | "verification_inconclusive" | "execution_recovery_required" | "verification_succeeded" | "verification_blocked" | "max_attempts" | "deadline" | "budget" | "verification_failed" | "cancel_requested" | "cancelled" | "unrecoverable_failure";
 
 // @public (undocumented)
 type ObjectiveStatesWire = ObjectiveStateWire[];
@@ -4045,6 +4049,8 @@ interface PauseObjectiveRequest {
     readonly objectiveId: ObjectiveId;
     // (undocumented)
     readonly reason?: string;
+    // (undocumented)
+    readonly reasonCode?: "user_paused" | "verification_inconclusive" | "execution_recovery_required";
 }
 
 // @public (undocumented)
@@ -5703,8 +5709,7 @@ interface SessionTurnAdmissionCondition {
 
 // @public (undocumented)
 interface SessionTurnCompletionBinding {
-    // (undocumented)
-    readonly maxOutputTokens: number;
+    readonly maxOutputTokens?: number;
 }
 
 // @public (undocumented)

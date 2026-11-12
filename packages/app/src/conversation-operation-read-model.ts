@@ -1,3 +1,4 @@
+import { conversationTurnState } from "./conversation-termination.js";
 import type {
   SchedulerJobRecord,
   SchedulerJobState,
@@ -112,7 +113,7 @@ export function projectWanexAppConversationOperation(request: {
 }): WanexAppConversationOperationFoundResult {
   const state = normalizeWanexAppConversationOperationState(
     request.job.state,
-    request.turn.state,
+    conversationTurnState(request.turn),
   );
   const projectedRows = projectWanexAppSessionTranscriptReadModel(
     request.reference.sessionId,
@@ -486,7 +487,7 @@ function projectBoundedTranscriptRow(
     typeof projectWanexAppSessionTranscriptReadModel
   >["rows"][number],
 ): WanexAppConversationOperationTranscriptRow {
-  const text = truncateText(row.presentation === "plan_execution" ? "" : row.text, MAX_TRANSCRIPT_ROW_TEXT_CHARS);
+  const text = truncateText(row.presentation !== undefined ? "" : row.text, MAX_TRANSCRIPT_ROW_TEXT_CHARS);
   return {
     id: row.id,
     recordId: row.recordId,

@@ -13,6 +13,11 @@
 .markdown :global(.katex-display) { display: block; overflow: auto; padding-block: 12px; text-align: center; }
 .markdown math[display="block"] { margin-block: 12px; }
 .markdown :global(.katex-error), .imageAlt { color: var(--color-text-secondary); }
+.markdown.compact :is(h1, h2, h3, h4, h5, h6) { margin: 12px 0 6px; font-size: inherit; line-height: inherit; font-weight: 600; color: inherit; }
+.markdown.compact :is(p, ul, ol, blockquote) { margin-block: 8px; }
+.markdown.compact :is(ul, ol) { padding-inline-start: 20px; }
+.markdown.compact > :first-child { margin-top: 0; }
+.markdown.compact > :last-child { margin-bottom: 0; }
 .code, .table, .diagram { position: relative; margin-block: 14px; min-width: 0; max-width: 100%; overflow: hidden; border-radius: 8px; background: var(--color-control-hover); }
 .toolbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 36px; padding: 2px 8px 2px 14px; color: var(--color-text-secondary); font-size: 12px; line-height: 18px; }
 .toolbar > span { overflow: hidden; text-overflow: ellipsis; }

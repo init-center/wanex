@@ -48,6 +48,18 @@ These project tasks can also run through `pnpm exec vp run <task>`.
 Vite+'s `vp build` is an application build, not the whole-project/native release
 command; `vp run build` invokes Wanex's build orchestration.
 
+Desktop startup checks the installed Electron runtime without triggering a download.
+If runtime files are missing or incomplete, run from the workspace root:
+
+```sh
+pnpm --filter @wanex/desktop exec install-electron --no
+```
+
+If the download fails, check access to GitHub Releases. To use an already configured
+HTTP(S) proxy, set `ELECTRON_GET_USE_PROXY=1` for that install command. Both Desktop
+start commands report missing dependencies, invalid `ELECTRON_OVERRIDE_DIST_PATH`
+and executable permission failures separately; unexpected errors retain their stack.
+
 ## Ownership
 
 `scripts/toolchain/browser-build.mjs` configures Vite for the browser and Desktop

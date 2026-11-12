@@ -180,6 +180,7 @@ impl SystemService {
             tx.commit()?;
             return Ok(Some(existing));
         }
+        crate::context::cancel_context_epochs_for_job_tx(&tx, &request.job_id, now)?;
         tx.execute(
             "UPDATE scheduler_job
              SET state = 'cancelled',

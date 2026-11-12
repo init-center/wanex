@@ -67,7 +67,7 @@ function prepareContextCompactionInternal(
     (message) => message.sequence > (active?.cutSequence ?? 0)
   )
   const tokenEstimateBefore = replayTokenEstimate(active, replayTail, estimator)
-  const policy = input.inputTokenCeiling === undefined
+  let policy = input.inputTokenCeiling === undefined
     ? resolveContextCompactionPolicy(input.modelEndpoint, input.policy)
     : resolveContextCompactionPolicyAtCeiling(
         input.modelEndpoint,
@@ -98,7 +98,7 @@ function prepareContextCompactionInternal(
   if (cut === undefined || retained === undefined || head === undefined) {
     return skipped("no_compactable_turns", tokenEstimateBefore, policy)
   }
-  const serialized = serializeContextSource({
+  let serialized = serializeContextSource({
     previousEpoch: active,
     messages: sourceMessages,
     policy,
@@ -106,6 +106,20 @@ function prepareContextCompactionInternal(
   })
   if (serialized.tokenEstimate >= policy.waterlineTokens) {
     return skipped("summary_input_too_large", tokenEstimateBefore, policy)
+  }
+  // Physical output allowance must fit this actual summary request, independently
+  // of the size we expect to retain in the conversation.
+  if (policy.generation) {
+    const margin = Math.min(512, Math.max(1, Math.floor(policy.modelContextWindowTokens / 20)))
+    const availableOutputTokens = policy.modelContextWindowTokens - serialized.tokenEstimate - margin
+    if (availableOutputTokens <= 0) return skipped("summary_input_too_large", tokenEstimateBefore, policy)
+    const ceiling = Math.min(policy.generation.maxOutputTokens, availableOutputTokens)
+    const initialOutputTokens = Math.min(policy.generation.initialOutputTokens, ceiling)
+    const selected = input.modelEndpoint.model.reasoning?.options.find(option => option.id === policy!.generation?.reasoningOptionId)
+    const { reasoningOptionId, ...generation } = policy.generation
+    policy = { ...policy, generation: { ...generation, initialOutputTokens, maxOutputTokens: ceiling,
+      ...(reasoningOptionId === undefined || typeof selected?.value === "number" && selected.value >= initialOutputTokens ? {} : { reasoningOptionId }) } }
+    serialized = serializeContextSource({ previousEpoch: active, messages: sourceMessages, policy, tokenEstimator: estimator })
   }
   const projectedTokenEstimateAfter =
     policy.maxSummaryOutputTokens + messagesTokenEstimate(retainedMessages, estimator)

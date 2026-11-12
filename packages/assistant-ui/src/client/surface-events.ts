@@ -37,6 +37,7 @@ export function projectSurfaceEvent(
             operationId: conversation.operationId,
             sessionId: conversation.sessionId,
             ...(conversation.completedInvocationId === undefined ? {} : { completedInvocationId: conversation.completedInvocationId }),
+            ...(conversation.reconnect === undefined ? {} : { reconnect: { ...conversation.reconnect, sequence: event.sequence, at: conversation.at } }),
           }),
     };
   }

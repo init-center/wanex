@@ -17,7 +17,7 @@ export function ConversationActivity({ childTasks = [], conversation, dispatch, 
   readonly conversation: ConversationViewModel;
   readonly dispatch: DispatchAction;
   readonly parts?: readonly ResponsePart[];
-  readonly process?: { readonly state: string; readonly createdAt?: number; readonly finishedAt?: number };
+  readonly process?: { readonly termination?: string; readonly state: string; readonly createdAt?: number; readonly finishedAt?: number };
   readonly showFeedback?: boolean;
   readonly preserveReading?: boolean;
 }): ReactNode {
@@ -42,7 +42,8 @@ export function ConversationActivity({ childTasks = [], conversation, dispatch, 
   const pendingTool = processParts.some(part => part.type === "tool" && (part.state === "approved" || part.state === "waiting"));
   const runningTool = processParts.some(part => part.type === "tool" && part.state === "running");
   const waitingQuestion = conversation.operation?.userInputs?.some(item => item.state === "pending") === true;
-  const activityLabel = waitingQuestion && state === "waiting" ? t("waitingAnswer") : state === "cancel_requested" ? t("stopping")
+  const reconnect = showFeedback && state === "running" ? conversation.transientAssistant?.reconnect : undefined;
+  const activityLabel = reconnect ? t("reconnecting", { count: reconnect.retryCount, max: reconnect.maxRetries }) : waitingQuestion && state === "waiting" ? t("waitingAnswer") : state === "cancel_requested" ? t("stopping")
     : activeChildren ? t("delegatingTasks")
     : state === "queued" ? t("queued")
     : state === "waiting" ? waitingTool || (conversation.operation?.approvals?.items.length ?? 0) > 0 ? t("waitingApproval") : t("waitingContinuation")
@@ -51,7 +52,7 @@ export function ConversationActivity({ childTasks = [], conversation, dispatch, 
       : showFeedback && conversation.transientAssistant?.phase === "text" ? t("responding") : t("waitingResponse")
     : undefined;
   const thinking = state === "running" && !waitingTool && !pendingTool && !runningTool && !(showFeedback && (conversation.operation?.approvals?.items.length ?? 0) > 0) && streamedReasoning;
-  const activityKind = activeChildren && state !== "cancel_requested" ? "tools" : state === "waiting" || state === "queued" || state === "cancel_requested" || waitingTool || pendingTool ||
+  const activityKind = reconnect ? "reconnecting" : activeChildren && state !== "cancel_requested" ? "tools" : state === "waiting" || state === "queued" || state === "cancel_requested" || waitingTool || pendingTool ||
     (showFeedback && (conversation.operation?.approvals?.items.length ?? 0) > 0) ? "waiting"
     : runningTool ? "tools" : "model";
   const activeReasoningKey = thinking ? `stream:${streamParts!.length - 1}` : undefined;
@@ -63,7 +64,7 @@ export function ConversationActivity({ childTasks = [], conversation, dispatch, 
   if (!hasActivity) return null;
   return <section className={activityStyles["conversation-activity"]} data-ui-conversation-activity
     aria-label={t("activity")}>
-    <ProcessSummary state={state} hasDetails={processParts.length > 0} hasAnswer={hasAnswer} preserveReading={preserveReading}
+    <ProcessSummary state={state} termination={process?.termination ?? (showFeedback ? conversation.operation?.error?.code : undefined)} hasDetails={processParts.length > 0} hasAnswer={hasAnswer} preserveReading={preserveReading}
       {...(activityLabel === undefined ? {} : {activityLabel})} activityKind={activityKind}
       {...(timing?.createdAt === undefined ? {} : {createdAt:timing.createdAt})}
       {...(timing?.finishedAt === undefined ? {} : {finishedAt:timing.finishedAt})}>

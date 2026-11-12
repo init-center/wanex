@@ -703,7 +703,7 @@ describe("Runtime tool contract", () => {
       permissionPolicy: new AllowAllToolsPolicy()
     })).resolves.toMatchObject({
       invoked: false,
-      permission: { status: "deny", reason: "invalid_tool_input" }
+      permission: { status: "deny", reason: "invalid_tool_input: /count: type" }
     })
     expect(tool.calls).toBe(0)
   })

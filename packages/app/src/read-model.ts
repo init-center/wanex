@@ -1,3 +1,4 @@
+import { conversationTermination, conversationTurnState } from "./conversation-termination.js";
 import type {
   MessagePart,
   SessionRecord,
@@ -151,6 +152,22 @@ export function projectWanexAppSessionTranscriptReadModel(
       ),
     ].sort(compareTranscriptRows).map(row => {
       const origin = row.inputId === undefined ? undefined : inputs.get(row.inputId)?.origin;
+      if (row.role === "user" && origin?.sourceRef === "assistant.continue" && typeof origin.metadata?.continuesTurnId === "string") {
+        const { editSource: _edit, ...rest } = row;
+        return { ...rest, text: "", parts: [] };
+      }
+
+      if (row.role === "user" && origin?.kind === "objective" && origin.sourceRef &&
+          origin.metadata?.goalAttemptNumber === 1 && typeof origin.metadata.goalInitialText === "string") {
+        const { editSource: _edit, ...rest } = row;
+        return { ...rest, text: origin.metadata.goalInitialText,
+          parts: [{ type: "text" as const, partId: "goal-question", visibility: "default" as const, text: origin.metadata.goalInitialText }] };
+      }
+      if (row.role === "user" && origin?.kind === "objective" && origin.sourceRef &&
+          typeof origin.metadata?.goalAttemptNumber === "number" && origin.metadata.goalAttemptNumber > 1) {
+        const { editSource: _edit, ...rest } = row;
+        return { ...rest, text: "", parts: [], presentation: "goal_continuation" as const };
+      }
       if (row.role !== "user" || origin?.kind !== "plan" || !origin.sourceRef ||
           origin.metadata?.conversationMode !== "default" || !Number.isSafeInteger(origin.metadata?.planRevision)) return row;
       const { editSource: _edit, ...rest } = row;
@@ -235,7 +252,8 @@ function projectSessionMessageTranscriptRow(
     role: message.role,
     status: message.status,
     ...(turn === undefined ? {} : { process: {
-      key: turn.id, state: turn.state, createdAt: turn.createdAt,
+      key: turn.id, state: conversationTurnState(turn), createdAt: turn.createdAt,
+      ...(conversationTermination(turn) === undefined ? {} : { termination: conversationTermination(turn)! }),
       ...(turn.finishedAt === undefined ? {} : { finishedAt: turn.finishedAt }),
     } }),
     createdAt: message.role === "user" && turn !== undefined && turn.primaryInputId === message.inputId ? turn.createdAt : message.createdAt,
@@ -350,6 +368,7 @@ function projectTranscriptParts(
               partId: `${part.id}:resource:${index}`,
               type: "resource" as const,
               visibility: projected.visibility,
+              ...deliveredResourceLabel(part, toolName, content),
               resourceId: content.resourceId,
               sha256: content.sha256,
               sizeBytes: content.sizeBytes,
@@ -545,4 +564,21 @@ function compareTranscriptRows(
 
 function rowKindOrder(kind: WanexAppSessionTranscriptRow["kind"]): number {
   return kind === "input" ? 0 : 1;
+}
+
+function deliveredResourceLabel(result: Extract<MessagePart, { type: "tool_result" }>, toolName: string | undefined, resource: { readonly resourceId: string; readonly sha256: string }): { readonly label?: string } {
+  if (toolName !== "workspace_present_files" || result.isError) return {};
+  for (const content of result.content) {
+    if (content.type !== "json" || !content.value || typeof content.value !== "object" || Array.isArray(content.value)) continue;
+    const files = (content.value as { readonly files?: import("@wanex/protocol").JsonValue }).files;
+    if (!Array.isArray(files) || files.length > 8) continue;
+    for (const file of files) {
+      if (!file || typeof file !== "object" || Array.isArray(file)) continue;
+      const item = file as { readonly [key: string]: import("@wanex/protocol").JsonValue };
+      if (item.resourceId !== resource.resourceId || item.sha256 !== resource.sha256 || typeof item.name !== "string") continue;
+      const label = item.name.replace(/[\p{Cc}\p{Cf}]/gu, " ").slice(0, 256).trim();
+      if (label) return { label };
+    }
+  }
+  return {};
 }

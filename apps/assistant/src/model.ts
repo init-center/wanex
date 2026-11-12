@@ -427,6 +427,9 @@ export interface Shell {
   regenerateTrackedConversationOperation(
     request: RegenerateTrackedConversationOperationRequest,
   ): Promise<RegenerateTrackedConversationOperationResult>;
+  continueTrackedConversationOperation(
+    request: RegenerateTrackedConversationOperationRequest,
+  ): Promise<RegenerateTrackedConversationOperationResult>;
   continueCapabilityRequest(
     request: ContinueCapabilityRequestRequest,
   ): Promise<ContinueCapabilityRequestResult>;

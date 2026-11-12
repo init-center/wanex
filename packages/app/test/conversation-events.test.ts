@@ -9,6 +9,15 @@ const run = (event: ProviderObservedEvent): ProviderRunEvent => ({
 });
 
 describe("public conversation content and progress", () => {
+  it("reconciles a durably published incomplete response by exact invocation even after recovery", () => {
+    const hub = new WanexAppConversationEventHub();
+    const events: WanexAppConversationEvent[] = [];
+    hub.subscribeConversationEvents(event => events.push(event));
+    hub.observeExecutionStage({ kind: "wanex-runtime.execution-stage", stage: "provider_response_published",
+      sessionId: "session", inputId: "input", turnId: "turn", jobId: "job", invocationId: "recovered-invocation" });
+    expect(events).toEqual([expect.objectContaining({ cause: "execution_progress", completedInvocationId: "recovered-invocation" })]);
+    hub.dispose();
+  });
   it.each([undefined, "internal", "provider_replay_only"] as const)("never publishes %s reasoning", visibility => {
     const hub = new WanexAppConversationEventHub();
     const events: WanexAppConversationEvent[] = [];
@@ -69,3 +78,14 @@ describe("public conversation content and progress", () => {
     hub.dispose();
   });
 });
+
+it("projects one bounded reconnect event with the exact failed invocation and attempt", () => {
+  const hub = new WanexAppConversationEventHub()
+  const events: WanexAppConversationEvent[] = []
+  hub.subscribeConversationEvents(event => events.push(event))
+  hub.observeExecutionStage({ kind: "wanex-runtime.execution-stage", stage: "provider_reconnecting", sessionId: "s", inputId: "i", turnId: "t", jobId: "j", attemptId: "a", invocationId: "failed", retryCount: 2, maxRetries: 5 })
+  expect(events).toEqual([expect.objectContaining({ completedInvocationId: "failed", reconnect: { attemptId: "a", retryCount: 2, maxRetries: 5 } })])
+  hub.observeExecutionStage({ kind: "wanex-runtime.execution-stage", stage: "provider_reconnecting", sessionId: "s", inputId: "i", turnId: "t", jobId: "j", retryCount: 99, maxRetries: 5 })
+  expect(events).toHaveLength(1)
+  hub.dispose()
+})

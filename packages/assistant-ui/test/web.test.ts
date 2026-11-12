@@ -69,6 +69,9 @@ describe("@wanex/assistant-ui", () => {
       expect(compacted).toMatchObject({ ok: true, output: { kind: "web.context-compaction", result: { state: "queued", operationId: "queued-job" } } });
       expect(surface.snapshot()).toBe(before);
       expect(reads).toBe(1); expect(starts).toBe(1);
+      const cancelled = await surface.dispatchAction({type:"cancel-context-compaction",input:{sessionId:"session-a",operationId:"queued-job"}});
+      expect(cancelled.ok).toBe(true);
+      expect(cancelled.output?.kind).toBe("web.context-compaction");
       expect(observed.filter(request => request.operation === "dispatchSurfaceCommand" && request.command.command === "compactContext")).toHaveLength(1);
       expect(assistantSurface.descriptor().commands.find(command => command.command === "compactContext")).toMatchObject({ mutatesState: true });
       const invalid = await assistantSurface.dispatchSurfaceCommand({ command: "compactContext", input: { ...input, endpoint: "renderer-supplied" } });
@@ -76,6 +79,7 @@ describe("@wanex/assistant-ui", () => {
       const malformed = await surface.dispatchAction({ type: "compact-context", input: { ...input, sourceDigest: "not-a-digest" } });
       expect(malformed.ok).toBe(false); expect(starts).toBe(1);
     }, { contextCompaction: {
+      async cancel({sessionId}) { return {kind: "assistant.context-compaction", sessionId, state: "idle", canCompact: false}; },
       subscribe(listener) { invalidate = listener; return () => {}; },
       async read() { reads++; return ready; },
       async compact(request) { expect(request).toEqual(input); starts++; return { ...ready, state: "queued", canCompact: false, operationId: "queued-job" }; },
@@ -635,7 +639,7 @@ describe("@wanex/assistant-ui", () => {
         descriptor: {
           ok: true,
           value: {
-            commandCount: 102,
+            commandCount: 105,
           },
         },
         view: {
@@ -693,7 +697,7 @@ describe("@wanex/assistant-ui", () => {
               rendererMayReceiveServiceBinaryPath: false,
             },
           },
-          commandCount: 102,
+          commandCount: 105,
           commandPaletteCount: 1,
           commandPalette: {
             kind: "web.command-palette",
@@ -1705,8 +1709,11 @@ describe("@wanex/assistant-ui", () => {
         },
       });
 
-      await waitForAssistantGoalTerminal(app, started.goalId);
+      await waitForAssistantGoalVerificationPause(app, started.goalId);
       await surface.reconcileEvents({ limit: 100 });
+      expect(surface.snapshot().goal.goal).toMatchObject({
+        state: "paused", reason: { code: "verification_inconclusive" }, attemptCount: 1,
+      });
       const readsAfterGoalEvents = goalReads;
       await client.status();
       const ordinaryEventSnapshot = await surface.reconcileEvents({ limit: 100 });
@@ -2528,7 +2535,7 @@ async function waitForAppConversationTerminal(
   throw new Error(`conversation did not become terminal: ${sessionId}`);
 }
 
-async function waitForAssistantGoalTerminal(
+async function waitForAssistantGoalVerificationPause(
   app: Shell,
   goalId: string,
 ): Promise<void> {
@@ -2536,15 +2543,13 @@ async function waitForAssistantGoalTerminal(
     const result = await app.readGoal({ goalId });
     if (
       result.kind === "assistant.goal.found" &&
-      !["active", "paused", "blocked", "cancel_requested"].includes(
-        result.goal.state,
-      )
+      result.goal.state === "paused" && result.goal.reason.code === "verification_inconclusive"
     ) {
       return;
     }
     await new Promise((resolve) => setTimeout(resolve, 10));
   }
-  throw new Error(`Goal did not become terminal: ${goalId}`);
+  throw new Error(`Goal did not pause inconclusive verification: ${goalId}`);
 }
 
 async function waitForConversationTerminal(

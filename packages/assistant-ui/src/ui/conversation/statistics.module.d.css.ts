@@ -1,8 +1,10 @@
 /* Generated from Vite CSS Modules exports. Do not edit. */
 declare const styles: {
   readonly "cache": string;
+  readonly "capacityHint": string;
   readonly "compactButton": string;
   readonly "compactFeedback": string;
+  readonly "compactHint": string;
   readonly "compactMeasure": string;
   readonly "contextAmount": string;
   readonly "contextBar": string;
@@ -22,7 +24,6 @@ declare const styles: {
   readonly "contextRow": string;
   readonly "contextRows": string;
   readonly "contextSwatch": string;
-  readonly "coverage": string;
   readonly "note": string;
   readonly "popup": string;
   readonly "positioner": string;

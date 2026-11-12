@@ -9,6 +9,7 @@ export const DESKTOP_WORKSPACE_COMMAND_PROGRAMS: ReadonlySet<string> = new Set([
   "cargo",
   "cat",
   "cmake",
+  "curl",
   "composer",
   "deno",
   "dotnet",

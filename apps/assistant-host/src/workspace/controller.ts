@@ -1,3 +1,4 @@
+import { createWorkspaceObservation, observedWorkspaceReview } from "./observations.js"
 import { projectSkillId } from "../skills/library.js";
 import { openChildWorkspace } from "./isolated-child.js"
 import { realpath, stat } from "node:fs/promises"
@@ -181,7 +182,7 @@ export async function createWorkspaceController(storage: CoreStore, options: Wor
       })
     }
   }
-  const review = createWorkspaceReviewPort({
+  const transactionReview = createWorkspaceReviewPort({
     coreStore: storage,
     workspaceStore: dependencies.workspaceStore,
     ...(dependencies.delegationStore === undefined ? {} : { delegationStore: dependencies.delegationStore }),
@@ -220,7 +221,7 @@ export async function createWorkspaceController(storage: CoreStore, options: Wor
           }
           const generation = await pending
           const input = execution.input !== null && typeof execution.input === "object" && !Array.isArray(execution.input) ? execution.input : {}
-          const inputs = "changes" in input && Array.isArray(input.changes) ? input.changes : [input]
+          const inputs = "files" in input && Array.isArray(input.files) ? input.files : "changes" in input && Array.isArray(input.changes) ? input.changes : [input]
           for (const item of inputs) {
             if (item === null || typeof item !== "object" || Array.isArray(item) || !("grantId" in item) || typeof item.grantId !== "string") continue
             const key = JSON.stringify([execution.principalId, execution.sessionId, execution.turnId, item.grantId])
@@ -241,6 +242,8 @@ export async function createWorkspaceController(storage: CoreStore, options: Wor
       return new Set([...admitted].filter(([, generation]) => valid.get(generation)).map(([id]) => id))
     })
   }
+  const review = observedWorkspaceReview(transactionReview, { storage, loadGeneration: load, assertGeneration: assertAuthority, assertReads: assertDetailReads,
+    requireGrant: (subject, grantId, effects) => accessCoordinator.requireGrant(subject, grantId, effects) })
   type RootIdentityForRead = Awaited<ReturnType<typeof accessCoordinator.requireGrant>>
   return {
     port,
@@ -328,7 +331,14 @@ export async function createWorkspaceController(storage: CoreStore, options: Wor
           const snapshots = await permissions.boundSnapshots(bound.admissionConditions, generation.permissions!)
           if (!snapshots.some(item => item.sessionId === request.sessionId)) throw new Error("workspace permission binding does not include this Session")
         }
+        const executingTurn = request.phase === "execution" ? (await storage.readSessionTurnQueue({ sessionId: request.sessionId, lookupTurnId: request.turnId })).lookup?.input ?? null : null
+        const observation = executingTurn !== null && request.phase === "execution" && admission?.isolatedWorkspace === undefined && generation.permissions?.preset !== "read_only"
+          ? createWorkspaceObservation({ storage, environment, generation, generationKey: key, subject: { sessionId: request.sessionId, turnId: request.turnId, principalId: executingTurn.principalId },
+              assertAuthority: () => assertAuthority(generation), requireGrant: (subject, grantId, effects) => accessCoordinator.requireGrant(subject, grantId, effects) })
+          : undefined
+        await observation?.start()
         const tools = workspaceTools({
+          ...(observation === undefined ? {} : { observeRoot: observation.ensure }),
           generation,
           generationKey: key,
           environment,
@@ -390,7 +400,7 @@ export async function createWorkspaceController(storage: CoreStore, options: Wor
             previews, accessStore, accessCoordinator, assertAuthority: () => assertAuthority(generation) },
             admission.isolatedWorkspace, request, tools, commandPrograms)
         return {
-          ...(isolated === undefined ? {} : { executionResource: isolated.executionResource }),
+          ...(isolated !== undefined ? { executionResource: isolated.executionResource } : observation === undefined ? {} : { executionResource: observation }),
           workspaceRoots: admission?.isolatedWorkspace === undefined ? workspaceRoots : workspaceRoots.filter(root => root.workspaceId === admission.isolatedWorkspace!.workspaceId),
           environmentContext: {
             ...(admission?.isolatedWorkspace === undefined ? {} : { isolation: "git_worktree" as const }),

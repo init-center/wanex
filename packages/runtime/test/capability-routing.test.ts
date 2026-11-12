@@ -145,7 +145,7 @@ describe("model capability routing", () => {
       modelEndpoint: boundedEndpoint,
       createdAt: 10
     })
-    expect(derived.completion).toEqual({ maxOutputTokens: 1_000 })
+    expect(derived.completion).toEqual({})
     expect(() => assertTurnExecutionBindingValid({
       ...derived,
       completion: { maxOutputTokens: 999 }

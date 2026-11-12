@@ -17,7 +17,7 @@ export function ConversationFeedback({ conversation, dispatch, progressInSummary
   )) ?? false;
   const awaitingApproval = (operation?.approvals?.items.length ?? 0) > 0;
   const streaming = conversation.transientAssistant;
-  const waitingForModel = state === "running" && !toolsActive && !awaitingApproval;
+  const waitingForModel = state === "running" && streaming?.phase !== "reconnecting" && !toolsActive && !awaitingApproval;
   const key = `${conversation.sessionId}:${conversation.operationId}:${state}:${toolsActive}:${awaitingApproval}:${streaming?.lastSequence ?? ""}`;
   const [slowKey, setSlowKey] = useState<string>();
   useEffect(() => {
@@ -27,10 +27,17 @@ export function ConversationFeedback({ conversation, dispatch, progressInSummary
     return () => clearTimeout(timer);
   }, [key, waitingForModel]);
 
+  if (state === "failed" && operation?.error?.code === "output_limit" && progressInSummary) return null;
+  const terminationMessage = operation?.error?.code === "provider_connection_lost" ? t("connectionLost")
+    : operation?.error?.code === "invalid_tool_call" ? t("invalidToolCall")
+    : operation?.error?.code === "output_limit" ? t("outputLimitStatus")
+    : operation?.error?.code === "empty_response" ? t("emptyAnswer")
+    : operation?.error?.code === "content_filter" ? t("filteredAnswer")
+    : operation?.error?.code === "incomplete_response" ? t("unknownFinish") : undefined;
   if (state === "failed" || state === "rejected") {
     return <div className={activityStyles["activity-failure"]} role="alert" data-ui-conversation-failure>
       <CircleAlert size={14} aria-hidden="true" />{" "}
-      <span>{operation?.error?.message ?? conversation.message ?? (state === "rejected"
+      <span>{terminationMessage ?? operation?.error?.message ?? conversation.message ?? (state === "rejected"
         ? t("requestRejected")
         : t("responseIncomplete"))}</span>
     </div>;

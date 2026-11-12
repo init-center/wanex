@@ -110,6 +110,25 @@ pause/resume and details. Settled state stays available for review; there is no
 percentage inferred from attempt counts. The details panel shows the full objective
 and an initially collapsed execution history. It does not edit an admitted contract.
 
+Independent completion checking never maps a parsing, timeout, or evidence failure
+to another execution. Each completed attempt gets at most two automatic checks,
+reserved as one durable batch by Config CAS. Unfinished reservations park on restart.
+An inconclusive result pauses with the typed `verification_inconclusive` reason and
+retains the exact active attempt; explicit retry resumes verification of that result.
+The resume command acknowledges durable state without waiting for inference. The
+existing event stream refreshes the final state. A definitive, adequately evidenced
+failed check can still continue work, carrying completed results and remaining work.
+
+Verification uses bounded, structurally valid recent evidence, with omitted records
+and excerpts declared explicitly. It excludes private reasoning; incomplete evidence
+cannot authorize another execution. Checks use the frozen model/connection descriptor
+and model-default reasoning, with 1,024 output tokens and a 120-second deadline per
+check; changed endpoint configuration is rejected before dispatch. The default UI
+shows localized status and "Retry verification", not raw infrastructure errors.
+Automatic continuation is a process note rather than a user bubble; its canonical
+instructions remain stored for Provider replay but are removed from App/Assistant
+display projections. Execution counts no longer claim to count user questions.
+
 Changing Plan during a response selects the mode for the next queued message;
 it never changes already admitted work. Choosing Plan pauses an active Goal before
 switching modes, and stale asynchronous callbacks cannot affect another draft.
@@ -283,6 +302,12 @@ Markdown uses a React AST with GFM, finite syntax highlighting and bounded
 KaTeX MathML. Raw HTML and remote Markdown images are not loaded. Code copying
 retains exact source bytes; tables own their horizontal scrolling.
 
+Streamed and stored reasoning reuse that renderer with compact headings and block
+spacing. Markdown whitespace applies to prose; fenced code retains its exact source
+and independent scrolling/wrapping controls. Reasoning keeps the same bounded
+viewport and reader-owned focus, selection, scroll position and follow policy.
+No additional parser or execution/resource-delivery path is introduced.
+
 Mermaid loads lazily in a separate asset and runs in an opaque-origin sandbox
 with no same-origin permission or network access. Only the fixed diagram document
 may be framed. Inline styling is confined to that document; the parent keeps its
@@ -356,22 +381,67 @@ The same disclosure owner preserves focus, explicit reader choices and nested
 details through settlement and locale changes. See external implementation1866
 and completion1867 for the scoped browser evidence and full-suite limitations.
 
-The optional operation statistics describe the current logical turn, deduplicated
-by physical Provider invocation and filtered by exact durable references. Only
-safe numeric categories cross the App-to-Assistant read boundary. Missing reports
-remain absent; explicit zero remains zero. No provider metadata or request IDs
-are exposed. No new persistence table, polling endpoint or renderer counter exists.
+A session-scoped native query replaces per-turn Provider-invocation RPC reads; it
+requires exactly one Session or Turn scope and preserves the original turn query.
 
-Complete text/tool responses now use the same fenced immutable response checkpoint
-as complete image responses. Partial responses and cancellation/publication rules
-are unchanged. The native validator still verifies image capability, provenance,
-digest and bounds for every resource part.
+Operation statistics cover durable Provider invocations across the session, including
+paid work later replaced by history edits. Physical invocation IDs deduplicate
+updates; genuine retries remain separate. The same session also includes numerical
+accounting for independent verification, side queries, compression, image descriptions/analysis
+and composer predictions. These calls keep physical IDs and bounded numeric/identity
+events, including usage snapshots before failures and unknown usage after interruption.
+Their ephemeral prompts/answers never enter this ledger. Call snapshots replace older
+snapshots; they are not summed. Child sessions remain separately scoped.
+Frozen execution bindings identify each
+protocol. Only safe numerical projections reach the UI; raw metadata and request
+IDs stay inside their existing owners. Missing reports remain absent and explicit
+zero remains zero. No persistence table, polling endpoint or renderer counter is added.
 
-Input/output/cache categories retain Provider semantics and are not summed into a
-billing total. Request duration and average output include waiting. Persistent
-TTFT, session-wide totals, normalized cache-hit percentages and a live compiled
-context breakdown are not yet implemented and must not be inferred from estimates.
+Checkpoints retain provider-native usage. The shared Provider projection makes
+input inclusive of cache and output inclusive of reasoning: OpenAI already includes
+both; Anthropic input adds its separate cache-read/write buckets; Gemini output adds
+its separate thoughts count. Older OpenAI checkpoint metadata supplies standard
+cached/reasoning details. Custom protocols can contribute explicit inclusive input/output reports without
+provider-specific subset adjustment. Invalid values and contradictory subsets never
+produce invented breakdowns. The session total sums input and output
+only for calls reporting both. A partially reported input/output pair suppresses the
+grand total so it cannot contradict the visible input/output sums. The UI shows cumulative
+recorded figures without per-call coverage subtitles; coverage remains accounting evidence.
+Historical calls without recorded accounting cannot be reconstructed. Cache hit uses
+all reported input only when all those calls report cache-read counts, and a partial
+hit never rounds to 100%. The UI nests cache under input and reasoning under output.
+These are token counts, not a monetary cost calculation.
+The auxiliary ledger reports session usage; it does not add auxiliary-call budget
+enforcement to Objective admission. That admission retains its existing primary-turn
+budget owner.
 
+Complete responses use the existing fenced immutable checkpoints. Persistent TTFT
+and decode timing stay paired with their own invocation; request wall time includes
+waiting. Compaction and transcript pagination do not rewrite historical usage.
+
+Current context follows dsh's provider-anchor plus surface-delta approach. The latest
+visible completed invocation in the current Turn/binding anchors total input to its
+API report (or the captured estimate when no report exists). A signed estimate of
+canonical message growth/compaction updates that anchor. Messages admitted during
+the request count as new context; prior summary evidence is reconstructed for the
+baseline. Pruned/invalid epochs or replaced anchors suppress the meter instead of
+breaking the conversation or reusing another model's sample. This is still an
+estimate: request preparation, image transformation, tokenization and concurrent
+admission can differ from the canonical text surface. Component estimates are not
+rescaled to pretend to be exact allocations of reported input. No Provider call,
+file reread or tool replay is performed. Following dsh, percentages have no prefix;
+expanded current totals and component estimates use `~`. Reported cumulative usage
+does not use `~`.
+
+Settled direct file changes share one display entry per Turn and actual workspace
+root, using a Host-issued opaque grouping reference. Filename and edit count replace
+repeated generic titles. The reader retains each original immutable review and
+undo reference, newest first; it does not merge transactions, synthesize a net diff,
+or perform an aggregate undo. Same-named folders, missing scope evidence, pending
+proposals and failures are never silently merged. File lists respect existing
+bounds and do not claim a complete count when truncated. Detail reads remain lazy
+and pass through existing authority checks. This is a presentation grouping of the
+admitted transcript page, not a new filesystem scan or complete-session change log.
 
 ## Optional next-message suggestions
 
@@ -405,7 +475,8 @@ registry, memory lookup, resource delivery or Agent loop. A 10s deadline, bounde
 output and declared low/disabled reasoning choices constrain the optional call;
 model input/context limits are checked conservatively. Invalid/overlong output,
 Provider errors or stale source/configuration yield no suggestion. Safe reported
-usage is returned separately and never added to the completed turn's statistics.
+usage is returned separately and recorded as its own physical call in session statistics;
+it never changes the completed turn's immutable checkpoint or context anchor.
 This is not durable conversation content or a new execution/permission grant.
 
 Before and after inference and before publishing cached results, Host checks
@@ -424,9 +495,10 @@ and exact workspace review/apply/undo owners remain authoritative. A saved file
 preview explicitly describes its saved version, not the current filesystem.
 
 Text previews reuse scoped immutable delivery grants. Document/artifact/file/log/
-patch resources with plain text, Markdown, JSON, CSV or diff MIME types are capped
+patch resources with plain text, Markdown, JSON, CSV, diff or HTML MIME types are capped
 at 256 KiB, fetched only when opened, bounded and SHA-256 checked before rendering.
-Markdown uses the existing safe renderer. HTML/PDF execution and arbitrary file
+Markdown uses the existing safe renderer. HTML is displayed as escaped source;
+HTTP delivery uses a plain-text content type. HTML/PDF execution and arbitrary file
 paths are outside this reader. Closing, replacing or switching releases leases.
 
 Desktop displays unread attention for background replies, approvals, failures and

@@ -1,5 +1,6 @@
+import { readProviderCallRecords } from "@wanex/runtime/provider"
 import { randomUUID } from "node:crypto"
-import { SemanticContextCompiler, DEFAULT_CONTEXT_TOKEN_ESTIMATOR } from "@wanex/runtime/context"
+import { projectConversationContext } from "./conversation-context.js"
 import type { SessionMessageRecord, ToolActivityRecord } from "@wanex/protocol"
 import type { WanexRuntimeHost } from "@wanex/runtime/host"
 import {
@@ -287,35 +288,20 @@ export class WanexAppConversationOperationController {
       turn.state
     )
     const sessionTurns = await this.#storage.listSessionTurns({ sessionId: reference.sessionId })
-    const [sessionInvocations, sessionTools] = await Promise.all([
-      Promise.all(sessionTurns.map(turn =>
-        this.#storage.listProviderInvocations({ turnId: turn.id })
-      )),
+    const [sessionInvocations, sessionTools, auxiliaryCalls] = await Promise.all([
+      this.#storage.listProviderInvocations({ sessionId: reference.sessionId }),
       this.#storage.listToolExecutions({ sessionId: reference.sessionId }),
+      readProviderCallRecords(this.#storage, { sessionId: reference.sessionId }),
     ])
-    const invocations = sessionInvocations.flat()
-    const epoch = await this.#storage.getActiveContextEpoch({ sessionId: reference.sessionId })
-    const latestContext = invocations
-      .filter(item => item.responseCheckpoint?.contextUsage !== undefined)
-      .sort((a, b) => b.startedAt - a.startedAt)[0]
-    let currentContext: { activatedAt: number; conversationTokens: number } | undefined
-    if (epoch?.activatedAt !== undefined && latestContext !== undefined && epoch.activatedAt > latestContext.startedAt) {
-      // Freeze the exact epoch used for both the timestamp and message projection.
-      const compiled = await new SemanticContextCompiler({
-        epochStore: { getActiveContextEpoch: async () => epoch }
-      }).compile({
-        sessionId: reference.sessionId,
-        inputs: [],
-        messages: await this.#storage.listSessionMessages({ sessionId: reference.sessionId })
-      })
-      currentContext = {
-        activatedAt: epoch.activatedAt,
-        conversationTokens: DEFAULT_CONTEXT_TOKEN_ESTIMATOR.estimateMessagesTokens(
-          compiled.messages.filter(message => message.role !== "system")
-        )
-      }
-    }
-    const statistics = projectConversationStatistics(reference, invocations, sessionTools, currentContext)
+    const invocations = sessionInvocations
+    const [epoch, epochs, contextMessages] = await Promise.all([
+      this.#storage.getActiveContextEpoch({ sessionId: reference.sessionId }),
+      this.#storage.listContextEpochs({ sessionId: reference.sessionId }),
+      this.#storage.listSessionMessages({ sessionId: reference.sessionId }),
+    ])
+    const contextTurn = sessionTurns.find(item => item.id === contextMessages.at(-1)?.turnId) ?? turn
+    const currentContext = await projectConversationContext({ turn: contextTurn, invocations, messages: contextMessages, activeEpoch: epoch, epochs })
+    const statistics = projectConversationStatistics(reference, invocations, sessionTools, currentContext, sessionTurns, auxiliaryCalls)
     if (!isTerminalOperationState(state)) {
       const [approvalExecutions, pendingSteeringControls, messages, inputs] = await Promise.all([
         state === "waiting"

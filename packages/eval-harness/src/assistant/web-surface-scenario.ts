@@ -113,6 +113,7 @@ export const webSurfaceContractScenario = createEvalScenario({
         "trusted Host preview should return exact Resource bytes and evidence",
       );
 
+      const settlement = storage.settlements.waitForNext();
       const submitted = await handleRequest(webController, {
         kind: "web.request",
         operation: "dispatchAction",
@@ -134,7 +135,8 @@ export const webSurfaceContractScenario = createEvalScenario({
         ? submitted.actionResult.snapshot.conversation.sessionId
         : undefined;
       assert(sessionId !== undefined, "conversation admission should select a session");
-      await storage.settlements.waitForNext({ sessionId });
+      assert((await settlement).turn.sessionId === sessionId,
+        "settlement should belong to the admitted conversation");
 
       const selected = await handleRequest(webController, {
         kind: "web.request",

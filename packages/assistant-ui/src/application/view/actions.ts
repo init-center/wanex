@@ -275,6 +275,9 @@ const BASE_ACTIONS: readonly ActionDescriptor[] = [
     fields: []
   },
   {
+    id: "continue-conversation", label: "Continue response", mutatesState: true, fields: []
+  },
+  {
     id: "regenerate-conversation",
     label: "Regenerate response",
     mutatesState: true,

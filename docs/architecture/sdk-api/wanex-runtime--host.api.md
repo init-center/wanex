@@ -351,7 +351,7 @@ export interface AgentRunOnceResult {
 }
 
 // @public
-type AgentRuntimeExecutionStage = "worker_claimed" | "turn_attempt_started" | "input_loaded" | "context_resolved" | "provider_resolved" | "recovery_checkpoint_read" | "provider_request_prepared" | "context_compaction_applied" | "provider_invocation_started" | "provider_invocation_succeeded" | "tool_batch_preflight_started" | "tool_batch_preflight_completed" | "tool_execution_begin_requested" | "tool_execution_begin_completed" | "tool_execution_settled" | "tool_result_persisted" | "turn_settlement_started" | "turn_settled";
+type AgentRuntimeExecutionStage = "worker_claimed" | "turn_attempt_started" | "input_loaded" | "context_resolved" | "provider_resolved" | "recovery_checkpoint_read" | "provider_request_prepared" | "context_compaction_applied" | "provider_reconnecting" | "provider_invocation_started" | "provider_invocation_succeeded" | "provider_response_published" | "tool_batch_preflight_started" | "tool_batch_preflight_completed" | "tool_execution_begin_requested" | "tool_execution_begin_completed" | "tool_execution_settled" | "tool_result_persisted" | "turn_settlement_started" | "turn_settled";
 
 // @public (undocumented)
 interface AgentRuntimeExecutionStageEvent {
@@ -360,9 +360,15 @@ interface AgentRuntimeExecutionStageEvent {
     // (undocumented)
     readonly inputId?: string;
     // (undocumented)
+    readonly invocationId?: string;
+    // (undocumented)
     readonly jobId?: string;
     // (undocumented)
     readonly kind: "wanex-runtime.execution-stage";
+    // (undocumented)
+    readonly maxRetries?: number;
+    // (undocumented)
+    readonly retryCount?: number;
     // (undocumented)
     readonly sessionId?: string;
     // (undocumented)
@@ -793,12 +799,13 @@ interface ContextCompactionPolicy {
     // (undocumented)
     readonly algorithm: "semantic-summary";
     // (undocumented)
+    readonly generation?: ContextSummaryGenerationPolicy;
+    // (undocumented)
     readonly keepRecentTokens: number;
     // (undocumented)
     readonly maxProviderAttempts: number;
     // (undocumented)
     readonly maxSerializedToolResultChars: number;
-    // (undocumented)
     readonly maxSummaryOutputTokens: number;
     // (undocumented)
     readonly minimumRecentTurns: number;
@@ -848,6 +855,16 @@ interface ContextCompileStats {
 
 // @public (undocumented)
 type ContextEventType = "context.compaction.planned" | "context.compaction.applied" | "context.compaction.skipped" | "context.epoch.created" | "context.epoch.activated" | "context.epoch.superseded";
+
+// @public (undocumented)
+interface ContextSummaryGenerationPolicy {
+    // (undocumented)
+    readonly initialOutputTokens: number;
+    // (undocumented)
+    readonly maxOutputTokens: number;
+    // (undocumented)
+    readonly reasoningOptionId?: string;
+}
 
 // @public (undocumented)
 interface ContextTokenEstimator {
@@ -1254,7 +1271,10 @@ interface EphemeralQueryProviderEvidence {
 // @public (undocumented)
 interface EphemeralQueryRequest {
     // (undocumented)
+    readonly accounting?: ProviderCallAttribution;
+    // (undocumented)
     readonly contextSnapshotId?: string;
+    readonly expectedModelEndpointDigest?: string;
     // (undocumented)
     readonly maxOutputTokens?: number;
     // (undocumented)
@@ -1271,6 +1291,7 @@ interface EphemeralQueryRequest {
     readonly principalId?: PrincipalId;
     // (undocumented)
     readonly question: readonly MessagePart[];
+    readonly reasoningOptionId?: string | null;
     // (undocumented)
     readonly sessionId?: SessionId;
     // (undocumented)
@@ -1280,11 +1301,17 @@ interface EphemeralQueryRequest {
 // @public (undocumented)
 interface EphemeralQueryResult {
     // (undocumented)
+    readonly callId?: string;
+    // (undocumented)
     readonly evidence: EphemeralQueryEvidence;
+    // (undocumented)
+    readonly finishReason?: string;
     // (undocumented)
     readonly output: readonly MessagePart[];
     // (undocumented)
     readonly telemetry?: Readonly<Record<string, JsonValue>>;
+    // (undocumented)
+    readonly usage?: ProviderTokenCounts;
 }
 
 // @public (undocumented)
@@ -1462,7 +1489,7 @@ interface FinishProviderInvocationRequest {
     // (undocumented)
     readonly leaseToken: string;
     // (undocumented)
-    readonly outcome: "succeeded" | "failed_before_output" | "ambiguous";
+    readonly outcome: "succeeded" | "failed_before_output" | "interrupted" | "ambiguous";
     // (undocumented)
     readonly providerRequestId?: string;
     // (undocumented)
@@ -1743,10 +1770,13 @@ interface ListJobsRequest {
 }
 
 // @public (undocumented)
-interface ListProviderInvocationsRequest {
-    // (undocumented)
+type ListProviderInvocationsRequest = {
     readonly turnId: SessionTurnId;
-}
+    readonly sessionId?: never;
+} | {
+    readonly sessionId: SessionId;
+    readonly turnId?: never;
+};
 
 // @public (undocumented)
 interface ListSessionAttemptsRequest {
@@ -2702,8 +2732,10 @@ type PrincipalId = string;
 interface ProviderAdapter {
     // (undocumented)
     buildReplayMessages(messages: readonly PreparedProviderReplayMessage[]): JsonValue[];
+    readonly defaultMaxOutputTokens?: number | undefined;
     // (undocumented)
     readonly model: ModelDescriptor;
+    readonly outputHeadroomTokens?: number;
     // (undocumented)
     readonly outputModalities: readonly ModelOutputModality[];
     // (undocumented)
@@ -2712,6 +2744,16 @@ interface ProviderAdapter {
     readonly providerId: string;
     // (undocumented)
     stream(request: ProviderRequest): AsyncIterable<ProviderEvent>;
+}
+
+// @public
+interface ProviderCallAttribution {
+    // (undocumented)
+    readonly operationId?: string;
+    // (undocumented)
+    readonly purpose: string;
+    // (undocumented)
+    readonly scope: RuntimeEventScope;
 }
 
 // @public (undocumented)
@@ -2836,7 +2878,7 @@ interface ProviderInvocationRecord {
 }
 
 // @public (undocumented)
-type ProviderInvocationState = "dispatched" | "output_observed" | "output_ready" | "succeeded" | "failed_before_output" | "ambiguous";
+type ProviderInvocationState = "dispatched" | "output_observed" | "output_ready" | "succeeded" | "failed_before_output" | "interrupted" | "ambiguous";
 
 // @public (undocumented)
 type ProviderObservedEvent = Exclude<ProviderEvent, ProviderImageOutputEvent | ProviderStateEvent> | {
@@ -2896,6 +2938,9 @@ interface ProviderRequest {
     readonly outputModalities?: readonly ModelOutputModality[];
     // (undocumented)
     readonly parallelToolCalls?: boolean;
+    readonly reasoning?: {
+        readonly optionId?: string;
+    };
     // (undocumented)
     readonly signal?: RuntimeAbortSignal;
     // (undocumented)
@@ -2931,6 +2976,12 @@ interface ProviderResponseCheckpoint {
     }>[];
     // (undocumented)
     readonly providerState: readonly ProviderState[];
+    readonly rejectedToolCall?: {
+        readonly index: number;
+        readonly code: "invalid_json" | "invalid_object";
+        readonly inputBytes: number;
+        readonly inputSha256: string;
+    };
     // (undocumented)
     readonly usage?: {
         readonly inputTokens?: number;
@@ -3000,6 +3051,20 @@ interface ProviderTextDeltaEvent {
     readonly type: "text_delta";
 }
 
+// @public
+interface ProviderTokenCounts {
+    // (undocumented)
+    readonly cacheReadTokens?: number;
+    // (undocumented)
+    readonly cacheWriteTokens?: number;
+    // (undocumented)
+    readonly inputTokens?: number;
+    // (undocumented)
+    readonly outputTokens?: number;
+    // (undocumented)
+    readonly reasoningTokens?: number;
+}
+
 // @public (undocumented)
 interface ProviderToolCallDeltaEvent {
     // (undocumented)
@@ -3051,7 +3116,6 @@ interface ProviderUsage {
     readonly cacheReadTokens?: number;
     // (undocumented)
     readonly cacheWriteTokens?: number;
-    // (undocumented)
     readonly inputTokens?: number;
     // (undocumented)
     readonly metadata?: Readonly<Record<string, JsonValue>>;
@@ -4629,8 +4693,7 @@ type SessionTurnAgentContextResolver = (request: ResolveSessionTurnAgentContextR
 
 // @public (undocumented)
 interface SessionTurnCompletionBinding {
-    // (undocumented)
-    readonly maxOutputTokens: number;
+    readonly maxOutputTokens?: number;
 }
 
 // @public (undocumented)

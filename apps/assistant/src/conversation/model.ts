@@ -106,12 +106,13 @@ export interface ConversationHistoryPage {
 }
 
 export interface ConversationHistoryRow {
-  readonly presentation?: "plan_execution";
+  readonly presentation?: "plan_execution" | "goal_continuation";
   readonly assistant?: import("../assistants.js").AssistantSummary;
   readonly childTasks?: readonly import("./tasks.js").ConversationTask[];
   readonly editSource?: ConversationQuestionReference;
   readonly superseded?: boolean;
   readonly process?: {
+    readonly termination?: string;
     readonly key: string;
     readonly state: string;
     readonly createdAt: number;
@@ -170,6 +171,7 @@ export interface ConversationToolPart extends ConversationPresentationPartBase {
 export type ConversationActivityMessage =
   | {
       readonly code:
+        | "present_files"
         | "read_file"
         | "read_image"
         | "list_directory"
@@ -308,6 +310,7 @@ export interface ConversationResourcePart extends ConversationPresentationPartBa
   readonly mediaType?: string;
   readonly origin?: "user_attachment" | "model_output" | "tool_output";
   readonly sourceToolName?: string;
+  readonly label?: string;
 }
 
 export interface CapabilityRequestInteraction {
@@ -592,11 +595,12 @@ export interface ConversationOperationTranscript {
 }
 
 export interface ConversationOperationTranscriptRow {
-  readonly presentation?: "plan_execution";
+  readonly presentation?: "plan_execution" | "goal_continuation";
   readonly workspaceChanges?: readonly WorkspaceChangeSummary[];
   readonly assistant?: import("../assistants.js").AssistantSummary;
   readonly childTasks?: readonly import("./tasks.js").ConversationTask[];
   readonly process?: {
+    readonly termination?: string;
     readonly key: string;
     readonly state: string;
     readonly createdAt: number;
@@ -623,7 +627,7 @@ export type ConversationOperationError =
   | ConversationOperationCapacityError;
 
 export interface ConversationOperationRuntimeError {
-  readonly code: "conversation_operation_failed" | "conversation_operation_recovery_required";
+  readonly code: "conversation_operation_failed" | "conversation_operation_recovery_required" | "output_limit" | "content_filter" | "empty_response" | "incomplete_response" | "invalid_tool_call" | "provider_connection_lost";
   readonly category: "runtime";
   readonly message: string;
 }
@@ -650,6 +654,7 @@ export interface ConversationOperationCapacityEvidence {
 export interface ConversationOperationCapabilities {
   readonly cancellable: boolean;
   readonly regeneratable: boolean;
+  readonly continuable?: boolean;
   readonly steerable: boolean;
   readonly terminal: boolean;
 }
@@ -741,6 +746,7 @@ export interface ConversationOperationInvalidatedEvent {
     | "execution_suspended"
     | "execution_progress"
     | "queue_changed";
+  readonly reconnect?: { readonly attemptId: string; readonly retryCount: number; readonly maxRetries: number }
   readonly completedInvocationId?: string;
 }
 

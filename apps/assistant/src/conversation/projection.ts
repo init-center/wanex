@@ -34,7 +34,7 @@ export function projectConversationOperation(
   );
   const transcriptRows = operation.transcript.rows.flatMap((row, rowIndex) => {
     if (row.role === "user" && row.regeneratesTurnId !== undefined) return [];
-    const parts = row.presentation === "plan_execution" ? [] : timelineParts[rowIndex] ?? [];
+    const parts = row.presentation !== undefined ? [] : timelineParts[rowIndex] ?? [];
     const capabilityRequests = projectCapabilityRequests(row.parts);
     if (parts.length === 0 && capabilityRequests.length === 0 && row.presentation === undefined) return [];
     return [{
@@ -153,7 +153,8 @@ export function projectConversationOperation(
           }),
       capabilities: {
         cancellable: cancellableStates.has(operation.state),
-        regeneratable: terminal && operation.restartBlocked !== true,
+        regeneratable: terminal && operation.restartBlocked !== true && !["output_limit", "invalid_tool_call", "provider_connection_lost"].includes(operation.error?.code ?? ""),
+        continuable: terminal && ["output_limit", "invalid_tool_call", "provider_connection_lost"].includes(operation.error?.code ?? ""),
         steerable:
           operation.state === "running" &&
           operation.activeAttemptId !== undefined &&

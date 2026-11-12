@@ -3,6 +3,14 @@ import type { SurfaceEvent } from "@wanex/assistant/surface";
 import { projectSurfaceEvent } from "../src/client/surface-events.js";
 
 describe("Assistant UI Surface event projection", () => {
+  it("preserves reconnect identity and sequence through the desktop client projection", () => {
+    expect(projectSurfaceEvent(event({ type: "assistant.surface.conversation.operation-invalidated",
+      conversation: { kind: "assistant.conversation.operation-invalidated", sequence: 7, at: 20,
+        operationId: "operation_remote", sessionId: "session_remote", cause: "execution_progress", completedInvocationId: "broken",
+        reconnect: { attemptId: "attempt_remote", retryCount: 1, maxRetries: 5 } }
+    }))).toMatchObject({ kind: "snapshot-invalidated", completedInvocationId: "broken",
+      reconnect: { attemptId: "attempt_remote", retryCount: 1, maxRetries: 5, sequence: 7, at: 20 } });
+  });
   it("projects streamed assistant text without losing its canonical sequence", () => {
     expect(projectSurfaceEvent(event({
       type: "assistant.surface.conversation.assistant-part-delta",

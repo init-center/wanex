@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto"
+import { conversationTermination } from "./conversation-termination.js"
 import type { ObjectiveRecord, SessionMessageRecord, SessionTurnRecord } from "@wanex/protocol"
 import type { AppStore } from "./storage.js"
 import type { WanexAppGoalView } from "./types-goal.js"
@@ -14,10 +16,11 @@ export async function readWanexAppGoalView(
       return null
     }
     requireWanexAppGoalObjective(before)
-    const [attempts, reviews, verifications, after] = await Promise.all([
+    const [attempts, reviews, verifications, turns, after] = await Promise.all([
       storage.listObjectiveAttempts({ objectiveId }),
       storage.listObjectiveAttemptReviews({ objectiveId }),
       storage.listObjectiveVerifications({ objectiveId }),
+      storage.listSessionTurns({ sessionId: before.sessionId }),
       storage.getObjective({ objectiveId })
     ])
     if (after === null) {
@@ -25,7 +28,15 @@ export async function readWanexAppGoalView(
     }
     requireWanexAppGoalObjective(after)
     if (before.revision === after.revision) {
-      return { objective: after, attempts, reviews, verifications }
+      const executionNotices: Record<string, NonNullable<WanexAppGoalView["executionNotices"]>[string]> = {}
+      for (const attempt of attempts) {
+        const turn = turns.find(value => value.id === attempt.turnId)
+        if (!turn || !verifications.some(value => value.attemptId === attempt.id && value.evidence.some(evidence => evidence.kind === "runtime_projection" && evidence.referenceId === turn.id))) continue
+        const termination = conversationTermination(turn)
+        const digest = createHash("sha256").update(JSON.stringify({ turnId: turn.id, termination })).digest("hex")
+        if (termination && verifications.some(value => value.attemptId === attempt.id && value.evidence.some(evidence => evidence.kind === "runtime_projection" && evidence.referenceId === turn.id && evidence.digest === digest))) executionNotices[attempt.id] = turn.error !== null && typeof turn.error === "object" && "code" in turn.error && turn.error.code === "provider_response_abandoned" ? "provider_response_abandoned" : termination
+      }
+      return { objective: after, attempts, reviews, verifications, ...(Object.keys(executionNotices).length === 0 ? {} : { executionNotices }) }
     }
   }
   throw new Error("goal changed while its read model was being assembled")

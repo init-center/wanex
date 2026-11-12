@@ -23,7 +23,7 @@ export function RecoveryPanel({ conversation, dispatch }: {
 }): ReactNode {
   const { t } = useAppTranslation("conversation");
   const recovery = conversation.operation?.recovery;
-  if (conversation.state !== "recovery_required" || recovery === undefined) return null;
+  if (conversation.state !== "recovery_required" || recovery === undefined || recovery.items.length === 0) return null;
   return <section className={recoveryStyles["recovery-panel"]} data-ui-recovery aria-label={t("recoveryTitle")}>
     <div className={recoveryStyles["recovery-heading"]}><AlertTriangle size={14} aria-hidden="true" /><h2>{t("recoveryTitle")}</h2></div>
     <p className={recoveryStyles["recovery-intro"]}>{t("recoveryIntro")}</p>

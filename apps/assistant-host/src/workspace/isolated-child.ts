@@ -29,10 +29,12 @@ import type { WorkspaceToolFactoryOptions } from "./model.js";
 import { readOnlyPolicy } from "./model.js";
 import { scopedWorkspaceReadContext } from "./context.js";
 import { workspaceInput } from "./input.js";
+import { presentWorkspaceFiles, readDeliveredFile } from "./present-files.js";
 
 const TARGET_TOOLS = new Set([
   "workspace_read_text",
   "workspace_read_image",
+  "workspace_present_files",
   "workspace_list_directory",
   "workspace_apply_changeset",
   "workspace_exec",
@@ -359,6 +361,13 @@ export async function openChildWorkspace(
                     });
                   throw error;
                 }
+              } else if (source.name === "workspace_present_files") {
+                result = await presentWorkspaceFiles(invocation, async value => {
+                  const relative = target(value);
+                  if (typeof relative.path !== "string") throw new Error("Missing file path");
+                  const canonical = await context.executionScope.fileSystem.canonicalize(resolve(context.rootDir, relative.path));
+                  return { canonical, file: await readDeliveredFile(context.executionScope.fileSystem, canonical, relative.expectedSha256) };
+                }, options.assertAuthority);
               } else if (source.name === "workspace_list_directory") {
                 const value = target(input),
                   path = value.path;

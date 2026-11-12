@@ -23,7 +23,7 @@ export async function* providerEventsWithDeadline(
       message: category === "aborted" ? "provider request aborted"
         : outputObserved ? "provider stopped producing output before the response completed"
           : "provider did not produce output before the response deadline",
-      retryable: false,
+      retryable: category === "timeout",
       providerId: provider.providerId,
       modelId: provider.model.id,
       phase: outputObserved ? "stream" : "request"

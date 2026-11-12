@@ -272,3 +272,86 @@ fn rejects_stale_context_predecessor_and_prunes_superseded_epochs() {
         .unwrap();
     assert_eq!(pruned.deleted_epoch_ids, vec!["ctxepoch_ctx_first"]);
 }
+
+#[test]
+fn rejects_unpublished_summaries_with_frozen_limits_and_cancels_atomically() {
+    let dir = tempdir().unwrap();
+    let service = SystemService::open(dir.path()).unwrap();
+    seed_context_turns(&service, "ses_rejected", 2);
+    let messages = service.list_session_messages("ses_rejected").unwrap();
+    let job = claim_context_job(&service, "job_rejected", "worker_rejected", "ses_rejected");
+    let mut request = context_epoch_request(
+        "epoch_rejected",
+        &job,
+        "worker_rejected",
+        &messages,
+        1,
+        None,
+        "a",
+    );
+    request.policy = json!({"algorithm":"semantic-summary", "generation":{"initialOutputTokens":16384,"maxOutputTokens":32768}});
+    service.begin_context_epoch(&request).unwrap();
+    let identity = context_epoch_identity(&request.id, &job, "worker_rejected");
+    service.mark_context_epoch_dispatched(&identity).unwrap();
+    let mut rejection = FinishContextEpochGeneration {
+        epoch_id: request.id.clone(),
+        job_id: job.id.clone(),
+        worker_id: "worker_rejected".into(),
+        lease_token: job.lease_token.clone().unwrap(),
+        generation_attempt: 1,
+        outcome: "rejected".into(),
+        retryable: Some(true),
+        summary: None,
+        summary_digest: None,
+        usage: Some(json!({"outputTokens":16384})),
+        error: Some(json!({"code":"summary_truncated"})),
+        token_estimate_after: None,
+        token_savings: None,
+    };
+    let mut forged = rejection.clone();
+    forged.error = Some(json!({"code":"unknown"}));
+    assert!(service.finish_context_epoch_generation(&forged).is_err());
+    forged.error = Some(json!({"code":"summary_invalid"}));
+    assert!(service.finish_context_epoch_generation(&forged).is_err());
+    forged = rejection.clone();
+    forged.generation_attempt = 2;
+    assert!(service.finish_context_epoch_generation(&forged).is_err());
+    let rejected = service.finish_context_epoch_generation(&rejection).unwrap();
+    assert_eq!(rejected.state, "building");
+    assert!(rejected.summary.is_none());
+    service.mark_context_epoch_dispatched(&identity).unwrap();
+    rejection.generation_attempt = 2;
+    assert!(
+        service.finish_context_epoch_generation(&rejection).is_err(),
+        "ceiling exhaustion cannot request another identical truncated call"
+    );
+    let cancelled = service
+        .cancel_job(&wanex_system_service::CancelJob {
+            job_id: job.id.clone(),
+            reason: "explicit stop".into(),
+        })
+        .unwrap()
+        .unwrap();
+    assert_eq!(cancelled.state, "cancelled");
+    let epochs = service
+        .list_context_epochs(&ListContextEpochs {
+            session_id: "ses_rejected".into(),
+            state: None,
+        })
+        .unwrap();
+    assert_eq!(epochs[0].generation_state, "cancelled");
+    assert_eq!(epochs[0].state, "failed");
+    assert!(service.mark_context_epoch_dispatched(&identity).is_err());
+    rejection.retryable = Some(false);
+    assert!(service.finish_context_epoch_generation(&rejection).is_err());
+    assert!(service
+        .get_active_context_epoch(&GetActiveContextEpoch {
+            session_id: "ses_rejected".into(),
+        })
+        .unwrap()
+        .is_none());
+    assert_eq!(
+        service.list_session_messages("ses_rejected").unwrap(),
+        messages
+    );
+}

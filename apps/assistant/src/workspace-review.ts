@@ -53,9 +53,10 @@ export interface WorkspaceChangeMutationRequest extends WorkspaceChangeReference
   readonly idempotencyKey: string
 }
 
-export type WorkspaceChangeKind = "direct" | "proposal"
+export type WorkspaceChangeKind = "direct" | "proposal" | "observed"
 
 export type WorkspaceChangeStatus =
+  | "observed"
   | "applied"
   | "undone"
   | "conflicted"
@@ -76,10 +77,14 @@ export interface WorkspaceChangeSummary {
   readonly kind: "assistant.workspace-change"
   readonly changeRef: string
   readonly changeKind: WorkspaceChangeKind
+  /** Display-only opaque identity for this Turn and actual workspace root. Never authorizes actions. */
+  readonly groupRef?: string
+  readonly createdAt?: number
   /** Display name of the folder the change belongs to; never a path. */
   readonly folder: string
   readonly title?: string
   /** Durable owner evidence that this proposal came from unfinished work. */
+  readonly observationPartial?: boolean
   readonly incomplete?: boolean
   readonly status: WorkspaceChangeStatus
   /** False when the folder was removed or its authority is no longer valid. */

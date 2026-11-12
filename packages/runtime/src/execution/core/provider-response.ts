@@ -60,7 +60,6 @@ export async function persistProviderResponse(
     ...(contextUsage === undefined ? {} : { contextUsage }),
     ...(metrics === undefined ? {} : { metrics }),
   }
-  if (parts.length === 0 || (response.finish.reason !== "stop" && response.finish.reason !== "tool_calls")) return response
   throwIfAborted(signal, "provider response checkpoint")
   const checkpoint = await session.checkpointProviderInvocation({
     sessionId: execution.sessionId, turnId: execution.turnId, attemptId: execution.attemptId,

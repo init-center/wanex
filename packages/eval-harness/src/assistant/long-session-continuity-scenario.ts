@@ -90,7 +90,7 @@ export const longSessionContinuityScenario = createEvalScenario({
       const secondReceipt = await secondSettlement
       assert(
         secondReceipt.turn.state === "succeeded",
-        "boundary-crossing Assistant Turn should complete after inline compaction"
+        `boundary-crossing Assistant Turn should complete after inline compaction: ${JSON.stringify(secondReceipt.turn.error)}`
       )
       const [activeEpoch, canonicalAfter, continuityTurns, transcript] =
         await Promise.all([

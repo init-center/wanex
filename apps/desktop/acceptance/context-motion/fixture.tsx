@@ -72,7 +72,7 @@ function Fixture() {
             </div>
             <ConversationStatistics key={session} client={client} sessionId={session} busy={busy} onSnapshot={() => setInput(76700)} statistics={{
               scope: "session", turns: 8, steps: 12, providerInvocations: 12, reportedInvocations: 12,
-              inputTokens: 920000, outputTokens: 16000,
+              inputTokens: 920000, outputTokens: 16000, totalTokens: 936000,
               contextUsage: {
                 inputTokens: input, contextWindowTokens: capacity,
                 systemPromptTokens: 32900, toolDefinitionTokens: 21300,

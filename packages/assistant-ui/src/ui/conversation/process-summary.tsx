@@ -1,5 +1,5 @@
 import activityStyles from "./activity.module.css";
-import { Atom, ChevronDown, Clock3, FolderOpen } from "../icons/index.js";
+import { Atom, ChevronDown, Clock3, FolderOpen, WifiOff } from "../icons/index.js";
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { ProcessElapsed, formatProcessDuration } from "./process-time.js";
 import { useAppTranslation } from "../../i18n/provider.js";
@@ -17,15 +17,16 @@ export function isProcessTerminal(state: string): boolean {
   return ["succeeded", "failed", "cancelled", "interrupted", "recovery_required"].includes(state);
 }
 
-export function ProcessSummary({ state, createdAt, finishedAt, hasDetails, hasAnswer, preserveReading = false, activityLabel, activityKind = "model", children }: {
+export function ProcessSummary({ state, termination, createdAt, finishedAt, hasDetails, hasAnswer, preserveReading = false, activityLabel, activityKind = "model", children }: {
   readonly state: string;
+  readonly termination?: string | undefined;
   readonly createdAt?: number;
   readonly finishedAt?: number;
   readonly hasDetails: boolean;
   readonly hasAnswer: boolean;
   readonly preserveReading?: boolean;
   readonly activityLabel?: string;
-  readonly activityKind?: "model" | "tools" | "waiting";
+  readonly activityKind?: "model" | "tools" | "waiting" | "reconnecting";
   readonly children: ReactNode | ((visible: boolean, readerOwned: boolean) => ReactNode);
 }): ReactNode {
   const { t, i18n } = useAppTranslation("conversation");
@@ -74,12 +75,12 @@ export function ProcessSummary({ state, createdAt, finishedAt, hasDetails, hasAn
     return () => { node?.removeEventListener("toggle", onToggle, true); node?.removeEventListener("click", onClick); };
   }, [rememberReading]);
   const duration = elapsedLabel(createdAt, finishedAt, t, i18n.language);
-  const status = state === "failed" ? t("responseFailed") : state === "cancelled" || state === "interrupted" ? t("stopped") : state === "recovery_required" ? t("recoveryRequired") : undefined;
+  const status = termination === "output_limit" ? t("outputLimitStatus") : state === "failed" ? t("responseFailed") : state === "cancelled" || state === "interrupted" ? t("stopped") : state === "recovery_required" ? t("recoveryRequired") : undefined;
   const label = state === "succeeded" ? duration === undefined ? t("completed")
     : t("completedTime", { duration: formatProcessDuration(finishedAt! - createdAt!, t, i18n.language) })
     : terminal ? [status, duration].filter(Boolean).join(" · ") || t("responseDetails")
     : activityLabel ?? t(active ? "working" : "responseDetails");
-  const Icon = activityKind === "waiting" ? Clock3 : activityKind === "tools" ? FolderOpen : Atom;
+  const Icon = activityKind === "reconnecting" ? WifiOff : activityKind === "waiting" ? Clock3 : activityKind === "tools" ? FolderOpen : Atom;
   const heading = <>
     {active ? <span className={activityStyles["process-leading"]} aria-hidden="true" data-ui-process-indicator={activityKind}>
       <span className={activityStyles["process-symbol"]}><Icon size={14} /></span>

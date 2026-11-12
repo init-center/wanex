@@ -4,7 +4,7 @@ import type { ModelEndpoint, SessionMessageRecord } from "@wanex/protocol";
 import type { CoreStore } from "@wanex/storage";
 import type { SecretResolverPort } from "@wanex/runtime/secrets";
 import {
-  consumeTextProviderStream,
+  consumeAccountedTextProviderStream,
   modelEndpointConfigKey,
   modelEndpointFromJson,
   providerFromModelEndpoint,
@@ -102,7 +102,8 @@ export function createComposerPredictions(options: {
       const currentBeforeRequest = await capture(entry);
       if (currentBeforeRequest?.fingerprint !== source.fingerprint || entry.controller.signal.aborted || !options.enabled()) return absent;
       let observedBytes = 0;
-      const response = await consumeTextProviderStream({ provider,
+      const response = await consumeAccountedTextProviderStream({ provider,
+        accounting: { store: options.storage, scope: { sessionId: entry.sessionId, turnId: entry.turnId }, purpose: "composer_prediction", operationId: entry.operationId },
         checkpoint: async event => {
           observedBytes += Buffer.byteLength(JSON.stringify(event), "utf8");
           if (observedBytes > 32_768 || event.type === "tool_call_delta") {

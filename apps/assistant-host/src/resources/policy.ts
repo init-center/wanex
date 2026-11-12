@@ -6,7 +6,7 @@ import { ResourceDeliveryError } from "./model.js"
 export const MAX_TEXT_PREVIEW_BYTES = 256 * 1024
 
 const textKinds = new Set<ResourceKind>(["document", "artifact", "file", "log", "patch"])
-const textMediaTypes = new Set(["text/plain", "text/markdown", "text/x-markdown", "application/json", "text/csv", "text/x-diff"])
+const textMediaTypes = new Set(["text/plain", "text/markdown", "text/x-markdown", "application/json", "text/csv", "text/x-diff", "text/html"])
 
 export const MAX_IMAGE_PREVIEW_BYTES = 25 * 1024 * 1024
 export const MAX_AUDIO_DELIVERY_BYTES = 256 * 1024 * 1024
@@ -89,13 +89,13 @@ export function deliverySizeLimit(
   mediaType: string,
   purpose: ResourceDeliveryPurpose
 ): number | undefined {
-  if (purpose === "preview" && textKinds.has(kind) && textMediaTypes.has(mediaType)) {
+  if (purpose === "preview" && textKinds.has(kind) && textMediaTypes.has(mediaType.toLowerCase())) {
     return MAX_TEXT_PREVIEW_BYTES
   }
   if (
     purpose === "preview" &&
     kind === "image" &&
-    previewImageMediaTypes.has(mediaType)
+    previewImageMediaTypes.has(mediaType.toLowerCase())
   ) {
     return MAX_IMAGE_PREVIEW_BYTES
   }

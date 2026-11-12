@@ -5,7 +5,7 @@ use crate::{
     GetActiveContextEpoch, ListContextEpochs, MarkContextEpochOutputObserved, PruneContextEpochs,
     Result, SystemService, SystemServiceError,
 };
-use rusqlite::{params, OptionalExtension};
+use rusqlite::{params, OptionalExtension, Transaction};
 
 const CONTEXT_EPOCH_SELECT: &str = "SELECT
     id, session_id, job_id, state, generation_state, generation_attempt,
@@ -107,7 +107,7 @@ impl SystemService {
         if epoch.state != "building"
             || !matches!(
                 epoch.generation_state.as_str(),
-                "prepared" | "failed_before_output"
+                "prepared" | "failed_before_output" | "rejected"
             )
             || epoch.generation_attempt >= epoch.max_provider_attempts
         {
@@ -256,6 +256,15 @@ impl SystemService {
                         now,
                         request.epoch_id,
                     ],
+                )?;
+            }
+            "rejected" => {
+                assert_rejected_summary(&epoch, request)?;
+                let terminal = !request.retryable.unwrap_or(false)
+                    || epoch.generation_attempt >= epoch.max_provider_attempts;
+                tx.execute(
+                    "UPDATE context_epoch SET state = ?, generation_state = 'rejected', error_json = ?, usage_json = ?, finished_at = ?, updated_at = ? WHERE id = ?",
+                    params![if terminal { "failed" } else { "building" }, request.error.as_ref().map(serde_json::to_string).transpose()?, request.usage.as_ref().map(serde_json::to_string).transpose()?, if terminal { Some(now) } else { None }, now, request.epoch_id],
                 )?;
             }
             "ambiguous" => {
@@ -568,7 +577,7 @@ fn validate_finish_generation(request: &FinishContextEpochGeneration) -> Result<
     })?;
     if !matches!(
         request.outcome.as_str(),
-        "succeeded" | "failed_before_output" | "ambiguous"
+        "succeeded" | "failed_before_output" | "rejected" | "ambiguous"
     ) {
         return Err(SystemServiceError::Invariant(
             "invalid context epoch generation outcome".to_string(),
@@ -609,7 +618,11 @@ fn validate_finish_generation(request: &FinishContextEpochGeneration) -> Result<
             "failed context summary must not carry successful output evidence".to_string(),
         ));
     }
-    if request.outcome == "failed_before_output" && request.retryable.is_none() {
+    if matches!(
+        request.outcome.as_str(),
+        "failed_before_output" | "rejected"
+    ) && request.retryable.is_none()
+    {
         return Err(SystemServiceError::Invariant(
             "failed-before-output context summary requires retryability".to_string(),
         ));
@@ -892,4 +905,73 @@ fn collect_context_epochs(
         epochs.push(row?);
     }
     Ok(epochs)
+}
+
+fn assert_rejected_summary(
+    epoch: &ContextEpochRecord,
+    request: &FinishContextEpochGeneration,
+) -> Result<()> {
+    let code = request
+        .error
+        .as_ref()
+        .and_then(|e| e.get("code"))
+        .and_then(serde_json::Value::as_str);
+    let generation = epoch.policy.get("generation");
+    let initial = generation
+        .and_then(|g| g.get("initialOutputTokens"))
+        .and_then(serde_json::Value::as_i64)
+        .unwrap_or(0);
+    let ceiling = generation
+        .and_then(|g| g.get("maxOutputTokens"))
+        .and_then(serde_json::Value::as_i64)
+        .unwrap_or(0);
+    if !matches!(
+        epoch.generation_state.as_str(),
+        "dispatched" | "output_observed"
+    ) || epoch.summary.is_some()
+        || epoch.summary_digest.is_some()
+        || initial <= 0
+        || ceiling < initial
+        || !matches!(
+            code,
+            Some(
+                "summary_truncated"
+                    | "summary_interrupted"
+                    | "summary_invalid"
+                    | "summary_not_useful"
+            )
+        )
+    {
+        return Err(SystemServiceError::Invariant(
+            "rejected summary requires frozen generation policy and known unpublished failure"
+                .to_string(),
+        ));
+    }
+    if request.retryable == Some(true)
+        && !matches!(code, Some("summary_truncated" | "summary_interrupted"))
+    {
+        return Err(SystemServiceError::Invariant(
+            "this summary rejection is not retryable".to_string(),
+        ));
+    }
+    if code == Some("summary_truncated") && request.retryable == Some(true) {
+        let current = initial
+            .saturating_mul(1_i64 << (epoch.generation_attempt - 1).clamp(0, 30))
+            .min(ceiling);
+        if current >= ceiling {
+            return Err(SystemServiceError::Invariant(
+                "truncated summary cannot retry the same exhausted allowance".to_string(),
+            ));
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn cancel_context_epochs_for_job_tx(
+    tx: &Transaction<'_>,
+    job_id: &str,
+    now: i64,
+) -> Result<()> {
+    tx.execute("UPDATE context_epoch SET state = 'failed', generation_state = 'cancelled', error_json = ?, finished_at = ?, updated_at = ? WHERE job_id = ? AND state = 'building'", params![serde_json::to_string(&serde_json::json!({"code": "summary_cancelled"}))?, now, now, job_id])?;
+    Ok(())
 }

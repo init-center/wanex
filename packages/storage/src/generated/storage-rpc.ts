@@ -148,7 +148,7 @@ export type ContextStorageRpcCommand =
   | PruneContextEpochsCommand
   | ListContextEpochsCommand
   | GetActiveContextEpochCommand;
-export type ContextEpochGenerationOutcomeWire = "succeeded" | "failed_before_output" | "ambiguous";
+export type ContextEpochGenerationOutcomeWire = "succeeded" | "failed_before_output" | "rejected" | "ambiguous";
 export type NullableBoolean = boolean | null;
 export type NullableContextEpochStateWire = ContextEpochStateWire | null;
 export type ContextEpochStateWire = "building" | "active" | "superseded" | "failed";
@@ -991,7 +991,7 @@ export interface FinishProviderInvocationWire {
   worker_id: string;
   lease_token: string;
   invocation_id: string;
-  outcome: "succeeded" | "failed_before_output" | "ambiguous";
+  outcome: "succeeded" | "failed_before_output" | "interrupted" | "ambiguous";
   assistant_message: NullableMessagePartsWire;
   provider_state: JsonValue;
   provider_request_id: NullableString;
@@ -1002,7 +1002,8 @@ export interface ListProviderInvocationsCommand {
   request: ListProviderInvocationsWire;
 }
 export interface ListProviderInvocationsWire {
-  turn_id: string;
+  turn_id?: string;
+  session_id?: string;
 }
 export interface RequestSessionTurnCancelCommand {
   command: "request-session-turn-cancel";
@@ -2468,6 +2469,7 @@ export interface ChangeObjectiveStateWire {
   expected_revision: number;
   reason: NullableString;
   idempotency_key: string;
+  reason_code: NullableString;
 }
 export interface ResumeObjectiveCommand {
   command: "resume-objective";
@@ -3418,4 +3420,4 @@ export interface StorageRpcError {
   message: string;
 }
 
-export const STORAGE_RPC_SCHEMA_SHA256 = "790bd70dad2e9f4c9c38235dce575119327e6f2046a8604328014f7f1fbede13" as const
+export const STORAGE_RPC_SCHEMA_SHA256 = "aa1ac7a7dcb8a6166134165fd125ea2c74a3b434c025249a66962093ef63e23e" as const

@@ -300,5 +300,5 @@ function changeSetId(scopeId: string, idempotencyKey: string): string {
 
 function editFailure(invocation: ToolInvocation, error: WorkspaceEditInputError): ToolExecutionResult {
   return { outcome: "failed", toolCallId: invocation.toolCallId,
-    content: jsonToolResultContent({ code: `workspace_edit_${error.code}`, path: error.path, effects: "none", message: error.message }), diagnostic: workspaceTransactionFailureEvidence(error, "planning") }
+    content: jsonToolResultContent({ code: `workspace_edit_${error.code}`, path: error.path, ...(error.editIndex === undefined ? {} : { editIndex: error.editIndex }), effects: "none", message: error.message }), diagnostic: workspaceTransactionFailureEvidence(error, "planning") }
 }

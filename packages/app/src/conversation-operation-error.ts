@@ -1,3 +1,4 @@
+import { conversationTermination } from "./conversation-termination.js"
 import {
   SESSION_TURN_CONTEXT_CAPACITY_ERROR_KIND,
   type JsonValue,
@@ -20,6 +21,17 @@ const CAPACITY_REASONS = new Set<SessionTurnContextCapacityReason>([
 export function projectWanexAppConversationOperationError(
   turn: SessionTurnRecord
 ): WanexAppConversationOperationError {
+  const termination = conversationTermination(turn)
+  if (termination !== undefined) return {
+    code: termination, category: "runtime", message: {
+      provider_connection_lost: "The model connection was interrupted and automatic retries were exhausted. Completed work is preserved; continue to try again.",
+      invalid_tool_call: "The model repeatedly returned invalid tool arguments. Completed work is preserved; continue to finish the task.",
+      output_limit: "The response reached its output limit. Completed work is preserved; continue to finish the task.",
+      content_filter: "The provider stopped this response because of content filtering.",
+      empty_response: "The provider ended this response without an answer.",
+      incomplete_response: "The provider ended this response without a recognized completion reason."
+    }[termination]
+  }
   const capacity = decodeCapacityEvidence(turn.error)
   if (capacity === undefined) {
     return {

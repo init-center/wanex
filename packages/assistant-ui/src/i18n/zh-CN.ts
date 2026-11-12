@@ -40,6 +40,7 @@ export const zhCN = {
     unchangedLines_other: "{{count, number}}行未更改",
     diffShortened: "文件较大，仅显示部分预览。",
     statuses: {
+      observed: "检测到更改",
       applied: "已应用", undone: "已撤销", conflicted: "存在冲突",
       proposed: "待审阅", approved: "已批准", rejected: "已拒绝",
       failed: "失败", needs_attention: "需要处理",
@@ -54,7 +55,7 @@ export const zhCN = {
       read_range_invalid: "读取位置无效。请按行号读取，或使用上次读取返回的续读标记。",
       read_encoding_invalid: "此文件不是 UTF-8 文本，请使用适合其格式的读取方式。",
       edit_basis_invalid: "提供的原文与文件版本不一致。请重新读取并使用返回的哈希；无需补写完整原文。",
-      edit_version_changed: "文件内容或属性已变化，请重新读取后生成新的修改。",
+      edit_version_changed: "提交的修改基线与当前文件不一致，请重新读取目标文件后再修改。",
       edit_no_match: "没有找到要替换的原文片段，请重新读取相关内容。",
       edit_ambiguous: "原文片段匹配了多处位置，请补充上下文以确定修改位置。",
       edit_overlap: "拟替换片段互相重叠，请合并为一项修改。",

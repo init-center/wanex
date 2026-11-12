@@ -161,6 +161,10 @@ function optionalConversationEvent(value: unknown): boolean {
   if (!isRecord(value)) return false;
   if (value.kind === "assistant.conversation.operation-invalidated") {
     return (
+      (value.reconnect === undefined || (isRecord(value.reconnect) &&
+        typeof value.reconnect.attemptId === "string" &&
+        isPositiveSafeInteger(value.reconnect.retryCount) && isPositiveSafeInteger(value.reconnect.maxRetries) &&
+        value.reconnect.retryCount <= value.reconnect.maxRetries)) &&
       typeof value.sequence === "number" &&
       typeof value.at === "number" &&
       typeof value.operationId === "string" &&

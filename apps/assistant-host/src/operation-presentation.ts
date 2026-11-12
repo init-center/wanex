@@ -9,6 +9,7 @@ import { bounded, commandPreview } from "./operation-detail-projection.js";
 type StaticMessage = Exclude<ConversationActivityMessage, { readonly index: number } | { readonly count: number } | { readonly completed: number } | { readonly duration: number }>;
 type SummaryCode = StaticMessage["code"];
 const owners: Readonly<Record<string, { readonly name: string; readonly summary: SummaryCode; readonly workspace?: true; readonly detailBody?: true }>> = {
+  "wanex.assistant.workspace.present-files": { name: "workspace_present_files", summary: "present_files", workspace: true },
   "wanex.assistant.workspace.read": { name: "workspace_read_text", summary: "read_file", workspace: true, detailBody: true },
   "wanex.assistant.workspace.read-image": { name: "workspace_read_image", summary: "read_image", workspace: true, detailBody: true },
   "wanex.assistant.workspace.list-directory": { name: "workspace_list_directory", summary: "list_directory", workspace: true, detailBody: true },
@@ -158,6 +159,7 @@ function project(execution: ToolExecutionRecord, summaryCode: SummaryCode, detai
     summary,
     details: details.slice(0, 16),
     ...(summaryCode === "run_command" && typeof input.program === "string" ? { targets: [bounded(commandPreview(input.program, Array.isArray(input.args) ? input.args.filter((arg): arg is string => typeof arg === "string") : []), 1000)] }
+      : summaryCode === "present_files" && Array.isArray(input.files) ? { targets: input.files.slice(0, 8).map(item => safeTarget(object(item).path)).filter((path): path is string => path !== undefined) }
       : summaryCode === "apply_changes" && Array.isArray(input.changes) ? { targets: input.changes.slice(0, 32).map(item => safeTarget(object(item).path)).filter((path): path is string => path !== undefined) } : {}),
     ...(detailBody ? { detailBody: "operation" as const } : {}),
   });

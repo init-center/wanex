@@ -62,7 +62,7 @@ interface AdmitSessionInputRequest {
 }
 
 // @public
-export type AgentRuntimeExecutionStage = "worker_claimed" | "turn_attempt_started" | "input_loaded" | "context_resolved" | "provider_resolved" | "recovery_checkpoint_read" | "provider_request_prepared" | "context_compaction_applied" | "provider_invocation_started" | "provider_invocation_succeeded" | "tool_batch_preflight_started" | "tool_batch_preflight_completed" | "tool_execution_begin_requested" | "tool_execution_begin_completed" | "tool_execution_settled" | "tool_result_persisted" | "turn_settlement_started" | "turn_settled";
+export type AgentRuntimeExecutionStage = "worker_claimed" | "turn_attempt_started" | "input_loaded" | "context_resolved" | "provider_resolved" | "recovery_checkpoint_read" | "provider_request_prepared" | "context_compaction_applied" | "provider_reconnecting" | "provider_invocation_started" | "provider_invocation_succeeded" | "provider_response_published" | "tool_batch_preflight_started" | "tool_batch_preflight_completed" | "tool_execution_begin_requested" | "tool_execution_begin_completed" | "tool_execution_settled" | "tool_result_persisted" | "turn_settlement_started" | "turn_settled";
 
 // @public (undocumented)
 export interface AgentRuntimeExecutionStageEvent {
@@ -71,9 +71,15 @@ export interface AgentRuntimeExecutionStageEvent {
     // (undocumented)
     readonly inputId?: string;
     // (undocumented)
+    readonly invocationId?: string;
+    // (undocumented)
     readonly jobId?: string;
     // (undocumented)
     readonly kind: "wanex-runtime.execution-stage";
+    // (undocumented)
+    readonly maxRetries?: number;
+    // (undocumented)
+    readonly retryCount?: number;
     // (undocumented)
     readonly sessionId?: string;
     // (undocumented)
@@ -1423,7 +1429,7 @@ interface FinishProviderInvocationRequest {
     // (undocumented)
     readonly leaseToken: string;
     // (undocumented)
-    readonly outcome: "succeeded" | "failed_before_output" | "ambiguous";
+    readonly outcome: "succeeded" | "failed_before_output" | "interrupted" | "ambiguous";
     // (undocumented)
     readonly providerRequestId?: string;
     // (undocumented)
@@ -1663,10 +1669,13 @@ interface ListJobsRequest {
 }
 
 // @public (undocumented)
-interface ListProviderInvocationsRequest {
-    // (undocumented)
+type ListProviderInvocationsRequest = {
     readonly turnId: SessionTurnId;
-}
+    readonly sessionId?: never;
+} | {
+    readonly sessionId: SessionId;
+    readonly turnId?: never;
+};
 
 // @public (undocumented)
 interface ListSessionAttemptsRequest {
@@ -2499,8 +2508,10 @@ export function projectMacosSeatbeltProfile(request: MacosSeatbeltProfileRequest
 interface ProviderAdapter {
     // (undocumented)
     buildReplayMessages(messages: readonly PreparedProviderReplayMessage[]): JsonValue[];
+    readonly defaultMaxOutputTokens?: number | undefined;
     // (undocumented)
     readonly model: ModelDescriptor;
+    readonly outputHeadroomTokens?: number;
     // (undocumented)
     readonly outputModalities: readonly ModelOutputModality[];
     // (undocumented)
@@ -2633,7 +2644,7 @@ interface ProviderInvocationRecord {
 }
 
 // @public (undocumented)
-type ProviderInvocationState = "dispatched" | "output_observed" | "output_ready" | "succeeded" | "failed_before_output" | "ambiguous";
+type ProviderInvocationState = "dispatched" | "output_observed" | "output_ready" | "succeeded" | "failed_before_output" | "interrupted" | "ambiguous";
 
 // @public (undocumented)
 type ProviderObservedEvent = Exclude<ProviderEvent, ProviderImageOutputEvent | ProviderStateEvent> | {
@@ -2693,6 +2704,9 @@ interface ProviderRequest {
     readonly outputModalities?: readonly ModelOutputModality[];
     // (undocumented)
     readonly parallelToolCalls?: boolean;
+    readonly reasoning?: {
+        readonly optionId?: string;
+    };
     // (undocumented)
     readonly signal?: RuntimeAbortSignal;
     // (undocumented)
@@ -2728,6 +2742,12 @@ interface ProviderResponseCheckpoint {
     }>[];
     // (undocumented)
     readonly providerState: readonly ProviderState[];
+    readonly rejectedToolCall?: {
+        readonly index: number;
+        readonly code: "invalid_json" | "invalid_object";
+        readonly inputBytes: number;
+        readonly inputSha256: string;
+    };
     // (undocumented)
     readonly usage?: {
         readonly inputTokens?: number;
@@ -2848,7 +2868,6 @@ interface ProviderUsage {
     readonly cacheReadTokens?: number;
     // (undocumented)
     readonly cacheWriteTokens?: number;
-    // (undocumented)
     readonly inputTokens?: number;
     // (undocumented)
     readonly metadata?: Readonly<Record<string, JsonValue>>;
@@ -3622,8 +3641,7 @@ export type SessionTurnAgentContextResolver = (request: ResolveSessionTurnAgentC
 
 // @public (undocumented)
 interface SessionTurnCompletionBinding {
-    // (undocumented)
-    readonly maxOutputTokens: number;
+    readonly maxOutputTokens?: number;
 }
 
 // @public (undocumented)

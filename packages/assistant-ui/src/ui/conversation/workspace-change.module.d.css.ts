@@ -1,6 +1,10 @@
 /* Generated from Vite CSS Modules exports. Do not edit. */
 declare const styles: {
   readonly "arrive": string;
+  readonly "change-group-details": string;
+  readonly "change-group-name": string;
+  readonly "change-group-trigger": string;
+  readonly "change-history": string;
   readonly "diff": string;
   readonly "diff-body": string;
   readonly "diff-empty": string;

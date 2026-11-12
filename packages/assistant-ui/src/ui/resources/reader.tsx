@@ -4,6 +4,8 @@ import type { Snapshot } from "../../application/model.js";
 import type { Client } from "../../client/contracts.js";
 import { useAppTranslation } from "../../i18n/provider.js";
 import { ArrowLeft, ChevronRight, FileText, FolderOpen, X } from "../icons/index.js";
+import { WorkspaceChangeGroupDetails } from "../conversation/workspace-change-group.js";
+import { groupFilePaths } from "../conversation/workspace-change-groups.js";
 import { WorkspaceChangeCard } from "../conversation/workspace-change.js";
 import { useFocusBoundary } from "../shared/focus-boundary.js";
 import { ResourceCard } from "./card.js";
@@ -31,12 +33,11 @@ export function ResultsReader({
   readonly onError: (message: string) => void;
 }): ReactNode {
   const { t } = useAppTranslation("resources");
+  const { t: changes } = useAppTranslation("changes");
   const { t: controls } = useAppTranslation("controls");
   const selected = entries.find((entry) => entry.key === selectedKey);
   const container = useRef<HTMLElement>(null);
-  const returnFocus = useRef(
-    document.activeElement instanceof HTMLElement ? document.activeElement : null,
-  );
+  const returnFocus = useRef<HTMLElement | null>(null);
   const boundary = useFocusBoundary({
     active: narrow,
     containerRef: container,
@@ -44,23 +45,11 @@ export function ResultsReader({
     initialFocusSelector: '[data-ui-action="close-results"]',
   });
   const title = (entry: ResultEntry) =>
-    "change" in entry
+    "changeGroup" in entry ? (groupFilePaths(entry.changeGroup).length === 1 ? groupFilePaths(entry.changeGroup)[0] : changes("changed")) : "change" in entry
       ? (entry.change.title ?? entry.change.files[0]?.path ?? controls("resourceKind.patch"))
-      : controls(`resourceKind.${entry.resource.kind}`);
+      : entry.resource.label ?? controls(`resourceKind.${entry.resource.kind}`);
   useLayoutEffect(() => {
-    const previous = document.activeElement;
-    const panel = container.current;
-    container.current
-      ?.querySelector<HTMLButtonElement>('[data-ui-action="close-results"]')
-      ?.focus();
-    return () => {
-      if (
-        previous instanceof HTMLElement &&
-        previous.isConnected &&
-        panel?.contains(document.activeElement)
-      )
-        previous.focus();
-    };
+    container.current?.querySelector<HTMLButtonElement>('[data-ui-action="close-results"]')?.focus();
   }, []);
   return (
     <aside
@@ -119,7 +108,7 @@ export function ResultsReader({
                   <FileText size={17} aria-hidden="true" />
                   <span>{title(entry)}</span>
                   <small>
-                    {"resource" in entry ? entry.resource.mediaType : entry.change.folder}
+                    {"resource" in entry ? entry.resource.mediaType : "changeGroup" in entry ? entry.changeGroup.changes[0]?.folder : entry.change.folder}
                   </small>
                   <ChevronRight size={15} aria-hidden="true" />
                   <span className={shared["sr-only"]}>{index + 1}</span>
@@ -129,7 +118,10 @@ export function ResultsReader({
           </ul>
         ) : (
           <ResultReaderContext.Provider value={undefined}>
-            {"change" in selected ? (
+            {"changeGroup" in selected ? (
+              <WorkspaceChangeGroupDetails group={selected.changeGroup} sessionId={selected.sessionId}
+                client={client} onSnapshot={onSnapshot} onError={onError} />
+            ) : "change" in selected ? (
               <WorkspaceChangeCard
                 change={selected.change}
                 sessionId={selected.sessionId}
@@ -159,25 +151,44 @@ export function ResultsReader({
 }
 
 export function useResultsSelection(scope: string) {
+  const opener = useRef<{ scope: string; element: HTMLElement } | undefined>(undefined);
+  const restore = useRef(false);
   const [state, setState] = useState<{
     scope: string;
     key?: string;
     entry?: ResultEntry;
     open: boolean;
   }>({ scope, open: false });
+  useLayoutEffect(() => {
+    if (state.open || !restore.current) return;
+    restore.current = false;
+    const target = opener.current;
+    opener.current = undefined;
+    if (target?.scope === scope && target.element.isConnected && !target.element.closest("[inert]")) target.element.focus({ preventScroll: true });
+  }, [state.open, scope]);
   // A new session cannot display even one frame of the previous session's result.
   if (state.scope !== scope) setState({ scope, open: false });
   return {
     open: state.scope === scope && state.open,
     selected: state.scope === scope ? state.key : undefined,
     entry: state.scope === scope ? state.entry : undefined,
-    show: (key?: string, entry?: ResultEntry) =>
+    show: (key?: string, entry?: ResultEntry) => {
+      if (!state.open || state.scope !== scope) {
+        const element = document.activeElement;
+        opener.current = element instanceof HTMLElement ? { scope, element } : undefined;
+      }
+      restore.current = false;
       setState({
         scope,
         open: true,
         ...(key === undefined ? {} : { key }),
         ...(entry === undefined || entry.key !== key ? {} : { entry }),
-      }),
-    close: () => setState({ scope, open: false }),
+      });
+    },
+    close: () => {
+      const active = document.activeElement;
+      restore.current = state.open && (active === document.body || (active instanceof Element && active.closest("[data-ui-results-reader]") !== null));
+      setState({ scope, open: false });
+    },
   };
 }

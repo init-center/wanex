@@ -267,7 +267,11 @@ function projectSummary(source: ResolvedChange, sessionId: string): WorkspaceCha
   const actions: WorkspaceChangeAction[] = !source.mutationAllowed || source.root === undefined ? [] : source.proposal === undefined ? status === "applied" ? ["undo"] : status === "undone" ? ["reapply"] : [] : source.proposal.state === "open" ? ["approve", "reject"] : source.proposal.state === "approved" ? ["apply", "reject"] : status === "applied" ? ["undo"] : status === "undone" ? ["reapply"] : []
   const title = source.proposal?.title ?? source.changeSet.title
   const incomplete = isObject(source.proposal?.metadata) && source.proposal.metadata.incomplete === true
-  return { kind: "assistant.workspace-change", changeRef: encodeChangeRef(source.ref), changeKind: source.ref.changeKind, folder: basename(source.root?.path ?? "Workspace"), ...(title === undefined ? {} : { title }), ...(incomplete ? { incomplete: true } : {}), status, available: source.root !== undefined, actions, totalFileCount: source.changeSet.changeSet.changes.length, files: source.changeSet.changeSet.changes.slice(0, MAX_FILES).map((change) => ({ path: change.path, kind: change.kind })) }
+  return { kind: "assistant.workspace-change", changeRef: encodeChangeRef(source.ref), changeKind: source.ref.changeKind,
+    ...(source.root === undefined ? {} : { groupRef: createHash("sha256").update(JSON.stringify([
+      sessionId, source.ref.delegation?.turnId ?? source.ref.turnId,
+      source.root.path, source.root.device, source.root.inode
+    ])).digest("hex") }), createdAt: source.changeSet.createdAt, folder: basename(source.root?.path ?? "Workspace"), ...(title === undefined ? {} : { title }), ...(incomplete ? { incomplete: true } : {}), status, available: source.root !== undefined, actions, totalFileCount: source.changeSet.changeSet.changes.length, files: source.changeSet.changeSet.changes.slice(0, MAX_FILES).map((change) => ({ path: change.path, kind: change.kind })) }
 }
 
 async function changeEvidence(execution: ResolvedChange["execution"], options: Parameters<typeof createWorkspaceReviewPort>[0]): Promise<readonly { changeSetId: string; proposalId?: string; taskId?: string }[]> {

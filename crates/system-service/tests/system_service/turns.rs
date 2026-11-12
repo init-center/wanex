@@ -767,7 +767,8 @@ fn worker_failure_settles_unstarted_and_promoted_turns_atomically() {
     assert_eq!(attempt.state, "recovery_required");
     let stored_invocation = service
         .list_provider_invocations(&wanex_system_service::ListProviderInvocations {
-            turn_id: after.turn.id,
+            session_id: None,
+            turn_id: Some(after.turn.id),
         })
         .unwrap()
         .pop()

@@ -14,21 +14,27 @@ const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
 });
-async function fixture(count = 5) {
+async function fixture(count = 5, outputLimit = 512, reasoning = false) {
   const requests: Record<string, unknown>[] = [];
+  const finishes: string[] = [];
+  let held: Promise<void> | undefined;
+  let release = () => {};
   let finish = "stop",
     summary = "Older decisions and completed work, summarized.";
   const server = createServer(async (req, res) => {
     const chunks = [];
     for await (const chunk of req) chunks.push(Buffer.from(chunk));
     requests.push(JSON.parse(Buffer.concat(chunks).toString()));
+    if (held) await held;
+    if (res.destroyed) return;
     res.writeHead(200, { "content-type": "text/event-stream" });
     res.end(
-      `data: ${JSON.stringify({ choices: [{ delta: { content: summary }, finish_reason: finish }] })}\n\ndata: [DONE]\n\n`,
+      `data: ${JSON.stringify({ choices: [{ delta: { content: summary }, finish_reason: finishes.shift() ?? finish }] })}\n\ndata: [DONE]\n\n`,
     );
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   cleanups.push(async () => {
+    release();
     server.closeAllConnections();
     await new Promise<void>((resolve) => server.close(() => resolve()));
   });
@@ -43,6 +49,7 @@ async function fixture(count = 5) {
   cleanups.push(() => storage.dispose());
   const endpoint: ModelEndpoint = {
     id: "manual-model",
+    ...(reasoning ? { reasoningOptionId: "high" } : {}),
     protocol: { id: "openai-chat-completions" },
     connection: {
       id: "test",
@@ -52,11 +59,12 @@ async function fixture(count = 5) {
     },
     model: {
       id: "manual-test",
+      ...(reasoning ? { reasoning: {kind: "openai-effort" as const, options: [{id:"none",value:"none"},{id:"low",value:"low"},{id:"high",value:"high"}]} } : {}),
       operations: ["conversation"],
       inputModalities: ["text"],
       outputModalities: ["text"],
-      features: [],
-      limits: { contextWindowTokens: 100000, maxOutputTokens: 512 },
+      features: reasoning ? ["reasoning"] : [],
+      limits: { contextWindowTokens: 100000, maxOutputTokens: outputLimit },
       catalog: { source: "custom", catalogId: "manual-test", revision: "1" },
     },
   };
@@ -128,6 +136,9 @@ async function fixture(count = 5) {
     get port() {
       return port;
     },
+    hold() { held = new Promise<void>(resolve => { release = resolve; }); },
+    release() { release(); held = undefined; },
+    setFinishes: (values: string[]) => finishes.push(...values),
     setFinish(value: string) {
       finish = value;
     },
@@ -201,6 +212,7 @@ it("keeps the previous context when summary generation fails and permits an expl
   await f.port.compact({ ...read, sourceDigest: preview.sourceDigest!, requestId: "first" });
   await expect.poll(async () => (await f.port.read(read)).state, { timeout: 10000 }).toBe("failed");
   expect(await f.storage.getActiveContextEpoch(read)).toBeNull();
+  expect((await f.port.read(read)).failure).toBe("summary_truncated");
   expect(f.requests).toHaveLength(1);
   f.setFinish("stop");
   const retry = await f.port.read(read);
@@ -286,4 +298,47 @@ it("reports an already activated summary as applied even if scheduler acknowledg
   await f.restart();
   expect((await f.port.read(read)).state).toBe("succeeded");
   expect(f.requests).toHaveLength(1);
+});
+
+
+it("automatically retries a truncated summary with a larger frozen generation allowance and one activation", async () => {
+  const f = await fixture(5, 32768, true);
+  f.setFinishes(["length", "stop"]);
+  const preview = await f.port.read(read);
+  await f.port.compact({ ...read, sourceDigest: preview.sourceDigest!, requestId: "recover-truncation" });
+  await expect.poll(async () => (await f.port.read(read)).state, { timeout: 10000 }).toBe("succeeded");
+  expect(f.requests).toHaveLength(2);
+  expect(f.requests.map(body => body.max_tokens)).toEqual([16384, 32768]);
+  expect(f.requests.map(body => body.reasoning_effort)).toEqual(["none", "none"]);
+  expect(f.requests[0]!.messages).toEqual(f.requests[1]!.messages);
+  expect(f.requests.every(body => body.tools === undefined)).toBe(true);
+  const active = await f.storage.getActiveContextEpoch(read);
+  expect(active).toMatchObject({ generationAttempt: 2, state: "active" });
+  expect(await f.storage.listContextEpochs(read)).toHaveLength(1);
+  expect(await f.storage.listSessionMessages(read)).toHaveLength(10);
+});
+
+it("cancels the exact durable operation and fences stale Stop after a new request", async () => {
+  const f = await fixture();
+  f.hold();
+  const preview = await f.port.read(read);
+  const first = await f.port.compact({...read, sourceDigest:preview.sourceDigest!,requestId:"cancel-first"});
+  await expect.poll(() => f.requests.length,{timeout:10000}).toBe(1);
+  const cancelled = await f.port.cancel({...read,operationId:first.operationId!});
+  expect(cancelled.state).toBe("cancelled");
+  expect((await f.port.cancel({...read,operationId:first.operationId!})).state).toBe("cancelled");
+  expect((await f.storage.listContextEpochs(read))[0]).toMatchObject({generationState:"cancelled"});
+  expect(await f.storage.getActiveContextEpoch(read)).toBeNull();
+  f.release();
+  f.hold();
+  const current = await f.port.read(read);
+  const second = await f.port.compact({...read,sourceDigest:current.sourceDigest!,requestId:"after-cancel"});
+  await expect.poll(() => f.requests.length,{timeout:10000}).toBe(2);
+  const stale = await f.port.cancel({...read,operationId:first.operationId!});
+  expect(stale.operationId).toBe(second.operationId);
+  expect(stale.state).toBe("running");
+  f.release();
+  await expect.poll(async () => (await f.port.read(read)).state,{timeout:10000}).toBe("succeeded");
+  expect((await f.port.cancel({...read,operationId:second.operationId!})).state).toBe("succeeded");
+  expect(f.requests).toHaveLength(2);
 });

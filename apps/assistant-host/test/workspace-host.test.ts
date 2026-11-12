@@ -38,6 +38,89 @@ afterEach(async () => {
 })
 
 describe("Assistant Host durable workspace", () => {
+  it.runIf(process.platform === "darwin")("file delivery: command-created Markdown is presented, observed and immutable after restart", async () => {
+    const { started, first, storeDir, workspace, provider } = await setup({ writable: true, executionEnvironment: "macos-seatbelt", commandPrograms: ["node"] })
+    const turn = await submit(started, "delivery", `CALLS:${JSON.stringify([
+      { name: "workspace_exec", input: { rootId: "first", program: "node", args: ["-e", "require('node:fs').writeFileSync('报告.md','# Delivered\\nOriginal version\\n');require('node:fs').writeFileSync('raw.json','{}')"] } },
+      { name: "workspace_present_files", input: { files: [{ rootId: "first", path: "报告.md" }] } },
+    ])}`)
+    const executions = await started.runtime.storage.listToolExecutions({ turnId: turn.id })
+    expect(executions.map(item => item.state)).toEqual(["succeeded", "succeeded"])
+    const resource = executions[1]!.content!.find(part => part.type === "resource")!
+    expect(resource).toMatchObject({ type: "resource", kind: "document", mediaType: "text/markdown" })
+    if (resource.type !== "resource") throw new Error("missing delivered resource")
+    const history = await started.shell.readSessionTranscript({ sessionId: "delivery" })
+    expect(history.kind).toBe("assistant.session-transcript.found")
+    if (history.kind !== "assistant.session-transcript.found") throw new Error("missing history")
+    const observed = history.transcript.rows.flatMap(row => row.workspaceChanges ?? []).filter(change => change.changeKind === "observed")
+    expect(observed).toHaveLength(1)
+    expect(observed[0]!.files.map(file => file.path).sort()).toEqual(["raw.json", "报告.md"])
+    expect(observed[0]!.actions).toEqual([])
+    await expect(started.workspace!.review.undoChange({ sessionId: "delivery", changeRef: observed[0]!.changeRef, idempotencyKey: "no-observed-undo" })).rejects.toThrow()
+    await writeFile(join(first, "报告.md"), "Changed on disk")
+    await createAssistantHostHandle(started).close()
+    const reopened = await start(storeDir, provider.endpoint, workspace)
+    const record = await reopened.runtime.storage.getResource({ resourceId: resource.resourceId })
+    expect(record?.label).toBe("报告.md")
+    const bytes = await reopened.runtime.storage.readResourceContent({ resourceId: resource.resourceId, expectedSha256: resource.sha256, offset: 0, limit: 1000 })
+    expect(bytes).not.toBeNull()
+    expect(new TextDecoder().decode(bytes!.content)).toBe("# Delivered\nOriginal version\n")
+    const again = await reopened.shell.readSessionTranscript({ sessionId: "delivery" })
+    expect(JSON.stringify(again)).toContain(resource.resourceId)
+    expect(JSON.stringify(again)).toContain(observed[0]!.changeRef)
+  })
+
+  it.runIf(process.platform === "darwin")("file delivery: failed commands retain net changes, exclude preexisting dirt, and respect revoked authority", async () => {
+    const { started, first } = await setup({ writable: true, executionEnvironment: "macos-seatbelt", commandPrograms: ["node"] })
+    await initializeRepository(first)
+    await writeFile(join(first, "same.txt"), "preexisting dirty content")
+    await writeFile(join(first, "untracked.txt"), "preexisting untracked content")
+    const index = await readFile(join(first, ".git/index"))
+    const turn = await submit(started, "failed-command-files", `CALL:${JSON.stringify({ name: "workspace_exec", input: { rootId: "first", program: "node", args: ["-e", "const fs=require('node:fs');fs.writeFileSync('partial.md','partial result');fs.unlinkSync('remove.txt');process.exit(1)"] } })}`)
+    const execution = (await started.runtime.storage.listToolExecutions({ turnId: turn.id }))[0]!
+    expect(execution.state).toBe("failed")
+    const history = await started.shell.readSessionTranscript({ sessionId: "failed-command-files" })
+    if (history.kind !== "assistant.session-transcript.found") throw new Error("missing transcript")
+    const observed = history.transcript.rows.flatMap(row => row.workspaceChanges ?? []).find(change => change.changeKind === "observed")!
+    expect(observed.files).toEqual([{ path: "partial.md", kind: "create" }, { path: "remove.txt", kind: "delete" }])
+    expect(observed.actions).toEqual([])
+    const detail = await started.workspace!.review.readChange({ sessionId: "failed-command-files", changeRef: observed.changeRef })
+    expect(detail.files[0]?.after?.text).toBe("partial result")
+    expect(detail.files[1]?.before?.text).toBe("REMOVE_FILE")
+    expect(await readFile(join(first, ".git/index"))).toEqual(index)
+    const authority = await started.workspace!.port.readAuthority()
+    await started.workspace!.port.setAuthority({ expectedRevision: authority.revision, roots: [] })
+    await expect(started.workspace!.review.readChange({ sessionId: "failed-command-files", changeRef: observed.changeRef })).rejects.toThrow()
+  })
+
+  it.runIf(process.platform === "darwin")("file delivery: cancellation joins the command before observing its remaining file", async () => {
+    const { started, first } = await setup({ writable: true, executionEnvironment: "macos-seatbelt", commandPrograms: ["node"] })
+    const submission = await started.shell.submitConversationOperation({ sessionId: "cancelled-files", text: `CALL:${JSON.stringify({ name: "workspace_exec", input: { rootId: "first", program: "node", args: ["-e", "require('node:fs').writeFileSync('remaining.md','written before cancel');setInterval(()=>{},1000)"] } })}` })
+    expect(submission.kind).toBe("assistant.conversation-operation.found")
+    await expect.poll(async () => readFile(join(first, "remaining.md"), "utf8").catch(() => ""), { timeout: 10000 }).toBe("written before cancel")
+    const operation = await started.shell.readTrackedConversationOperation({ sessionId: "cancelled-files" })
+    if (operation.kind !== "assistant.conversation-operation.found") throw new Error("missing operation")
+    await started.shell.cancelTrackedConversationOperation({ sessionId: "cancelled-files", operationId: operation.operation.operationId, reason: "stop fixture" })
+    const turn = (await started.runtime.storage.listSessionTurns({ sessionId: "cancelled-files" })).at(-1)!
+    await expect.poll(async () => (await started.runtime.storage.getSessionTurn(turn.id))?.state, { timeout: 10000 }).toBe("cancelled")
+    const history = await started.shell.readSessionTranscript({ sessionId: "cancelled-files" })
+    if (history.kind !== "assistant.session-transcript.found") throw new Error("missing history")
+    const observed = history.transcript.rows.flatMap(row => row.workspaceChanges ?? []).find(change => change.changeKind === "observed")
+    expect(observed?.files).toEqual([{ path: "remaining.md", kind: "create" }])
+    expect(observed?.actions).toEqual([])
+    expect((await started.runtime.storage.listToolExecutions({ turnId: turn.id }))).toHaveLength(1)
+  })
+
+  it("file delivery: refuses an unauthorized path and a mixed invalid selection before publishing", async () => {
+    const { started, first, outside } = await setup()
+    await writeFile(join(first, "ready.md"), "# Ready")
+    const turn = await submit(started, "invalid-delivery", `CALL:${JSON.stringify({ name: "workspace_present_files", input: { files: [{ rootId: "first", path: "ready.md" }, { rootId: "first", path: join(outside, "secret.txt") }] } })}`)
+    const execution = (await started.runtime.storage.listToolExecutions({ turnId: turn.id }))[0]!
+    expect(execution.state).toBe("failed")
+    expect(execution.content?.some(part => part.type === "resource") ?? false).toBe(false)
+    expect(await started.runtime.storage.listResourceProvenance({ causeKind: "tool_execution", causeId: execution.id })).toEqual([])
+  })
+
   it("stores failed inspection diagnostics without returning private details to the model", async () => {
     const { started, first } = await setup({ writable: true })
     vi.spyOn(WorkspaceRuntime.prototype, "prepareChangeSet").mockRejectedValueOnce(new Error("PRIVATE_INSPECTION /private/source errno=13"))
@@ -741,7 +824,7 @@ describe("Assistant Host durable workspace", () => {
       const executions = await started.runtime.storage.listToolExecutions({ turnId: turn.id });
       expect(executions).toHaveLength(1);
       const execution = executions[0]!;
-      expect(execution).toMatchObject({ state: "denied", attemptCount: 0, permission: { status: "deny", reason: "invalid_tool_input" } });
+      expect(execution).toMatchObject({ state: "denied", attemptCount: 0, permission: { status: "deny", reason: expect.stringMatching(/^invalid_tool_input:.*\/changes\/1/) } });
       const detailRef = Buffer.from(JSON.stringify({ sessionId, turnId: execution.turnId, sourceMessageId: execution.sourceMessageId, toolCallId: execution.toolCallId, toolName: execution.toolName })).toString("base64url");
       const requests = provider.requests.length;
       if (index === 0) {
@@ -1879,6 +1962,22 @@ describe("Assistant Host durable workspace", () => {
     })}`)
     const applyExecutions = await started.runtime.storage.listToolExecutions({ turnId: applyTurn.id })
     expect(JSON.stringify(applyExecutions)).toContain('"outcome":"succeeded"')
+    const reviewQuery = { sessionId: "ses_edit", toolCalls: applyExecutions.map(execution => ({
+      key: execution.toolCallId, turnId: execution.turnId, sourceMessageId: execution.sourceMessageId,
+      toolCallId: execution.toolCallId, toolName: execution.toolName
+    })) }
+    const allSummaries = (await started.workspace!.review.listChanges(reviewQuery)).flatMap(entry => entry.changes)
+    const summaries = allSummaries.filter(change => change.changeKind !== "observed")
+    expect(allSummaries.filter(change => change.changeKind === "observed")).toHaveLength(2)
+    expect(summaries).toHaveLength(2)
+    expect(new Set(summaries.map(change => change.groupRef)).size).toBe(2)
+    for (const change of summaries) {
+      expect(change.groupRef).toMatch(/^[a-f0-9]{64}$/)
+      expect(change.createdAt).toEqual(expect.any(Number))
+      expect(await started.workspace!.review.readChange({ sessionId: "ses_edit", changeRef: change.changeRef }))
+        .toMatchObject({ groupRef: change.groupRef, createdAt: change.createdAt })
+    }
+    expect((await started.workspace!.review.listChanges(reviewQuery)).flatMap(entry => entry.changes).filter(change => change.changeKind !== "observed")).toEqual(summaries)
     await expect(readFile(join(first, "same.txt"), "utf8")).resolves.toBe("FIRST_CHANGED")
     await expect(readFile(join(first, "created.txt"), "utf8")).resolves.toBe("CREATED_FILE")
     await expect(readFile(join(first, "remove.txt"), "utf8")).rejects.toThrow()
@@ -2178,12 +2277,13 @@ async function providerFixture() {
     const available = body.tools?.find((tool: { function?: { name: string } }) => tool.function?.name === "workspace_read_text")?.function.description as string | undefined
     const rootId = available?.split("Available root IDs: ")[1]
     if (projectless && (!rootId || rootId.includes(",") || !JSON.stringify(messages.filter(message => message.role === "system")).includes("defaultWorkspace"))) throw new Error("missing Host-prepared default workspace")
-    const call = projectless && results.length < 2
+    const sequence = text.startsWith("CALLS:") ? JSON.parse(text.slice(6)) as { name: string; input: unknown }[] : undefined
+    const call = sequence !== undefined ? sequence[results.length] : projectless && results.length < 2
       ? results.length === 0 ? { name: "workspace_list_directory", input: { path: "." } }
         : { name: "workspace_apply_changeset", input: { changes: [{ rootId, path: "output.txt", kind: "create", targetText: "DELIVERABLE" }] } }
       : text.startsWith("CALL:") ? JSON.parse(text.slice(5)) as { name: string; input: unknown } : undefined
-    const delta = call !== undefined && (!hasResults || projectless) ? {
-      tool_calls: [{ index: 0, id: projectless ? `custom_call_${results.length}` : "custom_call", type: "function", function: { name: call.name, arguments: JSON.stringify(call.input) } }]
+    const delta = call !== undefined && (!hasResults || projectless || sequence !== undefined) ? {
+      tool_calls: [{ index: 0, id: projectless || sequence !== undefined ? `custom_call_${results.length}` : "custom_call", type: "function", function: { name: call.name, arguments: JSON.stringify(call.input) } }]
     } : text.startsWith("READ:") && !hasResults ? {
       tool_calls: (JSON.parse(text.slice(5)) as (string | { path: string; rootId: string })[]).map((target, index) => ({
         index, id: `read_${index}`, type: "function", function: { name: "workspace_read_text", arguments: JSON.stringify(typeof target === "string" ? { path: target } : target) }

@@ -112,10 +112,10 @@ export type WanexAppSessionTranscriptRole =
 
 export interface WanexAppSessionTranscriptRow {
   /** App-owned synthetic confirmation; never execution authority. */
-  readonly presentation?: "plan_execution";
+  readonly presentation?: "plan_execution" | "goal_continuation";
   readonly editSource?: { readonly inputId: string; readonly turnId: string; readonly jobId: string; readonly sourceMessageId: string };
   readonly superseded?: boolean;
-  readonly process?: { readonly key: string; readonly state: string; readonly createdAt: number; readonly finishedAt?: number };
+  readonly process?: { readonly termination?: string; readonly key: string; readonly state: string; readonly createdAt: number; readonly finishedAt?: number };
   readonly id: string;
   readonly kind: WanexAppSessionTranscriptRowKind;
   readonly recordId: string;
@@ -203,6 +203,7 @@ export interface WanexAppSessionTranscriptResourcePart extends WanexAppSessionTr
   readonly mediaType?: string;
   readonly origin?: "user_attachment" | "model_output" | "tool_output";
   readonly sourceToolName?: string;
+  readonly label?: string;
 }
 
 export interface WanexAppSessionTranscriptHiddenPart extends WanexAppSessionTranscriptPartBase {

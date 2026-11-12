@@ -424,6 +424,7 @@ export interface ConversationViewModel {
   readonly canSteer: boolean
   readonly canCancel: boolean
   readonly canRegenerate: boolean
+  readonly canContinue?: boolean
 }
 
 export type ConversationHistorySourceResult =

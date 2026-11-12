@@ -22,10 +22,11 @@ const server = createServer((request, response) => {
 await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
 const browser = await chromium.launch({ channel: "chrome", headless: true }), evidence = [];
 try {
-  for (const theme of ["light", "dark"]) for (const width of [1440, 390, 320]) {
+  for (const theme of ["light", "dark"]) for (const width of [1440, 768, 390, 320]) {
     const page = await browser.newPage({ viewport: { width, height: 850 }, reducedMotion: "reduce", hasTouch: width < 500 });
     page.setDefaultTimeout(10000);
-    const errors = []; page.on("pageerror", error => errors.push(error.message));
+    const errors = [], external = []; page.on("pageerror", error => errors.push(error.message));
+    page.on("request", request => { if (!request.url().startsWith("http://127.0.0.1:")) external.push(request.url()); });
     await page.addInitScript(() => {
       window.cspViolations = [];
       document.addEventListener("securitypolicyviolation", event => window.cspViolations.push({
@@ -137,7 +138,8 @@ try {
       await page.evaluate(() => window.append()); await frame();
       assert.equal(await reasoning.evaluate(v => v.scrollTop), 0);
       await reasoning.evaluate(node => {
-        const range = document.createRange(); range.setStart(node.firstChild, 0); range.setEnd(node.firstChild, 4);
+        const text = document.createTreeWalker(node, NodeFilter.SHOW_TEXT).nextNode();
+        const range = document.createRange(); range.setStart(text, 0); range.setEnd(text, 4);
         const selection = document.getSelection(); selection.removeAllRanges(); selection.addRange(range);
         document.dispatchEvent(new Event('selectionchange'));
       });
@@ -162,6 +164,41 @@ try {
       await page.locator('[data-ui-action="jump-to-latest"]').click();
       await expect(toggle).toHaveAttribute("aria-expanded", "true");
       await bounded();
+
+      await reset({ phase: "reasoning", markdown: true });
+      await expect(reasoning.locator('h2')).toHaveText("核对文件");
+      await expect(reasoning.locator('li')).toHaveCount(2);
+      await expect(reasoning.locator('strong')).toHaveText("原始内容");
+      await expect(reasoning.locator('table td')).toHaveCount(2);
+      await expect(reasoning.locator('math')).toHaveCount(1);
+      await expect(reasoning.locator('img, script')).toHaveCount(0);
+      await expect(reasoning).toHaveCSS("white-space", "normal");
+      await expect(reasoning.locator('h2')).toHaveCSS("font-size", await reasoning.evaluate(node => getComputedStyle(node).fontSize));
+      await expect(reasoning.locator('pre code')).toHaveCSS("white-space", "pre");
+      assert(await reasoning.locator('pre').evaluate(node => node.scrollWidth > node.clientWidth), "Long code scrolls within its block");
+      await reasoning.focus(); await page.keyboard.press("Home");
+      await page.waitForFunction(() => document.querySelector('[data-ui-reasoning]').scrollTop === 0);
+      await page.screenshot({ path: join(output, `${theme}-${width}-markdown-content.png`) });
+      const wrap = reasoning.locator('[data-ui-code-wrap]');
+      await wrap.focus(); await page.keyboard.press("Enter");
+      await expect(wrap).toHaveAttribute("aria-pressed", "true");
+      await frame();
+      const markdownTop = await reasoning.evaluate(node => { window.markdownViewport = node; return node.scrollTop; });
+      await page.evaluate(() => { window.markdownWrap = document.querySelector('[data-ui-code-wrap]'); window.append(); });
+      await frame();
+      assert(await page.evaluate(() => window.markdownViewport === document.querySelector('[data-ui-reasoning]') && window.markdownWrap === document.querySelector('[data-ui-code-wrap]')));
+      assert.equal(await reasoning.evaluate(node => node.scrollTop), markdownTop);
+      await expect(wrap).toBeFocused();
+      await expect(wrap).toHaveAttribute("aria-pressed", "true");
+      await expect(reasoning.locator('pre code')).toContainText("console.log(answer);");
+      await bounded();
+      await page.screenshot({ path: join(output, `${theme}-${width}-markdown.png`) });
+      await phase("succeeded");
+      await expect(toggle).toHaveAttribute("aria-expanded", "true");
+      await expect(reasoning.locator('h2')).toHaveText("核对文件");
+      await expect(reasoning).toHaveAttribute("aria-busy", "false");
+      await bounded();
+      assert.deepEqual(external, []);
       assert.deepEqual(errors, []);
       // Radix still attempts its native-scrollbar style. Production deliberately
       // blocks it and ships the replacement in external CSS (1827); admit no others.
@@ -169,7 +206,7 @@ try {
       const radixStyle = '[data-radix-scroll-area-viewport]{scrollbar-width:none;-ms-overflow-style:none;-webkit-overflow-scrolling:touch;}[data-radix-scroll-area-viewport]::-webkit-scrollbar{display:none}';
       for (const violation of blockedStyles) assert.deepEqual(violation, { directive: "style-src-elem", blocked: "inline", styles: [radixStyle] });
       assert.equal(await viewport.evaluate(v => getComputedStyle(v).scrollbarWidth), "none");
-      evidence.push({ theme, width, autoExpanded: true, terminalPolicy: true, manualChoice: true, readerProtected: true, lazyDetails: true, bilingual: true, csp: true, blockedRadixStyles: blockedStyles.length });
+      evidence.push({ theme, width, autoExpanded: true, terminalPolicy: true, manualChoice: true, readerProtected: true, lazyDetails: true, bilingual: true, markdown: true, externalRequests: external.length, csp: true, blockedRadixStyles: blockedStyles.length });
       console.log(JSON.stringify(evidence.at(-1)));
     } catch (error) {
       await page.screenshot({ path: join(output, `${theme}-${width}-failure.png`) });

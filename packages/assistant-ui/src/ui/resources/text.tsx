@@ -7,9 +7,9 @@ import styles from "./reader.module.css";
 
 export const MAX_TEXT_PREVIEW_BYTES = 256 * 1024;
 const textKinds = new Set(["document", "artifact", "file", "log", "patch"]);
-const textMediaTypes = new Set(["text/plain", "text/markdown", "text/x-markdown", "application/json", "text/csv", "text/x-diff"]);
+const textMediaTypes = new Set(["text/plain", "text/markdown", "text/x-markdown", "application/json", "text/csv", "text/x-diff", "text/html"]);
 export function canReadText(resource: ResourcePresentation): boolean {
-  return textKinds.has(resource.kind) && textMediaTypes.has(resource.mediaType ?? "") && resource.sizeBytes > 0 && resource.sizeBytes <= MAX_TEXT_PREVIEW_BYTES;
+  return textKinds.has(resource.kind) && textMediaTypes.has((resource.mediaType ?? "").toLowerCase()) && resource.sizeBytes > 0 && resource.sizeBytes <= MAX_TEXT_PREVIEW_BYTES;
 }
 
 /** The Host verifies immutable bytes; the reader never resolves paths or renders HTML. */
@@ -61,7 +61,7 @@ export function ResourceText({ client, resource, sessionId }: {
   }, [client, resource.resourceId, resource.sha256, resource.sizeBytes, resource.kind, resource.mediaType, sessionId, attempt]);
   if (state.failed) return <div role="alert" className={styles.notice}><span>{t("readFailed")}</span><button type="button" onClick={() => retry(value => value + 1)}>{t("retry")}</button></div>;
   if (state.text === undefined) return <p role="status" className={styles.notice}>{t("reading")}</p>;
-  return resource.mediaType === "text/markdown" || resource.mediaType === "text/x-markdown"
+  return resource.mediaType?.toLowerCase() === "text/markdown" || resource.mediaType?.toLowerCase() === "text/x-markdown"
     ? <ConversationRichText source={state.text} />
     : <pre className={styles.text} tabIndex={0}>{state.text}</pre>;
 }

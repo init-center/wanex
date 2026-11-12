@@ -7,7 +7,7 @@ import type {
   ContextCompactionEvidence,
   ContextTokenEstimator
 } from "../src/context/memory/index.js"
-import { contextTextDigest } from "../src/context/memory/index.js"
+import { contextDigest, contextTextDigest, serializeContextSource } from "../src/context/memory/index.js"
 import { appendMemoryCompactionEvent } from "../src/memory/events.js"
 import { WanexSessionCore } from "../src/sessions/index.js"
 import {
@@ -103,7 +103,7 @@ describe("@wanex/runtime/memory semantic compaction", () => {
       expect(scoped.scope.turnId).toBe(ownsTurn ? "activity-turn" : undefined)
     }
     expect(provider.requests).toHaveLength(1)
-    expect(provider.requests[0]).toMatchObject({ maxOutputTokens: 100 })
+    expect(provider.requests[0]).toMatchObject({ maxOutputTokens: 500, reasoning: {} })
     expect(provider.requests[0]?.tools).toBeUndefined()
     expect(provider.requests[0]?.messages.map((item) => item.role)).toEqual([
       "system",
@@ -183,7 +183,7 @@ describe("@wanex/runtime/memory semantic compaction", () => {
     ])
   })
 
-  it("marks partial output ambiguous and preserves the previous active summary", async () => {
+  it("exhausts known partial-stream retries and preserves the previous active summary", async () => {
     const endpoint = summaryEndpoint("partial")
     const provider = new SummaryProvider(endpoint, [
       { kind: "success", text: "## Goal\nStable first summary" }
@@ -200,7 +200,7 @@ describe("@wanex/runtime/memory semantic compaction", () => {
     const firstActive = await requireActive(storage, "ses_memory_partial")
 
     await appendCompletedTurns(session, "ses_memory_partial", endpoint, 4, 2)
-    provider.setOutcomes([{ kind: "partial_error" }])
+    provider.setOutcomes([{ kind: "partial_error" }, { kind: "partial_error" }])
     const secondEvidence = await usefulPlan(storage, "ses_memory_partial", endpoint)
     await submitMemoryCompactionJob(storage, {
       id: "job_memory_partial_failed",
@@ -211,7 +211,7 @@ describe("@wanex/runtime/memory semantic compaction", () => {
     const failed = await worker.runOnce()
 
     expect(failed.status).toBe("failed")
-    expect(provider.requests).toHaveLength(2)
+    expect(provider.requests).toHaveLength(3)
     expect(await requireActive(storage, "ses_memory_partial")).toMatchObject({
       id: firstActive.id,
       summaryDigest: firstActive.summaryDigest
@@ -224,12 +224,47 @@ describe("@wanex/runtime/memory semantic compaction", () => {
     ).resolves.toEqual([
       expect.objectContaining({
         id: "ctxepoch_job_memory_partial_failed",
-        generationState: "ambiguous",
-        generationAttempt: 1
+        generationState: "rejected",
+        generationAttempt: 2,
+        error: expect.objectContaining({ code: "summary_interrupted" })
       })
     ])
     expect((await worker.runOnce()).status).toBe("idle")
+    expect(provider.requests).toHaveLength(3)
+  })
+
+  it("retries a known interrupted unpublished summary without duplicating canonical messages", async () => {
+    const endpoint = summaryEndpoint("partial-recovered")
+    const provider = new SummaryProvider(endpoint, [{ kind: "partial_error" }, { kind: "success", text: "Complete recovered checkpoint" }])
+    const { storage, session, worker } = await createHarness({ provider })
+    await seedConversation(session, "ses_memory_partial_recovered", endpoint, 3)
+    const evidence = await usefulPlan(storage, "ses_memory_partial_recovered", endpoint)
+    const before = await storage.listSessionMessages({sessionId:evidence.sessionId})
+    await submitMemoryCompactionJob(storage, { id: "job_partial_recovered", principalId: "memory_worker", evidence })
+    expect((await worker.runOnce()).status).toBe("completed")
     expect(provider.requests).toHaveLength(2)
+    expect(provider.requests[0]!.messages).toEqual(provider.requests[1]!.messages)
+    expect(await requireActive(storage,evidence.sessionId)).toMatchObject({generationAttempt:2,summary:"Complete recovered checkpoint"})
+    expect(await storage.listSessionMessages({sessionId:evidence.sessionId})).toEqual(before)
+  })
+
+  it("preserves a legacy frozen summary policy when its output is truncated", async () => {
+    const endpoint = summaryEndpoint("legacy-truncated")
+    const provider = new SummaryProvider(endpoint, [{ kind: "success", text: "partial summary", finish: "length" }])
+    const { storage, session, worker } = await createHarness({ provider })
+    const sessionId = "ses_memory_legacy_truncated"
+    await seedConversation(session, sessionId, endpoint, 3)
+    const current = await usefulPlan(storage, sessionId, endpoint)
+    const { generation: _, ...policy } = current.policy
+    const source = serializeContextSource({ previousEpoch: null, messages: (await storage.listSessionMessages({ sessionId })).filter(message => message.sequence <= current.cutSequence), policy, tokenEstimator: characterTokenEstimator() })
+    const evidence = { ...current, policy, policyDigest: contextDigest(policy), requestDigest: source.requestDigest }
+    await submitMemoryCompactionJob(storage, { id: "job_legacy_truncated", principalId: "memory_worker", evidence })
+    expect((await worker.runOnce()).status).toBe("failed")
+    expect(provider.requests).toHaveLength(1)
+    expect(provider.requests[0]).toMatchObject({ maxOutputTokens: policy.maxSummaryOutputTokens })
+    expect(provider.requests[0]!.reasoning).toBeUndefined()
+    expect(await storage.listContextEpochs({ sessionId, state: "failed" })).toEqual([expect.objectContaining({ generationState: "ambiguous", generationAttempt: 1, policy })])
+    expect(await storage.getActiveContextEpoch({ sessionId })).toBeNull()
   })
 
   it("never replays a Provider after owner loss following durable dispatch", async () => {
@@ -732,7 +767,7 @@ function characterTokenEstimator(): ContextTokenEstimator {
 }
 
 type SummaryOutcome =
-  | { readonly kind: "success"; readonly text: string }
+  | { readonly kind: "success"; readonly text: string; readonly finish?: "stop" | "length" }
   | { readonly kind: "pre_output_error"; readonly retryable: boolean }
   | { readonly kind: "partial_error" }
 
@@ -792,7 +827,7 @@ class SummaryProvider implements ProviderAdapter {
       return
     }
     yield { type: "text_delta", partId: "summary", delta: outcome.text }
-    yield { type: "finish", reason: "stop" }
+    yield { type: "finish", reason: outcome.finish ?? "stop" }
   }
 
   buildReplayMessages(): JsonValue[] {

@@ -45,7 +45,7 @@ describe("Anthropic streaming provider", () => {
         { type: "text", text: "I will check" },
         { type: "tool_use", id: "tool_1", name: "lookup" }
       ] })
-    expect(requests[0]).toMatchObject({ stream: true, max_tokens: 4096 })
+    expect(requests[0]).toMatchObject({ stream: true, max_tokens: 32768 })
   })
 
   it("projects system context through the Anthropic top-level field", async () => {

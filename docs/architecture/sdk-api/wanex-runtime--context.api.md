@@ -177,12 +177,13 @@ export interface ContextCompactionPolicy {
     // (undocumented)
     readonly algorithm: "semantic-summary";
     // (undocumented)
+    readonly generation?: ContextSummaryGenerationPolicy;
+    // (undocumented)
     readonly keepRecentTokens: number;
     // (undocumented)
     readonly maxProviderAttempts: number;
     // (undocumented)
     readonly maxSerializedToolResultChars: number;
-    // (undocumented)
     readonly maxSummaryOutputTokens: number;
     // (undocumented)
     readonly minimumRecentTurns: number;
@@ -309,7 +310,17 @@ export interface ContextEpochStore {
 }
 
 // @public (undocumented)
-type ContextSummaryGenerationState = "prepared" | "dispatched" | "output_observed" | "succeeded" | "failed_before_output" | "ambiguous";
+interface ContextSummaryGenerationPolicy {
+    // (undocumented)
+    readonly initialOutputTokens: number;
+    // (undocumented)
+    readonly maxOutputTokens: number;
+    // (undocumented)
+    readonly reasoningOptionId?: string;
+}
+
+// @public (undocumented)
+type ContextSummaryGenerationState = "prepared" | "dispatched" | "output_observed" | "succeeded" | "failed_before_output" | "rejected" | "cancelled" | "ambiguous";
 
 // @public (undocumented)
 interface ContextSummaryUsage {
@@ -1735,8 +1746,7 @@ interface SessionTurnAdmissionCondition {
 
 // @public (undocumented)
 interface SessionTurnCompletionBinding {
-    // (undocumented)
-    readonly maxOutputTokens: number;
+    readonly maxOutputTokens?: number;
 }
 
 // @public (undocumented)

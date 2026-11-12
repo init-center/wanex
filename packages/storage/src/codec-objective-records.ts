@@ -51,6 +51,8 @@ const OBJECTIVE_REASON_CODES = [
   "created",
   "user_paused",
   "user_resumed",
+  "verification_inconclusive",
+  "execution_recovery_required",
   "verification_succeeded",
   "verification_blocked",
   "max_attempts",

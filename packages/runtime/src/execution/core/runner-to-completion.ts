@@ -1,3 +1,5 @@
+import { ProviderConnectionError, ProviderRetryControlError } from "./provider-retry.js"
+import { handleIncompleteResponse, incompleteResponseCode } from "./incomplete-response.js"
 import { ProviderStreamError } from "../../provider/index.js"
 import type {
   JsonValue,
@@ -108,6 +110,12 @@ export async function executeAgentTurn(
           step,
           postProviderControl
         )
+      }
+
+      if (incompleteResponseCode(response) !== undefined) {
+        const incomplete = await handleIncompleteResponse(context, execution, step, completion)
+        if (incomplete.status === "settled") return incomplete.result
+        continue
       }
 
       const toolCalls = response.parts.filter(isToolCall)
@@ -221,6 +229,7 @@ export async function executeAgentTurn(
         error: normalized
       }
     }
+    if (error instanceof ProviderRetryControlError) return await settleControlRequest(context, execution, Math.max(0, step - 1), error.control)
     const abortReason = readActiveAbortReason(request.signal)
     if (
       abortReason?.kind === "lease_lost" ||
@@ -285,6 +294,7 @@ export async function executeAgentTurn(
           : ({
               name: normalized.name,
               message: normalized.message,
+              ...(error instanceof ProviderConnectionError ? { code: error.code, provider: error.provider } : {}),
               ...(error instanceof ProviderStreamError
                 ? { provider: error.detail }
                 : {})
@@ -318,8 +328,12 @@ async function recoveryCheckpoint(
   ])
   const latest = invocations.at(-1)
   if (latest === undefined) return { nextStep: 1 }
-  if (latest.state === "failed_before_output" || latest.state === "output_ready") {
+  if (latest.state === "failed_before_output" || latest.state === "interrupted" || latest.state === "output_ready") {
     return { nextStep: latest.step, responseReady: latest.state === "output_ready" }
+  }
+  if (latest.state === "succeeded" && latest.responseCheckpoint !== undefined &&
+      incompleteResponseCode(latest.responseCheckpoint) !== undefined) {
+    return { nextStep: latest.step, responseReady: true }
   }
   if (latest.state !== "succeeded" || latest.assistantMessageId === undefined) {
     throw new RecoveryEvidenceError(

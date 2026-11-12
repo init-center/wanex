@@ -706,7 +706,7 @@ describe("@wanex/tui", () => {
           ok: true,
           value: {
             kind: "assistant.surface-descriptor",
-            commandCount: 102
+            commandCount: 105
           }
         },
         status: {
@@ -758,7 +758,7 @@ describe("@wanex/tui", () => {
         ready: true,
         mode: "chat",
         layout: "single",
-        commandCount: 102,
+        commandCount: 105,
         assistantCommandCount: 14,
         statusCount: 8
       })
@@ -975,7 +975,7 @@ describe("@wanex/tui", () => {
         ok: true,
         value: {
           kind: "assistant.surface-descriptor",
-          commandCount: 102
+          commandCount: 105
         }
       })
       expect(status).toMatchObject({
@@ -1571,7 +1571,7 @@ describe("@wanex/tui", () => {
           chunks.push(chunk)
           if (
             chunk.includes("GOAL") &&
-            /state:(limit_reached|succeeded|failed|cancelled)/.test(chunk)
+            chunk.includes("state:paused")
           ) {
             resolveTerminal()
           }
@@ -1593,6 +1593,10 @@ describe("@wanex/tui", () => {
       )
       expect(output).toContain("criterion:1")
       expect(output).toContain("attempt:1")
+      await expect(app.readGoal()).resolves.toMatchObject({
+        kind: "assistant.goal.found",
+        goal: { state: "paused", reason: { code: "verification_inconclusive" }, attemptCount: 1 }
+      })
       expect(output).not.toContain("executionBindingDigest")
       expect(output).not.toContain("verifierRef")
     })

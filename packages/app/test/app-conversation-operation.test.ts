@@ -1199,8 +1199,10 @@ describe("@wanex/app durable conversation operations", () => {
     let providerCalls = 0
     vi.stubGlobal("fetch", async () => {
       providerCalls += 1
-      return new Response(JSON.stringify({ error: { message: "service unavailable" } }), {
-        status: 503, headers: { "content-type": "application/json" }
+      // Each submission retries one transient failure, then receives a terminal
+      // request error. This isolates input identity from the default retry bound.
+      return new Response(JSON.stringify({ error: { message: providerCalls % 2 === 1 ? "service unavailable" : "invalid request" } }), {
+        status: providerCalls % 2 === 1 ? 503 : 400, headers: { "content-type": "application/json" }
       })
     })
     const app = await createRealProviderApp(storeDir, { WANEX_APP_OPERATION_PROVIDER_KEY: secretValue })
@@ -1232,7 +1234,7 @@ describe("@wanex/app durable conversation operations", () => {
       })
       expect(earlier.rows).toHaveLength(1)
       expect(earlier.rows[0]?.id).toBe(savedTranscript.rows[0]?.id)
-      // Existing recovery permits one pre-output retry for HTTP 503 per turn.
+      // One retry per submission; the permanent error prevents further calls.
       expect(providerCalls).toBe(4)
     } finally {
       await app.dispose()

@@ -253,3 +253,21 @@ it("refreshes changed source eligibility and explains why a second explicit clic
   expect(document.body.textContent).toContain("The conversation changed.");
   expect(vi.mocked(client.dispatchAction).mock.calls.filter(([action]) => action.type === "compact-context")).toHaveLength(1);
 });
+
+it("stops the exact active operation and leaves a cancelled operation available for a fresh request", async () => {
+  const active = {...eligible,state:"running" as const,canCompact:false,operationId:"job-stop"};
+  let state: ContextCompactionResult = active;
+  const client = clientWith(async action => {
+    if(action.type === "cancel-context-compaction") {
+      expect(action.input).toEqual({sessionId:"session-a",operationId:"job-stop"});
+      state = {...eligible,state:"cancelled",operationId:"job-stop"};
+    }
+    return response(action.type,state);
+  });
+  await render(client);
+  await act(async () => document.querySelector<HTMLButtonElement>("[data-ui-stop-compaction]")!.click());
+  expect(button().disabled).toBe(false);
+  expect(button().getAttribute("aria-label")).toBe("Compress");
+  expect(document.querySelector("[data-ui-stop-compaction]")).toBeNull();
+  expect(vi.mocked(client.dispatchAction).mock.calls.filter(([action]) => action.type === "compact-context")).toHaveLength(0);
+});

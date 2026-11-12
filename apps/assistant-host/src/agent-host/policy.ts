@@ -13,6 +13,7 @@ const ALL_COMMANDS = new Set<SurfaceCommand>(Object.values(SURFACE_COMMANDS));
 const REMOTE_COMMAND_POLICY = {
   [SURFACE_COMMANDS.readContextCompaction]: "read",
   [SURFACE_COMMANDS.compactContext]: "command",
+  [SURFACE_COMMANDS.cancelContextCompaction]: "command",
   [SURFACE_COMMANDS.requestComposerPrediction]: "command",
   [SURFACE_COMMANDS.cancelComposerPrediction]: "command",
   [SURFACE_COMMANDS.status]: "read",
@@ -74,6 +75,7 @@ const REMOTE_COMMAND_POLICY = {
   [SURFACE_COMMANDS.readTrackedConversationOperation]: "read",
   [SURFACE_COMMANDS.cancelTrackedConversationOperation]: "command",
   [SURFACE_COMMANDS.regenerateTrackedConversationOperation]: "command",
+  [SURFACE_COMMANDS.continueTrackedConversationOperation]: "command",
   [SURFACE_COMMANDS.answerConversationUserInput]: "command",
   [SURFACE_COMMANDS.resolveTrackedConversationApproval]: "command",
   [SURFACE_COMMANDS.resolveTrackedConversationRecovery]: "command",

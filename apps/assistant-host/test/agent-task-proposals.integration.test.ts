@@ -160,7 +160,7 @@ it.each(["success", "conflict", "verification_failure", "cancel", "cancel_runnin
       const parentTool = (await host.runtime.storage.listToolExecutions({ turnId: parent.id }))[0]!;
       const query = { sessionId: "parent", toolCalls: [{ key: "parent-delegate", turnId: parent.id, sourceMessageId: parentTool.sourceMessageId, toolCallId: parentTool.toolCallId, toolName: "agent_delegate" }] };
       const entries = await host.workspace!.review.listChanges(query);
-      expect(entries).toHaveLength(1);
+      expect(entries, JSON.stringify(entries)).toHaveLength(1);
       const summary = entries[0]!.changes[0]!;
       expect(summary.status).toBe("proposed");
       const reference = { sessionId: "parent", changeRef: summary.changeRef };

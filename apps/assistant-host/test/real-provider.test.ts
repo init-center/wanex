@@ -569,7 +569,7 @@ idempotencyKey: "team-local-pass-agent",
           "Use the configured Anthropic conversation provider."
         ),
         messages: [{ role: "user", content: userText }],
-        max_tokens: 4096,
+        max_tokens: 32768,
         stream: true
       }
     })
@@ -605,7 +605,7 @@ idempotencyKey: "team-local-pass-agent",
     expect(stateDb.includes(secretValue)).toBe(false)
   })
 
-  it("keeps the Anthropic conversation visible when the stream ends after output", async () => {
+  it("keeps an exhausted Anthropic stream failure visible and continuable after five reconnects", async () => {
     const provider = await listenAnthropicProvider({ interrupted: true })
     const storeDir = await createTempDir("wanex-assistant-anthropic-interrupted-")
     const app = await startRealProviderApp({
@@ -636,14 +636,15 @@ idempotencyKey: "team-local-pass-agent",
     const webSnapshot = app.controller.snapshot()
 
     expect(snapshot.web.conversation).toMatchObject({
-      state: "recovery_required",
+      state: "failed",
       operation: {
         error: {
-          code: "conversation_operation_recovery_required",
+          code: "provider_connection_lost",
           category: "runtime"
         },
         capabilities: {
-          terminal: false,
+          terminal: true,
+          continuable: true,
           cancellable: false,
           regeneratable: false,
           steerable: false
@@ -655,7 +656,8 @@ idempotencyKey: "team-local-pass-agent",
       snapshot.web.conversation,
       webSnapshot.conversation
     ])).toContain("preserve this interrupted Anthropic question")
-    expect(provider.requests).toHaveLength(1)
+    expect(provider.requests).toHaveLength(6)
+    expect(provider.requests.every(request => JSON.stringify(request.body) === JSON.stringify(provider.requests[0]!.body))).toBe(true)
     expect(provider.requests[0]?.apiKey).toBe(secretValue)
 
     const stillRunning = await fetch(`${app.url}/`)

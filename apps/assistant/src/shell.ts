@@ -56,6 +56,7 @@ import {
   readTrackedConversationOperation,
   projectCapabilityRequests,
   regenerateTrackedConversationOperation,
+  continueTrackedConversationOperation,
   submitConversationOperation,
 } from "./conversation/operation.js";
 import { steerTrackedConversationOperation } from "./conversation/steering.js";
@@ -263,6 +264,7 @@ export async function createShell(options: ShellOptions): Promise<Shell> {
     contextCompaction: options.contextCompaction ?? {
       async read({ sessionId }) { return { kind: "assistant.context-compaction", sessionId, state: "idle", canCompact: false, reason: "unavailable" }; },
       async compact({ sessionId }) { return { kind: "assistant.context-compaction", sessionId, state: "idle", canCompact: false, reason: "unavailable" }; },
+      async cancel({ sessionId }) { return { kind: "assistant.context-compaction", sessionId, state: "idle", canCompact: false, reason: "unavailable" }; },
     },
     projects: createProjects(options.projects),
     assistants: createAssistantLibrary(options.assistants),
@@ -587,6 +589,16 @@ export async function createShell(options: ShellOptions): Promise<Shell> {
         }),
       );
     },
+    async continueTrackedConversationOperation(request) {
+      return await withConversationAssistant(
+        await continueTrackedConversationOperation({
+          backend,
+          state: stateCoordinator,
+          input: request,
+          ...(conversationAssistants === undefined ? {} : { assistants: conversationAssistants }),
+        }),
+      );
+    },
     async continueCapabilityRequest(request: ContinueCapabilityRequestRequest) {
       return await withConversationAssistant(
         await continueCapabilityRequest({
@@ -825,7 +837,7 @@ function projectConversationHistory(
   );
   const timelineParts = projectConversationTimelineParts(transcript.sessionId, rows);
   const projectedRows = rows.flatMap((row, rowIndex) => {
-    const parts = row.presentation === "plan_execution" ? [] : timelineParts[rowIndex] ?? [];
+    const parts = row.presentation !== undefined ? [] : timelineParts[rowIndex] ?? [];
     const capabilityRequests = projectCapabilityRequests(row.parts);
     if (parts.length === 0 && capabilityRequests.length === 0 && row.presentation === undefined) return [];
     const editSource = projectQuestionReference(transcript.sessionId, row);

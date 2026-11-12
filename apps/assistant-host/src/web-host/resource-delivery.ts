@@ -104,7 +104,7 @@ export async function handleResourceDelivery(request: {
     setWebSecurityHeaders(request.response)
     request.response.setHeader("cache-control", "private, no-store")
     request.response.setHeader("accept-ranges", "bytes")
-    request.response.setHeader("content-type", delivery.mediaType)
+    request.response.setHeader("content-type", delivery.mediaType.toLowerCase() === "text/html" ? "text/plain; charset=utf-8" : delivery.mediaType)
     request.response.setHeader("etag", delivery.etag)
     request.response.setHeader("digest", delivery.digest)
     request.response.setHeader("x-wanex-resource-sha256", delivery.sha256)

@@ -1268,8 +1268,13 @@ describe("@wanex/assistant-host Web host", () => {
     )
   })
 
-  it("prepares opaque resource delivery and serves GET, HEAD, and one byte Range", async () => {
-    const content = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10])
+  it.each([
+    { mediaType: "image/png", kind: "image" as const, responseType: "image/png" },
+    { mediaType: "Text/Html", kind: "file" as const, responseType: "text/plain; charset=utf-8" }
+  ])("serves $mediaType safely through opaque GET, HEAD, and byte Range delivery", async ({ mediaType, kind, responseType }) => {
+    const content = kind === "image"
+      ? new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10])
+      : new TextEncoder().encode('<script>globalThis.mustNotExecute = true</script><p>source</p>')
     const sha256 = createHash("sha256").update(content).digest("hex")
     const reads: unknown[] = []
     const resourceDeliveries = createResourceDeliveryPort({
@@ -1277,11 +1282,11 @@ describe("@wanex/assistant-host Web host", () => {
         reads.push(request)
         return {
           id: request.resourceId,
-          logicalPath: "resources/http-preview.png",
-          kind: "image",
+          logicalPath: kind === "image" ? "resources/http-preview.png" : "resources/source.html",
+          kind,
           origin: "model_output",
           state: "available",
-          mediaType: "image/png",
+          mediaType,
           sizeBytes: content.byteLength,
           sha256,
           createdAt: 1,
@@ -1373,7 +1378,7 @@ describe("@wanex/assistant-host Web host", () => {
       })
       expect(response.status).toBe(200)
       expectSecurityHeaders(response)
-      expect(response.headers.get("content-type")).toBe("image/png")
+      expect(response.headers.get("content-type")).toBe(responseType)
       expect(response.headers.get("content-length")).toBe(String(content.byteLength))
       expect(response.headers.get("x-wanex-resource-sha256")).toBe(sha256)
       expect(response.headers.get("cache-control")).toBe("private, no-store")
@@ -1385,11 +1390,13 @@ describe("@wanex/assistant-host Web host", () => {
         headers: { cookie }
       })
       expect(head.status).toBe(200)
+      expect(head.headers.get("content-type")).toBe(responseType)
       expect(head.headers.get("content-length")).toBe(String(content.byteLength))
       const range = await fetch(deliveryUrl, {
         headers: { cookie, range: "bytes=1-3" }
       })
       expect(range.status).toBe(206)
+      expect(range.headers.get("content-type")).toBe(responseType)
       expect(range.headers.get("content-range")).toBe(`bytes 1-3/${content.byteLength}`)
       expect(new Uint8Array(await range.arrayBuffer())).toEqual(content.slice(1, 4))
       const multiple = await fetch(deliveryUrl, {

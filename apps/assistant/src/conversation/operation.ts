@@ -438,7 +438,23 @@ export async function cancelTrackedConversationOperation(request: {
   };
 }
 
-export async function regenerateTrackedConversationOperation(request: {
+type ResponseActionRequest = {
+  readonly assistants?: import("../assistants.js").ConversationAssistantPort;
+  readonly backend: BackendShell;
+  readonly state: StateCoordinator;
+  readonly input: RegenerateTrackedConversationOperationRequest;
+};
+
+export async function regenerateTrackedConversationOperation(request: ResponseActionRequest): Promise<RegenerateTrackedConversationOperationResult> {
+  return restartTrackedConversationOperation({ ...request, mode: "regenerate" });
+}
+
+export async function continueTrackedConversationOperation(request: ResponseActionRequest): Promise<RegenerateTrackedConversationOperationResult> {
+  return restartTrackedConversationOperation({ ...request, mode: "continue" });
+}
+
+async function restartTrackedConversationOperation(request: {
+  readonly mode: "regenerate" | "continue";
   readonly assistants?: import("../assistants.js").ConversationAssistantPort;
   readonly backend: BackendShell;
   readonly state: StateCoordinator;
@@ -451,8 +467,9 @@ export async function regenerateTrackedConversationOperation(request: {
         value: rejected("no_session", "select a session before regenerating"),
       };
     }
+    const continuing = request.mode === "continue";
     const digest = createHash("sha256")
-      .update(JSON.stringify([sessionId, request.input.requestId]))
+      .update(JSON.stringify([sessionId, request.input.requestId, request.mode]))
       .digest("hex");
     const identity = {
       sessionId,
@@ -534,7 +551,7 @@ export async function regenerateTrackedConversationOperation(request: {
         ),
       };
     }
-    if (!projected.operation.capabilities.regeneratable) {
+    if (continuing ? !projected.operation.capabilities.continuable : !projected.operation.capabilities.regeneratable) {
       return {
         value: rejected(
           "operation_not_terminal",
@@ -544,7 +561,10 @@ export async function regenerateTrackedConversationOperation(request: {
         ),
       };
     }
-    const sourceContent = sourceConversationContent(source, reference.inputId);
+    const sourceContent = continuing
+      ? [{ type: "text" as const, id: `part_continue_${digest}`, visibility: "internal" as const,
+          text: "Continue the unfinished task using the conversation and completed tool results. Do not restart the task or repeat completed effects. Check current state before uncertain modifications, finish the remaining work, and provide the answer." }]
+      : sourceConversationContent(source, reference.inputId);
     if (sourceContent === undefined || sourceContent.length === 0) {
       return {
         value: rejected(
@@ -559,8 +579,7 @@ export async function regenerateTrackedConversationOperation(request: {
       request.assistants,
       sessionId,
       sourceContent
-        .filter((part) => part.type === "text")
-        .map((part) => part.text)
+        .flatMap((part) => part.type === "text" ? [part.text] : [])
         .join("\n"),
       reference.turnId,
     );
@@ -583,11 +602,11 @@ export async function regenerateTrackedConversationOperation(request: {
       ...(request.input.principalId === undefined
         ? {}
         : { principalId: request.input.principalId }),
-      regeneratesTurnId: reference.turnId,
+      ...(continuing ? { expectedTurnId: reference.turnId } : { regeneratesTurnId: reference.turnId }),
       origin: {
         kind: "interactive",
-        sourceRef: "assistant.regenerate",
-        metadata: { ...assistant.metadata, ...(source.operation.plan === undefined ? {} : { conversationMode: "plan" }), operationId: conversationOperationId(reference) },
+        sourceRef: continuing ? "assistant.continue" : "assistant.regenerate",
+        metadata: { ...assistant.metadata, ...(continuing ? { continuesTurnId: reference.turnId } : {}), ...(source.operation.plan === undefined ? {} : { conversationMode: "plan" }), operationId: conversationOperationId(reference) },
       },
       intent: "normal",
     });
@@ -710,8 +729,7 @@ export async function continueCapabilityRequest(request: {
       request.assistants,
       sessionId,
       sourceContent
-        .filter((part) => part.type === "text")
-        .map((part) => part.text)
+        .flatMap((part) => part.type === "text" ? [part.text] : [])
         .join("\n"),
       reference.turnId,
     );

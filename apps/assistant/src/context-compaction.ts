@@ -13,6 +13,8 @@ export type ContextCompactionReason =
 export interface ContextCompactionRequest {
   readonly sessionId: string;
 }
+export type ContextCompactionFailure = "summary_truncated" | "summary_interrupted" | "summary_invalid" | "summary_not_useful" | "recovery_required" | "unavailable";
+export interface CancelContextCompactionRequest extends ContextCompactionRequest { readonly operationId: string; }
 export interface CompactContextRequest extends ContextCompactionRequest {
   readonly sourceDigest: string;
   readonly requestId: string;
@@ -20,8 +22,10 @@ export interface CompactContextRequest extends ContextCompactionRequest {
 export interface ContextCompactionResult {
   readonly kind: "assistant.context-compaction";
   readonly sessionId: string;
-  readonly state: "idle" | "queued" | "running" | "succeeded" | "failed";
+  readonly state: "idle" | "queued" | "running" | "succeeded" | "failed" | "cancelled";
   readonly canCompact: boolean;
+  readonly failure?: ContextCompactionFailure;
+  readonly attempt?: number;
   readonly reason?: ContextCompactionReason;
   readonly sourceDigest?: string;
   readonly operationId?: string;
@@ -30,6 +34,7 @@ export interface ContextCompactionPort {
   subscribe?(listener: () => void): () => void;
   read(input: ContextCompactionRequest): Promise<ContextCompactionResult>;
   compact(input: CompactContextRequest): Promise<ContextCompactionResult>;
+  cancel(input: CancelContextCompactionRequest): Promise<ContextCompactionResult>;
 }
 export function parseContextCompactionRequest(input: unknown): ContextCompactionRequest {
   const value = record(input, "context compaction");
@@ -51,6 +56,14 @@ export function parseCompactContextRequest(input: unknown): CompactContextReques
     throw new SurfaceValidationError("Invalid context compaction identity");
   return { ...base, requestId, sourceDigest };
 }
+export function parseCancelContextCompactionRequest(input: unknown): CancelContextCompactionRequest {
+  const value = record(input, "cancel context compaction");
+  if (Object.keys(value).some(key => !["sessionId", "operationId"].includes(key))) throw new SurfaceValidationError("Invalid compaction cancellation fields");
+  const base = parseContextCompactionRequest({ sessionId: value.sessionId });
+  const operationId = requiredString(value, "operationId");
+  if (operationId.length > 256) throw new SurfaceValidationError("Invalid compaction operation");
+  return { ...base, operationId };
+}
 export function isContextCompactionResult(input: unknown): input is ContextCompactionResult {
   if (!input || typeof input !== "object" || Array.isArray(input)) return false;
   const value = input as ContextCompactionResult;
@@ -60,7 +73,7 @@ export function isContextCompactionResult(input: unknown): input is ContextCompa
         "kind",
         "sessionId",
         "state",
-        "canCompact",
+        "canCompact", "failure", "attempt",
         "reason",
         "sourceDigest",
         "operationId",
@@ -70,8 +83,10 @@ export function isContextCompactionResult(input: unknown): input is ContextCompa
     typeof value.sessionId === "string" &&
     value.sessionId.length > 0 &&
     value.sessionId.length <= 256 &&
-    ["idle", "queued", "running", "succeeded", "failed"].includes(value.state) &&
+    ["idle", "queued", "running", "succeeded", "failed", "cancelled"].includes(value.state) &&
     typeof value.canCompact === "boolean" &&
+    (value.failure === undefined || ["summary_truncated", "summary_interrupted", "summary_invalid", "summary_not_useful", "recovery_required", "unavailable"].includes(value.failure)) &&
+    (value.attempt === undefined || Number.isSafeInteger(value.attempt) && value.attempt >= 0) &&
     (value.sourceDigest === undefined ||
       (typeof value.sourceDigest === "string" && /^[a-f0-9]{64}$/.test(value.sourceDigest))) &&
     (!value.canCompact ||

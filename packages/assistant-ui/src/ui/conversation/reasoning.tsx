@@ -2,6 +2,7 @@ import activityStyles from "./activity.module.css";
 import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
 import { useAppTranslation } from "../../i18n/provider.js";
 import { observeConversationScrollInput, type ConversationScrollInput } from "./scroll-input.js";
+import { ConversationRichText } from "./markdown.js";
 
 export function Reasoning({ text, active = false, visible = true }: {
   readonly text: string;
@@ -65,5 +66,5 @@ export function Reasoning({ text, active = false, visible = true }: {
         }
         scrollPosition.current = node.scrollTop;
       }
-    }}>{text}</div>;
+    }}><ConversationRichText source={text} compact /></div>;
 }

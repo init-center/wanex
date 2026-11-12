@@ -389,5 +389,5 @@ function createApplyTool(options: WorkspaceMutationToolOptions): ToolDefinition 
 }
 
 function editInputFailure(invocation: ToolInvocation, error: WorkspaceEditInputError): ToolExecutionResult {
-  return { outcome: "failed", toolCallId: invocation.toolCallId, content: jsonToolResultContent({ code: `workspace_edit_${error.code}`, path: error.path, effects: "none", message: error.message }), diagnostic: workspaceTransactionFailureEvidence(error, "planning") }
+  return { outcome: "failed", toolCallId: invocation.toolCallId, content: jsonToolResultContent({ code: `workspace_edit_${error.code}`, path: error.path, ...(error.editIndex === undefined ? {} : { editIndex: error.editIndex }), effects: "none", message: error.message }), diagnostic: workspaceTransactionFailureEvidence(error, "planning") }
 }

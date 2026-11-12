@@ -358,7 +358,7 @@ function projectGoal(
     ...(objective.activeAttemptId === undefined
       ? {}
       : { activeAttemptId: objective.activeAttemptId }),
-    attempts: view.attempts.slice(0, MAX_PROJECTED_ATTEMPTS).map((attempt) => {
+    attempts: view.attempts.slice(-MAX_PROJECTED_ATTEMPTS).map((attempt) => {
       const review = reviews.get(attempt.id);
       return {
         attemptId: attempt.id,
@@ -384,6 +384,7 @@ function projectGoal(
         verifications: (verifications.get(attempt.id) ?? []).map((verification) => ({
           requirementId: verification.requirementId,
           result: verification.result,
+          ...(view.executionNotices?.[attempt.id] === undefined ? {} : { reasonCode: view.executionNotices[attempt.id] }),
           ...(verification.reason === undefined
             ? {}
             : {

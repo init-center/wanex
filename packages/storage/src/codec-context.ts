@@ -85,7 +85,7 @@ export function toRpcFinishContextEpochGenerationRequest(
     ...mutationIdentity(request),
     generation_attempt: request.generationAttempt,
     outcome: request.outcome,
-    retryable: request.outcome === "failed_before_output" ? request.retryable : null,
+    retryable: request.outcome === "failed_before_output" || request.outcome === "rejected" ? request.retryable : null,
     summary: request.summary ?? null,
     summary_digest: request.summaryDigest ?? null,
     usage: toRpcJsonValueFromUnknown(request.usage ?? null),
@@ -256,6 +256,8 @@ function expectGenerationState(value: JsonValue | undefined): ContextSummaryGene
     value !== "output_observed" &&
     value !== "succeeded" &&
     value !== "failed_before_output" &&
+    value !== "rejected" &&
+    value !== "cancelled" &&
     value !== "ambiguous"
   ) {
     throw new Error(`invalid context summary generation state: ${String(value)}`)

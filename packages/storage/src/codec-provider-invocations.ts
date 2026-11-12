@@ -148,8 +148,8 @@ export function toRpcCheckpointProviderInvocationRequest(request: CheckpointProv
 
 function readCheckpoint(value: JsonValue): ProviderResponseCheckpoint {
   if (!isRecord(value) || !isRecord(value.finish) || value.finish.type !== "finish" ||
-      (value.finish.reason !== "stop" && value.finish.reason !== "tool_calls")) {
-    throw new Error("provider checkpoint requires a complete response")
+      !["stop", "tool_calls", "length", "content_filter", "other"].includes(String(value.finish.reason))) {
+    throw new Error("provider checkpoint requires terminal response evidence")
   }
   assertArray(value.providerState, "provider checkpoint state")
   const usage = value.usage
@@ -167,13 +167,26 @@ function readCheckpoint(value: JsonValue): ProviderResponseCheckpoint {
     }
     return part
   })
+  let rejectedToolCall: ProviderResponseCheckpoint["rejectedToolCall"]
+  if (value.rejectedToolCall !== undefined) {
+    const rejected = value.rejectedToolCall
+    if (!isRecord(rejected) || !Number.isSafeInteger(rejected.index) || Number(rejected.index) < 0 ||
+        !["invalid_json", "invalid_object"].includes(String(rejected.code)) ||
+        !Number.isSafeInteger(rejected.inputBytes) || Number(rejected.inputBytes) < 0 ||
+        typeof rejected.inputSha256 !== "string" || !/^[a-f0-9]{64}$/.test(rejected.inputSha256) ||
+        value.finish.reason !== "tool_calls" || parts.some(part => part.type === "tool_call" || part.type === "resource") || value.providerState.length > 0) {
+      throw new Error("provider rejected tool evidence is invalid")
+    }
+    rejectedToolCall = rejected as unknown as NonNullable<ProviderResponseCheckpoint["rejectedToolCall"]>
+  }
   const contextUsage = value.contextUsage === undefined
     ? undefined
     : readContextUsage(value.contextUsage)
   const metrics = value.metrics === undefined ? undefined : readProviderMetrics(value.metrics)
   return {
+    ...(rejectedToolCall === undefined ? {} : { rejectedToolCall }),
     parts, providerState: value.providerState.map(expectProviderState),
-    finish: { type: "finish", reason: value.finish.reason,
+    finish: { type: "finish", reason: value.finish.reason as ProviderResponseCheckpoint["finish"]["reason"],
       ...(value.finish.rawReason === undefined ? {} : { rawReason: expectString(value.finish.rawReason, "provider finish raw reason") }) },
     ...(usage === undefined ? {} : { usage: usage as NonNullable<ProviderResponseCheckpoint["usage"]> }),
     ...(contextUsage === undefined ? {} : { contextUsage }),
@@ -256,7 +269,7 @@ export function toRpcFinishProviderInvocationRequest(
 export function toRpcListProviderInvocationsRequest(
   request: ListProviderInvocationsRequest
 ): ListProviderInvocationsWire {
-  return { turn_id: request.turnId }
+  return request.turnId === undefined ? { session_id: request.sessionId } : { turn_id: request.turnId }
 }
 
 function expectProviderInvocationState(
@@ -268,6 +281,7 @@ function expectProviderInvocationState(
     value !== "output_ready" &&
     value !== "succeeded" &&
     value !== "failed_before_output" &&
+    value !== "interrupted" &&
     value !== "ambiguous"
   ) {
     throw new Error("provider_invocation.state is invalid")

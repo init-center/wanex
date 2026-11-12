@@ -63,6 +63,7 @@ export interface WanexAppConversationOperationInvalidatedEvent {
     | "execution_suspended"
     | "execution_progress"
     | "queue_changed"
+  readonly reconnect?: { readonly attemptId: string; readonly retryCount: number; readonly maxRetries: number }
   readonly completedInvocationId?: string
 }
 

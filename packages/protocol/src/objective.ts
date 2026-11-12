@@ -55,6 +55,7 @@ export type ObjectiveStateReasonCode =
   | "created"
   | "user_paused"
   | "user_resumed"
+  | "verification_inconclusive" | "execution_recovery_required"
   | "verification_succeeded"
   | "verification_blocked"
   | "max_attempts"
@@ -179,6 +180,7 @@ export interface ListObjectivesRequest {
 }
 
 export interface PauseObjectiveRequest {
+  readonly reasonCode?: "user_paused" | "verification_inconclusive" | "execution_recovery_required"
   readonly objectiveId: ObjectiveId
   readonly expectedRevision: number
   readonly reason?: string

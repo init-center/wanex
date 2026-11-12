@@ -12,7 +12,8 @@ export interface AssistantStream {
   readonly completedInvocationIds: readonly string[];
   readonly lastSequence: number;
   readonly updatedAt: number;
-  readonly phase: "text" | "reasoning" | "waiting";
+  readonly reconnect?: { readonly retryCount: number; readonly maxRetries: number };
+  readonly phase: "text" | "reasoning" | "waiting" | "reconnecting";
 }
 
 export interface AssistantPartDelta {
@@ -30,8 +31,9 @@ const MAX_STREAM_CHARS = 65_536;
 const MAX_STREAM_PARTS = 64;
 const MAX_COMPLETED_INVOCATIONS = 64;
 
-export function shouldDiscardAssistantStream(state: string): boolean {
-  return state === "succeeded" || state === "cancelled" || state === "interrupted";
+export function shouldDiscardAssistantStream(state: string, termination?: string): boolean {
+  return state === "succeeded" || state === "cancelled" || state === "interrupted" ||
+    (state === "failed" && ["output_limit", "content_filter", "incomplete_response", "empty_response", "invalid_tool_call", "provider_connection_lost"].includes(termination ?? ""));
 }
 
 export function appendAssistantPart(
@@ -69,12 +71,26 @@ export function checkpointAssistantStream(
   if (stream === undefined || invocationId === undefined) return stream;
   const completed = [...new Set([...stream.completedInvocationIds, invocationId])].slice(-MAX_COMPLETED_INVOCATIONS);
   const parts = stream.parts.filter(part => part.invocationId !== invocationId);
+  const { reconnect: _reconnect, ...retained } = stream;
   return {
-    ...stream, parts, completedInvocationIds: completed,
+    ...retained, parts, completedInvocationIds: completed,
     lastSequence: Math.max(stream.lastSequence, sequence),
     updatedAt: Math.max(stream.updatedAt, at),
     phase: parts.length === 0 ? "waiting" : stream.phase,
   };
+}
+
+export function reconnectAssistantStream(
+  stream: AssistantStream | undefined,
+  event: { readonly attemptId: string; readonly retryCount: number; readonly maxRetries: number },
+  invocationId: string | undefined, sequence: number, at: number,
+): AssistantStream {
+  const current = stream?.attemptId === event.attemptId ? stream : undefined;
+  if (current !== undefined && sequence <= current.lastSequence) return current;
+  const base = current ?? { attemptId: event.attemptId, parts: [], completedInvocationIds: [], lastSequence: 0, updatedAt: at, phase: "waiting" as const };
+  const fenced = checkpointAssistantStream(base, invocationId, sequence, at)!;
+  return { ...fenced, phase: "reconnecting", lastSequence: sequence, updatedAt: at,
+    reconnect: { retryCount: event.retryCount, maxRetries: event.maxRetries } };
 }
 
 export function mergeAssistantStreams(
@@ -89,7 +105,7 @@ export function mergeAssistantStreams(
     .slice(-MAX_COMPLETED_INVOCATIONS);
   const parts = latest.parts.filter(part => !completed.includes(part.invocationId));
   return { ...latest, parts, completedInvocationIds: completed,
-    phase: parts.length === 0 ? "waiting" : latest.phase };
+    phase: latest.phase === "reconnecting" ? "reconnecting" : parts.length === 0 ? "waiting" : latest.phase };
 }
 
 export function assistantStreamText(stream: AssistantStream | undefined): string | undefined {

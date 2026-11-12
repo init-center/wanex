@@ -5,7 +5,7 @@ import type {
 } from "@wanex/protocol"
 import type { CoreStore } from "@wanex/storage"
 import {
-  consumeTextProviderStream,
+  consumeAccountedTextProviderStream,
   modelEndpointFromExecutionBinding,
   providerFromModelEndpoint
 } from "@wanex/runtime/provider"
@@ -25,7 +25,7 @@ export const WANEX_APP_IMAGE_ANALYZE_TOOL_NAME = "image_analyze"
 
 type ImageAnalyzeStore = Pick<
   CoreStore,
-  "getResource" | "readResourceContent" | "prepareImageResource" | "listSessionMessages"
+  "appendEvent" | "getResource" | "readResourceContent" | "prepareImageResource" | "listSessionMessages"
 >
 
 /**
@@ -139,8 +139,9 @@ export function createWanexAppImageAnalyzeTool(options: {
           ...await prepareProviderImage(options.storage, resource, "normalize")
         })
       }
-      const response = await consumeTextProviderStream({
+      const response = await consumeAccountedTextProviderStream({
         provider,
+        accounting: { store: options.storage, scope: { sessionId: invocation.sessionId, turnId: invocation.turnId }, purpose: "image_analysis", operationId: invocation.toolCallId },
         request: {
           outputModalities: ["text"],
           messages: [{ role: "user", content }],

@@ -7,15 +7,16 @@ import { buildNode } from "../../../scripts/toolchain/node-build.mjs";
 import { runProcessStep } from "../../../scripts/process-step.mjs";
 import { writeMotionTokens } from "../../../packages/assistant-ui/scripts/motion-tokens.mjs";
 import { createDesktopStartPlan } from "./start.mjs";
+import { reportDesktopStartupError } from "./electron-runtime.mjs";
 import { createWanexSourceResolver, stageDesktopCredentialArtifact, workspaceRoot } from "./build.mjs";
 import { createDevelopmentLoop } from "./development-loop.mjs";
 import { assertDesktopAcceptanceShutdown } from "./acceptance/evidence.mjs";
 
 export async function startDesktopDevelopment({ root = workspaceRoot, env = process.env, log = console.log } = {}) {
+  const plan = createDesktopStartPlan({ workspaceRoot: root, env });
   const base = join(root, "target/development/desktop");
   await mkdir(base, { recursive: true });
   const work = await mkdtemp(join(base, "run-"));
-  const plan = createDesktopStartPlan({ workspaceRoot: root, env });
   const watchers = new Map();
   let files = new Set(), generation = 0, timer, finished, finish;
   const done = new Promise(resolve => { finish = resolve; });
@@ -139,6 +140,10 @@ async function stopChild(child, exited) {
 }
 
 if (import.meta.main) {
-  if (process.argv.slice(2).filter(arg => arg !== "--").length) throw new Error("Desktop development takes no arguments; use WANEX_DESKTOP_DEV_PORT to select a port");
-  await startDesktopDevelopment();
+  try {
+    if (process.argv.slice(2).filter(arg => arg !== "--").length) throw new Error("Desktop development takes no arguments; use WANEX_DESKTOP_DEV_PORT to select a port");
+    await startDesktopDevelopment();
+  } catch (error) {
+    reportDesktopStartupError(error);
+  }
 }

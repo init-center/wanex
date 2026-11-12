@@ -542,6 +542,8 @@ interface ChangeObjectiveStateWire {
     objective_id: string;
     // (undocumented)
     reason: NullableString;
+    // (undocumented)
+    reason_code: NullableString;
 }
 
 // @public (undocumented)
@@ -829,7 +831,7 @@ type ConnectorSessionStateWire = "connecting" | "connected" | "disconnected" | "
 type ConnectorStorageRpcCommand = PutConnectorRegistrationCommand | ListConnectorRegistrationsCommand | UpdateConnectorRegistrationStateCommand | PutConnectorCredentialCommand | ListConnectorCredentialsCommand | RevokeConnectorCredentialCommand | StartConnectorSessionCommand | HeartbeatConnectorSessionCommand | FinishConnectorSessionCommand | ListConnectorSessionsCommand;
 
 // @public (undocumented)
-type ContextEpochGenerationOutcomeWire = "succeeded" | "failed_before_output" | "ambiguous";
+type ContextEpochGenerationOutcomeWire = "succeeded" | "failed_before_output" | "rejected" | "ambiguous";
 
 // @public (undocumented)
 interface ContextEpochMutationIdentityWire {
@@ -1375,7 +1377,7 @@ interface FinishProviderInvocationWire {
     // (undocumented)
     lease_token: string;
     // (undocumented)
-    outcome: "succeeded" | "failed_before_output" | "ambiguous";
+    outcome: "succeeded" | "failed_before_output" | "interrupted" | "ambiguous";
     // (undocumented)
     provider_request_id: NullableString;
     // (undocumented)
@@ -2354,7 +2356,9 @@ interface ListProviderInvocationsCommand {
 // @public (undocumented)
 interface ListProviderInvocationsWire {
     // (undocumented)
-    turn_id: string;
+    session_id?: string;
+    // (undocumented)
+    turn_id?: string;
 }
 
 // @public (undocumented)

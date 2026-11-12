@@ -19,6 +19,8 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { WorkspaceChangeReadModel, WorkspaceChangeSummary } from "@wanex/assistant";
 import type { ConversationHistoryRow, Action, Snapshot } from "../../application/model.js";
 import type { Client } from "../../client/contracts.js";
+import { groupWorkspaceChanges } from "./workspace-change-groups.js";
+import { WorkspaceChangeGroupCard } from "./workspace-change-group.js";
 import { WorkspaceChangeCard } from "./workspace-change.js";
 import { OperationDetailContext, useOperationAccessKey } from "./operation-details.js";
 import { cx } from "../cx.js";
@@ -302,6 +304,8 @@ export function ConversationTimeline({
     }
   }
   const rows: ReactNode[] = [];
+  const changeGroups = groupWorkspaceChanges(conversation.historyRows);
+  const groupedChanges = new Set(changeGroups.flatMap(group => group.changes.map(change => change.changeRef)));
   const units = [
     ...groupResponses(conversation.historyRows, currentRowIds, conversation.operationId),
   ];
@@ -366,9 +370,11 @@ export function ConversationTimeline({
           key: `stream:${index}`,
         })) ?? [])
       : [];
+    const deliverables = [...new Map(parts.filter((part): part is Extract<typeof part, { type: "resource" }> => part.type === "resource" && part.sourceToolName === "workspace_present_files").map(part => [part.resourceId + part.sha256, part])).values()];
     const visibleRows = unit.rows.map((row) => ({
       ...row,
-      parts: row.parts.filter((part) => !isProcessPart(part)),
+      parts: row.parts.filter((part) => !isProcessPart(part) && !(part.type === "resource" && part.sourceToolName === "workspace_present_files")),
+      workspaceChanges: row.workspaceChanges?.filter(change => !groupedChanges.has(change.changeRef)) ?? [],
     }));
     const copyText = visibleRows
       .map(projectMessageClipboardText)
@@ -433,6 +439,10 @@ export function ConversationTimeline({
             <ConversationRichText source={transientText} />
           </div>
         ) : null}
+        {deliverables.map(resource => <ResourceCard key={resource.key} client={client} resource={resource} {...(sessionId === undefined ? {} : { sessionId })} />)}
+        {changeGroups.filter(group => unit.rows.some(row => row.id === group.rowId)).map(group => (
+          <WorkspaceChangeGroupCard key={group.groupRef} group={group} {...props} />
+        ))}
         {current ? <ImplementPlan key={conversation.operationId} snapshot={snapshot} dispatch={dispatch} {...(onPlanImplemented === undefined ? {} : { onImplemented: onPlanImplemented })} /> : null}
         <MessageActions
           rowId={footerId}
@@ -674,6 +684,11 @@ export function TimelineRow({
   const visibleParts = hideProcess
     ? row.parts.filter((part) => part.type !== "reasoning" && part.type !== "tool")
     : row.parts;
+  if (row.presentation === "goal_continuation") {
+    return <div className={conversationStyles["context-compaction"]} data-ui-goal-continuation role="note">
+      <span>{t("goalContinuation")}</span>
+    </div>;
+  }
   if (visibleParts.length > 0 && visibleParts.every((part) => part.type === "context_compaction"))
     return <ContextCompaction occurredAt={row.createdAt} />;
   if (
@@ -880,7 +895,7 @@ function groupTimelineParts(parts: readonly TimelinePart[]): readonly TimelinePa
 
 function messageStatusLabel(value: string): string | undefined {
   const normalized = value.toLocaleLowerCase();
-  if (normalized === "completed" || normalized === "succeeded") return undefined;
+  if (normalized === "completed" || normalized === "succeeded" || normalized === "partial") return undefined;
   if (normalized.includes("run") || normalized.includes("stream")) return "working";
   if (normalized.includes("fail") || normalized.includes("error")) return "failed";
   return stateLabel(value);

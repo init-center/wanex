@@ -73,7 +73,8 @@ export interface ModelCapabilityRouteExecutionBinding {
 }
 
 export interface SessionTurnCompletionBinding {
-  readonly maxOutputTokens: number
+  /** Omitted: use the admitted model/protocol output policy. Present: an explicit caller limit. */
+  readonly maxOutputTokens?: number
 }
 
 export interface SessionTurnContextSourceEvidence {
@@ -350,6 +351,7 @@ export type ProviderInvocationState =
   | "output_ready"
   | "succeeded"
   | "failed_before_output"
+  | "interrupted"
   | "ambiguous"
 
 export interface ProviderInvocationRecord {
@@ -392,6 +394,13 @@ export interface BeginProviderInvocationRequest {
 }
 
 export interface ProviderResponseCheckpoint {
+  /** First invalid argument in a completely received batch; the entire batch is non-executable. */
+  readonly rejectedToolCall?: {
+    readonly index: number
+    readonly code: "invalid_json" | "invalid_object"
+    readonly inputBytes: number
+    readonly inputSha256: string
+  }
   readonly parts: readonly Extract<MessagePart, { readonly type: "text" | "reasoning" | "tool_call" | "resource" }>[]
   readonly providerState: readonly ProviderState[]
   readonly usage?: {
@@ -446,7 +455,7 @@ export interface FinishProviderInvocationRequest {
   readonly workerId: string
   readonly leaseToken: string
   readonly invocationId: ProviderInvocationId
-  readonly outcome: "succeeded" | "failed_before_output" | "ambiguous"
+  readonly outcome: "succeeded" | "failed_before_output" | "interrupted" | "ambiguous"
   readonly assistantMessage?: readonly MessagePart[]
   readonly providerState?: readonly ProviderState[]
   readonly providerRequestId?: string
@@ -458,9 +467,9 @@ export interface FinishProviderInvocationReceipt {
   readonly assistantMessage?: SessionMessageRecord
 }
 
-export interface ListProviderInvocationsRequest {
-  readonly turnId: SessionTurnId
-}
+export type ListProviderInvocationsRequest =
+  | { readonly turnId: SessionTurnId; readonly sessionId?: never }
+  | { readonly sessionId: SessionId; readonly turnId?: never }
 
 export interface SettleSessionTurnReceipt {
   readonly turn: SessionTurnRecord

@@ -17,7 +17,7 @@ export interface PrepareAgentTaskRequest {
   readonly origin: SessionInputOrigin;
   readonly inheritedContextBinding: SessionTurnExecutionBinding;
   readonly inheritedContextIdentity?: SessionTurnAgentContextIdentity;
-  readonly maxOutputTokens: number;
+  readonly maxOutputTokens?: number;
 }
 function record(value: JsonValue | undefined): value is { readonly [key: string]: JsonValue } {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -122,7 +122,6 @@ export function createAgentDelegateTool(options: {
         maxTasksPerTurn: 6,
         maxDepth: 1,
         maxSteps: 6,
-        maxOutputTokens: 4096,
         allowIsolated: options.allowIsolated === true,
         workspaceRoots: (options.workspaceRoots ?? []) as unknown as JsonValue,
       },
@@ -196,7 +195,7 @@ export function createAgentDelegateTool(options: {
             ...(options.contextIdentity === undefined
               ? {}
               : { inheritedContextIdentity: options.contextIdentity }),
-            maxOutputTokens: Math.min(4096, binding.completion.maxOutputTokens),
+            ...(binding.completion.maxOutputTokens === undefined ? {} : { maxOutputTokens: binding.completion.maxOutputTokens }),
           });
           return {
             task: { ...identity, ...(workspace === undefined ? {} : { workspace }), access: task.access ?? "read_only", name: task.name, prompt, executionBinding: prepared.binding },

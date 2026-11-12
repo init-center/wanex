@@ -2,7 +2,7 @@ import { createServer } from "node:http";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 import { modelEndpointToJson, modelEndpointConfigKey } from "@wanex/runtime/provider";
 import type { CoreStore } from "@wanex/storage";
-import type { ModelEndpoint } from "@wanex/protocol";
+import type { ModelEndpoint, RuntimeEvent } from "@wanex/protocol";
 import { InMemoryResolvedSecret } from "@wanex/runtime/secrets";
 import { createComposerPredictions } from "../src/composer-predictions.js";
 
@@ -13,6 +13,7 @@ afterEach(async () => {
 
 async function fixture() {
   const requests: Record<string, any>[] = [];
+  const accounted: RuntimeEvent[] = [];
   let release: (() => void) | undefined;
   let hold = false;
   let reply = '{"suggestion":"把这个方案整理成实施步骤"}';
@@ -85,6 +86,7 @@ async function fixture() {
     },
   ];
   const storage = {
+    appendEvent: async (event: RuntimeEvent) => { accounted.push(event); },
     getSession: async () => ({
       id: "session",
       kind: "agent",
@@ -143,6 +145,7 @@ async function fixture() {
     port,
     request,
     requests,
+    accounted,
     messages,
     selectAssistant: () => {
       selectedAssistant = true;
@@ -192,6 +195,8 @@ describe("composer predictions at the Provider boundary", () => {
     expect(a.text).toBe("把这个方案整理成实施步骤");
     expect(b).toEqual(a);
     expect(a.usage).toMatchObject({ inputTokens: 100, outputTokens: 12 });
+    expect(f.accounted.at(-1)).toMatchObject({ scope: { sessionId: "session", turnId: "turn" }, payload: { purpose: "composer_prediction", state: "completed", counts: { inputTokens: 100, outputTokens: 12 } } });
+    expect(JSON.stringify(f.accounted)).not.toMatch(/suggestion|帮我|先验证|must-not-read-image/);
     expect(f.requests).toHaveLength(1);
     expect(f.requests[0]).toMatchObject({ model: "custom", max_tokens: 256 });
     expect(f.requests[0]!.tools).toBeUndefined();

@@ -2,6 +2,7 @@
 declare const styles: {
   readonly "actions": string;
   readonly "code": string;
+  readonly "compact": string;
   readonly "copy-feedback": string;
   readonly "diagram": string;
   readonly "imageAlt": string;

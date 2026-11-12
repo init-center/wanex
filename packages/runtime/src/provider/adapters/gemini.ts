@@ -1,7 +1,7 @@
 import { reasoningRequestFields } from "../reasoning.js"
 import type { JsonValue, ModelDescriptor } from "@wanex/protocol"
 import { randomUUID } from "node:crypto"
-import { ProviderStreamError, protocolProviderError, providerErrorEvent } from "../errors.js"
+import { ProviderStreamError, providerStreamFailureEvent, providerErrorEvent } from "../errors.js"
 import { globalProviderFetch, type ProviderFetch } from "../http.js"
 import { decodeImageOutput, IMAGE_OUTPUT_LIMITS, validateImageOutput } from "../image-output.js"
 import { assertConversationModelSupported } from "../model-descriptor.js"
@@ -45,7 +45,7 @@ export class GeminiAdapter implements ProviderAdapter {
         if (part.type !== "text") throw new Error("Gemini system input requires text")
         return { text: part.text }
       }))
-    const reasoning = reasoningRequestFields(this.model, this.protocol.id, this.options.reasoningOptionId, request.maxOutputTokens)
+    const reasoning = reasoningRequestFields(this.model, this.protocol.id, (request.reasoning === undefined ? this.options.reasoningOptionId : request.reasoning.optionId), request.maxOutputTokens)
     let response
     try {
       response = await this.fetchImpl(`${this.options.baseUrl.replace(/\/+$/, "")}/models/${encodeURIComponent(this.model.id)}:streamGenerateContent?alt=sse`, {
@@ -165,13 +165,19 @@ export class GeminiAdapter implements ProviderAdapter {
           finishReason = expectString(candidate.finishReason, "Gemini finish")
         }
       }
-      if (finishReason === undefined) throw new Error("missing finish")
+      if (finishReason === undefined) {
+        yield providerErrorEvent({ providerId: this.providerId, modelId: this.model.id,
+          error: new Error("Gemini connection closed before finishReason"), phase: "stream" })
+        return
+      }
       if (callCount === 0 && (request.toolChoice === "required" || typeof request.toolChoice === "object")) throw new Error("required Gemini tool call missing")
       yield { type: "finish", reason: finishReason === "STOP" ? (callCount > 0 ? "tool_calls" : "stop") : finishReason === "MAX_TOKENS" ? "length" :
         ["SAFETY", "IMAGE_SAFETY", "RECITATION", "PROHIBITED_CONTENT"].includes(finishReason) ? "content_filter" : "other" }
-    } catch {
-      throw new ProviderStreamError({ ...protocolProviderError({ providerId: this.providerId, modelId: this.model.id,
-        message: "Gemini stream is incomplete or contains unsupported output" }), phase: "stream", retryable: false }, observed)
+    } catch (error) {
+      const failure = providerStreamFailureEvent({ providerId: this.providerId, modelId: this.model.id,
+        error, ...(request.signal === undefined ? {} : { signalAborted: request.signal.aborted }) })
+      throw new ProviderStreamError({ ...failure.error,
+        message: "Gemini stream is incomplete or contains unsupported output" }, observed)
     }
   }
 }

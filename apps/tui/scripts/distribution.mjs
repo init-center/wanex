@@ -129,7 +129,7 @@ export async function auditTuiDistribution(root = stagingDir) {
   const paths = files.map((file) => file.path)
   const unexpected = paths.filter((path) =>
     !expectedRootFiles.has(path) &&
-    !/^dist\/chunks\/[a-zA-Z0-9_-]+-[a-zA-Z0-9]+\.js$/.test(path)
+    !/^dist\/chunks\/[a-zA-Z0-9_-]+-[a-zA-Z0-9_-]+\.js$/.test(path)
   )
   const missing = [...expectedRootFiles].filter((path) => !paths.includes(path))
   const chunkPaths = paths.filter((path) => path.startsWith("dist/chunks/"))

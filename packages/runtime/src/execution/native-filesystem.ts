@@ -4,7 +4,7 @@ import {
   lstat,
   mkdir,
   open,
-  readdir,
+  opendir,
   realpath,
   rm,
 } from "node:fs/promises";
@@ -253,24 +253,19 @@ export class NativeExecutionFileSystem implements ExecutionFileSystem {
   async list(path: string): Promise<readonly ExecutionDirectoryEntry[]> {
     this.#assertOpen();
     await this.#authorize(path, "read", true);
-    const entries = await readdir(resolve(path), { withFileTypes: true });
-    if (entries.length > this.#maxDirectoryEntries) {
-      throw new Error(
-        `execution filesystem directory exceeds ${this.#maxDirectoryEntries} entries`,
-      );
+    const directory = await opendir(resolve(path));
+    const entries: ExecutionDirectoryEntry[] = [];
+    // Stop at the configured boundary instead of allocating the entire directory.
+    // Async iteration closes the directory on success, limit failure and cancellation.
+    for await (const entry of directory) {
+      this.#assertOpen();
+      if (entries.length === this.#maxDirectoryEntries) {
+        throw new Error(`execution filesystem directory exceeds ${this.#maxDirectoryEntries} entries`);
+      }
+      entries.push({ name: entry.name, kind: entry.isFile() ? "file" : entry.isDirectory() ? "directory" : entry.isSymbolicLink() ? "symlink" : "other" });
     }
-    return entries
-      .map((entry) => ({
-        name: entry.name,
-        kind: entry.isFile()
-          ? ("file" as const)
-          : entry.isDirectory()
-            ? ("directory" as const)
-            : entry.isSymbolicLink()
-              ? ("symlink" as const)
-              : ("other" as const),
-      }))
-      .sort((left, right) => left.name.localeCompare(right.name));
+    await this.#authorize(path, "read", true);
+    return entries.sort((left, right) => left.name.localeCompare(right.name));
   }
 
   async createDirectory(

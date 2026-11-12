@@ -1,3 +1,5 @@
+import { execFileSync } from "node:child_process"
+import { realpathSync } from "node:fs"
 import { describe, expect, it } from "vite-plus/test"
 import {
   pathDirectoriesFromEnvironment,
@@ -84,6 +86,9 @@ describe("macOS Seatbelt profile projection", () => {
 
     expect(result.profile).toContain('(subpath "/opt/homebrew/Cellar")')
     expect(result.profile).toContain('(subpath "/opt/homebrew/opt")')
+    expect(result.profile).toContain('(allow file-read* (subpath "/opt/homebrew/etc/ca-certificates"))')
+    expect(result.profile).toContain('(allow file-read* (subpath "/usr/local/etc/ca-certificates"))')
+    expect(result.profile).not.toContain('(allow file-write* (subpath "/opt/homebrew/etc/ca-certificates"))')
     expect(result.profile).toContain('(subpath "/opt/homebrew/etc/openssl@3")')
     expect(result.profile).toContain('(subpath "/usr/local/Cellar")')
     expect(result.profile).toContain('(subpath "/usr/local/opt")')
@@ -148,3 +153,14 @@ function policy(
     pty: false
   }
 }
+
+it.runIf(process.platform === "darwin")("loads Python default CA trust through the production sandbox without network", () => {
+  const program = realpathSync(execFileSync("python3", ["-c", "import sys; print(sys.executable)"], { encoding: "utf8" }).trim())
+  const script = "import ssl,json; c=ssl.create_default_context(); print(json.dumps(c.cert_store_stats()))"
+  const direct = JSON.parse(execFileSync(program, ["-c", script], { encoding: "utf8" }))
+  expect(direct.x509_ca).toBeGreaterThan(0)
+  const projection = projectMacosSeatbeltProfile({ policy: policy(), roots: [{ id: "workspace", path: "/private/tmp" }], cwd: "/private/tmp",
+    program, args: ["-c", script], pathDirectories: ["/usr/bin", "/opt/homebrew/bin", "/usr/local/bin"] })
+  const sandboxed = JSON.parse(execFileSync("/usr/bin/sandbox-exec", [...projection.command], { encoding: "utf8", cwd: "/private/tmp", env: { PATH: "/usr/bin:/opt/homebrew/bin:/usr/local/bin" } }))
+  expect(sandboxed.x509_ca).toBe(direct.x509_ca)
+})

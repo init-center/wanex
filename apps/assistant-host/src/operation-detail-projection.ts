@@ -79,7 +79,7 @@ export function projectCapturedDetail(execution: ToolExecutionRecord, implementa
         : typeof permission.reason === "string" ? permission.reason.slice(0, 4096) : "";
     const reason = typeof error.message === "string" ? error.message : capturedReason;
     const mutation = ["wanex.assistant.workspace.apply-changeset", "wanex.assistant.workspace.undo-changeset", "wanex.assistant.workspace.reapply-changeset"].includes(implementation);
-    const inputRejected = execution.state === "denied" && execution.attemptCount === 0 && permission.status === "deny" && permission.reason === "invalid_tool_input";
+    const inputRejected = execution.state === "denied" && execution.attemptCount === 0 && permission.status === "deny" && (permission.reason === "invalid_tool_input" || typeof permission.reason === "string" && permission.reason.startsWith("invalid_tool_input:"));
     const invalidDirectoryRequest = implementation === "wanex.assistant.workspace.access" && execution.state === "denied" && /workspace access path is not a directory/.test(reason);
     const input = record(execution.input);
     const targets = implementation === "wanex.assistant.workspace.apply-changeset" && Array.isArray(input.changes) ? input.changes.map(record) : [input];

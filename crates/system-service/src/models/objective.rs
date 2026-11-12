@@ -178,6 +178,7 @@ pub struct ListObjectives {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ChangeObjectiveState {
+    pub reason_code: Option<String>,
     pub objective_id: String,
     pub expected_revision: i64,
     pub reason: Option<String>,

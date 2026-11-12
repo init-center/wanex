@@ -54,6 +54,22 @@ describe("Wanex App transcript projection", () => {
     expect(pending.rows[0]).toMatchObject({ presentation: "plan_execution", text: "Execute approved plan: internal instructions" });
   });
 
+  it("projects objective continuation without exposing its internal task instructions", () => {
+    const input: SessionInputRecord = {
+      id: "goal-input", sessionId: "session", principalId: "user", inputType: "user", idempotencyKey: "goal",
+      status: "completed", createdAt: 1, updatedAt: 2,
+      origin: { kind: "objective", sourceRef: "goal", metadata: { goalAttemptNumber: 2 } },
+      content: [{ id: "protocol", type: "text", text: "WANEX_GOAL_ATTEMPT_V1 private instructions" }],
+    };
+    const user = { ...message({ id: "continuation", sequence: 1, turnId: "execution", role: "user", content: input.content }), inputId: input.id };
+    const projected = projectWanexAppSessionTranscriptReadModel("session", { inputs: [input], messages: [user] }).rows[0]!;
+    expect(projected).toMatchObject({ presentation: "goal_continuation", text: "", parts: [] });
+    expect(projected).not.toHaveProperty("editSource");
+    expect(JSON.stringify(projected)).not.toContain("WANEX_GOAL_ATTEMPT_V1");
+    const initial = { ...input, origin: { ...input.origin!, metadata: { goalAttemptNumber: 1, goalInitialText: "Write my document" } } };
+    expect(projectWanexAppSessionTranscriptReadModel("session", { inputs: [initial], messages: [user] }).rows[0]?.text).toBe("Write my document");
+  });
+
   it("places only applied compactions at exact source boundaries, deduplicates epochs and omits private evidence", () => {
     const source = message({id:"source",sequence:1,turnId:"turn",role:"assistant",content:[{id:"text",type:"text",text:"Working"}]});
     const makeEvent = (id:string, type="context.compaction.applied", sessionId="session", messageId="source") => ({id,protocolVersion:1 as const,type,scope:{sessionId,messageId},payload:{detail:{epochId:"epoch-private",activatedAt:1234,summary:"SECRET",modelEndpoint:"PRIVATE"}},occurredAt:9000});

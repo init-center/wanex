@@ -10,6 +10,13 @@ import {
 import { testConversationModel } from "./model-endpoint-fixture.js"
 
 describe("provider stream contract", () => {
+  it("downgrades a declared final answer when the provider actually truncates it", async () => {
+    const result = await consumeTextProviderStream({ provider: scripted([
+      { type: "text_delta", partId: "answer", delta: "Unfinished answer", outputPhase: "final_answer" },
+      { type: "finish", reason: "length" },
+    ]), request: { messages: [] } });
+    expect(result.parts).toEqual([{ type: "text", id: "answer", text: "Unfinished answer", outputPhase: "partial_answer" }]);
+  })
   it("preserves explicit output phases and rejects reclassification within a part", async () => {
     const result = await consumeTextProviderStream({ provider: scripted([
       {type:"text_delta",partId:"comment",delta:"Inspecting",outputPhase:"commentary"},
@@ -109,7 +116,7 @@ describe("provider stream contract", () => {
     })
   })
 
-  it("fails closed on incomplete tool calls and invalid tool JSON", async () => {
+  it("keeps incomplete calls uncertain but records fully received invalid JSON without execution", async () => {
     await expect(consumeTextProviderStream({ provider: scripted([
       { type: "tool_call_start", index: 0, toolCallId: "call_incomplete" },
       { type: "finish", reason: "tool_calls" }
@@ -122,8 +129,8 @@ describe("provider stream contract", () => {
       { type: "tool_call_delta", toolCallId: "call_invalid", toolNameDelta: "lookup", inputJsonDelta: "{" },
       { type: "tool_call_end", toolCallId: "call_invalid" },
       { type: "finish", reason: "tool_calls" }
-    ]), request: { messages: [] } })).rejects.toMatchObject({
-      detail: { category: "protocol", outputObserved: true }
+    ]), request: { messages: [] } })).resolves.toMatchObject({
+      parts: [], rejectedToolCall: { index: 0, code: "invalid_json", inputBytes: 1 }, finish: { reason: "tool_calls" }
     })
   })
 

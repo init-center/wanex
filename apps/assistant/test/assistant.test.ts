@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto"
-import { mkdtemp, rm } from "node:fs/promises"
+import { mkdtemp, rm, appendFile, readFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { setTimeout as delay } from "node:timers/promises"
@@ -1845,7 +1845,7 @@ describe("@wanex/assistant", () => {
       })
       expect(JSON.stringify(descriptor)).not.toContain("readResourceContent")
       expect(descriptor.commands.map((command) => command.command)).toEqual([
-        "readContextCompaction", "compactContext",
+        "readContextCompaction", "compactContext", "cancelContextCompaction",
         "requestComposerPrediction", "cancelComposerPrediction",
         "readProjects", "pickProject", "linkProject", "readUsedMemory", "readMemories", "saveMemory", "decideMemory", "configureMemory", "listAssistants", "saveAssistant",
         "readOperationDetail",
@@ -1918,6 +1918,8 @@ describe("@wanex/assistant", () => {
         "readTrackedConversationOperation",
         "cancelTrackedConversationOperation",
         "regenerateTrackedConversationOperation",
+        "continueTrackedConversationOperation",
+        "answerConversationUserInput",
         "resolveTrackedConversationApproval",
         "resolveTrackedConversationRecovery",
         "listTeamConversations",
@@ -2509,6 +2511,55 @@ describe("@wanex/assistant", () => {
     }
   })
 
+  it("continues truncated work through the surface after restart without regenerating a file effect", async () => {
+    const storeDir = await createStoreDir();
+    const file = join(storeDir, "written-once.txt");
+    let calls = 0, writes = 0;
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = (async () => {
+      calls++;
+      if (calls === 1) return openAIToolCallResponse("write_once", "write_once", {});
+      if (calls <= 4) return { ok: true, status: 200, statusText: "OK", text: async () => "", body: (async function* () {
+        yield `data: ${JSON.stringify({ choices: [{ delta: { reasoning_content: `Unfinished thought ${calls}` }, finish_reason: "length" }], usage: { prompt_tokens: 10, completion_tokens: 200 } })}\n\ndata: [DONE]\n\n`;
+      })() };
+      return openAIResponse("The remaining work is finished");
+    }) as unknown as typeof globalThis.fetch;
+    const tools = new ToolRegistry();
+    tools.register({ name: "write_once", description: "Write the isolated fixture", inputSchema: { type: "object", properties: {} }, risk: "mutating", idempotent: false, concurrency: "exclusive", resultMode: "immediate",
+      runtimeBinding: createToolRuntimeBinding({ implementationId: "wanex.test.continue-write", implementationRevision: "1" }),
+      async invoke(invocation) { writes++; await appendFile(file, "written\n"); return { outcome: "succeeded", toolCallId: invocation.toolCallId, content: [{ type: "text", text: "Written" }] }; }
+    });
+    const options = { modelEndpoint: assistantTestModelEndpoint({ endpointId: "continue-model", protocolId: "openai-chat-completions", providerId: "openai-compatible", modelId: "fixture", secretRef: "env://CONTINUATION_KEY" }),
+      secretResolver: new SecretResolver([new EnvSecretProvider({ CONTINUATION_KEY: "fixture" })]), runtimeContext: { tools, toolPermissionPolicy: new AllowAllToolsPolicy() } };
+    let app = await createTestApp(storeDir, options);
+    try {
+      const submitted = await app.submitConversationOperation({ text: "Create the document" });
+      if (submitted.kind !== "assistant.conversation-operation.found") throw new Error("missing operation");
+      const sessionId = submitted.operation.sessionId, operationId = submitted.operation.operationId;
+      await waitForAssistantConversation(app, sessionId);
+      expect(await app.readTrackedConversationOperation({ sessionId })).toMatchObject({ operation: { state: "failed", error: { code: "output_limit" }, capabilities: { regeneratable: false, continuable: true } } });
+      expect(calls).toBe(4); expect(writes).toBe(1);
+      await app.dispose(); app = await createTestApp(storeDir, options);
+      const surface = createSurfaceAdapter(app);
+      try {
+        const command = { command: "continueTrackedConversationOperation" as const, requestId: "continue-once", input: { sessionId, operationId } };
+        const continued = await surface.dispatchSurfaceCommand(command);
+        expect(continued).toMatchObject({ ok: true, value: { kind: "assistant.conversation-operation.found" } });
+        await waitForAssistantConversation(app, sessionId);
+        expect(await surface.dispatchSurfaceCommand(command)).toMatchObject({ ok: true });
+        const final = await app.readTrackedConversationOperation({ sessionId });
+        expect(final).toMatchObject({ operation: { state: "succeeded", capabilities: { continuable: false } } });
+        expect(calls).toBe(5); expect(writes).toBe(1);
+        expect(await readFile(file, "utf8")).toBe("written\n");
+        expect(await app.continueTrackedConversationOperation({ sessionId, operationId, requestId: "stale" })).toMatchObject({ reason: "operation_identity_mismatch" });
+        const history = await app.readSessionTranscript({ sessionId });
+        if (history.kind !== "assistant.session-transcript.found") throw new Error("missing history");
+        expect(history.transcript.rows.some(row => row.superseded)).toBe(false);
+        expect(history.transcript.rows.filter(row => row.role === "user").flatMap(row => row.parts).filter(part => part.type === "text")).toMatchObject([{ text: "Create the document" }]);
+      } finally { await surface.dispose(); }
+    } finally { await app.dispose(); globalThis.fetch = originalFetch; }
+  });
+
   it("binds retry to the rendered response and replays one durable admission after restart", async () => {
     const storeDir = await createStoreDir()
     const app = await createTestApp(storeDir)
@@ -2896,7 +2947,7 @@ describe("@wanex/assistant", () => {
         ok: true,
         value: {
           kind: "assistant.surface-descriptor",
-          commandCount: 102
+          commandCount: 105
         }
       })
       const commandCatalog = await client.readAssistantCommands({
@@ -3133,7 +3184,7 @@ describe("@wanex/assistant", () => {
         ok: true,
         value: {
           kind: "assistant.surface-descriptor",
-          commandCount: 102
+          commandCount: 105
         }
       })
 
@@ -3276,7 +3327,7 @@ describe("@wanex/assistant", () => {
         ok: true,
         value: {
           kind: "assistant.surface-descriptor",
-          commandCount: 102
+          commandCount: 105
         }
       })
       expect(selected).toMatchObject({

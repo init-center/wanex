@@ -41,11 +41,9 @@ export interface CreateTurnExecutionBindingRequest {
 }
 
 export const DEFAULT_TURN_RECOVERY_BINDING = {
-  providerMaxAttempts: 2,
+  providerMaxAttempts: 6,
   idempotentToolMaxAttempts: 2
 } as const satisfies SessionTurnRecoveryBinding
-
-export const DEFAULT_TURN_MAX_OUTPUT_TOKENS = 4_096
 
 export function createTurnExecutionBinding(
   request: CreateTurnExecutionBindingRequest
@@ -111,11 +109,10 @@ export async function providerForTurnBinding(
     throw new Error("turn model endpoint binding digest is invalid")
   }
   normalizeModelCapabilityRouteExecutionBindings(binding.capabilityRoutes)
-  assertPositiveInteger(
-    binding.completion.maxOutputTokens,
-    "turn completion maxOutputTokens"
-  )
-  assertCompletionFitsModel(endpoint, binding.completion.maxOutputTokens)
+  if (binding.completion.maxOutputTokens !== undefined) {
+    assertPositiveInteger(binding.completion.maxOutputTokens, "turn completion maxOutputTokens")
+    assertCompletionFitsModel(endpoint, binding.completion.maxOutputTokens)
+  }
   return await providerFromModelEndpoint(endpoint, options.secretResolver)
 }
 
@@ -130,11 +127,10 @@ export function assertTurnExecutionBindingValid(
   if (modelEndpointDigest(endpoint) !== binding.modelEndpoint.endpointDigest) {
     throw new Error("turn model endpoint binding digest is invalid")
   }
-  assertPositiveInteger(
-    binding.completion.maxOutputTokens,
-    "turn completion maxOutputTokens"
-  )
-  assertCompletionFitsModel(endpoint, binding.completion.maxOutputTokens)
+  if (binding.completion.maxOutputTokens !== undefined) {
+    assertPositiveInteger(binding.completion.maxOutputTokens, "turn completion maxOutputTokens")
+    assertCompletionFitsModel(endpoint, binding.completion.maxOutputTokens)
+  }
   assertPositiveInteger(
     binding.recovery.providerMaxAttempts,
     "turn recovery providerMaxAttempts"
@@ -198,22 +194,10 @@ function resolveTurnCompletionBinding(
   endpoint: ModelEndpoint,
   requested: number | undefined
 ): SessionTurnExecutionBinding["completion"] {
-  const contextWindowTokens = endpoint.model.limits?.contextWindowTokens
-  const maxOutputTokens = endpoint.model.limits?.maxOutputTokens
-  const contextDefault =
-    contextWindowTokens === undefined
-      ? DEFAULT_TURN_MAX_OUTPUT_TOKENS
-      : Math.max(1, Math.floor(contextWindowTokens / 4))
-  const resolved =
-    requested ??
-    Math.min(
-      DEFAULT_TURN_MAX_OUTPUT_TOKENS,
-      contextDefault,
-      maxOutputTokens ?? DEFAULT_TURN_MAX_OUTPUT_TOKENS
-    )
-  assertPositiveInteger(resolved, "turn completion maxOutputTokens")
-  assertCompletionFitsModel(endpoint, resolved)
-  return { maxOutputTokens: resolved }
+  if (requested === undefined) return {}
+  assertPositiveInteger(requested, "turn completion maxOutputTokens")
+  assertCompletionFitsModel(endpoint, requested)
+  return { maxOutputTokens: requested }
 }
 
 function assertCompletionFitsModel(

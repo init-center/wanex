@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 import { spawn } from "node:child_process"
-import { createRequire } from "node:module"
 import { join } from "node:path"
 import { runProcessStep } from "../../../scripts/process-step.mjs"
+import { reportDesktopStartupError, resolveWorkspaceElectronExecutable } from "./electron-runtime.mjs"
 import {
   buildDesktop,
   stageDesktopCredentialArtifact,
@@ -31,8 +31,7 @@ if (import.meta.main) {
     assertCanonicalDesktopStartArgs(process.argv.slice(2))
     await startDesktop()
   } catch (error) {
-    console.error(error instanceof Error ? error.message : String(error))
-    process.exitCode = 1
+    reportDesktopStartupError(error)
   }
 }
 
@@ -72,7 +71,7 @@ export function createDesktopStartPlan(options = {}) {
     },
     desktop: {
       command:
-        options.electronExecutable ?? resolveWorkspaceElectronExecutable(),
+        options.electronExecutable ?? resolveWorkspaceElectronExecutable({ env: options.env ?? process.env }),
       args: [
         join(
           root,
@@ -154,12 +153,4 @@ function normalDesktopEnvironment(options) {
   environment.WANEX_SYSTEM_SERVICE_BIN = options.serviceBin
   environment.WANEX_DESKTOP_CREDENTIAL_DIR = options.credentialDir
   return environment
-}
-
-function resolveWorkspaceElectronExecutable() {
-  const electronExecutable = createRequire(import.meta.url)("electron")
-  if (typeof electronExecutable !== "string" || electronExecutable.length === 0) {
-    throw new Error("workspace Electron executable is unavailable")
-  }
-  return electronExecutable
 }

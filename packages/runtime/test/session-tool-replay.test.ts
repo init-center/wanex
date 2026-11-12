@@ -65,7 +65,8 @@ describe("incomplete historical tool batches", () => {
     })).rejects.toThrow("tool batch suspended for durable human approval")
     const waitingTools = await storage.listToolExecutions({ turnId: fixture.execution.turnId })
     const waitingMessages = await fixture.session.listMessages({ sessionId: fixture.execution.sessionId })
-    const sideQuery = await runEphemeralSideQuery({ session: fixture.session, provider, modelEndpoint }, {
+    const sideQuery = await runEphemeralSideQuery({
+        accountingStore: storage, session: fixture.session, provider, modelEndpoint }, {
       sessionId: fixture.execution.sessionId, question: [{ type: "text", id: "side_question", text: "What is happening?" }]
     })
     expect(sideQuery.output).toMatchObject([{ type: "text", text: "Conversation continues" }])

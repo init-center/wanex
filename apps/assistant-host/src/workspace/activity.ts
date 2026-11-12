@@ -4,6 +4,7 @@ import type { ToolDefinition, ToolExecutionResult } from "@wanex/runtime/tools"
 import { bounded, commandPreview } from "../operation-detail-projection.js"
 
 const operations: Readonly<Record<string, { readonly action: ToolActivityAction; readonly summary: string }>> = {
+  workspace_present_files: { action: "read", summary: "Deliver files" },
   workspace_read_text: { action: "read", summary: "Read file" },
   workspace_read_image: { action: "read", summary: "Read image" },
   workspace_list_directory: { action: "list", summary: "List directory" },
@@ -30,7 +31,7 @@ export function workspaceActivity(name: string, generation: {
   const { action, summary: defaultSummary } = operation
   function present(input: JsonValue, summary = defaultSummary): ToolActivityPresentation {
     const record = object(input)
-    const changes = Array.isArray(record.changes) ? record.changes : []
+    const changes = Array.isArray(record.files) ? record.files : Array.isArray(record.changes) ? record.changes : []
     const root = generation.roots.find(({ root }) => root.id === record.rootId)?.root
     const targets = name === "workspace_exec" && typeof record.program === "string"
       ? [bounded(commandPreview(record.program, Array.isArray(record.args) ? record.args.filter((arg): arg is string => typeof arg === "string") : []), 1000)]

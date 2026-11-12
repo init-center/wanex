@@ -120,6 +120,7 @@ function policyFromJson(value: JsonValue | undefined): ContextCompactionPolicy {
       value.maxSummaryOutputTokens,
       "memory.compaction.policy.maxSummaryOutputTokens"
     ),
+    ...(value.generation === undefined ? {} : { generation: generationFromJson(value.generation) }),
     maxSerializedToolResultChars: positiveInteger(
       value.maxSerializedToolResultChars,
       "memory.compaction.policy.maxSerializedToolResultChars"
@@ -170,4 +171,13 @@ function nonNegativeInteger(value: JsonValue | undefined, label: string): number
   const parsed = expectFiniteInteger(value, label)
   if (parsed < 0) throw new Error(`${label} must be non-negative`)
   return parsed
+}
+
+function generationFromJson(value: JsonValue) {
+  if (!isRecord(value) || Object.keys(value).some(key => !["initialOutputTokens", "maxOutputTokens", "reasoningOptionId"].includes(key))) throw new Error("invalid summary generation policy")
+  const initialOutputTokens = positiveInteger(value.initialOutputTokens, "summary initial output")
+  const maxOutputTokens = positiveInteger(value.maxOutputTokens, "summary maximum output")
+  if (initialOutputTokens > maxOutputTokens) throw new Error("summary generation allowance exceeds ceiling")
+  const reasoningOptionId = optionalString(value.reasoningOptionId, "summary reasoning selection")
+  return { initialOutputTokens, maxOutputTokens, ...(reasoningOptionId === undefined ? {} : { reasoningOptionId }) }
 }

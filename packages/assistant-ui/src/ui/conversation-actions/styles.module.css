@@ -195,3 +195,7 @@
     display: none;
   }
 }
+
+[data-ui-goal-attempt] { padding-block: 6px; }
+[data-ui-goal-attempt] > strong + span { margin-inline-start: 10px; }
+[data-ui-goal-verification] { margin-block-start: 4px; overflow-wrap: anywhere; }

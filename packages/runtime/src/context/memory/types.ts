@@ -20,10 +20,18 @@ export interface ContextCompactionPolicy {
   readonly waterlineTokens: number
   readonly keepRecentTokens: number
   readonly minimumRecentTurns: number
+  /** Desired retained summary size, independent of thinking/generation headroom. */
   readonly maxSummaryOutputTokens: number
+  readonly generation?: ContextSummaryGenerationPolicy
   readonly maxSerializedToolResultChars: number
   readonly minimumTokenSavings: number
   readonly maxProviderAttempts: number
+}
+
+export interface ContextSummaryGenerationPolicy {
+  readonly initialOutputTokens: number
+  readonly maxOutputTokens: number
+  readonly reasoningOptionId?: string
 }
 
 export interface ContextCompactionPolicyOverrides {

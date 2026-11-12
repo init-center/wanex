@@ -37,6 +37,8 @@ export type ContextSummaryGenerationState =
   | "output_observed"
   | "succeeded"
   | "failed_before_output"
+  | "rejected"
+  | "cancelled"
   | "ambiguous"
 
 export interface ContextSummaryUsage {
@@ -135,6 +137,7 @@ export type FinishContextEpochGenerationRequest = {
 } & (
   | { readonly outcome: "succeeded"; readonly retryable?: never }
   | { readonly outcome: "failed_before_output"; readonly retryable: boolean }
+  | { readonly outcome: "rejected"; readonly retryable: boolean }
   | { readonly outcome: "ambiguous"; readonly retryable?: never }
 )
 

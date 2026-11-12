@@ -430,6 +430,7 @@ describe("Assistant Host hot image generation", () => {
         tools: [
           { type: "function", function: { name: "agent_delegate" } },
           { type: "function", function: { name: "image_generate" } },
+          { type: "function", function: { name: "request_user_input" } },
         ],
       },
     });

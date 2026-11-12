@@ -8,6 +8,7 @@ import type {
 } from "./ids.js"
 import type { JsonValue } from "./json.js"
 import type { MessagePart } from "./message.js"
+import type { ProviderCallAttribution, ProviderTokenCounts } from "./provider.js"
 
 export type SessionInputOriginKind =
   | "interactive"
@@ -150,6 +151,11 @@ export type EphemeralQueryMemoryPolicy = "exclude"
 export type EphemeralQueryPersistence = "none"
 
 export interface EphemeralQueryRequest {
+  /** Reject a changed endpoint before dispatching a check for a frozen turn. */
+  readonly expectedModelEndpointDigest?: string
+  /** Null selects model-default reasoning for an independent bounded query. */
+  readonly reasoningOptionId?: string | null
+  readonly accounting?: ProviderCallAttribution
   readonly sessionId?: SessionId
   readonly principalId?: PrincipalId
   readonly contextSnapshotId?: string
@@ -164,6 +170,9 @@ export interface EphemeralQueryRequest {
 }
 
 export interface EphemeralQueryResult {
+  readonly usage?: ProviderTokenCounts
+  readonly callId?: string
+  readonly finishReason?: string
   readonly output: readonly MessagePart[]
   readonly evidence: EphemeralQueryEvidence
   readonly telemetry?: Readonly<Record<string, JsonValue>>

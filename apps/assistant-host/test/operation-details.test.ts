@@ -151,6 +151,8 @@ describe("trusted captured projections", () => {
     const preflight = execution({ state: "denied", attemptCount: 0, permission: { status: "deny", reason: "invalid_tool_input" }, input: { changes: [{ path: "note.txt", kind: "create" }] }, content: [] });
     const plan = { type: "change_plan", totalFileCount: 1, files: [{ path: "note.txt", kind: "create" }] };
     expect(projectCapturedDetail(preflight, impl)).toEqual([plan, { type: "notice", code: "target_directory_invalid" }]);
+    expect(projectCapturedDetail({ ...preflight, permission: { status: "deny", reason: "invalid_tool_input: /changes/0: required rootId" } }, impl))
+      .toEqual([plan, { type: "notice", code: "target_directory_invalid" }]);
     expect(projectCapturedDetail({ ...preflight, input: { changes: [{ rootId: "root", path: 1 }] } }, impl)).toEqual([{ type: "notice", code: "tool_input_invalid" }]);
     expect(projectCapturedDetail({ ...preflight, attemptCount: 1 }, impl)).toEqual([plan, { type: "notice", code: "operation_denied" }]);
     expect(projectCapturedDetail({ ...preflight, permission: { status: "deny", reason: "workspace_read_only" } }, impl)).toEqual([plan, { type: "notice", code: "operation_denied" }]);

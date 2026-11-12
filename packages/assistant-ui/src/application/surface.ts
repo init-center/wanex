@@ -184,11 +184,11 @@ export async function createSurface(
           team: snapshot.team,
           workbench: snapshot.workbench
         })
-        if (action.type !== "read-operation-detail" && action.type !== "read-replaced-history" && action.type !== "read-context-compaction" && action.type !== "compact-context") snapshot = result.snapshot
-        return action.type === "read-operation-detail" || action.type === "read-replaced-history" || action.type === "read-context-compaction" || action.type === "compact-context" ? { ...result, snapshot } : result
+        if (action.type !== "read-operation-detail" && action.type !== "read-replaced-history" && action.type !== "read-context-compaction" && action.type !== "compact-context" && action.type !== "cancel-context-compaction") snapshot = result.snapshot
+        return action.type === "read-operation-detail" || action.type === "read-replaced-history" || action.type === "read-context-compaction" || action.type === "compact-context" || action.type === "cancel-context-compaction" ? { ...result, snapshot } : result
       }
       // Evidence reads neither mutate the snapshot nor wait behind its writers.
-      if (action.type === "read-context-compaction" || action.type === "compact-context") return execute()
+      if (action.type === "read-context-compaction" || action.type === "compact-context" || action.type === "cancel-context-compaction") return execute()
       if (action.type === "read-replaced-history") return execute()
       if (action.type !== "read-operation-detail") return mutateSnapshot(execute)
       if (actionOptions?.requestId !== undefined) return execute()
@@ -715,10 +715,10 @@ async function dispatchAction(request: {
     const memoryOutput = ["read-used-memory", "read-memories", "save-memory", "decide-memory", "configure-memory"].includes(request.action.type) && transition.actionResult.ok && (isMemoryPage(transition.actionResult.value) || isMemoryMutation(transition.actionResult.value) || isUsedMemory(transition.actionResult.value)) ? {kind: "web.memory" as const, result: transition.actionResult.value} : undefined
     const projectOutput=["read-projects","pick-project","link-project"].includes(request.action.type) && transition.actionResult.ok && isProjectResult(transition.actionResult.value)?{kind:"web.projects" as const,result:transition.actionResult.value}:undefined
     const executionOutput=request.action.type==="read-team-execution" && transition.actionResult.ok && isSurfaceCommandValue(transition.actionResult.value,"readTrackedConversationOperation")?{kind:"web.team-execution" as const,result:transition.actionResult.value as import("@wanex/assistant").ReadTrackedConversationOperationResult}:undefined
-    const compactionOutput = (request.action.type === "read-context-compaction" || request.action.type === "compact-context") && transition.actionResult.ok && isContextCompactionResult(transition.actionResult.value)
+    const compactionOutput = (request.action.type === "read-context-compaction" || request.action.type === "compact-context" || request.action.type === "cancel-context-compaction") && transition.actionResult.ok && isContextCompactionResult(transition.actionResult.value)
       ? { kind: "web.context-compaction" as const, result: transition.actionResult.value } : undefined
     const output = compactionOutput ?? executionOutput ?? projectOutput ?? memoryOutput ?? assistantOutput ?? pluginOutput ?? scheduleOutput ?? workspaceChangeOutput ?? detailOutput ?? historyOutput
-    if (request.action.type === "read-context-compaction" || request.action.type === "compact-context") {
+    if (request.action.type === "read-context-compaction" || request.action.type === "compact-context" || request.action.type === "cancel-context-compaction") {
       return transition.actionResult.ok && compactionOutput !== undefined
         ? { ok: true, action: request.action.type, snapshot: request.previousSnapshot, output: compactionOutput }
         : { ok: false, action: request.action.type, snapshot: request.previousSnapshot, message: "Context compaction is unavailable" }

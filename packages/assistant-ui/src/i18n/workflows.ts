@@ -1,4 +1,5 @@
 export const workflowsEn = {
+  executionNotice: { provider_response_abandoned: "Continued with completed tool results retained", output_limit: "The response reached the model's output limit", content_filter: "The model stopped this response", empty_response: "The model returned no answer", incomplete_response: "The model response was incomplete", invalid_tool_call: "The model returned an incomplete tool request", provider_connection_lost: "The model connection was interrupted" },
   newGoal: "New goal",
   advanced: "Advanced",
   closePanel: "Close panel",
@@ -29,6 +30,7 @@ export const workflowsEn = {
   attempt: "Attempt {{count, number}}",
   pause: "Pause",
   resume: "Resume",
+  retryVerification: "Retry verification",
   question: "Question",
   thinking: "Thinking in a temporary context…",
   asideFailed: "Temporary question failed",
@@ -40,6 +42,8 @@ export const workflowsEn = {
     inconclusive: "Inconclusive",
     created: "Created",
     user_resumed: "User resumed",
+    execution_recovery_required: "Response interrupted",
+    verification_inconclusive: "Verification incomplete",
     verification_succeeded: "Verification succeeded",
     verification_blocked: "Verification blocked",
     deadline: "Deadline",
@@ -80,6 +84,7 @@ export const workflowsEn = {
   },
 } as const;
 export const workflowsZhCN = {
+  executionNotice: { provider_response_abandoned: "已继续，保留此前完成的工具结果", output_limit: "回复达到模型输出上限", content_filter: "模型停止了此次回复", empty_response: "模型未返回正文", incomplete_response: "模型回复未完成", invalid_tool_call: "模型返回的工具请求不完整", provider_connection_lost: "模型连接中断" },
   newGoal: "设置新目标",
   advanced: "高级选项",
   closePanel: "关闭面板",
@@ -110,6 +115,7 @@ export const workflowsZhCN = {
   attempt: "第 {{count, number}} 次尝试",
   pause: "暂停",
   resume: "继续",
+  retryVerification: "重试核验",
   question: "问题",
   thinking: "正在临时上下文中思考…",
   asideFailed: "临时提问失败",
@@ -121,6 +127,8 @@ export const workflowsZhCN = {
     inconclusive: "无法判定",
     created: "已创建",
     user_resumed: "用户已继续",
+    execution_recovery_required: "响应中断",
+    verification_inconclusive: "核验未完成",
     verification_succeeded: "验证成功",
     verification_blocked: "验证受阻",
     deadline: "已到截止时间",

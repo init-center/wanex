@@ -5,6 +5,7 @@ import type {
   ModelDescriptor,
   ModelOutputModality,
   ProviderProtocolDescriptor,
+  ProviderResponseCheckpoint,
   ProviderState,
   ResourceMessagePart,
   RuntimeAbortSignal,
@@ -14,6 +15,10 @@ import type {
 } from "@wanex/protocol"
 
 export interface ProviderAdapter {
+  /** Resolved from admitted endpoint/model facts. Undefined delegates to a verified server default. */
+  readonly defaultMaxOutputTokens?: number | undefined
+  /** Space required by the admitted reasoning selection before dispatch. */
+  readonly outputHeadroomTokens?: number
   readonly protocol: ProviderProtocolDescriptor
   readonly outputModalities: readonly ModelOutputModality[]
   readonly providerId: string
@@ -25,6 +30,8 @@ export interface ProviderAdapter {
 }
 
 export interface ProviderRequest {
+  /** Explicit operation selection; an empty object uses provider default, overriding endpoint selection. */
+  readonly reasoning?: { readonly optionId?: string }
   readonly messages: readonly PreparedProviderReplayMessage[]
   readonly outputModalities?: readonly ModelOutputModality[]
   readonly signal?: RuntimeAbortSignal
@@ -167,6 +174,8 @@ export interface ProviderUsageEvent {
 }
 
 export interface ProviderUsage {
+  /** Provider-native counts. Use providerTokenCounts with the recorded protocol
+   * before aggregating: cache/reasoning inclusion differs between protocols. */
   readonly inputTokens?: number
   readonly outputTokens?: number
   readonly reasoningTokens?: number
@@ -217,6 +226,7 @@ export interface ProviderError {
 }
 
 export interface ProviderTurnResult {
+  readonly rejectedToolCall?: NonNullable<ProviderResponseCheckpoint["rejectedToolCall"]>
   readonly parts: readonly ProviderOutputMessagePart[]
   readonly providerState: readonly ProviderState[]
   readonly usage?: ProviderUsage

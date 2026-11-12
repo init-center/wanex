@@ -212,8 +212,7 @@ fn classify_recovery_tx(
             turn.state
         )));
     }
-    let (provider_max_attempts, idempotent_tool_max_attempts) =
-        recovery_bounds(&turn.execution_binding)?;
+    let (_, idempotent_tool_max_attempts) = recovery_bounds(&turn.execution_binding)?;
 
     let provider_problem: Option<String> = {
         let mut stmt = tx.prepare(
@@ -238,7 +237,7 @@ fn classify_recovery_tx(
             let (
                 state,
                 output_observed,
-                invocation_number,
+                _invocation_number,
                 assistant_message_id,
                 error_json,
                 checkpoint,
@@ -275,10 +274,7 @@ fn classify_recovery_tx(
                     Some("provider_failure_has_output_evidence")
                 }
                 "failed_before_output" if !retryable => Some("provider_failure_is_not_retryable"),
-                "failed_before_output" if invocation_number >= provider_max_attempts => {
-                    Some("provider_attempt_bound_exhausted")
-                }
-                "failed_before_output" => None,
+                "failed_before_output" | "interrupted" => None,
                 "succeeded" if !output_observed || assistant_message_id.is_none() => {
                     Some("provider_success_evidence_incomplete")
                 }

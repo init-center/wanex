@@ -12,7 +12,11 @@ export class AnthropicAdapter implements ProviderAdapter {
     // (undocumented)
     buildReplayMessages(messages: readonly PreparedProviderReplayMessage[]): JsonValue[];
     // (undocumented)
+    readonly defaultMaxOutputTokens: number;
+    // (undocumented)
     readonly model: ModelDescriptor;
+    // (undocumented)
+    readonly outputHeadroomTokens: number;
     // (undocumented)
     readonly outputModalities: readonly ["text"];
     // (undocumented)
@@ -54,13 +58,39 @@ export function assertModelSupportsCapability(descriptor: ModelDescriptor, requi
 type AssistantOutputPhase = "commentary" | "partial_answer" | "final_answer";
 
 // @public (undocumented)
+type BudgetEventType = "budget.grant.denied" | "budget.grant.reserved" | "budget.grant.committed" | "budget.grant.released";
+
+// @public (undocumented)
 export function canonicalJson(value: unknown): string;
 
 // @public (undocumented)
 type CapabilityRouteSource = "configured" | "single_candidate";
 
 // @public (undocumented)
-interface ConsumeOptions {
+type ConfigEventType = "config.updated";
+
+// @public
+export function consumeAccountedTextProviderStream(options: ConsumeOptions & {
+    readonly accounting: ProviderCallAttribution & {
+        readonly store: ProviderAccountingStore;
+    };
+}): Promise<{
+    callId: string;
+    rejectedToolCall?: NonNullable<ProviderResponseCheckpoint["rejectedToolCall"]>;
+    providerState: readonly ProviderState[];
+    usage?: ProviderUsage;
+    contextUsage?: ProviderContextUsage;
+    metrics?: {
+        readonly timeToFirstTokenMs?: number;
+    };
+    finish: ProviderFinishEvent;
+    parts: readonly Exclude<ProviderOutputMessagePart, {
+        readonly type: "resource";
+    }>[];
+}>;
+
+// @public (undocumented)
+interface ConsumeOptions$1 {
     // (undocumented)
     readonly checkpoint?: (event: ProviderEvent) => Promise<void>;
     // (undocumented)
@@ -72,14 +102,20 @@ interface ConsumeOptions {
 }
 
 // @public (undocumented)
-export function consumeProviderStream(options: ConsumeOptions): Promise<ProviderResponseCandidate>;
+type ConsumeOptions = Parameters<typeof consumeTextProviderStream>[0];
+
+// @public (undocumented)
+export function consumeProviderStream(options: ConsumeOptions$1): Promise<ProviderResponseCandidate>;
 
 // @public
-export function consumeTextProviderStream(options: ConsumeOptions): Promise<Omit<ProviderTurnResult, "parts"> & {
+export function consumeTextProviderStream(options: ConsumeOptions$1): Promise<Omit<ProviderTurnResult, "parts"> & {
     readonly parts: readonly Exclude<ProviderOutputMessagePart, {
         readonly type: "resource";
     }>[];
 }>;
+
+// @public (undocumented)
+type ContextEventType = "context.compaction.planned" | "context.compaction.applied" | "context.compaction.skipped" | "context.epoch.created" | "context.epoch.activated" | "context.epoch.superseded";
 
 // @public (undocumented)
 export function createModelCapabilityRouteExecutionBinding(options: {
@@ -87,6 +123,14 @@ export function createModelCapabilityRouteExecutionBinding(options: {
     readonly source: CapabilityRouteSource;
     readonly modelEndpoint: ModelEndpoint;
 }): ModelCapabilityRouteExecutionBinding;
+
+// @public (undocumented)
+interface EventCursor {
+    // (undocumented)
+    readonly eventId: RuntimeEventId;
+    // (undocumented)
+    readonly occurredAt: number;
+}
 
 // @public (undocumented)
 export function fakeModelDescriptor(modelId?: string): ModelDescriptor;
@@ -191,6 +235,9 @@ type JsonPrimitive = string | number | boolean | null;
 type JsonValue = JsonPrimitive | {
     readonly [key: string]: JsonValue;
 } | readonly JsonValue[];
+
+// @public (undocumented)
+type KnownRuntimeEventType = SessionEventType | SchedulerEventType | BudgetEventType | ResourceEventType | ConfigEventType | ContextEventType | PlanEventType | ObjectiveEventType;
 
 // @public (undocumented)
 interface MediaGenerationAdapter {
@@ -439,6 +486,9 @@ type MediaGenerationSubmitResult = {
 };
 
 // @public (undocumented)
+type MessageId = string;
+
+// @public (undocumented)
 type MessagePart = TextMessagePart | ReasoningMessagePart | ToolCallMessagePart | ToolResultMessagePart | ResourceMessagePart;
 
 // @public (undocumented)
@@ -667,10 +717,18 @@ export function normalizeModelDescriptor(value: unknown): ModelDescriptor;
 export function normalizeModelEndpoint(endpoint: ModelEndpoint): ModelEndpoint;
 
 // @public (undocumented)
+type ObjectiveEventType = "objective.created" | "objective.state_changed" | "objective.attempt.admitted" | "objective.attempt.reviewed" | "objective.verification.recorded";
+
+// @public (undocumented)
+type ObjectiveId = string;
+
+// @public (undocumented)
 export class OpenAICompatibleAdapter implements ProviderAdapter {
     constructor(options: OpenAICompatibleAdapterOptions);
     // (undocumented)
     buildReplayMessages(messages: readonly PreparedProviderReplayMessage[]): JsonValue[];
+    // (undocumented)
+    readonly defaultMaxOutputTokens: number | undefined;
     // (undocumented)
     readonly model: ModelDescriptor;
     // (undocumented)
@@ -702,6 +760,12 @@ export interface OpenAICompatibleAdapterOptions {
     // (undocumented)
     readonly reasoningOptionId?: string;
 }
+
+// @public (undocumented)
+type PlanEventType = "plan.proposal.created" | "plan.proposal.operation_recorded" | "plan.proposal.execution_bound";
+
+// @public (undocumented)
+type PlanProposalId = string;
 
 // @public (undocumented)
 export interface PreparedProviderReplayMessage {
@@ -771,11 +835,19 @@ export function protocolProviderError(options: {
 }): ProviderError;
 
 // @public (undocumented)
+export interface ProviderAccountingStore {
+    // (undocumented)
+    appendEvent(event: RuntimeEvent): Promise<void>;
+}
+
+// @public (undocumented)
 export interface ProviderAdapter {
     // (undocumented)
     buildReplayMessages(messages: readonly PreparedProviderReplayMessage[]): JsonValue[];
+    readonly defaultMaxOutputTokens?: number | undefined;
     // (undocumented)
     readonly model: ModelDescriptor;
+    readonly outputHeadroomTokens?: number;
     // (undocumented)
     readonly outputModalities: readonly ModelOutputModality[];
     // (undocumented)
@@ -784,6 +856,38 @@ export interface ProviderAdapter {
     readonly providerId: string;
     // (undocumented)
     stream(request: ProviderRequest): AsyncIterable<ProviderEvent>;
+}
+
+// @public
+interface ProviderCallAttribution {
+    // (undocumented)
+    readonly operationId?: string;
+    // (undocumented)
+    readonly purpose: string;
+    // (undocumented)
+    readonly scope: RuntimeEventScope;
+}
+
+// @public (undocumented)
+interface ProviderCallRecord extends ProviderCallAttribution {
+    // (undocumented)
+    readonly callId: string;
+    // (undocumented)
+    readonly counts: ProviderTokenCounts;
+    // (undocumented)
+    readonly finishedAt?: number;
+    // (undocumented)
+    readonly finishReason?: string;
+    // (undocumented)
+    readonly modelId: string;
+    // (undocumented)
+    readonly protocolId: string;
+    // (undocumented)
+    readonly providerId: string;
+    // (undocumented)
+    readonly startedAt: number;
+    // (undocumented)
+    readonly state: "started" | "completed" | "failed";
 }
 
 // @public (undocumented)
@@ -980,6 +1084,9 @@ export interface ProviderRequest {
     readonly outputModalities?: readonly ModelOutputModality[];
     // (undocumented)
     readonly parallelToolCalls?: boolean;
+    readonly reasoning?: {
+        readonly optionId?: string;
+    };
     // (undocumented)
     readonly signal?: RuntimeAbortSignal;
     // (undocumented)
@@ -992,6 +1099,50 @@ export interface ProviderRequest {
 export interface ProviderResponseCandidate extends Omit<ProviderTurnResult, "parts"> {
     // (undocumented)
     readonly parts: readonly (Exclude<ProviderOutputMessagePart, ResourceMessagePart> | ProviderImageCandidate)[];
+}
+
+// @public (undocumented)
+interface ProviderResponseCheckpoint {
+    // (undocumented)
+    readonly contextUsage?: {
+        readonly systemPromptTokens: number;
+        readonly toolDefinitionTokens: number;
+        readonly conversationTokens: number;
+        readonly inputTokens: number;
+        readonly contextWindowTokens?: number;
+        readonly inputTokenCeiling?: number;
+    };
+    // (undocumented)
+    readonly finish: {
+        readonly type: "finish";
+        readonly reason: "stop" | "length" | "tool_calls" | "content_filter" | "other";
+        readonly rawReason?: string;
+    };
+    // (undocumented)
+    readonly metrics?: {
+        readonly timeToFirstTokenMs?: number;
+    };
+    // (undocumented)
+    readonly parts: readonly Extract<MessagePart, {
+        readonly type: "text" | "reasoning" | "tool_call" | "resource";
+    }>[];
+    // (undocumented)
+    readonly providerState: readonly ProviderState[];
+    readonly rejectedToolCall?: {
+        readonly index: number;
+        readonly code: "invalid_json" | "invalid_object";
+        readonly inputBytes: number;
+        readonly inputSha256: string;
+    };
+    // (undocumented)
+    readonly usage?: {
+        readonly inputTokens?: number;
+        readonly outputTokens?: number;
+        readonly reasoningTokens?: number;
+        readonly cacheReadTokens?: number;
+        readonly cacheWriteTokens?: number;
+        readonly metadata?: Readonly<Record<string, JsonValue>>;
+    };
 }
 
 // @public (undocumented)
@@ -1072,6 +1223,23 @@ export interface ProviderTextDeltaEvent {
     readonly type: "text_delta";
 }
 
+// @public
+export interface ProviderTokenCounts {
+    // (undocumented)
+    readonly cacheReadTokens?: number;
+    // (undocumented)
+    readonly cacheWriteTokens?: number;
+    // (undocumented)
+    readonly inputTokens?: number;
+    // (undocumented)
+    readonly outputTokens?: number;
+    // (undocumented)
+    readonly reasoningTokens?: number;
+}
+
+// @public
+export function providerTokenCounts(usage: ProviderUsage | undefined, protocol: string): ProviderTokenCounts;
+
 // @public (undocumented)
 export interface ProviderToolCallDeltaEvent {
     // (undocumented)
@@ -1132,6 +1300,8 @@ export interface ProviderTurnResult {
     // (undocumented)
     readonly providerState: readonly ProviderState[];
     // (undocumented)
+    readonly rejectedToolCall?: NonNullable<ProviderResponseCheckpoint["rejectedToolCall"]>;
+    // (undocumented)
     readonly usage?: ProviderUsage;
 }
 
@@ -1141,7 +1311,6 @@ export interface ProviderUsage {
     readonly cacheReadTokens?: number;
     // (undocumented)
     readonly cacheWriteTokens?: number;
-    // (undocumented)
     readonly inputTokens?: number;
     // (undocumented)
     readonly metadata?: Readonly<Record<string, JsonValue>>;
@@ -1160,7 +1329,25 @@ export interface ProviderUsageEvent {
 }
 
 // @public (undocumented)
+interface QueryEventsInput {
+    // (undocumented)
+    readonly after?: EventCursor;
+    // (undocumented)
+    readonly limit?: number;
+    // (undocumented)
+    readonly scope?: RuntimeEventScope;
+    readonly sourceMessageIds?: readonly string[];
+    // (undocumented)
+    readonly type?: RuntimeEventType;
+}
+
+// @public (undocumented)
 export function readModelEndpoint(storage: CoreStore, endpointId: string): Promise<ModelEndpoint | null>;
+
+// @public
+export function readProviderCallRecords(store: {
+    queryEvents(query: QueryEventsInput): Promise<RuntimeEvent[]>;
+}, scope: ProviderCallAttribution["scope"]): Promise<ProviderCallRecord[]>;
 
 // @public (undocumented)
 interface ReasoningMessagePart extends MessagePartBase {
@@ -1201,6 +1388,9 @@ interface ResolvedSecret {
 
 // @public (undocumented)
 export function resolveModelEndpoint(storage: CoreStore, endpointId: string, secretResolver?: SecretResolverPort): Promise<ProviderAdapter>;
+
+// @public (undocumented)
+type ResourceEventType = "resource.ticket.cleanup";
 
 // @public (undocumented)
 type ResourceId = string;
@@ -1254,7 +1444,52 @@ interface RuntimeAbortSignal {
 }
 
 // @public (undocumented)
+interface RuntimeEvent {
+    // (undocumented)
+    readonly id: RuntimeEventId;
+    // (undocumented)
+    readonly occurredAt: number;
+    // (undocumented)
+    readonly payload: JsonValue;
+    // (undocumented)
+    readonly protocolVersion: typeof WANEX_PROTOCOL_VERSION;
+    // (undocumented)
+    readonly scope: RuntimeEventScope;
+    // (undocumented)
+    readonly type: RuntimeEventType;
+}
+
+// @public (undocumented)
+type RuntimeEventId = string;
+
+// @public (undocumented)
+interface RuntimeEventScope {
+    // (undocumented)
+    readonly attemptId?: SessionAttemptId;
+    // (undocumented)
+    readonly inputId?: SessionInputId;
+    // (undocumented)
+    readonly messageId?: MessageId;
+    // (undocumented)
+    readonly objectiveId?: ObjectiveId;
+    // (undocumented)
+    readonly planProposalId?: PlanProposalId;
+    // (undocumented)
+    readonly resourceId?: ResourceId;
+    // (undocumented)
+    readonly sessionId?: SessionId;
+    // (undocumented)
+    readonly turnId?: SessionTurnId;
+}
+
+// @public (undocumented)
+type RuntimeEventType = KnownRuntimeEventType | (string & {});
+
+// @public (undocumented)
 export function sameModelDescriptor(left: ModelDescriptor, right: ModelDescriptor): boolean;
+
+// @public (undocumented)
+type SchedulerEventType = "scheduler.job.enqueued" | "scheduler.job.claimed" | "scheduler.job.heartbeat" | "scheduler.job.succeeded" | "scheduler.job.retry_scheduled" | "scheduler.job.failed" | "scheduler.job.cancelled";
 
 // @public (undocumented)
 interface SecretResolveContext {
@@ -1275,6 +1510,21 @@ interface SecretResolverPort {
     // (undocumented)
     resolve(ref: string, context?: SecretResolveContext): Promise<ResolvedSecret>;
 }
+
+// @public (undocumented)
+type SessionAttemptId = string;
+
+// @public (undocumented)
+type SessionEventType = "session.created" | "session.input.admitted" | "session.turn.submitted" | "session.turn.attempt_started" | "session.turn.interrupt_requested" | "session.turn.steer_accepted" | "session.turn.control_applied" | "session.turn.cancel_requested" | "session.turn.interrupted" | "session.turn.recovery_required" | "session.ephemeral_query.completed" | "session.message.appended" | "session.turn.succeeded" | "session.turn.failed" | "session.turn.cancelled";
+
+// @public (undocumented)
+type SessionId = string;
+
+// @public (undocumented)
+type SessionInputId = string;
+
+// @public (undocumented)
+type SessionTurnId = string;
 
 // @public (undocumented)
 export function summarizeModelEndpoint(endpoint: ModelEndpoint): ModelEndpointSummary;
@@ -1357,6 +1607,9 @@ interface ToolResultTextContentPart {
     // (undocumented)
     readonly type: "text";
 }
+
+// @public (undocumented)
+const WANEX_PROTOCOL_VERSION: 1;
 
 // @public (undocumented)
 export function writeModelEndpoint(storage: CoreStore, endpoint: ModelEndpoint): Promise<void>;

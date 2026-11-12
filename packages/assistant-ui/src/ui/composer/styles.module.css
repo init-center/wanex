@@ -3,7 +3,7 @@
 .composer-dock { width: min(var(--size-content), 100%); flex: 0 0 auto; margin: 0 auto; padding: 0 32px max(4px, env(safe-area-inset-bottom, 0px)); }
 
 /* One card: text first, then a single quiet toolbar. */
-.composer-surface { position: relative; width: min(100%, 760px); margin: 0 auto; padding: 14px 12px 10px 16px; background: var(--color-overlay-solid); border: 1px solid var(--color-line); border-radius: var(--radius-composer); box-shadow: 0 1px 2px var(--color-shadow), 0 8px 24px var(--color-shadow); transition: border-color var(--motion-feedback) var(--ease-out), box-shadow var(--motion-feedback) var(--ease-out); }
+.composer-surface { container-type: inline-size; container-name: composer; position: relative; width: min(100%, 760px); margin: 0 auto; padding: 14px 12px 10px 16px; background: var(--color-overlay-solid); border: 1px solid var(--color-line); border-radius: var(--radius-composer); box-shadow: 0 1px 2px var(--color-shadow), 0 8px 24px var(--color-shadow); transition: border-color var(--motion-feedback) var(--ease-out), box-shadow var(--motion-feedback) var(--ease-out); }
 .composer-surface:focus-within { border-color: var(--color-line-strong); box-shadow: 0 1px 2px var(--color-shadow), 0 12px 32px var(--color-shadow); }
 .composer { min-width: 0; display: flex; flex-direction: column; gap: 6px; }
 .composer textarea { width: 100%; min-width: 0; min-height: var(--size-composer-textarea); max-height: 170px; resize: none; padding: 2px 4px 4px 0; color: var(--color-text); background: transparent; border: 0; outline: 0; font-size: var(--font-size-lg); line-height: var(--line-height-body); field-sizing: content; }
@@ -169,3 +169,18 @@
 @media (max-width: 640px) { .model-picker[data-ui-assistant-selector] { max-width: 132px; } }
 
 .permission-constraint { margin: 0; padding: 10px 12px 4px; color: var(--color-text-muted); font-size: var(--font-size-sm); line-height: var(--line-height-secondary); }
+
+@container composer (max-width: 620px) {
+  .model-picker[data-ui-permission-selector] > span { display: none; }
+  .model-picker[data-ui-permission-selector] { flex: none; padding-inline: 8px; }
+  .model-picker[data-ui-assistant-selector] { max-width: 120px; }
+  .model-picker[data-ui-reasoning-selector] { flex: none; max-width: 110px; padding-inline: 6px; }
+  .model-picker[data-ui-model-selector] { flex: 1 1 auto; max-width: 220px; }
+  .composer-submit { flex: 1; justify-content: flex-end; }
+}
+@container composer (max-width: 430px) {
+  .composer-toolbar { flex-wrap: wrap; row-gap: 4px; }
+  .composer-tools { flex: 1 1 100%; }
+  .composer-submit { flex: 1 1 100%; }
+  .model-picker[data-ui-assistant-selector] { max-width: 180px; }
+}

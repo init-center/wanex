@@ -174,6 +174,9 @@ pub(crate) fn execution_binding_digest(binding: &serde_json::Value) -> Result<St
 fn validate_completion_binding(
     completion: &serde_json::Map<String, serde_json::Value>,
 ) -> Result<()> {
+    if completion.is_empty() {
+        return Ok(());
+    }
     require_exact_keys(
         completion,
         &["maxOutputTokens"],

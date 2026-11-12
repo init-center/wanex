@@ -165,30 +165,29 @@ export function GoalJourney({ snapshot, busy, dispatch }: JourneyProps): ReactNo
       <header>
         <div>
           <span className={interactionsStyles["eyebrow"]}>
-            {t("goalState", { state: workflowState(goal.state, t) })}
+            {t("goalState", { state: workflowState(["verification_inconclusive", "execution_recovery_required"].includes(goal.reason.code) ? goal.reason.code : goal.state, t) })}
           </span>
           <h3>{goal.objective}</h3>
         </div>
       </header>
-      <p>{goal.reason.detail ?? workflowState(goal.reason.code, t)}</p>
+      {goal.reason.code === "verification_inconclusive" ? null : <p>{workflowState(goal.reason.code, t)}</p>}
       <details className={workflowsStyles["advanced"]} data-ui-goal-history>
         <summary>{t("executionHistory")}</summary>
         {goal.attempts.length === 0 ? (
           <p className={sharedStyles["muted"]}>{t("noAttempts")}</p>
         ) : (
           <ol>
-            {goal.attempts.map((attempt) => (
+            {[...goal.attempts].reverse().map((attempt) => (
               <li key={attempt.attemptId} data-ui-goal-attempt={attempt.attemptNumber}>
                 <strong>{t("attempt", { count: attempt.attemptNumber })}</strong>
-                <span>{workflowState(attempt.review?.disposition ?? "running", t)}</span>
+                <span>{workflowState(attempt.review?.disposition ?? (goal.reason.code === "verification_inconclusive" && goal.activeAttemptId === attempt.attemptId ? "verification_inconclusive" : "running"), t)}</span>
                 {attempt.verifications.map((verification) => (
                   <small
                     key={verification.requirementId}
                     data-ui-goal-verification={verification.requirementId}
                     data-ui-verification-result={verification.result}
                   >
-                    {workflowState(verification.result, t)}:{" "}
-                    {verification.reason ?? verification.requirementId}
+                    {verification.reasonCode ? t(`executionNotice.${verification.reasonCode}`) : <>{workflowState(verification.result, t)}:{" "}{verification.reason ?? ""}</>}
                   </small>
                 ))}
               </li>
@@ -204,7 +203,7 @@ export function GoalJourney({ snapshot, busy, dispatch }: JourneyProps): ReactNo
         ) : null}
         {goal.canResume ? (
           <button type="button" disabled={busy} onClick={() => change("resume-goal")}>
-            <Play size={14} /> {t("resume")}
+            <Play size={14} /> {t(goal.reason.code === "verification_inconclusive" ? "retryVerification" : "resume")}
           </button>
         ) : null}
         {goal.canCancel ? (

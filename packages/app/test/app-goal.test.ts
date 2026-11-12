@@ -1,4 +1,7 @@
 import { createServer, type Server } from "node:http"
+import { appendFile, readFile } from "node:fs/promises"
+import { join } from "node:path"
+import { AllowAllToolsPolicy, createToolRuntimeBinding, ToolRegistry } from "@wanex/runtime/tools"
 import { describe, expect, it } from "vite-plus/test"
 import { SecretResolver, StaticSecretProvider } from "@wanex/runtime/secrets"
 import {
@@ -15,6 +18,35 @@ const secretResolver = new SecretResolver([
 ])
 
 describe("@wanex/app Goal commands", () => {
+  it("blocks an exhausted output limit without verifying partial work as success and resumes from history", async () => {
+    const storeDir = await createStoreDir();
+    let calls = 0, verifierCalls = 0, finish = false;
+    const server = createServer(async (request, response) => {
+      const body = await readJsonRequest(request);
+      const verifier = JSON.stringify(body).includes("WANEX_GOAL_VERIFIER_V1");
+      if (verifier) verifierCalls++; else calls++;
+      const content = verifier ? JSON.stringify({ disposition: "succeeded", result: "passed", reason: "Done" }) : finish ? "The goal is complete" : `Partial work ${calls}`;
+      response.writeHead(200, { "content-type": "text/event-stream" });
+      response.end(`data: ${JSON.stringify({ choices: [{ delta: { content }, finish_reason: verifier || finish ? "stop" : "length" }] })}\n\ndata: [DONE]\n\n`);
+    });
+    const baseUrl = await listen(server);
+    const app = await createGoalApp(storeDir, baseUrl, "goal-provider", "goal-model");
+    const storage = createGoalStorage(storeDir);
+    try {
+      await storage.createSession({ id: "ses_output_goal", kind: "agent" });
+      await app.commands.startGoal({ id: "goal_output", sessionId: "ses_output_goal", objective: "Finish the document",
+        successCriteria: ["Document is finished"], stopPolicy: { maxAttempts: 3, maxConsecutiveBlockedAttempts: 1 }, idempotencyKey: "output-goal" });
+      const blocked = await eventually(async () => { const goal = await app.commands.readGoal({ objectiveId: "goal_output" }); expect(goal?.objective.state).toBe("blocked"); return goal!; });
+      expect(calls).toBe(3); expect(verifierCalls).toBe(0);
+      expect(blocked.verifications.map(value => value.result)).toEqual(["blocked"]);
+      finish = true;
+      await app.commands.resumeGoal({ objectiveId: "goal_output", expectedRevision: blocked.objective.revision, idempotencyKey: "resume-output-goal" });
+      const completed = await eventually(async () => { const goal = await app.commands.readGoal({ objectiveId: "goal_output" }); expect(goal?.objective.state).toBe("succeeded"); return goal!; });
+      expect(completed.attempts).toHaveLength(2);
+      expect(calls).toBe(4); expect(verifierCalls).toBe(1);
+    } finally { await app.dispose(); await storage.dispose(); server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve())); }
+  });
+
   it("continues after failed verification and freezes the current Provider per attempt", async () => {
     const storeDir = await createStoreDir()
     const provider = await listenScriptedGoalProvider({
@@ -126,50 +158,138 @@ describe("@wanex/app Goal commands", () => {
     }
   })
 
-  it("fails closed when verifier output is malformed", async () => {
+  it("retries verification without another execution and parks the exact result across restart", async () => {
     const storeDir = await createStoreDir()
-    const provider = await listenScriptedGoalProvider({
-      verifierDecisions: ["not-json"]
+    const effects = join(storeDir, "effects.txt")
+    const tools = new ToolRegistry()
+    tools.register({ name: "write_once", description: "Append fixture result", inputSchema: { type: "object" }, risk: "mutating", idempotent: false,
+      concurrency: "exclusive", resultMode: "immediate", runtimeBinding: createToolRuntimeBinding({ implementationId: "wanex.test.goal-write", implementationRevision: "1" }),
+      async invoke(request) {
+        await appendFile(effects, "written\n")
+        return { outcome: "succeeded", toolCallId: request.toolCallId, content: [{ type: "text", text: "The file was written" }] }
+      },
     })
-    const app = await createGoalApp(storeDir, provider.baseUrl)
+    const runtimeContext = { tools, toolPermissionPolicy: new AllowAllToolsPolicy() }
+    const provider = await listenScriptedGoalProvider({
+      writeTool: true,
+      verifierDecisions: ["not-json", "still-not-json", {
+        disposition: "succeeded", result: "passed", reason: "existing result is complete"
+      }]
+    })
+    let app = await createGoalApp(storeDir, provider.baseUrl, "goal-provider", "goal-model", runtimeContext)
     const storage = createGoalStorage(storeDir)
-
     try {
-      await storage.createSession({
-        id: "ses_app_goal_malformed_verifier",
-        title: "Malformed verifier",
-        kind: "agent"
-      })
+      await storage.createSession({ id: "ses_verification_retry", title: "Verification retry", kind: "agent" })
       await app.commands.startGoal({
-        id: "objective_app_goal_malformed_verifier",
-        sessionId: "ses_app_goal_malformed_verifier",
-        objective: "Never accept malformed verification",
-        successCriteria: ["A strict verifier confirms completion"],
-        stopPolicy: {
-          maxAttempts: 1,
-          maxConsecutiveBlockedAttempts: 1
-        },
-        idempotencyKey: "app-goal-malformed-verifier"
+        id: "objective_verification_retry", sessionId: "ses_verification_retry",
+        objective: "Write once, verify independently", successCriteria: ["The result is complete"],
+        stopPolicy: { maxAttempts: 3, maxConsecutiveBlockedAttempts: 1 },
+        idempotencyKey: "verification-retry"
       })
-
-      const completed = await eventually(async () => {
-        const goal = await app.commands.readGoal({
-          objectiveId: "objective_app_goal_malformed_verifier"
-        })
-        expect(goal?.objective.state).toBe("limit_reached")
+      const paused = await eventually(async () => {
+        const goal = await app.commands.readGoal({ objectiveId: "objective_verification_retry" })
+        expect(goal?.objective.state).toBe("paused")
         return goal!
       })
-      expect(completed.reviews).toMatchObject([{ disposition: "continue" }])
-      expect(completed.verifications).toMatchObject([{
-        result: "inconclusive",
-        reason: "goal verifier returned no valid completion decision"
-      }])
-      expect(JSON.stringify(completed)).not.toContain("not-json")
-    } finally {
-      await storage.dispose()
+      expect(paused.objective.reason.code).toBe("verification_inconclusive")
+      expect(paused.objective.activeAttemptId).toBe(paused.attempts[0]?.id)
+      expect(paused.attempts).toHaveLength(1)
+      expect(paused.reviews).toEqual([])
+      expect(provider.requests.map(request => request.kind)).toEqual(["execution", "execution", "verifier", "verifier"])
       await app.dispose()
+      app = await createGoalApp(storeDir, provider.baseUrl, "goal-provider", "goal-model", runtimeContext)
+      const restored = await app.commands.readGoal({ objectiveId: paused.objective.id })
+      expect(restored?.objective).toEqual(paused.objective)
+      expect(provider.requests).toHaveLength(4)
+      await app.commands.resumeGoal({
+        objectiveId: paused.objective.id, expectedRevision: paused.objective.revision,
+        idempotencyKey: "retry-verification-explicitly"
+      })
+      const completed = await eventually(async () => {
+        const value = await app.commands.readGoal({ objectiveId: paused.objective.id })
+        expect(value?.objective.state).toBe("succeeded")
+        return value!
+      })
+      expect(completed.attempts).toHaveLength(1)
+      expect(provider.requests.map(request => request.kind)).toEqual(["execution", "execution", "verifier", "verifier", "verifier"])
+      expect(JSON.stringify(completed)).not.toContain("not-json")
+      expect(await readFile(effects, "utf8")).toBe("written\n")
+      const attempt = completed.attempts[0]!
+      const operation = await app.commands.readConversationOperation({ sessionId: completed.objective.sessionId,
+        turnId: attempt.turnId, inputId: attempt.inputId, jobId: attempt.jobId })
+      expect(operation).toMatchObject({ kind: "found", operation: { statistics: {
+        turns: 1, steps: 2, providerInvocations: 5, reportedInvocations: 5,
+        inputTokens: 500, outputTokens: 100, totalTokens: 600, cacheReadTokens: 400,
+      } } })
+      const accounted = await storage.queryEvents({ scope: { sessionId: completed.objective.sessionId }, type: "provider.call.accounted" })
+      expect(JSON.stringify(accounted)).not.toMatch(/not-json|existing result|WANEX_GOAL_VERIFIER/)
+
+    } finally {
+      await app.dispose()
+      await storage.dispose()
       await closeServer(provider.server)
     }
+  })
+
+  it("recovers a malformed check automatically by checking the same completed attempt", async () => {
+    const storeDir = await createStoreDir()
+    const provider = await listenScriptedGoalProvider({ verifierDecisions: ["not-json", {
+      disposition: "succeeded", result: "passed", reason: "existing result passes"
+    }] })
+    const app = await createGoalApp(storeDir, provider.baseUrl)
+    const storage = createGoalStorage(storeDir)
+    try {
+      await storage.createSession({ id: "ses_check_only", title: "Check only", kind: "agent" })
+      await app.commands.startGoal({
+        id: "goal_check_only", sessionId: "ses_check_only", objective: "Complete once",
+        successCriteria: ["Complete"], stopPolicy: { maxAttempts: 1, maxConsecutiveBlockedAttempts: 1 },
+        idempotencyKey: "goal-check-only"
+      })
+      const completed = await eventually(async () => {
+        const goal = await app.commands.readGoal({ objectiveId: "goal_check_only" })
+        expect(goal?.objective.state).toBe("succeeded")
+        return goal!
+      })
+      expect(completed.attempts).toHaveLength(1)
+      expect(provider.requests.map(request => request.kind)).toEqual(["execution", "verifier", "verifier"])
+    } finally {
+      await app.dispose()
+      await storage.dispose()
+      await closeServer(provider.server)
+    }
+  })
+
+  it("keeps a selected task thinking level out of its bounded independent verifier", async () => {
+    const storeDir = await createStoreDir()
+    const provider = await listenScriptedGoalProvider({ verifierDecisions: [{ disposition: "succeeded", result: "passed", reason: "Complete" }] })
+    const base = goalModelEndpoint("reasoning", "model", provider.baseUrl)
+    const endpoint = { ...base, reasoningOptionId: "high", model: { ...base.model, features: [...base.model.features, "reasoning" as const].filter((value, index, values) => values.indexOf(value) === index),
+      reasoning: { kind: "openai-effort" as const, options: [{ id: "high", value: "high" }] } } }
+    const app = await createWanexApp({ storage: { kind: "local-system-service", storeDir }, artifacts: { explicitPath: serviceBin }, modelEndpoint: endpoint, secretResolver })
+    try {
+      const started = await app.commands.startGoal({ sessionId: "reasoning-session", objective: "Complete once", successCriteria: ["Done"], idempotencyKey: "reasoning-goal",
+        conversation: { content: [{ type: "text", text: "Complete once" }], modelEndpointId: endpoint.id, reasoningOptionId: "high" } })
+      await eventually(async () => expect((await app.commands.readGoal({ objectiveId: started.objective.id }))?.objective.state).toBe("succeeded"))
+      expect(provider.requests.map(request => [request.kind, request.reasoning])).toEqual([["execution", "high"], ["verifier", undefined]])
+    } finally { await app.dispose(); await closeServer(provider.server) }
+  })
+
+  it("parks a lost verification batch at startup without dispatching another task or check", async () => {
+    const storeDir = await createStoreDir()
+    const provider = await listenScriptedGoalProvider({ verifierDecisions: [] })
+    const storage = createGoalStorage(storeDir)
+    const endpoint = goalModelEndpoint("recovery", "model", provider.baseUrl)
+    await seedSettledGoalAttempt(storage, endpoint)
+    const objective = (await storage.listObjectives({ sessionId: "ses_app_goal_startup_recovery" }))[0]!
+    const key = `wanex.app.goal-verification.${objective.activeAttemptId}:${objective.revision}`
+    await storage.compareAndApplyConfigMutations({ conditions: [{ key, expectedRevision: null }], puts: [{ key, value: { attemptId: objective.activeAttemptId!, objectiveRevision: objective.revision } }], deletes: [] })
+    const app = await createGoalApp(storeDir, provider.baseUrl, "recovery", "model")
+    try {
+      const goal = await app.commands.readGoal({ objectiveId: objective.id })
+      expect(goal?.objective).toMatchObject({ state: "paused", reason: { code: "verification_inconclusive" }, activeAttemptId: objective.activeAttemptId })
+      expect(goal?.attempts).toHaveLength(1)
+      expect(provider.requests).toEqual([])
+    } finally { await app.dispose(); await storage.dispose(); await closeServer(provider.server) }
   })
 
   it("reviews a settled unreviewed attempt during startup recovery", async () => {
@@ -425,7 +545,7 @@ describe("@wanex/app Goal commands", () => {
       expect(parked.objective).toMatchObject({
         activeAttemptId: parked.attempts[0]?.id,
         reason: {
-          code: "user_paused",
+          code: "execution_recovery_required",
           detail: "goal attempt requires explicit execution recovery"
         }
       })
@@ -437,6 +557,27 @@ describe("@wanex/app Goal commands", () => {
       })
       expect(turn?.state).toBe("recovery_required")
       expect(provider.requestCount).toBe(1)
+      // Explicit resumes abandon only the missing Provider response, then admit new work.
+      // Repeated pauses have distinct revision keys; no active/paused spin or verifier call.
+      for (let count = 2; count <= 3; count++) {
+        const current = await app.commands.readGoal({ objectiveId: parked.objective.id })
+        await app.commands.resumeGoal({ objectiveId: parked.objective.id, expectedRevision: current!.objective.revision,
+          idempotencyKey: `resume-provider-${count}` })
+        const next = await eventually(async () => {
+          const goal = await app.commands.readGoal({ objectiveId: parked.objective.id })
+          expect(goal?.objective.state).toBe("paused")
+          expect(goal?.attempts).toHaveLength(count)
+          return goal!
+        })
+        expect(next.objective.reason.code).toBe("execution_recovery_required")
+        expect(provider.requestCount).toBe(count)
+        expect(next.verifications).toHaveLength(count - 1)
+        expect(Object.values(next.executionNotices ?? {})).toEqual(Array(count - 1).fill("provider_response_abandoned"))
+        expect(next.verifications.every(value => value.evidence.every(item => item.kind === "runtime_projection"))).toBe(true)
+      }
+      const recovered = await storage.listSessionTurns({ sessionId: "ses_app_goal_recovery_required" })
+      expect(recovered.map(turn => turn.state)).toEqual(["failed", "failed", "recovery_required"])
+      expect(recovered[0]?.error).toMatchObject({ code: "provider_response_abandoned" })
     } finally {
       await storage.dispose()
       await app.dispose()
@@ -535,12 +676,14 @@ function createGoalApp(
   storeDir: string,
   baseUrl: string,
   endpointId = "goal-provider",
-  modelId = "goal-model"
+  modelId = "goal-model",
+  runtimeContext?: { tools: ToolRegistry; toolPermissionPolicy: AllowAllToolsPolicy }
 ) {
   return createWanexApp({
     storage: { kind: "local-system-service", storeDir },
     artifacts: { explicitPath: serviceBin },
     modelEndpoint: goalModelEndpoint(endpointId, modelId, baseUrl),
+    ...(runtimeContext === undefined ? {} : { runtimeContext }),
     secretResolver
   })
 }
@@ -711,6 +854,7 @@ interface ScriptedGoalProvider {
   readonly server: Server
   readonly baseUrl: string
   readonly requests: Array<{
+    readonly reasoning?: string
     readonly kind: "execution" | "verifier"
     readonly model: string
   }>
@@ -728,6 +872,7 @@ async function listenScriptedGoalProvider(options: {
       }
   )[]
   readonly holdFirstVerifier?: boolean
+  readonly writeTool?: boolean
 }): Promise<ScriptedGoalProvider> {
   const firstVerifierStarted = deferred<void>()
   const firstVerifierRelease = deferred<void>()
@@ -742,7 +887,12 @@ async function listenScriptedGoalProvider(options: {
     const kind = serialized.includes("WANEX_GOAL_VERIFIER_V1")
       ? "verifier" as const
       : "execution" as const
-    requests.push({ kind, model })
+    requests.push({ kind, model, ...(typeof body.reasoning_effort === "string" ? { reasoning: body.reasoning_effort } : {}) })
+    if (kind === "execution" && options.writeTool && Array.isArray(body.messages) && body.messages.at(-1)?.role === "user") {
+      response.writeHead(200, { "content-type": "text/event-stream" })
+      response.end(`data: ${JSON.stringify({ choices: [{ delta: { tool_calls: [{ index: 0, id: `write_${requests.length}`, type: "function", function: { name: "write_once", arguments: "{}" } }] }, finish_reason: null }] })}\n\ndata: ${JSON.stringify({ choices: [{ delta: {}, finish_reason: "tool_calls" }], usage: { prompt_tokens: 100, completion_tokens: 20, prompt_cache_hit_tokens: 80 } })}\n\ndata: [DONE]\n\n`)
+      return
+    }
     let content: string
     if (kind === "verifier") {
       if (verifierCount === 0) {
@@ -820,7 +970,7 @@ async function listenRecoveryRequiredGoalProvider(): Promise<{
     })
     response.end(`data: ${JSON.stringify({
       choices: [{ delta: { content: "partial Goal output" }, finish_reason: null }]
-    })}\n\n`)
+    })}\n\ndata: [DONE]\n\n`)
   })
   const result = {
     server,
@@ -855,7 +1005,7 @@ function writeOpenAIStream(
       choices: [{ delta: { content }, finish_reason: null }]
     })}\n\n`,
     `data: ${JSON.stringify({
-      choices: [{ delta: {}, finish_reason: "stop" }]
+      choices: [{ delta: {}, finish_reason: "stop" }], usage: { prompt_tokens: 100, completion_tokens: 20, prompt_cache_hit_tokens: 80 }
     })}\n\n`,
     "data: [DONE]\n\n"
   ].join(""))
@@ -927,3 +1077,50 @@ async function withTimeout<T>(
     }
   }
 }
+
+it("keeps a Goal active through an actual network stream interruption and finishes in the same attempt", async () => {
+  const storeDir = await createStoreDir()
+  let calls = 0, verifierCalls = 0
+  let release!: () => void, reconnect!: () => void
+  const continueResponse = new Promise<void>(resolve => { release = resolve })
+  const reconnected = new Promise<void>(resolve => { reconnect = resolve })
+  const server = createServer(async (request, response) => {
+    const body = await readJsonRequest(request)
+    const verifier = JSON.stringify(body).includes("WANEX_GOAL_VERIFIER_V1")
+    if (verifier) verifierCalls++; else calls++
+    response.writeHead(200, { "content-type": "text/event-stream" })
+    if (!verifier && calls === 1) {
+      response.write(`data: ${JSON.stringify({ choices: [{ delta: { reasoning_content: "Partial reasoning" }, finish_reason: null }] })}\n\n`)
+      setTimeout(() => response.destroy(), 30)
+      return
+    }
+    if (!verifier) await continueResponse
+    const content = verifier ? JSON.stringify({ disposition: "succeeded", result: "passed", reason: "Done" }) : "The goal is complete"
+    response.end(`data: ${JSON.stringify({ choices: [{ delta: { content }, finish_reason: "stop" }] })}\n\ndata: [DONE]\n\n`)
+  })
+  const baseUrl = await listen(server)
+  const app = await createGoalApp(storeDir, baseUrl)
+  const storage = createGoalStorage(storeDir)
+  const unsubscribe = app.events.subscribeConversationEvents(event => {
+    if (event.kind === "wanex-app.conversation.operation-invalidated" && event.reconnect) reconnect()
+  })
+  try {
+    await storage.createSession({ id: "ses_network_goal", kind: "agent" })
+    await app.commands.startGoal({ id: "goal_network", sessionId: "ses_network_goal", objective: "Finish the document",
+      successCriteria: ["Document is finished"], stopPolicy: { maxAttempts: 3, maxConsecutiveBlockedAttempts: 1 }, idempotencyKey: "network-goal" })
+    await withTimeout(reconnected, 5000, "missing reconnect progress")
+    const active = await app.commands.readGoal({ objectiveId: "goal_network" })
+    expect(active?.objective.state).toBe("active")
+    expect(active?.attempts).toHaveLength(1)
+    expect(active?.reviews).toEqual([])
+    release()
+    const completed = await eventually(async () => { const goal = await app.commands.readGoal({ objectiveId: "goal_network" }); expect(goal?.objective.state).toBe("succeeded"); return goal! })
+    expect(completed.attempts).toHaveLength(1)
+    expect(calls).toBe(2); expect(verifierCalls).toBe(1)
+    const [turn] = await storage.listSessionTurns({ sessionId: "ses_network_goal" })
+    expect((await storage.listProviderInvocations({ turnId: turn!.id })).map(p => p.state)).toEqual(["interrupted", "succeeded"])
+  } finally {
+    release(); unsubscribe(); await app.dispose(); await storage.dispose()
+    server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve()))
+  }
+})

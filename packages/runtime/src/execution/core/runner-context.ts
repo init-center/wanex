@@ -1,3 +1,6 @@
+import { ProviderConnectionError, providerRetryAt, waitForProviderRetry } from "./provider-retry.js"
+import { incompleteResponseCode, OUTPUT_CONTINUATION_INSTRUCTION, TOOL_CORRECTION_INSTRUCTION } from "./incomplete-response.js"
+import { feasibleOutputLimit, outputHeadroom } from "../../provider/output-policy.js"
 import { createHash } from "node:crypto"
 import { ExecutionCompletionOwner } from "../completion-resource.js"
 import type {
@@ -7,7 +10,7 @@ import type {
   ProviderObservedEvent,
   ProviderRequest
 } from "../../provider/index.js"
-import { ProviderStreamError } from "../../provider/index.js"
+import { ProviderStreamError, providerTokenCounts } from "../../provider/index.js"
 import type {
   JsonValue,
   RuntimeAbortSignal,
@@ -82,7 +85,7 @@ export class AgentRunnerExecutionContext {
   observeStage(
     stage: AgentRuntimeExecutionStage,
     execution: ActiveTurnAttempt,
-    details: { readonly step?: number; readonly toolCount?: number } = {}
+    details: { readonly step?: number; readonly toolCount?: number; readonly invocationId?: string; readonly retryCount?: number; readonly maxRetries?: number } = {}
   ): void {
     notifyAgentRuntimeExecutionStage(this.observeExecutionStage, {
       kind: "wanex-runtime.execution-stage",
@@ -93,7 +96,10 @@ export class AgentRunnerExecutionContext {
       jobId: execution.jobId,
       attemptId: execution.attemptId,
       ...(details.step === undefined ? {} : { step: details.step }),
-      ...(details.toolCount === undefined ? {} : { toolCount: details.toolCount })
+      ...(details.toolCount === undefined ? {} : { toolCount: details.toolCount }),
+      ...(details.invocationId === undefined ? {} : { invocationId: details.invocationId }),
+      ...(details.retryCount === undefined ? {} : { retryCount: details.retryCount }),
+      ...(details.maxRetries === undefined ? {} : { maxRetries: details.maxRetries })
     })
   }
 
@@ -140,17 +146,25 @@ export class AgentRunnerExecutionContext {
   ) {
     const previous = await this.session.listProviderInvocations({ turnId: execution.turnId })
     const latestForStep = previous.filter((invocation) => invocation.step === step).at(-1)
-    if (latestForStep?.state === "output_ready") {
+    if (latestForStep?.state === "output_ready" || (latestForStep?.state === "succeeded" &&
+        latestForStep.responseCheckpoint !== undefined && incompleteResponseCode(latestForStep.responseCheckpoint) !== undefined)) {
       if (latestForStep.responseCheckpoint === undefined) throw new RecoveryEvidenceError("provider ready checkpoint is missing")
       return { invocationId: latestForStep.id, response: latestForStep.responseCheckpoint }
     }
+    const previousResponse = previous.filter(invocation => invocation.step < step).at(-1)?.responseCheckpoint
+    const continuation = previousResponse?.rejectedToolCall !== undefined ? TOOL_CORRECTION_INSTRUCTION
+      : previousResponse?.finish.reason === "length" ? OUTPUT_CONTINUATION_INSTRUCTION : undefined
+    const withContinuation = (messages: RunnerReplayMessages): RunnerReplayMessages => continuation !== undefined
+      ? [...messages, { role: "user", content: [{ type: "text", id: "output_limit_continuation", text: continuation }] }]
+      : messages
     const providerTools = this.providerTools()
     const prepared = await this.ensureProviderCapacity(
-      await loadMessages(),
+      withContinuation(await loadMessages()),
       providerTools,
       signal,
       execution,
-      heartbeat
+      heartbeat,
+      withContinuation
     )
     const messages = prepared.messages
     const toolsSupported = this.provider.model.features.includes("tool_calling")
@@ -158,7 +172,7 @@ export class AgentRunnerExecutionContext {
       messages,
       signal,
       timeoutMs: this.timeoutMs,
-      maxOutputTokens: execution.maxOutputTokens,
+      maxOutputTokens: execution.maxOutputTokens ?? feasibleOutputLimit(this.provider.defaultMaxOutputTokens, this.provider.model.limits?.contextWindowTokens, prepared.estimate.inputTokens),
       outputModalities: this.provider.model.outputModalities,
       ...(providerTools.length === 0 || !toolsSupported
         ? {}
@@ -173,7 +187,7 @@ export class AgentRunnerExecutionContext {
     const requestDigest = providerRequestDigest(providerRequest)
     this.observeStage("provider_request_prepared", execution, { step })
     if (
-      latestForStep?.state === "failed_before_output" &&
+      (latestForStep?.state === "failed_before_output" || latestForStep?.state === "interrupted") &&
       latestForStep.requestDigest !== requestDigest
     ) {
       throw new RecoveryEvidenceError(
@@ -183,7 +197,16 @@ export class AgentRunnerExecutionContext {
     let invocationNumber = previous
       .filter((invocation) => invocation.step === step)
       .reduce((maximum, invocation) => Math.max(maximum, invocation.invocationNumber), 0) + 1
+    let retryFrom = latestForStep?.state === "failed_before_output" || latestForStep?.state === "interrupted" ? latestForStep : undefined
+    if (retryFrom !== undefined && invocationNumber > execution.recovery.providerMaxAttempts) {
+      throw new ProviderConnectionError(retryFrom.error as unknown as import("../../provider/types.js").ProviderError)
+    }
     while (invocationNumber <= execution.recovery.providerMaxAttempts) {
+      if (retryFrom !== undefined) {
+        this.observeStage("provider_reconnecting", execution, { step, invocationId: retryFrom.id,
+          retryCount: invocationNumber - 1, maxRetries: execution.recovery.providerMaxAttempts - 1 })
+        await waitForProviderRetry(providerRetryAt(retryFrom), signal, () => this.drainTurnControls(execution, false), heartbeat)
+      }
       const invocation = await this.session.beginProviderInvocation({
         ...executionIdentity(execution),
         step,
@@ -248,23 +271,34 @@ export class AgentRunnerExecutionContext {
         return { invocationId: invocation.id, response }
       } catch (error) {
         if (!(error instanceof ProviderStreamError)) throw error
-        const finished = await this.session.finishProviderInvocation({
-          ...executionIdentity(execution),
-          invocationId: invocation.id,
+        const canInterrupt = error.detail.outputObserved && error.detail.retryable &&
+          (error.detail.category === "network" || error.detail.category === "timeout") &&
+          providerRequest.outputModalities.length === 1 && providerRequest.outputModalities[0] === "text"
+        let finished
+        if (canInterrupt) {
+          try {
+            finished = await this.session.finishProviderInvocation({
+              ...executionIdentity(execution), invocationId: invocation.id,
+              outcome: "interrupted", error: error.detail as unknown as JsonValue
+            })
+          } catch {
+            // Native authority may have found unresolved effects. Preserve ambiguity.
+          }
+        }
+        finished ??= await this.session.finishProviderInvocation({
+          ...executionIdentity(execution), invocationId: invocation.id,
           outcome: error.detail.outputObserved ? "ambiguous" : "failed_before_output",
           error: error.detail as unknown as JsonValue
         })
-        if (finished === null) {
-          throw new Error("turn lost its lease while journaling provider failure")
-        }
-        if (
-          !error.detail.outputObserved &&
-          error.detail.retryable &&
-          invocationNumber < execution.recovery.providerMaxAttempts
-        ) {
+        if (finished === null) throw new Error("turn lost its lease while journaling provider failure")
+        const retryable = error.detail.retryable &&
+          (finished.invocation.state === "interrupted" || finished.invocation.state === "failed_before_output")
+        if (retryable && invocationNumber < execution.recovery.providerMaxAttempts) {
+          retryFrom = finished.invocation
           invocationNumber += 1
           continue
         }
+        if (retryable) throw new ProviderConnectionError(error.detail)
         throw error
       }
     }
@@ -284,13 +318,14 @@ export class AgentRunnerExecutionContext {
     tools: ReturnType<typeof providerToolDefinitions>,
     signal: RuntimeAbortSignal | undefined,
     execution: ActiveTurnAttempt,
-    heartbeat: () => Promise<void>
+    heartbeat: () => Promise<void>,
+    transformMessages: (messages: RunnerReplayMessages) => RunnerReplayMessages = messages => messages
   ): Promise<{ readonly messages: RunnerReplayMessages; readonly estimate: import("../../context/capacity/index.js").ContextCapacityEstimate }> {
     const initial = estimateContextCapacity({
       messages: initialMessages,
       tools,
       model: this.provider.model,
-      maxOutputTokens: execution.maxOutputTokens
+      maxOutputTokens: execution.maxOutputTokens ?? this.provider.outputHeadroomTokens ?? outputHeadroom(this.provider.model)
     })
     if (initial.decision === "dispatch") return { messages: initialMessages, estimate: initial }
     const compaction =
@@ -303,12 +338,12 @@ export class AgentRunnerExecutionContext {
             heartbeat
           })
     if (compaction.status === "compacted") {
-      const rebuilt = await this.buildReplayMessages(execution.sessionId)
+      const rebuilt = transformMessages(await this.buildReplayMessages(execution.sessionId))
       const rechecked = estimateContextCapacity({
         messages: rebuilt,
         tools,
         model: this.provider.model,
-        maxOutputTokens: execution.maxOutputTokens
+        maxOutputTokens: execution.maxOutputTokens ?? this.provider.outputHeadroomTokens ?? outputHeadroom(this.provider.model)
       })
       if (rechecked.decision === "dispatch") return { messages: rebuilt, estimate: rechecked }
       throw new ContextCapacityError({
@@ -332,7 +367,7 @@ export class AgentRunnerExecutionContext {
     invocationId: string
   ): Promise<void> {
     if (execution.budgetGrantId !== undefined) {
-      const tokens = providerTokenUsage(response.usage)
+      const tokens = providerTokenUsage(response.usage, this.provider.protocol.id)
       if (tokens !== undefined) {
         await this.session.recordBudgetUsage({
           grantId: execution.budgetGrantId,
@@ -391,7 +426,7 @@ function executionIdentity(execution: ActiveTurnAttempt) {
 }
 
 function providerRequestDigest(
-  request: Omit<ProviderRequest, "signal"> & {
+  request: Omit<ProviderRequest, "signal" | "maxOutputTokens"> & { readonly maxOutputTokens?: number | undefined } & {
     readonly signal?: unknown
     readonly timeoutMs?: number | undefined
     readonly observe?: unknown
@@ -432,10 +467,11 @@ function isProviderOutput(event: ProviderEvent): boolean {
 }
 
 function providerTokenUsage(
-  usage: Awaited<ReturnType<typeof runProviderCompletion>>["usage"]
+  usage: Awaited<ReturnType<typeof runProviderCompletion>>["usage"],
+  protocol: string
 ): number | undefined {
-  if (usage?.inputTokens === undefined && usage?.outputTokens === undefined) {
-    return undefined
-  }
-  return (usage.inputTokens ?? 0) + (usage.outputTokens ?? 0)
+  const counts = providerTokenCounts(usage, protocol)
+  if (counts.inputTokens === undefined || counts.outputTokens === undefined) return undefined
+  const total = counts.inputTokens + counts.outputTokens
+  return Number.isSafeInteger(total) ? total : undefined
 }

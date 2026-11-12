@@ -280,6 +280,7 @@ export type ClientEvent =
       readonly operationId?: string;
       readonly sessionId?: string;
       readonly completedInvocationId?: string;
+      readonly reconnect?: { readonly attemptId: string; readonly retryCount: number; readonly maxRetries: number; readonly sequence: number; readonly at: number };
       readonly attention?: { readonly at: number; readonly id: string; readonly state: "completed" | "approval" | "failed" | "review" };
       readonly conversationId?: string;
     }

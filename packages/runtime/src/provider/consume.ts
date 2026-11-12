@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto"
 import type {
   ProviderState,
   ReasoningMessagePart,
@@ -269,7 +270,25 @@ class ProviderTurnAssembler {
     if (this.images.size > 0 && this.finish.reason !== "stop" && this.finish.reason !== "tool_calls") {
       this.fail("incomplete image response cannot be published")
     }
-    const parts = this.partOrder.map((partId): ProviderResponseCandidate["parts"][number] => {
+    // A truncated call is never executable, even when its prefix parses as JSON.
+    const completeTools = this.finish.reason === "tool_calls" || this.finish.reason === "stop"
+    let rejectedToolCall: ProviderResponseCandidate["rejectedToolCall"]
+    const inputs = new Map<string, Record<string, never>>()
+    if (completeTools) for (const tool of this.tools.values()) {
+      if (!tool.ended || tool.name.length === 0) this.fail("provider stream finished with an incomplete tool call")
+      let value: unknown
+      let code: "invalid_json" | "invalid_object" | undefined
+      try { value = tool.inputJson.length === 0 ? {} : JSON.parse(tool.inputJson) }
+      catch { code = "invalid_json" }
+      if (code === undefined && (typeof value !== "object" || value === null || Array.isArray(value))) code = "invalid_object"
+      if (code !== undefined) rejectedToolCall ??= { index: tool.index, code,
+        inputBytes: Buffer.byteLength(tool.inputJson, "utf8"), inputSha256: createHash("sha256").update(tool.inputJson).digest("hex") }
+      else inputs.set(tool.id, value as Record<string, never>)
+    }
+    // Image publication remains an uncertain paid effect; never reissue it as argument correction.
+    if (rejectedToolCall !== undefined && this.images.size > 0) this.fail("invalid tool arguments accompany image output")
+    if (rejectedToolCall !== undefined && this.finish.reason !== "tool_calls") this.fail("invalid tool arguments without a tool-call finish")
+    const parts = this.partOrder.filter(partId => (completeTools && rejectedToolCall === undefined) || this.partKinds.get(partId) !== "tool").map((partId): ProviderResponseCandidate["parts"][number] => {
       const image = this.images.get(partId)
       if (image !== undefined) return image
       if (this.partKinds.get(partId) === "tool") {
@@ -285,12 +304,13 @@ class ProviderTurnAssembler {
           id: `tool_call_${tool.index}`,
           toolCallId: tool.id,
           toolName: tool.name,
-          input: this.parseToolInput(tool)
+          input: inputs.get(tool.id)!
         } satisfies ToolCallMessagePart
       }
       const text = this.text.get(partId)
       if (text !== undefined) {
-        const outputPhase = this.textPhases.get(partId)
+        const declaredPhase = this.textPhases.get(partId)
+        const outputPhase = completeTools || declaredPhase === "commentary" ? declaredPhase : "partial_answer"
         return { type: "text", id: partId, text,
           ...(outputPhase === undefined ? {} : { outputPhase }) } satisfies TextMessagePart
       }
@@ -298,7 +318,7 @@ class ProviderTurnAssembler {
       if (reasoning === undefined) {
         this.fail(`provider part ${partId} has no assembled content`)
       }
-      const providerState = this.stateByPart.get(partId)
+      const providerState = rejectedToolCall === undefined ? this.stateByPart.get(partId) : undefined
       return {
         type: "reasoning",
         id: partId,
@@ -309,7 +329,7 @@ class ProviderTurnAssembler {
     })
 
     const hasToolCalls = parts.some((part) => part.type === "tool_call")
-    if ((this.finish.reason === "tool_calls") !== hasToolCalls) {
+    if (rejectedToolCall === undefined && (this.finish.reason === "tool_calls") !== hasToolCalls) {
       this.fail(
         this.finish.reason === "tool_calls"
           ? "provider finished with tool_calls but emitted no tool call"
@@ -319,7 +339,9 @@ class ProviderTurnAssembler {
 
     return {
       parts,
-      providerState: this.states,
+      // Remote response IDs/tool replay state would refer to rejected calls.
+      providerState: rejectedToolCall === undefined ? this.states : [],
+      ...(rejectedToolCall === undefined ? {} : { rejectedToolCall }),
       ...(this.usage === undefined ? {} : { usage: this.usage }),
       finish: this.finish
     }
@@ -383,21 +405,7 @@ class ProviderTurnAssembler {
     }
   }
 
-  private parseToolInput(tool: ToolAssembly) {
-    if (tool.inputJson.length === 0) {
-      return {}
-    }
-    let value: unknown
-    try {
-      value = JSON.parse(tool.inputJson)
-    } catch {
-      this.fail(`provider tool call ${tool.id} contains invalid JSON input`)
-    }
-    if (typeof value !== "object" || value === null || Array.isArray(value)) {
-      this.fail(`provider tool call ${tool.id} input must be a JSON object`)
-    }
-    return value as Record<string, never>
-  }
+
 }
 
 function errorMessage(error: unknown): string {

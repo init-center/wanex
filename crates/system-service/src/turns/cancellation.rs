@@ -27,6 +27,20 @@ pub(crate) fn request_session_turn_cancel_tx(
         &request.input_id,
         &request.job_id,
     )?;
+    if turn.state == "recovery_required"
+        && turn
+            .error
+            .as_ref()
+            .is_some_and(|error| error["name"] == "ProviderStreamError")
+    {
+        abandon_provider_response_tx(tx, &turn, &request.reason, now)?;
+        return Ok(RequestSessionTurnCancelReceipt {
+            status: "cancelled".to_string(),
+            job: Some(crate::scheduler::get_job_tx(tx, &request.job_id)?),
+            turn: Some(get_turn_tx(tx, &request.turn_id)?),
+            cascade_job_ids: Vec::new(),
+        });
+    }
     if is_terminal_turn_state(&turn.state) {
         return Ok(RequestSessionTurnCancelReceipt {
             status: "already_terminal".to_string(),
@@ -441,4 +455,80 @@ impl SystemService {
         tx.commit()?;
         Ok(receipt)
     }
+}
+
+/// Explicitly discard a missing text Provider response, never an unresolved tool effect.
+/// Used only by user cancellation/resume, not by startup reconciliation.
+pub(crate) fn abandon_provider_response_tx(
+    tx: &rusqlite::Transaction<'_>,
+    turn: &SessionTurnRecord,
+    reason: &str,
+    now: i64,
+) -> Result<()> {
+    let attempt_id = turn.current_attempt_id.as_deref().ok_or_else(|| {
+        SystemServiceError::Conflict("Provider recovery has no exact attempt".into())
+    })?;
+    let safe: bool = tx.query_row(
+        "SELECT EXISTS(SELECT 1 FROM provider_invocation p
+         JOIN session_attempt a ON a.id=p.attempt_id
+         JOIN scheduler_job j ON j.id=p.job_id
+         WHERE p.turn_id=? AND p.attempt_id=? AND p.state='ambiguous'
+           AND p.response_checkpoint_json IS NULL AND a.state='recovery_required'
+           AND j.state='failed' AND j.lease_owner IS NULL)
+         AND NOT EXISTS(SELECT 1 FROM tool_execution WHERE turn_id=?
+           AND state NOT IN ('succeeded','failed','denied','cancelled'))
+         AND NOT EXISTS(SELECT 1 FROM media_generation_operation WHERE turn_id=?)
+         AND NOT EXISTS(SELECT 1 FROM session_message m, json_each(m.content_json) c
+           WHERE m.turn_id=? AND m.role='assistant' AND json_extract(c.value,'$.type')='tool_call'
+           AND NOT EXISTS(SELECT 1 FROM tool_execution e WHERE e.turn_id=m.turn_id AND e.source_message_id=m.id
+             AND e.tool_call_id=json_extract(c.value,'$.toolCallId') AND e.tool_name=json_extract(c.value,'$.toolName')
+             AND e.state IN ('succeeded','failed','denied','cancelled') AND e.content_digest IS NOT NULL))",
+        params![turn.id, attempt_id, turn.id, turn.id, turn.id],
+        |row| row.get(0),
+    )?;
+    if turn.state != "recovery_required"
+        || !safe
+        || !turn
+            .error
+            .as_ref()
+            .is_some_and(|error| error["name"] == "ProviderStreamError")
+        || !turn.execution_binding["modelEndpoint"]["model"]["outputModalities"]
+            .as_array()
+            .is_some_and(|values| values.len() == 1 && values[0] == "text")
+    {
+        return Err(SystemServiceError::Conflict(
+            "resolve uncertain tool or media effects before continuing".into(),
+        ));
+    }
+    // Preserve the ambiguous invocation and original cause for diagnostics. No fake Provider result.
+    let error = serde_json::json!({ "code": "provider_response_abandoned", "reason": reason, "cause": turn.error });
+    let error_json = serde_json::to_string(&error)?;
+    let attempts = tx.execute("UPDATE session_attempt SET state='failed', error_json=?, updated_at=?, finished_at=? WHERE id=? AND state='recovery_required'",
+        params![error_json, now, now, attempt_id])?;
+    let turns = tx.execute("UPDATE session_turn SET state='failed', error_json=?, updated_at=?, finished_at=? WHERE id=? AND state='recovery_required'",
+        params![error_json, now, now, turn.id])?;
+    if attempts != 1 || turns != 1 {
+        return Err(SystemServiceError::Conflict(
+            "Provider recovery changed before acknowledgement".into(),
+        ));
+    }
+    let job = crate::scheduler::get_job_tx(tx, &turn.job_id)?;
+    if let Some(grant_id) = &job.budget_grant_id {
+        crate::scheduler::commit_job_budget_tx(tx, grant_id, now)?;
+    }
+    append_event_tx(
+        tx,
+        &format!("evt_{}", Uuid::now_v7()),
+        "session.turn.provider_response_abandoned",
+        &EventScope {
+            session_id: Some(turn.session_id.clone()),
+            turn_id: Some(turn.id.clone()),
+            attempt_id: Some(attempt_id.to_string()),
+            input_id: Some(turn.primary_input_id.clone()),
+            ..EventScope::default()
+        },
+        &error,
+        now,
+    )?;
+    Ok(())
 }

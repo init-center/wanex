@@ -6,6 +6,8 @@ import { MessageActions } from "../src/ui/conversation/message-actions.js";
 import { ProcessSummary, elapsedLabel } from "../src/ui/conversation/process-summary.js";
 import { Reasoning } from "../src/ui/conversation/reasoning.js";
 import { projectMessageClipboardText } from "../src/ui/conversation/content.js";
+import { AppLanguageProvider } from "../src/i18n/provider.js";
+import { idleConversation } from "../src/application/conversation/projection.js";
 
 let root: Root;
 let node: HTMLDivElement;
@@ -17,6 +19,23 @@ it("copies a saved partial answer without claiming completion or including publi
     {key:"text",type:"text",text:"Saved partial answer",outputPhase:"partial_answer"},
     {key:"reasoning",type:"reasoning",text:"Not answer text"},
   ]})).toBe("Saved partial answer");
+});
+
+it.each(["en", "zh-CN"] as const)("offers a distinct single continuation after truncation in %s, including reasoning-only replies", async locale => {
+  const dispatch = vi.fn(async () => true);
+  const conversation = { ...idleConversation("session"), operationId: "operation", state: "failed" as const, canContinue: true, canRegenerate: false };
+  await act(async () => root.render(<AppLanguageProvider locale={locale}>
+    <ProcessSummary state="failed" termination="output_limit" hasDetails hasAnswer={false}><Reasoning text="Preserved reasoning" active={false} visible /></ProcessSummary>
+    <MessageActions rowId="reply" conversation={conversation} dispatch={dispatch} />
+  </AppLanguageProvider>));
+  expect(node.textContent).toContain(locale === "en" ? "Unfinished · Output limit reached" : "未完成 · 达到输出上限");
+  expect(node.textContent).not.toContain(locale === "en" ? "Completed" : "已完成");
+  expect(node.querySelector("[data-ui-copy-message]")).toBeNull();
+  expect(node.querySelector("[data-ui-action='regenerate-conversation']")).toBeNull();
+  const button = node.querySelector<HTMLButtonElement>("[data-ui-action='continue-conversation']")!;
+  expect(button.textContent).toBe(locale === "en" ? "Continue" : "继续");
+  await act(async () => { button.click(); button.click(); });
+  expect(dispatch).toHaveBeenCalledExactlyOnceWith({ type: "continue-conversation", input: { sessionId: "session", operationId: "operation" } });
 });
 
 it("renders a persisted timestamp, full date, and message actions below content without a client clock", async () => {

@@ -100,7 +100,8 @@ describe("Gemini tool request and complete-call streaming", () => {
 
   it.each(["MAX_TOKENS", "SAFETY", "OTHER", undefined])("does not settle calls after incomplete finish %s", async (finish) => {
     const { provider } = geminiFixture([[geminiChunk([call("a")], finish)]])
-    await expect(consumeProviderStream({ provider, request })).rejects.toMatchObject({ detail: { outputObserved: true } })
+    if (finish === undefined) await expect(consumeProviderStream({ provider, request })).rejects.toMatchObject({ detail: { outputObserved: true } })
+    else await expect(consumeProviderStream({ provider, request })).resolves.toMatchObject({ parts: [], finish: { reason: finish === "MAX_TOKENS" ? "length" : finish === "SAFETY" ? "content_filter" : "other" } })
   })
 
   it.each([

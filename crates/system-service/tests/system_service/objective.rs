@@ -87,6 +87,7 @@ fn objective_contract_binds_exact_turn_and_gates_success_with_verification() {
 
     let stale_pause = service
         .pause_objective(&ChangeObjectiveState {
+            reason_code: None,
             objective_id: objective.id.clone(),
             expected_revision: 1,
             reason: Some("stale writer".to_string()),
@@ -97,6 +98,7 @@ fn objective_contract_binds_exact_turn_and_gates_success_with_verification() {
 
     let paused = service
         .pause_objective(&ChangeObjectiveState {
+            reason_code: None,
             objective_id: objective.id.clone(),
             expected_revision: 2,
             reason: Some("review direction".to_string()),
@@ -109,6 +111,7 @@ fn objective_contract_binds_exact_turn_and_gates_success_with_verification() {
 
     let losing_pause = service
         .pause_objective(&ChangeObjectiveState {
+            reason_code: None,
             objective_id: objective.id.clone(),
             expected_revision: 2,
             reason: None,
@@ -119,6 +122,7 @@ fn objective_contract_binds_exact_turn_and_gates_success_with_verification() {
 
     let resumed = service
         .resume_objective(&ChangeObjectiveState {
+            reason_code: None,
             objective_id: objective.id.clone(),
             expected_revision: 3,
             reason: Some("direction accepted".to_string()),
@@ -649,4 +653,92 @@ fn objective_origin_preserves_metadata_without_changing_binding_or_retry_identit
     );
     request.turn.origin.as_mut().unwrap()["metadata"]["revision"] = json!(3);
     assert!(service.admit_objective_attempt(&request).is_err());
+}
+
+#[test]
+fn verification_pause_requires_settled_work_and_retains_the_exact_attempt() {
+    let dir = tempdir().unwrap();
+    let service = SystemService::open(dir.path()).unwrap();
+    service
+        .create_session(Some("ses_verification_pause"), None, Some("agent"), None)
+        .unwrap();
+    let objective = service
+        .create_objective(&test_objective_request(
+            "objective_verification_pause",
+            "ses_verification_pause",
+            "verification-create",
+            3,
+            None,
+        ))
+        .unwrap();
+    let pause = |revision, key: &str| ChangeObjectiveState {
+        objective_id: objective.id.clone(),
+        expected_revision: revision,
+        reason_code: Some("verification_inconclusive".into()),
+        reason: None,
+        idempotency_key: key.into(),
+    };
+    assert!(service
+        .pause_objective(&pause(1, "before-attempt"))
+        .is_err());
+    let (admitted, attempt, submission) = expect_admitted(
+        service
+            .admit_objective_attempt(&test_objective_admission(
+                &objective.id,
+                1,
+                "initial",
+                "verification-admit",
+                "ses_verification_pause",
+                "inp_verification_pause",
+                "turn_verification_pause",
+                "job_verification_pause",
+            ))
+            .unwrap(),
+    );
+    assert!(service
+        .pause_objective(&pause(admitted.revision, "before-settlement"))
+        .is_err());
+    settle_test_turn_success(&service, &submission, "worker_verification_pause");
+    let paused = service
+        .pause_objective(&pause(admitted.revision, "after-settlement"))
+        .unwrap();
+    assert_eq!(paused.state, "paused");
+    assert_eq!(paused.reason.code, "verification_inconclusive");
+    assert_eq!(
+        paused.active_attempt_id.as_deref(),
+        Some(attempt.id.as_str())
+    );
+    assert_eq!(
+        service
+            .pause_objective(&pause(admitted.revision, "after-settlement"))
+            .unwrap(),
+        paused
+    );
+    let resumed = service
+        .resume_objective(&ChangeObjectiveState {
+            objective_id: objective.id.clone(),
+            expected_revision: paused.revision,
+            reason_code: None,
+            reason: None,
+            idempotency_key: "retry-check".into(),
+        })
+        .unwrap();
+    assert_eq!(resumed.active_attempt_id, paused.active_attempt_id);
+    assert_eq!(resumed.state, "active");
+    assert!(service
+        .resume_objective(&pause(resumed.revision, "invalid-resume-reason"))
+        .is_err());
+    let completed = service
+        .review_objective_attempt(&ReviewObjectiveAttempt {
+            id: Some("verification-review".into()),
+            objective_id: objective.id,
+            attempt_id: attempt.id,
+            expected_revision: resumed.revision,
+            disposition: "succeeded".into(),
+            reason: Some("Confirmed existing result".into()),
+            verifications: passed_objective_verifications(),
+            idempotency_key: "verification-review".into(),
+        })
+        .unwrap();
+    assert_eq!(completed.objective.state, "succeeded");
 }

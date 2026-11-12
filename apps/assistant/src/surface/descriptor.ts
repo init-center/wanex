@@ -9,6 +9,7 @@ import {
 export const surfaceCommandDescriptors: readonly SurfaceCommandDescriptor[] = [
   { command: SURFACE_COMMANDS.readContextCompaction, title: "Read context compaction", input: "context-compaction", mutatesState: false },
   { command: SURFACE_COMMANDS.compactContext, title: "Compact conversation context", input: "context-compaction", mutatesState: true },
+  { command: SURFACE_COMMANDS.cancelContextCompaction, title: "Cancel context compaction", input: "context-compaction", mutatesState: true },
   { command: SURFACE_COMMANDS.requestComposerPrediction, title: "Predict next message", input: "composer-prediction", mutatesState: false },
   { command: SURFACE_COMMANDS.cancelComposerPrediction, title: "Cancel message prediction", input: "composer-prediction-cancel", mutatesState: false },
   {
@@ -488,6 +489,12 @@ export const surfaceCommandDescriptors: readonly SurfaceCommandDescriptor[] = [
   {
     command: SURFACE_COMMANDS.regenerateTrackedConversationOperation,
     title: "Regenerate tracked conversation operation",
+    input: "conversation-regenerate",
+    mutatesState: true,
+  },
+  {
+    command: SURFACE_COMMANDS.continueTrackedConversationOperation,
+    title: "Continue tracked conversation operation",
     input: "conversation-regenerate",
     mutatesState: true,
   },

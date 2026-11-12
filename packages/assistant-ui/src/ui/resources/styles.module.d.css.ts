@@ -1,5 +1,6 @@
 /* Generated from Vite CSS Modules exports. Do not edit. */
 declare const styles: {
+  readonly "delivered-file": string;
   readonly "generation-dots": string;
   readonly "generation-frame": string;
   readonly "generation-preview": string;

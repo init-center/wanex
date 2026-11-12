@@ -189,8 +189,8 @@ export const goalJourneyScenario = createEvalScenario({
       assert(
         resumed.ok &&
           resumed.value.state === "active" &&
-          resumed.value.attemptCount === 2,
-        "resume should admit only one future Goal attempt"
+          resumed.value.attemptCount === 1,
+        "resume should acknowledge durable state before asynchronously admitting the next attempt"
       )
       await terminalInvalidation
 

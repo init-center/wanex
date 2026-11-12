@@ -276,7 +276,7 @@ describe("@wanex/runtime/host agent runtime", () => {
     }
   })
 
-  it("runs ephemeral side queries through the app-facing runtime without durable writes", async () => {
+  it("runs ephemeral side queries without transcript writes and rejects changed endpoint evidence", async () => {
     const runtime = new WanexAgentRuntime({
       storage: await createTestStore(),
       workerId: "agent_runtime_ephemeral",
@@ -298,6 +298,9 @@ describe("@wanex/runtime/host agent runtime", () => {
         maxOutputTokens: 32
       })
 
+      await expect(runtime.runEphemeralQuery({
+        question: [{ type: "text", id: "check", text: "Must not dispatch" }], expectedModelEndpointDigest: "changed-endpoint",
+      })).rejects.toThrow("model endpoint changed")
       expect(textFromParts(result.output)).toBe("ephemeral runtime response")
       expect(result.telemetry).toMatchObject({
         providerId: "fake",

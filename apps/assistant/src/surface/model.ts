@@ -78,6 +78,7 @@ import type {
 export const SURFACE_COMMANDS = {
   readContextCompaction: "readContextCompaction",
   compactContext: "compactContext",
+  cancelContextCompaction: "cancelContextCompaction",
   requestComposerPrediction: "requestComposerPrediction",
   cancelComposerPrediction: "cancelComposerPrediction",
   readOperationDetail: "readOperationDetail",
@@ -139,6 +140,7 @@ export const SURFACE_COMMANDS = {
   readTrackedConversationOperation: "readTrackedConversationOperation",
   cancelTrackedConversationOperation: "cancelTrackedConversationOperation",
   regenerateTrackedConversationOperation: "regenerateTrackedConversationOperation",
+  continueTrackedConversationOperation: "continueTrackedConversationOperation",
   answerConversationUserInput: "answerConversationUserInput",
   resolveTrackedConversationApproval: "resolveTrackedConversationApproval",
   resolveTrackedConversationRecovery: "resolveTrackedConversationRecovery",

@@ -177,7 +177,13 @@ impl SystemService {
                 &execution_id,
                 &request.tool_name,
                 permission_reason(&request.permission),
-                "permission_denied",
+                if permission_reason(&request.permission) == "invalid_tool_input"
+                    || permission_reason(&request.permission).starts_with("invalid_tool_input:")
+                {
+                    "invalid_tool_input"
+                } else {
+                    "permission_denied"
+                },
                 now,
             )?;
         }

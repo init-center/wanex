@@ -12,6 +12,7 @@ export async function dispatchAction(
   switch (action.type) {
     case "read-context-compaction": return options.client.readContextCompaction(action.input, requestOptions)
     case "compact-context": return options.client.compactContext(action.input, requestOptions)
+    case "cancel-context-compaction": return options.client.cancelContextCompaction(action.input, requestOptions)
     case "read-team-execution":return options.client.readTrackedConversationOperation(action.input,requestOptions)
     case "read-projects":return options.client.readProjects(action.input,requestOptions)
     case "pick-project":return options.client.pickProject(requestOptions)
@@ -156,6 +157,9 @@ export async function dispatchAction(
         action.input,
         requestOptions
       )
+    case "continue-conversation":
+      if (requestOptions === undefined) throw new Error("Continuation requires a request identity");
+      return await options.client.continueTrackedConversationOperation(action.input, requestOptions)
     case "regenerate-conversation":
       if (requestOptions === undefined) throw new Error("Response retry requires a request identity");
       return await options.client.regenerateTrackedConversationOperation(

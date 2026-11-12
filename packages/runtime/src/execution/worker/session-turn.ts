@@ -117,6 +117,7 @@ export function createSessionTurnHandler(options: SessionTurnHandlerOptions): Wo
         imageRoute === undefined
           ? undefined
           : createImageDescriber({
+              accountingScope: { sessionId: payload.sessionId, turnId: payload.turnId },
               storage: options.storage,
               route: imageRoute,
               provider: await providerFromModelEndpoint(

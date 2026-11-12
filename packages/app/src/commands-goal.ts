@@ -87,7 +87,7 @@ export function createWanexAppGoalCommands(context: WanexAppCommandContext): Wan
         }),
       );
       context.goalCoordinator.notifyGoalChanged(objective, "resumed");
-      await context.goalCoordinator.reconcileSession(objective.sessionId);
+      context.goalCoordinator.signalSession(objective.sessionId);
       return await requireGoalView(context, objective.id);
     },
     async cancelGoal(request) {

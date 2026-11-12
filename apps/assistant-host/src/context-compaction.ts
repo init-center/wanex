@@ -1,6 +1,9 @@
 import { createHash, randomUUID } from "node:crypto";
 import {
   parseCompactContextRequest,
+  parseCancelContextCompactionRequest,
+  type CancelContextCompactionRequest,
+  type ContextCompactionFailure,
   type CompactContextRequest,
   type ContextCompactionPort,
   type ContextCompactionReason,
@@ -262,6 +265,12 @@ export function createContextCompaction(options: {
       active.jobId === operationId &&
       active.state === "active" &&
       active.generationState === "succeeded";
+    const epochs = operationId ? await storage.listContextEpochs({ sessionId }) : [];
+    const epoch = epochs.find(value => value.jobId === operationId);
+    const code = epoch?.error && typeof epoch.error === "object" && !Array.isArray(epoch.error) ? (epoch.error as Record<string, JsonValue>).code : undefined;
+    const failure: ContextCompactionFailure | undefined = !applied && job?.state === "failed"
+      ? ["summary_truncated", "summary_interrupted", "summary_invalid", "summary_not_useful"].includes(String(code)) ? code as ContextCompactionFailure : epoch?.generationState === "ambiguous" ? "recovery_required" : "unavailable"
+      : undefined;
     if (!applied && job && !terminalJobs.has(job.state))
       return {
         kind: "assistant.context-compaction",
@@ -269,13 +278,16 @@ export function createContextCompaction(options: {
         state: job.state === "running" ? "running" : "queued",
         canCompact: false,
         operationId: job.id,
+        ...(epoch === undefined ? {} : { attempt: epoch.generationAttempt }),
       };
     const source = await capture(sessionId);
     return {
       kind: "assistant.context-compaction",
       sessionId,
-      state: !saved.value ? "idle" : applied || job?.state === "succeeded" ? "succeeded" : "failed",
+      state: !saved.value ? "idle" : applied || job?.state === "succeeded" ? "succeeded" : job?.state === "cancelled" ? "cancelled" : "failed",
       canCompact: source.prepared?.decision === "submit",
+      ...(failure === undefined ? {} : { failure }),
+      ...(epoch === undefined ? {} : { attempt: epoch.generationAttempt }),
       ...(source.reason === undefined ? {} : { reason: source.reason }),
       ...(source.digest === undefined ? {} : { sourceDigest: source.digest }),
       ...(operationId === undefined ? {} : { operationId }),
@@ -330,9 +342,25 @@ export function createContextCompaction(options: {
     });
     return read(input);
   }
+  async function cancel(input: CancelContextCompactionRequest): Promise<ContextCompactionResult> {
+    await ready;
+    parseCancelContextCompactionRequest(input);
+    if (closed || !(await availableSession(input.sessionId))) return unavailable(input.sessionId, "unavailable");
+    const saved = await intent(input.sessionId);
+    // A stale stop can never cancel a newer request, even across transport retry.
+    if (saved.value?.jobId !== input.operationId) return read(input);
+    const job = await ensureJob(input.sessionId, saved.value);
+    validateJob(job, input.sessionId, saved.value);
+    if (!terminalJobs.has(job.state)) {
+      await storage.cancelJob({ jobId: job.id, reason: "summary_cancelled" });
+      aborts.abort({ jobId: job.id }, { kind: "cancel", message: "Context compaction cancelled" });
+    }
+    return read(input);
+  }
   return {
     read,
     compact,
+    cancel,
     subscribe(listener) { if (!closed) listeners.add(listener); return () => { listeners.delete(listener); }; },
     async close() {
       closed = true;

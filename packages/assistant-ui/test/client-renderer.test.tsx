@@ -1109,6 +1109,38 @@ describe("Web client", () => {
     expect(document.body.textContent).not.toContain("After terminal");
   });
 
+  it("renders reconnect progress through the actual client subscription, preserves it across snapshots and fences interrupted content", async () => {
+    const source = runningSnapshot();
+    const running: Snapshot = { ...source, eventStreamId: "reconnect-stream", conversation: { ...source.conversation,
+      operation: { ...source.conversation.operation!, activeAttemptId: "attempt_react" } } };
+    let canonical = running;
+    let listener: ((event: ClientEvent) => void) | undefined;
+    await mount({ async readSnapshot() { return canonical; },
+      async dispatchAction(action) { return { ok: true, action: action.type, snapshot: canonical }; },
+      subscribe(callback) { listener = callback; return () => {}; } }, running);
+    const delta = (sequence: number, invocationId: string, text: string): ClientEvent => ({ kind: "assistant-part-delta",
+      operationId: "operation_react", sessionId: "session_react", attemptId: "attempt_react", invocationId,
+      partId: "reason", partType: "reasoning", text, sequence, at: sequence });
+    await act(async () => listener?.(delta(1, "broken", "Incomplete thought")));
+    await act(async () => listener?.({ kind: "snapshot-invalidated", operationId: "operation_react", sessionId: "session_react",
+      completedInvocationId: "broken", reconnect: { attemptId: "attempt_react", retryCount: 1, maxRetries: 5, sequence: 2, at: 2 } }));
+    expect(document.body.textContent).toContain("Reconnecting 1/5");
+    expect(document.body.textContent).not.toContain("Incomplete thought");
+    await act(async () => listener?.({ kind: "snapshot-invalidated" }));
+    expect(document.body.textContent).toContain("Reconnecting 1/5");
+    await act(async () => listener?.(delta(3, "broken", "Late old content")));
+    expect(document.body.textContent).not.toContain("Late old content");
+    await act(async () => listener?.(delta(4, "new", "Fresh thought")));
+    expect(document.body.textContent).not.toContain("Reconnecting");
+    expect(document.body.textContent).toContain("Fresh thought");
+    canonical = { ...running, conversation: { ...running.conversation, state: "cancelled", operation: {
+      ...running.conversation.operation!, state: "cancelled", capabilities: { terminal: true, steerable: false, cancellable: false, regeneratable: false } } } };
+    await act(async () => listener?.({ kind: "snapshot-invalidated" }));
+    await act(async () => listener?.({ kind: "snapshot-invalidated", operationId: "operation_react", sessionId: "session_react",
+      completedInvocationId: "new", reconnect: { attemptId: "attempt_react", retryCount: 2, maxRetries: 5, sequence: 5, at: 5 } }));
+    expect(document.body.textContent).not.toContain("Reconnecting");
+  });
+
   it("resets transient sequence ownership when a recovered Host has a new event stream", async () => {
     const initial = { ...runningSnapshot(), eventStreamId: "old_host" };
     const recovered = { ...initial, eventStreamId: "new_host" };
@@ -10608,7 +10640,8 @@ describe("Workspace change review", () => {
     const card = requiredElement<HTMLElement>('[data-ui-workspace-change="proposal"]');
     expect(card.textContent).toContain("Fix email validation");
     expect(card.textContent).toContain("Awaiting review");
-    expect(card.textContent).toContain("web-app · 1 file");
+    expect(card.textContent).toContain("web-app · Modified");
+    expect(card.textContent).toContain("src/schema.ts");
     expect(card.querySelector("[data-ui-diff-file]")).toBeNull();
 
     await act(async () => requiredButton("Review changes").click());

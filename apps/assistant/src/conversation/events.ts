@@ -92,6 +92,9 @@ export function createConversationEventHub(request: {
             operationId,
             sessionId: reference.sessionId,
             cause: event.cause,
+            ...(event.reconnect === undefined ? {} : { reconnect: {
+              ...event.reconnect, attemptId: conversationActivityId(reference, "attempt", event.reconnect.attemptId)
+            } }),
             ...(event.completedInvocationId === undefined ? {} : {
               completedInvocationId: conversationActivityId(reference, "invocation", event.completedInvocationId)
             })

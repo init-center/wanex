@@ -164,6 +164,40 @@ describe("one assistant activity area", () => {
     expect(container.querySelector('[data-ui-process-summary] > button')).toBeNull();
   });
 
+  it("renders streamed reasoning Markdown and retains code controls and the reader through an unfinished fence", async () => {
+    const source = '## Check the file\n\n- Read **the baseline** with `workspace_read_text`\n- Compare the result\n\n```typescript\nconst answer = 42;';
+    await render({ ...running(), transientAssistant: stream(source, "reasoning") });
+    const viewport = container.querySelector<HTMLElement>('[data-ui-reasoning]')!;
+    expect(viewport.querySelector('h2')?.textContent).toBe("Check the file");
+    expect(viewport.querySelectorAll('li')).toHaveLength(2);
+    expect(viewport.querySelector('strong')?.textContent).toBe("the baseline");
+    expect(viewport.querySelector('li code')?.textContent).toBe("workspace_read_text");
+    expect(viewport.querySelector('pre code')?.textContent).toBe("const answer = 42;\n");
+    const wrap = viewport.querySelector<HTMLButtonElement>('[data-ui-code-wrap]')!;
+    Object.defineProperties(viewport, { scrollHeight: { configurable: true, value: 800 }, clientHeight: { configurable: true, value: 200 } });
+    viewport.scrollTop = 100;
+    await act(async () => { viewport.dispatchEvent(new WheelEvent("wheel", { bubbles: true, deltaY: -1 })); wrap.focus(); wrap.click(); });
+    await render({ ...running(), transientAssistant: stream(source + '\nconsole.log(answer);\n```\n\nReady.', "reasoning", 2) });
+    expect(container.querySelector('[data-ui-reasoning]')).toBe(viewport);
+    expect(viewport.scrollTop).toBe(100);
+    expect(viewport.querySelector('[data-ui-code-wrap]')).toBe(wrap);
+    expect(wrap.getAttribute('aria-pressed')).toBe("true");
+    expect(document.activeElement).toBe(wrap);
+    expect(viewport.querySelector('pre code')?.textContent).toBe("const answer = 42;\nconsole.log(answer);\n");
+  });
+
+  it("renders stored reasoning with the same safe GFM and MathML boundary as replies", async () => {
+    const text = '| Step | State |\n| --- | --- |\n| Read | Done |\n\n- [x] Checked\n\n$E=mc^2$\n\n![private](https://external.invalid/image.png)\n\n<script>alert(1)</script>\n\n<img src=x onerror=alert(1)>\n\n[unsafe](javascript:alert%281%29)';
+    await act(async () => root.render(<ConversationActivity conversation={{ ...running(), state: "succeeded" }}
+      dispatch={async () => true} parts={[{ key: "stored", type: "reasoning", text }]} />));
+    const viewport = container.querySelector('[data-ui-reasoning]')!;
+    expect(viewport.getAttribute("aria-busy")).toBe("false");
+    expect(viewport.querySelectorAll('table td')).toHaveLength(2);
+    expect(viewport.querySelector<HTMLInputElement>('input[type="checkbox"]')?.disabled).toBe(true);
+    expect(viewport.querySelector('math')).not.toBeNull();
+    expect(viewport.querySelector('img, script, [onerror], a[href^="javascript:"]')).toBeNull();
+  });
+
   it("stops auto-scrolling reasoning when the reader scrolls up", async () => {
     await render({ ...running(), transientAssistant: stream("First thought", "reasoning") });
     const disclosure = container.querySelector<HTMLButtonElement>('[data-ui-process-summary] > button')!;
@@ -265,4 +299,20 @@ describe("one assistant activity area", () => {
     expect(container.querySelector('[data-ui-action="regenerate-conversation"]')).toBeNull();
     expect(dispatch).not.toHaveBeenCalled();
   });
+});
+
+
+it("shows one reconnect status and keeps the turn active without a slow-response duplicate", async () => {
+  vi.useFakeTimers();
+  try {
+    await render({ ...running(), transientAssistant: { ...stream("", "text"), parts: [], phase: "reconnecting", reconnect: { retryCount: 2, maxRetries: 5 } } });
+    expect(container.querySelector("[data-ui-process-summary]")?.textContent).toContain("Reconnecting 2/5");
+    expect(container.querySelectorAll('[role="status"]')).toHaveLength(1);
+    await act(async () => vi.advanceTimersByTime(20_000));
+    expect(container.querySelector('[data-ui-conversation-progress]')).toBeNull();
+    expect(container.querySelector('[data-ui-conversation-failure]')).toBeNull();
+    await render({ ...running(), transientAssistant: stream("Fresh thought", "reasoning") });
+    expect(container.textContent).not.toContain("Reconnecting");
+    expect(container.textContent).toContain("Thinking");
+  } finally { vi.useRealTimers(); }
 });

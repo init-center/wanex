@@ -1,15 +1,19 @@
-import { ResultReaderContext, type ResultEntry } from "./results.js";
+import { ResultReaderContext, changedResultFiles, retainOpenResultHistory, type ResultEntry } from "./results.js";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { Snapshot } from "../../application/model.js";
 import type { Client } from "../../client/contracts.js";
 import { useAppTranslation } from "../../i18n/provider.js";
-import { ArrowLeft, ChevronRight, FileText, FolderOpen, X } from "../icons/index.js";
+import { ArrowLeft, ChevronRight, FileCode, FilePenLine, FileX2, FolderOpen, X } from "../icons/index.js";
 import { WorkspaceChangeGroupDetails } from "../conversation/workspace-change-group.js";
 import { groupFilePaths } from "../conversation/workspace-change-groups.js";
 import { WorkspaceChangeCard } from "../conversation/workspace-change.js";
 import { useFocusBoundary } from "../shared/focus-boundary.js";
+import { FilePaper, resourceFormat } from "./presentation.js";
+import { formatResourceSize } from "./card.js";
 import { ResourceCard } from "./card.js";
 import { ResourceText, canReadText } from "./text.js";
+import { WorkbenchEmpty } from "../workbench/empty.js";
+import { usePaneMotion } from "../workbench/use-pane-motion.js";
 import shared from "../shared/styles.module.css";
 import styles from "./reader.module.css";
 
@@ -19,6 +23,7 @@ export function ResultsReader({
   select,
   close,
   narrow,
+  embedded = false,
   client,
   onSnapshot,
   onError,
@@ -28,15 +33,25 @@ export function ResultsReader({
   readonly select: (key: string | undefined) => void;
   readonly close: () => void;
   readonly narrow: boolean;
+  readonly embedded?: boolean;
   readonly client: Client;
   readonly onSnapshot: (snapshot: Snapshot) => void;
   readonly onError: (message: string) => void;
 }): ReactNode {
-  const { t } = useAppTranslation("resources");
+  const { t, i18n } = useAppTranslation("resources");
   const { t: changes } = useAppTranslation("changes");
   const { t: controls } = useAppTranslation("controls");
-  const selected = entries.find((entry) => entry.key === selectedKey);
+  const previousSelection = useRef<ResultEntry | undefined>(undefined);
+  const selected = retainOpenResultHistory(entries.find((entry) => entry.key === selectedKey), previousSelection.current, entries);
+  useLayoutEffect(() => { previousSelection.current = selected; }, [selected]);
+  const changedFiles = changedResultFiles(entries);
   const container = useRef<HTMLElement>(null);
+  usePaneMotion(container, selected?.key ?? "list", { from: selected ? 28 : -28, animateInitial: false });
+  const body = useRef<HTMLDivElement>(null);
+  const [textActions, setTextActions] = useState<HTMLSpanElement | null>(null);
+  const listPosition = useRef(0);
+  const returnRow = useRef<string | undefined>(undefined)
+  const focusIntent = useRef<"detail" | "list" | undefined>(undefined);
   const returnFocus = useRef<HTMLElement | null>(null);
   const boundary = useFocusBoundary({
     active: narrow,
@@ -49,11 +64,23 @@ export function ResultsReader({
       ? (entry.change.title ?? entry.change.files[0]?.path ?? controls("resourceKind.patch"))
       : entry.resource.label ?? controls(`resourceKind.${entry.resource.kind}`);
   useLayoutEffect(() => {
-    container.current?.querySelector<HTMLButtonElement>('[data-ui-action="close-results"]')?.focus();
-  }, []);
+    if (!embedded) container.current?.querySelector<HTMLButtonElement>('[data-ui-action="close-results"]')?.focus();
+  }, [embedded]);
+  useLayoutEffect(() => {
+    if (!focusIntent.current) return;
+    if (selected && focusIntent.current === "detail") {
+      container.current?.querySelector<HTMLButtonElement>('[data-ui-action="all-results"]')?.focus({ preventScroll: true });
+    } else if (!selected && focusIntent.current === "list") {
+      if (body.current) body.current.scrollTop = listPosition.current;
+      const row = [...(body.current?.querySelectorAll<HTMLButtonElement>('[data-ui-result-row]') ?? [])].find(node => node.dataset.uiResultRow === returnRow.current);
+      (row ?? container.current)?.focus({ preventScroll: true });
+    } else return;
+    focusIntent.current = undefined;
+  }, [selected?.key]);
   return (
     <aside
       ref={container}
+      tabIndex={-1}
       className={styles.panel}
       data-ui-context-panel
       data-ui-results-reader
@@ -75,21 +102,23 @@ export function ResultsReader({
         }
       }}
     >
-      <header className={styles.header}>
-        {selected && entries.length > 1 ? (
+      {!embedded || selected ? <header className={styles.header}>
+        {selected ? (
           <button
             type="button"
             className={shared["icon-button"]}
+            data-ui-action="all-results"
             aria-label={t("allResults")}
-            onClick={() => select(undefined)}
+            onClick={() => { focusIntent.current = "list"; select(undefined); }}
           >
-            <ArrowLeft size={16} aria-hidden="true" />
+            <ArrowLeft size={18} aria-hidden="true" />
           </button>
         ) : (
           <FolderOpen size={17} aria-hidden="true" />
         )}
-        <strong>{selected ? title(selected) : t("results")}</strong>
-        <button
+        <strong title={selected ? title(selected) : undefined}>{selected ? title(selected) : t("results")}</strong>
+        {selected && "resource" in selected && canReadText(selected.resource) ? <span ref={setTextActions} className={styles.actions}/> : null}
+        {!embedded ? <button
           type="button"
           className={shared["icon-button"]}
           data-ui-action="close-results"
@@ -97,25 +126,29 @@ export function ResultsReader({
           onClick={close}
         >
           <X size={17} aria-hidden="true" />
-        </button>
-      </header>
-      <div className={styles.body} key={selected?.key ?? "list"}>
-        {!selected ? (
-          <ul className={styles.list}>
-            {entries.map((entry, index) => (
-              <li key={entry.key}>
-                <button type="button" onClick={() => select(entry.key)}>
-                  <FileText size={17} aria-hidden="true" />
-                  <span>{title(entry)}</span>
-                  <small>
-                    {"resource" in entry ? entry.resource.mediaType : "changeGroup" in entry ? entry.changeGroup.changes[0]?.folder : entry.change.folder}
-                  </small>
-                  <ChevronRight size={15} aria-hidden="true" />
-                  <span className={shared["sr-only"]}>{index + 1}</span>
-                </button>
-              </li>
-            ))}
-          </ul>
+        </button> : null}
+      </header> : null}
+      <div ref={body} className={styles.body} data-ui-result-detail={selected ? true : undefined} key={selected?.key ?? "list"}>
+        {!selected && entries.length === 0 ? <WorkbenchEmpty icon={<FolderOpen size={20}/>} title={t("emptyTitle")}>{t("emptyDescription")}</WorkbenchEmpty> : !selected ? (
+          <>
+            {(["deliveries", "changes"] as const).map(kind => {
+              const members = kind === "deliveries"
+                ? entries.filter(entry => "resource" in entry).map(entry => ({ entry, path: undefined, kind: undefined, folder: undefined, attention: false }))
+                : changedFiles.files;
+              if (!members.length) return null;
+              return <section key={kind} data-ui-result-section={kind} className={styles.section}>
+                <h3>{t(kind)}{kind === "deliveries" || changedFiles.complete ? <span>{kind === "deliveries" ? members.length : changedFiles.fileCount}</span> : null}</h3>
+                <ul className={styles.list}>{members.map(({ entry, path, kind: fileKind, folder, attention }, index) => <li key={JSON.stringify([entry.key, folder, path, attention])}>
+                  <button type="button" onClick={() => { listPosition.current = body.current?.scrollTop ?? 0; returnRow.current = JSON.stringify([kind, entry.key, folder, path, attention]); focusIntent.current = "detail"; select(entry.key); }} data-ui-result-row={JSON.stringify([kind, entry.key, folder, path, attention])} data-ui-result-entry={entry.key} data-ui-result-folder={folder} data-ui-result-attention={attention || undefined}>
+                    {"resource" in entry ? <FilePaper resource={entry.resource}/> : fileKind === "create" ? <FileCode size={16} aria-hidden="true"/> : fileKind === "delete" ? <FileX2 size={17} aria-hidden="true"/> : <FilePenLine size={16} aria-hidden="true"/>}
+                    <span className={styles.copy}><strong data-file-path={path === undefined ? undefined : true}>{attention && "change" in entry ? changes(`statuses.${entry.change.status}`) : path ?? title(entry)}</strong>{"resource" in entry ? <small>{t(`format.${resourceFormat(entry.resource)}`)} · {formatResourceSize(entry.resource.sizeBytes, i18n.language === "zh-CN" ? "zh-CN" : "en")}</small> : (folder && new Set(changedFiles.files.map(file => file.folder)).size > 1) || attention ? <small>{folder}{attention && "change" in entry && entry.change.title ? ` · ${entry.change.title}` : ""}</small> : null}</span>
+                    {"resource" in entry ? <ChevronRight size={16} aria-hidden="true"/> : null}
+                    <span className={shared["sr-only"]}>{index + 1}</span>
+                  </button>
+                </li>)}</ul>
+              </section>;
+            })}
+          </>
         ) : (
           <ResultReaderContext.Provider value={undefined}>
             {"changeGroup" in selected ? (
@@ -135,6 +168,7 @@ export function ResultsReader({
                 client={client}
                 resource={selected.resource}
                 sessionId={selected.sessionId}
+                actions={textActions}
               />
             ) : (
               <ResourceCard

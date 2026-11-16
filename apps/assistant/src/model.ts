@@ -196,6 +196,12 @@ export type LanguagePreference = "system" | "en" | "zh-CN";
 export type DensityPreference = "comfortable" | "compact";
 
 export interface RendererPreferences {
+  readonly sendKey?: "enter" | "mod-enter";
+  readonly showReasoning?: boolean;
+  readonly motion?: "full" | "reduce";
+  /** Client-owned display preference; session identity never crosses connection scope. */
+  readonly pinnedSessions?: readonly string[];
+  readonly palette?: "moon" | "sand" | "jade" | "ink";
   /** Absence in existing preferences means follow the client's system language. */
   readonly language?: LanguagePreference;
   readonly backgroundNotifications?: boolean;
@@ -577,6 +583,7 @@ export interface OpenWorkbenchRequest {
 }
 
 export interface ReadSessionTranscriptRequest {
+  readonly includePresentation?: boolean;
   readonly includeSuperseded?: boolean;
   readonly sessionId?: string;
   readonly cursor?: string;

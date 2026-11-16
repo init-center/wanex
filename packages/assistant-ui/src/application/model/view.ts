@@ -124,6 +124,8 @@ export interface ViewModel {
   readonly layout: string
   readonly selection?: ShellStatus["state"]["selection"]
   readonly selectedSessionTitle?: string
+  readonly motion?: string
+  readonly palette?: string
   readonly theme: string
   readonly density: string
   readonly settings: SettingsViewModel
@@ -267,6 +269,8 @@ export interface CommandPreviewViewModel {
 export interface RendererSettingsViewModel {
   readonly layout: string
   readonly mode: string
+  readonly motion?: string
+  readonly palette?: string
   readonly theme: string
   readonly density: string
   readonly availableLayouts: readonly string[]
@@ -315,6 +319,10 @@ export interface ActionFieldOption {
 }
 
 export interface RecentSessionRow {
+  /** Canonically observed activity; absent means unknown or idle, never inferred from Session.status. */
+  readonly activity?: "running" | "waiting" | "approval"
+
+  readonly pinned?: boolean
   readonly sessionId: string
   readonly label: string
   readonly kind: string
@@ -407,6 +415,8 @@ export type ConversationState =
   | ConversationOperationReadModel["state"]
 
 export interface ConversationViewModel {
+  /** Content is canonical; optional presentation and usage are still being read. */
+  readonly detailsPending?: boolean
   readonly history?: Extract<ConversationHistorySourceResult, { readonly kind: "assistant.session-transcript.found" }>["transcript"]["history"]
   readonly kind: "web.conversation"
   readonly state: ConversationState

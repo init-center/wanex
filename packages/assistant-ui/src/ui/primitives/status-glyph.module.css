@@ -1,0 +1,11 @@
+.glyph { position: relative; display: inline-grid; place-items: center; width: 16px; height: 16px; flex: none; }
+.glyph > svg { position: relative; width: 100%; height: 100%; fill: none; stroke: var(--sheet); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.glyph:is([data-ui-status-glyph="done"], [data-ui-status-glyph="failed"])::before { content: ""; position: absolute; inset: 0; border-radius: var(--r-full); background: var(--ok); animation: pop var(--dur-state-pop) var(--spring-bouncy) both; }
+.glyph[data-ui-status-glyph="failed"]::before { background: var(--bad); }
+.glyph:is([data-ui-status-glyph="done"], [data-ui-status-glyph="failed"]) path { stroke-dasharray: 12; stroke-dashoffset: 12; animation: draw var(--dur-state-draw) var(--ease-out) var(--delay-state-draw) forwards; }
+.glyph[data-ui-status-glyph="pending"]::before { content: ""; position: absolute; inset: 1.5px; border-radius: var(--r-full); box-shadow: inset 0 0 0 1.5px var(--line-strong); }
+@keyframes pop { from { scale: .2; opacity: 0; } }
+@keyframes draw { to { stroke-dashoffset: 0; } }
+@media (prefers-reduced-motion: reduce), (forced-colors: active) { .glyph::before, .glyph path { animation: none; stroke-dashoffset: 0; } }
+:global([data-motion="reduce"]) .glyph::before, :global([data-motion="reduce"]) .glyph path { animation: none; stroke-dashoffset: 0; }
+@media (forced-colors: active) { .glyph:is([data-ui-status-glyph="done"], [data-ui-status-glyph="failed"])::before { background: CanvasText; } .glyph svg { stroke: Canvas; } }

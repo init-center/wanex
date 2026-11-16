@@ -10,6 +10,7 @@ import { PreparedUserTurn } from '@wanex/runtime/host';
 import { RuntimeHostEphemeralQueryRequest } from '@wanex/runtime/host';
 import { RuntimeHostEphemeralQueryResult } from '@wanex/runtime/host';
 import { SubmitUserTurnRequest } from '@wanex/runtime/host';
+import { ToolDefinition } from '@wanex/runtime/tools';
 
 // @public (undocumented)
 interface AdmissionReceipt {
@@ -40,6 +41,15 @@ type AssistantOutputPhase = "commentary" | "partial_answer" | "final_answer";
 
 // @public (undocumented)
 type CapabilityRouteSource = "configured" | "single_candidate";
+
+// @public
+export function createPlanProgressTool(options: {
+    readonly storage: Pick<CoreStore, "getSessionTurn"> & Pick<PlanStore, "getPlanProposal">;
+    readonly proposal: PlanProposalRecord;
+    readonly sessionId: string;
+    readonly inputId: string;
+    readonly turnId: string;
+}): ToolDefinition;
 
 // @public (undocumented)
 export interface DecidePlanProposalRequest {
@@ -390,6 +400,9 @@ interface ModelReasoning {
     // (undocumented)
     readonly source?: "provider" | "custom";
 }
+
+// @public (undocumented)
+export const PLAN_PROGRESS_TOOL = "report_plan_progress";
 
 // @public (undocumented)
 export interface PlanExecutionProjection {

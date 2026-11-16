@@ -1,31 +1,31 @@
 /** UI-only playback. One observer and listener set per borrowed document. */
 export type AvatarMotion = "static" | "interactive" | "preview" | "working";
 interface Entry {
-  readonly node: SVGSVGElement;
+  readonly node: HTMLSpanElement;
   visible: boolean;
   previewPending: boolean;
 }
 interface Controller {
-  add(node: SVGSVGElement, mode: Exclude<AvatarMotion, "static">): () => void;
+  add(node: HTMLSpanElement, mode: Exclude<AvatarMotion, "static">): () => void;
 }
 const controllers = new WeakMap<Document, Controller>();
 
 function createController(document: Document): Controller {
   const view = document.defaultView!;
-  const entries = new Map<SVGSVGElement, Entry>();
+  const entries = new Map<HTMLSpanElement, Entry>();
   const reduced = view.matchMedia("(prefers-reduced-motion: reduce)");
   const eligible = (entry: Entry): boolean =>
     entry.visible &&
     !document.hidden &&
     !reduced.matches &&
     entry.node.isConnected &&
-    !entry.node.closest("[hidden],[inert]");
+    !entry.node.closest('[hidden],[inert],[data-motion="reduce"]');
   const cancel = (entry: Entry): void => {
     entry.node.removeAttribute("data-ui-avatar-greeting");
     entry.previewPending = false;
   };
   const play = (entry: Entry): void => {
-    if (eligible(entry) && !entry.node.hasAttribute("data-ui-avatar-greeting")) {
+    if (eligible(entry) && entry.node.dataset.uiAvatarMotion !== "working" && !entry.node.hasAttribute("data-ui-avatar-greeting")) {
       entry.node.setAttribute("data-ui-avatar-greeting", "");
     }
   };
@@ -35,7 +35,7 @@ function createController(document: Document): Controller {
     if (!allowed) {
       // Offscreen previews may wait for their first intersection, but never queue
       // a new gesture when returning from background/reduced-motion or interruption.
-      if (document.hidden || reduced.matches || entry.node.hasAttribute("data-ui-avatar-greeting"))
+      if (document.hidden || reduced.matches || entry.node.closest('[data-motion="reduce"]') || entry.node.hasAttribute("data-ui-avatar-greeting"))
         cancel(entry);
     } else if (entry.previewPending) {
       entry.previewPending = false;
@@ -46,7 +46,7 @@ function createController(document: Document): Controller {
     typeof view.IntersectionObserver === "function"
       ? new view.IntersectionObserver((records) => {
           for (const record of records) {
-            const entry = entries.get(record.target as SVGSVGElement);
+            const entry = entries.get(record.target as HTMLSpanElement);
             if (entry) {
               entry.visible = record.isIntersecting;
               sync(entry);
@@ -63,12 +63,15 @@ function createController(document: Document): Controller {
       (event instanceof view.PointerEvent && event.pointerType === "touch")
     )
       return;
-    const owner = event.target.closest(
-      "button,a[href],[role='radio'],[role='option'],[role='menuitem'],label",
+    // A pointed portrait owns its gesture even inside an overlapping stack.
+    // The existing control greets its first portrait on label/keyboard entry.
+    const owner = event.target.closest("[data-ui-avatar]") ?? event.target.closest(
+      "[data-ui-avatar-greets],button,a[href],[role='button'],[role='radio'],[role='option'],[role='menuitem'],[role='menuitemradio'],label",
     );
-    if (!owner || owner.matches(":disabled,[aria-disabled='true']") || owner.closest("[inert]"))
+    if (!owner || owner.closest(":disabled,[aria-disabled='true'],[inert]"))
       return;
-    if (owner instanceof view.HTMLLabelElement && owner.control?.matches(":disabled")) return;
+    const label = owner.closest("label");
+    if (label?.control?.matches(":disabled")) return;
     if (
       event.type === "pointerover" &&
       event instanceof view.PointerEvent &&
@@ -77,26 +80,30 @@ function createController(document: Document): Controller {
     )
       return;
     if (event.type === "focusin" && !event.target.matches(":focus-visible")) return;
-    for (const node of owner.querySelectorAll<SVGSVGElement>("[data-ui-avatar]")) {
-      const entry = entries.get(node);
-      if (entry) play(entry);
-    }
+    const node = owner.matches("[data-ui-avatar]") ? owner as HTMLSpanElement : owner.querySelector<HTMLSpanElement>("[data-ui-avatar]");
+    if (!node || node.closest(":disabled,[aria-disabled='true']")) return;
+    const entry = entries.get(node);
+    if (entry) play(entry);
   };
   const finish = (event: AnimationEvent): void => {
     if (!(event.target instanceof view.Element)) return;
-    const node = event.target.closest<SVGSVGElement>("[data-ui-avatar]");
+    const node = event.target.closest<HTMLSpanElement>("[data-ui-avatar]");
     if (
       !node ||
-      node.firstElementChild !== event.target ||
+      node.querySelector(":scope > svg > g") !== event.target ||
       !node.hasAttribute("data-ui-avatar-greeting")
     )
       return;
-    // Resume work from a neutral pose, rather than jumping into its staggered phase.
-    node.setAttribute("data-ui-avatar-greeted", "");
     node.removeAttribute("data-ui-avatar-greeting");
   };
   document.addEventListener("visibilitychange", refresh);
   reduced.addEventListener("change", refresh);
+  // One observer per borrowed document; only appearance roots can change the
+  // explicit preference. SVG playback attributes must not retrigger this work.
+  const appearance = new view.MutationObserver(records => {
+    if (records.some(record => record.attributeName === "data-motion")) refresh();
+  });
+  appearance.observe(document.documentElement, { subtree: true, attributes: true, attributeFilter: ["data-motion"] });
   document.addEventListener("pointerover", interact);
   document.addEventListener("focusin", interact);
   document.addEventListener("animationend", finish);
@@ -115,9 +122,9 @@ function createController(document: Document): Controller {
         entries.delete(node);
         node.removeAttribute("data-ui-avatar-paused");
         node.removeAttribute("data-ui-avatar-greeting");
-        node.removeAttribute("data-ui-avatar-greeted");
         if (entries.size === 0) {
           observer?.disconnect();
+          appearance.disconnect();
           document.removeEventListener("visibilitychange", refresh);
           reduced.removeEventListener("change", refresh);
           document.removeEventListener("pointerover", interact);
@@ -131,7 +138,7 @@ function createController(document: Document): Controller {
 }
 
 export function observeAvatarMotion(
-  node: SVGSVGElement,
+  node: HTMLSpanElement,
   mode: Exclude<AvatarMotion, "static">,
 ): () => void {
   const document = node.ownerDocument;

@@ -22,6 +22,7 @@ export const permissionsEn = {
   confirmAcknowledge: "I understand the risks and want to continue",
   confirmCancel: "Cancel",
   confirmEnable: "Enable full access",
+  confirmFailed: "Full access could not be enabled. Review the current permissions and try again.",
   close: "Close",
 } as const;
 export const permissionsZhCN = {
@@ -45,6 +46,7 @@ export const permissionsZhCN = {
   confirmAcknowledge: "我已了解风险，并愿意继续",
   confirmCancel: "取消",
   confirmEnable: "启用完全权限",
+  confirmFailed: "未能启用完全权限。请核对当前权限后重试。",
   close: "关闭",
 } as const;
 declare module "@wanex/assistant/localization" {

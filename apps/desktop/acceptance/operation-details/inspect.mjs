@@ -45,7 +45,7 @@ try {
     assert.deepEqual(await page.evaluate(() => window.evidence.reads), []);
     for (let i = 0; i < 6; i++) {
       const row = page.locator(`[data-ui-tool-key="step-${i}"]`);
-      await row.locator('[data-ui-tool-details] > summary').focus();
+      await row.locator('[data-ui-tool-details] > [data-ui-disclosure-trigger]').focus();
       await page.keyboard.press('Enter');
       if (i === 5) {
         assert.equal(await row.locator('[data-ui-tool-details]').getAttribute('open'), '');
@@ -92,11 +92,11 @@ try {
     assert.deepEqual(await page.evaluate(() => window.evidence.reads), ["0", "1", "2", "3", "4"]);
     assert.equal(await page.locator('[data-ui-tool-key="step-5"] [data-ui-operation-detail] p').count(), 0);
     const folders = page.locator('[data-ui-tool-key="step-6"]'), invalid = page.locator('[data-ui-tool-key="step-7"]');
-    await folders.locator('[data-ui-tool-details] > summary').click();
+    await folders.locator('[data-ui-tool-details] > [data-ui-disclosure-trigger]').click();
     await folders.locator('[data-ui-operation-detail="ready"]').waitFor();
     assert.equal(await folders.getByRole('region', { name: 'Conversation folders' }).textContent(), 'No folders have been added to this conversation.');
     assert.equal(await folders.getByRole('alert').count(), 0);
-    await invalid.locator('[data-ui-tool-details] > summary').click();
+    await invalid.locator('[data-ui-tool-details] > [data-ui-disclosure-trigger]').click();
     await invalid.locator('[data-ui-operation-detail="ready"]').waitFor();
     assert.equal(await invalid.getByRole('alert').textContent(), 'Could not determine which directory to change. No files were changed by this call.');
     assert.equal(await invalid.locator('[data-ui-operation-detail] button').count(), 0);
@@ -112,12 +112,12 @@ try {
     await page.screenshot({ path: join(output, `${theme}-${width}-zh-notices.png`) });
     await page.evaluate(() => window.setLocale('en'));
     assert.deepEqual(await page.evaluate(() => window.evidence.reads), noticeReads);
-    await folders.locator('[data-ui-tool-details] > summary').click();
-    await invalid.locator('[data-ui-tool-details] > summary').click();
+    await folders.locator('[data-ui-tool-details] > [data-ui-disclosure-trigger]').click();
+    await invalid.locator('[data-ui-tool-details] > [data-ui-disclosure-trigger]').click();
     const rejected = page.locator('[data-ui-tool-key="step-8"]'), commandFailed = page.locator('[data-ui-tool-key="step-9"]'), planned = page.locator('[data-ui-tool-key="step-10"]');
     assert.match(await rejected.locator('summary').textContent(), /sh -c "write description"/);
     for (const row of [rejected, commandFailed, planned]) {
-      await row.locator('[data-ui-tool-details] > summary').click();
+      await row.locator('[data-ui-tool-details] > [data-ui-disclosure-trigger]').click();
       await row.locator('[data-ui-operation-detail="ready"]').waitFor();
     }
     assert.equal(await rejected.locator('pre').count(), 1);
@@ -138,7 +138,7 @@ try {
     await page.screenshot({ path: join(output, `${theme}-${width}-zh-failure-details.png`) });
     assert.deepEqual(await page.evaluate(() => window.evidence.reads), failureReads);
     await page.evaluate(() => window.setLocale('en'));
-    for (const row of [rejected, commandFailed, planned]) await row.locator('[data-ui-tool-details] > summary').click();
+    for (const row of [rejected, commandFailed, planned]) await row.locator('[data-ui-tool-details] > [data-ui-disclosure-trigger]').click();
     await group.click(); assert.equal(await page.locator('[data-ui-operation-detail]').count(), 0);
     assert.equal(await page.evaluate(() => window.evidence.releases), 1);
     await group.click();

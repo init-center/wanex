@@ -10,6 +10,44 @@ import {
 import { testConversationModel } from "./model-endpoint-fixture.js"
 
 describe("provider stream contract", () => {
+  it("retains state-only thinking in order without emitting invented public text", async () => {
+    const observed: ProviderObservedEvent[] = []
+    const state = { providerId: "scripted", modelId: "fixture", stateKind: "thinking" as const,
+      replayPolicy: "required" as const, payload: { thinking: "", signature: "private-signature" } }
+    const result = await consumeTextProviderStream({ provider: scripted([
+      { type: "provider_state", partId: "thought", state },
+      { type: "text_delta", partId: "answer", delta: "Answer" },
+      { type: "finish", reason: "stop" }
+    ]), request: { messages: [] }, observe: event => observed.push(event) })
+    expect(result.parts).toEqual([
+      { type: "reasoning", id: "thought", text: "", visibility: "internal", providerState: state },
+      { type: "text", id: "answer", text: "Answer" }
+    ])
+    expect(result.providerState).toEqual([state])
+    expect(observed.map(event => event.type)).toEqual(["text_delta", "finish"])
+  })
+  it("preserves independent reasoning and signatures but removes call-bound state on rejected arguments", async () => {
+    const state = (stateKind: "reasoning" | "thinking" | "response_id" | "tool_replay" | "opaque") => ({
+      providerId: "scripted", modelId: "fixture", stateKind, replayPolicy: "required" as const,
+      payload: { thinking: "Independent thought", signature: "signed-state" }
+    })
+    const result = await consumeTextProviderStream({ provider: scripted([
+      { type: "reasoning_delta", partId: "thought", delta: "Independent thought" },
+      { type: "provider_state", partId: "thought", state: state("thinking") },
+      { type: "provider_state", state: state("reasoning") },
+      { type: "provider_state", state: state("response_id") },
+      { type: "provider_state", state: state("tool_replay") },
+      { type: "provider_state", state: state("opaque") },
+      { type: "tool_call_start", index: 0, toolCallId: "bad" },
+      { type: "tool_call_delta", toolCallId: "bad", toolNameDelta: "write", inputJsonDelta: "{" },
+      { type: "tool_call_end", toolCallId: "bad" },
+      { type: "finish", reason: "tool_calls" }
+    ]), request: { messages: [] } })
+    expect(result.providerState).toEqual([state("thinking"), state("reasoning")])
+    expect(result.parts).toMatchObject([{ type: "reasoning", providerState: state("thinking") }])
+    expect(result.parts.some(part => part.type === "tool_call")).toBe(false)
+    expect(result.rejectedToolCall?.code).toBe("invalid_json")
+  })
   it("downgrades a declared final answer when the provider actually truncates it", async () => {
     const result = await consumeTextProviderStream({ provider: scripted([
       { type: "text_delta", partId: "answer", delta: "Unfinished answer", outputPhase: "final_answer" },

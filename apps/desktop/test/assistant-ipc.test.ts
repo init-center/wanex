@@ -8,6 +8,21 @@ import { installDesktopAssistantIpc } from "../src/assistant/ipc.js";
 import type { DesktopAssistantLocationOwner } from "../src/assistant/owner.js";
 
 describe("Desktop Assistant IPC", () => {
+  it("validates targeted details, exact fields and renderer ownership", async () => {
+    const ipcMain = new TestIpcMain(), window = new TestWindow(), owner = testOwner();
+    const reads: unknown[] = [];
+    owner.readConversation = async request => { reads.push(request); return { kind: "web.conversation-read", sessionId: request.sessionId, conversation: { sessionId: request.sessionId } as Snapshot["conversation"] }; };
+    const remove = installDesktopAssistantIpc({ ipcMain, owner, getWindow: () => window, openExternalUrl: async () => {} });
+    const request = { generation: 1, sessionId: "target" };
+    await expect(ipcMain.invoke(DESKTOP_ASSISTANT_IPC.readConversation, window.webContents, request)).resolves.toMatchObject({ sessionId: "target" });
+    for (const invalid of [{ ...request, mode: "preview" }, { ...request, mode: "execute" }, { ...request, extra: true }, { ...request, generation: -1 }, { ...request, sessionId: "" }]) {
+      await expect(ipcMain.invoke(DESKTOP_ASSISTANT_IPC.readConversation, window.webContents, invalid)).rejects.toThrow();
+    }
+    await expect(ipcMain.invoke(DESKTOP_ASSISTANT_IPC.readConversation, {}, request)).rejects.toThrow("active Desktop window");
+    expect(reads).toEqual([request]); expect(owner.observedActions).toEqual([]);
+    remove(); expect(ipcMain.handlers.size).toBe(0);
+  });
+
   it("accepts exact semantic requests from the active window", async () => {
     const ipcMain = new TestIpcMain();
     const window = new TestWindow();

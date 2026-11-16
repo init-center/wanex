@@ -1,3 +1,4 @@
+import { workbenchEn, workbenchZhCN } from "./workbench.js";
 import { memoriesEn, memoriesZhCN } from "./memories.js";
 import { assistantsEn, assistantsZhCN } from "./assistants.js";
 import { createLocalization } from "@wanex/assistant/localization";
@@ -19,9 +20,9 @@ import { resourcesEn, resourcesZhCN } from "./resources.js";
 import { statisticsEn, statisticsZhCN } from "./statistics.js";
 
 export const appResources = {
-  en: { ...en, conversation: conversationEn, permissions: permissionsEn, changes: changesEn, shell: shellEn,
+  en: { ...en, workbench: workbenchEn, conversation: conversationEn, permissions: permissionsEn, changes: changesEn, shell: shellEn,
     settings: settingsEn, workflows: workflowsEn, commands: commandsEn, controls: controlsEn, activity: activityEn, markdown: markdownEn, resources: resourcesEn, statistics: statisticsEn, assistants: assistantsEn, memories: memoriesEn },
-  "zh-CN": { ...zhCN, conversation: conversationZhCN, permissions: permissionsZhCN, changes: changesZhCN, shell: shellZhCN,
+  "zh-CN": { ...zhCN, workbench: workbenchZhCN, conversation: conversationZhCN, permissions: permissionsZhCN, changes: changesZhCN, shell: shellZhCN,
     settings: settingsZhCN, workflows: workflowsZhCN, commands: commandsZhCN, controls: controlsZhCN, activity: activityZhCN, markdown: markdownZhCN, resources: resourcesZhCN, statistics: statisticsZhCN, assistants: assistantsZhCN, memories: memoriesZhCN },
 };
 

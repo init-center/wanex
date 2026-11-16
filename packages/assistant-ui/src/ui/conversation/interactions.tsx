@@ -1,3 +1,4 @@
+import { Disclosure, DisclosureTrigger } from "../primitives/disclosure.js";
 import interactionsStyles from "./interactions.module.css";
 import sharedStyles from "../shared/styles.module.css";
 import { Check, Wrench } from "../icons/index.js";
@@ -51,7 +52,7 @@ export function CapabilityRequestCard({
   return (
     <aside className={interactionsStyles["capability-card"]} data-ui-capability={request.operation} data-capability-current={current ? "true" : "false"}>
       <div className={interactionsStyles["card-heading"]}><div><span className={interactionsStyles["eyebrow"]}>{t("capabilityStep")}</span><h2>{request.operation === "image.generate" ? t("imageSetup") : t("capabilitySetup", { operation: request.operation })}</h2></div><Wrench size={16} aria-hidden="true" /></div>
-      <ul>{request.requirements.map((item) => <li key={`${item.requirement}:${item.status}`}><span className={interactionsStyles["capability-status"]} data-ui-capability-status={item.status} />{t(`capabilityStatuses.${item.status}`)}<details><summary>{t("diagnostics")}</summary><p>{item.reason}</p></details></li>)}</ul>
+      <ul>{request.requirements.map((item) => <li key={`${item.requirement}:${item.status}`}><span className={interactionsStyles["capability-status"]} data-ui-capability-status={item.status} />{t(`capabilityStatuses.${item.status}`)}<Disclosure><DisclosureTrigger>{t("diagnostics")}</DisclosureTrigger><p>{item.reason}</p></Disclosure></li>)}</ul>
       {setupAvailable ? (
         <form className={interactionsStyles["capability-form"]} data-ui-capability-form onSubmit={(event) => void setup(event)}>
           <label><span>{t("imageModel")}</span><input data-ui-field value={modelId} onChange={(event) => setModelId(event.target.value)} placeholder={t("modelId")} required maxLength={256} /></label>

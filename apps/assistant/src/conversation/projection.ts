@@ -55,7 +55,7 @@ export function projectConversationOperation(
     operation: {
       kind: "assistant.conversation-operation",
       ...(operation.conversationMode === undefined ? {} : { conversationMode: operation.conversationMode }),
-      ...(operation.plan === undefined ? {} : { plan: operation.plan }),
+      ...(operation.plan === undefined ? {} : { plan: projectConversationPlan(source.reference.sessionId, operation.plan) }),
       ...(operation.userInputs === undefined ? {} : { userInputs: operation.userInputs.map(item => ({
         ...item, requestId: conversationUserInputId(source.reference, item.requestId),
       })) }),
@@ -63,6 +63,8 @@ export function projectConversationOperation(
       sessionId: source.reference.sessionId,
       state: operation.state,
       ...(operation.statistics === undefined ? {} : { statistics: operation.statistics }),
+      ...(operation.statisticsPending === undefined ? {} : { statisticsPending: operation.statisticsPending }),
+      ...(operation.statisticsRevision === undefined ? {} : { statisticsRevision: operation.statisticsRevision }),
       ...(operation.restartBlocked === undefined ? {} : { restartBlocked: operation.restartBlocked }),
       createdAt: operation.createdAt,
       updatedAt: operation.updatedAt,
@@ -265,4 +267,8 @@ function projectSteeringText(
 
 export function conversationUserInputId(reference: TrustedConversationOperationReference, executionId: string): string {
   return stableOpaqueId("user_input", reference, executionId);
+}
+
+export function projectConversationPlan(sessionId: string, plan: NonNullable<ConversationOperationFoundResult["operation"]["plan"]>) {
+  return { ...plan, ...(plan.sourceMessageId === undefined ? {} : { sourceMessageId: conversationHistoryRowId(sessionId, { id: plan.sourceMessageId, role: "assistant" }) }) };
 }

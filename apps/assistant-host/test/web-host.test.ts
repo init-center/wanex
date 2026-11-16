@@ -293,6 +293,29 @@ describe("@wanex/assistant-host Web host", () => {
     })
   })
 
+  it("offers a network-disabled opaque terminal only when the caller supplies its assets", async () => {
+    await withNodeHost(async ({ host }) => {
+      expect((await fetch(`${host.url}/assets/terminal.html`)).status).toBe(404);
+    });
+    await withNodeHost(async ({ host }) => {
+      const document = await fetch(`${host.url}/assets/terminal.html`);
+      const policy = document.headers.get("content-security-policy")!;
+      expect(policy).toContain("default-src 'none'");
+      expect(policy).toContain("sandbox allow-scripts");
+      expect(policy).not.toContain("allow-same-origin");
+      expect(policy).not.toContain("connect-src");
+      expect(await document.text()).toContain('src="/assets/terminal.js"');
+      for (const [path, text] of [["js", "fixed-terminal"], ["css", "fixed-terminal-css"]]) {
+        const asset = await fetch(`${host.url}/assets/terminal.${path}`);
+        expect(asset.headers.get("access-control-allow-origin")).toBe("null");
+        expect(await asset.text()).toBe(text);
+      }
+      const app = await fetch(host.url);
+      expect(app.headers.get("content-security-policy")).toContain("style-src 'self'");
+      expect(app.headers.get("content-security-policy")).not.toContain("unsafe-inline");
+    }, { browserAssets: { ...browserAssets, terminalFrame: { script: "fixed-terminal", stylesheet: "fixed-terminal-css" } } });
+  });
+
   it("exposes authenticated network-free catalog reads and parameterless refresh", async () => {
     const imageGenerationSuggestions = {
       openai: ["dall-e-2", "dall-e-3", "gpt-image-1", "gpt-image-1-mini", "gpt-image-1.5"]
@@ -1470,6 +1493,7 @@ async function withNodeHost(
       readonly clientScript: string
       readonly stylesheet: string
       readonly diagramScript: string
+      readonly terminalFrame?: { readonly script: string; readonly stylesheet: string }
     }
     readonly windowChrome?: WebWindowChrome
   } = {}

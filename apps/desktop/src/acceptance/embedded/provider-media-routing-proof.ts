@@ -345,8 +345,8 @@ export async function runWanexDesktopProviderMediaRoutingProof(
         model instanceof HTMLButtonElement && !model.disabled ? form : undefined
     }, 10_000, stage)
     const advanced = form.querySelector("[data-ui-provider-advanced]")
-    const summary = advanced?.querySelector("summary")
-    if (advanced instanceof HTMLDetailsElement && !advanced.open && summary instanceof HTMLElement) summary.click()
+    const summary = advanced?.querySelector("[data-ui-disclosure-trigger]")
+    if (advanced instanceof HTMLElement && !advanced.hasAttribute("data-open") && summary instanceof HTMLElement) summary.click()
     return form
   }
 

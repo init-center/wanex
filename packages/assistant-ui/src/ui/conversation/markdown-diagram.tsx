@@ -1,9 +1,11 @@
-import { Maximize2, X } from "../icons/index.js";
+import { Code2, Maximize2, X } from "../icons/index.js";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useAppTranslation } from "../../i18n/provider.js";
+import { readDiagramTheme, type DiagramTheme } from "../../client/diagram-theme.js";
+import { ContentCopyButton } from "./content-copy.js";
 import styles from "./markdown.module.css";
 
-function startRender(source: string, dark: boolean, container: HTMLDivElement): { promise: Promise<string>; dispose(): void } {
+function startRender(source: string, theme: DiagramTheme, container: HTMLDivElement): { promise: Promise<string>; dispose(): void } {
   const frame = document.createElement("iframe");
   frame.src = "/assets/diagram.html";
   frame.sandbox.add("allow-scripts");
@@ -26,7 +28,7 @@ function startRender(source: string, dark: boolean, container: HTMLDivElement): 
       if (event.source !== frame.contentWindow || event.origin !== "null") return;
       const message = event.data;
       if (message?.kind === "wanex.diagram.ready") {
-        frame.contentWindow?.postMessage({ kind: "wanex.diagram.render", id, source, dark }, "*");
+        frame.contentWindow?.postMessage({ kind: "wanex.diagram.render", id, source, theme }, "*");
       } else if (message?.kind === "wanex.diagram.result" && message.id === id) {
         settled = true;
         if (typeof message.svg === "string" && message.svg.length <= 2_000_000) resolve(message.svg);
@@ -50,8 +52,8 @@ export function MarkdownDiagram({ source, children }: { readonly source: string;
   const { t } = useAppTranslation("markdown");
   const [mode, setMode] = useState<"preview" | "source">("preview");
   const [visible, setVisible] = useState(false);
-  const [dark, setDark] = useState(false);
-  const [result, setResult] = useState<{ source: string; dark: boolean; url?: string; failed?: boolean }>();
+  const [theme, setTheme] = useState<DiagramTheme>();
+  const [result, setResult] = useState<{ source: string; theme: DiagramTheme; url?: string; failed?: boolean }>();
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const renderer = useRef<HTMLDivElement>(null);
@@ -62,10 +64,14 @@ export function MarkdownDiagram({ source, children }: { readonly source: string;
     const element = root.current;
     if (element === null) return;
     const shell = element.closest("[data-ui-assistant-shell]") ?? document.documentElement;
-    const sync = () => setDark(getComputedStyle(element).colorScheme === "dark");
+    const sync = () => {
+      if (renderer.current === null) return;
+      const next = readDiagramTheme(renderer.current);
+      setTheme(previous => JSON.stringify(previous) === JSON.stringify(next) ? previous : next);
+    };
     sync();
     const observer = new MutationObserver(sync);
-    observer.observe(shell, { attributes: true, attributeFilter: ["data-theme", "class"] });
+    observer.observe(shell, { attributes: true, attributeFilter: ["data-theme", "data-palette", "class"] });
     const media = window.matchMedia("(prefers-color-scheme: dark)");
     media.addEventListener("change", sync);
     if (typeof IntersectionObserver === "undefined") setVisible(true);
@@ -80,40 +86,43 @@ export function MarkdownDiagram({ source, children }: { readonly source: string;
   }, []);
 
   useEffect(() => {
-    if (!visible || !allowed || renderer.current === null) return;
+    if (!visible || !allowed || theme === undefined || renderer.current === null) return;
     let current = true;
     let url: string | undefined;
     let job: ReturnType<typeof startRender> | undefined;
     const container = renderer.current;
     const timer = setTimeout(() => {
-      job = startRender(source, dark, container);
+      job = startRender(source, theme, container);
       void job.promise.then(svg => {
         if (!current) return;
         url = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" }));
-        setResult({ source, dark, url });
-      }).catch(() => { if (current) setResult({ source, dark, failed: true }); });
+        setResult({ source, theme, url });
+      }).catch(() => { if (current) setResult({ source, theme, failed: true }); });
     }, 250);
     return () => { current = false; clearTimeout(timer); job?.dispose(); if (url !== undefined) URL.revokeObjectURL(url); };
-  }, [allowed, visible, source, dark]);
+  }, [allowed, visible, source, theme]);
 
   useEffect(() => {
     if (open) dialog.current?.showModal(); else dialog.current?.close();
   }, [open]);
-  const current = result?.source === source && result.dark === dark ? result : undefined;
+  const current = result?.source === source && result.theme === theme ? result : undefined;
   const preview = allowed && mode === "preview";
-  const image = current?.url === undefined ? null : <img src={current.url} alt={t("diagram")} onError={() => { setOpen(false); setResult({ source, dark, failed: true }); }} />;
+  const image = current?.url === undefined ? null : <img src={current.url} alt={t("diagram")} onError={() => { setOpen(false); if (theme) setResult({ source, theme, failed: true }); }} />;
 
-  return <div ref={root} className={styles.diagram}>
-    <div className={styles.tabs} role="group" aria-label={t("diagram")}>
-      <button type="button" aria-pressed={preview} onClick={() => setMode("preview")} disabled={!allowed}>{t("diagram")}</button>
-      <button type="button" aria-pressed={!preview} onClick={() => setMode("source")}>{t("source")}</button>
-      {preview && current?.url !== undefined && <button type="button" aria-label={t("enlarge")} title={t("enlarge")} onClick={() => setOpen(true)}><Maximize2 size={16} /></button>}
+  return <div ref={root} className={styles.diagram} data-ui-diagram>
+    <div className={`${styles.toolbar} ${styles.diagramHeader}`} data-ui-diagram-header>
+      <span>{t("diagram")}</span>
+      <div className={styles.actions}>
+        <button type="button" data-ui-diagram-source aria-label={t("source")} title={t("source")} aria-pressed={!preview} onClick={() => setMode(preview ? "source" : "preview")} disabled={!allowed}><Code2 size={14} /></button>
+        {preview && current?.url !== undefined && <button type="button" aria-label={t("enlarge")} title={t("enlarge")} onClick={() => setOpen(true)}><Maximize2 size={14} /></button>}
+        <ContentCopyButton kind="code" label={t("copySource")} qaValue="diagram" getText={() => source}/>
+      </div>
     </div>
     {preview && !current?.failed ? <div className={styles.preview} data-ui-diagram-preview>{image ?? <span className={styles.notice} role="status">{t("loading")}</span>}</div> : <>{current?.failed && <p className={styles.notice} role="status">{t("unavailable")}</p>}{children}</>}
     <div ref={renderer} className={styles.renderer} aria-hidden="true" inert />
     <dialog ref={dialog} className={styles.viewer} aria-label={t("diagram")} onCancel={() => setOpen(false)} onClose={() => setOpen(false)}>
       <header>{t("diagram")}<button type="button" aria-label={t("close")} title={t("close")} onClick={() => setOpen(false)}><X size={18} /></button></header>
-      {open && <div>{image}</div>}
+      <div>{image}</div>
     </dialog>
   </div>;
 }

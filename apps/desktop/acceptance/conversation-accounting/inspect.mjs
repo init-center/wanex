@@ -78,7 +78,7 @@ try {
     if (width === 390) assert((await group.boundingBox()).height >= 44);
     // The production CSP blocks Radix's known scrollbar style; external CSS owns it.
     const blockedStyles = await page.evaluate(() => window.violations);
-    const radixStyle = '[data-radix-scroll-area-viewport]{scrollbar-width:none;-ms-overflow-style:none;-webkit-overflow-scrolling:touch;}[data-radix-scroll-area-viewport]::-webkit-scrollbar{display:none}';
+    const radixStyle = '[data-ui-conversation-timeline]{scrollbar-width:none;-ms-overflow-style:none;-webkit-overflow-scrolling:touch;}[data-ui-conversation-timeline]::-webkit-scrollbar{display:none}';
     for (const violation of blockedStyles) assert.deepEqual(violation, { directive: "style-src-elem", blocked: "inline", styles: [radixStyle] });
     await expect(page.locator('[data-ui-conversation-timeline]')).toHaveCSS("scrollbar-width", "none");
     assert.deepEqual(errors, []); assert.deepEqual(external, []);

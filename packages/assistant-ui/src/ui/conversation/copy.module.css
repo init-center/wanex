@@ -1,0 +1,25 @@
+.icon { display: grid; place-items: center; width: 14px; height: 14px; }
+.icon > * { grid-area: 1 / 1; display: grid; place-items: center; }
+.check { opacity: 0; color: var(--ok); }
+.icon[data-state="succeeded"] > .original { animation: copy-out var(--dur-copy-out) linear forwards; }
+.icon[data-state="succeeded"] > .check { animation: copy-in var(--dur-copy-in) var(--dur-copy-out) var(--ease-copy-in) both; }
+.icon[data-state="idle"][data-restored] > .original { animation: copy-restore var(--dur-copy-restore) linear; }
+@keyframes copy-out { from { opacity: 1; scale: 1; } to { opacity: 0; scale: .6; } }
+@keyframes copy-in { from { opacity: 0; scale: .6; } to { opacity: 1; scale: 1; } }
+@keyframes copy-restore { from { opacity: 0; } }
+.host { position: fixed; z-index: 100; left: 50%; bottom: 28px; translate: -50% 0; display: flex; flex-direction: column-reverse; align-items: center; gap: var(--s-2); width: max-content; max-width: calc(100vw - 32px); pointer-events: none; }
+.toast { display: flex; align-items: center; gap: var(--s-2); min-height: 40px; padding: 0 16px 0 12px; border-radius: var(--r-full); background: var(--ink); color: var(--on-ink); font-size: var(--fs-small); box-shadow: var(--shadow-float); animation: toast-in var(--dur-slow) var(--spring-bouncy) both; }
+.toast > svg { flex: none; color: var(--ok-on-ink); }
+.toast[data-failed] > svg { color: var(--bad); }
+.toast[data-leaving] { animation: toast-out var(--dur-fast) var(--ease-in) both; }
+@keyframes toast-in { from { opacity: 0; transform: translateY(16px) scale(.9); } }
+@keyframes toast-out { to { opacity: 0; transform: translateY(8px) scale(.96); } }
+@media (prefers-reduced-motion: reduce) {
+  .icon > *, .toast { animation: none !important; }
+  .icon[data-state="succeeded"] > .original { opacity: 0; }
+  .icon[data-state="succeeded"] > .check { opacity: 1; }
+}
+:global([data-motion="reduce"]) :is(.icon > *, .toast) { animation: none !important; }
+:global([data-motion="reduce"]) .icon[data-state="succeeded"] > .original { opacity: 0; }
+:global([data-motion="reduce"]) .icon[data-state="succeeded"] > .check { opacity: 1; }
+@media (forced-colors: active) { .toast { border: 1px solid CanvasText; } }

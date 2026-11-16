@@ -6,15 +6,15 @@ const NOW = new Date(2026, 9, 7, 15, 30).getTime();
 const at = (daysAgo: number, hour = 12): number => new Date(2026, 9, 7 - daysAgo, hour).getTime();
 
 describe("groupByRecency", () => {
-  it("puts the latest two in an independent recent group without duplicating date buckets", () => {
+  it("groups every row by date without duplicating buckets", () => {
     const rows = Array.from({ length: 7 }, (_, index) => ({ id: String(index), updatedAt: at(index < 4 ? 0 : index) }));
     const groups = groupSidebarSessions(rows, NOW);
     expect(groups.map(({ group, rows }) => [group, rows.map(row => row.id)])).toEqual([
-      ["recent", ["0", "1"]], ["today", ["2", "3"]], ["week", ["4", "5", "6"]],
+      ["today", ["0", "1", "2", "3"]], ["earlier", ["4", "5", "6"]],
     ]);
     expect(groups.flatMap(group => group.rows)).toHaveLength(rows.length);
     expect(groupSidebarSessions([], NOW)).toEqual([]);
-    expect(groupSidebarSessions(rows.slice(0, 1), NOW).map(group => group.group)).toEqual(["recent"]);
+    expect(groupSidebarSessions(rows.slice(0, 1), NOW).map(group => group.group)).toEqual(["today"]);
   });
   it("buckets by calendar day, keeps order, and drops empty buckets", () => {
     const rows = [

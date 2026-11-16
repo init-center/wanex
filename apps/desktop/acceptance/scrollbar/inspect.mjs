@@ -42,7 +42,7 @@ try {
     await viewport.waitFor();
     await page.waitForFunction(() => { const v = document.querySelector("[data-ui-conversation-timeline]"); return v.scrollTop > 0 && Math.abs(v.scrollHeight - v.clientHeight - v.scrollTop) <= 1; });
     const assertSingle = async () => {
-      assert.equal(await page.locator("[data-radix-scroll-area-viewport]").count(), 1);
+      assert.equal(await page.locator("[data-ui-conversation-timeline]").count(), 1);
       assert.equal(await track.count(), 1);
       const geometry = await viewport.evaluate(v => {
         const rect = v.getBoundingClientRect();

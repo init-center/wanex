@@ -55,11 +55,14 @@ it("retains answers between questions and never submits a partial response", asy
   await act(async () => (document.querySelector('input[value="one"]') as HTMLInputElement).click());
   await act(async () => button("下一题").click());
   expect(dispatch).not.toHaveBeenCalled();
-  expect(button("发送").disabled).toBe(true);
+  expect(button("核对回答").disabled).toBe(true);
   await act(async () => (document.querySelector('input[value="round"]') as HTMLInputElement).click());
   await act(async () => button("上一题").click());
   expect((document.querySelector('input[value="one"]') as HTMLInputElement).checked).toBe(true);
   await act(async () => button("下一题").click());
+  await act(async () => button("核对回答").click());
+  expect(dispatch).not.toHaveBeenCalled();
+  expect(document.querySelector("[data-ui-question-review]")?.textContent).toContain("圆润");
   await act(async () => button("发送").click());
   expect(dispatch).toHaveBeenCalledOnce();
 });

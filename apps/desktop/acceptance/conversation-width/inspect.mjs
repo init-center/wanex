@@ -33,9 +33,10 @@ try {
       await page.waitForFunction(() => document.querySelector('[data-ui-conversation-timeline]').scrollHeight > 0);
       await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
       const bounds = await viewport.evaluate(v => {
-        const column = v.querySelector(':scope > div > div'), r = column.getBoundingClientRect(), outer = v.getBoundingClientRect(), s = getComputedStyle(v);
+        const column = v.querySelector('[data-ui-conversation-column]'), r = column.getBoundingClientRect(), outer = v.getBoundingClientRect(), s = getComputedStyle(v);
         const available = v.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight);
-        return { columnLeft: r.left, columnWidth: r.width, expectedWidth: Math.min(760, available), expectedLeft: outer.left + parseFloat(s.paddingLeft) + (available - Math.min(760, available)) / 2,
+        const width = Math.min(parseFloat(getComputedStyle(column).maxWidth), available);
+        return { columnLeft: r.left, columnWidth: r.width, expectedWidth: width, expectedLeft: outer.left + parseFloat(s.paddingLeft) + (available - width) / 2,
           viewportWidth: v.clientWidth, scrollWidth: v.scrollWidth, left: v.scrollLeft, rootOverflow: document.documentElement.scrollWidth > innerWidth };
       });
       console.log(JSON.stringify({ theme, width, name, ...bounds }));

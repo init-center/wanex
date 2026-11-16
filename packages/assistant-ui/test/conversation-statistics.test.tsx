@@ -19,6 +19,27 @@ it("hides absent statistics and never fabricates tokens, cache percentage or TTF
   await act(async () => trigger.click());
   expect(document.querySelector('[data-ui-statistics-details]')?.textContent).not.toContain("calls reported usage");
   expect(document.querySelector('[data-ui-statistics-details]')?.textContent).toContain("Session statistics");
+  expect(document.querySelector('[data-ui-statistics-details]')?.textContent).toContain("Runs2Steps4");
+});
+
+it("keeps a passive footer slot through delayed, missing and restored usage", async () => {
+  const dispatchAction = vi.fn();
+  const client = { dispatchAction, readSnapshot: vi.fn() };
+  const render = (statistics: Parameters<typeof ConversationStatistics>[0]["statistics"]) => act(async () =>
+    root.render(<ConversationStatistics client={client} statistics={statistics} reserveSpace />));
+  await render(undefined);
+  const slot = document.querySelector("[data-ui-statistics-slot]");
+  expect(slot).not.toBeNull();
+  expect(slot?.textContent).toBe("");
+  expect(slot?.querySelector("button, [tabindex], [role=status], [aria-live]")).toBeNull();
+  expect(dispatchAction).not.toHaveBeenCalled();
+  await render({ scope: "session", turns: 1, steps: 2, providerInvocations: 1, reportedInvocations: 1, totalTokens: 1200 });
+  expect(document.querySelector("[data-ui-statistics-slot]")).toBe(slot);
+  expect(document.querySelector("[data-ui-conversation-statistics]")).not.toBeNull();
+  await render(undefined);
+  expect(document.querySelector("[data-ui-statistics-slot]")).toBe(slot);
+  expect(slot?.textContent).toBe("");
+  expect(slot?.querySelector("button")).toBeNull();
 });
 
 it("does not query compression for a hidden statistics owner and starts tracking when usage appears", async () => {
@@ -71,11 +92,13 @@ it("keeps explicit zero usage and shows current context composition without expl
   expect(performanceDetails).toContain("Average time to first token0.2 s");
   expect(performanceDetails).toContain("Average output rate1,000 tok/s");
   const context = document.querySelector<HTMLButtonElement>('[data-ui-statistics-trigger="context"]')!;
-  expect(context.querySelector("[data-ui-context-ring]")?.getAttribute("data-ui-context-ring")).toBe("60");
-  expect(context.querySelectorAll("[data-ui-context-ring] circle")).toHaveLength(2);
+  expect(context.querySelector("[data-ui-context-moon]")?.getAttribute("data-ui-context-moon")).toBe("60");
+  expect(context.querySelector('[data-ui-context-moon] [data-ui-moon="usage"]')?.getAttribute("data-phase")).toBe("0.6");
   await act(async () => context.click());
   const contextDetails = document.querySelector('[data-ui-statistics-details]')?.textContent;
-  expect(contextDetails).toContain("Context used 60%");
+  expect(document.querySelector('[data-ui-statistics-details] h2')?.getAttribute("aria-label")).toBe("Context used 60%");
+  expect(document.querySelector('[data-ui-statistics-details] button')).toBeNull();
+  expect(contextDetails).not.toContain("How context is estimated");
   expect(contextDetails).toContain("~600 / 1K");
   expect(context.textContent).not.toMatch(/~|约/);
   expect(contextDetails).toContain("System prompt~100 tok");
@@ -105,19 +128,19 @@ it("preserves an open context reader across updates, resets capacity and retains
   const trigger = document.querySelector<HTMLButtonElement>('[data-ui-statistics-trigger="context"]')!;
   await act(async () => trigger.click());
   const popup = document.querySelector('[data-ui-statistics-details]');
-  const ring = trigger.querySelector('[data-ui-context-ring]');
+  const ring = trigger.querySelector('[data-ui-context-moon]');
   const messages = document.querySelector('[data-ui-context-segment="messages"]');
   await render(100);
   expect(document.querySelector('[data-ui-statistics-details]')).toBe(popup);
-  expect(trigger.querySelector('[data-ui-context-ring]')).toBe(ring);
+  expect(trigger.querySelector('[data-ui-context-moon]')).toBe(ring);
   expect(document.querySelector('[data-ui-context-segment="messages"]')).toBe(messages);
-  expect(popup?.textContent).toContain("Context used 10%");
+  expect(popup?.querySelector("h2")?.getAttribute("aria-label")).toBe("Context used 10%");
   await render(100, 2000);
   expect(document.querySelector('[data-ui-statistics-details]')).toBe(popup);
-  expect(trigger.querySelector('[data-ui-context-ring]')).not.toBe(ring);
-  expect(popup?.textContent).toContain("Context used 5%");
+  expect(trigger.querySelector('[data-ui-context-moon]')).not.toBe(ring);
+  expect(popup?.querySelector("h2")?.getAttribute("aria-label")).toBe("Context used 5%");
   await render(0, 2000);
-  expect(popup?.textContent).toContain("Context used 0%");
+  expect(popup?.querySelector("h2")?.getAttribute("aria-label")).toBe("Context used 0%");
   expect(Array.from(document.querySelectorAll<HTMLElement>('[data-ui-context-segment]'), node => node.style.width)).toEqual(["0%", "0%", "0%"]);
 });
 
@@ -142,11 +165,43 @@ it("keeps compression progress and completion refresh alive while its popover is
     await act(async () => root.render(<ConversationStatistics client={{dispatchAction,readSnapshot:vi.fn()}} sessionId="session" onSnapshot={onSnapshot} statistics={{scope:"session",turns:3,steps:3,providerInvocations:3,reportedInvocations:3,contextUsage:{inputTokens:300,systemPromptTokens:0,toolDefinitionTokens:0,conversationTokens:300,contextWindowTokens:1000}}}/>));
     const trigger = document.querySelector<HTMLButtonElement>('[data-ui-statistics-trigger="context"]')!;
     expect(trigger.textContent).toContain("Retrying compression");
+    expect(trigger.querySelector('[data-ui-moon="working"]')).not.toBeNull();
     expect(document.querySelector("[data-ui-compact-context]")).toBeNull();
     result = {...result,state:"succeeded"};
     await act(async () => vi.advanceTimersByTimeAsync(1000));
     expect(onSnapshot).toHaveBeenCalledExactlyOnceWith(snapshot);
     expect(trigger.textContent).toContain("Context 30%");
+    expect(trigger.querySelector('[data-ui-moon="usage"]')).not.toBeNull();
     expect(document.querySelector("[data-ui-compact-context]")).toBeNull();
   } finally {vi.useRealTimers();}
+});
+
+it("retains active and completed compression identity while optional statistics are reloading", async () => {
+  vi.useFakeTimers();
+  let result: import("@wanex/assistant").ContextCompactionResult = { kind: "assistant.context-compaction", sessionId: "session", state: "running", canCompact: false, operationId: "job" };
+  const snapshot = {} as import("../src/application/model.js").Snapshot;
+  const onSnapshot = vi.fn();
+  const dispatchAction = vi.fn(async (action: import("../src/application/model.js").Action) => action.type === "refresh-conversation"
+    ? { ok: true as const, action: action.type, snapshot } : { ok: true as const, action: action.type, snapshot, output: { kind: "web.context-compaction" as const, result } });
+  const client = { dispatchAction, readSnapshot: vi.fn() };
+  const statistics = { scope: "session" as const, turns: 3, steps: 3, providerInvocations: 3, reportedInvocations: 3 };
+  const render = (visible: boolean, sessionId = "session") => act(async () => root.render(<ConversationStatistics client={client} sessionId={sessionId} onSnapshot={onSnapshot} statistics={visible ? statistics : undefined} />));
+  try {
+    await render(true);
+    await render(false);
+    const requests = dispatchAction.mock.calls.length;
+    result = { ...result, state: "succeeded" };
+    await act(async () => vi.advanceTimersByTimeAsync(5000));
+    expect(dispatchAction).toHaveBeenCalledTimes(requests);
+    expect(document.querySelector("[data-ui-conversation-statistics]")).toBeNull();
+    await render(true);
+    expect(onSnapshot).toHaveBeenCalledExactlyOnceWith(snapshot);
+    await render(false);
+    await render(true);
+    expect(onSnapshot).toHaveBeenCalledTimes(1);
+    // A real session switch forgets the previous owner, even with a reused job ID.
+    result = { ...result, sessionId: "other" };
+    await render(true, "other");
+    expect(onSnapshot).toHaveBeenCalledTimes(1);
+  } finally { vi.useRealTimers(); }
 });

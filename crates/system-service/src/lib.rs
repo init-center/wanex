@@ -30,6 +30,7 @@ pub use turn_queue::{
 };
 mod scheduler;
 mod secret_references;
+mod session_accounting;
 mod session_admission;
 mod sessions;
 mod team;
@@ -64,6 +65,7 @@ const BASELINE_SCHEMA: &str = include_str!("../schema.sql");
 pub struct SystemService {
     root_dir: PathBuf,
     db_path: PathBuf,
+    idle_connections: Mutex<Vec<rusqlite::Connection>>,
     workspace_apply_claim_gate: Mutex<()>,
 }
 
@@ -76,9 +78,11 @@ impl SystemService {
         let service = Self {
             root_dir,
             db_path,
+            idle_connections: Mutex::new(Vec::new()),
             workspace_apply_claim_gate: Mutex::new(()),
         };
         service.initialize_schema()?;
+        service.initialize_session_accounting()?;
         Ok(service)
     }
 

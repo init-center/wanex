@@ -53,7 +53,10 @@ describe("@wanex/assistant Plan journey", () => {
         await delay(10);
       }
       if (current.kind !== "assistant.conversation-operation.found") throw new Error("Plan source missing");
-      expect(current.operation.plan).toEqual({ ready: true });
+      expect(current.operation.plan).toEqual({ ready: true, content: {
+        title: "Canonical Assistant Plan", summary: "# Canonical Assistant Plan\n\nReview before canonical execution.",
+        steps: [{ id: "step_1", title: "Review the Plan." }],
+      } });
       const input = { conversation: { sessionId: "conversational-plan", operationId: current.operation.operationId }, expectedRevision: 1, idempotencyKey: "conversation-execute" };
       const executed = await client.executePlanProposal(input);
       expect(executed).toMatchObject({ ok: true });

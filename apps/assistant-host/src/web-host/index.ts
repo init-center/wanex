@@ -68,6 +68,11 @@ export function createWebNodeRequestHandler(
   ) {
     throw new Error("browser assets must contain non-empty clientScript, stylesheet and diagramScript")
   }
+  if (browserAssets.terminalFrame !== undefined &&
+    (typeof browserAssets.terminalFrame.script !== "string" || !browserAssets.terminalFrame.script.trim() ||
+     typeof browserAssets.terminalFrame.stylesheet !== "string" || !browserAssets.terminalFrame.stylesheet.trim())) {
+    throw new Error("terminal frame assets must be non-empty");
+  }
   const hostSessionToken = createWebHostSessionToken()
   const resourceDeliveryAudience = createHash("sha256")
     .update(hostSessionToken)

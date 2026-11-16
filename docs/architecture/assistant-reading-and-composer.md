@@ -75,6 +75,41 @@ identity and cannot create duplicate work. Implementation leaves Plan mode, pres
 the chosen assistant and rechecks ordinary permissions; approving a plan grants no
 new filesystem or tool authority.
 
+The ready plan card also offers Edit plan. It uses the main composer in Plan mode,
+preserving an existing draft and its selection. An empty draft receives a contextual
+placeholder, scoped to that Session and proposal operation; leaving Plan or receiving
+a new proposal removes the hint. An active Goal must first accept the ordinary
+revision-scoped pause. The edit entry itself does not rewrite history or approve work.
+Both card actions lock while execution is pending. Rejection retains a localized
+inline error and the same execution identity for explicit retry. If the canonical
+response retires the card, the conversation error owner retains safe feedback.
+Conversational plans use one explicit, contiguous top-level numbered list for
+structured steps; indented Markdown remains each step's detail. Ambiguous older
+responses retain their full text and one implementation step. Preview and capture
+share the same parser and IDs; reading never creates a proposal or calls a model.
+The source card preserves any surrounding commentary and authorized attachments.
+
+Only a durably approved, exactly bound execution receives `report_plan_progress`.
+The App owns this tool because it owns PlanProposal semantics. It accepts only the
+approved step IDs and pending/running/completed reports. The successful standard
+Tool journal is the record; there is no mutable parallel progress store or new
+native schema. Projection verifies proposal revision, execution binding, admitted
+tool binding, immutable source call/input, unique successful result and content
+digest. Reports follow source sequence/call order. A successful turn never marks
+unreported steps complete. Terminal cancellation/failure stops visual activity and
+retains confirmed partial progress. These are model reports, not independent
+verification of task correctness.
+
+History enriches only plan source messages in the bounded loaded window, using
+point reads plus at most 1000 execution/message records per executed plan. An
+incomplete journal read omits the derived count/bar. The exact single-message
+lookup retains its lightweight contract and does not load plan journals. Saved
+source cards retain progress across later turns and restart. Current execution
+reuses its source card; when its source is outside loaded history it presents one
+current card. Plan metadata never determines conversation mode: editing, queued
+follow-ups and regeneration use the explicit admitted mode, so an execution card
+cannot accidentally re-enter Plan mode.
+
 Approved execution receives a fresh workspace context under current permissions,
 after the Host checks the persisted approval, revision, Session and exact execution
 binding. A Plan origin alone conveys no authority. The execution retains the source
@@ -276,14 +311,24 @@ an already matching target reports no write, while a different target on a stale
 baseline conflicts. External exactly-once behavior requires the owning service's
 idempotency or query/reconciliation support.
 
-Successful answers no longer expose regeneration in their footer; eligible failed
-responses retain exact-response retry. A lazy, read-only replaced-conversation
+Successful answers expose the icon-only retry beside copy only when the current
+canonical response admits regeneration; queued work and blocked effects do not
+acquire replay authority from the footer. Eligible incomplete replies keep their
+existing retry/continue notice and exact operation identity. A lazy, read-only replaced-conversation
 viewer retains captured tools and change cards without changing the live reader
 snapshot. File undo/reapply continues through the existing authorized change-set
 review and transaction owner, with its original conflict and recovery checks.
-The inline editor exposes an optional original-operation disclosure beside its
-consequence notice, with no automatic detail fetch or confirmation dialog. Pure
-text conversations omit the effects warning. Its textarea, buttons, focus states
+The inline editor keeps the original row and bubble DOM, owns its real420/360ms
+geometry transition, and exposes an optional original-operation disclosure without
+automatic detail fetch or confirmation dialog. Plain text and known read-only
+operations omit the consequence slogan. Retained changes, effectful/unknown tools
+or incomplete history retain a short warning about effects not being undone.
+Copy acknowledgement stays outside the footer in the existing themed portal:
+90ms out,260ms check entry,1490ms restore start and160ms return, with a2200ms
+floating notice and bounded removal. Only acknowledged clipboard writes show
+success. Reply success uses “已复制回复”; question success stays in its icon,
+while failure is still visible. Concurrent notices share a scoped stack; unmount cancels timers, and
+both reduced-motion owners suppress choreography. Its textarea, buttons, focus states
 and touch targets use the existing conversation design. Editing does not undo
 file changes, commands or external effects. Replaced history
 remains available even when an original change is no longer authorized for undo.
@@ -360,7 +405,7 @@ Pointer, touch, focus, selection and wheel interaction within the process pin
 the open view. Leaving the timeline's latest position protects a response that
 was seen running, without expanding historical responses. These are presentation
 decisions only; execution, authority and transcript identities are unchanged.
-Reasoning grows naturally up to its existing 240px bound. Upward input stops its
+Under the Lunar presentation, reasoning uses a three-line inline preview and an explicit expand/collapse control. Expanded content grows in the conversation viewport; it does not create a second vertical scrolling surface. The following historical inner-scroll policy applies only to earlier readers: reasoning grew naturally up to a 240px bound. Upward input stops its
 local following before the next delta; deliberate downward input at the bottom
 resumes it. Programmatic scrolling does not count as reader interaction. The
 existing timeline scroll owner continues to own the outer viewport.
@@ -494,6 +539,13 @@ composer mounted; switching conversation clears its selection. Existing media
 and exact workspace review/apply/undo owners remain authoritative. A saved file
 preview explicitly describes its saved version, not the current filesystem.
 
+An open grouped review retains its mounted transaction and captured conflict
+detail when a newer snapshot moves that transaction into an explicit conflict
+entry. This continuity uses only the latest admitted same-session/root summary;
+removed evidence is not retained and current access changes still reset the
+preview. Closing or selecting another result clears that temporary history.
+Transcript grouping and exact read/mutation authority remain unchanged.
+
 Text previews reuse scoped immutable delivery grants. Document/artifact/file/log/
 patch resources with plain text, Markdown, JSON, CSV, diff or HTML MIME types are capped
 at 256 KiB, fetched only when opened, bounded and SHA-256 checked before rendering.
@@ -516,3 +568,15 @@ process owns their lifecycle and accepts only the owned main frame. Repeated
 outcomes are deduplicated; a newer notice replaces the older one for that target.
 Click navigation checks current connection generation and never restarts work.
 This is running-client attention, not a persistent cross-device notification inbox.
+
+
+## Recorded response model (2026-11-14)
+
+Reply footers show the exact model ID projected from that turn's immutable
+execution binding only when its digest matches the source message. The shared
+transcript/process projection carries this optional display value through both
+history and operation reads; it adds no request or credential/configuration data.
+Missing or mismatched evidence remains blank, and changing the current model
+selector does not relabel old replies. Latest-response actions remain visible;
+historical actions retain hover/focus disclosure. Trailing background context
+records do not hide the latest response footer.

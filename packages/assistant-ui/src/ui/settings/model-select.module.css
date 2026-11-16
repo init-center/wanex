@@ -20,7 +20,7 @@
 .input::placeholder { color: var(--color-text-muted); }
 .list { min-height: 0; max-height: 280px; overflow-y: auto; overscroll-behavior: contain; padding: 4px; }
 .list:empty { padding: 0; }
-.item { position: relative; min-height: 34px; display: flex; align-items: center; padding: 7px 30px 7px 10px; border-radius: 8px; font-size: var(--font-size-sm); line-height: 1.4; overflow-wrap: anywhere; outline: 0; cursor: default; user-select: none; }
+.item { position: relative; min-height: 34px; display: flex; align-items: center; padding: 7px 30px 7px 10px; border-radius: var(--radius-control); font-size: var(--font-size-sm); line-height: 1.4; overflow-wrap: anywhere; outline: 0; cursor: default; user-select: none; }
 .item > span { min-width: 0; }
 .item[data-highlighted] { background: var(--color-control-hover); }
 .indicator { position: absolute; right: 9px; display: grid; place-items: center; }

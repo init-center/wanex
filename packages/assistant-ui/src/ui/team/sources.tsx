@@ -1,4 +1,4 @@
-import * as Dialog from "@radix-ui/react-alert-dialog";
+import { AlertDialog as Dialog } from "@base-ui/react/alert-dialog";
 import { FileText, Project, X } from "../icons/index.js";
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { isProjectResult, type KnowledgeProject } from "@wanex/assistant/projects";
@@ -10,6 +10,9 @@ import type { SettingsNavigationGuard } from "../settings/assistants.js";
 import buttons from "../primitives/styles.module.css";
 import { PortalContainerProvider, usePortalContainer } from "../primitives/portal.js";
 import styles from "./styles.module.css";
+import editorStyles from "../primitives/editor-dialog.module.css";
+import segmentedStyles from "../primitives/segmented.module.css";
+import { useSegmentedThumb } from "../primitives/segmented.js";
 
 type SourceTab = "sources" | "group" | "project";
 type Props = {
@@ -21,17 +24,21 @@ type Props = {
 };
 
 export function TeamSourcesDialog(props: Props): ReactNode {
-  // A different group owns a different read/draft lifecycle. Closed dialogs own none.
-  return props.open ? <SourcesContent key={props.conversationId} {...props} /> : null;
+  const [retained, setRetained] = useState(false);
+  if (props.open && !retained) setRetained(true);
+  // Retain only the exit display. Closing immediately fences the read lifecycle;
+  // a different group always gets a different draft and request owner.
+  return props.open || retained ? <SourcesContent key={props.conversationId} {...props} onExited={() => setRetained(false)} /> : null;
 }
 
-function SourcesContent({ snapshot, conversationId, dispatch, onClose }: Props): ReactNode {
+function SourcesContent({ open, snapshot, conversationId, dispatch, onClose, onExited }: Props & { readonly onExited: () => void }): ReactNode {
   const { t } = useAppTranslation("memories");
   const { t: controlsText } = useAppTranslation("controls");
   const portal = usePortalContainer();
   const id = useId();
   const [container, setContainer] = useState<HTMLDivElement | null>(null);
   const [tab, setTab] = useState<SourceTab>("sources");
+  const segmented = useSegmentedThumb(tab);
   const [focusedTab, setFocusedTab] = useState<SourceTab>("sources");
   const [project, setProject] = useState<KnowledgeProject>();
   const [projectState, setProjectState] = useState<"loading" | "ready" | "error">("loading");
@@ -45,6 +52,7 @@ function SourcesContent({ snapshot, conversationId, dispatch, onClose }: Props):
   dispatchRef.current = dispatch;
 
   useEffect(() => {
+    if (!open) return;
     let current = true;
     setProject(undefined);
     setProjectState("loading");
@@ -73,7 +81,7 @@ function SourcesContent({ snapshot, conversationId, dispatch, onClose }: Props):
     return () => {
       current = false;
     };
-  }, [conversationId, refresh]);
+  }, [open, conversationId, refresh]);
 
   function navigate(next: () => void): void {
     if (busy) return;
@@ -106,67 +114,63 @@ function SourcesContent({ snapshot, conversationId, dispatch, onClose }: Props):
   const close = () => navigate(onClose);
   return (
     <Dialog.Root
-      open
+      open={open}
+      onOpenChangeComplete={value => { if (!value) onExited(); }}
       onOpenChange={(next) => {
         if (!next) close();
       }}
     >
       <Dialog.Portal container={portal}>
-        <Dialog.Overlay className={buttons.overlay} />
-        <Dialog.Content
+        <Dialog.Backdrop className={editorStyles.backdrop} />
+        <Dialog.Popup
           ref={setContainer}
+          inert={!open}
           data-ui-team-sources
-          className={`${buttons.dialog} ${styles["team-sources-dialog"]}`}
+          className={editorStyles.dialog}
           aria-describedby={undefined}
-          onOpenAutoFocus={(event) => {
-            event.preventDefault();
-            returnFocus.current =
-              document.activeElement instanceof HTMLElement ? document.activeElement : null;
-            closeButton.current?.focus({ preventScroll: true });
+          initialFocus={() => {
+            returnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+            return closeButton.current;
           }}
-          onCloseAutoFocus={(event) => {
-            event.preventDefault();
+          finalFocus={() => {
             const target = returnFocus.current;
-            if (
-              document.activeElement !== document.body &&
-              !container?.contains(document.activeElement)
-            )
-              return;
-            if (
-              target?.isConnected &&
-              !target.matches(":disabled") &&
-              !target.closest("[inert], [hidden]")
-            )
-              target.focus({ preventScroll: true });
+            if (document.activeElement !== document.body && !container?.contains(document.activeElement)) return false;
+            return target?.isConnected && !target.matches(":disabled") && !target.closest("[inert], [hidden]") ? target : false;
           }}
           onKeyDown={(event) => {
             if (event.key === "Tab") event.stopPropagation();
           }}
-          onEscapeKeyDown={(event) => {
+          onKeyDownCapture={(event) => {
+            if (event.key !== "Escape") return;
             event.preventDefault();
             event.stopPropagation();
             close();
           }}
         >
           <PortalContainerProvider value={container}>
-            <Dialog.Title className={buttons.dialogTitle}>{t("groupSources")}</Dialog.Title>
+            <header className={editorStyles.header}>
+            <Dialog.Title>{t("groupSources")}</Dialog.Title>
             <button
               ref={closeButton}
               type="button"
-              className={buttons.dialogClose}
               aria-label={t("close")}
               disabled={busy}
               onClick={close}
             >
               <X size={16} />
             </button>
+            </header>
+            <div className={editorStyles.body}>
             <div
-              className={styles["team-sources-tabs"]}
+              ref={segmented}
+              className={`${segmentedStyles.root} ${styles["team-sources-tabs"]}`}
+              data-block
               role="tablist"
               aria-label={t("groupSources")}
               data-ui-team-source-tab={tab}
               onKeyDown={moveFocus}
             >
+              <span className={segmentedStyles.thumb} aria-hidden="true"/>
               {(["sources", "group", "project"] as const).map((value) => (
                 <button
                   key={value}
@@ -278,8 +282,9 @@ function SourcesContent({ snapshot, conversationId, dispatch, onClose }: Props):
                 ) : null}
               </section>
             ))}
+            </div>
           </PortalContainerProvider>
-        </Dialog.Content>
+        </Dialog.Popup>
       </Dialog.Portal>
     </Dialog.Root>
   );

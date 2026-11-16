@@ -1,3 +1,4 @@
+import { statisticsBinding } from "./statistics-fixture.js";
 import { describe, expect, it } from "vite-plus/test";
 import type {
   SessionInputRecord,
@@ -499,3 +500,19 @@ function message(options: {
     updatedAt: options.sequence,
   };
 }
+
+
+it("projects each response model from its frozen turn binding, without exposing connection data", () => {
+  const binding = statisticsBinding();
+  const turn = (id: string, modelId: string): SessionTurnRecord => ({
+    id, sessionId: "session", primaryInputId: `input-${id}`, jobId: `job-${id}`, state: "succeeded",
+    createdAt: 1, updatedAt: 2, finishedAt: 2, maxSteps: 20,
+    executionBinding: { ...binding, modelEndpoint: { ...binding.modelEndpoint, model: { ...binding.modelEndpoint.model, id: modelId } } },
+  });
+  const rows = projectWanexAppSessionTranscriptReadModel("session", { inputs: [],
+    messages: ["old", "new", "unknown", "mismatched"].map((id, i) => ({ ...message({ id, sequence: i + 1, turnId: id === "mismatched" ? "new" : id, role: "assistant", content: [{ id, type: "text", text: id }] }), executionBindingDigest: id === "mismatched" ? "different-binding" : binding.digest })),
+    turns: [turn("old", "actual-old-model"), turn("new", "actual-new-model")],
+  }).rows;
+  expect(rows.map(row => row.process?.modelId)).toEqual(["actual-old-model", "actual-new-model", undefined, undefined]);
+  for (const row of rows) expect(JSON.stringify(row.process) ?? "").not.toMatch(/endpointDigest|connection|credential|executionBinding/);
+});

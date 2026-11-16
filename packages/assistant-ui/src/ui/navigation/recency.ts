@@ -1,9 +1,23 @@
 export type RecencyGroup = "today" | "yesterday" | "week" | "earlier";
 
-export function groupSidebarSessions<T extends { readonly updatedAt: number }>(rows: readonly T[], now = Date.now()):
-  readonly { readonly group: RecencyGroup | "recent"; readonly rows: readonly T[] }[] {
-  if (rows.length === 0) return [];
-  return [{ group: "recent", rows: rows.slice(0, 2) }, ...groupByRecency(rows.slice(2), now)];
+/** Canonical update time, formatted by local calendar days (including DST). */
+export function sessionDateLabel(timestamp: number, locale: string, yesterdayLabel: string, now = Date.now()): string | undefined {
+  const date = new Date(timestamp);
+  if (!Number.isFinite(timestamp) || timestamp < 0 || !Number.isFinite(date.getTime())) return undefined;
+  const today = new Date(now); today.setHours(0, 0, 0, 0);
+  const yesterday = new Date(today); yesterday.setDate(yesterday.getDate() - 1);
+  if (timestamp >= today.getTime()) return date.toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit", hour12: false });
+  if (timestamp >= yesterday.getTime()) return yesterdayLabel;
+  return date.toLocaleDateString(locale, { month: "short", day: "numeric", ...(date.getFullYear() === today.getFullYear() ? {} : { year: "numeric" }) });
+}
+
+export function groupSidebarSessions<T extends { readonly updatedAt: number; readonly pinned?: boolean }>(rows: readonly T[], now = Date.now()):
+  readonly { readonly group: "pinned" | "today" | "earlier"; readonly rows: readonly T[] }[] {
+  const start = new Date(now); start.setHours(0, 0, 0, 0);
+  return (["pinned", "today", "earlier"] as const).flatMap(group => {
+    const members = rows.filter(row => group === "pinned" ? row.pinned : !row.pinned && (group === "today" ? row.updatedAt >= start.getTime() : row.updatedAt < start.getTime()));
+    return members.length ? [{ group, rows: members }] : [];
+  });
 }
 
 /** Splits already-ordered rows into calendar-day buckets, keeping order and dropping empty buckets. */

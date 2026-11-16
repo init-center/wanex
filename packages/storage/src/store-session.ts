@@ -84,8 +84,23 @@ import { fromRpcSessionHistory } from "./codec-session-history.js"
 import { RpcStoreFacetBase } from "./rpc-store-base.js"
 import type { SessionsStorageRpcCommand } from "./generated/storage-rpc.js"
 import { fromRpcSessionTurnQueueSnapshot, fromRpcMutateSessionTurnQueueReceipt } from "./codec-turn-queue.js"
+import { fromRpcSessionAccounting } from "./codec-session-accounting.js"
 
 export class SessionStoreMethods extends RpcStoreFacetBase {
+  async readSessionAccounting(request: import("@wanex/protocol").ReadSessionAccountingRequest): Promise<import("@wanex/protocol").SessionAccountingSnapshot> {
+    return fromRpcSessionAccounting(await this.callSession({ command: "read-session-accounting", request: {
+      session_id: request.sessionId, version: request.version, changes: request.changes ?? false,
+      after_revision: request.afterRevision ?? null, expected_revision: request.expectedRevision ?? null,
+    } }), request.sessionId)
+  }
+  async checkpointSessionAccounting(request: import("@wanex/protocol").CheckpointSessionAccountingRequest): Promise<boolean> {
+    const value = await this.callSession({ command: "checkpoint-session-accounting", request: {
+      session_id: request.sessionId, version: request.version, expected_revision: request.expectedRevision,
+      context_revision: request.contextRevision, summary: toRpcJsonValueFromUnknown(request.summary), state: toRpcJsonValueFromUnknown(request.state),
+    } })
+    if (typeof value !== "boolean") throw new Error("invalid accounting checkpoint receipt")
+    return value
+  }
   async readSessionHistory(sessionId: string): Promise<import("@wanex/protocol").SessionHistorySnapshot> {
     const value = await this.callSession({ command: "read-session-history", session_id: sessionId })
     return fromRpcSessionHistory(value, sessionId)

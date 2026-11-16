@@ -1,4 +1,5 @@
-@import "./tokens.css";
 @import "./motion.css";
+@import "./tokens.css";
 @import "./global.css";
+@import "./icon-motion.css";
 @import "./scrollbars.css";

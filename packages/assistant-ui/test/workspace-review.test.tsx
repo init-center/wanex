@@ -99,8 +99,9 @@ describe("Workspace review interaction", () => {
       .mockResolvedValueOnce(success("read-workspace-change", preview));
     const props = await mount({ client: client(dispatch) });
     await click("Review changes");
-    expect(document.querySelector('[role="alert"]')?.textContent).toContain("Preview unavailable");
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain("Could not load the change preview");
     expect(props.onError).not.toHaveBeenCalled();
+    expect(document.body.textContent).not.toContain("Preview unavailable");
     await click("Try again");
     expect(document.querySelector('[role="alert"]')).toBeNull();
     expect(document.querySelector('[data-ui-diff-file]')?.textContent).toContain("string.email()");
@@ -117,7 +118,7 @@ describe("Workspace review interaction", () => {
       .mockResolvedValueOnce(success("read-workspace-change", preview));
     await mount({ client: client(dispatch) });
     await click("Review changes");
-    expect(document.querySelector('[role="alert"]')?.textContent).toContain("Connection lost");
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain("Could not load the change preview");
     await click("Try again");
     expect(document.querySelector('[role="alert"]')?.textContent).toContain("preview was not returned");
     await click("Try again");
@@ -145,6 +146,20 @@ describe("Workspace review interaction", () => {
     expect(dispatch.mock.calls[2]?.[0]).toMatchObject({ input: { idempotencyKey: expect.any(String) } });
   });
 
+  it("does not imply an unconfirmed mutation succeeded or automatically replay it", async () => {
+    const dispatch = vi.fn<Client["dispatchAction"]>()
+      .mockResolvedValueOnce(success("read-workspace-change", preview))
+      .mockResolvedValueOnce({ ok: true, action: "decide-workspace-change", snapshot });
+    const props = await mount({ client: client(dispatch) });
+    await click("Review changes");
+    await click("Approve");
+    expect(props.onError).not.toHaveBeenCalled();
+    expect(document.querySelector('[data-ui-workspace-mutation-error]')?.textContent).toBe("The change request could not be confirmed. Check the current state before trying again.");
+    expect(dispatch).toHaveBeenCalledTimes(2);
+    expect(button("Approve").disabled).toBe(false);
+    expect(document.querySelector('[data-ui-diff-file]')?.textContent).toContain("string.email()");
+  });
+
   it("does not display a preview returned for another change", async () => {
     await mount({ client: client(async () => success("read-workspace-change", { ...preview, changeRef: "other-change" })) });
     await click("Review changes");
@@ -159,7 +174,8 @@ describe("Workspace review interaction", () => {
     const props = await mount({ client: client(dispatch) });
     await click("Review changes");
     await click("Approve");
-    expect(props.onError).toHaveBeenCalledExactlyOnceWith("Decision rejected");
+    expect(props.onError).not.toHaveBeenCalled();
+    expect(document.querySelector('[data-ui-workspace-mutation-error]')?.textContent).toBe("The change request could not be confirmed. Check the current state before trying again.");
     expect(dispatch).toHaveBeenCalledTimes(2);
     expect(document.querySelector('[data-ui-diff-file]')?.textContent).toContain("string.email()");
   });

@@ -22,8 +22,7 @@ export function TeamPortraits({
               key={member.assistantId}
               identity={member.assistantId}
               avatarId={member.avatarId}
-              size={24}
-              motion="static"
+              size={20}
             />
           ))
       ) : (

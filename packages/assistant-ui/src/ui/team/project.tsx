@@ -175,7 +175,7 @@ export function GroupProject({
           </div>
         </div>
       ) : null}
-      {error ? (
+      {error && !unlink ? (
         <p role="alert">
           {t(error)}{" "}
           <button
@@ -189,18 +189,17 @@ export function GroupProject({
           </button>
         </p>
       ) : null}
-      {unlink ? (
         <ConfirmDialog
-          open
+          open={unlink}
           title={t("unlinkProject")}
           description={t("unlinkProjectHint")}
           confirmLabel={t("unlinkProject")}
           cancelLabel={t("cancel")}
           busy={busy}
+          error={error === undefined ? undefined : t(error)}
           onConfirm={() => link(null)}
-          onCancel={() => setUnlink(false)}
+          onCancel={() => { setUnlink(false); setError(undefined); }}
         />
-      ) : null}
     </section>
   );
 }

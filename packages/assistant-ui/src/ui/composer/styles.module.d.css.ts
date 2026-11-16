@@ -4,6 +4,7 @@ declare const styles: {
   readonly "attachment": string;
   readonly "attachment-button": string;
   readonly "attachment-copy": string;
+  readonly "attachment-in": string;
   readonly "attachment-tray": string;
   readonly "composer": string;
   readonly "composer-context": string;
@@ -21,8 +22,6 @@ declare const styles: {
   readonly "permission-constraint": string;
   readonly "permission-folder-access": string;
   readonly "permission-folder-add": string;
-  readonly "permission-folder-back": string;
-  readonly "permission-folder-description": string;
   readonly "permission-folder-empty": string;
   readonly "permission-folder-error": string;
   readonly "permission-folder-header": string;
@@ -31,14 +30,13 @@ declare const styles: {
   readonly "permission-folder-path": string;
   readonly "permission-folder-remove": string;
   readonly "permission-folder-row": string;
-  readonly "permission-folder-subtrigger": string;
   readonly "permission-folders-panel": string;
   readonly "permission-mode": string;
   readonly "permission-modes": string;
   readonly "permission-popup": string;
   readonly "permission-positioner": string;
   readonly "prediction-adopt": string;
-  readonly "prediction-text": string;
+  readonly "prediction-in": string;
   readonly "reasoning-notice": string;
   readonly "send-button": string;
   readonly "stop-button": string;

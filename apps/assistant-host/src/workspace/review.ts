@@ -4,7 +4,7 @@ import { isolatedChangeRuntimeBinding, isolatedChangeTaskId } from "./isolated-c
 import { basename } from "node:path"
 import type { CoreStore } from "@wanex/storage"
 import type { WorkspaceStore } from "@wanex/storage/workspace"
-import type { WorkspaceChangeOperationRecord, WorkspaceChangeProposalRecord, WorkspaceChangeSetRecord, WorkspaceTaskRunSnapshot } from "@wanex/protocol"
+import type { ToolExecutionRecord, WorkspaceChangeOperationRecord, WorkspaceChangeProposalRecord, WorkspaceChangeSetRecord, WorkspaceTaskRunSnapshot } from "@wanex/protocol"
 import type { WorkspaceChangeAction, WorkspaceChangeConflict, WorkspaceChangeFileDetail, WorkspaceChangeKind, WorkspaceChangeListEntry, WorkspaceChangeMutationRequest, WorkspaceChangeMutationResult, WorkspaceChangeReadModel, WorkspaceChangeReference, WorkspaceChangeSummary, WorkspaceChangeToolCall, WorkspaceReviewPort } from "@wanex/assistant"
 import { WorkspaceRuntime } from "@wanex/workspace"
 import { WorkspaceProposalApplyRuntime, WorkspaceProposalRuntime } from "@wanex/workspace/review"
@@ -13,6 +13,8 @@ import { writablePolicy, type RootIdentity, type WorkspaceGeneration } from "./m
 import type { WorkspaceAccessStore } from "./access.js"
 import type { WorkspaceAccessCoordinator } from "./access-coordinator.js"
 import { digest } from "./store.js"
+import { readConcurrently } from "../read-model-concurrency.js"
+import { readToolExecutionCalls } from "../tool-execution-reads.js"
 import type { WorkspacePreviewManager } from "./previews/manager.js"
 
 const MAX_FILES = 16
@@ -64,12 +66,14 @@ export function createWorkspaceReviewPort(options: {
 
   return {
     async listChanges(request) {
-      const entries: WorkspaceChangeListEntry[] = []
-      for (const toolCall of request.toolCalls.slice(0, MAX_TOOL_CALLS)) {
-        const changes = await changesForToolCall(request.sessionId, toolCall)
-        if (changes.length > 0) entries.push({ key: toolCall.key, changes: changes.slice(0, MAX_CHANGES_PER_CALL) })
-      }
-      return entries
+      const tools = request.toolCalls.slice(0, MAX_TOOL_CALLS).filter(tool =>
+        (tool.toolName === DIRECT_TOOL || PROPOSAL_TOOLS.has(tool.toolName)) && tool.turnId.length > 0 && tool.sourceMessageId.length > 0)
+      const executions = await readToolExecutionCalls(options.coreStore, tools)
+      const entries = await readConcurrently(tools.map((tool, index) => ({ tool, execution: executions[index] ?? null })), async ({ tool, execution }): Promise<WorkspaceChangeListEntry | undefined> => {
+        const changes = await changesForToolCall(request.sessionId, tool, execution)
+        return changes.length > 0 ? { key: tool.key, changes: changes.slice(0, MAX_CHANGES_PER_CALL) } : undefined
+      })
+      return entries.filter((entry): entry is WorkspaceChangeListEntry => entry !== undefined)
     },
     async readChange(request) {
       return projectReadModel(await resolveChange(request, options), request.sessionId)
@@ -116,9 +120,8 @@ export function createWorkspaceReviewPort(options: {
     async reapplyChange(request) { return await mutateChange(request, "reapply") },
   }
 
-  async function changesForToolCall(sessionId: string, toolCall: WorkspaceChangeToolCall): Promise<readonly WorkspaceChangeSummary[]> {
+  async function changesForToolCall(sessionId: string, toolCall: WorkspaceChangeToolCall, execution: ToolExecutionRecord | null): Promise<readonly WorkspaceChangeSummary[]> {
     if (toolCall.turnId.length === 0 || toolCall.sourceMessageId.length === 0) return []
-    const execution = await options.coreStore.getToolExecutionByCall({ turnId: toolCall.turnId, sourceMessageId: toolCall.sourceMessageId, toolCallId: toolCall.toolCallId })
     if (execution === null || execution.sessionId !== sessionId || execution.toolName !== toolCall.toolName) return []
     if (execution.toolName === "agent_delegate" && options.delegationStore) {
       const changes: WorkspaceChangeSummary[] = []

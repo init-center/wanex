@@ -1,14 +1,14 @@
-.map { position: absolute; z-index: 3; right: 7px; top: 50%; transform: translateY(-50%); width: 28px; height: min(calc(var(--map-count) * 10px), 40vh); display: grid; grid-template-rows: repeat(var(--map-count), minmax(0, 1fr)); }
-.marker { display: flex; align-items: center; justify-content: flex-end; width: 28px; min-height: 0; padding: 0 3px; border: 0; border-radius: 0; color: var(--color-line-strong); background: transparent; }
-.marker > span { width: 10px; height: 2px; flex-shrink: 0; border-radius: 999px; background: currentColor; transition: width var(--motion-feedback) var(--ease-out), color var(--motion-feedback) var(--ease-out); }
-.marker[data-long="true"] > span { width: 14px; }
-.marker[aria-current] { color: var(--color-text-secondary); }
-.marker:hover, .marker:focus-visible { color: var(--color-text); outline: none; }
-.marker:hover > span, .marker:focus-visible > span { width: 20px; }
-.preview { position: absolute; right: 36px; top: 50%; transform: translateY(-50%); width: min(300px, calc(100vw - 64px)); display: grid; gap: 7px; padding: 13px 15px; color: var(--color-text-secondary); background: var(--color-surface); border: 1px solid var(--color-line-muted); border-radius: 8px; box-shadow: var(--shadow-soft); pointer-events: none; overflow-wrap: anywhere; }
-.preview small { font-size: 12px; line-height: 18px; color: var(--color-text-muted); }
-.preview strong, .preview > span { display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; font-size: 13px; line-height: 22px; }
-.preview strong { -webkit-line-clamp: 2; color: var(--color-text); font-weight: 600; }
-.preview > span { -webkit-line-clamp: 3; }
-@media (max-width: 780px), (pointer: coarse) { .map { display: none; } }
-@media (prefers-reduced-motion: reduce) { .marker > span { transition: none; } }
+.map { position: absolute; z-index: 3; right: 10px; top: 50%; transform: translateY(-50%); width: 36px; max-height: 40vh; padding: 6px 4px; display: flex; flex-direction: column; gap: 2px; }
+/* The main column begins below the sheet's fixed header. */
+.map[data-sheet] { top: calc(50% - var(--size-topbar) / 2); }
+.marker { position: relative; display: flex; align-items: center; justify-content: flex-end; width: 28px; height: 14px; min-height: 0; padding: 0; border: 0; background: transparent; cursor: pointer; }
+.tick { width: 10px; height: 2px; flex-shrink: 0; border-radius: var(--r-2xs); background: var(--line-strong); transition: width var(--dur-base) var(--spring-gentle), background var(--dur-fast); }
+.marker:is(:hover, :focus-visible) { outline: none; }
+.marker:is([aria-current], :hover, :focus-visible) > .tick { width: 18px; background: var(--text-2); }
+.marker[aria-current] > .tick { background: var(--text); }
+.preview { position: absolute; z-index: 30; right: calc(100% + 8px); top: 50%; translate: 4px -50%; max-width: 280px; width: max-content; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 4px 8px; color: var(--on-ink); background: var(--ink); border-radius: var(--r-sm); pointer-events: none; font-size: var(--fs-caption); line-height: var(--lh-caption); font-weight: var(--fw-regular); opacity: 0; visibility: hidden; transition: opacity var(--dur-fast) var(--ease-out), translate var(--dur-base) var(--spring-gentle), visibility 0s linear var(--dur-fast); }
+.marker[data-preview] > .preview { translate: 0 -50%; opacity: 1; visibility: visible; transition-delay: var(--delay-map-tip), var(--delay-map-tip), 0s; }
+@media (max-width: 860px), (pointer: coarse) { .map { display: none; } }
+@media (prefers-reduced-motion: reduce) { .tick, .preview { transition: none !important; } }
+:global([data-motion="reduce"]) :is(.tick, .preview) { transition: none !important; }
+@media (forced-colors: active) { .tick { background: ButtonText; } .marker[aria-current] > .tick { background: Highlight; } .preview { background: Canvas; color: CanvasText; outline: 1px solid CanvasText; } }

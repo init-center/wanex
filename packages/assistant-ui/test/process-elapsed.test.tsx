@@ -42,10 +42,10 @@ it("retains time and reader choice across phases and uses authoritative completi
   await render("running", "Waiting for approval"); expect(elapsed()?.textContent).toContain("7s elapsed");
   expect(host.querySelector('button')?.getAttribute('aria-expanded')).toBe("true");
   await render("succeeded", "Thinking", start, start+6500);
-  expect(elapsed()).toBeNull(); expect(host.querySelector('button')?.textContent).toBe("Completed in 6s");
+  expect(elapsed()).toBeNull(); expect(host.querySelector('button')?.textContent).toBe("Completed · Total time 6s");
   expect(vi.getTimerCount()).toBe(0);
   await act(async () => vi.advanceTimersByTime(10_000));
-  expect(host.querySelector('button')?.textContent).toBe("Completed in 6s");
+  expect(host.querySelector('button')?.textContent).toBe("Completed · Total time 6s");
 });
 it("recomputes timestamp differences after delayed ticks and hidden-document suspension", async () => {
   await render(); vi.setSystemTime(start+31_000);
@@ -66,6 +66,9 @@ it.each(["failed", "cancelled", "interrupted", "recovery_required"])("stops the 
   await render(); await act(async () => vi.advanceTimersByTime(3000));
   expect(elapsed()?.textContent).toContain("3s elapsed");
   await render(state);
+  // Base UI closes the settled disclosure on its next animation frame.
+  // Flush that frame; a leaked one-second clock would still remain pending.
+  await act(async () => vi.advanceTimersToNextFrame());
   expect(elapsed()).toBeNull(); expect(vi.getTimerCount()).toBe(0);
   expect(host.textContent).not.toContain("Total time");
   visibility = "visible";

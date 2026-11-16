@@ -88,7 +88,7 @@ try {
   await form.locator('[name="baseUrl"]').fill(provider.url); await form.locator('[name="credential"]').fill(credential);
   await form.locator('[data-ui-action="discover-models"]').click(); await form.locator('[data-ui-select="conversationModelId"]').click();
   await page.locator('[data-ui-select-option="delivery-fixture-model"]').click();
-  await form.locator("[data-ui-provider-advanced] summary").click(); await form.locator('[name="conversationToolCalling"]').check();
+  await form.locator("[data-ui-provider-advanced] [data-ui-disclosure-trigger]").click(); await form.locator('[name="conversationToolCalling"]').check();
   await form.locator('button[type="submit"]').click(); await expect(form).toHaveCount(0);
   await page.locator('[data-ui-settings-nav="general"]').click();
   await expect(page.locator('[name="composerPredictions"]')).not.toBeChecked();
@@ -129,7 +129,7 @@ try {
   await expect(reader()).not.toContainText(".wanex/locks");
   for (const path of ['generate_report.py', 'raw.json', fileName]) await expect(reader()).toContainText(path);
   await expect(reader().locator('[data-ui-workspace-change="observed"]').getByRole('button', { name: 'Undo', exact: true })).toHaveCount(0);
-  const history = reader().locator('details').filter({ has: page.locator('summary', { hasText: 'Edit history' }) });
+  const history = reader().locator('[data-ui-disclosure]').filter({ has: page.locator('summary', { hasText: 'Edit history' }) });
   await expect(history).toHaveCount(1); assert.equal(await history.evaluate(element => element.open), false);
   await page.screenshot({ path: join(screenshots, 'en-light-changes.png') });
   await page.keyboard.press('Escape');

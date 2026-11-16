@@ -1,0 +1,9 @@
+.text { color: var(--text-3); }
+@supports (background-clip: text) {
+  .text { background: linear-gradient(90deg, var(--text-3) 0%, var(--text-3) 35%, var(--text) 50%, var(--text-3) 65%, var(--text-3) 100%); background-size: 300% 100%; background-clip: text; color: transparent; animation: sweep var(--cycle-sweep) linear var(--delay-sweep) infinite; }
+}
+@keyframes sweep { from { background-position: 100% 0; } to { background-position: -50% 0; } }
+@media (prefers-reduced-motion: reduce), (forced-colors: active) {
+  .text { animation: none; background: none; color: var(--text-2); }
+}
+:global([data-motion="reduce"]) .text { animation: none; background: none; color: var(--text-2); }

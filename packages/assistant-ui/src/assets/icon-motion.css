@@ -1,0 +1,73 @@
+/* Per-object actions from the approved Lunar prototype. Semantic data attributes
+   also reach icons inside menu wrappers; keyboard focus gets the same feedback. */
+@media (prefers-reduced-motion: no-preference) {
+svg[data-ui-icon] { transform-box: fill-box; transform-origin: center; }
+svg[data-ui-icon] > * { transform-box: fill-box; transform-origin: center; }
+:is(a, button, [role="button"], [role="menuitem"], [role="menuitemradio"], label):is(:hover, :focus-visible):not(:disabled):not([data-disabled]) svg[data-ui-icon="Plus"], :is(a, button):is(:hover, :focus-visible):not(:disabled):not([data-disabled]) svg[data-ui-icon="X"] { animation: ic-quarter var(--dur-icon-turn) var(--spring-bouncy); }
+@keyframes ic-quarter { from { rotate: 0deg; } to { rotate: 90deg; } }
+:is(a, button, [role="button"], [role="menuitem"], [role="menuitemradio"]):is(:hover, :focus-visible):not(:disabled):not([data-disabled]) :is(svg[data-ui-icon="RotateCcw"], svg[data-ui-icon="Undo2"]) { animation: ic-spin-back var(--dur-icon-spin) var(--spring-gentle); }
+:is(a, button, [role="button"], [role="menuitem"], [role="menuitemradio"]):is(:hover, :focus-visible):not(:disabled):not([data-disabled]) :is(svg[data-ui-icon="RefreshCw"], svg[data-ui-icon="RotateCw"]) { animation: ic-spin var(--dur-icon-spin) var(--spring-gentle); }
+@keyframes ic-spin { to { rotate: 360deg; } }
+@keyframes ic-spin-back { to { rotate: -360deg; } }
+:is(a, button, [role="button"], [role="menuitem"], [role="menuitemradio"]):is(:hover, :focus-visible):not(:disabled):not([data-disabled]) svg[data-ui-icon="Search"] { animation: ic-orbit var(--dur-icon-orbit) var(--ease-in-out); }
+@keyframes ic-orbit { 25% { translate: -1.5px -1px; } 50% { translate: 1px -1.5px; } 75% { translate: 1.5px 1px; } }
+:is(a, button, [role="button"], [role="menuitem"], [role="menuitemradio"]):is(:hover, :focus-visible):not(:disabled):not([data-disabled]) :is(svg[data-ui-icon="SquarePen"], svg[data-ui-icon="Pencil"], svg[data-ui-icon="FilePen"]) > :last-child { animation: ic-write var(--dur-icon-write) var(--ease-in-out); }
+@keyframes ic-write { 20% { translate: -1.5px 1.5px; } 45% { translate: 1px -1px; } 70% { translate: -1px 1px; } }
+:is(a, button, [role="button"], [role="menuitem"], [role="menuitemradio"]):is(:hover, :focus-visible):not(:disabled):not([data-disabled]) > svg[data-ui-icon="Ellipsis"] > * { animation: ic-hop var(--dur-icon-hop) var(--spring-gentle) var(--dot-delay, 0ms); }
+svg[data-ui-icon="Ellipsis"] > :nth-child(1) { --dot-delay: 0ms; } svg[data-ui-icon="Ellipsis"] > :nth-child(2) { --dot-delay: var(--delay-icon-dot); } svg[data-ui-icon="Ellipsis"] > :nth-child(3) { --dot-delay: calc(2 * var(--delay-icon-dot)); }
+@keyframes ic-hop { 40% { translate: 0 -3px; } }
+:is(a, button, [role="button"], [role="menuitem"], [role="menuitemradio"]):is(:hover, :focus-visible):not(:disabled):not([data-disabled]) svg[data-ui-icon="Settings2"] > :nth-child(3) { animation: ic-slide-r var(--dur-icon-slide) var(--spring-bouncy); }
+:is(a, button, [role="button"], [role="menuitem"], [role="menuitemradio"]):is(:hover, :focus-visible):not(:disabled):not([data-disabled]) svg[data-ui-icon="Settings2"] > :nth-child(4) { animation: ic-slide-l var(--dur-icon-slide) var(--spring-bouncy); }
+@keyframes ic-slide-r { 50% { translate: 5px 0; } } @keyframes ic-slide-l { 50% { translate: -5px 0; } }
+:is(a, button, [role="button"], [role="menuitem"], [role="menuitemradio"]):is(:hover, :focus-visible):not(:disabled):not([data-disabled]) svg[data-ui-icon="Sliders"] { animation: ic-nudge-x var(--dur-icon-hop) var(--spring-bouncy); }
+@keyframes ic-nudge-x { 40% { scale: 1.12 1; } }
+:is(a, button, [role="button"], [role="menuitem"], [role="menuitemradio"]):is(:hover, :focus-visible):not(:disabled):not([data-disabled]) svg[data-ui-icon="Trash2"] > :nth-child(n + 4) { animation: ic-lid var(--dur-icon-spin) var(--spring-bouncy); transform-box: view-box; transform-origin: 4px 6px; }
+@keyframes ic-lid { 40% { rotate: -16deg; translate: 0 -1.5px; } }
+:is(a, button, [role="button"], [role="menuitem"], [role="menuitemradio"]):is(:hover, :focus-visible):not(:disabled):not([data-disabled]) svg[data-ui-icon="Eye"] { animation: ic-blink var(--dur-icon-hop) var(--ease-in-out); }
+@keyframes ic-blink { 45%, 55% { scale: 1 0.15; } }
+:is(a, button, [role="button"], [role="menuitem"], [role="menuitemradio"]):is(:hover, :focus-visible):not(:disabled):not([data-disabled]) svg[data-ui-icon="Copy"] > :first-child { animation: ic-lift var(--dur-icon-turn) var(--spring-bouncy); }
+@keyframes ic-lift { 50% { translate: 1.5px 1.5px; } }
+:is(a, button, [role="button"], [role="menuitem"], [role="menuitemradio"]):is(:hover, :focus-visible):not(:disabled):not([data-disabled]) :is(svg[data-ui-icon="FolderOpen"], svg[data-ui-icon="Folder"], svg[data-ui-icon="FolderPlus"], svg[data-ui-icon="Archive"], svg[data-ui-icon="PackagePlus"]) { animation: ic-bob var(--dur-icon-hop) var(--spring-bouncy); }
+@keyframes ic-bob { 40% { translate: 0 -2px; scale: 1.06; } }
+:is(a, button, [role="button"], [role="menuitem"], [role="menuitemradio"]):is(:hover, :focus-visible):not(:disabled):not([data-disabled]) svg[data-ui-icon="Target"] > :nth-child(2) { animation: ic-ring var(--dur-icon-orbit) var(--ease-out); }
+:is(a, button, [role="button"], [role="menuitem"], [role="menuitemradio"]):is(:hover, :focus-visible):not(:disabled):not([data-disabled]) svg[data-ui-icon="Target"] > :nth-child(3) { animation: ic-ring var(--dur-icon-orbit) var(--ease-out) var(--delay-icon-ring); }
+@keyframes ic-ring { 0% { scale: 0.4; opacity: 0; } 60% { opacity: 1; } }
+:is(a, button, [role="button"], [role="menuitem"], [role="menuitemradio"]):is(:hover, :focus-visible):not(:disabled):not([data-disabled]) :is(svg[data-ui-icon="ArrowUp"], svg[data-ui-icon="ExternalLink"]) { animation: ic-launch var(--dur-icon-hop) var(--ease-in-out); }
+@keyframes ic-launch { 45% { translate: 0 -120%; opacity: 0; } 46% { translate: 0 120%; opacity: 0; } }
+:is(a, button, [role="button"], [role="menuitem"], [role="menuitemradio"]):is(:hover, :focus-visible):not(:disabled):not([data-disabled]) svg[data-ui-icon="ArrowLeft"] { animation: ic-back var(--dur-icon-turn) var(--spring-bouncy); }
+@keyframes ic-back { 40% { translate: -3px 0; } }
+:is(a, button, [role="button"], [role="menuitem"], [role="menuitemradio"]):is(:hover, :focus-visible):not(:disabled):not([data-disabled]) :is(svg[data-ui-icon="ArrowDown"], svg[data-ui-icon="Download"]) { animation: ic-drop var(--dur-icon-hop) var(--spring-bouncy); }
+@keyframes ic-drop { 40% { translate: 0 3px; } }
+:is(a, button, [role="button"], [role="menuitem"], [role="menuitemradio"]):is(:hover, :focus-visible):not(:disabled):not([data-disabled]) svg[data-ui-icon="Palette"] { animation: ic-tilt var(--dur-icon-tilt) var(--spring-bouncy); }
+:is(a, button, [role="button"], [role="menuitem"], [role="menuitemradio"]):is(:hover, :focus-visible):not(:disabled):not([data-disabled]) :is(svg[data-ui-icon="Puzzle"], svg[data-ui-icon="Pin"], svg[data-ui-icon="Plug"], svg[data-ui-icon="Paperclip"], svg[data-ui-icon="Zap"]) { animation: ic-tilt var(--dur-icon-tilt) var(--spring-bouncy); }
+@keyframes ic-tilt { 30% { rotate: -16deg; } 65% { rotate: 10deg; } }
+:is(a, button, [role="button"], [role="menuitem"], [role="menuitemradio"]):is(:hover, :focus-visible):not(:disabled):not([data-disabled]) svg[data-ui-icon="ModelChip"] { animation: ic-pulse var(--dur-icon-tilt) var(--spring-bouncy); }
+@keyframes ic-pulse { 40% { scale: 0.86; } }
+:is(a, button, [role="button"], [role="menuitem"], [role="menuitemradio"]):is(:hover, :focus-visible):not(:disabled):not([data-disabled]) svg[data-ui-icon="BookOpen"] { animation: ic-page var(--dur-icon-spin) var(--ease-in-out); }
+@keyframes ic-page { 40% { scale: 0.8 1; } }
+:is(a, button, [role="button"], [role="menuitem"], [role="menuitemradio"]):is(:hover, :focus-visible):not(:disabled):not([data-disabled]) svg[data-ui-icon="CalendarClock"] > :nth-child(1) { animation: ic-hand var(--dur-icon-hand) var(--ease-in-out); transform-box: view-box; transform-origin: 16px 16px; }
+@keyframes ic-hand { to { rotate: 360deg; } }
+:is(a, button, [role="button"], [role="menuitem"], [role="menuitemradio"]):is(:hover, :focus-visible):not(:disabled):not([data-disabled]) svg[data-ui-icon="Devices"] > :last-child { animation: ic-hop var(--dur-icon-hop) var(--spring-gentle); }
+:is(a, button, [role="button"], [role="menuitem"], [role="menuitemradio"]):is(:hover, :focus-visible):not(:disabled):not([data-disabled]) :is(svg[data-ui-icon="ListChecks"], svg[data-ui-icon="ListTodo"], svg[data-ui-icon="Command"], svg[data-ui-icon="Layers"], svg[data-ui-icon="Coordination"], svg[data-ui-icon="Database"], svg[data-ui-icon="Laptop"], svg[data-ui-icon="Terminal"], svg[data-ui-icon="Globe2"], svg[data-ui-icon="Code2"], svg[data-ui-icon="Server"], svg[data-ui-icon="GitBranch"], svg[data-ui-icon="MessageSquare"], svg[data-ui-icon="Languages"], svg[data-ui-icon="Keyboard"], svg[data-ui-icon="Bell"]) { animation: ic-pulse-up var(--dur-icon-hop) var(--spring-bouncy); }
+@keyframes ic-pulse-up { 40% { scale: 1.14; } }
+/* the assistant face blinks; the shields answer with their own symbol */
+:is(a, button, [role="button"], [role="menuitem"], [role="menuitemradio"]):is(:hover, :focus-visible):not(:disabled):not([data-disabled]) svg[data-ui-icon="Assistant"] > :nth-child(2) { animation: ic-blink var(--dur-layout) var(--ease-in-out) 2; }
+:is(a, button, [role="button"], [role="menuitem"], [role="menuitemradio"]):is(:hover, :focus-visible):not(:disabled):not([data-disabled]) svg[data-ui-icon="Assistant"] { animation: ic-nod var(--dur-icon-orbit) var(--spring-bouncy); }
+@keyframes ic-nod { 30% { rotate: -8deg; translate: 0 -1px; } 60% { rotate: 6deg; } }
+:is(a, button, [role="button"], [role="menuitem"], [role="menuitemradio"]):is(:hover, :focus-visible):not(:disabled):not([data-disabled]) svg[data-ui-icon="ShieldEye"] > :nth-child(n + 2) { animation: ic-blink var(--dur-icon-hop) var(--ease-in-out); }
+:is(a, button, [role="button"], [role="menuitem"], [role="menuitemradio"]):is(:hover, :focus-visible):not(:disabled):not([data-disabled]) svg[data-ui-icon="ShieldPencil"] > :nth-child(n + 2) { animation: ic-write var(--dur-icon-write) var(--ease-in-out); }
+:is(a, button, [role="button"], [role="menuitem"], [role="menuitemradio"]):is(:hover, :focus-visible):not(:disabled):not([data-disabled]) svg[data-ui-icon="ShieldAlert"] > :nth-child(n + 2) { animation: ic-alarm var(--dur-icon-slide) var(--ease-in-out); }
+@keyframes ic-alarm { 20%, 60% { translate: -1px 0; } 40%, 80% { translate: 1px 0; } }
+}
+
+/* The filled rail previews the opposite state without changing the control's bounds. */
+svg[data-ui-icon="PanelRight"] { scale: -1 1; }
+[data-ui-panel-rail] { transition: width var(--dur-slow) var(--spring-gentle); }
+button[aria-expanded="false"] [data-ui-panel-rail] { width: 1.5px; }
+button[aria-expanded="true"] [data-ui-panel-rail] { width: 4.5px; }
+@media (hover: hover) {
+  button[aria-expanded="false"]:hover [data-ui-panel-rail] { width: 4.5px; }
+  button[aria-expanded="true"]:hover [data-ui-panel-rail] { width: 1.5px; }
+}
+button[aria-expanded="false"]:focus-visible [data-ui-panel-rail] { width: 4.5px; }
+button[aria-expanded="true"]:focus-visible [data-ui-panel-rail] { width: 1.5px; }

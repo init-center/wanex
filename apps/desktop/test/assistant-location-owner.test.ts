@@ -4,6 +4,7 @@ import type {
   ActionResult,
   Controller,
   Snapshot,
+  ConversationReadResult,
 } from "@wanex/assistant-ui";
 import type { DesktopServerProfile } from "../src/server/profile.js";
 import type {
@@ -19,6 +20,23 @@ import type { AttachmentUploadResult } from "@wanex/assistant-ui/client";
 type AttachmentDraft = AttachmentUploadResult["attachment"];
 
 describe("Desktop Assistant location owner", () => {
+  it("fences targeted reads by connection generation without publishing or selecting", async () => {
+    const remote = fakeRemote("office"); const controller = fakeController(snapshot("office", 4));
+    let resolve!: (value: ConversationReadResult) => void;
+    controller.readConversation = async () => new Promise<ConversationReadResult>(done => { resolve = done; });
+    const owner = createDesktopAssistantLocationOwner({ connections: remote.manager, attachmentTransport: fakeAttachmentTransport(), resourceRelay: fakeResourceRelay(), createController: async () => controller });
+    const connection = await owner.connectServer({ profileId: "office" }); const events: unknown[] = [];
+    owner.subscribe(event => events.push(event));
+    const request = { generation: connection.generation, sessionId: "target" };
+    const read = owner.readConversation!(request);
+    await owner.disconnectServer(connection.generation);
+    resolve({ kind: "web.conversation-read", sessionId: "target", conversation: { sessionId: "target" } as Snapshot["conversation"] });
+    await expect(read).rejects.toThrow();
+    await expect(owner.readConversation!(request)).rejects.toThrow();
+    expect(controller.dispatchCalls).toBe(0); expect(controller.refreshCalls).toBe(0); expect(events).toEqual([{ generation: connection.generation, event: { kind: "stream-state", state: "unavailable" } }]);
+    await owner.close();
+  });
+
   it("activates a canonical controller and projects only semantic UI events", async () => {
     const remote = fakeRemote("office");
     const controller = fakeController(snapshot("office", 4));

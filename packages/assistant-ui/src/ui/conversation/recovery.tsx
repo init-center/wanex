@@ -1,3 +1,4 @@
+import { Disclosure, DisclosureTrigger } from "../primitives/disclosure.js";
 import recoveryStyles from "./recovery.module.css";
 import formStyles from "../shared/forms.module.css";
 import { AlertTriangle, ChevronDown, RotateCcw } from "../icons/index.js";
@@ -83,19 +84,19 @@ function RecoveryItem({ item, sessionId, dispatch }: {
         {t("decisions.abandon_turn")}
       </button> : null}
     </div>
-    <details className={recoveryStyles["recovery-details"]} data-ui-recovery-details>
-      <summary>{t("details")}<ChevronDown size={14} aria-hidden="true" /></summary>
+    <Disclosure className={recoveryStyles["recovery-details"]} data-ui-recovery-details>
+      <DisclosureTrigger>{t("details")}<ChevronDown size={14} aria-hidden="true" /></DisclosureTrigger>
       <div className={recoveryStyles["recovery-meta"]}>
         <span>{t(`risks.${item.tool.risk}`)}</span><span>{t(item.tool.idempotent ? "supportsRetry" : "retryReview")}</span>
       </div>
-      {item.attempts.length === 0 ? null : <details className={recoveryStyles["recovery-attempts"]} data-ui-recovery-attempts>
-        <summary>{t("previousAttempts")}</summary>
+      {item.attempts.length === 0 ? null : <Disclosure className={recoveryStyles["recovery-attempts"]} data-ui-recovery-attempts>
+        <DisclosureTrigger>{t("previousAttempts")}</DisclosureTrigger>
         <ol>{item.attempts.map(attempt => <li key={attempt.attemptNumber}><span>{t("attempt", { count: attempt.attemptNumber })}</span><strong>{t(`attempts.${attempt.state}`)}</strong></li>)}</ol>
-      </details>}
+      </Disclosure>}
       <p className={recoveryStyles["recovery-record-note"]}>{t("automaticReason")}</p>
-      {confirmations.length === 0 ? null : <details className={recoveryStyles["recovery-advanced"]} data-ui-recovery-advanced
-        open={advancedOpen} onToggle={event => setAdvancedOpen(event.currentTarget.open)}>
-        <summary>{t("advancedRecovery")}</summary>
+      {confirmations.length === 0 ? null : <Disclosure className={recoveryStyles["recovery-advanced"]} data-ui-recovery-advanced
+        open={advancedOpen} onOpenChange={setAdvancedOpen}>
+        <DisclosureTrigger>{t("advancedRecovery")}</DisclosureTrigger>
         {advancedOpen ? <form className={cx(formStyles["form"], recoveryStyles["recovery-form"])} onSubmit={submit}>
           <label><span>{t("nextAction")}</span><Select label={t("nextAction")} value={decision ?? ""} disabled={busy}
             onValueChange={value => { if ((value === "confirm_succeeded" || value === "confirm_failed") && confirmations.includes(value)) setDecision(value); }}
@@ -107,8 +108,8 @@ function RecoveryItem({ item, sessionId, dispatch }: {
             {t("submitRecovery")}
           </button>
         </form> : null}
-      </details>}
-    </details>
+      </Disclosure>}
+    </Disclosure>
     {item.availableDecisions.length === 0 ? <p className={recoveryStyles["recovery-unavailable"]}>{t("noRecoveryAction")}</p> : null}
     {item.availableDecisions.includes("abandon_turn") && item.tool.risk !== "read_only" ? <p className={recoveryStyles["recovery-record-note"]}>{t("abandonKeepsEffects")}</p> : null}
     {error ? <p role="alert" className={recoveryStyles["recovery-action-error"]}>{t("recoveryActionFailed")}</p> : null}

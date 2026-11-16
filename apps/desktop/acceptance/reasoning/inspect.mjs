@@ -34,7 +34,7 @@ async function addProvider(name) {
   await form.locator('[name="baseUrl"]').fill(provider.url(name)); await form.locator('[name="credential"]').fill(credential)
   await form.locator('[data-ui-action="discover-models"]').click(); await form.locator('[data-ui-select="conversationModelId"]').click()
   await page.locator(`[data-ui-select-option="reasoning-${name}"]`).click()
-  await form.locator('[data-ui-provider-advanced] summary').click(); await form.locator('[name="conversationToolCalling"]').check()
+  await form.locator('[data-ui-provider-advanced] [data-ui-disclosure-trigger]').click(); await form.locator('[name="conversationToolCalling"]').check()
   await form.locator('button[type="submit"]').click(); await expect(form).toHaveCount(0)
   if (await page.locator('[data-ui-action="close-settings"]').isVisible()) await page.locator('[data-ui-action="close-settings"]').click()
 }
@@ -85,7 +85,7 @@ try {
     if (await page.locator('[data-ui-action="back-to-providers"]').isVisible()) await page.locator('[data-ui-action="back-to-providers"]').click()
     const card = page.locator('[data-ui-provider][data-ui-conversation-model-id="reasoning-unknown"]'), id = await card.getAttribute('data-ui-provider')
     await page.locator(`[data-ui-provider-select="${id}"]`).click(); await page.locator(`[data-ui-provider-edit="${id}"]`).click()
-    const form = page.locator('[data-ui-provider-form]'); await form.locator('[data-ui-provider-advanced] summary').click()
+    const form = page.locator('[data-ui-provider-form]'); await form.locator('[data-ui-provider-advanced] [data-ui-disclosure-trigger]').click()
     if (mode === 'none') {
       await expect(form.locator('[data-ui-select="conversationReasoningKind"]')).toHaveText('OpenAI reasoning_effort')
       await expect(form.locator('[name="conversationReasoningValues"]')).toHaveValue('low, high')

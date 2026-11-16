@@ -18,9 +18,58 @@ export function changeGroupResultKey(sessionId: string, groupRef: string): strin
   return JSON.stringify([sessionId, "change-group", groupRef]);
 }
 export const ResultReaderContext = createContext<
-  ((key: string, entry?: ResultEntry) => void) | undefined
+  ((key?: string, entry?: ResultEntry) => void) | undefined
 >(undefined);
 export const useOpenResult = () => useContext(ResultReaderContext);
+
+/** List only admitted file paths. A partial summary is a review entry, never an invented file. */
+export function changedResultFiles(entries: readonly ResultEntry[]) {
+  const files = new Map<string, { entry: ResultEntry; path?: string; kind?: string; folder?: string; attention?: boolean }>();
+  let complete = true;
+  for (const entry of entries) {
+    if ("resource" in entry) continue;
+    const summaries = "changeGroup" in entry ? [...entry.changeGroup.changes].reverse() : [entry.change];
+    let partial = false;
+    for (const summary of summaries) {
+      for (const file of summary.files) {
+        const identity = JSON.stringify([entry.sessionId, summary.folder, file.path]);
+        // Newest entries and transactions come first; retain their exact review owner.
+        if (!files.has(identity)) files.set(identity, { entry, path: file.path, kind: file.kind, folder: summary.folder });
+      }
+      partial ||= summary.totalFileCount > summary.files.length || summary.observationPartial === true;
+    }
+    if ("change" in entry && ["conflicted", "failed", "needs_attention"].includes(entry.change.status)) {
+      files.set(JSON.stringify([entry.key, "attention"]), { entry, folder: entry.change.folder, attention: true });
+    }
+    if (partial) {
+      complete = false;
+      const folder = summaries[0]?.folder;
+      files.set(JSON.stringify([entry.key, "partial"]), { entry, ...(folder === undefined ? {} : { folder }) });
+    }
+  }
+  return { files: [...files.values()], complete, fileCount: [...files.values()].filter(file => file.path !== undefined).length };
+}
+
+/** Keep an open transaction's reader state when a conflict moves its current summary out of a group. */
+export function retainOpenResultHistory(
+  selected: ResultEntry | undefined,
+  previous: ResultEntry | undefined,
+  entries: readonly ResultEntry[],
+): ResultEntry | undefined {
+  if (!selected || !previous || !("changeGroup" in selected) || !("changeGroup" in previous) ||
+      selected.key !== previous.key || selected.sessionId !== previous.sessionId ||
+      selected.changeGroup.groupRef !== previous.changeGroup.groupRef) return selected;
+  const changes = new Map(selected.changeGroup.changes.map(change => [change.changeRef, change]));
+  for (const change of previous.changeGroup.changes) {
+    if (changes.has(change.changeRef) || change.changeKind === "observed") continue;
+    const current = entries.find(entry => entry.sessionId === selected.sessionId && "change" in entry &&
+      entry.change.changeRef === change.changeRef && entry.change.groupRef === selected.changeGroup.groupRef);
+    if (current && "change" in current) changes.set(change.changeRef, current.change);
+  }
+  return changes.size === selected.changeGroup.changes.length ? selected : {
+    ...selected, changeGroup: { ...selected.changeGroup, changes: [...changes.values()] },
+  };
+}
 
 /** Enumerates already admitted transcript evidence, never scans the live filesystem. */
 export function conversationResults(snapshot: Snapshot | undefined): ResultEntry[] {

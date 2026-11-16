@@ -1,4 +1,5 @@
 export const changesEn = {
+  changedFiles: "Changed {{count}} files",
   history: "Edit history", observationPartial: "Some files could not be checked.",
   partiallyUndone: "Partially undone",
   edits_one: "{{count}} edit", edits_other: "{{count}} edits",
@@ -11,10 +12,14 @@ export const changesEn = {
   conflict: "Some files changed since this was prepared", fileList: "Files in this change", more: "+{{count}} more",
   preview: "Change preview", loading: "Loading changes...", tryAgain: "Try again", hide: "Hide changes", review: "Review changes",
   reject: "Reject", undo: "Undo", approve: "Approve", apply: "Apply changes", reapply: "Reapply",
+  previewFailed: "Could not load the change preview. Try again.",
+  mutationUnconfirmed: "The change request could not be confirmed. Check the current state before trying again.",
+  conflicts: { missingBase: "The original file is unavailable", contentChanged: "The file content has changed", alreadyExists: "The file already exists", missingFile: "The file no longer exists", attributesChanged: "The file permissions or attributes have changed", undoTargetChanged: "The file changed after this edit", changed: "The file has changed" },
   previewMissing: "The change preview was not returned. Try again.", previewMismatch: "The change preview did not match this request. Try again.", failed: "The change request failed",
 } as const;
 
 export const changesZhCN = {
+  changedFiles: "更改了 {{count}} 个文件",
   history: "修改记录", observationPartial: "部分文件未能检查。",
   partiallyUndone: "部分已撤销",
   edits_other: "{{count}} 次修改",
@@ -27,6 +32,9 @@ export const changesZhCN = {
   conflict: "部分文件在准备更改后发生了变化", fileList: "本次更改的文件", more: "另有 {{count}} 项",
   preview: "更改预览", loading: "正在加载更改…", tryAgain: "重试", hide: "收起更改", review: "审查更改",
   reject: "拒绝", undo: "撤销", approve: "批准", apply: "应用更改", reapply: "重新应用",
+  previewFailed: "无法加载更改预览，请重试。",
+  mutationUnconfirmed: "未能确认更改结果，请检查当前状态后再重试。",
+  conflicts: { missingBase: "原始文件不可用", contentChanged: "文件内容已发生变化", alreadyExists: "文件已存在", missingFile: "文件已不存在", attributesChanged: "文件权限或属性已发生变化", undoTargetChanged: "文件在此次修改后又发生了变化", changed: "文件已发生变化" },
   previewMissing: "未收到更改预览，请重试。", previewMismatch: "更改预览与本次请求不符，请重试。", failed: "更改请求失败",
 } as const;
 

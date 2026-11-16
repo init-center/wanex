@@ -3,6 +3,7 @@ import type { ProviderReplayMessage } from "../../provider/index.js"
 import type { WanexSessionCore } from "../../sessions/index.js"
 import type { SessionMessageRecord } from "@wanex/protocol"
 import { completeSessionToolReplay } from "./session-tool-replay.js"
+import { completeSessionContinuationReplay } from "./session-continuation-replay.js"
 
 export interface BuildSessionReplayMessagesRequest {
   readonly session: WanexSessionCore
@@ -19,24 +20,20 @@ export async function buildSessionReplayMessages(
     (await request.session.listMessages({
       sessionId: request.sessionId
     }))
-  if (request.contextCompiler !== undefined) {
-    const compiled = await request.contextCompiler.compile({
+  const replay: readonly ProviderReplayMessage[] = request.contextCompiler === undefined
+    ? messages.map(message => ({ role: message.role, content: message.content, providerState: message.providerState }))
+    : (await request.contextCompiler.compile({
       sessionId: request.sessionId,
       inputs: [],
       messages
-    })
-    return await withRetainedEffects(request, await completeSessionToolReplay(
-      request.session, request.sessionId, messages, compiled.messages
-    ))
-  }
-  const replay = messages.map((message) => ({
-    role: message.role,
-    content: message.content,
-    providerState: message.providerState
-  }))
-  return await withRetainedEffects(request, await completeSessionToolReplay(
+    })).messages
+  const withTools = await completeSessionToolReplay(
     request.session, request.sessionId, messages, replay
-  ))
+  )
+  const withContinuations = await completeSessionContinuationReplay(
+    request.session, request.sessionId, messages, withTools
+  )
+  return await withRetainedEffects(request, withContinuations)
 }
 
 async function withRetainedEffects(

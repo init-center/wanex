@@ -1,6 +1,8 @@
 /* Generated from Vite CSS Modules exports. Do not edit. */
 declare const styles: {
   readonly "archived": string;
+  readonly "assistant-panel-in": string;
+  readonly "assistant-row": string;
   readonly "back": string;
   readonly "capabilities": string;
   readonly "capabilityFieldset": string;
@@ -8,6 +10,7 @@ declare const styles: {
   readonly "copy": string;
   readonly "editor": string;
   readonly "error": string;
+  readonly "feedback": string;
   readonly "field": string;
   readonly "fields": string;
   readonly "footer": string;
@@ -15,16 +18,21 @@ declare const styles: {
   readonly "hidden": string;
   readonly "hint": string;
   readonly "importStatus": string;
+  readonly "library": string;
   readonly "list": string;
+  readonly "model-tag": string;
   readonly "notice": string;
   readonly "profile": string;
   readonly "root": string;
   readonly "row": string;
+  readonly "rules": string;
   readonly "rulesActions": string;
   readonly "rulesHeading": string;
   readonly "search": string;
   readonly "setting": string;
   readonly "tab": string;
+  readonly "tabPanel": string;
+  readonly "tabThumb": string;
   readonly "tabs": string;
   readonly "wide": string;
 };

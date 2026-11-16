@@ -16,7 +16,6 @@ describe("Wanex App conversation error projection", () => {
     ["authorization", "rejected access"],
     ["not_found", "was not found"],
     ["protocol", "incomplete or invalid response"],
-    ["invalid_request", "could not accept this request"],
     ["conflict", "could not process this request"],
     ["unknown", "could not be completed"]
   ])("projects safe actionable %s feedback without provider payloads", (category, expected) => {
@@ -27,6 +26,14 @@ describe("Wanex App conversation error projection", () => {
     expect(error.message).toContain(expected)
     expect(error.message.toLowerCase()).toContain("message is saved")
     expect(JSON.stringify(error)).not.toContain("secret")
+  })
+
+  it("projects request rejection without blaming attachments or exposing upstream diagnostics", () => {
+    const error = projectWanexAppConversationOperationError(turn({ name: "ProviderStreamError",
+      provider: { category: "invalid_request", message: "secret request_id with reasoning_content", providerId: "private-url" } }))
+    expect(error).toEqual({ code: "provider_request_rejected", category: "runtime",
+      message: "The model service rejected the request. Your message and completed work are preserved." })
+    expect(JSON.stringify(error)).not.toMatch(/secret|request_id|reasoning_content|private-url|attachment/i)
   })
 
   it("projects valid durable evidence without exposing raw error text", () => {

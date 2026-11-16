@@ -1,9 +1,13 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import type { Client, PreparedResourceDelivery } from "../../client/contracts.js";
 import { useAppTranslation } from "../../i18n/provider.js";
 import { ConversationRichText } from "../conversation/markdown.js";
 import type { ResourcePresentation } from "./card.js";
 import styles from "./reader.module.css";
+import shared from "../shared/styles.module.css";
+import { Check, Copy } from "../icons/index.js";
+import { useClipboardWriter } from "../shared/clipboard.js";
 
 export const MAX_TEXT_PREVIEW_BYTES = 256 * 1024;
 const textKinds = new Set(["document", "artifact", "file", "log", "patch"]);
@@ -13,13 +17,15 @@ export function canReadText(resource: ResourcePresentation): boolean {
 }
 
 /** The Host verifies immutable bytes; the reader never resolves paths or renders HTML. */
-export function ResourceText({ client, resource, sessionId }: {
+export function ResourceText({ client, resource, sessionId, actions }: {
   readonly client: Client;
   readonly resource: ResourcePresentation;
   readonly sessionId?: string;
+  readonly actions?: HTMLElement | null;
 }): ReactNode {
   const { t } = useAppTranslation("resources");
-  const [state, setState] = useState<{ readonly text?: string; readonly failed?: boolean }>({});
+  const owner = useMemo(() => ({}), [client, resource.resourceId, resource.sha256, resource.sizeBytes, resource.kind, resource.mediaType, sessionId]);
+  const [state, setState] = useState<{ readonly owner?: object; readonly text?: string; readonly failed?: boolean }>({});
   const [attempt, retry] = useState(0);
   useEffect(() => {
     const abort = new AbortController();
@@ -53,15 +59,35 @@ export function ResourceText({ client, resource, sessionId }: {
         const digest = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)), value => value.toString(16).padStart(2, "0")).join("");
         if (digest !== resource.sha256) throw new Error("Text digest mismatch");
         const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-        if (!abort.signal.aborted) setState({ text });
-      } catch { if (!abort.signal.aborted) setState({ failed: true }); }
+        if (!abort.signal.aborted) setState({ owner, text });
+      } catch { if (!abort.signal.aborted) setState({ owner, failed: true }); }
       finally { release(); }
     })();
     return () => { abort.abort(); release(); };
-  }, [client, resource.resourceId, resource.sha256, resource.sizeBytes, resource.kind, resource.mediaType, sessionId, attempt]);
-  if (state.failed) return <div role="alert" className={styles.notice}><span>{t("readFailed")}</span><button type="button" onClick={() => retry(value => value + 1)}>{t("retry")}</button></div>;
-  if (state.text === undefined) return <p role="status" className={styles.notice}>{t("reading")}</p>;
-  return resource.mediaType?.toLowerCase() === "text/markdown" || resource.mediaType?.toLowerCase() === "text/x-markdown"
-    ? <ConversationRichText source={state.text} />
-    : <pre className={styles.text} tabIndex={0}>{state.text}</pre>;
+  }, [client, resource.resourceId, resource.sha256, resource.sizeBytes, resource.kind, resource.mediaType, sessionId, attempt, owner]);
+  const current = state.owner === owner ? state : {};
+  return <>
+    {actions ? createPortal(current.text === undefined
+      ? <button type="button" className={shared["icon-button"]} disabled aria-label={t("copyText")}><Copy size={16}/></button>
+      : <ResourceCopy text={current.text}/>, actions) : null}
+    {current.failed ? <div role="alert" className={styles.notice}><span>{t("readFailed")}</span><button type="button" onClick={() => { setState({}); retry(value => value + 1); }}>{t("retry")}</button></div>
+      : current.text === undefined ? <p role="status" className={styles.notice}>{t("reading")}</p>
+      : resource.mediaType?.toLowerCase() === "text/markdown" || resource.mediaType?.toLowerCase() === "text/x-markdown"
+        ? <ConversationRichText source={current.text} />
+        : <pre className={styles.text} tabIndex={0}>{current.text}</pre>}
+  </>;
+}
+
+/** Copies only the already-verified preview; it never starts another delivery. */
+function ResourceCopy({ text }: { readonly text: string }) {
+  const clipboard = useClipboardWriter();
+  const { t } = useAppTranslation("common"), { t: resourceText } = useAppTranslation("resources");
+  const label = clipboard.state === "idle" ? resourceText("copyText") : t(clipboard.state === "pending" ? "copying" : clipboard.state === "succeeded" ? "copied" : "copyFailed");
+  return <>
+    <button type="button" className={shared["icon-button"]} data-ui-copy-resource data-ui-copy-state={clipboard.state}
+      disabled={clipboard.state === "pending"} aria-label={label} title={label} onClick={() => void clipboard.write(text)}>
+      {clipboard.state === "succeeded" ? <Check size={16}/> : <Copy size={16}/>}
+    </button>
+    {clipboard.state === "idle" ? null : <span role="status" aria-live="polite" className={shared["sr-only"]}>{label}</span>}
+  </>;
 }

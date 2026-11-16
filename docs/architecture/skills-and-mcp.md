@@ -55,6 +55,28 @@ the renderer. A changed connection is committed through the existing credential
 coordinator and revision CAS. A failed connection is distinguished from an
 unconfirmed mutation.
 
+### Scoped reconnect
+
+A row/detail reconnect sends the exact `serverId` and `expectedRevision` together.
+Host rejects stale, missing or disabled targets before connecting. Preparation
+opens only the selected server, reusing unchanged peers through reference-owned
+connection members. A saved target may advance its own configuration revision;
+all peers must still match the active snapshot. A final full configuration read
+fences changes during the handshake; failure or unavailable read disposes the
+candidate and retains the active generation. The shared stdio execution environment
+outlives every member that still owns it, including across successive reconnects.
+
+Admitted old turns and catalog reads retain their old composition until release.
+Failed targets never publish merely because a peer is ready. Scoped success clears
+only that target's rejected evidence; other failures remain visible. The global
+Reconnect all action is separate. UI keeps peer rows, reader/draft/focus and exact
+target identity through pending/failure/explicit retry. No tool call is replayed
+by a reconnect.
+Narrow containers put status/retry on a second line so names, switches and menus
+retain their geometry through pending. Retry keeps its label; the existing status
+alone announces Connecting with neutral colour. Names truncate on one line and
+touch controls retain44px targets.
+
 ### Connection configuration
 
 The editor offers Form and JSON views of the same normalized configuration.

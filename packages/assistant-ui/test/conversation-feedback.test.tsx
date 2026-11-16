@@ -6,6 +6,8 @@ import { idleConversation } from "../src/application/conversation/projection.js"
 import type { ConversationViewModel } from "../src/application/model.js";
 import { ConversationFeedback } from "../src/ui/conversation/feedback.js";
 import { stream } from "./support/stream.js";
+import { AppLanguageProvider } from "../src/i18n/provider.js";
+import { MessageActions } from "../src/ui/conversation/message-actions.js";
 
 let root: Root;
 let container: HTMLElement;
@@ -29,6 +31,40 @@ const render = async (conversation: ConversationViewModel): Promise<void> => {
 };
 
 describe("conversation progress feedback", () => {
+  it("offers the admitted successful reply's icon-only retry beside copy", async () => {
+    const dispatch = vi.fn(async () => true);
+    await act(async () => root.render(<MessageActions rowId="answer" text="Final answer" conversation={{ ...running(), state: "succeeded", canRegenerate: true }} dispatch={dispatch} />));
+    const footer = container.querySelector('[data-ui-message-actions]')!;
+    const copy = footer.querySelector('[data-ui-copy-message]')!;
+    const retry = footer.querySelector<HTMLButtonElement>('[data-ui-action="regenerate-conversation"]');
+    expect(retry).not.toBeNull();
+    expect(copy.nextElementSibling).toBe(retry);
+    expect(retry!.textContent).toBe("");
+    await act(async () => retry!.click());
+    expect(dispatch).toHaveBeenCalledExactlyOnceWith({ type: "regenerate-conversation", input: { sessionId: "session-one", operationId: "op-one" } });
+  });
+
+  it.each([{ canRegenerate: false }, { canRegenerate: true, queuedMessages: [{ id: "queued" }] }])("does not invent successful retry authority: %j", async overrides => {
+    await act(async () => root.render(<MessageActions rowId="answer" conversation={{ ...running(), state: "succeeded", ...overrides } as ConversationViewModel} dispatch={async () => true} />));
+    expect(container.querySelector('[data-ui-action="regenerate-conversation"]')).toBeNull();
+  });
+  it.each(["en", "zh-CN"] as const)("localizes request rejection in feedback and unfinished-reply cards in %s", async locale => {
+    const conversation: ConversationViewModel = { ...running(), state: "failed", operation: {
+      kind: "assistant.conversation-operation", sessionId: "session-one", operationId: "op-one", state: "failed", createdAt: 1, updatedAt: 2,
+      transcript: { rows: [], totalRows: 0, truncated: false },
+      capabilities: { terminal: true, cancellable: false, regeneratable: false, continuable: false, steerable: false },
+      error: { code: "provider_request_rejected", category: "runtime", message: "private upstream text" }
+    } };
+    await act(async () => root.render(<AppLanguageProvider locale={locale}>
+      <ConversationFeedback conversation={conversation} dispatch={async () => true} />
+      <MessageActions rowId="partial" conversation={conversation} dispatch={async () => true} />
+    </AppLanguageProvider>));
+    const expected = locale === "en" ? "The model service rejected the request." : "模型服务拒绝了请求";
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain(expected);
+    expect(container.querySelector('[data-ui-incomplete-reply]')?.textContent).toContain(expected);
+    expect(container.textContent).not.toMatch(/private upstream|attachments/);
+    expect(vi.getTimerCount()).toBe(0);
+  });
   it("immediately shows a waiting status and uses one delayed hint rather than polling", async () => {
     await render(running());
     expect(container.querySelector('[role="status"]')?.textContent).toContain("Waiting for response");

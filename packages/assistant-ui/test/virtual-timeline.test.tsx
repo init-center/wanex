@@ -1,0 +1,31 @@
+// @vitest-environment happy-dom
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import { afterEach, expect, it, vi } from "vite-plus/test";
+import { VirtualTimeline } from "../src/ui/conversation/virtual-timeline.js";
+let cleanup: (() => Promise<void>) | undefined;
+afterEach(async () => { await cleanup?.(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+it("windows history while retaining the tail, focused reader and keyboard find", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const viewport = document.createElement("div"); viewport.tabIndex = 0; document.body.append(viewport);
+  const host = document.createElement("div"); viewport.append(host); const root = createRoot(host);
+  vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(function (this: HTMLElement) { return this === viewport ? 500 : 100; });
+  vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(600);
+  Object.defineProperties(viewport, { clientHeight: { value: 500 }, scrollHeight: { value: 20_000 } });
+  viewport.scrollTo = ((options: ScrollToOptions) => { viewport.scrollTop = options.top ?? 0; queueMicrotask(() => viewport.dispatchEvent(new Event("scroll"))); }) as typeof viewport.scrollTo;
+  const viewportRef = { current: viewport };
+  const items = Array.from({ length: 101 }, (_, index) => ({ key: `item-${index}`, rowIds: [`row-${index}`], content: <article data-ui-conversation-row={`row-${index}`}><button>{index}</button></article> }));
+  cleanup = async () => { await act(async () => root.unmount()); viewport.remove(); };
+  await act(async () => root.render(<VirtualTimeline items={items} viewportRef={viewportRef} liveTail isFollowing={() => false}/>));
+  const mounted = () => host.querySelectorAll("[data-ui-timeline-item]").length;
+  expect(mounted()).toBeLessThan(25); expect(host.querySelector('[data-ui-live-tail=true]')?.textContent).toBe("100");
+  const first = host.querySelector<HTMLButtonElement>('[data-ui-conversation-row="row-0"] button')!;
+  await act(async () => first.focus());
+  await act(async () => viewport.scrollTo({ top: 6000 }));
+  expect(document.contains(first)).toBe(true); expect(document.activeElement).toBe(first);
+  expect(mounted()).toBeLessThan(25);
+  await act(async () => viewport.dispatchEvent(new KeyboardEvent("keydown", { key: "f", metaKey: true, bubbles: true })));
+  expect(mounted()).toBe(101);
+  await act(async () => viewport.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+  expect(mounted()).toBeLessThan(25); expect(document.contains(first)).toBe(true);
+});

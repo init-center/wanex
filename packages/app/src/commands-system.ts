@@ -1,4 +1,6 @@
+import { readTranscriptPlans } from "./workflows/plan/read-model.js";
 import { buildSupportBundle as buildColdSupportBundle } from "./diagnostics/support-bundle.js";
+import { transcriptWindow } from "./transcript-window.js";
 import { resolveRuntimeHostDiagnostics } from "@wanex/runtime/host";
 import {
   projectWanexAppRecentSessionsReadModel,
@@ -130,19 +132,8 @@ export function createWanexAppSystemCommands(
       ]);
       const candidateMessages =
         messageWindow.length > limit ? messageWindow.slice(1) : messageWindow;
-      const boundaryTurnIds = [
-        candidateMessages[0]?.turnId,
-        candidateMessages.at(-1)?.turnId,
-      ].filter((turnId): turnId is string => turnId !== undefined);
-      const boundaryMessages =
-        boundaryTurnIds.length === 0
-          ? []
-          : await context.runtime.storage.listSessionMessages({
-              sessionId: request.sessionId,
-              turnIds: [...new Set(boundaryTurnIds)],
-            });
       const superseded = (sequence: number): boolean => history.revisions.some(revision => sequence >= revision.fromSequence && sequence <= revision.throughSequence);
-      const messages = mergeSessionMessages(candidateMessages, boundaryMessages)
+      const messages = transcriptWindow(candidateMessages)
         .filter(message => request.includeSuperseded || !superseded(message.sequence));
       const turnIds = [...new Set(messages.map((message) => message.turnId))];
       const sourceMessageIds = messages.flatMap((message) =>
@@ -202,7 +193,7 @@ export function createWanexAppSystemCommands(
         ...(hasMore ? { nextBeforeSequence } : {}),
         liveInputsTruncated,
       });
-      return { ...projected, history, rows: projected.rows.map(row => row.sequence !== undefined && superseded(row.sequence) ? { ...row, superseded: true } : row) };
+      return { ...projected, history, rows: (await readTranscriptPlans(context.runtime.app.storage, projected.rows, messages, [...inputs, ...sourceInputs], turns)).map(row => row.sequence !== undefined && superseded(row.sequence) ? { ...row, superseded: true } : row) };
     },
     async readExtensionContributions() {
       context.assertActive();
@@ -239,7 +230,6 @@ function normalizeRecentSessionLimit(limit: number | undefined): number {
   }
   return limit;
 }
-
 async function readExactTranscriptMessage(
   context: WanexAppCommandContext,
   request: import("./types-read-model.js").WanexAppReadSessionTranscriptRequest,
@@ -293,15 +283,4 @@ function normalizeSessionTranscriptLimit(limit: number | undefined): number {
     );
   }
   return limit;
-}
-
-function mergeSessionMessages<T extends { readonly id: string; readonly sequence: number }>(
-  first: readonly T[],
-  second: readonly T[],
-): readonly T[] {
-  const byId = new Map<string, T>();
-  for (const message of [...first, ...second]) byId.set(message.id, message);
-  return [...byId.values()].sort(
-    (left, right) => left.sequence - right.sequence,
-  );
 }

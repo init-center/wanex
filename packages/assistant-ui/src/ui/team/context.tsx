@@ -22,6 +22,7 @@ import {
 } from "../icons/index.js";
 import {
   useEffect,
+  useLayoutEffect,
   useState,
   useRef,
   type KeyboardEvent,
@@ -33,12 +34,17 @@ import type { TeamParticipantReadModel } from "@wanex/assistant/surface";
 import type { DispatchAction, DispatchActionResult } from "../shared/action.js";
 import { IconButton } from "../shared/icon-button.js";
 
-export function TeamContext({
+export function TeamContext(props: Parameters<typeof TeamContextContent>[0]): ReactNode {
+  return <TeamContextContent key={props.snapshot.team.conversationId ?? "no-group"} {...props}/>;
+}
+
+function TeamContextContent({
   snapshot,
   dispatch,
   dispatchResult,
   pendingActionTypes,
   onClose,
+  embedded = false,
   onOpenAssistants,
   panelRef,
   mobile,
@@ -49,6 +55,7 @@ export function TeamContext({
   readonly dispatchResult: DispatchActionResult;
   readonly pendingActionTypes: ReadonlySet<Action["type"]>;
   readonly onClose: () => void;
+  readonly embedded?: boolean;
   readonly onOpenAssistants?: () => void;
   readonly panelRef?: RefObject<HTMLElement | null>;
   readonly mobile?: boolean;
@@ -63,90 +70,96 @@ export function TeamContext({
   const [closeConfirmation, setCloseConfirmation] = useState(false);
   const [addingMember, setAddingMember] = useState(false);
   const addButton = useRef<HTMLButtonElement>(null);
+  const memberForm = useRef<HTMLDivElement>(null);
   const groupMenuButton = useRef<HTMLButtonElement>(null);
   const closeAfterMenu = useRef(false);
-  const [coordinatorError, setCoordinatorError] = useState<"coordinatorChanged">();
+  const [error, setError] = useState<"coordinatorChanged" | "groupActionFailed">();
+  const [pending, setPending] = useState<Action["type"]>();
+  const locked = useRef(false), owner = useRef<object | undefined>(undefined);
   const coordinatorParticipantId = page?.conversation.coordinatorParticipantId;
 
-  useEffect(() => {
+  useLayoutEffect(() => {
+    const token = {};
+    owner.current = token;
     setCloseConfirmation(false);
-    setCoordinatorError(undefined);
+    setError(undefined);
+    return () => { if (owner.current === token) owner.current = undefined; };
   }, [conversationId, coordinatorParticipantId]);
   useEffect(() => setAddingMember(false), [conversationId]);
+  useLayoutEffect(() => { if (addingMember) memberForm.current?.scrollIntoView?.({ block: "nearest" }); }, [addingMember]);
+
+  async function manage(action: Action, onSuccess?: () => void): Promise<void> {
+    if (locked.current) return;
+    locked.current = true;
+    const token = owner.current;
+    setPending(action.type);
+    setError(undefined);
+    try {
+      const accepted = await dispatch(action);
+      if (owner.current !== token) return;
+      if (!accepted) setError(action.type === "set-team-coordinator" ? "coordinatorChanged" : "groupActionFailed");
+      else onSuccess?.();
+    } catch {
+      if (owner.current === token) setError("groupActionFailed");
+    } finally {
+      locked.current = false;
+      if (owner.current) setPending(undefined);
+    }
+  }
 
   if (page === undefined || conversationId === undefined) {
     return (
       <aside
         ref={panelRef}
         data-ui-context-panel
-        className={contextStyles["context-panel"]}
+        className={`${contextStyles["context-panel"]} ${teamStyles["team-context"]}`}
         aria-label={t("groupDetails")}
         {...(mobile ? { role: "dialog", "aria-modal": true, tabIndex: -1, onKeyDown } : {})}
       >
-        <PanelHeader title={t("groupDetails")} onClose={onClose} />
+        {!embedded ? <PanelHeader title={t("groupDetails")} onClose={onClose} /> : null}
         <p className={contextStyles["context-note"]}>{t("selectGroupToManage")}</p>
       </aside>
     );
   }
 
-  const participantBusy =
+  const participantBusy = pending !== undefined ||
     pendingActionTypes.has("add-team-participant") ||
     pendingActionTypes.has("update-team-participant");
-  const coordinatorBusy = pendingActionTypes.has("set-team-coordinator");
+  const coordinatorBusy = pending !== undefined || pendingActionTypes.has("set-team-coordinator");
   const coordinator = page.participants.find(
     (participant) => participant.participantId === coordinatorParticipantId,
   );
   const participants = page.participants.filter(
     (member) => member.kind === "agent" && member.state !== "left",
   );
-  const closeBusy = pendingActionTypes.has("close-team-conversation");
+  const closeBusy = pending !== undefined || pendingActionTypes.has("close-team-conversation");
+  const groupMenu = <Menu modal={false}>
+    <MenuTrigger>
+      <button ref={groupMenuButton} type="button" className={sharedStyles["icon-button"]}
+        aria-label={t("groupActions")} data-ui-group-menu-trigger><Ellipsis size={16}/></button>
+    </MenuTrigger>
+    <MenuContent label={t("groupActions")} side="bottom" align="end" finalFocus={() => {
+      if (!closeAfterMenu.current) return true;
+      closeAfterMenu.current = false;
+      groupMenuButton.current?.focus({ preventScroll: true });
+      setCloseConfirmation(true);
+      return false;
+    }}>
+      <MenuItem icon={<CircleStop size={15}/>} title={t("closeGroup")} tone="danger" disabled={closeBusy}
+        onSelect={() => { closeAfterMenu.current = true; }}/>
+    </MenuContent>
+  </Menu>;
 
   return (
     <aside
       ref={panelRef}
       data-ui-context-panel
-      className={contextStyles["context-panel"]}
+      className={`${contextStyles["context-panel"]} ${teamStyles["team-context"]}`}
       aria-label={t("groupDetails")}
       data-ui-team-context
       {...(mobile ? { role: "dialog", "aria-modal": true, tabIndex: -1, onKeyDown } : {})}
     >
-      <PanelHeader title={page.conversation.title} onClose={onClose}>
-        <Menu modal={false}>
-          <MenuTrigger asChild>
-            <button
-              ref={groupMenuButton}
-              type="button"
-              className={sharedStyles["icon-button"]}
-              aria-label={t("groupActions")}
-              data-ui-group-menu-trigger
-            >
-              <Ellipsis size={17} />
-            </button>
-          </MenuTrigger>
-          <MenuContent
-            label={t("groupActions")}
-            side="bottom"
-            align="end"
-            onCloseAutoFocus={(event) => {
-              if (!closeAfterMenu.current) return;
-              closeAfterMenu.current = false;
-              event.preventDefault();
-              groupMenuButton.current?.focus({ preventScroll: true });
-              setCloseConfirmation(true);
-            }}
-          >
-            <MenuItem
-              icon={<CircleStop size={15} />}
-              title={t("closeGroup")}
-              tone="danger"
-              disabled={closeBusy}
-              onSelect={() => {
-                closeAfterMenu.current = true;
-              }}
-            />
-          </MenuContent>
-        </Menu>
-      </PanelHeader>
+      {!embedded ? <PanelHeader title={page.conversation.title} onClose={onClose}>{groupMenu}</PanelHeader> : null}
       <TeamSourcesDialog
         open={showSources}
         snapshot={snapshot}
@@ -154,16 +167,7 @@ export function TeamContext({
         dispatch={dispatchResult}
         onClose={() => setShowSources(false)}
       />
-      <div className={teamStyles["team-context-summary"]}>
-        <span className={teamStyles["team-mode-label"]}>
-          {page.conversation.mode === "coordinated" ? (
-            <Coordination size={14} aria-hidden="true" />
-          ) : (
-            <MessagesSquare size={12} aria-hidden="true" />
-          )}
-          {t(page.conversation.mode === "coordinated" ? "coordinated" : "discussion")}
-        </span>
-      </div>
+
 
       <section
         className={teamStyles["team-context-section"]}
@@ -171,30 +175,16 @@ export function TeamContext({
       >
         <div className={teamStyles["team-context-heading"]}>
           <h3 id="team-participants-heading">
-            {t("participants")} <span>{participants.length}</span>
+            {t("participants")}<span>{participants.length}</span>
           </h3>
-          <button
-            ref={addButton}
-            type="button"
-            className={primitiveStyles.button}
-            data-variant="quiet"
-            data-size="compact"
-            data-ui-add-team-member
-            aria-expanded={addingMember}
-            aria-controls="team-add-member-form"
-            disabled={participantBusy}
-            onClick={() => setAddingMember((value) => !value)}
-          >
-            <Plus size={14} />
-            {t("addMember")}
-          </button>
+          {embedded ? groupMenu : null}
         </div>
         {page.conversation.mode === "coordinated" && coordinator === undefined ? (
           <p className={teamStyles["team-member-hint"]}>{assistantText("coordinatorMissing")}</p>
         ) : null}
-        {coordinatorError === undefined ? null : (
+        {error === undefined || closeConfirmation ? null : (
           <p className={teamStyles["team-coordinator-error"]} role="alert">
-            {t(coordinatorError)}
+            {t(error)}
           </p>
         )}
         <ul className={teamStyles["team-participant-list"]}>
@@ -208,37 +198,32 @@ export function TeamContext({
               coordinated={page.conversation.mode === "coordinated"}
               coordinatorParticipantId={coordinatorParticipantId}
               onAssignCoordinator={(participantId) => {
-                setCoordinatorError(undefined);
-                void dispatch({
+                void manage({
                   type: "set-team-coordinator",
                   input: {
                     conversationId,
                     expectedCoordinatorParticipantId: coordinatorParticipantId ?? null,
                     coordinatorParticipantId: participantId,
                   },
-                }).then((succeeded) => {
-                  if (!succeeded) {
-                    setCoordinatorError("coordinatorChanged");
-                  }
                 });
               }}
-              dispatch={dispatch}
+              dispatch={action => manage(action)}
             />
           ))}
         </ul>
-        <div id="team-add-member-form" hidden={!addingMember}>
-          <TeamMemberForm
-            key={conversationId}
-            snapshot={snapshot}
-            dispatch={dispatch}
-            busy={participantBusy}
-            open={addingMember}
-            onClose={() => {
-              setAddingMember(false);
-              addButton.current?.focus({ preventScroll: true });
-            }}
-            {...(onOpenAssistants === undefined ? {} : { onManageAssistants: onOpenAssistants })}
-          />
+      </section>
+
+      <section className={teamStyles["team-context-section"]} data-ui-team-mode>
+        <div className={teamStyles["team-context-heading"]}><h3>{t("collaborationMethod")}</h3></div>
+        <div className={teamStyles["team-context-summary"]}>
+        <span className={teamStyles["team-mode-label"]}>
+          {page.conversation.mode === "coordinated" ? (
+            <Coordination size={14} aria-hidden="true" />
+          ) : (
+            <MessagesSquare size={12} aria-hidden="true" />
+          )}
+          {t(page.conversation.mode === "coordinated" ? "coordinated" : "discussion")}
+        </span>
         </div>
       </section>
 
@@ -259,6 +244,16 @@ export function TeamContext({
           <ChevronRight size={15} aria-hidden="true" />
         </button>
       </div>
+      <footer className={teamStyles["team-context-footer"]}>
+        <button ref={addButton} type="button" className={primitiveStyles.button} data-size="compact"
+          data-ui-add-team-member aria-expanded={addingMember} aria-controls="team-add-member-form" disabled={participantBusy}
+          onClick={() => setAddingMember(value => !value)}><Plus size={14}/>{t("addMember")}</button>
+        <div ref={memberForm} id="team-add-member-form" hidden={!addingMember}>
+          <TeamMemberForm snapshot={snapshot} dispatch={dispatch} busy={participantBusy} open={addingMember}
+            onClose={() => { setAddingMember(false); addButton.current?.focus({ preventScroll: true }); }}
+            {...(onOpenAssistants === undefined ? {} : { onManageAssistants: onOpenAssistants })}/>
+        </div>
+      </footer>
       <ConfirmDialog
         open={closeConfirmation}
         title={t("closeGroup")}
@@ -266,13 +261,10 @@ export function TeamContext({
         confirmLabel={t("closeGroup")}
         cancelLabel={t("keepOpen")}
         busy={closeBusy}
-        onCancel={() => setCloseConfirmation(false)}
+        error={error === undefined ? undefined : t(error)}
+        onCancel={() => { setCloseConfirmation(false); setError(undefined); }}
         onConfirm={() => {
-          void dispatch({ type: "close-team-conversation", input: { conversationId } }).then(
-            (closed) => {
-              if (closed) onClose();
-            },
-          );
+          void manage({ type: "close-team-conversation", input: { conversationId } }, onClose);
         }}
       />
     </aside>
@@ -296,31 +288,30 @@ function ParticipantRow({
   readonly coordinated: boolean;
   readonly coordinatorParticipantId: string | undefined;
   readonly onAssignCoordinator: (participantId: string) => void;
-  readonly dispatch: DispatchAction;
+  readonly dispatch: (action: Action) => Promise<void>;
 }): ReactNode {
   const { t } = useAppTranslation("controls");
   const mayManage = participant.kind === "agent" && participant.state !== "left";
   const isCoordinator = participant.participantId === coordinatorParticipantId;
   const mayCoordinate =
     coordinated && participant.kind === "agent" && participant.state === "active" && !isCoordinator;
-  const stateLabel = isCoordinator
-    ? participant.role === undefined
-      ? t("coordinator")
-      : t("coordinatorRole", { role: participant.role })
-    : participant.kind === "user"
+  const stateLabel = participant.kind === "user"
       ? t("teamRequester")
       : participant.state !== "active"
         ? t(`participantState.${participant.state}`)
         : participant.role;
   return (
     <li
+      data-ui-avatar-greets
       data-ui-team-participant-state={participant.state}
+      data-ui-team-participant={participant.participantId}
       data-ui-team-coordinator={isCoordinator ? "true" : undefined}
     >
       {participant.kind === "agent" ? (
         <AssistantAvatar
           identity={participant.assistant?.id ?? participant.participantId}
           avatarId={participant.avatarId}
+          size={32}
         />
       ) : (
         <span className={teamStyles["team-participant-icon"]} aria-hidden="true">
@@ -331,10 +322,14 @@ function ParticipantRow({
         <strong>{participant.kind === "user" ? t("teamYou") : participant.displayName}</strong>
         {stateLabel ? <small>{stateLabel}</small> : null}
       </span>
+      {isCoordinator ? <span className={teamStyles["team-coordinator-tag"]}>{t("coordinator")}</span> : null}
       {mayManage ? (
         <span className={teamStyles["team-participant-actions"]}>
+          {mayCoordinate ? <button type="button" className={primitiveStyles.button} data-size="compact" data-variant="quiet"
+            data-ui-assign-coordinator={participant.participantId} disabled={coordinatorBusy || busy}
+            onClick={() => onAssignCoordinator(participant.participantId)}>{t("assignCoordinator")}</button> : null}
           <Menu modal={false}>
-            <MenuTrigger asChild>
+            <MenuTrigger>
               <button
                 type="button"
                 className={sharedStyles["icon-button"]}
@@ -352,13 +347,6 @@ function ParticipantRow({
               align="end"
               data-ui-participant-menu={participant.participantId}
             >
-              {mayCoordinate ? (
-                <MenuItem
-                  title={t("assignCoordinator")}
-                  disabled={coordinatorBusy || busy}
-                  onSelect={() => onAssignCoordinator(participant.participantId)}
-                />
-              ) : null}
               <MenuItem
                 title={t(participant.state === "active" ? "muteMember" : "reactivateMember")}
                 {...(isCoordinator ? { description: t("reassignCoordinatorFirst") } : {})}
@@ -399,11 +387,13 @@ function ParticipantRow({
 }
 
 function PanelHeader({
+  embedded = false,
   title,
   onClose,
   children,
 }: {
   readonly title: string;
+  readonly embedded?: boolean;
   readonly onClose: () => void;
   readonly children?: ReactNode;
 }): ReactNode {
@@ -413,9 +403,9 @@ function PanelHeader({
       <h2 className={teamStyles["team-context-title"]}>{title}</h2>
       <div className={teamStyles["team-header-actions"]}>
         {children}
-        <IconButton qa="team-context-close" label={t("closeGroupDetails")} onClick={onClose}>
+        {!embedded ? <IconButton qa="team-context-close" label={t("closeGroupDetails")} onClick={onClose}>
           <X size={17} />
-        </IconButton>
+        </IconButton> : null}
       </div>
     </div>
   );

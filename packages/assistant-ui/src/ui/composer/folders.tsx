@@ -1,5 +1,6 @@
+import { Select } from "../primitives/select.js";
 import composerStyles from "./styles.module.css";
-import { ArrowLeft, ChevronDown, FolderOpen, Plus, X } from "../icons/index.js";
+import { FolderOpen, Plus, X } from "../icons/index.js";
 import { useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { Snapshot } from "../../application/model.js";
 import { useAppTranslation } from "../../i18n/provider.js";
@@ -7,16 +8,14 @@ import type { DispatchAction } from "../shared/action.js";
 import { requestKey } from "../shared/request-key.js";
 
 /** An editor inside the permission popover, rather than interactive menu items. */
-export function WorkspaceFoldersPanel({ snapshot, busy, dispatch, onBack }: {
+export function WorkspaceFoldersPanel({ snapshot, busy, dispatch }: {
   readonly snapshot: Snapshot;
   readonly busy: boolean;
   readonly dispatch: DispatchAction;
-  readonly onBack: () => void;
 }): ReactNode {
   const { t } = useAppTranslation("controls");
   const folders = snapshot.view.workspaceFolders;
   const titleId = useId();
-  const descriptionId = useId();
   const [pending, setPending] = useState(false);
   const [failure, setFailure] = useState<string>();
   const inFlight = useRef(false);
@@ -33,7 +32,7 @@ export function WorkspaceFoldersPanel({ snapshot, busy, dispatch, onBack }: {
     const popup = panel.current?.closest<HTMLElement>('[data-ui-permission-menu]');
     // A new reader focus choice always wins over completion of an old request.
     if (document.activeElement !== popup) return;
-    const target = previous.isConnected ? previous : panel.current?.querySelector<HTMLButtonElement>('[data-ui-folder-back]');
+    const target = previous.isConnected ? previous : panel.current?.querySelector<HTMLButtonElement>('[data-ui-action="grant-workspace-folder"]');
     target?.focus({ preventScroll: true });
   }, [disabled, folders.folders]);
 
@@ -57,12 +56,10 @@ export function WorkspaceFoldersPanel({ snapshot, busy, dispatch, onBack }: {
     }
   }
 
-  return <section ref={panel} className={composerStyles["permission-folders-panel"]} aria-labelledby={titleId} aria-describedby={descriptionId} data-ui-permission-folders-menu>
+  return <section ref={panel} className={composerStyles["permission-folders-panel"]} aria-labelledby={titleId} data-ui-permission-folders-menu>
     <header className={composerStyles["permission-folder-header"]}>
-      <button type="button" className={composerStyles["permission-folder-back"]} onClick={onBack} aria-label={t("backToAccessModes")} data-ui-folder-back><ArrowLeft size={16} aria-hidden="true" /></button>
-      <h2 id={titleId}>{t("folderPermissions")}</h2>
+      <h2 id={titleId}>{t("conversationFolders")}</h2>
     </header>
-    <p id={descriptionId} className={composerStyles["permission-folder-description"]}>{t("folderPermissionsScope")}</p>
     <div className={composerStyles["permission-folder-list"]} aria-busy={pending}>
       {folders.folders.length === 0 ? <p className={composerStyles["permission-folder-empty"]}>{t("noConversationFolders")}</p> : folders.folders.map(folder => <div
         key={folder.grantId}
@@ -77,15 +74,12 @@ export function WorkspaceFoldersPanel({ snapshot, busy, dispatch, onBack }: {
         <span className={composerStyles["permission-folder-name"]} title={folder.name}>{folder.name}</span>
         <span id={`${titleId}-${folder.grantId}-path`} className={composerStyles["permission-folder-path"]} dir="ltr" data-ui-folder-path={folder.grantId}>{folder.displayPath}</span>
         <div className={composerStyles["permission-folder-access"]} data-ui-folder-access={folder.access} data-ui-folder-grant={folder.grantId}>
-          <select name={`folder-access-${folder.grantId}`} aria-label={t("folderAccessLabel", { name: folder.name })} aria-describedby={`${titleId}-${folder.grantId}-path`} value={folder.access} disabled={disabled}
-            data-ui-folder-select={folder.grantId}
-            onChange={event => {
-              const access = event.currentTarget.value;
+          <Select name={`folder-access-${folder.grantId}`} label={t("folderAccessLabel", { name: folder.name })} value={folder.access} disabled={disabled} variant="compact"
+            options={[{ value: "read", label: t("readOnly") }, { value: "read_write", label: t("canEdit") }]}
+            onValueChange={access => {
               if ((access !== "read" && access !== "read_write") || access === folder.access) return;
               void change({ type: "set-workspace-folder-access", input: { ...session, grantId: folder.grantId, access, idempotencyKey: requestKey("folder-access") } }, folder.grantId);
-            }}
-          ><option value="read">{t("readOnly")}</option><option value="read_write">{t("canEdit")}</option></select>
-          <ChevronDown size={13} aria-hidden="true" />
+            }}/>
         </div>
         <button type="button" className={composerStyles["permission-folder-remove"]} disabled={disabled} title={t("removeFolderAccess")} aria-label={t("removeNamedFolderAccess", { name: folder.name })} aria-describedby={`${titleId}-${folder.grantId}-path`} data-ui-folder-remove={folder.grantId}
           onClick={() => void change({ type: "revoke-workspace-folder", input: { ...session, grantId: folder.grantId, idempotencyKey: requestKey("folder-remove") } }, folder.grantId)}><X size={15} aria-hidden="true" /></button>

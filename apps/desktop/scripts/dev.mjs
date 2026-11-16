@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+import { buildTerminalFrame } from "./terminal-frame.mjs";
+import { stageTerminalArtifact } from "./terminal-artifact.mjs";
 import { spawn } from "node:child_process";
 import { watch } from "node:fs";
 import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
@@ -106,6 +108,8 @@ export async function startDesktopDevelopment({ root = workspaceRoot, env = proc
 }
 
 export async function buildDesktopDevelopment({ root, outDir, onInput = () => {} }) {
+  const { modules: terminalModules, ...terminalFrame } = await buildTerminalFrame(root, join(outDir, "terminal-frame"));
+  await rm(join(outDir, "terminal-frame"), { recursive: true, force: true });
   const replacement = "\0wanex-desktop-development";
   const renderer = "\0wanex-desktop-development-assets";
   const plugin = {
@@ -116,14 +120,15 @@ export async function buildDesktopDevelopment({ root, outDir, onInput = () => {}
     },
     load(id) {
       if (id === replacement) return `import {createDesktopDevelopment} from ${JSON.stringify(join(root, "apps/desktop/src/development-runtime.ts"))}; export const desktopDevelopment = createDesktopDevelopment(${JSON.stringify(root)}, {userDataPath:process.env.WANEX_DESKTOP_DEV_USER_DATA,port:process.env.WANEX_DESKTOP_DEV_PORT});`;
-      if (id === renderer) return `import {DIAGRAM_SCRIPT} from '@wanex/assistant-ui/generated/diagram-script'; export const desktopRendererAssets = {clientScript:'/* Vite development */',stylesheet:'/* Vite development */',diagramScript:DIAGRAM_SCRIPT};`;
+      if (id === renderer) return `import {DIAGRAM_SCRIPT} from '@wanex/assistant-ui/generated/diagram-script'; export const desktopRendererAssets = {clientScript:'/* Vite development */',stylesheet:'/* Vite development */',diagramScript:DIAGRAM_SCRIPT,terminalFrame:${JSON.stringify(terminalFrame)}};`;
       if (isAbsolute(id)) onInput(id);
     },
   };
   const main = await buildNode({ cwd: root, entry: { main: join(root, "apps/desktop/src/main.ts") }, outDir, format: "cjs", target: "es2022", entryFileNames: "[name].cjs", external: ["electron"], environment: "development", plugins: [plugin, await createWanexSourceResolver()] });
   const preload = await buildNode({ cwd: root, entry: { preload: join(root, "apps/desktop/src/preload.ts") }, outDir, format: "cjs", target: "es2022", entryFileNames: "[name].cjs", external: ["electron"], environment: "development", plugins: [plugin] });
+  await stageTerminalArtifact(join(outDir, "terminal"));
   await writeFile(join(outDir, "package.json"), JSON.stringify({ name: "wanex-desktop-development", private: true, main: "main.cjs" }));
-  return { modules: [...new Set([...main.modules, ...preload.modules])].filter(path => /^(?:apps|packages|scripts)\//.test(path) && !isAbsolute(path)) };
+  return { modules: [...new Set([...main.modules, ...preload.modules, ...terminalModules])].filter(path => /^(?:apps|packages|scripts)\//.test(path) && !isAbsolute(path)) };
 }
 
 async function stopChild(child, exited) {

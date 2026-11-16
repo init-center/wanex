@@ -62,7 +62,7 @@ it("starts a pre-snapshot subscription at the admitted cursor and reconnects aft
     ),
   );
   await vi.advanceTimersByTimeAsync(0);
-  expect(events).toContainEqual({ kind: "snapshot-invalidated" });
+  expect(events).toContainEqual({ kind: "snapshot-invalidated", position: { streamId: "stream", sequence: 201 } });
   unsubscribe();
   await vi.advanceTimersByTimeAsync(10_000);
   expect(requests.filter((item) => item.url === "/events")).toHaveLength(2);
@@ -87,7 +87,7 @@ it("keeps new attention frames through a racing refresh and suppresses historica
   } })}\n\n`);
   live.enqueue(frame(10)); live.enqueue(frame(11)); live.enqueue(frame(11));
   await vi.waitFor(() => expect(events.filter(event => event.kind === "snapshot-invalidated")).toEqual([
-    { kind: "snapshot-invalidated", conversationId: "g", attention: { id: "outcome", state: "completed", at: 1 } },
+    { kind: "snapshot-invalidated", position: { streamId: "stream", sequence: 11 }, conversationId: "g", attention: { id: "outcome", state: "completed", at: 1 } },
   ]));
   events.length = 0;
   live.enqueue(frame(13));

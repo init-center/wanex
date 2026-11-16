@@ -29,6 +29,7 @@ export type {
 export type {
   LocalMcpGenerationController,
   LocalMcpReloadResult,
+  LocalMcpReloadRequest,
 } from "./generation-controller.js"
 export type {
   LocalMcpConfigurationState,

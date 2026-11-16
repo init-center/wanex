@@ -40,7 +40,9 @@ export function useFocusBoundary({
     const initial = container.querySelector<HTMLElement>(initialFocusSelector) ??
       focusableElements(container)[0];
     const focusFrame = requestAnimationFrame(() => {
-      if (container.isConnected) initial?.focus();
+      // A quick click or keyboard move inside the newly opened layer already
+      // owns focus; the scheduled initial placement must not take it back.
+      if (container.isConnected && !container.contains(document.activeElement)) initial?.focus();
     });
     return () => {
       cancelAnimationFrame(focusFrame);
@@ -53,7 +55,10 @@ export function useFocusBoundary({
     const returnTarget = pendingReturnFocus.current;
     pendingReturnFocus.current = null;
     returnFocusRef.current = null;
-    if (returnTarget?.isConnected === true) returnTarget.focus();
+    if (returnTarget?.isConnected === true && returnTarget.closest('[inert], [hidden]') === null) {
+      const style = getComputedStyle(returnTarget);
+      if (style.display !== "none" && style.visibility !== "hidden") returnTarget.focus();
+    }
   }, [active, returnFocusRef]);
 
   const handleKeyDown = useCallback((event: ReactKeyboardEvent<HTMLElement>) => {
@@ -89,6 +94,9 @@ function focusableElements(container: HTMLElement): HTMLElement[] {
       !element.hasAttribute("disabled") &&
       !element.matches(":disabled") &&
       element.getAttribute("aria-hidden") !== "true" &&
-      element.closest("[hidden]") === null,
-  );
+      element.closest("[hidden], [inert], fieldset[disabled]") === null,
+  ).filter(element => {
+    const style = getComputedStyle(element);
+    return style.display !== "none" && style.visibility !== "hidden";
+  });
 }

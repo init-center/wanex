@@ -1,9 +1,50 @@
 use crate::{Result, SystemService, SystemServiceError, BASELINE_SCHEMA, CURRENT_SCHEMA_VERSION};
 use rusqlite::{Connection, ErrorCode, Transaction, TransactionBehavior};
+use std::ops::{Deref, DerefMut};
+use std::sync::Mutex;
 use std::time::Duration;
 
 const SQLITE_BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 const CURRENT_SCHEMA_NAME: &str = "baseline";
+const MAX_IDLE_CONNECTIONS: usize = 4;
+
+/// Reuse SQLite's connection/schema cache, never query results or transactions.
+/// The pool mutex is released before any SQL, including nested service calls.
+pub(crate) struct ServiceConnection<'a> {
+    connection: Option<Connection>,
+    idle: &'a Mutex<Vec<Connection>>,
+}
+
+impl Deref for ServiceConnection<'_> {
+    type Target = Connection;
+
+    fn deref(&self) -> &Connection {
+        self.connection.as_ref().expect("leased SQLite connection")
+    }
+}
+
+impl DerefMut for ServiceConnection<'_> {
+    fn deref_mut(&mut self) -> &mut Connection {
+        self.connection.as_mut().expect("leased SQLite connection")
+    }
+}
+
+impl Drop for ServiceConnection<'_> {
+    fn drop(&mut self) {
+        if let Some(connection) = self.connection.take() {
+            // Dropping an unfinished transaction must close/roll back its
+            // connection, never carry a snapshot or write lock to the next call.
+            if std::thread::panicking() || !connection.is_autocommit() {
+                return;
+            }
+            if let Ok(mut idle) = self.idle.lock() {
+                if idle.len() < MAX_IDLE_CONNECTIONS {
+                    idle.push(connection);
+                }
+            }
+        }
+    }
+}
 
 impl SystemService {
     pub(crate) fn initialize_schema(&self) -> Result<()> {
@@ -29,15 +70,33 @@ impl SystemService {
         validate_schema_marker(&conn)
     }
 
-    pub(crate) fn connect(&self) -> Result<Connection> {
+    pub(crate) fn connect(&self) -> Result<ServiceConnection<'_>> {
         self.connect_with_busy_timeout(SQLITE_BUSY_TIMEOUT)
     }
 
-    pub(crate) fn connect_with_busy_timeout(&self, timeout: Duration) -> Result<Connection> {
-        let conn = Connection::open(&self.db_path)?;
+    pub(crate) fn connect_with_busy_timeout(
+        &self,
+        timeout: Duration,
+    ) -> Result<ServiceConnection<'_>> {
+        let available = self
+            .idle_connections
+            .lock()
+            .map_err(|_| SystemServiceError::Invariant("SQLite connection pool poisoned".into()))?
+            .pop();
+        // Do not wait for another borrower: service methods may nest and the
+        // image worker may run alongside RPC. Only idle retention is bounded.
+        let conn = match available {
+            Some(connection) => connection,
+            None => Connection::open(&self.db_path)?,
+        };
+        // Apply per-call policy even when the previous borrower used a short
+        // workspace-claim timeout. No request inherits another call's timeout.
         conn.busy_timeout(timeout)?;
         conn.pragma_update(None, "foreign_keys", "ON")?;
-        Ok(conn)
+        Ok(ServiceConnection {
+            connection: Some(conn),
+            idle: &self.idle_connections,
+        })
     }
 }
 
@@ -107,3 +166,6 @@ fn unsupported_schema(detail: &str) -> crate::SystemServiceError {
         "unsupported pre-release store schema: {detail}; recreate the store"
     ))
 }
+
+#[cfg(test)]
+mod tests;

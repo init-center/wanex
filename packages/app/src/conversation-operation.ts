@@ -1,6 +1,5 @@
-import { readProviderCallRecords } from "@wanex/runtime/provider"
+import { readExecutionPlan } from "./workflows/plan/read-model.js";
 import { randomUUID } from "node:crypto"
-import { projectConversationContext } from "./conversation-context.js"
 import type { SessionMessageRecord, ToolActivityRecord } from "@wanex/protocol"
 import type { WanexRuntimeHost } from "@wanex/runtime/host"
 import {
@@ -13,7 +12,7 @@ import {
   projectWanexAppConversationOperationSteering
 } from "./conversation-operation-read-model.js"
 import type { AppStore } from "./storage.js"
-import { projectConversationStatistics } from "./conversation-statistics.js"
+import { ConversationStatisticsReader } from "./conversation-statistics-reader.js"
 import type {
   WanexAppCancelConversationOperationReceipt,
   WanexAppCancelConversationOperationRequest,
@@ -58,6 +57,7 @@ export interface SubmitWanexAppConversationOperationOptions {
 
 export class WanexAppConversationOperationController {
   readonly #storage: AppStore
+  readonly #statistics: ConversationStatisticsReader
   readonly #host: WanexRuntimeHost
   #disposed = false
 
@@ -66,6 +66,7 @@ export class WanexAppConversationOperationController {
     readonly host: WanexRuntimeHost
   }) {
     this.#storage = options.storage
+    this.#statistics = new ConversationStatisticsReader(options.storage)
     this.#host = options.host
   }
 
@@ -268,6 +269,8 @@ export class WanexAppConversationOperationController {
   ): Promise<WanexAppConversationOperationReadResult> {
     this.#assertActive()
     const reference = normalizeReference(request)
+    const transcriptLimit = request.transcriptLimit ?? (request.includeStatistics === false || request.statisticsMode === "cached" ? 100 : undefined)
+    const messageLimit = transcriptLimit === undefined ? {} : { limit: transcriptLimit + 1 }
     const [job, turns] = await Promise.all([
       this.#storage.getJob({ jobId: reference.jobId }),
       this.#storage.listSessionTurns({ sessionId: reference.sessionId, turnIds: [reference.turnId] })
@@ -287,21 +290,11 @@ export class WanexAppConversationOperationController {
       job.state,
       turn.state
     )
-    const sessionTurns = await this.#storage.listSessionTurns({ sessionId: reference.sessionId })
-    const [sessionInvocations, sessionTools, auxiliaryCalls] = await Promise.all([
-      this.#storage.listProviderInvocations({ sessionId: reference.sessionId }),
-      this.#storage.listToolExecutions({ sessionId: reference.sessionId }),
-      readProviderCallRecords(this.#storage, { sessionId: reference.sessionId }),
-    ])
-    const invocations = sessionInvocations
-    const [epoch, epochs, contextMessages] = await Promise.all([
-      this.#storage.getActiveContextEpoch({ sessionId: reference.sessionId }),
-      this.#storage.listContextEpochs({ sessionId: reference.sessionId }),
-      this.#storage.listSessionMessages({ sessionId: reference.sessionId }),
-    ])
-    const contextTurn = sessionTurns.find(item => item.id === contextMessages.at(-1)?.turnId) ?? turn
-    const currentContext = await projectConversationContext({ turn: contextTurn, invocations, messages: contextMessages, activeEpoch: epoch, epochs })
-    const statistics = projectConversationStatistics(reference, invocations, sessionTools, currentContext, sessionTurns, auxiliaryCalls)
+    const usage = request.includeStatistics === false ? undefined : await (request.statisticsMode === "cached"
+      ? this.#statistics.cached(reference.sessionId, turn) : this.#statistics.current(reference.sessionId, turn))
+    const statistics = usage?.statistics
+    // The content path never scans session-wide usage or messages.
+    const sessionTools = await this.#storage.listToolExecutions({ turnId: reference.turnId, limit: 1000 })
     if (!isTerminalOperationState(state)) {
       const [approvalExecutions, pendingSteeringControls, messages, inputs] = await Promise.all([
         state === "waiting"
@@ -321,7 +314,7 @@ export class WanexAppConversationOperationController {
               limit: 17
             })
           : Promise.resolve([]),
-        this.#storage.listSessionMessages({ sessionId: reference.sessionId, turnIds: [reference.turnId] }),
+        this.#storage.listSessionMessages({ sessionId: reference.sessionId, turnIds: [reference.turnId], ...messageLimit }),
         this.#storage.listSessionInputs({ sessionId: reference.sessionId })
       ])
       const input = inputs.find(candidate => candidate.id === reference.inputId)
@@ -334,22 +327,24 @@ export class WanexAppConversationOperationController {
         : projectWanexAppConversationOperationSteering(pendingSteeringControls)
       const projected = projectWanexAppConversationOperationProgress({
         ...(statistics === undefined ? {} : { statistics }),
+        ...(usage === undefined ? {} : { statisticsPending: usage.statisticsPending, statisticsRevision: usage.statisticsRevision }),
         job,
         turn,
         reference,
         input,
         messages,
         toolActivities: await this.readToolActivities(reference.sessionId, messages),
-        ...(request.transcriptLimit === undefined ? {} : { transcriptLimit: request.transcriptLimit }),
+        ...(transcriptLimit === undefined ? {} : { transcriptLimit }),
         ...(approvals === undefined ? {} : { approvals }),
         ...(steering === undefined ? {} : { steering })
       })
-      return { ...projected, operation: { ...projected.operation, userInputs: projectUserInputs(sessionTools.filter(tool => tool.turnId === reference.turnId), state) } }
+      const plan = await readExecutionPlan(this.#storage, input, turn, sessionTools);
+      return { ...projected, operation: { ...projected.operation, ...(plan === undefined ? {} : { plan }), userInputs: projectUserInputs(sessionTools.filter(tool => tool.turnId === reference.turnId), state) } }
     }
     const [session, inputs, messages, recoveryExecutions] = await Promise.all([
       this.#storage.getSession(reference.sessionId),
       this.#storage.listSessionInputs({ sessionId: reference.sessionId }),
-      this.#storage.listSessionMessages({ sessionId: reference.sessionId, turnIds: [reference.turnId] }),
+      this.#storage.listSessionMessages({ sessionId: reference.sessionId, turnIds: [reference.turnId], ...messageLimit }),
       state === "recovery_required"
         ? this.#storage.listToolExecutions({
             turnId: reference.turnId,
@@ -379,9 +374,10 @@ export class WanexAppConversationOperationController {
             )
           })
         : undefined
-    const executions = await this.#storage.listToolExecutions({ turnId: reference.turnId, limit: 1000 })
+    const executions = usage === undefined ? sessionTools : await this.#storage.listToolExecutions({ turnId: reference.turnId, limit: 1000 })
     const projected = projectWanexAppConversationOperation({
       ...(statistics === undefined ? {} : { statistics }),
+        ...(usage === undefined ? {} : { statisticsPending: usage.statisticsPending, statisticsRevision: usage.statisticsRevision }),
       job,
       turn,
       reference,
@@ -389,11 +385,13 @@ export class WanexAppConversationOperationController {
       messages: relatedMessages,
       toolActivities: await this.readToolActivities(reference.sessionId, relatedMessages),
       ...(recovery === undefined ? {} : { recovery }),
-      ...(request.transcriptLimit === undefined
+      ...(transcriptLimit === undefined
         ? {}
-        : { transcriptLimit: request.transcriptLimit })
+        : { transcriptLimit })
     })
+    const plan = await readExecutionPlan(this.#storage, input, turn, executions);
     return { ...projected, operation: { ...projected.operation,
+      ...(plan === undefined ? {} : { plan }),
       userInputs: projectUserInputs(executions, state),
       restartBlocked: executions.length >= 1000 || executions.some(execution =>
         toolExecutionBlocksRegeneration(execution, turn.executionBinding))

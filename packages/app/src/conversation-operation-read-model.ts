@@ -1,3 +1,4 @@
+import { previewConversationPlan } from "./workflows/plan/read-model.js";
 import { conversationTurnState } from "./conversation-termination.js";
 import type {
   SchedulerJobRecord,
@@ -102,6 +103,8 @@ export function normalizeWanexAppConversationOperationState(
 
 export function projectWanexAppConversationOperation(request: {
   readonly statistics?: WanexAppConversationStatistics;
+  readonly statisticsPending?: boolean;
+  readonly statisticsRevision?: number;
   readonly job: SchedulerJobRecord;
   readonly turn: SessionTurnRecord;
   readonly reference: WanexAppConversationOperationReference;
@@ -131,9 +134,12 @@ export function projectWanexAppConversationOperation(request: {
       ...request.reference,
       conversationMode: request.input.origin?.metadata?.conversationMode === "plan" ? "plan" : "default",
       ...(request.input.origin?.metadata?.conversationMode === "plan" ? {
-        plan: { ready: state === "succeeded" && proposedPlanText(request.messages.at(-1)?.content ?? []) !== undefined },
+        plan: state === "succeeded" && proposedPlanText(request.messages.at(-1)?.content ?? []) !== undefined
+          ? previewConversationPlan(proposedPlanText(request.messages.at(-1)!.content)!) : { ready: false },
       } : {}),
       ...(request.statistics === undefined ? {} : { statistics: request.statistics }),
+      ...(request.statisticsPending === undefined ? {} : { statisticsPending: request.statisticsPending }),
+      ...(request.statisticsRevision === undefined ? {} : { statisticsRevision: request.statisticsRevision }),
       state,
       createdAt: request.job.createdAt,
       updatedAt: request.job.updatedAt,
@@ -388,6 +394,8 @@ function boundedNonEmptyString(
 
 export function projectWanexAppConversationOperationProgress(request: {
   readonly statistics?: WanexAppConversationStatistics;
+  readonly statisticsPending?: boolean;
+  readonly statisticsRevision?: number;
   readonly job: SchedulerJobRecord;
   readonly turn: SessionTurnRecord;
   readonly reference: WanexAppConversationOperationReference;
@@ -406,6 +414,8 @@ export function projectWanexAppConversationOperationProgress(request: {
       conversationMode: request.input.origin?.metadata?.conversationMode === "plan" ? "plan" : "default",
       ...(request.input.origin?.metadata?.conversationMode === "plan" ? { plan: { ready: false } } : {}),
       ...(request.statistics === undefined ? {} : { statistics: request.statistics }),
+      ...(request.statisticsPending === undefined ? {} : { statisticsPending: request.statisticsPending }),
+      ...(request.statisticsRevision === undefined ? {} : { statisticsRevision: request.statisticsRevision }),
       state: normalizeWanexAppConversationOperationState(
         request.job.state,
         request.turn.state,

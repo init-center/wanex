@@ -15,6 +15,30 @@ pub(super) fn handle_sessions_request(
     request: SessionsStorageRpcCommand,
 ) -> Result<Value, SystemServiceError> {
     match request {
+        SessionsStorageRpcCommand::ReadSessionAccountingCommand(command) => {
+            let request = command.request;
+            service.read_session_accounting(
+                &request.session_id,
+                request.version.get() as i64,
+                request.changes,
+                request.after_revision,
+                request.expected_revision,
+            )
+        }
+        SessionsStorageRpcCommand::CheckpointSessionAccountingCommand(command) => {
+            let request = command.request;
+            let summary: Value = project_wire(request.summary)?;
+            let state: Value = project_wire(request.state)?;
+            serde_json::to_value(service.checkpoint_session_accounting(
+                &request.session_id,
+                request.version.get() as i64,
+                request.expected_revision,
+                request.context_revision,
+                &summary,
+                &state,
+            )?)
+            .map_err(Into::into)
+        }
         SessionsStorageRpcCommand::CreateSessionCommand(command) => {
             let kind = command.kind.0.map(|value| value.to_string());
             let scope: Option<SessionScope> = project_wire(command.scope)?;
@@ -138,19 +162,20 @@ pub(super) fn handle_sessions_request(
             .map_err(Into::into)
         }
         SessionsStorageRpcCommand::ListSessionMessagesCommand(command) => {
-            if command.turn_ids.is_some()
-                && (command.before_sequence.is_some() || command.limit.is_some())
-            {
+            if command.turn_ids.is_some() && command.before_sequence.is_some() {
                 return Err(SystemServiceError::InvalidInput(
-                    "session message turn_ids and window filters are mutually exclusive"
+                    "session message turn_ids and before_sequence are mutually exclusive"
                         .to_string(),
                 ));
             }
             if let Some(turn_ids) = command.turn_ids {
                 let turn_ids = turn_ids.into_iter().map(Into::into).collect::<Vec<_>>();
-                return serde_json::to_value(
-                    service.list_session_messages_by_turn_ids(&command.session_id, &turn_ids)?,
-                )
+                let limit = optional_positive_i64(command.limit, "session message limit")?;
+                return serde_json::to_value(service.list_session_messages_by_turn_ids_window(
+                    &command.session_id,
+                    &turn_ids,
+                    limit,
+                )?)
                 .map_err(Into::into);
             }
             let before_sequence =

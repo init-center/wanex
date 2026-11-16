@@ -57,3 +57,52 @@ it("reads HTML as escaped immutable source and never creates executable elements
   expect(document.querySelectorAll("script,img,iframe")).toHaveLength(0);
   expect(releaseResourceDelivery).toHaveBeenCalledTimes(1);
 });
+
+it("copies only verified source, locks a pending clipboard write and does not fetch again", async () => {
+  const source = "# 已验证的内容\n\n<script>never execute</script>";
+  const bytes = new TextEncoder().encode(source);
+  const resource = { resourceId: "copy", sha256: createHash("sha256").update(bytes).digest("hex"), sizeBytes: bytes.byteLength, mediaType: "text/markdown", kind: "document" as const };
+  let written!: () => void;
+  const writeText = vi.fn(() => new Promise<void>(resolve => { written = resolve; }));
+  vi.stubGlobal("navigator", { clipboard: { writeText } });
+  vi.stubGlobal("crypto", webcrypto);
+  vi.stubGlobal("fetch", vi.fn(async () => new Response(bytes)));
+  const prepareResourceDelivery = vi.fn(async () => ({ ...resource, resourceKind: resource.kind, purpose: "preview", sessionId: "session", url: "/copy" }));
+  const releaseResourceDelivery = vi.fn(async () => {});
+  const client = { prepareResourceDelivery, releaseResourceDelivery } as unknown as Client;
+  const actions = document.createElement("header"); document.body.append(actions);
+  await act(async () => root.render(<ResourceText client={client} resource={resource} sessionId="session" actions={actions}/>));
+  await vi.waitFor(() => expect(actions.querySelector("[data-ui-copy-resource]")).not.toBeNull());
+  const copy = actions.querySelector<HTMLButtonElement>("button")!;
+  await act(async () => { copy.click(); copy.click(); });
+  expect(copy.disabled).toBe(true);
+  expect(writeText).toHaveBeenCalledExactlyOnceWith(source);
+  await act(async () => written());
+  expect(copy.dataset.uiCopyState).toBe("succeeded");
+  expect(prepareResourceDelivery).toHaveBeenCalledExactlyOnceWith({ resourceId: "copy", sha256: resource.sha256, purpose: "preview", sessionId: "session" });
+  expect(releaseResourceDelivery).toHaveBeenCalledOnce();
+  expect(document.querySelector("script")).toBeNull();
+});
+
+it("removes copying authority immediately when the session changes and ignores the late preview", async () => {
+  const bytes = new TextEncoder().encode("Old session's private text");
+  const resource = { resourceId: "copy", sha256: createHash("sha256").update(bytes).digest("hex"), sizeBytes: bytes.byteLength, mediaType: "text/plain", kind: "document" as const };
+  const actions = document.createElement("header"); document.body.append(actions);
+  vi.stubGlobal("crypto", webcrypto);
+  vi.stubGlobal("fetch", vi.fn(async () => new Response(bytes)));
+  const writeText = vi.fn(); vi.stubGlobal("navigator", { clipboard: { writeText } });
+  let finishOld!: (delivery: unknown) => void;
+  const prepareResourceDelivery = vi.fn(async ({ sessionId }) => sessionId === "old"
+    ? new Promise(resolve => { finishOld = resolve; }) : { ...resource, resourceKind: resource.kind, purpose: "preview", sessionId: "wrong", url: "/private" });
+  const releaseResourceDelivery = vi.fn(async () => {});
+  const client = { prepareResourceDelivery, releaseResourceDelivery } as unknown as Client;
+  await act(async () => root.render(<ResourceText client={client} resource={resource} sessionId="old" actions={actions}/>));
+  await act(async () => root.render(<ResourceText client={client} resource={resource} sessionId="new" actions={actions}/>));
+  await act(async () => finishOld({ ...resource, resourceKind: resource.kind, purpose: "preview", sessionId: "old", url: "/private" }));
+  expect(document.querySelector('[role="alert"]')).not.toBeNull();
+  expect(actions.querySelector<HTMLButtonElement>("button")?.disabled).toBe(true);
+  expect(document.body.textContent).not.toContain("Old session's private text");
+  expect(writeText).not.toHaveBeenCalled();
+  expect(fetch).not.toHaveBeenCalled();
+  expect(releaseResourceDelivery).toHaveBeenCalledTimes(2);
+});

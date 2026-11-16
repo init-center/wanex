@@ -56,8 +56,9 @@ function readWanexDesktopSettledScheduleRow(
     ? candidate.textContent?.includes("Disabled") !== true
     : candidate.textContent?.includes("Disabled") === true
   return stateMatches &&
-    toggle instanceof HTMLButtonElement &&
+    toggle instanceof HTMLInputElement &&
     !toggle.disabled &&
+    toggle.checked === enabled &&
     toggle.title === (enabled ? "Disable schedule" : "Enable schedule")
     ? candidate
     : undefined
@@ -429,7 +430,7 @@ export async function runWanexDesktopScheduleDisableBeforeReleaseProof(
     "enabled_before_release",
   )
   const toggle = row.querySelector("[data-ui-schedule-toggle]")
-  if (!(toggle instanceof HTMLButtonElement) || toggle.disabled) {
+  if (!(toggle instanceof HTMLInputElement) || toggle.disabled) {
     throw new Error("Desktop Schedule proof disable control is unavailable")
   }
   toggle.click()
@@ -529,7 +530,7 @@ export async function runWanexDesktopScheduleRestoreProof(
   await openSettings()
   const enable = await waitFor(() => {
     const control = scheduleRow(scheduleId)?.querySelector("[data-ui-schedule-toggle]")
-    return control instanceof HTMLButtonElement && !control.disabled ? control : undefined
+    return control instanceof HTMLInputElement && !control.disabled ? control : undefined
   }, 10_000, "enable_control")
   enable.click()
   await waitFor(
@@ -556,7 +557,7 @@ export async function runWanexDesktopScheduleRestoreProof(
   await openSettings()
   const disable = await waitFor(() => {
     const control = scheduleRow(scheduleId)?.querySelector("[data-ui-schedule-toggle]")
-    return control instanceof HTMLButtonElement && !control.disabled ? control : undefined
+    return control instanceof HTMLInputElement && !control.disabled ? control : undefined
   }, 10_000, "disable_control")
   disable.click()
   await waitFor(
@@ -571,7 +572,13 @@ export async function runWanexDesktopScheduleRestoreProof(
     scheduleRow(scheduleId)?.textContent?.includes("Disabled") === true &&
     rowIds("user").size === userCountAtDisable
 
-  const remove = scheduleRow(scheduleId)?.querySelector("[data-ui-schedule-remove]")
+  const menu = scheduleRow(scheduleId)?.querySelector("[data-ui-schedule-menu]")
+  if (!(menu instanceof HTMLButtonElement) || menu.disabled) throw new Error("Desktop Schedule proof action menu is unavailable")
+  menu.click()
+  const remove = await waitFor(() => {
+    const control = document.querySelector("[data-ui-schedule-remove]")
+    return control instanceof HTMLButtonElement && !control.disabled ? control : undefined
+  }, 10_000, "remove_control")
   if (!(remove instanceof HTMLButtonElement) || remove.disabled) {
     throw new Error("Desktop Schedule proof remove control is unavailable")
   }

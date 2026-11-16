@@ -454,13 +454,14 @@ describe("@wanex/team/delegation/graph", () => {
     const { runtime } = await createRuntime()
     const graph = await runtime.createGraph({ id: "graph_step_policy" })
     const unsupported = await runtime.addNode({
-      id: "node_step_unsupported",
+      // Ready order is (createdAt, id), including same-millisecond insertions.
+      id: "node_step_policy_1_unsupported",
       graphId: graph.id,
       kind: "aggregation",
       payload: { mode: "summary" }
     })
     const supported = await runtime.addNode({
-      id: "node_step_supported",
+      id: "node_step_policy_2_supported",
       graphId: graph.id,
       kind: "workspace_task",
       payload: { handlerId: "supported" }

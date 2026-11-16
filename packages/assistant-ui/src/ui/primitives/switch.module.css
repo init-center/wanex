@@ -1,7 +1,7 @@
 .root {
   position: relative;
   display: inline-flex;
-  width: 36px;
+  width: 38px;
   height: 22px;
   flex: 0 0 auto;
 }
@@ -18,7 +18,7 @@
 .track {
   width: 100%;
   height: 100%;
-  border-radius: 999px;
+  border-radius: var(--r-full);
   background: var(--color-line-strong);
   transition: background var(--motion-feedback) var(--ease-out);
 }
@@ -28,16 +28,18 @@
   width: 18px;
   height: 18px;
   margin: 2px;
-  border-radius: 50%;
+  border-radius: var(--r-full);
   background: var(--color-surface);
-  transition: transform var(--motion-control) var(--ease-control);
+  transition: transform var(--dur-slow) var(--spring-bouncy), width var(--dur-fast) var(--ease-out);
 }
 .input:checked + .track {
-  background: var(--color-ink);
+  background: var(--accent);
 }
 .input:checked + .track::after {
-  transform: translateX(14px);
+  transform: translateX(16px);
 }
+.input:active + .track::after { width: 22px; }
+.input:checked:active + .track::after { transform: translateX(12px); }
 .input:focus-visible + .track {
   outline: var(--outline-focus);
   outline-offset: 0;
@@ -57,7 +59,7 @@
   }
   .track {
     flex: 0 0 auto;
-    width: 36px;
+    width: 38px;
     height: 22px;
   }
 }

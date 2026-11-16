@@ -27,15 +27,29 @@ interface PreparedMcpMember {
   readonly registry: ToolRegistry
   readonly status: LocalMcpServerStatus
 }
+interface SharedMcpMember {
+  readonly member: PreparedMcpMember
+  owners: number
+  readonly dispose: () => Promise<void>
+}
+const compositionEntries = new WeakMap<LocalMcpComposition, ReadonlyMap<string, string>>()
+const compositionMembers = new WeakMap<LocalMcpComposition, readonly SharedMcpMember[]>()
 
 export async function prepareLocalMcpComposition(options: {
   readonly storage: Pick<CoreStore, "listConfigEntries">
   readonly secretResolver: SecretResolverPort
   readonly serviceBin?: string
   readonly oauthProvider?: (definition: LocalMcpServerDefinition) => Promise<McpOAuthProvider | undefined>
+  readonly reuse?: LocalMcpComposition
+  readonly serverId?: string
+  readonly expectedRevision?: number
 }): Promise<LocalMcpComposition> {
   const loaded = await loadLocalMcpServerDefinitions(options.storage)
-  const enabledStdio = loaded.definitions.some(
+  const previous = options.reuse === undefined ? undefined : compositionMembers.get(options.reuse)
+  if (options.serverId !== undefined && (!previous || !unchangedPeers(compositionEntries.get(options.reuse!), loaded.entryFingerprints, options.serverId) || !loaded.definitions.some(d => d.serverId === options.serverId && d.enabled) || loaded.revisions.get(options.serverId) !== options.expectedRevision))
+    throw new Error("MCP configuration changed before scoped reconnect")
+  const definitions = options.serverId === undefined ? loaded.definitions : loaded.definitions.filter(d => d.serverId === options.serverId)
+  const enabledStdio = definitions.some(
     (definition) => definition.enabled && definition.transport.kind === "stdio"
   )
   const executionEnvironment = enabledStdio && options.serviceBin !== undefined
@@ -50,12 +64,15 @@ export async function prepareLocalMcpComposition(options: {
         managedProcess: true,
       })
     : undefined
-  const members: PreparedMcpMember[] = []
-  const statuses: LocalMcpServerStatus[] = [...loaded.failures]
+  const members: SharedMcpMember[] = []
+  const statuses: LocalMcpServerStatus[] = options.serverId === undefined ? [...loaded.failures] : [...options.reuse!.status().filter(s => s.serverId !== options.serverId)]
+  // Each live member owns the environment until its last composition releases it.
+  let environmentOwners = 1
+  const releaseEnvironment = async () => { if (--environmentOwners === 0) await executionEnvironment?.close() }
 
   try {
     const prepared = await mapWithConcurrency(
-      loaded.definitions,
+      definitions,
       PREPARE_CONCURRENCY,
       async (definition) => await prepareDefinition({
         definition,
@@ -66,37 +83,49 @@ export async function prepareLocalMcpComposition(options: {
           : { executionEnvironment }),
       })
     )
+    // Give every successful preparation an owner before any registry work can fail.
+    const fresh = prepared.flatMap(item => {
+      if ("failure" in item) { statuses.push(item.status); return [] }
+      environmentOwners++
+      const shared: SharedMcpMember = { member: item, owners: 1, dispose: async () => {
+        try { await disposeMember(item) } finally { await releaseEnvironment() }
+      } }
+      members.push(shared)
+      return [shared]
+    })
     const aggregate = new ToolRegistry()
-    members.push(...prepared.flatMap((item) =>
-      "failure" in item ? [] : [item]
-    ))
-    for (const item of prepared) {
-      if ("failure" in item) {
-        statuses.push(item.status)
-        continue
+    if (options.serverId !== undefined) {
+      for (const shared of previous!) {
+        if (shared.member.status.serverId === options.serverId) continue
+        shared.owners++
+        members.push(shared)
+        mergeRegistry(aggregate, shared.member.registry)
       }
+    }
+    for (const shared of fresh) {
       try {
-        mergeRegistry(aggregate, item.registry)
-        statuses.push(item.status)
+        mergeRegistry(aggregate, shared.member.registry)
+        statuses.push(shared.member.status)
       } catch {
-        await disposeMember(item)
-        statuses.push(failedStatus(item.status, "tool_collision"))
+        members.splice(members.indexOf(shared), 1)
+        await releaseMember(shared)
+        statuses.push(failedStatus(shared.member.status, "tool_collision"))
       }
     }
     statuses.sort(compareStatus)
-    return createComposition({
+    const composition = createComposition({
       fingerprint: loaded.fingerprint,
-      ...(executionEnvironment === undefined
-        ? {}
-        : { executionEnvironment }),
       members,
       statuses,
       ...(aggregate.list().length === 0 ? {} : { tools: aggregate }),
     })
+    compositionEntries.set(composition, loaded.entryFingerprints)
+    return composition
   } catch (error) {
-    await Promise.allSettled(members.map(disposeMember))
-    await executionEnvironment?.close().catch(() => undefined)
+    await Promise.allSettled(members.map(releaseMember))
     throw error
+  } finally {
+    await releaseEnvironment()
   }
 }
 
@@ -273,8 +302,7 @@ function mergeRegistry(target: ToolRegistry, source: ToolRegistry): void {
 
 function createComposition(options: {
   readonly fingerprint: string
-  readonly executionEnvironment?: ExecutionEnvironment
-  readonly members: readonly PreparedMcpMember[]
+  readonly members: readonly SharedMcpMember[]
   readonly statuses: readonly LocalMcpServerStatus[]
   readonly tools?: ToolRegistry
 }): LocalMcpComposition {
@@ -289,11 +317,11 @@ function createComposition(options: {
   }))
   function member(serverId: string, revision?: string) {
     if (disposed) throw new Error("MCP composition is disposed");
-    const entry = options.members.find(m => m.status.serverId === serverId && m.client.status().started);
+    const entry = options.members.map(m => m.member).find(m => m.status.serverId === serverId && m.client.status().started);
     if (!entry || revision !== undefined && entry.capabilityRevision !== revision) throw new Error("MCP server configuration is not connected");
     return entry;
   }
-  return {
+  const composition: LocalMcpComposition = {
     fingerprint: options.fingerprint,
     ...(options.tools === undefined ? {} : { tools: options.tools }),
     status: () => disposed ? stoppedStatuses : statuses,
@@ -307,6 +335,8 @@ function createComposition(options: {
       return disposePromise
     },
   }
+  compositionMembers.set(composition, options.members)
+  return composition
 }
 
 function freezeStatuses(
@@ -316,23 +346,19 @@ function freezeStatuses(
 }
 
 async function disposeComposition(options: {
-  readonly executionEnvironment?: ExecutionEnvironment
-  readonly members: readonly PreparedMcpMember[]
+  readonly members: readonly SharedMcpMember[]
 }): Promise<void> {
   const memberResults = await Promise.allSettled(
-    options.members.map(disposeMember)
+    options.members.map(releaseMember)
   )
-  let environmentFailure: unknown
-  try {
-    await options.executionEnvironment?.close()
-  } catch (error) {
-    environmentFailure = error
-  }
   const memberFailure = memberResults.find(
     (result): result is PromiseRejectedResult => result.status === "rejected"
   )
   if (memberFailure !== undefined) throw memberFailure.reason
-  if (environmentFailure !== undefined) throw environmentFailure
+}
+
+async function releaseMember(shared: SharedMcpMember): Promise<void> {
+  if (--shared.owners === 0) await shared.dispose()
 }
 
 async function disposeMember(member: PreparedMcpMember): Promise<void> {
@@ -395,4 +421,10 @@ async function mapWithConcurrency<T, R>(
   )
   await Promise.all(workers)
   return results
+}
+
+function unchangedPeers(previous: ReadonlyMap<string, string> | undefined, next: ReadonlyMap<string, string>, target: string): boolean {
+  if (!previous) return false
+  const keys = new Set([...previous.keys(), ...next.keys()])
+  return [...keys].every(key => key === target || previous.get(key) === next.get(key))
 }

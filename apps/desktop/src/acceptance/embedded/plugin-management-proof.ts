@@ -421,12 +421,7 @@ export async function runWanexDesktopPluginInstallProof(
   async function openAddMenuItem(trigger: Element | null, action: string): Promise<HTMLElement> {
     // Attachments, folders, commands and workflows share one Add menu.
     if (!(trigger instanceof HTMLElement)) throw new Error("composer Add menu is unavailable");
-    trigger.dispatchEvent(new PointerEvent("pointerdown", {
-      button: 0,
-      bubbles: true,
-      cancelable: true,
-      pointerType: "mouse",
-    }));
+    trigger.click();
     const deadline = performance.now() + 5_000;
     while (performance.now() < deadline) {
       const item = document.querySelector(`[data-ui-add-menu] [data-ui-action="${action}"]`);
@@ -764,12 +759,7 @@ export async function runWanexDesktopPluginRestoreProof(
   async function openAddMenuItem(trigger: Element | null, action: string): Promise<HTMLElement> {
     // Attachments, folders, commands and workflows share one Add menu.
     if (!(trigger instanceof HTMLElement)) throw new Error("composer Add menu is unavailable");
-    trigger.dispatchEvent(new PointerEvent("pointerdown", {
-      button: 0,
-      bubbles: true,
-      cancelable: true,
-      pointerType: "mouse",
-    }));
+    trigger.click();
     const deadline = performance.now() + 5_000;
     while (performance.now() < deadline) {
       const item = document.querySelector(`[data-ui-add-menu] [data-ui-action="${action}"]`);

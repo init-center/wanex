@@ -59,6 +59,13 @@ export function optionalRequestId(requestId: string | undefined): {
   return requestId === undefined ? {} : { requestId };
 }
 
+export function optionalBooleanField<K extends string>(record: Record<string, unknown>, key: K): { readonly [P in K]?: boolean } {
+  const value = record[key];
+  if (value === undefined) return {};
+  if (typeof value !== "boolean") throw new SurfaceValidationError(`${key} must be a boolean`);
+  return { [key]: value } as { readonly [P in K]?: boolean };
+}
+
 export function parseRequiredStringField(input: unknown, field: string, context: string): string {
   const record = parseRecord(input, context);
   return parseString(record[field], `${context}.${field}`);
@@ -321,4 +328,23 @@ export function optionalLanguage(record: Record<string, unknown>): Partial<Rende
   const language = parseString(record.language, "updatePreferences input.preferences.language");
   if (language === "system" || language === "en" || language === "zh-CN") return { language };
   throw new SurfaceValidationError("updatePreferences input.preferences.language is not supported");
+}
+
+export function optionalPalette(record: Record<string, unknown>): Partial<RendererPreferences> {
+  if (record.palette === undefined) return {};
+  const palette = parseString(record.palette, "updatePreferences input.preferences.palette");
+  if (palette === "moon" || palette === "sand" || palette === "jade" || palette === "ink") return { palette };
+  throw new SurfaceValidationError("updatePreferences input.preferences.palette is not supported");
+}
+
+export function optionalPresentationPreferences(record: Record<string, unknown>): Partial<RendererPreferences> {
+  const sendKey = record.sendKey;
+  if (sendKey !== undefined && sendKey !== "enter" && sendKey !== "mod-enter") throw new SurfaceValidationError("Invalid send key preference");
+  const showReasoning = record.showReasoning;
+  if (showReasoning !== undefined && typeof showReasoning !== "boolean") throw new SurfaceValidationError("Invalid reasoning display preference");
+  const motion = record.motion;
+  if (motion !== undefined && motion !== "full" && motion !== "reduce") throw new SurfaceValidationError("Invalid motion preference");
+  const pins = record.pinnedSessions;
+  if (pins !== undefined && (!Array.isArray(pins) || pins.length > 256 || pins.some(id => typeof id !== "string" || id.length === 0 || Buffer.byteLength(id, "utf8") > 256) || new Set(pins).size !== pins.length)) throw new SurfaceValidationError("Invalid pinned sessions");
+  return { ...(sendKey === undefined ? {} : { sendKey }), ...(showReasoning === undefined ? {} : { showReasoning }), ...(motion === undefined ? {} : { motion }), ...(pins === undefined ? {} : { pinnedSessions: [...pins] as string[] }) };
 }

@@ -46,7 +46,7 @@ async function send(prompt, effort) {
 }
 async function manual(mode) {
   const id = await detail(); await page.locator(`[data-ui-provider-edit="${id}"]`).click()
-  const form = page.locator('[data-ui-provider-form]'); await form.locator('[data-ui-provider-advanced] summary').click()
+  const form = page.locator('[data-ui-provider-form]'); await form.locator('[data-ui-provider-advanced] [data-ui-disclosure-trigger]').click()
   await expect(form.locator('[data-ui-select="conversationReasoningTemplate"]')).toContainText('gpt-5.2')
   await form.locator('[data-ui-select="conversationReasoningKind"]').click(); await page.locator(`[data-ui-select-option="${mode}"]`).click()
   if (mode === 'openai-effort') await form.locator('[name="conversationReasoningValues"]').fill('low, high')
@@ -59,7 +59,7 @@ try {
   await form.locator('[data-ui-select="presetId"]').click(); await page.locator('[data-ui-select-option="openai-compatible"]').click()
   await form.locator('[name="baseUrl"]').fill(provider.url); await form.locator('[name="credential"]').fill(credential)
   await form.locator('[data-ui-action="discover-models"]').click(); await form.locator('[data-ui-select="conversationModelId"]').click(); await page.locator('[data-ui-select-option="reasoning-template-alias"]').click()
-  await form.locator('[data-ui-provider-advanced] summary').click(); await form.locator('[name="conversationToolCalling"]').check()
+  await form.locator('[data-ui-provider-advanced] [data-ui-disclosure-trigger]').click(); await form.locator('[name="conversationToolCalling"]').check()
   await form.locator('[data-ui-select="conversationReasoningTemplate"]').click(); await page.locator('[data-ui-select-option="openai:gpt-5.2"]').click()
   await page.screenshot({ path: join(screenshots, 'template.png'), animations: 'disabled' })
   await form.locator('button[type="submit"]').click(); await expect(form).toHaveCount(0)

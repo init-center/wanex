@@ -67,7 +67,9 @@
         "list-session-inputs",
         "list-session-messages",
         "read-session-history",
-        "append-session-message"
+        "append-session-message",
+        "read-session-accounting",
+        "checkpoint-session-accounting"
       ]
     },
     "context": {

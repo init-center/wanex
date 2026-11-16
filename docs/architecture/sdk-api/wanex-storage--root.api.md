@@ -991,6 +991,46 @@ export interface CheckpointProviderInvocationWire {
 }
 
 // @public (undocumented)
+export interface CheckpointSessionAccountingCommand {
+    // (undocumented)
+    command: "checkpoint-session-accounting";
+    // (undocumented)
+    request: CheckpointSessionAccountingWire;
+}
+
+// @public (undocumented)
+interface CheckpointSessionAccountingRequest {
+    // (undocumented)
+    readonly contextRevision: number;
+    // (undocumented)
+    readonly expectedRevision: number;
+    // (undocumented)
+    readonly sessionId: string;
+    // (undocumented)
+    readonly state: JsonValue$1;
+    // (undocumented)
+    readonly summary: JsonValue$1;
+    // (undocumented)
+    readonly version: number;
+}
+
+// @public (undocumented)
+export interface CheckpointSessionAccountingWire {
+    // (undocumented)
+    context_revision: number;
+    // (undocumented)
+    expected_revision: number;
+    // (undocumented)
+    session_id: string;
+    // (undocumented)
+    state: JsonValue;
+    // (undocumented)
+    summary: JsonValue;
+    // (undocumented)
+    version: number;
+}
+
+// @public (undocumented)
 export interface ClaimJobCommand {
     // (undocumented)
     command: "claim-job";
@@ -6344,6 +6384,42 @@ interface ReadResourceContentRequest {
 }
 
 // @public (undocumented)
+export interface ReadSessionAccountingCommand {
+    // (undocumented)
+    command: "read-session-accounting";
+    // (undocumented)
+    request: ReadSessionAccountingWire;
+}
+
+// @public
+interface ReadSessionAccountingRequest {
+    // (undocumented)
+    readonly afterRevision?: number;
+    // (undocumented)
+    readonly changes?: boolean;
+    // (undocumented)
+    readonly expectedRevision?: number;
+    // (undocumented)
+    readonly sessionId: string;
+    // (undocumented)
+    readonly version: number;
+}
+
+// @public (undocumented)
+export interface ReadSessionAccountingWire {
+    // (undocumented)
+    after_revision: number | null;
+    // (undocumented)
+    changes: boolean;
+    // (undocumented)
+    expected_revision: number | null;
+    // (undocumented)
+    session_id: string;
+    // (undocumented)
+    version: number;
+}
+
+// @public (undocumented)
 export interface ReadSessionHistoryCommand {
     // (undocumented)
     command: "read-session-history";
@@ -7719,6 +7795,51 @@ export interface SchedulerStore {
     reserveBudget(request: ReserveBudgetRequest): Promise<BudgetGrantRecord>;
 }
 
+// @public
+interface SessionAccountingChange {
+    // (undocumented)
+    readonly id: string;
+    // (undocumented)
+    readonly kind: "turn" | "invocation" | "tool" | "call";
+    // (undocumented)
+    readonly revision: number;
+    // (undocumented)
+    readonly value: JsonValue$1;
+}
+
+// @public (undocumented)
+interface SessionAccountingCheckpoint {
+    // (undocumented)
+    readonly contextRevision: number;
+    // (undocumented)
+    readonly revision: number;
+    // (undocumented)
+    readonly state?: JsonValue$1;
+    // (undocumented)
+    readonly summary: JsonValue$1;
+}
+
+// @public (undocumented)
+interface SessionAccountingSnapshot {
+    readonly changes?: readonly SessionAccountingChange[];
+    // (undocumented)
+    readonly checkpoint?: SessionAccountingCheckpoint;
+    // (undocumented)
+    readonly contextRevision: number;
+    // (undocumented)
+    readonly hasMore?: boolean;
+    // (undocumented)
+    readonly hasUsage: boolean;
+    // (undocumented)
+    readonly resetRevision: number;
+    // (undocumented)
+    readonly revision: number;
+    // (undocumented)
+    readonly sessionId: string;
+    // (undocumented)
+    readonly throughRevision?: number;
+}
+
 // @public (undocumented)
 type SessionAttemptId = string;
 
@@ -7972,7 +8093,7 @@ export interface SessionScopeWire {
 }
 
 // @public (undocumented)
-export type SessionsStorageRpcCommand = CreateSessionCommand | GetSessionCommand | ListSessionsCommand | RenameSessionCommand | ArchiveSessionCommand | RestoreSessionCommand | AdmitSessionInputCommand | SubmitSessionTurnCommand | StartSessionTurnAttemptCommand | SettleSessionTurnCommand | BeginProviderInvocationCommand | CheckpointProviderInvocationCommand | MarkProviderInvocationOutputCommand | FinishProviderInvocationCommand | ListProviderInvocationsCommand | RequestSessionTurnCancelCommand | InterruptSessionTurnCommand | SteerSessionTurnCommand | ReadSessionTurnQueueCommand | MutateSessionTurnQueueCommand | ListSessionTurnControlsCommand | ApplySessionTurnControlCommand | ListSessionInputsCommand | ListSessionMessagesCommand | ListSessionTurnsCommand | GetSessionTurnCommand | ListSessionAttemptsCommand | AppendSessionMessageCommand | ReadSessionHistoryCommand;
+export type SessionsStorageRpcCommand = CreateSessionCommand | GetSessionCommand | ListSessionsCommand | RenameSessionCommand | ArchiveSessionCommand | RestoreSessionCommand | AdmitSessionInputCommand | SubmitSessionTurnCommand | StartSessionTurnAttemptCommand | SettleSessionTurnCommand | BeginProviderInvocationCommand | CheckpointProviderInvocationCommand | MarkProviderInvocationOutputCommand | FinishProviderInvocationCommand | ListProviderInvocationsCommand | RequestSessionTurnCancelCommand | InterruptSessionTurnCommand | SteerSessionTurnCommand | ReadSessionTurnQueueCommand | MutateSessionTurnQueueCommand | ListSessionTurnControlsCommand | ApplySessionTurnControlCommand | ListSessionInputsCommand | ListSessionMessagesCommand | ListSessionTurnsCommand | GetSessionTurnCommand | ListSessionAttemptsCommand | AppendSessionMessageCommand | ReadSessionHistoryCommand | ReadSessionAccountingCommand | CheckpointSessionAccountingCommand;
 
 // @public (undocumented)
 export interface SessionStateTransitionWire {
@@ -8003,6 +8124,8 @@ export interface SessionStore {
     // (undocumented)
     checkpointProviderInvocation(request: CheckpointProviderInvocationRequest): Promise<ProviderInvocationRecord | null>;
     // (undocumented)
+    checkpointSessionAccounting(request: CheckpointSessionAccountingRequest): Promise<boolean>;
+    // (undocumented)
     createSession(request: CreateSessionRequest): Promise<SessionRecord>;
     // (undocumented)
     finishProviderInvocation(request: FinishProviderInvocationRequest): Promise<FinishProviderInvocationReceipt | null>;
@@ -8030,6 +8153,8 @@ export interface SessionStore {
     markProviderInvocationOutput(request: MarkProviderInvocationOutputRequest): Promise<ProviderInvocationRecord | null>;
     // (undocumented)
     mutateSessionTurnQueue(request: MutateSessionTurnQueueRequest): Promise<MutateSessionTurnQueueReceipt>;
+    // (undocumented)
+    readSessionAccounting(request: ReadSessionAccountingRequest): Promise<SessionAccountingSnapshot>;
     // (undocumented)
     readSessionHistory(sessionId: string): Promise<SessionHistorySnapshot>;
     // (undocumented)
@@ -8572,7 +8697,7 @@ export interface SteerSessionTurnWire {
 }
 
 // @public (undocumented)
-export const STORAGE_RPC_SCHEMA_SHA256: "aa1ac7a7dcb8a6166134165fd125ea2c74a3b434c025249a66962093ef63e23e";
+export const STORAGE_RPC_SCHEMA_SHA256: "a35686b6df439d2c4849188738a8dcbfc34bb34372d5e79e540559d7a30b7e0b";
 
 // @public (undocumented)
 export interface StorageHandle {

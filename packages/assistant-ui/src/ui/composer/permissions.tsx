@@ -2,7 +2,6 @@ import composerStyles from "./styles.module.css";
 import {
   Check,
   ChevronDown,
-  ChevronRight,
   ShieldAlert,
   ShieldEye,
   ShieldPencil,
@@ -71,28 +70,17 @@ function Selector({
   readonly dispatch: DispatchAction;
 }): ReactNode {
   const { t } = useAppTranslation("permissions");
-  const [confirmation, setConfirmation] = useState<WorkspacePermissionsReadModel>();
+  const [confirmation, setConfirmation] = useState<{ readonly permissions: WorkspacePermissionsReadModel; readonly sessionId: string | undefined }>();
   const [acknowledged, setAcknowledged] = useState(false);
+  const [confirmationFailed, setConfirmationFailed] = useState(false);
+  const [pending, setPending] = useState(false);
+  const submitting = useRef(false);
+  const permissionScope = useRef(0);
   const [open, setOpen] = useState(false);
-  const [foldersOpen, setFoldersOpen] = useState(false);
   const container = usePortalContainer();
-  const folderEntry = useRef<HTMLButtonElement>(null);
   const modes = useRef<HTMLDivElement>(null);
-  const foldersPanel = useRef<HTMLDivElement>(null);
   const popup = useRef<HTMLDivElement>(null);
-  const foldersId = useId();
   const descriptionId = useId();
-  const focusPage = useRef(false);
-
-  useLayoutEffect(() => {
-    if (!focusPage.current) return;
-    focusPage.current = false;
-    const target = foldersOpen
-      ? foldersPanel.current?.querySelector<HTMLButtonElement>("button")
-      : folderEntry.current;
-    target?.focus({ preventScroll: true });
-  }, [foldersOpen]);
-
   function navigate(event: KeyboardEvent<HTMLDivElement>): void {
     const items = [
       ...event.currentTarget.querySelectorAll<HTMLButtonElement>(
@@ -121,27 +109,30 @@ function Selector({
     items[next]?.focus();
   }
 
-  function showFolders(): void {
-    popup.current?.focus({ preventScroll: true });
-    focusPage.current = true;
-    setFoldersOpen(true);
-  }
-
-  function back(): void {
-    // Move off the outgoing page before removing/hiding its focused control.
-    popup.current?.focus({ preventScroll: true });
-    focusPage.current = true;
-    setFoldersOpen(false);
-  }
   const sessionId = snapshot.view.workspaceFolders.sessionId ?? snapshot.conversation.sessionId;
   const folders = snapshot.view.workspaceFolders;
+  useLayoutEffect(() => {
+    permissionScope.current++;
+    setConfirmation(undefined);
+    setAcknowledged(false);
+    setConfirmationFailed(false);
+    setPending(false);
+    submitting.current = false;
+    setOpen(false);
+    return () => { permissionScope.current++; };
+  }, [sessionId, permissions.hostId, permissions.revision, readOnly]);
 
   async function configure(
     preset: WorkspacePermissionPreset,
     confirmed = false,
     source = permissions,
   ): Promise<void> {
-    const success = await dispatch({
+    if (submitting.current || busy || readOnly) return;
+    submitting.current = true; setPending(true);
+    const scope = permissionScope.current;
+    if (confirmed) setConfirmationFailed(false);
+    let success = false;
+    try { success = await dispatch({
       type: "configure-workspace-permissions",
       input: {
         ...(sessionId === undefined ? {} : { sessionId }),
@@ -150,11 +141,13 @@ function Selector({
         preset,
         ...(confirmed ? { confirmFullAccess: true } : {}),
       },
-    });
+    }); } catch { /* Only a confirmed receipt can enable the new mode. */ }
+    if (scope !== permissionScope.current) return;
+    submitting.current = false; setPending(false);
     if (success) {
       setConfirmation(undefined);
       setAcknowledged(false);
-    }
+    } else if (confirmed) setConfirmationFailed(true);
   }
 
   const effectivePreset = readOnly ? "read_only" : permissions.preset;
@@ -170,23 +163,12 @@ function Selector({
       <CSPProvider disableStyleElements>
         <Popover.Root
           open={open}
-          onOpenChange={(value, details) => {
-            if (!value && details.reason === "escape-key" && foldersOpen) {
-              details.cancel();
-              back();
-              return;
-            }
-            setOpen(value);
-            if (!value) {
-              focusPage.current = false;
-              setFoldersOpen(false);
-            }
-          }}
+          onOpenChange={setOpen}
         >
           <Popover.Trigger
             className={composerStyles["model-picker"]}
             aria-label={t("mode", { name: t(`presets.${effectivePreset}`) })}
-            disabled={busy}
+            disabled={busy || pending}
             data-ui-permission-selector={effectivePreset}
           >
             <Icon size={15} aria-hidden="true" />
@@ -206,7 +188,6 @@ function Selector({
                 className={composerStyles["permission-popup"]}
                 aria-label={t("title")}
                 data-ui-permission-menu
-                data-ui-folders-open={foldersOpen ? "true" : "false"}
                 initialFocus={() =>
                   modes.current?.querySelector<HTMLButtonElement>('[aria-checked="true"]') ?? false
                 }
@@ -236,17 +217,17 @@ function Selector({
                           role="menuitemradio"
                           tabIndex={selected ? 0 : -1}
                           aria-checked={selected}
-                          disabled={busy || unavailable}
+                          disabled={busy || pending || unavailable}
                           aria-disabled={unavailable}
                           className={composerStyles["permission-mode"]}
                           aria-label={t(`presets.${preset}`)}
                           aria-describedby={`${descriptionId}-${preset}`}
                           onClick={() => {
                             setOpen(false);
-                            setFoldersOpen(false);
                             if (preset === "full_access") {
                               setAcknowledged(false);
-                              setConfirmation(permissions);
+                              setConfirmationFailed(false);
+                              setConfirmation({ permissions, sessionId });
                             } else if (!selected) void configure(preset);
                           }}
                         >
@@ -257,34 +238,12 @@ function Selector({
                           </span>
                           {selected ? <Check size={15} aria-hidden="true" /> : null}
                         </button>
-                        {(preset !== "workspace_edit" && !readOnly) ||
-                        !selected ||
-                        !folders.available ? null : (
-                          <FolderEntry
-                            refCallback={(node) => {
-                              folderEntry.current = node;
-                            }}
-                            count={folders.folders.length}
-                            open={foldersOpen}
-                            panelId={foldersId}
-                            disabled={busy}
-                            onOpen={showFolders}
-                          />
-                        )}
+
                       </div>
                     );
                   })}
                 </div>
-                {!foldersOpen ? null : (
-                  <div ref={foldersPanel} id={foldersId}>
-                    <WorkspaceFoldersPanel
-                      snapshot={snapshot}
-                      busy={busy}
-                      dispatch={dispatch}
-                      onBack={back}
-                    />
-                  </div>
-                )}
+                {folders.available && effectivePreset !== "full_access" ? <WorkspaceFoldersPanel snapshot={snapshot} busy={busy || pending} dispatch={dispatch}/> : null}
               </Popover.Popup>
             </Popover.Positioner>
           </Popover.Portal>
@@ -296,10 +255,10 @@ function Selector({
         description={t("confirmDescription")}
         confirmLabel={t("confirmEnable")}
         cancelLabel={t("confirmCancel")}
-        closeLabel={t("close")}
-        showClose
-        busy={busy}
+        tone="default"
+        busy={busy || pending}
         qa="full-access"
+        error={confirmationFailed ? t("confirmFailed") : undefined}
         acknowledgement={{
           label: t("confirmAcknowledge"),
           checked: acknowledged,
@@ -308,55 +267,15 @@ function Selector({
         onCancel={() => {
           setConfirmation(undefined);
           setAcknowledged(false);
+          setConfirmationFailed(false);
         }}
         onConfirm={() => {
-          if (confirmation !== undefined && acknowledged)
-            void configure("full_access", true, confirmation);
+          if (confirmation !== undefined && acknowledged && !readOnly &&
+            confirmation.sessionId === sessionId && confirmation.permissions.hostId === permissions.hostId &&
+            confirmation.permissions.revision === permissions.revision)
+            void configure("full_access", true, confirmation.permissions);
         }}
       />
     </>
-  );
-}
-
-function FolderEntry({
-  count,
-  open,
-  panelId,
-  disabled,
-  onOpen,
-  refCallback,
-}: {
-  readonly count: number;
-  readonly open: boolean;
-  readonly disabled: boolean;
-  readonly panelId: string;
-  readonly onOpen: () => void;
-  readonly refCallback: (node: HTMLButtonElement | null) => void;
-}): ReactNode {
-  const { t } = useAppTranslation("controls");
-  return (
-    <button
-      ref={refCallback}
-      type="button"
-      role="menuitem"
-      tabIndex={-1}
-      className={composerStyles["permission-folder-subtrigger"]}
-      disabled={disabled}
-      aria-expanded={open}
-      aria-controls={open ? panelId : undefined}
-      data-ui-action="manage-workspace-folders"
-      onClick={onOpen}
-      onKeyDown={(event) => {
-        if (event.key === "ArrowRight") {
-          event.preventDefault();
-          onOpen();
-        }
-      }}
-    >
-      <span>{t("manageFolders")}</span>
-      <span aria-hidden="true">·</span>
-      <span>{count}</span>
-      <ChevronRight size={13} aria-hidden="true" />
-    </button>
   );
 }

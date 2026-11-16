@@ -1,3 +1,4 @@
+import { Disclosure, DisclosureTrigger } from "../primitives/disclosure.js";
 import { useId, useState, type ComponentProps } from "react";
 import { FileDiff, ChevronRight } from "../icons/index.js";
 import { useAppTranslation } from "../../i18n/provider.js";
@@ -25,8 +26,7 @@ export function WorkspaceChangeGroupCard({ group, ...props }: Props) {
         } else setOpen(value => !value);
       }}>
       <FileDiff size={16} aria-hidden="true" />
-      <span className={styles["change-group-name"]}>{paths.length === 1 && complete ? paths[0] : t("changed")}</span>
-      {paths.length > 1 && complete ? <span>{t("files", { count: paths.length })}</span> : null}
+      <span className={styles["change-group-name"]}>{paths.length === 1 && complete ? paths[0] : complete ? t("changedFiles", { count: paths.length }) : t("changed")}</span>
 
       {undone > 0 ? <span>{t(undone === group.changes.length ? "statuses.undone" : "partiallyUndone")}</span> : null}
       <ChevronRight size={14} aria-hidden="true" />
@@ -40,9 +40,9 @@ export function WorkspaceChangeGroupDetails({ group, ...props }: Props) {
   const transactions = group.changes.filter(change => change.changeKind !== "observed");
   return <div className={styles["change-group-details"]}>
     {observed.map(change => <WorkspaceChangeCard key={change.changeRef} {...props} change={change} initiallyExpanded />)}
-    {observed.length && transactions.length ? <details className={styles["change-history"]}>
-      <summary>{t("history")}</summary>
+    {observed.length && transactions.length ? <Disclosure className={styles["change-history"]}>
+      <DisclosureTrigger>{t("history")}</DisclosureTrigger>
       {[...transactions].reverse().map(change => <WorkspaceChangeCard key={change.changeRef} {...props} change={change} />)}
-    </details> : observed.length ? null : [...transactions].reverse().map(change => <WorkspaceChangeCard key={change.changeRef} {...props} change={change} initiallyExpanded={transactions.length === 1} />)}
+    </Disclosure> : observed.length ? null : [...transactions].reverse().map(change => <WorkspaceChangeCard key={change.changeRef} {...props} change={change} initiallyExpanded={transactions.length === 1} />)}
   </div>;
 }

@@ -4,6 +4,10 @@ import type { DispatchAction } from "../shared/action.js";
 import { settingsMessage, type SettingsFeedback } from "./messages.js";
 
 type Preferences = {
+  readonly sendKey?: "enter" | "mod-enter";
+  readonly showReasoning?: boolean;
+  readonly motion?: "full" | "reduce";
+  readonly palette?: "moon" | "sand" | "jade" | "ink";
   readonly theme?: "system" | "light" | "dark";
   readonly density?: "comfortable" | "compact";
   readonly language?: LanguagePreference;

@@ -18,7 +18,7 @@ it("isolates the centered column's intrinsic inline width without containing blo
   const column = rules.find(rule => /^[.][\w-]+$/.test(rule.selectorText) && rule.style.minHeight === "100%" && rule.style.margin.includes("auto"));
   expect(column).toBeDefined();
   const declarations = STYLESHEET.slice(STYLESHEET.indexOf(`${column?.selectorText}{`) + column!.selectorText.length + 1).split("}")[0]!;
-  expect(declarations.replace(/\s/g, "")).toContain("width:min(100%,760px)");
+  expect(declarations.replace(/\s/g, "")).toContain("width:100%;max-width:var(--size-content)");
   expect(column?.style.getPropertyValue("contain")).toBe("inline-size");
   expect(column?.style.overflow).not.toBe("hidden");
   expect(column?.style.height).toBe("");

@@ -70,7 +70,7 @@ try {
       assert.deepEqual(await page.evaluate(() => window.ledger), []);
     }
     // Radix's native scrollbar style is blocked by Host CSP; external CSS already owns it.
-    const radixStyle = '[data-radix-scroll-area-viewport]{scrollbar-width:none;-ms-overflow-style:none;-webkit-overflow-scrolling:touch;}[data-radix-scroll-area-viewport]::-webkit-scrollbar{display:none}';
+    const radixStyle = '[data-ui-conversation-timeline]{scrollbar-width:none;-ms-overflow-style:none;-webkit-overflow-scrolling:touch;}[data-ui-conversation-timeline]::-webkit-scrollbar{display:none}';
     for (const violation of await page.evaluate(() => window.violations))
       assert.deepEqual(violation, { directive: "style-src-elem", blocked: "inline", styles: [radixStyle] });
     assert.deepEqual(errors, []); assert.deepEqual(external, []);

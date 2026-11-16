@@ -1,3 +1,5 @@
+import { mkdir, writeFile } from "node:fs/promises"
+import { dirname } from "node:path"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 import { createStorageHandle } from "@wanex/storage"
 import {
@@ -14,6 +16,8 @@ import {
   type ToolPermissionRequest
 } from "@wanex/runtime/tools"
 import { createWanexApp } from "../src/internal-index.js"
+import { ConversationStatisticsReader } from "../src/conversation-statistics-reader.js"
+import { createAppStore } from "../src/storage.js"
 import { createStoreDir, serviceBin } from "./helpers.js"
 import { appTestModelEndpoint } from "./model-endpoint-fixture.js"
 
@@ -107,10 +111,98 @@ describe("@wanex/app durable conversation operations", () => {
     } finally { await app.dispose(); }
     const reopened = await createRealProviderApp(storeDir, { WANEX_APP_OPERATION_PROVIDER_KEY: secretValue });
     try {
+      const readable = await reopened.commands.readConversationOperation({ ...receipt!, includeStatistics: false });
+      expect(readable).toMatchObject({ kind: "found", operation: { state: "succeeded" } });
+      if (readable.kind !== "found") throw new Error("expected readable operation");
+      expect(readable.operation.statistics).toBeUndefined();
+
+      const cached = await reopened.commands.readConversationOperation({ ...receipt!, statisticsMode: "cached" });
+      expect(cached).toMatchObject({ kind: "found", operation: { statisticsPending: false, statisticsRevision: expect.any(Number),
+        statistics: { turns: 2, steps: 2, inputTokens: 240, outputTokens: 48, providerInvocations: 2 },
+      } });
+
       expect(await reopened.commands.readConversationOperation(receipt!)).toMatchObject({ kind: "found", operation: { statistics: { turns: 2, steps: 2, inputTokens: 240, outputTokens: 48, providerInvocations: 2, contextUsage: expect.objectContaining({ inputTokens: expect.any(Number) }) } } });
       expect(fetch).toHaveBeenCalledTimes(2);
     } finally { await reopened.dispose(); }
   });
+  it("keeps a complete statistics snapshot through a streamed new turn and replaces it atomically across restart", async () => {
+    const storeDir = await createStoreDir();
+    const started = deferred<void>(), release = deferred<void>();
+    let calls = 0;
+    const fetch = vi.fn(async () => {
+      calls++;
+      if (calls === 1) return openAIResponse("First answer", { prompt_tokens: 120, completion_tokens: 24 });
+      if (calls !== 2) throw new Error("Unexpected inference replay");
+      return { ...openAIResponse(""), body: (async function* () {
+        yield 'data: {"choices":[{"delta":{"content":"Streaming"},"finish_reason":null}]}\n\n';
+        started.resolve();
+        await release.promise;
+        yield `data: ${JSON.stringify({ choices: [{ delta: { content: " answer" }, finish_reason: "stop" }], usage: { prompt_tokens: 180, completion_tokens: 32 } })}\n\n`;
+        yield "data: [DONE]\n\n";
+      })() };
+    });
+    vi.stubGlobal("fetch", fetch);
+    const snapshots: Record<string, unknown> = {};
+    const app = await createRealProviderApp(storeDir, { WANEX_APP_OPERATION_PROVIDER_KEY: secretValue }, { contextWindowTokens: 1000 });
+    let second: Awaited<ReturnType<typeof app.commands.submitConversationOperation>>;
+    const statistics = async (receipt: Parameters<typeof app.commands.readConversationOperation>[0]) => {
+      const result = await app.commands.readConversationOperation(receipt);
+      if (result.kind !== "found") throw new Error("Expected exact operation");
+      return { statistics: result.operation.statistics, statisticsPending: result.operation.statisticsPending, statisticsRevision: result.operation.statisticsRevision };
+    };
+    try {
+      const first = await app.commands.submitConversationOperation({ sessionId: "refresh", content: [{ type: "text", text: "First" }] });
+      await eventually(async () => {
+        const value = await statistics(first);
+        expect(value).toMatchObject({ statisticsPending: false, statistics: { totalTokens: 144, contextUsage: { contextWindowTokens: expect.any(Number) } } });
+        snapshots.initial = value;
+      });
+      second = await app.commands.submitConversationOperation({ sessionId: "refresh", content: [{ type: "text", text: "Second" }] });
+      await withTimeout(started.promise, integrationDeadlockTimeoutMs, "second response did not stream");
+      for (const mode of ["cached", undefined] as const) {
+        const value = await statistics({ ...second, ...(mode === undefined ? {} : { statisticsMode: mode }) });
+        expect(value).toEqual({ ...(snapshots.initial as object), statisticsPending: true });
+        snapshots[mode ?? "current"] = value;
+      }
+      const handle = createStorageHandle({ kind: "local-system-service", mode: "oneshot", storeDir, serviceBin });
+      try {
+        const store = createAppStore(handle.core, handle.transport);
+        const bound = await store.getSessionTurn(second.turnId);
+        if (bound === null) throw new Error("Expected bound streaming turn");
+        let unavailable = false;
+        const reader = new ConversationStatisticsReader({ ...store, readSessionAccounting: request => {
+          if (unavailable) throw new Error("Controlled unavailable read model");
+          return store.readSessionAccounting(request);
+        } });
+        expect(await reader.cached(second.sessionId, bound)).toEqual(snapshots.cached);
+        unavailable = true;
+        snapshots.failed = await reader.cached(second.sessionId, bound);
+        expect(snapshots.failed).toEqual(snapshots.current);
+      } finally { await handle.dispose(); }
+      release.resolve();
+      await eventually(async () => {
+        const value = await statistics(second);
+        expect(value).toMatchObject({ statisticsPending: false, statistics: { providerInvocations: 2, totalTokens: 356, contextUsage: { contextWindowTokens: expect.any(Number) } } });
+        snapshots.completed = value;
+      });
+    } finally { release.resolve(); await app.dispose(); }
+    const reopened = await createRealProviderApp(storeDir, { WANEX_APP_OPERATION_PROVIDER_KEY: secretValue }, { contextWindowTokens: 1000 });
+    try {
+      const result = await reopened.commands.readConversationOperation({ ...second!, statisticsMode: "cached" });
+      if (result.kind !== "found") throw new Error("Expected persisted operation");
+      const value = { statistics: result.operation.statistics, statisticsPending: result.operation.statisticsPending, statisticsRevision: result.operation.statisticsRevision };
+      expect(value).toEqual(snapshots.completed);
+      snapshots.reopened = value;
+      expect(calls).toBe(2);
+      expect(fetch).toHaveBeenCalledTimes(2);
+      if (process.env.WANEX_STATISTICS_REFRESH_EVIDENCE) {
+        const path = process.env.WANEX_STATISTICS_REFRESH_EVIDENCE;
+        await mkdir(dirname(path), { recursive: true });
+        await writeFile(path, JSON.stringify({ snapshots, controlledProviderRequests: calls }, null, 2));
+      }
+    } finally { await reopened.dispose(); }
+  });
+
   it("streams public reasoning before completion and reports a real running tool before its result", async () => {
     const storeDir = await createStoreDir()
     const reasoningSeen = deferred<void>()
@@ -1315,26 +1407,30 @@ async function createRealProviderApp(
   env: Readonly<Record<string, string | undefined>>,
   options: {
     readonly workerCount?: number
+    readonly contextWindowTokens?: number
     readonly runtimeContext?: {
       readonly tools: ToolRegistry
       readonly toolPermissionPolicy: ToolPermissionPolicy
     }
   } = {}
 ) {
+  const endpoint = appTestModelEndpoint({
+    endpointId: "app-operation-real-provider",
+    protocolId: "openai-chat-completions",
+    providerId: "openai-compatible",
+    modelId: "app-operation-model",
+    baseUrl: "https://provider.example.test/v1",
+    secretRef
+  })
   return await createWanexApp({
     storage: {
       kind: "local-system-service",
       storeDir
     },
     artifacts: { explicitPath: serviceBin },
-    modelEndpoint: appTestModelEndpoint({
-      endpointId: "app-operation-real-provider",
-      protocolId: "openai-chat-completions",
-      providerId: "openai-compatible",
-      modelId: "app-operation-model",
-      baseUrl: "https://provider.example.test/v1",
-      secretRef
-    }),
+    modelEndpoint: options.contextWindowTokens === undefined ? endpoint : {
+      ...endpoint, model: { ...endpoint.model, limits: { contextWindowTokens: options.contextWindowTokens } }
+    },
     secretResolver: new SecretResolver([new EnvSecretProvider(env)]),
     ...(options.workerCount === undefined
       ? {}

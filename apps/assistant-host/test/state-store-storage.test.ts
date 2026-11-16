@@ -44,6 +44,17 @@ describe("Assistant Host storage-backed state store", () => {
     }
   })
 
+  it("round-trips Lunar palettes without changing native mode or density", async () => {
+    const storage = await createStorage(); const store = createStorageStateStore({ storage });
+    const state = { ui: { layout: "single" as const, mode: "chat" as const, preferences: { theme: "system" as const, density: "comfortable" as const } }, trackedConversationOperations: {}, conversationAttachmentDrafts: {} };
+    for (const palette of ["moon", "sand", "jade", "ink"] as const) {
+      const next = { ...state, ui: { ...state.ui, preferences: { ...state.ui.preferences, palette } } };
+      await store.save(next); await expect(createStorageStateStore({ storage }).load()).resolves.toEqual({ found: true, state: next });
+    }
+    await storage.putConfig(STATE_CONFIG_KEY, { ...state, ui: { ...state.ui, preferences: { ...state.ui.preferences, palette: "unknown" } } });
+    await expect(store.load()).rejects.toThrow("palette");
+  });
+
   it("persists explicit opt-in and opt-out predictions without enabling absent preferences", async () => {
     const storage = await createStorage();
     const store = createStorageStateStore({ storage });
@@ -54,6 +65,29 @@ describe("Assistant Host storage-backed state store", () => {
     }
     await storage.putConfig(STATE_CONFIG_KEY, { ...state, ui: { ...state.ui, preferences: { ...state.ui.preferences, composerPredictions: "true" } } });
     await expect(store.load()).rejects.toThrow("prediction preference");
+  });
+
+  it("round-trips conversation presentation preferences and rejects invalid persisted values", async () => {
+    const storage = await createStorage(), store = createStorageStateStore({ storage });
+    const state = { ui: { layout: "single" as const, mode: "chat" as const, preferences: { theme: "system" as const, density: "comfortable" as const } }, trackedConversationOperations: {}, conversationAttachmentDrafts: {} };
+    for (const sendKey of ["enter", "mod-enter"] as const) for (const showReasoning of [true, false]) {
+      const next = { ...state, ui: { ...state.ui, preferences: { ...state.ui.preferences, sendKey, showReasoning } } };
+      await store.save(next); await expect(createStorageStateStore({ storage }).load()).resolves.toEqual({ found: true, state: next });
+    }
+    for (const preference of [{ sendKey: "cmd" }, { showReasoning: "false" }]) {
+      await storage.putConfig(STATE_CONFIG_KEY, { ...state, ui: { ...state.ui, preferences: { ...state.ui.preferences, ...preference } } });
+      await expect(store.load()).rejects.toThrow();
+    }
+  });
+
+  it("round-trips motion and pins without sharing state between storage clients", async () => {
+    const first = createStorageStateStore({ storage: await createStorage() });
+    const second = createStorageStateStore({ storage: await createStorage() });
+    const state = { ui: { layout: "single" as const, mode: "chat" as const, preferences: { theme: "system" as const, density: "comfortable" as const, motion: "reduce" as const, pinnedSessions: ["same-session-id"] } }, trackedConversationOperations: {}, conversationAttachmentDrafts: {} };
+    await first.save(state);
+    await second.save({ ...state, ui: { ...state.ui, preferences: { ...state.ui.preferences, motion: "full", pinnedSessions: [] } } });
+    await expect(first.load()).resolves.toEqual({ found: true, state });
+    await expect(second.load()).resolves.toMatchObject({ state: { ui: { preferences: { motion: "full", pinnedSessions: [] } } } });
   });
 
   it("persists assistant state through the trusted local storage boundary", async () => {

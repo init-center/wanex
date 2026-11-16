@@ -5,7 +5,6 @@ declare const styles: {
   readonly "activity-retry": string;
   readonly "activity-shimmer": string;
   readonly "activity-status": string;
-  readonly "activity-sweep": string;
   readonly "conversation-activity": string;
   readonly "operation-code": string;
   readonly "operation-detail": string;
@@ -17,12 +16,16 @@ declare const styles: {
   readonly "operation-output-title": string;
   readonly "operation-preview": string;
   readonly "process-arrow": string;
+  readonly "process-content": string;
   readonly "process-disclosure": string;
   readonly "process-elapsed": string;
   readonly "process-label": string;
   readonly "process-leading": string;
+  readonly "process-separator": string;
   readonly "process-summary": string;
   readonly "process-symbol": string;
   readonly "process-toggle": string;
+  readonly "reasoning": string;
+  readonly "reasoning-expand": string;
 };
 export default styles;

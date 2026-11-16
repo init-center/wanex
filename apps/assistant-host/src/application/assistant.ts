@@ -1,5 +1,6 @@
+import { createPlanProgressTool, PLAN_PROGRESS_TOOL } from "@wanex/app/workflows/plan";
 import { createContextCompaction } from "../context-compaction.js";
-import { approvedPlanExecution } from "../context/plan-execution.js";
+import { readApprovedPlanExecution } from "../context/plan-execution.js";
 import { createPlanStore } from "@wanex/storage/plan";
 import { prepareMcpWorkingDirectory } from "../mcp/working-directory.js";
 import { createMcpOAuthController, type McpOAuthController } from "../mcp/oauth.js";
@@ -172,6 +173,7 @@ export async function startAssistantHostInternal(
     directory: resolve(options.storage.kind === "store-dir" ? options.storage.storeDir : resolveLocalStore(options.storage).storeDir, "skill-packages"),
   });
   const teamStorage = createTeamStore(runtime.transport);
+  const planStorage = createPlanStore(runtime.transport);
   const delegationStorage = createDelegationStore(runtime.transport);
   const scheduleAdapter = createLocalScheduleAdapter({ storage: runtime.storage });
   let shell: Shell | undefined;
@@ -356,7 +358,8 @@ export async function startAssistantHostInternal(
       },
       runtimeContextResolver: async (request, defaultContext) => {
         const child = await childTaskContext(runtime.storage, delegationStorage, request);
-        const planExecution = child === undefined && await approvedPlanExecution(createPlanStore(runtime.transport), request);
+        const planProposal = child === undefined ? await readApprovedPlanExecution(planStorage, request) : undefined;
+        const planExecution = planProposal !== undefined;
         const planning = (child?.sourceRequest ?? request).origin?.metadata?.conversationMode === "plan";
         // The waiting parent retains its MCP generation until all children settle.
         // A child is a narrowed projection, not a new full-generation owner.
@@ -449,6 +452,14 @@ export async function startAssistantHostInternal(
             (request.phase === "admission" || hasUserInput(request.executionBinding))) {
             tools ??= new ToolRegistry();
             tools.register(createUserInputTool());
+          }
+          if (planProposal && (request.phase === "admission" || hasPlanProgress(request.executionBinding))) {
+            tools ??= new ToolRegistry();
+            tools.register(createPlanProgressTool({ storage: {
+              getSessionTurn: turnId => runtime.storage.getSessionTurn(turnId),
+              getPlanProposal: request => planStorage.getPlanProposal(request),
+            }, proposal: planProposal,
+              sessionId: request.sessionId, inputId: request.inputId, turnId: request.turnId }));
           }
           if (planning) tools = planningTools(tools);
           const product = await resolveAssistantContext({
@@ -768,4 +779,9 @@ function toBootstrapStorage(
 function hasUserInput(binding: import("@wanex/protocol").SessionTurnExecutionBinding | undefined): boolean {
   const snapshot = binding?.toolSnapshot as { tools?: {descriptor?: {name?: string}}[] } | undefined;
   return snapshot?.tools?.some(item => item.descriptor?.name === "request_user_input") === true;
+}
+
+function hasPlanProgress(binding: import("@wanex/protocol").SessionTurnExecutionBinding): boolean {
+  const snapshot = binding.toolSnapshot as { tools?: { descriptor?: { name?: string }; runtimeBinding?: { implementationId?: string } }[] } | undefined;
+  return snapshot?.tools?.some(tool => tool.descriptor?.name === PLAN_PROGRESS_TOOL && tool.runtimeBinding?.implementationId === "wanex.app.plan-progress") === true;
 }

@@ -1,4 +1,5 @@
 export { createSurfaceClient } from "./client/create.js";
+export { SURFACE_COMMANDS } from "./model.js";
 export { isContextCompactionResult } from "../context-compaction.js";
 export { createInProcessSurfaceClientTransport } from "./client/transport.js";
 export type {

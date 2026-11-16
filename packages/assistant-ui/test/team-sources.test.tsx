@@ -78,7 +78,6 @@ async function click(text: string) {
 }
 async function draft() {
   await click("Conclusions");
-  await click("Add memory");
   const area = document.querySelector("textarea")!;
   await act(async () => {
     Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(

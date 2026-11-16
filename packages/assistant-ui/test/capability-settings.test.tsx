@@ -41,11 +41,69 @@ it("imports only after review, guards a pending preview and confirms the exact r
   await click("Replace skill");
   expect(library.import).toHaveBeenLastCalledWith({ token: "preview", expectedRevision: 3 });
 });
+const skill = { id: "skill-review", name: "review-code", description: "Review", scope: "personal" as const, path: "/library/SKILL.md", revision: 3, enabled: true };
+function skillLibrary(overrides: Partial<SkillLibraryPort> = {}): SkillLibraryPort {
+  return { list: vi.fn(async () => ({ skills: [skill], projects: [] })), detail: vi.fn(async () => ({ ...skill, instructions: "Rules", files: ["SKILL.md"] })), preview: vi.fn(), import: vi.fn(), setEnabled: vi.fn(), remove: vi.fn(), ...overrides };
+}
+it("keeps the skill list mounted and retries the failed detail without refreshing the list", async () => {
+  const library = skillLibrary({ detail: vi.fn<SkillLibraryPort["detail"]>().mockRejectedValueOnce(new Error("private error")).mockResolvedValue({ ...skill, instructions: "Rules", files: ["SKILL.md"] }) });
+  await mount(<AppLanguageProvider locale="en"><SkillsSection library={library} navigationGuard={{ current: undefined }}/></AppLanguageProvider>);
+  const row = document.querySelector('[data-ui-skill-id]');
+  await act(async () => (row as HTMLButtonElement).click());
+  expect(document.body.textContent).toContain("This skill could not be loaded.");
+  expect(document.body.textContent).not.toContain("private error");
+  expect(document.querySelector('[data-ui-skill-id]')).toBe(row);
+  await act(async () => document.querySelector<HTMLButtonElement>('[data-ui-skill-detail-retry]')!.click());
+  expect(library.detail).toHaveBeenCalledTimes(2);
+  expect(library.list).toHaveBeenCalledTimes(1);
+  expect(document.body.textContent).toContain("Rules");
+});
+it("discards a previous skill library's late detail on Client replacement", async () => {
+  let finish!: (value: Awaited<ReturnType<SkillLibraryPort["detail"]>>) => void;
+  const previous = skillLibrary({ detail: vi.fn<SkillLibraryPort["detail"]>(() => new Promise(resolve => { finish = resolve; })) });
+  const current = skillLibrary({ list: vi.fn(async () => ({ skills: [{ ...skill, name: "Current library" }], projects: [] })) });
+  const view = (library: SkillLibraryPort) => <AppLanguageProvider locale="en"><SkillsSection library={library} navigationGuard={{ current: undefined }}/></AppLanguageProvider>;
+  const root = await mount(view(previous));
+  await act(async () => document.querySelector<HTMLButtonElement>('[data-ui-skill-id]')!.click());
+  await act(async () => root.render(view(current)));
+  await act(async () => finish({ ...skill, instructions: "Private old instructions", files: [] }));
+  expect(document.querySelector('[data-ui-skill-dialog]')).toBeNull();
+  expect(document.body.textContent).toContain("Current library");
+  expect(document.body.textContent).not.toContain("Private old instructions");
+});
+it("joins repeated skill toggles and never repeats an acknowledged change after readback failure", async () => {
+  let finish!: (value: { kind: "skill.saved" }) => void;
+  const library = skillLibrary({ setEnabled: vi.fn<SkillLibraryPort["setEnabled"]>(() => new Promise(resolve => { finish = resolve; })) });
+  await mount(<AppLanguageProvider locale="en"><SkillsSection library={library} navigationGuard={{ current: undefined }}/></AppLanguageProvider>);
+  const toggle = document.querySelector<HTMLInputElement>('input[role="switch"]')!;
+  await act(async () => { toggle.click(); toggle.click(); });
+  expect(library.setEnabled).toHaveBeenCalledExactlyOnceWith({ id: skill.id, enabled: false, expectedRevision: 3 });
+  vi.mocked(library.list).mockRejectedValueOnce(new Error("readback failed"));
+  await act(async () => finish({ kind: "skill.saved" }));
+  expect(document.body.textContent).toContain("Skills could not be loaded.");
+  await act(async () => document.querySelector<HTMLButtonElement>('[data-ui-skill-list-retry]')!.click());
+  expect(library.setEnabled).toHaveBeenCalledTimes(1);
+  expect(library.list).toHaveBeenCalledTimes(3);
+});
+it("requires a fresh read and a separate confirm after a skill removal conflict", async () => {
+  const library = skillLibrary({ remove: vi.fn<SkillLibraryPort["remove"]>().mockResolvedValueOnce({ kind: "skill.conflict" }).mockResolvedValue({ kind: "skill.saved" }) });
+  await mount(<AppLanguageProvider locale="en"><SkillsSection library={library} navigationGuard={{ current: undefined }}/></AppLanguageProvider>);
+  await act(async () => document.querySelector<HTMLButtonElement>('[data-ui-skill-id]')!.click());
+  await act(async () => document.querySelector<HTMLButtonElement>('[data-ui-skill-remove]')!.click());
+  const confirm = () => document.querySelector<HTMLButtonElement>('[data-ui-settings-confirm-action="skill-remove"]')!;
+  await act(async () => confirm().click());
+  expect(confirm().disabled).toBe(true);
+  vi.mocked(library.detail).mockResolvedValueOnce({ ...skill, revision: 8, instructions: "Updated rules", files: ["SKILL.md"] });
+  await act(async () => document.querySelector<HTMLButtonElement>('[data-ui-skill-remove-refresh]')!.click());
+  expect(library.remove).toHaveBeenCalledTimes(1);
+  await act(async () => confirm().click());
+  expect(library.remove).toHaveBeenLastCalledWith({ id: skill.id, expectedRevision: 8 });
+});
 it("retains saved credentials and both transport drafts through a bilingual edit without staging a secret", async () => {
   const settings = mcp();
   const view = (locale: "en" | "zh-CN") => <AppLanguageProvider locale={locale}><McpSection settings={settings}/></AppLanguageProvider>;
   const root = await mount(view("en"));
-  await click("NotesConnected · 1 tool");
+  await click("Notes1 tool");
   await click("Edit connection");
   await input('input[name="label"]', "Updated notes");
   const field = document.querySelector('input[name="label"]');
@@ -59,7 +117,7 @@ it("retains saved credentials and both transport drafts through a bilingual edit
 it("keeps resources out of the draft and adopts a prompt only after an explicit click", async () => {
   const settings = mcp(), adopt = vi.fn();
   await mount(<AppLanguageProvider locale="en"><McpSection settings={settings} onUseDraft={adopt}/></AppLanguageProvider>);
-  await click("NotesConnected · 1 tool"); await click("Resources"); await click("Preview");
+  await click("Notes1 tool"); await click("Resources"); await click("Preview");
   expect(settings.previewResource).toHaveBeenCalledExactlyOnceWith({ serverId: "notes", uri: "memo://notes" });
   expect(adopt).not.toHaveBeenCalled();
   expect(document.body.textContent).not.toContain("Use as draft");
@@ -75,9 +133,37 @@ it("cancels the exact OAuth attempt when opening the external browser fails", as
   const base = mcp();
   const settings = mcp({ readDetail: vi.fn<NonNullable<McpSettingsClient["readDetail"]>>(async () => ({ ...(await base.readDetail!({ serverId: "notes" })), transport: { kind: "streamable_http", url: "https://notes.example/mcp", oauth: true, headers: [] } })), beginAuth: vi.fn(async () => ({ state: "state-123", authorizationUrl: "https://notes.example/auth" })), cancelAuth: vi.fn(async () => {}), authStatus: vi.fn<NonNullable<McpSettingsClient["authStatus"]>>(async () => ({ status: "pending" })) });
   await mount(<AppLanguageProvider locale="en"><McpSection settings={settings} openExternalUrl={async () => { throw new Error("cannot open"); }}/></AppLanguageProvider>);
-  await click("NotesConnected · 1 tool"); await click("Sign in with browser");
+  await click("Notes1 tool"); await click("Sign in with browser");
   expect(settings.cancelAuth).toHaveBeenCalledWith({ state: "state-123" });
   expect(document.body.textContent).toContain("Sign-in failed");
+});
+
+it("ignores a previous Client's late list and removes its unsaved credential draft", async () => {
+  let finish!: (value: McpServerList) => void;
+  const previous = mcp({ listServers: vi.fn<McpSettingsClient["listServers"]>(() => new Promise(resolve => { finish = resolve; })) });
+  const current = mcp({ listServers: vi.fn(async () => ({ ...servers, servers: [{ ...servers.servers[0]!, label: "Current client" }] })) });
+  const view = (settings: McpSettingsClient) => <AppLanguageProvider locale="en"><McpSection settings={settings}/></AppLanguageProvider>;
+  const root = await mount(view(previous));
+  await act(async () => document.querySelector<HTMLButtonElement>('[data-ui-mcp-add]')!.click());
+  await input('input[name="label"]', "Private old draft");
+  await act(async () => root.render(view(current)));
+  await act(async () => finish(servers));
+  expect(document.body.textContent).toContain("Current client");
+  expect(document.body.textContent).not.toContain("Private old draft");
+  expect(document.querySelector('[data-ui-mcp-form]')).toBeNull();
+  expect(previous.stageCredential).not.toHaveBeenCalled();
+  expect(previous.saveServer).not.toHaveBeenCalled();
+});
+
+it("joins repeated enable gestures and preserves the exact server revision", async () => {
+  let finish!: (value: Awaited<ReturnType<McpSettingsClient["setServerEnabled"]>>) => void;
+  const settings = mcp({ setServerEnabled: vi.fn<McpSettingsClient["setServerEnabled"]>(() => new Promise(resolve => { finish = resolve; })) });
+  await mount(<AppLanguageProvider locale="en"><McpSection settings={settings}/></AppLanguageProvider>);
+  const toggle = document.querySelector<HTMLInputElement>('input[role="switch"]')!;
+  await act(async () => { toggle.click(); toggle.click(); });
+  expect(settings.setServerEnabled).toHaveBeenCalledExactlyOnceWith({ serverId: "notes", expectedRevision: 1, enabled: false });
+  await act(async () => finish({ kind: "applied", serverId: "notes", enabled: false, reloadOutcome: "published", servers: { ...servers, servers: [{ ...servers.servers[0]!, enabled: false, revision: 2 }] } }));
+  expect(toggle.checked).toBe(false);
 });
 it("rejects secret-bearing or malformed capability responses before rendering", () => {
   expect(validSkillResult("list", { skills: [{ id: "x" }], projects: [] })).toBe(false);

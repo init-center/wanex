@@ -1,152 +1,61 @@
-import * as Dialog from "@radix-ui/react-alert-dialog";
-import { useRef, useState, type ReactNode } from "react";
+import { Menu as Dropdown } from "@base-ui/react/menu";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   ASSISTANT_AVATAR_IDS,
   assistantAvatarId,
   type AssistantAvatarId,
 } from "@wanex/assistant/assistants";
 import { useAppTranslation } from "../../i18n/provider.js";
-import { usePortalContainer } from "../primitives/portal.js";
-import { Check, Pencil, X } from "../icons/index.js";
+import { Menu, MenuContent, MenuTrigger } from "../primitives/menu.js";
+import { Pencil } from "../icons/index.js";
 import { AssistantAvatar } from "./index.js";
-import buttons from "../primitives/styles.module.css";
-import shared from "../shared/styles.module.css";
+import { cx } from "../cx.js";
+import floating from "../primitives/styles.module.css";
 import styles from "./styles.module.css";
 
-export function AssistantAvatarPicker({
-  identity,
-  avatarId,
-  disabled,
-  onChange,
-}: {
+/** Selection changes only the enclosing editor's draft, never the saved profile. */
+export function AssistantAvatarPicker({ identity, avatarId, disabled, onChange }: {
   readonly identity: string;
   readonly avatarId?: AssistantAvatarId | undefined;
   readonly disabled: boolean;
   readonly onChange: (value: AssistantAvatarId) => void;
 }): ReactNode {
   const { t } = useAppTranslation("assistants");
-  const [open, setOpen] = useState(false);
-  const [pending, setPending] = useState(() => assistantAvatarId(identity, avatarId));
-  const selected = useRef<HTMLButtonElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
-  return (
-    <Dialog.Root
-      open={open}
-      onOpenChange={(next) => {
-        if (next) setPending(assistantAvatarId(identity, avatarId));
-        setOpen(next);
-      }}
-    >
-      <Dialog.Trigger
-        ref={trigger}
-        disabled={disabled}
-        className={styles.edit}
-        aria-label={t("changeAvatar")}
-        title={t("changeAvatar")}
-        data-ui-avatar-edit
-      >
-        <AssistantAvatar identity={identity} avatarId={avatarId} size={64} />
-        <span className={styles.editMark} aria-hidden="true">
-          <Pencil size={13} />
-        </span>
-      </Dialog.Trigger>
-      <Dialog.Portal container={usePortalContainer()}>
-        <Dialog.Overlay className={styles.backdrop} />
-        <Dialog.Content
-          className={styles.dialog}
-          role="dialog"
-          aria-describedby={undefined}
-          onOpenAutoFocus={(event) => {
-            event.preventDefault();
-            selected.current?.focus({ preventScroll: true });
-          }}
-          onCloseAutoFocus={(event) => {
-            event.preventDefault();
-            if (trigger.current?.isConnected) trigger.current.focus({ preventScroll: true });
-          }}
-          onEscapeKeyDown={(event) => {
-            event.preventDefault();
-            event.stopPropagation();
-            setOpen(false);
-          }}
-          data-ui-avatar-picker
-          onKeyDown={(event) => {
-            if (event.key === "Escape") event.stopPropagation();
-          }}
-        >
-          <header className={styles.heading}>
-            <Dialog.Title>{t("chooseAvatar")}</Dialog.Title>
-            <Dialog.Cancel className={shared["icon-button"]} aria-label={t("cancel")}>
-              <X size={18} />
-            </Dialog.Cancel>
-          </header>
-          <div className={styles.preview} data-ui-avatar-preview>
-            <AssistantAvatar identity={identity} avatarId={pending} size={76} motion="preview" />
-            <strong>{t(`avatar_${pending}`)}</strong>
-          </div>
-          <div
-            className={styles.grid}
-            role="radiogroup"
-            aria-label={t("avatarCollection")}
-            onKeyDown={(event) => {
-              if (event.altKey || event.ctrlKey || event.metaKey) return;
-              const index = ASSISTANT_AVATAR_IDS.indexOf(pending);
-              const next =
-                event.key === "Home"
-                  ? 0
-                  : event.key === "End"
-                    ? ASSISTANT_AVATAR_IDS.length - 1
-                    : event.key === "ArrowRight" || event.key === "ArrowDown"
-                      ? (index + 1) % ASSISTANT_AVATAR_IDS.length
-                      : event.key === "ArrowLeft" || event.key === "ArrowUp"
-                        ? (index + ASSISTANT_AVATAR_IDS.length - 1) % ASSISTANT_AVATAR_IDS.length
-                        : undefined;
-              if (next === undefined) return;
-              event.preventDefault();
-              setPending(ASSISTANT_AVATAR_IDS[next]!);
-              event.currentTarget
-                .querySelectorAll<HTMLButtonElement>('[role="radio"]')
-                [next]?.focus();
-            }}
-          >
-            {ASSISTANT_AVATAR_IDS.map((id) => (
-              <button
-                key={id}
-                type="button"
-                role="radio"
-                className={styles.choice}
-                ref={id === pending ? selected : undefined}
-                aria-checked={id === pending}
-                tabIndex={id === pending ? 0 : -1}
-                aria-label={t(`avatar_${id}`)}
-                data-ui-avatar-choice={id}
-                onClick={() => setPending(id)}
-              >
-                <AssistantAvatar identity={identity} avatarId={id} size={54} />
-                <span>{id === "pearl" ? t("avatarShort_pearl") : t(`avatar_${id}`)}</span>
-                <Check className={styles.check} size={13} aria-hidden="true" />
-              </button>
-            ))}
-          </div>
-          <footer className={styles.footer}>
-            <Dialog.Cancel className={buttons.button} data-variant="quiet">
-              {t("cancel")}
-            </Dialog.Cancel>
-            <button
-              type="button"
-              className={buttons.button}
-              data-variant="primary"
-              data-ui-avatar-apply
-              onClick={() => {
-                onChange(pending);
-                setOpen(false);
-              }}
-            >
-              {t("useAvatar")}
-            </button>
-          </footer>
-        </Dialog.Content>
-      </Dialog.Portal>
-    </Dialog.Root>
-  );
+  const selected = assistantAvatarId(identity, avatarId);
+  const [open, setOpen] = useState(false);
+  useEffect(() => { if (disabled) setOpen(false); }, [disabled]);
+  return <Menu open={open && !disabled} onOpenChange={setOpen}>
+    <MenuTrigger><button ref={trigger} type="button" disabled={disabled} className={styles.edit}
+      aria-label={t("changeAvatar")} title={t("changeAvatar")} data-ui-avatar-edit>
+      <AssistantAvatar identity={identity} avatarId={avatarId} size={72} />
+      <span className={styles.editMark} aria-hidden="true"><Pencil size={14} /></span>
+    </button></MenuTrigger>
+    <MenuContent label={t("chooseAvatar")} side="bottom" align="start" className={cx(floating.menu, styles.popup)} data-ui-avatar-picker
+      onKeyDownCapture={event => {
+        if (event.altKey || event.ctrlKey || event.metaKey) return;
+        const choices = [...event.currentTarget.querySelectorAll<HTMLElement>('[role="menuitemradio"]')];
+        const index = choices.indexOf(document.activeElement as HTMLElement);
+        const next = event.key === "Home" ? 0 : event.key === "End" ? choices.length - 1
+          : event.key === "ArrowRight" ? (index + 1) % choices.length
+          : event.key === "ArrowLeft" ? (index + choices.length - 1) % choices.length
+          : event.key === "ArrowDown" ? (Math.max(index, 0) + 4) % choices.length
+          : event.key === "ArrowUp" ? (Math.max(index, 0) + choices.length - 4) % choices.length : undefined;
+        if (next === undefined) return;
+        event.preventDefault(); event.stopPropagation(); choices[next]?.focus({ preventScroll: true });
+      }}>
+      <Dropdown.RadioGroup value={selected} className={styles.grid} onValueChange={value => {
+        const id = ASSISTANT_AVATAR_IDS.find(id => id === value);
+        if (id !== undefined && !disabled) onChange(id);
+      }}>
+        {ASSISTANT_AVATAR_IDS.map(id => <Dropdown.RadioItem key={id} value={id} disabled={disabled}
+          render={<button type="button" />} nativeButton className={styles.choice}
+          onClick={() => setOpen(false)}
+          aria-label={t(`avatar_${id}`)} data-ui-avatar-choice={id}>
+          <AssistantAvatar identity={identity} avatarId={id} size={56} />
+          <span>{id === "pearl" ? t("avatarShort_pearl") : t(`avatar_${id}`)}</span>
+        </Dropdown.RadioItem>)}
+      </Dropdown.RadioGroup>
+    </MenuContent>
+  </Menu>;
 }

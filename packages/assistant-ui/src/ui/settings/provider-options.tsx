@@ -1,3 +1,4 @@
+import { Disclosure, DisclosureTrigger } from "../primitives/disclosure.js";
 import { Switch } from "../primitives/switch.js";
 import settingsStyles from "./styles.module.css";
 import { useState, type ReactNode } from "react";
@@ -27,8 +28,8 @@ export function ProviderOptions({ presetId, editing, disabled, imageModels, cata
   const conversation = editing?.endpoints.find(endpoint => endpoint.model.operations.includes("conversation"));
   const image = editing?.endpoints.find(endpoint => endpoint.model.operations.includes("image.generate"));
   const custom = presetId === "openai-compatible";
-  return <details className={`${settingsStyles["settings-advanced"]} ${styles.optional}`} data-ui-provider-advanced>
-    <summary>{t(custom ? "optionalModelCapabilities" : "optionalImageGeneration")}</summary>
+  return <Disclosure className={`${settingsStyles["settings-advanced"]} ${styles.optional}`} data-ui-provider-advanced>
+    <DisclosureTrigger disabled={disabled}>{t(custom ? "optionalModelCapabilities" : "optionalImageGeneration")}</DisclosureTrigger>
     <div className={styles.optionalFields}>
       {custom ? <fieldset className={styles.group} disabled={disabled}>
         <legend>{t("modelCapabilities")}</legend>
@@ -71,5 +72,5 @@ export function ProviderOptions({ presetId, editing, disabled, imageModels, cata
         </label> : null}
       </div>
     </div>
-  </details>;
+  </Disclosure>;
 }

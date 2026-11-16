@@ -90,6 +90,16 @@ impl SystemService {
         session_id: &str,
         turn_ids: &[String],
     ) -> Result<Vec<SessionMessageRecord>> {
+        self.list_session_messages_by_turn_ids_window(session_id, turn_ids, None)
+    }
+
+    pub fn list_session_messages_by_turn_ids_window(
+        &self,
+        session_id: &str,
+        turn_ids: &[String],
+        limit: Option<i64>,
+    ) -> Result<Vec<SessionMessageRecord>> {
+        validate_message_window(None, limit)?;
         if turn_ids.is_empty() {
             return Ok(Vec::new());
         }
@@ -101,15 +111,30 @@ impl SystemService {
         let placeholders = std::iter::repeat_n("?", turn_ids.len())
             .collect::<Vec<_>>()
             .join(", ");
+        let order = if limit.is_some() {
+            "DESC LIMIT ?"
+        } else {
+            "ASC"
+        };
         let query = format!(
             "{SESSION_MESSAGE_SELECT} WHERE session_id = ? AND turn_id IN ({placeholders})
-             ORDER BY sequence ASC"
+             ORDER BY sequence {order}"
         );
         let conn = self.connect()?;
         let mut stmt = conn.prepare(&query)?;
-        let values = std::iter::once(session_id).chain(turn_ids.iter().map(String::as_str));
+        let mut values = std::iter::once(session_id)
+            .chain(turn_ids.iter().map(String::as_str))
+            .map(|value| rusqlite::types::Value::Text(value.to_string()))
+            .collect::<Vec<_>>();
+        if let Some(limit) = limit {
+            values.push(rusqlite::types::Value::Integer(limit));
+        }
         let rows = stmt.query_map(params_from_iter(values), row_to_session_message)?;
-        collect_rows(rows).map_err(Into::into)
+        let mut messages = collect_rows(rows)?;
+        if limit.is_some() {
+            messages.reverse();
+        }
+        Ok(messages)
     }
 
     pub fn append_session_message(

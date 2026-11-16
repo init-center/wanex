@@ -24,11 +24,15 @@ export function TeamMemberForm({
   readonly onManageAssistants?: () => void;
 }): ReactNode {
   const { t } = useAppTranslation("assistants");
+  const { t: controlsText } = useAppTranslation("controls");
   const [id, setId] = useState("");
   const [pending, setPending] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const live = useRef(false);
   const pendingRef = useRef(false);
   const admission = useRef<{ body: string; key: string } | undefined>(undefined);
   const form = useRef<HTMLFormElement>(null);
+  useLayoutEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
   useLayoutEffect(() => {
     if (open)
       form.current
@@ -59,6 +63,7 @@ export function TeamMemberForm({
           admission.current = { body, key: `team-member:${crypto.randomUUID()}` };
         pendingRef.current = true;
         setPending(true);
+        setFailed(false);
         void dispatch({
           type: "add-team-participant",
           input: {
@@ -69,15 +74,17 @@ export function TeamMemberForm({
           },
         })
           .then((ok) => {
+            if (!live.current) return;
             if (ok) {
               setId("");
               admission.current = undefined;
               onClose();
-            }
+            } else setFailed(true);
           })
+          .catch(() => { if (live.current) setFailed(true); })
           .finally(() => {
             pendingRef.current = false;
-            setPending(false);
+            if (live.current) setPending(false);
           });
       }}
     >
@@ -126,6 +133,7 @@ export function TeamMemberForm({
           <p className={styles["team-member-hint"]}>{t("publicHistory")}</p>
         </>
       )}
+      {failed ? <p role="alert" className={styles["team-coordinator-error"]}>{controlsText("groupActionFailed")}</p> : null}
       <div className={styles["team-project-actions"]}>
         <button
           type="button"

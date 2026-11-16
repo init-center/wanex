@@ -2,10 +2,11 @@ import Markdown, { type Components, type ExtraProps } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
 import rehypeKatex from "rehype-katex";
-import { memo, useRef, type ComponentProps, type ReactNode } from "react";
+import { memo, useMemo, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { useAppTranslation } from "../../i18n/provider.js";
 import { ContentCopyButton } from "./content-copy.js";
 import { MarkdownCodeBlock } from "./markdown-code.js";
+import { prepareStreaming } from "./markdown-stream.js";
 import styles from "./markdown.module.css";
 
 type Element = NonNullable<ExtraProps["node"]>;
@@ -13,6 +14,22 @@ type Node = Element["children"][number];
 
 function textOf(node: Node): string {
   return "value" in node ? node.value : "children" in node ? node.children.map(textOf).join("") : "";
+}
+
+function isElement(node: Node, tag: string): node is Element {
+  return node.type === "element" && node.tagName === tag;
+}
+
+/** Decorate only this task's inline label, leaving nested tasks independent. */
+function prepareTask(node: Element): void {
+  const container = node.children.some(child => isElement(child, "input")) ? node
+    : node.children.find(child => isElement(child, "p") && child.children.some(nested => isElement(nested, "input")));
+  if (!container || !("children" in container)) return;
+  const checkbox = container.children.find(child => isElement(child, "input") && child.properties.type === "checkbox");
+  if (!checkbox || !isElement(checkbox, "input")) return;
+  node.properties.dataTask = checkbox.properties.checked ? "done" : "pending";
+  const label = container.children.filter(child => child !== checkbox && !isElement(child, "ul") && !isElement(child, "ol"));
+  container.children = [checkbox, { type: "element", tagName: "span", properties: { className: [styles.taskLabel], dataDone: checkbox.properties.checked ? "true" : "false" }, children: label }, ...container.children.filter(child => isElement(child, "ul") || isElement(child, "ol"))];
 }
 
 function headingSlug(text: string): string {
@@ -30,6 +47,7 @@ function prepareBlocks() {
     let index = 0;
     const seenHeadings = new Map<string, number>();
     const visit = (node: Node | typeof tree) => {
+      if ("tagName" in node && node.tagName === "li") prepareTask(node);
       if ("tagName" in node && node.tagName === "pre") node.properties.dataCodeIndex = index++;
       if ("tagName" in node && /^h[1-6]$/u.test(node.tagName)) {
         const base = headingSlug(textOf(node));
@@ -81,9 +99,15 @@ const rehypePlugins: NonNullable<ComponentProps<typeof Markdown>["rehypePlugins"
   output: "mathml", trust: false, maxExpand: 1000, maxSize: 10, throwOnError: false, strict: "ignore",
 }]];
 
-export const ConversationRichText = memo(function ConversationRichText({ source, compact = false }: { readonly source: string; readonly compact?: boolean }): ReactNode {
-  return <div data-ui-rich-text className={compact ? `${styles.markdown} ${styles.compact}` : styles.markdown}>
-    <Markdown remarkPlugins={remarkPlugins} rehypePlugins={rehypePlugins} components={components} skipHtml>{visiblePlanMarkdown(source)}</Markdown>
+export const ConversationRichText = memo(function ConversationRichText({ source, compact = false, streaming = false, caret = true, partial = false }: { readonly source: string; readonly compact?: boolean; readonly streaming?: boolean; readonly caret?: boolean; readonly partial?: boolean }): ReactNode {
+  // Retain the wrappers after completion so the reader's selection and local
+  // controls are not replaced merely to remove presentation-only motion.
+  const [decorated, setDecorated] = useState(streaming);
+  if (streaming && !decorated) setDecorated(true);
+  const plugins = useMemo<NonNullable<ComponentProps<typeof Markdown>["rehypePlugins"]>>(() => decorated
+    ? [...rehypePlugins, [prepareStreaming, { active: streaming && caret }]] : rehypePlugins, [decorated, streaming, caret]);
+  return <div data-ui-rich-text data-ui-streaming={streaming || undefined} data-ui-partial={partial || undefined} className={compact ? `${styles.markdown} ${styles.compact}` : styles.markdown}>
+    <Markdown remarkPlugins={remarkPlugins} rehypePlugins={plugins} components={components} skipHtml>{visiblePlanMarkdown(source)}</Markdown>
   </div>;
 });
 

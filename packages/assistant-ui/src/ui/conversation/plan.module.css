@@ -1,0 +1,141 @@
+.card {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px;
+  border-radius: var(--r-lg);
+  background: var(--tray);
+}
+.heading {
+  min-height: 36px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 10px;
+  font-size: var(--fs-small);
+  font-weight: var(--fw-medium);
+}
+.heading > svg {
+  flex: none;
+}
+.title {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.count {
+  flex: none;
+  color: var(--text-3);
+  font-weight: var(--fw-regular);
+}
+.state {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  white-space: nowrap;
+  margin-inline-start: auto;
+  flex: none;
+  padding: 0 8px;
+  border-radius: var(--r-full);
+  background: var(--well);
+  color: var(--text-2);
+  font-size: var(--fs-caption);
+  font-weight: var(--fw-medium);
+}
+.state[data-state="running"] {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+.state[data-state="completed"] {
+  background: var(--ok-soft);
+  color: var(--ok);
+}
+.summary {
+  padding: 4px 14px 8px;
+  font-size: var(--fs-small);
+}
+.steps {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.steps > li {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: var(--r-md);
+  background: var(--card);
+  transition: background var(--dur-base);
+}
+.steps > li > [data-ui-status-glyph] {
+  flex: none;
+  margin-top: 3px;
+}
+.steps > li[data-state="pending"] > .body {
+  color: var(--text-2);
+}
+.steps > li[data-state="running"] .stepTitle {
+  font-weight: var(--fw-medium);
+}
+.body {
+  min-width: 0;
+  flex: 1;
+}
+.stepTitle {
+  font-size: var(--fs-body);
+  line-height: var(--lh-body);
+}
+.stepTitle p {
+  margin: 0;
+}
+.detail {
+  color: var(--text-3);
+  font-size: var(--fs-small);
+  line-height: var(--lh-small);
+}
+.detail p {
+  margin: 0;
+}
+:is(.stepTitle, .detail, .summary) :global([data-ui-rich-text]) {
+  font-size: inherit;
+  line-height: inherit;
+  color: inherit;
+}
+.progress {
+  height: 3px;
+  margin: 0 10px 4px;
+  border-radius: var(--r-full);
+  background: var(--fill-quiet);
+  overflow: hidden;
+}
+.progress i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent);
+  transition: width var(--dur-layout) var(--spring-soft);
+}
+.accessible {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+@media (prefers-reduced-motion: reduce) {
+  .progress i,
+  .steps > li {
+    transition: none;
+  }
+}
+:global([data-motion="reduce"]) .progress i,
+:global([data-motion="reduce"]) .steps > li {
+  transition: none;
+}

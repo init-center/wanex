@@ -24,7 +24,445 @@ The implementation must proceed from the bottom of the architecture upward:
 
 Do not pull upper-layer concerns into lower-layer packages.
 
-## Authoritative Current Route (Revised 2026-10-20)
+## Authoritative Current Route (Revised 2026-11-14)
+
+1984 fixes the grouped changed-files preview refresh/remount/read loop. Treat
+read-workspace-change as observation: no aggregate readback/snapshot write or
+writer-queue blocking; late completion returns the current snapshot. The card
+keeps read evidence local; mutations still publish snapshots/conflicts. Preserve
+all Client/session/change/availability/unmount and exact-request guards. Old-code
+red tests demonstrate alternating observed/direct reads and both success/failure
+snapshot replacement. Final UI1000, UI/Desktop types/generation/root lint pass;
+real-CSP renderer nine full-motion grouped paths preserve nodes/focus/scroll
+through five refreshes with one read, alongside nine existing review paths,
+72 comparisons/100 captures. See coverage1984 and target/1984-workspace-reader.
+No full-design/workspace/native/installed/performance/model/user-store/file writes/
+commit/push claim. Desktop must load the changed backend; never replay old effects.
+
+
+1982 replaces the two-icon theme swap with the user's requested continuous SVG,
+reusing existing Motion. Keep the16px glyph and original32/44px hit target;
+original reference springs remain; the page transition is500ms per clarified user feedback. One geometry value and
+independent ray values own all frames. Never mix direct ray hiding with Motion's
+element cache: the old path reproducibly lost dots after its second cycle.
+Canonical saves/locks/focus/drafts, system appearance and both reduce owners remain;
+hide/unmount cancel. A separate live View Transition layer prevents the root's
+old snapshot hiding the morph. UI996 and focused14 pass; six controlled real-CSP
+renderer cases include six actual keyboard toggles and all eight rays. See
+lunar-design-coverage.md1982 for final checks and retained failures. The old
+fidelity footer gap4/-2 versus8/6 persists even with the old icon layout and is
+not a passing/full-design claim. No new dependency/backend/store/native/paid/
+commit/push claim; preserve all earlier restart and authority boundaries.
+
+
+1980 aligns mixed document tray spacing, admitted successful reply retry beside
+copy, canonical sidebar dates and stable question-bubble editing. Keep exact
+response/queue/effect/CAS authority; no backend replay permission changed. Remove
+redundant folder scope/plain-edit slogans, retaining contextual effect/stale/error
+feedback. Copy follows source90/260/1490/160ms icon choreography and scoped themed
+floating acknowledgements, never inline footer text or speculative success.
+Keep same DOM/draft/focus/IME and real420/360ms edit sizes; typed-size tracking,
+reduce/visibility/unmount cleanup and no per-assistant observers. UI994, generated
+assets/UI/Desktop types/root lint and seven real-CSP controlled renderer cases
+pass42 comparisons/25 motion records/26 captures; see coverage1980/external1981
+for failures and44px-touch versus28px-source adaptation. No whole-design/native/
+installed/full-verify/paid/store/OS clipboard/performance/commit/push claim. Preserve
+all prior dirty work and1951's main restart requirement.
+
+
+1978/1979 complete three source-backed Lunar capabilities: dynamic child portraits
+use verified durable task IDs; MCP reconnect takes exact server/revision, retains
+unchanged peer members/old admissions and disposes rejected or unverifiable
+candidates; structured plan cards share conservative source parsing and confirmed
+Tool-journal progress. App owns report_plan_progress; Host admits only exact
+approved executions/frozen recovery. Never infer all steps done from turn success.
+Keep source card/history/restart, partial terminal state, surrounding text/media,
+explicit mode/draft/focus and original approval/CAS/idempotency. Plan metadata is
+not Plan mode; editing/queue/regeneration/composer use explicit admitted mode.
+Host698 plus final31/App229/Assistant180/UI984, generation/types/root lint/API4/
+contract/structure/execution audits pass. CSP renderer: plan46 comparisons/7 motion
+groups/38 captures and MCP90/84; zero errors/external calls. Narrow MCP rows keep
+name/switch/menu geometry through retry; recovery occupies its own second line
+and connecting has neutral status. See coverage1978 and
+external1979 for preserved failures, final sealed sources and exact bounds. Goal
+facts/group migration/delete/image copy/diff counts/background persistence/native
+browser compositing remain open. No dependency/native-schema/authority expansion,
+full-design/full-verify/installed/native-foreground/performance/user-store/paid/
+commit/push claim. Restart Desktop to load Host/App; never stop user work or replay.
+
+1976/1977 fix actual avatar entries, correcting1964's lab-only coverage: sidebar
+TeamPortraits and current/menu assistants no longer force static. Pointed stacked
+portraits greet independently; control text/keyboard greets only the first.
+Disabled label/control/inert, static history, working and reduced-motion/visibility
+ownership remain. Current assistant is20px, menu24px. Group title now shows24px
+portraits/2px sheet rings/8px overlap only from the exact selected canonical group
+page, excluding nonagents and departed members. No new read/tab stop/authority;
+the user's accepted New Conversation Plus and all artwork/keyframes are unchanged.
+Final UI979, focused31, generation/UI/Desktop types/root lint pass. Four actual
+Client/CSP configurations pass104 comparisons/24 captures; avatar lab960/44 passes
+separately. Keep failed baseline/driver/old Select timing evidence. Current
+remaining gaps include structured plan-step facts, child-task source identity and
+per-server MCP reconnect contract; see lunar-design-coverage.md and external1977.
+No full-design/native/installed/full-workspace gate, model/user-store/OS effect,
+dependency/schema/backend change, commit or push is claimed.
+
+1974/1975 repair statistics refresh ownership: retain the last whole accepted
+snapshot through ordinary source/context advance and read failure; never replace
+valid context with a new turn's missing anchor. Keep its accepted revision/pending
+state and replace coherent numbers together. Version2 derived provenance fences
+session/turn/model/history; reset/verified absence/corruption revokes retention.
+One bounded32-entry App observation map rejects slow responses across both native
+clocks and tied-revision context cuts; no UI cache/placeholders/polling or changed
+DSH arithmetic. Same-turn cached reads remain one point read; new-turn waits skip
+full context scans. App222, related UI16, App/UI generation/types/root lint and
+six real-CSP headless cases/12 captures pass. Context entry/geometry/popup/focus/
+draft survive pending/failed refresh, whole update and restart. See external1975
+and conversation-navigation.md for failures and exact bounds. All2892 current
+sealed sources match; only four prior1973 source/test files changed, the other2954
+match. No new native/schema/dependency/authority, paid/user-store/foreground/full-
+verify/commit/push claim. Restart Desktop to load the App backend; never stop active
+user work or replay old inference to manufacture a live acceptance.
+
+1972/1973 diagnose and repair the actual DeepSeek reasoning-replay400, separate
+from1951's UTF-8 transport failure. Rejected batches retain only independent
+reasoning/thinking; native/codec keep exact scope/digest and reject call-bound/
+opaque/orphaned state. Required same-model text/tool/known-empty reasoning is
+replayed; forbidden/foreign state is not. Session replay reconstructs correction
+and output-continuation at exact immutable source positions through later tools/
+restart, with indexed provenance and ambiguity rejection. Old erased rejection
+state is excluded from model replay only; never rewrite history or replay effects.
+State-only Anthropic signed thinking remains internal/ordered; its adapter honors
+configured provider/model/policy. Gemini's opaque signature path stays separate.
+Request rejection has safe bilingual semantic feedback. Final frozen full verify
+passes Runtime788+existing skip/Host687/Storage119/App212/Assistant180/UI975/
+Desktop321/Rust242/Eval64,31 API/four consumers/packaged Server/installed TUI/
+determinism. All2958 sealed files match; actual40-message read-only reconstruction
+has zero missing reasoning/Provider requests/tool executions. See external1973
+and output-completion.md for failed baselines, the superseded interrupted run and
+same11.17.0 JS-pnpm launcher workaround. No new dependency/schema/authority,
+live-model/native-UI/user-store/commit/push claim. Restart Desktop to load the fix;
+the failed original task remains failed until explicit new continuation work.
+
+1970–1971 align seven Settings collections and canonical archive Restore exits.
+Current-row layout motion retains controls/focus; query changes never reset all
+surviving rows. The generic UI presence hook replaces the memory-specific hook
+and is shared by memory/archive. Canonical removal immediately revokes outgoing
+actions: inert/aria-hidden/disabled and no Restore selector, with retired async
+owner. Only short presentation survives; pending/failed restore never disappears.
+Client/filter/reduce changes cut exits. Preserve exact revision/navigation key/
+generation, draft and focus ownership. UI973, generation/types/lint, controlled
+51 list/three collapse motion groups and per-page regressions pass; exact final
+logs and initial failures are in coverage1970/1971. No arbitrary-state/full-design/
+full-verify/native/installed/model/user-store/commit/push claim. Remaining actual
+capability gaps are reported separately.1951 still needs a Desktop-main restart.
+
+1968 aligns group creation's560px dialog, separated scroll body/fixed actions,
+real enter/exit, safe local failure and exact submit retry.1969 shares current-row
+rise/stagger/FLIP for assistant Settings and preserves edit order/new-first. Keep
+actual DOM/focus, immediate invalidation of removed actions, reduce/visibility/
+scope/unmount cleanup and no action replay. Three list/four group controlled CSP
+cases and UI972 pass; coverage records all initial failures and native/full-gate
+boundaries.1970 continues other Settings lists. No full-design/model/user-store/
+foreground/commit/push claim;1951 still requires Desktop-main restart.
+
+1967 aligns the conversation map with the actual sheet center and per-marker
+preview, margins, active/hover priority and120ms tooltip delay. Preserve local
+scroll's12px inset, virtual reveal, bounded mounts and no action/replay. Focus and
+preview use message IDs across history changes; Escape hides focused previews.
+Only user questions are projected; keep privacy assertions. Four real-CSP cases,
+including861x480, direct tick/tooltip motion and absent-row navigation pass;
+see coverage1967 for initial failures and check boundaries. Group creation and
+remaining Settings result transitions are still open. No all-design/native/
+installed/full-verify/model/store/commit/push claim;1951 requires main restart.
+
+1966 aligns statistics popovers and observed compaction feedback with the approved
+HTML: shared280px surfaces/320px context, true count rows, Route, subset hierarchy,
+footer spacing and12px moon. Shared shimmer respects system/app reduce; working
+feedback survives popup closure. Keep DSH arithmetic and all request/source/Stop/
+refresh identities. Widths use the prototype460ms soft curve; only an observed
+active compression, confirmed success and actual lower usage may squeeze an open
+reader. Saved success/ordinary decreases/reopen/capacity changes never replay it.
+Use700ms gentle per-keyframe easing, not a global WAAPI easing. Remove the old
+12-cell decorative contraction. Keep visibility/reduce/unmount cleanup and no
+fake progress/savings. See coverage1966 for real-CSP visual/actions evidence and
+preserved failures; full-design/full-verify/native/installed remains unclaimed.
+No model/user-store/system effects/dependencies/commit/push.1951 still needs a
+Desktop main restart; older failed history must not be rewritten or replayed.
+
+1965 aligns safe-AST streaming, actual Mermaid palette/layout/visible font scale,
+source/copy/viewer and unfinished replies. Keep grapheme cohorts, one answer caret,
+static math/code, retained selection/nodes, no artificial typing and both reduce
+owners. Opaque network-disabled Mermaid still owns rendering; bounded presentation
+data and secured base/classic config never admit CSS/URL input. Final SVG display
+scale is checked, not merely its internal font. Unfinished text remains intact;
+failed/cancelled terminal replies with an answer fold by default, while explicit
+reader ownership and unanswered details stay visible. One state mark/title and
+secondary duration replace an entirely red summary; reason/Continue remain owned
+by the real incomplete card. Rejected is terminal. Session menus use Base UI's
+default return-focus protection; never override it to steal focus from composer.
+See coverage1965 for88 media/94 reading comparisons and failed evidence. UI963
+and types/lint passed before the last500-weight CSS; real browser validates that
+last change. Statistics popovers/compaction motion newly confirmed still differ
+and remain open. No full-design/full-verify/native/installed/model/store/commit/
+push claim. Preserve1951's UTF-8 fix, old failures and Desktop-main restart.
+
+1962–1964 align approval/question docks, temporary questions, full-access
+confirmation, avatar structure/choreography and acknowledged attachment exits.
+See lunar-design-coverage.md for exact evidence and retained failures. Keep real
+approval/CAS/session lifetimes, synchronous locks, safe local retry feedback,
+draft/reader/focus owners and no speculative removal. Exiting attachments are
+inert140ms presentation only; Client/session changes cut them immediately. Image
+preview states share30px thumbnails/44px coarse envelopes. Avatars now use an HTML
+plate with118% SVG/6% offset and prototype eye/look hierarchy; preserve approved
+art, scoped clip IDs, group outlines, compact composer visibility, static history
+and working-versus-greeting ownership. Application reduce cancels all own motion.
+Controlled renderer gates pass: docks160 comparisons/174 captures, side query119/
+96, avatars960/44, composer104/128; no errors/external calls. UI959 passes before
+the final coarse-image CSS adjustment;1965 is completing final checks and remaining
+rich-text work. Settings/menu/navigation/reading regressions pass. Explicit
+multi-question review/free-text and actual temporary-query adopt/dismiss differ
+from prototype demos intentionally. Native browser opacity and unverified visual
+states stay open. No full-design/full-verify/native/installed/model/user-store/
+commit/push claim. Preserve1951's UTF-8 fix and Desktop-main restart requirement.
+
+1960/1961 align General/Appearance and shared Menu/Select/composer pickers with
+approved Lunar surfaces, typography and actual motion. Settings content keeps the
+same DOM across snapshots; only a section change resets scroll/animates. Safe
+preference failure belongs inside Settings. Shared menus use34px/44px coarse rows,
+20px surfaces and semantic sequential18ms stagger after initial positioning;
+radio selection closes once and returns focus. Preserve immediate HTML-hidden
+picker close, IME/Tab/model-draft and async assistant anchor ownership. Controlled
+renderer passes nine configs plus motion paths: Settings111 comparisons/93 captures,
+menus113/100; UI949, generation/types/Desktop/root lint and preference/navigation
+regressions pass. Navigation subtracts the independently verified CSS entry/exit
+matrix, retaining original0.5px anchor and zero transcript displacement checks.
+See coverage1960/1961 for prototype fill:both hover and first-open placement bugs,
+failed evidence and the remaining PostCSS-from build warning. Approval/question/
+side-query, attachment exit/image states, full avatar/menu states and native
+browser opacity remain open. No whole-design/full-verify/native/installed/paid/
+store/commit/push claim. Keep1951 restart and all canonical/authority/replay guards.
+
+1957 aligns member rows/badges/assignment/footer, project/source surrounds,
+verified file-copy header and real opaque xterm with Lunar. Keep coordinator
+CAS/locks/lifetime fences, original project-read coalescing and scoped memory
+draft/busy guards. Closing source reads are fenced immediately; retain only exit
+display. Project unlink cancel restores its opener. Shared editor starting-style
+supplies a real first frame when mounted open. Copy reuses validated bytes without
+a new read; session/resource changes revoke old text/actions. Terminal clear is
+local and queued after writes, preserving acks; theme sync retains its buffer and
+hidden late opens cannot focus. Do not guess shell names. Controlled renderer
+passes nine configs/two motion paths,173 comparisons/159 captures, zero errors/
+external calls; UI943 and generation/types/lint plus navigation/editor/results
+regressions pass. See coverage1957 for exact gates and failed evidence. Group mode
+updates, Goal facts/result counts/child identity remain capability gaps; diff/action
+states, broader dynamic paths and native opacity remain open. No whole-design/
+native/full-verify/paid/user-store/commit/push claim. Keep1951 Desktop restart.
+
+1956 aligns Goal card/timeline, Results list/empty states and file detail return
+with Lunar. Goal actions own safe local failure, synchronous locks and exact
+Goal/revision/cancel audit data; fence late outcomes and retry only explicitly.
+Empty Goal enters composition without execution and keeps draft/focus. Do not
+invent Goal time/steps/tokens or result line counts absent their real evidence.
+Preserve immutable delivery checks and current grouped review/conflict owners;
+single-file back restores list focus/scroll. Detail uses +28px, return -28px,
+without duplicate child entry; paper hover/focus uses shared motion tokens.
+See coverage1956 for final controlled renderer/tests and failed evidence. Copy,
+full diff/action states, terminal/member/project bodies and native compositing
+remain open; this is not whole-design completion. Keep1951 restart and all prior
+first-entry/authority/replay boundaries. No native/full-verify/user-store/paid/
+commit/push claim.
+
+1955 aligns workbench shell/tabs/SVGs/browser toolbar with actual Lunar geometry.
+One panel-width token owns grid and pane; <=1180 overlays never squeeze the main
+sheet. Keep exact tool IDs/lifetimes, retained Reader/address/draft, menu-to-tab
+focus, IME guards and neighbor/opener cleanup. Reader motion uses existing nodes;
+finite pane/layout motion updates native browser bounds without idle polling.
+The prototype clips its44vw mobile toolbar; a declared container-grid adaptation
+preserves all controls/names/44px touch targets. Controlled renderer passes nine
+configs/two motion paths,217 comparisons/136 captures, zero errors/external calls;
+UI930/Desktop-tool9, generation/types/lint and inherited navigation/quick checks
+pass. See coverage1955 for exact source/gate limits and preserved failed evidence.
+DOM opacity does not prove native WebContentsView compositing; that, terminal/
+goal/results/member/project body states and remaining paths stay open. No native/
+performance/installed/full-verify/paid-call/user-store/commit/push claim. Keep1951
+Desktop restart, strict evidence and replay/authority boundaries.
+
+1954 aligns the command palette with Lunar580px/14vh, transparent search,
+single-line grouped rows, neutral selection and shared generated-field controls.
+Keep runtime catalog/input/explicit review/execution/job identity; prototype UI
+shortcuts remain a separate capability gap. One palette owns drafts, synchronous
+request locks and scope/definition/dismiss/unmount fences. Local safe errors own
+feedback; explicit retries retain exact input, never automatic replay. Menu close
+must yield focus to the palette; stage focus and final opener remain explicit.
+Closed panels are inert immediately and retain actual exit transitions. Final
+controlled renderer passes nine configurations plus two motion paths,65 actual
+prototype/same-progress comparisons and159 captures, no errors/external requests;
+UI929, generation/types/Desktop/root lint and quick regression pass. See coverage
+1954 for terminal native-dialog/float serialization and preserved failed evidence.
+No real extension execution/persistence/full verify/native/performance/paid-call/
+user-store/commit/push claim. Workbench and broader remaining states stay open;
+keep1951's Desktop restart and original failed-record boundaries.
+
+1953 aligns Connections list and add/edit with Lunar typography/marks/menu and
+shared modal fields. The prototype Add action is only a toast; compare actual
+forms to its generic dialog/field rules, not an invented connection mockup.
+Keep the list DOM/geometry and drafts. Preserve synchronous locks/Client fences,
+exact profile identity and Host validation. Retain a rejected credential draft;
+clear only on acknowledged save, before readback settles. A failed readback
+admits reads only, including after editor close; never resend the saved write.
+Nested-scope late cleanup must return focus to the newest open nested modal.
+Final controlled renderer passes nine configurations/117 comparisons/90 captures,
+no errors/external requests; UI925/Desktop connection21, generation/types/root
+lint and inherited editor/library plus quick regression pass. See coverage1953
+for exact source/gate boundaries and initial failures. No real keychain/Host
+persistence, online-state evidence, full verify, all-motion/native/performance
+claim, paid calls, user-store mutation, commit or push. Keep broader command/
+workbench gaps and the1951 Desktop restart requirement open.
+
+1952 aligns Skills list typography/spacing/Download, stable modal detail/import,
+short-height actions and explicit detail retry with the approved design. Preserve
+real multi-project scope rather than fake a current folder. Local operation locks
+and Client lifetime fences retain exact preview token/project/revision identities;
+acknowledged writes with failed readback retry reads only. Removal conflict needs
+a fresh read and a separate confirm. Nested confirmation owns keyboard focus at
+portal commit; EditorDialog body has an explicit stable marker, never last-child.
+Final controlled renderer passes nine configurations/54 comparisons/108 captures,
+with no page errors/external requests/system clipboard writes. UI925, generation,
+types/Desktop acceptance types/root lint and inherited editor paths pass. No real
+Host skill import/native picker, full verify, foreground/performance gate, paid
+calls, user-store mutation, commit or push. Connections/commands/workbench and
+broader design inventory remain open. See lunar-design-coverage.md1952; retain
+initial failures and the1951 transport restart requirement.
+
+1951 diagnoses the user-reported checkpoint interruption as a reproducible
+persistent Storage UTF-8 chunk decoding defect. Use child.stdout.setEncoding
+so split characters survive pipe chunks; never decode each Buffer independently.
+Keep strict checkpoint digests, exact request routing and all replay guards.
+Read-only reconstruction of the actual turn's eight completion receipts fails
+only step eight under the former decoder at16/32/64 KiB boundaries; the70,463-byte
+receipt passes with streaming decoding. Historical OS chunks were not captured.
+The real user turn stays failed; no automatic tool replay or store repair.
+Deterministic byte-boundary tests pass after seven demonstrated old-code failures;
+isolated Runtime/Rust multilingual tool round trip executes exactly once. Final
+Runtime771+existing skip/Storage113/UI921, types and root lint pass.1950 also
+aligns extension list/details/review/removal with the prototype, with nine
+controlled renderer configurations/63 comparisons/108 screenshots; inherited
+settings paths and quick regression pass. No real extension install, full verify,
+foreground/native/performance claim, paid call, user-store write, commit or push.
+Restart Desktop for the transport fix. See lunar-design-coverage.md1950/1951;
+retain the broader open design inventory and all prior failed evidence.
+
+Implementation/1959 aligns composer attachments/queue/prediction within its
+controlled renderer scope. Compact40px attachments retain accessible metadata;
+coarse remove/image-retry targets stay44px. Use actual textarea placeholder and
+existing observed-completion/Tab adoption guards. Queue has actual count/text
+steer/X, exact CAS/synchronous lock, safe local unconfirmed errors, retained drafts
+and intent-owned neighbour/composer focus after removal. Prefix session queue keys
+to avoid sibling collisions. Nine CSP configs/two motion paths pass94 prototype/
+same-progress comparisons and102 captures, including exact upload bytes/session,
+failure/retry, queue conflict/double lock/focus and no prediction submit. UI947,
+generation/types/Desktop/root lint and inherited reading regression pass. Preserve
+initial fixture capability/admission, snapshot-coalescing, key and line-height
+failures. No real model/native-picker/OS/store/full-verify/commit/push claim.
+Attachment exit/full image states, remaining settings/input/menu/avatar motion
+and native browser opacity stay open; no full design-fidelity claim. Restart
+Desktop for1951's transport fix; never rewrite old failed records or replay tools.
+
+Implementation/1958 Lunar diff/review correction is complete for its bounded
+renderer scope; see lunar-design-coverage.md. Standalone diff is shared with
+operation details: card/14px,12px/20px mono,36+16px columns and actual add/del
+roles, retaining full-text keyboard scrolling and truncation evidence. Review
+controls/preview tabs use shared primitives. Expanded mutation failures stay in
+the reader; collapsed cards keep the conversation owner. Use safe bilingual
+unconfirmed outcomes and actual conflict reasons, preserving exact transactions,
+idempotency, double locks, cached previews and no automatic mutation replay.
+Status colours update with their text; transition-property:none prevents even the
+global reduced-duration rule from flashing a previous success colour. Nine CSP
+renderer configurations pass72 comparisons/91 screenshots, exact controlled
+review/apply/undo/reapply/reject/partial/unavailable/read-retry paths, no external
+requests. Full UI944 passes; UI/Desktop types and root lint pass. No real file
+mutation/native/paid/store/full verify/commit/push. This is not full design fidelity;
+remaining composer/settings/menu/avatar motion and native browser opacity remain
+open. Restart Desktop for1951's UTF-8 transport repair.
+
+Implementation/1933 first-entry layout is complete; see external1934 and
+conversation-navigation.md. User review found1931's browser proof skipped the
+Desktop transcript-preview path: canonical readback inserted33px usage and40px
+Goal rows. Retire the incomplete whole-page transcript preview, hover queue and
+unused read mode; do not replace them with per-field layout guesses. Cold entry
+commits canonical core transcript/workflow/composer/cheap statistics together;
+heavy details remain deferred. Keep bounded same-Client canonical reading cache,
+original cursor, current appearance/index merge, blocked actions and selection
+coalescing. Statistics layout uses only real statistics or explicit pending usage,
+independent of optional-read scheduling; no-operation transcripts reserve no row.
+Nine controlled first-target-frame browser cases and four actual Surface/SSE/
+native-storage cases pass with zero composer/viewport/last-row displacement,
+retained draft/focus and zero speculative/external/model requests or work replay.
+Final full verify passes Runtime770+existing skip/Host687/App211/Assistant180/
+UI852/Desktop313/Storage100/Rust241/Eval64/31 API/four consumers/packaged Server,
+background Desktop workspace/installed TUI/determinism. All2804 frozen hashes match;
+native and API sources are unchanged. Preserve failed/interrupted evidence and
+1931 numerical/authority boundaries. No dependency/schema change, user-store
+mutation, native foreground claim, commit or push. Restart Desktop for the
+simplified preload/renderer targeted-detail contract.1931's nine canonical-start
+cases below are not proof of the formerly missing first-preview transition.
+
+Implementation/1931 durable session statistics is complete; see external1932 and
+docs/architecture/conversation-navigation.md. Session Storage owns transactional
+source revisions, bounded compact pages and a disposable SQLite checkpoint; App
+folds changed physical-call evidence through Runtime's existing count normalizer.
+Persist canonical counts only, never raw usage metadata; do not double-normalize
+inclusive counts. Keep exact binding checks, bounded observation/CAS, reset/rebuild
+and no Provider/tool replay. Canonical content reads only the saved summary;
+optional details catch up changes. Known-empty conversations reserve no footer.
+Keep the DSH-aligned context formula, reader/draft/focus and compaction owners.
+Source I/O is incremental; compact summation and changed-context compilation are
+still whole-state computations. Final frozen verify passes Runtime770+one existing
+skip/Host687/App211/Assistant180/UI849/Desktop314/Storage100/Rust241/Eval64,
+31 API reports/four consumers/packaged Server/installed TUI/determinism. All2806
+source hashes match; five isolated exact-parity/restart/Surface cases and nine
+background actual-renderer/CSP cases pass with zero nonempty composer movement,
+paid requests or real user store mutations. Preserve failed gates and the graph
+fixture's same-millisecond ordering correction. Existing MCP Hono/node-server
+audit advisories remain; no clean dependency audit/native foreground acceptance,
+commit or push is claimed. Restart the desktop process for native/backend changes;
+old conversations may require one initial statistics materialization.
+
+Implementation/1921 Lunar functional and technical acceptance passed; complete
+design fidelity has NOT been achieved. The 2026-11-13 audit in
+docs/architecture/lunar-design-audit.md supersedes the earlier broad completion
+claim in external1922. Its sidebar, Settings, results, process, responsive and
+motion gaps remain open. Do not equate passing functional gates or screenshot
+counts with faithful implementation of both approved HTML designs. See also
+docs/architecture/styles.md and docs/architecture/desktop-workbench.md. Canonical
+Lunar sheet/ground/tray/well, Moon/Sand/Jade/Ink palettes independent of native
+mode, Lucide/original Wanex marks and the approved avatars replace the old visual
+baseline. Sidebar, composer, Settings, archives, scoped memory and group/results
+panels share this frame. One workspace tab owner handles results, goals, members,
+side questions and local tools, including narrow focus and close/reopen ownership.
+Reasoning retains safe Markdown and reader choices, with a three-line preview and
+inline expansion; this intentionally supersedes1916's nested240px viewport.
+Real ephemeral WebContentsView browsers exclude app/backend origins and carry no
+Node/preload/permissions. Explicit page-text adoption only changes the draft.
+Real node-pty/xterm terminals use an opaque frame, explicit cwd, bounded output
+acknowledgements/backpressure, PTY fit and exact-shell close cleanup. Target-only
+N-API/helper/license staging is verified outside ASAR; Vite+ remains the one build
+owner. These are local user tools, not new agent or conversation authorities.
+Open grouped reviews keep their exact current admitted transaction and conflict
+coordinates through regrouping, without read/mutation replay or stale authority.
+Final1921 verify-frozen-final passes Runtime770+one existing skip/Host682/UI811/
+Assistant178/App196/Desktop301/Rust234/Eval64/SDK31/four consumers/packaged Server
+and installed TUI. Twelve actual-CSP bilingual/theme/width cases110 screenshots
+and real hidden Electron browser/PTY checks pass. Final installed macOS arm64
+proof passes22 hidden launches/relaunches and41 authorized local fixture requests,
+nonblank screenshots, zero shown/focused windows/notifications/isolation violations
+and clean credentials/process shutdown. All2765 frozen source/test/config/API
+hashes match after both gates. Preserve initial failures and the corrected result
+navigation and goal-history/privacy assertions; no original protection/deadline
+was weakened. Existing Hono JS production advisories, two development advisories
+and unchanged Rust lock advisories remain; no clean dependency audit is claimed.
+No foreground native/performance/cross-platform gate, paid inference, user-data
+mutation, commit or push. Restart Desktop to load main/preload/backend changes.
 
 Implementation/1916 reasoning Markdown is complete; see external1917 and
 docs/architecture/assistant-reading-and-composer.md. Live and stored Reasoning

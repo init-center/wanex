@@ -1,9 +1,9 @@
-import settingsStyles from "./styles.module.css";
-import interactionsStyles from "../conversation/interactions.module.css";
+import styles from "./extensions.module.css";
 import sharedStyles from "../shared/styles.module.css";
-import formStyles from "../shared/forms.module.css";
+import dialogStyles from "../primitives/styles.module.css";
 import { renderSettingsMessage, type SettingsFeedback } from "./messages.js";
 import { useAppTranslation } from "../../i18n/provider.js";
+import { cx } from "../cx.js";
 import { ShieldAlert, X } from "../icons/index.js";
 import type {
   ReactNode,
@@ -44,14 +44,13 @@ export function ReviewDialog({
   return (
     <SettingsSubdialog busy={busy} isBusy={isBusy} initialFocus={initialFocus} returnFocus={returnFocus} cancel={cancel}>
       <section
-        className={settingsStyles["extension-review"]}
+        className={cx(dialogStyles.dialog, styles.review)}
         data-ui-extension-review
       >
-        <header>
+        <header className={dialogStyles.dialogHeader}>
           <div>
-            <span className={interactionsStyles["eyebrow"]}>{t("reviewLocalCode")}</span>
-            <Title asChild><h3>{review.displayName}</h3></Title>
-            <Description asChild><p>{review.pluginId} · {review.version}</p></Description>
+            <Title className={dialogStyles.dialogTitle} render={<h3>{review.displayName}</h3>} />
+            <Description render={<p>{review.pluginId} · {review.version}</p>} />
           </div>
           <button
             type="button"
@@ -63,14 +62,15 @@ export function ReviewDialog({
             <X size={16} />
           </button>
         </header>
-        <div className={settingsStyles["extension-warning"]}>
+        <div className={dialogStyles.dialogBody}>
+        <div className={styles.warning}>
           <ShieldAlert size={17} />
           <div>
             <strong>{t("unsignedCode")}</strong>
             <p>{t("extensionWarning")}</p>
           </div>
         </div>
-        <dl className={settingsStyles["extension-evidence"]}>
+        <dl className={styles.evidence}>
           <div>
             <dt>{t("digest")}</dt>
             <dd title={review.artifactSha256}>{shortDigest(review.artifactSha256)}</dd>
@@ -95,10 +95,13 @@ export function ReviewDialog({
           )}
           empty={t("noDependencies")}
         />
-        {error === undefined ? null : <p className={settingsStyles["settings-error"]} role="alert" data-ui-extension-error>{renderSettingsMessage(t, error)}</p>}
-        <footer>
+        </div>
+        {error === undefined ? null : <p className={dialogStyles.dialogError} role="alert" data-ui-extension-error>{renderSettingsMessage(t, error)}</p>}
+        <footer className={dialogStyles.dialogActions}>
           <button
             ref={initialFocus}
+            className={dialogStyles.button}
+            data-variant="quiet"
             type="button"
             disabled={busy}
             onClick={() => void cancel()}
@@ -107,7 +110,8 @@ export function ReviewDialog({
           </button>
           <button
             type="button"
-            className={formStyles["primary-action"]}
+            className={dialogStyles.button}
+            data-variant="primary"
             disabled={busy}
             onClick={() => void approve()}
             data-ui-extension-approve
@@ -145,21 +149,26 @@ export function RemoveDialog({
   return (
     <SettingsSubdialog busy={busy} isBusy={isBusy} initialFocus={initialFocus} returnFocus={returnFocus} fallbackFocus={fallbackFocus} cancel={cancel}>
       <section
-        className={settingsStyles["extension-remove-dialog"]}
+        className={dialogStyles.dialog}
         data-ui-extension-remove-dialog
       >
-        <Title asChild><h3>{t("removeNameQuestion", { name: install.displayName })}</h3></Title>
-        <Description asChild><p>
+        <header className={dialogStyles.dialogHeader}>
+          <Title className={dialogStyles.dialogTitle} render={<h3>{t("removeNameQuestion", { name: install.displayName })}</h3>} />
+        </header>
+        <div className={dialogStyles.dialogBody}>
+        <Description className={dialogStyles.dialogDescription} render={<p>
           {t("removeExtensionDescription")}
-        </p></Description>
-        {error === undefined ? null : <p className={settingsStyles["settings-error"]} role="alert" data-ui-extension-error>{renderSettingsMessage(t, error)}</p>}
-        <footer>
-          <button ref={initialFocus} type="button" disabled={busy} onClick={cancel}>
+        </p>} />
+        </div>
+        {error === undefined ? null : <p className={dialogStyles.dialogError} role="alert" data-ui-extension-error>{renderSettingsMessage(t, error)}</p>}
+        <footer className={dialogStyles.dialogActions}>
+          <button ref={initialFocus} className={dialogStyles.button} data-variant="quiet" type="button" disabled={busy} onClick={cancel}>
             {t("keepExtension")}
           </button>
           <button
             type="button"
-            className={settingsStyles["danger-action"]}
+            className={dialogStyles.button}
+            data-variant="danger"
             disabled={busy}
             onClick={() => void confirm()}
             data-ui-extension-remove-confirm
@@ -182,7 +191,7 @@ function ReviewList({
   readonly empty: string;
 }): ReactNode {
   return (
-    <section className={settingsStyles["extension-review-list"]}>
+    <section className={styles.reviewList}>
       <h4>{label}</h4>
       {values.length === 0 ? <p>{empty}</p> : (
         <ul>{values.map((value) => <li key={value}>{value}</li>)}</ul>

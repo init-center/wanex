@@ -11,6 +11,8 @@ import type {
 export const MAX_LOCAL_MCP_SERVERS = 32
 
 export interface LocalMcpDefinitionLoadResult {
+  readonly revisions: ReadonlyMap<string, number>
+  readonly entryFingerprints: ReadonlyMap<string, string>
   readonly fingerprint: string
   readonly definitions: readonly LocalMcpServerDefinition[]
   readonly failures: readonly LocalMcpServerStatus[]
@@ -41,6 +43,8 @@ export async function loadLocalMcpServerDefinitions(
     })
   }
   return {
+    entryFingerprints: new Map(entries.map(entry => [entry.key.slice(LOCAL_MCP_SERVER_PREFIX.length), definitionFingerprint([entry])])),
+    revisions: new Map(selected.map(entry => [entry.key.slice(LOCAL_MCP_SERVER_PREFIX.length), entry.revision])),
     fingerprint: definitionFingerprint(entries),
     definitions: Object.freeze(definitions),
     failures: Object.freeze(failures),

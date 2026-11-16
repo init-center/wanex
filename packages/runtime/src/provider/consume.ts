@@ -244,6 +244,12 @@ class ProviderTurnAssembler {
             this.fail(`provider emitted duplicate state for part ${event.partId}`)
           }
           this.stateByPart.set(event.partId, event.state)
+          // Omitted thinking may contain only signed state. Retain its ordered
+          // part without inventing text deltas or exposing private state.
+          if (!this.partKinds.has(event.partId) && (event.state.stateKind === "thinking" || event.state.stateKind === "reasoning")) {
+            this.addPart(event.partId, "reasoning")
+            this.reasoning.set(event.partId, { text: "", visibility: "internal" })
+          }
         }
         return
       case "usage":
@@ -288,6 +294,10 @@ class ProviderTurnAssembler {
     // Image publication remains an uncertain paid effect; never reissue it as argument correction.
     if (rejectedToolCall !== undefined && this.images.size > 0) this.fail("invalid tool arguments accompany image output")
     if (rejectedToolCall !== undefined && this.finish.reason !== "tool_calls") this.fail("invalid tool arguments without a tool-call finish")
+    // Reasoning and signed thinking are independent of the rejected arguments.
+    // Remote response IDs, opaque state and tool replay would retain those calls.
+    const states = rejectedToolCall === undefined ? this.states
+      : this.states.filter(state => state.stateKind === "reasoning" || state.stateKind === "thinking")
     const parts = this.partOrder.filter(partId => (completeTools && rejectedToolCall === undefined) || this.partKinds.get(partId) !== "tool").map((partId): ProviderResponseCandidate["parts"][number] => {
       const image = this.images.get(partId)
       if (image !== undefined) return image
@@ -318,7 +328,8 @@ class ProviderTurnAssembler {
       if (reasoning === undefined) {
         this.fail(`provider part ${partId} has no assembled content`)
       }
-      const providerState = rejectedToolCall === undefined ? this.stateByPart.get(partId) : undefined
+      const capturedState = this.stateByPart.get(partId)
+      const providerState = capturedState !== undefined && states.includes(capturedState) ? capturedState : undefined
       return {
         type: "reasoning",
         id: partId,
@@ -339,8 +350,7 @@ class ProviderTurnAssembler {
 
     return {
       parts,
-      // Remote response IDs/tool replay state would refer to rejected calls.
-      providerState: rejectedToolCall === undefined ? this.states : [],
+      providerState: states,
       ...(rejectedToolCall === undefined ? {} : { rejectedToolCall }),
       ...(this.usage === undefined ? {} : { usage: this.usage }),
       finish: this.finish

@@ -1,45 +1,26 @@
-import * as Dropdown from "@radix-ui/react-dropdown-menu";
+import { Menu as Dropdown } from "@base-ui/react/menu";
+import { CSPProvider } from "@base-ui/react/csp-provider";
 import { Check, ChevronRight } from "../icons/index.js";
-import type { ComponentProps, ReactNode } from "react";
+import type { ComponentProps, ReactNode, ReactElement } from "react";
 import { usePortalContainer } from "./portal.js";
 import styles from "./styles.module.css";
+import { orderFloatingMenuEntries } from "./floating-menu.js";
 
 export const Menu = Dropdown.Root;
-export const MenuTrigger = Dropdown.Trigger;
-export const MenuSub = Dropdown.Sub;
+export function MenuTrigger({ children, ...props }: Omit<ComponentProps<typeof Dropdown.Trigger>, "render" | "children"> & { readonly children: ReactElement }) {
+  return <Dropdown.Trigger {...props} render={children} />;
+}
+export const MenuSub = Dropdown.SubmenuRoot;
 
-export function MenuContent({
-  label,
-  side = "top",
-  align = "start",
-  children,
-  onKeyDownCapture,
-  ...rest
-}: {
-  readonly label: string;
-  readonly side?: "top" | "bottom" | "left" | "right";
-  readonly align?: "start" | "center" | "end";
-  readonly children: ReactNode;
-} & Omit<ComponentProps<typeof Dropdown.Content>, "children" | "side" | "align">): ReactNode {
-  return (
-    <Dropdown.Portal container={usePortalContainer()}>
-      <Dropdown.Content
-        className={styles.menu}
-        aria-label={label}
-        side={side}
-        align={align}
-        sideOffset={8}
-        collisionPadding={12}
-        {...rest}
-        onKeyDownCapture={event => {
-          if (event.currentTarget.dataset.state === "closed") { event.preventDefault(); event.stopPropagation(); }
-          else onKeyDownCapture?.(event);
-        }}
-      >
-        {children}
-      </Dropdown.Content>
-    </Dropdown.Portal>
-  );
+export function MenuContent({ label, side = "top", align = "start", children, ...rest }: {
+  readonly label: string; readonly side?: "top" | "bottom" | "left" | "right";
+  readonly align?: "start" | "center" | "end"; readonly children: ReactNode;
+} & Omit<ComponentProps<typeof Dropdown.Popup>, "children">): ReactNode {
+  return <CSPProvider disableStyleElements><Dropdown.Portal container={usePortalContainer()}>
+    <Dropdown.Positioner side={side} align={align} sideOffset={8} collisionPadding={12} className={styles.positioner}>
+      <Dropdown.Popup ref={node => orderFloatingMenuEntries(node)} className={styles.menu} aria-label={label} {...rest}>{children}</Dropdown.Popup>
+    </Dropdown.Positioner>
+  </Dropdown.Portal></CSPProvider>;
 }
 
 export function MenuSubTrigger({
@@ -55,46 +36,27 @@ export function MenuSubTrigger({
   readonly description?: string;
   readonly className?: string;
   readonly children?: ReactNode;
-} & Omit<ComponentProps<typeof Dropdown.SubTrigger>, "children" | "className">): ReactNode {
+} & Omit<ComponentProps<typeof Dropdown.SubmenuTrigger>, "children" | "className">): ReactNode {
   return (
-    <Dropdown.SubTrigger className={`${styles.menuItem}${className === undefined ? "" : ` ${className}`}`} {...rest}>
+    <Dropdown.SubmenuTrigger data-ui-menu-entry className={`${styles.menuItem}${className === undefined ? "" : ` ${className}`}`} {...rest}>
       {icon === undefined ? null : <span className={styles.menuIcon} aria-hidden="true">{icon}</span>}
       <span className={styles.menuText}>
         <span className={styles.menuTitle}>{title}</span>
         {description === undefined ? null : <span className={styles.menuDescription}>{description}</span>}
       </span>
       <span className={styles.menuIndicator} aria-hidden="true">{children ?? <ChevronRight size={15} />}</span>
-    </Dropdown.SubTrigger>
+    </Dropdown.SubmenuTrigger>
   );
 }
 
-export function MenuSubContent({
-  label,
-  children,
-  onKeyDownCapture,
-  ...rest
-}: {
-  readonly label: string;
-  readonly children: ReactNode;
-} & Omit<ComponentProps<typeof Dropdown.SubContent>, "children">): ReactNode {
-  return (
-    <Dropdown.Portal container={usePortalContainer()}>
-      <Dropdown.SubContent
-        className={styles.menu}
-        aria-label={label}
-        sideOffset={6}
-        alignOffset={-4}
-        collisionPadding={12}
-        {...rest}
-        onKeyDownCapture={event => {
-          if (event.currentTarget.dataset.state === "closed") { event.preventDefault(); event.stopPropagation(); }
-          else onKeyDownCapture?.(event);
-        }}
-      >
-        {children}
-      </Dropdown.SubContent>
-    </Dropdown.Portal>
-  );
+export function MenuSubContent({ label, children, ...rest }: {
+  readonly label: string; readonly children: ReactNode;
+} & Omit<ComponentProps<typeof Dropdown.Popup>, "children">): ReactNode {
+  return <CSPProvider disableStyleElements><Dropdown.Portal container={usePortalContainer()}>
+    <Dropdown.Positioner side="right" align="start" sideOffset={6} collisionPadding={12} className={styles.positioner}>
+      <Dropdown.Popup ref={node => orderFloatingMenuEntries(node)} className={styles.menu} aria-label={label} {...rest}>{children}</Dropdown.Popup>
+    </Dropdown.Positioner>
+  </Dropdown.Portal></CSPProvider>;
 }
 
 export function MenuItem({
@@ -116,13 +78,16 @@ export function MenuItem({
   readonly disabled?: boolean;
   readonly onSelect: () => void;
   readonly className?: string;
-} & Omit<ComponentProps<typeof Dropdown.Item>, "children" | "onSelect" | "disabled" | "className">): ReactNode {
+} & Omit<ComponentProps<typeof Dropdown.Item>, "children" | "onClick" | "disabled" | "className">): ReactNode {
   return (
     <Dropdown.Item
+      render={<button type="button" />}
+      nativeButton
+      data-ui-menu-entry
       className={`${styles.menuItem}${className === undefined ? "" : ` ${className}`}`}
       data-tone={tone}
       {...(disabled === undefined ? {} : { disabled })}
-      onSelect={onSelect}
+      onClick={() => onSelect()}
       {...rest}
     >
       {icon === undefined ? null : <span className={styles.menuIcon} aria-hidden="true">{icon}</span>}
@@ -136,11 +101,11 @@ export function MenuItem({
 }
 
 export function MenuLabel({ children }: { readonly children: ReactNode }): ReactNode {
-  return <Dropdown.Label className={styles.menuLabel}>{children}</Dropdown.Label>;
+  return <div className={styles.menuLabel} data-ui-menu-entry role="presentation">{children}</div>;
 }
 
 export function MenuSeparator(): ReactNode {
-  return <Dropdown.Separator className={styles.menuSeparator} />;
+  return <Dropdown.Separator className={styles.menuSeparator} data-ui-menu-entry />;
 }
 
 export function MenuRadioGroup({
@@ -152,7 +117,7 @@ export function MenuRadioGroup({
   readonly onValueChange: (value: string) => void;
   readonly children: ReactNode;
 }): ReactNode {
-  return <Dropdown.RadioGroup value={value} onValueChange={onValueChange}>{children}</Dropdown.RadioGroup>;
+  return <Dropdown.RadioGroup value={value} onValueChange={(nextValue) => onValueChange(nextValue)}>{children}</Dropdown.RadioGroup>;
 }
 
 export function MenuRadioItem({
@@ -174,14 +139,14 @@ export function MenuRadioItem({
   readonly className?: string;
 } & Omit<ComponentProps<typeof Dropdown.RadioItem>, "children" | "value" | "className">): ReactNode {
   return (
-    <Dropdown.RadioItem className={`${styles.menuItem}${className === undefined ? "" : ` ${className}`}`} data-tone={tone} value={value} title={hint} {...rest}>
+    <Dropdown.RadioItem closeOnClick data-ui-menu-entry className={`${styles.menuItem}${className === undefined ? "" : ` ${className}`}`} data-tone={tone} value={value} title={hint} {...rest}>
       {icon === undefined ? null : <span className={styles.menuIcon} aria-hidden="true">{icon}</span>}
       <span className={styles.menuText}>
         <span className={styles.menuTitle}>{title}</span>
         {description === undefined ? null : <span className={styles.menuDescription}>{description}</span>}
       </span>
       <span className={styles.menuIndicator} aria-hidden="true">
-        <Dropdown.ItemIndicator><Check size={16} /></Dropdown.ItemIndicator>
+        <Dropdown.RadioItemIndicator><Check size={16} /></Dropdown.RadioItemIndicator>
       </span>
     </Dropdown.RadioItem>
   );

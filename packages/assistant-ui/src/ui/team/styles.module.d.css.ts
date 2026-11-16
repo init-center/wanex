@@ -6,13 +6,17 @@ declare const styles: {
   readonly "team-composer-dock": string;
   readonly "team-composer-meta": string;
   readonly "team-composer-surface": string;
+  readonly "team-context": string;
+  readonly "team-context-footer": string;
   readonly "team-context-heading": string;
   readonly "team-context-section": string;
   readonly "team-context-settings": string;
   readonly "team-context-summary": string;
   readonly "team-context-title": string;
   readonly "team-coordinator-error": string;
+  readonly "team-coordinator-tag": string;
   readonly "team-create-dialog": string;
+  readonly "team-create-footer": string;
   readonly "team-create-mode": string;
   readonly "team-deliveries": string;
   readonly "team-empty": string;
@@ -50,7 +54,6 @@ declare const styles: {
   readonly "team-source-list": string;
   readonly "team-source-note": string;
   readonly "team-source-row": string;
-  readonly "team-sources-dialog": string;
   readonly "team-sources-tabs": string;
   readonly "team-stop": string;
   readonly "team-timeline": string;

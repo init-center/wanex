@@ -46,6 +46,7 @@ export async function readTrackedOperation(
   state: MutableState,
   sessionId: string,
   snapshot?: SessionTurnQueueSnapshot,
+  readOptions: { readonly includeStatistics?: boolean; readonly statisticsMode?: "cached" } = {},
 ): Promise<ReadTrackedConversationOperationResult> {
   const queue = snapshot ?? (await backend.commands.readConversationQueue({ sessionId }));
   const reference =
@@ -53,7 +54,7 @@ export async function readTrackedOperation(
       ? state.trackedConversationOperations[sessionId]
       : turnReference(queue.current);
   if (reference === undefined) return untracked(sessionId);
-  const source = await backend.commands.readConversationOperation(reference);
+  const source = await backend.commands.readConversationOperation({ ...reference, ...readOptions });
   if (source.kind === "missing") {
     return {
       kind: "assistant.conversation-operation.missing",
@@ -87,6 +88,7 @@ export async function readTrackedOperationWithPromotion(
   backend: BackendShell,
   state: MutableState,
   sessionId: string,
+  readOptions: { readonly includeStatistics?: boolean; readonly statisticsMode?: "cached" } = {},
 ): Promise<{
   readonly value: ReadTrackedConversationOperationResult;
   readonly next?: MutableState;
@@ -105,7 +107,7 @@ export async function readTrackedOperationWithPromotion(
     }
   }
   return {
-    value: await readTrackedOperation(backend, next ?? state, sessionId, queue),
+    value: await readTrackedOperation(backend, next ?? state, sessionId, queue, readOptions),
     ...(next === undefined ? {} : { next }),
   };
 }

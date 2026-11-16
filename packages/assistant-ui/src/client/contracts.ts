@@ -256,9 +256,10 @@ export interface McpSettingsClient {
     readonly serverId: string;
     readonly expectedRevision: number;
   }): Promise<McpServerMutationResult>;
-  reloadServers(request?: {
-    readonly force?: boolean;
-  }): Promise<McpSettingsResultBase>;
+  reloadServers(request?: { readonly force?: boolean } & (
+    | { readonly serverId?: never; readonly expectedRevision?: never }
+    | { readonly serverId: string; readonly expectedRevision: number }
+  )): Promise<McpSettingsResultBase>;
 }
 
 export interface PreparedResourceDelivery {
@@ -275,10 +276,13 @@ export interface PreparedResourceDelivery {
 }
 
 export type ClientEvent =
+  | { readonly kind: "snapshot-updated"; readonly snapshot: Snapshot }
   | {
       readonly kind: "snapshot-invalidated";
+      readonly position?: { readonly streamId: string; readonly sequence: number };
       readonly operationId?: string;
       readonly sessionId?: string;
+      readonly cause?: "execution_settled" | "execution_suspended" | "execution_progress" | "queue_changed";
       readonly completedInvocationId?: string;
       readonly reconnect?: { readonly attemptId: string; readonly retryCount: number; readonly maxRetries: number; readonly sequence: number; readonly at: number };
       readonly attention?: { readonly at: number; readonly id: string; readonly state: "completed" | "approval" | "failed" | "review" };
@@ -286,6 +290,7 @@ export type ClientEvent =
     }
   | {
       readonly kind: "assistant-part-delta";
+      readonly position?: { readonly streamId: string; readonly sequence: number };
       readonly operationId: string;
       readonly sessionId: string;
       readonly attemptId: string;
@@ -303,6 +308,7 @@ export type ClientEvent =
     };
 
 export interface Client {
+  readConversation?(request: import("../application/model.js").ConversationReadRequest, options?: { readonly signal?: AbortSignal }): Promise<import("../application/model.js").ConversationReadResult>;
   readonly supportsNativeNotifications?: boolean;
   readonly composerPredictions?: import("@wanex/assistant/surface").ComposerPredictionClient;
   readInitialSnapshot?(): Promise<Snapshot>;
@@ -351,10 +357,13 @@ export type NavigationSession = import("../application/model.js").RecentSessionR
   readonly attention?: "completed" | "approval" | "failed" | "review";
   readonly navigation?: {
     readonly key: string;
+    /** Client lifetime; reconnecting the same location must retire in-flight row feedback. */
+    readonly generation?: number;
     readonly locationLabel?: string;
     readonly unavailable: boolean;
     readonly select: () => void;
     readonly dispatch: (action: Action) => Promise<boolean>;
+    readonly setPinned?: (pinned: boolean) => Promise<boolean>;
   };
 };
 
@@ -371,6 +380,16 @@ export interface SessionNavigation {
 }
 
 export interface AppProps {
+  /** Borrowed product-owned tools. The model never receives this user interaction port. */
+  readonly workspaceTools?: {
+    readonly render: (input: {
+      readonly id: string;
+      readonly kind: "browser" | "terminal";
+      readonly visible: boolean;
+      readonly onAdopt: (text: string) => void;
+      readonly onTitle: (title: string) => void;
+    }) => import("react").ReactNode;
+  };
   /** Explicit, owner-scoped navigation result; subsequent updates use the Client event stream. */
   readonly navigationSnapshot?: Snapshot;
   readonly navigationPending?: boolean;

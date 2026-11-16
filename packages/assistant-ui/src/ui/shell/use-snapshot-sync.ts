@@ -6,6 +6,8 @@ import {
 } from "react";
 import type { Snapshot, ConversationViewModel } from "../../application/model.js";
 import type { Client, ClientEvent } from "../../client/contracts.js";
+import { snapshotCoversInvalidation } from "../../client/event-position.js";
+import { useConversationDetails } from "./use-conversation-details.js";
 import { preserveExpandedConversationHistory } from "../../application/conversation/projection.js";
 import { appendAssistantPart, checkpointAssistantStream, reconnectAssistantStream, mergeAssistantStreams, shouldDiscardAssistantStream,
   type AssistantStream } from "../../application/conversation/stream.js";
@@ -55,6 +57,8 @@ export function useSnapshotSync(
   const latestAdoptedGeneration = useRef(0);
   const retryInFlight = useRef(false);
 
+  useConversationDetails(client, snapshot, snapshotRef, setSnapshot);
+
   const beginRequest = useCallback(() => {
     requestGeneration.current += 1;
     return requestGeneration.current;
@@ -92,6 +96,7 @@ export function useSnapshotSync(
     let unsubscribe: (() => void) | undefined;
     let refreshInFlight: Promise<void> | undefined;
     let refreshPending = false;
+    let invalidations: (Extract<ClientEvent, { kind: "snapshot-invalidated" }> | undefined)[] = [];
     void start();
     return () => {
       mounted = false;
@@ -120,6 +125,12 @@ export function useSnapshotSync(
       setStreamState("open");
       finishRetry();
       unsubscribe = client.subscribe?.((event) => {
+        if (event.kind === "snapshot-updated") {
+          adoptArrivedSnapshot(event.snapshot);
+          invalidations = invalidations.filter(item => !snapshotCoversInvalidation(snapshotRef.current, item));
+          refreshPending = invalidations.length > 0;
+          return;
+        }
         if (event.kind === "stream-state") {
           setStreamState(event.state);
           if (event.state === "unavailable") bufferedAssistantContent.current.clear();
@@ -186,33 +197,42 @@ export function useSnapshotSync(
             }
           }
         }
-        scheduleRefresh();
+        scheduleRefresh(event);
       });
     }
 
-    function scheduleRefresh(): void {
+    function scheduleRefresh(event?: Extract<ClientEvent, { kind: "snapshot-invalidated" }>): void {
+      if (snapshotCoversInvalidation(snapshotRef.current, event)) return;
+      if (invalidations.length < 128) invalidations.push(event);
+      else invalidations = [undefined];
       if (refreshInFlight !== undefined) {
         refreshPending = true;
         return;
       }
+      startRefresh();
+    }
+
+    function startRefresh(): void {
       refreshInFlight = refreshCanonicalSnapshot().finally(() => {
         refreshInFlight = undefined;
-        if (mounted && refreshPending) scheduleRefresh();
+        if (mounted && refreshPending) startRefresh();
       });
     }
 
     async function refreshCanonicalSnapshot(): Promise<void> {
       do {
         refreshPending = false;
+        const pending = invalidations;
+        invalidations = [];
         const generation = latestAdoptedGeneration.current;
         try {
           const next = await client.readSnapshot();
           if (!mounted) return;
           if (generation < latestAdoptedGeneration.current) {
-            // An action/navigation snapshot overtook this read. Its cursor may
-            // cover the invalidation, so read again instead of losing it.
-            refreshPending = true;
+            invalidations.unshift(...pending.filter(event => !snapshotCoversInvalidation(snapshotRef.current, event)));
           } else adoptSnapshot(next, generation);
+          invalidations = invalidations.filter(event => !snapshotCoversInvalidation(snapshotRef.current, event));
+          refreshPending = invalidations.length > 0;
         } catch (reason) {
           if (mounted) {
             setSnapshotError(errorMessage(reason));
@@ -229,6 +249,7 @@ export function useSnapshotSync(
     }
   }, [
     adoptSnapshot,
+    adoptArrivedSnapshot,
     beginRequest,
     client,
     initialSnapshot,

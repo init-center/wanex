@@ -241,6 +241,8 @@ function projectSessionMessageTranscriptRow(
       ? turns.get(message.turnId)?.regeneratesTurnId
       : undefined;
   const turn = message.turnId === undefined ? undefined : turns.get(message.turnId);
+  const modelId = turn?.executionBinding?.digest === message.executionBindingDigest
+    ? turn?.executionBinding?.modelEndpoint.model.id : undefined;
   return {
     ...(message.role === "user" && turn !== undefined && turn.primaryInputId === message.inputId ? {
       editSource: { inputId: turn.primaryInputId, turnId: turn.id, jobId: turn.jobId, sourceMessageId: message.id }
@@ -253,6 +255,7 @@ function projectSessionMessageTranscriptRow(
     status: message.status,
     ...(turn === undefined ? {} : { process: {
       key: turn.id, state: conversationTurnState(turn), createdAt: turn.createdAt,
+      ...(modelId === undefined ? {} : { modelId }),
       ...(conversationTermination(turn) === undefined ? {} : { termination: conversationTermination(turn)! }),
       ...(turn.finishedAt === undefined ? {} : { finishedAt: turn.finishedAt }),
     } }),

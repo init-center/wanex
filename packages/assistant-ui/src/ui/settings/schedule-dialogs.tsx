@@ -1,4 +1,4 @@
-import settingsStyles from "./styles.module.css";
+import dialogStyles from "../primitives/styles.module.css";
 import { renderSettingsMessage, type SettingsFeedback } from "./messages.js";
 import { useAppTranslation } from "../../i18n/provider.js";
 import type {
@@ -34,25 +34,30 @@ export function ScheduleRemoveDialog({
   return (
     <SettingsSubdialog busy={busy} isBusy={isBusy} initialFocus={initialFocus} returnFocus={returnFocus} fallbackFocus={fallbackFocus} cancel={cancel}>
       <section
-        className={settingsStyles["schedule-remove-dialog"]}
+        className={dialogStyles.dialog}
         data-ui-schedule-remove-dialog
       >
-        <Title asChild><h3>{t("removeNameQuestion", { name: title })}</h3></Title>
-        <Description asChild><p>
+        <header className={dialogStyles.dialogHeader}>
+          <Title className={dialogStyles.dialogTitle} render={<h3>{t("removeNameQuestion", { name: title })}</h3>} />
+        </header>
+        <div className={dialogStyles.dialogBody}>
+        <Description className={dialogStyles.dialogDescription} render={<p>
           {t("removeScheduleDescription")}
-        </p></Description>
+        </p>} />
+        </div>
         {error === undefined ? null : (
-          <p className={settingsStyles["settings-error"]} role="alert" data-ui-schedule-remove-error>
+          <p className={dialogStyles.dialogError} role="alert" data-ui-schedule-remove-error>
             {renderSettingsMessage(t, error)}
           </p>
         )}
-        <footer>
-          <button ref={initialFocus} type="button" disabled={busy} onClick={cancel}>
+        <footer className={dialogStyles.dialogActions}>
+          <button ref={initialFocus} className={dialogStyles.button} data-variant="quiet" type="button" disabled={busy} onClick={cancel}>
             {t("keepSchedule")}
           </button>
           <button
             type="button"
-            className={settingsStyles["danger-action"]}
+            className={dialogStyles.button}
+            data-variant="danger"
             disabled={busy}
             onClick={() => void confirm()}
             data-ui-schedule-remove-confirm

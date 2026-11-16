@@ -42,6 +42,8 @@ import type {
 } from "@wanex/protocol"
 
 export interface SessionStore {
+  readSessionAccounting(request: import("@wanex/protocol").ReadSessionAccountingRequest): Promise<import("@wanex/protocol").SessionAccountingSnapshot>
+  checkpointSessionAccounting(request: import("@wanex/protocol").CheckpointSessionAccountingRequest): Promise<boolean>
   readSessionHistory(sessionId: string): Promise<import("@wanex/protocol").SessionHistorySnapshot>
   readSessionTurnQueue(request: import("@wanex/protocol").ReadSessionTurnQueueRequest): Promise<import("@wanex/protocol").SessionTurnQueueSnapshot>
   mutateSessionTurnQueue(request: import("@wanex/protocol").MutateSessionTurnQueueRequest): Promise<import("@wanex/protocol").MutateSessionTurnQueueReceipt>

@@ -41,12 +41,17 @@ it.each(["general", "assistant", "revoked"] as const)(
         );
       if (bodies.length === 1) await gate;
       const wrote = body.messages.some((message: { role: string; tool_call_id?: string }) => message.role === "tool" && message.tool_call_id === "plan-write");
+      const reported = body.messages.some((message: { role: string; tool_call_id?: string }) => message.role === "tool" && message.tool_call_id === "plan-progress");
       const delta = implementing
         ? selection !== "assistant" && !wrote
           ? { tool_calls: [{ index: 0, id: "plan-write", type: "function", function: {
               name: "workspace_apply_changeset", arguments: JSON.stringify({ changes: [{ rootId: "plan-files", path: "note.txt", kind: "update", baseText: "Before the approved plan\n", targetText: "After the approved plan\n" }] }),
             } }] }
-          : { content: "Implemented under the same assistant" }
+          : !reported
+            ? { tool_calls: [{ index: 0, id: "plan-progress", type: "function", function: {
+                name: "report_plan_progress", arguments: JSON.stringify({ steps: [{ id: "implement", state: selection === "revoked" ? "pending" : "completed" }] }),
+              } }] }
+            : { content: "Implemented under the same assistant" }
         : read
           ? {
               content:
@@ -231,7 +236,14 @@ it.each(["general", "assistant", "revoked"] as const)(
       });
       if (current.kind !== "assistant.conversation-operation.found")
         throw new Error("No queued response");
-      expect(current.operation.plan).toEqual({ ready: true });
+      expect(current.operation.plan).toEqual({
+        ready: true,
+        content: {
+          title: "Improve the composer",
+          summary: "# Improve the composer\n\nRead and verify the change.",
+          steps: [{ id: "implement", title: "Improve the composer" }],
+        },
+      });
       const retry = await host.shell.regenerateTrackedConversationOperation({
         sessionId: "planning-session",
         operationId: current.operation.operationId,
@@ -306,6 +318,7 @@ it.each(["general", "assistant", "revoked"] as const)(
             "workspace_request_access",
             "agent_delegate",
             "image_generate",
+            "report_plan_progress",
           ])
             expect(names).not.toContain(forbidden);
         }
@@ -318,7 +331,14 @@ it.each(["general", "assistant", "revoked"] as const)(
       });
       if (current.kind !== "assistant.conversation-operation.found")
         throw new Error("No restored response");
-      expect(current.operation.plan).toEqual({ ready: true });
+      expect(current.operation.plan).toEqual({
+        ready: true,
+        content: {
+          title: "Improve the composer",
+          summary: "# Improve the composer\n\nRead and verify the change.",
+          steps: [{ id: "implement", title: "Improve the composer" }],
+        },
+      });
       const originalEndpoint = options.modelEndpoints.endpoints[0]!;
       await host.shell.modelEndpoints.upsertModelEndpoint({
         modelEndpoint: { ...originalEndpoint, id: "other", model: { ...originalEndpoint.model, id: "other" } },
@@ -344,10 +364,12 @@ it.each(["general", "assistant", "revoked"] as const)(
         "This turn is in conversational Plan mode",
       );
       const names = final.tools?.map((tool) => tool.function.name);
+      expect(names).toContain("report_plan_progress");
       if (selection !== "assistant") expect(names).toContain("workspace_apply_changeset");
       else expect(names).not.toContain("workspace_apply_changeset");
       expect(await readFile(join(files, "note.txt"), "utf8")).toBe(selection === "general" ? "After the approved plan\n" : "Before the approved plan\n");
       const executions = await host.runtime.storage.listToolExecutions({ turnId: executed.proposal.execution!.turnId });
+      expect(executions.filter(execution => execution.toolName === "report_plan_progress")).toMatchObject([{ state: "succeeded", attemptCount: 1 }]);
       expect(executions.filter(execution => execution.toolName === "workspace_apply_changeset")).toMatchObject(selection === "general" ? [{ state: "succeeded", attemptCount: 1 }] : selection === "revoked" ? [{ state: "denied", attemptCount: 0 }] : []);
       const input = (
         await host.runtime.storage.listSessionInputs({ sessionId: "planning-session", limit: 1 })
@@ -358,8 +380,15 @@ it.each(["general", "assistant", "revoked"] as const)(
       });
       expect(input.origin?.metadata?.conversationMode).toBe("default");
       const readExecution = await host.shell.readTrackedConversationOperation({ sessionId: "planning-session" });
-      expect(readExecution).toMatchObject({ operation: { conversationMode: "default", transcript: { rows: expect.arrayContaining([expect.objectContaining({ presentation: "plan_execution", parts: [] })]) } } });
+      expect(readExecution).toMatchObject({ operation: { plan: {
+        executionState: "succeeded", progressComplete: true,
+        content: { steps: [{ id: "implement", state: selection === "revoked" ? "pending" : "completed" }] },
+      }, conversationMode: "default", transcript: { rows: expect.arrayContaining([expect.objectContaining({ presentation: "plan_execution", parts: [] })]) } } });
       const transcript = await host.shell.readSessionTranscript({ sessionId: "planning-session" });
+      if (transcript.kind !== "assistant.session-transcript.found" || readExecution.kind !== "assistant.conversation-operation.found")
+        throw new Error("No executed plan read model");
+      const sourceCard = transcript.transcript.rows.find(row => row.id === readExecution.operation.plan?.sourceMessageId);
+      expect(sourceCard?.plan).toEqual(readExecution.operation.plan);
       expect(JSON.stringify(transcript)).not.toContain("Execute approved plan ");
       expect(transcript).toMatchObject({ transcript: { rows: expect.arrayContaining([expect.objectContaining({ presentation: "plan_execution", parts: [] })]) } });
       const repeated = await host.shell.executePlanProposal({ conversation: { sessionId: "planning-session", operationId: current.operation.operationId }, expectedRevision: 1, idempotencyKey: "execute-plan" });

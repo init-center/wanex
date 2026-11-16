@@ -1,0 +1,43 @@
+.journey { flex: 1; min-height: 100%; display: flex; flex-direction: column; gap: 12px; padding: 4px 12px 20px; overflow-wrap: anywhere; }
+.card { padding: 16px; border-radius: var(--r-lg); background: var(--tray); display: flex; flex-direction: column; gap: 12px; }
+.summary { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.tag { display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 8px; border-radius: var(--r-full); font-size: var(--fs-caption); font-weight: var(--fw-medium); white-space: nowrap; flex: none; background: var(--well); color: var(--text-2); }
+.tag[data-tone="ok"] { background: var(--ok-soft); color: var(--ok); }
+.tag[data-tone="bad"] { background: var(--bad-soft); color: var(--bad); }
+.tag[data-tone="warn"] { background: var(--warn-soft); color: var(--warn); }
+.tag[data-tone="accent"] { background: var(--accent-soft); color: var(--accent-ink); }
+.dot { width: 6px; height: 6px; border-radius: var(--r-full); background: currentColor; flex: none; }
+.count { font-size: var(--fs-caption); color: var(--text-3); }
+.statement { margin: 0; font-size: var(--fs-title-sm); line-height: var(--lh-title-sm); font-weight: var(--fw-semibold); }
+.verdict { display: flex; gap: 10px; padding: 12px 14px; border-radius: var(--r-md); background: var(--card); color: var(--text); font-size: var(--fs-small); line-height: var(--lh-small); }
+.verdict > :first-child { margin-top: 2px; }
+.verdict > div { min-width: 0; }
+.verdict b { display: block; font-weight: var(--fw-semibold); margin-bottom: 2px; }
+.verdict[data-tone="ok"] { background: var(--ok-soft); }
+.verdict[data-tone="ok"] b { color: var(--ok); }
+.verdict[data-tone="bad"] { background: var(--bad-soft); }
+.verdict[data-tone="bad"] b { color: var(--bad); }
+.history > h3 { display: flex; align-items: center; gap: 6px; margin: 0 0 12px; font-size: var(--fs-small); font-weight: var(--fw-medium); color: var(--text-2); padding: 8px 8px 0; }
+.history ol { margin: 0; padding: 0 8px; list-style: none; }
+.history li { position: relative; display: grid; grid-template-columns: 20px minmax(0, 1fr); column-gap: 10px; padding-bottom: 14px; }
+.history li::before { content: ""; position: absolute; left: 9.5px; top: 22px; bottom: 0; width: 1px; background: var(--line-strong); }
+.history li:last-child { padding-bottom: 0; }
+.history li:last-child::before { display: none; }
+.node { color: var(--text-3); width: 20px; height: 20px; display: grid; place-items: center; margin-top: 1px; }
+.attempt { min-width: 0; }
+.attemptHead { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-height: 22px; font-size: var(--fs-small); }
+.attemptHead b { font-weight: var(--fw-medium); color: var(--text); }
+.attemptHead time { margin-inline-start: auto; color: var(--text-3); font-size: var(--fs-caption); font-variant-numeric: tabular-nums; }
+.attempt p { margin: 4px 0 0; font-size: var(--fs-small); line-height: var(--lh-small); color: var(--text-2); white-space: pre-wrap; }
+.noAttempts { margin: 0 8px; color: var(--text-3); font-size: var(--fs-small); }
+.footer { margin-top: auto; display: flex; flex-direction: column; gap: 8px; padding-top: 8px; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.actions button, .primary { display: inline-flex; align-items: center; justify-content: center; gap: 6px; flex: none; height: 28px; padding: 0 12px; border: 0; border-radius: var(--r-full); font-size: var(--fs-small); font-weight: var(--fw-medium); white-space: nowrap; background: var(--tray); color: var(--text); transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out), transform var(--dur-base) var(--spring-gentle), opacity var(--dur-fast); }
+.actions button:hover:not(:disabled) { background: color-mix(in srgb, var(--tray), var(--tint) 7%); }
+.actions button:active:not(:disabled), .primary:active:not(:disabled) { transform: scale(.97); }
+.actions button:disabled, .primary:disabled { opacity: .45; }
+.primary { height: 36px; padding: 0 16px; background: var(--ink); color: var(--on-ink); font-size: var(--fs-body); }
+.primary:hover:not(:disabled) { background: var(--ink-hover); }
+.error { margin: 0; font-size: var(--fs-small); color: var(--bad); }
+@media (pointer: coarse) { .actions button, .primary { min-height: 44px; min-width: 44px; } }
+@media (forced-colors: active) { .tag, .actions button, .primary { outline: 1px solid CanvasText; outline-offset: -1px; } }

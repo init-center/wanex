@@ -19,7 +19,9 @@ import type { Action, Snapshot } from "../../application/model.js";
 import type { Client } from "../../client/contracts.js";
 import { cx } from "../cx.js";
 import { requestKey } from "../shared/request-key.js";
-import { lineDiff } from "./line-diff.js";
+import { FileDiffView } from "./file-diff.js";
+import primitives from "../primitives/styles.module.css";
+import { Segmented } from "../primitives/segmented.js";
 import { useAppTranslation } from "../../i18n/provider.js";
 
 type ChangeAction = Extract<
@@ -67,6 +69,7 @@ export function WorkspaceChangeCard({
   const [open, setOpen] = useState(initiallyExpanded);
   const [pending, setPending] = useState<ChangeAction["type"]>();
   const [readError, setReadError] = useState<string>();
+  const [mutationError, setMutationError] = useState<string>();
   const detailsId = useId();
   const detailsRef = useRef<HTMLDivElement | null>(null);
   const owner = useRef({ active: false, pending: false });
@@ -87,6 +90,7 @@ export function WorkspaceChangeCard({
     setOpen(initiallyExpanded);
     setPending(undefined);
     setReadError(undefined);
+    setMutationError(undefined);
     setLocal(undefined);
     return () => {
       current.active = false;
@@ -100,8 +104,10 @@ export function WorkspaceChangeCard({
     setPending(action.type);
     const reading = action.type === "read-workspace-change";
     if (reading) setReadError(undefined);
+    else setMutationError(undefined);
     const reportError = (message: string): void => {
       if (reading) setReadError(message);
+      else if (initiallyExpanded || open) setMutationError(message);
       else onError(message);
     };
     try {
@@ -109,14 +115,16 @@ export function WorkspaceChangeCard({
         requestId: requestKey("workspace-change"),
       });
       if (!current.active) return;
-      onSnapshot(result.snapshot);
+      // Preview evidence belongs to this reader. Adopting its aggregate snapshot
+      // can strip lazy summaries, remount the group and trigger another preview.
+      if (!reading) onSnapshot(result.snapshot);
       if (!result.ok) {
-        reportError(result.message);
+        reportError(t(reading ? "previewFailed" : "mutationUnconfirmed"));
         return;
       }
       const output = result.output;
       if (output?.kind !== "web.workspace-change-action") {
-        if (reading) reportError(t("previewMissing"));
+        reportError(t(reading ? "previewMissing" : "mutationUnconfirmed"));
         return;
       }
       const outcome = output.result;
@@ -148,8 +156,8 @@ export function WorkspaceChangeCard({
         setConflicts(outcome.conflicts);
         setLocal({ base: change, value: outcome.change });
       }
-    } catch (reason) {
-      if (current.active) reportError(reason instanceof Error ? reason.message : t("failed"));
+    } catch {
+      if (current.active) reportError(t(reading ? "previewFailed" : "mutationUnconfirmed"));
     } finally {
       current.pending = false;
       if (current.active) setPending(undefined);
@@ -184,6 +192,18 @@ export function WorkspaceChangeCard({
     type: "apply-workspace-change" | "undo-workspace-change" | "reapply-workspace-change",
   ): void =>
     void run({ type, input: { ...input(), idempotencyKey: requestKey("change-mutation") } });
+
+  const conflictText = (reason: string): string => {
+    switch (reason) {
+      case "missing_base": return t("conflicts.missingBase");
+      case "base_hash_mismatch": return t("conflicts.contentChanged");
+      case "already_exists": return t("conflicts.alreadyExists");
+      case "missing_file": return t("conflicts.missingFile");
+      case "file_attributes_changed": return t("conflicts.attributesChanged");
+      case "undo_target_changed": return t("conflicts.undoTargetChanged");
+      default: return t("conflicts.changed");
+    }
+  };
 
   const tone = statusTone(summary.status);
   const settled = summary.status === "observed" || summary.status === "applied" || summary.status === "undone";
@@ -248,7 +268,7 @@ export function WorkspaceChangeCard({
             {conflicts.map((conflict) => (
               <li key={conflict.path}>
                 <code>{conflict.path}</code>
-                <span>{conflict.reason.replaceAll("_", " ")}</span>
+                <span>{conflictText(conflict.reason)}</span>
               </li>
             ))}
           </ul>
@@ -304,6 +324,7 @@ export function WorkspaceChangeCard({
             <div className={workspaceChangeStyles["workspace-review-error"]} role="alert">
               <span>{readError}</span>
               <button
+                className={primitives.button}
                 type="button"
                 disabled={busy}
                 onClick={(event) => {
@@ -323,20 +344,9 @@ export function WorkspaceChangeCard({
               !file.after.truncated,
           ) ? (
             <div className={workspaceChangeStyles["document-tabs"]}>
-              <button
-                type="button"
-                aria-pressed={showDocument}
-                onClick={() => setShowDocument(true)}
-              >
-                {t("documentPreview")}
-              </button>
-              <button
-                type="button"
-                aria-pressed={!showDocument}
-                onClick={() => setShowDocument(false)}
-              >
-                {t("fileChanges")}
-              </button>
+              <Segmented label={t("preview")} value={showDocument ? "preview" : "changes"}
+                options={[{ value: "preview", label: t("documentPreview") }, { value: "changes", label: t("fileChanges") }]}
+                onChange={value => setShowDocument(value === "preview")} />
               <span>{t("savedVersion")}</span>
             </div>
           ) : null}
@@ -361,9 +371,11 @@ export function WorkspaceChangeCard({
         </div>
       ) : null}
 
+      {mutationError ? <p className={workspaceChangeStyles["workspace-review-error"]} role="alert" data-ui-workspace-mutation-error>{mutationError}</p> : null}
       <footer className={workspaceChangeStyles["workspace-change-actions"]}>
         {initiallyExpanded ? null : (
           <button
+            className={primitives.button}
             type="button"
             data-variant="quiet"
             aria-expanded={open && ready}
@@ -378,6 +390,7 @@ export function WorkspaceChangeCard({
         <span className={workspaceChangeStyles["workspace-change-spacer"]} />
         {summary.actions.includes("reject") ? (
           <button
+            className={primitives.button}
             type="button"
             data-variant="quiet"
             disabled={busy || !ready}
@@ -388,6 +401,7 @@ export function WorkspaceChangeCard({
         ) : null}
         {summary.actions.includes("undo") ? (
           <button
+            className={primitives.button}
             type="button"
             data-variant="quiet"
             disabled={busy || !ready}
@@ -398,6 +412,7 @@ export function WorkspaceChangeCard({
         ) : null}
         {summary.actions.includes("approve") ? (
           <button
+            className={primitives.button}
             type="button"
             data-variant="primary"
             disabled={busy || !ready}
@@ -408,6 +423,7 @@ export function WorkspaceChangeCard({
         ) : null}
         {summary.actions.includes("apply") ? (
           <button
+            className={primitives.button}
             type="button"
             data-variant="primary"
             disabled={busy || !ready}
@@ -418,6 +434,7 @@ export function WorkspaceChangeCard({
         ) : null}
         {summary.actions.includes("reapply") ? (
           <button
+            className={primitives.button}
             type="button"
             data-variant="primary"
             disabled={busy || !ready}
@@ -428,67 +445,5 @@ export function WorkspaceChangeCard({
         ) : null}
       </footer>
     </section>
-  );
-}
-
-export function FileDiffView({
-  path,
-  before,
-  after,
-}: {
-  readonly path: string;
-  readonly before: WorkspaceChangeReadModel["files"][number]["before"];
-  readonly after: WorkspaceChangeReadModel["files"][number]["after"];
-}): ReactNode {
-  const rows = lineDiff(before?.text, after?.text);
-  const { t } = useAppTranslation("operations");
-  const truncated = before?.truncated === true || after?.truncated === true;
-  return (
-    <figure className={workspaceChangeStyles["diff"]} data-ui-diff-file={path}>
-      <figcaption>
-        <code>{path}</code>
-      </figcaption>
-      <div
-        className={workspaceChangeStyles["diff-body"]}
-        role="table"
-        tabIndex={0}
-        aria-label={t("diffLabel", { path })}
-      >
-        {rows.length === 0 ? (
-          <div role="row">
-            <p className={workspaceChangeStyles["diff-empty"]} role="cell">
-              {t("diffEmpty")}
-            </p>
-          </div>
-        ) : null}
-        {rows.map((row, index) =>
-          row.kind === "gap" ? (
-            <div key={index} className={workspaceChangeStyles["diff-gap"]} role="row">
-              <span role="cell">{t("unchangedLines", { count: row.hidden })}</span>
-            </div>
-          ) : (
-            <div
-              key={index}
-              className={workspaceChangeStyles["diff-row"]}
-              data-ui-diff-kind={row.kind}
-              role="row"
-            >
-              <span className={workspaceChangeStyles["diff-no"]} aria-hidden="true">
-                {row.kind === "add" ? row.newNo : row.oldNo}
-              </span>
-              <span className={workspaceChangeStyles["diff-sign"]} aria-hidden="true">
-                {row.kind === "add" ? "+" : row.kind === "del" ? "−" : ""}
-              </span>
-              <span className={workspaceChangeStyles["diff-text"]} role="cell">
-                {row.text}
-              </span>
-            </div>
-          ),
-        )}
-      </div>
-      {truncated ? (
-        <p className={workspaceChangeStyles["diff-empty"]}>{t("diffShortened")}</p>
-      ) : null}
-    </figure>
   );
 }

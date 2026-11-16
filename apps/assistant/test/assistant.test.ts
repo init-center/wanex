@@ -1019,29 +1019,24 @@ describe("@wanex/assistant", () => {
         throw new Error("expected latest transcript page")
       }
       expect(latestPage.transcript.rows.map(conversationRowText)).toEqual([
-        "application continued turn",
         "Fake response from assistant-test-model"
       ])
-      expect(latestPage.transcript.page).toMatchObject({
-        limit: 1,
-        hasMore: true,
-        nextCursor: expect.any(String)
-      })
+      expect(latestPage.transcript.page).toMatchObject({ limit: 1, hasMore: true, nextCursor: expect.any(String) })
       const cursor = latestPage.transcript.page.nextCursor
       if (cursor === undefined) throw new Error("expected transcript cursor")
-      const earlierPage = await app.readSessionTranscript({
-        sessionId: "ses_assistant_app_workbench",
-        cursor,
-        limit: 1
-      })
-      if (earlierPage.kind !== "assistant.session-transcript.found") {
-        throw new Error("expected earlier transcript page")
+      const allRows = [...latestPage.transcript.rows]
+      let nextCursor: string | undefined = cursor
+      while (nextCursor !== undefined) {
+        const page = await app.readSessionTranscript({ sessionId: "ses_assistant_app_workbench", cursor: nextCursor, limit: 1 })
+        if (page.kind !== "assistant.session-transcript.found") throw new Error("expected earlier transcript page")
+        expect(page.transcript.rows).toHaveLength(1)
+        allRows.unshift(...page.transcript.rows)
+        nextCursor = page.transcript.page.nextCursor
       }
-      expect(earlierPage.transcript.rows.map(conversationRowText)).toEqual([
-        "application first turn",
-        "Fake response from assistant-test-model"
+      expect(allRows.map(conversationRowText)).toEqual([
+        "application first turn", "Fake response from assistant-test-model",
+        "application continued turn", "Fake response from assistant-test-model"
       ])
-      expect(earlierPage.transcript.page.hasMore).toBe(false)
       const decodedCursor = Buffer.from(cursor, "base64url").toString("utf8")
       const tamperedCursor = Buffer.from(
         `${decodedCursor.slice(0, -1)}${decodedCursor.endsWith("0") ? "1" : "0"}`,

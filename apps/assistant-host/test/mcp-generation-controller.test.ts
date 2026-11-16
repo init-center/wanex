@@ -1,9 +1,10 @@
-import { afterEach, describe, expect, it } from "vite-plus/test"
+import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 import type {
   JsonValue,
   SessionTurnExecutionBinding,
 } from "@wanex/protocol"
 import { WanexMcpHttpServerHost } from "@wanex/mcp/server"
+import { WanexMcpRuntimeClient } from "@wanex/mcp/client"
 import type {
   ResolveSessionTurnAgentContextRequest,
   ResolvedSessionTurnAgentContext,
@@ -23,9 +24,102 @@ const hosts: WanexMcpHttpServerHost[] = []
 afterEach(async () => {
   while (controllers.length > 0) await controllers.pop()?.dispose()
   while (hosts.length > 0) await hosts.pop()?.dispose()
+  vi.restoreAllMocks()
 })
 
 describe("Assistant Host MCP generation controller", () => {
+  it("reconnects only the selected server while retaining peer implementations and old admissions", async () => {
+    const first = await startMcpServer(), peer = await startMcpServer()
+    const calls: string[] = []
+    const fetch = globalThis.fetch
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      if (typeof init?.body === "string" && JSON.parse(init.body).method === "initialize") calls.push(String(input))
+      return fetch(input, init)
+    })
+    const config = mutableConfigStorage(configEntry(serverDefinition("first", first.url())), configEntry(serverDefinition("peer", peer.url())))
+    const controller = await createController(config)
+    const old = requireResolved(controller.resolve(request("old", "admission")))
+    const oldBinding = binding(old, "old")
+    old.lease?.commit(oldBinding)
+    const peerTool = old.context!.tools!.list().find(t => t.name.startsWith("peer"))!
+    expect(calls).toEqual(expect.arrayContaining([first.url(), peer.url()]))
+    calls.length = 0
+    expect((await controller.reload({ serverId: "first", expectedRevision: 1 })).outcome).toBe("published")
+    expect(calls).toEqual([first.url()])
+    const next = requireResolved(controller.resolve(request("new", "admission")))
+    expect(next.context!.tools!.list().find(tool => tool.name === peerTool.name)).toEqual(peerTool)
+    expect(requireResolved(controller.resolve({ ...request("old", "execution"), executionBinding: oldBinding, contextIdentity: old.contextIdentity! })).context!.tools).toBe(old.context!.tools)
+    next.lease?.rollback()
+    observeTerminal(controller, "old")
+    expect((await controller.catalog!("peer")).tools).toHaveLength(1)
+    calls.length = 0
+    await expect(controller.reload({ serverId: "first", expectedRevision: 2 })).rejects.toThrow()
+    expect(calls).toEqual([])
+    config.replace(configEntry(serverDefinition("first", first.url(), "Updated target")), configEntry(serverDefinition("peer", peer.url())))
+    expect((await controller.reload({ serverId: "first", expectedRevision: 1 })).outcome).toBe("published")
+    expect(calls).toEqual([first.url()])
+    calls.length = 0
+    config.replace(configEntry(serverDefinition("first", first.url(), "Updated target")), configEntry(serverDefinition("peer", peer.url(), "Changed peer")))
+    await expect(controller.reload({ serverId: "first", expectedRevision: 1 })).rejects.toThrow("configuration changed")
+    expect(calls).toEqual([])
+  })
+  it("rejects a failed target even when its peer is ready, leaving the current generation usable", async () => {
+    const failed = await startMcpServer(), peer = await startMcpServer()
+    const url = failed.url()
+    const config = mutableConfigStorage(configEntry(serverDefinition("target", url)), configEntry(serverDefinition("peer", peer.url())))
+    const controller = await createController(config)
+    const old = requireResolved(controller.resolve(request("old", "admission")))
+    await failed.stop()
+    expect(await controller.reload({ serverId: "target", expectedRevision: 1 })).toMatchObject({ outcome: "rejected", status: expect.arrayContaining([{ serverId: "target", label: "generation server", transport: "streamable_http", toolCount: 0, state: "failed", failure: "connect_failed" }]) })
+    const next = requireResolved(controller.resolve(request("next", "admission")))
+    expect(next.contextIdentity).toBe(old.contextIdentity)
+    expect((await controller.catalog!("peer")).tools).toHaveLength(1)
+    old.lease?.rollback(); next.lease?.rollback()
+  })
+  it("does not publish a candidate whose configuration changes during its handshake", async () => {
+    const server = await startMcpServer()
+    const definition = serverDefinition("target", server.url())
+    const config = mutableConfigStorage(configEntry(definition))
+    const controller = await createController(config)
+    const original = requireResolved(controller.resolve(request("original", "admission")))
+    let release!: () => void, entered!: () => void
+    const handshake = new Promise<void>(resolve => { entered = resolve })
+    const gate = new Promise<void>(resolve => { release = resolve })
+    const fetch = globalThis.fetch
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      if (typeof init?.body === "string" && JSON.parse(init.body).method === "initialize") { entered(); await gate }
+      return fetch(input, init)
+    })
+    const pending = controller.reload({ serverId: "target", expectedRevision: 1 })
+    await handshake
+    config.replace({ ...configEntry({ ...definition, label: "Changed during handshake" }), revision: 2 })
+    release()
+    await expect(pending).rejects.toThrow("configuration changed during")
+    const current = requireResolved(controller.resolve(request("current", "admission")))
+    expect(current.contextIdentity).toBe(original.contextIdentity)
+    current.lease?.rollback(); original.lease?.rollback()
+  })
+  it("closes a prepared candidate when its final configuration read fails", async () => {
+    const server = await startMcpServer()
+    const config = mutableConfigStorage(configEntry(serverDefinition("target", server.url())))
+    const controller = await createController(config)
+    const original = requireResolved(controller.resolve(request("original", "admission")))
+    const read = vi.spyOn(config, "listConfigEntries")
+    const fetch = globalThis.fetch
+    const disposal = vi.spyOn(WanexMcpRuntimeClient.prototype, "dispose")
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      if (typeof init?.body === "string" && JSON.parse(init.body).method === "initialize")
+        read.mockRejectedValueOnce(new Error("Configuration temporarily unavailable"))
+      return fetch(input, init)
+    })
+    await expect(controller.reload({ serverId: "target", expectedRevision: 1 }))
+      .rejects.toThrow("Configuration temporarily unavailable")
+    expect(disposal).toHaveBeenCalledTimes(1)
+    const current = requireResolved(controller.resolve(request("current", "admission")))
+    expect(current.contextIdentity).toBe(original.contextIdentity)
+    expect((await controller.catalog!("target")).tools).toHaveLength(1)
+    current.lease?.rollback(); original.lease?.rollback()
+  })
   it("preserves selected subsets and admits an assistant with no MCP tools without recreating capabilities", async () => {
     const server = await startMcpServer();
     const config = mutableConfigStorage(configEntry(serverDefinition("selected", server.url())));
@@ -308,11 +402,11 @@ function configEntry(keyOrDefinition: string | LocalMcpServerDefinition, value?:
   return { key: keyOrDefinition, value: value ?? {}, revision: 1, updatedAt: 1 }
 }
 
-function mutableConfigStorage(initial: ConfigEntryRecord) {
-  let entries = [initial]
+function mutableConfigStorage(...initial: ConfigEntryRecord[]) {
+  let entries = initial
   return {
-    replace(next: ConfigEntryRecord) {
-      entries = [next]
+    replace(...next: ConfigEntryRecord[]) {
+      entries = next
     },
     async listConfigEntries(request: {
       readonly prefix: string

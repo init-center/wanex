@@ -1,13 +1,12 @@
-import formStyles from "../shared/forms.module.css";
-import { useRef, useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import type { Snapshot } from "../../application/model.js";
 import type { DispatchAction } from "../shared/action.js";
 import { useAppTranslation } from "../../i18n/provider.js";
-import { ListChecks, CirclePause, Play, Ellipsis, Target, X } from "../icons/index.js";
+import { ListChecks, CirclePause, Play, Ellipsis, Target, X, CircleCheck, ChevronRight } from "../icons/index.js";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "../primitives/menu.js";
-import { requestKey } from "../shared/request-key.js";
-import { workflowState } from "./panel.js";
+import { workflowState } from "./state.js";
 import styles from "./styles.module.css";
+export { ImplementPlan } from "./plan-actions.js";
 
 export function PlanModeControl({
   disabled,
@@ -83,7 +82,7 @@ export function GoalProgress({
         onClick={onDetails}
         title={goal.objective}
       >
-        <Target size={15} />
+        {goal.state === "succeeded" ? <CircleCheck size={14} className={styles["goal-success"]}/> : <Target size={14} />}
         <span>{goal.objective}</span>
       </button>
       <span className={styles["goal-state"]} role="status">
@@ -117,8 +116,9 @@ export function GoalProgress({
           <span>{t(goal.reason.code === "verification_inconclusive" ? "retryVerification" : "resume")}</span>
         </button>
       ) : null}
-      <Menu modal={false}>
-        <MenuTrigger asChild>
+      <button type="button" className={styles["quiet-action"]} aria-label={t("goalDetails")} onClick={onDetails}><ChevronRight size={14}/></button>
+      {!goal.canCancel ? null : <Menu modal={false}>
+        <MenuTrigger>
           <button type="button" className={styles["quiet-action"]} aria-label={t("goalDetails")}>
             <Ellipsis size={17} />
           </button>
@@ -142,65 +142,7 @@ export function GoalProgress({
             />
           ) : null}
         </MenuContent>
-      </Menu>
+      </Menu>}
     </div>
-  );
-}
-
-export function ImplementPlan({
-  snapshot,
-  dispatch,
-  onImplemented,
-}: {
-  readonly snapshot: Snapshot;
-  readonly dispatch: DispatchAction;
-  readonly onImplemented?: () => void;
-}): ReactNode {
-  const { t } = useAppTranslation("workflows");
-  const [busy, setBusy] = useState(false);
-  const pending = useRef(false);
-  const key = useRef(requestKey("implement-plan"));
-  const operation = snapshot.conversation.operation;
-  if (
-    !operation?.plan?.ready ||
-    !snapshot.conversation.sessionId ||
-    !snapshot.conversation.operationId
-  )
-    return null;
-  async function implement(): Promise<void> {
-    if (pending.current) return;
-    pending.current = true;
-    setBusy(true);
-    try {
-      if (
-        await dispatch({
-          type: "execute-plan-proposal",
-          input: {
-            conversation: {
-              sessionId: snapshot.conversation.sessionId!,
-              operationId: snapshot.conversation.operationId!,
-            },
-            expectedRevision: 1,
-            idempotencyKey: key.current,
-          },
-        })
-      )
-        onImplemented?.();
-    } finally {
-      pending.current = false;
-      setBusy(false);
-    }
-  }
-  return (
-    <button
-      type="button"
-      className={formStyles["primary-action"]}
-      data-ui-action="implement-conversation-plan"
-      disabled={busy || !snapshot.view.conversationCanSubmit}
-      onClick={() => void implement()}
-    >
-      <Play size={14} />
-      {t("implementPlan")}
-    </button>
   );
 }

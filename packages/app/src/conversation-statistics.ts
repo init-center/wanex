@@ -1,16 +1,28 @@
-import type { ProviderCallRecord, ProviderInvocationRecord, SessionTurnRecord, ToolExecutionRecord } from "@wanex/protocol";
+import type { ProviderCallRecord, ProviderInvocationRecord, ProviderTokenCounts, SessionTurnRecord, ToolExecutionRecord } from "@wanex/protocol";
 import { providerTokenCounts } from "@wanex/runtime/provider";
 import type { WanexAppConversationOperationReference, WanexAppConversationStatistics } from "./types-conversation-operation.js";
 
+export type StatisticsInvocation = Pick<ProviderInvocationRecord, "id" | "sessionId" | "turnId" | "step" | "executionBindingDigest" | "state" | "startedAt" | "updatedAt" | "finishedAt"> & {
+  readonly counts?: ProviderTokenCounts;
+  readonly responseCheckpoint?: Pick<NonNullable<ProviderInvocationRecord["responseCheckpoint"]>, "usage" | "metrics">;
+};
+export type StatisticsTool = Pick<ToolExecutionRecord, "sessionId" | "createdAt" | "finishedAt">;
+export type StatisticsTurn = Pick<SessionTurnRecord, "id" | "sessionId"> & {
+  readonly executionBinding: {
+    readonly digest: string;
+    readonly modelEndpoint: { readonly protocol: { readonly id: string } };
+  };
+};
+
 export function projectConversationStatistics(
   reference: Pick<WanexAppConversationOperationReference, "sessionId">,
-  records: readonly ProviderInvocationRecord[],
-  tools: readonly ToolExecutionRecord[] = [],
+  records: readonly StatisticsInvocation[],
+  tools: readonly StatisticsTool[] = [],
   contextUsage?: WanexAppConversationStatistics["contextUsage"],
-  turns: readonly SessionTurnRecord[] = [],
+  turns: readonly StatisticsTurn[] = [],
   auxiliaryCalls: readonly ProviderCallRecord[] = [],
 ): WanexAppConversationStatistics | undefined {
-  const unique = new Map<string, ProviderInvocationRecord>();
+  const unique = new Map<string, StatisticsInvocation>();
   for (const record of records) {
     if (record.sessionId !== reference.sessionId) continue;
     const previous = unique.get(record.id);
@@ -23,7 +35,7 @@ export function projectConversationStatistics(
   const counts = invocations.map(record => {
     const turn = turnById.get(record.turnId);
     if (turn?.executionBinding.digest !== record.executionBindingDigest) return {};
-    return providerTokenCounts(record.responseCheckpoint?.usage, turn.executionBinding.modelEndpoint.protocol.id);
+    return record.counts ?? providerTokenCounts(record.responseCheckpoint?.usage, turn.executionBinding.modelEndpoint.protocol.id);
   });
   const allCounts = [...counts, ...auxiliary.map(call => call.counts)];
   const fields = ["inputTokens", "outputTokens", "reasoningTokens", "cacheReadTokens", "cacheWriteTokens"] as const;

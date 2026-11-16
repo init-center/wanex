@@ -103,7 +103,9 @@ export type SessionsStorageRpcCommand =
   | GetSessionTurnCommand
   | ListSessionAttemptsCommand
   | AppendSessionMessageCommand
-  | ReadSessionHistoryCommand;
+  | ReadSessionHistoryCommand
+  | ReadSessionAccountingCommand
+  | CheckpointSessionAccountingCommand;
 export type NullableSessionKindWire = SessionKindWire | null;
 export type SessionKindWire = "chat" | "agent";
 export type NullableSessionScopeWire = SessionScopeWire | null;
@@ -1147,6 +1149,29 @@ export interface AppendSessionMessageCommand {
 export interface ReadSessionHistoryCommand {
   command: "read-session-history";
   session_id: string;
+}
+export interface ReadSessionAccountingCommand {
+  command: "read-session-accounting";
+  request: ReadSessionAccountingWire;
+}
+export interface ReadSessionAccountingWire {
+  session_id: string;
+  version: number;
+  changes: boolean;
+  after_revision: number | null;
+  expected_revision: number | null;
+}
+export interface CheckpointSessionAccountingCommand {
+  command: "checkpoint-session-accounting";
+  request: CheckpointSessionAccountingWire;
+}
+export interface CheckpointSessionAccountingWire {
+  session_id: string;
+  version: number;
+  expected_revision: number;
+  context_revision: number;
+  summary: JsonValue;
+  state: JsonValue;
 }
 export interface BeginContextEpochCommand {
   command: "begin-context-epoch";
@@ -3420,4 +3445,4 @@ export interface StorageRpcError {
   message: string;
 }
 
-export const STORAGE_RPC_SCHEMA_SHA256 = "aa1ac7a7dcb8a6166134165fd125ea2c74a3b434c025249a66962093ef63e23e" as const
+export const STORAGE_RPC_SCHEMA_SHA256 = "a35686b6df439d2c4849188738a8dcbfc34bb34372d5e79e540559d7a30b7e0b" as const

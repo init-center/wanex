@@ -1,0 +1,16 @@
+.card { width: min(100%, var(--column-w)); margin: 0 auto 8px; padding: 6px; display: flex; flex-direction: column; max-height: min(520px, 65dvh); overflow-y: auto; color: var(--text); font-size: var(--fs-body); line-height: var(--lh-body); background: var(--float); border: 0; border-radius: var(--r-lg); box-shadow: var(--shadow-float); transform-origin: 50% 100%; animation: dock-in var(--dur-slow) var(--spring-gentle) both; }
+.heading { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 10px; font-size: var(--fs-small); font-weight: var(--fw-medium); line-height: var(--lh-body); }
+.heading > svg { flex: none; }
+.body { min-width: 0; padding: 4px 10px 8px; }
+.question { min-width: 0; margin: 0; padding: 0 0 8px; font-size: var(--fs-reading); font-weight: var(--fw-medium); line-height: var(--lh-reading); overflow-wrap: anywhere; white-space: pre-wrap; }
+.question:focus { outline: none; }
+.footer { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 6px; padding: 4px 4px 2px; }
+.error { margin: 0; padding: 8px 14px 4px; color: var(--bad); font-size: var(--fs-small); line-height: var(--lh-small); overflow-wrap: anywhere; }
+@keyframes dock-in { from { opacity: 0; transform: translateY(16px) scale(.96); } }
+.footer > button { flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: var(--h-sm); padding: 0 12px; border: 0; border-radius: var(--r-full); color: var(--text); background: transparent; font: inherit; font-size: var(--fs-small); font-weight: var(--fw-medium); white-space: nowrap; user-select: none; cursor: pointer; transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out), transform var(--dur-base) var(--spring-gentle), opacity var(--dur-fast); }
+.footer > button:hover:not(:disabled) { background: var(--hover); }
+.footer > button:active:not(:disabled) { transform: scale(.97); }
+.footer > button:disabled { opacity: .45; cursor: default; }
+.footer > .primary { color: var(--on-ink); background: var(--ink); }
+.footer > .primary:hover:not(:disabled) { background: var(--ink-hover); }
+@media (pointer: coarse) { .footer > button { min-height: 44px; } }

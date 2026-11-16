@@ -1,3 +1,4 @@
+import { projectConversationPlan } from "./conversation/projection.js";
 import { conversationUserInputId } from "./conversation/projection.js";
 import { conversationOperationId } from "./conversation/projection.js";
 import { turnReference } from "./conversation/tracking.js";
@@ -559,17 +560,25 @@ export async function createShell(options: ShellOptions): Promise<Shell> {
         exact === undefined
           ? state.trackedConversationOperations[result.operation.sessionId]
           : turnReference(exact.turn);
-      return await withConversationAssistant(
-        {
-          ...result,
-          operation: await attachConversationOperationActivityMessages(
-            result.operation,
-            reference,
-            options.activityPresentation,
-          ),
+      // Identity and delegated progress are core conversation content. Only
+      // tool/file presentation can wait until the first readable frame.
+      if (request.includePresentation === false) return await withConversationAssistant(result, reference?.turnId);
+      const [authored, operation] = await Promise.all([
+        withConversationAssistant(result, reference?.turnId),
+        attachConversationOperationActivityMessages(result.operation, reference, options.activityPresentation),
+      ]);
+      return {
+        ...authored,
+        operation: {
+          ...operation,
+          ...(authored.operation.assistant ? { assistant: authored.operation.assistant } : {}),
+          ...(authored.operation.childTasks ? { childTasks: authored.operation.childTasks } : {}),
+          transcript: { ...operation.transcript, rows: operation.transcript.rows.map((row, index) => {
+            const author = authored.operation.transcript.rows[index];
+            return { ...row, ...(author?.assistant ? { assistant: author.assistant } : {}), ...(author?.childTasks ? { childTasks: author.childTasks } : {}) };
+          }) },
         },
-        reference?.turnId,
-      );
+      };
     },
     async cancelTrackedConversationOperation(request) {
       const result = await cancelTrackedConversationOperation({
@@ -782,6 +791,9 @@ async function readSessionTranscript(
     ...(request?.limit === undefined ? {} : { limit: request.limit }),
   });
   const projected = projectConversationHistory(transcript);
+  if (request?.includePresentation === false) return {
+    kind: "assistant.session-transcript.found", sessionId, transcript: projected,
+  };
   const authors = new Map<string, import("./assistants.js").AssistantSummary | null>();
   const tasksByTurn = new Map<
     string,
@@ -794,38 +806,40 @@ async function readSessionTranscript(
         .map((row) => row.turnId!),
     ),
   ];
-  await Promise.all(
-    turnIds.map(async (turnId) => {
-      const [selection, childTasks] = await Promise.all([
-        assistants?.read({ sessionId, turnId }),
-        tasks?.read({ sessionId, turnId }),
-      ]);
-      if (selection) authors.set(turnId, selection.assistant);
-      if (childTasks?.length) tasksByTurn.set(turnId, childTasks);
-    }),
-  );
+  const [changedHistory, localizedHistory] = await Promise.all([
+    attachWorkspaceChanges(projected, transcript, workspaceReview),
+    attachConversationActivityMessages(sessionId, projected, activityPresentation),
+    Promise.all(
+      turnIds.map(async (turnId) => {
+        const [selection, childTasks] = await Promise.all([
+          assistants?.read({ sessionId, turnId }),
+          tasks?.read({ sessionId, turnId }),
+        ]);
+        if (selection) authors.set(turnId, selection.assistant);
+        if (childTasks?.length) tasksByTurn.set(turnId, childTasks);
+      }),
+    ),
+  ]);
   const sourceById = new Map(
     transcript.rows.map((row) => [conversationHistoryRowId(sessionId, row), row]),
   );
+  const changesById = new Map(changedHistory.rows.map(row => [row.id, row.workspaceChanges]));
   const history = {
-    ...projected,
-    rows: projected.rows.map((row) => {
+    ...localizedHistory,
+    rows: localizedHistory.rows.map((row) => {
       const turnId = sourceById.get(row.id)?.turnId;
       const assistant = turnId === undefined ? undefined : authors.get(turnId);
       const childTasks = turnId === undefined ? undefined : tasksByTurn.get(turnId);
+      const workspaceChanges = changesById.get(row.id);
       return row.role === "assistant"
-        ? { ...row, ...(assistant ? { assistant } : {}), ...(childTasks ? { childTasks } : {}) }
+        ? { ...row, ...(workspaceChanges ? { workspaceChanges } : {}), ...(assistant ? { assistant } : {}), ...(childTasks ? { childTasks } : {}) }
         : row;
     }),
   };
   return {
     kind: "assistant.session-transcript.found",
     sessionId,
-    transcript: await attachConversationActivityMessages(
-      sessionId,
-      await attachWorkspaceChanges(history, transcript, workspaceReview),
-      activityPresentation,
-    ),
+    transcript: history,
   };
 }
 
@@ -846,6 +860,7 @@ function projectConversationHistory(
         ...(row.presentation === undefined ? {} : { presentation: row.presentation }),
         ...(editSource === undefined ? {} : { editSource }),
         ...(row.superseded === undefined ? {} : { superseded: row.superseded }),
+        ...(row.plan === undefined ? {} : { plan: projectConversationPlan(transcript.sessionId, row.plan) }),
         id: conversationHistoryRowId(transcript.sessionId, row),
         kind: row.kind,
         role: row.role,

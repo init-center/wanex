@@ -1,3 +1,6 @@
+import { Menu, MenuTrigger, MenuContent, MenuItem } from "../primitives/menu.js";
+import { MoonMark } from "../primitives/moon.js";
+import { sessionDateLabel } from "./recency.js";
 import type { NavigationSession } from "../../client/contracts.js";
 import navigationStyles from "./styles.module.css";
 import { useAppTranslation } from "../../i18n/provider.js";
@@ -6,6 +9,7 @@ import {
   Check,
   Ellipsis,
   Pencil,
+  Pin,
   RotateCcw,
   X,
 } from "../icons/index.js";
@@ -34,21 +38,23 @@ export function SessionRow({
   setMenuOpen,
   beginRename,
   finishRename,
+  onPin,
+  hidden = false,
 }: {
+  readonly hidden?: boolean;
   readonly session: NavigationSession;
   readonly dispatch: DispatchAction;
   readonly pendingActionTypes: ReadonlySet<Action["type"]>;
   readonly menuOpen: boolean;
   readonly editing: boolean;
   readonly onSelect?: () => void;
+  readonly onPin?: () => void;
   readonly setMenuOpen: (open: boolean) => void;
   readonly beginRename?: () => void;
   readonly finishRename?: () => void;
 }): ReactNode {
-  const { t } = useAppTranslation("controls");
+  const { t, i18n } = useAppTranslation("controls");
   const rowRef = useRef<HTMLLIElement | null>(null);
-  const menuRef = useRef<HTMLDivElement | null>(null);
-  const menuTriggerRef = useRef<HTMLButtonElement | null>(null);
   const renameInputRef = useRef<HTMLInputElement | null>(null);
   const [title, setTitle] = useState(session.label);
 
@@ -61,31 +67,6 @@ export function SessionRow({
     renameInputRef.current?.select();
   }, [editing, session.label]);
 
-  useEffect(() => {
-    if (!menuOpen) return;
-    menuRef.current?.querySelector<HTMLButtonElement>("[role=menuitem]")?.focus();
-
-    function closeFromOutside(event: PointerEvent): void {
-      if (event.target instanceof Node && !rowRef.current?.contains(event.target)) {
-        setMenuOpen(false);
-      }
-    }
-
-    function closeFromEscape(event: globalThis.KeyboardEvent): void {
-      if (event.key !== "Escape") return;
-      event.preventDefault();
-      event.stopPropagation();
-      setMenuOpen(false);
-      menuTriggerRef.current?.focus();
-    }
-
-    document.addEventListener("pointerdown", closeFromOutside);
-    document.addEventListener("keydown", closeFromEscape, true);
-    return () => {
-      document.removeEventListener("pointerdown", closeFromOutside);
-      document.removeEventListener("keydown", closeFromEscape, true);
-    };
-  }, [menuOpen, setMenuOpen]);
 
   async function submitRename(): Promise<void> {
     const normalizedTitle = title.trim();
@@ -107,7 +88,6 @@ export function SessionRow({
     });
     if (succeeded) finishRename?.();
   }
-
   function cancelRename(): void {
     setTitle(session.label);
     finishRename?.();
@@ -143,14 +123,18 @@ export function SessionRow({
     ? pendingActionTypes.has("restore-session")
     : pendingActionTypes.has("archive-session");
   const renameBusy = pendingActionTypes.has("rename-session");
-  const statusLabel = session.status === "active" || session.status === "archived"
-    ? t(`sessionStatus.${session.status}`)
-    : session.status;
+  const marker = session.activity === "approval" ? "approval" : session.activity ?? session.attention;
+  const when = sessionDateLabel(session.updatedAt, i18n.language, t("recency.yesterday"));
+  const trailing = session.activity ? t(`attention.${session.activity}`) : when;
+  const date = when === undefined ? undefined : new Date(session.updatedAt);
+  const trailingTime = trailing === undefined ? null : <time className={navigationStyles["session-when"]} data-ui-session-when
+    dateTime={date?.toISOString()} title={date?.toLocaleString(i18n.language)}>{trailing}</time>;
 
   return (
-    <li
+    <li hidden={hidden}
       ref={rowRef}
       className={cx(navigationStyles["session-row"], session.selected && navigationStyles["is-selected"])}
+      data-ui-session-state={marker}
       data-ui-session={session.sessionId}
       data-ui-session-reference={session.navigation?.key}
       data-ui-session-archived={session.archived ? "true" : "false"}
@@ -195,9 +179,10 @@ export function SessionRow({
         <>
           {session.archived ? (
             <div className={cx(navigationStyles["session-primary"], navigationStyles["session-primary-static"])}>
+              <span data-ui-session-state={marker ?? ""} data-ui-attention={marker === session.attention ? session.attention : undefined} role={marker ? "img" : undefined} aria-label={marker ? t(`attention.${marker}`) : undefined} title={marker ? t(`attention.${marker}`) : undefined}>{marker ? <MoonMark size={10} state={marker === "running" ? "working" : marker === "completed" ? "done" : marker === "failed" ? "failed" : "waiting"} /> : null}</span>
               <span data-ui-session-title>{session.label}</span>
-              {session.attention ? <span className={navigationStyles["attention-dot"]} data-ui-attention={session.attention} role="img" aria-label={t(`attention.${session.attention}`)} title={t(`attention.${session.attention}`)} /> : null}
-              <small data-ui-session-location={session.navigation?.locationLabel === undefined ? undefined : true} title={session.navigation?.locationLabel}>{session.navigation?.locationLabel ?? statusLabel}</small>
+              {session.navigation?.locationLabel ? <small data-ui-session-location title={session.navigation.locationLabel}>{session.navigation.locationLabel}</small> : null}
+              {trailingTime}
             </div>
           ) : (
             <button
@@ -207,85 +192,35 @@ export function SessionRow({
               aria-current={session.selected ? "true" : undefined}
               onClick={onSelect}
             >
+              <span data-ui-session-state={marker ?? ""} data-ui-attention={marker === session.attention ? session.attention : undefined} role={marker ? "img" : undefined} aria-label={marker ? t(`attention.${marker}`) : undefined} title={marker ? t(`attention.${marker}`) : undefined}>{marker ? <MoonMark size={10} state={marker === "running" ? "working" : marker === "completed" ? "done" : marker === "failed" ? "failed" : "waiting"} /> : null}</span>
               <span data-ui-session-title>{session.label}</span>
-              {session.attention ? <span className={navigationStyles["attention-dot"]} data-ui-attention={session.attention} role="img" aria-label={t(`attention.${session.attention}`)} title={t(`attention.${session.attention}`)} /> : null}
-              <small data-ui-session-location={session.navigation?.locationLabel === undefined ? undefined : true} title={session.navigation?.locationLabel}>{session.navigation?.locationLabel ?? statusLabel}</small>
+              {session.navigation?.locationLabel ? <small data-ui-session-location title={session.navigation.locationLabel}>{session.navigation.locationLabel}</small> : null}
+              {trailingTime}
             </button>
           )}
-          <button
-            ref={menuTriggerRef}
-            type="button"
-            className={navigationStyles["session-menu-trigger"]}
-            data-ui-session-menu-trigger={session.sessionId}
-            aria-label={t("sessionActions", { name: session.label })}
-            title={t("sessionActions", { name: session.label })}
-            aria-haspopup="menu"
-            aria-expanded={menuOpen}
-            disabled={actionBusy || renameBusy || session.navigation?.unavailable}
-            onClick={() => setMenuOpen(!menuOpen)}
-          >
-            <Ellipsis size={15} />
-          </button>
-          {menuOpen ? (
-            <div
-              ref={menuRef}
-              className={navigationStyles["session-menu"]}
-              role="menu"
-              aria-label={t("sessionActions", { name: session.label })}
-              data-ui-session-menu={session.sessionId}
-            >
-              {session.archived ? (
-                <button
-                  type="button"
-                  role="menuitem"
-                  disabled={actionBusy}
-                  onClick={() => {
-                    setMenuOpen(false);
-                    void dispatch({
-                      type: "restore-session",
-                      input: {
-                        sessionId: session.sessionId,
-                        expectedRevision: session.revision,
-                      },
-                    });
-                  }}
-                >
-                  <RotateCcw size={14} /> {t("restore")}
-                </button>
-              ) : (
-                <>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    disabled={renameBusy}
-                    onClick={() => {
-                      setMenuOpen(false);
-                      beginRename?.();
-                    }}
-                  >
-                    <Pencil size={14} /> {t("rename")}
-                  </button>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    disabled={actionBusy}
-                    onClick={() => {
-                      setMenuOpen(false);
-                      void dispatch({
-                        type: "archive-session",
-                        input: {
-                          sessionId: session.sessionId,
-                          expectedRevision: session.revision,
-                        },
-                      });
-                    }}
-                  >
-                    <Archive size={14} /> {t("archive")}
-                  </button>
-                </>
-              )}
-            </div>
-          ) : null}
+          <Menu open={menuOpen} onOpenChange={setMenuOpen} modal={false}>
+            <MenuTrigger>
+              <button type="button" className={navigationStyles["session-menu-trigger"]}
+                data-ui-session-menu-trigger={session.sessionId} aria-label={t("sessionActions", { name: session.label })}
+                disabled={actionBusy || renameBusy || session.navigation?.unavailable}>
+                <Ellipsis size={15}/>
+              </button>
+            </MenuTrigger>
+            <MenuContent label={t("sessionActions", { name: session.label })} side="bottom" align="start"
+              data-ui-session-menu={session.sessionId}>
+              {session.archived ? <MenuItem title={t("restore")} icon={<RotateCcw size={14}/>} disabled={actionBusy} onSelect={() => {
+                setMenuOpen(false); void dispatch({ type: "restore-session", input: { sessionId: session.sessionId, expectedRevision: session.revision } });
+              }}/> : <>
+                <MenuItem title={t("rename")} icon={<Pencil size={16}/>} disabled={renameBusy} onSelect={() => {
+                  setMenuOpen(false); beginRename?.();
+                }}/>
+                {onPin ? <MenuItem title={t(session.pinned ? "unpin" : "pin")} icon={<Pin size={16}/>} disabled={pendingActionTypes.has("update-preferences")} onSelect={() => { setMenuOpen(false); onPin(); }}/> : null}
+                <MenuItem title={t("archive")} icon={<Archive size={16}/>} disabled={actionBusy} onSelect={() => {
+                  setMenuOpen(false); void dispatch({ type: "archive-session", input: { sessionId: session.sessionId, expectedRevision: session.revision } });
+                }}/>
+              </>}
+            </MenuContent>
+          </Menu>
         </>
       )}
     </li>

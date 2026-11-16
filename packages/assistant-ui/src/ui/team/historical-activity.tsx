@@ -1,3 +1,4 @@
+import { Disclosure, DisclosureTrigger } from "../primitives/disclosure.js";
 import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import type { TeamMessageReadModel } from "@wanex/assistant/surface";
 import { projectConversationFromResult } from "../../application/conversation/projection.js";
@@ -69,14 +70,14 @@ export function HistoricalTeamActivity({
     }
   }
   return (
-    <details
+    <Disclosure
       className={styles["team-history-activity"]}
       data-ui-historical-execution
-      onToggle={(event) => {
-        if (event.currentTarget.open && !member && !busy && !failed) void load();
+      onOpenChange={(open) => {
+        if (open && !member && !busy && !failed) void load();
       }}
     >
-      <summary>{t("executionDetails")}</summary>
+      <DisclosureTrigger>{t("executionDetails")}</DisclosureTrigger>
       {busy ? <p role="status">{t("loadingEarlier")}</p> : null}
       {failed ? (
         <p role="alert">
@@ -92,6 +93,6 @@ export function HistoricalTeamActivity({
         </p>
       ) : null}
       {member ? <TeamMemberActivity {...props} member={member} published /> : null}
-    </details>
+    </Disclosure>
   );
 }

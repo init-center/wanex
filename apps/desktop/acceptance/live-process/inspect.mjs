@@ -203,7 +203,7 @@ try {
       // Radix still attempts its native-scrollbar style. Production deliberately
       // blocks it and ships the replacement in external CSS (1827); admit no others.
       const blockedStyles = await page.evaluate(() => window.cspViolations);
-      const radixStyle = '[data-radix-scroll-area-viewport]{scrollbar-width:none;-ms-overflow-style:none;-webkit-overflow-scrolling:touch;}[data-radix-scroll-area-viewport]::-webkit-scrollbar{display:none}';
+      const radixStyle = '[data-ui-conversation-timeline]{scrollbar-width:none;-ms-overflow-style:none;-webkit-overflow-scrolling:touch;}[data-ui-conversation-timeline]::-webkit-scrollbar{display:none}';
       for (const violation of blockedStyles) assert.deepEqual(violation, { directive: "style-src-elem", blocked: "inline", styles: [radixStyle] });
       assert.equal(await viewport.evaluate(v => getComputedStyle(v).scrollbarWidth), "none");
       evidence.push({ theme, width, autoExpanded: true, terminalPolicy: true, manualChoice: true, readerProtected: true, lazyDetails: true, bilingual: true, markdown: true, externalRequests: external.length, csp: true, blockedRadixStyles: blockedStyles.length });

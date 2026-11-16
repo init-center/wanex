@@ -1,11 +1,13 @@
 import settingsStyles from "./styles.module.css";
 import sharedStyles from "../shared/styles.module.css";
 import { useAppTranslation } from "../../i18n/provider.js";
-import { RefreshCw, Trash2 } from "../icons/index.js";
-import type { ReactNode } from "react";
+import { Ellipsis, Info, Package, RefreshCw, Trash2 } from "../icons/index.js";
+import { Menu, MenuContent, MenuItem, MenuTrigger } from "../primitives/menu.js";
+import { useId, useRef, useState, type ReactNode } from "react";
 import type { PluginInstalledVersionSummary } from "@wanex/assistant/plugin-management";
 import { Switch } from "../primitives/switch.js";
-import { cx } from "../cx.js";
+import { DisclosureRoot, DisclosurePanel } from "../primitives/disclosure.js";
+import styles from "./extensions.module.css";
 import {
   capabilitySummary,
   runtimeLabel,
@@ -32,32 +34,25 @@ export function ExtensionRow({
   ) => void;
 }): ReactNode {
   const { t } = useAppTranslation("settings");
+  const menuTrigger = useRef<HTMLButtonElement>(null);
+  const [expanded, setExpanded] = useState(false);
+  const detailsId = useId();
   const active = install.state === "installed";
   const removed = install.state === "removed";
   return (
-    <li
-      className={settingsStyles["extension-row"]}
+    <DisclosureRoot render={<li />} open={expanded}
+      className={styles.row}
+      data-ui-list-item={`${install.pluginId}@${install.version}`}
       data-ui-extension={`${install.pluginId}@${install.version}`}
       data-ui-extension-state={install.state}
     >
-      <div className={settingsStyles["extension-summary"]}>
-        <div>
-          <strong>{install.displayName}</strong>
-          <span>{install.version}</span>
-          <em data-state={install.runtimeState}>{runtimeLabel(install, t)}</em>
-        </div>
-        <p>{capabilitySummary(install.capabilities, t)}</p>
-        <small>
-          {install.signatureStatus === "unsigned"
-            ? t("unsignedCode")
-            : signatureLabel(install.signatureStatus, t)}
-          {install.commandCount > 0
-            ? t("commandsCount", { count: install.commandCount })
-            : ""}
-        </small>
+      <span className={settingsStyles["settings-mark"]}><Package size={18} /></span>
+      <div className={styles.summary}>
+        <strong>{install.displayName}</strong>
+        <p>{t("extensionVersion", { version: install.version })}{t("commandsCount", { count: install.commandCount })}</p>
       </div>
-      <div className={settingsStyles["extension-controls"]}>
-        {removed ? <span className={settingsStyles["extension-removed"]}>{t("removed")}</span> : (
+      <div className={styles.controls}>
+        {removed ? <span className={styles.state}>{t("removed")}</span> : (
           <Switch
             checked={active}
             disabled={busy}
@@ -69,8 +64,36 @@ export function ExtensionRow({
             data-ui-extension-toggle
           />
         )}
-        {install.runtimeState === "attention_required" ? (
-          <button
+        {removed ? null : <Menu>
+          <MenuTrigger disabled={busy}><button
+            ref={menuTrigger}
+            type="button"
+            className={sharedStyles["icon-button"]} data-ui-icon-button
+            aria-label={t("extensionActions", { name: install.displayName })}
+            data-ui-extension-menu
+          >
+            <Ellipsis size={16} />
+          </button></MenuTrigger>
+          <MenuContent label={t("extensionActions", { name: install.displayName })} side="bottom" align="end">
+            <MenuItem title={t(expanded ? "hideExtensionDetails" : "extensionDetails")} icon={<Info size={16} />}
+              aria-controls={detailsId} data-ui-extension-details-action onSelect={() => setExpanded(!expanded)} />
+            <MenuItem title={t("removeName", { name: install.displayName })} icon={<Trash2 size={16} />} tone="danger" data-ui-extension-remove
+              onSelect={() => {
+                if (menuTrigger.current) beginRemove(install, menuTrigger.current);
+              }} />
+          </MenuContent>
+        </Menu>}
+      </div>
+      <DisclosurePanel id={detailsId} className={styles.details} inert={!expanded}>
+        <div className={styles.detailBody} role="region" aria-label={t("extensionDetailsName", { name: install.displayName })} data-ui-extension-details>
+          <p>{capabilitySummary(install.capabilities, t)}</p>
+          <p>{install.signatureStatus === "unsigned" ? t("unsignedCode") : signatureLabel(install.signatureStatus, t)} · {runtimeLabel(install, t)}</p>
+        </div>
+      </DisclosurePanel>
+      {install.diagnostic === undefined && install.runtimeState !== "attention_required" ? null : (
+        <div className={styles.diagnostic} role="status" data-ui-extension-diagnostic>
+          <span>{install.diagnostic?.message ?? runtimeLabel(install, t)}</span>
+          {install.runtimeState === "attention_required" ? <button
             type="button"
             className={sharedStyles["icon-button"]} data-ui-icon-button
             disabled={busy}
@@ -78,29 +101,9 @@ export function ExtensionRow({
             aria-label={t("retryLoadingName", { name: install.displayName })}
             title={t("retryLoading")}
             data-ui-extension-retry
-          >
-            <RefreshCw size={14} />
-          </button>
-        ) : null}
-        {removed ? null : (
-          <button
-            type="button"
-            className={cx(sharedStyles["icon-button"], settingsStyles["danger-icon"])} data-ui-icon-button
-            disabled={busy}
-            onClick={(event) => beginRemove(install, event.currentTarget)}
-            aria-label={t("removeName", { name: install.displayName })}
-            title={t("removeExtension")}
-            data-ui-extension-remove
-          >
-            <Trash2 size={14} />
-          </button>
-        )}
-      </div>
-      {install.diagnostic === undefined ? null : (
-        <p className={settingsStyles["extension-diagnostic"]} role="status">
-          {install.diagnostic.message}
-        </p>
+          ><RefreshCw size={14} /></button> : null}
+        </div>
       )}
-    </li>
+    </DisclosureRoot>
   );
 }

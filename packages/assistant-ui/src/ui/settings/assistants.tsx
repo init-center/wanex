@@ -1,10 +1,13 @@
+import { useListLayoutMotion } from "../primitives/use-list-layout-motion.js";
+import { useSegmentedThumb } from "../primitives/segmented.js";
+import { Disclosure, DisclosureTrigger } from "../primitives/disclosure.js";
 import { AssistantCapabilities } from "./assistant-capabilities.js";
 import type { Client } from "../../client/contracts.js";
 import { AssistantAvatar } from "../assistant-avatar/index.js";
 import { AssistantAvatarPicker } from "../assistant-avatar/picker.js";
 import { MemoryPanel } from "./memory.js";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { ArrowLeft, Archive, ChevronRight, FileExport, FileImport, Plus } from "../icons/index.js";
+import { ArrowLeft, Archive, Copy, Ellipsis, FileExport, FileImport, Plus } from "../icons/index.js";
 import {
   isAssistantLibrary,
   ASSISTANT_AVATAR_IDS,
@@ -19,8 +22,11 @@ import type { Snapshot } from "../../application/model.js";
 import type { DispatchActionResult } from "../shared/action.js";
 import { conversationModelEndpoints } from "../../application/conversation/endpoints.js";
 import { useAppTranslation } from "../../i18n/provider.js";
-import { ConfirmDialog } from "../primitives/confirm-dialog.js";
+import { SettingsConfirmation } from "./confirmation.js";
+import { SettingsHeading } from "./heading.js";
 import { Select } from "../primitives/select.js";
+import { Menu, MenuContent, MenuItem, MenuTrigger } from "../primitives/menu.js";
+import { EditorDialog } from "../primitives/editor-dialog.js";
 import { Switch } from "../primitives/switch.js";
 import { cx } from "../cx.js";
 import buttons from "../primitives/styles.module.css";
@@ -68,13 +74,36 @@ export function AssistantsSection({
   const [draft, setDraft] = useState<SaveAssistantRequest>();
   const [baseline, setBaseline] = useState<string>();
   const [tab, setTab] = useState<"config" | "capabilities" | "memory">("config");
+  const [tabChanged, setTabChanged] = useState(false);
+  const tabsRef = useSegmentedThumb(tab);
   const [query, setQuery] = useState("");
+  const activeList = useListLayoutMotion("active");
+  const archivedList = useListLayoutMotion("archived");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<"saved" | "conflict">();
   const [error, setError] = useState<"loadFailed" | "saveFailed" | "importFailed">();
   const [conflict, setConflict] = useState<AssistantProfile | null>();
   const [leave, setLeave] = useState<{ run: () => void }>();
   const [archiving, setArchiving] = useState<AssistantProfile>();
+  const [archiveFailure, setArchiveFailure] = useState<{ kind: "failed" } | { kind: "conflict"; current: AssistantProfile | null }>();
+  const [restoreFailure, setRestoreFailure] = useState<
+    { kind: "failed"; request: SaveAssistantRequest } |
+    { kind: "conflict"; id: string; current: AssistantProfile | null }
+  >();
+  const restoreFeedback = useRef<HTMLButtonElement | null>(null);
+  const restoreFocus = useRef<string | undefined>(undefined);
+  const confirmationReturn = useRef<HTMLElement | null>(null);
+  const archiveReturn = useRef<HTMLElement | null>(null);
+  const editorReturn = useRef<HTMLElement | null>(null);
+  const newAssistant = useRef<HTMLButtonElement | null>(null);
+  const archiveRetry = useRef<HTMLButtonElement | null>(null);
+  const rowActions = useRef(new Map<string, HTMLButtonElement>());
+  useLayoutEffect(() => {
+    if (busy || restoreFocus.current === undefined) return;
+    const target = restoreFailure ? restoreFeedback.current : rowActions.current.get(restoreFocus.current) ?? newAssistant.current;
+    restoreFocus.current = undefined;
+    target?.focus();
+  }, [busy, restoreFailure, profiles]);
   const [importUndo, setImportUndo] = useState<{ id: string; before: string; after: string }>();
   const memoryGuard = useRef<SettingsNavigationGuard["current"]>(undefined);
   const live = useRef(true);
@@ -89,7 +118,6 @@ export function AssistantsSection({
   useLayoutEffect(() => {
     if (draft?.id) nameField.current?.focus({ preventScroll: true });
   }, [draft?.id]);
-  const heading = useRef<HTMLHeadingElement>(null);
   const importInput = useRef<HTMLInputElement>(null);
   const modelEndpoints = conversationModelEndpoints(snapshot, false);
   const selectedEndpoint = modelEndpoints.find(
@@ -129,7 +157,10 @@ export function AssistantsSection({
     const guard = (next: () => void) => {
       if (busyRef.current) return;
       const afterMemory = () => {
-        if (dirtyRef.current) setLeave({ run: next });
+        if (dirtyRef.current) {
+          confirmationReturn.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+          setLeave({ run: next });
+        }
         else next();
       };
       if (memoryGuard.current) memoryGuard.current(afterMemory);
@@ -142,6 +173,11 @@ export function AssistantsSection({
   }, [navigationGuard]);
 
   function open(profile?: AssistantProfile, library = profiles): void {
+    if (!draftRef.current) {
+      const active = document.activeElement;
+      editorReturn.current = active instanceof HTMLElement && active.isConnected &&
+        !active.closest('[role="menu"]') ? active : newAssistant.current;
+    }
     const next =
       profile === undefined
         ? {
@@ -160,10 +196,21 @@ export function AssistantsSection({
     setDraft(next);
     setBaseline(JSON.stringify(next));
     setTab("config");
+    setTabChanged(false);
     setNotice(undefined);
     setError(undefined);
     setConflict(undefined);
     setImportUndo(undefined);
+    setRestoreFailure(undefined);
+  }
+  function duplicate(profile: AssistantProfile): void {
+    editorReturn.current = rowActions.current.get(profile.id) ?? newAssistant.current;
+    const next = { id: `asst_${crypto.randomUUID()}`, expectedRevision: null, archived: false,
+      definition: { ...edit(profile).definition, name: t("copyName", { name: profile.name }).slice(0, 80) } };
+    setDraft(next); setBaseline(JSON.stringify(next)); setTab("config"); setTabChanged(false); setError(undefined); setNotice(undefined); setConflict(undefined); setImportUndo(undefined); setRestoreFailure(undefined);
+  }
+  function closeEditor(): void {
+    go(() => { if (onDone) onDone(undefined); else { setDraft(undefined); setNotice(undefined); } });
   }
   function go(next: () => void): void {
     navigationGuard.current?.(next);
@@ -178,14 +225,21 @@ export function AssistantsSection({
         ? undefined
         : { ...current, definition: { ...current.definition, [key]: value } },
     );
-    setNotice(undefined);
+    setNotice(current => current === "conflict" ? current : undefined);
   }
-  async function save(request: SaveAssistantRequest): Promise<void> {
-    if (busyRef.current) return;
+  function beginArchive(profile: AssistantProfile, trigger: HTMLElement | undefined): void {
+    archiveReturn.current = trigger ?? null;
+    setArchiveFailure(undefined);
+    setArchiving(profile);
+  }
+  async function save(request: SaveAssistantRequest, intent: "edit" | "archive" | "restore" = "edit"): Promise<void> {
+    if (busyRef.current || (intent === "edit" && conflict !== undefined)) return;
     busyRef.current = true;
     setBusy(true);
     setError(undefined);
     setNotice(undefined);
+    setRestoreFailure(undefined);
+    if (intent === "archive") setArchiveFailure(undefined);
     try {
       const response = await dispatchRef.current({ type: "save-assistant", input: request });
       if (!live.current) return;
@@ -194,20 +248,29 @@ export function AssistantsSection({
         response.output?.kind !== "web.assistant-library" ||
         !isSaveAssistantResult(response.output.result)
       ) {
-        setError("saveFailed");
+        if (intent === "archive") setArchiveFailure({ kind: "failed" });
+        else if (intent === "restore") setRestoreFailure({ kind: "failed", request });
+        else setError("saveFailed");
         return;
       }
       const result = response.output.result;
       if (result.kind === "assistant.conflict") {
+        if (intent === "restore") {
+          setRestoreFailure({ kind: "conflict", id: request.id, current: result.current });
+          return;
+        }
+        if (intent === "archive") {
+          setArchiveFailure({ kind: "conflict", current: result.current });
+          return;
+        }
         setArchiving(undefined);
         setConflict(result.current);
         setNotice("conflict");
         return;
       }
-      setProfiles((current) => [
-        ...current.filter((item) => item.id !== result.assistant.id),
-        result.assistant,
-      ]);
+      setProfiles(current => current.some(item => item.id === result.assistant.id)
+        ? current.map(item => item.id === result.assistant.id ? result.assistant : item)
+        : [result.assistant, ...current]);
       if (result.assistant.archived) {
         setDraft(undefined);
         setBaseline(undefined);
@@ -217,14 +280,23 @@ export function AssistantsSection({
         setBaseline(JSON.stringify(next));
       }
       setArchiving(undefined);
+      if (intent === "archive") archiveReturn.current = null;
       setNotice("saved");
       setImportUndo(undefined);
       onDone?.(result.assistant);
+      if (!onDone) { setDraft(undefined); setBaseline(undefined); }
     } catch {
-      if (live.current) setError("saveFailed");
+      if (live.current) {
+        if (intent === "archive") setArchiveFailure({ kind: "failed" });
+        else if (intent === "restore") setRestoreFailure({ kind: "failed", request });
+        else setError("saveFailed");
+      }
     } finally {
       busyRef.current = false;
-      if (live.current) setBusy(false);
+      if (live.current) {
+        if (intent === "restore") restoreFocus.current = request.id;
+        setBusy(false);
+      }
     }
   }
   async function importRules(file: File | undefined): Promise<void> {
@@ -242,7 +314,7 @@ export function AssistantsSection({
         setError(undefined);
       }
     } catch {
-      if (live.current) setError("importFailed");
+      if (live.current && captured && draftRef.current === captured) setError("importFailed");
     }
   }
   function exportRules(): void {
@@ -256,21 +328,35 @@ export function AssistantsSection({
     link.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
+  // Modal isolation blocks background actions; keep its return targets enabled.
+  const listBusy = busy && draft === undefined;
   const row = (profile: AssistantProfile) => (
-    <li key={profile.id}>
+    <li key={profile.id} className={styles["assistant-row"]} data-ui-list-item={profile.id}>
       <button
         type="button"
         className={styles.row}
+        disabled={listBusy}
         onClick={() => open(profile)}
         data-ui-assistant-open={profile.id}
       >
-        <AssistantAvatar identity={profile.id} avatarId={profile.avatarId} size={48} />
+        <AssistantAvatar identity={profile.id} avatarId={profile.avatarId} size={40} />
         <span className={styles.copy}>
           <strong>{profile.name}</strong>
           {profile.description ? <small>{profile.description}</small> : null}
         </span>
-        <ChevronRight size={16} aria-hidden="true" />
       </button>
+      <span className={styles["model-tag"]}>{profile.modelEndpointId ? modelEndpoints.find(endpoint => endpoint.id === profile.modelEndpointId)?.model.id ?? t("modelUnavailable") : t("followDefault")}</span>
+      <Menu>
+        <MenuTrigger><button ref={node => { if (node) rowActions.current.set(profile.id, node); else rowActions.current.delete(profile.id); }} type="button" className={shared["icon-button"]} disabled={listBusy} aria-label={t("assistantActions", { name: profile.name })}><Ellipsis size={16}/></button></MenuTrigger>
+        <MenuContent label={t("assistantActions", { name: profile.name })} side="bottom" align="end">
+          <MenuItem title={t("editAssistant")} disabled={listBusy} onSelect={() => open(profile)}/>
+          <MenuItem icon={<Copy size={14}/>} title={t("duplicateAssistant")} disabled={listBusy} onSelect={() => duplicate(profile)}/>
+          <MenuItem icon={<Archive size={14}/>} title={t(profile.archived ? "restore" : "archive")} disabled={listBusy} onSelect={() => {
+            if (profile.archived) void save({ ...edit(profile), archived: false }, "restore");
+            else beginArchive(profile, rowActions.current.get(profile.id));
+          }}/>
+        </MenuContent>
+      </Menu>
     </li>
   );
   const visible = profiles.filter(
@@ -286,39 +372,40 @@ export function AssistantsSection({
     draft !== undefined &&
     new TextEncoder().encode(draft.definition.identity + draft.definition.workingRules).byteLength >
       49_152;
+  const leaveConfirmation = leave ? <SettingsConfirmation qa="assistant-discard" title={t("discardTitle")} description={t("discardHint")}
+    confirmLabel={t("discard")} cancelLabel={t("keepEditing")} busy={busy} isBusy={() => busyRef.current}
+    returnFocus={confirmationReturn} fallbackFocus={initialCreate ? nameField : newAssistant} onConfirm={() => {
+      const next = leave.run; setLeave(undefined); dirtyRef.current = false; confirmationReturn.current = null; next();
+    }} onCancel={() => setLeave(undefined)} /> : null;
   return (
     <section
-      className={cx(styles.root, draft !== undefined && styles.editor)}
+      className={styles.root}
       data-ui-assistant-settings
       aria-busy={busy}
     >
-      {draft === undefined ? (
+      {!initialCreate ? (
         <>
-          <header className={styles.heading}>
-            <div>
-              <h2 ref={heading} tabIndex={-1}>
-                {t("assistants")}
-              </h2>
-            </div>
+          <SettingsHeading className={styles.heading} title={t("assistants")} description={t("assistantsHint")}>
             <button
+              ref={newAssistant}
               className={buttons.button}
               data-variant="primary"
               type="button"
-              disabled={loading || available === false}
+              disabled={listBusy || loading || available === false}
               onClick={() => open()}
               data-ui-action="new-assistant"
             >
               <Plus size={16} />
               {t("newAssistant")}
             </button>
-          </header>
+          </SettingsHeading>
           {loading ? (
             <p role="status">{t("loading")}</p>
           ) : available === false ? (
             <p className={styles.hint}>{t("unavailable")}</p>
           ) : (
             <>
-              {profiles.length ? (
+              {profiles.length > 8 || query ? (
                 <div className={styles.search}>
                   <input
                     data-ui-field
@@ -329,22 +416,24 @@ export function AssistantsSection({
                   />
                 </div>
               ) : null}
-              <ul className={styles.list}>{active.map(row)}</ul>
-              {!active.length ? (
+              {active.length ? <ul ref={activeList} className={styles.list} data-ui-assistant-list>{active.map(row)}</ul> : null}
+              {!active.length && !archived.length ? (
                 <p className={styles.hint}>{t(query ? "noMatches" : "empty")}</p>
               ) : null}
               {archived.length ? (
-                <details className={styles.archived}>
-                  <summary>{t("archived")}</summary>
-                  <ul className={styles.list}>{archived.map(row)}</ul>
-                </details>
+                <Disclosure className={styles.archived}>
+                  <DisclosureTrigger>{t("archived")}</DisclosureTrigger>
+                  <ul ref={archivedList} className={styles.list}>{archived.map(row)}</ul>
+                </Disclosure>
               ) : null}
             </>
           )}
         </>
-      ) : (
-        <>
-          <button
+      ) : null}
+      {draft === undefined ? null : (
+        <AssistantEditorFrame embedded={initialCreate} title={selected ? t("editAssistant") : t("newAssistant")} closeLabel={t("cancel")} busy={busy} onClose={closeEditor} initialFocus={nameField} returnFocus={editorReturn}>
+          <div className={styles.editor}>
+          {initialCreate ? <button
             className={cx(buttons.button, styles.back)}
             data-variant="quiet"
             type="button"
@@ -361,7 +450,7 @@ export function AssistantsSection({
           >
             <ArrowLeft size={16} />
             {returnLabel ?? t("allAssistants")}
-          </button>
+          </button> : null}
           <div className={styles.profile}>
             <AssistantAvatarPicker
               key={draft.id}
@@ -370,45 +459,8 @@ export function AssistantsSection({
               disabled={busy}
               onChange={(id) => change("avatarId", id)}
             />
-            <div className={styles.copy}>
-              <h2>{draft.definition.name || t("newAssistant")}</h2>
-              {draft.definition.description ? <p>{draft.definition.description}</p> : null}
-            </div>
-            {selected ? (
-              <>
-                {onStartConversation && !selected.archived ? (
-                  <button
-                    type="button"
-                    className={buttons.button}
-                    data-ui-action="assistant-start-conversation"
-                    disabled={busy}
-                    onClick={() => go(() => onStartConversation(selected))}
-                  >
-                    {t("startConversation")}
-                  </button>
-                ) : null}
-                <button
-                  type="button"
-                  className={shared["icon-button"]}
-                  disabled={busy}
-                  aria-label={t(selected.archived ? "restore" : "archive")}
-                  title={t(selected.archived ? "restore" : "archive")}
-                  onClick={() =>
-                    go(() => {
-                      if (selected.archived) void save({ ...edit(selected), archived: false });
-                      else {
-                        open(selected);
-                        setArchiving(selected);
-                      }
-                    })
-                  }
-                >
-                  <Archive size={18} />
-                </button>
-              </>
-            ) : null}
-          </div>
-          <div className={styles.tabs} role="tablist" aria-label={t("assistants")}>
+          <div ref={tabsRef} className={styles.tabs} role="tablist" aria-label={t("assistants")}>
+            <span className={styles.tabThumb} aria-hidden="true"/>
             {(draft.expectedRevision === null
               ? (["config", "capabilities"] as const)
               : (["config", "capabilities", "memory"] as const)
@@ -423,8 +475,9 @@ export function AssistantsSection({
                 aria-controls={`assistant-panel-${id}`}
                 tabIndex={tab === id ? 0 : -1}
                 onClick={() => {
-                  if (memoryGuard.current) memoryGuard.current(() => setTab(id));
-                  else setTab(id);
+                  const select = () => { if (id !== tab) { setTab(id); setTabChanged(true); } };
+                  if (memoryGuard.current) memoryGuard.current(select);
+                  else select();
                 }}
                 onKeyDown={(event) => {
                   if (
@@ -445,6 +498,7 @@ export function AssistantsSection({
                             ]!;
                     const move = () => {
                       setTab(next);
+                      if (next !== tab) setTabChanged(true);
                       document.getElementById(`assistant-tab-${next}`)?.focus();
                     };
                     if (memoryGuard.current) memoryGuard.current(move);
@@ -456,8 +510,44 @@ export function AssistantsSection({
               </button>
             ))}
           </div>
+
+            {selected ? (
+              <>
+                {onStartConversation && !selected.archived ? (
+                  <button
+                    type="button"
+                    className={buttons.button}
+                    data-ui-action="assistant-start-conversation"
+                    disabled={busy}
+                    onClick={() => go(() => onStartConversation(selected))}
+                  >
+                    {t("startConversation")}
+                  </button>
+                ) : null}
+                <button
+                  type="button"
+                  className={shared["icon-button"]}
+                  disabled={busy}
+                  aria-label={t(selected.archived ? "restore" : "archive")}
+                  title={t(selected.archived ? "restore" : "archive")}
+                  onClick={event => {
+                    const trigger = event.currentTarget;
+                    go(() => {
+                      if (selected.archived) void save({ ...edit(selected), archived: false });
+                      else {
+                        open(selected);
+                        beginArchive(selected, trigger);
+                      }
+                    });
+                  }}
+                >
+                  <Archive size={18} />
+                </button>
+              </>
+            ) : null}
+          </div>
           {tab === "memory" ? (
-            <div role="tabpanel" id="assistant-panel-memory" aria-labelledby="assistant-tab-memory">
+            <div className={styles.tabPanel} data-entering={tabChanged || undefined} role="tabpanel" id="assistant-panel-memory" aria-labelledby="assistant-tab-memory">
               <MemoryPanel
                 key={draft.id}
                 scope={{ kind: "assistant", id: draft.id }}
@@ -469,10 +559,12 @@ export function AssistantsSection({
             <form
               onSubmit={(event) => {
                 event.preventDefault();
-                if (draft.definition.name.trim()) void save(draft);
+                if (notice !== "conflict" && draft.definition.name.trim()) void save(draft);
               }}
             >
               <div
+                className={styles.tabPanel}
+                data-entering={tabChanged || undefined}
                 role="tabpanel"
                 id="assistant-panel-config"
                 aria-labelledby="assistant-tab-config"
@@ -487,6 +579,7 @@ export function AssistantsSection({
                       name="assistantName"
                       required
                       maxLength={80}
+                      placeholder={t("namePlaceholder")}
                       value={draft.definition.name}
                       disabled={busy}
                       onChange={(event) => change("name", event.target.value)}
@@ -512,7 +605,7 @@ export function AssistantsSection({
                             ...(value === "default" ? {} : { modelEndpointId: value }),
                           },
                         });
-                        setNotice(undefined);
+                        setNotice(current => current === "conflict" ? current : undefined);
                       }}
                       options={[
                         { value: "default", label: t("defaultModel") },
@@ -539,24 +632,26 @@ export function AssistantsSection({
                     <input
                       data-ui-field
                       maxLength={240}
+                      placeholder={t("descriptionPlaceholder")}
                       value={draft.definition.description}
                       disabled={busy}
                       onChange={(event) => change("description", event.target.value)}
                     />
                   </label>
                   <label className={cx(styles.field, styles.wide)}>
-                    <span>{t("identity")}</span>
+                    <span>{t("config")}</span>
                     <textarea
                       data-ui-field
-                      rows={4}
+                      rows={2}
                       maxLength={16_000}
+                      placeholder={t("identityPlaceholder")}
                       value={draft.definition.identity}
                       disabled={busy}
                       onChange={(event) => change("identity", event.target.value)}
                     />
                     <small className={styles.hint}>{t("identityHint")}</small>
                   </label>
-                  <div className={cx(styles.field, styles.wide)}>
+                  <Disclosure className={cx(styles.field, styles.wide, styles.rules)} defaultOpen={Boolean(draft.definition.workingRules)}><DisclosureTrigger>AGENTS.md</DisclosureTrigger>
                     <div className={styles.rulesHeading}>
                       <label htmlFor="assistant-rules">{t("rules")}</label>
                       <div className={styles.rulesActions}>
@@ -574,6 +669,7 @@ export function AssistantsSection({
                           type="button"
                           className={buttons.button}
                           data-variant="quiet"
+                          disabled={busy}
                           onClick={exportRules}
                         >
                           <FileExport size={16} />
@@ -626,10 +722,12 @@ export function AssistantsSection({
                         event.target.value = "";
                       }}
                     />
-                  </div>
+                  </Disclosure>
                 </div>
               </div>
               <div
+                className={styles.tabPanel}
+                data-entering={tabChanged || undefined}
                 role="tabpanel"
                 id="assistant-panel-capabilities"
                 aria-labelledby="assistant-tab-capabilities"
@@ -721,6 +819,8 @@ export function AssistantsSection({
                   <p className={styles.hint}>{t("accessHint")}</p>
                 </div>
               </div>
+              <div className={styles.footer} data-ui-form-actions>
+              {error && !archiving ? <p className={cx(styles.error, styles.feedback)} role="alert">{t(error)}</p> : null}
               {notice === "conflict" ? (
                 <div className={styles.notice} role="status">
                   <p>{t("conflict")}</p>
@@ -743,20 +843,13 @@ export function AssistantsSection({
                   </button>
                 </div>
               ) : null}
-              <div className={styles.footer} data-ui-form-actions>
                 <span role="status">{notice === "saved" ? t("saved") : ""}</span>
                 <button
                   type="button"
                   className={buttons.button}
                   data-variant="quiet"
                   disabled={busy}
-                  onClick={() =>
-                    go(() => {
-                      if (onDone) onDone(undefined);
-                      else if (selected) open(selected);
-                      else setDraft(undefined);
-                    })
-                  }
+                  onClick={closeEditor}
                 >
                   {t("cancel")}
                 </button>
@@ -764,18 +857,22 @@ export function AssistantsSection({
                   type="submit"
                   className={buttons.button}
                   data-variant="primary"
-                  disabled={busy || !dirty || instructionsTooLarge || !draft.definition.name.trim()}
+                  disabled={busy || notice === "conflict" || !dirty || instructionsTooLarge || !draft.definition.name.trim()}
                   aria-busy={busy}
                   data-ui-action="save-assistant"
                 >
-                  {t(busy ? "saving" : "save")}
+                  {t(busy ? "saving" : draft.expectedRevision === null ? "createAssistant" : "save")}
                 </button>
               </div>
             </form>
           )}
-        </>
+          {tab === "memory" && error && !archiving ? <p className={styles.error} role="alert">{t(error)}</p> : null}
+          </div>
+          {leaveConfirmation}
+          {archiving ? renderArchiveConfirmation() : null}
+        </AssistantEditorFrame>
       )}
-      {error ? (
+      {error && !draft && !archiving ? (
         <div className={styles.error} role="alert">
           {t(error)}
           {error === "loadFailed" ? (
@@ -785,35 +882,47 @@ export function AssistantsSection({
           ) : null}
         </div>
       ) : null}
-      {leave ? (
-        <ConfirmDialog
-          open
-          title={t("discardTitle")}
-          description={t("discardHint")}
-          confirmLabel={t("discard")}
-          cancelLabel={t("keepEditing")}
-          tone="danger"
-          onConfirm={() => {
-            const next = leave.run;
-            setLeave(undefined);
-            dirtyRef.current = false;
-            next();
-          }}
-          onCancel={() => setLeave(undefined)}
-        />
+      {restoreFailure && !draft && !archiving ? (
+        <div className={styles.notice} role="alert" data-ui-assistant-restore-feedback>
+          <p>{t(restoreFailure.kind === "conflict" ? "restoreConflict" : "restoreFailed")}</p>
+          <button ref={restoreFeedback} type="button" className={buttons.button} disabled={busy}
+            data-ui-assistant-restore-review onClick={() => {
+              if (restoreFailure.kind === "failed") void save(restoreFailure.request, "restore");
+              else {
+                const { id, current } = restoreFailure;
+                restoreFocus.current = id;
+                setProfiles(profiles => [...profiles.filter(profile => profile.id !== id), ...(current ? [current] : [])]);
+                setRestoreFailure(undefined);
+              }
+            }}>{t(restoreFailure.kind === "conflict" ? "loadSaved" : "retry")}</button>
+        </div>
       ) : null}
-      {archiving ? (
-        <ConfirmDialog
-          open
-          title={t("archiveConfirm")}
-          description={t("archiveHint")}
-          confirmLabel={t("archive")}
-          cancelLabel={t("cancel")}
-          busy={busy}
-          onConfirm={() => void save({ ...edit(archiving), archived: true })}
-          onCancel={() => setArchiving(undefined)}
-        />
-      ) : null}
+      {!draft ? leaveConfirmation : null}
+      {!draft && archiving ? renderArchiveConfirmation() : null}
     </section>
   );
+
+  function renderArchiveConfirmation(): ReactNode {
+    if (!archiving) return null;
+    return <SettingsConfirmation qa="assistant-archive" title={t("archiveNamed", { name: archiving.name })}
+      description={t("archiveHint")} confirmLabel={t("archive")} cancelLabel={t("cancel")}
+      busy={busy} isBusy={() => busyRef.current} returnFocus={archiveReturn} fallbackFocus={initialCreate ? nameField : newAssistant}
+      confirmRef={archiveRetry} settledFocus={archiveRetry} confirmDisabled={archiveFailure?.kind === "conflict"}
+      error={archiveFailure ? <>
+        <p>{t(archiveFailure.kind === "conflict" ? "archiveConflict" : "archiveFailed")}</p>
+        {archiveFailure.kind === "conflict" ? <button type="button" className={buttons.button} data-variant="quiet" data-ui-assistant-archive-reload
+          onClick={() => {
+            const current = archiveFailure.current;
+            setProfiles(profiles => [...profiles.filter(item => item.id !== archiving.id), ...(current ? [current] : [])]);
+            setArchiveFailure(undefined); setArchiving(undefined);
+            if (current) open(current); else { setDraft(undefined); setBaseline(undefined); }
+          }}>{t("loadSaved")}</button> : null}
+      </> : undefined}
+      onConfirm={() => void save({ ...edit(archiving), archived: true }, "archive")}
+      onCancel={() => { if (!busyRef.current) { setArchiving(undefined); setArchiveFailure(undefined); } }} />;
+  }
+}
+
+function AssistantEditorFrame({ embedded, children, ...props }: Parameters<typeof EditorDialog>[0] & { readonly embedded: boolean }) {
+  return embedded ? <>{children}</> : <EditorDialog {...props}>{children}</EditorDialog>;
 }

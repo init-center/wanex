@@ -1,3 +1,4 @@
+import { verifyTerminalArtifact } from "../scripts/terminal-artifact.mjs";
 import { formatWanexDesktopError } from "../src/errors.ts";
 import { createPackage } from "@electron/asar";
 import { chmod, cp, mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
@@ -171,9 +172,11 @@ describe("Desktop packaging policy", () => {
   });
 
   it("builds one dependency-free application bundle with a private preload", async () => {
-    await expect(buildDesktop()).resolves.toEqual({
+    const built = await buildDesktop();
+    const terminal = await verifyTerminalArtifact(join(stagingDir, "terminal"));
+    expect(built).toEqual({
       kind: "wanex.desktop.staging-receipt",
-      fileCount: 3,
+      fileCount: terminal.files.length + 4,
       bytes: expect.any(Number),
       hasNodeModules: false,
     });
@@ -206,7 +209,6 @@ describe("Desktop packaging policy", () => {
       await readFile(join(packageRoot, "package.json"), "utf8"),
     );
     expect(Object.keys(manifest.dependencies).sort()).toEqual([
-      "@radix-ui/react-dialog",
       "@wanex/assistant-host",
       "@wanex/assistant-plugin-host",
       "@wanex/assistant-ui",
@@ -215,6 +217,9 @@ describe("Desktop packaging policy", () => {
       "@wanex/protocol",
       "@wanex/runtime",
       "@wanex/workspace",
+      "@xterm/addon-fit",
+      "@xterm/xterm",
+      "node-pty",
       "react",
       "react-dom",
     ].sort());
@@ -339,7 +344,10 @@ describe("Desktop packaging policy", () => {
     const stagedCredentialDir = await createCredentialFixture();
     const resources = desktopResourcesDir(root);
     await mkdir(resources, { recursive: true });
-    await createPackage(stagingDir, join(resources, "app.asar"));
+    const asarInput = join(root, "asar-input"); await cp(stagingDir, asarInput, { recursive: true });
+    await rm(join(asarInput, "terminal"), { recursive: true });
+    await createPackage(asarInput, join(resources, "app.asar")); await rm(asarInput, { recursive: true });
+    await cp(join(stagingDir, "terminal"), join(resources, "terminal"), { recursive: true });
     await Promise.all([
       cp(stagedNativeDir, join(resources, "native"), { recursive: true }),
       cp(stagedCredentialDir, join(resources, "credentials"), {

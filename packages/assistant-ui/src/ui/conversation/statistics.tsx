@@ -1,31 +1,41 @@
+import { RollingValue } from "../primitives/rolling-value.js";
+import { MoonMark } from "../primitives/moon.js";
 
 import { cx } from "../cx.js";
 import { CSPProvider } from "@base-ui/react/csp-provider";
 import { Popover } from "@base-ui/react/popover";
-import { Database, Gauge } from "../icons/index.js";
-import { useEffect, useRef, type ReactNode } from "react";
+import { Database, Route } from "../icons/index.js";
+import type { ReactNode } from "react";
 import type { Snapshot } from "../../application/model.js";
 import { useAppTranslation } from "../../i18n/provider.js";
 import { usePortalContainer } from "../primitives/portal.js";
 import styles from "./statistics.module.css";
 import { ContextCompactionControl, useContextCompaction } from "./context-compaction-control.js";
+import { useContextCompressionMotion } from "./use-context-compression-motion.js";
 import type { Client } from "../../client/contracts.js";
 
 type Statistics = NonNullable<Snapshot["conversation"]["operation"]>["statistics"];
 type ContextUsage = NonNullable<NonNullable<Statistics>["contextUsage"]>;
 
-export function ConversationStatistics({ statistics, client, sessionId, busy, onSnapshot }: {
+export function ConversationStatistics({ statistics, client, sessionId, busy, onSnapshot, reserveSpace = false }: {
   readonly statistics: Statistics | undefined;
   readonly client?: Client | undefined; readonly sessionId?: string | undefined; readonly busy?: boolean | undefined;
   readonly onSnapshot?: ((snapshot: Snapshot) => void) | undefined;
+  readonly reserveSpace?: boolean | undefined;
 }): ReactNode {
   const { t, i18n } = useAppTranslation("statistics");
   const container = usePortalContainer();
   const hasStatistics = statistics !== undefined && statistics.providerInvocations > 0;
-  const compaction = useContextCompaction({ client, sessionId: hasStatistics ? sessionId : undefined, busy, onSnapshot });
-  if (statistics === undefined || statistics.providerInvocations === 0) return null;
+  const compaction = useContextCompaction({ client, sessionId, enabled: hasStatistics, busy, onSnapshot });
+  if (statistics === undefined || statistics.providerInvocations === 0)
+    return reserveSpace ? <div className={styles.slot} data-ui-statistics-slot /> : null;
   const number = new Intl.NumberFormat(i18n.language, { maximumFractionDigits: 1 });
   const compact = new Intl.NumberFormat(i18n.language, { notation: "compact", maximumFractionDigits: 1 });
+  const formatDuration = (milliseconds: number) => {
+    const seconds = milliseconds / 1000;
+    return seconds < 60 ? t("seconds", { value: number.format(seconds) })
+      : t("minutesSeconds", { minutes: number.format(Math.floor(seconds / 60)), seconds: number.format(seconds % 60) });
+  };
   const fields = [
     ["input", statistics.inputTokens, false],
     ["cacheRead", statistics.cacheReadTokens, true], ["cacheWrite", statistics.cacheWriteTokens, true],
@@ -41,21 +51,23 @@ export function ConversationStatistics({ statistics, client, sessionId, busy, on
   const contextLimit = context?.contextWindowTokens ?? context?.inputTokenCeiling;
   const contextPercent = context !== undefined && contextLimit !== undefined && contextLimit > 0
     ? context.inputTokens / contextLimit * 100 : undefined;
-  return <CSPProvider disableStyleElements><div className={styles.status} data-ui-conversation-statistics>
+  return <div className={styles.slot} data-ui-statistics-slot><CSPProvider disableStyleElements><div className={styles.status} data-ui-conversation-statistics>
     <Popover.Root>
       <Popover.Trigger openOnHover delay={250} closeDelay={120} className={styles.trigger} aria-label={t("performanceTitle")} data-ui-statistics-trigger="performance">
-        <span><Gauge size={14} aria-hidden="true" />{t("counts", { turns: t("runs", { count: statistics.turns }), steps: t("steps", { count: statistics.steps }) })}</span>
-        {rate === undefined ? null : <span className={styles.rate}>{number.format(rate)} tok/s</span>}
+        <span><Route size={13} aria-hidden="true" /><RollingValue>{t("counts", { turns: t("runs", { count: statistics.turns }), steps: t("steps", { count: statistics.steps }) })}</RollingValue></span>
+        {rate === undefined ? null : <span className={styles.rate}><RollingValue>{`${number.format(rate)} tok/s`}</RollingValue></span>}
       </Popover.Trigger>
       <Popover.Portal container={container}>
         <Popover.Positioner side="top" sideOffset={8} align="center" collisionPadding={12} className={styles.positioner}>
           <Popover.Popup className={styles.popup} initialFocus={false} data-ui-statistics-details>
             <Popover.Title className={styles.title}>{t("performanceTitle")}</Popover.Title>
             <dl>
-              {statistics.durationMs === undefined ? null : <div><dt>{t("duration")}</dt><dd>{t("seconds", { value: number.format(statistics.durationMs / 1000) })}</dd></div>}
-              {statistics.toolDurationMs === undefined ? null : <div><dt>{t("toolDuration")}</dt><dd>{t("seconds", { value: number.format(statistics.toolDurationMs / 1000) })}</dd></div>}
-              {statistics.ttftDurationMs === undefined || statistics.ttftSteps === undefined ? null : <div><dt>{t("ttft")}</dt><dd>{t("seconds", { value: number.format(statistics.ttftDurationMs / statistics.ttftSteps / 1000) })}</dd></div>}
+              <div><dt>{t("runCount")}</dt><dd>{number.format(statistics.turns)}</dd></div>
+              <div><dt>{t("stepCount")}</dt><dd>{number.format(statistics.steps)}</dd></div>
               {rate === undefined ? null : <div><dt>{t("rate")}</dt><dd>{t("perSecond", { value: number.format(rate) })}</dd></div>}
+              {statistics.ttftDurationMs === undefined || !statistics.ttftSteps ? null : <div><dt>{t("ttft")}</dt><dd>{t("seconds", { value: number.format(statistics.ttftDurationMs / statistics.ttftSteps / 1000) })}</dd></div>}
+              {statistics.durationMs === undefined ? null : <div><dt>{t("duration")}</dt><dd>{formatDuration(statistics.durationMs)}</dd></div>}
+              {statistics.toolDurationMs === undefined ? null : <div><dt>{t("toolDuration")}</dt><dd>{formatDuration(statistics.toolDurationMs)}</dd></div>}
             </dl>
           </Popover.Popup>
         </Popover.Positioner>
@@ -63,7 +75,7 @@ export function ConversationStatistics({ statistics, client, sessionId, busy, on
     </Popover.Root>
     {!hasUsage ? null : <Popover.Root>
       <Popover.Trigger openOnHover delay={250} closeDelay={120} className={styles.trigger} aria-label={t("usageTitle")} data-ui-statistics-trigger="usage">
-        <span><Database size={14} aria-hidden="true" />{totalTokens === undefined ? t("usageTitle") : t("totalShort", { value: compact.format(totalTokens) })}</span>
+        <span><Database size={13} aria-hidden="true" />{totalTokens === undefined ? t("usageTitle") : <RollingValue>{t("totalShort", { value: compact.format(totalTokens) })}</RollingValue>}</span>
         {cacheHit === undefined ? null : <span className={styles.cache}>{t("cacheHitShort", { value: cacheHit })}</span>}
       </Popover.Trigger>
       <Popover.Portal container={container}>
@@ -73,7 +85,7 @@ export function ConversationStatistics({ statistics, client, sessionId, busy, on
             <dl>
               {totalTokens === undefined ? null : <div><dt>{t("total")}</dt><dd>{t("tokens", { value: number.format(totalTokens) })}</dd></div>}
               {fields.map(([label, value, subset]) => value === undefined ? null : <div key={label} data-ui-usage-subset={subset || undefined}><dt>{t(label)}</dt><dd>{t("tokens", { value: number.format(value) })}</dd></div>)}
-              {cacheHit === undefined ? null : <div><dt>{t("cacheHit")}</dt><dd>{cacheHit}%</dd></div>}
+              {cacheHit === undefined ? null : <div className={styles.cacheHitRow}><dt>{t("cacheHit")}</dt><dd>{cacheHit}%</dd></div>}
             </dl>
           </Popover.Popup>
         </Popover.Positioner>
@@ -81,18 +93,21 @@ export function ConversationStatistics({ statistics, client, sessionId, busy, on
     </Popover.Root>}
     {context === undefined || contextLimit === undefined || contextPercent === undefined ? null : <Popover.Root>
       <Popover.Trigger openOnHover delay={250} closeDelay={120} className={styles.trigger} aria-label={compaction.working ? compaction.label : t("contextTitle")} data-ui-statistics-trigger="context">
-        <span><ContextRing key={contextLimit} percent={contextPercent} />{compaction.working ? compaction.label : compaction.result?.state === "failed" ? t("compactFailedShort") : t("contextShort", { value: number.format(Math.min(100, contextPercent)) })}</span>
+        <span><ContextMoon key={contextLimit} percent={contextPercent} working={compaction.working} />{compaction.working ? <span className={styles.shimmer}>{compaction.label}</span> : compaction.result?.state === "failed" ? t("compactFailedShort") : <RollingValue>{t("contextShort", { value: number.format(Math.min(100, contextPercent)) })}</RollingValue>}</span>
       </Popover.Trigger>
       <Popover.Portal container={container}>
         <Popover.Positioner side="top" sideOffset={8} align="center" collisionPadding={12} className={styles.positioner}>
           <Popover.Popup className={cx(styles.popup, styles.contextPopup)} initialFocus={false} data-ui-statistics-details>
             <div className={styles.contextHeading}>
-              <Popover.Title className={styles.title}>{t("contextHeading", { value: number.format(Math.min(100, contextPercent)) })}</Popover.Title>
-              <ContextCapacityExplanation used={compact.format(context.inputTokens)} limit={compact.format(contextLimit)} />
+              <ContextMoon percent={contextPercent} size={40} />
+              <div className={styles.contextSummary}>
+                <Popover.Title className={styles.contextPercent} aria-label={t("contextHeading", { value: number.format(Math.min(100, contextPercent)) })}>
+                  {number.format(Math.min(100, contextPercent))}<small>%</small>
+                </Popover.Title>
+                <div className={styles.contextCapacity}>{t("contextUsedCapacity", { used: compact.format(context.inputTokens), limit: compact.format(contextLimit) })}</div>
+              </div>
             </div>
-            <ContextCompactionControl controller={compaction} client={client} sessionId={sessionId} busy={busy} onSnapshot={onSnapshot}>
-              <ContextCompositionBar key={contextLimit} context={context} percent={contextPercent} />
-            </ContextCompactionControl>
+            <ContextCompositionBar key={contextLimit} context={context} percent={contextPercent} operationId={compaction.result?.operationId} succeeded={compaction.result?.state === "succeeded"} working={compaction.working} />
             <div className={styles.contextRows}>
               {([
                 ["system", context.systemPromptTokens],
@@ -102,54 +117,30 @@ export function ConversationStatistics({ statistics, client, sessionId, busy, on
                 <span className={cx(styles.contextSwatch, contextTone(kind))} data-ui-context-swatch={kind} aria-hidden="true" />
                 <span className={styles.contextLabel}>{t(kind === "tools" ? "toolDefinitions" : kind === "messages" ? "messages" : "systemPrompt")}</span>
                 <span className={styles.contextAmount}>{t("approximateTokens", { value: compact.format(tokens) })}</span>
+                <span className={styles.contextShare}>{number.format(context.inputTokens > 0 ? tokens / context.inputTokens * 100 : 0)}%</span>
               </div>)}
             </div>
+            <ContextCompactionControl controller={compaction} client={client} sessionId={sessionId} busy={busy} onSnapshot={onSnapshot}>{null}</ContextCompactionControl>
           </Popover.Popup>
         </Popover.Positioner>
       </Popover.Portal>
     </Popover.Root>}
-  </div></CSPProvider>;
+  </div></CSPProvider></div>;
 }
 
-function ContextCapacityExplanation({ used, limit }: { readonly used: string; readonly limit: string }): ReactNode {
-  const { t } = useAppTranslation("statistics");
-  const container = usePortalContainer();
-  return <Popover.Root>
-    <Popover.Trigger className={styles.capacityHint} aria-label={t("contextEstimateLabel")}>
-      {t("contextCapacity", { used, limit })}
-    </Popover.Trigger>
-    <Popover.Portal container={container}>
-      <Popover.Positioner className={styles.positioner} side="top" sideOffset={8} collisionPadding={12}>
-        <Popover.Popup className={styles.popup} initialFocus={false}>
-          <Popover.Title className={styles.title}>{t("contextEstimateLabel")}</Popover.Title>
-          <p className={styles.note}>{t("contextEstimateExplanation")}</p>
-        </Popover.Popup>
-      </Popover.Positioner>
-    </Popover.Portal>
-  </Popover.Root>;
-}
-
-function ContextRing({ percent }: { readonly percent: number }): ReactNode {
+function ContextMoon({ percent, size = 12, working = false }: { readonly percent: number; readonly size?: 12 | 40; readonly working?: boolean }): ReactNode {
   const bounded = Math.max(0, Math.min(100, percent));
-  return <svg className={styles.contextRing} viewBox="0 0 14 14" width="14" height="14" aria-hidden="true" data-ui-context-ring={bounded}>
-    <circle className={styles.contextRingTrack} cx="7" cy="7" r="5.5" />
-    <circle
-      className={styles.contextRingValue}
-      cx="7"
-      cy="7"
-      r="5.5"
-      pathLength="100"
-      strokeDasharray="100 100"
-      style={{ strokeDashoffset: 100 - bounded }}
-      transform="rotate(-90 7 7)"
-    />
-  </svg>;
+  return <span data-ui-context-moon={bounded}><MoonMark state={working ? "working" : "usage"} {...(working ? {} : { phase: bounded / 100 })} size={size}/></span>;
 }
 
-function ContextCompositionBar({ context, percent }: {
+function ContextCompositionBar({ context, percent, operationId, succeeded, working }: {
   readonly context: ContextUsage;
   readonly percent: number;
+  readonly operationId: string | undefined;
+  readonly succeeded: boolean;
+  readonly working: boolean;
 }): ReactNode {
+  const ref = useContextCompressionMotion(context.inputTokens, operationId, succeeded, working);
   const total = Math.max(1, context.systemPromptTokens + context.toolDefinitionTokens + context.conversationTokens);
   const boundedPercent = Math.max(0, Math.min(100, percent));
   const segments = ([
@@ -157,52 +148,14 @@ function ContextCompositionBar({ context, percent }: {
     ["tools", context.toolDefinitionTokens],
     ["messages", context.conversationTokens],
   ] as const).map(([kind, tokens]) => ({ kind, width: boundedPercent * tokens / total }));
-  return <div className={styles.contextBar} aria-hidden="true" data-ui-context-composition>
+  return <div ref={ref} className={styles.contextBar} aria-hidden="true" data-ui-context-composition>
     {segments.map(({ kind, width }) => <span
       key={kind}
-      className={cx(styles.contextBarSegment, contextTone(kind), kind === "messages" && styles.contextMessages)}
+      className={cx(styles.contextBarSegment, contextTone(kind))}
       style={{ width: `${width}%` }}
       data-ui-context-segment={kind}
-    >{kind === "messages" ? <ContextMessageCells width={width} /> : null}</span>)}
+    />)}
   </div>;
-}
-
-/** Decorative folds describe a confirmed reduction, never message counts or work progress. */
-function ContextMessageCells({ width }: { readonly width: number }): ReactNode {
-  const ref = useRef<HTMLSpanElement>(null);
-  const previous = useRef(width);
-  useEffect(() => {
-    const reduced = width < previous.current;
-    previous.current = width;
-    const node = ref.current;
-    if (!reduced || !node || typeof node.animate !== "function") return;
-    const document = node.ownerDocument;
-    const view = document.defaultView;
-    const media = view?.matchMedia("(prefers-reduced-motion: reduce)");
-    if (!view || document.hidden || media?.matches) return;
-    const style = view.getComputedStyle(node);
-    const duration = style.getPropertyValue("--motion-context").trim();
-    const easing = style.getPropertyValue("--ease-context").trim();
-    const milliseconds = Number.parseFloat(duration) * (duration.endsWith("ms") ? 1 : 1000);
-    if (!Number.isFinite(milliseconds) || milliseconds <= 0 || !easing) return;
-    const gap = Math.min(2, node.getBoundingClientRect().width / 36);
-    const animation = node.animate([{ gap: `${gap}px` }, { gap: "0px" }], {
-      duration: milliseconds,
-      easing,
-    });
-    const cancel = () => { if (document.hidden || media?.matches) animation.cancel(); };
-    const release = () => {
-      document.removeEventListener("visibilitychange", cancel);
-      media?.removeEventListener("change", cancel);
-    };
-    document.addEventListener("visibilitychange", cancel);
-    media?.addEventListener("change", cancel);
-    void animation.finished.then(release, release);
-    return () => { release(); animation.cancel(); };
-  }, [width]);
-  return <span ref={ref} className={styles.contextMessageCells}>
-    {Array.from({ length: 12 }, (_, index) => <span key={index} />)}
-  </span>;
 }
 
 function contextTone(kind: "system" | "tools" | "messages"): string {

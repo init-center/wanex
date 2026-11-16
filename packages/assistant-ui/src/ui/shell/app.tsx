@@ -1,7 +1,11 @@
+import { ReasoningVisibility, rendererPreferences, isSendKey } from "../shared/renderer-preferences.js";
+import { useAppearanceTransition } from "./appearance-transition.js";
 import { UserInputCard } from "../composer/user-input.js";
+import { ApprovalPanel } from "../conversation/approval.js";
 import { ResultsReader, useResultsSelection } from "../resources/reader.js";
 import { ResultReaderContext, conversationResults } from "../resources/results.js";
-import { FolderOpen } from "../icons/index.js";
+import { WorkspacePanel, type PanelPage } from "../workbench/panel.js";
+import { PanelRight } from "../icons/index.js";
 import { useComposerPrediction } from "../composer/use-prediction.js";
 import { ComposerAssistantPicker } from "../composer/assistant-picker.js";
 import { assistantComposerSnapshot, type AssistantDraft } from "../composer/assistant-model.js";
@@ -30,7 +34,7 @@ import { conversationModelEndpoints } from "../../application/conversation/endpo
 import type { Action, Snapshot } from "../../application/model.js";
 import type { AppProps, Client, ClientEvent } from "../../client/contracts.js";
 import { SettingsPage, type SettingsSectionId } from "../settings/page.js";
-import { ConversationActionPanel, type ConversationPanelKind } from "../conversation-actions/panel.js";
+import { DockedSideQuery, ConversationActionPanel, type ConversationPanelKind } from "../conversation-actions/panel.js";
 import { PlanModeControl, GoalModeControl, GoalProgress } from "../conversation-actions/controls.js";
 import { CommandPalette } from "../commands/palette.js";
 import { ConversationStatistics } from "../conversation/statistics.js";
@@ -139,6 +143,7 @@ function AppView({
   composerContext,
   conversationLocation,
   sessionNavigation,
+  workspaceTools,
   connectionSettings,
   openSettingsSection,
   onSettingsRequestHandled,
@@ -148,6 +153,7 @@ function AppView({
 }: AppProps & {
   readonly onLanguagePreference: (preference: LanguagePreference | undefined) => void;
 }): ReactNode {
+  const appearanceTransition = useAppearanceTransition();
   const { t, i18n } = useAppTranslation("shell");
   const { t: assistantT } = useAppTranslation("assistants");
   const { t: controlsT } = useAppTranslation("controls");
@@ -188,8 +194,9 @@ function AppView({
   // Keep it within this selection scope; native read/mutation checks still apply.
   if (resultReader.entry && !results.some((entry) => entry.key === resultReader.entry!.key))
     results.unshift(resultReader.entry);
-  const { t: resourceT } = useAppTranslation("resources");
+  const { t: workbenchT } = useAppTranslation("workbench");
   const { t: workflowT } = useAppTranslation("workflows");
+  const { t: conversationT } = useAppTranslation("conversation");
   const snapshotError = snapshotErrorIsFallback ? t("webRequestFailed") : rawSnapshotError;
   const canonicalLanguage = languagePreference(snapshot);
   const languageAvailable = snapshot?.status.ok === true || snapshot?.settings.ok === true;
@@ -256,16 +263,34 @@ function AppView({
   }>();
   const [showSessions, setShowSessions] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
-  const [actionPanel, setActionPanel] = useState<ConversationPanelKind>();
+  const [actionPanel, setActionPanel] = useState<"goal">();
+  const [asideOpen, setAsideOpen] = useState(false);
+  const [showWorkbench, setShowWorkbench] = useState(false);
+  const workbenchOpener = useRef<HTMLElement | null>(null);
+  const lastPanel = useRef<PanelPage | undefined>(undefined);
+  const [toolPage, setToolPage] = useState<`tool_${string}`>();
+  const workbenchOpen = showWorkbench || resultReader.open || actionPanel !== undefined || showContext;
+  const selectedPanel: PanelPage | undefined = toolPage ?? (resultReader.open ? "results" : actionPanel ?? (showContext ? "members" : undefined));
+  if (selectedPanel !== undefined) lastPanel.current = selectedPanel;
+  function closeWorkbench(): void { workbenchOpener.current = null; setShowWorkbench(false); setToolPage(undefined); resultReader.close(); setActionPanel(undefined); setShowContext(false); }
+  function selectPanel(page: PanelPage): void {
+    const group = snapshot?.view.selection?.kind === "team";
+    if ((page === "members" && !group) || (page === "goal" && group)) page = group ? "members" : "results";
+    setShowWorkbench(true); setToolPage(undefined); resultReader.close(); setActionPanel(undefined); setShowContext(false);
+    if (page === "results") resultReader.show(undefined);
+    else if (page === "goal") setActionPanel(page);
+    else if (page === "members") setShowContext(true);
+    else setToolPage(page);
+  }
   const actionReturnFocusRef = useRef<HTMLElement | null>(null);
   const actionCloseFocus = useRef<"menu" | "composer" | undefined>(undefined);
   useLayoutEffect(() => {
-    if (actionPanel !== undefined || actionCloseFocus.current === undefined) return;
+    if (actionPanel !== undefined || asideOpen || actionCloseFocus.current === undefined) return;
     const target = actionCloseFocus.current;
     actionCloseFocus.current = undefined;
     if (target === "composer") composerRef.current?.focus();
     else shellElement?.querySelector<HTMLElement>('[data-ui-action="open-add-menu"]')?.focus();
-  }, [actionPanel, shellElement]);
+  }, [actionPanel, asideOpen, shellElement]);
   const [ownedWorkflowDrafts] = useState(() => new Map<string, Readonly<Record<string, string>>>());
   const workflowDrafts = suppliedWorkflowDrafts ?? ownedWorkflowDrafts;
   const [, renderWorkflowDrafts] = useState(0);
@@ -273,18 +298,26 @@ function AppView({
   const modeDraft = workflowDrafts.get(modeScope);
   const modePreference = modeDraft?.planModeOperation === (snapshot?.conversation.operationId ?? "") ? modeDraft?.planMode : undefined;
   const goalMode = workflowDrafts.get(modeScope)?.goalMode === "on";
-  const planning = modePreference === "on" || (modePreference !== "off" && (snapshot?.conversation.operation?.conversationMode === "plan" || snapshot?.conversation.operation?.plan !== undefined));
-  const setPlanning = (enabled: boolean): void => {
-    workflowDrafts.set(modeScope, { ...workflowDrafts.get(modeScope), planMode: enabled ? "on" : "off", planModeOperation: snapshot?.conversation.operationId ?? "", ...(enabled ? { goalMode: "off" } : {}) });
+  const planning = modePreference === "on" || (modePreference !== "off" && snapshot?.conversation.operation?.conversationMode === "plan");
+  const editingPlan = planning && snapshot?.conversation.operation?.plan?.ready === true && modeDraft?.planEditOperation === snapshot.conversation.operationId;
+  const setPlanning = (enabled: boolean, editing = false): void => {
+    const operationId = snapshot?.conversation.operationId ?? "";
+    workflowDrafts.set(modeScope, {
+      ...workflowDrafts.get(modeScope),
+      planMode: enabled ? "on" : "off",
+      planModeOperation: operationId,
+      planEditOperation: enabled && editing ? operationId : "",
+      ...(enabled ? { goalMode: "off" } : {}),
+    });
     renderWorkflowDrafts(value => value + 1);
     prediction.dismiss();
   };
   const setGoalMode = (enabled: boolean): void => {
-    workflowDrafts.set(modeScope, { ...workflowDrafts.get(modeScope), goalMode: enabled ? "on" : "off", ...(enabled ? { planMode: "off", planModeOperation: snapshot?.conversation.operationId ?? "" } : {}) });
+    workflowDrafts.set(modeScope, { ...workflowDrafts.get(modeScope), goalMode: enabled ? "on" : "off", ...(enabled ? { planMode: "off", planModeOperation: snapshot?.conversation.operationId ?? "", planEditOperation: "" } : {}) });
     renderWorkflowDrafts(value => value + 1);
     prediction.dismiss();
   };
-  useLayoutEffect(() => { setActionPanel(undefined); }, [snapshot?.conversation.sessionId]);
+  useLayoutEffect(() => { setActionPanel(undefined); setAsideOpen(false); }, [snapshot?.conversation.sessionId]);
 
   const [showCommands, setShowCommands] = useState(false);
   const handledSettingsRequest = useRef<number | undefined>(undefined);
@@ -292,12 +325,12 @@ function AppView({
   const sessionDrawerRef = useRef<HTMLElement | null>(null);
   const sessionReturnFocusRef = useRef<HTMLElement | null>(null);
   const teamContextRef = useRef<HTMLElement | null>(null);
-  const teamContextReturnFocusRef = useRef<HTMLElement | null>(null);
   const settingsPageRef = useRef<HTMLElement | null>(null);
+  const settingsCloseRequest = useRef<(() => void) | undefined>(undefined);
   const settingsReturnFocusRef = useRef<HTMLElement | null>(null);
   const commandReturnFocusRef = useRef<HTMLElement | null>(null);
   const [narrowTeamContext, setNarrowTeamContext] = useState(
-    () => typeof window !== "undefined" && window.matchMedia("(max-width: 1100px)").matches,
+    () => typeof window !== "undefined" && window.matchMedia("(max-width: 1180px)").matches,
   );
 
   const { uploading, isUploading, uploadFiles } = useAttachmentUpload({
@@ -393,7 +426,7 @@ function AppView({
           return;
         if (event.target instanceof Element && event.target.closest(LAYERED_CONTROL) !== null)
           return;
-        setShowSettings(false);
+        settingsCloseRequest.current?.();
         return;
       }
       if (showContext && narrowTeamContext) {
@@ -423,15 +456,10 @@ function AppView({
     returnFocusRef: settingsReturnFocusRef,
     initialFocusSelector: "[data-ui-initial-focus]",
   });
-  const teamContextFocusBoundary = useFocusBoundary({
-    active: showContext && narrowTeamContext,
-    containerRef: teamContextRef,
-    returnFocusRef: teamContextReturnFocusRef,
-    initialFocusSelector: '[data-ui-action="team-context-close"]',
-  });
+
 
   useEffect(() => {
-    const mobile = window.matchMedia("(max-width: 780px)");
+    const mobile = window.matchMedia("(max-width: 860px)");
     const closeDesktopDrawer = () => {
       if (!mobile.matches) setShowSessions(false);
     };
@@ -439,7 +467,7 @@ function AppView({
     return () => mobile.removeEventListener("change", closeDesktopDrawer);
   }, []);
   useEffect(() => {
-    const media = window.matchMedia("(max-width: 1100px)");
+    const media = window.matchMedia("(max-width: 1180px)");
     const update = () => setNarrowTeamContext(media.matches);
     update();
     media.addEventListener("change", update);
@@ -490,18 +518,65 @@ function AppView({
   }
 
   const dispatchResult: DispatchActionResult = (action, clearDraftRevision) => {
+    // Library editors and pickers own their safe error and retry presentation.
+    if (action.type === "list-assistants" || action.type === "read-memories") {
+      // A library observation must not replace transcript/reader state or enter
+      // the snapshot generation race. Its caller owns loading and errors.
+      if (!lifetime.active || connectionUnavailable) return Promise.resolve(undefined);
+      return client.dispatchAction(action).catch(() => undefined);
+    }
+    if (action.type === "resolve-conversation-approval" || action.type === "answer-conversation-question") {
+      const sessionId = action.input.sessionId ?? conversation.sessionId;
+      return performAction(action, clearDraftRevision, true).then(result => {
+        if (result?.ok !== false || !lifetime.active || draftSession.current !== sessionId) return result;
+        const current = result.snapshot.conversation;
+        const retained = current.sessionId === sessionId && (action.type === "resolve-conversation-approval"
+          ? current.operation?.approvals?.items.some(item => item.approvalId === action.input.approvalId && item.approvalRevision === action.input.expectedApprovalRevision)
+          : current.operation?.userInputs?.some(item => item.requestId === action.input.requestId && item.state === "pending"));
+        // A changed canonical request can retire the card that owned this error.
+        if (!retained) setError(conversationT(action.type === "resolve-conversation-approval" ? "approvalDecisionFailed" : "questionSendFailed"));
+        return result;
+      });
+    }
+    if (action.type === "start-side-query" || action.type === "cancel-side-query" || action.type === "dismiss-side-query") {
+      const sessionId = conversation.sessionId, query = snapshot.sideQuery;
+      return performAction(action, clearDraftRevision, true).then(result => {
+        if (result?.ok === false && lifetime.active && draftSession.current === sessionId &&
+          (result.snapshot.sideQuery.queryId !== query.queryId || result.snapshot.sideQuery.state !== query.state))
+          setError(workflowT("asideActionFailed"));
+        return result;
+      });
+    }
+    if (action.type === "save-assistant" || action.type === "save-memory" || action.type === "decide-memory" || action.type === "configure-memory" ||
+      action.type === "preview-command" || action.type === "execute-command" ||
+      action.type === "create-team-conversation" || action.type === "set-team-coordinator" || action.type === "update-team-participant" ||
+      action.type === "add-team-participant" || action.type === "close-team-conversation" ||
+      action.type === "link-project" || action.type === "pick-project" || action.type === "mutate-queued-message" ||
+      (action.type === "update-preferences" && showSettings))
+      return performAction(action, clearDraftRevision, true);
+    if (action.type === "execute-plan-proposal" && action.input.conversation !== undefined) {
+      const proposal = action.input.conversation;
+      // The card owns feedback unless the canonical response retires that proposal.
+      return performAction(action, clearDraftRevision, true).then(result => {
+        const conversation = result?.snapshot.conversation;
+        if (result?.ok === false && lifetime.active && draftSession.current === proposal.sessionId &&
+          !(conversation?.sessionId === proposal.sessionId && conversation.operationId === proposal.operationId && conversation.operation?.plan?.ready))
+          setError(workflowT("planExecutionFailed"));
+        return result;
+      });
+    }
     if (action.type !== "read-projects") return performAction(action, clearDraftRevision);
     const id = action.input.conversationId;
     const current = projectReads.current.get(id);
     if (current) return current;
     // Sibling readers share one in-flight result, never a retained project cache.
-    const pending = performAction(action, clearDraftRevision).finally(() => {
+    const pending = performAction(action, clearDraftRevision, true).finally(() => {
       if (projectReads.current.get(id) === pending) projectReads.current.delete(id);
     });
     projectReads.current.set(id, pending);
     return pending;
   };
-  // The folder editor owns safe, actionable failures beside its controls.
+  // The folder editor and full-access confirmation own feedback at the action.
   const dispatchFolderEditor: DispatchAction = async (action) =>
     (
       await performAction(
@@ -509,7 +584,8 @@ function AppView({
         undefined,
         action.type === "grant-workspace-folder" ||
           action.type === "set-workspace-folder-access" ||
-          action.type === "revoke-workspace-folder",
+          action.type === "revoke-workspace-folder" ||
+          (action.type === "configure-workspace-permissions" && action.input.confirmFullAccess === true),
       )
     )?.ok === true;
 
@@ -519,6 +595,10 @@ function AppView({
     inlineFailure = false,
   ): ReturnType<DispatchActionResult> => {
     if (!lifetime.active || connectionUnavailable) return undefined;
+    const appearanceOrigin = action.type === "update-preferences" && (action.input.preferences.theme || action.input.preferences.palette)
+      ? document.querySelector(`[data-ui-preference="${action.input.preferences.theme ? "theme" : "palette"}"][data-ui-preference-value="${action.input.preferences.theme ?? action.input.preferences.palette}"]`)?.getBoundingClientRect()
+        ?? (action.input.preferences.theme ? document.querySelector('[data-ui-action="toggle-theme"]')?.getBoundingClientRect() : undefined)
+      : undefined;
     const actionKey = inFlightActionKey(action);
     if (inFlightActions.current.has(actionKey)) return undefined;
     inFlightActions.current.set(actionKey, action.type);
@@ -591,7 +671,11 @@ function AppView({
           (action.type === "regenerate-conversation" || action.type === "continue-conversation"))
       )
         prediction.onAdmission(result.snapshot);
-      adoptSnapshot(result.snapshot, requestGeneration);
+      if (result.ok && appearanceOrigin) {
+        const mode = result.snapshot.view.theme;
+        const dark = mode === "dark" || mode === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches;
+        await appearanceTransition(() => { if (lifetime.active) adoptSnapshot(result.snapshot, requestGeneration); }, appearanceOrigin, dark);
+      } else adoptSnapshot(result.snapshot, requestGeneration);
       if (result.snapshotRefresh !== undefined) {
         reportRefreshFailure(
           t("refreshFailed", { message: result.snapshotRefresh.message }),
@@ -705,7 +789,7 @@ function AppView({
       openCommandPalette(event.currentTarget);
       return;
     }
-    if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
+    if (!isSendKey(event, rendererPreferences(snapshot)?.sendKey)) return;
     event.preventDefault();
     submitDraft();
   }
@@ -785,8 +869,10 @@ function AppView({
 
   function openConversationPanel(kind: ConversationPanelKind): void {
     actionReturnFocusRef.current = shellElement?.querySelector<HTMLElement>('[data-ui-action="open-add-menu"]') ?? activeElement();
+    if (kind === "aside") { setShowSessions(false); setShowSettings(false); setShowCommands(false); setAsideOpen(true); return; }
+    if (!workbenchOpen) workbenchOpener.current = actionReturnFocusRef.current;
     setShowSessions(false); setShowContext(false); setShowSettings(false); setShowCommands(false); resultReader.close();
-    setActionPanel(kind);
+    setShowWorkbench(true); setToolPage(undefined); setActionPanel(kind);
   }
 
   function selectQuickStart(prompt: string): void {
@@ -797,6 +883,19 @@ function AppView({
 
   const composerBusy = pendingActionTypes.has(goalMode ? "start-goal" : composerActionType(composerMode));
   const workflowBusy = [...pendingActionTypes].some(isWorkflowActionType);
+  const activeGoal = snapshot.goal.goal;
+
+  async function selectPlanMode(enabled: boolean, editing = false): Promise<void> {
+    if (composerBusy || workflowBusy || navigationPending || connectionUnavailable || !draftEnabled) return;
+    const selectedMode = workflowDrafts.get(modeScope);
+    const selectedSession = conversation.sessionId;
+    if (enabled && (editing || !planning) && activeGoal?.canPause && !await dispatch({
+      type: "pause-goal", input: { goalId: activeGoal.goalId, expectedRevision: activeGoal.revision },
+    })) return;
+    if (!lifetime.active || draftSession.current !== selectedSession || workflowDrafts.get(modeScope) !== selectedMode) return;
+    setPlanning(enabled, editing);
+    composerRef.current?.focus();
+  }
 
   function openSessionNavigation(): void {
     sessionReturnFocusRef.current = activeElement();
@@ -843,6 +942,13 @@ function AppView({
       },
     });
   const pendingQuestion = conversation.operation?.userInputs?.find(item => item.state === "pending");
+  const workflowScope = conversation.sessionId ?? "new";
+  const changeWorkflowDraft = (field: string, value: string, expected?: string): void => {
+    const previous = workflowDrafts.get(workflowScope);
+    if (expected !== undefined && (previous?.[field] ?? "") !== expected) return;
+    workflowDrafts.set(workflowScope, { ...previous, [field]: value });
+    renderWorkflowDrafts(value => value + 1);
+  };
   const composerDock = (
     <div
       className={composerStyles["composer-dock"]}
@@ -853,7 +959,12 @@ function AppView({
       }}
       onDrop={dropAttachments}
     >
+      <DockedSideQuery open={asideOpen} key={`aside:${workflowScope}`} snapshot={snapshot} busy={workflowBusy || uploading} dispatch={dispatch}
+        draft={workflowDrafts.get(workflowScope) ?? {}} changeDraft={changeWorkflowDraft}
+        onClose={() => { actionCloseFocus.current = "menu"; setAsideOpen(false); }}
+        onAdopt={text => { draftRevision.current += 1; setDraft(drafts.get(draftKey)?.text ? `${drafts.get(draftKey)!.text}\n\n${text}` : text); actionCloseFocus.current = "composer"; setAsideOpen(false); }}/>
       <ConversationQueue
+        key={`queue:${workflowScope}`}
         items={conversation.queuedMessages ?? []}
         {...(conversation.operationId === undefined
           ? {}
@@ -865,20 +976,11 @@ function AppView({
           {composerContext}
         </div>
       )}
-      <GoalProgress snapshot={snapshot} busy={workflowBusy} dispatch={dispatch} onDetails={() => openConversationPanel("goal")} />
+      {pendingQuestion || (conversation.operation?.approvals?.items.length ?? 0) > 0 ? null : <GoalProgress snapshot={snapshot} busy={workflowBusy} dispatch={dispatch} onDetails={() => openConversationPanel("goal")} />}
+      {(conversation.operation?.approvals?.items.length ?? 0) > 0 ? <ApprovalPanel snapshot={snapshot} dispatch={dispatch} docked /> : null}
       {pendingQuestion && conversation.sessionId ? <UserInputCard key={`${conversation.sessionId}:${pendingQuestion.requestId}`}
         request={pendingQuestion} sessionId={conversation.sessionId} dispatch={dispatch} drafts={drafts} onStop={() => void stopResponse()} /> : null}
       <div className={composerStyles["composer-surface"]} data-ui-composer-surface hidden={pendingQuestion !== undefined}>
-        <CommandPalette
-          snapshot={snapshot}
-          open={showCommands}
-          busy={
-            pendingActionTypes.has("preview-command") || pendingActionTypes.has("execute-command")
-          }
-          dispatch={dispatch}
-          returnFocusRef={commandReturnFocusRef}
-          onClose={() => setShowCommands(false)}
-        />
         <ComposerReasoningNotice
           snapshot={composerSnapshot!}
           endpoints={
@@ -917,23 +1019,17 @@ function AppView({
                 setDraft(event.target.value);
               }}
               onKeyDown={submitFromKeyboard}
-              placeholder={prediction.text ? "" : goalMode ? workflowT("goalPlaceholder") : composerPlaceholder(composerMode, controlsT)}
+              placeholder={prediction.text ?? (goalMode ? workflowT("goalPlaceholder") : editingPlan ? workflowT("editPlanPlaceholder") : composerPlaceholder(composerMode, controlsT))}
               aria-describedby={prediction.text ? "composer-prediction-help" : undefined}
               aria-label={goalMode ? workflowT("goal") : t("message")}
               disabled={!draftEnabled || navigationPending}
             />
             {prediction.text ? (
               <>
-                <div
-                  className={composerStyles["prediction-text"]}
-                  data-ui-composer-prediction
-                  aria-hidden="true"
-                >
-                  {prediction.text}
-                </div>
                 <button
                   type="button"
                   className={composerStyles["prediction-adopt"]}
+                  data-ui-composer-prediction
                   aria-label={controlsT("adoptPrediction")}
                   onPointerDown={(event) => event.preventDefault()}
                   onClick={adoptPrediction}
@@ -961,17 +1057,7 @@ function AppView({
                 openCommands={(returnTarget) => openCommandPalette(returnTarget)}
                 planning={planning}
                 modeBusy={composerBusy || workflowBusy || navigationPending === true}
-                togglePlan={() => {
-                  if (composerBusy || workflowBusy) return;
-                  const selectedMode = workflowDrafts.get(modeScope);
-                  const selectedSession = snapshot.conversation.sessionId;
-                  void (async () => {
-                    if (!planning && snapshot.goal.goal?.canPause && !await dispatch({ type: "pause-goal", input: { goalId: snapshot.goal.goal.goalId, expectedRevision: snapshot.goal.goal.revision } })) return;
-                    if (!lifetime.active || draftSession.current !== selectedSession || workflowDrafts.get(modeScope) !== selectedMode) return;
-                    setPlanning(!planning);
-                    composerRef.current?.focus();
-                  })();
-                }}
+                togglePlan={() => void selectPlanMode(!planning)}
                 openGoal={() => {
                   if (["active", "paused", "blocked", "cancel_requested"].includes(snapshot.goal.state)) openConversationPanel("goal");
                   else { setGoalMode(!goalMode); composerRef.current?.focus(); }
@@ -1100,8 +1186,10 @@ function AppView({
       </div>
       <ConversationStatistics
         key={conversation.sessionId ?? "new"}
+        reserveSpace={!conversationIsEmpty && (conversation.operation?.statistics !== undefined ||
+          conversation.operation?.statisticsPending === true)}
         statistics={conversation.operation?.statistics}
-        client={client} sessionId={conversation.sessionId} busy={!conversation.canSubmit || conversation.state === "recovery_required"}
+        client={navigationPending ? undefined : client} sessionId={conversation.sessionId} busy={navigationPending || !conversation.canSubmit || conversation.state === "recovery_required"}
         onSnapshot={adoptArrivedSnapshot}
       />
     </div>
@@ -1109,11 +1197,12 @@ function AppView({
 
   return (
     <PortalContainerProvider value={shellElement}>
+      <ReasoningVisibility value={rendererPreferences(snapshot)?.showReasoning !== false}>
       <ResultReaderContext.Provider
         value={(key, entry) => {
           setShowContext(false);
           setActionPanel(undefined);
-          resultReader.show(key, entry);
+          setShowWorkbench(true); setToolPage(undefined); resultReader.show(key, entry);
         }}
       >
         <main
@@ -1123,6 +1212,8 @@ function AppView({
           lang={i18n.language}
           data-ui-assistant-shell
           data-theme={state.theme}
+          data-motion={state.motion ?? "full"}
+          data-palette={state.palette ?? "moon"}
           data-density={state.density}
           data-ui-selection-kind={teamSelected ? "team" : "session"}
           {...(teamSelected ? {} : { "data-ui-conversation-state": conversation.state })}
@@ -1130,6 +1221,17 @@ function AppView({
             ? {}
             : { "data-ui-operation-id": conversation.operationId })}
         >
+        <CommandPalette
+          {...(sessionNavigation ? { navigation: sessionNavigation } : {})}
+          snapshot={snapshot}
+          open={showCommands}
+          busy={
+            pendingActionTypes.has("preview-command") || pendingActionTypes.has("execute-command")
+          }
+          dispatch={dispatch}
+          returnFocusRef={commandReturnFocusRef}
+          onClose={() => setShowCommands(false)}
+        />
           <div
             className={cx(
               shellStyles["layout"],
@@ -1147,44 +1249,20 @@ function AppView({
               streamReconnecting={streamReconnecting}
               sessionsOpen={showSessions}
               sidebarCollapsed={sidebarCollapsed}
-              inactive={showSessions || showSettings || (resultReader.open && narrowTeamContext)}
+              inactive={showSessions || showSettings || (workbenchOpen && narrowTeamContext)}
               openSessions={openSessionNavigation}
               toggleSidebar={() => setSidebarCollapsed((current) => !current)}
               reconnectStream={retrySnapshot}
-              {...(teamSelected
-                ? {
-                    groupDetailsOpen: showContext,
-                    toggleGroupDetails: () => {
-                      resultReader.close();
-                      setActionPanel(undefined);
-                      if (!showContext) teamContextReturnFocusRef.current = activeElement();
-                      setShowContext((current) => !current);
-                    },
-                  }
-                : {})}
               actions={
                 <>
                   {conversation.sessionId === undefined && !teamSelected
                     ? null
                     : conversationLocation}
-                  {results.length ? (
-                    <button
-                      type="button"
-                      className={sharedStyles["icon-button"]}
-                      data-ui-action="open-results"
-                      aria-label={resourceT("results")}
-                      title={resourceT("results")}
-                      aria-expanded={resultReader.open}
-                      onClick={() => {
-                        setShowContext(false);
-                        setActionPanel(undefined);
-                        if (resultReader.open) resultReader.close();
-                        else resultReader.show(results.length === 1 ? results[0]?.key : undefined);
-                      }}
-                    >
-                      <FolderOpen size={17} aria-hidden="true" />
-                    </button>
-                  ) : null}
+                  <button type="button" className={sharedStyles["icon-button"]} data-ui-action={teamSelected ? "toggle-group-details" : "open-results"}
+                    aria-label={workbenchT("panel")} title={workbenchT("panel")} aria-expanded={workbenchOpen}
+                    onClick={() => { if (workbenchOpen) closeWorkbench(); else selectPanel(lastPanel.current ?? (teamSelected ? "members" : "results")) }}>
+                    <PanelRight size={17} aria-hidden="true"/>
+                  </button>
                   {headerActions}
                 </>
               }
@@ -1197,16 +1275,18 @@ function AppView({
                 onClick={closeSessionNavigation}
               />
             ) : null}
-            {showContext && teamSelected && narrowTeamContext ? (
+            {workbenchOpen && narrowTeamContext ? (
               <button
                 type="button"
                 className={contextStyles["context-panel-backdrop"]}
                 aria-label={controlsT("closeGroupDetails")}
-                onClick={() => setShowContext(false)}
+                onClick={closeWorkbench}
               />
             ) : null}
             <Sidebar
-              inactive={(resultReader.open || actionPanel !== undefined) && narrowTeamContext}
+              openSearch={() => { commandReturnFocusRef.current = activeElement(); setShowSessions(false); setShowCommands(true); }}
+              onCloseNavigation={closeSessionNavigation}
+              inactive={workbenchOpen && narrowTeamContext}
               dispatchResult={dispatchResult}
               footer={navigationFooter}
               {...(sessionNavigation === undefined ? {} : { navigation: sessionNavigation })}
@@ -1215,7 +1295,6 @@ function AppView({
               pendingActionTypes={pendingActionTypes}
               drawerOpen={showSessions}
               collapsed={sidebarCollapsed}
-              expandSidebar={() => setSidebarCollapsed(false)}
               navigationRef={sessionDrawerRef}
               onKeyDown={sessionFocusBoundary.handleKeyDown}
               onNavigate={() => {
@@ -1236,9 +1315,10 @@ function AppView({
               data-ui-team-main={teamSelected ? true : undefined}
               data-ui-empty={selectedViewIsEmpty ? "true" : "false"}
               aria-label={t(teamSelected ? "groupConversation" : "conversation")}
+              aria-busy={navigationPending || undefined}
               inert={
                 showSessions ||
-                ((resultReader.open || actionPanel !== undefined || (showContext && teamSelected)) && narrowTeamContext)
+                (workbenchOpen && narrowTeamContext)
                   ? true
                   : undefined
               }
@@ -1292,12 +1372,19 @@ function AppView({
               ) : (
                 <>
                   <ConversationTimeline
+                    approvalsInComposer
                     snapshot={snapshot}
                     dispatch={dispatch}
                     client={client}
                     onSnapshot={adoptArrivedSnapshot}
                     onError={setError}
                     onPlanImplemented={() => setPlanning(false)}
+                    planActionsDisabled={navigationPending || connectionUnavailable || !draftEnabled || !!currentAssistant?.archived || composerBusy || workflowBusy}
+                    onPlanEdit={() => {
+                      const composer = composerRef.current;
+                      if (!composer || composer.disabled) return;
+                      void selectPlanMode(true, true);
+                    }}
                   />
                   {conversationIsEmpty ? (
                     <div className={conversationStyles["empty-stage"]} data-ui-empty-stage>
@@ -1315,13 +1402,20 @@ function AppView({
                 </>
               )}
             </section>
+            <WorkspacePanel open={workbenchOpen} visible={!showSettings && !showCommands && !showSessions}
+              opener={workbenchOpener.current}
+              {...(selectedPanel === undefined ? {} : { selected: selectedPanel })} select={selectPanel} close={closeWorkbench}
+              {...(workspaceTools === undefined ? {} : { tools: workspaceTools })}
+              hasResults={true} hasGoal={!teamSelected} hasMembers={teamSelected} narrow={narrowTeamContext}
+              onAdopt={text => { draftRevision.current += 1; setDraft(drafts.get(draftKey)?.text ? `${drafts.get(draftKey)!.text}\n\n${text}` : text); }}>
             {resultReader.open ? (
               <ResultsReader
                 entries={results}
                 selectedKey={resultReader.selected}
                 select={resultReader.show}
-                close={resultReader.close}
-                narrow={narrowTeamContext}
+                close={closeWorkbench}
+                narrow={false}
+                embedded
                 client={client}
                 onSnapshot={adoptArrivedSnapshot}
                 onError={setError}
@@ -1330,31 +1424,24 @@ function AppView({
               <ConversationActionPanel
                 key={`${conversation.sessionId ?? "new"}:${actionPanel}`}
                 kind={actionPanel}
-                narrow={narrowTeamContext}
+                onSetGoal={() => { setGoalMode(true); actionCloseFocus.current = "composer"; closeWorkbench(); }}
+                narrow={false}
+                embedded
                 returnFocus={actionReturnFocusRef}
                 onAdopt={(text) => {
                   draftRevision.current += 1;
-                  setDraft(draft.length ? `${draft}\n\n${text}` : text);
+                  setDraft(drafts.get(draftKey)?.text ? `${drafts.get(draftKey)!.text}\n\n${text}` : text);
                   actionCloseFocus.current = "composer";
-                  setActionPanel(undefined);
+                  closeWorkbench();
                 }}
                 snapshot={snapshot}
-                busy={workflowBusy || uploading}
-                dispatch={dispatch}
+                busy={workflowBusy || uploading || composerBusy || navigationPending === true || connectionUnavailable}
+                dispatch={async (action, clearDraftRevision) => (await performAction(action, clearDraftRevision, true))?.ok === true}
                 draft={workflowDrafts.get(conversation.sessionId ?? "new") ?? {}}
-                changeDraft={(field, value, expected) => {
-                  const scope = conversation.sessionId ?? "new";
-                  {
-                    const draft = workflowDrafts.get(scope);
-                    // An accepted asynchronous dismissal must not erase a newer question.
-                    if (expected !== undefined && (draft?.[field] ?? "") !== expected) return;
-                    workflowDrafts.set(scope, { ...draft, [field]: value });
-                    renderWorkflowDrafts((previous) => previous + 1);
-                  }
-                }}
+                changeDraft={changeWorkflowDraft}
                 onClose={() => {
                   actionCloseFocus.current = "menu";
-                  setActionPanel(undefined);
+                  closeWorkbench();
                 }}
               />
             ) : showContext && teamSelected ? (
@@ -1364,16 +1451,20 @@ function AppView({
                 snapshot={snapshot}
                 dispatch={dispatch}
                 pendingActionTypes={pendingActionTypes}
-                onClose={() => setShowContext(false)}
+                onClose={closeWorkbench}
                 panelRef={teamContextRef}
-                mobile={narrowTeamContext}
-                onKeyDown={teamContextFocusBoundary.handleKeyDown}
+                mobile={false}
+                embedded
+
               />
             ) : null}
+            </WorkspacePanel>
           </div>
           {showSettings ? (
             <SettingsPage
               pageRef={settingsPageRef}
+              closeRequestRef={settingsCloseRequest}
+              {...(sessionNavigation ? { sessionNavigation } : {})}
               connectionSettings={connectionSettings}
               {...(settingsSelectionRequest === undefined
                 ? {}
@@ -1416,6 +1507,7 @@ function AppView({
           ) : null}
         </main>
       </ResultReaderContext.Provider>
+      </ReasoningVisibility>
     </PortalContainerProvider>
   );
 }
@@ -1423,7 +1515,9 @@ function AppView({
 const LAYERED_CONTROL = '[role="listbox"], [role="menu"], [role="dialog"], [role="alertdialog"]';
 
 function hasOpenSettingsLayer(root: ParentNode | null | undefined): boolean {
-  return root?.querySelector('[data-ui-settings-subdialog], [role="alertdialog"]') != null;
+  // Portaled editors remain the Escape owner even when disabling their focused
+  // submit button makes the browser briefly move focus to the document body.
+  return root?.querySelector('[data-ui-settings-subdialog], [data-ui-editor-dialog], [role="alertdialog"]') != null;
 }
 
 function isWorkflowActionType(type: Action["type"]): boolean {

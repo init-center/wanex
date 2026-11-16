@@ -228,7 +228,7 @@ export async function submitConversationOperation(request: {
       }
       const original = sourceConversationContent(source, trusted.inputId);
       // Editing an existing plan must not silently restore write authority.
-      if (source.operation.plan !== undefined) conversationMode = "plan";
+      if (source.operation.conversationMode === "plan") conversationMode = "plan";
       if (original === undefined)
         return {
           value: rejected(
@@ -376,7 +376,10 @@ export async function readTrackedConversationOperation(request: {
     });
     if (!queue.lookup) throw new Error("Requested conversation execution is unavailable");
     const source = await request.backend.commands.readConversationOperation(
-      turnReference(queue.lookup.turn),
+      { ...turnReference(queue.lookup.turn),
+        ...(request.input.includeStatistics === undefined ? {} : { includeStatistics: request.input.includeStatistics }),
+        ...(request.input.statisticsMode === undefined ? {} : { statisticsMode: request.input.statisticsMode }),
+      },
     );
     if (source.kind !== "found") throw new Error("Requested conversation execution is unavailable");
     const result = projectConversationOperation(source);
@@ -391,7 +394,8 @@ export async function readTrackedConversationOperation(request: {
   }
 
   return await request.state.mutate(
-    async (state) => await readTrackedOperationWithPromotion(request.backend, state, sessionId),
+    async (state) => await readTrackedOperationWithPromotion(request.backend, state, sessionId,
+      { ...(request.input.includeStatistics === undefined ? {} : { includeStatistics: request.input.includeStatistics }), ...(request.input.statisticsMode === undefined ? {} : { statisticsMode: request.input.statisticsMode }) }),
   );
 }
 
@@ -606,7 +610,7 @@ async function restartTrackedConversationOperation(request: {
       origin: {
         kind: "interactive",
         sourceRef: continuing ? "assistant.continue" : "assistant.regenerate",
-        metadata: { ...assistant.metadata, ...(continuing ? { continuesTurnId: reference.turnId } : {}), ...(source.operation.plan === undefined ? {} : { conversationMode: "plan" }), operationId: conversationOperationId(reference) },
+        metadata: { ...assistant.metadata, ...(continuing ? { continuesTurnId: reference.turnId } : {}), ...(source.operation.conversationMode === "plan" ? { conversationMode: "plan" } : {}), operationId: conversationOperationId(reference) },
       },
       intent: "normal",
     });
@@ -762,7 +766,7 @@ export async function continueCapabilityRequest(request: {
           ...assistant.metadata,
           operationId: conversationOperationId(reference),
           capability: request.input.operation,
-          ...(source.operation.plan === undefined ? {} : { conversationMode: "plan" }),
+          ...(source.operation.conversationMode === "plan" ? { conversationMode: "plan" } : {}),
         },
       },
       intent: "normal",

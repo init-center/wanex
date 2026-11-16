@@ -168,7 +168,7 @@ export class AnthropicAdapter implements ProviderAdapter {
         return []
       }
       if (message.role === "assistant") {
-        const content = anthropicAssistantContent(message.content, this.model.id)
+        const content = anthropicAssistantContent(message.content, this.providerId, this.model.id)
         return content.length === 0 ? [] : [{ role: "assistant", content }]
       }
       if (message.role === "tool") {
@@ -493,7 +493,7 @@ function anthropicToolRequestFields(request: ProviderRequest) {
   }
 }
 
-function anthropicAssistantContent(parts: readonly MessagePart[], modelId: string): JsonValue[] {
+function anthropicAssistantContent(parts: readonly MessagePart[], providerId: string, modelId: string): JsonValue[] {
   return parts.flatMap((part): JsonValue[] => {
     if (part.type === "text") {
       return [{ type: "text", text: part.text }]
@@ -505,7 +505,7 @@ function anthropicAssistantContent(parts: readonly MessagePart[], modelId: strin
       return []
     }
     const state = part.providerState
-    if (state?.providerId !== "anthropic" || state.modelId !== modelId) {
+    if (state?.providerId !== providerId || state.modelId !== modelId || state.stateKind !== "thinking" || state.replayPolicy === "forbidden") {
       return []
     }
     const payload = expectRecord(state.payload, "Anthropic thinking state")

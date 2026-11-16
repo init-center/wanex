@@ -1,9 +1,10 @@
+import { FilePaper, resourceFormat } from "./presentation.js";
 import { resourceResultKey, useOpenResult } from "./results.js";
 import { canReadText } from "./text.js";
 import resourcesStyles from "./styles.module.css";
 import { useAppTranslation } from "../../i18n/provider.js";
 import {
-  ChevronRight,
+  Eye,
   AudioLines,
   File,
   FileCode,
@@ -54,9 +55,9 @@ export function ResourceCard({
       data-ui-resource={resource.resourceId} data-ui-resource-kind={resource.kind} data-ui-resource-sha256={resource.sha256} data-ui-resource-size={resource.sizeBytes} data-ui-resource-media-type={resource.mediaType} data-ui-delivered-file
       aria-label={resourceLabel} title={resourceLabel}
       onClick={() => openResult(resourceResultKey(sessionId, resource))}>
-      <span className={resourcesStyles["resource-kind-icon"]} aria-hidden="true"><ResourceKindIcon kind={resource.kind} /></span>
-      <span className={resourcesStyles["resource-copy"]}><strong>{resourceLabel}</strong><small>{formatResourceSize(resource.sizeBytes, i18n.language === "zh-CN" ? "zh-CN" : "en")}</small></span>
-      <ChevronRight size={16} aria-hidden="true" />
+      <FilePaper resource={resource}/>
+      <span className={resourcesStyles["resource-copy"]}><strong>{resourceLabel}</strong><small>{resourceT(`format.${resourceFormat(resource)}`)} · {formatResourceSize(resource.sizeBytes, i18n.language === "zh-CN" ? "zh-CN" : "en")}</small></span>
+      <Eye size={16} aria-hidden="true" />
     </button>;
   }
 
@@ -88,13 +89,13 @@ export function ResourceCard({
           {...(sessionId === undefined ? {} : { sessionId })}
         />
       ) : null}
-      {previewable ? null : <div className={resourcesStyles["resource"]} data-ui-resource-presentation={resource.kind}>
+      {previewable || resource.kind === "audio" ? null : <div className={resourcesStyles["resource"]} data-ui-resource-presentation={resource.kind}>
         <span className={resourcesStyles["resource-kind-icon"]} data-ui-resource-icon aria-hidden="true">
           <ResourceKindIcon kind={resource.kind} />
         </span>
         <span className={resourcesStyles["resource-copy"]}>
           <strong>{resourceLabel}</strong>
-          <small>{resource.mediaType ?? resource.kind} · {formatResourceSize(resource.sizeBytes, i18n.language === "zh-CN" ? "zh-CN" : "en")}</small>
+          <small>{resourceT(`format.${resourceFormat(resource)}`)} · {formatResourceSize(resource.sizeBytes, i18n.language === "zh-CN" ? "zh-CN" : "en")}</small>
         </span>
         {!previewable && !playable && openResult && sessionId && canReadText(resource) ? (
           <button type="button" className={resourcesStyles["resource-open"]} onClick={() => openResult(resourceResultKey(sessionId, resource))}>{resourceT("openResult")}</button>

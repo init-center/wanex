@@ -1,3 +1,5 @@
+import { ConversationCache } from "./conversation-cache.js";
+import { NavigationActivity } from "./navigation-activity.js";
 import { ConversationAttention } from "./attention.js";
 import type { AttentionTarget } from "../../notifications/bridge.js";
 import { cleanRows, profileFingerprint, readHistory, writeHistory, type CachedHistory, type HistoryStorage } from "../../assistant/history-cache.js";
@@ -7,15 +9,18 @@ import type { DesktopAssistantLocation, DesktopAssistantRendererBridge } from ".
 import type { DesktopServerProfile } from "../../server/profile.js";
 import { createDesktopRemoteAssistantClient } from "./client.js";
 
+type NavigationAction = Extract<Action, { type: "select-session" | "select-team-conversation" | "start-new-conversation" }>;
+
 export interface WorkspaceEntry {
   readonly key: string;
   readonly generation: number;
   readonly location: DesktopAssistantLocation;
   readonly client: Client;
   readonly drafts: Map<string, { readonly text: string; readonly target?: string; readonly admissionKey?: string }>;
-  readonly conversations: Map<string, Snapshot>;
+  readonly conversations: ConversationCache;
+  readonly activity: NavigationActivity;
   readonly workflowDrafts: Map<string, Readonly<Record<string, string>>>;
-  invalidate(): void;
+  invalidate(snapshot?: Snapshot): void;
   snapshot: Snapshot | undefined;
   index: Snapshot | undefined;
   unavailable: boolean;
@@ -28,7 +33,8 @@ export class AssistantDirectory {
   setAttentionView(target: AttentionTarget | undefined): void { if (this.attention.view(target)) this.changed(); }
   private readonly entries = new Map<string, WorkspaceEntry>();
   private readonly pending = new Map<string, Promise<WorkspaceEntry>>();
-  private readonly navigations = new Map<string, Promise<boolean>>();
+  private readonly navigations = new Map<WorkspaceEntry, { revision: number; running?: number; tail: Promise<boolean> }>();
+  private readonly pinChanges = new Map<WorkspaceEntry, Promise<boolean>>();
   private readonly listeners = new Set<() => void>();
   private readonly profiles = new Map<string, DesktopServerProfile>();
   private readonly history: Map<string, CachedHistory>;
@@ -117,7 +123,6 @@ export class AssistantDirectory {
         if (this.entries.get(key) !== replacing) { entry.dispose(); throw new Error("Conversation location changed"); }
         for (const [scope, text] of replacing.drafts) entry.drafts.set(scope, text);
         for (const [scope, draft] of replacing.workflowDrafts) entry.workflowDrafts.set(scope, draft);
-        for (const [scope, snapshot] of replacing.conversations) if (!entry.conversations.has(scope)) entry.conversations.set(scope, snapshot);
         replacing.dispose();
       }
       this.entries.set(key, entry);
@@ -134,7 +139,7 @@ export class AssistantDirectory {
   async reconnect(key: string): Promise<WorkspaceEntry> {
     const previous = this.entries.get(key);
     if (previous === undefined) return this.connect(key);
-    try { await previous.client.readSnapshot(); previous.invalidate(); return previous; }
+    try { await previous.client.readSnapshot(); previous.invalidate(previous.snapshot); return previous; }
     catch {
       if (key === "local" || this.bridge === undefined) throw new Error("Conversation location is unavailable");
       if (this.entries.get(key) !== previous) throw new Error("Conversation location changed");
@@ -144,12 +149,29 @@ export class AssistantDirectory {
     }
   }
 
-  async navigate(entry: WorkspaceEntry, action: Action): Promise<boolean> {
-    const previous = this.navigations.get(entry.key) ?? Promise.resolve(true);
-    const operation = previous.catch(() => false).then(() => this.dispatch(entry, action));
-    this.navigations.set(entry.key, operation);
+  async navigate(entry: WorkspaceEntry, action: NavigationAction): Promise<boolean> {
+    const queue = this.navigations.get(entry) ?? { revision: 0, tail: Promise.resolve(true) };
+    const revision = ++queue.revision;
+    this.navigations.set(entry, queue);
+    const operation = queue.tail.catch(() => false).then(async () => {
+      if (revision !== queue.revision || this.closed || this.entries.get(entry.key) !== entry) return false;
+      queue.running = revision;
+      try {
+        const accepted = await this.dispatch(entry, action);
+        return revision === queue.revision && accepted;
+      } catch (error) {
+        if (revision !== queue.revision) return false;
+        throw error;
+      }
+    });
+    queue.tail = operation;
     try { return await operation; }
-    finally { if (this.navigations.get(entry.key) === operation) this.navigations.delete(entry.key); }
+    finally {
+      if (queue.tail === operation) {
+        this.navigations.delete(entry);
+        entry.invalidate(entry.snapshot);
+      }
+    }
   }
 
   async dispatch(entry: WorkspaceEntry, action: Action): Promise<boolean> {
@@ -164,8 +186,28 @@ export class AssistantDirectory {
     }
     const result = await entry.client.dispatchAction(action);
     if (!result.ok) throw new Error(result.message);
-    entry.invalidate();
+    if (entry.snapshot === result.snapshot && !this.navigations.has(entry)) entry.invalidate(result.snapshot);
     return true;
+  }
+
+  async setPinned(entry: WorkspaceEntry, sessionId: string, pinned: boolean): Promise<boolean> {
+    // Read inside the queue: rapid updates to different rows must merge the
+    // owning Client's latest preferences, never a render-time copy.
+    const previous = this.pinChanges.get(entry) ?? Promise.resolve(true);
+    const operation = previous.catch(() => false).then(async () => {
+      if (this.closed || this.entries.get(entry.key) !== entry || entry.unavailable) return false;
+      const status = entry.index?.status;
+      if (!status?.ok || !status.value) return false;
+      const ids = status.value.state.preferences.pinnedSessions ?? [];
+      if (pinned === ids.includes(sessionId)) return true;
+      if (pinned && ids.length >= 256) return false;
+      return this.dispatch(entry, { type: "update-preferences", input: { preferences: {
+        pinnedSessions: pinned ? [...ids, sessionId] : ids.filter(id => id !== sessionId),
+      } } });
+    });
+    this.pinChanges.set(entry, operation);
+    try { return await operation; }
+    finally { if (this.pinChanges.get(entry) === operation) this.pinChanges.delete(entry); }
   }
 
   close(): void {
@@ -187,13 +229,36 @@ export class AssistantDirectory {
     let adoptedRevision = 0;
     let refreshing: Promise<void> | undefined;
     let refreshAgain = false;
+    let actionReads = 0;
+    let invalidations: Extract<ClientEvent, { kind: "snapshot-invalidated" }>[] = [];
     const listeners = new Set<(event: ClientEvent) => void>();
+    const isNavigating = () => this.navigations.has(entry);
+    const currentRead = () => {
+      const navigation = this.navigations.get(entry);
+      const revision = navigation?.revision;
+      return () => !disposed && (navigation === undefined
+        ? !this.navigations.has(entry)
+        : this.navigations.get(entry) === navigation && navigation.revision === revision && navigation.running === revision);
+    };
+    const covered = (event: Extract<ClientEvent, { kind: "snapshot-invalidated" }>) =>
+      event.position !== undefined && entry.snapshot?.eventStreamId === event.position.streamId && entry.snapshot.eventCursor >= event.position.sequence;
+    const emit = (event: ClientEvent) => {
+      for (const listener of listeners) listener(event);
+      if (event.kind === "snapshot-invalidated" && listeners.size === 0) refresh();
+    };
+    const flush = () => {
+      if (disposed || actionReads > 0 || this.navigations.has(entry)) return;
+      const pending = invalidations;
+      invalidations = [];
+      for (const event of pending) if (!covered(event)) emit(event);
+    };
     const adopt = (snapshot: Snapshot, revision: number): Snapshot => {
       // Controllers encode transport failures in snapshots instead of rejecting.
       // Such a projection must never replace the last readable conversation/index.
       if (!snapshot.home.ok) throw new Error("Conversation location is unavailable");
       if (!disposed && revision >= adoptedRevision) {
         adoptedRevision = revision;
+        entry.activity.snapshot(snapshot);
         entry.snapshot = snapshot;
         entry.index = snapshot;
         const profile = this.profiles.get(key);
@@ -203,9 +268,7 @@ export class AssistantDirectory {
         }
         const scope = snapshot.view.selection?.kind === "team" ? `team:${snapshot.view.selection.conversationId}` : snapshot.conversation.sessionId;
         if (scope !== undefined) {
-          entry.conversations.delete(scope);
           entry.conversations.set(scope, snapshot);
-          if (entry.conversations.size > 16) entry.conversations.delete(entry.conversations.keys().next().value!);
         }
         entry.unavailable = false;
         this.changed();
@@ -215,8 +278,9 @@ export class AssistantDirectory {
     const read = async (): Promise<Snapshot> => {
       if (disposed) throw new Error("Conversation location changed");
       const revision = ++readRevision;
-      try { return adopt(await source.readSnapshot(), revision); }
-      catch (error) { if (!disposed) { entry.unavailable = true; this.changed(); } throw error; }
+      const current = currentRead();
+      try { const snapshot = await source.readSnapshot(); return current() ? adopt(snapshot, revision) : entry.snapshot ?? snapshot; }
+      catch (error) { if (current()) { entry.unavailable = true; this.changed(); } throw error; }
     };
     const refresh = (): void => {
       if (refreshing !== undefined) { refreshAgain = true; return; }
@@ -237,13 +301,20 @@ export class AssistantDirectory {
       readSnapshot: read,
       async dispatchAction(action, options) {
         if (disposed || entry.unavailable) throw new Error("Conversation location is unavailable");
+        if (isNavigating() && action.type !== "select-session" && action.type !== "select-team-conversation" && action.type !== "start-new-conversation") throw new Error("Conversation selection is changing");
         const revision = ++readRevision;
-        const result = await source.dispatchAction(action, options);
-        adopt(result.snapshot, revision);
-        return result;
+        const current = currentRead();
+        actionReads += 1;
+        try {
+          const result = await source.dispatchAction(action, options);
+          if (current()) adopt(result.snapshot, revision);
+          if (result.snapshotRefresh !== undefined) invalidations.push({ kind: "snapshot-invalidated" });
+          return result;
+        } finally { actionReads -= 1; flush(); }
       },
       ...(source.uploadAttachment === undefined ? {} : { async uploadAttachment(request: Parameters<NonNullable<Client["uploadAttachment"]>>[0]) {
         if (disposed || entry.unavailable) throw new Error("Conversation location is unavailable");
+        if (isNavigating()) throw new Error("Conversation selection is changing");
         const revision = ++readRevision;
         const result = await source.uploadAttachment!(request);
         adopt(result.snapshot, revision);
@@ -252,11 +323,17 @@ export class AssistantDirectory {
       subscribe(listener) { listeners.add(listener); return () => { listeners.delete(listener); }; },
     };
     const entry: WorkspaceEntry = {
-      key, generation, location, client, drafts: new Map(), workflowDrafts: new Map(), conversations: new Map(),
-      invalidate: () => { for (const listener of listeners) listener({ kind: "snapshot-invalidated" }); }, snapshot: initial, index: initial, unavailable: false,
+      key, generation, location, client, drafts: new Map(), workflowDrafts: new Map(), conversations: new ConversationCache(), activity: new NavigationActivity(),
+      invalidate: snapshot => {
+        if (disposed) return;
+        if (snapshot !== undefined) emit({ kind: "snapshot-updated", snapshot });
+        else emit({ kind: "snapshot-invalidated" });
+        flush();
+      }, snapshot: initial, index: initial, unavailable: false,
       dispose: () => { disposed = true; this.attention.forget(key, generation); remove(); listeners.clear(); },
     };
     const initialScope = initial?.view.selection?.kind === "team" ? `team:${initial.view.selection.conversationId}` : initial?.conversation.sessionId;
+    if (initial !== undefined) entry.activity.snapshot(initial);
     if (initial !== undefined && initialScope !== undefined) entry.conversations.set(initialScope, initial);
     const remove = source.subscribe?.(event => {
       if (disposed) return;
@@ -271,10 +348,19 @@ export class AssistantDirectory {
         entry.unavailable = event.state === "unavailable" || event.state === "reconnecting";
         this.changed();
       }
+      if (entry.activity.event(event)) this.changed();
       // The visible UI owns its reads. Off-screen entries only refresh on invalidation,
       // never on token deltas or a polling timer.
-      for (const listener of listeners) listener(event);
-      if (event.kind === "snapshot-invalidated" && listeners.size === 0) refresh();
+      if (event.kind === "snapshot-invalidated") {
+        if (covered(event)) return;
+        if (actionReads > 0 || this.navigations.has(entry)) {
+          // Keep bounded fallback evidence; unknown/gap events still force a read.
+          if (invalidations.length < 128) invalidations.push(event);
+          else invalidations = [{ kind: "snapshot-invalidated" }];
+          return;
+        }
+      }
+      emit(event);
     }) ?? (() => {});
     return entry;
   }

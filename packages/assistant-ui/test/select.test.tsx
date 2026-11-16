@@ -26,7 +26,7 @@ describe("Select", () => {
     await chooseOption(trigger(), "second");
     expect(trigger().textContent).toContain("Second choice");
     expect(new FormData(document.querySelector("form")!).get("choice")).toBe("second");
-    expect(document.querySelector('[role="listbox"]')).toBeNull();
+    await vi.waitFor(() => expect(document.querySelector('[role="listbox"]')).toBeNull());
   });
 
   it("honours a controlled value and calls its owner only once", async () => {
@@ -46,13 +46,13 @@ describe("Select", () => {
     expect(trigger().disabled).toBe(true);
     await act(async () => trigger().click());
     expect(document.querySelector('[role="listbox"]')).toBeNull();
-    expect(document.querySelector<HTMLSelectElement>('select[name="choice"]')?.disabled).toBe(true);
+    expect(document.querySelector<HTMLInputElement>('input[name="choice"]')?.disabled).toBe(true);
   });
 
   it("retains a required native form bridge without a second visible control", async () => {
     await render(<form><Select name="choice" label="Choice" required options={options} /></form>);
     expect(trigger().getAttribute("aria-required")).toBe("true");
-    expect(document.querySelector<HTMLSelectElement>('select[name="choice"]')?.required).toBe(true);
+    expect(document.querySelector<HTMLInputElement>('input[name="choice"]')?.required).toBe(true);
     expect(trigger().textContent).toContain("Select an option");
   });
 

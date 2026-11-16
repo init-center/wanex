@@ -5,10 +5,10 @@
 .unavailable-content { width: min(420px, 100%); display: flex; flex-direction: column; align-items: center; color: var(--color-danger); text-align: center; }
 .unavailable h1 { margin: 13px 0 7px; color: var(--color-text); font-size: var(--font-size-2xl); line-height: 1.3; font-weight: 640; }
 .unavailable p { margin: 0 0 18px; color: var(--color-text-secondary); font-size: var(--font-size-xs); line-height: 1.6; overflow-wrap: anywhere; }
-.spinner { width: 14px; height: 14px; display: block; border: 2px solid rgb(255 255 255 / 42%); border-top-color: var(--color-on-accent); border-radius: 50%; animation: spin .8s linear infinite; }
+.spinner { width: 14px; height: 14px; display: block; border: 2px solid color-mix(in srgb, var(--color-on-accent) 42%, transparent); border-top-color: var(--color-on-accent); border-radius: var(--r-full); animation: spin var(--cycle-spin) linear infinite; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 @keyframes spin { to { transform: rotate(360deg); } }
-.icon-button { width: 32px; height: 32px; flex: 0 0 auto; display: inline-grid; place-items: center; padding: 0; color: var(--color-text-muted); background: transparent; border: 0; border-radius: 50%; transition: color var(--motion-feedback) var(--ease-out), background var(--motion-feedback) var(--ease-out); }
+.icon-button { width: 32px; height: 32px; flex: 0 0 auto; display: inline-grid; place-items: center; padding: 0; color: var(--color-text-muted); background: transparent; border: 0; border-radius: var(--r-full); transition: color var(--motion-feedback) var(--ease-out), background var(--motion-feedback) var(--ease-out); }
 .icon-button:hover:not(:disabled) { color: var(--color-text); background: var(--color-control-hover); }
 .icon-button:disabled { opacity: .42; }
 .icon-button.is-active { color: var(--color-text); background: var(--color-control-hover); }
@@ -35,8 +35,7 @@
 .inline-actions button:disabled { cursor: wait; }
 .secondary-action { min-height: 28px; padding: 0 10px; color: var(--color-text-secondary); background: transparent; border: 0; border-radius: var(--radius-action); font-size: var(--font-size-sm); }
 .secondary-action:hover:not(:disabled) { color: var(--color-text); background: var(--color-control-hover); }
-.attachment-icon { width: 40px; height: 40px; display: grid; place-items: center; color: var(--color-text-muted); background: var(--color-surface-subtle); border-radius: 7px; }
-.attachment-icon { width: 40px; height: 40px; display: grid; place-items: center; color: var(--color-accent); background: var(--color-accent-soft); border-radius: 8px; }
+.attachment-icon { width: 40px; height: 40px; display: grid; place-items: center; color: var(--color-accent); background: var(--color-accent-soft); border-radius: var(--r-sm); }
 @media (pointer: coarse) {
   .icon-button { width: 44px; height: 44px; }
 }

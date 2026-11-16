@@ -208,13 +208,15 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
         }
       })
     }
-    if (message.role === "assistant" && toolCalls.length === 0 &&
-        !message.content.some(part => part.type === "resource" || (part.type === "text" && part.text.length > 0))) return []
     const storedReasoningContent = findReasoningContent(
       message,
       this.providerId,
       this.model.id
     )
+    const reasoningContent = message.role === "assistant" && this.reasoningReplay !== "forbidden"
+      ? storedReasoningContent : undefined
+    if (message.role === "assistant" && toolCalls.length === 0 && reasoningContent === undefined &&
+        !message.content.some(part => part.type === "resource" || (part.type === "text" && part.text.length > 0))) return []
     if (
       this.reasoningReplay === "required" &&
       message.role === "assistant" &&
@@ -225,13 +227,6 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
         `${this.providerId} assistant tool call requires reasoning state for same-model replay`
       )
     }
-    const reasoningContent =
-      message.role === "assistant" &&
-      toolCalls.length > 0 &&
-      this.reasoningReplay !== "forbidden" &&
-      storedReasoningContent !== ""
-        ? storedReasoningContent
-        : undefined
     return [{
       role: message.role,
       content: openAIMessageContent(message),
@@ -337,8 +332,8 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
         payload: { reasoning_content: reasoning }
       }
       yield { type: "provider_state", partId: "reasoning_0", state }
-    } else if (finish.reason === "tool_calls" && this.reasoningReplay === "required") {
-      // Some reasoning models emit tool calls without any reasoning tokens.
+    } else if (this.reasoningReplay === "required") {
+      // A complete response can contain text or tools without reasoning tokens.
       // Record that explicit absence so replay can distinguish it from lost state.
       yield {
         type: "provider_state",
@@ -493,14 +488,14 @@ function findReasoningContent(
       continue
     }
     const state = part.providerState
-    if (state?.providerId !== providerId || state.modelId !== modelId) {
+    if (state?.providerId !== providerId || state.modelId !== modelId || state.stateKind !== "reasoning" || state.replayPolicy === "forbidden") {
       continue
     }
     const payload = expectRecord(state.payload, "provider reasoning state")
     return expectString(payload.reasoning_content, "reasoning_content")
   }
   for (const state of message.providerState ?? []) {
-    if (state.providerId !== providerId || state.modelId !== modelId || state.stateKind !== "reasoning") {
+    if (state.providerId !== providerId || state.modelId !== modelId || state.stateKind !== "reasoning" || state.replayPolicy === "forbidden") {
       continue
     }
     const payload = expectRecord(state.payload, "provider reasoning state")

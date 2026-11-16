@@ -1,7 +1,7 @@
 import composerStyles from "./styles.module.css";
 import { Combobox } from "@base-ui/react/combobox";
 import { CSPProvider } from "@base-ui/react/csp-provider";
-import { Check, ChevronDown } from "../icons/index.js";
+import { Check, ChevronDown, Search } from "../icons/index.js";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   conversationModelLabels,
@@ -13,6 +13,7 @@ import { cx } from "../cx.js";
 import { usePortalContainer } from "../primitives/portal.js";
 import type { DispatchAction } from "../shared/action.js";
 import styles from "./model-picker.module.css";
+import { orderFloatingMenuEntries } from "../primitives/floating-menu.js";
 
 interface ModelOption {
   readonly value: string;
@@ -152,6 +153,7 @@ export function ComposerModelPicker({
             collisionPadding={12}
           >
             <Combobox.Popup
+              ref={node => orderFloatingMenuEntries(node)}
               className={styles.popup}
               aria-label={t("model")}
               data-ui-composer-model-popup
@@ -168,7 +170,8 @@ export function ComposerModelPicker({
                 }
               }}
             >
-              <div className={styles.search}>
+              <div className={styles.search} data-ui-menu-entry>
+                <Search size={16} aria-hidden="true"/>
                 <Combobox.Input
                   className={styles.input}
                   data-ui-composer-model-search
@@ -191,11 +194,12 @@ export function ComposerModelPicker({
                     key={option.value}
                     value={option.value}
                     className={styles.item}
+                    data-ui-menu-entry
                     data-ui-endpoint={option.value}
                     title={option.label}
                   >
                     <span>{option.label}</span>
-                    <Combobox.ItemIndicator>
+                    <Combobox.ItemIndicator className={styles.indicator}>
                       <Check size={14} aria-hidden="true" />
                     </Combobox.ItemIndicator>
                   </Combobox.Item>

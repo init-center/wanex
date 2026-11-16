@@ -762,6 +762,12 @@ export interface OpenAICompatibleAdapterOptions {
 }
 
 // @public (undocumented)
+export function parseProviderCallEvent(event: Pick<RuntimeEvent, "type" | "scope" | "payload">): {
+    sequence: number;
+    record: ProviderCallRecord;
+} | undefined;
+
+// @public (undocumented)
 type PlanEventType = "plan.proposal.created" | "plan.proposal.operation_recorded" | "plan.proposal.execution_bound";
 
 // @public (undocumented)

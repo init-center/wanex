@@ -1,4 +1,5 @@
 import {isSurfaceCommandValue} from "@wanex/assistant/surface";
+import { readConversation } from "./conversation/reader.js";
 import { isContextCompactionResult } from "@wanex/assistant/surface";
 import {isProjectResult} from "@wanex/assistant/projects";
 import { isUsedMemory, isMemoryPage, isMemoryMutation } from "@wanex/assistant/memories";
@@ -126,6 +127,7 @@ export async function createSurface(
   }
 
   return {
+    readConversation: request => readConversation(options.client, request),
     snapshot() {
       return snapshot
     },
@@ -164,6 +166,9 @@ export async function createSurface(
       })
     },
     dispatchAction(action, actionOptions) {
+      const retainsSnapshot = action.type === "read-operation-detail" || action.type === "read-replaced-history" ||
+        action.type === "read-workspace-change" || action.type === "read-context-compaction" ||
+        action.type === "compact-context" || action.type === "cancel-context-compaction"
       const execute = async () => {
         const result = await dispatchAction({
           previousSnapshot: snapshot,
@@ -184,12 +189,13 @@ export async function createSurface(
           team: snapshot.team,
           workbench: snapshot.workbench
         })
-        if (action.type !== "read-operation-detail" && action.type !== "read-replaced-history" && action.type !== "read-context-compaction" && action.type !== "compact-context" && action.type !== "cancel-context-compaction") snapshot = result.snapshot
-        return action.type === "read-operation-detail" || action.type === "read-replaced-history" || action.type === "read-context-compaction" || action.type === "compact-context" || action.type === "cancel-context-compaction" ? { ...result, snapshot } : result
+        if (!retainsSnapshot) snapshot = result.snapshot
+        return retainsSnapshot ? { ...result, snapshot } : result
       }
       // Evidence reads neither mutate the snapshot nor wait behind its writers.
       if (action.type === "read-context-compaction" || action.type === "compact-context" || action.type === "cancel-context-compaction") return execute()
       if (action.type === "read-replaced-history") return execute()
+      if (action.type === "read-workspace-change") return execute()
       if (action.type !== "read-operation-detail") return mutateSnapshot(execute)
       if (actionOptions?.requestId !== undefined) return execute()
       const key = JSON.stringify([action.input.sessionId, action.input.detailRef])
@@ -243,16 +249,14 @@ async function readEventSnapshot(request: {
           now: request.now
         })
       : request.snapshot.executionActivity,
-    request.options.client.readTrackedConversationOperation(
-      selectedSessionId === undefined
-        ? undefined
-        : { sessionId: selectedSessionId }
-    ),
-    request.options.client.readSessionTranscript(
-      selectedSessionId === undefined
-        ? undefined
-        : { sessionId: selectedSessionId }
-    ),
+    request.options.client.readTrackedConversationOperation({
+      ...(selectedSessionId === undefined ? {} : { sessionId: selectedSessionId }),
+      statisticsMode: "cached", includePresentation: false,
+    }),
+    request.options.client.readSessionTranscript({
+      ...(selectedSessionId === undefined ? {} : { sessionId: selectedSessionId }),
+      includePresentation: false,
+    }),
     reconcileSideQuery({
       client: request.options.client,
       previous: request.snapshot.sideQuery
@@ -333,7 +337,7 @@ async function readEventSnapshot(request: {
     eventCursor: eventPosition.cursor,
     operationStatus: request.snapshot.operationStatus,
     executionActivity,
-    conversation,
+    conversation: selectedSessionId === undefined ? conversation : { ...conversation, detailsPending: true },
     sideQuery,
     plan,
     goal,
@@ -493,16 +497,14 @@ async function readSnapshot(request: {
     : undefined
   const [conversationResult, transcriptResult, attachments, workspaceFolders, goal, teamRead] = await Promise.all(
     [
-      request.options.client.readTrackedConversationOperation(
-        selectedSessionId === undefined
-          ? undefined
-          : { sessionId: selectedSessionId }
-      ),
-      request.options.client.readSessionTranscript(
-        selectedSessionId === undefined
-          ? undefined
-          : { sessionId: selectedSessionId }
-      ),
+      request.options.client.readTrackedConversationOperation({
+        ...(selectedSessionId === undefined ? {} : { sessionId: selectedSessionId }),
+        statisticsMode: "cached", includePresentation: false,
+      }),
+      request.options.client.readSessionTranscript({
+        ...(selectedSessionId === undefined ? {} : { sessionId: selectedSessionId }),
+        includePresentation: false,
+      }),
       request.options.client.readConversationAttachments(
         selectedSessionId === undefined
           ? undefined
@@ -587,7 +589,7 @@ async function readSnapshot(request: {
     commandPreview: request.commandPreview,
     commandExecution: request.commandExecution,
     executionActivity,
-    conversation,
+    conversation: selectedSessionId === undefined ? conversation : { ...conversation, detailsPending: true },
     sideQuery,
     plan,
     goal,
@@ -723,7 +725,7 @@ async function dispatchAction(request: {
         ? { ok: true, action: request.action.type, snapshot: request.previousSnapshot, output: compactionOutput }
         : { ok: false, action: request.action.type, snapshot: request.previousSnapshot, message: "Context compaction is unavailable" }
     }
-    if (request.action.type === "read-team-execution" || request.action.type === "read-projects" || request.action.type === "pick-project" || request.action.type === "link-project" || request.action.type === "read-used-memory" || request.action.type === "read-memories" || request.action.type === "list-assistants" || request.action.type === "read-operation-detail" || request.action.type === "read-replaced-history") {
+    if (request.action.type === "read-team-execution" || request.action.type === "read-projects" || request.action.type === "pick-project" || request.action.type === "link-project" || request.action.type === "read-used-memory" || request.action.type === "read-memories" || request.action.type === "list-assistants" || request.action.type === "read-operation-detail" || request.action.type === "read-replaced-history" || request.action.type === "read-workspace-change") {
       if (isFailedActionResult(transition.actionResult)) return { ok: false, action: request.action.type, snapshot: request.previousSnapshot, message: transition.actionResult.error.message };
       return {
         ok: true,

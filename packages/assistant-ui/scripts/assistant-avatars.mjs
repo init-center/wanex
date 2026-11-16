@@ -27,6 +27,7 @@ export function compileAssistantAvatar(id, svg) {
   }
   let eyes = 0;
   const body = svg
+    .replace(/\sclass="av-(?:body|look|eye)"/g, "")
     .replace(/^<svg[^>]*>/, "")
     .replace(/<\/svg>\s*$/, "")
     .replace(/<title>[^<]*<\/title>/, "")
@@ -34,7 +35,9 @@ export function compileAssistantAvatar(id, svg) {
       /(<g\b[^>]*\bdata-part="eye-(?:far|near)"[^>]*>)(<path\b[^>]*\/>)(<\/g>)/g,
       (_, open, eye, close) => {
         eyes++;
-        return `${open}<g className={styles.look}><g className={styles.eye}>${eye}</g></g>${close}`;
+        // The approved artwork looks in portrait coordinates; the eye path
+        // blinks around its own bounds inside the authored position/rotation.
+        return `<g className={styles.look} data-ui-avatar-part="look">${open}${eye.replace("<path", '<path className={styles.eye} data-ui-avatar-part="eye"')}${close}</g>`;
       },
     )
     .replaceAll(`id="${clipId}"`, 'id={`${idPrefix}-' + clipId + '`}')

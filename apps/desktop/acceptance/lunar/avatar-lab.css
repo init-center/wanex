@@ -1,0 +1,8 @@
+.avatar-lab { width: min(900px, 100%); padding: 20px; margin: auto; color: var(--text); background: var(--sheet); }
+.avatar-lab section { margin-bottom: 20px; }
+.avatar-lab h2 { font: var(--fw-medium) var(--fs-small)/var(--lh-body) var(--font-ui); margin: 0 0 6px; }
+.avatar-lab-row { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 6px; }
+.avatar-lab-row > :is(button, div) { min-width: 0; min-height: 48px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 6px 0; background: transparent; border: 0; color: var(--text); border-radius: var(--r-md); }
+.avatar-lab-row > button:is(:hover,:focus-visible) { background: var(--hover); }
+.avatar-lab-row > button:disabled { opacity: .5; }
+@media (max-width: 560px) { .avatar-lab { padding: 12px; } .avatar-lab-row { grid-template-columns: repeat(4, minmax(0,1fr)); } }

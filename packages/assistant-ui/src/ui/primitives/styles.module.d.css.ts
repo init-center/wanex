@@ -2,13 +2,14 @@
 declare const styles: {
   readonly "button": string;
   readonly "dialog": string;
-  readonly "dialog-in": string;
   readonly "dialogAcknowledgement": string;
   readonly "dialogActions": string;
+  readonly "dialogBody": string;
   readonly "dialogClose": string;
   readonly "dialogDescription": string;
+  readonly "dialogError": string;
+  readonly "dialogHeader": string;
   readonly "dialogTitle": string;
-  readonly "dialogWarning": string;
   readonly "fade-in": string;
   readonly "fade-out": string;
   readonly "layer-in": string;
@@ -22,5 +23,6 @@ declare const styles: {
   readonly "menuText": string;
   readonly "menuTitle": string;
   readonly "overlay": string;
+  readonly "positioner": string;
 };
 export default styles;

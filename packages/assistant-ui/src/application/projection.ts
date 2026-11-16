@@ -15,7 +15,7 @@ import {
   projectAttachmentInput,
   projectSettings
 } from "./view/settings.js"
-import { SURFACE_COMMANDS } from "@wanex/assistant"
+import { SURFACE_COMMANDS } from "@wanex/assistant/surface"
 
 export function buildViewModel(
   snapshot: Omit<Snapshot, "view">,
@@ -28,7 +28,9 @@ export function buildViewModel(
     : undefined
   const recentSessions = projectRecentSessions({
     home: snapshot.home,
-    selectedSessionId
+    selectedSessionId,
+    conversation: snapshot.conversation,
+    pinnedSessions: state?.preferences.pinnedSessions
   })
   const archivedSessions = projectArchivedSessions({
     home: snapshot.home
@@ -62,6 +64,8 @@ export function buildViewModel(
       ? {}
       : { selection: { ...state.selection } }),
     ...(selectedSessionTitle === undefined ? {} : { selectedSessionTitle }),
+    motion: settings.renderer.motion ?? "full",
+    palette: settings.renderer.palette ?? "moon",
     theme: settings.renderer.theme,
     density: settings.renderer.density,
     settings,

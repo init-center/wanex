@@ -5,10 +5,11 @@ import type { ConversationViewModel } from "../../application/model.js";
 import type { DispatchAction } from "../shared/action.js";
 import { useAppTranslation } from "../../i18n/provider.js";
 
-export function ConversationFeedback({ conversation, dispatch, progressInSummary = false }: {
+export function ConversationFeedback({ conversation, dispatch, progressInSummary = false, terminalAfterAnswer = false }: {
   readonly conversation: ConversationViewModel;
   readonly dispatch: DispatchAction;
   readonly progressInSummary?: boolean;
+  readonly terminalAfterAnswer?: boolean;
 }): ReactNode {
   const { t } = useAppTranslation("conversation");
   const { state, operation } = conversation;
@@ -27,8 +28,10 @@ export function ConversationFeedback({ conversation, dispatch, progressInSummary
     return () => clearTimeout(timer);
   }, [key, waitingForModel]);
 
-  if (state === "failed" && operation?.error?.code === "output_limit" && progressInSummary) return null;
+  // The terminal notice belongs after the answer, next to its admitted continuation.
+  if (terminalAfterAnswer && ["failed", "rejected", "cancelled", "interrupted"].includes(state)) return null;
   const terminationMessage = operation?.error?.code === "provider_connection_lost" ? t("connectionLost")
+    : operation?.error?.code === "provider_request_rejected" ? t("providerRequestRejected")
     : operation?.error?.code === "invalid_tool_call" ? t("invalidToolCall")
     : operation?.error?.code === "output_limit" ? t("outputLimitStatus")
     : operation?.error?.code === "empty_response" ? t("emptyAnswer")

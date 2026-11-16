@@ -18,6 +18,7 @@ export const DESKTOP_ASSISTANT_IPC = Object.freeze({
   connectServer: "wanex.desktop.assistant.connect-server",
   disconnectServer: "wanex.desktop.assistant.disconnect-server",
   readSnapshot: "wanex.desktop.assistant.read-snapshot",
+  readConversation: "wanex.desktop.assistant.read-conversation",
   dispatchAction: "wanex.desktop.assistant.dispatch-action",
   uploadAttachment: "wanex.desktop.assistant.upload-attachment",
   prepareResourceDelivery: "wanex.desktop.assistant.prepare-resource-delivery",
@@ -59,6 +60,7 @@ export interface DesktopAssistantRendererBridge {
   connectServer(request: { readonly profileId: string }): Promise<DesktopAssistantConnection>;
   disconnectServer(generation: number): Promise<void>;
   readSnapshot(generation: number): Promise<Snapshot>;
+  readConversation?(request: import("@wanex/assistant-ui").ConversationReadRequest & { readonly generation: number }): Promise<import("@wanex/assistant-ui").ConversationReadResult>;
   dispatchAction(request: {
     readonly generation: number;
     readonly action: Action;
@@ -320,10 +322,12 @@ function isClientEvent(value: unknown): value is ClientEvent {
   }
   if (value.kind === "snapshot-invalidated") {
     return optionalString(value.operationId) && optionalString(value.sessionId) &&
-      optionalString(value.completedInvocationId) && optionalString(value.conversationId) &&
+      (value.position === undefined || (isRecord(value.position) && typeof value.position.streamId === "string" && value.position.streamId.length > 0 && Number.isSafeInteger(value.position.sequence) && Number(value.position.sequence) >= 0)) &&
+      (value.cause === undefined || ["execution_settled", "execution_suspended", "execution_progress", "queue_changed"].includes(String(value.cause))) && optionalString(value.completedInvocationId) && optionalString(value.conversationId) &&
       (value.attention === undefined || (isRecord(value.attention) && Number.isSafeInteger(value.attention.at) && Number(value.attention.at) >= 0 && typeof value.attention.id === "string" && value.attention.id.length > 0 && value.attention.id.length <= 256 && ["completed", "approval", "failed", "review"].includes(String(value.attention.state))));
   }
   return value.kind === "assistant-part-delta" &&
+    (value.position === undefined || (isRecord(value.position) && typeof value.position.streamId === "string" && value.position.streamId.length > 0 && value.position.sequence === value.sequence)) &&
     typeof value.operationId === "string" &&
     value.operationId.length > 0 &&
     typeof value.sessionId === "string" &&

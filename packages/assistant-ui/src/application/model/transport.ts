@@ -12,6 +12,7 @@ export type RequestOperation =
   | "dispatchAction"
   | "requestComposerPrediction"
   | "cancelComposerPrediction"
+  | "readConversation"
 
 export type Request =
   | SnapshotRequest
@@ -19,6 +20,7 @@ export type Request =
   | ReconcileEventsRequest
   | DispatchActionRequest
   | ComposerPredictionWebRequest
+  | (RequestBase & { readonly operation: "readConversation"; readonly input: import("./contracts.js").ConversationReadRequest })
 
 export type ComposerPredictionWebRequest = RequestBase & (
   | { readonly operation: "requestComposerPrediction"; readonly input: ComposerPredictionRequest }
@@ -51,6 +53,7 @@ export interface DispatchActionRequest extends RequestBase {
 }
 
 export type ApplicationResponse =
+  | { readonly kind: "web.response"; readonly ok: true; readonly operation: "readConversation"; readonly requestId?: string; readonly result: import("./contracts.js").ConversationReadResult }
   | ComposerPredictionWebResponse
   | SnapshotResponse
   | DispatchActionResponse
@@ -61,7 +64,7 @@ export interface SnapshotResponse {
   readonly ok: true
   readonly operation: Exclude<
     RequestOperation,
-    "dispatchAction" | "requestComposerPrediction" | "cancelComposerPrediction"
+    "dispatchAction" | "requestComposerPrediction" | "cancelComposerPrediction" | "readConversation"
   >
   readonly requestId?: string
   readonly snapshot: Snapshot

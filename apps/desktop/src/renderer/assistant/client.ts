@@ -13,6 +13,7 @@ export function createDesktopRemoteAssistantClient(
   activation: DesktopAssistantConnection,
 ): Client {
   return Object.freeze({
+    ...(bridge.readConversation === undefined ? {} : { readConversation: (request: import("@wanex/assistant-ui").ConversationReadRequest) => bridge.readConversation!({ ...request, generation: activation.generation }) }),
     async readInitialSnapshot() {
       return activation.snapshot;
     },

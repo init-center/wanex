@@ -32,6 +32,7 @@ import {
   projectConversationFromResult,
 } from "../src/application/conversation/projection.js";
 import { conversationModelEndpoints } from "../src/application/conversation/endpoints.js";
+import { parseRequest } from "../src/application/request.js";
 
 const serviceBin = join(
   import.meta.dirname,
@@ -149,6 +150,54 @@ describe("@wanex/assistant-ui", () => {
       const unchanged = await app.readSessionTranscript({ sessionId });
       if (unchanged.kind !== "assistant.session-transcript.found") throw new Error("missing current history");
       expect(unchanged.transcript.history?.revisions).toHaveLength(1);
+    });
+  });
+
+  it.each([true, false])("keeps workspace evidence reads out of aggregate refresh and snapshot writes (success=%s)", async ok => {
+    await withWebSurface(async ({ client }) => {
+      let reads = 0, aggregateReads = 0;
+      const preview = { kind: "assistant.workspace-change" as const, changeRef: "observed", changeKind: "observed" as const, folder: "project", status: "observed" as const, available: true, actions: [], totalFileCount: 1, files: [{ path: "note.txt", kind: "create" as const, after: { text: "saved", truncated: false } }] };
+      const surface = await createSurface({ client: { ...client,
+        async descriptor() { aggregateReads++; return client.descriptor(); },
+        async readWorkspaceChange() {
+          reads++;
+          const envelope = await client.status();
+          return ok ? { ok: true as const, command: envelope.command, event: envelope.event, value: preview } : { ok: false as const, command: envelope.command, event: envelope.event, error: { code: "command_error" as const, category: "runtime" as const, message: "Preview unavailable" } };
+        },
+      } });
+      const before = surface.snapshot(), beforeReads = aggregateReads;
+      const result = await surface.dispatchAction({ type: "read-workspace-change", input: { sessionId: "session", changeRef: "observed" } });
+      expect(result.ok).toBe(ok);
+      expect(result.snapshot).toBe(before);
+      expect(surface.snapshot()).toBe(before);
+      expect(aggregateReads).toBe(beforeReads);
+      expect(reads).toBe(1);
+      if (ok) expect(result.output).toMatchObject({ kind: "web.workspace-change-action", result: preview });
+    });
+  });
+
+  it("does not serialize a workspace preview with snapshot writers or let a late read restore an old snapshot", async () => {
+    await withWebSurface(async ({ client }) => {
+      let entered!: () => void, release!: () => void;
+      const started = new Promise<void>(resolve => { entered = resolve; });
+      const held = new Promise<void>(resolve => { release = resolve; });
+      const surface = await createSurface({ client: { ...client,
+        async readWorkspaceChange() {
+          const envelope = await client.status(); entered(); await held;
+          return { ok: false as const, command: envelope.command, event: envelope.event, error: { code: "command_error" as const, category: "runtime" as const, message: "Preview unavailable" } };
+        },
+      } });
+      const read = surface.dispatchAction({ type: "read-workspace-change", input: { sessionId: "session", changeRef: "observed" } });
+      await started;
+      try {
+        const updated = await surface.dispatchAction({ type: "set-mode", input: { mode: "workbench" } });
+        release();
+        const result = await read;
+        expect(updated.ok).toBe(true);
+        expect(result.ok).toBe(false);
+        expect(result.snapshot).toBe(updated.snapshot);
+        expect(surface.snapshot()).toBe(updated.snapshot);
+      } finally { release(); }
     });
   });
 
@@ -1649,10 +1698,15 @@ describe("@wanex/assistant-ui", () => {
       const cursor = initial.conversation.historyPage.nextCursor;
       if (cursor === undefined) throw new Error("expected history cursor");
 
-      const loaded = await surface.dispatchAction({
+      let loaded = await surface.dispatchAction({
         type: "load-earlier-history",
         input: { sessionId, cursor, limit: 1 },
       });
+      while (loaded.snapshot.conversation.historyPage.hasMore) {
+        const nextCursor = loaded.snapshot.conversation.historyPage.nextCursor;
+        if (nextCursor === undefined) throw new Error("missing next cursor");
+        loaded = await surface.dispatchAction({ type: "load-earlier-history", input: { sessionId, cursor: nextCursor, limit: 1 } });
+      }
       expect(loaded.ok).toBe(true);
       expect(loaded.snapshot.conversation.historyExpanded).toBe(true);
       expect(
@@ -1668,6 +1722,29 @@ describe("@wanex/assistant-ui", () => {
       expect(refreshed.conversation.historyExpanded).toBe(true);
       expect(refreshed.conversation.historyRows).toHaveLength(4);
       expect(refreshed.conversation.historyPage.hasMore).toBe(false);
+    });
+  });
+
+  it("reads targeted details without selecting a session or publishing a snapshot", async () => {
+    await withWebSurface(async ({ app, client }) => {
+      await seedSession(app, "detail-current", "Current question");
+      await seedSession(app, "detail-target", "Target question");
+      await app.selectSession({ sessionId: "detail-current" });
+      let operationReads = 0;
+      const observed = { ...client, async readTrackedConversationOperation(input?: Parameters<typeof client.readTrackedConversationOperation>[0]) {
+        operationReads++; return await client.readTrackedConversationOperation(input);
+      } };
+      const surface = await createSurface({ client: observed });
+      const before = surface.snapshot(); const state = app.status().state; operationReads = 0;
+      const result = await surface.readConversation({ sessionId: "detail-target" });
+      expect(operationReads).toBe(1);
+      expect(surface.snapshot()).toBe(before); expect(app.status().state).toEqual(state);
+      expect(result.conversation.historyRows.map(conversationRowText)).toContain("Target question");
+      expect(surface.snapshot().eventCursor).toBe(before.eventCursor);
+      for (const mode of ["preview", "details", "execute"]) {
+        const parsed = parseRequest({ kind: "web.request", operation: "readConversation", input: { sessionId: "detail-target", mode } });
+        expect(parsed.ok).toBe(false);
+      }
     });
   });
 

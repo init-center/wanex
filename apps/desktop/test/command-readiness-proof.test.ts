@@ -120,7 +120,7 @@ function startProof(executeInitiallyEnabled = false) {
       <article data-ui-conversation-row="assistant" data-ui-role="assistant">${expected.selectedResponse}</article>`;
     required('[data-ui-conversation-main]').prepend(timeline);
   });
-  required('[data-ui-action="open-add-menu"]').addEventListener("pointerdown", () => {
+  required('[data-ui-action="open-add-menu"]').addEventListener("click", () => {
     const menu = document.createElement("div");
     menu.dataset.uiAddMenu = "";
     menu.innerHTML = '<button data-ui-action="open-commands">Commands</button>';

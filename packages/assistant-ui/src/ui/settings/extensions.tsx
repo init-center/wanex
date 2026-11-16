@@ -1,9 +1,13 @@
+import { useListLayoutMotion } from "../primitives/use-list-layout-motion.js";
+import { SettingsHeading } from "./heading.js";
 import settingsStyles from "./styles.module.css";
 import sharedStyles from "../shared/styles.module.css";
+import styles from "./extensions.module.css";
+import buttons from "../primitives/styles.module.css";
 import { settingsMessage, renderSettingsMessage, type SettingsFeedback } from "./messages.js";
 import { useAppTranslation } from "../../i18n/provider.js";
 import {
-  PackagePlus,
+  Download,
   RefreshCw,
   ShieldAlert,
 } from "../icons/index.js";
@@ -22,7 +26,6 @@ import type {
   PluginSettingsViewModel,
 } from "../../application/model.js";
 import type { DispatchActionResult } from "../shared/action.js";
-import { cx } from "../cx.js";
 import { ReviewDialog, RemoveDialog } from "./extension-dialogs.js";
 import { ExtensionRow } from "./extension-row.js";
 import { useSettingsOperation } from "./use-operation.js";
@@ -35,6 +38,7 @@ export function ExtensionsSection({
   readonly dispatch: DispatchActionResult;
 }): ReactNode {
   const { t } = useAppTranslation("settings");
+  const listMotion = useListLayoutMotion("extensions");
   const [review, setReview] = useState<LocalPluginReview>();
   const [removeTarget, setRemoveTarget] = useState<PluginInstalledVersionSummary>();
   const [error, setError] = useState<SettingsFeedback>();
@@ -137,6 +141,7 @@ export function ExtensionsSection({
     }), (result) => {
       const value = pluginOutput(result, "set-plugin-install-state");
       if (applied(value)) {
+        if (state === "removed") removeTrigger.current = null;
         setRemoveTarget(undefined);
         setStatus(state === "installed"
           ? settingsMessage("extensionEnabled")
@@ -191,20 +196,18 @@ export function ExtensionsSection({
     setStatus(undefined);
   }
 
+  const installed = plugins.installs.filter(install => install.state !== "removed");
+
   return (
     <section
-      className={settingsStyles["extensions-section"]}
+      className={styles.section}
       data-ui-extension-settings
     >
-      <div className={settingsStyles["settings-heading"]}>
-        <div>
-          <PackagePlus size={15} />
-          <strong>{t("extensions")}</strong>
-        </div>
+      <SettingsHeading title={t("extensions")} description={t("extensionsHint")}>
         {plugins.state === "failed" ? (
           <button
             type="button"
-            className={settingsStyles["extension-add"]}
+            className={buttons.button} data-variant="primary"
             disabled={busy}
             onClick={() => void retryRead()}
             data-ui-extension-read-retry
@@ -216,29 +219,29 @@ export function ExtensionsSection({
           <button
             ref={addButton}
             type="button"
-            className={settingsStyles["extension-add"]}
+            className={buttons.button} data-variant="primary"
             disabled={busy}
             onClick={() => void requestReview()}
             data-ui-extension-add
           >
-            <PackagePlus size={14} />
+            <Download size={16} />
             {t("addExtension")}
           </button>
         )}
-      </div>
+      </SettingsHeading>
 
       {plugins.state === "failed" ? (
-        <div className={settingsStyles["extension-attention"]} role="alert">
+        <div className={styles.attention} role="alert">
           <ShieldAlert size={15} />
           <span>{plugins.message ?? t("extensionsLoadFailed")}</span>
         </div>
-      ) : plugins.installs.length === 0 ? (
-        <p className={cx(sharedStyles["muted"], settingsStyles["extension-empty"])} data-ui-extension-empty>
+      ) : installed.length === 0 ? (
+        <p className={styles.empty} data-ui-extension-empty>
           {t("extensionsEmpty")}
         </p>
       ) : (
-        <ul className={settingsStyles["extension-list"]} aria-label={t("installedExtensions")}>
-          {plugins.installs.map((install) => (
+        <ul ref={listMotion} className={styles.list} data-ui-extension-list aria-label={t("installedExtensions")}>
+          {installed.map((install) => (
             <ExtensionRow
               key={`${install.pluginId}@${install.version}`}
               install={install}
@@ -251,16 +254,14 @@ export function ExtensionsSection({
         </ul>
       )}
 
-      {error === undefined || review !== undefined || removeTarget !== undefined ? null : (
+      {error === undefined || review !== undefined || removeTarget !== undefined || installed.some(install => install.diagnostic?.message === error) ? null : (
         <p className={settingsStyles["settings-error"]} role="alert" data-ui-extension-error>
           {renderSettingsMessage(t, error)}
         </p>
       )}
-      {status === undefined ? null : (
-        <p className={settingsStyles["success"]} role="status" data-ui-extension-status>
-          {renderSettingsMessage(t, status)}
-        </p>
-      )}
+      <p className={sharedStyles["sr-only"]} role="status" data-ui-extension-status>
+        {status === undefined ? null : renderSettingsMessage(t, status)}
+      </p>
 
       {review === undefined ? null : (
         <ReviewDialog

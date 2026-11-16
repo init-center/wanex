@@ -7,6 +7,22 @@ reported usage, then follow their own termination path. An empty or reasoning-on
 normal stop is an `empty_response`, not a successful answer. Valid text and admitted
 resources remain normal answer evidence; no generic LLM task verifier is added.
 
+## Local response transport integrity
+
+Persistent Storage stdout uses the Readable stream's UTF-8 decoder. A pipe data
+event is a byte chunk, not a complete character or JSON record. Decoding each
+Buffer independently can replace a split multilingual character while leaving
+valid JSON, so a committed invocation's completion receipt fails its checkpoint
+digest even though later database reads succeed. Each owned child stream keeps
+its own incomplete bytes; process replacement never inherits that decoder.
+
+The digest guard remains strict. This repair neither retries an acknowledged
+Provider/tool effect nor rewrites a failed historical turn as successful. The
+observed 70,463-byte completion receipt reproduces the former failure at 16/32/64
+KiB chunk boundaries; deterministic character-boundary tests and an isolated
+Runtime/Rust round trip cover the repair. See 1951 in lunar-design-coverage.md for
+evidence and the distinction from uncaptured historical OS chunk boundaries.
+
 ## Request allowance
 
 `SessionTurnCompletionBinding` freezes explicit caller limits. An absent
@@ -49,8 +65,9 @@ it or replay a recorded provider response. Repeated identical/empty output stops
 early. Explicit caller limits, filtering and empty normal stops do not auto-retry.
 
 Continuation reuses accepted messages and tool results with an internal instruction
-to finish remaining work. Protocol adapters omit invalid empty/unsigned reasoning
-replay. This does not claim arbitrary private reasoning can resume verbatim.
+to finish remaining work. Protocol adapters preserve explicitly known-empty state
+where required and omit unsigned thinking that their protocol cannot replay.
+This does not claim arbitrary private reasoning can resume verbatim.
 Already completed tools are not replayed by Runtime. New model-generated actions
 still pass ordinary permission and file-conflict checks; arbitrary external effects
 cannot be guaranteed exactly once just by a continuation prompt.
@@ -94,8 +111,10 @@ recovery action instead of treating a larger token constant as a complete fix.
 A terminal `tool_calls` response with an ended call whose arguments are invalid
 JSON or a non-object checkpoints bounded `rejectedToolCall` evidence (first index,
 code, byte count and SHA256). No raw arguments, executable siblings or remote
-response/tool replay state are retained in that checkpoint. Usage and textual
-content remain durable. The entire batch is rejected before registration or
+response/tool replay state are retained in that checkpoint. Independent reasoning
+and signed thinking remain durable with their original provider/model scope;
+native and transport guards reject call-bound/opaque state and orphaned part
+state. Usage and textual content remain durable. The entire batch is rejected before registration or
 execution. Incomplete stream lifecycles and mixed image/invalid-tool responses
 are not eligible for this argument-correction path. Received transient text-stream
 interruptions have a separate retry path described below.
@@ -105,6 +124,34 @@ turn, within the same step, budget, lease and cancellation limits. The count com
 from persisted checkpoints through restart. Exhaustion settles `invalid_tool_call`
 as failure and exposes the existing linked Continue action, preserving completed
 operations instead of regenerating the original task.
+
+Correction and output-continuation instructions are reconstructed after their
+exact published source messages from immutable invocation checkpoints on every
+replay, including after later tool steps and restart. They are runtime context,
+not new user bubbles. Compiled/edited-away messages cannot revive instructions.
+DeepSeek's required same-model reasoning is passed back for plain text and
+reasoning-only responses as well as tool calls, including recorded empty strings.
+Forbidden and foreign state is never adopted. A genuinely missing required tool
+state still fails closed. Historical rejected receipts which erased all reasoning
+state are excluded only from model replay after exact source/checkpoint matching;
+their transcript and correction remain, without inventing or rewriting state.
+No historical tool or provider invocation is rerun by this projection.
+
+These are shared replay invariants, not DeepSeek branches in the execution loop.
+The assembler retains independent state, the native/transport boundaries verify
+it, session replay reconstructs runtime instructions, and each adapter alone
+serializes its protocol. Anthropic state-only signed thinking establishes an
+internal ordered reasoning part without a public text delta; its adapter retains
+the signature unchanged only for the configured provider/model and permitted
+replay policy. Gemini's part-bound opaque signatures/function IDs retain their
+separate protocol path and cannot be treated as independent rejected-call state.
+
+HTTP request rejection has a safe app-owned semantic code and localized UI
+feedback. It preserves partial output and completed work without misleading
+model/attachment advice or exposing upstream bodies and credentials. It does not
+make a400 request automatically retryable. See implementation1972/1973 for the
+read-only weather-task diagnosis, complete malformed/corrected/multi-step/restart
+regression and boundaries.
 
 Older ambiguous text-only Provider responses require explicit user action. Goal
 Resume (or the exact turn cancellation port) can abandon only a missing response

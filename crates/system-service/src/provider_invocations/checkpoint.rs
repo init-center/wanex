@@ -384,7 +384,13 @@ fn validate_response_tx(
             || finish["reason"] != "tool_calls"
             || !tools.is_empty()
             || !resources.is_empty()
-            || !states.is_empty()
+            || states
+                .iter()
+                .any(|state| !matches!(state["stateKind"].as_str(), Some("reasoning" | "thinking")))
+            || parts.iter().any(|part| {
+                part.get("providerState")
+                    .is_some_and(|state| part["type"] != "reasoning" || !states.contains(state))
+            })
         {
             return Err(invalid("provider rejected tool evidence is invalid"));
         }

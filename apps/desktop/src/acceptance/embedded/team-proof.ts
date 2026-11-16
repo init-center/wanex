@@ -86,7 +86,7 @@ export async function runWanexDesktopTeamProof(
   const expectedLead = groupForm.members.find(member => member.closest("label")?.textContent?.includes(expected.agentSessionTitle))
   if (!expectedLead) throw new Error("Expected coordinator choice missing")
   for (const member of [expectedLead, ...groupForm.members.filter(member => member !== expectedLead)]) member.click()
-  groupForm.dialog.querySelector<HTMLElement>('details>summary')?.click()
+  groupForm.dialog.querySelector<HTMLElement>('[data-ui-disclosure-trigger]')?.click()
   const coordinated = [...groupForm.dialog.querySelectorAll<HTMLButtonElement>('button[aria-pressed]')].find(button => button.textContent === "Coordinated")
   if (!coordinated) throw new Error("Coordinated mode missing")
   coordinated.click()
@@ -164,7 +164,7 @@ export async function runWanexDesktopTeamProof(
     key: "ArrowDown", bubbles: true, cancelable: true,
   }))
   const coordinatorMenu = await waitForDom(() => {
-    const menu = [...document.querySelectorAll('[data-ui-participant-menu][data-state="open"]')]
+    const menu = [...document.querySelectorAll('[data-ui-participant-menu][data-open]')]
       .find(candidate => candidate.getAttribute('data-ui-participant-menu') === coordinatorState.trigger.getAttribute('data-ui-participant-menu-trigger'))
     if (!(menu instanceof HTMLElement)) return undefined
     const mute = [...menu.querySelectorAll('[role="menuitem"]')].find(item => item.textContent?.startsWith("Mute member"))
@@ -179,7 +179,7 @@ export async function runWanexDesktopTeamProof(
   coordinatorMenu.menu.dispatchEvent(new KeyboardEvent("keydown", {
     key: "Escape", bubbles: true, cancelable: true,
   }))
-  await waitForDom(() => document.querySelector('[data-ui-participant-menu][data-state="open"]') === null ? true : undefined, 5_000, "coordinator_menu_closed")
+  await waitForDom(() => document.querySelector('[data-ui-participant-menu][data-open]') === null ? true : undefined, 5_000, "coordinator_menu_closed")
 
   const readyComposer = await waitForDom(
     () => {

@@ -10,6 +10,7 @@ import {
 import type { ReactNode } from "react";
 import type { Snapshot } from "../../application/model.js";
 import { cx } from "../cx.js";
+import { AssistantAvatar } from "../assistant-avatar/index.js";
 
 export function Topbar({
   snapshot,
@@ -41,6 +42,10 @@ export function Topbar({
 }): ReactNode {
   const { t } = useAppTranslation("controls");
   const state = snapshot.view;
+  const groupMembers = state.selection?.kind === "team" &&
+    snapshot.team.page?.conversation.conversationId === state.selection.conversationId
+    ? snapshot.team.page.participants.filter(member => member.kind === "agent" && member.state !== "left")
+    : [];
   // Model readiness is shown where it is fixed (the composer's model control);
   // the header only exposes it as a machine-readable state.
   return (
@@ -74,6 +79,10 @@ export function Topbar({
         >
           <PanelLeft size={16} aria-hidden="true" />
         </button>
+        {groupMembers.length ? <span className={navigationStyles["title-avatars"]} data-ui-title-avatars aria-hidden="true">
+          {groupMembers.map(member => <AssistantAvatar key={member.participantId}
+            identity={member.assistant?.id ?? member.participantId} avatarId={member.avatarId} size={24} />)}
+        </span> : null}
         <h1 data-ui-selected-session-title>
           {state.titleMessage === "newConversation" ? t("newConversation") : state.title}
         </h1>

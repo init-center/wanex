@@ -1,3 +1,4 @@
+import { Disclosure, DisclosureTrigger } from "../primitives/disclosure.js";
 import { AssistantAvatar } from "../assistant-avatar/index.js";
 import { HistoricalTeamActivity } from "./historical-activity.js";
 import { UsedMemoryDisclosure } from "../settings/used-memory.js";
@@ -406,11 +407,11 @@ function RoundProgress({
 }): ReactNode {
   const { t } = useAppTranslation("controls");
   return (
-    <details className={teamStyles["team-round"]} data-ui-team-round-status={round.status}>
-      <summary className={teamStyles["team-round-summary"]}>
+    <Disclosure className={teamStyles["team-round"]} data-ui-team-round-status={round.status}>
+      <DisclosureTrigger className={teamStyles["team-round-summary"]}>
         <RoundStatusIcon status={round.status} />
         <span>{roundStatusLabel(round, mode, t)}</span>
-      </summary>
+      </DisclosureTrigger>
       <ul className={teamStyles["team-deliveries"]} aria-label={t("agentResponses")}>
         {deliveries.map((delivery) => (
           <li key={delivery.deliveryId} data-ui-team-delivery-status={delivery.status}>
@@ -422,7 +423,7 @@ function RoundProgress({
           </li>
         ))}
       </ul>
-    </details>
+    </Disclosure>
   );
 }
 

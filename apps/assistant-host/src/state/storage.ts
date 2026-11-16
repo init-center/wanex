@@ -92,8 +92,13 @@ function persistedStateToJson(
       layout: state.ui.layout,
       mode: state.ui.mode,
       preferences: {
+        ...(state.ui.preferences.sendKey === undefined ? {} : { sendKey: state.ui.preferences.sendKey }),
+        ...(state.ui.preferences.showReasoning === undefined ? {} : { showReasoning: state.ui.preferences.showReasoning }),
         theme: state.ui.preferences.theme,
         density: state.ui.preferences.density,
+        ...(state.ui.preferences.motion === undefined ? {} : { motion: state.ui.preferences.motion }),
+        ...(state.ui.preferences.pinnedSessions === undefined ? {} : { pinnedSessions: [...state.ui.preferences.pinnedSessions] }),
+        ...(state.ui.preferences.palette === undefined ? {} : { palette: state.ui.preferences.palette }),
         ...(state.ui.preferences.backgroundNotifications === undefined ? {} : { backgroundNotifications: state.ui.preferences.backgroundNotifications }),
         ...(state.ui.preferences.composerPredictions === undefined ? {} : { composerPredictions: state.ui.preferences.composerPredictions }),
         ...(state.ui.preferences.language === undefined ? {} : { language: state.ui.preferences.language })
@@ -256,7 +261,14 @@ function persistedPreferencesFromJson(
   const language = value.language === undefined ? undefined : requiredEnum(value.language, languages, "preferences.language")
   if (value.backgroundNotifications !== undefined && typeof value.backgroundNotifications !== "boolean") throw new Error("Invalid notification preference");
   if (value.composerPredictions !== undefined && typeof value.composerPredictions !== "boolean") throw new Error("Invalid composer prediction preference");
-  return { theme, density, ...(value.backgroundNotifications === undefined ? {} : { backgroundNotifications: value.backgroundNotifications }), ...(language === undefined ? {} : { language }), ...(value.composerPredictions === undefined ? {} : { composerPredictions: value.composerPredictions }) }
+  const sendKey = value.sendKey === undefined ? undefined : requiredEnum(value.sendKey, ["enter", "mod-enter"] as const, "preferences.sendKey");
+  if (value.showReasoning !== undefined && typeof value.showReasoning !== "boolean") throw new Error("Invalid reasoning display preference");
+  const motion = value.motion === undefined ? undefined : requiredEnum(value.motion, ["full", "reduce"] as const, "preferences.motion");
+  const pins = value.pinnedSessions;
+  if (pins !== undefined && (!Array.isArray(pins) || pins.length > 256 || pins.some(id => typeof id !== "string" || id.length === 0 || Buffer.byteLength(id, "utf8") > 256) || new Set(pins).size !== pins.length)) throw new Error("Invalid pinned sessions");
+  const presentation = { ...(sendKey === undefined ? {} : { sendKey }), ...(value.showReasoning === undefined ? {} : { showReasoning: value.showReasoning }), ...(motion === undefined ? {} : { motion }), ...(pins === undefined ? {} : { pinnedSessions: pins as string[] }) };
+  const palette = value.palette === undefined ? undefined : requiredEnum(value.palette, ["moon", "sand", "jade", "ink"] as const, "preferences.palette");
+  return { theme, density, ...presentation, ...(palette === undefined ? {} : { palette }), ...(value.backgroundNotifications === undefined ? {} : { backgroundNotifications: value.backgroundNotifications }), ...(language === undefined ? {} : { language }), ...(value.composerPredictions === undefined ? {} : { composerPredictions: value.composerPredictions }) }
 }
 
 function persistedConversationReferences(

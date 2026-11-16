@@ -54,6 +54,12 @@ export function installDesktopAssistantIpc(options: {
     assertActiveRenderer(options.getWindow(), event.sender);
     return await options.owner.readSnapshot(requireGeneration(value));
   });
+  options.ipcMain.handle(DESKTOP_ASSISTANT_IPC.readConversation, async (event, value) => {
+    assertActiveRenderer(options.getWindow(), event.sender);
+    const request = requireRecord(value, ["generation", "sessionId"]);
+    if (options.owner.readConversation === undefined) throw new Error("Conversation read is invalid");
+    return options.owner.readConversation({ generation: requireGeneration(request.generation), sessionId: requireIdentity(request.sessionId, "session ID") });
+  });
   options.ipcMain.handle(DESKTOP_ASSISTANT_IPC.dispatchAction, async (event, value) => {
     assertActiveRenderer(options.getWindow(), event.sender);
     const request = requireActionRequest(value);
@@ -130,6 +136,7 @@ export function installDesktopAssistantIpc(options: {
     options.ipcMain.removeHandler(DESKTOP_ASSISTANT_IPC.connectServer);
     options.ipcMain.removeHandler(DESKTOP_ASSISTANT_IPC.disconnectServer);
     options.ipcMain.removeHandler(DESKTOP_ASSISTANT_IPC.readSnapshot);
+    options.ipcMain.removeHandler(DESKTOP_ASSISTANT_IPC.readConversation);
     options.ipcMain.removeHandler(DESKTOP_ASSISTANT_IPC.dispatchAction);
     options.ipcMain.removeHandler(DESKTOP_ASSISTANT_IPC.uploadAttachment);
     options.ipcMain.removeHandler(DESKTOP_ASSISTANT_IPC.prepareResourceDelivery);

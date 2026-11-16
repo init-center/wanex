@@ -1,3 +1,4 @@
+import { disclosureOpen, setDisclosureOpen } from "./support/disclosure.js";
 // @vitest-environment happy-dom
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -29,14 +30,14 @@ it("changes trusted semantic labels without changing evidence, target, disclosur
   const render = async (locale: "en" | "zh-CN") => act(async () => root.render(<AppLanguageProvider locale={locale}><OperationDetailContext.Provider value={context}><ToolActivity tools={[tool]} /></OperationDetailContext.Provider></AppLanguageProvider>));
   try {
     await render("en");
-    const details = node.querySelector<HTMLDetailsElement>('[data-ui-tool-details]')!;
-    await act(async () => { details.open = true; details.dispatchEvent(new Event("toggle")); });
+    const details = node.querySelector<HTMLElement>('[data-ui-tool-details]')!;
+    await act(async () => { setDisclosureOpen(details, true);  });
     expect(dispatchAction).toHaveBeenCalledExactlyOnceWith({ type: "read-operation-detail", input: { sessionId: "session", detailRef: "call:exact" } });
     const content = node.querySelector("code");
     await render("zh-CN");
     expect(node.textContent).toContain("读取文件"); expect(node.textContent).toContain("返回的文件内容");
     expect(node.textContent).toContain("README.md"); expect(node.textContent).toContain("Original content / 原始内容");
-    expect(node.querySelector('[data-ui-tool-details]')).toBe(details); expect(details.open).toBe(true);
+    expect(node.querySelector('[data-ui-tool-details]')).toBe(details); expect(disclosureOpen(details)).toBe(true);
     expect(node.querySelector("code")).toBe(content); expect(dispatchAction).toHaveBeenCalledTimes(1);
     expect(node.querySelector(".operation-metadata")).toBeNull();
     expect(tool.presentation?.summary).toBe("Read file"); expect(tool.presentation?.details?.[0]?.label).toBe("Outcome");
@@ -102,11 +103,11 @@ it("does not replace recovery observations or dispatch a review on language chan
   try {
     await render("en");
     expect(node.querySelector('form')).toBeNull();
-    await act(async () => node.querySelector<HTMLElement>('[data-ui-recovery-details] > summary')!.click());
-    await act(async () => node.querySelector<HTMLElement>('[data-ui-recovery-advanced] > summary')!.click());
+    await act(async () => node.querySelector<HTMLElement>('[data-ui-recovery-details] > [data-ui-disclosure-trigger]')!.click());
+    await act(async () => node.querySelector<HTMLElement>('[data-ui-recovery-advanced] > [data-ui-disclosure-trigger]')!.click());
     await chooseOption(node.querySelector<HTMLButtonElement>('[role="combobox"]')!, 'confirm_succeeded');
     const observation = node.querySelector("textarea")!;
-    expect(node.querySelector('input')).toBeNull();
+    expect(node.querySelector('input:not([aria-hidden="true"])')).toBeNull();
     await act(async () => {
       Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(observation, "Actually observed / 已核实");
       observation.dispatchEvent(new Event("input", { bubbles: true }));
@@ -115,7 +116,7 @@ it("does not replace recovery observations or dispatch a review on language chan
     await render("zh-CN");
     expect(node.querySelector("textarea")).toBe(observation); expect(document.activeElement).toBe(observation);
     expect(observation.value).toBe("Actually observed / 已核实");
-    expect(node.querySelector('input')).toBeNull();
+    expect(node.querySelector('input:not([aria-hidden="true"])')).toBeNull();
     expect(node.textContent).toContain("应用文本更改"); expect(node.textContent).toContain("Original execution diagnostic");
     expect(dispatch).not.toHaveBeenCalled();
     await act(async () => node.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));

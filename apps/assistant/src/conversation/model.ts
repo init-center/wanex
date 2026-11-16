@@ -106,12 +106,15 @@ export interface ConversationHistoryPage {
 }
 
 export interface ConversationHistoryRow {
+  readonly plan?: ConversationOperationReadModel["plan"];
   readonly presentation?: "plan_execution" | "goal_continuation";
   readonly assistant?: import("../assistants.js").AssistantSummary;
   readonly childTasks?: readonly import("./tasks.js").ConversationTask[];
   readonly editSource?: ConversationQuestionReference;
   readonly superseded?: boolean;
   readonly process?: {
+    /** Exact model from this turn's immutable binding; never the current selection. */
+    readonly modelId?: string;
     readonly termination?: string;
     readonly key: string;
     readonly state: string;
@@ -334,6 +337,9 @@ export interface CapabilityRequirement {
 }
 
 export interface ReadTrackedConversationOperationRequest {
+  readonly includeStatistics?: boolean;
+  readonly statisticsMode?: "cached";
+  readonly includePresentation?: boolean;
   readonly turnId?: string;
   readonly sessionId?: string;
 }
@@ -506,9 +512,11 @@ export interface ConversationOperationRejectedResult {
 }
 
 export interface ConversationOperationReadModel {
+  readonly statisticsPending?: boolean;
+  readonly statisticsRevision?: number;
   readonly userInputs?: readonly import("@wanex/protocol").ConversationUserInput[];
   readonly conversationMode?: "default" | "plan";
-  readonly plan?: { readonly ready: boolean };
+  readonly plan?: NonNullable<Extract<import("@wanex/assistant/backend").BackendConversationOperationReadResult, { readonly kind: "found" }>["operation"]["plan"]>;
   readonly assistant?: import("../assistants.js").AssistantSummary;
   readonly childTasks?: readonly import("./tasks.js").ConversationTask[];
   readonly statistics?: NonNullable<
@@ -595,11 +603,14 @@ export interface ConversationOperationTranscript {
 }
 
 export interface ConversationOperationTranscriptRow {
+  readonly plan?: ConversationOperationReadModel["plan"];
   readonly presentation?: "plan_execution" | "goal_continuation";
   readonly workspaceChanges?: readonly WorkspaceChangeSummary[];
   readonly assistant?: import("../assistants.js").AssistantSummary;
   readonly childTasks?: readonly import("./tasks.js").ConversationTask[];
   readonly process?: {
+    /** Exact model from this turn's immutable binding; never the current selection. */
+    readonly modelId?: string;
     readonly termination?: string;
     readonly key: string;
     readonly state: string;
@@ -627,7 +638,7 @@ export type ConversationOperationError =
   | ConversationOperationCapacityError;
 
 export interface ConversationOperationRuntimeError {
-  readonly code: "conversation_operation_failed" | "conversation_operation_recovery_required" | "output_limit" | "content_filter" | "empty_response" | "incomplete_response" | "invalid_tool_call" | "provider_connection_lost";
+  readonly code: "conversation_operation_failed" | "conversation_operation_recovery_required" | "output_limit" | "content_filter" | "empty_response" | "incomplete_response" | "invalid_tool_call" | "provider_connection_lost" | "provider_request_rejected";
   readonly category: "runtime";
   readonly message: string;
 }

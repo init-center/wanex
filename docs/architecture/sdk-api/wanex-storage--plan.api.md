@@ -615,6 +615,30 @@ interface CheckpointProviderInvocationWire {
 }
 
 // @public (undocumented)
+interface CheckpointSessionAccountingCommand {
+    // (undocumented)
+    command: "checkpoint-session-accounting";
+    // (undocumented)
+    request: CheckpointSessionAccountingWire;
+}
+
+// @public (undocumented)
+interface CheckpointSessionAccountingWire {
+    // (undocumented)
+    context_revision: number;
+    // (undocumented)
+    expected_revision: number;
+    // (undocumented)
+    session_id: string;
+    // (undocumented)
+    state: JsonValue$1;
+    // (undocumented)
+    summary: JsonValue$1;
+    // (undocumented)
+    version: number;
+}
+
+// @public (undocumented)
 interface ClaimJobCommand {
     // (undocumented)
     command: "claim-job";
@@ -4525,6 +4549,28 @@ interface ReadResourceContentCommand {
 }
 
 // @public (undocumented)
+interface ReadSessionAccountingCommand {
+    // (undocumented)
+    command: "read-session-accounting";
+    // (undocumented)
+    request: ReadSessionAccountingWire;
+}
+
+// @public (undocumented)
+interface ReadSessionAccountingWire {
+    // (undocumented)
+    after_revision: number | null;
+    // (undocumented)
+    changes: boolean;
+    // (undocumented)
+    expected_revision: number | null;
+    // (undocumented)
+    session_id: string;
+    // (undocumented)
+    version: number;
+}
+
+// @public (undocumented)
 interface ReadSessionHistoryCommand {
     // (undocumented)
     command: "read-session-history";
@@ -5481,7 +5527,7 @@ interface SessionScopeWire {
 }
 
 // @public (undocumented)
-type SessionsStorageRpcCommand = CreateSessionCommand | GetSessionCommand | ListSessionsCommand | RenameSessionCommand | ArchiveSessionCommand | RestoreSessionCommand | AdmitSessionInputCommand | SubmitSessionTurnCommand | StartSessionTurnAttemptCommand | SettleSessionTurnCommand | BeginProviderInvocationCommand | CheckpointProviderInvocationCommand | MarkProviderInvocationOutputCommand | FinishProviderInvocationCommand | ListProviderInvocationsCommand | RequestSessionTurnCancelCommand | InterruptSessionTurnCommand | SteerSessionTurnCommand | ReadSessionTurnQueueCommand | MutateSessionTurnQueueCommand | ListSessionTurnControlsCommand | ApplySessionTurnControlCommand | ListSessionInputsCommand | ListSessionMessagesCommand | ListSessionTurnsCommand | GetSessionTurnCommand | ListSessionAttemptsCommand | AppendSessionMessageCommand | ReadSessionHistoryCommand;
+type SessionsStorageRpcCommand = CreateSessionCommand | GetSessionCommand | ListSessionsCommand | RenameSessionCommand | ArchiveSessionCommand | RestoreSessionCommand | AdmitSessionInputCommand | SubmitSessionTurnCommand | StartSessionTurnAttemptCommand | SettleSessionTurnCommand | BeginProviderInvocationCommand | CheckpointProviderInvocationCommand | MarkProviderInvocationOutputCommand | FinishProviderInvocationCommand | ListProviderInvocationsCommand | RequestSessionTurnCancelCommand | InterruptSessionTurnCommand | SteerSessionTurnCommand | ReadSessionTurnQueueCommand | MutateSessionTurnQueueCommand | ListSessionTurnControlsCommand | ApplySessionTurnControlCommand | ListSessionInputsCommand | ListSessionMessagesCommand | ListSessionTurnsCommand | GetSessionTurnCommand | ListSessionAttemptsCommand | AppendSessionMessageCommand | ReadSessionHistoryCommand | ReadSessionAccountingCommand | CheckpointSessionAccountingCommand;
 
 // @public (undocumented)
 interface SessionStateTransitionWire {

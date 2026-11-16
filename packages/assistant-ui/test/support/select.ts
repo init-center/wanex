@@ -9,6 +9,9 @@ export async function chooseOption(trigger: HTMLButtonElement, value: string): P
   if (item === undefined) throw new Error(`Missing visible option: ${value}`);
   await act(async () => {
     if (trigger.getAttribute("aria-haspopup") === "dialog" && document.querySelector('[data-ui-model-search]')) item.click();
-    else item.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    else {
+      item.dispatchEvent(new PointerEvent("pointerdown", { pointerType: "mouse", button: 0, bubbles: true }));
+      item.click();
+    }
   });
 }

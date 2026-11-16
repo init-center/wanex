@@ -75,7 +75,7 @@ export async function runWanexDesktopProviderGoalProof(
       const history = goal?.querySelector("[data-ui-goal-history]");
       return goal instanceof HTMLElement &&
         goalId.length > 0 &&
-        history instanceof HTMLDetailsElement
+        history instanceof HTMLElement && history.querySelector("h3") !== null
         ? { goalId, history }
         : undefined;
     },
@@ -83,8 +83,7 @@ export async function runWanexDesktopProviderGoalProof(
     "goal_details",
     goalDiagnostic,
   );
-  if (started.history.open) throw new Error("Goal execution history should be collapsed");
-  started.history.open = true;
+  if (started.history.hidden) throw new Error("Goal execution timeline should be visible");
 
   const terminal = await context.waitFor(
     () => {
@@ -97,7 +96,11 @@ export async function runWanexDesktopProviderGoalProof(
       ) {
         return undefined;
       }
-      const attempts = [...goal.querySelectorAll("[data-ui-goal-attempt]")];
+      const displayedAttempts = [...goal.querySelectorAll("[data-ui-goal-attempt]")];
+      // History presents newest first; verify each attempt's chronological outcome.
+      if (displayedAttempts.map(attempt => attempt.getAttribute("data-ui-goal-attempt")).join(",") !== "2,1") return undefined;
+      const attempts = displayedAttempts.sort((a, b) =>
+        Number(a.getAttribute("data-ui-goal-attempt")) - Number(b.getAttribute("data-ui-goal-attempt")));
       const attemptNumbers = attempts.map((attempt) =>
         Number(attempt.getAttribute("data-ui-goal-attempt")),
       );
@@ -112,10 +115,16 @@ export async function runWanexDesktopProviderGoalProof(
       const finalResponseVisible = [
         ...document.querySelectorAll('[data-ui-conversation-row][data-ui-role="assistant"]'),
       ].some((row) => row.textContent?.includes(expected.goalFinalResponse));
-      const userVisible =
+      const originalQuestions =
         [...document.querySelectorAll('[data-ui-conversation-row][data-ui-role="user"]')].filter(
           (row) => row.textContent?.includes(expected.goalObjective),
-        ).length === 2;
+        ).length;
+      const continuation = document.querySelectorAll('[data-ui-goal-continuation]');
+      // Automatic input is a neutral note, never another copy of the user's question.
+      const userVisible = originalQuestions === 1 && continuation.length === 1 &&
+        continuation[0]?.getAttribute("role") === "note" &&
+        !continuation[0].querySelector('[data-ui-edit-question]') &&
+        !document.querySelector('[data-ui-conversation-timeline]')?.textContent?.includes("WANEX_GOAL_ATTEMPT_V1");
       const assistantRows = [
         ...document.querySelectorAll('[data-ui-conversation-row][data-ui-role="assistant"]'),
       ];
@@ -188,7 +197,13 @@ export async function runWanexDesktopProviderGoalProof(
     if (selectedSessionId() !== ready.sessionId) return "goal_session_changed";
     const section = document.querySelector("[data-ui-goal]");
     const state = section?.getAttribute("data-ui-goal-state") ?? "missing";
-    const attempts = section?.querySelectorAll("[data-ui-goal-attempt]").length ?? 0;
-    return `goal_${state}:attempts_${String(attempts)}`;
+    const attempts = [...(section?.querySelectorAll("[data-ui-goal-attempt]") ?? [])];
+    const numbers = attempts.map(attempt => Number(attempt.getAttribute("data-ui-goal-attempt")));
+    const verification = attempts.map(attempt => attempt.querySelector("[data-ui-goal-verification]")?.getAttribute("data-ui-verification-result") ?? "missing");
+    const users = [...document.querySelectorAll('[data-ui-conversation-row][data-ui-role="user"]')].filter(row => row.textContent?.includes(expected.goalObjective)).length;
+    const assistants = [...document.querySelectorAll('[data-ui-conversation-row][data-ui-role="assistant"]')];
+    const first = assistants.some(row => row.textContent?.includes(expected.goalFirstResponse));
+    const final = assistants.some(row => row.textContent?.includes(expected.goalFinalResponse));
+    return `goal_${state}:attempts_${String(attempts.length)}:order_${numbers.join(",")}:verification_${verification.join(",")}:users_${users}:continuations_${document.querySelectorAll('[data-ui-goal-continuation]').length}:first_${first}:final_${final}:ratio_${/\b\d+\/\d+\b/.test(section?.textContent ?? "")}`;
   }
 }

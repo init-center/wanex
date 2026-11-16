@@ -222,6 +222,37 @@ fn durable_turns_hide_queued_input_and_preserve_canonical_order() {
     );
     assert_eq!(
         service
+            .list_session_messages_by_turn_ids_window(
+                "ses_turn_order",
+                &["turn_a".to_string()],
+                Some(1)
+            )
+            .unwrap()
+            .iter()
+            .map(|message| message.sequence)
+            .collect::<Vec<_>>(),
+        vec![2]
+    );
+    assert!(service
+        .list_session_messages_by_turn_ids_window(
+            "ses_turn_order",
+            &["turn_a".to_string()],
+            Some(0)
+        )
+        .is_err());
+    assert!(service
+        .list_session_messages_by_turn_ids_window(
+            "ses_turn_order",
+            &["turn_a".to_string()],
+            Some(1001)
+        )
+        .is_err());
+    assert!(service
+        .list_session_messages_by_turn_ids_window("other_session", &["turn_a".to_string()], Some(1))
+        .unwrap()
+        .is_empty());
+    assert_eq!(
+        service
             .list_session_turns_by_ids("ses_turn_order", &["turn_b".to_string()])
             .unwrap()
             .iter()

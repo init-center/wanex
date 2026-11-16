@@ -4,7 +4,8 @@ import { createRoot, type Root } from "react-dom/client";
 import { I18nextProvider } from "react-i18next";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 import type { AppLocale } from "@wanex/assistant/localization";
-import type { Snapshot } from "../src/application/model.js";
+import type { Action, ActionResult, Snapshot } from "../src/application/model.js";
+import type { ScheduleDefinition } from "@wanex/assistant";
 import type { Client, McpServerList, McpServerMutationResult, McpSettingsClient, ProviderList, ProviderModelList } from "../src/client/contracts.js";
 import { createAppI18n } from "../src/i18n/instance.js";
 import { settingsEn, settingsZhCN } from "../src/i18n/settings.js";
@@ -123,6 +124,7 @@ it("keeps provider loads, drafts and focus stable while language changes during 
     refreshModelCatalog: vi.fn(async () => ({ kind: "web.model-catalog-refreshed" as const, revision: "r1", providerCount: 1, modelCount: 2, suggestions: {} })),
   };
   const mounted = await render(<ModelsSection client={client} onSnapshot={vi.fn()} onError={vi.fn()} />);
+  await act(async () => element<HTMLButtonElement>('[data-ui-action="add-provider"]').click());
   const draft = element<HTMLInputElement>('input[name="conversationModelId"]');
   draft.value = "vendor/model-do-not-translate";
   draft.focus();
@@ -164,10 +166,10 @@ it("preserves an edited provider and pending discovery while translating its dir
   });
   await act(async () => element<HTMLButtonElement>('[data-ui-action="discover-models"]').click());
   await act(async () => element<HTMLButtonElement>('[data-ui-action="cancel-provider-edit"]').click());
-  const prompt = element('[role="alertdialog"]'), englishLabel = prompt.getAttribute("aria-label");
+  const prompt = element('[role="alertdialog"]'), englishLabel = document.getElementById(prompt.getAttribute("aria-labelledby")!)?.textContent;
   await mounted.switchLanguage("zh-CN");
   expect(element('[role="alertdialog"]')).toBe(prompt);
-  expect(prompt.getAttribute("aria-label")).not.toBe(englishLabel);
+  expect(document.getElementById(prompt.getAttribute("aria-labelledby")!)?.textContent).not.toBe(englishLabel);
   expect(element('[data-ui-provider-form]')).toBe(form);
   expect(element('input[name="credential"]')).toBe(credential);
   expect(credential.value).toBe("edited-private-key");
@@ -231,6 +233,7 @@ it("keeps extension review, expiry and approval identity while translating owned
     dependencies: [{ name: "raw-dependency", distribution: "bundled", loading: "lazy", observedBytes: 1 }], expiresAt: Date.now() + 120_000,
   }} busy={false} isBusy={() => false} error={settingsMessage("extensionInstallFailed")} initialFocus={initialFocus} returnFocus={returnFocus} approve={approve} cancel={cancel} />);
   const dialog = element('[data-ui-extension-review]');
+  await vi.waitFor(() => expect(dialog.contains(document.activeElement)).toBe(true));
   const focused = document.activeElement;
   await mounted.switchLanguage("zh-CN");
   expect(element('[data-ui-extension-review]')).toBe(dialog);
@@ -245,6 +248,25 @@ it("keeps extension review, expiry and approval identity while translating owned
   expect(cancel).not.toHaveBeenCalled();
   await act(async () => element<HTMLButtonElement>('[data-ui-extension-approve]').click());
   expect(approve).toHaveBeenCalledTimes(1);
+});
+
+it("opens extension evidence without dispatch and preserves its identity while translating", async () => {
+  const dispatch = vi.fn();
+  const mounted = await render(<ExtensionsSection plugins={{ state: "ready", installs: [{
+    pluginId: "plugin.raw", displayName: "Raw extension", version: "1.2.3", state: "installed", runtimeState: "loaded",
+    sourceKind: "local", signatureStatus: "unsigned", artifactSha256: "a".repeat(64), totalBytes: 2048, fileCount: 2,
+    capabilities: ["resource.read"], commandCount: 1, updatedAt: 1,
+  }] }} dispatch={dispatch} />);
+  await act(async () => element<HTMLButtonElement>('[data-ui-extension-menu]').click());
+  await act(async () => element<HTMLButtonElement>('[data-ui-extension-details-action]').click());
+  const details = element('[data-ui-extension-details]');
+  expect(details.textContent).toContain("Read resources");
+  expect(details.textContent).toContain("Unsigned local code");
+  await mounted.switchLanguage("zh-CN");
+  expect(element('[data-ui-extension-details]')).toBe(details);
+  expect(details.textContent).toContain("读取资源");
+  expect(details.textContent).toContain("未签名的本地代码");
+  expect(dispatch).not.toHaveBeenCalled();
 });
 
 it("keeps schedule create identity, controlled drafts and selections across locale switches", async () => {
@@ -262,7 +284,10 @@ it("keeps schedule create identity, controlled drafts and selections across loca
     Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(prompt, "Do not translate this prompt");
     prompt.dispatchEvent(new Event("input", { bubbles: true }));
   });
+  await act(async () => [...document.querySelectorAll<HTMLButtonElement>('[role="group"][aria-label="Frequency"] button')].find(button => button.textContent === "Custom")!.click());
+  await chooseOption(element<HTMLButtonElement>('[data-ui-select="triggerKind"]'), "interval");
   const intervalUnit = element<HTMLButtonElement>('[data-ui-select="intervalUnit"]');
+  intervalUnit.focus();
   await chooseOption(intervalUnit, "days");
   await vi.waitFor(() => expect(document.activeElement).toBe(intervalUnit));
   prompt.focus();
@@ -294,12 +319,12 @@ it("translates canonical goal reasons and verification states without changing c
   const article = element('[data-ui-goal="goal-raw"]');
   await mounted.switchLanguage("zh-CN");
   expect(element('[data-ui-goal="goal-raw"]')).toBe(article);
-  expect(article.textContent).toContain("目标 · 进行中");
+  expect(article.querySelector("[data-ui-goal-card]")?.textContent).toContain("进行中");
   expect(article.textContent).toContain("验证受阻");
   expect(article.textContent).toContain("第 1 次尝试");
   expect(article.textContent).toContain("无法判定: Raw verification reason");
   expect(article.textContent).toContain("Raw objective");
-  expect(element<HTMLDetailsElement>('[data-ui-goal-history]').open).toBe(false);
+  expect(element<HTMLElement>('[data-ui-goal-history]').textContent).toContain("执行记录");
   expect(dispatch).not.toHaveBeenCalled();
   const cancel = [...article.querySelectorAll("button")].find((button) => button.textContent === "取消")!;
   await act(async () => cancel.click());
@@ -343,7 +368,7 @@ it("offers explicit verification retry in both languages without exposing raw fa
 it("keeps the exact plan execution identity across language changes and duplicate presses", async () => {
   const pending = deferred<boolean>();
   const dispatch = vi.fn(() => pending.promise);
-  const snapshot = partialSnapshot({ conversation: { sessionId: "session-raw", operationId: "operation-raw", operation: { plan: { ready: true } } } as Snapshot["conversation"] });
+  const snapshot = partialSnapshot({ conversation: { sessionId: "session-raw", operationId: "operation-raw", operation: { plan: { ready: true } } } as Snapshot["conversation"], view: { conversationCanSubmit: true } as Snapshot["view"] });
   const implemented = vi.fn();
   const mounted = await render(<ImplementPlan snapshot={snapshot} dispatch={dispatch} onImplemented={implemented} />);
   const button = element<HTMLButtonElement>('[data-ui-action="implement-conversation-plan"]');
@@ -435,9 +460,9 @@ it("translates boolean and empty-value chrome without changing schema values", a
 
 function partialSnapshot(overrides: Partial<Snapshot> = {}): Snapshot {
   return {
-    settings: { ok: false }, status: { ok: false }, conversation: { sessionId: "session-raw" },
+    team: { conversations: [] }, settings: { ok: false }, status: { ok: false }, conversation: { sessionId: "session-raw" },
     plan: { proposal: { kind: "assistant.plan-proposal.no-selection" } }, goal: { state: "idle" }, sideQuery: { state: "idle" },
-    view: { theme: "system", density: "comfortable", conversationCanSubmit: true, planCanGenerate: true, goalCanStart: true, sideQueryCanStart: true, settings: { profile: { endpoints: [] } }, commandPreview: {}, commandExecution: {} },
+    view: { recentSessions: [], theme: "system", density: "comfortable", conversationCanSubmit: true, planCanGenerate: true, goalCanStart: true, sideQueryCanStart: true, settings: { profile: { endpoints: [] } }, commandPreview: {}, commandExecution: {} },
     ...overrides,
   } as Snapshot;
 }
@@ -489,4 +514,81 @@ it("keeps appearance choices canonical and retranslates them without resubmissio
   expect(element('[data-ui-preference="density"][data-ui-preference-value="compact"]').textContent).toBe("紧凑");
   expect(element('[role="alert"]').textContent).toBe("设置未能更新");
   expect(dispatch).toHaveBeenCalledTimes(1);
+});
+
+it("preserves a schedule draft when closing is cancelled and discards only after confirmation", async () => {
+  const snapshot = partialSnapshot();
+  const scheduleSettings: Snapshot["view"]["settings"]["schedules"] = { state: "ready", schedules: [], availability: {
+    kind: "assistant.schedule-availability", state: "ready", reason: "configured",
+    capabilities: { canList: true, canCreate: true, canEdit: true, canSetEnabled: true, canRemove: true },
+  } };
+  const dispatch = vi.fn();
+  await render(<SchedulesSection scheduleSettings={scheduleSettings} snapshot={snapshot} dispatch={dispatch}/>);
+  await act(async () => element<HTMLButtonElement>('[data-ui-schedule-create]').click());
+  const form = element<HTMLFormElement>('[data-ui-schedule-form]');
+  const prompt = element<HTMLTextAreaElement>('textarea[name="prompt"]');
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(prompt, "Keep this schedule");
+    prompt.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(async () => element<HTMLButtonElement>('[data-ui-editor-dialog] > header button').click());
+  expect(element('[data-ui-settings-confirmation="schedule-draft"]')).not.toBeNull();
+  await act(async () => [...document.querySelectorAll<HTMLButtonElement>('[role="alertdialog"] button')].find(button => button.textContent === "Keep editing")!.click());
+  expect(element('[data-ui-schedule-form]')).toBe(form);
+  expect(prompt.value).toBe("Keep this schedule");
+  await act(async () => element<HTMLButtonElement>('[data-ui-editor-dialog] > header button').click());
+  await act(async () => [...document.querySelectorAll<HTMLButtonElement>('[role="alertdialog"] button')].find(button => button.textContent === "Discard changes")!.click());
+  expect(document.querySelector('[data-ui-schedule-form]')).toBeNull();
+  expect(dispatch).not.toHaveBeenCalled();
+});
+
+it("preserves schedule drafts and requires a successful explicit review before adopting a conflict revision", async () => {
+  const snapshot = partialSnapshot();
+  const definition: ScheduleDefinition = { kind: "assistant.schedule-definition", scheduleId: "schedule-review", revision: 3, title: "Morning review", prompt: "Saved prompt", enabled: true,
+    trigger: { kind: "cron", expression: "0 9 * * 1-5", timeZone: "Asia/Shanghai" }, sessionPolicy: { kind: "isolated" }, modelPolicy: { kind: "active" }, overlapPolicy: "skip_if_running", misfirePolicy: "skip", createdAt: 1, updatedAt: 2 };
+  const status = { kind: "assistant.schedule-status" as const, scheduleId: definition.scheduleId, definitionRevision: 3, state: "scheduled" as const, nextAt: 100 };
+  const settings: Snapshot["view"]["settings"]["schedules"] = { state: "ready", schedules: [{ ...definition, kind: "assistant.schedule-summary", status }], availability: {
+    kind: "assistant.schedule-availability", state: "ready", reason: "configured", capabilities: { canList: true, canCreate: true, canEdit: true, canSetEnabled: true, canRemove: true },
+  } };
+  let reads = 0, saves = 0;
+  const dispatch = vi.fn(async (action: Action): Promise<ActionResult> => {
+    if (action.type === "read-schedule") {
+      reads++;
+      return reads === 2 ? { ok: false, action: action.type, message: "Read interrupted", snapshot }
+        : { ok: true, action: action.type, snapshot, output: { kind: "web.schedule-action", action: action.type, result: { kind: "assistant.schedule.found", definition: { ...definition, revision: reads === 1 ? 3 : 7 }, status } } };
+    }
+    saves++;
+    return saves === 1 ? { ok: false, action: action.type, message: "Changed elsewhere", snapshot, output: { kind: "web.schedule-action", action: "replace-schedule", result: { kind: "assistant.schedule.conflict", operation: "replace", reason: "revision_conflict", expectedRevision: 3, scheduleId: definition.scheduleId, message: "Changed elsewhere" } } }
+      : { ok: true, action: action.type, snapshot };
+  });
+  const mounted = await render(<SchedulesSection snapshot={snapshot} scheduleSettings={settings} dispatch={dispatch}/>);
+  await act(async () => element<HTMLButtonElement>('[data-ui-schedule-menu]').click());
+  await act(async () => element<HTMLButtonElement>('[data-ui-schedule-edit]').click());
+  const form = element<HTMLFormElement>('[data-ui-schedule-form]'), prompt = element<HTMLTextAreaElement>('textarea[name="prompt"]');
+  await editWorkflowField(prompt, "My revised prompt");
+  await act(async () => form.requestSubmit());
+  expect(saves).toBe(1);
+  await act(async () => form.requestSubmit());
+  expect(saves).toBe(1);
+  await act(async () => element<HTMLButtonElement>('[data-ui-schedule-resolve]').click());
+  expect(document.body.textContent).toContain("Read interrupted");
+  expect(prompt.value).toBe("My revised prompt");
+  await act(async () => element<HTMLButtonElement>('[data-ui-schedule-resolve]').click());
+  expect(element('[data-ui-schedule-review]').textContent).toContain("Saved prompt");
+  await mounted.switchLanguage("zh-CN");
+  expect(element('textarea[name="prompt"]')).toBe(prompt);
+  expect(element('[data-ui-schedule-resolve]').textContent).toBe("已核对当前版本");
+  await act(async () => element<HTMLButtonElement>('[data-ui-schedule-resolve]').click());
+  expect(saves).toBe(1);
+  await act(async () => form.requestSubmit());
+  expect(dispatch).toHaveBeenLastCalledWith({ type: "replace-schedule", input: { scheduleId: definition.scheduleId, expectedRevision: 7, definition: { title: "Morning review", prompt: "My revised prompt", enabled: true, trigger: definition.trigger, sessionPolicy: { kind: "isolated" }, modelPolicy: { kind: "active" }, misfirePolicy: "skip" } } });
+});
+
+it("labels only exact cron presets and retains explicit zones and unsupported cron expressions", () => {
+  const en = createAppI18n("en").getFixedT(null, "settings"), zh = createAppI18n("zh-CN").getFixedT(null, "settings");
+  const trigger = { kind: "cron" as const, expression: "5 7 * * 1", timeZone: "Pacific/Auckland" };
+  expect(scheduleTrigger(trigger, en, "en")).toBe("Mondays 07:05 · Pacific/Auckland");
+  expect(scheduleTrigger(trigger, zh, "zh-CN")).toBe("每周一 07:05 · Pacific/Auckland");
+  expect(scheduleTrigger({ ...trigger, expression: "0 9 * * 2" }, en, "en")).toBe("Cron · 0 9 * * 2 · Pacific/Auckland");
+  expect(scheduleTrigger({ ...trigger, expression: "99 9 * * 1" }, en, "en")).toContain("99 9 * * 1");
 });

@@ -115,7 +115,7 @@ export function useAttachmentUpload({
       if (isCurrent()) {
         reportError(reason instanceof Error ? reason.message : "Attachment upload failed",
           reason instanceof AttachmentSizeError ? { key: "uploadTooLarge", bytes: reason.bytes }
-            : reason instanceof Error ? { text: reason.message } : { key: "uploadFailed" });
+            : { key: "uploadFailed" });
       }
     } finally {
       if (isCurrent()) {

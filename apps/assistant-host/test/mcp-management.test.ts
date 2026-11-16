@@ -10,9 +10,36 @@ import {
   type LocalMcpReloadResult,
   type LocalMcpServerDefinition,
   type LocalMcpServerStatus,
+  parseLocalMcpSettingsCommand,
 } from "../src/mcp/index.js"
 
 describe("Assistant Host MCP management", () => {
+  it.each([{ serverId: "target" }, { expectedRevision: 1 }, { serverId: "target", expectedRevision: 0 }, { serverId: "target", expectedRevision: null }])("rejects an incomplete scoped reload contract: %j", request => {
+    expect(() => parseLocalMcpSettingsCommand({ operation: "reload-servers", request })).toThrow()
+  })
+  it("keeps a different server's rejected revision visible after scoped recovery", async () => {
+    const storage = memoryStorage(serverDefinition("target"))
+    await storage.compareAndApplyConfigMutations({ conditions: [{ key: localMcpServerKey("peer"), expectedRevision: null }], puts: [{ key: localMcpServerKey("peer"), value: encodeLocalMcpServerDefinition(serverDefinition("peer")) }], deletes: [] })
+    const controller = fakeController()
+    controller.nextReload = { outcome: "rejected", status: ["target", "peer"].map(serverId => ({ serverId, state: "failed", failure: "connect_failed", toolCount: 0 })) }
+    const management = createLocalMcpManagement({ storage, controller })
+    await management.reloadServers({ force: true })
+    controller.nextReload = { outcome: "published", status: [readyStatus("target", "Target")] }
+    const result = await management.reloadServers({ serverId: "target", expectedRevision: 1 })
+    expect(result.servers.servers.find(server => server.serverId === "target")?.configurationState).toBe("valid")
+    expect(result.servers.servers.find(server => server.serverId === "peer")?.configurationState).toBe("rejected")
+  })
+  it("does not reconnect a missing, disabled or stale selected configuration", async () => {
+    const storage = memoryStorage(serverDefinition("target"))
+    const controller = fakeController([readyStatus("target", "Target")])
+    const management = createLocalMcpManagement({ storage, controller })
+    expect((await management.reloadServers({ serverId: "target", expectedRevision: 2 })).reloadOutcome).toBe("rejected")
+    expect((await management.reloadServers({ serverId: "missing", expectedRevision: 1 })).reloadOutcome).toBe("rejected")
+    expect(controller.reloadCount).toBe(0)
+    await storage.compareAndApplyConfigMutations({ conditions: [{ key: localMcpServerKey("target"), expectedRevision: 1 }], puts: [{ key: localMcpServerKey("target"), value: encodeLocalMcpServerDefinition({ ...serverDefinition("target"), enabled: false }) }], deletes: [] })
+    expect((await management.reloadServers({ serverId: "target", expectedRevision: 2 })).reloadOutcome).toBe("rejected")
+    expect(controller.reloadCount).toBe(0)
+  })
   it("creates and updates a server through one revisioned trusted port", async () => {
     const storage = memoryStorage()
     const controller = fakeController()

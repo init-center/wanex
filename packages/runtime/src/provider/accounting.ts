@@ -83,7 +83,7 @@ export async function readProviderCallRecords(
   return [...records.values()].map(value => value.record)
 }
 
-function parseProviderCallEvent(event: RuntimeEvent): { sequence: number; record: ProviderCallRecord } | undefined {
+export function parseProviderCallEvent(event: Pick<RuntimeEvent, "type" | "scope" | "payload">): { sequence: number; record: ProviderCallRecord } | undefined {
   const data = event.payload
   if (event.type !== EVENT_TYPE || !isRecord(data)) return undefined
   const { callId, purpose, operationId, protocolId, providerId, modelId, state, startedAt, finishedAt, finishReason, sequence, counts } = data

@@ -1,13 +1,17 @@
-import type { ContextEpochRecord, ProviderInvocationRecord, SessionMessageRecord, SessionTurnRecord } from "@wanex/protocol";
+import type { ContextEpochRecord, ProviderInvocationRecord, ProviderTokenCounts, SessionMessageRecord, SessionTurnRecord } from "@wanex/protocol";
 import { DEFAULT_CONTEXT_TOKEN_ESTIMATOR, SemanticContextCompiler } from "@wanex/runtime/context";
 import { providerTokenCounts } from "@wanex/runtime/provider";
 import type { WanexAppConversationStatistics } from "./types-conversation-operation.js";
+type ContextInvocation = Pick<ProviderInvocationRecord, "sessionId" | "turnId" | "state" | "executionBindingDigest" | "assistantMessageId" | "startedAt" | "step" | "invocationNumber"> & {
+  readonly counts?: ProviderTokenCounts;
+  readonly responseCheckpoint?: Pick<NonNullable<ProviderInvocationRecord["responseCheckpoint"]>, "usage" | "contextUsage">;
+};
 
 /** Read-only next-request estimate. The last actual prompt anchors the total;
  * only the signed movement of canonical context after that request is estimated. */
 export async function projectConversationContext({ turn, invocations, messages, activeEpoch, epochs }: {
   readonly turn: SessionTurnRecord;
-  readonly invocations: readonly ProviderInvocationRecord[];
+  readonly invocations: readonly ContextInvocation[];
   readonly messages: readonly SessionMessageRecord[];
   readonly activeEpoch: ContextEpochRecord | null;
   readonly epochs: readonly ContextEpochRecord[];
@@ -42,7 +46,7 @@ export async function projectConversationContext({ turn, invocations, messages, 
     return undefined;
   }
   const delta = current - baseline;
-  const reported = providerTokenCounts(latest.responseCheckpoint?.usage, turn.executionBinding.modelEndpoint.protocol.id).inputTokens;
+  const reported = (latest.counts ?? providerTokenCounts(latest.responseCheckpoint?.usage, turn.executionBinding.modelEndpoint.protocol.id)).inputTokens;
   const inputTokens = Math.max(0, (reported ?? context.inputTokens) + delta);
   const conversationTokens = Math.max(0, context.conversationTokens + delta);
   if (!Number.isSafeInteger(inputTokens) || !Number.isSafeInteger(conversationTokens)) return undefined;

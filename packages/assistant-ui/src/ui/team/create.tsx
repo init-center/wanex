@@ -1,6 +1,7 @@
 import { AssistantAvatar } from "../assistant-avatar/index.js";
+import { Segmented } from "../primitives/segmented.js";
 import { Select } from "../primitives/select.js";
-import * as Dialog from "@radix-ui/react-alert-dialog";
+import { AlertDialog as Dialog } from "@base-ui/react/alert-dialog";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Plus, X } from "../icons/index.js";
 import { isAssistantLibrary, type AssistantProfile } from "@wanex/assistant/assistants";
@@ -31,7 +32,7 @@ export function TeamCreateDialog({
   const [selected, setSelected] = useState<readonly string[]>([]);
   const [title, setTitle] = useState("");
   const [mode, setMode] = useState<"discussion" | "coordinated">(() =>
-    snapshot.team.availability?.capabilities.canCreateDiscussion ? "discussion" : "coordinated",
+    snapshot.team.availability?.capabilities.canCreateCoordinated ? "coordinated" : "discussion",
   );
   const [query, setQuery] = useState("");
   const [nameTouched, setNameTouched] = useState(false);
@@ -40,6 +41,8 @@ export function TeamCreateDialog({
   const [error, setError] = useState<"loadFailed" | "createFailed">();
   const [busy, setBusy] = useState(false);
   const [inline, setInline] = useState(false);
+  const [dialogOpen, setDialogOpen] = useState(true);
+  const afterClose = useRef<(() => void) | undefined>(undefined);
   const [container, setContainer] = useState<HTMLDivElement | null>(null);
   const parentPortal = usePortalContainer();
   const name = useRef<HTMLInputElement>(null);
@@ -82,7 +85,12 @@ export function TeamCreateDialog({
     if (inline) {
       if (guard.current) guard.current(() => setInline(false));
       else setInline(false);
-    } else onClose();
+    } else retire(onClose);
+  }
+  function retire(done: () => void): void {
+    if (afterClose.current) return;
+    afterClose.current = done;
+    setDialogOpen(false);
   }
   const choices = profiles.filter((profile) => !profile.archived);
   const chosen = selected
@@ -104,7 +112,7 @@ export function TeamCreateDialog({
       .includes(query.trim().toLocaleLowerCase()),
   );
   async function submit(): Promise<void> {
-    if (!valid || submitting.current) return;
+    if (!valid || submitting.current || afterClose.current) return;
     const ordered =
       mode === "coordinated" && lead
         ? [lead, ...chosen.filter((profile) => profile.id !== lead.id)]
@@ -125,7 +133,7 @@ export function TeamCreateDialog({
         input: { title: title.trim(), mode, members, idempotencyKey: admission.current.key },
       });
       if (!live.current) return;
-      if (result?.ok) onCreated(mode);
+      if (result?.ok) retire(() => onCreated(mode));
       else setError("createFailed");
     } catch {
       if (live.current) setError("createFailed");
@@ -136,30 +144,31 @@ export function TeamCreateDialog({
   }
   return (
     <Dialog.Root
-      open
+      open={dialogOpen}
+      onOpenChangeComplete={open => { if (!open) afterClose.current?.(); }}
       onOpenChange={(open) => {
         if (!open) close();
       }}
     >
       <Dialog.Portal container={parentPortal}>
-        <Dialog.Overlay className={primitive.overlay} />
-        <Dialog.Content
+        <Dialog.Backdrop className={primitive.overlay} />
+        <Dialog.Popup
           ref={setContainer}
           className={`${primitive.dialog} ${groupStyles["team-create-dialog"]}`}
           data-ui-team-create-dialog
+          inert={!dialogOpen}
           data-ui-team-create-view={inline ? "assistant" : "group"}
           aria-describedby={inline ? undefined : "group-history-note"}
-          onOpenAutoFocus={(event) => {
-            event.preventDefault();
-            name.current?.focus();
-          }}
-          onEscapeKeyDown={(event) => {
+          initialFocus={name}
+          onKeyDown={(event) => {
+            if (event.key !== "Escape" || event.defaultPrevented) return;
             event.preventDefault();
             event.stopPropagation();
             close();
           }}
         >
           <PortalContainerProvider value={container}>
+            <div className={primitive.dialogHeader} data-ui-team-create-header>
             <Dialog.Title className={inline ? shared["sr-only"] : primitive.dialogTitle}>
               {inline ? t("newAssistant") : controls("newGroup")}
             </Dialog.Title>
@@ -170,8 +179,9 @@ export function TeamCreateDialog({
               disabled={busy}
               onClick={close}
             >
-              <X size={16} />
+              <X size={18} />
             </button>
+            </div>
             {inline ? (
               <AssistantsSection
                 snapshot={snapshot}
@@ -200,6 +210,7 @@ export function TeamCreateDialog({
                   void submit();
                 }}
               >
+                <div className={primitive.dialogBody} data-ui-team-create-body>
                 <label className={styles.field}>
                   <span>{t("groupName")}</span>
                   <input
@@ -222,25 +233,9 @@ export function TeamCreateDialog({
                 </label>
                 <fieldset className={groupStyles["team-create-mode"]} data-ui-team-mode>
                   <legend>{controls("groupMode")}</legend>
-                  <div className={styles.tabs}>
-                    {(["discussion", "coordinated"] as const).map((value) => (
-                      <button
-                        key={value}
-                        type="button"
-                        className={styles.tab}
-                        aria-pressed={mode === value}
-                        disabled={
-                          busy ||
-                          !(value === "discussion"
-                            ? snapshot.team.availability?.capabilities.canCreateDiscussion
-                            : snapshot.team.availability?.capabilities.canCreateCoordinated)
-                        }
-                        onClick={() => setMode(value)}
-                      >
-                        {controls(value)}
-                      </button>
-                    ))}
-                  </div>
+                  <Segmented block label={controls("groupMode")} value={mode} disabled={busy} onChange={setMode}
+                    options={(["coordinated", "discussion"] as const).map(value => ({ value, label: controls(value),
+                      disabled: !(value === "discussion" ? snapshot.team.availability?.capabilities.canCreateDiscussion : snapshot.team.availability?.capabilities.canCreateCoordinated) }))}/>
                   <p>
                     {controls(
                       mode === "discussion" ? "discussionExplanation" : "coordinatedExplanation",
@@ -297,7 +292,7 @@ export function TeamCreateDialog({
                         <AssistantAvatar
                           identity={profile.id}
                           avatarId={profile.avatarId}
-                          size={48}
+                          size={32}
                         />
                         <span className={styles.copy}>
                           <strong>{profile.name}</strong>
@@ -359,7 +354,14 @@ export function TeamCreateDialog({
                     />
                   </div>
                 ) : null}
-                <div className={styles.footer} data-ui-form-actions>
+                </div>
+                {error ? (
+                  <div className={primitive.dialogError} role="alert">
+                    <p>{t(error)}</p>
+                    <button className={primitive.button} type="button" disabled={busy} onClick={() => void load()}>{t("retry")}</button>
+                  </div>
+                ) : null}
+                <div className={`${primitive.dialogActions} ${groupStyles["team-create-footer"]}`} data-ui-form-actions>
                   <span role="status">
                     {selected.length < 2
                       ? t("minimumMembers")
@@ -390,21 +392,8 @@ export function TeamCreateDialog({
                 </div>
               </form>
             )}
-            {error ? (
-              <p className={styles.error} role="alert">
-                {t(error)}{" "}
-                <button
-                  className={primitive.button}
-                  type="button"
-                  disabled={busy}
-                  onClick={() => void load()}
-                >
-                  {t("retry")}
-                </button>
-              </p>
-            ) : null}
           </PortalContainerProvider>
-        </Dialog.Content>
+        </Dialog.Popup>
       </Dialog.Portal>
     </Dialog.Root>
   );

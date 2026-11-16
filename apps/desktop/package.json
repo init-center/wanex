@@ -12,7 +12,7 @@
   "scripts": {
     "start": "node ./scripts/start.mjs",
     "dev": "node ./scripts/dev.mjs",
-    "check": "tsc --noEmit && tsc -p tsconfig.test.json",
+    "check": "tsc --noEmit && tsc -p tsconfig.test.json && tsc -p acceptance/lunar/tsconfig.json",
     "test": "node ../../scripts/run-package-test.mjs",
     "test:installed": "node ./scripts/test-installed.mjs",
     "build": "node ./scripts/build.mjs",
@@ -21,7 +21,6 @@
     "prepare:electron": "node ./scripts/electron-artifact.mjs"
   },
   "dependencies": {
-    "@radix-ui/react-dialog": "^1.2.0",
     "@wanex/assistant-host": "workspace:*",
     "@wanex/assistant-plugin-host": "workspace:*",
     "@wanex/assistant-ui": "workspace:*",
@@ -30,6 +29,9 @@
     "@wanex/protocol": "workspace:*",
     "@wanex/runtime": "workspace:*",
     "@wanex/workspace": "workspace:*",
+    "@xterm/addon-fit": "0.11.0",
+    "@xterm/xterm": "6.0.0",
+    "node-pty": "1.1.0",
     "react": "^19.2.8",
     "react-dom": "^19.2.8"
   },

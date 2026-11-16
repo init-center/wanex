@@ -10,6 +10,7 @@ export async function createController(
   const surface = await createSurface(options)
 
   return {
+    readConversation: surface.readConversation,
     composerPredictions: {
       async request(input) {
         const result = await options.client.requestComposerPrediction(input);

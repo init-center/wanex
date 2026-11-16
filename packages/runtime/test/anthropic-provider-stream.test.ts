@@ -7,6 +7,48 @@ import {
 import { testConversationModel } from "./model-endpoint-fixture.js"
 
 describe("Anthropic streaming provider", () => {
+  it.each([false, true])("retains empty signed thinking with rejected arguments=%s", async rejected => {
+    const adapter = new AnthropicAdapter({ providerId: "anthropic", model: testConversationModel("claude-fixture"),
+      baseUrl: "https://fixture.invalid", apiKey: "local", fetch: fixtureFetch([
+        { type: "message_start", message: { usage: { input_tokens: 12 } } },
+        { type: "content_block_start", index: 0, content_block: { type: "thinking", thinking: "" } },
+        { type: "content_block_delta", index: 0, delta: { type: "signature_delta", signature: "exact-private-signature" } },
+        { type: "content_block_stop", index: 0 },
+        { type: "content_block_start", index: 1, content_block: { type: "text", text: "Checking" } },
+        { type: "content_block_stop", index: 1 },
+        { type: "content_block_start", index: 2, content_block: { type: "tool_use", id: "call", name: "lookup", input: {} } },
+        { type: "content_block_delta", index: 2, delta: { type: "input_json_delta", partial_json: rejected ? "{" : "{}" } },
+        { type: "content_block_stop", index: 2 },
+        { type: "message_delta", delta: { stop_reason: "tool_use" } }, { type: "message_stop" }
+      ]) })
+    const result = await consumeTextProviderStream({ provider: adapter, request: { messages: [] } })
+    expect(result.rejectedToolCall?.code).toBe(rejected ? "invalid_json" : undefined)
+    expect(result.parts.filter(part => part.type === "tool_call")).toHaveLength(rejected ? 0 : 1)
+    expect(result.parts[0]).toMatchObject({ type: "reasoning", text: "", visibility: "internal" })
+    const replay = adapter.buildReplayMessages([{ role: "assistant", content: result.parts, providerState: result.providerState }])
+    expect(replay[0]).toMatchObject({ content: [
+      { type: "thinking", thinking: "", signature: "exact-private-signature" },
+      { type: "text", text: "Checking" },
+      ...(rejected ? [] : [{ type: "tool_use", id: "call" }])
+    ] })
+  })
+
+  it.each(["matching", "foreign-provider", "foreign-model", "forbidden"])("replays only scoped permitted thinking: %s", scope => {
+    const adapter = new AnthropicAdapter({ providerId: "claude-connection", model: testConversationModel("claude-fixture"),
+      baseUrl: "https://fixture.invalid", apiKey: "local", fetch: fixtureFetch([]) })
+    const replay = adapter.buildReplayMessages([{ role: "assistant", content: [
+      { type: "reasoning", id: "thought", text: "Thought", providerState: {
+        providerId: scope === "foreign-provider" ? "anthropic" : "claude-connection",
+        modelId: scope === "foreign-model" ? "other" : "claude-fixture", stateKind: "thinking",
+        replayPolicy: scope === "forbidden" ? "forbidden" : "required", payload: { thinking: "Thought", signature: "exact-signature" }
+      } }, { type: "text", id: "answer", text: "Answer" }
+    ] }])
+    expect(replay[0]).toEqual({ role: "assistant", content: [
+      ...(scope === "matching" ? [{ type: "thinking", thinking: "Thought", signature: "exact-signature" }] : []),
+      { type: "text", text: "Answer" }
+    ] })
+  })
+
   it("translates text, thinking, tool input, usage, and finish", async () => {
     const requests: unknown[] = []
     const adapter = new AnthropicAdapter({

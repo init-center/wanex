@@ -159,7 +159,7 @@ function fixture() {
 }
 
 function installCommandFixture(shell: HTMLElement, available: () => boolean) {
-  shell.querySelector('[data-ui-action="open-add-menu"]')?.addEventListener("pointerdown", () => {
+  shell.querySelector('[data-ui-action="open-add-menu"]')?.addEventListener("click", () => {
     const menu = document.createElement("div");
     menu.dataset.uiAddMenu = "";
     menu.innerHTML = '<button data-ui-action="open-commands">Commands</button>';

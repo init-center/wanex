@@ -4,6 +4,7 @@ export const planningInstructions = [
   "This turn is in conversational Plan mode. Investigate, read and search within existing authority, discuss requirements and refine a plan with the user.",
   "Do not execute commands, edit files, change external systems, delegate work or request additional permissions. The mode never grants access.",
   "Use request_user_input for necessary decisions that available context cannot resolve. If that tool is unavailable, ask in ordinary prose. When a concrete plan is ready for explicit user approval, put the complete human-readable Markdown plan in one <proposed_plan>...</proposed_plan> block with each tag on its own line. Do not use that block for questions, progress, alternatives or an incomplete plan.",
+  "Write executable steps as one top-level numbered list starting at 1; use each item’s first line as its concise title and indent its details, code and sublists beneath it. Put background before the list. Do not number examples as top-level steps.",
   "A request to implement while this mode is active still requires the user to leave Plan mode or explicitly use the application's plan execution action. Do not claim execution has happened.",
 ].join("\n");
 

@@ -4,19 +4,19 @@ import { useAppTranslation } from "../../i18n/provider.js";
 import {
   Check,
   Command,
-  FilePlus2,
   FolderOpen,
   History,
   Paperclip,
   Plus,
   ListChecks,
   Target,
-  MessageSquare,
+  MessageCircleQuestion,
   X,
 } from "../icons/index.js";
 import { useRef, type ReactNode } from "react";
 import type { Snapshot } from "../../application/model.js";
 import type { Client } from "../../client/contracts.js";
+import { FilePaper } from "../resources/presentation.js";
 import { formatResourceSize } from "../resources/card.js";
 import { ResourceImagePreview } from "../resources/preview.js";
 import type { DispatchAction } from "../shared/action.js";
@@ -24,6 +24,7 @@ import { Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger } fr
 import { requestKey } from "../shared/request-key.js";
 import { IconButton } from "../shared/icon-button.js";
 import type { ControlsTranslator } from "../../i18n/controls.js";
+import { useAttachmentMotion } from "./use-attachment-motion.js";
 
 export { ComposerReasoningPicker, ComposerReasoningNotice } from "./reasoning-picker.js";
 export { ComposerModelPicker } from "./model-picker.js";
@@ -53,16 +54,20 @@ export function AttachmentTray({
 }): ReactNode {
   const { t } = useAppTranslation("controls");
   const attachments = snapshot.view.conversationAttachments;
+  const { rows, root, focusOwner } = useAttachmentMotion(attachments, snapshot.conversation.sessionId, client);
   const describedBy = imagesDescribedByLabel(snapshot.view, t);
-  if (attachments.length === 0) return null;
+  if (rows.length === 0) return null;
   return (
-    <ol className={composerStyles["attachment-tray"]} aria-label={t("attachments")}>
-      {attachments.map((attachment) => (
+    <ol ref={root} className={composerStyles["attachment-tray"]} aria-label={t("attachments")}>
+      {rows.map(({ attachment, exiting }) => (
         <li
           key={attachment.resourceId}
           className={composerStyles["attachment"]}
           data-ui-attachment={attachment.resourceId}
           data-ui-resource-id={attachment.resourceId}
+          data-ui-attachment-exiting={exiting ? "" : undefined}
+          inert={exiting}
+          aria-hidden={exiting || undefined}
         >
           {attachment.previewKind === "image" ? (
             <ResourceImagePreview
@@ -76,11 +81,11 @@ export function AttachmentTray({
                 : { sessionId: snapshot.conversation.sessionId })}
             />
           ) : (
-            <span className={sharedStyles["attachment-icon"]}><FilePlus2 size={16} /></span>
+            <FilePaper resource={attachment}/>
           )}
           <span className={composerStyles["attachment-copy"]}>
-            <strong>{attachment.label ?? t(`attachmentKind.${attachment.resourceKind}`)}</strong>
-            <small>
+            <strong title={attachment.label ?? t(`attachmentKind.${attachment.resourceKind}`)}>{attachment.label ?? t(`attachmentKind.${attachment.resourceKind}`)}</strong>
+            <small className={sharedStyles["sr-only"]}>
               {attachment.mediaType ?? attachment.resourceKind} · {formatResourceSize(attachment.sizeBytes)}
               {attachment.resourceKind === "image" && describedBy !== undefined
                 ? <span data-ui-attachment-described> · {t("describedBy", { name: describedBy })}</span>
@@ -90,8 +95,8 @@ export function AttachmentTray({
           <IconButton
             label={t("removeAttachment", { name: attachment.label ?? t("unnamedAttachment") })}
             qa="remove-conversation-attachment"
-            disabled={busy}
-            onClick={() => void dispatch({
+            disabled={busy || exiting}
+            onClick={event => { focusOwner.current = event.currentTarget; void dispatch({
               type: "remove-conversation-attachment",
               input: {
                 resourceId: attachment.resourceId,
@@ -99,7 +104,7 @@ export function AttachmentTray({
                   ? {}
                   : { sessionId: snapshot.conversation.sessionId }),
               },
-            })}
+            }); }}
           >
             <X size={15} />
           </IconButton>
@@ -180,7 +185,7 @@ export function ComposerAddMenu({
         }}
       />
       <Menu modal={false}>
-        <MenuTrigger asChild>
+        <MenuTrigger>
           <button
             ref={trigger}
             type="button"
@@ -193,9 +198,10 @@ export function ComposerAddMenu({
             <Plus size={18} />
           </button>
         </MenuTrigger>
-        <MenuContent label={t("add")} data-ui-add-menu onCloseAutoFocus={event => {
-          if (panelOwnsFocus.current) event.preventDefault();
+        <MenuContent label={t("add")} data-ui-add-menu finalFocus={() => {
+          const restore = !panelOwnsFocus.current;
           panelOwnsFocus.current = false;
+          return restore;
         }}>
           <MenuItem
             icon={<Paperclip size={16} />}
@@ -245,11 +251,11 @@ export function ComposerAddMenu({
             {...(commandsReady ? {} : { description: t("noCommands") })}
             disabled={!commandsReady}
             data-ui-action="open-commands"
-            onSelect={() => openCommands(trigger.current)}
+            onSelect={() => { panelOwnsFocus.current = true; openCommands(trigger.current); }}
           />
           <MenuItem icon={<ListChecks size={16} />} title={t("planMode")} trailing={planning ? <Check size={14} /> : undefined} data-ui-action="toggle-plan-mode" disabled={modeBusy} onSelect={() => { panelOwnsFocus.current = true; togglePlan(); }} />
           <MenuItem icon={<Target size={16} />} title={t("setGoal")} data-ui-action="open-goal" disabled={modeBusy} onSelect={() => { panelOwnsFocus.current = true; openGoal(); }} />
-          {snapshot.conversation.sessionId === undefined ? null : <MenuItem icon={<MessageSquare size={16} />} title={t("temporaryQuestion")} data-ui-action="open-aside" onSelect={() => { panelOwnsFocus.current = true; openAside(); }} />}
+          {snapshot.conversation.sessionId === undefined ? null : <MenuItem icon={<MessageCircleQuestion size={16} />} title={t("temporaryQuestion")} data-ui-action="open-aside" onSelect={() => { panelOwnsFocus.current = true; openAside(); }} />}
         </MenuContent>
       </Menu>
     </>

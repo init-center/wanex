@@ -57,6 +57,7 @@ export interface WanexDesktopWindowChromePolicy {
   readonly documentChrome: "standard" | "integrated-macos";
   readonly title: string;
   readonly titleBarStyle?: "hiddenInset";
+  readonly trafficLightPosition?: { readonly x: number; readonly y: number };
 }
 
 export function resolveWanexDesktopWindowChrome(
@@ -67,6 +68,9 @@ export function resolveWanexDesktopWindowChrome(
         documentChrome: "integrated-macos",
         title: "",
         titleBarStyle: "hiddenInset",
+        // Lunar: frame 8 + header 52 / 2 = 34 CSS px. Native buttons are 14 px;
+        // Electron positions their top-left, not their centre. Keep real OS controls.
+        trafficLightPosition: { x: 20, y: 27 },
       }
     : {
         documentChrome: "standard",

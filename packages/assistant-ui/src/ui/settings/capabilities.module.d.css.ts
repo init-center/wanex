@@ -2,7 +2,6 @@
 declare const styles: {
   readonly "actions": string;
   readonly "argumentField": string;
-  readonly "button": string;
   readonly "check": string;
   readonly "code": string;
   readonly "disclosure": string;
@@ -11,7 +10,6 @@ declare const styles: {
   readonly "error": string;
   readonly "field": string;
   readonly "fieldLine": string;
-  readonly "filters": string;
   readonly "form": string;
   readonly "heading": string;
   readonly "hidden": string;

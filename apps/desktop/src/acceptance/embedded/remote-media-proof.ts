@@ -136,13 +136,8 @@ export async function runWanexDesktopRemoteMediaProof(
       if (!(current instanceof HTMLElement)) throw new Error('New conversation location is unavailable');
       control = current;
     }
-    // The location control is a menu: open it as a pointer would, then choose the item.
-    control.dispatchEvent(new PointerEvent("pointerdown", {
-      button: 0,
-      bubbles: true,
-      cancelable: true,
-      pointerType: "mouse",
-    }));
+    // The location control is a menu: activate its public button, then choose the item.
+    control.click();
     const deadline = performance.now() + 5_000;
     let item: Element | null = null;
     while (performance.now() < deadline) {

@@ -143,7 +143,7 @@ export async function queueGuidedFollowUp(request: {
         metadata: {
           ...assistant.metadata,
           ...(request.input.conversationMode === "plan" ||
-          (request.input.conversationMode === undefined && source.operation.plan !== undefined)
+          (request.input.conversationMode === undefined && source.operation.conversationMode === "plan")
             ? { conversationMode: "plan" }
             : {}),
           ...(request.input.conversationMode === undefined

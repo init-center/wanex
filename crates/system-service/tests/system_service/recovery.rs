@@ -12,6 +12,78 @@ use wanex_system_service::{
 };
 
 #[test]
+fn rejected_tool_checkpoints_retain_only_independent_scoped_thinking() {
+    for kind in [
+        "reasoning",
+        "thinking",
+        "response_id",
+        "tool_replay",
+        "opaque",
+        "orphan",
+        "foreign",
+    ] {
+        let dir = tempdir().unwrap();
+        let service = SystemService::open(dir.path()).unwrap();
+        service
+            .create_session(Some("ses_rejected"), None, Some("agent"), None)
+            .unwrap();
+        let submitted = submit_test_turn(
+            &service,
+            TestTurn {
+                session_id: "ses_rejected",
+                input_id: "inp_rejected",
+                turn_id: "turn_rejected",
+                job_id: "job_rejected",
+                principal_id: "user_rejected",
+                idempotency_key: "rejected",
+                text: "correct invalid arguments",
+            },
+        );
+        let job = claim_session_turn_job(&service, "worker_rejected", 60_000).unwrap();
+        let started = start_test_turn(&service, &submitted, &job, "worker_rejected");
+        let invocation =
+            begin_test_provider_invocation(&service, &submitted, &started, &job, "worker_rejected");
+        let state = json!({
+            "providerId": if kind == "foreign" { "other" } else { "fake" }, "modelId": "model_turn_rejected",
+            "stateKind": if matches!(kind, "orphan" | "foreign") { "reasoning" } else { kind },
+            "replayPolicy": "required", "payload": {"reasoning_content": "preserved thinking"}
+        });
+        let response = json!({
+            "parts": [{"type": "reasoning", "id": "thought", "text": "preserved thinking", "providerState": state}],
+            "providerState": if kind == "orphan" {json!([])} else {json!([state])},
+            "finish": {"type": "finish", "reason": "tool_calls"},
+            "rejectedToolCall": {"index": 0, "code": "invalid_json", "inputBytes": 1, "inputSha256": "a".repeat(64)}
+        });
+        let request = wanex_system_service::CheckpointProviderInvocation {
+            session_id: submitted.turn.session_id.clone(),
+            turn_id: submitted.turn.id.clone(),
+            attempt_id: started.attempt.id.clone(),
+            input_id: submitted.admission.input_id.clone(),
+            job_id: job.id.clone(),
+            worker_id: "worker_rejected".into(),
+            lease_token: job.lease_token.clone().unwrap(),
+            invocation_id: invocation.id,
+            provider_request_id: None,
+            response_digest: super::support::sha256_json(&response),
+            response: response.clone(),
+        };
+        let result = service.checkpoint_provider_invocation(&request);
+        if matches!(kind, "reasoning" | "thinking") {
+            assert_eq!(result.unwrap().unwrap().response_checkpoint, Some(response));
+            let mut changed = request;
+            changed.response["parts"][0]["text"] = json!("changed");
+            changed.response_digest = super::support::sha256_json(&changed.response);
+            assert!(service.checkpoint_provider_invocation(&changed).is_err());
+        } else {
+            assert!(
+                matches!(result, Err(SystemServiceError::Invariant(_))),
+                "{kind}"
+            );
+        }
+    }
+}
+
+#[test]
 fn non_successful_settlement_cannot_hide_an_open_provider_invocation() {
     let dir = tempdir().unwrap();
     let service = SystemService::open(dir.path()).unwrap();

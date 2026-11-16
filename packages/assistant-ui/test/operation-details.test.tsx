@@ -1,3 +1,4 @@
+import { disclosureOpen, setDisclosureOpen } from "./support/disclosure.js";
 // @vitest-environment happy-dom
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -21,9 +22,26 @@ const response = (value: OperationDetailReadModel): ActionResult => ({ ok: true,
 beforeEach(() => { vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true); host = document.createElement("div"); document.body.append(host); root = createRoot(host); });
 afterEach(async () => { await act(async () => root.unmount()); host.remove(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 function client(dispatchAction: Client["dispatchAction"]): Client { return { dispatchAction, readSnapshot: async () => { throw new Error("unexpected snapshot read"); } }; }
-async function render(value: Client, active = true, sessionId = "session", accessKey = "access", prefetch = false) {
-  await act(async () => root.render(<OperationDetailContext.Provider value={{ client: value, sessionId, accessKey }}><OperationDetails tool={tool} active={active} prefetch={prefetch} /></OperationDetailContext.Provider>));
+async function render(value: Client, active = true, sessionId = "session", accessKey = "access", prefetch = false, presented = active) {
+  await act(async () => root.render(<OperationDetailContext.Provider value={{ client: value, sessionId, accessKey }}><OperationDetails tool={tool} active={active} presented={presented} prefetch={prefetch} /></OperationDetailContext.Provider>));
 }
+
+it("retains only an admitted body during exit without reading, and removes it when hidden or access changes", async () => {
+  const dispatch = vi.fn(async () => response(model([{ type: "text", title: "Captured", text: "AUTHORIZED_EXIT_BODY", truncated: false }])));
+  const value = client(dispatch);
+  await render(value);
+  await render(value, false, "session", "access", false, true);
+  expect(host.textContent).toContain("AUTHORIZED_EXIT_BODY");
+  expect(dispatch).toHaveBeenCalledTimes(1);
+  await render(value, false, "session", "access", false, false);
+  expect(host.textContent).toBe("");
+  await render(value, true);
+  expect(host.textContent).toContain("AUTHORIZED_EXIT_BODY");
+  expect(dispatch).toHaveBeenCalledTimes(1);
+  await render(value, false, "session", "revoked", false, true);
+  expect(host.textContent).toBe("");
+  expect(dispatch).toHaveBeenCalledTimes(1);
+});
 
 it("renders captured text as inert code and copies the original text without Markdown interpretation", async () => {
   const text = "```\n<img src=x onerror=alert(1)>\n<script>literal</script>\n```";
@@ -101,12 +119,12 @@ it("clears cached bodies when protected presentation disappears even if the fold
     </OperationDetailContext.Provider>,
   ));
   await show(authorized);
-  const details = host.querySelector<HTMLDetailsElement>("details")!;
-  await act(async () => { details.open = true; details.dispatchEvent(new Event("toggle")); });
+  const details = host.querySelector<HTMLElement>("[data-ui-disclosure]")!;
+  await act(async () => { setDisclosureOpen(details, true);  });
   expect(host.textContent).toContain("PREVIOUS_AUTHORIZED_BODY");
   await show(tool);
-  expect(host.querySelector("details")).toBe(details);
-  expect(details.open).toBe(true);
+  expect(host.querySelector("[data-ui-disclosure]")).toBe(details);
+  expect(disclosureOpen(details)).toBe(true);
   expect(host.textContent).not.toContain("PREVIOUS_AUTHORIZED_BODY");
   expect(dispatch).toHaveBeenCalledTimes(2);
   await act(async () => pending[0]!({ ok: false, action: "read-operation-detail", message: "Details unavailable", snapshot: {} as Snapshot }));
@@ -140,10 +158,10 @@ it("lazily loads only the visible open step and retains reader choices when a si
   const dispatch = vi.fn(async () => response(model([{ type: "text", title: "Text", text: "captured", truncated: false }]))), value = client(dispatch);
   const show = async (tools: readonly ConversationToolPart[], visible = true) => act(async () => root.render(<OperationDetailContext.Provider value={{ client: value, sessionId: "session", accessKey: "access" }}><ToolActivity tools={tools} visible={visible} /></OperationDetailContext.Provider>));
   await show([tool]); expect(dispatch).not.toHaveBeenCalled();
-  await act(async () => { const details = host.querySelector<HTMLDetailsElement>("details")!; details.open = true; details.dispatchEvent(new Event("toggle")); });
+  await act(async () => { const details = host.querySelector<HTMLElement>("[data-ui-disclosure]")!; setDisclosureOpen(details, true);  });
   expect(dispatch).toHaveBeenCalledTimes(1);
   await show([tool, { ...tool, key: "second", detailRef: "second" }]);
-  expect(host.querySelector<HTMLDetailsElement>('[data-ui-tool-key="tool"] details')!.open).toBe(true);
+  expect(disclosureOpen(host.querySelector('[data-ui-tool-key="tool"] [data-ui-disclosure]'))).toBe(true);
   expect(dispatch).toHaveBeenCalledTimes(1);
   await show([tool], false); expect(host.querySelector("[data-ui-operation-detail]")).toBeNull();
   await show([tool]); expect(dispatch).toHaveBeenCalledTimes(1);
@@ -189,15 +207,15 @@ it("translates open read-only details without refetching, replacing the reader o
   const value = { ...client(dispatch), prepareResourceDelivery: prepare, releaseResourceDelivery: release };
   const show = async (locale: "en" | "zh-CN") => act(async () => root.render(<AppLanguageProvider locale={locale}><OperationDetailContext.Provider value={{ client: value, sessionId: "session", accessKey: "access" }}><ToolActivity tools={[tool]} /></OperationDetailContext.Provider></AppLanguageProvider>));
   await show("en");
-  await act(async () => { const details = host.querySelector("details")!; details.open = true; details.dispatchEvent(new Event("toggle")); });
+  await act(async () => { const details = host.querySelector("[data-ui-disclosure]")!; setDisclosureOpen(details, true);  });
   await act(async () => host.querySelector("img")!.dispatchEvent(new Event("load")));
   await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="Enlarge original image"]')!.click());
-  const detail = host.querySelector("details"), dialog = host.querySelector("dialog")!, image = dialog.querySelector("img"), code = host.querySelector("pre code");
+  const detail = host.querySelector("[data-ui-disclosure]"), dialog = host.querySelector("dialog")!, image = dialog.querySelector("img"), code = host.querySelector("pre code");
   const close = dialog.querySelector<HTMLButtonElement>('[aria-label="Close image"]')!; close.focus();
   await show("zh-CN");
   expect(host.textContent).toContain("当前对话未添加文件夹。");
   expect(host.textContent).toContain("退出码 0"); expect(host.textContent).toContain("1.2秒");
-  expect(host.querySelector("details")).toBe(detail); expect(detail?.open).toBe(true);
+  expect(host.querySelector("[data-ui-disclosure]")).toBe(detail); expect(disclosureOpen(detail)).toBe(true);
   expect(dialog.open).toBe(true); expect(dialog.querySelector("img")).toBe(image);
   expect(close.getAttribute("aria-label")).toBe("关闭图片"); expect(document.activeElement).toBe(close);
   expect(host.querySelector("pre code")).toBe(code); expect(code?.textContent).toBe("<script>原始 bytes</script>");
@@ -224,8 +242,8 @@ it("shows command identity while collapsed and gives rejected programs no empty 
   const { presentation: _omitted, ...part } = command;
   const value = client(async () => response(model([{ type: "command", command: 'sh -c "echo hello"', cwd: ".", output: "", truncated: false }, { type: "notice", code: "program_not_allowed" }])));
   await act(async () => root.render(<OperationDetailContext.Provider value={{ client: value, sessionId: "session", accessKey: "access" }}><ToolActivity tools={[part]} /></OperationDetailContext.Provider>));
-  expect(host.querySelector("summary")?.textContent).toContain('sh -c "echo hello"');
-  await act(async () => { const details = host.querySelector("details")!; details.open = true; details.dispatchEvent(new Event("toggle")); });
+  expect(host.querySelector("[data-ui-disclosure-trigger]")?.textContent).toContain('sh -c "echo hello"');
+  await act(async () => { const details = host.querySelector("[data-ui-disclosure]")!; setDisclosureOpen(details, true);  });
   expect(host.querySelectorAll("pre")).toHaveLength(1);
   expect(host.querySelectorAll("li li")).toHaveLength(0);
   expect(host.querySelector('[role="alert"]')?.textContent).toBe(en.operations.notices.program_not_allowed);

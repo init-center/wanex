@@ -1,4 +1,6 @@
+import { isSendKey } from "../shared/renderer-preferences.js";
 import conversationStyles from "./styles.module.css";
+import actions from "../primitives/styles.module.css";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { ConversationHistoryRow } from "../../application/model.js";
 import type { DispatchAction } from "../shared/action.js";
@@ -10,7 +12,8 @@ type EditSource = NonNullable<ConversationHistoryRow["editSource"]> & {
   readonly expectedHistoryRevision: string;
 };
 
-export function QuestionEditor({ text, source, sessionId, disabled, dispatch, onCancel, onSent, attachments, value, onDraftChange, stale = false, onRefresh, effectsPossible = false }: {
+export function QuestionEditor({ sendKey, text, source, sessionId, disabled, dispatch, onCancel, onSent, attachments, value, onDraftChange, stale = false, onRefresh, effectsPossible = false }: {
+  readonly sendKey?: "enter" | "mod-enter" | undefined;
   readonly effectsPossible?: boolean;
   readonly value?: string;
   readonly onDraftChange?: (value: string) => void;
@@ -57,24 +60,24 @@ export function QuestionEditor({ text, source, sessionId, disabled, dispatch, on
     } catch { setFailed(true); }
     finally { inFlight.current = false; setPending(false); }
   }
-  return <form className={conversationStyles["question-editor"]} data-ui-question-editor data-ui-field-container onSubmit={event => { event.preventDefault(); void send(); }}>
+  return <form className={conversationStyles["question-editor"]} data-ui-question-editor onSubmit={event => { event.preventDefault(); void send(); }}>
     <textarea ref={input} aria-label={t("editQuestion")} value={draft} maxLength={65_536} disabled={pending}
-      rows={3} onChange={event => { setDraft(event.target.value); setFailed(false); }}
+      rows={1} onChange={event => { setDraft(event.target.value); setFailed(false); }}
       onCompositionStart={() => { composing.current = true; }} onCompositionEnd={() => { composing.current = false; }}
       onKeyDown={event => {
         if (event.nativeEvent.isComposing || composing.current || event.keyCode === 229) return;
         if (event.key === "Escape" && !pending) { event.preventDefault(); onCancel(); }
-        if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); void send(); }
+        if (isSendKey(event, sendKey)) { event.preventDefault(); void send(); }
       }} />
     {attachments}
-    <p className={conversationStyles["question-edit-note"]}>{t(effectsPossible ? "editConsequencesWithEffects" : "editConsequences")}</p>
+    {effectsPossible ? <p className={conversationStyles["question-edit-note"]}>{t("editConsequencesWithEffects")}</p> : null}
     {stale ? <p role="status" className={conversationStyles["question-edit-note"]}>{t("editHistoryChanged")}</p> : null}
     {failed ? <p role="alert" className={conversationStyles["question-edit-error"]}>{t("editFailed")}</p> : null}
     <div className={conversationStyles["question-edit-actions"]}>
       {stale ? <MessageCopyAction rowId={`edit:${captured.rowId}`} text={draft} /> : null}
-      {stale && onRefresh !== undefined ? <button type="button" data-variant="quiet" disabled={pending || disabled} onClick={onRefresh}>{t("reviewEditAgain")}</button> : null}
-      <button type="button" data-ui-cancel-question data-variant="quiet" disabled={pending} onClick={onCancel}>{t("cancelEdit")}</button>
-      <button type="submit" disabled={pending || disabled || stale || draft.trim().length === 0} aria-busy={pending}>{t(pending ? "sendingEdit" : "sendEdit")}</button>
+      {stale && onRefresh !== undefined ? <button className={actions.button} data-size="compact" type="button" data-variant="quiet" disabled={pending || disabled} onClick={onRefresh}>{t("reviewEditAgain")}</button> : null}
+      <button className={actions.button} data-size="compact" type="button" data-ui-cancel-question data-variant="quiet" disabled={pending} onClick={onCancel}>{t("cancelEdit")}</button>
+      <button className={actions.button} data-size="compact" data-primary="true" type="submit" disabled={pending || disabled || stale || draft.trim().length === 0} aria-busy={pending}>{t(pending ? "sendingEdit" : "sendEdit")}</button>
     </div>
   </form>;
 }

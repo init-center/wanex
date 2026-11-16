@@ -15,7 +15,7 @@ await mkdir(output, { recursive: true });
 let browser, server, active;
 const evidence = [];
 async function expectPercent(trigger, value) {
-  await expect.poll(async () => Number(await trigger.locator("[data-ui-context-ring]").getAttribute("data-ui-context-ring"))).toBeCloseTo(value, 6);
+  await expect.poll(async () => Number(await trigger.locator("[data-ui-context-moon]").getAttribute("data-ui-context-moon"))).toBeCloseTo(value, 6);
 }
 try {
   const graph = await buildBrowser({
@@ -69,16 +69,16 @@ try {
     const composerBox = await page.locator(".context-fixture-composer").boundingBox();
     const before = await messages.evaluate(node => node.getBoundingClientRect().width);
     const fixed = await popup.locator('[data-ui-context-segment="system"], [data-ui-context-segment="tools"]').evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().width));
-    await page.evaluate(() => { window.contextRing = document.querySelector("[data-ui-context-ring]"); window.contextPopup = document.querySelector("[data-ui-statistics-details]"); window.dispatchEvent(new CustomEvent("fixture-context", { detail: "reduce" })); });
+    await page.evaluate(() => { window.contextRing = document.querySelector("[data-ui-context-moon]"); window.contextPopup = document.querySelector("[data-ui-statistics-details]"); window.dispatchEvent(new CustomEvent("fixture-context", { detail: "reduce" })); });
     await expectPercent(trigger, 7.67);
-    assert(await page.evaluate(() => window.contextRing === document.querySelector("[data-ui-context-ring]") && window.contextPopup === document.querySelector("[data-ui-statistics-details]")));
+    assert(await page.evaluate(() => window.contextRing === document.querySelector("[data-ui-context-moon]") && window.contextPopup === document.querySelector("[data-ui-statistics-details]")));
     await page.waitForFunction(() => document.querySelector('[data-ui-context-segment="messages"]').getAnimations().length > 0);
     const frames = [];
     for (const time of [0, 130, 325, 650]) {
       await page.evaluate(time => {
-        for (const animation of document.querySelector("[data-ui-context-ring]").getAnimations({ subtree: true }).concat(document.querySelector("[data-ui-context-composition]").getAnimations({ subtree: true }))) { animation.pause(); animation.currentTime = time; }
+        for (const animation of document.querySelector("[data-ui-context-moon]").getAnimations({ subtree: true }).concat(document.querySelector("[data-ui-context-composition]").getAnimations({ subtree: true }))) { animation.pause(); animation.currentTime = time; }
       }, time);
-      const frame = await messages.evaluate(node => ({ width: node.getBoundingClientRect().width, gap: parseFloat(getComputedStyle(node.firstElementChild).gap), ringOffset: parseFloat(getComputedStyle(document.querySelector("[data-ui-context-ring] circle:last-child")).strokeDashoffset) }));
+      const frame = await messages.evaluate(node => ({ width: node.getBoundingClientRect().width, gap: parseFloat(getComputedStyle(node.firstElementChild).gap), ringOffset: 100 - 100 * parseFloat(getComputedStyle(document.querySelector("[data-ui-context-moon] [data-ui-moon]")).getPropertyValue("--wanex-lunar-phase")) }));
       assert(frame.width <= before + .1 && frame.width > 0);
       assert(frame.gap >= 0 && frame.gap <= 2.01);
       if (frames.length) { assert(frame.width <= frames.at(-1).width + .1); assert(frame.ringOffset >= frames.at(-1).ringOffset - .01); }
@@ -92,7 +92,7 @@ try {
     assert(frames.at(-1).width < before / 10);
     assert.deepEqual(await popup.locator('[data-ui-context-segment="system"], [data-ui-context-segment="tools"]').evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().width)), fixed);
     await page.evaluate(() => {
-      for (const node of [document.querySelector("[data-ui-context-ring]"), document.querySelector("[data-ui-context-composition]")]) for (const animation of node.getAnimations({ subtree: true })) animation.finish();
+      for (const node of [document.querySelector("[data-ui-context-moon]"), document.querySelector("[data-ui-context-composition]")]) for (const animation of node.getAnimations({ subtree: true })) animation.finish();
     });
     await page.keyboard.press("Escape");
     await expect(popup).toHaveCount(0);

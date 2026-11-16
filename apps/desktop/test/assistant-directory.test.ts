@@ -48,6 +48,94 @@ function fixture() {
 }
 
 describe("cross-location conversation directory", () => {
+  it("clears off-screen activity even when a different conversation snapshot covers the event cursor", async () => {
+    const f = fixture();
+    const initial = { ...snapshot("Selected"), eventStreamId: "stream", eventCursor: 1 };
+    f.states.set("a", initial);
+    const entry = await f.directory.connect("server:a");
+    const unsubscribe = entry.client.subscribe?.(() => {});
+    f.emit(entry.generation, { kind: "assistant-part-delta", sessionId: "other", operationId: "background", attemptId: "attempt", invocationId: "invocation", partId: "part", partType: "text", text: "working", at: 2, sequence: 2, position: { streamId: "stream", sequence: 2 } });
+    expect(entry.activity.read("other")).toBe("running");
+    f.states.set("a", { ...initial, eventCursor: 5 });
+    await entry.client.readSnapshot();
+    expect(entry.activity.read("other")).toBe("running");
+    f.emit(entry.generation, { kind: "snapshot-invalidated", sessionId: "other", operationId: "background", cause: "execution_settled", position: { streamId: "stream", sequence: 3 } });
+    expect(entry.activity.read("other")).toBeUndefined();
+    f.emit(entry.generation, { kind: "assistant-part-delta", sessionId: "other", operationId: "background", attemptId: "attempt", invocationId: "invocation", partId: "part", partType: "text", text: "late", at: 2, sequence: 2, position: { streamId: "stream", sequence: 2 } });
+    expect(entry.activity.read("other")).toBeUndefined();
+    unsubscribe?.(); f.directory.close();
+  });
+  it("skips superseded navigation and never publishes its intermediate selection", async () => {
+    const f = fixture();
+    const entry = await f.directory.connect("server:a");
+    let finish!: (value: { ok: true; action: Action["type"]; snapshot: Snapshot }) => void;
+    vi.spyOn(f.bridge, "dispatchAction").mockImplementationOnce(async ({ action }) => {
+      f.actions.push({ location: "a", action });
+      return new Promise(resolve => { finish = resolve; });
+    }).mockImplementation(async ({ action }) => {
+      f.actions.push({ location: "a", action });
+      return { ok: true, action: action.type, snapshot: snapshot("Last", "last") };
+    });
+    const published: string[] = [];
+    const notifications: ClientEvent[] = [];
+    const unsubscribe = f.directory.subscribe(() => published.push(entry.snapshot?.conversation.sessionId ?? "none"));
+    entry.client.subscribe?.(event => notifications.push(event));
+    const first = f.directory.navigate(entry, { type: "select-session", sessionId: "first" });
+    await vi.waitFor(() => expect(finish).toBeTypeOf("function"));
+    await expect(entry.client.dispatchAction({ type: "submit-conversation", input: { text: "must wait" } })).rejects.toThrow("selection is changing");
+    const middle = f.directory.navigate(entry, { type: "select-session", sessionId: "middle" });
+    const last = f.directory.navigate(entry, { type: "select-session", sessionId: "last" });
+    finish({ ok: true, action: "select-session", snapshot: snapshot("First", "first") });
+    expect(await Promise.all([first, middle, last])).toEqual([false, false, true]);
+    expect(f.actions.map(item => item.action)).toEqual([
+      { type: "select-session", sessionId: "first" }, { type: "select-session", sessionId: "last" },
+    ]);
+    expect(published).not.toContain("first");
+    expect(published).not.toContain("middle");
+    expect(entry.snapshot?.conversation.sessionId).toBe("last");
+    expect(notifications.map(event => event.kind)).toEqual(["snapshot-updated"]);
+    unsubscribe(); f.directory.close();
+  });
+
+  it("uses action snapshots for covered invalidations but preserves later and unknown events", async () => {
+    const f = fixture(); const entry = await f.directory.connect("server:a");
+    const notifications: ClientEvent[] = [];
+    entry.client.subscribe?.(event => notifications.push(event));
+    const covered = { kind: "snapshot-invalidated" as const, position: { streamId: "stream-a", sequence: 10 } };
+    const later = { ...covered, position: { streamId: "stream-a", sequence: 11 } };
+    const unknown = { kind: "snapshot-invalidated" as const };
+    vi.spyOn(f.bridge, "dispatchAction").mockImplementation(async ({ action }) => {
+      f.emit(entry.generation, covered); f.emit(entry.generation, later); f.emit(entry.generation, unknown);
+      return { ok: true, action: action.type, snapshot: { ...snapshot("Selected"), eventStreamId: "stream-a", eventCursor: 10 } };
+    });
+    await f.directory.navigate(entry, { type: "select-session", sessionId: "same-session" });
+    expect(notifications.map(event => event.kind)).toEqual(["snapshot-updated", "snapshot-invalidated", "snapshot-invalidated"]);
+    expect(notifications.slice(1)).toEqual([later, unknown]);
+    expect(f.reads).toEqual([]);
+    f.directory.close();
+  });
+
+  it("does not replay navigation after its connection is replaced", async () => {
+    const f = fixture(); const entry = await f.directory.connect("server:a");
+    const pending = f.directory.navigate(entry, { type: "select-session", sessionId: "later" });
+    f.directory.setProfiles([]);
+    expect(await pending).toBe(false);
+    expect(f.actions).toEqual([]);
+    f.directory.close();
+  });
+
+  it("requests readback after an acknowledged action whose aggregate refresh failed, without replay", async () => {
+    const f = fixture(); const entry = await f.directory.connect("server:a");
+    const notifications: ClientEvent[] = [];
+    entry.client.subscribe?.(event => notifications.push(event));
+    const dispatch = vi.spyOn(f.bridge, "dispatchAction").mockImplementation(async ({ action }) => ({
+      ok: true, action: action.type, snapshot: snapshot("Retained"), snapshotRefresh: { state: "failed", message: "Readback unavailable" },
+    }));
+    expect(await f.directory.navigate(entry, { type: "select-session", sessionId: "same-session" })).toBe(true);
+    expect(notifications.map(event => event.kind)).toEqual(["snapshot-updated", "snapshot-invalidated"]);
+    expect(dispatch).toHaveBeenCalledTimes(1);
+    f.directory.close();
+  });
   it("marks exact background outcomes once using the existing stream and clears replaced connections", async () => {
     const f = fixture();
     const notify = vi.fn(async () => true);
@@ -162,5 +250,46 @@ describe("cross-location conversation directory", () => {
     f.directory.close();
     f.emit(a.generation, { kind: "snapshot-invalidated" });
     expect(f.reads).toEqual(["a"]);
+  });
+});
+
+
+describe("Client-owned pinned conversations", () => {
+  function preferences(value: Snapshot, pinnedSessions: string[] = []): Snapshot {
+    return { ...value, status: { ok: true, value: { state: { preferences: { theme: "system", density: "comfortable", pinnedSessions } } } } } as unknown as Snapshot;
+  }
+  it("serializes rapid changes from the latest response and isolates identical IDs across servers", async () => {
+    const f = fixture();
+    for (const id of ["a", "b"]) f.states.set(id, preferences(f.states.get(id)!));
+    vi.spyOn(f.bridge, "dispatchAction").mockImplementation(async ({ generation, action }) => {
+      const location = generation === 1 ? "a" : "b";
+      expect(action.type).toBe("update-preferences");
+      if (action.type !== "update-preferences") throw new Error("Unexpected action");
+      await Promise.resolve();
+      const next = preferences(f.states.get(location)!, [...action.input.preferences.pinnedSessions!]);
+      f.states.set(location, next); f.actions.push({ location, action });
+      return { ok: true, action: action.type, snapshot: next };
+    });
+    try {
+      const a = await f.directory.connect("server:a"), b = await f.directory.connect("server:b");
+      await expect(Promise.all([f.directory.setPinned(a, "same", true), f.directory.setPinned(a, "second", true), f.directory.setPinned(b, "same", true)])).resolves.toEqual([true, true, true]);
+      expect(a.index?.status).toMatchObject({ value: { state: { preferences: { pinnedSessions: ["same", "second"] } } } });
+      expect(b.index?.status).toMatchObject({ value: { state: { preferences: { pinnedSessions: ["same"] } } } });
+      await f.directory.setPinned(a, "same", false);
+      expect(a.index?.status).toMatchObject({ value: { state: { preferences: { pinnedSessions: ["second"] } } } });
+      expect(b.index?.status).toMatchObject({ value: { state: { preferences: { pinnedSessions: ["same"] } } } });
+    } finally { f.directory.close(); }
+  });
+  it("refuses queued writes after owner replacement, offline state or the bounded pin limit", async () => {
+    const f = fixture(); f.states.set("a", preferences(f.states.get("a")!, Array.from({ length: 256 }, (_, index) => String(index))));
+    const a = await f.directory.connect("server:a");
+    expect(await f.directory.setPinned(a, "too-many", true)).toBe(false);
+    const pending = f.directory.setPinned(a, "0", false);
+    f.emit(a.generation, { kind: "stream-state", state: "unavailable" });
+    expect(await pending).toBe(false);
+    f.directory.setProfiles([]);
+    expect(await f.directory.setPinned(a, "0", false)).toBe(false);
+    expect(f.actions).toEqual([]);
+    f.directory.close();
   });
 });

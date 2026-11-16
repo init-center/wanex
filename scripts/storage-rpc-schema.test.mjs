@@ -1103,7 +1103,14 @@ function sessionsRequests() {
       command: "restore-session",
       request: { session_id: "ses_schema", expected_revision: 3 }
     },
-    { command: "read-session-history", session_id: "ses_schema" }
+    { command: "read-session-history", session_id: "ses_schema" },
+    { command: "read-session-accounting", request: {
+      session_id: "ses_schema", version: 1, changes: false, after_revision: null, expected_revision: null
+    } },
+    { command: "checkpoint-session-accounting", request: {
+      session_id: "ses_schema", version: 1, expected_revision: 2, context_revision: 1,
+      summary: { totalTokens: 12 }, state: { invocation: [] }
+    } },
   ]
 }
 

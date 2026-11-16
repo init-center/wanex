@@ -53,7 +53,7 @@ export async function exerciseWorkspace({ application, page, directory, sessionI
   await expect(defaultProcess).toHaveAttribute('aria-expanded', 'true')
   const directoryActivity = defaultReply.locator('[data-ui-tool="workspace_list_directory"]')
   await expect(directoryActivity.locator('[data-ui-tool-action="list"]')).toHaveCount(1)
-  await directoryActivity.locator('[data-ui-tool-details] > summary').click()
+  await directoryActivity.locator('[data-ui-tool-details] > [data-ui-disclosure-trigger]').click()
   await expect(directoryActivity.locator('[data-ui-operation-detail]')).toHaveAttribute('data-ui-operation-detail', 'ready')
   await expect(directoryActivity).toContainText('Directory is empty.')
   // Rich details expose the captured body directly, without a metadata disclosure.
@@ -74,18 +74,49 @@ export async function exerciseWorkspace({ application, page, directory, sessionI
   await page.getByRole('textbox', { name: 'Message', exact: true }).fill(workspacePrompt)
   await page.locator('[data-ui-composer] button[type="submit"]').click()
   await expect(page.locator('[data-ui-conversation-row][data-ui-role="assistant"]').filter({ hasText: workspaceResponse })).toHaveCount(1)
-  const cards = page.locator('[data-ui-workspace-change="direct"]')
-  await expect(cards).toHaveCount(2)
+  const reader = page.locator('[data-ui-results-reader]')
+  const closeResults = async () => {
+    if (await reader.count()) await page.locator('[data-ui-workbench] [data-ui-close-workbench]').click()
+    await expect(reader).toHaveCount(0)
+  }
+  const openChanges = async (name, hasConflict = false) => {
+    await closeResults()
+    // Each root has its own grouped entry. Choose the exact folder in Results.
+    await page.locator('[data-ui-workspace-change-group] > button').first().click()
+    await expect(reader).toBeVisible()
+    await reader.getByRole('button', { name: 'All results', exact: true }).click()
+    const entries = reader.locator('[data-ui-result-section="changes"] [data-ui-result-entry]')
+    await expect(entries).toHaveCount(hasConflict ? 3 : 2)
+    for (const [index, folder] of workspaceFolderNames.entries()) {
+      await expect(reader.locator(`[data-ui-result-entry][data-ui-result-folder="${folder}"]`)).toHaveCount(hasConflict && index === 0 ? 2 : 1)
+    }
+    const selected = reader.locator(`[data-ui-result-entry][data-ui-result-folder="${name}"]`)
+    // A conflict is an explicit transaction result beside its observed net files.
+    await (hasConflict && name === workspaceFolderNames[0]
+      ? selected.and(page.locator('[data-ui-result-attention="true"]')) : selected).click()
+    const history = reader.locator('[data-ui-disclosure]').filter({ has: page.getByText('Edit history', { exact: true }) })
+    if (await history.count() && await history.getAttribute('data-open') === null) await history.locator(':scope > [data-ui-disclosure-trigger]').click()
+    const card = reader.locator('[data-ui-workspace-change="direct"]')
+    await expect(card).toHaveCount(1)
+    const review = card.getByRole('button', { name: 'Review changes', exact: true })
+    if (await review.count()) await review.click()
+    await expect(card.locator('[data-ui-workspace-review-state]')).toHaveAttribute('data-ui-workspace-review-state', 'ready')
+  }
+  await expect(page.locator('[data-ui-workspace-change-group]')).toHaveCount(2)
+  await openChanges(workspaceFolderNames[0])
   const assertActivity = async expectedStatuses => {
+    await closeResults()
     const reply = page.locator('[data-ui-assistant-response]').filter({hasText: workspaceResponse})
     await expect(reply).toHaveCount(1)
     const geometry = await page.locator('[data-ui-conversation-timeline]').evaluate(viewport => {
-      const column = viewport.firstElementChild.firstElementChild.getBoundingClientRect()
+      const content = viewport.querySelector('[data-ui-conversation-column]')
+      const column = content.getBoundingClientRect()
       const box = viewport.getBoundingClientRect(), style = getComputedStyle(viewport)
       const available = viewport.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)
+      const contentWidth = parseFloat(getComputedStyle(content).maxWidth)
       return { width: viewport.clientWidth, scrollWidth: viewport.scrollWidth, left: viewport.scrollLeft,
-        columnWidth: column.width, expectedWidth: Math.min(760, available),
-        columnLeft: column.left, expectedLeft: box.left + parseFloat(style.paddingLeft) + (available - Math.min(760, available)) / 2 }
+        columnWidth: column.width, expectedWidth: Math.min(contentWidth, available),
+        columnLeft: column.left, expectedLeft: box.left + parseFloat(style.paddingLeft) + (available - Math.min(contentWidth, available)) / 2 }
     })
     expect(geometry.scrollWidth).toBe(geometry.width)
     expect(geometry.left).toBe(0)
@@ -100,17 +131,24 @@ export async function exerciseWorkspace({ application, page, directory, sessionI
     await expect(group).toHaveText('1 listing · 1 change operation')
     if (await group.getAttribute('aria-expanded') !== 'true') await group.click()
     const folderList = reply.locator('[data-ui-tool="workspace_list_folders"] [data-ui-tool-details]')
-    if (await folderList.getAttribute('open') === null) await folderList.locator(':scope > summary').click()
+    await folderList.locator(':scope > [data-ui-disclosure-trigger]').waitFor({state: 'visible'}).catch(async error => {
+      await writeFile(join(directory, 'workspace-activity-diagnostic.json'), JSON.stringify(await folderList.evaluate(node => {
+        const ancestors = []; for (let parent = node; parent && ancestors.length < 10; parent = parent.parentElement) ancestors.push({ tag: parent.tagName, classes: parent.className, hidden: parent.hidden, rect: parent.getBoundingClientRect().toJSON(), display: getComputedStyle(parent).display });
+        const reply = node.closest('[data-ui-assistant-response]');
+        return {ancestors, toggles: [...reply.querySelectorAll('[aria-expanded]')].map(button => ({text: button.textContent, expanded: button.getAttribute('aria-expanded')}))};
+      }), null, 2)); throw error;
+    })
+    if (await folderList.getAttribute('data-open') === null) await folderList.locator(':scope > [data-ui-disclosure-trigger]').click()
     await expect(folderList.locator('[data-ui-operation-detail]')).toHaveAttribute('data-ui-operation-detail', 'ready')
     await expect(folderList.getByRole('region', { name: 'Conversation folders' }).locator('li')).toHaveText(workspaceFolderNames)
     await expect(folderList).not.toContainText('Only the captured operation summary')
     const apply = reply.locator('[data-ui-tool="workspace_apply_changeset"]')
     await expect(apply.locator('[data-ui-tool-action="edit"]')).toHaveCount(1)
-    const applySummary = apply.locator('[data-ui-tool-details] > summary')
+    const applySummary = apply.locator('[data-ui-tool-details] > [data-ui-disclosure-trigger]')
     await expect(applySummary.locator('code')).toHaveText('note.txt')
     await expect(applySummary.locator('code + span')).toHaveText('+1')
     const disclosure = apply.locator('[data-ui-tool-details]')
-    if (await disclosure.getAttribute('open') === null) await disclosure.locator(':scope > summary').click()
+    if (await disclosure.getAttribute('data-open') === null) await disclosure.locator(':scope > [data-ui-disclosure-trigger]').click()
     await expect(disclosure.locator('[data-ui-operation-detail]')).toHaveAttribute('data-ui-operation-detail', 'ready')
     const capturedDiffs = disclosure.locator('[data-ui-diff-file="note.txt"]')
     await expect(capturedDiffs).toHaveCount(2)
@@ -135,7 +173,10 @@ export async function exerciseWorkspace({ application, page, directory, sessionI
   await permission.click()
   await page.getByRole('menuitemradio', { name: 'View only', exact: true }).click()
   await expect(permission).toHaveAttribute('data-ui-permission-selector', 'read_only')
-  await expect(cards.getByRole('button', { name: 'Undo', exact: true })).toHaveCount(0)
+  for (const name of workspaceFolderNames) {
+    await openChanges(name)
+    await expect(reader.getByRole('button', { name: 'Undo', exact: true })).toHaveCount(0)
+  }
   await assertFiles(['after-0\n', 'after-1\n'])
   await page.reload()
   await expect(permission).toHaveAttribute('data-ui-permission-selector', 'read_only')
@@ -156,15 +197,15 @@ export async function exerciseWorkspace({ application, page, directory, sessionI
   await page.getByRole('menuitemradio', { name: 'Edit workspace', exact: true }).click()
   await expect(permission).toHaveAttribute('data-ui-permission-selector', 'workspace_edit')
   for (const [index, name] of workspaceFolderNames.entries()) {
-    const card = cards.filter({ hasText: name })
+    await openChanges(name)
+    const card = reader.locator('[data-ui-workspace-change="direct"]')
     await expect(card).toHaveCount(1)
-    await card.getByRole('button', { name: 'Review changes', exact: true }).click()
-    const reader = page.locator('[data-ui-results-reader]')
-    const diff = reader.locator('[data-ui-diff-file="note.txt"]')
+    await expect(card.locator('[data-ui-workspace-review-state]')).toHaveAttribute('data-ui-workspace-review-state', 'ready')
+    const diff = card.locator('[data-ui-diff-file="note.txt"]')
     await expect(diff).toContainText('before')
     await expect(diff).toContainText(`after-${index}`)
-    await reader.locator('[data-ui-action="close-results"]').click()
-    await expect(reader).toHaveCount(0)
+    await closeResults()
+    await openChanges(name)
     await card.getByRole('button', { name: 'Undo', exact: true }).click()
     await expect(card.getByRole('button', { name: 'Reapply', exact: true })).toBeEnabled()
     expected[index] = 'before\n'
@@ -175,16 +216,20 @@ export async function exerciseWorkspace({ application, page, directory, sessionI
     await assertFiles(expected)
   }
   await writeFile(files[0], 'external-user-change\n')
-  await cards.filter({ hasText: workspaceFolderNames[0] }).getByRole('button', { name: 'Undo', exact: true }).click()
-  await expect(cards.filter({ hasText: workspaceFolderNames[0] }).locator('[data-ui-workspace-conflicts]')).toContainText('note.txt')
+  await openChanges(workspaceFolderNames[0])
+  await reader.getByRole('button', { name: 'Undo', exact: true }).click()
+  await expect(reader.locator('[data-ui-workspace-conflicts]')).toContainText('note.txt')
   await assertFiles(['external-user-change\n', 'after-1\n'])
   await page.reload()
   await expect(page.locator('[data-ui-session-select][aria-current="true"]')).toHaveAttribute('data-ui-session-select', sessionId)
   await expect(page.locator('[data-ui-conversation-row][data-ui-role="user"]').filter({ hasText: workspacePrompt })).toHaveCount(1)
-  await expect(cards).toHaveCount(2)
+  await openChanges(workspaceFolderNames[0], true)
   await assertFolders(2)
-  await expect(cards.filter({ hasText: workspaceFolderNames[0] })).toContainText('Conflict')
-  await expect(cards.filter({ hasText: workspaceFolderNames[1] }).getByRole('button', { name: 'Undo', exact: true })).toBeEnabled()
+  await expect(reader.locator('[data-ui-workspace-change="direct"]')).toContainText('Conflict')
+  await openChanges(workspaceFolderNames[1], true)
+  // The remaining settled transaction retains its own mutation authority.
+  await expect(reader.locator('[data-ui-workspace-change="direct"]')).toHaveCount(1)
+  await expect(reader.getByRole('button', { name: 'Undo', exact: true })).toBeEnabled()
   await assertActivity(['conflicted', 'applied'])
   await assertFiles(['external-user-change\n', 'after-1\n'])
   return { defaultWorkspaceVerified: true, workspaceFoldersGranted: true, workspaceFilesApplied: true, workspaceDiffReviewed: true,

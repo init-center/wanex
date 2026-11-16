@@ -1,14 +1,19 @@
+import sharedStyles from "../shared/styles.module.css";
+import activityStyles from "./activity.module.css";
+import { MoonMark } from "../primitives/moon.js";
+import { DisclosureTrigger, DisclosureRoot, DisclosurePanel } from "../primitives/disclosure.js";
 import conversationStyles from "./styles.module.css";
 import resourcesStyles from "../resources/styles.module.css";
 import {
-  CheckCheck, ChevronDown, CircleAlert, CircleCheck, CircleMinus, Clock3, FilePen,
-  FileText, FolderOpen, Image, LoaderCircle, ScanEye, Search,
+  Check, CheckCheck, ChevronDown, CircleAlert, CircleCheck, CircleMinus, Clock3, FilePen,
+  FileText, FolderOpen, Image, ScanEye, Search,
   ShieldCheck, Sparkles, Terminal, Undo2, Wrench,
 } from "../icons/index.js";
-import { useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { useContext, useState, type ReactNode } from "react";
 import { OperationDetailContext, OperationDetails } from "./operation-details.js";
 import type { ConversationHistoryRow } from "../../application/model.js";
 import { cx } from "../cx.js";
+import { DeferredMount } from "../primitives/deferred-mount.js";
 import { useAppTranslation } from "../../i18n/provider.js";
 import type { TFunction } from "i18next";
 import { activityMessage, activityValue } from "../../i18n/activity-message.js";
@@ -17,37 +22,37 @@ export type ConversationToolPart = Extract<ConversationHistoryRow["parts"][numbe
 type ToolActivityState = ConversationToolPart["state"];
 type Action = NonNullable<NonNullable<ConversationToolPart["presentation"]>["action"]>;
 
-export function ToolActivity({ tools, visible = true, expandedByDefault = false }: { readonly tools: readonly ConversationToolPart[]; readonly visible?: boolean; readonly expandedByDefault?: boolean }): ReactNode {
+export function ToolActivity({ tools, visible = true, presented = visible, expandedByDefault = false }: { readonly tools: readonly ConversationToolPart[]; readonly visible?: boolean; readonly presented?: boolean; readonly expandedByDefault?: boolean }): ReactNode {
   const { t, i18n } = useAppTranslation("conversation");
   const state = aggregateState(tools);
-  const [expanded, setExpanded] = useState(expandedByDefault || state !== "succeeded");
-  const userInteracted = useRef(false);
+  const [readerExpanded, setReaderExpanded] = useState<boolean>();
   // Reader choice survives a streaming single growing into a group.
   const [openTools, setOpenTools] = useState<ReadonlySet<string>>(new Set());
-  useEffect(() => {
-    if (!userInteracted.current) setExpanded(expandedByDefault || state !== "succeeded" || openTools.size > 0);
-  }, [state, openTools, expandedByDefault]);
+  // Default expansion follows the current owner in the same commit. Mirroring it
+  // in an effect can open the group between pointer focus and its click toggle.
+  const expanded = readerExpanded ?? (expandedByDefault || state !== "succeeded" || openTools.size > 0);
+  const open = tools.length === 1 || expanded;
   if (tools.length === 0) return null;
-  const list = <ul className={conversationStyles["step-list"]}>
-    {tools.map(tool => <li key={tool.key}><StepRow tool={tool} visible={visible && (tools.length === 1 || expanded)} open={openTools.has(tool.key)} onToggle={open => setOpenTools(previous => {
+  const list = (groupPresented: boolean) => <ul className={conversationStyles["step-list"]}>
+    {tools.map(tool => <li key={tool.key}><StepRow tool={tool} visible={visible && open} presented={presented && (open || groupPresented)} open={openTools.has(tool.key)} onToggle={open => setOpenTools(previous => {
       const next = new Set(previous); if (open) next.add(tool.key); else next.delete(tool.key); return next;
     })} /></li>)}
   </ul>;
-  return <div className={cx(conversationStyles["tool-activity"], state === "running" && conversationStyles["is-running"])} data-ui-tool-activity={tools.length === 1 ? "single" : "group"} data-ui-tool-count={String(tools.length)}>
+  return <DisclosureRoot open={open} onOpenChange={() => setReaderExpanded(previous => !(previous ?? (expandedByDefault || state !== "succeeded" || openTools.size > 0)))} className={cx(conversationStyles["tool-activity"], state === "running" && conversationStyles["is-running"])} data-ui-tool-activity={tools.length === 1 ? "single" : "group"} data-ui-tool-count={String(tools.length)}>
     {tools.length === 1 ? null :
-      <button type="button" data-ui-tool-group-toggle className={conversationStyles["tool-group-toggle"]} aria-label={`${groupLabel(tools, t, i18n.language)}. ${t(`toolStates.${state}`)}`} aria-expanded={expanded} onClick={() => { userInteracted.current = true; setExpanded(value => !value); }}>
+      <DisclosureTrigger type="button" data-ui-tool-group-toggle data-ui-live={state === "running" || state === "waiting" || state === "approval_required"} className={conversationStyles["tool-group-toggle"]} aria-label={`${groupLabel(tools, t, i18n.language)}. ${t(`toolStates.${state}`)}`}>
         <span className={conversationStyles["tool-group-leading"]} aria-hidden="true">
-          <span className={conversationStyles["tool-group-symbol"]}><GroupIcon state={state} /></span>
+          <span className={conversationStyles["tool-group-symbol"]}>{state === "running" ? <MoonMark /> : <GroupIcon state={state} />}</span>
           <span className={conversationStyles["tool-group-arrow"]}><ChevronDown size={14} /></span>
         </span>
-        <span className={conversationStyles["tool-group-label"]}>{groupLabel(tools, t, i18n.language)}</span>
-      </button>
+        <span className={cx(conversationStyles["tool-group-label"], state === "running" && activityStyles["activity-shimmer"])}>{groupLabel(tools, t, i18n.language)}</span>
+      </DisclosureTrigger>
     }
-    <div hidden={tools.length > 1 && !expanded}>{list}</div>
-  </div>;
+    <DisclosurePanel inert={!open}>{groupPresented => <DeferredMount active={open}>{() => list(groupPresented)}</DeferredMount>}</DisclosurePanel>
+  </DisclosureRoot>;
 }
 
-function StepRow({ tool, open, visible, onToggle }: { readonly tool: ConversationToolPart; readonly open: boolean; readonly visible: boolean; readonly onToggle: (open: boolean) => void }): ReactNode {
+function StepRow({ tool, open, visible, presented, onToggle }: { readonly tool: ConversationToolPart; readonly open: boolean; readonly visible: boolean; readonly presented: boolean; readonly onToggle: (open: boolean) => void }): ReactNode {
   const { t } = useAppTranslation("conversation");
   const { t: activityT, i18n } = useAppTranslation("activity");
   const context = useContext(OperationDetailContext);
@@ -63,21 +68,23 @@ function StepRow({ tool, open, visible, onToggle }: { readonly tool: Conversatio
   const [prefetch, setPrefetch] = useState(false);
   const header = <>
     <span className={conversationStyles["step-leading"]} data-ui-tool-action={presentation?.action ?? "tool"} aria-hidden="true">
-      <span className={conversationStyles["step-symbol"]}><SemanticIcon action={presentation?.action} /></span>
+      <span className={conversationStyles["step-symbol"]}>{tool.state === "running" ? <MoonMark /> : <SemanticIcon action={presentation?.action} />}</span>
       {expandable ? <span className={conversationStyles["step-arrow"]}><ChevronDown size={14} /></span> : null}
     </span>
-    <span className={conversationStyles["step-verb"]}>{summary}</span>
+    <span className={cx(conversationStyles["step-verb"], tool.state === "running" && activityStyles["activity-shimmer"])}>{summary}</span>
     {targets.length > 0 ? <span className={conversationStyles["step-target"]} title={targets.join("\n")}><code className={conversationStyles["step-target-value"]}>{targets[0]}</code>{targets.length > 1 ? <span>+{targets.length - 1}</span> : null}</span> : null}
-    {tool.state !== "succeeded" ? <span className={conversationStyles["step-state"]} role="status"><ActivityIcon state={tool.state} /><span>{t(`toolStates.${tool.state}`)}</span></span> : null}
+    {tool.state === "running" ? <span className={sharedStyles["sr-only"]} role="status">{t("toolStates.running")}</span> : null}
+    {tool.state === "succeeded" ? <span className={conversationStyles["step-success"]} data-ui-tool-success aria-label={t("toolStates.succeeded")}><Check size={13} aria-hidden="true" /></span> : null}
+    {tool.state !== "succeeded" && tool.state !== "running" ? <span className={conversationStyles["step-state"]} role="status"><ActivityIcon state={tool.state} /><span>{t(`toolStates.${tool.state}`)}</span></span> : null}
   </>;
   return <div className={conversationStyles["step"]} data-ui-tool={tool.name} data-ui-tool-key={tool.key} data-ui-tool-state={tool.state}>
-    {expandable ? <details open={open} data-ui-tool-details onToggle={event => { if (event.currentTarget.open !== open) onToggle(event.currentTarget.open); }}>
-      <summary className={conversationStyles["step-heading"]} onPointerEnter={() => { if (rich) setPrefetch(true); }} onPointerLeave={() => setPrefetch(false)} onFocus={() => { if (rich) setPrefetch(true); }} onBlur={() => setPrefetch(false)}>{header}</summary>
-      <div className={conversationStyles["step-details"]}>
+    {expandable ? <DisclosureRoot open={open} data-ui-tool-details data-ui-disclosure onOpenChange={onToggle}>
+      <DisclosureTrigger data-ui-live={tool.state === "running" || tool.state === "waiting" || tool.state === "approval_required"} className={conversationStyles["step-heading"]} onPointerEnter={() => { if (rich) setPrefetch(true); }} onPointerLeave={() => setPrefetch(false)} onFocus={() => { if (rich) setPrefetch(true); }} onBlur={() => setPrefetch(false)}>{header}</DisclosureTrigger>
+      <DisclosurePanel inert={!open}>{detailPresented => <div className={conversationStyles["step-details"]}>
         {targets.length > 0 && (targets.length > 1 || !rich) ? <ul className={conversationStyles["step-target-list"]}>{targets.map((target, index) => <li key={`${index}:${target}`}>{target}</li>)}</ul> : null}
-        {rich ? <OperationDetails tool={tool} active={open && visible} prefetch={prefetch && visible} /> : <dl>{additionalDetails.map((detail, index) => <div key={index}><dt>{detail.label}</dt><dd>{detail.value}</dd></div>)}</dl>}
-      </div>
-    </details> : <div className={conversationStyles["step-heading"]}>{header}</div>}
+        {rich ? <OperationDetails tool={tool} active={open && visible} presented={presented && (open || detailPresented)} prefetch={prefetch && visible} /> : <dl>{additionalDetails.map((detail, index) => <div key={index}><dt>{detail.label}</dt><dd>{detail.value}</dd></div>)}</dl>}
+      </div>}</DisclosurePanel>
+    </DisclosureRoot> : <div className={conversationStyles["step-heading"]}>{header}</div>}
     {generatingImage && visible ? <ImageGenerationPreview /> : null}
   </div>;
 }
@@ -91,16 +98,10 @@ function isRedundantToolDetail(state: ToolActivityState, detail: NonNullable<Con
 
 function ImageGenerationPreview(): ReactNode {
   const { t } = useAppTranslation("resources");
-  const dots = Array.from({ length: 64 }, (_, index) => {
-    const delay = ((index % 8) + Math.floor(index / 8)) * -90;
-    return <span key={index} style={{ animationDelay: `${delay}ms` }} />;
-  });
   return <figure className={resourcesStyles["generation-preview"]} data-ui-image-generating>
-    <div className={resourcesStyles["generation-frame"]} aria-busy="true">
-      <span className={resourcesStyles["generation-size"]} aria-hidden="true">1:1</span>
-      <span className={resourcesStyles["generation-dots"]} aria-hidden="true">{dots}</span>
+    <div className={resourcesStyles["generation-frame"]} role="status" aria-label={t("generating")} aria-busy="true">
+      <MoonMark size={26}/>
     </div>
-    <figcaption className={resourcesStyles["generation-status"]} role="status">{t("generating")}</figcaption>
   </figure>;
 }
 
@@ -132,7 +133,7 @@ function ActivityIcon({ state }: { readonly state: ToolActivityState }): ReactNo
     case "failed": return <CircleAlert size={14} className={conversationStyles["is-error"]} />;
     case "not_continued": return <CircleAlert size={14} className={conversationStyles["is-error"]} />;
     case "needs_attention": return <CircleAlert size={14} className={conversationStyles["is-warning"]} />;
-    case "running": return <LoaderCircle size={14} className={conversationStyles["is-running"]} />;
+    case "running": return <MoonMark />;
     case "waiting": return <Clock3 size={14} className={conversationStyles["is-waiting"]} />;
     case "approval_required": return <Clock3 size={14} className={conversationStyles["is-waiting"]} />;
     case "approved": return <ShieldCheck size={14} />;

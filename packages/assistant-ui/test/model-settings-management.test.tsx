@@ -96,7 +96,8 @@ function responsive(initial: boolean) {
   Object.defineProperty(media, "matches", { get: () => matches });
   Object.defineProperty(media, "media", { value: "(max-width: 760px)" });
   const added = vi.spyOn(media, "addEventListener"), removed = vi.spyOn(media, "removeEventListener");
-  vi.spyOn(window, "matchMedia").mockReturnValue(media);
+  const matchMedia = window.matchMedia.bind(window);
+  vi.spyOn(window, "matchMedia").mockImplementation(query => query.includes("max-width") ? media : matchMedia(query));
   return { added, removed, change: async (next: boolean) => {
     await act(async () => { matches = next; media.dispatchEvent(new Event("change")); });
   } };
@@ -122,13 +123,13 @@ it.each(["en", "zh-CN"] as const)("uses one bundled decorative brand mark per id
   for (const [id, mark, name] of cases) {
     await click(`[data-ui-provider-select="${id}"]`);
     const row = el(`[data-ui-provider-select="${id}"]`);
-    const heading = el(`[data-ui-provider-details="${id}"] [data-ui-provider-heading]`);
+    const detail = el(`[data-ui-provider-details="${id}"]`);
     expect(row.querySelector("strong")?.textContent).toBe(name);
-    expect(heading.textContent).toBe(name);
-    expect(heading.closest('[aria-hidden="true"]')).toBeNull();
-    for (const identity of [row, heading.parentElement!]) {
-      expect(identity.querySelectorAll("svg")).toHaveLength(1);
-      const svg = identity.querySelector("svg")!;
+    expect(detail.getAttribute("aria-label")).toBe(name);
+    expect(detail.closest('[aria-hidden="true"]')).toBeNull();
+    for (const identity of [row]) {
+      expect(identity.querySelectorAll("svg[data-ui-provider-mark]")).toHaveLength(1);
+      const svg = identity.querySelector("svg[data-ui-provider-mark]")!;
       expect(svg.getAttribute("data-ui-provider-mark")).toBe(mark);
       expect(svg.getAttribute("aria-hidden")).toBe("true");
       expect(svg.getAttribute("focusable")).toBe("false");
@@ -204,7 +205,7 @@ it.each(["en", "zh-CN"] as const)("keeps icon-only catalog refresh named, guarde
   }
 });
 
-it.each(["en", "zh-CN"] as const)("keeps the inline draft confirmation named and focused across locale changes in %s", async locale => {
+it.each(["en", "zh-CN"] as const)("keeps the modal draft confirmation named and focused across locale changes in %s", async locale => {
   const owner = client([provider("openai", true)]), mounted = await mount(owner, locale);
   await click('[data-ui-provider-edit="openai"]'); await input("credential", "inline-confirmation-secret");
   await click('[data-ui-action="cancel-provider-edit"]');
@@ -212,22 +213,22 @@ it.each(["en", "zh-CN"] as const)("keeps the inline draft confirmation named and
   for (const language of [locale, locale === "en" ? "zh-CN" : "en"] as const) {
     await mounted.language(language);
     expect(el('[role="alertdialog"]')).toBe(notice);
-    expect(notice.getAttribute("aria-modal")).toBe("false");
-    expect(notice.getAttribute("aria-label")).toBe(mounted.i18n.t("unsavedProviderChanges", { ns: "settings" }));
+    expect(notice.getAttribute("aria-modal")).toBe("true");
+    expect(document.getElementById(notice.getAttribute("aria-labelledby")!)?.textContent).toBe(mounted.i18n.t("unsavedProviderChanges", { ns: "settings" }));
     expect(notice.querySelectorAll("button")).toHaveLength(2);
-    expect(notice.querySelector("strong")?.textContent).toBe(mounted.i18n.t("unsavedProviderChanges", { ns: "settings" }));
+    expect(notice.querySelector("h2")?.textContent).toBe(mounted.i18n.t("unsavedProviderChanges", { ns: "settings" }));
     expect(notice.querySelector("p")?.textContent).toBe(mounted.i18n.t("discardProviderChangesHint", { ns: "settings" }));
     expect(keep.textContent).toBe(mounted.i18n.t("keepEditing", { ns: "settings" }));
     expect(el('[data-ui-action="discard-provider-draft"]').textContent).toBe(mounted.i18n.t("discardChanges", { ns: "settings" }));
     expect(document.activeElement).toBe(keep);
-    expect(notice.closest('[data-ui-provider-detail-pane]')).not.toBeNull();
+    expect(notice.closest('[data-ui-editor-dialog]')).not.toBeNull();
     expect(notice.querySelector("svg, [role=dialog], [role=alertdialog]")).toBeNull();
     expect(notice.textContent).not.toContain("inline-confirmation-secret");
   }
   expectNoMutations(owner);
 });
 
-it("excludes mobile-hidden panes from the Settings focus boundary and removes its media listener", async () => {
+it("excludes collapsed provider details from the Settings focus boundary and preserves the accordion across widths", async () => {
   const media = responsive(true), owner = client([provider("openai", false), provider("deepseek", true)]);
   const mounted = await mount(owner, "en", true);
   await act(async () => new Promise<void>(resolve => requestAnimationFrame(() => resolve())));
@@ -238,7 +239,9 @@ it("excludes mobile-hidden panes from the Settings focus boundary and removes it
   await act(async () => { start.focus(); start.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", shiftKey: true, bubbles: true, cancelable: true })); });
   expect(document.activeElement).toBe(el('[data-ui-provider-select="deepseek"]'));
   await click('[data-ui-provider-select="deepseek"]');
-  expect(detail.hidden).toBe(false); expect(navigation.hidden).toBe(true);
+  expect(detail.hidden).toBe(false); expect(navigation.hidden).toBe(false);
+  expect(el('[data-ui-provider-select="deepseek"]').getAttribute("aria-expanded")).toBe("true");
+  expect(detail.closest("[hidden]")).toBeNull();
   await act(async () => { start.focus(); start.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", shiftKey: true, bubbles: true, cancelable: true })); });
   expect(document.activeElement).toBe(el('[data-ui-provider-remove="deepseek"]'));
   await media.change(false);
@@ -255,7 +258,7 @@ it("returns narrow-layout focus to the selected provider rather than the first r
   responsive(true);
   const owner = client([provider("openai", false), provider("deepseek", true)]);
   await mount(owner, "en");
-  await click('[data-ui-provider-select="deepseek"]'); await click('[data-ui-action="back-to-providers"]');
+  await click('[data-ui-provider-select="deepseek"]'); await click('[data-ui-provider-select="deepseek"]');
   expect(document.activeElement).toBe(el('[data-ui-provider-select="deepseek"]'));
   expect(document.activeElement?.closest('[hidden]')).toBeNull();
   expectNoMutations(owner);
@@ -314,9 +317,10 @@ it("wraps Settings focus to the discard command while the editor fieldsets are d
   vi.spyOn(credential, "matches").mockImplementation(selector => selector === ":disabled" && credential.closest("fieldset")?.disabled
     ? true : matches(selector));
   await click('[data-ui-action="cancel-provider-edit"]');
-  const start = el<HTMLButtonElement>('[data-ui-test-focus-start]');
-  await act(async () => { start.focus(); start.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", shiftKey: true, bubbles: true, cancelable: true })); });
-  expect(document.activeElement).toBe(el('[data-ui-action="discard-provider-draft"]'));
+  expect(credential.closest("fieldset")?.disabled).toBe(true);
+  expect(el('[data-ui-editor-dialog]').contains(el('[data-ui-action="discard-provider-draft"]'))).toBe(true);
+  await click('[data-ui-action="keep-provider-draft"]');
+  expect(document.activeElement).toBe(credential);
   expectNoMutations(owner);
 });
 
@@ -444,28 +448,30 @@ it.each(["en", "zh-CN"] as const)("selects the newly added provider details whil
   expect(owner.dispatchAction).not.toHaveBeenCalled();
 });
 
-it.each(["en", "zh-CN"] as const)("returns to the narrow provider list and confirms a dirty back action in %s", async locale => {
+it.each(["en", "zh-CN"] as const)("preserves the expanded provider after confirming a dirty editor close in %s", async locale => {
   const owner = client([provider("openai", true), provider("deepseek", false)]);
   await mount(owner, locale);
   const section = el('[data-ui-provider-settings]');
   expect(section.getAttribute('data-ui-provider-mobile-detail')).toBe("false");
   await click('[data-ui-provider-select="deepseek"]');
   expect(section.getAttribute('data-ui-provider-mobile-detail')).toBe("true");
-  await click('[data-ui-action="back-to-providers"]');
+  await click('[data-ui-provider-select="deepseek"]');
   expect(section.getAttribute('data-ui-provider-mobile-detail')).toBe("false");
   await click('[data-ui-provider-select="deepseek"]'); await click('[data-ui-provider-edit="deepseek"]');
   await input("credential", "back-navigation-draft");
-  await click('[data-ui-action="back-to-providers"]'); await click('[data-ui-action="keep-provider-draft"]');
-  expect(section.getAttribute('data-ui-provider-mobile-detail')).toBe("true");
-  expect(el<HTMLInputElement>('input[name="credential"]').value).toBe("back-navigation-draft");
-  await click('[data-ui-action="back-to-providers"]'); await click('[data-ui-action="discard-provider-draft"]');
+  await click('[data-ui-action="cancel-provider-edit"]'); await click('[data-ui-action="keep-provider-draft"]');
+  expect(document.querySelector("[data-ui-editor-dialog]")).not.toBeNull();
   expect(section.getAttribute('data-ui-provider-mobile-detail')).toBe("false");
+  expect(el<HTMLInputElement>('input[name="credential"]').value).toBe("back-navigation-draft");
+  await click('[data-ui-action="cancel-provider-edit"]'); await click('[data-ui-action="discard-provider-draft"]');
+  expect(section.getAttribute('data-ui-provider-mobile-detail')).toBe("true");
+  expect(el('[data-ui-provider-select="deepseek"]').getAttribute('aria-expanded')).toBe("true");
   expect(document.querySelector('[data-ui-provider-form]')).toBeNull();
   expect(el('[data-ui-provider-select="deepseek"]').getAttribute('aria-current')).toBe("true");
   expectNoMutations(owner);
 });
 
-it.each(["en", "zh-CN"] as const)("confirms header deletion and falls back to remaining details then the empty form in %s", async locale => {
+it.each(["en", "zh-CN"] as const)("confirms header deletion and falls back to remaining details then the empty list in %s", async locale => {
   const remaining = provider("openai", true), snapshot = {} as Snapshot;
   const removeProvider = vi.fn<NonNullable<Client["removeProvider"]>>()
     .mockResolvedValueOnce({ kind: "web.provider-mutated", providers: list([remaining]), snapshot })
@@ -485,8 +491,64 @@ it.each(["en", "zh-CN"] as const)("confirms header deletion and falls back to re
   await click('[data-ui-provider-remove="openai"]'); await click('[data-ui-provider-remove-confirm="openai"]');
   expect(removeProvider).toHaveBeenNthCalledWith(2, { connectionId: "openai" });
   expect(removeProvider).toHaveBeenCalledTimes(2);
-  expect(document.querySelector('[data-ui-provider-form]')).not.toBeNull();
+  expect(document.querySelector('[data-ui-provider-form]')).toBeNull();
+  await click('[data-ui-action="add-provider"]');
   expect(el<HTMLButtonElement>('button[type="submit"]').disabled).toBe(true);
   expect(owner.saveProvider).not.toHaveBeenCalled();
   expect(owner.dispatchAction).not.toHaveBeenCalled();
+});
+
+it("keeps failed removal in its modal, locks duplicate requests and retries the same connection explicitly", async () => {
+  let reject!: (error: Error) => void;
+  const snapshot = {} as Snapshot;
+  const removeProvider = vi.fn<NonNullable<Client["removeProvider"]>>()
+    .mockImplementationOnce(() => new Promise((_resolve, fail) => { reject = fail; }))
+    .mockResolvedValueOnce({ kind: "web.provider-mutated", providers: list([]), snapshot });
+  const owner = client([provider("openai", true)], { removeProvider });
+  await mount(owner, "en");
+  await click('[data-ui-provider-remove="openai"]');
+  const dialog = el('[data-ui-settings-confirmation="provider-remove"]');
+  expect(document.activeElement).toBe(el('[data-ui-settings-cancel-action="provider-remove"]'));
+  await act(async () => {
+    const confirm = el<HTMLButtonElement>('[data-ui-provider-remove-confirm="openai"]');
+    confirm.click(); confirm.click();
+  });
+  expect(removeProvider).toHaveBeenCalledTimes(1);
+  expect(el<HTMLButtonElement>('[data-ui-settings-cancel-action="provider-remove"]').disabled).toBe(true);
+  await act(async () => dialog.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })));
+  expect(el('[data-ui-settings-confirmation="provider-remove"]')).toBe(dialog);
+  await act(async () => reject(new Error("PRIVATE_REMOVAL_CREDENTIAL")));
+  expect(dialog.querySelector('[role="alert"]')?.textContent).toContain("Could not confirm removal");
+  expect(document.body.textContent).not.toContain("PRIVATE_REMOVAL_CREDENTIAL");
+  expect(document.activeElement).toBe(el('[data-ui-provider-remove-confirm="openai"]'));
+  await click('[data-ui-provider-remove-confirm="openai"]');
+  expect(removeProvider.mock.calls).toEqual([[{ connectionId: "openai" }], [{ connectionId: "openai" }]]);
+  expect(document.querySelector('[data-ui-settings-confirmation="provider-remove"]')).toBeNull();
+  expect(owner.saveProvider).not.toHaveBeenCalled();
+});
+
+it("keeps failed provider saves beside the form actions without discarding credentials", async () => {
+  const owner = client([provider("openai", true)], { saveProvider: vi.fn(async () => { throw new Error("PRIVATE_SAVE_FAILURE"); }) });
+  await mount(owner, "en");
+  await click('[data-ui-provider-edit="openai"]'); await input("credential", "preserved-secret");
+  await submit();
+  expect(el('[data-ui-provider-form] [data-ui-form-actions] [role="alert"]').textContent).toBeTruthy();
+  expect(el<HTMLInputElement>('input[name="credential"]').value).toBe("preserved-secret");
+  expect(document.body.textContent).not.toContain("PRIVATE_SAVE_FAILURE");
+  expect(owner.saveProvider).toHaveBeenCalledTimes(1);
+  expect(owner.removeProvider).not.toHaveBeenCalled();
+});
+
+it("ignores a late removal from a replaced Client without changing its new providers or snapshot", async () => {
+  let resolve!: (result: Awaited<ReturnType<NonNullable<Client["removeProvider"]>>>) => void;
+  const first = client([provider("openai", true)], { removeProvider: vi.fn<NonNullable<Client["removeProvider"]>>(() => new Promise(done => { resolve = done; })) });
+  const previous = await mount(first, "en");
+  await click('[data-ui-provider-remove="openai"]'); await click('[data-ui-provider-remove-confirm="openai"]');
+  const next = client([provider("deepseek", true)]), current = await mount(next, "en");
+  await act(async () => resolve({ kind: "web.provider-mutated", providers: list([]), snapshot: {} as Snapshot }));
+  expect(el('[data-ui-provider="deepseek"]')).toBeTruthy();
+  expect(document.querySelector('[data-ui-provider="openai"]')).toBeNull();
+  expect(document.querySelector('[data-ui-settings-confirmation]')).toBeNull();
+  expect(previous.onSnapshot).not.toHaveBeenCalled(); expect(current.onSnapshot).not.toHaveBeenCalled();
+  expect(next.removeProvider).not.toHaveBeenCalled(); expect(next.saveProvider).not.toHaveBeenCalled();
 });

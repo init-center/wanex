@@ -1,5 +1,5 @@
 import sharedStyles from "./styles.module.css";
-import type { ReactNode } from "react";
+import type { MouseEventHandler, ReactNode } from "react";
 
 export function IconButton({
   label,
@@ -10,7 +10,7 @@ export function IconButton({
 }: {
   readonly label: string;
   readonly qa?: string;
-  readonly onClick: () => void;
+  readonly onClick: MouseEventHandler<HTMLButtonElement>;
   readonly disabled?: boolean;
   readonly children: ReactNode;
 }): ReactNode {

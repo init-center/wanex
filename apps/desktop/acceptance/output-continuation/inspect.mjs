@@ -97,7 +97,7 @@ try {
   await form.locator('[name="baseUrl"]').fill(provider.url); await form.locator('[name="credential"]').fill(credential);
   await form.locator('[data-ui-action="discover-models"]').click(); await form.locator('[data-ui-select="conversationModelId"]').click();
   await page.locator('[data-ui-select-option="output-fixture-model"]').click();
-  await form.locator("[data-ui-provider-advanced] summary").click(); await form.locator('[name="conversationToolCalling"]').check();
+  await form.locator("[data-ui-provider-advanced] [data-ui-disclosure-trigger]").click(); await form.locator('[name="conversationToolCalling"]').check();
   await form.locator('button[type="submit"]').click(); await expect(form).toHaveCount(0);
   await page.locator('[data-ui-settings-nav="general"]').click();
   await expect(page.locator('[name="composerPredictions"]')).not.toBeChecked();

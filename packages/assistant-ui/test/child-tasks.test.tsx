@@ -1,3 +1,4 @@
+import { disclosureOpen, setDisclosureOpen } from "./support/disclosure.js";
 // @vitest-environment happy-dom
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -28,13 +29,13 @@ it("keeps results collapsed and reader-owned across status and locale changes, r
   try {
     await act(async () => root.render(render("en")));
     expect(host.querySelectorAll("[data-ui-child-task]")).toHaveLength(2);
-    const details = host.querySelector("details")!;
-    expect(details.open).toBe(false);
+    const details = host.querySelector("[data-ui-disclosure]")!;
+    expect(disclosureOpen(details)).toBe(false);
     expect(host.querySelector("script")).toBeNull();
-    details.open = true;
+    setDisclosureOpen(details, true);
     await act(async () => root.render(render("zh-CN")));
-    expect(host.querySelector("details")).toBe(details);
-    expect(details.open).toBe(true);
+    expect(host.querySelector("[data-ui-disclosure]")).toBe(details);
+    expect(disclosureOpen(details)).toBe(true);
     expect(host.textContent).toContain("处理中");
     expect(host.textContent).toContain("已完成");
   } finally {

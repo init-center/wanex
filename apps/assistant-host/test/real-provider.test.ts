@@ -4,7 +4,7 @@ import { createServer, type Server } from "node:http"
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { afterEach, describe, expect, it } from "vite-plus/test"
+import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 import {
   EnvSecretProvider,
   InMemoryResolvedSecret,
@@ -630,6 +630,10 @@ idempotencyKey: "team-local-pass-agent",
         }
       }
     })
+    // Navigation reads no longer supply accidental latency for Provider backoff.
+    // Observe the sixth fixture request within the unchanged 30s test deadline,
+    // then retain the original terminal-state, no-extra-request and secret guards.
+    await vi.waitFor(() => expect(provider.requests).toHaveLength(6), { timeout: 10_000 });
     const snapshot = await waitForConversationTerminal(app, {
       includeRecovery: true
     })

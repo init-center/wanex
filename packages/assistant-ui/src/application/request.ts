@@ -46,6 +46,10 @@ export async function handleRequest(
 
   const request = parsed.request
   switch (request.operation) {
+    case "readConversation": {
+      if (controller.readConversation === undefined) throw new Error("Conversation reads are unavailable");
+      return { kind: "web.response", ok: true, operation: request.operation, ...optionalRequestId(request.requestId), result: await controller.readConversation(request.input) };
+    }
     case "snapshot":
       return snapshotResponse({
         operation: request.operation,
@@ -114,6 +118,15 @@ export function parseRequest(
   }
 
   switch (operation.value) {
+    case "readConversation": {
+      const input = readRecord(record.value.input, "input");
+      if (!input.ok) return withRequestContext(requestId.value, operation.value, input.error);
+      const sessionId = input.value.sessionId;
+      if (typeof sessionId !== "string" || sessionId.trim().length === 0 || sessionId.length > 512 || Object.keys(input.value).some(key => key !== "sessionId")) {
+        return withRequestContext(requestId.value, operation.value, { code: "invalid_request", field: "input", message: "Invalid conversation read" });
+      }
+      return ok({ kind: "web.request", operation: operation.value, ...optionalRequestId(requestId.value), input: { sessionId } });
+    }
     case "snapshot":
       return ok({
         kind: "web.request",

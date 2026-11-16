@@ -27,8 +27,10 @@ export interface ConversationScrollOwnership {
   readonly handleScroll: (event: ReactUIEvent<HTMLDivElement>) => void;
   readonly jumpToLatest: () => void;
   readonly navigateToElement: (element: HTMLElement) => void;
-  readonly prepareForHistoryPrepend: () => void;
+  readonly prepareForHistoryPrepend: (options?: { readonly managed?: boolean }) => void;
   readonly cancelHistoryPrepend: () => void;
+  readonly pauseFollowing: () => void;
+  readonly isFollowing: () => boolean;
 }
 
 export function useConversationScrollOwnership({
@@ -157,9 +159,11 @@ export function useConversationScrollOwnership({
     updateJumpVisibility(false);
   }, [updateJumpVisibility, writeScrollTop]);
 
-  const prepareForHistoryPrepend = useCallback(() => {
+  const prepareForHistoryPrepend = useCallback((options?: { readonly managed?: boolean }) => {
     const viewport = viewportRef.current;
     if (viewport === null) return;
+    followLatest.current = false;
+    if (options?.managed) { prependAnchor.current = undefined; return; }
     prependAnchor.current = {
       scrollHeight: viewport.scrollHeight,
       scrollTop: viewport.scrollTop,
@@ -180,6 +184,8 @@ export function useConversationScrollOwnership({
   }, []);
 
   return {
+    isFollowing: () => followLatest.current,
+    pauseFollowing: () => { followLatest.current = false; input.current = undefined; },
     viewportRef,
     contentRef,
     showJumpToLatest,

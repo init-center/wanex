@@ -1,3 +1,4 @@
+import { RollingValue } from "../primitives/rolling-value.js";
 import activityStyles from "./activity.module.css";
 import { useEffect, useState, type ReactNode } from "react";
 import { useAppTranslation } from "../../i18n/provider.js";
@@ -39,6 +40,6 @@ export function ProcessElapsed({ active, createdAt, finishedAt }: {
   if (!active || !validStart || !Number.isFinite(end) || end - createdAt < 1000) return null;
   return <span role="timer" aria-live="off" aria-label={t("elapsedLabel")}
     title={t("elapsedLabel")} className={activityStyles["process-elapsed"]} data-ui-process-elapsed>
-    {` \u00b7 ${t("elapsed", { duration: formatProcessDuration(end - createdAt, t, i18n.language) })}`}
+    <RollingValue>{` \u00b7 ${t("elapsed", { duration: formatProcessDuration(end - createdAt, t, i18n.language) })}`}</RollingValue>
   </span>;
 }

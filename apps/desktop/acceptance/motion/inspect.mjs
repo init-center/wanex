@@ -95,7 +95,7 @@ try {
     await expect(page.locator("[data-after-model]")).toBeFocused();
     await model.click(); await expect(page.getByRole("combobox", { name: "Search" })).toBeFocused();
     await page.keyboard.press("Tab"); await expect(page.locator("[data-after-model]")).toBeFocused();
-    await page.locator("[data-motion-details] summary").click();
+    await page.locator("[data-motion-details] [data-ui-disclosure-trigger]").click();
     await page.keyboard.press("Tab"); await expect(page.getByRole("button", { name: "Detail action" })).toBeFocused();
     if (width === 390) {
       const drawer = page.locator("[data-motion-drawer]");

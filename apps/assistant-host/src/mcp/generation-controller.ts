@@ -9,6 +9,7 @@ import type { RuntimeHostSessionTurnLifecycleSignal } from "@wanex/runtime/host"
 import type { SecretResolverPort } from "@wanex/runtime/secrets"
 import type { CoreStore } from "@wanex/storage"
 import { prepareLocalMcpComposition } from "./composition.js"
+import { loadLocalMcpServerDefinitions } from "./definition-store.js"
 import type {
   LocalMcpComposition,
   LocalMcpServerStatus,
@@ -37,6 +38,11 @@ interface LocalMcpGenerationControllerOptions {
   readonly oauthProvider?: (definition: import("./model.js").LocalMcpServerDefinition) => Promise<import("@wanex/mcp/client").McpOAuthProvider | undefined>
 }
 
+export type LocalMcpReloadRequest = { readonly force?: boolean } & (
+  | { readonly serverId?: never; readonly expectedRevision?: never }
+  | { readonly serverId: string; readonly expectedRevision: number }
+)
+
 export interface LocalMcpReloadResult {
   readonly outcome: "published" | "unchanged" | "rejected"
   readonly status: readonly LocalMcpServerStatus[]
@@ -47,7 +53,7 @@ export interface LocalMcpGenerationController {
     request: ResolveSessionTurnAgentContextRequest
   ): ResolvedSessionTurnAgentContext | undefined
   observeTurnLifecycle(signal: RuntimeHostSessionTurnLifecycleSignal): void
-  reload(options?: { readonly force?: boolean }): Promise<LocalMcpReloadResult>
+  reload(options?: LocalMcpReloadRequest): Promise<LocalMcpReloadResult>
   catalog?(serverId: string, capabilityRevision?: string): Promise<import("@wanex/mcp/client").McpCatalog>
   previewResource?(serverId: string, uri: string, capabilityRevision?: string): Promise<import("@wanex/mcp/client").McpContentPreview>
   previewPrompt?(serverId: string, name: string, args: Readonly<Record<string, string>>, capabilityRevision?: string): Promise<import("@wanex/mcp/client").McpContentPreview>
@@ -146,7 +152,7 @@ class LocalMcpGenerationControllerImpl
   }
 
   reload(
-    options: { readonly force?: boolean } = {}
+    options: LocalMcpReloadRequest = {}
   ): Promise<LocalMcpReloadResult> {
     const reload = this.#reloadTail.then(
       async () => await this.#reloadNow(options),
@@ -199,16 +205,25 @@ class LocalMcpGenerationControllerImpl
   }
 
   async #reloadNow(
-    options: { readonly force?: boolean }
+    options: LocalMcpReloadRequest
   ): Promise<LocalMcpReloadResult> {
     if (this.#disposed) throw new Error("MCP generation controller is disposed")
-    const candidateComposition = await prepareLocalMcpComposition(this.#options)
+    const candidateComposition = await prepareLocalMcpComposition({ ...this.#options, ...(options.serverId === undefined ? {} : { reuse: this.#active.composition, serverId: options.serverId, expectedRevision: options.expectedRevision }) })
+    if (options.serverId !== undefined) {
+      try {
+        if ((await loadLocalMcpServerDefinitions(this.#options.storage)).fingerprint !== candidateComposition.fingerprint)
+          throw new Error("MCP configuration changed during scoped reconnect")
+      } catch (error) {
+        await candidateComposition.dispose()
+        throw error
+      }
+    }
     if (this.#disposed) {
       await candidateComposition.dispose()
       throw new Error("MCP generation controller is disposed")
     }
     if (
-      options.force !== true &&
+      options.serverId === undefined && options.force !== true &&
       candidateComposition.fingerprint === this.#active.composition.fingerprint
     ) {
       await candidateComposition.dispose()
@@ -217,7 +232,7 @@ class LocalMcpGenerationControllerImpl
     const candidateStatus = candidateComposition.status()
     const hasReady = candidateStatus.some((status) => status.state === "ready")
     const hasFailure = candidateStatus.some((status) => status.state === "failed")
-    if (!hasReady && hasFailure) {
+    if ((!hasReady && hasFailure) || (options.serverId !== undefined && !candidateStatus.some(status => status.serverId === options.serverId && status.state === "ready"))) {
       await candidateComposition.dispose()
       return { outcome: "rejected", status: candidateStatus }
     }

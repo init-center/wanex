@@ -1,3 +1,4 @@
+import { MoonMark } from "../primitives/moon.js";
 import { TeamCreateDialog } from "../team/create.js";
 import { TeamPortraits } from "../team/portraits.js";
 import type { SessionNavigation, NavigationSession, NavigationTeam } from "../../client/contracts.js";
@@ -9,10 +10,9 @@ import {
   Plus,
   Search,
   Settings2,
+  PanelLeft,
 } from "../icons/index.js";
 import {
-  useLayoutEffect,
-  useRef,
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
@@ -26,7 +26,9 @@ import { cx } from "../cx.js";
 import { groupSidebarSessions } from "./recency.js";
 import type { DispatchAction, DispatchActionResult } from "../shared/action.js";
 import { SessionRow } from "./session-row.js";
-import { useSidebarHover } from "./use-sidebar-hover.js";
+import { useNavigationShortcuts, primaryModifierLabel } from "./shortcuts.js";
+import { useSidebarLayout } from "./use-sidebar-layout.js";
+import { ThemeIcon } from "./theme-icon.js";
 
 export function Sidebar({
   inactive = false,
@@ -37,12 +39,13 @@ export function Sidebar({
   pendingActionTypes,
   drawerOpen,
   collapsed,
-  expandSidebar,
   navigationRef,
   onKeyDown,
   onNavigate,
+  onCloseNavigation,
   onGroupCreated,
   openSettings,
+  openSearch,
   footer,
 }: {
   readonly navigation?: SessionNavigation;
@@ -53,54 +56,83 @@ export function Sidebar({
   readonly inactive?: boolean;
   readonly drawerOpen: boolean;
   readonly collapsed: boolean;
-  readonly expandSidebar: () => void;
   readonly navigationRef: RefObject<HTMLElement | null>;
   readonly onKeyDown: (event: ReactKeyboardEvent<HTMLElement>) => void;
   readonly onNavigate: () => void;
+  readonly onCloseNavigation: () => void;
   readonly onGroupCreated: (mode: "discussion" | "coordinated") => void;
   readonly openSettings: () => void;
+  readonly openSearch: () => void;
   readonly footer?: ReactNode;
 }): ReactNode {
   const { t } = useAppTranslation("controls");
   const state = snapshot.view;
-  const searchInput = useRef<HTMLInputElement | null>(null);
-  const searchRequested = useRef(false);
-  const hover = useSidebarHover();
-  const [search, setSearch] = useState("");
+  const layout = useSidebarLayout();
   const [creatingGroup, setCreatingGroup] = useState(false);
+  const [pinsExpanded, setPinsExpanded] = useState(true);
+  const [groupsAll, setGroupsAll] = useState(false);
   const [groupsExpanded, setGroupsExpanded] = useState(true);
-  const [archivedOpen, setArchivedOpen] = useState(false);
   const [openMenuSessionId, setOpenMenuSessionId] = useState<string | undefined>();
   const [editingSessionId, setEditingSessionId] = useState<string | undefined>();
-  const normalizedSearch = search.trim().toLocaleLowerCase();
-  const activeSessions = matchingSessions(navigation?.sessions ?? state.recentSessions, normalizedSearch);
-  const recencyGroups = groupSidebarSessions(activeSessions);
-  const archivedSessions = matchingSessions(navigation?.archived ?? state.archivedSessions, normalizedSearch);
-  const groups: readonly NavigationTeam[] = (navigation?.groups ?? snapshot.team.conversations).filter((conversation) =>
-    normalizedSearch.length === 0 ||
-    conversation.title.toLocaleLowerCase().includes(normalizedSearch),
-  );
-  const searching = normalizedSearch.length > 0;
-  const matchCount = activeSessions.length + archivedSessions.length + groups.length;
-  const archivedSectionOpen = searching
-    ? archivedSessions.length > 0
-    : archivedOpen;
+  const recencyGroups = groupSidebarSessions<NavigationSession>(navigation?.sessions ?? state.recentSessions);
+  const groups: readonly NavigationTeam[] = navigation?.groups ?? snapshot.team.conversations;
+  const visibleGroups = groupsAll ? groups : groups.slice(0, 4);
+  const groupWorking = groups.some(group => group.activeRound);
+  const groupAttention = groupWorking || groups.some(group => group.attention);
+  function startNew(): void {
+    onNavigate();
+    if (navigation !== undefined) navigation.startNew();
+    else void dispatch({ type: "start-new-conversation" });
+  }
+  useNavigationShortcuts({ navigationRef, inactive, openSearch, startNew });
+  const modifier = primaryModifierLabel();
   const canCreateDiscussion =
     snapshot.team.availability?.capabilities.canCreateDiscussion === true;
   const canCreateCoordinated =
     snapshot.team.availability?.capabilities.canCreateCoordinated === true;
 
-  useLayoutEffect(() => {
-    if (collapsed || !searchRequested.current) return;
-    searchRequested.current = false;
-    searchInput.current?.focus({ preventScroll: true });
-  }, [collapsed]);
-
-
   function setSessionMenu(sessionId: string, open: boolean): void {
     setOpenMenuSessionId(open ? sessionId : undefined);
     if (open) setEditingSessionId(undefined);
   }
+
+  const renderSessionGroup = ({ group, rows }: (typeof recencyGroups)[number]): ReactNode[] => [
+              <li role="presentation" key={`heading:${group}`} data-ui-recency-group={group} className={navigationStyles["sidebar-heading"]} id={`recency-${group}`}>
+                {group === "pinned" ? <button type="button" className={navigationStyles["group-disclosure"]} aria-expanded={pinsExpanded} onClick={() => setPinsExpanded(value => !value)}><ChevronDown size={12}/><span>{t("pinned")}</span><small>{rows.length}</small>{!pinsExpanded && rows.some(row => row.attention) ? <MoonMark size={8} state="waiting" label={t("attention.review")}/> : null}</button> : <span>{t(`recency.${group}`)}</span>}
+              </li>,
+                ...rows.map((session) => (
+                  <SessionRow
+                    key={session.navigation?.key ?? session.sessionId}
+                    session={session}
+                    hidden={group === "pinned" && !pinsExpanded}
+                    onPin={() => {
+                      if (session.navigation?.setPinned) { void session.navigation.setPinned(!session.pinned); return; }
+                      if (!snapshot.status.ok) return;
+                      const ids = snapshot.status.value.state.preferences.pinnedSessions ?? [];
+                      if (!session.pinned && ids.length >= 256) return;
+                      void dispatch({ type: "update-preferences", input: { preferences: { pinnedSessions: session.pinned ? ids.filter(id => id !== session.sessionId) : [...new Set([...ids, session.sessionId])] } } });
+                    }}
+                    dispatch={session.navigation?.dispatch ?? dispatch}
+                    pendingActionTypes={pendingActionTypes}
+                    menuOpen={openMenuSessionId === (session.navigation?.key ?? session.sessionId)}
+                    editing={editingSessionId === (session.navigation?.key ?? session.sessionId)}
+                    setMenuOpen={(open) => setSessionMenu(session.navigation?.key ?? session.sessionId, open)}
+                    beginRename={() => {
+                      setOpenMenuSessionId(undefined);
+                      setEditingSessionId(session.navigation?.key ?? session.sessionId);
+                    }}
+                    finishRename={() => setEditingSessionId(undefined)}
+                    onSelect={() => {
+                      onNavigate();
+                      if (session.navigation !== undefined) { session.navigation.select(); return; }
+                      void dispatch({
+                        type: "select-session",
+                        sessionId: session.sessionId,
+                      });
+                    }}
+                  />
+                )),
+  ];
 
 
   return (
@@ -109,61 +141,34 @@ export function Sidebar({
       id="conversation-navigation"
       className={navigationStyles["sidebar"]}
       aria-label={t("navigation")}
-      inert={inactive ? true : undefined}
+      inert={inactive || (collapsed && !drawerOpen) ? true : undefined}
       role={drawerOpen ? "dialog" : undefined}
       aria-modal={drawerOpen ? "true" : undefined}
       data-ui-session-drawer
       data-ui-drawer-open={drawerOpen ? "true" : "false"}
       onKeyDown={onKeyDown}
     >
-      {collapsed ? <nav className={navigationStyles["sidebar-rail"]} data-ui-sidebar-rail aria-label={t('navigation')} hidden={drawerOpen}>
-        <button type="button" className={navigationStyles["rail-action"]} aria-label={t('newConversation')} title={t('newConversation')}
-          onClick={() => { onNavigate(); if (navigation !== undefined) navigation.startNew(); else void dispatch({ type: 'start-new-conversation' }); }}>
-          <Plus size={18} aria-hidden="true" /><span className={navigationStyles["rail-tooltip"]}>{t('newConversation')}</span>
-        </button>
-        <button type="button" className={navigationStyles["rail-action"]} data-ui-action="expand-sidebar-search" aria-label={t('searchConversations')} title={t('searchConversations')}
-          onClick={() => { searchRequested.current = true; expandSidebar(); }}>
-          <Search size={18} aria-hidden="true" /><span className={navigationStyles["rail-tooltip"]}>{t('search')}</span>
-        </button>
-        <button type="button" className={cx(navigationStyles["rail-action"], navigationStyles["rail-settings"])} aria-label={t('openSettings')} title={t('openSettings')}
-          onClick={() => { onNavigate(); openSettings(); }}>
-          <Settings2 size={18} aria-hidden="true" /><span className={navigationStyles["rail-tooltip"]}>{t('settings')}</span>
-        </button>
-      </nav> : null}
+      <button type="button" className={navigationStyles["drawer-close"]} data-ui-action="close-conversations" aria-label={t("hideSidebar")} onClick={onCloseNavigation}><PanelLeft size={18}/></button>
       <div className={navigationStyles["sidebar-full"]} data-ui-sidebar-full>
       <button
         type="button"
         className={navigationStyles["new-button"]}
         data-ui-action="new-conversation"
         data-ui-initial-focus
-        onClick={() => {
-          onNavigate();
-          if (navigation !== undefined) navigation.startNew();
-          else void dispatch({ type: "start-new-conversation" });
-        }}
+        onClick={startNew}
       >
-        <Plus size={18} aria-hidden="true" /> {t("newConversation")}
+        <Plus size={18} aria-hidden="true" /> {t("newConversation")}<kbd>{modifier} N</kbd>
       </button>
-      <label className={navigationStyles["session-search"]} data-ui-field-container>
-        <Search size={16} aria-hidden="true" />
-        <span className={sharedStyles["sr-only"]}>{t("searchConversations")}</span>
-        <input
-          type="search"
-          ref={searchInput}
-          data-ui-session-search=""
-          value={search}
-          onChange={(event) => setSearch(event.target.value)}
-          placeholder={t("search")}
-          aria-label={t("searchConversations")}
-        />
-      </label>
-      <hr className={navigationStyles["sidebar-divider"]} />
-      <div className={navigationStyles["session-library"]} data-ui-session-list ref={hover.libraryRef}
-        onPointerMove={hover.onPointerMove} onPointerLeave={hover.clear} onScroll={hover.clear} onFocusCapture={hover.clear}>
-        <div className={navigationStyles["sidebar-hover"]} ref={hover.highlightRef} aria-hidden="true" />
-        {groups.length === 0 && !creatingGroup && !searching && !(canCreateDiscussion || canCreateCoordinated) ? null : (
-        <section aria-labelledby="groups-heading" data-ui-team-list>
-          {groups.length === 0 && !creatingGroup && !searching ? (
+      <button type="button" className={navigationStyles["nav-action"]} data-ui-session-search onClick={openSearch}>
+        <Search size={16} aria-hidden="true"/><span>{t("search")}</span><kbd>{modifier} K</kbd>
+      </button>
+      <ul className={navigationStyles["session-library"]} data-ui-session-list aria-label={t("navigation")} ref={layout.libraryRef}>
+        <li role="presentation" className={navigationStyles["sidebar-hover"]} ref={layout.highlightRef} aria-hidden="true" />
+        {[
+        ...recencyGroups.filter(group => group.group === "pinned").flatMap(renderSessionGroup),
+        groups.length === 0 && !creatingGroup && !(canCreateDiscussion || canCreateCoordinated) ? null : (
+        <li key="groups" className={navigationStyles["group-section"]}><section aria-labelledby="groups-heading" data-ui-team-list>
+          {groups.length === 0 && !creatingGroup ? (
             <button
               type="button"
               id="groups-heading"
@@ -180,9 +185,9 @@ export function Sidebar({
           ) : (
           <div className={navigationStyles["group-heading"]} id="groups-heading">
             <button type="button" className={navigationStyles["group-disclosure"]} data-ui-action="toggle-groups"
-              aria-label={t("groups")} aria-expanded={searching || groupsExpanded} aria-controls="sidebar-group-list"
+              aria-label={t("groups")} aria-expanded={groupsExpanded} aria-controls="sidebar-group-list"
               onClick={() => setGroupsExpanded(previous => !previous)}>
-              <ChevronDown size={12} aria-hidden="true" /><span>{t("groups")}</span><small>{groups.length}</small>
+              <ChevronDown size={12} aria-hidden="true" /><span>{t("groups")}</span><small>{groups.length}</small>{!groupsExpanded && groupAttention ? <MoonMark state={groupWorking ? "working" : "waiting"} size={8} label={t("agentsResponding")}/> : null}
             </button>
               {canCreateDiscussion || canCreateCoordinated ? (
                 <button
@@ -200,8 +205,8 @@ export function Sidebar({
               ) : null}
           </div>
           )}
-          <ul id="sidebar-group-list" className={cx(navigationStyles["session-list"], navigationStyles["group-list"])} aria-label={t("groups")} hidden={!searching && !groupsExpanded}>
-            {groups.map((conversation) => {
+          <ul id="sidebar-group-list" className={cx(navigationStyles["session-list"], navigationStyles["group-list"])} aria-label={t("groups")} hidden={!groupsExpanded}>
+            {visibleGroups.map((conversation) => {
               const selected = conversation.navigation?.selected ?? (state.selection?.kind === "team" &&
                 state.selection.conversationId === conversation.conversationId);
               return (
@@ -223,8 +228,8 @@ export function Sidebar({
                     <TeamPortraits members={conversation.memberPreviews} />
                     <span>{conversation.title}{conversation.navigation?.locationLabel === undefined ? null : <small className={navigationStyles["group-location"]}>{conversation.navigation.locationLabel}</small>}</span>
                     <small className={navigationStyles["group-mode"]}>
-                      {conversation.attention ? <span className={navigationStyles["attention-dot"]} data-ui-attention={conversation.attention} role="img" aria-label={t(`attention.${conversation.attention}`)} title={t(`attention.${conversation.attention}`)} /> : null}
-                      {conversation.activeRound ? <span className={navigationStyles["group-live-dot"]} title={t("agentsResponding")} aria-label={t("agentsResponding")} /> : null}
+                      {conversation.attention ? <span data-ui-attention={conversation.attention} role="img" aria-label={t(`attention.${conversation.attention}`)} title={t(`attention.${conversation.attention}`)}><MoonMark size={8} state={conversation.attention === "completed" ? "done" : conversation.attention === "failed" ? "failed" : "waiting"} /></span> : null}
+                      {conversation.activeRound ? <MoonMark size={8} label={t("agentsResponding")} /> : null}
                       {t(conversation.mode === "coordinated" ? "coordinated" : "discussion")}
                     </small>
                   </button>
@@ -232,79 +237,18 @@ export function Sidebar({
               );
             })}
           </ul>
-        </section>
-        )}
-        {navigation?.status}
-        {activeSessions.length > 0 && <section aria-label={t("activeConversations")} data-ui-recents>
-          {recencyGroups.map(({ group, rows }) => (
-            <div key={group} data-ui-recency-group={group}>
-              <div className={navigationStyles["sidebar-heading"]} id={`recency-${group}`}>
-                <span>{t(`recency.${group}`)}</span>
-              </div>
-              <ul className={navigationStyles["session-list"]} aria-labelledby={`recency-${group}`}>
-                {rows.map((session) => (
-                  <SessionRow
-                    key={session.navigation?.key ?? session.sessionId}
-                    session={session}
-                    dispatch={session.navigation?.dispatch ?? dispatch}
-                    pendingActionTypes={pendingActionTypes}
-                    menuOpen={openMenuSessionId === (session.navigation?.key ?? session.sessionId)}
-                    editing={editingSessionId === (session.navigation?.key ?? session.sessionId)}
-                    setMenuOpen={(open) => setSessionMenu(session.navigation?.key ?? session.sessionId, open)}
-                    beginRename={() => {
-                      setOpenMenuSessionId(undefined);
-                      setEditingSessionId(session.navigation?.key ?? session.sessionId);
-                    }}
-                    finishRename={() => setEditingSessionId(undefined)}
-                    onSelect={() => {
-                      onNavigate();
-                      if (session.navigation !== undefined) { session.navigation.select(); return; }
-                      void dispatch({
-                        type: "select-session",
-                        sessionId: session.sessionId,
-                      });
-                    }}
-                  />
-                ))}
-              </ul>
-            </div>
-          ))}
-        </section>}
-        {(navigation?.archived ?? state.archivedSessions).length > 0 ? (
-          <details
-            className={navigationStyles["archived-sessions"]}
-            data-ui-archived-sessions
-            open={archivedSectionOpen}
-            onToggle={(event) => {
-              if (!searching) setArchivedOpen(event.currentTarget.open);
-            }}
-          >
-            <summary>
-              <span><ChevronDown size={13} aria-hidden="true" /> {t("archived")}</span>
-              <span>{archivedSessions.length}</span>
-            </summary>
-            <ul className={navigationStyles["session-list"]} aria-label={t("archivedConversations")}>
-              {archivedSessions.map((session) => (
-                <SessionRow
-                  key={session.navigation?.key ?? session.sessionId}
-                  session={session}
-                  dispatch={session.navigation?.dispatch ?? dispatch}
-                  pendingActionTypes={pendingActionTypes}
-                  menuOpen={openMenuSessionId === (session.navigation?.key ?? session.sessionId)}
-                  editing={false}
-                  setMenuOpen={(open) => setSessionMenu(session.navigation?.key ?? session.sessionId, open)}
-                />
-              ))}
-            </ul>
-          </details>
-        ) : null}
-        {searching && matchCount === 0 ? (
-          <p className={navigationStyles["session-empty"]} data-ui-session-empty>{t("noMatches")}</p>
-        ) : null}
-      </div>
+          {groupsExpanded && groups.length > 4 ? <button type="button" className={navigationStyles["show-more"]} onClick={() => setGroupsAll(value => !value)}><ChevronDown size={12}/>{t(groupsAll ? "showLess" : "showAllGroups", { count: groups.length })}</button> : null}
+        </section></li>
+        ),
+        ...recencyGroups.filter(group => group.group !== "pinned").flatMap(renderSessionGroup),
+        ]}
+        {navigation?.status === undefined ? null : <li role="presentation">{navigation.status}</li>}
+
+      </ul>
       {creatingGroup ? <TeamCreateDialog snapshot={snapshot} dispatch={dispatchResult} onClose={() => setCreatingGroup(false)} onCreated={mode => { setCreatingGroup(false); setGroupsExpanded(true); onNavigate(); onGroupCreated(mode); }} /> : null}
       <div className={navigationStyles["sidebar-footer"]}>
       {footer}
+      <div className={navigationStyles["sidebar-footer-actions"]}>
       <button
         type="button"
         className={navigationStyles["settings-button"]}
@@ -317,20 +261,25 @@ export function Sidebar({
       >
         <Settings2 size={16} aria-hidden="true" /> {t("settings")}
       </button>
+      <button
+        type="button"
+        className={cx(sharedStyles["icon-button"], navigationStyles["theme-toggle"])}
+        data-ui-action="toggle-theme"
+        data-ui-icon-button
+        aria-label={t("toggleTheme")}
+        title={t("toggleTheme")}
+        aria-disabled={pendingActionTypes.has("update-preferences")}
+        onClick={() => {
+          if (pendingActionTypes.has("update-preferences")) return;
+          const dark = snapshot.view.theme === "dark" || snapshot.view.theme === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches;
+          void dispatch({ type: "update-preferences", input: { preferences: { theme: dark ? "light" : "dark" } } });
+        }}
+      >
+        <ThemeIcon theme={state.theme} motion={state.motion} inactive={inactive || (collapsed && !drawerOpen)} />
+      </button>
+      </div>
       </div>
       </div>
     </aside>
   );
-}
-
-
-function matchingSessions(
-  sessions: readonly NavigationSession[],
-  normalizedSearch: string,
-): readonly NavigationSession[] {
-  return normalizedSearch.length === 0
-    ? sessions
-    : sessions.filter((session) =>
-        session.label.toLocaleLowerCase().includes(normalizedSearch) || session.navigation?.locationLabel?.toLocaleLowerCase().includes(normalizedSearch) === true,
-      );
 }

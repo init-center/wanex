@@ -43,9 +43,21 @@ export function fromRpcProviderInvocationRecord(
   assertArray(value.input_resources, "provider invocation input resources")
   const responseCheckpoint = value.response_checkpoint == null ? undefined : readCheckpoint(value.response_checkpoint)
   const responseDigest = optionalString(value.response_digest, "provider invocation response digest")
+  const decodedDigest = responseCheckpoint === undefined ? undefined : digestCanonicalJson(toRpcJsonValueFromUnknown(responseCheckpoint))
   if ((responseCheckpoint === undefined) !== (responseDigest === undefined) ||
-      (responseCheckpoint !== undefined && digestCanonicalJson(toRpcJsonValueFromUnknown(responseCheckpoint)) !== responseDigest)) {
-    throw new Error("provider invocation checkpoint digest is invalid")
+      (responseCheckpoint !== undefined && decodedDigest !== responseDigest)) {
+    // The runner durably retains name/message only. Keep enough bounded evidence
+    // to distinguish wire corruption from projection drift, without response text,
+    // tool arguments, provider metadata or credentials. This never admits a retry.
+    const wireDigest = value.response_checkpoint == null ? undefined : digestCanonicalJson(value.response_checkpoint)
+    const error = new Error(`provider invocation checkpoint digest is invalid ${JSON.stringify({
+      invocation: typeof value.id === "string" && /^[a-zA-Z0-9_-]{1,128}$/.test(value.id) ? value.id : "invalid",
+      expected: responseDigest === undefined ? "missing" : /^[a-f0-9]{64}$/.test(responseDigest) ? responseDigest : "invalid",
+      wire: wireDigest ?? "missing",
+      decoded: decodedDigest ?? "missing"
+    })}`)
+    error.name = "ProviderInvocationCheckpointError"
+    throw error
   }
   return withOptionalFields(
     {
@@ -151,7 +163,8 @@ function readCheckpoint(value: JsonValue): ProviderResponseCheckpoint {
       !["stop", "tool_calls", "length", "content_filter", "other"].includes(String(value.finish.reason))) {
     throw new Error("provider checkpoint requires terminal response evidence")
   }
-  assertArray(value.providerState, "provider checkpoint state")
+  const providerStates = value.providerState
+  assertArray(providerStates, "provider checkpoint state")
   const usage = value.usage
   if (usage !== undefined) {
     if (!isRecord(usage)) throw new Error("provider checkpoint usage must be an object")
@@ -174,7 +187,10 @@ function readCheckpoint(value: JsonValue): ProviderResponseCheckpoint {
         !["invalid_json", "invalid_object"].includes(String(rejected.code)) ||
         !Number.isSafeInteger(rejected.inputBytes) || Number(rejected.inputBytes) < 0 ||
         typeof rejected.inputSha256 !== "string" || !/^[a-f0-9]{64}$/.test(rejected.inputSha256) ||
-        value.finish.reason !== "tool_calls" || parts.some(part => part.type === "tool_call" || part.type === "resource") || value.providerState.length > 0) {
+        value.finish.reason !== "tool_calls" || parts.some(part => part.type === "tool_call" || part.type === "resource") ||
+        providerStates.some(state => !isRecord(state) || !["reasoning", "thinking"].includes(String(state.stateKind))) ||
+        parts.some(part => "providerState" in part && part.providerState !== undefined &&
+          (part.type !== "reasoning" || !providerStates.some(state => digestCanonicalJson(state) === digestCanonicalJson(part.providerState! as unknown as JsonValue))))) {
       throw new Error("provider rejected tool evidence is invalid")
     }
     rejectedToolCall = rejected as unknown as NonNullable<ProviderResponseCheckpoint["rejectedToolCall"]>
@@ -185,7 +201,7 @@ function readCheckpoint(value: JsonValue): ProviderResponseCheckpoint {
   const metrics = value.metrics === undefined ? undefined : readProviderMetrics(value.metrics)
   return {
     ...(rejectedToolCall === undefined ? {} : { rejectedToolCall }),
-    parts, providerState: value.providerState.map(expectProviderState),
+    parts, providerState: providerStates.map(expectProviderState),
     finish: { type: "finish", reason: value.finish.reason as ProviderResponseCheckpoint["finish"]["reason"],
       ...(value.finish.rawReason === undefined ? {} : { rawReason: expectString(value.finish.rawReason, "provider finish raw reason") }) },
     ...(usage === undefined ? {} : { usage: usage as NonNullable<ProviderResponseCheckpoint["usage"]> }),

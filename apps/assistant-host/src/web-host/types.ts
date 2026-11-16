@@ -19,6 +19,7 @@ export interface WebBrowserAssets {
   readonly clientScript: string;
   readonly stylesheet: string;
   readonly diagramScript: string;
+  readonly terminalFrame?: { readonly script: string; readonly stylesheet: string };
 }
 
 export interface WebNodeRequestHandlerOptions {

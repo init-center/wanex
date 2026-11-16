@@ -31,9 +31,9 @@ describe("product icons", () => {
     expect(rounded.current).toBe(container.querySelector("svg"));
     expect(rounded.current?.getAttribute("width")).toBe("16");
     expect(rounded.current?.getAttribute("height")).toBe("16");
-    expect(rounded.current?.getAttribute("class")).toBe("control");
+    expect(rounded.current?.classList.contains("control")).toBe(true);
     expect(rounded.current?.getAttribute("data-purpose")).toBe("add");
-    expect(rounded.current?.querySelector("path")?.getAttribute("stroke-width")).toBe("2");
+    expect(rounded.current?.getAttribute("stroke-width")).toBe("2");
     expect(atom.current?.getAttribute("width")).toBe("18");
     expect(atom.current?.getAttribute("stroke-width")).toBe("1.75");
     expect(atom.current?.classList.contains("model")).toBe(true);
@@ -47,7 +47,7 @@ describe("product icons", () => {
     container.innerHTML = renderToStaticMarkup(<><Assistant /><UserRound /><UsersRound /><Atom /></>);
     const icons = [...container.querySelectorAll("svg")];
     expect(icons.map(icon => icon.getAttribute("data-ui-icon"))).toEqual(["Assistant", "UserRound", "UsersRound", "Atom"]);
-    expect(icons.map(icon => icon.getAttribute("data-ui-icon-source"))).toEqual(["wanex", "hugeicons", "hugeicons", "lucide"]);
+    expect(icons.map(icon => icon.getAttribute("data-ui-icon-source"))).toEqual(["wanex", "lucide", "lucide", "lucide"]);
     expect(new Set(icons.slice(0, 3).map(icon => icon.innerHTML)).size).toBe(3);
     expect(icons[3]!.classList.contains("lucide-atom")).toBe(true);
   });

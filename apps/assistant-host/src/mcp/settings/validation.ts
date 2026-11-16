@@ -47,7 +47,7 @@ export type LocalMcpSettingsCommand =
     }
   | {
       readonly operation: "reload-servers"
-      readonly request: { readonly force?: boolean }
+      readonly request: import("../generation-controller.js").LocalMcpReloadRequest
     }
 
 export class LocalMcpSettingsValidationError extends Error {
@@ -109,11 +109,13 @@ export function parseLocalMcpSettingsCommand(
     }
   }
   if (operation === "reload-servers") {
-    const request = exactRecord(command.request, "request", ["force"])
+    const request = exactRecord(command.request, "request", ["force", "serverId", "expectedRevision"])
     const force = optionalBoolean(request.force, "force")
     return {
       operation,
-      request: force === undefined ? {} : { force },
+      request: request.serverId === undefined && request.expectedRevision === undefined
+        ? (force === undefined ? {} : { force })
+        : { ...(force === undefined ? {} : { force }), serverId: serverId(request.serverId), expectedRevision: expectedRevision(request.expectedRevision, "expectedRevision") },
     }
   }
   throw invalid("operation", "MCP settings operation is not supported")

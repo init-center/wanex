@@ -64,6 +64,11 @@ export function createHttpClient(
     : createMcpSettingsClient(options.mcpSettingsPath);
 
   const client: Client = {
+    async readConversation(input, readOptions) {
+      const response = await sendRequest({ kind: "web.request", operation: "readConversation", input }, readOptions?.signal);
+      if (!response.ok || response.operation !== "readConversation" || response.result.sessionId !== input.sessionId || response.result.conversation.sessionId !== input.sessionId) throw new Error("Conversation read is invalid");
+      return response.result;
+    },
     composerPredictions: {
       async request(input) {
         const response = await sendRequest({ kind: "web.request", operation: "requestComposerPrediction", input });
@@ -428,8 +433,10 @@ export function createHttpClient(
 
   async function sendRequest(
     request: Request,
+    signal?: AbortSignal,
   ): Promise<ApplicationResponse> {
     const response = await fetchImpl(options.requestPath, {
+      ...(signal === undefined ? {} : { signal }),
       method: "POST",
       headers: {
         accept: "application/json",
@@ -538,7 +545,7 @@ export function createHttpClient(
         emit({ kind: "snapshot-invalidated" });
         return;
       }
-      const projected = projectSurfaceEvent(event as SurfaceEvent);
+      const projected = projectSurfaceEvent(event as SurfaceEvent, payload.streamId);
       if (projected !== undefined) emit(projected);
     } catch {
       emit({ kind: "snapshot-invalidated" });

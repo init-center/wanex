@@ -80,7 +80,7 @@ describe("DeepSeek provider fidelity", () => {
       content: result.parts,
       providerState: result.providerState
     }])
-    expect(replay).not.toHaveProperty("reasoning_content")
+    expect(replay).toHaveProperty("reasoning_content", "")
   })
 
   it("reconstructs required reasoning replay after storage process replacement", async () => {
@@ -143,7 +143,7 @@ describe("DeepSeek provider fidelity", () => {
     })
   })
 
-  it("replays reasoning only for assistant tool-call turns", () => {
+  it("replays same-model reasoning for text and reasoning-only responses as well as tool calls", () => {
     const adapter = createAdapter()
     const reasoning = reasoningPart("private chain of thought")
 
@@ -153,14 +153,15 @@ describe("DeepSeek provider fidelity", () => {
     }])
     expect(ordinary).toEqual({
       role: "assistant",
-      content: "Visible answer"
+      content: "Visible answer",
+      reasoning_content: "private chain of thought"
     })
 
     const [reasoningOnly] = adapter.buildReplayMessages([{
       role: "assistant",
       content: [reasoning]
     }])
-    expect(reasoningOnly).toBeUndefined()
+    expect(reasoningOnly).toEqual({ role: "assistant", content: "", reasoning_content: "private chain of thought" })
 
     const [toolCall] = adapter.buildReplayMessages([{
       role: "assistant",
@@ -220,6 +221,29 @@ describe("DeepSeek provider fidelity", () => {
         function: { name: "lookup", arguments: "{}" }
       }]
     })
+  })
+
+  it.each(["stop", "length"])("records known-empty reasoning on a text response ending in %s", async finish => {
+    const adapter = new OpenAICompatibleAdapter({ providerId: "deepseek",
+      model: testConversationModel("deepseek-v4", { behavior: { reasoningReplay: "required" } }),
+      baseUrl: "https://fixture.invalid", apiKey: "local", fetch: async () => ({
+        ok: true, status: 200, statusText: "OK", text: async () => "",
+        body: chunks(`data: ${JSON.stringify({ choices: [{ delta: { content: "Visible answer" }, finish_reason: finish }] })}\n\ndata: [DONE]\n\n`)
+      }) })
+    const result = await consumeTextProviderStream({ provider: adapter, request: { messages: [] } })
+    expect(adapter.buildReplayMessages([{ role: "assistant", content: result.parts, providerState: result.providerState }]))
+      .toEqual([{ role: "assistant", content: "Visible answer", reasoning_content: "" }])
+  })
+
+  it.each(["provider", "model", "policy"])("does not adopt foreign or forbidden %s reasoning", kind => {
+    const part = reasoningPart("unavailable for replay")
+    const state = { ...part.providerState,
+      ...(kind === "provider" ? { providerId: "other" } : kind === "model" ? { modelId: "other" } : { replayPolicy: "forbidden" as const }) }
+    expect(createAdapter().buildReplayMessages([{ role: "assistant", content: [{ type: "text", id: "answer", text: "Answer" }], providerState: [state] }]))
+      .toEqual([{ role: "assistant", content: "Answer" }])
+    expect(() => createAdapter().buildReplayMessages([{ role: "assistant", content: [
+      { type: "tool_call", id: "call", toolCallId: "call", toolName: "lookup", input: {} }
+    ], providerState: [state] }])).toThrow(MissingRequiredProviderStateError)
   })
 })
 

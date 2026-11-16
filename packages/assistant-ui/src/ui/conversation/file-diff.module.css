@@ -1,0 +1,18 @@
+.diff { margin: 0; overflow: hidden; border: 0; border-radius: var(--r-md); background: var(--card); font: var(--fs-caption)/var(--lh-small) var(--font-mono); }
+.diff figcaption { padding: 2px 12px; color: var(--text-3); background: var(--well); overflow-wrap: anywhere; }
+.diff code { font: inherit; }
+.diff-body { max-height: 320px; overflow: auto; overscroll-behavior: contain; }
+.diff-body:focus-visible { outline: var(--outline-focus); outline-offset: -2px; }
+.diff-row { display: grid; grid-template-columns: 36px 16px minmax(0, 1fr); min-width: max-content; padding-inline-end: 12px; white-space: pre; }
+.diff-no { padding-inline-end: 8px; color: var(--text-3); text-align: end; user-select: none; }
+.diff-sign { color: var(--text-3); user-select: none; }
+.diff-text { white-space: pre; }
+.diff-row[data-ui-diff-kind="add"] { background: var(--add-bg); }
+.diff-row[data-ui-diff-kind="add"] .diff-sign { color: var(--ok); }
+.diff-row[data-ui-diff-kind="del"] { background: var(--del-bg); }
+.diff-row[data-ui-diff-kind="del"] .diff-sign { color: var(--bad); }
+.diff-gap { padding: 2px 12px; color: var(--text-3); background: var(--well); }
+.diff-empty { margin: 0; padding: 8px 12px; color: var(--text-3); }
+@media (forced-colors: active) {
+  .diff-row[data-ui-diff-kind="add"], .diff-row[data-ui-diff-kind="del"] { border-inline-start: 2px solid CanvasText; }
+}

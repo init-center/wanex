@@ -1,3 +1,4 @@
+import { AudioControls } from "./audio-controls.js";
 import resourcesStyles from "./styles.module.css";
 import { useAppTranslation } from "../../i18n/provider.js";
 import {
@@ -155,9 +156,12 @@ export function ResourceMediaPlayback({
     }
     setView({ scope, revision: requestRevision, state: "ready", attempt });
     scope.shouldPlay = scope.resume.shouldPlay;
-    if (document.activeElement === container.current) element.focus();
+    if (kind === "video" && document.activeElement === container.current) element.focus();
     if (scope.shouldPlay) {
-      void element.play().catch(() => undefined);
+      void element.play().catch(() => {
+        // Keep the explicit play control usable after an autoplay-policy rejection.
+        if (isLive(attempt)) scope.shouldPlay = false;
+      });
     }
   };
   const handleError = (event: SyntheticEvent<HTMLMediaElement>): void => {
@@ -206,13 +210,15 @@ export function ResourceMediaPlayback({
     <div
       ref={container}
       tabIndex={-1}
-      className={resourcesStyles["resource-media-shell"]}
+      className={cx(resourcesStyles["resource-media-shell"], kind === "audio" && resourcesStyles["audio-shell"])}
+      aria-label={label}
       data-ui-resource-media={resourceId}
+      data-ui-resource-presentation={kind}
       data-ui-media-kind={kind}
       data-ui-media-state={state}
     >
       {delivery !== undefined && state !== "failed" ? (
-        kind === "audio" ? <audio key={requestRevision} {...mediaProps} /> : <video key={requestRevision} {...mediaProps} />
+        kind === "audio" ? <AudioControls key={requestRevision} label={label} mediaProps={mediaProps} ready={state === "ready"}/> : <video key={requestRevision} {...mediaProps} />
       ) : state === "loading" ? (
         <span className={resourcesStyles["resource-media-status"]} role="status">
           <LoaderCircle size={16} className={resourcesStyles["is-running"]} aria-hidden="true" />
@@ -249,7 +255,7 @@ export function ResourceMediaPlayback({
           aria-label={t("playResource", { label })}
         >
           <Play size={15} fill="currentColor" aria-hidden="true" />
-          {t(kind === "audio" ? "playAudio" : "playVideo")}
+          {kind === "audio" ? label : t("playVideo")}
         </button>
       )}
     </div>

@@ -8,7 +8,7 @@ import type { OperationDetailBlock, OperationDetailReadModel, OperationDetailBlo
 import type { Client } from "../../client/contracts.js";
 import type { ConversationToolPart } from "./tool-activity.js";
 import { CapturedCode } from "./content.js";
-import { FileDiffView } from "./workspace-change.js";
+import { FileDiffView } from "./file-diff.js";
 import { ResourceImagePreview } from "../resources/preview.js";
 import { operationNotices } from "./operation-notices.js";
 import { useAppTranslation } from "../../i18n/provider.js";
@@ -29,7 +29,7 @@ export function useOperationAccessKey(sessionId: string | undefined, folders: Sn
   return String(previous.current.revision);
 }
 
-export function OperationDetails({ tool, active, prefetch = false }: { readonly tool: ConversationToolPart; readonly active: boolean; readonly prefetch?: boolean }): ReactNode {
+export function OperationDetails({ tool, active, presented = active, prefetch = false }: { readonly tool: ConversationToolPart; readonly active: boolean; readonly presented?: boolean; readonly prefetch?: boolean }): ReactNode {
   const { t } = useAppTranslation("operations");
   const context = useContext(OperationDetailContext);
   const [attempt, setAttempt] = useState(0);
@@ -61,7 +61,9 @@ export function OperationDetails({ tool, active, prefetch = false }: { readonly 
     const timer = setTimeout(() => setShowLoading(true), 150);
     return () => clearTimeout(timer);
   }, [active, current, key]);
-  if (!active || context?.sessionId === undefined) return null;
+  // A closing panel may finish displaying an already admitted body. It never
+  // enables a read, and a changed access key still removes that body immediately.
+  if ((!active && (!presented || current === undefined)) || context?.sessionId === undefined) return null;
   return <div className={activityStyles["operation-detail"]} data-ui-operation-detail={current?.failed ? "failed" : current?.value === undefined ? "loading" : "ready"}>
     {current?.failed ? <div className={activityStyles["operation-detail-error"]} role="alert"><CircleAlert size={14} /><span>{t("loadFailed")}</span><button type="button" title={t("retryLoading")} aria-label={t("retryLoading")} onClick={() => setAttempt(n => n + 1)}><RotateCcw size={14} /></button></div>
       : current?.value === undefined ? showLoading ? <span role="status"><LoaderCircle size={14} className={conversationStyles["is-running"]} /> {t("loading")}</span> : <span className={sharedStyles["sr-only"]} role="status">{t("loading")}</span>

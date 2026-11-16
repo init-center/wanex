@@ -1,5 +1,5 @@
 import { ProviderConnectionError, providerRetryAt, waitForProviderRetry } from "./provider-retry.js"
-import { incompleteResponseCode, OUTPUT_CONTINUATION_INSTRUCTION, TOOL_CORRECTION_INSTRUCTION } from "./incomplete-response.js"
+import { incompleteResponseCode } from "./incomplete-response.js"
 import { feasibleOutputLimit, outputHeadroom } from "../../provider/output-policy.js"
 import { createHash } from "node:crypto"
 import { ExecutionCompletionOwner } from "../completion-resource.js"
@@ -151,20 +151,13 @@ export class AgentRunnerExecutionContext {
       if (latestForStep.responseCheckpoint === undefined) throw new RecoveryEvidenceError("provider ready checkpoint is missing")
       return { invocationId: latestForStep.id, response: latestForStep.responseCheckpoint }
     }
-    const previousResponse = previous.filter(invocation => invocation.step < step).at(-1)?.responseCheckpoint
-    const continuation = previousResponse?.rejectedToolCall !== undefined ? TOOL_CORRECTION_INSTRUCTION
-      : previousResponse?.finish.reason === "length" ? OUTPUT_CONTINUATION_INSTRUCTION : undefined
-    const withContinuation = (messages: RunnerReplayMessages): RunnerReplayMessages => continuation !== undefined
-      ? [...messages, { role: "user", content: [{ type: "text", id: "output_limit_continuation", text: continuation }] }]
-      : messages
     const providerTools = this.providerTools()
     const prepared = await this.ensureProviderCapacity(
-      withContinuation(await loadMessages()),
+      await loadMessages(),
       providerTools,
       signal,
       execution,
-      heartbeat,
-      withContinuation
+      heartbeat
     )
     const messages = prepared.messages
     const toolsSupported = this.provider.model.features.includes("tool_calling")

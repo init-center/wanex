@@ -4,15 +4,17 @@ import type { CompactContextRequest, ContextCompactionResult } from "@wanex/assi
 import type { Client } from "../../client/contracts.js";
 import type { Snapshot } from "../../application/model.js";
 import { useAppTranslation } from "../../i18n/provider.js";
+import { cx } from "../cx.js";
 import styles from "./statistics.module.css";
 
 interface CompactionProps {
   readonly client?: Client | undefined;
   readonly sessionId?: string | undefined;
+  readonly enabled?: boolean | undefined;
   readonly busy?: boolean | undefined;
   readonly onSnapshot?: ((snapshot: Snapshot) => void) | undefined;
 }
-export function useContextCompaction({ client, sessionId, busy, onSnapshot }: CompactionProps) {
+export function useContextCompaction({ client, sessionId, enabled = true, busy, onSnapshot }: CompactionProps) {
   const { t } = useAppTranslation("statistics");
   const [result, setResult] = useState<ContextCompactionResult>();
   const [error, setError] = useState(false);
@@ -23,15 +25,16 @@ export function useContextCompaction({ client, sessionId, busy, onSnapshot }: Co
   const locked = useRef(false);
   const generation = useRef(0);
   const completed = useRef<string | undefined>(undefined);
+  const tracked = useRef<string | undefined>(undefined);
   const onSnapshotRef = useRef(onSnapshot);
   onSnapshotRef.current = onSnapshot;
   useEffect(() => {
     setResult(undefined); setError(false); setSourceChanged(false); setSubmitting(false);
-    pending.current = undefined; completed.current = undefined; locked.current = false;
+    pending.current = undefined; completed.current = undefined; tracked.current = undefined; locked.current = false;
     return () => { ++generation.current; pending.current = undefined; };
   }, [client, sessionId]);
   useEffect(() => {
-    if (!client || !sessionId) return;
+    if (!client || !sessionId || !enabled) return;
     let live = true;
     let inFlight = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -51,7 +54,11 @@ export function useContextCompaction({ client, sessionId, busy, onSnapshot }: Co
           throw new Error("Context compaction read failed");
         setResult(value);
         setError(false);
-        if (value.state === "succeeded" && value.operationId !== completed.current) {
+        if (value.state === "queued" || value.state === "running") tracked.current = value.operationId;
+        // Reading stored success is not a new completion. Refresh only work this
+        // owner observed active or explicitly submitted, once per operation.
+        if (value.state === "succeeded" && value.operationId !== undefined &&
+            value.operationId === tracked.current && value.operationId !== completed.current) {
           const refreshed = await client!.dispatchAction({
             type: "refresh-conversation",
             input: { sessionId: sessionId! },
@@ -79,11 +86,11 @@ export function useContextCompaction({ client, sessionId, busy, onSnapshot }: Co
       clearTimeout(timer);
       document.removeEventListener("visibilitychange", visibility);
     };
-  }, [client, sessionId, attempt, busy]);
+  }, [client, sessionId, enabled, attempt, busy]);
 
 
   async function compact() {
-    if (!client || !sessionId || locked.current || busy) return;
+    if (!client || !sessionId || !enabled || locked.current || busy) return;
     if (error && pending.current === undefined) {
       setError(false);
       setAttempt((value) => value + 1);
@@ -109,6 +116,8 @@ export function useContextCompaction({ client, sessionId, busy, onSnapshot }: Co
       if (!response.ok || !isContextCompactionResult(value) || value.sessionId !== sessionId)
         throw new Error("Context compaction failed");
       pending.current = undefined;
+      if (value.state === "queued" || value.state === "running" || value.state === "succeeded")
+        tracked.current = value.operationId;
       setSourceChanged(value.reason === "source_changed");
       setResult(value);
       setAttempt((value) => value + 1);
@@ -130,9 +139,9 @@ export function useContextCompaction({ client, sessionId, busy, onSnapshot }: Co
     ? t("compactLoadFailed")
     : reason
       ? t(`compactReason_${reason}`)
-      : t("compactDescription");
+      : undefined;
   async function stop() {
-    if (!client || !sessionId || !result?.operationId || locked.current) return;
+    if (!client || !sessionId || !enabled || !result?.operationId || locked.current) return;
     locked.current = true;
     setSubmitting(true);
     const current = ++generation.current;
@@ -148,7 +157,7 @@ export function useContextCompaction({ client, sessionId, busy, onSnapshot }: Co
       if (current === generation.current) { locked.current = false; setSubmitting(false); setAttempt(value => value + 1); }
     }
   }
-  return { result, error, sourceChanged, working, label, title, compact, stop, busy, available: !!client && !!sessionId };
+  return { result, error, sourceChanged, working, label, title, compact, stop, busy, available: enabled && !!client && !!sessionId };
 }
 
 type Controller = ReturnType<typeof useContextCompaction>;
@@ -165,15 +174,17 @@ function CompactionView({ controller, children }: { readonly controller: Control
   const { result, error, sourceChanged, working, label, title, compact, stop, busy, available } = controller;
   return (
     <>
-      <div className={styles.contextBarRow}>
-        {children}
+      {children}
+      <div className={styles.contextBarRow} data-ui-compaction-state={working ? "running" : result?.state ?? "idle"}>
+        <div className={styles.compactCopy}><b className={cx(working && styles.shimmer)}>{working ? label : t(result?.state === "succeeded" ? "compactSucceeded" : "compactTitle")}</b>
+        </div>
         {!available ? null : (
-          <span className={styles.compactHint} tabIndex={busy || !working && !error && result?.canCompact !== true ? 0 : -1} aria-label={title} data-hint={title} onClick={event => { if (event.target === event.currentTarget) event.currentTarget.focus(); }}>
           <button
             type="button"
             className={styles.compactButton}
+            hidden={(result?.state === "running" || result?.state === "queued") && !!result.operationId}
             disabled={busy || working || (!error && result?.canCompact !== true)}
-            title={title}
+            aria-description={title}
             aria-label={label}
             aria-busy={working}
             onClick={() => void compact()}
@@ -185,8 +196,8 @@ function CompactionView({ controller, children }: { readonly controller: Control
             </span>
             <span>{label}</span>
           </button>
-          </span>
         )}
+        {working ? <span className={styles.compactProgress} aria-hidden="true"><i /></span> : null}
         {(result?.state === "running" || result?.state === "queued") && result.operationId ? <button type="button" className={styles.compactButton} aria-label={t("compactStop")} onClick={event => { const target = event.currentTarget; void stop().then(() => { if (target.ownerDocument.activeElement === target || target.ownerDocument.activeElement === target.ownerDocument.body) button.current?.focus({ preventScroll: true }); }); }} data-ui-stop-compaction><span>{t("compactStop")}</span></button> : null}
       </div>
       {error ? (

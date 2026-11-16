@@ -159,8 +159,80 @@ it("invalidates open parameter drafts when their scope or input definition chang
   expect(dispatch).not.toHaveBeenCalled();
 });
 
+it("admits one preview/execute at a time and exposes safe failures for explicit retry", async () => {
+  let finish: (accepted: boolean) => void = () => {};
+  const dispatch = vi.fn(() => new Promise<boolean>(resolve => { finish = resolve; }));
+  const initial = snapshot();
+  const mounted = await mount(initial, dispatch);
+  const option = required<HTMLButtonElement>('[data-ui-command="raw.command"]');
+  await act(async () => { option.click(); option.click(); });
+  expect(dispatch).toHaveBeenCalledTimes(1);
+  expect(required('[data-ui-command-pending]').textContent).toBe("Reviewing command");
+  await act(async () => finish(false));
+  expect(required('[data-ui-command-error]').textContent).toBe("The command could not be reviewed. Try again.");
+  expect(dispatch).toHaveBeenCalledTimes(1);
+  await act(async () => required<HTMLButtonElement>('[data-ui-command="raw.command"]').click());
+  const review = { ...initial, view: { ...initial.view, commandPreview: {
+    kind: "web.command-preview", state: "runnable", message: "Command is runnable", commandId: "raw.command", updatedAt: 1,
+  } } } as Snapshot;
+  await mounted.render(review);
+  await act(async () => finish(true));
+  const execute = required<HTMLButtonElement>('[data-ui-command-preview] button');
+  await act(async () => { execute.click(); execute.click(); });
+  expect(dispatch).toHaveBeenCalledTimes(3);
+  await act(async () => finish(false));
+  expect(required('[data-ui-command-error]').textContent).toBe("The command could not be submitted. Review its status before trying again.");
+  expect(required('[data-ui-command-preview]')).toBeTruthy();
+  expect(dispatch).toHaveBeenCalledTimes(3);
+});
+
+it("fences late previews on close/reopen, scope change and unmount without replay", async () => {
+  let finish: (accepted: boolean) => void = () => {};
+  const dispatch = vi.fn(() => new Promise<boolean>(resolve => { finish = resolve; }));
+  const initial = snapshot(), mounted = await mount(initial, dispatch);
+  await act(async () => required<HTMLButtonElement>('[data-ui-command="raw.command"]').click());
+  await mounted.render(initial, false);
+  await mounted.render(initial, true);
+  await act(async () => finish(true));
+  expect(document.querySelector('[data-ui-command-preview]')).toBeNull();
+  expect(required('[data-ui-command-search]')).toBeTruthy();
+  await act(async () => required<HTMLButtonElement>('[data-ui-command="raw.command"]').click());
+  await mounted.render({ ...initial, conversation: { ...initial.conversation, sessionId: "new-scope" } });
+  await act(async () => finish(true));
+  expect(document.querySelector('[data-ui-command-preview]')).toBeNull();
+  await act(async () => required<HTMLButtonElement>('[data-ui-command="raw.command"]').click());
+  await act(async () => roots.pop()!.unmount());
+  await act(async () => finish(true));
+  expect(dispatch).toHaveBeenCalledTimes(3);
+  expect(document.querySelector('[data-ui-command-palette]')).toBeNull();
+});
+
+it("ignores IME navigation and dismissal, while ordinary Escape closes", async () => {
+  const dispatch = vi.fn(async () => true), mounted = await mount(snapshot(), dispatch);
+  const search = required<HTMLInputElement>('[data-ui-command-search]');
+  for (const key of ["Enter", "Escape", "ArrowDown"]) {
+    await act(async () => search.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, isComposing: true })));
+  }
+  expect(dispatch).not.toHaveBeenCalled();
+  expect(mounted.close).not.toHaveBeenCalled();
+  await act(async () => search.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+  expect(mounted.close).toHaveBeenCalledTimes(1);
+});
+
+it("keeps rejected dispatch diagnostics private and restores editable input on preview failure", async () => {
+  const initial = snapshot(projectCommandInput({ type: "object", additionalProperties: false, properties: { value: { type: "string", default: "private draft" } }, required: ["value"] }));
+  const dispatch = vi.fn(async () => { throw new Error("secret upstream trace"); });
+  await mount(initial, dispatch);
+  await act(async () => required<HTMLButtonElement>('[data-ui-command="raw.command"]').click());
+  await act(async () => required<HTMLFormElement>('[data-ui-command-input]').dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
+  expect(required<HTMLInputElement>('[data-ui-command-input] input').value).toBe("private draft");
+  expect(required('[data-ui-command-error]')).toBeTruthy();
+  expect(document.body.textContent).not.toContain("secret upstream trace");
+  expect(dispatch).toHaveBeenCalledTimes(1);
+});
+
 function snapshot(input: Snapshot["view"]["commandPalette"]["rows"][number]["input"] = { mode: "none" }): Snapshot {
-  return { conversation: { sessionId: "session-command" }, view: {
+  return { team: { conversations: [] }, conversation: { sessionId: "session-command" }, view: { recentSessions: [],
     commandPalette: { kind: "web.command-palette", state: "ready", message: "raw", diagnostics: [], rows: [{
       id: "raw.command", name: "raw", title: "Raw title", sourceKind: "plugin", sourceId: "raw.plugin", trust: "trusted", handlerRef: "raw.handler", input,
     }] },
@@ -179,7 +251,8 @@ async function mount(initial: Snapshot, dispatch: (action: unknown) => Promise<b
   const container = document.createElement("div"); document.body.append(container);
   const root = createRoot(container); roots.push(root);
   const i18n = createAppI18n("en");
-  const render = async (current: Snapshot) => { await act(async () => root.render(<I18nextProvider i18n={i18n}><CommandPalette snapshot={current} open busy={false} dispatch={dispatch} returnFocusRef={{ current: null }} onClose={vi.fn()} /></I18nextProvider>)); };
+  const close = vi.fn();
+  const render = async (current: Snapshot, open = true) => { await act(async () => root.render(<I18nextProvider i18n={i18n}><CommandPalette snapshot={current} open={open} busy={false} dispatch={dispatch} returnFocusRef={{ current: null }} onClose={close} /></I18nextProvider>)); };
   await render(initial);
-  return { render, switchLanguage: async (language: "en" | "zh-CN") => { await act(async () => { await i18n.changeLanguage(language); }); } };
+  return { render, close, switchLanguage: async (language: "en" | "zh-CN") => { await act(async () => { await i18n.changeLanguage(language); }); } };
 }

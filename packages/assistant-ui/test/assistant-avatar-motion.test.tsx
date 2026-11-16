@@ -2,9 +2,12 @@
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
-import type { ConversationViewModel } from "../src/application/model.js";
+import type { ConversationViewModel, Snapshot } from "../src/application/model.js";
 import { AssistantAvatar } from "../src/ui/assistant-avatar/index.js";
 import { assistantIsWorking } from "../src/ui/assistant-avatar/working.js";
+import { TeamPortraits } from "../src/ui/team/portraits.js";
+import { Topbar } from "../src/ui/navigation/topbar.js";
+import { AppLanguageProvider } from "../src/i18n/provider.js";
 
 let root: Root,
   host: HTMLDivElement,
@@ -54,14 +57,14 @@ afterEach(async () => {
 async function render(node: ReactNode) {
   await act(async () => root.render(node));
 }
-const avatar = () => host.querySelector<SVGSVGElement>("[data-ui-avatar]")!;
+const avatar = () => host.querySelector<HTMLSpanElement>("[data-ui-avatar]")!;
 const visible = (node = avatar(), on = true) =>
   instances.find((observer) => observer.nodes.has(node))!.show(node, on);
 const enter = (node: Element, pointerType = "mouse", relatedTarget: EventTarget | null = null) =>
   node.dispatchEvent(
     new window.PointerEvent("pointerover", { bubbles: true, pointerType, relatedTarget }),
   );
-function finish(node = avatar(), target: Element = node.firstElementChild!) {
+function finish(node = avatar(), target: Element = node.querySelector('svg > g')!) {
   const event = new Event("animationend", { bubbles: true });
   target.dispatchEvent(event);
 }
@@ -80,7 +83,7 @@ it("uses one shared observer, keeps history static, and disposes after the last 
   expect(instances[0]!.nodes.size).toBe(2);
   expect(add.mock.calls.filter(([name]) => name === "visibilitychange")).toHaveLength(1);
   expect(avatar().getAttribute("aria-hidden")).toBe("true");
-  expect(avatar().getAttribute("focusable")).toBe("false");
+  expect(avatar().querySelector('svg')!.getAttribute("focusable")).toBe("false");
   await render(<AssistantAvatar identity="history" motion="static" />);
   expect(instances[0]!.disconnect).toHaveBeenCalledOnce();
   expect(remove.mock.calls.filter(([name]) => name === "visibilitychange")).toHaveLength(1);
@@ -108,7 +111,6 @@ it("plays one full gesture without restarting or stopping on pointer leave, and 
   expect(node.hasAttribute("data-ui-avatar-greeting")).toBe(true);
   finish();
   expect(node.hasAttribute("data-ui-avatar-greeting")).toBe(false);
-  expect(node.hasAttribute("data-ui-avatar-greeted")).toBe(true);
   enter(node);
   expect(node.hasAttribute("data-ui-avatar-greeting")).toBe(true);
 });
@@ -126,6 +128,100 @@ it("does not animate disabled controls or static historical avatars", async () =
   visible();
   host.querySelectorAll("button").forEach((node) => enter(node));
   expect(host.querySelector("[data-ui-avatar-greeting]")).toBeNull();
+});
+it("greets the pointed group portrait independently through overlapping siblings", async () => {
+  await render(<button><TeamPortraits members={[
+    { assistantId: "first", avatarId: "pearl" },
+    { assistantId: "second", avatarId: "ada" },
+  ]} /><span>Group</span></button>);
+  const [first, second] = [...host.querySelectorAll<HTMLSpanElement>("[data-ui-avatar]")];
+  expect(instances[0]?.nodes.size).toBe(2);
+  visible(first!); visible(second!);
+  enter(host.querySelector("button > span:last-child")!);
+  expect(first!.hasAttribute("data-ui-avatar-greeting")).toBe(true);
+  expect(second!.hasAttribute("data-ui-avatar-greeting")).toBe(false);
+  finish(first!);
+  enter(first!);
+  expect(first!.hasAttribute("data-ui-avatar-greeting")).toBe(true);
+  expect(second!.hasAttribute("data-ui-avatar-greeting")).toBe(false);
+  enter(second!, "mouse", first!);
+  expect(second!.hasAttribute("data-ui-avatar-greeting")).toBe(true);
+  finish(first!); finish(second!);
+  enter(second!.querySelector("svg > g")!, "mouse", second!);
+  expect(second!.hasAttribute("data-ui-avatar-greeting")).toBe(false);
+  expect(host.querySelector("[data-ui-avatar][tabindex]")).toBeNull();
+  const button = host.querySelector("button")!;
+  vi.spyOn(button, "matches").mockImplementation(selector => selector === ":focus-visible");
+  button.dispatchEvent(new window.FocusEvent("focusin", { bubbles: true }));
+  expect(first!.hasAttribute("data-ui-avatar-greeting")).toBe(true);
+  expect(second!.hasAttribute("data-ui-avatar-greeting")).toBe(false);
+});
+it("portrait targeting cannot bypass disabled labels, disabled hosts or inert groups", async () => {
+  await render(<>
+    <label><input disabled /><AssistantAvatar identity="label" /></label>
+    <button disabled><AssistantAvatar identity="button" /></button>
+    <div aria-disabled="true"><AssistantAvatar identity="aria" /></div>
+    <div inert><AssistantAvatar identity="inert" /></div>
+  </>);
+  for (const node of host.querySelectorAll<HTMLSpanElement>("[data-ui-avatar]")) {
+    visible(node); enter(node);
+  }
+  expect(host.querySelector("[data-ui-avatar-greeting]")).toBeNull();
+});
+it("shows only the exact selected group's current agent identities in the title", async () => {
+  const snapshot = {
+    view: { selection: { kind: "team", conversationId: "group" }, title: "Group", providerRunGate: { state: "ready" } },
+    team: { page: { conversation: { conversationId: "group" }, participants: [
+      { participantId: "requester", kind: "user", state: "active" },
+      { participantId: "a", kind: "agent", state: "active", assistant: { id: "writer" }, avatarId: "pearl" },
+      { participantId: "b", kind: "agent", state: "muted", avatarId: "mona" },
+      { participantId: "gone", kind: "agent", state: "left", avatarId: "ada" },
+    ] } },
+  } as unknown as Snapshot;
+  const view = (value: Snapshot) => <AppLanguageProvider locale="en"><Topbar snapshot={value}
+    streamAvailable streamReconnecting={false} sessionsOpen={false} sidebarCollapsed={false}
+    inactive={false} openSessions={() => {}} toggleSidebar={() => {}} reconnectStream={() => {}} /></AppLanguageProvider>;
+  await render(view(snapshot));
+  const stack = host.querySelector('[data-ui-title-avatars]')!;
+  expect(stack).not.toBeNull();
+  expect([...stack.querySelectorAll('[data-ui-avatar]')].map(node => node.getAttribute('data-ui-avatar-owner'))).toEqual(['writer', 'b']);
+  expect(stack.querySelector('[tabindex]')).toBeNull();
+  await render(view({ ...snapshot, view: { ...snapshot.view, selection: { kind: "team", conversationId: "other" } } }));
+  expect(host.querySelector('[data-ui-title-avatars]')).toBeNull();
+  await render(view({ ...snapshot, view: { ...snapshot.view, selection: { kind: "session", sessionId: "ordinary" } } }));
+  expect(host.querySelector('[data-ui-title-avatars]')).toBeNull();
+});
+it("greets from a member identity row or portrait without turning work or history into a greeting", async () => {
+  await render(<>
+    <div data-ui-avatar-greets><AssistantAvatar identity="member" /><span>Member</span></div>
+    <div role="button" tabIndex={0}><AssistantAvatar identity="group" /></div>
+    <AssistantAvatar identity="standalone" />
+    <button><AssistantAvatar identity="working" motion="working" /></button>
+    <div data-ui-avatar-greets><AssistantAvatar identity="history" motion="static" /></div>
+  </>);
+  for (const node of host.querySelectorAll<HTMLSpanElement>('[data-ui-avatar]:not([data-ui-avatar-motion="static"])')) visible(node);
+  enter(host.querySelector('[data-ui-avatar-greets] span')!);
+  enter(host.querySelector('[role="button"]')!);
+  enter(host.querySelector('[data-ui-avatar-owner="standalone"]')!);
+  enter(host.querySelector('button')!);
+  enter(host.querySelectorAll('[data-ui-avatar-greets]')[1]!);
+  expect([...host.querySelectorAll('[data-ui-avatar-greeting]')].map(node => node.getAttribute('data-ui-avatar-owner'))).toEqual(['member', 'group', 'standalone']);
+  expect(host.querySelector('[data-ui-avatar-owner="working"]')!.hasAttribute('data-ui-avatar-greeting')).toBe(false);
+});
+it("cancels an active greeting when the app reduces motion and does not replay it on return", async () => {
+  await render(<div data-motion="full"><button><AssistantAvatar identity="a" /></button></div>);
+  visible(); enter(avatar());
+  expect(avatar().hasAttribute('data-ui-avatar-greeting')).toBe(true);
+  host.firstElementChild!.setAttribute('data-motion', 'reduce');
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
+  expect(avatar().hasAttribute('data-ui-avatar-greeting')).toBe(false);
+  expect(avatar().hasAttribute('data-ui-avatar-paused')).toBe(true);
+  enter(avatar()); expect(avatar().hasAttribute('data-ui-avatar-greeting')).toBe(false);
+  host.firstElementChild!.setAttribute('data-motion', 'full');
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
+  expect(avatar().hasAttribute('data-ui-avatar-paused')).toBe(false);
+  expect(avatar().hasAttribute('data-ui-avatar-greeting')).toBe(false);
+  enter(avatar()); expect(avatar().hasAttribute('data-ui-avatar-greeting')).toBe(true);
 });
 it("keeps face clips local to each mounted portrait through changes and removal", async () => {
   const view = (first: boolean, changed = false) => (
@@ -145,7 +241,7 @@ it("keeps face clips local to each mounted portrait through changes and removal"
       `url(#${definition.id})`,
     );
     expect(document.getElementById(definition.id)).toBe(definition);
-    expect(node.querySelectorAll('[data-part^="eye-"] > g > g > path')).toHaveLength(2);
+    expect(node.querySelectorAll('[data-part^="eye-"] > path[data-ui-avatar-part="eye"]')).toHaveLength(2);
     return definition.id;
   };
   await render(view(true));

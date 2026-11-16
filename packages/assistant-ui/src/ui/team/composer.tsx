@@ -1,3 +1,4 @@
+import { isSendKey, rendererPreferences } from "../shared/renderer-preferences.js";
 import { AssistantAvatar } from "../assistant-avatar/index.js";
 import { Select } from "../primitives/select.js";
 import { teamModelIssue } from "../../application/team/model-readiness.js";
@@ -109,7 +110,7 @@ export function TeamComposer({
           name="team-message"
           value={draft}
           onChange={(event) => updateDraft(event.target.value)}
-          onKeyDown={(event) => submitFromKeyboard(event, submit)}
+          onKeyDown={(event) => submitFromKeyboard(event, submit, rendererPreferences(snapshot)?.sendKey)}
           placeholder={t(coordinated ? "messageCoordinator" : "messageGroup")}
           aria-label={t("messageTheGroup")}
           disabled={!availability.canDraft || sending}
@@ -273,8 +274,9 @@ function teamComposerAvailability(
 function submitFromKeyboard(
   event: ReactKeyboardEvent<HTMLTextAreaElement>,
   submit: () => void,
+  preference?: "enter" | "mod-enter",
 ): void {
-  if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
+  if (!isSendKey(event, preference) || event.nativeEvent.isComposing || event.keyCode === 229) return;
   event.preventDefault();
   submit();
 }

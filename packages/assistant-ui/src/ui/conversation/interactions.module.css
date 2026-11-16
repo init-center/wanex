@@ -4,7 +4,7 @@
 .context-card, .capability-card { position: relative; margin: 14px 0 22px; padding: 16px 18px; overflow: hidden; background: var(--color-surface); border: 1px solid var(--color-line); border-radius: var(--radius-card); box-shadow: var(--shadow-control); }
 .card-heading { gap: 12px; margin-bottom: 10px; }
 .card-heading { justify-content: flex-start; align-items: flex-start; }
-.card-heading > .card-icon { width: 32px; height: 32px; flex: 0 0 auto; display: grid; place-items: center; color: var(--color-accent); background: var(--color-accent-soft); border-radius: 10px; }
+.card-heading > .card-icon { width: 32px; height: 32px; flex: 0 0 auto; display: grid; place-items: center; color: var(--color-accent); background: var(--color-accent-soft); border-radius: var(--r-sm); }
 .card-heading > svg { flex: 0 0 auto; color: var(--color-accent); }
 .card-heading h2 { margin: 2px 0 0; color: var(--color-text); font-size: var(--font-size-lg); line-height: 22px; font-weight: 620; }
 .eyebrow { color: var(--color-text-muted); font-size: var(--font-size-2xs); font-weight: 650; letter-spacing: .08em; text-transform: uppercase; }
@@ -12,7 +12,7 @@
 .capability-card h2 { margin: 2px 0 0; }
 .capability-card ul { display: flex; flex-direction: column; gap: 7px; margin: 4px 0 14px; padding: 0; color: var(--color-text-secondary); list-style: none; font-size: var(--font-size-sm); line-height: 19px; }
 .capability-card li { display: flex; align-items: flex-start; gap: 9px; }
-.capability-status { width: 7px; height: 7px; flex: 0 0 auto; margin-top: 6px; border-radius: 50%; background: var(--color-warning); }
+.capability-status { width: 7px; height: 7px; flex: 0 0 auto; margin-top: 6px; border-radius: var(--r-full); background: var(--color-warning); }
 .capability-status[data-ui-capability-status="ready"] { background: var(--color-success); }
 .capability-status[data-ui-capability-status="unconfigured"], .capability-status[data-ui-capability-status="selection_required"] { background: var(--color-danger); }
 .capability-form { display: flex; align-items: flex-end; gap: 10px; }

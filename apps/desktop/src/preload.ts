@@ -89,6 +89,11 @@ const assistantBridge: DesktopAssistantRendererBridge = {
     }
     return value;
   },
+  readConversation: async request => {
+    const value = await ipcRenderer.invoke(DESKTOP_ASSISTANT_IPC.readConversation, request);
+    if (value?.kind !== "web.conversation-read" || value.sessionId !== request.sessionId || value.conversation?.sessionId !== request.sessionId) throw new Error("Conversation read is invalid");
+    return value;
+  },
   dispatchAction: async (request) => {
     const value = await ipcRenderer.invoke(
       DESKTOP_ASSISTANT_IPC.dispatchAction,
@@ -147,3 +152,15 @@ ipcRenderer.on(
     if (isDesktopAssistantEvent(value)) assistantEventRelay.publish(value);
   },
 );
+
+// Only the trusted app frame receives this bridge; browser views have no preload.
+import { WORKBENCH_IPC, isWorkbenchEvent, type WorkbenchBridge } from "./workbench/bridge.js";
+const workbenchBridge: WorkbenchBridge = {
+  request: value => ipcRenderer.invoke(WORKBENCH_IPC.request, value),
+  subscribe(listener) {
+    const receive = (_event: Electron.IpcRendererEvent, value: unknown) => { if (isWorkbenchEvent(value)) listener(value); };
+    ipcRenderer.on(WORKBENCH_IPC.event, receive);
+    return () => ipcRenderer.removeListener(WORKBENCH_IPC.event, receive);
+  },
+};
+contextBridge.exposeInMainWorld("wanexWorkbench", Object.freeze(workbenchBridge));

@@ -111,11 +111,12 @@ export type WanexAppSessionTranscriptRole =
   | "system";
 
 export interface WanexAppSessionTranscriptRow {
+  readonly plan?: import("./types-conversation-operation.js").WanexAppConversationPlan;
   /** App-owned synthetic confirmation; never execution authority. */
   readonly presentation?: "plan_execution" | "goal_continuation";
   readonly editSource?: { readonly inputId: string; readonly turnId: string; readonly jobId: string; readonly sourceMessageId: string };
   readonly superseded?: boolean;
-  readonly process?: { readonly termination?: string; readonly key: string; readonly state: string; readonly createdAt: number; readonly finishedAt?: number };
+  readonly process?: { readonly modelId?: string; readonly termination?: string; readonly key: string; readonly state: string; readonly createdAt: number; readonly finishedAt?: number };
   readonly id: string;
   readonly kind: WanexAppSessionTranscriptRowKind;
   readonly recordId: string;

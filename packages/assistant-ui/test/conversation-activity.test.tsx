@@ -49,9 +49,9 @@ describe("one assistant activity area", () => {
     await act(async () => root.render(<ConversationActivity conversation={{ ...running(), transientAssistant: stream("Earlier thought", "reasoning") }} dispatch={async () => true} parts={parts} />));
     const toggle = container.querySelector<HTMLButtonElement>('[data-ui-process-summary] > button')!;
     expect(toggle.textContent).toContain(state === "running" ? "Executing tools" : state === "approval_required" ? "Waiting for approval" : "Waiting to continue");
-    expect(toggle.querySelector(state === "running" ? '[data-ui-icon=FolderOpen]' : '[data-ui-icon=Clock3]')).not.toBeNull();
+    expect(toggle.querySelector(state === "running" ? '[data-ui-moon=working]' : '[data-ui-moon=waiting]')).not.toBeNull();
     expect(toggle.querySelector('[data-ui-icon=Brain], [data-ui-icon=LoaderCircle]')).toBeNull();
-    expect(toggle.querySelector('[role="status"]')?.className).toBe("");
+    expect(Boolean(toggle.querySelector('[role="status"]')?.className)).toBe(state === "running");
     if (toggle.getAttribute("aria-expanded") === "false") await act(async () => toggle.click());
     expect(container.querySelector('[data-ui-reasoning]')?.getAttribute("aria-busy")).toBe("false");
     expect(container.querySelectorAll('details[data-ui-reasoning]')).toHaveLength(0);
@@ -69,7 +69,7 @@ describe("one assistant activity area", () => {
     expect(toggle.getAttribute("aria-expanded")).toBe(String(open));
     await show("succeeded");
     expect(container.querySelector('[data-ui-process-summary] > button')).toBe(toggle);
-    expect(toggle.textContent).toBe("Completed in 23s");
+    expect(toggle.textContent).toBe("Completed · Total time 23s");
     expect(toggle.getAttribute("aria-expanded")).toBe(String(open));
     expect(container.querySelectorAll('[aria-busy="true"]')).toHaveLength(0);
   });
@@ -78,10 +78,10 @@ describe("one assistant activity area", () => {
     try {
       await render(running());
       expect(container.querySelector('[data-ui-process-summary] > button')).toBeNull();
-      expect(container.querySelectorAll('svg')).toHaveLength(1);
+      expect(container.querySelectorAll('[data-ui-moon="working"]')).toHaveLength(1);
       await act(async () => vi.advanceTimersByTime(15_000));
       expect(container.textContent).toContain("taking longer than usual");
-      expect(container.querySelectorAll('svg')).toHaveLength(1);
+      expect(container.querySelectorAll('[data-ui-moon="working"]')).toHaveLength(1);
     } finally { vi.useRealTimers(); }
   });
   it("uses one process entry across reasoning, tools and further reasoning in chronological order", async () => {
@@ -128,7 +128,7 @@ describe("one assistant activity area", () => {
       process={{ state: "succeeded", createdAt: 1000, finishedAt: 24000 }}
     />));
     const toggle = container.querySelector<HTMLButtonElement>('[data-ui-process-summary] > button')!;
-    expect(toggle.textContent).toBe("Completed in 23s");
+    expect(toggle.textContent).toBe("Completed · Total time 23s");
     expect(toggle.textContent).not.toContain("Some steps need attention");
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
   });
@@ -137,13 +137,13 @@ describe("one assistant activity area", () => {
     expect(container.querySelectorAll('[data-ui-conversation-activity]')).toHaveLength(1);
     expect(container.textContent).toContain("Waiting for response");
     expect(container.querySelector('[data-ui-reasoning]')).toBeNull();
-    expect(container.querySelector('[data-ui-process-indicator="model"] [data-ui-icon=Atom]')).not.toBeNull();
+    expect(container.querySelector('[data-ui-process-indicator="model"] [data-ui-moon=working]')).not.toBeNull();
     expect(container.querySelector('[data-ui-icon=Brain], [data-ui-icon=LoaderCircle]')).toBeNull();
     await render({ ...running(), transientAssistant: stream("Actual returned reasoning", "reasoning") });
     const disclosure = container.querySelector<HTMLButtonElement>('[data-ui-process-summary] > button')!;
     expect(disclosure.getAttribute("aria-expanded")).toBe("true");
     expect(disclosure.textContent).toContain("Thinking");
-    expect(disclosure.querySelector('[data-ui-process-indicator="model"] [data-ui-icon=Atom]')).not.toBeNull();
+    expect(disclosure.querySelector('[data-ui-process-indicator="model"] [data-ui-moon=working]')).not.toBeNull();
     expect(disclosure.querySelectorAll('[data-ui-process-indicator] [data-ui-icon=ChevronDown]')).toHaveLength(1);
     expect(disclosure.querySelector(':scope > svg')).toBeNull();
     expect(container.querySelector('[data-ui-conversation-progress]')).toBeNull();
@@ -159,7 +159,7 @@ describe("one assistant activity area", () => {
   it.each(["queued", "cancel_requested"] as const)("keeps %s distinct from model thinking without a rotating loader", async state => {
     await render({ ...running(), state });
     const indicator = container.querySelector('[data-ui-process-indicator="waiting"]');
-    expect(indicator?.querySelector('[data-ui-icon=Clock3]')).not.toBeNull();
+    expect(indicator?.querySelector('[data-ui-moon=waiting]')).not.toBeNull();
     expect(container.querySelector('[data-ui-icon=Atom], [data-ui-icon=Brain], [data-ui-icon=LoaderCircle]')).toBeNull();
     expect(container.querySelector('[data-ui-process-summary] > button')).toBeNull();
   });
@@ -173,6 +173,8 @@ describe("one assistant activity area", () => {
     expect(viewport.querySelector('strong')?.textContent).toBe("the baseline");
     expect(viewport.querySelector('li code')?.textContent).toBe("workspace_read_text");
     expect(viewport.querySelector('pre code')?.textContent).toBe("const answer = 42;\n");
+    expect(viewport.getAttribute("data-ui-reasoning-expanded")).toBe("true");
+    expect(container.querySelector(`[aria-controls="${viewport.id}"]`)).toBeNull();
     const wrap = viewport.querySelector<HTMLButtonElement>('[data-ui-code-wrap]')!;
     Object.defineProperties(viewport, { scrollHeight: { configurable: true, value: 800 }, clientHeight: { configurable: true, value: 200 } });
     viewport.scrollTop = 100;
@@ -198,26 +200,17 @@ describe("one assistant activity area", () => {
     expect(viewport.querySelector('img, script, [onerror], a[href^="javascript:"]')).toBeNull();
   });
 
-  it("stops auto-scrolling reasoning when the reader scrolls up", async () => {
+  it("flows live reasoning without a toggle, preserving the same reader as the stream grows", async () => {
     await render({ ...running(), transientAssistant: stream("First thought", "reasoning") });
-    const disclosure = container.querySelector<HTMLButtonElement>('[data-ui-process-summary] > button')!;
-    const viewport = container.querySelector<HTMLElement>('[aria-busy]')!;
-    Object.defineProperties(viewport, { scrollHeight: { configurable: true, value: 800 }, clientHeight: { configurable: true, value: 200 } });
-    viewport.scrollTop = 100;
-    await act(async () => viewport.dispatchEvent(new Event("scroll")));
+    const viewport = container.querySelector<HTMLElement>('[data-ui-reasoning]')!;
+    expect(viewport.getAttribute("data-ui-reasoning-expanded")).toBe("true");
+    expect(viewport.hasAttribute("inert")).toBe(false);
+    expect(container.querySelector(`[aria-controls="${viewport.id}"]`)).toBeNull();
+    viewport.focus();
     await render({ ...running(), transientAssistant: stream("First thought\nAnother thought", "reasoning", 2) });
-    expect(viewport.scrollTop).toBe(100);
-    await act(async () => disclosure.click());
-    expect(container.querySelector('[data-ui-reasoning]')).toBeNull();
-    await act(async () => disclosure.click());
-    const restored = container.querySelector<HTMLElement>('[aria-label="Reasoning content"]')!;
-    expect(restored.scrollTop).toBe(100);
-    Object.defineProperties(restored, { scrollHeight: { configurable: true, value: 800 }, clientHeight: { configurable: true, value: 200 } });
-    await act(async () => restored.dispatchEvent(new WheelEvent("wheel", { bubbles: true, deltaY: 100 })));
-    restored.scrollTop = 600;
-    await act(async () => restored.dispatchEvent(new Event("scroll")));
-    await render({ ...running(), transientAssistant: stream("Further thought", "reasoning", 3) });
-    expect(restored.scrollTop).toBe(800);
+    expect(container.querySelector('[data-ui-reasoning]')).toBe(viewport);
+    expect(viewport.getAttribute("data-ui-reasoning-expanded")).toBe("true");
+    expect(document.activeElement).toBe(viewport);
   });
 
   it("shows completed tool rows while the response is still running and does not open their output bodies", async () => {

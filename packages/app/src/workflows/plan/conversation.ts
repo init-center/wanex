@@ -1,6 +1,7 @@
 import type { MessagePart, PlanProposalRecord } from "@wanex/protocol";
 import type { CoreStore } from "@wanex/storage";
 import type { PlanStore } from "@wanex/storage/plan";
+import { conversationPlanContent } from "./conversation-content.js";
 import { createHash } from "node:crypto";
 
 export function proposedPlanText(parts: readonly MessagePart[]): string | undefined {
@@ -28,7 +29,7 @@ export function proposedPlanText(parts: readonly MessagePart[]): string | undefi
 
 /** Capture an already completed response; this path never invokes a Provider. */
 export async function captureConversationPlan(storage: CoreStore & PlanStore, sessionId: string, turnId: string): Promise<PlanProposalRecord> {
-  const id = `plan_conversation_${digest({ sessionId, turnId })}`;
+  const id = conversationPlanId(sessionId, turnId);
   const existing = await storage.getPlanProposal({ proposalId: id });
   if (existing !== null) return existing;
   const [turn, inputs, messages, invocations, history] = await Promise.all([
@@ -50,10 +51,10 @@ export async function captureConversationPlan(storage: CoreStore & PlanStore, se
   const output = invocation.responseCheckpoint.parts;
   if (proposedPlanText(output) !== plan) throw new Error("Plan response evidence does not match its checkpoint");
   const endpoint = turn.executionBinding.modelEndpoint;
-  const title = plan.split(/\r?\n/).find(line => line.trim())!.replace(/^#{1,6}\s*/, "").slice(0, 500);
+  const content = conversationPlanContent(plan);
   return storage.createPlanProposal({
     id, principalId: input.principalId,
-    title, summary: plan, steps: [{ id: "implement", title }], references: [],
+    ...content, references: [],
     source: { sessionId, headSequence: head.sequence, headMessageId: head.id, headTurnId: turnId,
       analysisInputDigest: invocation.requestDigest, planningRequest: input.content },
     generation: { endpointId: endpoint.endpointId, endpointDigest: endpoint.endpointDigest,
@@ -70,4 +71,8 @@ function digest(value: unknown): string {
     return JSON.stringify(item);
   }
   return createHash("sha256").update(canonical(value)).digest("hex");
+}
+
+export function conversationPlanId(sessionId: string, turnId: string): string {
+  return `plan_conversation_${digest({ sessionId, turnId })}`;
 }

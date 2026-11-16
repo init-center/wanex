@@ -2505,9 +2505,7 @@ export interface WanexAppConversationOperationReadModel extends WanexAppConversa
     // (undocumented)
     readonly finishedAt?: number;
     // (undocumented)
-    readonly plan?: {
-        readonly ready: boolean;
-    };
+    readonly plan?: WanexAppConversationPlan;
     // (undocumented)
     readonly recovery?: WanexAppConversationOperationRecoveryReview;
     // (undocumented)
@@ -2518,6 +2516,10 @@ export interface WanexAppConversationOperationReadModel extends WanexAppConversa
     readonly state: WanexAppConversationOperationState;
     // (undocumented)
     readonly statistics?: WanexAppConversationStatistics;
+    // (undocumented)
+    readonly statisticsPending?: boolean;
+    // (undocumented)
+    readonly statisticsRevision?: number;
     // (undocumented)
     readonly steering?: WanexAppConversationOperationSteeringReview;
     // (undocumented)
@@ -2632,7 +2634,7 @@ interface WanexAppConversationOperationRuntimeError {
     // (undocumented)
     readonly category: "runtime";
     // (undocumented)
-    readonly code: "conversation_operation_failed" | "conversation_operation_recovery_required" | "output_limit" | "content_filter" | "empty_response" | "incomplete_response" | "invalid_tool_call" | "provider_connection_lost";
+    readonly code: "conversation_operation_failed" | "conversation_operation_recovery_required" | "output_limit" | "content_filter" | "empty_response" | "incomplete_response" | "invalid_tool_call" | "provider_connection_lost" | "provider_request_rejected";
     // (undocumented)
     readonly message: string;
 }
@@ -2676,6 +2678,7 @@ export interface WanexAppConversationOperationTranscriptRow {
     readonly presentation?: "plan_execution" | "goal_continuation";
     // (undocumented)
     readonly process?: {
+        readonly modelId?: string;
         readonly key: string;
         readonly state: string;
         readonly createdAt: number;
@@ -2696,6 +2699,26 @@ export interface WanexAppConversationOperationTranscriptRow {
     readonly turnId?: string;
     // (undocumented)
     readonly updatedAt: number;
+}
+
+// @public (undocumented)
+interface WanexAppConversationPlan {
+    // (undocumented)
+    readonly content?: {
+        readonly title: string;
+        readonly summary: string;
+        readonly steps: readonly (Pick<PlanProposalStep, "id" | "title" | "detail"> & {
+            readonly state?: "pending" | "running" | "completed";
+        })[];
+    };
+    // (undocumented)
+    readonly executionState?: SessionTurnState;
+    // (undocumented)
+    readonly progressComplete?: boolean;
+    // (undocumented)
+    readonly ready: boolean;
+    // (undocumented)
+    readonly sourceMessageId?: string;
 }
 
 // @public
@@ -3477,6 +3500,9 @@ export interface WanexAppReadConversationOperationApprovalRequest extends WanexA
 
 // @public (undocumented)
 export interface WanexAppReadConversationOperationRequest extends WanexAppConversationOperationReference {
+    readonly includeStatistics?: boolean;
+    // (undocumented)
+    readonly statisticsMode?: "cached";
     // (undocumented)
     readonly transcriptLimit?: number;
 }
@@ -4129,9 +4155,12 @@ export interface WanexAppSessionTranscriptRow {
     readonly kind: WanexAppSessionTranscriptRowKind;
     // (undocumented)
     readonly parts: readonly WanexAppSessionTranscriptPart[];
+    // (undocumented)
+    readonly plan?: WanexAppConversationPlan;
     readonly presentation?: "plan_execution" | "goal_continuation";
     // (undocumented)
     readonly process?: {
+        readonly modelId?: string;
         readonly termination?: string;
         readonly key: string;
         readonly state: string;

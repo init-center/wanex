@@ -45,6 +45,18 @@ afterEach(async () => {
 })
 
 describe("Assistant Host MCP composition", () => {
+  it("keeps a shared stdio peer alive through scoped replacement and retirement of both earlier compositions", async () => {
+    const storage = configStorage(["target", "peer"].map(id => configEntry(localMcpServerKey(id), encodeLocalMcpServerDefinition(stdioDefinition(id)))))
+    const options = { storage, secretResolver: new SecretResolver(), serviceBin }
+    const original = await prepareLocalMcpComposition(options); compositions.push(original)
+    const second = await prepareLocalMcpComposition({ ...options, reuse: original, serverId: "target", expectedRevision: 1 }); compositions.push(second)
+    const third = await prepareLocalMcpComposition({ ...options, reuse: second, serverId: "target", expectedRevision: 1 }); compositions.push(third)
+    await original.dispose(); await second.dispose()
+    expect((await third.catalog!("peer")).tools).toHaveLength(5)
+    expect((await third.catalog!("target")).tools).toHaveLength(5)
+    await third.dispose(); await third.dispose()
+    await expect(third.catalog!("peer")).rejects.toThrow("disposed")
+  })
   it("loads strict definitions while isolating disabled, malformed, and failed servers", async () => {
     const registry = new ToolRegistry()
     registry.register(new EchoTool())

@@ -39,7 +39,7 @@ describe("Desktop execution location control", () => {
     const manage = document.querySelector<HTMLElement>('[data-ui-action="manage-server-connections"]');
     expect(manage).not.toBeNull();
     await act(async () => manage?.click());
-    expect(onManageServers).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ type: "menu.itemSelect" }));
+    expect(onManageServers).toHaveBeenCalledExactlyOnceWith();
   });
 
   it("uses platform-neutral local copy in both the chip and opened menu", async () => {

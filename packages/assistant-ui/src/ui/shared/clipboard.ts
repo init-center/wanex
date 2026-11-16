@@ -9,7 +9,7 @@ export interface ClipboardWriter {
 
 const SUCCESS_RESET_DELAY_MS = 2_000;
 
-export function useClipboardWriter(): ClipboardWriter {
+export function useClipboardWriter(successResetDelayMs = SUCCESS_RESET_DELAY_MS): ClipboardWriter {
   const [state, setState] = useState<ClipboardWriteState>("idle");
   const mounted = useRef(false);
   const inFlight = useRef(false);
@@ -61,9 +61,9 @@ export function useClipboardWriter(): ClipboardWriter {
         if (mounted.current && generation.current === requestGeneration) {
           setState("idle");
         }
-      }, SUCCESS_RESET_DELAY_MS);
+      }, successResetDelayMs);
     }
-  }, []);
+  }, [successResetDelayMs]);
 
   return { state, write };
 }

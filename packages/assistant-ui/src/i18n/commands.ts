@@ -1,4 +1,5 @@
 export const commandsEn = {
+  searchConversationsAndCommands: "Search conversations or commands",
   builtinStatus: "Status", systemCategory: "system",
   commandRunnable: "Command is runnable",
   execution: {
@@ -20,15 +21,17 @@ export const commandsEn = {
   },
   unsupportedOpen: "This command input cannot be represented safely",
   unsupportedBounds: "This command input has constraints that the Web form cannot represent safely.",
-  commands: "Commands", backToCommands: "Back to commands", back: "Back", command: "Command",
+  commands: "Commands", conversations: "Conversations", backToCommands: "Back to commands", back: "Back", command: "Command",
+  previewFailed: "The command could not be reviewed. Try again.", executeFailed: "The command could not be submitted. Review its status before trying again.",
   closeCommands: "Close commands", close: "Close", reviewingCommand: "Reviewing command",
-  runningCommand: "Running command", searchCommands: "Search commands", noMatchingCommands: "No matching commands",
+  runningCommand: "Running command", searchCommands: "Search commands", noMatchingCommands: "No matching conversations or commands",
   availableCommands: "Available commands", review: "Review", execute: "Execute", reviewAgain: "Review again",
   tryAgain: "Try again", done: "Done", removeItem: "Remove item", addItem: "Add item",
   true: "True", false: "False", emptyValue: "Empty value", include: "Include {{label}}",
   removeArrayItem: "Remove {{label}} item {{count, number}}",
 } as const;
 export const commandsZhCN = {
+  searchConversationsAndCommands: "搜索对话，或输入命令",
   builtinStatus: "状态", systemCategory: "系统",
   commandRunnable: "命令可执行",
   execution: {
@@ -50,9 +53,10 @@ export const commandsZhCN = {
   },
   unsupportedOpen: "此命令接受开放对象输入，网页表单无法安全地表示这种输入。",
   unsupportedBounds: "此命令输入包含网页表单无法安全表示的约束。",
-  commands: "命令", backToCommands: "返回命令列表", back: "返回", command: "命令",
+  commands: "命令", conversations: "对话", backToCommands: "返回命令列表", back: "返回", command: "命令",
+  previewFailed: "无法审核命令，请重试。", executeFailed: "无法提交命令，请核对执行状态后再重试。",
   closeCommands: "关闭命令面板", close: "关闭", reviewingCommand: "正在审核命令",
-  runningCommand: "正在运行命令", searchCommands: "搜索命令", noMatchingCommands: "没有匹配的命令",
+  runningCommand: "正在运行命令", searchCommands: "搜索命令", noMatchingCommands: "没有匹配的对话或命令",
   availableCommands: "可用命令", review: "审核", execute: "执行", reviewAgain: "重新审核",
   tryAgain: "重试", done: "完成", removeItem: "移除项目", addItem: "添加项目",
   true: "是", false: "否", emptyValue: "空值", include: "包含{{label}}",

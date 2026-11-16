@@ -1,3 +1,4 @@
+import { useReasoningVisibility } from "../shared/renderer-preferences.js";
 import activityStyles from "./activity.module.css";
 import conversationStyles from "./styles.module.css";
 import type { ReactNode } from "react";
@@ -12,16 +13,18 @@ import { isProcessPart, type ResponsePart } from "./response-groups.js";
 import { ContextCompaction } from "./context-compaction.js";
 import { useAppTranslation } from "../../i18n/provider.js";
 
-export function ConversationActivity({ childTasks = [], conversation, dispatch, parts: suppliedParts, process, showFeedback = true, preserveReading = false }: {
+export function ConversationActivity({ childTasks = [], conversation, dispatch, parts: suppliedParts, process, showFeedback = true, preserveReading = false, terminalAfterAnswer = false }: {
   readonly childTasks?: readonly import("@wanex/assistant").ConversationTask[];
   readonly conversation: ConversationViewModel;
   readonly dispatch: DispatchAction;
   readonly parts?: readonly ResponsePart[];
   readonly process?: { readonly termination?: string; readonly state: string; readonly createdAt?: number; readonly finishedAt?: number };
   readonly showFeedback?: boolean;
+  readonly terminalAfterAnswer?: boolean;
   readonly preserveReading?: boolean;
 }): ReactNode {
   const { t } = useAppTranslation("conversation");
+  const showReasoning = useReasoningVisibility();
   const parts = (suppliedParts ?? [
     ...(conversation.operation?.transcript.rows.flatMap(row => row.parts) ?? []),
     ...(conversation.transientAssistant?.parts.map((part, index) => ({ ...part, key: `stream:${index}` })) ?? []),
@@ -29,7 +32,8 @@ export function ConversationActivity({ childTasks = [], conversation, dispatch, 
     (["running", "waiting", "succeeded"].includes(part.state) ||
       (part.state === "failed" && childTasks.some(task => task.state === "cancelled" || task.state === "stopping")))));
   const activeChildren = childTasks.some(task => ["queued", "running", "waiting", "stopping"].includes(task.state));
-  const processParts = parts.filter(part => isProcessPart(part) &&
+  const displayedParts = showReasoning ? parts : parts.filter(part => part.type !== "reasoning");
+  const processParts = displayedParts.filter(part => isProcessPart(part) &&
     ((part.type !== "reasoning" && part.type !== "text") || part.text.trim().length > 0));
   const hasAnswer = parts.some(part => part.type === "resource" ||
     (part.type === "text" && part.outputPhase !== "commentary" && part.text.trim().length > 0));
@@ -56,6 +60,7 @@ export function ConversationActivity({ childTasks = [], conversation, dispatch, 
     (showFeedback && (conversation.operation?.approvals?.items.length ?? 0) > 0) ? "waiting"
     : runningTool ? "tools" : "model";
   const activeReasoningKey = thinking ? `stream:${streamParts!.length - 1}` : undefined;
+  const activeCommentaryKey = showFeedback && state === "running" && conversation.transientAssistant?.phase === "text" && lastStreamPart?.type === "text" && lastStreamPart.outputPhase === "commentary" ? `stream:${streamParts!.length - 1}` : undefined;
   const hasActivity = childTasks.length > 0 || processParts.length > 0 || process?.finishedAt !== undefined ||
     (showFeedback && (conversation.operation?.finishedAt !== undefined ||
     conversation.state === "running" || conversation.state === "queued" ||
@@ -68,15 +73,16 @@ export function ConversationActivity({ childTasks = [], conversation, dispatch, 
       {...(activityLabel === undefined ? {} : {activityLabel})} activityKind={activityKind}
       {...(timing?.createdAt === undefined ? {} : {createdAt:timing.createdAt})}
       {...(timing?.finishedAt === undefined ? {} : {finishedAt:timing.finishedAt})}>
-      {(visible, readerOwned) => <OrderedProcess parts={parts} visible={visible}
+      {(visible, readerOwned, presented) => <OrderedProcess parts={displayedParts} visible={visible} presented={presented}
         keepStepsOpen={readerOwned || ["running", "queued", "waiting", "cancel_requested"].includes(state) || !hasAnswer}
-        {...(activeReasoningKey === undefined ? {} : {activeReasoningKey})} />}
+        {...(activeReasoningKey === undefined ? {} : {activeReasoningKey})}
+        {...(activeCommentaryKey === undefined ? {} : {activeCommentaryKey})} />}
     </ProcessSummary>
-    {showFeedback ? <ConversationFeedback conversation={conversation} dispatch={dispatch} progressInSummary /> : null}
+    {showFeedback ? <ConversationFeedback conversation={conversation} dispatch={dispatch} progressInSummary terminalAfterAnswer={terminalAfterAnswer} /> : null}
   </section>;
 }
 
-function OrderedProcess({ parts, visible, keepStepsOpen, activeReasoningKey }: { readonly parts: readonly ResponsePart[]; readonly visible: boolean; readonly keepStepsOpen: boolean; readonly activeReasoningKey?: string }): ReactNode {
+function OrderedProcess({ parts, visible, presented, keepStepsOpen, activeReasoningKey, activeCommentaryKey }: { readonly parts: readonly ResponsePart[]; readonly visible: boolean; readonly presented: boolean; readonly keepStepsOpen: boolean; readonly activeReasoningKey?: string; readonly activeCommentaryKey?: string }): ReactNode {
   const entries: ReactNode[] = [];
   let reasoningIndex = 0;
   for (let index = 0; index < parts.length; index++) {
@@ -88,13 +94,13 @@ function OrderedProcess({ parts, visible, keepStepsOpen, activeReasoningKey }: {
         const next = parts[++index] as Extract<ResponsePart, {type: "reasoning"}>;
         text.push(next.text); active ||= next.key === activeReasoningKey;
       }
-      entries.push(<Reasoning key={`reasoning:${reasoningIndex++}`} text={text.join("\n\n")} visible={visible} active={active} />);
+      entries.push(<Reasoning key={`reasoning:${reasoningIndex++}`} text={text.join("\n\n")} visible={presented} active={active && visible} />);
     } else if (part.type === "tool") {
       const tools = [part];
       while (parts[index + 1]?.type === "tool") tools.push(parts[++index] as Extract<ResponsePart, {type: "tool"}>);
-      entries.push(<ToolActivity key={part.key} tools={tools} visible={visible} expandedByDefault={keepStepsOpen} />);
+      entries.push(<ToolActivity key={part.key} tools={tools} visible={visible} presented={presented} expandedByDefault={keepStepsOpen} />);
     } else if (part.type === "text" && part.outputPhase === "commentary") {
-      entries.push(<div key={part.key} className={conversationStyles["process-commentary"]} data-ui-process-commentary><ConversationRichText source={part.text} /></div>);
+      entries.push(<div key={part.key} className={conversationStyles["process-commentary"]} data-ui-process-commentary><ConversationRichText source={part.text} streaming={visible && part.key === activeCommentaryKey} caret={false} /></div>);
     } else if (part.type === "context_compaction") {
       entries.push(<ContextCompaction key={part.key} occurredAt={part.occurredAt} />);
     }

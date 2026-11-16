@@ -192,15 +192,10 @@ it("keeps raw folder authority and names in Chinese controls", async () => {
   } } } as unknown as Snapshot;
   await render(<PermissionSelector snapshot={snapshot} busy={false} dispatch={dispatch} />, "zh-CN");
   await act(async () => document.querySelector<HTMLElement>("[data-ui-permission-selector]")!.click());
-  await act(async () => document.querySelector<HTMLElement>('[data-ui-action="manage-workspace-folders"]')!.click());
   expect(document.body.textContent).toContain("Read only");
   expect(document.querySelector("[data-ui-folder-path]")?.textContent).toBe("/Users/person/中文/Read only");
   expect(document.body.textContent).toContain("只读");
-  await act(async () => {
-    const select = document.querySelector<HTMLSelectElement>("[data-ui-folder-access] select")!;
-    select.value = "read_write";
-    select.dispatchEvent(new Event("change", { bubbles: true }));
-  });
+  await chooseOption(document.querySelector<HTMLButtonElement>('[data-ui-select="folder-access-grant_raw"]')!, "read_write");
   expect(document.querySelector("[data-ui-permission-folders-menu]")).not.toBeNull();
   expect(dispatch).toHaveBeenCalledWith({ type: "set-workspace-folder-access", input: { sessionId: "session_raw", grantId: "grant_raw", access: "read_write", idempotencyKey: expect.stringMatching(/^folder-access:/) } });
   await act(async () => document.querySelector<HTMLElement>('[data-ui-folder-remove="grant_raw"]')!.click());
@@ -219,6 +214,60 @@ it("localizes attachment defaults without changing resource IDs or user filename
   expect(element("strong").textContent).toBe("File notes.txt");
   await click('[data-ui-action="remove-conversation-attachment"]');
   expect(dispatch).toHaveBeenCalledExactlyOnceWith({ type: "remove-conversation-attachment", input: { sessionId: "session_raw", resourceId: "attachment_raw" } });
+});
+
+it("admits one queue edit per activation batch and retains a rejected draft safely", async () => {
+  const items = [{ sessionId: "session_raw", operationId: "queue_raw", revision: 3, text: "User prompt", attachmentCount: 0, mutable: true, canSteer: true }] as unknown as Parameters<typeof ConversationQueue>[0]["items"];
+  let finish!: (ok: boolean) => void;
+  const dispatch = vi.fn(() => new Promise<boolean>(resolve => { finish = resolve; }));
+  await render(<ConversationQueue items={items} operationId="active_raw" dispatch={dispatch}/>);
+  await click('[data-ui-action="edit-queued-message"]');
+  const editor = element<HTMLTextAreaElement>("textarea");
+  expect(document.activeElement).toBe(editor);
+  await act(async () => {
+    const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!;
+    setter.call(editor, "Retained queue draft"); editor.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  const save = element<HTMLButtonElement>('[data-ui-action="save-queued-message"]');
+  await act(async () => { save.click(); save.click(); });
+  expect(dispatch).toHaveBeenCalledExactlyOnceWith({ type: "mutate-queued-message", input: { sessionId: "session_raw", itemId: "queue_raw", expectedRevision: 3, action: "edit", text: "Retained queue draft" } });
+  expect(editor.disabled).toBe(true);
+  await act(async () => finish(false));
+  expect(editor.value).toBe("Retained queue draft"); expect(editor.disabled).toBe(false);
+  expect(document.querySelector('[role="alert"]')?.textContent).toContain("Could not confirm the queue update");
+  expect(dispatch).toHaveBeenCalledTimes(1);
+});
+
+it("catches queue transport failures without leaking errors or discarding the editor", async () => {
+  const items = [{ sessionId: "session_raw", operationId: "queue_raw", revision: 3, text: "User prompt", attachmentCount: 0, mutable: true, canSteer: true }] as unknown as Parameters<typeof ConversationQueue>[0]["items"];
+  const dispatch = vi.fn(async () => { throw new Error("PRIVATE_QUEUE_TRANSPORT"); });
+  await render(<ConversationQueue items={items} operationId="active_raw" dispatch={dispatch}/>);
+  await click('[data-ui-action="edit-queued-message"]');
+  await click('[data-ui-action="save-queued-message"]');
+  expect(element<HTMLTextAreaElement>("textarea").value).toBe("User prompt");
+  expect(document.body.textContent).toContain("Could not confirm the queue update");
+  expect(document.body.textContent).not.toContain("PRIVATE_QUEUE_TRANSPORT");
+  expect(dispatch).toHaveBeenCalledTimes(1);
+});
+
+it("moves focus after a queued row disappears without reclaiming an outside editor", async () => {
+  const first = { sessionId: "session_raw", operationId: "first", revision: 1, text: "First", attachmentCount: 0, mutable: true, canSteer: true } as Parameters<typeof ConversationQueue>[0]["items"][number];
+  const second = { ...first, operationId: "second", text: "Second" };
+  const dispatch = vi.fn(async () => true);
+  const view = (items: readonly typeof first[]) => <div data-ui-composer-dock><ConversationQueue items={items} dispatch={dispatch}/><form data-ui-composer><textarea aria-label="Draft"/></form></div>;
+  await render(view([first, second]));
+  element<HTMLButtonElement>('[data-ui-queued-message="first"] [data-ui-action="delete-queued-message"]').focus();
+  await render(view([second]));
+  expect(document.activeElement).toBe(element('[data-ui-queued-message="second"] [data-ui-action="delete-queued-message"]'));
+  const draft = element<HTMLTextAreaElement>('textarea[aria-label="Draft"]');
+  draft.focus();
+  await render(view([]));
+  expect(document.activeElement).toBe(draft);
+  await render(view([first]));
+  element<HTMLButtonElement>('[data-ui-action="delete-queued-message"]').focus();
+  await render(view([]));
+  expect(document.activeElement).toBe(draft);
+  expect(dispatch).not.toHaveBeenCalled();
 });
 
 it("retains queue edit state and revision without mutations on a language switch", async () => {
@@ -280,13 +329,10 @@ it("rerenders a stored coordinator conflict key without another dispatch", async
   const snapshot = { ...source, team: { ...source.team, page: { ...source.team.page!, conversation: { ...source.team.page!.conversation, coordinatorParticipantId: undefined } } } } as unknown as Snapshot;
   const dispatch = vi.fn(async () => false);
   await render(<PortalContainerProvider value={container}><TeamContext dispatchResult={async () => undefined} snapshot={snapshot} dispatch={dispatch} pendingActionTypes={new Set()} onClose={() => undefined} /></PortalContainerProvider>);
-  await act(async () => element('[data-ui-participant-menu-trigger]').dispatchEvent(
-    new MouseEvent("pointerdown", { button: 0, bubbles: true, cancelable: true }),
-  ));
-  const assignment = element<HTMLElement>('[data-ui-participant-menu] [role="menuitem"]');
+  const assignment = element<HTMLButtonElement>('[data-ui-assign-coordinator]');
   assignment.focus();
   await switchLanguage("zh-CN");
-  expect(element('[data-ui-participant-menu] [role="menuitem"]')).toBe(assignment);
+  expect(element('[data-ui-assign-coordinator]')).toBe(assignment);
   expect(assignment.textContent).toBe("设为协调者");
   expect(document.activeElement).toBe(assignment);
   expect(dispatch).not.toHaveBeenCalled();

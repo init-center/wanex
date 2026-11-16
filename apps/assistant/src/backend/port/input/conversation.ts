@@ -1,5 +1,6 @@
 import {
   optionalString,
+  optionalBoolean,
   parseRecord,
   parseString
 } from "./core.js"
@@ -31,9 +32,11 @@ export function parseBackendPortSubmitConversationOperationInput(
 export function parseBackendPortReadConversationOperationInput(
   input: unknown
 ): BackendReadConversationOperationRequest {
-  return operationReference(
-    parseRecord("readConversationOperation input", input)
-  )
+  const record = parseRecord("readConversationOperation input", input)
+  if (record.statisticsMode !== undefined && record.statisticsMode !== "cached") throw new Error("invalid statistics mode")
+  return { ...operationReference(record), ...optionalBoolean(record, "includeStatistics"),
+    ...(record.statisticsMode === "cached" ? { statisticsMode: "cached" as const } : {}),
+  }
 }
 
 export function parseBackendPortCancelConversationOperationInput(

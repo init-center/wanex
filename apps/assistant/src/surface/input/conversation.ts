@@ -15,6 +15,7 @@ import type {
 import { parseAssistantId } from "../../assistants.js";
 import {
   optionalJsonField,
+  optionalBooleanField,
   optionalStringField,
   optionalToolResultContentField,
   parseRecord,
@@ -170,7 +171,11 @@ export function parseSurfaceConversationReadRequest(
 ): ReadTrackedConversationOperationRequest {
   if (input === undefined) return {};
   const record = parseRecord(input, "readTrackedConversationOperation input");
+  if (record.statisticsMode !== undefined && record.statisticsMode !== "cached") throw new SurfaceValidationError("unsupported statistics mode");
   return {
+    ...optionalBooleanField(record, "includeStatistics"),
+    ...(record.statisticsMode === "cached" ? { statisticsMode: "cached" as const } : {}),
+    ...optionalBooleanField(record, "includePresentation"),
     ...optionalStringField(record, "turnId", "readTrackedConversationOperation input"),
     ...optionalStringField(record, "sessionId", "readTrackedConversationOperation input"),
   };

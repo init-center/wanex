@@ -1,6 +1,13 @@
 import type { TFunction } from "i18next";
 import type { ScheduleDefinitionSummary, ScheduleStatus, ScheduleTrigger } from "@wanex/assistant";
 
+/** Only exact presets get a human label; arbitrary cron expressions stay explicit. */
+export function cronSchedule(expression: string): { readonly frequency: "daily" | "weekdays" | "weekly"; readonly time: string } | undefined {
+  const match = /^(\d{1,2}) (\d{1,2}) \* \* (\*|1-5|1)$/.exec(expression);
+  if (!match || Number(match[1]) > 59 || Number(match[2]) > 23) return;
+  return { frequency: match[3] === "*" ? "daily" : match[3] === "1-5" ? "weekdays" : "weekly", time: `${match[2]!.padStart(2, "0")}:${match[1]!.padStart(2, "0")}` };
+}
+
 function dateTime(value: number, t: TFunction<"settings">, locale: string): string {
   const date = new Date(value);
   return Number.isFinite(date.getTime())
@@ -10,7 +17,11 @@ function dateTime(value: number, t: TFunction<"settings">, locale: string): stri
 
 export function scheduleTrigger(trigger: ScheduleTrigger, t: TFunction<"settings">, locale: string): string {
   if (trigger.kind === "once") return t("onceAt", { time: dateTime(trigger.at, t, locale) });
-  if (trigger.kind === "cron") return t("cronAt", { expression: trigger.expression, zone: trigger.timeZone });
+  if (trigger.kind === "cron") {
+    const preset = cronSchedule(trigger.expression);
+    return preset ? t("schedulePresetAt", { frequency: t(preset.frequency === "weekly" ? "scheduleMonday" : preset.frequency), time: preset.time, zone: trigger.timeZone })
+      : t("cronAt", { expression: trigger.expression, zone: trigger.timeZone });
+  }
   const minutes = Math.round(trigger.intervalMs / 60_000);
   const duration = trigger.intervalMs < 60_000 ? t("duration.seconds", { count: Math.round(trigger.intervalMs / 1_000) })
     : minutes > 0 && minutes % 1_440 === 0 ? t("duration.days", { count: minutes / 1_440 })

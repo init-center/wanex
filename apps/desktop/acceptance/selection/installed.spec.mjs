@@ -125,7 +125,7 @@ test('installed Desktop discovers, selects and restores an exact model across la
     await expect(form).toBeVisible()
     await expect(page.locator('[data-ui-provider]')).toHaveCount(0)
     await expect(form.locator('[data-ui-action="discover-models"]')).toHaveCount(0)
-    await form.locator('[data-ui-provider-advanced] > summary').click()
+    await form.locator('[data-ui-provider-advanced] > [data-ui-disclosure-trigger]').click()
     const imageSelector = form.locator('[data-ui-select="imageGenerationModelId"]')
     await expect(imageSelector).toBeEnabled()
     await imageSelector.click()

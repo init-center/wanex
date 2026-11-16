@@ -14,6 +14,8 @@ export function projectSettings(
         readonly layout: string
         readonly mode: string
         readonly preferences: {
+          readonly motion?: string
+          readonly palette?: string
           readonly theme: string
           readonly density: string
         }
@@ -51,6 +53,8 @@ export function projectSettings(
       renderer: {
         layout: settings.renderer.layout,
         mode: settings.renderer.mode,
+        motion: settings.renderer.preferences.motion ?? "full",
+        palette: settings.renderer.preferences.palette ?? "moon",
         theme: settings.renderer.preferences.theme,
         density: settings.renderer.preferences.density,
         availableLayouts: settings.renderer.availableLayouts,
@@ -86,6 +90,8 @@ export function projectSettings(
     renderer: {
       layout: state?.layout ?? "unknown",
       mode: state?.mode ?? "unknown",
+      motion: state?.preferences.motion ?? "full",
+      palette: state?.preferences.palette ?? "moon",
       theme: state?.preferences.theme ?? "system",
       density: state?.preferences.density ?? "comfortable",
       availableLayouts: [],

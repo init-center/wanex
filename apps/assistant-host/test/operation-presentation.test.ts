@@ -184,6 +184,24 @@ describe("first-party activity display semantics", () => {
     expect(assertWorkspaceReads.mock.calls.map(([items]) => items.length)).toEqual([22, 22]);
   });
 
+  it("batches captured call reads while preserving fresh evidence and authority on both sides", async () => {
+    const values = Array.from({ length: 22 }, (_, index) => execution({ id: `execution-${index}`, toolCallId: `call-${index}` }));
+    const listToolExecutions = vi.fn(async () => values);
+    const getToolExecutionByCall = vi.fn();
+    const getSessionTurn = vi.fn(async () => ({ sessionId: "session", state: "succeeded" }));
+    const assertWorkspaceReads = vi.fn(async (items: readonly ToolExecutionRecord[]) => new Set(items.map(item => item.id)));
+    const storage = { listToolExecutions, getToolExecutionByCall, getSessionTurn } as unknown as CoreStore;
+    const port = createOperationPresentationPort({ storage, assertWorkspaceReads });
+    const tools: ConversationToolPart[] = values.map(item => ({ key: item.id, type: "tool", name: item.toolName, state: "succeeded", detailRef: reference(item) }));
+    expect(await port.listPresentations({ sessionId: "session", tools })).toHaveLength(22);
+    expect(listToolExecutions).toHaveBeenCalledTimes(2);
+    expect(getToolExecutionByCall).not.toHaveBeenCalled();
+    expect(assertWorkspaceReads.mock.calls.map(([items]) => items.length)).toEqual([22, 22]);
+    listToolExecutions.mockResolvedValueOnce(values).mockResolvedValueOnce(values.map(item => ({ ...item, updatedAt: 3 })));
+    expect(await port.listPresentations({ sessionId: "session", tools })).toEqual([]);
+    expect(listToolExecutions).toHaveBeenCalledTimes(4);
+  });
+
   it("keeps previews bounded, names raw and ordered, and distinguishes absent results from empty lists", async () => {
     const value = execution({ toolName: "workspace_list_directory", descriptor: { runtimeBinding: { implementationId: "wanex.assistant.workspace.list-directory" } }, content: [{ type: "json", value: { entries: Array.from({ length: 100 }, (_, i) => ({ name: i < 2 ? "same" : "界".repeat(1000), kind: i === 0 ? "directory" : "file", private: "PRIVATE" })), truncated: true } }] });
     const f = fixture(value), result = await f.port.listPresentations(f.request);

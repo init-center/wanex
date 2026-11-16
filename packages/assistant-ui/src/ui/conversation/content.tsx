@@ -23,9 +23,10 @@ export function projectMessageClipboardText(
   return text.length === 0 ? undefined : text;
 }
 
-export function MessageCopyAction({ rowId, text }: {
+export function MessageCopyAction({ rowId, text, successMessage }: {
   readonly rowId: string;
   readonly text: string;
+  readonly successMessage?: string | false;
 }): ReactNode {
   const { t } = useAppTranslation("common");
   return (
@@ -34,6 +35,7 @@ export function MessageCopyAction({ rowId, text }: {
       label={t("copyMessage")}
       getText={() => text}
       qaValue={rowId}
+      {...(successMessage === undefined ? {} : { successMessage })}
     />
   );
 }

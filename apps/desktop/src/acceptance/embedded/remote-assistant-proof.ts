@@ -124,7 +124,7 @@ export async function runWanexDesktopRemoteAssistantAdmissionProof(
     let item: Element | null = null;
     while (performance.now() < deadline) {
       item = control.getAttribute("aria-expanded") === "true"
-        ? [...document.querySelectorAll('[role="menu"][data-state="open"] [data-ui-location]')]
+        ? [...document.querySelectorAll('[role="menu"][data-open] [data-ui-location]')]
           .find((candidate) => candidate.getAttribute("data-ui-location") === value) ?? null
         : null;
       if (item !== null) break;
@@ -174,6 +174,11 @@ export async function runWanexDesktopRemoteAssistantAdmissionProof(
 
   async function saveProfile(credential: string, editing: boolean): Promise<void> {
     const dialog = await openConnections();
+    if (editing) {
+      const more = dialog.querySelector('[data-ui-server-profile-action="more"]');
+      if (!(more instanceof HTMLButtonElement)) throw new Error("Server actions are unavailable");
+      more.click();
+    }
     const actionSelector = editing
       ? '[data-ui-server-profile-action="edit"]'
       : '[data-ui-server-profile-action="add"]';
@@ -185,7 +190,7 @@ export async function runWanexDesktopRemoteAssistantAdmissionProof(
     }, 20_000, editing ? "editable saved server" : "add server action");
     action.click();
     const form = await waitFor(() => {
-      const candidate = dialog.querySelector("[data-ui-server-profile-form]");
+      const candidate = document.querySelector("[data-ui-editor-dialog] [data-ui-server-profile-form]");
       return candidate instanceof HTMLFormElement ? candidate : undefined;
     }, 10_000, "server Profile form");
     const profileId = form.querySelector('[data-ui-server-profile-field="profile-id"]');
@@ -200,7 +205,7 @@ export async function runWanexDesktopRemoteAssistantAdmissionProof(
     ) {
       throw new Error("Remote Assistant proof Profile fields are unavailable");
     }
-    if (!editing) { form.querySelector<HTMLElement>("details summary")?.click(); setInput(profileId, expected.profileId); }
+    if (!editing) { form.querySelector<HTMLElement>('[data-ui-disclosure-trigger]')?.click(); setInput(profileId, expected.profileId); }
     setInput(name, expected.profileName);
     setInput(serverUrl, expected.serverUrl);
     setInput(secret, credential);
@@ -399,7 +404,7 @@ export async function runWanexDesktopRemoteAssistantSettlementProof(
     let item: Element | null = null;
     while (performance.now() < deadline) {
       item = control.getAttribute("aria-expanded") === "true"
-        ? [...document.querySelectorAll('[role="menu"][data-state="open"] [data-ui-location]')]
+        ? [...document.querySelectorAll('[role="menu"][data-open] [data-ui-location]')]
           .find((candidate) => candidate.getAttribute("data-ui-location") === value) ?? null
         : null;
       if (item !== null) break;
@@ -566,7 +571,7 @@ export async function runWanexDesktopRemoteAssistantRestoreProof(
     let item: Element | null = null;
     while (performance.now() < deadline) {
       item = control.getAttribute("aria-expanded") === "true"
-        ? [...document.querySelectorAll('[role="menu"][data-state="open"] [data-ui-location]')]
+        ? [...document.querySelectorAll('[role="menu"][data-open] [data-ui-location]')]
           .find((candidate) => candidate.getAttribute("data-ui-location") === value) ?? null
         : null;
       if (item !== null) break;

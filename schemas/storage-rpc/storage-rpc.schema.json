@@ -3975,6 +3975,12 @@
         },
         {
           "$ref": "#/$defs/ReadSessionHistoryCommand"
+        },
+        {
+          "$ref": "#/$defs/ReadSessionAccountingCommand"
+        },
+        {
+          "$ref": "#/$defs/CheckpointSessionAccountingCommand"
         }
       ]
     },
@@ -14334,6 +14340,134 @@
           "items": {
             "$ref": "#/$defs/UserInputAnswerWire"
           }
+        }
+      }
+    },
+    "ReadSessionAccountingWire": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "session_id",
+        "version",
+        "changes",
+        "after_revision",
+        "expected_revision"
+      ],
+      "properties": {
+        "session_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "changes": {
+          "type": "boolean"
+        },
+        "after_revision": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "expected_revision": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "ReadSessionAccountingCommand": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "command",
+        "request"
+      ],
+      "properties": {
+        "command": {
+          "type": "string",
+          "enum": [
+            "read-session-accounting"
+          ]
+        },
+        "request": {
+          "$ref": "#/$defs/ReadSessionAccountingWire"
+        }
+      }
+    },
+    "CheckpointSessionAccountingWire": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "session_id",
+        "version",
+        "expected_revision",
+        "context_revision",
+        "summary",
+        "state"
+      ],
+      "properties": {
+        "session_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "expected_revision": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "context_revision": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "summary": {
+          "$ref": "#/$defs/JsonValue"
+        },
+        "state": {
+          "$ref": "#/$defs/JsonValue"
+        }
+      }
+    },
+    "CheckpointSessionAccountingCommand": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "command",
+        "request"
+      ],
+      "properties": {
+        "command": {
+          "type": "string",
+          "enum": [
+            "checkpoint-session-accounting"
+          ]
+        },
+        "request": {
+          "$ref": "#/$defs/CheckpointSessionAccountingWire"
         }
       }
     }

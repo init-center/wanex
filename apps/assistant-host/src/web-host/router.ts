@@ -1,3 +1,4 @@
+import { sendTerminalDocument, sendTerminalCss } from "./response.js";
 import { handleSkillSettings } from "./routes/skills.js";
 import type { IncomingMessage, ServerResponse } from "node:http"
 import { handleRequest, type Controller } from "@wanex/assistant-ui"
@@ -121,6 +122,12 @@ export async function routeWebRequest(request: WebRequestContext): Promise<void>
     if (request.request.method === "GET" && path === "/assets/diagram.html") {
       sendDiagramDocument(request.response)
       return
+    }
+    if (request.request.method === "GET" && request.browserAssets.terminalFrame) {
+      const frame = request.browserAssets.terminalFrame;
+      if (path === "/assets/terminal.html") { sendTerminalDocument(request.response); return; }
+      if (path === "/assets/terminal.js") { sendDiagramScript(request.response, frame.script); return; }
+      if (path === "/assets/terminal.css") { sendTerminalCss(request.response, frame.stylesheet); return; }
     }
     if (path === request.eventStreamPath) {
       if (request.request.method !== "GET") {

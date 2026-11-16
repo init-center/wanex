@@ -1,14 +1,19 @@
 /* Generated from Vite CSS Modules exports. Do not edit. */
 declare const styles: {
+  readonly "backdrop": string;
   readonly "command-array": string;
   readonly "command-array-action": string;
   readonly "command-array-add": string;
+  readonly "command-body": string;
   readonly "command-boolean": string;
   readonly "command-catalog": string;
+  readonly "command-close": string;
   readonly "command-empty": string;
+  readonly "command-error": string;
   readonly "command-field": string;
   readonly "command-field-presence": string;
   readonly "command-fields": string;
+  readonly "command-group": string;
   readonly "command-header": string;
   readonly "command-input": string;
   readonly "command-input-errors": string;
@@ -18,9 +23,9 @@ declare const styles: {
   readonly "command-review": string;
   readonly "command-scalar": string;
   readonly "command-search": string;
+  readonly "command-title": string;
   readonly "command-unavailable": string;
   readonly "command-verdict": string;
-  readonly "is-active": string;
   readonly "is-pending": string;
   readonly "is-ready": string;
   readonly "is-rejected": string;

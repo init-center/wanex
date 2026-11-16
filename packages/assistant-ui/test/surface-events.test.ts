@@ -3,6 +3,11 @@ import type { SurfaceEvent } from "@wanex/assistant/surface";
 import { projectSurfaceEvent } from "../src/client/surface-events.js";
 
 describe("Assistant UI Surface event projection", () => {
+  it("carries the stream identity needed to prove an invalidation is covered", () => {
+    expect(projectSurfaceEvent(event({ type: "assistant.surface.state_changed" }), "stream-owned")).toEqual({
+      kind: "snapshot-invalidated", position: { streamId: "stream-owned", sequence: 7 },
+    });
+  });
   it("preserves reconnect identity and sequence through the desktop client projection", () => {
     expect(projectSurfaceEvent(event({ type: "assistant.surface.conversation.operation-invalidated",
       conversation: { kind: "assistant.conversation.operation-invalidated", sequence: 7, at: 20,
@@ -48,6 +53,7 @@ describe("Assistant UI Surface event projection", () => {
       },
     }))).toEqual({
       kind: "snapshot-invalidated",
+      cause: "execution_settled",
       operationId: "operation_remote",
       sessionId: "session_remote",
     });

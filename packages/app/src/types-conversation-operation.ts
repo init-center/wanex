@@ -109,6 +109,9 @@ export interface WanexAppConversationOperationReceipt extends WanexAppConversati
 }
 
 export interface WanexAppReadConversationOperationRequest extends WanexAppConversationOperationReference {
+  /** Usage is an independent read concern; execution capabilities are always current. */
+  readonly includeStatistics?: boolean;
+  readonly statisticsMode?: "cached";
   readonly transcriptLimit?: number;
 }
 
@@ -178,10 +181,26 @@ export type WanexAppConversationOperationState =
   | "interrupted"
   | "recovery_required";
 
+export interface WanexAppConversationPlan {
+  readonly ready: boolean;
+  readonly sourceMessageId?: string;
+  readonly executionState?: import("@wanex/protocol").SessionTurnState;
+  readonly progressComplete?: boolean;
+  readonly content?: {
+    readonly title: string;
+    readonly summary: string;
+    readonly steps: readonly (Pick<import("@wanex/protocol").PlanProposalStep, "id" | "title" | "detail"> & {
+      readonly state?: "pending" | "running" | "completed";
+    })[];
+  };
+}
+
 export interface WanexAppConversationOperationReadModel extends WanexAppConversationOperationReference {
   readonly conversationMode?: "default" | "plan";
-  readonly plan?: { readonly ready: boolean };
+  readonly plan?: WanexAppConversationPlan;
   readonly statistics?: WanexAppConversationStatistics;
+  readonly statisticsPending?: boolean;
+  readonly statisticsRevision?: number;
   readonly restartBlocked?: boolean;
   readonly state: WanexAppConversationOperationState;
   readonly createdAt: number;
@@ -380,7 +399,7 @@ export interface WanexAppConversationOperationTranscriptRow {
   readonly presentation?: "plan_execution" | "goal_continuation";
   /** Durable source identity for exact read-only detail correlation. */
   readonly recordId?: string;
-  readonly process?: { readonly key: string; readonly state: string; readonly createdAt: number; readonly finishedAt?: number };
+  readonly process?: { readonly modelId?: string; readonly key: string; readonly state: string; readonly createdAt: number; readonly finishedAt?: number };
   readonly id: string;
   readonly kind: "input" | "message";
   readonly role: "user" | "assistant" | "tool" | "system";
@@ -409,7 +428,7 @@ export type WanexAppConversationOperationError =
 export interface WanexAppConversationOperationRuntimeError {
   readonly code:
     | "conversation_operation_failed"
-    | "conversation_operation_recovery_required" | "output_limit" | "content_filter" | "empty_response" | "incomplete_response" | "invalid_tool_call" | "provider_connection_lost";
+    | "conversation_operation_recovery_required" | "output_limit" | "content_filter" | "empty_response" | "incomplete_response" | "invalid_tool_call" | "provider_connection_lost" | "provider_request_rejected";
   readonly category: "runtime";
   readonly message: string;
 }

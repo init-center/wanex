@@ -226,9 +226,12 @@ export class PersistentSystemServiceStorageWireTransport
   }
 
   private installChildListeners(child: ChildProcessWithoutNullStreams): void {
-    child.stdout.on("data", (chunk: Buffer) => {
+    // Pipe chunks may end inside a UTF-8 character. Let the stream retain its
+    // incomplete bytes, with a fresh decoder for each owned child process.
+    child.stdout.setEncoding("utf8")
+    child.stdout.on("data", (chunk: string) => {
       if (this.child !== child) return
-      this.stdoutBuffer += chunk.toString("utf8")
+      this.stdoutBuffer += chunk
       this.drainStdoutBuffer()
     })
     child.stderr.on("data", () => {})

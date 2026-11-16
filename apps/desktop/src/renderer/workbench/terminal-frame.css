@@ -1,0 +1,6 @@
+html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; background: #17181b; color-scheme: dark; }
+body { box-sizing: border-box; padding: 14px 16px; }
+.xterm { height: 100%; }
+.xterm-viewport { scrollbar-width: thin; scrollbar-color: #ffffff40 transparent; }
+.xterm-viewport::-webkit-scrollbar { width: 6px; background: transparent; }
+.xterm-viewport::-webkit-scrollbar-thumb { background: #ffffff40; border-radius: 9px; }

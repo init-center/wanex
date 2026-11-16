@@ -112,9 +112,7 @@ export interface LocalMcpSettingsPort {
     readonly serverId: string
     readonly expectedRevision: number
   }): Promise<LocalMcpSettingsRemoveServerResult>
-  reloadServers(options?: {
-    readonly force?: boolean
-  }): Promise<LocalMcpManagementResultBase>
+  reloadServers(options?: import("../generation-controller.js").LocalMcpReloadRequest): Promise<LocalMcpManagementResultBase>
   reconcileCredentials(): Promise<{
     readonly credentialCleanupPending: boolean
   }>

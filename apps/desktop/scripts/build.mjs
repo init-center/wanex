@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+import { buildTerminalFrame } from "./terminal-frame.mjs";
+import { stageTerminalArtifact, verifyTerminalArtifact } from "./terminal-artifact.mjs";
 import { createHash } from "node:crypto"
 import { execFile } from "node:child_process"
 import { createRequire } from "node:module"
@@ -57,6 +59,7 @@ export async function buildDesktop() {
   try {
     await bundleDesktopMain(rendererAssets)
     await bundleDesktopPreload()
+    await stageTerminalArtifact(join(stagingDir, "terminal"))
     await writeFile(join(stagingDir, "package.json"), `${JSON.stringify({
       name: "wanex-desktop",
       assistantName: "Wanex",
@@ -86,11 +89,12 @@ export async function packageDesktop() {
     platform: process.platform,
     arch: process.arch,
     asar: true,
+    ignore: /^\/terminal(?:\/|$)/,
     prune: true,
     overwrite: true,
     quiet: true,
     out: packageOutputDir,
-    extraResource: [nativeArtifactDir, credentialArtifactDir],
+    extraResource: [nativeArtifactDir, credentialArtifactDir, join(stagingDir, "terminal")],
     electronVersion,
     electronZipDir,
     osxSign: false
@@ -103,6 +107,7 @@ export async function packageDesktop() {
   const packaged = await auditPackagedDesktop({
     packageDir: outputPaths[0],
     stagedNativeDir: nativeArtifactDir,
+    stagedTerminalDir: join(stagingDir, "terminal"),
     stagedCredentialDir: credentialArtifactDir
   })
   return { staging, credential, packaged }
@@ -201,7 +206,8 @@ export async function auditDesktopStaging(root = stagingDir) {
   }
   const files = await listFiles(root)
   const expected = ["main.cjs", "package.json", "preload.cjs"]
-  if (JSON.stringify(files.map((item) => item.path)) !== JSON.stringify(expected)) {
+  await verifyTerminalArtifact(join(root, "terminal"))
+  if (JSON.stringify(files.filter(item => !item.path.startsWith("terminal/")).map((item) => item.path)) !== JSON.stringify(expected)) {
     throw new Error(
       `Desktop staging contains unexpected files: ${files.map((item) => item.path).join(",")}`
     )
@@ -227,7 +233,8 @@ export async function auditDesktopStaging(root = stagingDir) {
 export async function auditPackagedDesktop({
   packageDir,
   stagedNativeDir,
-  stagedCredentialDir
+  stagedCredentialDir,
+  stagedTerminalDir = join(stagingDir, "terminal")
 }) {
   const resourcesDir = desktopResourcesDir(packageDir)
   const files = await listFiles(packageDir)
@@ -289,6 +296,12 @@ export async function auditPackagedDesktop({
       `forbidden packaged Desktop paths: ${forbidden.map((item) => item.path).join(",")}`
     )
   }
+  const terminalPrefix = `${relativeResources}/terminal/`;
+  const stagedTerminal = await verifyTerminalArtifact(stagedTerminalDir);
+  await verifyTerminalArtifact(join(resourcesDir, "terminal"));
+  await assertExactResourceCopy({ label: "terminal", packagedFiles: files.filter(item => item.path.startsWith(terminalPrefix)),
+    packagedPrefix: terminalPrefix, packagedDir: join(resourcesDir, "terminal"), stagedDir: stagedTerminalDir,
+    expectedFileCount: stagedTerminal.files.length + 1 });
   const asarBytes = files.find((item) => item.path === asarPath)?.bytes ?? 0
   return {
     kind: "wanex.desktop.package-receipt",
@@ -352,7 +365,8 @@ async function bundleDesktopRenderer() {
   if (clientScript.length === 0 || stylesheet.length === 0) {
     throw new Error("Desktop Renderer bundle is empty")
   }
-  return { clientScript: clientScript + "\n" + await browserLicenseNotices(rendererBuild.modules, workspaceRoot), stylesheet, diagramScript }
+  const { modules: _terminalModules, ...terminalFrame } = await buildTerminalFrame(workspaceRoot, join(rendererBuildDir, "terminal-frame"))
+  return { clientScript: clientScript + "\n" + await browserLicenseNotices(rendererBuild.modules, workspaceRoot), stylesheet, diagramScript, terminalFrame }
 }
 
 async function bundleDesktopMain(rendererAssets) {

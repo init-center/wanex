@@ -1,3 +1,4 @@
+import { installWorkbenchIpc } from "./workbench/ipc.js";
 import { formatWanexDesktopError } from "./errors.js";
 import { runPackagedAcceptance } from "./acceptance/packaged.js";
 import { resolveDesktopAcceptancePolicy } from "./acceptance/environment.js";
@@ -133,6 +134,7 @@ let developmentRenderer: Awaited<ReturnType<NonNullable<typeof desktopDevelopmen
 let rendererUrl: string | undefined;
 let serverConnections: DesktopServerConnectionManager | undefined;
 let assistantLocations: DesktopAssistantLocationOwner | undefined;
+let removeWorkbenchIpc: (() => void) | undefined;
 let removeServerIpc: (() => void) | undefined;
 let removeAssistantIpc: (() => void) | undefined;
 let removeResourceProtocol: (() => void) | undefined;
@@ -147,6 +149,8 @@ let failurePhase = "electron_startup";
 const instanceLock = acquireDesktopSingleInstanceLock(app);
 const lifecycle = createWanexDesktopOwnedLifecycle(async () => {
   try {
+    removeWorkbenchIpc?.();
+    removeWorkbenchIpc = undefined;
     window?.destroy();
     window = undefined;
     windowNavigation = undefined;
@@ -474,6 +478,8 @@ async function start(): Promise<void> {
   developmentRenderer = await desktopDevelopment?.startRenderer(assistant.url);
   rendererUrl = developmentRenderer?.url ?? assistant.url;
   windowNavigation.bindOwnedOrigin(rendererUrl);
+  removeWorkbenchIpc?.();
+  removeWorkbenchIpc = installWorkbenchIpc(window, new URL(rendererUrl).origin, { environment: { ...process.env }, blockedOrigins: [new URL(assistant.url).origin], canOpenNativeDialog: acceptance === undefined });
   await window.loadURL(rendererUrl);
   const rendererReadyAt = performance.now();
 
@@ -526,6 +532,8 @@ function installAppLifecycle(): void {
       window = createdWindow.window;
       windowNavigation = createdWindow.navigation;
       windowNavigation.bindOwnedOrigin(rendererUrl);
+      removeWorkbenchIpc?.();
+      removeWorkbenchIpc = installWorkbenchIpc(window, new URL(rendererUrl).origin, { environment: { ...process.env }, blockedOrigins: assistant ? [new URL(assistant.url).origin] : [], canOpenNativeDialog: acceptance === undefined });
       void window.loadURL(rendererUrl).then(() => { if (window) presentWindow(window); });
     }
   });
@@ -563,6 +571,9 @@ function createAssistantWindow(chrome: WanexDesktopWindowChromePolicy): {
     ...(chrome.titleBarStyle === undefined
       ? {}
       : { titleBarStyle: chrome.titleBarStyle }),
+    ...(chrome.trafficLightPosition === undefined
+      ? {}
+      : { trafficLightPosition: chrome.trafficLightPosition }),
     backgroundColor: "#ffffff",
     webPreferences: {
       backgroundThrottling: acceptancePolicy?.mode !== "background",

@@ -1,3 +1,5 @@
+import { Segmented } from "../primitives/segmented.js";
+import { SettingsHeading } from "./heading.js";
 import type { Snapshot } from "../../application/model.js";
 import { useAppTranslation } from "../../i18n/provider.js";
 import type { DispatchAction } from "../shared/action.js";
@@ -11,31 +13,43 @@ export function AppearanceSection({ snapshot, dispatch }: {
 }) {
   const { t } = useAppTranslation("settings");
   const { busy, error, update } = usePreferences(dispatch);
-  return <section data-ui-appearance-settings>
-    <header className={styles["settings-heading"]}><h2>{t("appearance")}</h2></header>
+  return <section className={styles["preference-section"]} data-ui-appearance-settings>
+    <SettingsHeading title={t("appearance")} description={t("appearanceHint")}/>
     <fieldset className={styles["theme-setting"]} disabled={busy}>
-      <legend>{t("theme")}</legend>
+      <legend>{t("mode")}</legend>
       <div className={styles["theme-options"]}>
         {(["light", "dark", "system"] as const).map(theme => <button key={theme} type="button"
-          disabled={busy || snapshot.view.theme === theme} aria-pressed={snapshot.view.theme === theme} data-ui-preference="theme" data-ui-preference-value={theme}
+          disabled={busy} aria-pressed={snapshot.view.theme === theme} data-ui-preference="theme" data-ui-preference-value={theme}
           onClick={() => { if (snapshot.view.theme !== theme) void update({ theme }); }}>
-          <span className={styles["theme-preview"]} data-theme-preview={theme} aria-hidden="true">
-            <span/><span><i/><i/><i/></span>
-          </span>
+          <span className={styles["theme-preview-pair"]} aria-hidden="true">{(theme === "system" ? ["light", "dark"] : [theme]).map(mode => <span key={mode} className={styles["theme-preview"]} data-theme-preview={mode}><span><i/><i/><i/></span><span><i/><i/><i/><b/></span></span>)}</span>
           <span>{t(theme)}</span>
         </button>)}
       </div>
     </fieldset>
+    <fieldset className={styles["palette-setting"]} disabled={busy}>
+      <legend>{t("colorPalette")}</legend>
+      <div className={styles["palette-options"]}>
+        {(["moon", "sand", "jade", "ink"] as const).map(palette => <button key={palette} type="button"
+          aria-pressed={(snapshot.view.palette ?? "moon") === palette} disabled={busy}
+          data-ui-preference="palette" data-ui-preference-value={palette}
+          onClick={() => { if ((snapshot.view.palette ?? "moon") !== palette) void update({ palette }); }}>
+          <span className={styles["palette-preview"]} data-palette={palette} aria-hidden="true"><span><i/><i/><i/></span><span><i/><i/><i/><b/></span></span>
+          <span>{t(palette)}</span>
+        </button>)}
+      </div>
+    </fieldset>
+    <div className={styles["preference-group"]}>
+    <h3 className={styles["settings-subheading"]}>{t("display")}</h3>
     <div className={styles["settings-group"]}>
       <div className={styles["settings-row"]}>
         <span className={styles["settings-row-copy"]}><strong>{t("density")}</strong><small>{t("densityHint")}</small></span>
-        <div className={styles["segmented-control"]} role="group" aria-label={t("density")}>
-          {(["comfortable", "compact"] as const).map(density => <button key={density} type="button"
-            aria-pressed={snapshot.view.density === density} disabled={busy || snapshot.view.density === density}
-            data-ui-preference="density" data-ui-preference-value={density}
-            onClick={() => { if (snapshot.view.density !== density) void update({ density }); }}>{t(density)}</button>)}
-        </div>
+        <Segmented<"comfortable" | "compact"> label={t("density")} value={snapshot.view.density === "compact" ? "compact" : "comfortable"} disabled={busy} preference="density" options={(["comfortable", "compact"] as const).map(value => ({ value, label: t(value) }))} onChange={value => { if (snapshot.view.density !== value) void update({ density: value }); }}/>
       </div>
+      <div className={styles["settings-row"]}>
+        <span className={styles["settings-row-copy"]}><strong>{t("motion")}</strong><small>{t("motionHint")}</small></span>
+        <Segmented<"full" | "reduce"> label={t("motion")} value={snapshot.view.motion === "reduce" ? "reduce" : "full"} disabled={busy} preference="motion" options={(["full", "reduce"] as const).map(value => ({ value, label: t(value) }))} onChange={value => { if ((snapshot.view.motion ?? "full") !== value) void update({ motion: value }); }}/>
+      </div>
+    </div>
     </div>
     {error ? <p className={styles["settings-error"]} role="alert">{renderSettingsMessage(t, error)}</p> : null}
   </section>;

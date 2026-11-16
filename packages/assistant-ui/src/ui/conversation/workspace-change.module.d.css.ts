@@ -5,14 +5,6 @@ declare const styles: {
   readonly "change-group-name": string;
   readonly "change-group-trigger": string;
   readonly "change-history": string;
-  readonly "diff": string;
-  readonly "diff-body": string;
-  readonly "diff-empty": string;
-  readonly "diff-gap": string;
-  readonly "diff-no": string;
-  readonly "diff-row": string;
-  readonly "diff-sign": string;
-  readonly "diff-text": string;
   readonly "document-tabs": string;
   readonly "is-reader": string;
   readonly "is-settled": string;

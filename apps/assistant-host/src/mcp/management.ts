@@ -12,6 +12,7 @@ import {
 import type {
   LocalMcpGenerationController,
   LocalMcpReloadResult,
+  LocalMcpReloadRequest,
 } from "./generation-controller.js"
 import type {
   LocalMcpFailureCategory,
@@ -115,9 +116,7 @@ export interface LocalMcpManagementPort {
     readonly serverId: string
     readonly expectedRevision: number
   }): Promise<LocalMcpRemoveServerResult>
-  reloadServers(options?: {
-    readonly force?: boolean
-  }): Promise<LocalMcpManagementResultBase>
+  reloadServers(options?: LocalMcpReloadRequest): Promise<LocalMcpManagementResultBase>
 }
 
 export function createLocalMcpManagement(options: {
@@ -211,14 +210,12 @@ export function createLocalMcpManagement(options: {
   }
 
   async function reloadAndRead(
-    force: boolean | undefined
+    request: LocalMcpReloadRequest = {}
   ): Promise<LocalMcpManagementResultBase> {
     let reloadOutcome: LocalMcpManagementReloadOutcome
     let rejectedStatuses: readonly LocalMcpServerStatus[] = []
     try {
-      const result = await options.controller.reload(
-        force === undefined ? {} : { force }
-      )
+      const result = await options.controller.reload(request)
       reloadOutcome = result.outcome
       if (result.outcome === "rejected") {
         const entries = await options.storage.listConfigEntries({
@@ -228,8 +225,8 @@ export function createLocalMcpManagement(options: {
         const revisions = new Map(
           entries.map((entry) => [entry.key, entry.revision])
         )
-        rejectedStatuses = result.status
-        for (const status of result.status) {
+        rejectedStatuses = result.status.filter(status => request.serverId === undefined || status.serverId === request.serverId)
+        for (const status of rejectedStatuses) {
           if (status.serverId === undefined) continue
           const key = safeLocalMcpServerKey(status.serverId)
           const revision = key === undefined ? undefined : revisions.get(key)
@@ -238,7 +235,8 @@ export function createLocalMcpManagement(options: {
           }
         }
       } else {
-        rejectedByServer.clear()
+        if (request.serverId === undefined) rejectedByServer.clear()
+        else rejectedByServer.delete(request.serverId)
       }
     } catch {
       reloadOutcome = "failed"
@@ -377,7 +375,14 @@ export function createLocalMcpManagement(options: {
       }
     },
     async reloadServers(request = {}) {
-      return await reloadAndRead(request.force)
+      if (request.serverId !== undefined) {
+        const serverId = validateServerId(request.serverId)
+        const expected = validateExpectedRevision(request.expectedRevision, "reloadServers expectedRevision")
+        const current = await options.storage.getConfigEntry(localMcpServerKey(serverId))
+        if (expected === null || current?.revision !== expected || !decodeLocalMcpServerEntry(current).enabled)
+          return { reloadOutcome: "rejected", servers: await readServers() }
+      } else if (request.expectedRevision !== undefined) throw new Error("MCP scoped reconnect requires a server ID")
+      return await reloadAndRead(request)
     },
   }
 }

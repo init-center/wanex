@@ -1,37 +1,48 @@
 import settingsStyles from "./styles.module.css";
-import * as AlertDialog from "@radix-ui/react-alert-dialog";
-import { useLayoutEffect, useRef, type ReactElement, type RefObject } from "react";
+import { AlertDialog } from "@base-ui/react/alert-dialog";
+import { useCallback, useLayoutEffect, useRef, type ReactElement, type RefObject } from "react";
 import { usePortalContainer } from "../primitives/portal.js";
 
-export { Title, Description } from "@radix-ui/react-alert-dialog";
+export const Title = AlertDialog.Title;
+export const Description = AlertDialog.Description;
 
 export function SettingsSubdialog({
-  children, busy, isBusy, initialFocus, returnFocus, fallbackFocus, cancel,
+  children, busy, isBusy, initialFocus, returnFocus, fallbackFocus, settledFocus, cancel,
 }: {
   readonly children: ReactElement;
   readonly busy: boolean;
   readonly isBusy: () => boolean;
   readonly initialFocus: RefObject<HTMLButtonElement | null>;
-  readonly returnFocus: RefObject<HTMLButtonElement | null>;
-  readonly fallbackFocus?: RefObject<HTMLButtonElement | null>;
+  readonly returnFocus: RefObject<HTMLElement | null>;
+  readonly fallbackFocus?: RefObject<HTMLElement | null>;
+  readonly settledFocus?: RefObject<HTMLButtonElement | null>;
   readonly cancel: () => void | Promise<void>;
 }): ReactElement {
   const content = useRef<HTMLElement | null>(null);
+  const portalContainer = usePortalContainer();
   const pendingFocus = useRef<HTMLElement | null>(null);
+  const currentBusy = useRef(busy); currentBusy.current = busy;
+  const mountContent = useCallback((node: HTMLElement | null) => {
+    const mounted = node !== null && content.current !== node;
+    content.current = node;
+    // Own the keyboard as soon as the portal is committed. A second Escape
+    // must not reach the underlying editor while deferred initial focus runs.
+    if (mounted) (currentBusy.current ? node : initialFocus.current ?? node).focus({ preventScroll: true });
+  }, [initialFocus]);
   useLayoutEffect(() => {
     if (busy) {
       pendingFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
       content.current?.focus();
     } else if (pendingFocus.current !== null) {
-      focus(pendingFocus.current, initialFocus.current);
+      focus(settledFocus?.current ?? pendingFocus.current, initialFocus.current);
       pendingFocus.current = null;
     }
-  }, [busy, initialFocus]);
+  }, [busy, initialFocus, settledFocus]);
 
   return (
     <AlertDialog.Root open onOpenChange={(open) => { if (!open && !isBusy()) void cancel(); }}>
-      <AlertDialog.Portal container={usePortalContainer()}>
-        <AlertDialog.Overlay
+      <AlertDialog.Portal container={portalContainer}>
+        <AlertDialog.Viewport
           className={settingsStyles["settings-subdialog-layer"]}
           data-ui-settings-subdialog
           onPointerDown={(event) => {
@@ -46,24 +57,24 @@ export function SettingsSubdialog({
             event.preventDefault();
           }}
         >
-          <AlertDialog.Content
-            asChild
-            ref={(node) => { content.current = node; }}
+          <AlertDialog.Popup
+            render={children}
+            ref={mountContent}
+            aria-modal="true"
             aria-busy={busy}
-            onOpenAutoFocus={(event) => { event.preventDefault(); initialFocus.current?.focus(); }}
-            onCloseAutoFocus={(event) => {
-              event.preventDefault();
-              focus(returnFocus.current, fallbackFocus?.current);
+            initialFocus={initialFocus}
+            finalFocus={() => {
+              const target = returnFocus.current?.isConnected ? returnFocus.current : fallbackFocus?.current;
+              return target ?? false;
             }}
-            onEscapeKeyDown={(event) => {
+            onKeyDownCapture={(event) => {
+            if (event.key !== "Escape") return;
               event.preventDefault();
               event.stopPropagation();
               if (!isBusy()) void cancel();
             }}
-          >
-            {children}
-          </AlertDialog.Content>
-        </AlertDialog.Overlay>
+          />
+        </AlertDialog.Viewport>
       </AlertDialog.Portal>
     </AlertDialog.Root>
   );

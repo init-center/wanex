@@ -2,16 +2,19 @@
 
 import { act, useState, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { ConfirmDialog } from "../src/ui/primitives/confirm-dialog.js";
+import { Menu, MenuContent, MenuRadioGroup, MenuRadioItem, MenuTrigger } from "../src/ui/primitives/menu.js";
 
 const roots: Root[] = [];
+beforeEach(() => vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true));
 
 afterEach(async () => {
   await act(async () => {
     while (roots.length > 0) roots.pop()?.unmount();
   });
   document.body.replaceChildren();
+  vi.unstubAllGlobals();
 });
 
 describe("ConfirmDialog", () => {
@@ -25,7 +28,7 @@ describe("ConfirmDialog", () => {
     await render(<Host />);
     const opener = document.querySelector<HTMLButtonElement>("[data-opener]")!;
     await act(async () => { opener.focus(); opener.click(); });
-    expect(document.activeElement?.textContent).toBe("Cancel");
+    await vi.waitFor(() => expect(document.activeElement?.textContent).toBe("Cancel"));
     await act(async () => { (document.activeElement as HTMLButtonElement).click(); });
     await vi.waitFor(() => expect(document.activeElement).toBe(opener));
   });
@@ -47,7 +50,7 @@ describe("ConfirmDialog", () => {
 
     const dialog = document.querySelector('[role="alertdialog"]');
     expect(dialog?.textContent).toContain("Remove server?");
-    expect(document.activeElement?.textContent).toBe("Cancel");
+    await vi.waitFor(() => expect(document.activeElement?.textContent).toBe("Cancel"));
 
     await act(async () => {
       document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
@@ -115,3 +118,23 @@ async function render(node: ReactNode): Promise<void> {
   roots.push(root);
   await act(async () => root.render(node));
 }
+
+it("dismisses a single-choice menu after selection and restores its trigger", async () => {
+  const select = vi.fn();
+  function Host() {
+    const [value, setValue] = useState("local");
+    return <Menu><MenuTrigger><button data-menu-opener>Location</button></MenuTrigger>
+      <MenuContent label="Locations"><MenuRadioGroup value={value} onValueChange={next => { select(next); setValue(next); }}>
+        <MenuRadioItem value="local" title="Local"/><MenuRadioItem value="remote" title="Remote"/>
+      </MenuRadioGroup></MenuContent></Menu>;
+  }
+  await render(<Host/>);
+  const trigger = document.querySelector<HTMLButtonElement>("[data-menu-opener]")!;
+  await act(async () => { trigger.focus(); trigger.click(); });
+  await vi.waitFor(() => expect(trigger.getAttribute("aria-expanded")).toBe("true"));
+  const remote = [...document.querySelectorAll<HTMLElement>('[role="menuitemradio"]')].find(node => node.textContent === "Remote")!;
+  await act(async () => remote.click());
+  expect(select).toHaveBeenCalledExactlyOnceWith("remote");
+  await vi.waitFor(() => expect(trigger.getAttribute("aria-expanded")).toBe("false"));
+  await vi.waitFor(() => expect(document.activeElement).toBe(trigger));
+});

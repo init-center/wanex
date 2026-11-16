@@ -112,3 +112,16 @@ function responseHeaders(
     ...headers
   }
 }
+
+/** Dedicated opaque terminal renderer, with no network or privileged app bridge. */
+export function sendTerminalDocument(response: ServerResponse): void {
+  response.writeHead(200, responseHeaders({
+    "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-frame-options": "SAMEORIGIN",
+    "content-security-policy": "default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; sandbox allow-scripts",
+  }));
+  response.end('<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="/assets/terminal.css" crossorigin="anonymous"></head><body><script type="module" src="/assets/terminal.js" crossorigin="anonymous"></script></body></html>');
+}
+export function sendTerminalCss(response: ServerResponse, css: string): void {
+  response.writeHead(200, responseHeaders({ "content-type": "text/css; charset=utf-8", "cache-control": "no-store", "access-control-allow-origin": "null", "cross-origin-resource-policy": "cross-origin" }));
+  response.end(css);
+}

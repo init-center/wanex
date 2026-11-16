@@ -1,16 +1,13 @@
 import conversationStyles from "../conversation/styles.module.css";
-import * as ScrollArea from "@radix-ui/react-scroll-area";
+import { ScrollArea } from "@base-ui/react/scroll-area";
+import { CSPProvider } from "@base-ui/react/csp-provider";
 import { forwardRef, type ComponentPropsWithoutRef, type ReactNode } from "react";
-import { documentStyleNonce } from "./style-nonce.js";
-
 export const ConversationScrollArea = forwardRef<HTMLDivElement, ComponentPropsWithoutRef<typeof ScrollArea.Viewport> & { readonly overlay?: ReactNode }>(
   function ConversationScrollArea({ children, overlay, ...props }, ref) {
-    return <ScrollArea.Root className={conversationStyles["timeline-frame"]} type="hover" scrollHideDelay={400}>
-      <ScrollArea.Viewport nonce={documentStyleNonce()} {...props} ref={ref} tabIndex={0}>{children}</ScrollArea.Viewport>
-      <ScrollArea.Scrollbar orientation="vertical" className={conversationStyles["timeline-scrollbar"]} data-ui-scrollbar>
-        <ScrollArea.Thumb className={conversationStyles["timeline-thumb"]} />
-      </ScrollArea.Scrollbar>
+    return <CSPProvider disableStyleElements><ScrollArea.Root className={conversationStyles["timeline-frame"]}>
+      <ScrollArea.Viewport {...props} ref={ref} tabIndex={0}>{children}</ScrollArea.Viewport>
+      <ScrollArea.Scrollbar orientation="vertical" className={conversationStyles["timeline-scrollbar"]} data-ui-scrollbar><ScrollArea.Thumb className={conversationStyles["timeline-thumb"]}/></ScrollArea.Scrollbar>
       {overlay}
-    </ScrollArea.Root>;
+    </ScrollArea.Root></CSPProvider>;
   },
 );

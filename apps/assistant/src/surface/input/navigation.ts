@@ -18,6 +18,9 @@ import type { SurfaceCommandRequest, SurfaceError } from "../model.js";
 import {
   normalizeSurfaceValidationError,
   optionalDensity,
+  optionalBooleanField,
+  optionalPalette,
+  optionalPresentationPreferences,
   optionalLanguage,
   optionalNumberField,
   optionalPositiveIntegerField,
@@ -129,6 +132,8 @@ export function parseSurfacePreferencesPatch(input: unknown): UpdatePreferencesR
   const preferences = parseRecord(record.preferences, "updatePreferences input.preferences");
   const patch: Partial<RendererPreferences> = {
     ...optionalTheme(preferences),
+    ...optionalPalette(preferences),
+    ...optionalPresentationPreferences(preferences),
     ...optionalDensity(preferences),
     ...optionalLanguage(preferences),
     ...(preferences.backgroundNotifications === undefined ? {} : { backgroundNotifications: notificationPreference(preferences.backgroundNotifications) }),
@@ -236,6 +241,7 @@ export function parseSurfaceReadSessionTranscriptRequest(
   if (record.includeSuperseded !== undefined && typeof record.includeSuperseded !== "boolean")
     throw new Error("includeSuperseded must be boolean");
   return {
+    ...optionalBooleanField(record, "includePresentation"),
     ...(record.includeSuperseded === undefined
       ? {}
       : { includeSuperseded: record.includeSuperseded as boolean }),

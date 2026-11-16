@@ -1,3 +1,4 @@
+import { Disclosure, DisclosureTrigger } from "../primitives/disclosure.js";
 import { useState, useEffect, useRef, type ReactNode } from "react";
 import { isUsedMemory, type UsedMemory } from "@wanex/assistant/memories";
 import type { Client } from "../../client/contracts.js";
@@ -61,14 +62,14 @@ export function UsedMemoryDisclosure({
     }
   }
   return (
-    <details
+    <Disclosure
       className={styles.source}
       data-ui-used-memory
-      onToggle={(event) => {
-        if (event.currentTarget.open && !result && !busy && !failed) void load();
+      onOpenChange={(open) => {
+        if (open && !result && !busy && !failed) void load();
       }}
     >
-      <summary>{t("used")}</summary>
+      <DisclosureTrigger>{t("used")}</DisclosureTrigger>
       {busy ? <p role="status">{t("loading")}</p> : null}
       {failed ? (
         <p role="alert">
@@ -97,6 +98,6 @@ export function UsedMemoryDisclosure({
           </div>
         ))
       )}
-    </details>
+    </Disclosure>
   );
 }

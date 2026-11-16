@@ -1,8 +1,11 @@
+import { readWorkbenchTools } from "./workbench/view.js";
+const workspaceTools = readWorkbenchTools();
 import {
   AlertCircle,
   Laptop,
   LoaderCircle,
   Server,
+  Settings2,
   X,
 } from "@wanex/assistant-ui/icons";
 import {
@@ -38,6 +41,7 @@ import type {
 } from "../assistant/bridge.js";
 import { openNavigationCache } from "./assistant/navigation-cache.js";
 import { AssistantDirectory } from "./assistant/directory.js";
+import { navigationPreview } from "./assistant/navigation-preview.js";
 import type { NavigationSession } from "@wanex/assistant-ui/client";
 import { markDesktopRendererRootCommit } from "./startup.js";
 import { resolveLocale, type AppLocale } from "@wanex/assistant-ui/localization";
@@ -204,6 +208,7 @@ function DirectoryWorkspace({ directory, profiles, profilesLoading, locationClie
   useSyncExternalStore(directory.subscribe, directory.version, directory.version);
   const [route, setRoute] = useState<{ key: string; generation: number; snapshot: Snapshot | undefined }>({ key: "local", generation: 0, snapshot: undefined });
   const [pendingLocation, setPendingLocation] = useState<string>();
+  const [pendingSelection, setPendingSelection] = useState<{ key: string; sessionId?: string; teamId?: string }>();
   const [failed, setFailed] = useState<ReadonlySet<string>>(new Set());
   const [error, setError] = useState(false);
   const [failedCreation, setFailedCreation] = useState<string>();
@@ -248,15 +253,19 @@ function DirectoryWorkspace({ directory, profiles, profilesLoading, locationClie
         : sessionId !== undefined && currentSelection?.kind !== "team" && workspace.snapshot?.conversation.sessionId === sessionId)) return;
     const revision = ++navigationRevision.current;
     setPendingLocation(key);
+    setPendingSelection({ key, ...(sessionId === undefined ? {} : { sessionId }), ...(teamId === undefined ? {} : { teamId }) });
     setError(false);
     setFailedCreation(undefined);
     try {
       const entry = await directory.connect(key);
       if (revision !== navigationRevision.current || !mounted.current) return;
-      await directory.navigate(entry, teamId !== undefined ? { type: "select-team-conversation", conversationId: teamId } : sessionId === undefined
+      const scope = teamId === undefined ? sessionId : undefined;
+      const cached = scope === undefined ? undefined : entry.conversations.get(scope);
+      if (cached !== undefined) setRoute({ key, generation: entry.generation, snapshot: navigationPreview(cached, entry.snapshot) });
+      const selected = await directory.navigate(entry, teamId !== undefined ? { type: "select-team-conversation", conversationId: teamId } : sessionId === undefined
         ? { type: "start-new-conversation" }
         : { type: "select-session", sessionId });
-      if (revision !== navigationRevision.current || !mounted.current) return;
+      if (!selected || revision !== navigationRevision.current || !mounted.current) return;
       if (chooseLocation) {
         directory.rememberLocation(key);
       }
@@ -264,32 +273,46 @@ function DirectoryWorkspace({ directory, profiles, profilesLoading, locationClie
       setRoute({ key, generation: entry.generation, snapshot: entry.snapshot });
     } catch {
       if (revision === navigationRevision.current && mounted.current) {
+        const entry = directory.get(key);
+        if (entry !== undefined) setRoute({ key, generation: entry.generation, snapshot: entry.snapshot });
         setError(true);
         if (sessionId === undefined && teamId === undefined) setFailedCreation(key);
       }
     } finally {
-      if (revision === navigationRevision.current && mounted.current) setPendingLocation(undefined);
+      if (revision === navigationRevision.current && mounted.current) { setPendingLocation(undefined); setPendingSelection(undefined); }
     }
   }
 
   const rows = (archived: boolean): NavigationSession[] => directory.summaries().flatMap(summary => {
     const entry = directory.get(summary.key);
     const sessions = archived ? summary.archived : summary.recent;
-    return (sessions ?? []).map(session => ({
-      ...session,
-      ...(entry === undefined || !directory.attention.read({ key: entry.key, generation: entry.generation, scope: "session", id: session.sessionId }) ? {} : { attention: directory.attention.read({ key: entry.key, generation: entry.generation, scope: "session", id: session.sessionId })! }),
-      selected: entry !== undefined && entry === workspace && entry.snapshot?.view.selection?.kind !== "team" && entry.snapshot?.conversation.sessionId === session.sessionId,
-      navigation: {
-        key: JSON.stringify([summary.key, session.sessionId]),
-        ...(summary.location.kind === "server" ? { locationLabel: summary.location.name } : {}),
-        unavailable: summary.unavailable,
-        select: () => { void navigate(summary.key, session.sessionId); },
-        dispatch: async (action: Parameters<AssistantClient["dispatchAction"]>[0]) => {
-          try { if (entry === undefined) throw new Error("Location unavailable"); return await directory.dispatch(entry, action); }
-          catch { setError(true); return false; }
+    return (sessions ?? []).map(({ activity: _activity, ...session }) => {
+      const activity = entry?.unavailable ? undefined : entry?.activity.read(session.sessionId);
+      return {
+        ...session,
+        ...(activity === undefined ? {} : { activity }),
+        ...(entry === undefined || !directory.attention.read({ key: entry.key, generation: entry.generation, scope: "session", id: session.sessionId }) ? {} : { attention: directory.attention.read({ key: entry.key, generation: entry.generation, scope: "session", id: session.sessionId })! }),
+        selected: pendingSelection !== undefined
+          ? pendingSelection.key === summary.key && pendingSelection.sessionId === session.sessionId
+          : entry !== undefined && entry === workspace && entry.snapshot?.view.selection?.kind !== "team" && entry.snapshot?.conversation.sessionId === session.sessionId,
+        navigation: {
+          key: JSON.stringify([summary.key, session.sessionId]),
+          ...(entry === undefined ? {} : { generation: entry.generation }),
+          ...(summary.location.kind === "server" ? { locationLabel: summary.location.name } : {}),
+          unavailable: summary.unavailable,
+          select: () => { void navigate(summary.key, session.sessionId); },
+          setPinned: async (pinned: boolean) => {
+            if (entry === undefined) return false;
+            try { return await directory.setPinned(entry, session.sessionId, pinned); }
+            catch { setError(true); return false; }
+          },
+          dispatch: async (action: Parameters<AssistantClient["dispatchAction"]>[0]) => {
+            try { if (entry === undefined) throw new Error("Location unavailable"); return await directory.dispatch(entry, action); }
+            catch { setError(true); return false; }
+          },
         },
-      },
-    }));
+      };
+    });
   }).sort((left, right) => right.updatedAt - left.updatedAt || left.navigation!.key.localeCompare(right.navigation!.key));
   const label = workspace.location.kind === "local" ? t("thisComputer") : workspace.location.name;
   const retry = async (key: string): Promise<void> => {
@@ -315,6 +338,7 @@ function DirectoryWorkspace({ directory, profiles, profilesLoading, locationClie
     <AssistantApp
       key={`${workspace.key}:${workspace.generation}`}
       {...(route.key === workspace.key && route.generation === workspace.generation && route.snapshot !== undefined ? { navigationSnapshot: route.snapshot } : {})}
+      {...(workspace.location.kind === "local" && workspaceTools ? { workspaceTools } : {})}
       client={workspace.client}
       drafts={workspace.drafts}
       workflowDrafts={workspace.workflowDrafts}
@@ -334,7 +358,8 @@ function DirectoryWorkspace({ directory, profiles, profilesLoading, locationClie
           navigation: {
           key: JSON.stringify([entry.key, group.conversationId]),
           ...(entry.location.kind === "server" ? { locationLabel: entry.location.name } : {}),
-          selected: entry === workspace && entry.snapshot?.view.selection?.kind === "team" && entry.snapshot.view.selection.conversationId === group.conversationId,
+          selected: pendingSelection !== undefined ? pendingSelection.key === entry.key && pendingSelection.teamId === group.conversationId
+            : entry === workspace && entry.snapshot?.view.selection?.kind === "team" && entry.snapshot.view.selection.conversationId === group.conversationId,
           select: () => { void navigate(entry.key, undefined, false, group.conversationId); },
         } }))),
         startNew: () => { void navigate(directory.preferredLocation === "local" || profiles.some(profile => `server:${profile.profileId}` === directory.preferredLocation) ? directory.preferredLocation : "local"); },
@@ -373,7 +398,7 @@ export function AssistantLocationControl({
   const label = location.kind === "local" ? t("thisComputer") : location.name;
   return (
     <Menu>
-      <MenuTrigger asChild>
+      <MenuTrigger>
         <ComposerContextChip
           ref={triggerRef}
           aria-label={t("executionLocation")}
@@ -393,13 +418,13 @@ export function AssistantLocationControl({
       <MenuContent label={t("locationMenu")} side="top" align="start">
         <MenuLabel>{t("runsOn")}</MenuLabel>
         <MenuRadioGroup value={locationValue(location)} onValueChange={onSelect}>
-          <MenuRadioItem value="local" title={t("thisComputer")} description={t("localDescription")} data-ui-location="local" />
+          <MenuRadioItem value="local" title={t("thisComputer")} icon={<Laptop size={16}/>} data-ui-location="local" />
           {profiles.map((profile) => (
             <MenuRadioItem
               key={profile.profileId}
               value={`server:${profile.profileId}`}
               title={profile.name}
-              description={t("remoteServer")}
+              icon={<Server size={16}/>}
               data-ui-location={`server:${profile.profileId}`}
             />
           ))}
@@ -408,7 +433,7 @@ export function AssistantLocationControl({
           <>
             <MenuSeparator />
             <MenuItem
-              icon={<Server size={16} />}
+              icon={<Settings2 size={16} />}
               title={t("manageServers")}
               data-ui-action="manage-server-connections"
               onSelect={onManageServers}

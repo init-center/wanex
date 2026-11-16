@@ -46,7 +46,7 @@ export function ComposerReasoningPicker({
   const selected = endpoint.reasoningOptionId ?? "default";
   return (
     <Menu modal={false}>
-      <MenuTrigger asChild>
+      <MenuTrigger>
         <button
           type="button"
           className={composerStyles["model-picker"]}

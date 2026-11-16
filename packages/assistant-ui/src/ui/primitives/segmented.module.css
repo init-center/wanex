@@ -1,0 +1,11 @@
+.root { position: relative; isolation: isolate; display: inline-flex; min-width: 0; padding: 3px; border-radius: var(--r-full); background: var(--well); }
+.root[data-block] { display: flex; }
+.thumb { position: absolute; z-index: -1; top: 3px; bottom: 3px; left: 0; width: var(--thumb-w, 0); transform: translateX(var(--thumb-x, 0)); background: var(--card); box-shadow: var(--shadow-knob); border-radius: var(--r-full); transition: transform var(--dur-slow) var(--spring-gentle), width var(--dur-slow) var(--spring-gentle); }
+.root button { min-width: 0; display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 30px; padding: 0 14px; color: var(--text-2); background: transparent; border: 0; border-radius: var(--r-full); font: inherit; font-size: var(--fs-small); font-weight: 500; white-space: nowrap; }
+.root[data-block] button { flex: 1; }
+.root button:is([aria-pressed="true"], [aria-selected="true"]) { color: var(--text); }
+.root button:disabled { opacity: .45; }
+@media (pointer: coarse) { .root button { min-height: 44px; } }
+@media (prefers-reduced-motion: reduce) { .thumb { transition: none; } }
+:global([data-motion="reduce"]) .thumb { transition: none; }
+@media (forced-colors: active) { .thumb { outline: 1px solid Highlight; } }

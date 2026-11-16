@@ -90,12 +90,40 @@ it("sends one explicit request, polls only active work and refreshes usage on co
   await act(async () => vi.advanceTimersByTimeAsync(1000));
   expect(onSnapshot).toHaveBeenCalledExactlyOnceWith(snapshot);
   expect(button().disabled).toBe(true);
-  expect(button().title).toBe("No older conversation to compress.");
+  expect(button().getAttribute("aria-description")).toBe("No older conversation to compress.");
   expect(document.body.textContent).not.toContain("No older conversation to compress.");
+  expect(button().hasAttribute("title")).toBe(false);
+  expect(document.querySelector("[data-hint]")).toBeNull();
   expect(document.querySelector('[role="status"]')).toBeNull();
   const count = vi.mocked(client.dispatchAction).mock.calls.length;
   await act(async () => vi.advanceTimersByTimeAsync(5000));
   expect(vi.mocked(client.dispatchAction).mock.calls).toHaveLength(count);
+});
+
+it("refreshes an explicit compression that finishes before its acknowledgement", async () => {
+  let state = eligible;
+  const onSnapshot = vi.fn();
+  const client = clientWith(async action => {
+    if (action.type === "compact-context") state = { ...eligible, state: "succeeded", operationId: "immediate-job" };
+    if (action.type === "refresh-conversation") return { ok: true, action: action.type, snapshot };
+    return response(action.type, state);
+  });
+  await render(client, { onSnapshot });
+  await act(async () => button().click());
+  expect(onSnapshot).toHaveBeenCalledExactlyOnceWith(snapshot);
+  await render(client, { onSnapshot, busy: true });
+  await render(client, { onSnapshot, busy: false });
+  expect(onSnapshot).toHaveBeenCalledTimes(1);
+});
+
+it("does not refresh stored success on mount or visibility changes", async () => {
+  const onSnapshot = vi.fn();
+  const client = clientWith(async action => response(action.type, { ...eligible, state: "succeeded", operationId: "historical-job" }));
+  await render(client, { onSnapshot });
+  await act(async () => document.dispatchEvent(new Event("visibilitychange")));
+  await render(client, { onSnapshot, busy: true });
+  expect(onSnapshot).not.toHaveBeenCalled();
+  expect(vi.mocked(client.dispatchAction).mock.calls.every(([action]) => action.type === "read-context-compaction")).toBe(true);
 });
 
 it("retries an uncertain mutation with its original request identity", async () => {
@@ -142,19 +170,19 @@ it("queries again after a read failure without dispatching compression", async (
   expect(button().disabled).toBe(false);
 });
 
-it("keeps unavailable reasons in the button hint and blocks requests during a reply", async () => {
+it("keeps unavailable reasons accessible without a visual hint and blocks requests during a reply", async () => {
   const client = clientWith(async (action) =>
     response(action.type, { ...eligible, canCompact: false, reason: "insufficient_savings" }),
   );
   await render(client);
   expect(button().disabled).toBe(true);
-  expect(button().title).toBe(
+  expect(button().getAttribute("aria-description")).toBe(
     "Compressing this history would not save enough context.",
   );
   expect(document.querySelector('[role="status"]')).toBeNull();
   await render(client, { busy: true });
   await act(async () => button().click());
-  expect(button().title).toBe("Wait for the current work to finish.");
+  expect(button().getAttribute("aria-description")).toBe("Wait for the current work to finish.");
   expect(document.body.textContent).not.toContain("Wait for the current work to finish.");
   expect(
     vi
@@ -270,4 +298,18 @@ it("stops the exact active operation and leaves a cancelled operation available 
   expect(button().getAttribute("aria-label")).toBe("Compress");
   expect(document.querySelector("[data-ui-stop-compaction]")).toBeNull();
   expect(vi.mocked(client.dispatchAction).mock.calls.filter(([action]) => action.type === "compact-context")).toHaveLength(0);
+});
+
+it("refreshes once when successful completion wins the Stop race", async () => {
+  let state: ContextCompactionResult = { ...eligible, state: "running", canCompact: false, operationId: "stop-race" };
+  const onSnapshot = vi.fn();
+  const client = clientWith(async action => {
+    if (action.type === "cancel-context-compaction") state = { ...state, state: "succeeded" };
+    if (action.type === "refresh-conversation") return { ok: true, action: action.type, snapshot };
+    return response(action.type, state);
+  });
+  await render(client, { onSnapshot });
+  await act(async () => document.querySelector<HTMLButtonElement>("[data-ui-stop-compaction]")!.click());
+  expect(onSnapshot).toHaveBeenCalledExactlyOnceWith(snapshot);
+  expect(document.querySelector("[data-ui-stop-compaction]")).toBeNull();
 });

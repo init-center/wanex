@@ -34,6 +34,10 @@ export function projectWanexAppConversationOperationError(
   }
   const capacity = decodeCapacityEvidence(turn.error)
   if (capacity === undefined) {
+    if (isRecord(turn.error) && turn.error.name === "ProviderStreamError" && isRecord(turn.error.provider) && turn.error.provider.category === "invalid_request") {
+      return { code: "provider_request_rejected", category: "runtime",
+        message: "The model service rejected the request. Your message and completed work are preserved." }
+    }
     return {
       code: "conversation_operation_failed",
       category: "runtime",
@@ -63,7 +67,6 @@ function providerFailureMessage(value: JsonValue | undefined): string | undefine
     case "authentication":
     case "authorization": return "The model service rejected access. Check the provider credentials in Settings. Your message is saved."
     case "not_found": return "The configured model or endpoint was not found. Check the provider settings. Your message is saved."
-    case "invalid_request": return "The model service could not accept this request. Check the selected model and attachments. Your message is saved."
     case "protocol": return "The model service returned an incomplete or invalid response. Your message is saved. You can try again."
     case "conflict": return "The model service could not process this request right now. Your message is saved. Please try again later."
     case "unknown": return "The response could not be completed. Your message is saved. Please try again."

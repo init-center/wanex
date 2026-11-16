@@ -1,3 +1,4 @@
+import { disclosureOpen, setDisclosureOpen } from "./support/disclosure.js";
 // @vitest-environment happy-dom
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -77,8 +78,8 @@ it("uses observed net files as primary review and retains transactions only in h
   expect(groupFilePaths(group)).toEqual(["weather.py", "report.md"]);
   const dispatchAction = vi.fn(async action => ({ ok: true, action: action.type, snapshot: {} as Snapshot, value: { ...observed, files: observed.files } }));
   await act(async () => root.render(<WorkspaceChangeGroupDetails group={group} sessionId="session" client={{ dispatchAction } as unknown as Client} onSnapshot={vi.fn()} onError={vi.fn()} />));
-  const history = document.querySelector("details")!;
-  expect(history.open).toBe(false);
+  const history = document.querySelector("[data-ui-disclosure]")!;
+  expect(disclosureOpen(history)).toBe(false);
   expect(history.textContent).toContain("Edit history");
   expect(document.querySelector('[data-ui-workspace-change="observed"]')?.textContent).not.toContain("Undo");
   expect(dispatchAction.mock.calls.every(([action]) => action.type === "read-workspace-change" && action.input.changeRef === "observed")).toBe(true);

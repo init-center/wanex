@@ -124,6 +124,7 @@ export function planExecutionText(proposal: {
     `Execute approved plan ${proposal.id} revision ${proposal.revision}.`,
     `Title: ${proposal.title}`,
     `Summary: ${proposal.summary}`,
+    "When report_plan_progress is available, report each fixed step ID as running when beginning it and completed only after its work is finished. Do not report completion merely because the turn is ending.",
     "Steps:",
     steps
   ].join("\n\n")

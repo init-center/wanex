@@ -1,0 +1,20 @@
+.backdrop { position: fixed; inset: 0; z-index: 90; background: var(--backdrop); transition: opacity var(--dur-base) var(--ease-out); }
+.dialog { position: fixed; z-index: 91; top: 50%; left: 50%; translate: -50% -50%; display: flex; flex-direction: column; width: min(560px, calc(100vw - 32px)); max-height: min(720px, calc(100dvh - 48px)); padding: 0; color: var(--text); background: var(--float); font-size: var(--fs-body); line-height: var(--lh-body); border: 0; border-radius: var(--r-xl); box-shadow: var(--shadow-dialog); outline: 0; transition: opacity var(--dur-base) var(--ease-out), transform var(--dur-slow) var(--spring-gentle); }
+.header { display: flex; align-items: center; gap: var(--s-3); flex: none; padding: 20px 20px 4px 24px; }
+.header h2 { flex: 1; margin: 0; font-size: var(--fs-title-sm); line-height: var(--lh-title-sm); font-weight: var(--fw-semibold); }
+.header button { display: grid; place-items: center; flex: none; width: 32px; height: 32px; padding: 0; color: var(--text-3); background: transparent; border: 0; border-radius: var(--r-full); }
+.header button:hover { color: var(--text); background: var(--hover); }
+.body { min-height: 0; padding: 12px 24px 20px; overflow-y: auto; overscroll-behavior: contain; }
+.backdrop[data-starting-style], .backdrop[data-ending-style] { opacity: 0; }
+.dialog[data-starting-style], .dialog[data-ending-style] { opacity: 0; transform: translateY(12px) scale(.95); }
+/* Editors may be mounted already open. Preserve a real starting frame even
+   when the modal primitive clears its starting attribute before first paint. */
+@starting-style {
+  .dialog[data-open] { opacity: 0; transform: translateY(12px) scale(.95); }
+  .backdrop[data-open] { opacity: 0; }
+}
+.dialog[data-ending-style] { transition: opacity var(--dur-fast) var(--ease-in), transform var(--dur-fast) var(--ease-in); }
+.backdrop[data-ending-style] { transition: opacity var(--dur-fast) var(--ease-in); }
+@media (pointer: coarse) { .header button { width: 44px; height: 44px; } }
+@media (prefers-reduced-motion: reduce) { .backdrop, .dialog { transition: none; } }
+:global([data-motion="reduce"]) :is(.backdrop, .dialog) { transition: none; }

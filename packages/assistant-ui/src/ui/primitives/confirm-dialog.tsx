@@ -1,5 +1,5 @@
-import * as AlertDialog from "@radix-ui/react-alert-dialog";
-import { CircleAlert, X } from "../icons/index.js";
+import { AlertDialog } from "@base-ui/react/alert-dialog";
+import { X } from "../icons/index.js";
 import { useLayoutEffect, useRef, type ReactNode } from "react";
 import { usePortalContainer } from "./portal.js";
 import styles from "./styles.module.css";
@@ -21,6 +21,7 @@ export function ConfirmDialog({
   busy = false,
   qa,
   acknowledgement,
+  error,
   onConfirm,
   onCancel,
 }: {
@@ -39,44 +40,43 @@ export function ConfirmDialog({
     readonly checked: boolean;
     readonly onChange: (checked: boolean) => void;
   };
+  readonly error?: string | undefined;
   readonly onConfirm: () => void;
   readonly onCancel: () => void;
 }): ReactNode {
   const { t } = useAppTranslation("controls");
+  const cancelButton = useRef<HTMLButtonElement>(null);
   const returnFocus = useRef<HTMLElement | null>(null);
   const content = useRef<HTMLDivElement | null>(null);
   const currentlyOpen = useRef(open);
   useLayoutEffect(() => { currentlyOpen.current = open; }, [open]);
   return (
-    <AlertDialog.Root open={open} onOpenChange={(next) => { if (!next && !busy) onCancel(); }}>
+    <AlertDialog.Root open={open} onOpenChange={(next, details) => { if (busy) details.cancel(); else if (!next) onCancel(); }}>
       <AlertDialog.Portal container={usePortalContainer()}>
-        <AlertDialog.Overlay className={styles.overlay} />
-        <AlertDialog.Content ref={content} className={styles.dialog} inert={!open}
-          onOpenAutoFocus={() => { returnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null; }}
-          onCloseAutoFocus={(event) => {
-            // This controlled dialog has no Radix Trigger. Restore its actual
-            // opener, unless another interaction already moved focus during exit.
-            event.preventDefault();
-            const target = returnFocus.current;
-            if (currentlyOpen.current || (document.activeElement !== document.body && !content.current?.contains(document.activeElement))) return;
-            if (target?.isConnected && !target.matches(":disabled") && !target.closest("[inert], [hidden]")) target.focus({ preventScroll: true });
+        <AlertDialog.Backdrop className={styles.overlay} />
+        <AlertDialog.Popup ref={content} className={styles.dialog} inert={!open}
+          initialFocus={() => {
+            returnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+            return cancelButton.current;
           }}
-          onEscapeKeyDown={(event) => { event.stopPropagation(); if (busy) event.preventDefault(); }}
+          finalFocus={() => {
+            const target = returnFocus.current;
+            if (currentlyOpen.current || (document.activeElement !== document.body && !content.current?.contains(document.activeElement))) return false;
+            return target?.isConnected && !target.matches(":disabled") && !target.closest("[inert], [hidden]") ? target : false;
+          }}
+          onKeyDownCapture={(event) => {
+            if (event.key !== "Escape") return; event.preventDefault(); event.stopPropagation(); if (!busy) onCancel(); }}
           {...(qa === undefined ? {} : { "data-ui-confirm-dialog": qa })}>
           {showClose ? (
-            <AlertDialog.Cancel className={styles.dialogClose} aria-label={closeLabel ?? cancelLabel ?? t("cancel")} disabled={busy}>
+            <AlertDialog.Close className={styles.dialogClose} aria-label={closeLabel ?? cancelLabel ?? t("cancel")} disabled={busy}>
               <X size={16} />
-            </AlertDialog.Cancel>
+            </AlertDialog.Close>
           ) : null}
-          <AlertDialog.Title className={styles.dialogTitle}>{title}</AlertDialog.Title>
-          {acknowledgement === undefined ? (
+          <header className={styles.dialogHeader}>
+            <AlertDialog.Title className={styles.dialogTitle}>{title}</AlertDialog.Title>
+          </header>
+          <div className={styles.dialogBody}>
             <AlertDialog.Description className={styles.dialogDescription}>{description}</AlertDialog.Description>
-          ) : (
-            <div className={styles.dialogWarning}>
-              <CircleAlert size={18} aria-hidden="true" />
-              <AlertDialog.Description className={styles.dialogDescription}>{description}</AlertDialog.Description>
-            </div>
-          )}
           {acknowledgement === undefined ? null : (
             <label className={styles.dialogAcknowledgement} data-ui-confirm-acknowledgement={qa}>
               <input
@@ -88,11 +88,13 @@ export function ConfirmDialog({
               <span>{acknowledgement.label}</span>
             </label>
           )}
-          <div className={styles.dialogActions}>
-            <AlertDialog.Cancel className={styles.button} data-variant="quiet" disabled={busy}>
+          </div>
+          {error ? <p className={styles.dialogError} role="alert">{error}</p> : null}
+          <footer className={styles.dialogActions}>
+            <AlertDialog.Close ref={cancelButton} className={styles.button} data-variant="quiet" disabled={busy}>
               {cancelLabel ?? t("cancel")}
-            </AlertDialog.Cancel>
-            <AlertDialog.Action
+            </AlertDialog.Close>
+            <button type="button"
               className={styles.button}
               data-variant={tone === "danger" ? "danger" : "primary"}
               disabled={busy || (acknowledgement !== undefined && !acknowledgement.checked)}
@@ -100,9 +102,9 @@ export function ConfirmDialog({
               onClick={(event) => { event.preventDefault(); onConfirm(); }}
             >
               {confirmLabel}
-            </AlertDialog.Action>
-          </div>
-        </AlertDialog.Content>
+            </button>
+          </footer>
+        </AlertDialog.Popup>
       </AlertDialog.Portal>
     </AlertDialog.Root>
   );

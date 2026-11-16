@@ -1,3 +1,10 @@
+import { ConversationPlan } from "./plan.js";
+import { planSurrounds } from "./plan-surrounds.js";
+import { GeneratedImageReveal } from "../resources/image-reveal.js";
+import { ResourceImageGallery } from "../resources/image-gallery.js";
+import { ResultBundle } from "../resources/bundle.js";
+import { rendererPreferences } from "../shared/renderer-preferences.js";
+import { Disclosure, DisclosureTrigger } from "../primitives/disclosure.js";
 import { ImplementPlan } from "../conversation-actions/controls.js";
 import { ChildTasks } from "./child-tasks.js";
 import { AssistantAvatar } from "../assistant-avatar/index.js";
@@ -15,7 +22,8 @@ import {
   ListChecks,
   UserRound,
 } from "../icons/index.js";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, isValidElement, useEffect, useRef, useState, type ReactNode } from "react";
+import { VirtualTimeline, type TimelineNavigation } from "./virtual-timeline.js";
 import type { WorkspaceChangeReadModel, WorkspaceChangeSummary } from "@wanex/assistant";
 import type { ConversationHistoryRow, Action, Snapshot } from "../../application/model.js";
 import type { Client } from "../../client/contracts.js";
@@ -35,6 +43,7 @@ import { RecoveryPanel } from "./recovery.js";
 import { ConversationActivity } from "./activity.js";
 import { Reasoning } from "./reasoning.js";
 import { QuestionEditor } from "./question-editor.js";
+import { useQuestionBubbleMotion } from "./use-question-bubble-motion.js";
 import { MessageActions } from "./message-actions.js";
 import { ContextCompaction } from "./context-compaction.js";
 import { ConversationScrollArea } from "../primitives/scroll-area.js";
@@ -52,10 +61,16 @@ export function ConversationTimeline({
   onSnapshot,
   onError,
   embedded = false,
+  approvalsInComposer = false,
   onPlanImplemented,
+  onPlanEdit,
+  planActionsDisabled,
 }: {
   readonly embedded?: boolean;
+  readonly approvalsInComposer?: boolean;
   readonly onPlanImplemented?: () => void;
+  readonly onPlanEdit?: () => void;
+  readonly planActionsDisabled?: boolean;
   readonly snapshot: Snapshot;
   readonly dispatch: DispatchAction;
   readonly client: Client;
@@ -131,12 +146,9 @@ export function ConversationTimeline({
                 (candidate.workspaceChanges?.length ?? 0) > 0,
             );
     return (
-      <article
-        key={`editing:${sessionId}`}
-        className={cx(conversationStyles["message"], conversationStyles["is-user"])}
-        data-ui-editing-question={row.id}
-      >
+      <>
         <QuestionEditor
+          sendKey={rendererPreferences(snapshot)?.sendKey}
           key={editing.source.expectedHistoryRevision}
           text={editing.text}
           value={editing.text}
@@ -145,7 +157,9 @@ export function ConversationTimeline({
           disabled={editBusy}
           stale={editStale}
           dispatch={dispatch}
-          effectsPossible={operations.length > 0 || conversation.historyPage.liveRowsTruncated}
+          effectsPossible={conversation.historyPage.liveRowsTruncated || operations.some(operation =>
+            (operation.workspaceChanges?.length ?? 0) > 0 || operation.parts.some(part => part.type === "tool" &&
+              !["read", "list", "search", "inspect", "review", "analyze"].includes(part.presentation?.action ?? "unknown")))}
           onDraftChange={(text) =>
             setQuestionDrafts((previous) =>
               previous[sessionId] === undefined
@@ -192,8 +206,8 @@ export function ConversationTimeline({
             ))}
         />
         {operations.length === 0 ? null : (
-          <details className={conversationStyles["replaced-history"]} data-ui-edit-operations>
-            <summary>{t("reviewOriginalOperations")}</summary>
+          <Disclosure className={conversationStyles["replaced-history"]} data-ui-edit-operations>
+            <DisclosureTrigger>{t("reviewOriginalOperations")}</DisclosureTrigger>
             <div className={conversationStyles["replaced-history-content"]}>
               {operations.map((operation) => (
                 <TimelineRow
@@ -214,9 +228,9 @@ export function ConversationTimeline({
                 />
               ))}
             </div>
-          </details>
+          </Disclosure>
         )}
-      </article>
+      </>
     );
   }
 
@@ -249,6 +263,8 @@ export function ConversationTimeline({
     navigateToElement,
     prepareForHistoryPrepend,
     cancelHistoryPrepend,
+    pauseFollowing,
+    isFollowing,
   } = useConversationScrollOwnership({
     sessionKey: conversation.sessionId ?? "new-conversation",
     canonicalRevision,
@@ -256,6 +272,7 @@ export function ConversationTimeline({
       ? {}
       : { transientRevision: `${conversation.transientAssistant.lastSequence}` }),
   });
+  const virtualNavigation = useRef<TimelineNavigation>(null);
   useEffect(() => {
     if (editing !== undefined || restoreQuestionFocus.current === undefined) return;
     const id = restoreQuestionFocus.current;
@@ -284,7 +301,7 @@ export function ConversationTimeline({
     setHistoryLoadState("loading");
     setHistoryLoadError(undefined);
     try {
-      prepareForHistoryPrepend();
+      prepareForHistoryPrepend({ managed: virtualNavigation.current?.ownsPrepend() ?? false });
       const loaded = await dispatch({
         type: "load-earlier-history",
         input: {
@@ -332,7 +349,10 @@ export function ConversationTimeline({
       key: tailAnchor === undefined ? `${tailIdentity}:head:0` : `response:${tailAnchor}:0`,
       rows: [],
     });
-  for (const unit of units) {
+  const lastProcessSegment = new Map<string, number>();
+  units.forEach((unit, index) => { if (unit.kind === "response" && unit.process !== undefined) lastProcessSegment.set(unit.process.key, index); });
+  const latestResponse = units.filter(item => item.kind === "response").at(-1);
+  for (const [unitIndex, unit] of units.entries()) {
     const props = {
       client,
       dispatch,
@@ -345,16 +365,13 @@ export function ConversationTimeline({
       ...(conversation.sessionId === undefined ? {} : { sessionId: conversation.sessionId }),
     };
     if (unit.kind === "row") {
-      if (editing?.row.id === unit.row.id) {
-        rows.push(renderQuestionEditor());
-        continue;
-      }
       rows.push(
         <TimelineRow
           key={unit.row.id}
           row={unit.row}
           timestamp={unit.row.createdAt}
           hideProcess={false}
+          {...(editing?.row.id === unit.row.id ? { questionEditor: renderQuestionEditor() } : {})}
           {...props}
         />,
       );
@@ -383,13 +400,7 @@ export function ConversationTimeline({
     const process = unit.process;
     const laterSegment =
       process !== undefined &&
-      units.some(
-        (other) =>
-          other.kind === "response" &&
-          other !== unit &&
-          other.process?.key === process.key &&
-          units.indexOf(other) > units.indexOf(unit),
-      );
+      (lastProcessSegment.get(process.key) ?? unitIndex) > unitIndex;
     const activityProcess = laterSegment
       ? { state: "succeeded" }
       : (process ?? (current ? undefined : { state: "unknown" }));
@@ -404,11 +415,37 @@ export function ConversationTimeline({
     const author =
       lastAssistantRow?.assistant ?? (current ? conversation.operation?.assistant : undefined);
     const childTasks = (current ? conversation.operation?.childTasks : undefined) ?? (!laterSegment ? lastAssistantRow?.childTasks : undefined) ?? [];
+    const incomplete = !laterSegment && ["failed", "interrupted", "cancelled", "rejected"].includes((current ? conversation.state : process?.state) ?? "");
+    const lastTextRow = visibleRows.filter(row => row.role === "assistant" && row.parts.some(part => part.type === "text" && part.text.trim() !== "")).at(-1);
+    const implementPlan = current ? <ImplementPlan snapshot={snapshot} dispatch={dispatch}
+      {...(planActionsDisabled === undefined ? {} : { disabled: planActionsDisabled })}
+      {...(onPlanEdit === undefined ? {} : { onEdit: onPlanEdit })}
+      {...(onPlanImplemented === undefined ? {} : { onImplemented: onPlanImplemented })} /> : null;
+    const operationPlan = conversation.operation?.plan;
+    const sourcePresent = operationPlan?.sourceMessageId !== undefined && conversation.historyRows.some(row => row.id === operationPlan.sourceMessageId);
+    let hasPlanCard = false;
+    const answerRows = visibleRows.map(row => {
+      const plan = operationPlan?.sourceMessageId === row.id ? operationPlan :
+        current && operationPlan?.ready && row.id === lastTextRow?.id ? operationPlan : row.plan;
+      if (plan?.content) {
+        hasPlanCard = true;
+        const surrounds = planSurrounds(row.parts) ?? { before: row.parts, after: [] };
+        return <Fragment key={row.id}>
+          {surrounds.before.length ? <TimelineRow row={{ ...row, parts: surrounds.before, capabilityRequests: [] }} timestamp={row.createdAt} hideProcess grouped {...props}/> : null}
+          <ConversationPlan plan={plan}>{current && plan.ready ? implementPlan : null}</ConversationPlan>
+          {surrounds.after.length || row.capabilityRequests.length ? <TimelineRow row={{ ...row, id: `${row.id}:after-plan`, parts: surrounds.after }} timestamp={row.createdAt} hideProcess grouped {...props}/> : null}
+        </Fragment>;
+      }
+      return <TimelineRow key={row.id} row={row} timestamp={row.createdAt} hideProcess grouped partial={incomplete && transientText === undefined && row.id === lastTextRow?.id} {...props} />;
+    });
+    const detachedPlan = current && operationPlan?.content && !operationPlan.ready && !sourcePresent
+      ? <ConversationPlan plan={operationPlan}/> : null;
     rows.push(
       <article
         key={unit.key}
         className={cx(conversationStyles["message"], conversationStyles["is-assistant"])}
         data-ui-assistant-response={unit.key}
+        data-ui-latest-response={unit === latestResponse || undefined}
         data-ui-response-target={footerId}
       >
         {author ? (
@@ -420,32 +457,33 @@ export function ConversationTimeline({
           dispatch={dispatch}
           parts={[...parts, ...streamParts]}
           showFeedback={current}
+          terminalAfterAnswer
           preserveReading={current && showJumpToLatest}
           {...(activityProcess === undefined ? {} : { process: activityProcess })}
         />
         <ChildTasks tasks={childTasks} />
-        {visibleRows.map((row) => (
-          <TimelineRow
-            key={row.id}
-            row={row}
-            timestamp={row.createdAt}
-            hideProcess={true}
-            grouped={true}
-            {...props}
-          />
-        ))}
+        {detachedPlan}
+        {current && conversation.operation?.plan?.ready && !hasPlanCard ? <div className={conversationStyles["plan-card"]} data-ui-plan-card>
+          <div className={conversationStyles["plan-card-heading"]}><ListChecks size={16} aria-hidden="true"/>{t("planProposal")}</div>
+          {answerRows}{implementPlan}
+        </div> : <>{answerRows}{!hasPlanCard ? implementPlan : null}</>}
         {current && transientText !== undefined ? (
           <div className={conversationStyles["message-body"]} data-ui-transient-assistant>
-            <ConversationRichText source={transientText} />
+            <ConversationRichText source={transientText} streaming={conversation.state === "running" && conversation.transientAssistant?.phase === "text"} partial={incomplete} />
           </div>
         ) : null}
+        {deliverables.length > 0 ? <ResultBundle count={deliverables.length}>
         {deliverables.map(resource => <ResourceCard key={resource.key} client={client} resource={resource} {...(sessionId === undefined ? {} : { sessionId })} />)}
         {changeGroups.filter(group => unit.rows.some(row => row.id === group.rowId)).map(group => (
           <WorkspaceChangeGroupCard key={group.groupRef} group={group} {...props} />
         ))}
-        {current ? <ImplementPlan key={conversation.operationId} snapshot={snapshot} dispatch={dispatch} {...(onPlanImplemented === undefined ? {} : { onImplemented: onPlanImplemented })} /> : null}
+        </ResultBundle> : changeGroups.filter(group => unit.rows.some(row => row.id === group.rowId)).map(group => (
+          <WorkspaceChangeGroupCard key={group.groupRef} group={group} {...props} />
+        ))}
         <MessageActions
           rowId={footerId}
+          {...(!current && !laterSegment && process ? { process } : {})}
+          {...(process?.modelId === undefined ? {} : { modelId: process.modelId })}
           {...(copyText.length === 0 ? {} : { text: copyText })}
           {...(timestamp === undefined ? {} : { timestamp })}
           {...(current ? { conversation } : {})}
@@ -454,7 +492,9 @@ export function ConversationTimeline({
       </article>,
     );
   }
-  if (editing !== undefined && !sourceStillCurrent) rows.push(renderQuestionEditor());
+  if (editing !== undefined && !sourceStillCurrent) rows.push(<article key={`editing:${sessionId}`} className={cx(conversationStyles.message, conversationStyles["is-user"])} data-ui-editing-question={editing.row.id}>
+    <div className={cx(conversationStyles["message-body"], conversationStyles["question-bubble"])} data-editing="true">{renderQuestionEditor()}</div>
+  </article>);
   if (units.length === 0)
     rows.push(
       <ConversationActivity key="activity" conversation={conversation} dispatch={dispatch} />,
@@ -463,6 +503,7 @@ export function ConversationTimeline({
     <OperationDetailContext.Provider
       value={{ client, sessionId: conversation.sessionId, accessKey: operationAccessKey }}
     >
+      <GeneratedImageReveal client={client} sessionId={sessionId} operationId={conversation.operationId} rows={conversation.historyRows} runningGeneration={conversation.operation?.state === "running" && conversation.operation.transcript.rows.some(row => row.parts.some(part => part.type === "tool" && part.state === "running" && part.activityMessages?.summary.code === "generate_image"))}>
       <ConversationScrollArea
         overlay={
           <ConversationMap
@@ -471,6 +512,11 @@ export function ConversationTimeline({
             viewportRef={viewportRef}
             contentRef={contentRef}
             navigate={navigateToElement}
+            virtualNavigation={virtualNavigation}
+            navigateRow={id => {
+              pauseFollowing();
+              virtualNavigation.current?.reveal(id, navigateToElement);
+            }}
           />
         }
         ref={viewportRef}
@@ -497,7 +543,7 @@ export function ConversationTimeline({
           ? {}
           : { "data-ui-operation-id": conversation.operationId })}
       >
-        <div ref={contentRef} className={conversationStyles["timeline-content"]}>
+        <div ref={contentRef} className={conversationStyles["timeline-content"]} data-ui-conversation-column>
           {(conversation.history?.revisions.length ?? 0) > 0 &&
           conversation.sessionId !== undefined ? (
             <ReplacedHistory
@@ -531,7 +577,13 @@ export function ConversationTimeline({
               {t("pendingHidden")}
             </p>
           ) : null}
-          {rows}
+          <VirtualTimeline key={sessionId ?? "new"} ref={virtualNavigation} viewportRef={viewportRef}
+            liveTail={units.at(-1)?.kind === "response"} isFollowing={isFollowing}
+            items={rows.map((content, index) => ({
+              key: isValidElement(content) && content.key !== null ? String(content.key) : `tail:${index}`,
+              rowIds: units[index]?.kind === "row" ? [units[index].row.id] : units[index]?.rows.map(row => row.id) ?? [],
+              content,
+            }))} />
           {conversation.operation?.steering?.pending.map((item) => (
             <PendingMessage
               key={item.steeringId}
@@ -540,7 +592,7 @@ export function ConversationTimeline({
               text={item.text}
             />
           ))}
-          {(conversation.operation?.approvals?.items.length ?? 0) > 0 ? (
+          {!approvalsInComposer && (conversation.operation?.approvals?.items.length ?? 0) > 0 ? (
             <ApprovalPanel snapshot={snapshot} dispatch={dispatch} />
           ) : null}
           <RecoveryPanel conversation={conversation} dispatch={dispatch} />
@@ -556,6 +608,7 @@ export function ConversationTimeline({
           </button>
         ) : null}
       </ConversationScrollArea>
+      </GeneratedImageReveal>
     </OperationDetailContext.Provider>
   );
 }
@@ -649,7 +702,9 @@ export function TimelineRow({
   conversation,
   timestamp,
   grouped = false,
+  partial = false,
   onEditQuestion,
+  questionEditor,
 }: {
   readonly row: ConversationHistoryRow;
   readonly hideProcess: boolean;
@@ -663,10 +718,13 @@ export function TimelineRow({
   readonly conversation?: Snapshot["conversation"];
   readonly timestamp: number;
   readonly grouped?: boolean;
+  readonly partial?: boolean;
   readonly onEditQuestion?: (row: ConversationHistoryRow) => void;
+  readonly questionEditor?: ReactNode;
 }): ReactNode {
   const { t } = useAppTranslation("conversation");
   const role = row.role === "user" ? "user" : row.role === "assistant" ? "assistant" : "system";
+  const bubble = useQuestionBubbleMotion(questionEditor !== undefined);
   const isToolRow = row.role === "tool";
   const status = messageStatusLabel(row.status);
   const clipboardText = row.presentation === "plan_execution" ? t("planExecution") : projectMessageClipboardText(row);
@@ -684,6 +742,7 @@ export function TimelineRow({
   const visibleParts = hideProcess
     ? row.parts.filter((part) => part.type !== "reasoning" && part.type !== "tool")
     : row.parts;
+  const lastTextPart = partial ? visibleParts.filter(part => part.type === "text" && part.text.trim() !== "").at(-1) : undefined;
   if (row.presentation === "goal_continuation") {
     return <div className={conversationStyles["context-compaction"]} data-ui-goal-continuation role="note">
       <span>{t("goalContinuation")}</span>
@@ -706,6 +765,7 @@ export function TimelineRow({
       }
       data-ui-conversation-row={row.id}
       data-ui-role={role}
+      data-ui-editing-question={questionEditor === undefined ? undefined : row.id}
     >
       {role === "user" || isToolRow || (role === "assistant" && status === undefined) ? null : (
         <MessageHeader
@@ -715,11 +775,15 @@ export function TimelineRow({
           role={role}
         />
       )}
-      <div className={conversationStyles["message-body"]}>
+      <div ref={role === "user" ? bubble : undefined} className={cx(conversationStyles["message-body"], role === "user" && conversationStyles["question-bubble"])} data-ui-question-bubble={role === "user" ? row.id : undefined} data-editing={questionEditor === undefined ? undefined : "true"}>
+        {questionEditor ?? <>
         {row.presentation === "plan_execution" ? <p data-ui-plan-confirmation>{t("planExecution")}</p> : null}
         {groupTimelineParts(visibleParts).map((group) => {
           if (group.type === "tools") {
             return <ToolActivity key={group.key} tools={group.tools} />;
+          }
+          if (group.type === "images") {
+            return <ResourceImageGallery key={group.key} client={client} images={group.images.map(part => ({ resourceId: part.resourceId, sha256: part.sha256, sizeBytes: part.sizeBytes, ...(part.mediaType === undefined ? {} : { mediaType: part.mediaType }), label: part.label ?? resourceImageLabel(part, row.role, t) }))} user={role === "user"} {...(sessionId === undefined ? {} : { sessionId })}/>;
           }
           const part = group.part;
           if (part.type === "context_compaction")
@@ -728,7 +792,7 @@ export function TimelineRow({
             return <Reasoning key={part.key} text={part.text} />;
           }
           if (part.type === "text") {
-            return <ConversationRichText key={part.key} source={part.text} />;
+            return <ConversationRichText key={part.key} source={part.text} partial={part === lastTextPart} />;
           }
           return (
             <ResourceCard
@@ -752,6 +816,7 @@ export function TimelineRow({
             onError={onError}
           />
         ))}
+        </>}
       </div>
       {row.workspaceChanges?.map((change) => (
         <WorkspaceChangeCard
@@ -763,9 +828,11 @@ export function TimelineRow({
           onError={onError}
         />
       ))}
-      {!grouped && (role === "assistant" || role === "user") ? (
+      {questionEditor === undefined && !grouped && (role === "assistant" || role === "user") ? (
         <MessageActions
           rowId={row.id}
+          copyFeedback={role === "user" ? "question" : "reply"}
+          {...(role !== "assistant" || row.process === undefined ? {} : { modelId: row.process.modelId, process: row.process })}
           {...(canEdit && !busy && onEditQuestion !== undefined
             ? { onEdit: () => onEditQuestion(row) }
             : {})}
@@ -861,7 +928,9 @@ function stateLabel(value: string): string {
 }
 
 type TimelinePart = ConversationHistoryRow["parts"][number];
+type ImagePart = Extract<TimelinePart, { readonly type: "resource" }>;
 type TimelinePartGroup =
+  | { readonly type: "images"; readonly key: string; readonly images: readonly ImagePart[] }
   | {
       readonly type: "part";
       readonly key: string;
@@ -876,6 +945,12 @@ type TimelinePartGroup =
 function groupTimelineParts(parts: readonly TimelinePart[]): readonly TimelinePartGroup[] {
   const groups: TimelinePartGroup[] = [];
   for (const part of parts) {
+    if (part.type === "resource" && part.kind === "image") {
+      const previous = groups.at(-1);
+      if (previous?.type === "images") groups[groups.length - 1] = { ...previous, images: [...previous.images, part] };
+      else groups.push({ type: "images", key: `images:${part.key}`, images: [part] });
+      continue;
+    }
     if (part.type !== "tool") {
       groups.push({ type: "part", key: part.key, part });
       continue;
@@ -959,14 +1034,14 @@ function ReplacedHistory({
     }
   }
   return (
-    <details
+    <Disclosure
       className={conversationStyles["replaced-history"]}
       data-ui-replaced-history
-      onToggle={(event) => {
-        if (event.currentTarget.open && !loaded && !pending) void load();
+      onOpenChange={(open) => {
+        if (open && !loaded && !pending) void load();
       }}
     >
-      <summary>{t("replacedHistory")}</summary>
+      <DisclosureTrigger>{t("replacedHistory")}</DisclosureTrigger>
       <div className={conversationStyles["replaced-history-content"]}>
         <p>{t("replacedHistoryNote")}</p>
         {pending ? <span role="status">{t("historyLoading")}</span> : null}
@@ -991,6 +1066,6 @@ function ReplacedHistory({
           />
         ))}
       </div>
-    </details>
+    </Disclosure>
   );
 }

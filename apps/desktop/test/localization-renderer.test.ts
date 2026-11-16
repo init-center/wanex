@@ -105,7 +105,10 @@ describe("Desktop bilingual renderer", () => {
   });
 });
 
-async function click(selector: string): Promise<void> { await act(async () => required<HTMLButtonElement>(selector).click()); }
+async function click(selector: string): Promise<void> {
+  if (['[data-ui-server-profile-action="edit"]', '[data-ui-server-profile-action="remove"]'].includes(selector) && !document.querySelector(selector)) {
+    await act(async () => required<HTMLButtonElement>('[data-ui-server-profile-action="more"]').click());
+  } await act(async () => required<HTMLButtonElement>(selector).click()); }
 function required<T extends Element = Element>(selector: string): T {
   const value = document.querySelector<T>(selector); if (!value) throw new Error(`Missing ${selector}`); return value;
 }

@@ -54,3 +54,53 @@ it("preserves unfinished fences and over-limit diagrams as literal source", asyn
   expect(host.querySelector('pre code')?.textContent).toBe(graph);
   expect(host.querySelector('[data-ui-diagram-preview]')).toBeNull();
 });
+
+it("styles only a completed task label, preserving independent nested and loose tasks", async () => {
+  await render("- [x] Parent **done**\n  - [ ] Child still open\n\n- [ ] Loose task\n\n  More detail");
+  const completed = host.querySelector('span[data-done="true"]')!;
+  expect(completed.textContent).toContain("Parent done");
+  expect(completed.textContent).not.toContain("Child");
+  expect(completed.querySelector("strong")?.textContent).toBe("done");
+  expect(host.querySelectorAll('li[data-task="pending"]')).toHaveLength(2);
+  expect(host.querySelectorAll('input[type="checkbox"][disabled]')).toHaveLength(3);
+  expect(host.textContent).toContain("More detail");
+});
+
+it("keeps live text cohorts, selection and code controls through append and completion", async () => {
+  const source = '```typescript\nconst answer = 42;\n```\n\n已有文字👨‍👩‍👧‍👦';
+  const draw = async (text: string, streaming: boolean) => act(async () => root.render(<AppLanguageProvider locale="en"><ConversationRichText source={text} streaming={streaming}/></AppLanguageProvider>));
+  await draw(source, true);
+  const first = host.querySelector('[data-ui-stream-chunk]')!;
+  const text = first.firstChild!;
+  const range = document.createRange(); range.setStart(text, 0); range.setEnd(text, 4);
+  const selection = window.getSelection()!; selection.removeAllRanges(); selection.addRange(range);
+  const wrap = host.querySelector<HTMLButtonElement>('[data-ui-code-wrap]')!;
+  await act(async () => wrap.click());
+  await draw(source + '继续输出', true);
+  expect(host.querySelector('[data-ui-stream-chunk]')).toBe(first);
+  expect(first.firstChild).toBe(text);
+  expect(selection.anchorNode).toBe(text);
+  expect(host.querySelector('[data-ui-code-wrap]')).toBe(wrap);
+  expect(wrap.getAttribute('aria-pressed')).toBe('true');
+  expect(host.querySelectorAll('[data-ui-stream-caret]')).toHaveLength(1);
+  expect(host.querySelector('pre [data-ui-stream-chunk]')).toBeNull();
+  await draw(source + '继续输出', false);
+  expect(host.querySelector('[data-ui-stream-chunk]')).toBe(first);
+  expect(host.querySelector('[data-ui-stream-caret]')).toBeNull();
+  expect(host.querySelector('[data-ui-streaming]')).toBeNull();
+  expect(host.querySelector('pre code')?.textContent).toBe('const answer = 42;\n');
+});
+
+it("bounds streaming decorations without splitting graphemes or decorating math and literal code", async () => {
+  const grapheme = '👨‍👩‍👧‍👦';
+  const source = `中文${grapheme}`.repeat(2000);
+  await act(async () => root.render(<AppLanguageProvider locale="en"><ConversationRichText source={source} streaming/></AppLanguageProvider>));
+  expect(host.textContent).toBe(source);
+  const chunks = [...host.querySelectorAll('[data-ui-stream-chunk]')];
+  expect(chunks.length).toBeLessThan(200);
+  for (const chunk of chunks) expect(chunk.textContent?.replaceAll(grapheme, '')).not.toMatch(/[\u200d\ud800-\udfff]/u);
+  await act(async () => root.render(<AppLanguageProvider locale="en"><ConversationRichText source={'Text `inline`\n\n$$x^2$$'} streaming/></AppLanguageProvider>));
+  expect(host.querySelector('math [data-ui-stream-chunk]')).toBeNull();
+  expect(host.querySelector('code [data-ui-stream-chunk]')).toBeNull();
+  expect(host.querySelector('[data-ui-stream-caret]')).toBeNull();
+});

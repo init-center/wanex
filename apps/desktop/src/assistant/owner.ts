@@ -32,6 +32,7 @@ export interface DesktopAssistantLocationOwner {
   connectServer(request: { readonly profileId: string }): Promise<DesktopAssistantConnection>;
   disconnectServer(generation: number): Promise<void>;
   readSnapshot(generation: number): Promise<Snapshot>;
+  readConversation?(request: import("@wanex/assistant-ui").ConversationReadRequest & { readonly generation: number }): Promise<import("@wanex/assistant-ui").ConversationReadResult>;
   dispatchAction(request: {
     readonly generation: number;
     readonly action: unknown;
@@ -106,6 +107,14 @@ export function createDesktopAssistantLocationOwner(
       await options.connections.closeProfile(selected.profileId);
     },
     readSnapshot,
+    async readConversation(request: import("@wanex/assistant-ui").ConversationReadRequest & { readonly generation: number }) {
+      const selected = requireActive(request.generation);
+      const parsed = parseRequest({ kind: "web.request", operation: "readConversation", input: { sessionId: request.sessionId } });
+      if (!parsed.ok || parsed.request.operation !== "readConversation" || selected.controller.readConversation === undefined) throw new Error("Conversation read is invalid");
+      const result = await selected.controller.readConversation(parsed.request.input);
+      requireSameActive(selected);
+      return result;
+    },
     dispatchAction,
     uploadAttachment,
     prepareResourceDelivery,

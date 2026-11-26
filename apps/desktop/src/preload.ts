@@ -3,6 +3,7 @@ import {
   isAttentionBadgeCount,
   isAttentionNotification,
   isAttentionTarget,
+  isTrayActivitySummary,
 } from "./notifications/bridge.js";
 import { sanitizeNavigationState } from "./assistant/navigation-store.js";
 import { contextBridge, ipcRenderer } from "electron";
@@ -75,6 +76,10 @@ const assistantBridge: DesktopAssistantRendererBridge = {
   async setAttentionBadge(count) {
     if (!isAttentionBadgeCount(count)) throw new Error("Invalid badge count");
     await ipcRenderer.invoke(NOTIFICATION_IPC.badge, count);
+  },
+  async setTrayStatus(summary) {
+    if (!isTrayActivitySummary(summary)) throw new Error("Invalid tray status");
+    await ipcRenderer.invoke(NOTIFICATION_IPC.status, summary);
   },
   subscribeAttentionActivation(listener) {
     const receive = (_event: Electron.IpcRendererEvent, value: unknown) => { if (isAttentionTarget(value)) listener(value); };

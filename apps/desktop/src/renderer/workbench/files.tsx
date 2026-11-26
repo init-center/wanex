@@ -14,12 +14,16 @@ import {
   Minus,
   Plus,
   RefreshCw,
+  RotateCcw,
   Search,
   Sparkles,
+  X,
 } from "@wanex/assistant-ui/icons";
 import { FileDiffView, MarkdownCodeBlock, useAppTranslation, type AppProps } from "@wanex/assistant-ui/client";
 import type {
   WorkbenchBridge,
+  WorkspaceContentMatch,
+  WorkspaceContentSearchResult,
   WorkspaceDirectoryEntry,
   WorkspaceDirectoryListing,
   WorkspaceFilePreview,
@@ -32,6 +36,7 @@ import type {
 
 type Input = Parameters<NonNullable<AppProps["workspaceTools"]>["render"]>[0];
 type ExplorerMode = "files" | "changes";
+type SearchMode = "files" | "text";
 
 function formatSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -131,6 +136,11 @@ export function formatGitActionPrompt(
   return sections.join("\n\n");
 }
 
+export function formatContentMatchMention(match: WorkspaceContentMatch): string {
+  const fence = match.preview.includes("```") ? "~~~~" : "```";
+  return `@${match.path}#L${match.line}\n${fence}\n${match.preview}\n${fence}`;
+}
+
 export function FilesView({
   id,
   bridge,
@@ -171,9 +181,12 @@ export function FilesView({
   const [commitMessage, setCommitMessage] = useState("");
   const [commitError, setCommitError] = useState<string>();
   const [commitResult, setCommitResult] = useState<WorkspaceGitCommitResult>();
+  const [pendingDiscardPath, setPendingDiscardPath] = useState<string>();
 
+  const [searchMode, setSearchMode] = useState<SearchMode>("files");
   const [searchQuery, setSearchQuery] = useState("");
   const [searchResult, setSearchResult] = useState<WorkspaceFileSearchResult>();
+  const [contentSearchResult, setContentSearchResult] = useState<WorkspaceContentSearchResult>();
   const [searching, setSearching] = useState(false);
   const [copiedPath, setCopiedPath] = useState<string>();
   const copiedTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -212,17 +225,28 @@ export function FilesView({
     if (!cwd || trimmed.length === 0) {
       searchSeq.current += 1;
       setSearchResult(undefined);
+      setContentSearchResult(undefined);
       setSearching(false);
       return;
     }
     const seq = ++searchSeq.current;
     setSearching(true);
     const timer = window.setTimeout(() => {
+      const request =
+        searchMode === "text"
+          ? ({ type: "files-grep", id, query: trimmed } as const)
+          : ({ type: "files-search", id, query: trimmed } as const);
       void bridge
-        .request({ type: "files-search", id, query: trimmed })
+        .request(request)
         .then((result) => {
           if (!mounted.current || searchSeq.current !== seq) return;
-          setSearchResult(result as WorkspaceFileSearchResult);
+          if (searchMode === "text") {
+            setContentSearchResult(result as WorkspaceContentSearchResult);
+            setSearchResult(undefined);
+          } else {
+            setSearchResult(result as WorkspaceFileSearchResult);
+            setContentSearchResult(undefined);
+          }
           setSearching(false);
         })
         .catch(() => {
@@ -231,7 +255,7 @@ export function FilesView({
         });
     }, 150);
     return () => window.clearTimeout(timer);
-  }, [bridge, cwd, id, searchQuery]);
+  }, [bridge, cwd, id, searchMode, searchQuery]);
 
   const loadDirectory = useCallback(
     async (relativePath: string): Promise<void> => {
@@ -399,6 +423,7 @@ export function FilesView({
       setGitDiff(undefined);
       setCommitError(undefined);
       setCommitResult(undefined);
+      setPendingDiscardPath(undefined);
       await Promise.all([loadDirectory(""), loadGitStatus()]);
     } catch {
       if (mounted.current) setFailed(true);
@@ -431,6 +456,7 @@ export function FilesView({
       setGitBusy(true);
       setCommitError(undefined);
       setCommitResult(undefined);
+      setPendingDiscardPath(undefined);
       try {
         const updated = (await bridge.request({
           type: action,
@@ -464,6 +490,48 @@ export function FilesView({
       }
     },
     [bridge, gitBusy, id, loadDiff, selectedGit],
+  );
+
+  const discardGitPath = useCallback(
+    async (relativePath: string): Promise<void> => {
+      if (gitBusy) return;
+      setGitBusy(true);
+      setCommitError(undefined);
+      setCommitResult(undefined);
+      setPendingDiscardPath(undefined);
+      try {
+        const updated = (await bridge.request({
+          type: "files-git-discard",
+          id,
+          paths: [relativePath],
+        })) as WorkspaceGitStatus;
+        if (!mounted.current) return;
+        setGitStatus(updated);
+        if (selectedFile === relativePath) {
+          void loadFile(relativePath);
+        }
+        if (selectedGit && selectedGit.path === relativePath) {
+          const remaining = updated.entries.find((item) => item.path === relativePath);
+          if (!remaining || (!selectedGit.staged && !remaining.modified)) {
+            setSelectedGit(undefined);
+            setGitDiff(undefined);
+          } else {
+            void loadDiff({
+              path: remaining.path,
+              staged: remaining.staged,
+              untracked: remaining.untracked,
+            });
+          }
+        }
+      } catch (error) {
+        if (mounted.current) {
+          setCommitError(error instanceof Error ? error.message : String(error));
+        }
+      } finally {
+        if (mounted.current) setGitBusy(false);
+      }
+    },
+    [bridge, gitBusy, id, loadDiff, loadFile, selectedFile, selectedGit],
   );
 
   const submitCommit = useCallback(async (): Promise<void> => {
@@ -683,19 +751,78 @@ export function FilesView({
       {mode === "files" ? (
         <div className="workbench-files-split">
           <div className="workbench-files-sidebar" role="tree" aria-label={t("explorerFiles")}>
-            <label className="workbench-files-search">
-              <Search size={13} aria-hidden="true" />
-              <input
-                type="search"
-                value={searchQuery}
-                onChange={(event) => setSearchQuery(event.target.value)}
-                placeholder={t("searchFiles")}
-                aria-label={t("searchFiles")}
-                data-ui-explorer-search
-              />
-            </label>
+            <div className="workbench-files-search-wrap">
+              <label className="workbench-files-search">
+                <Search size={13} aria-hidden="true" />
+                <input
+                  type="search"
+                  value={searchQuery}
+                  onChange={(event) => setSearchQuery(event.target.value)}
+                  placeholder={t(searchMode === "text" ? "searchInFiles" : "searchFiles")}
+                  aria-label={t(searchMode === "text" ? "searchInFiles" : "searchFiles")}
+                  data-ui-explorer-search
+                />
+              </label>
+              <div className="workbench-search-mode" role="group" aria-label={t("searchFiles")}>
+                <button
+                  type="button"
+                  aria-pressed={searchMode === "files"}
+                  data-ui-explorer-search-mode="files"
+                  onClick={() => setSearchMode("files")}
+                >
+                  {t("searchModeFiles")}
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={searchMode === "text"}
+                  data-ui-explorer-search-mode="text"
+                  onClick={() => setSearchMode("text")}
+                >
+                  {t("searchModeText")}
+                </button>
+              </div>
+            </div>
             {searchQuery.trim().length > 0 ? (
-              searching && !searchResult ? (
+              searchMode === "text" ? (
+                searching && !contentSearchResult ? (
+                  <p className="workbench-files-empty" role="status">…</p>
+                ) : !contentSearchResult || contentSearchResult.matches.length === 0 ? (
+                  <p className="workbench-files-empty">{t("noMatchingText")}</p>
+                ) : (
+                  contentSearchResult.matches.map((match) => {
+                    const hitKey = `${match.path}:${match.line}:${match.column}`;
+                    return (
+                      <div key={hitKey} className="workbench-grep-row">
+                        <button
+                          type="button"
+                          className="workbench-tree-row workbench-search-hit"
+                          data-active={selectedFile === match.path || undefined}
+                          data-ui-explorer-grep-hit={`${match.path}:${match.line}`}
+                          onClick={() => void openRequestedFile(match.path)}
+                        >
+                          <span className="workbench-grep-hit-head" title={`${match.path}:${match.line}`}>
+                            <span className="workbench-tree-name">{match.path}</span>
+                            <small>:{match.line}</small>
+                          </span>
+                          <span className="workbench-grep-preview" title={match.preview}>
+                            {match.preview}
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          className="workbench-git-mini-btn"
+                          data-ui-explorer-grep-mention={`${match.path}:${match.line}`}
+                          aria-label={t("mentionLine", { path: match.path, line: match.line })}
+                          title={t("mentionLine", { path: match.path, line: match.line })}
+                          onClick={() => onAdopt(formatContentMatchMention(match))}
+                        >
+                          <AtSign size={12} aria-hidden="true" />
+                        </button>
+                      </div>
+                    );
+                  })
+                )
+              ) : searching && !searchResult ? (
                 <p className="workbench-files-empty" role="status">…</p>
               ) : !searchResult || searchResult.matches.length === 0 ? (
                 <p className="workbench-files-empty">{t("noMatchingFiles")}</p>
@@ -984,6 +1111,7 @@ export function FilesView({
                         {unstagedEntries.map((entry) => {
                           const active = selectedGit?.path === entry.path && !selectedGit.staged;
                           const badge = entry.untracked ? "?" : (entry.workTreeStatus.trim() || "M");
+                          const confirmingDiscard = pendingDiscardPath === entry.path;
                           return (
                             <div key={`changes:${entry.path}`} className="workbench-git-row">
                               <button
@@ -1006,17 +1134,57 @@ export function FilesView({
                                   {entry.path}
                                 </span>
                               </button>
-                              <button
-                                type="button"
-                                className="workbench-git-mini-btn"
-                                data-ui-git-stage={entry.path}
-                                disabled={gitBusy}
-                                aria-label={t("stageFile")}
-                                title={t("stageFile")}
-                                onClick={() => void mutateGitStaging("files-git-stage", [entry.path])}
-                              >
-                                <Plus size={12} aria-hidden="true" />
-                              </button>
+                              {confirmingDiscard ? (
+                                <span className="workbench-git-discard-confirm">
+                                  <button
+                                    type="button"
+                                    className="workbench-git-discard-btn"
+                                    data-ui-git-discard-confirm={entry.path}
+                                    disabled={gitBusy}
+                                    onClick={() => void discardGitPath(entry.path)}
+                                  >
+                                    {t("confirmDiscardFile")}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="workbench-git-mini-btn"
+                                    data-ui-git-discard-cancel={entry.path}
+                                    disabled={gitBusy}
+                                    aria-label={t("cancelDiscard")}
+                                    title={t("cancelDiscard")}
+                                    onClick={() => setPendingDiscardPath(undefined)}
+                                  >
+                                    <X size={12} aria-hidden="true" />
+                                  </button>
+                                </span>
+                              ) : (
+                                <>
+                                  {!entry.untracked ? (
+                                    <button
+                                      type="button"
+                                      className="workbench-git-mini-btn"
+                                      data-ui-git-discard={entry.path}
+                                      disabled={gitBusy}
+                                      aria-label={t("discardFile")}
+                                      title={t("discardFile")}
+                                      onClick={() => setPendingDiscardPath(entry.path)}
+                                    >
+                                      <RotateCcw size={12} aria-hidden="true" />
+                                    </button>
+                                  ) : null}
+                                  <button
+                                    type="button"
+                                    className="workbench-git-mini-btn"
+                                    data-ui-git-stage={entry.path}
+                                    disabled={gitBusy}
+                                    aria-label={t("stageFile")}
+                                    title={t("stageFile")}
+                                    onClick={() => void mutateGitStaging("files-git-stage", [entry.path])}
+                                  >
+                                    <Plus size={12} aria-hidden="true" />
+                                  </button>
+                                </>
+                              )}
                             </div>
                           );
                         })}

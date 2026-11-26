@@ -12,6 +12,10 @@ const MAX_GIT_DIFF_CHARS = 256 * 1024;
 const MAX_SEARCH_DEPTH = 8;
 const MAX_SEARCH_VISITED = 4000;
 const MAX_SEARCH_RESULTS = 80;
+const MAX_CONTENT_SEARCH_FILES = 2000;
+const MAX_CONTENT_SEARCH_RESULTS = 100;
+const MAX_CONTENT_MATCHES_PER_FILE = 10;
+const MAX_CONTENT_PREVIEW_CHARS = 200;
 const GIT_TIMEOUT_MS = 4000;
 const GIT_COMMIT_TIMEOUT_MS = 15000;
 const MAX_GIT_COMMIT_MESSAGE_CHARS = 4096;
@@ -77,6 +81,20 @@ export interface WorkspaceFileSearchResult {
   readonly query: string;
   readonly matches: readonly WorkspaceDirectoryEntry[];
   readonly truncated: boolean;
+}
+
+export interface WorkspaceContentMatch {
+  readonly path: string;
+  readonly line: number;
+  readonly column: number;
+  readonly preview: string;
+}
+
+export interface WorkspaceContentSearchResult {
+  readonly query: string;
+  readonly matches: readonly WorkspaceContentMatch[];
+  readonly truncated: boolean;
+  readonly scannedFiles: number;
 }
 
 export interface WorkspaceGitDiff {
@@ -410,6 +428,157 @@ export async function searchWorkspaceFiles(
   };
 }
 
+function buildContentPreview(rawLine: string, matchStart: number, matchLength: number): string {
+  const leading = rawLine.length - rawLine.trimStart().length;
+  const trimmed = rawLine.trim();
+  if (trimmed.length <= MAX_CONTENT_PREVIEW_CHARS) return trimmed;
+  const relStart = Math.max(0, matchStart - leading);
+  const half = Math.floor((MAX_CONTENT_PREVIEW_CHARS - Math.min(matchLength, 40)) / 2);
+  let sliceStart = Math.max(0, relStart - half);
+  let sliceEnd = Math.min(trimmed.length, sliceStart + MAX_CONTENT_PREVIEW_CHARS);
+  if (sliceEnd - sliceStart < MAX_CONTENT_PREVIEW_CHARS) {
+    sliceStart = Math.max(0, sliceEnd - MAX_CONTENT_PREVIEW_CHARS);
+  }
+  const prefix = sliceStart > 0 ? "…" : "";
+  const suffix = sliceEnd < trimmed.length ? "…" : "";
+  return `${prefix}${trimmed.slice(sliceStart, sliceEnd)}${suffix}`;
+}
+
+export async function searchWorkspaceContent(
+  rootRealpath: string,
+  rawQuery: string,
+  limit = MAX_CONTENT_SEARCH_RESULTS,
+): Promise<WorkspaceContentSearchResult> {
+  if (typeof rawQuery !== "string" || rawQuery.length > 256 || rawQuery.includes("\0")) {
+    throw new Error("Invalid search query");
+  }
+  const query = rawQuery.trim();
+  if (query.length === 0) {
+    return { query: "", matches: [], truncated: false, scannedFiles: 0 };
+  }
+  const needle = query.toLowerCase();
+  const maxMatches = Math.min(Math.max(1, Math.floor(limit)), MAX_CONTENT_SEARCH_RESULTS);
+  const matches: WorkspaceContentMatch[] = [];
+  let scannedFiles = 0;
+  let truncated = false;
+
+  const queue: { readonly absolute: string; readonly relative: string; readonly depth: number }[] = [
+    { absolute: rootRealpath, relative: "", depth: 0 },
+  ];
+
+  while (queue.length > 0 && matches.length < maxMatches) {
+    if (scannedFiles >= MAX_CONTENT_SEARCH_FILES) {
+      truncated = true;
+      break;
+    }
+    const current = queue.shift()!;
+    let dirents;
+    try {
+      dirents = await readdir(current.absolute, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    dirents.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" }));
+    for (const dirent of dirents) {
+      if (matches.length >= maxMatches || scannedFiles >= MAX_CONTENT_SEARCH_FILES) {
+        truncated = true;
+        break;
+      }
+      if (SKIPPED_NAMES.has(dirent.name)) continue;
+      const entryRel = current.relative === "" ? dirent.name : posix.join(current.relative, dirent.name);
+      const entryAbs = resolve(current.absolute, dirent.name);
+      if (dirent.isDirectory()) {
+        if (!SEARCH_SKIPPED_DIRS.has(dirent.name) && current.depth < MAX_SEARCH_DEPTH) {
+          queue.push({ absolute: entryAbs, relative: entryRel, depth: current.depth + 1 });
+        }
+        continue;
+      }
+      let targetAbs = entryAbs;
+      let sizeBytes: number | undefined;
+      if (dirent.isSymbolicLink()) {
+        try {
+          targetAbs = await realpath(entryAbs);
+          if (!isInsideRoot(rootRealpath, targetAbs)) continue;
+          const info = await stat(targetAbs);
+          if (!info.isFile()) continue;
+          sizeBytes = info.size;
+        } catch {
+          continue;
+        }
+      } else if (dirent.isFile()) {
+        try {
+          const info = await stat(targetAbs);
+          sizeBytes = info.size;
+        } catch {
+          continue;
+        }
+      } else {
+        continue;
+      }
+      if (sizeBytes === undefined || sizeBytes === 0 || sizeBytes > MAX_PREVIEW_BYTES) continue;
+      scannedFiles += 1;
+
+      let buffer: Buffer;
+      let bytesRead = 0;
+      try {
+        const handle = await open(targetAbs, "r");
+        try {
+          buffer = Buffer.allocUnsafe(sizeBytes);
+          const read = await handle.read(buffer, 0, sizeBytes, 0);
+          bytesRead = read.bytesRead;
+        } finally {
+          await handle.close();
+        }
+      } catch {
+        continue;
+      }
+      const view = buffer.subarray(0, bytesRead);
+      const probeLength = Math.min(view.length, 4096);
+      let isBinary = false;
+      for (let i = 0; i < probeLength; i += 1) {
+        if (view[i] === 0) {
+          isBinary = true;
+          break;
+        }
+      }
+      if (isBinary) continue;
+
+      const text = new TextDecoder("utf-8", { fatal: false }).decode(view);
+      if (!text.toLowerCase().includes(needle)) continue;
+
+      const lines = text.split(/\r?\n/u);
+      let fileMatches = 0;
+      for (let lineIdx = 0; lineIdx < lines.length; lineIdx += 1) {
+        const lineText = lines[lineIdx]!;
+        const hitCol = lineText.toLowerCase().indexOf(needle);
+        if (hitCol < 0) continue;
+        matches.push({
+          path: entryRel,
+          line: lineIdx + 1,
+          column: hitCol + 1,
+          preview: buildContentPreview(lineText, hitCol, query.length),
+        });
+        fileMatches += 1;
+        if (matches.length >= maxMatches) {
+          truncated = true;
+          break;
+        }
+        if (fileMatches >= MAX_CONTENT_MATCHES_PER_FILE) {
+          truncated = true;
+          break;
+        }
+      }
+    }
+  }
+
+  return {
+    query,
+    matches,
+    truncated,
+    scannedFiles,
+  };
+}
+
 function unquoteGitPath(raw: string): string {
   const trimmed = raw.trim();
   if (trimmed.startsWith('"') && trimmed.endsWith('"')) {
@@ -729,6 +898,37 @@ export async function unstageWorkspaceGitPaths(
     });
   } catch (error) {
     throw formatGitError(error, "Could not unstage changes");
+  }
+  return await readWorkspaceGitStatus(rootRealpath, environment);
+}
+
+export async function discardWorkspaceGitPaths(
+  rootRealpath: string,
+  relativePaths: readonly string[],
+  environment: NodeJS.ProcessEnv = {},
+): Promise<WorkspaceGitStatus> {
+  const normalized = normalizeGitMutationPaths(relativePaths);
+  for (const rel of normalized) {
+    try {
+      await execFileAsync("git", ["ls-files", "--error-unmatch", "--", rel], {
+        cwd: rootRealpath,
+        timeout: GIT_TIMEOUT_MS,
+        maxBuffer: 64 * 1024,
+        env: readOnlyGitEnv(environment),
+      });
+    } catch {
+      throw new Error(`Cannot discard untracked file: ${rel}`);
+    }
+  }
+  try {
+    await execFileAsync("git", ["checkout", "--", ...normalized], {
+      cwd: rootRealpath,
+      timeout: GIT_TIMEOUT_MS,
+      maxBuffer: 512 * 1024,
+      env: gitMutationEnv(environment),
+    });
+  } catch (error) {
+    throw formatGitError(error, "Could not discard changes");
   }
   return await readWorkspaceGitStatus(rootRealpath, environment);
 }

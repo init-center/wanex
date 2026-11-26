@@ -352,6 +352,7 @@ async function start(): Promise<void> {
         void quickAsk?.openWithScreenshot();
       },
       onNewConversation: () => summonAssistantWindow(false, "new"),
+      onOpenSettings: () => summonAssistantWindow(false, "settings"),
       onHide: () => {
         if (window !== undefined && !window.isDestroyed()) window.hide();
       },
@@ -529,6 +530,10 @@ async function start(): Promise<void> {
       } catch {
         // Badge APIs vary by desktop environment; ignore unsupported hosts.
       }
+    },
+    setTrayStatus: (summary) => {
+      if (acceptance !== undefined) return;
+      trayController?.refreshStatus(summary);
     },
   });
   removeLocalizationIpc = installDesktopLocalizationIpc({

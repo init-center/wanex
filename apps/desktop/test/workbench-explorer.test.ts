@@ -6,6 +6,7 @@ import { promisify } from "node:util";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 import {
   commitWorkspaceGitChanges,
+  discardWorkspaceGitPaths,
   inferPreviewLanguage,
   listWorkspaceDirectory,
   normalizeRelativePath,
@@ -14,6 +15,7 @@ import {
   readWorkspaceGitDiff,
   readWorkspaceGitStatus,
   resolveContainedPath,
+  searchWorkspaceContent,
   searchWorkspaceFiles,
   stageWorkspaceGitPaths,
   unstageWorkspaceGitPaths,
@@ -217,5 +219,54 @@ describe("workbench workspace explorer & git reader", () => {
     expect(secondCommit.summary).toBe("fix: update a");
     expect(secondCommit.hash).not.toBe(firstCommit.hash);
     expect((await readWorkspaceGitStatus(repo, gitEnv)).entries).toEqual([]);
+
+    // Discard tracked working-tree edits, while strictly refusing untracked files
+    await writeFile(join(repo, "a.ts"), "export const a = 999;\n", "utf8");
+    await writeFile(join(repo, "untracked.ts"), "export const keep = true;\n", "utf8");
+    await expect(discardWorkspaceGitPaths(repo, ["untracked.ts"], gitEnv)).rejects.toThrow(
+      /untracked/i,
+    );
+    const afterDiscard = await discardWorkspaceGitPaths(repo, ["a.ts"], gitEnv);
+    expect(afterDiscard.entries.map((entry) => entry.path)).toEqual(["untracked.ts"]);
+    const restored = await readWorkspaceFilePreview(repo, "a.ts");
+    expect(restored.content).toBe("export const a = 10;\n");
+  });
+
+  it("greps workspace text content with line/column accuracy while skipping ignored dirs, binaries, and escaping symlinks", async () => {
+    const root = await makeTempDir();
+    const outside = await makeTempDir();
+    await mkdir(join(root, "src"), { recursive: true });
+    await mkdir(join(root, "node_modules", "pkg"), { recursive: true });
+    await writeFile(
+      join(root, "src", "engine.ts"),
+      "const header = 'ok';\nexport function runKernelTask() {\n  return 'kernel ready';\n}\n",
+      "utf8",
+    );
+    await writeFile(join(root, "node_modules", "pkg", "index.js"), "kernel ignored\n", "utf8");
+    await writeFile(join(root, "src", "binary.bin"), Buffer.from([0x00, 0x6b, 0x65, 0x72, 0x6e, 0x65, 0x6c]));
+    await writeFile(join(outside, "secret.txt"), "kernel outside\n", "utf8");
+    await symlink(join(outside, "secret.txt"), join(root, "src", "escape.txt"));
+
+    const result = await searchWorkspaceContent(root, "KERNEL", 10);
+    expect(result.query).toBe("KERNEL");
+    expect(result.truncated).toBe(false);
+    expect(result.matches).toEqual([
+      {
+        path: "src/engine.ts",
+        line: 2,
+        column: 20,
+        preview: "export function runKernelTask() {",
+      },
+      {
+        path: "src/engine.ts",
+        line: 3,
+        column: 11,
+        preview: "return 'kernel ready';",
+      },
+    ]);
+
+    const limited = await searchWorkspaceContent(root, "kernel", 1);
+    expect(limited.matches).toHaveLength(1);
+    expect(limited.truncated).toBe(true);
   });
 });

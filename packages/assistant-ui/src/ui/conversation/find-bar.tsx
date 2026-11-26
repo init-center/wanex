@@ -1,4 +1,8 @@
 import { useEffect, useRef, type ReactNode, type RefObject } from "react";
+import type {
+  TeamMessageReadModel,
+  TeamParticipantReadModel,
+} from "@wanex/assistant/surface";
 import type { ConversationHistoryRow } from "../../application/model.js";
 import { useAppTranslation } from "../../i18n/provider.js";
 import { ChevronDown, ChevronUp, Search, X } from "../icons/index.js";
@@ -31,6 +35,32 @@ export function findConversationMatches(
   return matches;
 }
 
+export function findTeamMatches(
+  messages: readonly TeamMessageReadModel[],
+  participants: ReadonlyMap<string, TeamParticipantReadModel>,
+  query: string,
+): readonly string[] {
+  const needle = query.trim().toLowerCase();
+  if (needle.length === 0) return [];
+  const matches: string[] = [];
+  for (const message of messages) {
+    if (message.continuesDeliveryId !== undefined) continue;
+    let combined =
+      message.authorSnapshot?.name ??
+      participants.get(message.authorParticipantId)?.displayName ??
+      "";
+    for (const part of message.content) {
+      if (part.type === "text" && part.text.length > 0) {
+        combined += (combined.length > 0 ? "\n" : "") + part.text;
+      }
+    }
+    if (combined.length > 0 && combined.toLowerCase().includes(needle)) {
+      matches.push(message.messageId);
+    }
+  }
+  return matches;
+}
+
 export function useFindTextHighlights(
   containerRef: RefObject<HTMLElement | null>,
   query: string,
@@ -39,14 +69,18 @@ export function useFindTextHighlights(
   options?: {
     readonly tokenize?: boolean;
     readonly restrictToActiveRow?: boolean;
-    readonly rowAttribute?: "uiConversationRow" | "uiArchivedRow";
+    readonly rowAttribute?: "uiConversationRow" | "uiArchivedRow" | "uiTeamMessageId";
   },
 ): void {
   const tokenize = options?.tokenize === true;
   const restrictToActiveRow = options?.restrictToActiveRow === true;
   const rowAttribute = options?.rowAttribute ?? "uiConversationRow";
   const rowSelector =
-    rowAttribute === "uiArchivedRow" ? "[data-ui-archived-row]" : "[data-ui-conversation-row]";
+    rowAttribute === "uiArchivedRow"
+      ? "[data-ui-archived-row]"
+      : rowAttribute === "uiTeamMessageId"
+        ? "[data-ui-team-message-id]"
+        : "[data-ui-conversation-row]";
 
   useEffect(() => {
     const cssApi = (globalThis as { CSS?: { highlights?: Map<string, unknown> } }).CSS;

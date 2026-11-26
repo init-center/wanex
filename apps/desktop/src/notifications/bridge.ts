@@ -2,7 +2,24 @@ export const NOTIFICATION_IPC = {
   show: "wanex.desktop.notifications.show",
   activate: "wanex.desktop.notifications.activate",
   badge: "wanex.desktop.notifications.badge",
+  status: "wanex.desktop.notifications.status",
 } as const;
+export interface TrayActivitySummary {
+  readonly running: number;
+  readonly waiting: number;
+  readonly unread: number;
+}
+export function isTrayActivitySummary(value: unknown): value is TrayActivitySummary {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const v = value as Record<string, unknown>;
+  const keys = Object.keys(v);
+  return (
+    keys.length === 3 &&
+    isAttentionBadgeCount(v.running) &&
+    isAttentionBadgeCount(v.waiting) &&
+    isAttentionBadgeCount(v.unread)
+  );
+}
 export interface AttentionTarget {
   readonly key: string;
   readonly generation: number;

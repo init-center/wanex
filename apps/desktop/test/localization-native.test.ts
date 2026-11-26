@@ -73,6 +73,11 @@ describe("Desktop bilingual native presentation", () => {
       reload: desktopZhCN.crashReload,
       quit: desktopZhCN.crashQuit,
     });
+    expect(owner.trayText().settings).toBe("设置…");
+    expect(owner.trayText().formatStatus?.({ running: 2, waiting: 1, unread: 3 })).toBe(
+      "2 个任务运行中 · 1 项等待确认 · 3 条未读",
+    );
+    expect(owner.trayText().formatStatus?.({ running: 0, waiting: 0, unread: 0 })).toBeUndefined();
   });
 
   it("strictly validates display-only main-frame IPC and removes its handlers", async () => {

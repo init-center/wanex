@@ -15,6 +15,16 @@ export class NavigationActivity {
 
   read(sessionId: string): NavigationSession["activity"] { return this.rows.get(sessionId)?.activity; }
 
+  counts(): { readonly running: number; readonly waiting: number } {
+    let running = 0;
+    let waiting = 0;
+    for (const row of this.rows.values()) {
+      if (row.activity === "running") running += 1;
+      else if (row.activity === "approval" || row.activity === "waiting") waiting += 1;
+    }
+    return { running, waiting };
+  }
+
   snapshot(snapshot: Snapshot): void {
     if (snapshot.eventStreamId !== this.streamId) {
       this.rows.clear();

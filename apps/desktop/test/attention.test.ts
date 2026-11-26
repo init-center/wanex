@@ -1,7 +1,11 @@
 import { describe, it, expect, vi } from "vite-plus/test";
 import { ConversationAttention } from "../src/renderer/assistant/attention.js";
 import { installAttentionNotifications } from "../src/notifications/ipc.js";
-import { NOTIFICATION_IPC, isAttentionNotification } from "../src/notifications/bridge.js";
+import {
+  NOTIFICATION_IPC,
+  isAttentionNotification,
+  isTrayActivitySummary,
+} from "../src/notifications/bridge.js";
 import type { ClientEvent } from "@wanex/assistant-ui/client";
 const target = { key: "local", generation: 0, scope: "session" as const, id: "s" };
 const event: ClientEvent = { kind: "snapshot-invalidated", operationId: "op", sessionId: "s", attention: { id: "outcome", state: "completed", at: 100 } };
@@ -42,10 +46,12 @@ describe("native attention notification owner", () => {
     const window = { webContents: { mainFrame: {}, send: vi.fn() }, isDestroyed: () => false, isFocused: vi.fn(() => false), isMinimized: () => true, restore: vi.fn(), show: vi.fn(), focus: vi.fn() };
     const create = vi.fn(() => notification);
     const setBadgeCount = vi.fn();
-    const dispose = installAttentionNotifications({ ipcMain: { handle: (channel, listener) => { handlers.set(channel, listener); }, removeHandler: channel => { handlers.delete(channel); } }, getWindow: () => window, locale: () => "zh-CN", supported: () => true, create, setBadgeCount });
+    const setTrayStatus = vi.fn();
+    const dispose = installAttentionNotifications({ ipcMain: { handle: (channel, listener) => { handlers.set(channel, listener); }, removeHandler: channel => { handlers.delete(channel); } }, getWindow: () => window, locale: () => "zh-CN", supported: () => true, create, setBadgeCount, setTrayStatus });
     const show = (value: unknown) => handlers.get(NOTIFICATION_IPC.show)!({ sender: window.webContents, senderFrame: window.webContents.mainFrame }, value);
     const badge = (value: unknown) => handlers.get(NOTIFICATION_IPC.badge)!({ sender: window.webContents, senderFrame: window.webContents.mainFrame }, value);
-    return { handlers, callbacks, window, notification, create, setBadgeCount, dispose, show, badge };
+    const status = (value: unknown) => handlers.get(NOTIFICATION_IPC.status)!({ sender: window.webContents, senderFrame: window.webContents.mainFrame }, value);
+    return { handlers, callbacks, window, notification, create, setBadgeCount, setTrayStatus, dispose, show, badge, status };
   }
   it("uses private localized copy, deduplicates, activates the exact target and disposes", async () => {
     const f = fixture(); const notice = { id: "outcome", state: "completed", target };
@@ -99,7 +105,13 @@ describe("native attention notification owner", () => {
     expect(await f.badge(3)).toBe(true);
     expect(f.setBadgeCount).toHaveBeenCalledWith(3);
     await expect(f.badge(-1)).rejects.toThrow("Invalid badge count");
+    expect(isTrayActivitySummary({ running: 1, waiting: 2, unread: 3 })).toBe(true);
+    expect(isTrayActivitySummary({ running: 1, waiting: 0, unread: 0, title: "leak" })).toBe(false);
+    expect(await f.status({ running: 2, waiting: 1, unread: 3 })).toBe(true);
+    expect(f.setTrayStatus).toHaveBeenCalledWith({ running: 2, waiting: 1, unread: 3 });
+    await expect(f.status({ running: -1, waiting: 0, unread: 0 })).rejects.toThrow("Invalid tray status");
     f.dispose();
     expect(f.setBadgeCount).toHaveBeenLastCalledWith(0);
+    expect(f.setTrayStatus).toHaveBeenLastCalledWith({ running: 0, waiting: 0, unread: 0 });
   });
 });

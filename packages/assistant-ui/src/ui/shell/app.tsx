@@ -28,7 +28,11 @@ import navigationStyles from "../navigation/styles.module.css";
 import contextStyles from "../context/styles.module.css";
 import conversationStyles from "../conversation/styles.module.css";
 import { ListCollapse, RotateCcw, ArrowUp, Command, Download, FolderOpen, GitBranch, ListChecks, MessageCircleQuestion, Moon, Plus, Search, Settings2, Square, Target, X } from "../icons/index.js";
-import { downloadConversationMarkdown, formatConversationMarkdown } from "../conversation/export-markdown.js";
+import {
+  downloadConversationMarkdown,
+  formatConversationMarkdown,
+  formatTeamConversationMarkdown,
+} from "../conversation/export-markdown.js";
 import { ForkConversationDialog } from "../conversation/fork-dialog.js";
 import { ProviderOnboardingCard } from "../conversation/onboarding.js";
 import { StatusToast } from "../primitives/toast.js";
@@ -499,7 +503,6 @@ function AppView({
   const showCommands = commandLayer.open;
   const closeCommands = () => setCommandLayer(layer => layer.open ? { ...layer, open: false } : layer);
   const openConversationFind = () => {
-    if (snapshot?.view.selection?.kind === "team") return;
     if (!findLayer.open) findReturnFocusRef.current = activeElement();
     closeCommands();
     setFindLayer((layer) => ({ open: true, nonce: layer.nonce + 1 }));
@@ -513,7 +516,7 @@ function AppView({
   useLayoutEffect(() => {
     setFindLayer((layer) => (layer.open ? { ...layer, open: false } : layer));
     findReturnFocusRef.current = null;
-  }, [snapshot?.conversation.sessionId, snapshot?.view.selection?.kind]);
+  }, [snapshot?.conversation.sessionId, snapshot?.team.conversationId, snapshot?.view.selection?.kind]);
   useEffect(() => {
     const selection = snapshot?.view.selection;
     const entry: SelectionHistoryEntry | undefined =
@@ -1608,7 +1611,8 @@ function AppView({
     } },
     { id: "sidebar", title: controlsT(sidebarCollapsed ? "showSidebar" : "hideSidebar"), icon: <PanelLeft size={16} />, hotkey: `${modifier}B`, select: toggleSidebar },
     { id: "workbench", title: workbenchT(workbenchOpen ? "closePanel" : "openPanel"), icon: <PanelRight size={16} />, hotkey: `${modifier}J`, select: toggleWorkbenchPanel },
-    ...(!teamSelected && conversation.historyRows.length > 0
+    ...((!teamSelected && conversation.historyRows.length > 0) ||
+    (teamSelected && (snapshot.team.page?.messages.length ?? 0) > 0)
       ? [
           {
             id: "find-in-conversation",
@@ -1656,13 +1660,38 @@ function AppView({
   const hasExportableHistory =
     !teamSelected &&
     conversation.historyRows.some((row) => !row.superseded && row.role !== "tool");
-  if (hasExportableHistory) {
+  const teamPage = teamSelected && snapshot.team.state === "ready" ? snapshot.team.page : undefined;
+  const hasExportableTeamHistory =
+    teamPage !== undefined &&
+    teamPage.messages.some((message) => message.continuesDeliveryId === undefined);
+  if (hasExportableHistory || hasExportableTeamHistory) {
     shortcuts.push({
       id: "export-markdown",
       slash: "/export",
       title: commandsT("exportConversation"),
       icon: <Download size={16} />,
       select: () => {
+        if (teamPage !== undefined) {
+          const title = teamPage.conversation.title;
+          const markdown = formatTeamConversationMarkdown({
+            title,
+            mode: teamPage.conversation.mode,
+            participants: teamPage.participants,
+            messages: teamPage.messages,
+            labels: {
+              untitled: t("groupConversation"),
+              modeLabel: controlsT(
+                teamPage.conversation.mode === "coordinated" ? "coordinated" : "discussion",
+              ),
+              user: controlsT("teamYou"),
+              assistant: conversationT("assistant"),
+              system: conversationT("system"),
+            },
+          });
+          downloadConversationMarkdown(title, markdown);
+          setExportToast("conversation");
+          return;
+        }
         const activeRow = state.recentSessions.find((row) => row.sessionId === conversation.sessionId);
         const title = activeRow?.label;
         const markdown = formatConversationMarkdown({
@@ -2199,7 +2228,7 @@ function AppView({
               startNew={startNewConversation}
               toggleSidebar={toggleSidebar}
               toggleWorkbench={toggleWorkbenchPanel}
-              {...(!teamSelected ? { openFind: openConversationFind } : {})}
+              openFind={openConversationFind}
               openShortcuts={openShortcutsModal}
               navigateBack={() => navigateHistory("back")}
               navigateForward={() => navigateHistory("forward")}
@@ -2283,6 +2312,9 @@ function AppView({
                   client={client}
                   onSnapshot={adoptArrivedSnapshot}
                   onError={setError}
+                  findOpen={findLayer.open}
+                  findOpenNonce={findLayer.nonce}
+                  onCloseFind={closeConversationFind}
                 />
               ) : activeWarmSessionId !== undefined ? null : (
                 <ConversationTimeline

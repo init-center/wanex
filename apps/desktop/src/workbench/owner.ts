@@ -6,11 +6,13 @@ import { browserAddress, resolveTerminalShell, terminalEnvironment, validBounds,
 import type { BrowserState, WorkbenchEvent } from "./bridge.js";
 import {
   commitWorkspaceGitChanges,
+  discardWorkspaceGitPaths,
   listWorkspaceDirectory,
   readWorkspaceFilePreview,
   readWorkspaceGitDiff,
   readWorkspaceGitStatus,
   resolveContainedPath,
+  searchWorkspaceContent,
   searchWorkspaceFiles,
   stageWorkspaceGitPaths,
   unstageWorkspaceGitPaths,
@@ -265,6 +267,15 @@ export function createWorkbenchOwner(options: {
         }
         return await searchWorkspaceFiles(tab.root, v.query, limit);
       }
+      if (v.type === "files-grep") {
+        const tab = requireFiles(id);
+        if (typeof v.query !== "string") throw new Error("Invalid workspace content search query");
+        const limit = v.limit;
+        if (limit !== undefined && (typeof limit !== "number" || !Number.isSafeInteger(limit) || limit < 1)) {
+          throw new Error("Invalid workspace content search limit");
+        }
+        return await searchWorkspaceContent(tab.root, v.query, limit);
+      }
       if (v.type === "files-read") {
         const tab = requireFiles(id);
         if (typeof v.relativePath !== "string" || v.relativePath.trim().length === 0) throw new Error("Invalid workspace file path");
@@ -304,6 +315,14 @@ export function createWorkbenchOwner(options: {
           throw new Error("Invalid git paths");
         }
         return await unstageWorkspaceGitPaths(tab.root, paths as readonly string[] | undefined, options.environment);
+      }
+      if (v.type === "files-git-discard") {
+        const tab = requireFiles(id);
+        const paths = v.paths;
+        if (!Array.isArray(paths) || paths.length === 0 || !paths.every((item) => typeof item === "string")) {
+          throw new Error("Invalid git paths");
+        }
+        return await discardWorkspaceGitPaths(tab.root, paths as readonly string[], options.environment);
       }
       if (v.type === "files-git-commit") {
         const tab = requireFiles(id);

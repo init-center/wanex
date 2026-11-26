@@ -292,4 +292,64 @@ describe("Client-owned pinned conversations", () => {
     expect(f.actions).toEqual([]);
     f.directory.close();
   });
+
+  it("syncs deduplicated live running, waiting, and unread counts to setTrayStatus on events", async () => {
+    const f = fixture();
+    const statuses: Array<{ readonly running: number; readonly waiting: number; readonly unread: number }> = [];
+    f.bridge.setTrayStatus = async (summary) => {
+      statuses.push(summary);
+    };
+    const initial = { ...snapshot("Selected"), eventStreamId: "stream", eventCursor: 1 };
+    f.states.set("a", initial);
+    const entry = await f.directory.connect("server:a");
+    try {
+      // Delta marks session as running
+      f.emit(entry.generation, {
+        kind: "assistant-part-delta",
+        sessionId: "bg-1",
+        operationId: "op-1",
+        attemptId: "att-1",
+        invocationId: "inv-1",
+        partId: "part-1",
+        partType: "text",
+        text: "working",
+        at: 2,
+        sequence: 2,
+        position: { streamId: "stream", sequence: 2 },
+      });
+      expect(statuses.at(-1)).toEqual({ running: 1, waiting: 0, unread: 0 });
+
+      // Suspended for approval shifts to waiting + unread
+      f.emit(entry.generation, {
+        kind: "snapshot-invalidated",
+        sessionId: "bg-1",
+        operationId: "op-1",
+        cause: "execution_suspended",
+        attention: { id: "att-approval", state: "approval", at: 3 },
+        position: { streamId: "stream", sequence: 3 },
+      });
+      expect(statuses.at(-1)).toEqual({ running: 0, waiting: 1, unread: 1 });
+
+      // Viewing the target clears unread immediately
+      f.directory.setAttentionView({
+        key: "server:a",
+        generation: entry.generation,
+        scope: "session",
+        id: "bg-1",
+      });
+      expect(statuses.at(-1)).toEqual({ running: 0, waiting: 1, unread: 0 });
+
+      // Settling execution returns cleanly to idle zeros
+      f.emit(entry.generation, {
+        kind: "snapshot-invalidated",
+        sessionId: "bg-1",
+        operationId: "op-1",
+        cause: "execution_settled",
+        position: { streamId: "stream", sequence: 4 },
+      });
+      expect(statuses.at(-1)).toEqual({ running: 0, waiting: 0, unread: 0 });
+    } finally {
+      f.directory.close();
+    }
+  });
 });

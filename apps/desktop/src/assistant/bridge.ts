@@ -65,6 +65,7 @@ export interface DesktopAssistantEvent {
 export interface DesktopAssistantRendererBridge {
   notifyAttention?(value: import("../notifications/bridge.js").AttentionNotification): Promise<boolean>;
   setAttentionBadge?(count: number): Promise<void>;
+  setTrayStatus?(summary: import("../notifications/bridge.js").TrayActivitySummary): Promise<void>;
   subscribeAttentionActivation?(listener: (target: import("../notifications/bridge.js").AttentionTarget) => void): () => void;
   subscribeSummon?(listener: (mode: DesktopSummonMode) => void): () => void;
   readNavigation(): Promise<DesktopNavigationState>;

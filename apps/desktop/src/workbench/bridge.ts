@@ -1,5 +1,7 @@
 import { validTabId, type WorkbenchBounds } from "./policy.js";
 export type {
+  WorkspaceContentMatch,
+  WorkspaceContentSearchResult,
   WorkspaceDirectoryEntry,
   WorkspaceDirectoryListing,
   WorkspaceFilePreview,
@@ -31,12 +33,14 @@ export type WorkbenchRequest =
   | { readonly type: "files-open"; readonly id: string; readonly preferredCwd?: string; readonly sessionId?: string; readonly autoOnly?: boolean }
   | { readonly type: "files-list"; readonly id: string; readonly relativePath?: string }
   | { readonly type: "files-search"; readonly id: string; readonly query: string; readonly limit?: number }
+  | { readonly type: "files-grep"; readonly id: string; readonly query: string; readonly limit?: number }
   | { readonly type: "files-read"; readonly id: string; readonly relativePath: string }
   | { readonly type: "files-reveal"; readonly id: string; readonly relativePath: string }
   | { readonly type: "files-git-status"; readonly id: string }
   | { readonly type: "files-git-diff"; readonly id: string; readonly relativePath: string; readonly staged?: boolean; readonly untracked?: boolean }
   | { readonly type: "files-git-stage"; readonly id: string; readonly paths?: readonly string[] }
   | { readonly type: "files-git-unstage"; readonly id: string; readonly paths?: readonly string[] }
+  | { readonly type: "files-git-discard"; readonly id: string; readonly paths: readonly string[] }
   | { readonly type: "files-git-commit"; readonly id: string; readonly message: string }
   | { readonly type: "close"; readonly id: string };
 export interface WorkbenchBridge {

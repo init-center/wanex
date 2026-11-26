@@ -460,4 +460,169 @@ describe("Phase 2044 Workbench to Composer bridge", () => {
     });
     expect(onAdopt).toHaveBeenCalledWith("```\nPASS 42 tests\n```");
   });
+
+  it("supports Text grep mode with line adoption and confirmed tracked Git discard in FilesView", async () => {
+    vi.useFakeTimers();
+    const requests: WorkbenchRequest[] = [];
+    const onAdopt = vi.fn();
+    let discarded = false;
+    const currentStatus = () => ({
+      isGitRepo: true,
+      branch: "main",
+      ahead: 0,
+      behind: 0,
+      entries: [
+        ...(!discarded
+          ? [
+              {
+                path: "src/app.ts",
+                indexStatus: " ",
+                workTreeStatus: "M",
+                staged: false,
+                modified: true,
+                untracked: false,
+              },
+            ]
+          : []),
+        {
+          path: "notes.txt",
+          indexStatus: "?",
+          workTreeStatus: "?",
+          staged: false,
+          modified: false,
+          untracked: true,
+        },
+      ],
+      truncated: false,
+    });
+    const bridge: WorkbenchBridge = {
+      async request(req) {
+        requests.push(req);
+        if (req.type === "files-open") return { rootName: "wanex", cwd: "/repo/wanex" };
+        if (req.type === "files-list") {
+          return { rootName: "wanex", relativePath: "", entries: [], truncated: false };
+        }
+        if (req.type === "files-grep") {
+          return {
+            query: req.query,
+            scannedFiles: 4,
+            truncated: false,
+            matches: [
+              {
+                path: "src/app.ts",
+                line: 12,
+                column: 7,
+                preview: "const token = createSessionToken();",
+              },
+            ],
+          };
+        }
+        if (req.type === "files-read") {
+          return {
+            relativePath: req.relativePath,
+            name: "app.ts",
+            language: "typescript",
+            content: "const token = createSessionToken();\n",
+            sizeBytes: 36,
+            truncated: false,
+            binary: false,
+          };
+        }
+        if (req.type === "files-git-status") return currentStatus();
+        if (req.type === "files-git-discard") {
+          discarded = true;
+          return currentStatus();
+        }
+        return undefined;
+      },
+      subscribe: () => () => {},
+    };
+
+    try {
+      await act(async () => {
+        root.render(
+          createElement(AppLanguageProvider, {
+            locale: "en",
+            children: createElement(FilesView, {
+              id: "tool_files004",
+              kind: "files",
+              visible: true,
+              bridge,
+              defaultWorkspacePath: "/repo/wanex",
+              sessionId: "ses_bound",
+              onTitle: vi.fn(),
+              onAdopt,
+            }),
+          }),
+        );
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+
+      // Switch search mode to Text and type query
+      await act(async () => {
+        host.querySelector<HTMLButtonElement>('[data-ui-explorer-search-mode="text"]')!.click();
+      });
+      const input = host.querySelector<HTMLInputElement>("[data-ui-explorer-search]")!;
+      await act(async () => {
+        const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+        setter.call(input, "createSessionToken");
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(200);
+        await Promise.resolve();
+      });
+
+      expect(requests).toContainEqual({
+        type: "files-grep",
+        id: "tool_files004",
+        query: "createSessionToken",
+      });
+      const hit = host.querySelector('[data-ui-explorer-grep-hit="src/app.ts:12"]');
+      expect(hit).not.toBeNull();
+      expect(hit?.textContent).toContain("createSessionToken");
+
+      // Mention matched line straight into chat
+      await act(async () => {
+        host.querySelector<HTMLButtonElement>('[data-ui-explorer-grep-mention="src/app.ts:12"]')!.click();
+      });
+      expect(onAdopt).toHaveBeenCalledWith(
+        "@src/app.ts#L12\n```\nconst token = createSessionToken();\n```",
+      );
+
+      // Switch to Changes tab: discard button appears for tracked src/app.ts, never for untracked notes.txt
+      await act(async () => {
+        host.querySelector<HTMLButtonElement>('[data-ui-files-mode="changes"]')!.click();
+        await Promise.resolve();
+      });
+      expect(host.querySelector('[data-ui-git-discard="notes.txt"]')).toBeNull();
+      const discardBtn = host.querySelector<HTMLButtonElement>('[data-ui-git-discard="src/app.ts"]');
+      expect(discardBtn).not.toBeNull();
+
+      // Step 1: click discard opens inline confirmation without mutating yet
+      await act(async () => {
+        discardBtn!.click();
+      });
+      expect(requests.some((req) => req.type === "files-git-discard")).toBe(false);
+      const confirmBtn = host.querySelector<HTMLButtonElement>('[data-ui-git-discard-confirm="src/app.ts"]');
+      expect(confirmBtn).not.toBeNull();
+
+      // Step 2: confirm dispatches files-git-discard and updates list
+      await act(async () => {
+        confirmBtn!.click();
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      expect(requests).toContainEqual({
+        type: "files-git-discard",
+        id: "tool_files004",
+        paths: ["src/app.ts"],
+      });
+      expect(host.querySelector('[data-ui-git-entry="src/app.ts"]')).toBeNull();
+      expect(host.querySelector('[data-ui-git-entry="notes.txt"]')).not.toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

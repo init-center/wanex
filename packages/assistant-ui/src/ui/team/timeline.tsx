@@ -32,6 +32,11 @@ import type {
 } from "@wanex/assistant/surface";
 import type { Client } from "../../client/contracts.js";
 import { ConversationRichText } from "../conversation/content.js";
+import {
+  ConversationFindBar,
+  findTeamMatches,
+  useFindTextHighlights,
+} from "../conversation/find-bar.js";
 import { useConversationScrollOwnership } from "../conversation/scroll.js";
 import { ConversationScrollArea } from "../primitives/scroll-area.js";
 import { ResourceCard } from "../resources/card.js";
@@ -50,6 +55,9 @@ export function TeamTimeline({
   client,
   onSnapshot,
   onError,
+  findOpen = false,
+  findOpenNonce = 0,
+  onCloseFind,
 }: {
   readonly ref?: Ref<TeamTimelineHandle>;
   readonly snapshot: Snapshot;
@@ -57,6 +65,9 @@ export function TeamTimeline({
   readonly client: Client;
   readonly onSnapshot: (snapshot: Snapshot) => void;
   readonly onError: (message: string) => void;
+  readonly findOpen?: boolean;
+  readonly findOpenNonce?: number;
+  readonly onCloseFind?: () => void;
 }): ReactNode {
   const { t } = useAppTranslation("controls");
   const team = snapshot.team;
@@ -83,8 +94,10 @@ export function TeamTimeline({
     showJumpToLatest,
     handleScroll,
     jumpToLatest,
+    navigateToElement,
     prepareForHistoryPrepend,
     cancelHistoryPrepend,
+    pauseFollowing,
   } = useConversationScrollOwnership({
     sessionKey: team.conversationId === undefined ? "no-team" : `team:${team.conversationId}`,
     canonicalRevision,
@@ -93,6 +106,8 @@ export function TeamTimeline({
   useImperativeHandle(ref, () => ({ jumpToLatest }), [jumpToLatest]);
   const [historyLoadState, setHistoryLoadState] = useState<"idle" | "loading" | "failed">("idle");
   const [historyLoadError, setHistoryLoadError] = useState<"groupHistoryFailed">();
+  const [findQuery, setFindQuery] = useState("");
+  const [findIndex, setFindIndex] = useState(0);
   const participants = useMemo(
     () =>
       new Map(page?.participants.map((participant) => [participant.participantId, participant])),
@@ -102,7 +117,35 @@ export function TeamTimeline({
   useEffect(() => {
     setHistoryLoadState("idle");
     setHistoryLoadError(undefined);
+    setFindQuery("");
+    setFindIndex(0);
   }, [team.conversationId]);
+
+  const findMatches = useMemo(
+    () => (findOpen && page ? findTeamMatches(page.messages, participants, findQuery) : []),
+    [findOpen, page, participants, findQuery],
+  );
+  const findMatchSet = useMemo(() => new Set(findMatches), [findMatches]);
+  const safeFindIndex =
+    findMatches.length === 0 ? 0 : ((findIndex % findMatches.length) + findMatches.length) % findMatches.length;
+  const activeFindMessageId = findMatches.length > 0 ? findMatches[safeFindIndex] : undefined;
+
+  useEffect(() => {
+    if (!findOpen || activeFindMessageId === undefined) return;
+    pauseFollowing();
+    const element = [
+      ...(contentRef.current?.querySelectorAll<HTMLElement>("[data-ui-team-message-id]") ?? []),
+    ].find((candidate) => candidate.dataset.uiTeamMessageId === activeFindMessageId);
+    if (element !== undefined) navigateToElement(element);
+  }, [findOpen, activeFindMessageId, pauseFollowing, navigateToElement, contentRef]);
+
+  useFindTextHighlights(
+    contentRef,
+    findOpen ? findQuery : "",
+    activeFindMessageId,
+    canonicalRevision,
+    { rowAttribute: "uiTeamMessageId" },
+  );
 
   async function loadEarlierHistory(): Promise<void> {
     const conversationId = team.conversationId;
@@ -127,11 +170,40 @@ export function TeamTimeline({
 
   return (
     <ConversationScrollArea
-      overlay={showJumpToLatest ? (
-        <button type="button" className={conversationStyles["jump-latest"]} onClick={jumpToLatest}>
-          <ArrowDown size={14} aria-hidden="true" /> {t("jumpToLatest")}
-        </button>
-      ) : null}
+      overlay={
+        <>
+          {findOpen && onCloseFind ? (
+            <ConversationFindBar
+              query={findQuery}
+              onQueryChange={(value) => {
+                setFindQuery(value);
+                setFindIndex(0);
+              }}
+              matchCount={findMatches.length}
+              activeIndex={safeFindIndex}
+              openNonce={findOpenNonce}
+              onNext={() =>
+                setFindIndex((current) =>
+                  findMatches.length === 0 ? 0 : (current + 1) % findMatches.length,
+                )
+              }
+              onPrev={() =>
+                setFindIndex((current) =>
+                  findMatches.length === 0
+                    ? 0
+                    : (current - 1 + findMatches.length) % findMatches.length,
+                )
+              }
+              onClose={onCloseFind}
+            />
+          ) : null}
+          {showJumpToLatest ? (
+            <button type="button" className={conversationStyles["jump-latest"]} onClick={jumpToLatest}>
+              <ArrowDown size={14} aria-hidden="true" /> {t("jumpToLatest")}
+            </button>
+          ) : null}
+        </>
+      }
       ref={viewportRef}
       className={cx(conversationStyles["timeline"], teamStyles["team-timeline"])}
       role="log"
@@ -236,6 +308,8 @@ export function TeamTimeline({
                 )}
                 client={client}
                 activity={activity}
+                isFindMatch={message !== undefined && findMatchSet.has(message.messageId)}
+                isFindActive={message !== undefined && activeFindMessageId === message.messageId}
               />
             );
           })
@@ -260,6 +334,8 @@ function TeamMessage({
   continuationSourceVisible,
   client,
   activity,
+  isFindMatch,
+  isFindActive,
 }: {
   readonly conversationId: string;
   readonly dispatch: DispatchAction;
@@ -275,6 +351,8 @@ function TeamMessage({
   readonly continuationSourceVisible: boolean;
   readonly client: Client;
   readonly activity?: ReactNode;
+  readonly isFindMatch?: boolean;
+  readonly isFindActive?: boolean;
 }): ReactNode {
   const { t } = useAppTranslation("controls");
   const isContinuation = message?.continuesDeliveryId !== undefined;
@@ -296,8 +374,11 @@ function TeamMessage({
     <article
       className={cx(teamStyles["team-message"], authorKind === "user" && teamStyles["is-user"])}
       data-ui-team-message={message ? true : undefined}
+      data-ui-team-message-id={message?.messageId}
       data-ui-team-reply={authorKind === "agent" || !message ? true : undefined}
       data-ui-team-message-status={message?.status}
+      data-ui-find-match={isFindMatch ? "true" : undefined}
+      data-ui-find-active={isFindActive ? "true" : undefined}
     >
       <header className={teamStyles["team-message-header"]}>
         {authorKind === "agent" ? (

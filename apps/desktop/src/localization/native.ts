@@ -1,5 +1,6 @@
 import type { MenuItemConstructorOptions, OpenDialogOptions } from "electron";
 import { createLocalization, resolveLocale, type AppLocale, type LanguagePreference } from "@wanex/assistant-ui/localization";
+import type { TrayActivitySummary } from "../notifications/bridge.js";
 import { desktopResources } from "./resources.js";
 
 export function createDesktopNativeLocalization(clientLanguages: readonly string[]) {
@@ -47,9 +48,17 @@ export function createDesktopNativeLocalization(clientLanguages: readonly string
         quickAsk: t("trayQuickAsk"),
         screenshotAsk: t("trayScreenshotAsk"),
         newChat: t("trayNewChat"),
+        settings: t("traySettings"),
         show: t("trayShow"),
         hide: t("trayHide"),
         quit: t("trayQuit"),
+        formatStatus(summary: TrayActivitySummary): string | undefined {
+          const parts: string[] = [];
+          if (summary.running > 0) parts.push(t("trayStatusRunning", { count: summary.running }));
+          if (summary.waiting > 0) parts.push(t("trayStatusWaiting", { count: summary.waiting }));
+          if (summary.unread > 0) parts.push(t("trayStatusUnread", { count: summary.unread }));
+          return parts.length > 0 ? parts.join(" · ") : undefined;
+        },
       };
     },
     crashText() {

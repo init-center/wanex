@@ -1,3 +1,8 @@
+import type {
+  TeamConversationSummary,
+  TeamMessageReadModel,
+  TeamParticipantReadModel,
+} from "@wanex/assistant/surface";
 import type { ConversationHistoryRow } from "../../application/model.js";
 
 export interface ConversationExportLabels {
@@ -5,6 +10,10 @@ export interface ConversationExportLabels {
   readonly user: string;
   readonly assistant: string;
   readonly system: string;
+}
+
+export interface TeamConversationExportLabels extends ConversationExportLabels {
+  readonly modeLabel?: string;
 }
 
 /** Formats visible conversation messages into portable GitHub-flavored Markdown. */
@@ -44,6 +53,65 @@ export function formatConversationMarkdown({
         ? ` · ${new Date(row.createdAt).toISOString().slice(0, 16).replace("T", " ")} UTC`
         : "";
     blocks.push(`## ${roleLabel}${stamp}\n\n${contentParts.join("\n\n")}`);
+  }
+
+  return `${blocks.join("\n\n---\n\n")}\n`;
+}
+
+/** Formats visible Team / Group conversation messages into portable GitHub-flavored Markdown. */
+export function formatTeamConversationMarkdown({
+  title,
+  mode,
+  participants,
+  messages,
+  labels,
+}: {
+  readonly title?: string | undefined;
+  readonly mode?: TeamConversationSummary["mode"] | undefined;
+  readonly participants: readonly TeamParticipantReadModel[];
+  readonly messages: readonly TeamMessageReadModel[];
+  readonly labels: TeamConversationExportLabels;
+}): string {
+  const heading = (title ?? "").trim() || labels.untitled;
+  const participantMap = new Map(participants.map((member) => [member.participantId, member]));
+  const activeMembers = participants
+    .filter((member) => member.kind === "agent" && member.state === "active")
+    .map((member) => member.displayName.trim())
+    .filter((name) => name.length > 0);
+  const metaParts: string[] = [];
+  if (labels.modeLabel?.trim()) metaParts.push(labels.modeLabel.trim());
+  else if (mode) metaParts.push(mode);
+  if (activeMembers.length > 0) metaParts.push(activeMembers.join(", "));
+  const blocks: string[] = [
+    metaParts.length > 0 ? `# ${heading}\n\n_${metaParts.join(" · ")}_` : `# ${heading}`,
+  ];
+
+  for (const message of messages) {
+    if (message.continuesDeliveryId !== undefined) continue;
+    const contentParts: string[] = [];
+    for (const part of message.content) {
+      if (part.type === "text" && part.text.trim().length > 0) {
+        contentParts.push(part.text.trim());
+      } else if (part.type !== "text") {
+        const detail = part.mediaType ? `${part.mediaType} (${part.resourceId})` : part.resourceId;
+        contentParts.push(`> [${part.kind}] ${detail}`);
+      }
+    }
+    if (contentParts.length === 0) continue;
+    const participant = participantMap.get(message.authorParticipantId);
+    const speaker =
+      message.authorSnapshot?.name?.trim() ||
+      participant?.displayName?.trim() ||
+      (participant?.kind === "user"
+        ? labels.user
+        : participant?.kind === "agent" || message.authorSnapshot !== undefined
+          ? labels.assistant
+          : labels.system);
+    const stamp =
+      Number.isFinite(message.createdAt) && message.createdAt > 0
+        ? ` · ${new Date(message.createdAt).toISOString().slice(0, 16).replace("T", " ")} UTC`
+        : "";
+    blocks.push(`## ${speaker}${stamp}\n\n${contentParts.join("\n\n")}`);
   }
 
   return `${blocks.join("\n\n---\n\n")}\n`;

@@ -36,8 +36,32 @@ export class AssistantDirectory {
       this.changed();
     }
   }
+  private lastTrayStatusKey = "0:0:0";
   private syncAttentionBadge(): void {
     void this.bridge?.setAttentionBadge?.(Math.min(999, this.attention.count())).catch(() => {});
+    this.syncTrayStatus();
+  }
+  private syncTrayStatus(): void {
+    if (!this.bridge?.setTrayStatus) return;
+    let running = 0;
+    let waiting = 0;
+    for (const entry of this.entries.values()) {
+      if (entry.unavailable) continue;
+      const counts = entry.activity.counts();
+      running += counts.running;
+      waiting += counts.waiting;
+      const activeTeams = entry.index?.view?.team?.conversations?.filter((group) => group.activeRound).length ?? 0;
+      running += activeTeams;
+    }
+    const summary = {
+      running: Math.min(999, running),
+      waiting: Math.min(999, waiting),
+      unread: Math.min(999, this.attention.count()),
+    };
+    const nextKey = `${summary.running}:${summary.waiting}:${summary.unread}`;
+    if (nextKey === this.lastTrayStatusKey) return;
+    this.lastTrayStatusKey = nextKey;
+    void this.bridge.setTrayStatus(summary).catch(() => {});
   }
   private readonly entries = new Map<string, WorkspaceEntry>();
   private readonly pending = new Map<string, Promise<WorkspaceEntry>>();
@@ -96,6 +120,7 @@ export class AssistantDirectory {
     writeHistory(this.storage, this.history);
     this.profiles.clear();
     for (const [key, profile] of next) this.profiles.set(key, profile);
+    this.syncTrayStatus();
     this.changed();
   }
 
@@ -297,6 +322,7 @@ export class AssistantDirectory {
           entry.conversations.set(scope, snapshot);
         }
         entry.unavailable = false;
+        this.syncTrayStatus();
         this.changed();
       }
       return snapshot;
@@ -306,7 +332,7 @@ export class AssistantDirectory {
       const revision = ++readRevision;
       const current = currentRead();
       try { const snapshot = await source.readSnapshot(); return current() ? adopt(snapshot, revision) : entry.snapshot ?? snapshot; }
-      catch (error) { if (current()) { entry.unavailable = true; this.changed(); } throw error; }
+      catch (error) { if (current()) { entry.unavailable = true; this.syncTrayStatus(); this.changed(); } throw error; }
     };
     const refresh = (): void => {
       if (refreshing !== undefined) { refreshAgain = true; return; }
@@ -385,9 +411,13 @@ export class AssistantDirectory {
       }
       if (event.kind === "stream-state") {
         entry.unavailable = event.state === "unavailable" || event.state === "reconnecting";
+        this.syncTrayStatus();
         this.changed();
       }
-      if (entry.activity.event(event)) this.changed();
+      if (entry.activity.event(event)) {
+        this.syncTrayStatus();
+        this.changed();
+      }
       // The visible UI owns its reads. Off-screen entries only refresh on invalidation,
       // never on token deltas or a polling timer.
       if (event.kind === "snapshot-invalidated") {

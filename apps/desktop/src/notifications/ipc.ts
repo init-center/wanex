@@ -2,7 +2,9 @@ import {
   NOTIFICATION_IPC,
   isAttentionBadgeCount,
   isAttentionNotification,
+  isTrayActivitySummary,
   type AttentionTarget,
+  type TrayActivitySummary,
 } from "./bridge.js";
 interface NativeNotification {
   on(event: "click" | "close", listener: () => void): unknown;
@@ -26,6 +28,7 @@ export function installAttentionNotifications(options: {
   readonly supported: () => boolean;
   readonly create: (options: { title: string; body: string; silent: boolean }) => NativeNotification;
   readonly setBadgeCount?: (count: number) => void;
+  readonly setTrayStatus?: (summary: TrayActivitySummary) => void;
 }): () => void {
   const active = new Set<NativeNotification>();
   const byTarget = new Map<string, NativeNotification>();
@@ -79,11 +82,19 @@ export function installAttentionNotifications(options: {
     if (!disposed) options.setBadgeCount?.(value);
     return true;
   });
+  options.ipcMain.handle(NOTIFICATION_IPC.status, async (event, value) => {
+    requireOwnedMainFrame(event);
+    if (!isTrayActivitySummary(value)) throw new Error("Invalid tray status");
+    if (!disposed) options.setTrayStatus?.(value);
+    return true;
+  });
   return () => {
     disposed = true;
     options.ipcMain.removeHandler(NOTIFICATION_IPC.show);
     options.ipcMain.removeHandler(NOTIFICATION_IPC.badge);
+    options.ipcMain.removeHandler(NOTIFICATION_IPC.status);
     options.setBadgeCount?.(0);
+    options.setTrayStatus?.({ running: 0, waiting: 0, unread: 0 });
     for (const item of active) item.close();
     active.clear();
     byTarget.clear();

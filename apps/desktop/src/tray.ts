@@ -1,5 +1,6 @@
 import { deflateSync } from "node:zlib";
 import type { MenuItemConstructorOptions } from "electron";
+import type { TrayActivitySummary } from "./notifications/bridge.js";
 
 export const DEFAULT_SUMMON_ACCELERATOR = "CommandOrControl+Shift+Space";
 export const DEFAULT_QUICK_ASK_ACCELERATOR = "Alt+Shift+Space";
@@ -10,9 +11,11 @@ export interface DesktopTrayLabels {
   readonly quickAsk?: string;
   readonly screenshotAsk?: string;
   readonly newChat?: string;
+  readonly settings?: string;
   readonly show: string;
   readonly hide: string;
   readonly quit: string;
+  readonly formatStatus?: (summary: TrayActivitySummary) => string | undefined;
 }
 
 export interface DesktopTrayLike {
@@ -29,6 +32,7 @@ export interface DesktopTrayController {
   readonly quickAskShortcutRegistered: boolean;
   readonly screenshotAskShortcutRegistered: boolean;
   refreshMenu(labels?: DesktopTrayLabels): void;
+  refreshStatus(summary: TrayActivitySummary): void;
   dispose(): void;
 }
 
@@ -131,6 +135,7 @@ export function installDesktopTrayAndShortcut(options: {
   readonly onQuickAsk?: () => void;
   readonly onScreenshotAsk?: () => void;
   readonly onNewConversation?: () => void;
+  readonly onOpenSettings?: () => void;
   readonly onHide: () => void;
   readonly onQuit: () => void;
 }): DesktopTrayController {
@@ -139,6 +144,7 @@ export function installDesktopTrayAndShortcut(options: {
   const screenshotAskAccelerator =
     options.screenshotAskAccelerator ?? DEFAULT_SCREENSHOT_ASK_ACCELERATOR;
   let currentLabels = options.labels;
+  let currentStatus: TrayActivitySummary = { running: 0, waiting: 0, unread: 0 };
   let disposed = false;
   let shortcutRegistered = false;
   let quickAskShortcutRegistered = false;
@@ -151,9 +157,21 @@ export function installDesktopTrayAndShortcut(options: {
     if (disposed || tray.isDestroyed?.()) return;
     if (nextLabels !== undefined) {
       currentLabels = nextLabels;
-      tray.setToolTip(currentLabels.tooltip);
     }
+    const statusText = currentLabels.formatStatus?.(currentStatus)?.trim();
+    tray.setToolTip(
+      statusText && statusText.length > 0
+        ? `${currentLabels.tooltip} — ${statusText}`
+        : currentLabels.tooltip,
+    );
     const visible = options.isWindowVisible();
+    const statusItems: MenuItemConstructorOptions[] =
+      statusText && statusText.length > 0
+        ? [
+            { label: statusText, enabled: false },
+            { type: "separator" as const },
+          ]
+        : [];
     const quickItems: MenuItemConstructorOptions[] = [
       ...(options.onQuickAsk && currentLabels.quickAsk
         ? [
@@ -181,6 +199,7 @@ export function installDesktopTrayAndShortcut(options: {
         : []),
     ];
     const template: MenuItemConstructorOptions[] = [
+      ...statusItems,
       ...quickItems,
       ...(quickItems.length > 0 ? [{ type: "separator" as const }] : []),
       ...(options.onNewConversation && currentLabels.newChat
@@ -190,6 +209,18 @@ export function installDesktopTrayAndShortcut(options: {
               click: () => {
                 if (disposed) return;
                 options.onNewConversation?.();
+                rebuildMenu();
+              },
+            },
+          ]
+        : []),
+      ...(options.onOpenSettings && currentLabels.settings
+        ? [
+            {
+              label: currentLabels.settings,
+              click: () => {
+                if (disposed) return;
+                options.onOpenSettings?.();
                 rebuildMenu();
               },
             },
@@ -268,6 +299,17 @@ export function installDesktopTrayAndShortcut(options: {
       return screenshotAskShortcutRegistered;
     },
     refreshMenu: rebuildMenu,
+    refreshStatus(summary: TrayActivitySummary) {
+      if (
+        currentStatus.running === summary.running &&
+        currentStatus.waiting === summary.waiting &&
+        currentStatus.unread === summary.unread
+      ) {
+        return;
+      }
+      currentStatus = summary;
+      rebuildMenu();
+    },
     dispose() {
       if (disposed) return;
       disposed = true;

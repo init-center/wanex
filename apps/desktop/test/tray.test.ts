@@ -211,4 +211,71 @@ describe("desktop tray and global summon shortcut", () => {
       DEFAULT_SCREENSHOT_ASK_ACCELERATOR,
     ]);
   });
+
+  it("displays live tray status summary, dynamic tooltip, and Settings shortcut across locales", () => {
+    let lastTemplate: MenuItemConstructorOptions[] = [];
+    const onOpenSettings = vi.fn();
+    const tray: DesktopTrayLike = {
+      setToolTip: vi.fn(),
+      setContextMenu: vi.fn(),
+      on: vi.fn(),
+      destroy: vi.fn(),
+    };
+
+    const controller = installDesktopTrayAndShortcut({
+      labels: {
+        ...LABELS_EN,
+        settings: "Settings…",
+        formatStatus: (summary) => {
+          const parts: string[] = [];
+          if (summary.running > 0) parts.push(`${summary.running} running`);
+          if (summary.waiting > 0) parts.push(`${summary.waiting} awaiting input`);
+          if (summary.unread > 0) parts.push(`${summary.unread} unread`);
+          return parts.length > 0 ? parts.join(" · ") : undefined;
+        },
+      },
+      isWindowVisible: () => true,
+      createTray: () => tray,
+      buildMenu: (template) => {
+        lastTemplate = template;
+        return template;
+      },
+      registerShortcut: () => true,
+      unregisterShortcut: vi.fn(),
+      onSummon: vi.fn(),
+      onNewConversation: vi.fn(),
+      onOpenSettings,
+      onHide: vi.fn(),
+      onQuit: vi.fn(),
+    });
+
+    // Idle state stays calm without a disabled status header
+    expect(tray.setToolTip).toHaveBeenLastCalledWith("Wanex");
+    expect(lastTemplate.find((item) => item.enabled === false)).toBeUndefined();
+    const settingsItem = lastTemplate.find((item) => item.label === "Settings…");
+    expect(settingsItem).toBeDefined();
+    (settingsItem as { click?: () => void }).click?.();
+    expect(onOpenSettings).toHaveBeenCalledTimes(1);
+
+    // Non-zero activity prepends a disabled status line and updates tooltip
+    controller.refreshStatus({ running: 2, waiting: 1, unread: 0 });
+    expect(lastTemplate[0]).toMatchObject({
+      label: "2 running · 1 awaiting input",
+      enabled: false,
+    });
+    expect(lastTemplate[1]).toEqual({ type: "separator" });
+    expect(tray.setToolTip).toHaveBeenLastCalledWith("Wanex — 2 running · 1 awaiting input");
+
+    // Identical status update is deduplicated (no extra menu rebuild)
+    const menuCallsBefore = (tray.setContextMenu as ReturnType<typeof vi.fn>).mock.calls.length;
+    controller.refreshStatus({ running: 2, waiting: 1, unread: 0 });
+    expect((tray.setContextMenu as ReturnType<typeof vi.fn>).mock.calls.length).toBe(menuCallsBefore);
+
+    // Returning to idle clears status row and restores plain tooltip
+    controller.refreshStatus({ running: 0, waiting: 0, unread: 0 });
+    expect(lastTemplate.find((item) => item.enabled === false)).toBeUndefined();
+    expect(tray.setToolTip).toHaveBeenLastCalledWith("Wanex");
+
+    controller.dispose();
+  });
 });

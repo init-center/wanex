@@ -63,7 +63,7 @@ export interface LocalScheduleSubmittedDelivery {
 
 export interface LocalScheduleSkippedDelivery {
   readonly state: "skipped"
-  readonly reason: "misfire" | "previous_job_active" | "superseded"
+  readonly reason: "misfire" | "previous_job_active" | "superseded" | "manual_skip"
   readonly settledAt: number
   readonly previousJobId?: string
 }
@@ -148,6 +148,10 @@ export interface LocalScheduleAdapter {
     readonly limit: number
   }): Promise<LocalScheduleDefinitionPage>
   readStatus(scheduleId: string): Promise<ScheduleStatus | null>
+  findNextUnsettledOccurrence?(
+    definition: ScheduleDefinition,
+    after: number
+  ): Promise<number | undefined>
   claimOccurrence(
     request: ClaimLocalScheduleOccurrenceRequest
   ): Promise<ClaimLocalScheduleOccurrenceResult>

@@ -4,6 +4,13 @@ declare const styles: {
   readonly "card": string;
   readonly "copy": string;
   readonly "lead": string;
+  readonly "localDot": string;
+  readonly "localError": string;
+  readonly "localHeading": string;
+  readonly "localList": string;
+  readonly "localMeta": string;
+  readonly "localRow": string;
+  readonly "localSection": string;
   readonly "mark": string;
   readonly "onboarding": string;
   readonly "tag": string;

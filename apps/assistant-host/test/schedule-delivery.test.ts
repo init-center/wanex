@@ -1,7 +1,8 @@
 import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { afterEach, describe, expect, it } from "vite-plus/test"
+import { afterEach, describe, expect, it, vi } from "vite-plus/test"
+import type { SessionMessageRecord } from "@wanex/protocol"
 import type {
   ScheduleDefinition,
   ScheduleDefinitionSpec,
@@ -647,6 +648,238 @@ describe("Local Schedule durable delivery", () => {
         turnId: manual.turnId,
       },
     })
+  })
+
+  it("skips only the exact next occurrence durably, advances nextAt, prevents dispatch, and projects run outputPreview", async () => {
+    const storeDir = await createStoreDir()
+    const storage = createStorageTestStore({
+      kind: "local-system-service",
+      mode: "persistent",
+      storeDir,
+      serviceBin,
+    })
+    stores.push(storage)
+    const messagesByTurn = new Map<string, readonly SessionMessageRecord[]>()
+    const listMessagesSpy = vi.fn(
+      async (request: Parameters<StorageTestStore["listSessionMessages"]>[0]) => {
+        const turnId = request.turnIds?.[0]
+        if (turnId !== undefined && messagesByTurn.has(turnId)) {
+          return [...messagesByTurn.get(turnId)!]
+        }
+        return await storage.listSessionMessages(request)
+      },
+    )
+    const observedStorage = new Proxy(storage, {
+      get(target, prop, receiver) {
+        if (prop === "listSessionMessages") return listMessagesSpy
+        const value = Reflect.get(target, prop, receiver)
+        return typeof value === "function" ? value.bind(target) : value
+      },
+    })
+    const startAt = Date.UTC(2026, 10, 26, 8, 0, 0)
+    const firstNextAt = Date.UTC(2026, 10, 26, 9, 0, 0)
+    const secondNextAt = Date.UTC(2026, 10, 26, 10, 0, 0)
+    let clock = startAt
+    const adapter = createLocalScheduleAdapter({ storage: observedStorage, now: () => clock })
+    adapters.push(adapter)
+
+    const created = await adapter.port.createDefinition({
+      definition: {
+        title: "Hourly briefing",
+        prompt: "Summarize updates",
+        enabled: true,
+        trigger: { kind: "interval", anchorAt: firstNextAt, intervalMs: 3_600_000 },
+        sessionPolicy: { kind: "isolated" },
+        modelPolicy: { kind: "active" },
+        overlapPolicy: "skip_if_running",
+        misfirePolicy: "fire_once",
+      },
+      idempotencyKey: "skip-next-hourly",
+    })
+    const definition = requireDefinition(created)
+
+    // Initial status points to 09:00
+    await expect(adapter.readStatus(definition.scheduleId)).resolves.toMatchObject({
+      state: "scheduled",
+      nextAt: firstNextAt,
+    })
+
+    // Skip 09:00 with stale revision -> conflict
+    await expect(
+      adapter.port.skipNext!({
+        scheduleId: definition.scheduleId,
+        expectedRevision: definition.revision + 1,
+        occurrenceAt: firstNextAt,
+      }),
+    ).resolves.toMatchObject({
+      kind: "assistant.schedule.conflict",
+      operation: "skip_next",
+      reason: "revision_conflict",
+    })
+
+    // Skip 09:00 with exact revision and occurrenceAt -> advances immediately to 10:00
+    const skipped = await adapter.port.skipNext!({
+      scheduleId: definition.scheduleId,
+      expectedRevision: definition.revision,
+      occurrenceAt: firstNextAt,
+    })
+    expect(skipped).toEqual({
+      kind: "assistant.schedule.next-skipped",
+      scheduleId: definition.scheduleId,
+      occurrenceAt: firstNextAt,
+      nextAt: secondNextAt,
+    })
+
+    // Repeating the same skip call is idempotent
+    await expect(
+      adapter.port.skipNext!({
+        scheduleId: definition.scheduleId,
+        expectedRevision: definition.revision,
+        occurrenceAt: firstNextAt,
+      }),
+    ).resolves.toEqual(skipped)
+
+    // Status immediately shows 10:00 and records manual_skip outcome
+    await expect(adapter.readStatus(definition.scheduleId)).resolves.toMatchObject({
+      state: "scheduled",
+      nextAt: secondNextAt,
+      lastOutcome: {
+        kind: "skipped",
+        occurrenceAt: firstNextAt,
+        reason: "manual_skip",
+      },
+    })
+
+    // When 09:00 arrives, claiming 09:00 sees the settled manual_skip occurrence (never dispatches)
+    clock = firstNextAt + 5_000
+    const claim = await adapter.claimOccurrence({
+      scheduleId: definition.scheduleId,
+      expectedDefinitionRevision: definition.revision,
+      occurrenceAt: firstNextAt,
+    })
+    expect(claim.kind).toBe("local.schedule-occurrence.existing")
+    if (claim.kind === "local.schedule-occurrence.existing") {
+      expect(claim.occurrence.record.delivery).toMatchObject({
+        state: "skipped",
+        reason: "manual_skip",
+      })
+    }
+
+    // Skipping the sole upcoming run of a one-time schedule completes it cleanly
+    const onceCreated = await adapter.port.createDefinition({
+      definition: {
+        ...scheduleSpec("One-off reminder"),
+        trigger: { kind: "once", at: secondNextAt },
+      },
+      idempotencyKey: "skip-once-complete",
+    })
+    const onceDef = requireDefinition(onceCreated)
+    const onceSkipped = await adapter.port.skipNext!({
+      scheduleId: onceDef.scheduleId,
+      expectedRevision: onceDef.revision,
+      occurrenceAt: secondNextAt,
+    })
+    expect(onceSkipped).toEqual({
+      kind: "assistant.schedule.next-skipped",
+      scheduleId: onceDef.scheduleId,
+      occurrenceAt: secondNextAt,
+    })
+    await expect(adapter.readStatus(onceDef.scheduleId)).resolves.toMatchObject({
+      state: "completed",
+      lastOutcome: {
+        kind: "skipped",
+        occurrenceAt: secondNextAt,
+        reason: "manual_skip",
+      },
+    })
+
+    // Run outputPreview projects bounded single-line assistant text scoped to the exact run turn
+    adapter.bindSubmitScheduledTick(async (request) => ({
+      status: "submitted",
+      scheduleId: request.scheduleId,
+      tickId: request.tickId,
+      modelEndpointId: "ep_preview",
+      receipt: {
+        sessionId: request.sessionId!,
+        inputId: request.inputId!,
+        turnId: request.turnId!,
+        jobId: request.jobId!,
+        state: "queued",
+        submittedAt: clock,
+      },
+    }))
+
+    clock = firstNextAt + 15_000
+    const shortRun = await adapter.port.runNow!({
+      scheduleId: definition.scheduleId,
+      idempotencyKey: "manual-preview-short",
+    })
+    expect(shortRun.kind).toBe("assistant.schedule.triggered")
+    if (shortRun.kind !== "assistant.schedule.triggered") return
+
+    clock = firstNextAt + 25_000
+    const longRun = await adapter.port.runNow!({
+      scheduleId: definition.scheduleId,
+      idempotencyKey: "manual-preview-long",
+    })
+    expect(longRun.kind).toBe("assistant.schedule.triggered")
+    if (longRun.kind !== "assistant.schedule.triggered") return
+
+    messagesByTurn.set(shortRun.turnId, [
+      {
+        id: "msg_user_1",
+        sessionId: shortRun.sessionId,
+        sequence: 1,
+        turnId: shortRun.turnId,
+        role: "user",
+        status: "completed",
+        content: [{ id: "part_user_1", type: "text", text: "Summarize updates" }],
+        executionBindingDigest: "digest_1",
+        createdAt: firstNextAt + 15_000,
+        updatedAt: firstNextAt + 15_000,
+      },
+      {
+        id: "msg_asst_1",
+        sessionId: shortRun.sessionId,
+        sequence: 2,
+        turnId: shortRun.turnId,
+        role: "assistant",
+        status: "completed",
+        content: [{ id: "part_asst_1", type: "text", text: "   Morning   briefing:\nAll 3 services healthy.   " }],
+        executionBindingDigest: "digest_1",
+        createdAt: firstNextAt + 15_500,
+        updatedAt: firstNextAt + 15_500,
+      },
+    ])
+    messagesByTurn.set(longRun.turnId, [
+      {
+        id: "msg_asst_2",
+        sessionId: longRun.sessionId,
+        sequence: 3,
+        turnId: longRun.turnId,
+        role: "assistant",
+        status: "completed",
+        content: [{ id: "part_asst_2", type: "text", text: "A".repeat(300) }],
+        executionBindingDigest: "digest_2",
+        createdAt: firstNextAt + 25_500,
+        updatedAt: firstNextAt + 25_500,
+      },
+    ])
+
+    const runs = await adapter.port.listRuns!({ scheduleId: definition.scheduleId, limit: 10 })
+    expect(listMessagesSpy).toHaveBeenCalledWith({
+      sessionId: shortRun.sessionId,
+      turnIds: [shortRun.turnId],
+      limit: 16,
+    })
+    const shortRecord = runs?.find((run) => run.turnId === shortRun.turnId)
+    expect(shortRecord?.outputPreview).toBe("Morning briefing: All 3 services healthy.")
+    const longRecord = runs?.find((run) => run.turnId === longRun.turnId)
+    expect(longRecord?.outputPreview?.length).toBe(240)
+    expect(longRecord?.outputPreview?.endsWith("…")).toBe(true)
+    const manualSkip = runs?.find((run) => run.occurrenceAt === firstNextAt)
+    expect(manualSkip).toMatchObject({ state: "skipped", reason: "manual_skip" })
+    expect(manualSkip?.outputPreview).toBeUndefined()
   })
 })
 

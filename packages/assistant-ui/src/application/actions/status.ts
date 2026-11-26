@@ -159,6 +159,7 @@ function isScheduleAction(type: Action["type"]): boolean {
   return type === "read-schedule" ||
     type === "list-schedule-runs" ||
     type === "run-schedule-now" ||
+    type === "skip-schedule-next" ||
     type === "load-more-schedules" ||
     type === "create-schedule" ||
     type === "replace-schedule" ||

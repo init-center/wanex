@@ -42,3 +42,39 @@ export async function handleProviderModelDiscovery(request: {
     })
   }
 }
+
+export async function handleLocalProviderDiscovery(request: {
+  readonly providers?: LocalProviderCommands | undefined
+  readonly response: ServerResponse
+}): Promise<void> {
+  const discover = request.providers?.discoverLocalServers
+  if (discover === undefined) {
+    sendJson(request.response, 404, {
+      ok: false,
+      error: {
+        code: "local_provider_discovery_unavailable",
+        message: "Local model server discovery is unavailable",
+      },
+    })
+    return
+  }
+  const controller = new AbortController()
+  const onClose = () => controller.abort()
+  request.response.once("close", onClose)
+  try {
+    const discovered = await discover.call(request.providers, { signal: controller.signal })
+    if (request.response.writableEnded || request.response.destroyed) return
+    sendJson(request.response, 200, { ok: true, servers: discovered.servers })
+  } catch {
+    if (request.response.writableEnded || request.response.destroyed) return
+    sendJson(request.response, 500, {
+      ok: false,
+      error: {
+        code: "local_provider_discovery_failed",
+        message: "Local model servers could not be checked",
+      },
+    })
+  } finally {
+    request.response.off("close", onClose)
+  }
+}

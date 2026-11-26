@@ -1,4 +1,8 @@
-import type { ProviderModelList } from "./contracts.js";
+import type {
+  DiscoveredLocalProviderServer,
+  DiscoveredLocalProviderServerId,
+  ProviderModelList,
+} from "./contracts.js";
 
 export class ProviderModelDiscoveryError extends Error {
   constructor(readonly code: string) {
@@ -55,4 +59,41 @@ export function reasoningTemplates(value: unknown): readonly import("./contracts
     seen.add(id);
     return { providerId: item.providerId, modelId: item.modelId };
   });
+}
+
+const LOCAL_SERVER_IDS = new Set<DiscoveredLocalProviderServerId>(["ollama", "lm-studio", "vllm"]);
+
+export function discoveredLocalProviderServers(value: unknown): readonly DiscoveredLocalProviderServer[] {
+  if (!Array.isArray(value) || value.length > 16) {
+    throw new Error("Invalid local provider servers response");
+  }
+  const seen = new Set<string>();
+  const servers: DiscoveredLocalProviderServer[] = [];
+  for (const item of value) {
+    if (
+      !record(item) ||
+      typeof item.id !== "string" ||
+      !LOCAL_SERVER_IDS.has(item.id as DiscoveredLocalProviderServerId) ||
+      seen.has(item.id) ||
+      typeof item.label !== "string" ||
+      item.label.trim().length === 0 ||
+      item.label.length > 64 ||
+      typeof item.baseUrl !== "string" ||
+      !item.baseUrl.startsWith("http://127.0.0.1:") ||
+      item.baseUrl.length > 256 ||
+      !Array.isArray(item.models) ||
+      item.models.length > 128 ||
+      !item.models.every(modelId)
+    ) {
+      throw new Error("Invalid local provider server entry");
+    }
+    seen.add(item.id);
+    servers.push({
+      id: item.id as DiscoveredLocalProviderServerId,
+      label: item.label,
+      baseUrl: item.baseUrl,
+      models: [...new Set(item.models)],
+    });
+  }
+  return servers;
 }

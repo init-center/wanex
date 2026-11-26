@@ -2,6 +2,8 @@ import type { WanexAppTrustedExecutionHost } from "@wanex/app"
 import type {
   ScheduleDefinitionSpec,
   ScheduleRunNowResult,
+  ScheduleSkipNextResult,
+  SkipScheduleNextRequest,
 } from "@wanex/assistant/schedule"
 import type { CoreStore } from "@wanex/storage"
 import { readStoredAssistant } from "../assistants/store.js"
@@ -227,11 +229,118 @@ export function createLocalScheduleAdapter(options: {
     }
   }
 
+  async function skipNext(
+    request: SkipScheduleNextRequest,
+  ): Promise<ScheduleSkipNextResult> {
+    const definition = await definitions.port.readDefinition(request.scheduleId)
+    if (definition === null) {
+      return {
+        kind: "assistant.schedule.conflict",
+        operation: "skip_next",
+        reason: "not_found",
+        scheduleId: request.scheduleId,
+        message: "Schedule no longer exists.",
+      }
+    }
+    if (definition.revision !== request.expectedRevision) {
+      return {
+        kind: "assistant.schedule.conflict",
+        operation: "skip_next",
+        reason: "revision_conflict",
+        scheduleId: request.scheduleId,
+        message: "Schedule changed before skipping the next run. Refresh and try again.",
+      }
+    }
+    if (!definition.enabled) {
+      return {
+        kind: "assistant.schedule.conflict",
+        operation: "skip_next",
+        reason: "not_scheduled",
+        scheduleId: request.scheduleId,
+        message: "Disabled schedules have no upcoming run to skip.",
+      }
+    }
+    const currentNow = now()
+    const currentNextAt = await status.findNextUnsettledOccurrence(definition, currentNow)
+    if (currentNextAt === undefined) {
+      return {
+        kind: "assistant.schedule.conflict",
+        operation: "skip_next",
+        reason: "not_scheduled",
+        scheduleId: request.scheduleId,
+        message: "This schedule has no upcoming run to skip.",
+      }
+    }
+    if (currentNextAt !== request.occurrenceAt) {
+      const existing = await occurrences.skipScheduledOccurrence({
+        scheduleId: request.scheduleId,
+        expectedDefinitionRevision: request.expectedRevision,
+        occurrenceAt: request.occurrenceAt,
+      })
+      if (existing.kind === "already_skipped") {
+        return {
+          kind: "assistant.schedule.next-skipped",
+          scheduleId: request.scheduleId,
+          occurrenceAt: request.occurrenceAt,
+          nextAt: currentNextAt,
+        }
+      }
+      return {
+        kind: "assistant.schedule.conflict",
+        operation: "skip_next",
+        reason: "occurrence_changed",
+        scheduleId: request.scheduleId,
+        message: "The next scheduled run time has already changed. Refresh and try again.",
+      }
+    }
+
+    let skipped
+    try {
+      skipped = await occurrences.skipScheduledOccurrence({
+        scheduleId: request.scheduleId,
+        expectedDefinitionRevision: request.expectedRevision,
+        occurrenceAt: request.occurrenceAt,
+      })
+    } catch {
+      return {
+        kind: "assistant.schedule.rejected",
+        operation: "skip_next",
+        reason: "storage_failed",
+        message: "Could not skip the next scheduled run.",
+      }
+    }
+    if (skipped.kind === "conflict") {
+      return {
+        kind: "assistant.schedule.conflict",
+        operation: "skip_next",
+        reason: skipped.reason,
+        scheduleId: request.scheduleId,
+        message:
+          skipped.reason === "not_found"
+            ? "Schedule no longer exists."
+            : skipped.reason === "revision_conflict"
+              ? "Schedule changed before skipping the next run. Refresh and try again."
+              : skipped.reason === "occurrence_changed"
+                ? "The next scheduled run time has already changed. Refresh and try again."
+                : "Schedule is not currently waiting for a scheduled run.",
+      }
+    }
+    await occurrences.pruneSettledOccurrences(request.scheduleId).catch(() => {})
+    const followingNextAt = await status.findNextUnsettledOccurrence(definition, now())
+    return {
+      kind: "assistant.schedule.next-skipped",
+      scheduleId: request.scheduleId,
+      occurrenceAt: request.occurrenceAt,
+      ...(followingNextAt === undefined ? {} : { nextAt: followingNextAt }),
+    }
+  }
+
   return {
     port: {
       ...definitions.port,
       listRuns: status.listRuns,
       runNow,
+      skipNext,
     },
     subscribeDefinitionInvalidations: (listener) =>
       events.subscribeDefinition(() => listener()),
@@ -246,6 +355,7 @@ export function createLocalScheduleAdapter(options: {
     },
     listDefinitionRecords: definitions.listDefinitionRecords,
     readStatus: status.readStatus,
+    findNextUnsettledOccurrence: status.findNextUnsettledOccurrence,
     claimOccurrence: occurrences.claimOccurrence,
     listOccurrences: occurrences.listOccurrences,
     listPendingOccurrences: occurrences.listPendingOccurrences,

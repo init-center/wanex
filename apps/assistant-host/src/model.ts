@@ -331,10 +331,27 @@ export interface LocalProviderCommands {
   discoverModels?(
     request: LocalProviderModelDiscoveryRequest,
   ): Promise<LocalProviderModelList>;
+  discoverLocalServers?(options?: {
+    readonly signal?: AbortSignal;
+  }): Promise<LocalDiscoveredProviderServerList>;
   listProviders(): Promise<LocalConfiguredProviderListReadModel>;
   removeProvider(
     request: LocalRemoveProviderRequest,
   ): Promise<LocalRemoveProviderResult>;
+}
+
+export type LocalDiscoveredProviderServerId = "ollama" | "lm-studio" | "vllm";
+
+export interface LocalDiscoveredProviderServer {
+  readonly id: LocalDiscoveredProviderServerId;
+  readonly label: string;
+  readonly baseUrl: string;
+  readonly models: readonly string[];
+}
+
+export interface LocalDiscoveredProviderServerList {
+  readonly kind: "assistant-host.local-provider-servers";
+  readonly servers: readonly LocalDiscoveredProviderServer[];
 }
 
 export interface LocalProviderModelDiscoveryRequest {

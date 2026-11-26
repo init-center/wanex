@@ -7,6 +7,7 @@ import type { ConversationModelResolver, ModelEndpointReadModel, Shell } from "@
 import { inferProviderPresetId } from "@wanex/assistant"
 import type { LocalConfiguredProviderListReadModel, LocalConfiguredProviderReadModel, LocalProviderCommands } from "../model.js"
 import { createProviderModelDiscovery } from "./model-discovery.js"
+import { discoverLocalModelServers } from "./local-discovery.js"
 import type { ProviderModelDiscoveryIdentityOwner } from "./model-discovery-connection.js"
 import type { LocalModelCatalogResolver } from "./catalog/resolver.js"
 
@@ -24,7 +25,8 @@ export function createLocalProviderCommands(options: {
       discoverModels: createProviderModelDiscovery({ ...options.discovery,
         ...(options.modelResolver.isConversationModelCandidate === undefined ? {} : { candidateCatalog: {
           isConversationModelCandidate: options.modelResolver.isConversationModelCandidate.bind(options.modelResolver)
-        } }) })
+        } }) }),
+      discoverLocalServers: (discoverOptions) => discoverLocalModelServers(discoverOptions),
     }),
     listProviders,
     async removeProvider(request) {

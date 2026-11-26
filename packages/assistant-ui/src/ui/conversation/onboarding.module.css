@@ -1,4 +1,4 @@
-.onboarding { width: 100%; max-width: var(--size-content); padding: var(--s-2); border-radius: var(--r-lg); background: var(--tray); }
+.onboarding { width: 100%; max-width: var(--size-content); display: flex; flex-direction: column; gap: var(--s-2); padding: var(--s-2); border-radius: var(--r-lg); background: var(--tray); }
 .card { display: flex; align-items: center; justify-content: space-between; gap: var(--s-4); padding: var(--s-4) var(--s-5); border-radius: var(--r-md); background: var(--card); }
 .lead { display: flex; align-items: flex-start; gap: var(--s-3); min-width: 0; }
 .mark { flex: none; width: 36px; height: 36px; display: grid; place-items: center; border-radius: var(--r-full); background: var(--well); color: var(--text); }
@@ -9,7 +9,26 @@
 .tag { display: inline-flex; align-items: center; padding: 2px var(--s-2); border-radius: var(--r-full); background: var(--well); color: var(--text-2); font-size: var(--fs-caption); line-height: var(--lh-caption); }
 .action { flex: none; }
 
+.localSection { display: flex; flex-direction: column; gap: var(--s-2); padding: var(--s-3) var(--s-4); border-radius: var(--r-md); background: var(--card); }
+.localHeading { color: var(--text-3); font-size: var(--fs-caption); line-height: var(--lh-caption); font-weight: var(--fw-medium); }
+.localList { display: flex; flex-direction: column; gap: var(--s-2); }
+.localRow { display: flex; align-items: center; gap: var(--s-3); min-height: 36px; }
+.localDot { width: 8px; height: 8px; flex: none; border-radius: var(--r-full); background: var(--ok); }
+.localMeta { flex: 1; min-width: 0; display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--s-2); }
+.localMeta strong { color: var(--text); font-size: var(--fs-small); line-height: var(--lh-small); font-weight: var(--fw-medium); }
+.localMeta small { color: var(--text-3); font-size: var(--fs-caption); line-height: var(--lh-caption); font-variant-numeric: tabular-nums; }
+.localError { margin: 0; color: var(--bad); font-size: var(--fs-caption); line-height: var(--lh-caption); }
+
 @media (max-width: 560px) {
   .card { flex-direction: column; align-items: stretch; padding: var(--s-4); }
   .action { width: 100%; justify-content: center; }
+  .localSection { padding: var(--s-3); }
+}
+
+@media (pointer: coarse) {
+  .localRow { min-height: 44px; }
+}
+
+@media (forced-colors: active) {
+  .localDot { background: Highlight; }
 }

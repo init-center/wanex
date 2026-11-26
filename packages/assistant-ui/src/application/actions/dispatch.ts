@@ -69,6 +69,8 @@ export async function dispatchAction(
       return await options.client.listScheduleRuns(action.input, requestOptions)
     case "run-schedule-now":
       return await options.client.runScheduleNow(action.input, requestOptions)
+    case "skip-schedule-next":
+      return await options.client.skipScheduleNext(action.input, requestOptions)
     case "load-more-schedules":
       return await options.client.listSchedules(action.input, requestOptions)
     case "create-schedule":

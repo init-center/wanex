@@ -73,6 +73,7 @@ function createSnapshot(schedules: readonly ScheduleDefinitionSummary[], nextCur
         canSetEnabled: true,
         canRemove: true,
         canRunNow: true,
+        canSkipNext: true,
         canListRuns: true,
       },
     },
@@ -638,5 +639,123 @@ describe("SchedulesSection upgraded UX", () => {
       scheduleId: existing.scheduleId,
       channelId: null,
     });
+  });
+
+  it("skips the next scheduled occurrence from the row menu and renders run output previews in history", async () => {
+    const nextAt = Date.UTC(2026, 10, 27, 9, 0, 0);
+    const schedule = makeSummary({
+      scheduleId: "sched_skip_preview",
+      title: "Morning Digest",
+      revision: 4,
+      status: {
+        kind: "assistant.schedule-status",
+        scheduleId: "sched_skip_preview",
+        definitionRevision: 4,
+        state: "scheduled",
+        nextAt,
+        lastOutcome: {
+          kind: "skipped",
+          occurrenceAt: Date.UTC(2026, 10, 26, 9, 0, 0),
+          settledAt: Date.UTC(2026, 10, 26, 8, 30, 0),
+          reason: "manual_skip",
+        },
+      },
+    });
+    const snapshot = createSnapshot([schedule]);
+    const dispatched: Action[] = [];
+    const dispatch: DispatchActionResult = async (action) => {
+      dispatched.push(action);
+      if (action.type === "skip-schedule-next") {
+        return {
+          ok: true,
+          action: action.type,
+          snapshot,
+          output: {
+            kind: "web.schedule-action",
+            action: "skip-schedule-next",
+            result: {
+              kind: "assistant.schedule.next-skipped",
+              scheduleId: schedule.scheduleId,
+              occurrenceAt: nextAt,
+              nextAt: nextAt + 86_400_000,
+            },
+          },
+        } as ActionResult;
+      }
+      if (action.type === "list-schedule-runs") {
+        return {
+          ok: true,
+          action: action.type,
+          snapshot,
+          output: {
+            kind: "web.schedule-action",
+            action: "list-schedule-runs",
+            result: {
+              kind: "assistant.schedule.runs",
+              scheduleId: schedule.scheduleId,
+              runs: [
+                {
+                  occurrenceAt: Date.UTC(2026, 10, 25, 9, 0, 0),
+                  definitionRevision: 4,
+                  triggerKind: "scheduled",
+                  state: "submitted",
+                  settledAt: Date.UTC(2026, 10, 25, 9, 0, 5),
+                  sessionId: "ses_digest_1",
+                  turnId: "turn_digest_1",
+                  executionState: "succeeded",
+                  outputPreview: "Top 3 headlines: Wanex P1 baseline shipped cleanly.",
+                },
+                {
+                  occurrenceAt: Date.UTC(2026, 10, 26, 9, 0, 0),
+                  definitionRevision: 4,
+                  triggerKind: "scheduled",
+                  state: "skipped",
+                  settledAt: Date.UTC(2026, 10, 26, 8, 30, 0),
+                  reason: "manual_skip",
+                },
+              ],
+            },
+          },
+        } as ActionResult;
+      }
+      return { ok: true, action: action.type, snapshot } as ActionResult;
+    };
+
+    const container = await mount(
+      <SchedulesSection
+        scheduleSettings={snapshot.view.settings.schedules}
+        snapshot={snapshot}
+        dispatch={dispatch}
+        onOpenSession={vi.fn()}
+      />,
+    );
+
+    expect(container.textContent).toContain("manually skipped");
+
+    // Open menu -> Skip next run
+    await click(container.querySelector('[data-ui-schedule-menu="sched_skip_preview"]'));
+    const skipItem = document.querySelector('[data-ui-schedule-skip-next="sched_skip_preview"]');
+    expect(skipItem).not.toBeNull();
+    await click(skipItem);
+
+    expect(dispatched).toContainEqual({
+      type: "skip-schedule-next",
+      input: {
+        scheduleId: "sched_skip_preview",
+        expectedRevision: 4,
+        occurrenceAt: nextAt,
+      },
+    });
+
+    // Open Run history -> verify outputPreview and manual_skip rendering
+    await click(container.querySelector('[data-ui-schedule-menu="sched_skip_preview"]'));
+    await click(document.querySelector('[data-ui-schedule-history="sched_skip_preview"]'));
+
+    const preview = document.querySelector("[data-ui-schedule-run-preview]");
+    expect(preview).not.toBeNull();
+    expect(preview?.textContent).toBe("Top 3 headlines: Wanex P1 baseline shipped cleanly.");
+    expect(document.querySelector("[data-ui-schedule-history-list]")?.textContent).toContain(
+      "manually skipped",
+    );
   });
 });

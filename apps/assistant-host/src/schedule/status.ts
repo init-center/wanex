@@ -1,5 +1,7 @@
 import type { JsonValue } from "@wanex/protocol"
+import { nextOccurrenceAfter } from "@wanex/assistant/schedule/occurrence"
 import type {
+  ScheduleDefinition,
   ScheduleExecutionState,
   ScheduleRunRecord,
   ScheduleStatus,
@@ -22,6 +24,8 @@ import { planLocalScheduleRecurrence } from "./recurrence.js"
 
 const MAX_HISTORY_SCAN = 65
 const MAX_ERROR_MESSAGE_LENGTH = 240
+const MAX_OUTPUT_PREVIEW_LENGTH = 240
+const MAX_SKIP_LOOKAHEAD = 64
 const ACTIVE_EXECUTION_STATES = new Set<ScheduleExecutionState>([
   "queued",
   "running",
@@ -36,12 +40,39 @@ export function createLocalScheduleStatusReader(options: {
   return {
     readStatus: async (scheduleId: string): Promise<ScheduleStatus | null> =>
       await readStatus(options.storage, scheduleId, options.now),
+    findNextUnsettledOccurrence: async (
+      definition: ScheduleDefinition,
+      after: number,
+    ): Promise<number | undefined> =>
+      await findNextUnsettledOccurrence(options.storage, definition, after),
     listRuns: async (request: {
       readonly scheduleId: string
       readonly limit: number
     }): Promise<readonly ScheduleRunRecord[] | null> =>
       await listRuns(options.storage, request.scheduleId, request.limit),
   }
+}
+
+export async function findNextUnsettledOccurrence(
+  storage: CoreStore,
+  definition: ScheduleDefinition,
+  after: number,
+): Promise<number | undefined> {
+  if (!definition.enabled) return undefined
+  let cursor = after
+  for (let index = 0; index < MAX_SKIP_LOOKAHEAD; index += 1) {
+    const candidate = nextOccurrenceAfter(definition.trigger, cursor, definition.endsAt)
+    if (candidate === null) return undefined
+    const settled = await isScheduledOccurrenceSettled(
+      storage,
+      definition.scheduleId,
+      definition.revision,
+      candidate,
+    )
+    if (!settled) return candidate
+    cursor = candidate
+  }
+  return undefined
 }
 
 async function readStatus(
@@ -133,13 +164,17 @@ async function readStatus(
       ...(latestOutcome === undefined ? {} : { lastOutcome: latestOutcome }),
     }
   }
-  if (plan.nextAt !== undefined) {
+  const nextUnsettledAt =
+    plan.nextAt === undefined
+      ? undefined
+      : await findNextUnsettledOccurrence(storage, definition, safeNow(now))
+  if (nextUnsettledAt !== undefined) {
     return {
       kind: "assistant.schedule-status",
       scheduleId,
       definitionRevision: definition.revision,
       state: "scheduled",
-      nextAt: plan.nextAt,
+      nextAt: nextUnsettledAt,
       ...(latestOutcome === undefined ? {} : { lastOutcome: latestOutcome }),
     }
   }
@@ -212,7 +247,10 @@ async function projectRun(
       reason: delivery.reason,
     }
   }
-  const turnEvidence = await readTurnExecutionEvidence(storage, delivery.turnId)
+  const [turnEvidence, outputPreview] = await Promise.all([
+    readTurnExecutionEvidence(storage, delivery.turnId),
+    readTurnOutputPreview(storage, delivery.sessionId, delivery.turnId),
+  ])
   return {
     occurrenceAt: occurrence.record.occurrenceAt,
     definitionRevision: occurrence.record.definitionRevision,
@@ -222,6 +260,7 @@ async function projectRun(
     sessionId: delivery.sessionId,
     turnId: delivery.turnId,
     ...turnEvidence,
+    ...(outputPreview === undefined ? {} : { outputPreview }),
   }
 }
 
@@ -298,6 +337,37 @@ async function readTurnExecutionEvidence(
     executionState: turn.state,
     ...(turn.finishedAt === undefined ? {} : { finishedAt: turn.finishedAt }),
     ...(errorMessage === undefined ? {} : { errorMessage }),
+  }
+}
+
+async function readTurnOutputPreview(
+  storage: CoreStore,
+  sessionId: string,
+  turnId: string,
+): Promise<string | undefined> {
+  try {
+    const messages = await storage.listSessionMessages({
+      sessionId,
+      turnIds: [turnId],
+      limit: 16,
+    })
+    for (let index = messages.length - 1; index >= 0; index -= 1) {
+      const message = messages[index]!
+      if (message.role !== "assistant") continue
+      const text = message.content
+        .filter((part) => part.type === "text")
+        .map((part) => part.text)
+        .join(" ")
+        .replace(/\s+/gu, " ")
+        .trim()
+      if (text.length === 0) continue
+      return text.length <= MAX_OUTPUT_PREVIEW_LENGTH
+        ? text
+        : `${text.slice(0, MAX_OUTPUT_PREVIEW_LENGTH - 1).trimEnd()}…`
+    }
+    return undefined
+  } catch {
+    return undefined
   }
 }
 

@@ -2401,6 +2401,8 @@ function AppView({
                   {!composerSnapshot!.view.providerRunGate.canRun && !connectionUnavailable && client.listProviders !== undefined ? (
                     <ProviderOnboardingCard
                       status={composerSnapshot!.view.providerRunGate.status}
+                      client={client}
+                      onConnected={adoptArrivedSnapshot}
                       onConnect={() => openSettingsPanel(undefined, "models")}
                     />
                   ) : null}

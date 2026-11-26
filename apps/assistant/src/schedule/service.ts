@@ -28,6 +28,7 @@ import type {
   ScheduleStatusState,
   ScheduleTrigger,
   SetScheduleEnabledRequest,
+  SkipScheduleNextRequest,
 } from "./model.js";
 import type { SchedulePort } from "./port.js";
 
@@ -39,6 +40,7 @@ const MAX_ID_BYTES = 256;
 const MAX_CURSOR_BYTES = 1_024;
 const MAX_TITLE_LENGTH = 200;
 const MAX_ERROR_MESSAGE_LENGTH = 240;
+const MAX_OUTPUT_PREVIEW_LENGTH = 240;
 const MAX_PROMPT_BYTES = 64 * 1_024;
 const MAX_CRON_EXPRESSION_LENGTH = 256;
 const MAX_TIME_ZONE_LENGTH = 128;
@@ -170,6 +172,21 @@ export function createScheduleService(options: {
           ),
         });
       },
+      async skipNext(request: SkipScheduleNextRequest) {
+        if (options.port?.skipNext === undefined) {
+          return {
+            kind: "assistant.schedule.rejected",
+            operation: "skip_next",
+            reason: "not_configured",
+            message: "Skipping scheduled runs is not configured.",
+          };
+        }
+        return await options.port.skipNext({
+          scheduleId: requiredId(request.scheduleId, "scheduleId"),
+          expectedRevision: positiveRevision(request.expectedRevision),
+          occurrenceAt: nonNegativeSafeInteger(request.occurrenceAt, "occurrenceAt"),
+        });
+      },
       async createDefinition(request: CreateScheduleDefinitionRequest) {
         if (options.port === undefined) return notConfigured("create");
         return await options.port.createDefinition({
@@ -262,6 +279,7 @@ function capabilities(enabled: boolean, port?: SchedulePort) {
     canRemove: enabled,
     canRunNow: enabled && (port === undefined || port.runNow !== undefined),
     canListRuns: enabled && (port === undefined || port.listRuns !== undefined),
+    canSkipNext: enabled && (port === undefined || port.skipNext !== undefined),
   } as const;
 }
 
@@ -547,6 +565,7 @@ function projectRunRecord(run: ScheduleRunRecord): ScheduleRunRecord {
   const executionState = run.executionState === undefined ? undefined : parseExecutionState(run.executionState);
   const finishedAt = optionalNonNegativeSafeInteger(run.finishedAt, "schedule run finishedAt");
   const errorMessage = optionalBoundedText(run.errorMessage, "schedule run errorMessage", MAX_ERROR_MESSAGE_LENGTH);
+  const outputPreview = optionalBoundedText(run.outputPreview, "schedule run outputPreview", MAX_OUTPUT_PREVIEW_LENGTH);
   return {
     occurrenceAt,
     definitionRevision,
@@ -559,6 +578,7 @@ function projectRunRecord(run: ScheduleRunRecord): ScheduleRunRecord {
     ...(executionState === undefined ? {} : { executionState }),
     ...(finishedAt === undefined ? {} : { finishedAt }),
     ...(errorMessage === undefined ? {} : { errorMessage }),
+    ...(outputPreview === undefined ? {} : { outputPreview }),
   };
 }
 
@@ -604,7 +624,8 @@ function skipReason(value: ScheduleSkipReason): ScheduleSkipReason {
   if (
     value === "misfire" ||
     value === "previous_job_active" ||
-    value === "superseded"
+    value === "superseded" ||
+    value === "manual_skip"
   ) {
     return value;
   }

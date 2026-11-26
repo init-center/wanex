@@ -80,6 +80,7 @@ import {
   parseSurfaceReadScheduleRequest,
   parseSurfaceListScheduleRunsRequest,
   parseSurfaceRunScheduleNowRequest,
+  parseSurfaceSkipScheduleNextRequest,
   parseSurfaceCreateScheduleRequest,
   parseSurfaceReplaceScheduleRequest,
   parseSurfaceSetScheduleEnabledRequest,
@@ -187,6 +188,8 @@ export async function runSurfaceCommand(
       return await app.schedules.listRuns(parseSurfaceListScheduleRunsRequest(request.input));
     case "runScheduleNow":
       return await app.schedules.runNow(parseSurfaceRunScheduleNowRequest(request.input));
+    case "skipScheduleNext":
+      return await app.schedules.skipNext(parseSurfaceSkipScheduleNextRequest(request.input));
     case "createSchedule":
       return await app.schedules.createDefinition(parseSurfaceCreateScheduleRequest(request.input));
     case "replaceSchedule":

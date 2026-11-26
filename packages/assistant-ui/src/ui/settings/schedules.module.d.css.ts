@@ -29,6 +29,7 @@ declare const styles: {
   readonly "historyItem": string;
   readonly "historyList": string;
   readonly "historyMeta": string;
+  readonly "historyPreview": string;
   readonly "inline": string;
   readonly "list": string;
   readonly "listGroup": string;

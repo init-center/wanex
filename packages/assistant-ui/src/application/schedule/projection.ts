@@ -5,6 +5,7 @@ import type {
   ScheduleMutationResult,
   ScheduleRunHistoryReadResult,
   ScheduleRunNowResult,
+  ScheduleSkipNextResult,
   ScheduleStatus,
   ScheduleTrigger,
 } from "@wanex/assistant"
@@ -154,6 +155,20 @@ export function projectScheduleActionOutput(
       result: result.value as unknown as ScheduleRunNowResult,
     }
   }
+  if (action.type === "skip-schedule-next") {
+    if (![
+      "assistant.schedule.next-skipped",
+      "assistant.schedule.conflict",
+      "assistant.schedule.rejected",
+    ].includes(String(result.value.kind))) {
+      return undefined
+    }
+    return {
+      kind: "web.schedule-action",
+      action: action.type,
+      result: result.value as unknown as ScheduleSkipNextResult,
+    }
+  }
   if (action.type === "load-more-schedules") {
     if (String(result.value.kind) !== "assistant.schedule-list") {
       return undefined
@@ -184,6 +199,7 @@ export function isScheduleAction(
   return action.type === "read-schedule" ||
     action.type === "list-schedule-runs" ||
     action.type === "run-schedule-now" ||
+    action.type === "skip-schedule-next" ||
     action.type === "load-more-schedules" ||
     action.type === "create-schedule" ||
     action.type === "replace-schedule" ||
@@ -203,6 +219,8 @@ function formatSkipReason(reason: string | undefined): string {
       return "missed window"
     case "superseded":
       return "superseded"
+    case "manual_skip":
+      return "manually skipped"
     default:
       return "policy"
   }

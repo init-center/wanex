@@ -97,7 +97,8 @@ export type ScheduleStatusState =
 export type ScheduleSkipReason =
   | "misfire"
   | "previous_job_active"
-  | "superseded";
+  | "superseded"
+  | "manual_skip";
 
 export interface ScheduleLastOutcome {
   readonly kind: "submitted" | "skipped";
@@ -123,6 +124,7 @@ export interface ScheduleRunRecord {
   readonly executionState?: ScheduleExecutionState;
   readonly finishedAt?: number;
   readonly errorMessage?: string;
+  readonly outputPreview?: string;
 }
 
 export interface ScheduleStatus {
@@ -161,6 +163,7 @@ export interface ScheduleCapabilities {
   readonly canRemove: boolean;
   readonly canRunNow?: boolean;
   readonly canListRuns?: boolean;
+  readonly canSkipNext?: boolean;
 }
 
 export interface ScheduleDefinitionPage {
@@ -242,6 +245,37 @@ export interface RunScheduleNowRequest {
   readonly scheduleId: string;
   readonly idempotencyKey: string;
 }
+
+export interface SkipScheduleNextRequest {
+  readonly scheduleId: string;
+  readonly expectedRevision: number;
+  readonly occurrenceAt: number;
+}
+
+export type ScheduleSkipNextResult =
+  | {
+      readonly kind: "assistant.schedule.next-skipped";
+      readonly scheduleId: string;
+      readonly occurrenceAt: number;
+      readonly nextAt?: number;
+    }
+  | {
+      readonly kind: "assistant.schedule.conflict";
+      readonly operation: "skip_next";
+      readonly reason:
+        | "not_found"
+        | "revision_conflict"
+        | "occurrence_changed"
+        | "not_scheduled";
+      readonly scheduleId: string;
+      readonly message: string;
+    }
+  | {
+      readonly kind: "assistant.schedule.rejected";
+      readonly operation: "skip_next";
+      readonly reason: "not_configured" | "storage_failed" | "disposed";
+      readonly message: string;
+    };
 
 export type ScheduleRunNowResult =
   | {
@@ -373,6 +407,9 @@ export interface ScheduleCommands {
   runNow(
     request: RunScheduleNowRequest,
   ): Promise<ScheduleRunNowResult>;
+  skipNext(
+    request: SkipScheduleNextRequest,
+  ): Promise<ScheduleSkipNextResult>;
   createDefinition(
     request: CreateScheduleDefinitionRequest,
   ): Promise<ScheduleMutationResult>;

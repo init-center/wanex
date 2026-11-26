@@ -44,6 +44,7 @@ import type {
   ScheduleMutationResult,
   ScheduleRunHistoryReadResult,
   ScheduleRunNowResult,
+  ScheduleSkipNextResult,
 } from "@wanex/assistant"
 import type {
   CancelLocalPluginReviewResult,
@@ -579,6 +580,7 @@ export type ScheduleActionType =
   | "read-schedule"
   | "list-schedule-runs"
   | "run-schedule-now"
+  | "skip-schedule-next"
   | "load-more-schedules"
   | "create-schedule"
   | "replace-schedule"
@@ -592,6 +594,7 @@ export interface ScheduleActionOutput {
     | ScheduleDefinitionReadResult
     | ScheduleRunHistoryReadResult
     | ScheduleRunNowResult
+    | ScheduleSkipNextResult
     | ScheduleListReadModel
     | ScheduleMutationResult
 }

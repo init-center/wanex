@@ -5,6 +5,7 @@ import { useAppTranslation } from "../../i18n/provider.js";
 import { ChannelMark } from "./channel-mark.js";
 import {
   CalendarClock,
+  CircleMinus,
   Copy,
   Ellipsis,
   History,
@@ -34,11 +35,13 @@ export function ScheduleRow({
   canRemove,
   canCreate,
   canRunNow,
+  canSkipNext = false,
   canListRuns,
   setEnabled,
   edit,
   remove,
   runNow,
+  skipNext,
   openHistory,
   duplicate,
   openSession,
@@ -52,11 +55,13 @@ export function ScheduleRow({
   readonly canRemove: boolean;
   readonly canCreate: boolean;
   readonly canRunNow: boolean;
+  readonly canSkipNext?: boolean;
   readonly canListRuns: boolean;
   readonly setEnabled: (enabled: boolean) => void;
   readonly edit: (trigger: HTMLButtonElement) => void;
   readonly remove: (trigger: HTMLButtonElement) => void;
   readonly runNow: () => void;
+  readonly skipNext?: () => void;
   readonly openHistory: (trigger: HTMLButtonElement) => void;
   readonly duplicate: (trigger: HTMLButtonElement) => void;
   readonly openSession?: (sessionId: string) => void;
@@ -67,8 +72,15 @@ export function ScheduleRow({
   const actions = t("scheduleActions", { name });
   const lastSessionId = schedule.status.lastOutcome?.sessionId;
   const outcomeTone = scheduleOutcomeTone(schedule);
+  const showSkipNext =
+    canSkipNext &&
+    skipNext !== undefined &&
+    schedule.enabled &&
+    schedule.status.state === "scheduled" &&
+    schedule.status.nextAt !== undefined;
   const hasOperationalItems =
     canRunNow ||
+    showSkipNext ||
     (lastSessionId !== undefined && openSession !== undefined) ||
     canListRuns ||
     canCreate;
@@ -128,6 +140,8 @@ export function ScheduleRow({
       </button></MenuTrigger><MenuContent label={actions} side="bottom" align="end">
         {canRunNow ? <MenuItem title={t("runScheduleNow")} icon={<Play size={15} />} disabled={busy}
           data-ui-schedule-run-now={schedule.scheduleId} onSelect={runNow} /> : null}
+        {showSkipNext ? <MenuItem title={t("skipNextRun")} icon={<CircleMinus size={15} />} disabled={busy}
+          data-ui-schedule-skip-next={schedule.scheduleId} onSelect={skipNext!} /> : null}
         {lastSessionId !== undefined && openSession !== undefined ? (
           <MenuItem title={t("openConversation")} icon={<MessageSquare size={15} />} disabled={busy}
             data-ui-schedule-open-session={schedule.scheduleId} onSelect={() => openSession(lastSessionId)} />

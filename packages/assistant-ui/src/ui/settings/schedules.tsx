@@ -226,6 +226,7 @@ export function SchedulesSection({
   const listBusy = busy && form === undefined;
   const canCreate = scheduleSettings.state === "ready" && scheduleSettings.availability?.capabilities.canCreate === true;
   const canRunNow = scheduleSettings.state === "ready" && scheduleSettings.availability?.capabilities.canRunNow === true;
+  const canSkipNext = scheduleSettings.state === "ready" && scheduleSettings.availability?.capabilities.canSkipNext === true;
   const canListRuns = scheduleSettings.state === "ready" && scheduleSettings.availability?.capabilities.canListRuns === true;
   const empty = scheduleSettings.state === "ready" && allSchedules.length === 0;
   const reviewedSessionId = review?.sessionPolicy.kind === "reuse" ? review.sessionPolicy.sessionId : undefined;
@@ -306,6 +307,30 @@ export function SchedulesSection({
         return;
       }
       setError(result?.ok === false ? result.message : settingsMessage("scheduleRunFailed"));
+    });
+  }
+
+  async function skipNextRun(schedule: ScheduleDefinitionSummary): Promise<void> {
+    if (isBusy() || schedule.status.nextAt === undefined) return;
+    await run(() => dispatch({
+      type: "skip-schedule-next",
+      input: {
+        scheduleId: schedule.scheduleId,
+        expectedRevision: schedule.revision,
+        occurrenceAt: schedule.status.nextAt!,
+      },
+    }), (result) => {
+      const value = scheduleOutput(result, "skip-schedule-next");
+      if (result?.ok && value?.kind === "assistant.schedule.next-skipped") {
+        setTriggeredSessionId(undefined);
+        setStatus(settingsMessage("scheduleNextSkipped"));
+        return;
+      }
+      if (result?.ok && value?.kind === "assistant.schedule.conflict") {
+        setError(settingsMessage("scheduleSkipChanged"));
+        return;
+      }
+      setError(result?.ok === false ? result.message : settingsMessage("scheduleSkipFailed"));
     });
   }
 
@@ -601,11 +626,13 @@ export function SchedulesSection({
                   canRemove={scheduleSettings.availability?.capabilities.canRemove === true}
                   canCreate={canCreate}
                   canRunNow={canRunNow}
+                  canSkipNext={canSkipNext}
                   canListRuns={canListRuns}
                   setEnabled={enabled => void setEnabled(schedule.scheduleId, schedule.revision, enabled)}
                   edit={trigger => void beginEdit(schedule.scheduleId, trigger)}
                   remove={trigger => beginRemove(schedule, trigger)}
                   runNow={() => void triggerRunNow(schedule.scheduleId)}
+                  skipNext={() => void skipNextRun(schedule)}
                   openHistory={trigger => void openHistory(schedule, trigger)}
                   duplicate={trigger => void beginDuplicate(schedule.scheduleId, trigger)}
                   {...(onOpenSession ? { openSession: onOpenSession } : {})}

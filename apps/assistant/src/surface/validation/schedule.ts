@@ -9,6 +9,7 @@ import type {
   ScheduleRunHistoryReadResult,
   ScheduleRunNowResult,
   ScheduleRunRecord,
+  ScheduleSkipNextResult,
   ScheduleStatus,
 } from "../../schedule/model.js";
 import { isNonNegativeSafeInteger, isPositiveSafeInteger, isRecord } from "./common.js";
@@ -105,6 +106,38 @@ export function isScheduleRunNowResult(value: unknown): value is ScheduleRunNowR
       ["not_configured", "invalid_definition", "storage_failed", "disposed"].includes(
         String(value.reason),
       ) &&
+      typeof value.message === "string"
+    );
+  }
+  return false;
+}
+
+export function isScheduleSkipNextResult(value: unknown): value is ScheduleSkipNextResult {
+  if (!isRecord(value)) return false;
+  if (value.kind === "assistant.schedule.next-skipped") {
+    return (
+      exactRecord(value, ["kind", "scheduleId", "occurrenceAt", "nextAt"]) &&
+      nonEmptyString(value.scheduleId) &&
+      isNonNegativeSafeInteger(value.occurrenceAt) &&
+      optionalNonNegativeInteger(value.nextAt)
+    );
+  }
+  if (value.kind === "assistant.schedule.conflict") {
+    return (
+      exactRecord(value, ["kind", "operation", "reason", "scheduleId", "message"]) &&
+      value.operation === "skip_next" &&
+      ["not_found", "revision_conflict", "occurrence_changed", "not_scheduled"].includes(
+        String(value.reason),
+      ) &&
+      nonEmptyString(value.scheduleId) &&
+      typeof value.message === "string"
+    );
+  }
+  if (value.kind === "assistant.schedule.rejected") {
+    return (
+      exactRecord(value, ["kind", "operation", "reason", "message"]) &&
+      value.operation === "skip_next" &&
+      ["not_configured", "storage_failed", "disposed"].includes(String(value.reason)) &&
       typeof value.message === "string"
     );
   }
@@ -288,7 +321,7 @@ function isLastOutcome(value: unknown): boolean {
     isNonNegativeSafeInteger(value.settledAt) &&
     (value.kind === "submitted"
       ? value.reason === undefined
-      : ["misfire", "previous_job_active", "superseded"].includes(String(value.reason))) &&
+      : ["misfire", "previous_job_active", "superseded", "manual_skip"].includes(String(value.reason))) &&
     optionalString(value.sessionId) &&
     optionalString(value.turnId) &&
     optionalExecutionState(value.executionState) &&
@@ -311,6 +344,7 @@ function isScheduleRunRecord(value: unknown): value is ScheduleRunRecord {
       "executionState",
       "finishedAt",
       "errorMessage",
+      "outputPreview",
     ]) &&
     isNonNegativeSafeInteger(value.occurrenceAt) &&
     isPositiveSafeInteger(value.definitionRevision) &&
@@ -318,12 +352,13 @@ function isScheduleRunRecord(value: unknown): value is ScheduleRunRecord {
     (value.state === "pending" || value.state === "submitted" || value.state === "skipped") &&
     optionalNonNegativeInteger(value.settledAt) &&
     (value.reason === undefined ||
-      ["misfire", "previous_job_active", "superseded"].includes(String(value.reason))) &&
+      ["misfire", "previous_job_active", "superseded", "manual_skip"].includes(String(value.reason))) &&
     optionalString(value.sessionId) &&
     optionalString(value.turnId) &&
     optionalExecutionState(value.executionState) &&
     optionalNonNegativeInteger(value.finishedAt) &&
-    optionalString(value.errorMessage)
+    optionalString(value.errorMessage) &&
+    optionalString(value.outputPreview)
   );
 }
 
@@ -401,6 +436,7 @@ function isScheduleAvailability(value: unknown): boolean {
       "canRemove",
       "canRunNow",
       "canListRuns",
+      "canSkipNext",
     ]) &&
     typeof value.capabilities.canList === "boolean" &&
     typeof value.capabilities.canCreate === "boolean" &&
@@ -410,7 +446,9 @@ function isScheduleAvailability(value: unknown): boolean {
     (value.capabilities.canRunNow === undefined ||
       typeof value.capabilities.canRunNow === "boolean") &&
     (value.capabilities.canListRuns === undefined ||
-      typeof value.capabilities.canListRuns === "boolean")
+      typeof value.capabilities.canListRuns === "boolean") &&
+    (value.capabilities.canSkipNext === undefined ||
+      typeof value.capabilities.canSkipNext === "boolean")
   );
 }
 

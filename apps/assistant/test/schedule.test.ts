@@ -46,6 +46,7 @@ describe("Assistant Schedule boundary", () => {
           canSetEnabled: false,
           canRemove: false,
           canRunNow: false,
+          canSkipNext: false,
           canListRuns: false,
         },
       });

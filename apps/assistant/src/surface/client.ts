@@ -144,6 +144,7 @@ export type {
   RemoveScheduleDefinitionRequest,
   ReplaceScheduleDefinitionRequest,
   RunScheduleNowRequest,
+  SkipScheduleNextRequest,
   ScheduleDefinitionInput,
   ScheduleDefinitionReadResult,
   ScheduleDefinitionSpec,
@@ -152,6 +153,7 @@ export type {
   ScheduleMutationResult,
   ScheduleRunHistoryReadResult,
   ScheduleRunNowResult,
+  ScheduleSkipNextResult,
   ScheduleRunRecord,
   SetScheduleEnabledRequest,
 } from "../schedule/model.js";

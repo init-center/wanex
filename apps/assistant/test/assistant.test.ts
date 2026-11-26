@@ -1886,6 +1886,7 @@ describe("@wanex/assistant", () => {
         "readSchedule",
         "listScheduleRuns",
         "runScheduleNow",
+        "skipScheduleNext",
         "createSchedule",
         "replaceSchedule",
         "setScheduleEnabled",
@@ -2954,7 +2955,7 @@ describe("@wanex/assistant", () => {
         ok: true,
         value: {
           kind: "assistant.surface-descriptor",
-          commandCount: 115
+          commandCount: 116
         }
       })
       const commandCatalog = await client.readAssistantCommands({
@@ -3191,7 +3192,7 @@ describe("@wanex/assistant", () => {
         ok: true,
         value: {
           kind: "assistant.surface-descriptor",
-          commandCount: 115
+          commandCount: 116
         }
       })
 
@@ -3334,7 +3335,7 @@ describe("@wanex/assistant", () => {
         ok: true,
         value: {
           kind: "assistant.surface-descriptor",
-          commandCount: 115
+          commandCount: 116
         }
       })
       expect(selected).toMatchObject({

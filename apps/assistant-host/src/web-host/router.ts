@@ -63,7 +63,10 @@ import {
 } from "./routes/audio-speech.js"
 import { handleCapabilitySetup } from "./routes/capability.js"
 import { handleProviderManagement } from "./routes/providers.js"
-import { handleProviderModelDiscovery } from "./routes/provider-models.js"
+import {
+  handleLocalProviderDiscovery,
+  handleProviderModelDiscovery,
+} from "./routes/provider-models.js"
 import { handleMcpSettings } from "./routes/mcp.js"
 import { handleChannelSettings } from "./routes/channels.js"
 
@@ -215,6 +218,18 @@ export async function routeWebRequest(request: WebRequestContext): Promise<void>
       void connection.closed.then(() => {
         request.activeStreams.delete(connection)
       })
+      return
+    }
+    if (
+      request.providerManagementPath !== undefined &&
+      path === `${request.providerManagementPath}/local`
+    ) {
+      if (request.request.method !== "GET") {
+        methodNotAllowed(request.response, "assistant local provider discovery endpoint requires GET")
+        return
+      }
+      requireHostSession(request)
+      await handleLocalProviderDiscovery(request)
       return
     }
     if (

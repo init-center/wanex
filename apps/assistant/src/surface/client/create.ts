@@ -62,6 +62,7 @@ import type {
   ScheduleMutationResult,
   ScheduleRunHistoryReadResult,
   ScheduleRunNowResult,
+  ScheduleSkipNextResult,
 } from "../../schedule/model.js";
 import type {
   WorkspaceChangeDecisionRequest,
@@ -177,6 +178,8 @@ export function createSurfaceClient(transport: SurfaceClientTransport): SurfaceC
       send<ScheduleRunHistoryReadResult>(SURFACE_COMMANDS.listScheduleRuns, input, options),
     runScheduleNow: (input, options) =>
       send<ScheduleRunNowResult>(SURFACE_COMMANDS.runScheduleNow, input, options),
+    skipScheduleNext: (input, options) =>
+      send<ScheduleSkipNextResult>(SURFACE_COMMANDS.skipScheduleNext, input, options),
     createSchedule: (input, options) =>
       send<ScheduleMutationResult>(SURFACE_COMMANDS.createSchedule, input, options),
     replaceSchedule: (input, options) =>

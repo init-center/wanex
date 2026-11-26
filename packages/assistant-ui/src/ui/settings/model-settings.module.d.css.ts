@@ -14,9 +14,11 @@ declare const styles: {
   readonly "formGrid": string;
   readonly "hint": string;
   readonly "link": string;
+  readonly "localDetectedDot": string;
   readonly "localPresetChip": string;
   readonly "localPresetLabel": string;
   readonly "localPresets": string;
+  readonly "localScanButton": string;
   readonly "mark": string;
   readonly "modelName": string;
   readonly "modelRow": string;

@@ -9,6 +9,7 @@ import type {
   ScheduleDefinitionInput,
   ScheduleReplacementInput,
   SetScheduleEnabledRequest,
+  SkipScheduleNextRequest,
 } from "../../schedule/model.js";
 import {
   optionalPositiveIntegerField,
@@ -65,6 +66,19 @@ export function parseSurfaceRunScheduleNowRequest(
   return {
     scheduleId: parseRequiredStringField(record, "scheduleId", context),
     idempotencyKey: parseString(record.idempotencyKey, `${context}.idempotencyKey`),
+  };
+}
+
+export function parseSurfaceSkipScheduleNextRequest(
+  input: unknown,
+): SkipScheduleNextRequest {
+  const context = "skipScheduleNext input";
+  const record = parseRecord(input, context);
+  assertFields(record, ["scheduleId", "expectedRevision", "occurrenceAt"], context);
+  return {
+    scheduleId: parseRequiredStringField(record, "scheduleId", context),
+    expectedRevision: parseRequiredPositiveIntegerField(record, "expectedRevision", context),
+    occurrenceAt: parseNonNegativeInteger(record.occurrenceAt, `${context}.occurrenceAt`),
   };
 }
 

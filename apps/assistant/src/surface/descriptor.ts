@@ -331,6 +331,12 @@ export const surfaceCommandDescriptors: readonly SurfaceCommandDescriptor[] = [
     mutatesState: false,
   },
   {
+    command: SURFACE_COMMANDS.skipScheduleNext,
+    title: "Skip next scheduled run",
+    input: "schedule-skip-next",
+    mutatesState: false,
+  },
+  {
     command: SURFACE_COMMANDS.createSchedule,
     title: "Create schedule",
     input: "schedule-create",

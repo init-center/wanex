@@ -113,6 +113,7 @@ export const SURFACE_COMMANDS = {
   readSchedule: "readSchedule",
   listScheduleRuns: "listScheduleRuns",
   runScheduleNow: "runScheduleNow",
+  skipScheduleNext: "skipScheduleNext",
   createSchedule: "createSchedule",
   replaceSchedule: "replaceSchedule",
   setScheduleEnabled: "setScheduleEnabled",
@@ -255,6 +256,7 @@ export type SurfaceCommandInputKind =
   | "schedule-read"
   | "schedule-runs"
   | "schedule-run-now"
+  | "schedule-skip-next"
   | "schedule-create"
   | "schedule-replace"
   | "schedule-enabled"

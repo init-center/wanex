@@ -688,7 +688,7 @@ describe("@wanex/assistant-ui", () => {
         descriptor: {
           ok: true,
           value: {
-            commandCount: 115,
+            commandCount: 116,
           },
         },
         view: {
@@ -746,7 +746,7 @@ describe("@wanex/assistant-ui", () => {
               rendererMayReceiveServiceBinaryPath: false,
             },
           },
-          commandCount: 115,
+          commandCount: 116,
           commandPaletteCount: 0,
           commandPalette: {
             kind: "web.command-palette",

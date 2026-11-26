@@ -46,7 +46,8 @@ import type {
   RemoveScheduleDefinitionRequest,
   ReplaceScheduleDefinitionRequest,
   RunScheduleNowRequest,
-  SetScheduleEnabledRequest
+  SetScheduleEnabledRequest,
+  SkipScheduleNextRequest
 } from "@wanex/assistant/surface"
 import type {
   WorkspaceChangeDecisionRequest,
@@ -152,6 +153,10 @@ export type Action =
   | {
       readonly type: "run-schedule-now"
       readonly input: RunScheduleNowRequest
+    }
+  | {
+      readonly type: "skip-schedule-next"
+      readonly input: SkipScheduleNextRequest
     }
   | {
       readonly type: "load-more-schedules"

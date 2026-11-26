@@ -29,7 +29,13 @@ import type {
 } from "./contracts.js";
 import { isComposerPredictionResult, isSurfaceEvent, type SurfaceEvent } from "@wanex/assistant/surface";
 import { projectSurfaceEvent } from "./surface-events.js";
-import { reasoningTemplates, modelSuggestions, providerModelList, ProviderModelDiscoveryError } from "./model-discovery.js";
+import {
+  discoveredLocalProviderServers,
+  reasoningTemplates,
+  modelSuggestions,
+  providerModelList,
+  ProviderModelDiscoveryError,
+} from "./model-discovery.js";
 
 export interface HttpClientOptions {
   readonly requestPath: string;
@@ -534,6 +540,14 @@ export function createHttpClient(
           throw new ProviderModelDiscoveryError(typeof code === "string" && code.length <= 128 ? code : "transport_failed");
         }
         return providerModelList(payload.models);
+      },
+      async discoverLocalProviders(callOptions?: { readonly signal?: AbortSignal }) {
+        const response = await sendHostJson(`${options.providerManagementPath}/local`, "GET", undefined, callOptions?.signal);
+        const payload = await readHostJson<HostPayload & { readonly servers?: unknown }>(response);
+        if (!response.ok || payload.ok !== true) {
+          throw hostResponseError(payload, response, "Local model servers could not be checked");
+        }
+        return discoveredLocalProviderServers(payload.servers);
       },
     }),
     async setupImageGenerationAndContinue(request): Promise<CapabilitySetupResult> {

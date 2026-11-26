@@ -147,11 +147,13 @@ import type {
   RemoveScheduleDefinitionRequest,
   ReplaceScheduleDefinitionRequest,
   RunScheduleNowRequest,
+  SkipScheduleNextRequest,
   ScheduleDefinitionReadResult,
   ScheduleListReadModel,
   ScheduleMutationResult,
   ScheduleRunHistoryReadResult,
   ScheduleRunNowResult,
+  ScheduleSkipNextResult,
   SetScheduleEnabledRequest,
 } from "../../schedule/model.js";
 import type {
@@ -277,6 +279,10 @@ export interface SurfaceClient {
     input: RunScheduleNowRequest,
     options?: SurfaceClientRequestOptions,
   ): Promise<SurfaceClientCommandEnvelope<ScheduleRunNowResult>>;
+  skipScheduleNext(
+    input: SkipScheduleNextRequest,
+    options?: SurfaceClientRequestOptions,
+  ): Promise<SurfaceClientCommandEnvelope<ScheduleSkipNextResult>>;
   createSchedule(
     input: CreateScheduleDefinitionRequest,
     options?: SurfaceClientRequestOptions,

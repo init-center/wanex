@@ -40,11 +40,17 @@
 .presetField legend { margin-bottom: 6px; font-size: var(--fs-small); font-weight: var(--fw-medium); }
 .localPresets { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 2px; }
 .localPresetLabel { color: var(--text-3); font-size: var(--fs-caption); line-height: var(--lh-caption); font-weight: var(--fw-regular); }
-.localPresetChip { display: inline-flex; align-items: center; min-height: 26px; padding: 0 10px; border: 1px solid var(--line); border-radius: var(--r-full); background: var(--tray); color: var(--text-2); font: var(--fw-medium) var(--fs-caption)/1 var(--font-ui); cursor: pointer; transition: background var(--dur-fast), color var(--dur-fast), border-color var(--dur-fast); }
+.localPresetChip { display: inline-flex; align-items: center; gap: 6px; min-height: 26px; padding: 0 10px; border: 1px solid var(--line); border-radius: var(--r-full); background: var(--tray); color: var(--text-2); font: var(--fw-medium) var(--fs-caption)/1 var(--font-ui); cursor: pointer; transition: background var(--dur-fast), color var(--dur-fast), border-color var(--dur-fast); }
 .localPresetChip:hover:not(:disabled) { background: var(--hover); color: var(--text); border-color: var(--line-strong); }
 .localPresetChip[aria-pressed="true"] { border-color: var(--accent); color: var(--text); background: var(--card); }
+.localPresetChip[data-detected="true"] { border-color: var(--ok); color: var(--text); }
 .localPresetChip:focus-visible { outline: var(--outline-focus); outline-offset: 2px; }
 .localPresetChip:disabled { opacity: .45; cursor: default; }
+.localDetectedDot { width: 6px; height: 6px; flex: none; border-radius: var(--r-full); background: var(--ok); }
+.localScanButton { margin-inline-start: auto; border: 0; background: transparent; padding: 2px 4px; color: var(--accent-ink); font: var(--fw-medium) var(--fs-caption)/var(--lh-caption) var(--font-ui); cursor: pointer; }
+.localScanButton:hover:not(:disabled) { text-decoration: underline; text-underline-offset: 3px; }
+.localScanButton:focus-visible { outline: var(--outline-focus); outline-offset: 2px; border-radius: var(--r-xs); }
+.localScanButton:disabled { opacity: .45; cursor: default; }
 .presets { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-1); }
 .presets button { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 12px 6px 10px; border: 0; border-radius: var(--r-md); background: var(--tray); color: var(--text-2); font: var(--fw-regular) var(--fs-small)/var(--lh-body) var(--font-ui); cursor: pointer; transition: box-shadow var(--dur-fast), color var(--dur-fast), transform var(--dur-base) var(--spring-gentle); }
 .presets button:hover:not(:disabled) { color: var(--text); }
@@ -88,8 +94,8 @@
 .voiceField { display: flex; flex-direction: column; gap: 6px; min-width: 0; font-size: var(--fs-small); font-weight: var(--fw-medium); }
 @keyframes voice-panel-in { from { opacity: 0; } }
 @media (max-width: 560px) { .purposeRow { grid-template-columns: minmax(0, 1fr); gap: 8px; } .purposeRow > [data-ui-select] { width: 100%; } .models { padding-inline-start: 16px; } .modelRow { flex-wrap: wrap; padding-block: 6px; } .modelName { flex-basis: calc(100% - 52px); order: 0; } .modelRow > :last-child { order: 1; } .modelRow > .link { order: 2; } .tags { order: 3; flex-wrap: wrap; } .formGrid, .voiceFieldPair { grid-template-columns: minmax(0, 1fr); } .voicePresetGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .voiceFieldsPanel { min-height: 0; } .voiceAutoCard { flex-wrap: wrap; } }
-@media (pointer: coarse) { .modelRow, .link, .modelName, .form input:not([type="checkbox"]), .form button[data-ui-select], .localPresetChip { min-height: 44px; } }
+@media (pointer: coarse) { .modelRow, .link, .modelName, .form input:not([type="checkbox"]), .form button[data-ui-select], .localPresetChip, .localScanButton { min-height: 44px; } }
 @media (prefers-reduced-motion: reduce) { .chevron, .advancedTrigger svg, .presets button, .localPresetChip, .voicePresetCard, .voicePresetMark { transition: none; } .voiceFieldsPanel { animation: none; } }
 :global([data-motion="reduce"]) :is(.chevron, .advancedTrigger svg, .presets button, .localPresetChip, .voicePresetCard, .voicePresetMark) { transition: none; }
 :global([data-motion="reduce"]) .voiceFieldsPanel { animation: none; }
-@media (forced-colors: active) { .mark, .voicePresetMark { background: Canvas; color: CanvasText; outline: 1px solid CanvasText; } .presets button[aria-checked="true"], .voicePresetCard[aria-checked="true"] { outline: 2px solid Highlight; } }
+@media (forced-colors: active) { .mark, .voicePresetMark { background: Canvas; color: CanvasText; outline: 1px solid CanvasText; } .presets button[aria-checked="true"], .voicePresetCard[aria-checked="true"] { outline: 2px solid Highlight; } .localDetectedDot { background: Highlight; } }

@@ -207,7 +207,8 @@ export function scheduleOutcome(schedule: ScheduleDefinitionSummary, t: TFunctio
   }
   const reason = outcome.reason === "previous_job_active" ? t("skipReasons.previous_job_active")
     : outcome.reason === "misfire" ? t("skipReasons.misfire")
-    : outcome.reason === "superseded" ? t("skipReasons.superseded") : t("skipReasons.policy");
+    : outcome.reason === "superseded" ? t("skipReasons.superseded")
+    : outcome.reason === "manual_skip" ? t("skipReasons.manual_skip") : t("skipReasons.policy");
   return t("skipped", { reason });
 }
 
@@ -216,7 +217,8 @@ export function scheduleRunStateLabel(run: ScheduleRunRecord, t: TFunction<"sett
   if (run.state === "skipped") {
     const reason = run.reason === "previous_job_active" ? t("skipReasons.previous_job_active")
       : run.reason === "misfire" ? t("skipReasons.misfire")
-      : run.reason === "superseded" ? t("skipReasons.superseded") : t("skipReasons.policy");
+      : run.reason === "superseded" ? t("skipReasons.superseded")
+      : run.reason === "manual_skip" ? t("skipReasons.manual_skip") : t("skipReasons.policy");
     return t("skipped", { reason });
   }
   if (run.executionState !== undefined) {

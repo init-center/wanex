@@ -75,6 +75,20 @@ export function createLocalScheduleOccurrenceStore(options: {
       )
       return stored
     },
+    skipScheduledOccurrence: async (request: {
+      readonly scheduleId: string
+      readonly expectedDefinitionRevision: number
+      readonly occurrenceAt: number
+    }) => {
+      const result = await skipScheduledOccurrence(options.storage, request, options.now)
+      if (result.kind === "skipped") {
+        options.events?.publish(
+          { at: safeNow(options.now), revision: result.occurrence.revision },
+          "definition",
+        )
+      }
+      return result
+    },
     pruneSettledOccurrences: async (scheduleId: string): Promise<void> =>
       await pruneSettledOccurrences(options.storage, scheduleId),
   }
@@ -356,6 +370,98 @@ async function recordManualOccurrence(
   const existing = await storage.getConfigEntry(key)
   if (existing !== null) return decodeLocalScheduleOccurrenceEntry(existing)
   throw new Error("Failed to persist manual schedule occurrence")
+}
+
+async function skipScheduledOccurrence(
+  storage: CoreStore,
+  request: {
+    readonly scheduleId: string
+    readonly expectedDefinitionRevision: number
+    readonly occurrenceAt: number
+  },
+  now: () => number,
+): Promise<
+  | { readonly kind: "skipped"; readonly occurrence: LocalScheduleOccurrence }
+  | { readonly kind: "already_skipped"; readonly occurrence: LocalScheduleOccurrence }
+  | { readonly kind: "conflict"; readonly reason: "not_found" | "revision_conflict" | "not_scheduled" | "occurrence_changed" }
+> {
+  requirePositiveInteger(request.expectedDefinitionRevision, "expected definition revision")
+  requireNonNegativeInteger(request.occurrenceAt, "occurrence time")
+  if (!isLocalScheduleId(request.scheduleId)) {
+    return { kind: "conflict", reason: "not_found" }
+  }
+  const definitionKey = localScheduleDefinitionKey(request.scheduleId)
+  const current = await storage.getConfigEntry(definitionKey)
+  if (current === null) return { kind: "conflict", reason: "not_found" }
+  const decoded = decodeLocalScheduleDefinitionEntry(current)
+  if (decoded.definition.revision !== request.expectedDefinitionRevision) {
+    return { kind: "conflict", reason: "revision_conflict" }
+  }
+  if (!decoded.definition.enabled) {
+    return { kind: "conflict", reason: "not_scheduled" }
+  }
+
+  const occurrenceKey = localScheduleOccurrenceKey({
+    scheduleId: request.scheduleId,
+    definitionRevision: request.expectedDefinitionRevision,
+    occurrenceAt: request.occurrenceAt,
+  })
+  const pendingKey = localSchedulePendingKey(request.scheduleId)
+  const settledAt = safeNow(now)
+  const record: LocalScheduleOccurrenceRecord = {
+    kind: "local.schedule-occurrence",
+    scheduleId: request.scheduleId,
+    definitionRevision: request.expectedDefinitionRevision,
+    occurrenceAt: request.occurrenceAt,
+    triggerKind: "scheduled",
+    definition: decoded.record.definition,
+    execution: deriveLocalScheduleExecutionIdentity({
+      scheduleId: request.scheduleId,
+      definitionRevision: request.expectedDefinitionRevision,
+      occurrenceAt: request.occurrenceAt,
+      definition: decoded.record.definition,
+    }),
+    claimedAt: settledAt,
+    delivery: {
+      state: "skipped",
+      reason: "manual_skip",
+      settledAt,
+    },
+  }
+  const result = await storage.compareAndApplyConfigMutations({
+    conditions: [
+      { key: definitionKey, expectedRevision: request.expectedDefinitionRevision },
+      { key: pendingKey, expectedRevision: null },
+      { key: occurrenceKey, expectedRevision: null },
+    ],
+    puts: [{ key: occurrenceKey, value: encodeLocalScheduleOccurrenceRecord(record) }],
+    deletes: [],
+  })
+  if (result.kind === "applied") {
+    return {
+      kind: "skipped",
+      occurrence: decodeLocalScheduleOccurrenceEntry(requireEntry(result.entries, occurrenceKey)),
+    }
+  }
+  const definitionConflict = result.conflicts.find((c) => c.key === definitionKey)
+  if (definitionConflict !== undefined) {
+    return {
+      kind: "conflict",
+      reason: definitionConflict.current === null ? "not_found" : "revision_conflict",
+    }
+  }
+  const occurrenceConflict = result.conflicts.find((c) => c.key === occurrenceKey)
+  if (occurrenceConflict?.current !== undefined && occurrenceConflict.current !== null) {
+    const existing = decodeLocalScheduleOccurrenceEntry(occurrenceConflict.current)
+    if (
+      existing.record.delivery.state === "skipped" &&
+      existing.record.delivery.reason === "manual_skip"
+    ) {
+      return { kind: "already_skipped", occurrence: existing }
+    }
+    return { kind: "conflict", reason: "occurrence_changed" }
+  }
+  return { kind: "conflict", reason: "not_scheduled" }
 }
 
 async function pruneSettledOccurrences(

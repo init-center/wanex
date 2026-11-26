@@ -47,6 +47,7 @@ const REMOTE_COMMAND_POLICY = {
   [SURFACE_COMMANDS.readSchedule]: "read",
   [SURFACE_COMMANDS.listScheduleRuns]: "read",
   [SURFACE_COMMANDS.runScheduleNow]: "command",
+  [SURFACE_COMMANDS.skipScheduleNext]: "command",
   [SURFACE_COMMANDS.createSchedule]: "command",
   [SURFACE_COMMANDS.replaceSchedule]: "command",
   [SURFACE_COMMANDS.setScheduleEnabled]: "command",

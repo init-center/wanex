@@ -374,6 +374,15 @@ export interface ProviderModelList {
   readonly models: readonly { readonly id: string; readonly name?: string }[];
 }
 
+export type DiscoveredLocalProviderServerId = "ollama" | "lm-studio" | "vllm";
+
+export interface DiscoveredLocalProviderServer {
+  readonly id: DiscoveredLocalProviderServerId;
+  readonly label: string;
+  readonly baseUrl: string;
+  readonly models: readonly string[];
+}
+
 export interface CapabilitySetupResult {
   readonly kind: "web.capability-setup";
   readonly snapshot: Snapshot;
@@ -615,6 +624,9 @@ export interface Client {
   refreshModelCatalog?(): Promise<ModelCatalogRefreshResult>;
   readModelCatalog?(): Promise<ModelCatalogReadResult>;
   discoverProviderModels?(request: DiscoverProviderModelsRequest): Promise<ProviderModelList>;
+  discoverLocalProviders?(options?: {
+    readonly signal?: AbortSignal;
+  }): Promise<readonly DiscoveredLocalProviderServer[]>;
   setupImageGenerationAndContinue?(request: {
     readonly operationId: string;
     readonly sessionId: string;

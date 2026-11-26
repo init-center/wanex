@@ -136,6 +136,11 @@ export function ScheduleHistoryDialog({
                       <span data-ui-history-tone={tone}>
                         {t(run.triggerKind === "manual" ? "scheduleTriggerManual" : "scheduleTriggerScheduled")} · {scheduleRunStateLabel(run, t)}
                       </span>
+                      {run.outputPreview ? (
+                        <p className={styles.historyPreview} data-ui-schedule-run-preview>
+                          {run.outputPreview}
+                        </p>
+                      ) : null}
                       {run.errorMessage ? <small>{run.errorMessage}</small> : null}
                     </div>
                     {run.sessionId !== undefined && openSession !== undefined ? (

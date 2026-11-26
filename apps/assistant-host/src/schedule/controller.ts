@@ -229,7 +229,12 @@ class LocalScheduleControllerImpl implements LocalScheduleController {
       if (plan.due !== undefined) {
         blocked = await this.#processDue(definition, plan.due, now, deadlines)
       }
-      if (!blocked && plan.nextAt !== undefined) deadlines.push(plan.nextAt)
+      if (!blocked && plan.nextAt !== undefined) {
+        const nextWakeup = this.#adapter.findNextUnsettledOccurrence
+          ? await this.#adapter.findNextUnsettledOccurrence(definition, now)
+          : plan.nextAt
+        if (nextWakeup !== undefined) deadlines.push(nextWakeup)
+      }
     }
 
     if (!this.#dirty && this.#started) {

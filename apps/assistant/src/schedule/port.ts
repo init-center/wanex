@@ -6,7 +6,9 @@ import type {
   SchedulePortInvalidation,
   ScheduleRunNowResult,
   ScheduleRunRecord,
+  ScheduleSkipNextResult,
   ScheduleStatus,
+  SkipScheduleNextRequest,
 } from "./model.js";
 
 export interface SchedulePort {
@@ -24,6 +26,7 @@ export interface SchedulePort {
     readonly scheduleId: string;
     readonly idempotencyKey: string;
   }): Promise<ScheduleRunNowResult>;
+  skipNext?(request: SkipScheduleNextRequest): Promise<ScheduleSkipNextResult>;
   createDefinition(request: {
     readonly definition: ScheduleDefinitionSpec;
     readonly idempotencyKey: string;

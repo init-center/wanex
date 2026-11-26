@@ -339,7 +339,8 @@ function decodeOccurrenceDelivery(value: unknown): LocalScheduleOccurrenceDelive
     if (
       record.reason !== "misfire" &&
       record.reason !== "previous_job_active" &&
-      record.reason !== "superseded"
+      record.reason !== "superseded" &&
+      record.reason !== "manual_skip"
     ) {
       throw new Error("Schedule skipped reason is invalid")
     }

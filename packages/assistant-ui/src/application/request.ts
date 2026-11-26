@@ -515,6 +515,7 @@ const ACTION_TYPES = {
   "read-schedule": true,
   "list-schedule-runs": true,
   "run-schedule-now": true,
+  "skip-schedule-next": true,
   "load-more-schedules": true,
   "create-schedule": true,
   "replace-schedule": true,

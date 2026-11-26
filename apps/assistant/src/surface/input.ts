@@ -79,6 +79,7 @@ export {
   parseSurfaceReadScheduleRequest,
   parseSurfaceListScheduleRunsRequest,
   parseSurfaceRunScheduleNowRequest,
+  parseSurfaceSkipScheduleNextRequest,
   parseSurfaceCreateScheduleRequest,
   parseSurfaceReplaceScheduleRequest,
   parseSurfaceSetScheduleEnabledRequest,

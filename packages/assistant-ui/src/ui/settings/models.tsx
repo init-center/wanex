@@ -139,7 +139,7 @@ export function ModelsSection({ client, onSnapshot, navigationGuard, openVoiceRe
         <button type="button" className={buttons.button} data-size="compact" disabled={!mutable} onClick={() => connect(preset)}>{t("connect")}</button>
       </div>)}</div>
     </section>
-    {editor ? <ModelSettingsDialog editor={editor} busy={state.busy} failed={state.failed} failureCode={state.failureCode} save={save} close={() => setEditor(undefined)} {...(client.discoverProviderModels ? { onTestConnection: client.discoverProviderModels } : {})}/>: null}
+    {editor ? <ModelSettingsDialog editor={editor} busy={state.busy} failed={state.failed} failureCode={state.failureCode} save={save} close={() => setEditor(undefined)} {...(client.discoverProviderModels ? { onTestConnection: client.discoverProviderModels } : {})} {...(client.discoverLocalProviders ? { onDiscoverLocal: client.discoverLocalProviders } : {})}/>: null}
     {removing ? <SettingsConfirmation title={t("disconnectProviderTitle", { name: providerName(removing, t) })} description={t("disconnectProviderHint")} confirmLabel={t("disconnectProvider")} cancelLabel={t("cancel")}
       busy={state.busy} isBusy={state.isBusy} returnFocus={confirmationReturn} fallbackFocus={addButton} qa="provider-remove" error={state.failed ? t("modelConnectionFailed") : undefined}
       onConfirm={() => void state.remove(removing.connectionId, () => { setRemoving(undefined); setStatusToast("removed"); })} onCancel={() => { if (!state.isBusy()) setRemoving(undefined); }}/> : null}

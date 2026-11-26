@@ -1,6 +1,6 @@
 import { MemoryRefreshContext, memoryScopeKey } from "../shared/memory-refresh.js";
 import { useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode, Fragment } from "react";
-import { Ellipsis, Pencil, History, Trash2, FileText, X } from "../icons/index.js";
+import { Download, Ellipsis, Pencil, History, Trash2, FileText, Upload, X } from "../icons/index.js";
 import {
   isMemoryPage,
   isMemoryMutation,
@@ -15,8 +15,14 @@ import { Switch } from "../primitives/switch.js";
 import { EditorDialog } from "../primitives/editor-dialog.js";
 import { Menu, MenuTrigger, MenuContent, MenuItem } from "../primitives/menu.js";
 import { Segmented } from "../primitives/segmented.js";
+import { StatusToast } from "../primitives/toast.js";
 import { SettingsConfirmation } from "./confirmation.js";
 import type { SettingsNavigationGuard } from "./assistants.js";
+import {
+  downloadMemoryExport,
+  MAX_MEMORY_IMPORT_BYTES,
+  parseMemoryImportJson,
+} from "./memory-portability.js";
 import buttons from "../primitives/styles.module.css";
 import styles from "./assistants.module.css";
 import memoryStyles from "./memory.module.css";
@@ -77,6 +83,15 @@ function ScopedMemoryPanel({
   const actionFocus = useRef<HTMLElement | null>(null);
   const [leave, setLeave] = useState<{ run: () => void }>();
   const [status, setStatus] = useState<"savedStatus" | "forgottenStatus">();
+  const [toastMessage, setToastMessage] = useState<string>();
+  const [batchFeedback, setBatchFeedback] = useState<string>();
+  const [pendingImport, setPendingImport] = useState<{
+    readonly items: readonly string[];
+    readonly skippedDuplicates: number;
+  }>();
+  const [forgettingAll, setForgettingAll] = useState(false);
+  const importInput = useRef<HTMLInputElement>(null);
+  const batchReturnFocus = useRef<HTMLElement | null>(null);
   useLayoutEffect(() => {
     const target = actionFocus.current;
     if (busy || !target?.isConnected || target.matches(":disabled") || target.closest("[inert], [hidden]")) return;
@@ -270,6 +285,233 @@ function ScopedMemoryPanel({
       if (live.current && detailEpoch.current === epoch) setDetail({ record, kind: "history", failed: true });
     }
   }
+
+  async function batchDecideCandidates(decision: "confirm" | "ignore"): Promise<void> {
+    if (locked.current) return;
+    const targets = (page?.records ?? []).filter(
+      (record) =>
+        record.state === "candidate" && (decision === "ignore" || record.replaces === undefined),
+    );
+    if (targets.length === 0) return;
+    locked.current = true;
+    setBusy(true);
+    setError(undefined);
+    setBatchFeedback(undefined);
+    let succeeded = 0;
+    let failed = 0;
+    try {
+      for (const record of targets) {
+        if (!live.current) return;
+        try {
+          const response = await dispatchRef.current({
+            type: "decide-memory",
+            input: { scope, id: record.id, expectedRevision: record.revision, decision },
+          });
+          if (!live.current) return;
+          if (
+            response?.ok &&
+            response.output?.kind === "web.memory" &&
+            isMemoryMutation(response.output.result) &&
+            response.output.result.kind === "assistant.memory.saved" &&
+            response.output.result.record.scope.kind === scope.kind &&
+            response.output.result.record.scope.id === scope.id
+          ) {
+            const updated = response.output.result.record;
+            succeeded += 1;
+            setPage((current) =>
+              current === undefined
+                ? undefined
+                : {
+                    ...current,
+                    records: [
+                      updated,
+                      ...current.records.filter((entry) => entry.id !== updated.id),
+                    ],
+                  },
+            );
+          } else {
+            failed += 1;
+          }
+        } catch {
+          failed += 1;
+        }
+      }
+      if (!live.current) return;
+      if (failed > 0) {
+        setBatchFeedback(t("batchPartialFailure", { succeeded, failed }));
+        await load(true);
+      } else if (succeeded > 0) {
+        setToastMessage(
+          t(decision === "confirm" ? "batchRemembered" : "batchIgnored", { count: succeeded }),
+        );
+      }
+    } finally {
+      locked.current = false;
+      if (live.current) setBusy(false);
+    }
+  }
+
+  async function handleImportFile(file: File | undefined): Promise<void> {
+    if (!file || locked.current) return;
+    setBatchFeedback(undefined);
+    setError(undefined);
+    if (file.size > MAX_MEMORY_IMPORT_BYTES) {
+      setBatchFeedback(t("importTooLarge"));
+      return;
+    }
+    try {
+      const text = await file.text();
+      if (!live.current) return;
+      const parsed = parseMemoryImportJson(text, page?.records ?? []);
+      if (!parsed.ok) {
+        setBatchFeedback(
+          t(
+            parsed.error === "too_large"
+              ? "importTooLarge"
+              : parsed.error === "too_many_records"
+                ? "importTooMany"
+                : parsed.error === "empty"
+                  ? "importEmpty"
+                  : "importInvalid",
+          ),
+        );
+        return;
+      }
+      if (parsed.items.length === 0) {
+        setBatchFeedback(t("importAllDuplicate"));
+        return;
+      }
+      setPendingImport({ items: parsed.items, skippedDuplicates: parsed.skippedDuplicates });
+    } catch {
+      if (live.current) setBatchFeedback(t("importInvalid"));
+    }
+  }
+
+  async function confirmImport(): Promise<void> {
+    if (locked.current || !pendingImport || pendingImport.items.length === 0) return;
+    const items = pendingImport.items;
+    locked.current = true;
+    setBusy(true);
+    setError(undefined);
+    setBatchFeedback(undefined);
+    let succeeded = 0;
+    let failed = 0;
+    try {
+      for (const text of items) {
+        if (!live.current) return;
+        const id = `mem_${crypto.randomUUID()}`;
+        try {
+          const response = await dispatchRef.current({
+            type: "save-memory",
+            input: { scope, id, expectedRevision: null, text, state: "saved" },
+          });
+          if (!live.current) return;
+          if (
+            response?.ok &&
+            response.output?.kind === "web.memory" &&
+            isMemoryMutation(response.output.result) &&
+            response.output.result.kind === "assistant.memory.saved"
+          ) {
+            const created = response.output.result.record;
+            succeeded += 1;
+            setPage((current) =>
+              current === undefined
+                ? undefined
+                : { ...current, records: [created, ...current.records.filter((r) => r.id !== created.id)] },
+            );
+          } else {
+            failed += 1;
+          }
+        } catch {
+          failed += 1;
+        }
+      }
+      if (!live.current) return;
+      setPendingImport(undefined);
+      if (failed > 0) {
+        setBatchFeedback(t("batchPartialFailure", { succeeded, failed }));
+        await load(true);
+      } else if (succeeded > 0) {
+        setToastMessage(t("importedStatus", { count: succeeded }));
+      }
+    } finally {
+      locked.current = false;
+      if (live.current) setBusy(false);
+    }
+  }
+
+  async function confirmForgetAll(): Promise<void> {
+    if (locked.current) return;
+    const targets = (page?.records ?? []).filter((record) => record.state === "saved");
+    if (targets.length === 0) {
+      setForgettingAll(false);
+      return;
+    }
+    locked.current = true;
+    setBusy(true);
+    setError(undefined);
+    setBatchFeedback(undefined);
+    let succeeded = 0;
+    let failed = 0;
+    try {
+      for (const record of targets) {
+        if (!live.current) return;
+        try {
+          const response = await dispatchRef.current({
+            type: "save-memory",
+            input: {
+              scope,
+              id: record.id,
+              expectedRevision: record.revision,
+              text: "",
+              state: "forgotten",
+            },
+          });
+          if (!live.current) return;
+          if (
+            response?.ok &&
+            response.output?.kind === "web.memory" &&
+            isMemoryMutation(response.output.result) &&
+            response.output.result.kind === "assistant.memory.saved"
+          ) {
+            const forgotten = response.output.result.record;
+            succeeded += 1;
+            setPage((current) =>
+              current === undefined
+                ? undefined
+                : {
+                    ...current,
+                    records: [
+                      forgotten,
+                      ...current.records.filter((entry) => entry.id !== forgotten.id),
+                    ],
+                  },
+            );
+          } else {
+            failed += 1;
+          }
+        } catch {
+          failed += 1;
+        }
+      }
+      if (!live.current) return;
+      setForgettingAll(false);
+      if (failed > 0) {
+        setBatchFeedback(t("batchPartialFailure", { succeeded, failed }));
+        await load(true);
+      } else if (succeeded > 0) {
+        setToastMessage(t("forgottenAllStatus", { count: succeeded }));
+      }
+    } finally {
+      locked.current = false;
+      if (live.current) setBusy(false);
+    }
+  }
+
+  const allCandidates = (page?.records ?? []).filter((record) => record.state === "candidate");
+  const batchConfirmableCount = allCandidates.filter((record) => record.replaces === undefined).length;
+  const savedRecords = (page?.records ?? []).filter((record) => record.state === "saved");
+  const portable = scope.kind === "user" && !embedded;
   const records = (page?.records ?? []).filter(
     (record) =>
       (scope.kind === "user" || embedded ? record.state === "saved" || record.state === "candidate" : record.state === filter) &&
@@ -336,11 +578,51 @@ function ScopedMemoryPanel({
         </label>)}
       </div> : null}
       <section ref={collection} className={memoryStyles.collection}>
+        {portable ? (
+          <input
+            ref={importInput}
+            type="file"
+            accept="application/json,.json"
+            hidden
+            aria-label={t("importMemories")}
+            data-ui-memory-import-input
+            onChange={(event) => {
+              const file = event.currentTarget.files?.[0];
+              event.currentTarget.value = "";
+              void handleImportFile(file);
+            }}
+          />
+        ) : null}
         {scope.kind !== "user" && !embedded ? <div className={memoryStyles.heading}>
           <h3>{t("contents")}</h3>
-          {filter === "candidate" || page?.records.some(record => record.state === "candidate") ? <Segmented label={t("memory")} value={filter}
-            options={[{ value: "saved", label: t("saved") }, { value: "candidate", label: t("pending") }]} onChange={value => { setFilter(value); setLimit(30); }}/>: null}
+          <div className={memoryStyles.headingActions}>
+            {filter === "candidate" && allCandidates.length >= 2 ? (
+              <>
+                {batchConfirmableCount >= 2 ? (
+                  <button type="button" className={buttons.button} data-size="compact" data-ui-memory-confirm-all disabled={listBusy} onClick={() => void batchDecideCandidates("confirm")}>
+                    {t("rememberAll")}
+                  </button>
+                ) : null}
+                <button type="button" className={buttons.button} data-variant="quiet" data-size="compact" data-ui-memory-ignore-all disabled={listBusy} onClick={() => void batchDecideCandidates("ignore")}>
+                  {t("ignoreAll")}
+                </button>
+              </>
+            ) : null}
+            {filter === "candidate" || page?.records.some(record => record.state === "candidate") ? <Segmented label={t("memory")} value={filter}
+              options={[{ value: "saved", label: t("saved") }, { value: "candidate", label: t("pending") }]} onChange={value => { setFilter(value); setLimit(30); }}/>: null}
+          </div>
         </div> : null}
+        {portable && !loading && savedRecords.length === 0 ? (
+          <div className={memoryStyles.heading}>
+            <h3>{t("remembered")}</h3>
+            <div className={memoryStyles.headingActions}>
+              <button type="button" className={memoryStyles.utilityAction} data-ui-memory-import disabled={listBusy} onClick={(event) => { batchReturnFocus.current = event.currentTarget; importInput.current?.click(); }}>
+                <Upload size={14} aria-hidden="true" />
+                <span>{t("importMemories")}</span>
+              </button>
+            </div>
+          </div>
+        ) : null}
         {(page?.records.length ?? 0) > 6 || query ? <input className={memoryStyles.search} data-ui-field aria-label={t("search")} placeholder={t("search")} value={query}
           onChange={event => { setQuery(event.target.value); setLimit(30); }}/> : null}
         {loading ? <p className={memoryStyles.empty} role="status">{t("loading")}</p> : null}
@@ -348,7 +630,41 @@ function ScopedMemoryPanel({
           {(scope.kind === "user" || embedded ? ["candidate", "saved"] as const : [filter]).map(state => {
             const rows = list.rows.filter(item => item.record.state === state);
             return rows.length ? <Fragment key={state}>
-              {scope.kind === "user" || embedded && state === "candidate" ? <div className={memoryStyles.heading}><h3>{t(state === "candidate" ? "pending" : "remembered")}{state === "candidate" ? ` · ${rows.filter(item => !item.exiting).length}` : ""}</h3></div> : null}
+              {scope.kind === "user" || embedded && state === "candidate" ? <div className={memoryStyles.heading}>
+                <h3>{t(state === "candidate" ? "pending" : "remembered")}{state === "candidate" ? ` · ${rows.filter(item => !item.exiting).length}` : ""}</h3>
+                <div className={memoryStyles.headingActions}>
+                  {state === "candidate" && allCandidates.length >= 2 ? (
+                    <>
+                      {batchConfirmableCount >= 2 ? (
+                        <button type="button" className={buttons.button} data-size="compact" data-ui-memory-confirm-all disabled={listBusy} onClick={() => void batchDecideCandidates("confirm")}>
+                          {t("rememberAll")}
+                        </button>
+                      ) : null}
+                      <button type="button" className={buttons.button} data-variant="quiet" data-size="compact" data-ui-memory-ignore-all disabled={listBusy} onClick={() => void batchDecideCandidates("ignore")}>
+                        {t("ignoreAll")}
+                      </button>
+                    </>
+                  ) : null}
+                  {state === "saved" && portable ? (
+                    <>
+                      <button type="button" className={memoryStyles.utilityAction} data-ui-memory-export disabled={listBusy || savedRecords.length === 0} onClick={() => { downloadMemoryExport(savedRecords); setToastMessage(t("exportedStatus")); }}>
+                        <Download size={14} aria-hidden="true" />
+                        <span>{t("exportMemories")}</span>
+                      </button>
+                      <button type="button" className={memoryStyles.utilityAction} data-ui-memory-import disabled={listBusy} onClick={(event) => { batchReturnFocus.current = event.currentTarget; importInput.current?.click(); }}>
+                        <Upload size={14} aria-hidden="true" />
+                        <span>{t("importMemories")}</span>
+                      </button>
+                      {savedRecords.length >= 2 ? (
+                        <button type="button" className={memoryStyles.utilityDanger} data-ui-memory-forget-all disabled={listBusy} onClick={(event) => { batchReturnFocus.current = event.currentTarget; setBatchFeedback(undefined); setForgettingAll(true); }}>
+                          <Trash2 size={14} aria-hidden="true" />
+                          <span>{t("forgetAll")}</span>
+                        </button>
+                      ) : null}
+                    </>
+                  ) : null}
+                </div>
+              </div> : null}
               <div className={memoryStyles.records} data-ui-memory-record-group>
           {rows.map(({ record, exiting }) => <article key={record.id} className={memoryStyles.record} data-ui-list-item={record.id} data-ui-list-exiting={exiting ? "" : undefined} data-ui-memory-record={record.id} data-ui-memory-exiting={exiting ? "" : undefined} inert={exiting || undefined} aria-hidden={exiting || undefined}>
             <div className={memoryStyles.copy}><p>{record.text}</p>{record.state === "candidate" && record.source ? <button type="button" className={memoryStyles.sourceLink} disabled={listBusy} onClick={event => { editorReturn.current = event.currentTarget; detailEpoch.current++; setDetail({ record, kind: "source" }); }}>{record.source.conversationTitle ? t("fromNamedConversation", { name: record.source.conversationTitle }) : t("fromConversation")}</button> : null}{record.replaces ? <small>{t("replaceTitle")}</small> : null}</div>
@@ -385,6 +701,7 @@ function ScopedMemoryPanel({
         </form> : null}
       </section>
       {!editing && !reviewing && !forgetting ? issue : null}
+      {batchFeedback ? <div className={styles.error} role="alert" data-ui-memory-batch-feedback>{batchFeedback}</div> : null}
     </>
     {editor ? <EditorDialog title={t(reviewing?.replaces ? "replaceTitle" : reviewing ? "confirm" : editing?.revision === null ? "add" : "edit")}
       closeLabel={t("close")} busy={busy} onClose={closeEditor} returnFocus={editorReturn}>{editor}</EditorDialog> : null}
@@ -403,6 +720,42 @@ function ScopedMemoryPanel({
         : <div className={memoryStyles.details}>{detail.records.length ? detail.records.map(revision => <section key={revision.revision} className={memoryStyles.comparison}><h3>{t("revision", { revision: revision.revision })}</h3><p>{revision.text}</p></section>) : <p>{t("noHistory")}</p>}</div>}
     </EditorDialog> : null}
     <span className={memoryStyles.status} role="status">{status ? t(status) : ""}</span>
+    {toastMessage ? <StatusToast message={toastMessage} onDismiss={() => setToastMessage(undefined)} dataAttr="data-ui-memory-toast" /> : null}
+    {pendingImport ? (
+      <SettingsConfirmation
+        qa="memory-import"
+        title={t("importConfirmTitle", { count: pendingImport.items.length })}
+        description={
+          pendingImport.skippedDuplicates > 0
+            ? t("importConfirmHintWithSkipped", { skipped: pendingImport.skippedDuplicates })
+            : t("importConfirmHint")
+        }
+        confirmLabel={t("importAction")}
+        cancelLabel={t("cancel")}
+        confirmData={{ "data-variant": "primary" }}
+        busy={busy}
+        isBusy={() => locked.current}
+        returnFocus={batchReturnFocus}
+        fallbackFocus={addInput}
+        onConfirm={() => void confirmImport()}
+        onCancel={() => { if (!locked.current) setPendingImport(undefined); }}
+      />
+    ) : null}
+    {forgettingAll ? (
+      <SettingsConfirmation
+        qa="memory-forget-all"
+        title={t("forgetAllTitle", { count: savedRecords.length })}
+        description={t("forgetAllHint")}
+        confirmLabel={t("forgetAll")}
+        cancelLabel={t("cancel")}
+        busy={busy}
+        isBusy={() => locked.current}
+        returnFocus={batchReturnFocus}
+        fallbackFocus={addInput}
+        onConfirm={() => void confirmForgetAll()}
+        onCancel={() => { if (!locked.current) setForgettingAll(false); }}
+      />
+    ) : null}
     {leave ? <SettingsConfirmation qa="memory-discard" busy={false} isBusy={() => false} returnFocus={leaveFocus} fallbackFocus={editorInput}
       title={t("discardTitle")} description={t("discardHint")} confirmLabel={t("discard")} cancelLabel={t("keepEditing")} onConfirm={() => {
       const next = leave.run; setLeave(undefined); dirty.current = false; setAdding({ id: `mem_${crypto.randomUUID()}`, text: "" }); next();

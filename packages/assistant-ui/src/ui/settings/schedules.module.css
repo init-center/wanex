@@ -69,6 +69,7 @@
 .historyMeta span[data-ui-history-tone="failed"] { color: var(--bad); }
 .historyMeta span[data-ui-history-tone="warn"] { color: var(--warn); }
 .historyMeta span[data-ui-history-tone="running"] { color: var(--accent); }
+.historyPreview { margin: 4px 0 0; color: var(--text-2); font-size: var(--fs-caption); line-height: var(--lh-caption); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
 .historyMeta small { color: var(--bad); overflow-wrap: anywhere; }
 
 @media (max-width: 460px) { .advanced { grid-template-columns: minmax(0, 1fr); } }

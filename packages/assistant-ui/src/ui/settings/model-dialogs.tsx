@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode, type FormEvent } from "react";
 import type { ProviderConnectionCommand, ProviderModelConfiguration, ProviderModelOverrides } from "@wanex/assistant/provider-configuration";
-import type { Client, Provider, ProviderPresetId } from "../../client/contracts.js";
+import type { Client, DiscoveredLocalProviderServer, Provider, ProviderPresetId } from "../../client/contracts.js";
 import { useAppTranslation } from "../../i18n/provider.js";
 import { EditorDialog } from "../primitives/editor-dialog.js";
 import { Select } from "../primitives/select.js";
@@ -35,11 +35,12 @@ export type ModelEditorState = { readonly kind: "connect"; readonly preset: Prov
   | { readonly kind: "add"; readonly provider: Provider }
   | { readonly kind: "model"; readonly provider: Provider; readonly model: ProviderModelConfiguration };
 
-export function ModelSettingsDialog({ editor, busy, failed, failureCode, save, close, onTestConnection }: {
+export function ModelSettingsDialog({ editor, busy, failed, failureCode, save, close, onTestConnection, onDiscoverLocal }: {
   readonly editor: ModelEditorState; readonly busy: boolean; readonly failed: boolean; readonly failureCode?: string | undefined;
   readonly save: (command: ProviderConnectionCommand, acknowledged: () => void) => Promise<unknown>;
   readonly close: () => void;
   readonly onTestConnection?: Client["discoverProviderModels"];
+  readonly onDiscoverLocal?: Client["discoverLocalProviders"];
 }): ReactNode {
   const { t } = useAppTranslation("settings");
   const [preset, setPreset] = useState(editor.kind === "connect" ? editor.preset : "openai" as ProviderPresetId);
@@ -51,6 +52,11 @@ export function ModelSettingsDialog({ editor, busy, failed, failureCode, save, c
     | { readonly kind: "error"; readonly reason: string }
     | undefined
   >(undefined);
+  const [localServers, setLocalServers] = useState<readonly DiscoveredLocalProviderServer[]>([]);
+  const [scanningLocal, setScanningLocal] = useState(false);
+  const [localScanExplicit, setLocalScanExplicit] = useState(false);
+  const localScanSeq = useRef(0);
+  const localScanAbort = useRef<AbortController | undefined>(undefined);
   const testSeq = useRef(0);
   const mounted = useRef(true);
   useEffect(() => {
@@ -58,8 +64,43 @@ export function ModelSettingsDialog({ editor, busy, failed, failureCode, save, c
     return () => {
       mounted.current = false;
       testSeq.current += 1;
+      localScanSeq.current += 1;
+      localScanAbort.current?.abort();
     };
   }, []);
+
+  async function runLocalScan(explicit: boolean): Promise<void> {
+    if (!onDiscoverLocal) return;
+    localScanAbort.current?.abort();
+    const controller = new AbortController();
+    localScanAbort.current = controller;
+    const seq = ++localScanSeq.current;
+    setScanningLocal(true);
+    if (explicit) setLocalScanExplicit(true);
+    try {
+      const servers = await onDiscoverLocal({ signal: controller.signal });
+      if (!mounted.current || localScanSeq.current !== seq || controller.signal.aborted) return;
+      setLocalServers(servers);
+    } catch {
+      if (!mounted.current || localScanSeq.current !== seq || controller.signal.aborted) return;
+      setLocalServers([]);
+    } finally {
+      if (mounted.current && localScanSeq.current === seq) setScanningLocal(false);
+    }
+  }
+
+  useEffect(() => {
+    if (editor.kind !== "connect" || preset !== "openai-compatible" || !onDiscoverLocal) {
+      localScanAbort.current?.abort();
+      setScanningLocal(false);
+      setLocalScanExplicit(false);
+      return;
+    }
+    void runLocalScan(false);
+    return () => {
+      localScanAbort.current?.abort();
+    };
+  }, [editor.kind, preset, onDiscoverLocal]);
   const [dirty, setDirty] = useState(false);
   const dirtyRef = useRef(false), busyRef = useRef(false);
   busyRef.current = busy;
@@ -203,26 +244,48 @@ export function ModelSettingsDialog({ editor, busy, failed, failureCode, save, c
             />
             <div className={styles.localPresets} role="group" aria-label={t("localPresets")}>
               <span className={styles.localPresetLabel}>{t("localPresets")}</span>
-              {LOCAL_OPENAI_PRESETS.map(item => (
+              {LOCAL_OPENAI_PRESETS.map(item => {
+                const detected = localServers.find((server) => server.id === item.id);
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    className={styles.localPresetChip}
+                    data-ui-local-provider-preset={item.id}
+                    data-detected={detected ? "true" : undefined}
+                    aria-pressed={baseUrl.trim() === item.baseUrl}
+                    disabled={busy}
+                    onClick={() => {
+                      setBaseUrl(item.baseUrl);
+                      setTestResult(undefined);
+                      if (!credential.trim() || LOCAL_PLACEHOLDER_KEYS.has(credential.trim())) {
+                        setCredential(item.placeholderKey);
+                      }
+                      markDirty();
+                    }}
+                  >
+                    {detected ? <span className={styles.localDetectedDot} aria-hidden="true" /> : null}
+                    {detected && detected.models.length > 0
+                      ? t("localServerDetectedBadge", { name: item.label, count: detected.models.length })
+                      : item.label}
+                  </button>
+                );
+              })}
+              {onDiscoverLocal ? (
                 <button
-                  key={item.id}
                   type="button"
-                  className={styles.localPresetChip}
-                  data-ui-local-provider-preset={item.id}
-                  aria-pressed={baseUrl.trim() === item.baseUrl}
-                  disabled={busy}
-                  onClick={() => {
-                    setBaseUrl(item.baseUrl);
-                    if (!credential.trim() || LOCAL_PLACEHOLDER_KEYS.has(credential.trim())) {
-                      setCredential(item.placeholderKey);
-                    }
-                    markDirty();
-                  }}
+                  className={styles.localScanButton}
+                  data-ui-local-provider-scan
+                  disabled={busy || scanningLocal}
+                  onClick={() => void runLocalScan(true)}
                 >
-                  {item.label}
+                  {t(scanningLocal ? "localServerDetecting" : "localServerDetect")}
                 </button>
-              ))}
+              ) : null}
             </div>
+            {localScanExplicit && !scanningLocal && localServers.length === 0 ? (
+              <small data-ui-local-provider-empty role="status">{t("localServerNoneFound")}</small>
+            ) : null}
           </label>
         ) : null}
       </> : null}

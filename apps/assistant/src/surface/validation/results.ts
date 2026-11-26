@@ -35,6 +35,7 @@ import {
   isScheduleMutationResult,
   isScheduleRunHistoryReadResult,
   isScheduleRunNowResult,
+  isScheduleSkipNextResult,
 } from "./schedule.js";
 
 export function isSurfaceCommandValue(value: unknown, command: SurfaceCommand): boolean {
@@ -99,6 +100,8 @@ export function isSurfaceCommandValue(value: unknown, command: SurfaceCommand): 
       return isScheduleRunHistoryReadResult(value);
     case "runScheduleNow":
       return isScheduleRunNowResult(value);
+    case "skipScheduleNext":
+      return isScheduleSkipNextResult(value);
     case "createSchedule":
     case "replaceSchedule":
     case "setScheduleEnabled":

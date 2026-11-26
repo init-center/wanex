@@ -12,6 +12,7 @@ declare const styles: {
   readonly "footer": string;
   readonly "forgottenExcerpt": string;
   readonly "heading": string;
+  readonly "headingActions": string;
   readonly "icon": string;
   readonly "page": string;
   readonly "quote": string;
@@ -25,5 +26,7 @@ declare const styles: {
   readonly "source": string;
   readonly "sourceLink": string;
   readonly "status": string;
+  readonly "utilityAction": string;
+  readonly "utilityDanger": string;
 };
 export default styles;

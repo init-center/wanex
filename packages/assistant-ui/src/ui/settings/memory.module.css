@@ -8,6 +8,11 @@
 .collection { display: flex; flex-direction: column; gap: 8px; }
 .heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
 .heading > h3 { margin: 0; padding-inline: 10px; font-size: var(--fs-small); font-weight: var(--fw-medium); line-height: var(--lh-small); color: var(--text-2); }
+.headingActions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.utilityAction, .utilityDanger { display: inline-flex; align-items: center; gap: 5px; min-height: 28px; padding: 0 10px; border: 1px solid var(--line); border-radius: var(--r-full); background: transparent; color: var(--text-2); font: var(--fw-medium) var(--fs-caption)/1 var(--font-ui); cursor: pointer; transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast), border-color var(--dur-fast); }
+.utilityAction:hover:not(:disabled) { background: var(--hover); color: var(--text); border-color: var(--line-strong); }
+.utilityDanger:hover:not(:disabled) { background: var(--bad-soft); color: var(--bad); border-color: var(--bad); }
+.utilityAction:disabled, .utilityDanger:disabled { opacity: .45; cursor: default; }
 .records, .settings { display: flex; flex-direction: column; gap: 4px; padding: 6px; border-radius: var(--r-lg); background: var(--tray); }
 .record, .setting { display: flex; align-items: center; gap: var(--s-4); min-height: 60px; padding: 10px 14px 10px 16px; border-radius: var(--r-md); background: var(--card); }
 .copy { min-width: 0; flex: 1; }
@@ -42,9 +47,9 @@
 .forgottenExcerpt { display: block; margin-bottom: 12px; color: var(--text); overflow-wrap: anywhere; white-space: pre-wrap; }
 .status { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 @media (max-width: 560px) { .record:has([data-ui-memory-review]) { flex-wrap: wrap; } .record:has([data-ui-memory-review]) > .actions { margin-inline-start: auto; } }
-@media (pointer: coarse) { .icon { width: 44px; height: 44px; } .add > button, .add > textarea, .search, .source :global([data-ui-disclosure-trigger]) { min-height: 44px; } }
-@media (prefers-reduced-motion: reduce) { .icon, .add > button { transition: none; } }
-:global([data-motion="reduce"]) :is(.icon, .add > button) { transition: none; }
+@media (pointer: coarse) { .icon { width: 44px; height: 44px; } .add > button, .add > textarea, .search, .utilityAction, .utilityDanger, .source :global([data-ui-disclosure-trigger]) { min-height: 44px; } }
+@media (prefers-reduced-motion: reduce) { .icon, .add > button, .utilityAction, .utilityDanger { transition: none; } }
+:global([data-motion="reduce"]) :is(.icon, .add > button, .utilityAction, .utilityDanger) { transition: none; }
 
 .sourceLink { display: inline; padding: 0; margin-top: 3px; border: 0; background: none; color: var(--text-3); font: inherit; font-size: var(--fs-small); cursor: pointer; text-align: start; }
 .sourceLink:hover { color: var(--text); }

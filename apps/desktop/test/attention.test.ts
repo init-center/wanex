@@ -41,9 +41,11 @@ describe("native attention notification owner", () => {
     const notification = { on: vi.fn((event: string, listener: () => void) => { callbacks.set(event, listener); }), show: vi.fn(), close: vi.fn() };
     const window = { webContents: { mainFrame: {}, send: vi.fn() }, isDestroyed: () => false, isFocused: vi.fn(() => false), isMinimized: () => true, restore: vi.fn(), show: vi.fn(), focus: vi.fn() };
     const create = vi.fn(() => notification);
-    const dispose = installAttentionNotifications({ ipcMain: { handle: (channel, listener) => { handlers.set(channel, listener); }, removeHandler: channel => { handlers.delete(channel); } }, getWindow: () => window, locale: () => "zh-CN", supported: () => true, create });
+    const setBadgeCount = vi.fn();
+    const dispose = installAttentionNotifications({ ipcMain: { handle: (channel, listener) => { handlers.set(channel, listener); }, removeHandler: channel => { handlers.delete(channel); } }, getWindow: () => window, locale: () => "zh-CN", supported: () => true, create, setBadgeCount });
     const show = (value: unknown) => handlers.get(NOTIFICATION_IPC.show)!({ sender: window.webContents, senderFrame: window.webContents.mainFrame }, value);
-    return { handlers, callbacks, window, notification, create, dispose, show };
+    const badge = (value: unknown) => handlers.get(NOTIFICATION_IPC.badge)!({ sender: window.webContents, senderFrame: window.webContents.mainFrame }, value);
+    return { handlers, callbacks, window, notification, create, setBadgeCount, dispose, show, badge };
   }
   it("uses private localized copy, deduplicates, activates the exact target and disposes", async () => {
     const f = fixture(); const notice = { id: "outcome", state: "completed", target };
@@ -60,6 +62,16 @@ describe("native attention notification owner", () => {
     expect(f.create).not.toHaveBeenCalled();
     await expect(f.handlers.get(NOTIFICATION_IPC.show)!({ sender: f.window.webContents, senderFrame: {} }, { id: "x", state: "failed", target })).rejects.toThrow("owned main frame");
     expect(isAttentionNotification({ id: "x", state: "completed", target, body: "private text" })).toBe(false);
+    expect(isAttentionNotification({ id: "x", state: "completed", target, title: "" })).toBe(false);
+    expect(isAttentionNotification({ id: "x", state: "completed", target, title: "a\nb" })).toBe(false);
+    expect(isAttentionNotification({ id: "x", state: "completed", target, title: "x".repeat(121) })).toBe(false);
+    expect(isAttentionNotification({ id: "x", state: "completed", target, title: "Release Notes" })).toBe(true);
+    f.dispose();
+  });
+  it("formats optional sanitized conversation titles without leaking message body", async () => {
+    const f = fixture();
+    expect(await f.show({ id: "titled", state: "completed", target, title: "Refactor Auth" })).toBe(true);
+    expect(f.create).toHaveBeenCalledWith({ title: "Wanex · Refactor Auth", body: "回复已完成", silent: true });
     f.dispose();
   });
   it("replaces notices for one conversation and ignores replaced or disposed click callbacks", async () => {
@@ -77,5 +89,17 @@ describe("native attention notification owner", () => {
     f.dispose(); lastClick();
     expect(second.close).toHaveBeenCalledOnce();
     expect(f.window.webContents.send).not.toHaveBeenCalled();
+  });
+  it("uses scheduled-task localized copy and syncs Dock badge counts with cleanup", async () => {
+    const f = fixture();
+    expect(isAttentionNotification({ id: "s1", state: "completed", target, scheduled: true })).toBe(true);
+    expect(isAttentionNotification({ id: "s1", state: "completed", target, scheduled: "yes" })).toBe(false);
+    expect(await f.show({ id: "sched-1", state: "completed", target, title: "Daily Digest", scheduled: true })).toBe(true);
+    expect(f.create).toHaveBeenCalledWith({ title: "Wanex · Daily Digest", body: "定时任务已完成", silent: true });
+    expect(await f.badge(3)).toBe(true);
+    expect(f.setBadgeCount).toHaveBeenCalledWith(3);
+    await expect(f.badge(-1)).rejects.toThrow("Invalid badge count");
+    f.dispose();
+    expect(f.setBadgeCount).toHaveBeenLastCalledWith(0);
   });
 });

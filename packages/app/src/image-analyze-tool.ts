@@ -153,6 +153,7 @@ export function createWanexAppImageAnalyzeTool(options: {
         .flatMap((part) => part.type === "text" ? [part.text] : [])
         .join("")
         .trim()
+      if (response.finish.reason !== "stop") throw new Error(`image understanding returned an incomplete answer: ${response.finish.reason}`)
       if (answer.length === 0) {
         throw new Error("image understanding endpoint returned no answer")
       }

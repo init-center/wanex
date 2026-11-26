@@ -47,3 +47,47 @@ export interface CheckpointSessionAccountingRequest {
   readonly summary: JsonValue
   readonly state: JsonValue
 }
+
+export interface ReadUsageSummaryRequest {
+  readonly sinceMs?: number
+  readonly untilMs?: number
+}
+
+export interface UsageTotals {
+  readonly requests: number
+  readonly sessions: number
+  readonly inputTokens: number
+  readonly outputTokens: number
+  readonly totalTokens: number
+  readonly cacheReadTokens: number
+  readonly cacheWriteTokens: number
+  readonly reasoningTokens: number
+}
+
+export interface UsageModelBreakdown {
+  readonly providerId: string
+  readonly modelId: string
+  readonly requests: number
+  readonly inputTokens: number
+  readonly outputTokens: number
+  readonly totalTokens: number
+  readonly cacheReadTokens: number
+  readonly cacheWriteTokens: number
+  readonly reasoningTokens: number
+}
+
+export interface UsageDayBreakdown {
+  readonly day: string
+  readonly requests: number
+  readonly inputTokens: number
+  readonly outputTokens: number
+  readonly totalTokens: number
+}
+
+export interface UsageSummaryReadModel {
+  readonly sinceMs?: number
+  readonly untilMs?: number
+  readonly totals: UsageTotals
+  readonly byModel: readonly UsageModelBreakdown[]
+  readonly byDay: readonly UsageDayBreakdown[]
+}

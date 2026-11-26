@@ -118,6 +118,9 @@ export async function startWanexServerInternal(
         })
       },
       ...(serviceBin === undefined ? {} : { serviceBin }),
+      ...(options.weatherProxyEnvironment === undefined ? {} : { weatherProxyEnvironment: options.weatherProxyEnvironment }),
+      ...(options.tavilyApiKey === undefined ? {} : { tavilyApiKey: options.tavilyApiKey }),
+      ...(options.memoryEmbedding === undefined ? {} : { memoryEmbedding: options.memoryEmbedding }),
       ...(options.modelEndpoints === undefined
         ? {}
         : { modelEndpoints: options.modelEndpoints }),

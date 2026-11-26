@@ -16,6 +16,7 @@ export interface TeamConversationPort {
     request: ReadTeamConversationPageRequest,
   ): Promise<TeamConversationPageReadModel | null>;
   createConversation(request: CreateTeamConversationRequest): Promise<TeamConversationSummary>;
+  renameConversation?(request: RenameTeamConversationRequest): Promise<TeamConversationSummary>;
   closeConversation(request: CloseTeamConversationRequest): Promise<TeamConversationSummary>;
   addParticipant(request: AddTeamParticipantRequest): Promise<TeamParticipantReadModel>;
   updateParticipant(request: UpdateTeamParticipantRequest): Promise<TeamParticipantReadModel>;
@@ -37,6 +38,7 @@ export interface TeamConversationCommands {
     readonly conversationId: string;
   }): Promise<TeamConversationSummary>;
   createConversation(request: CreateTeamConversationRequest): Promise<TeamConversationSummary>;
+  renameConversation(request: RenameTeamConversationRequest): Promise<TeamConversationSummary>;
   closeConversation(request: CloseTeamConversationRequest): Promise<TeamConversationSummary>;
   addParticipant(request: AddTeamParticipantRequest): Promise<TeamParticipantReadModel>;
   updateParticipant(request: UpdateTeamParticipantRequest): Promise<TeamParticipantReadModel>;
@@ -63,6 +65,11 @@ export interface CreateTeamConversationRequest {
   readonly idempotencyKey: string;
 }
 
+export interface RenameTeamConversationRequest {
+  readonly conversationId: string;
+  readonly title: string;
+}
+
 export interface CloseTeamConversationRequest {
   readonly conversationId: string;
 }
@@ -86,12 +93,32 @@ export interface SetTeamCoordinatorRequest {
   readonly coordinatorParticipantId: string | null;
 }
 
-export interface SubmitTeamRoundRequest {
-  readonly targetParticipantId?: string;
-  readonly conversationId: string;
-  readonly text: string;
-  readonly idempotencyKey: string;
-}
+export type TeamDiscussionStylePreference = "auto" | "sequential" | "independent";
+
+export type SubmitTeamRoundRequest = { readonly conversationId: string } & (
+  | {
+      readonly skill?: import("../skills.js").ComposerSkillRef & { readonly participantId: string };
+      readonly continueDeliveryId?: never;
+      readonly mentions?: readonly import("./mentions.js").TeamMention[];
+      /** Absent uses the group's default recipients. */
+      readonly targetParticipantIds?: readonly string[];
+      readonly attachmentResourceIds?: readonly string[];
+      readonly discussionStyle?: TeamDiscussionStylePreference;
+      readonly text: string;
+      readonly idempotencyKey: string;
+    }
+  | {
+      /** The Host resolves the task, recipient and submission identity. */
+      readonly continueDeliveryId: string;
+      readonly skill?: never;
+      readonly mentions?: never;
+      readonly targetParticipantIds?: never;
+      readonly attachmentResourceIds?: never;
+      readonly discussionStyle?: never;
+      readonly text?: never;
+      readonly idempotencyKey?: never;
+    }
+);
 
 export interface StopTeamRoundRequest {
   readonly conversationId: string;

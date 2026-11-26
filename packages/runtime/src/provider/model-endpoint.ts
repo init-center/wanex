@@ -71,24 +71,7 @@ export function normalizeModelEndpoint(endpoint: ModelEndpoint): ModelEndpoint {
   return {
     ...(endpoint.reasoningOptionId === undefined ? {} : { reasoningOptionId: endpoint.reasoningOptionId }),
     id: requireNonEmpty(endpoint.id, "model endpoint id"),
-    connection: {
-      id: requireNonEmpty(endpoint.connection.id, "provider connection id"),
-      providerId: requireNonEmpty(
-        endpoint.connection.providerId,
-        "provider connection providerId"
-      ),
-      ...(endpoint.connection.baseUrl === undefined
-        ? {}
-        : {
-            baseUrl: requireNonEmpty(
-              endpoint.connection.baseUrl,
-              "provider connection baseUrl"
-            ).replace(/\/+$/, "")
-          }),
-      ...(endpoint.connection.secretRef === undefined
-        ? {}
-        : { secretRef: normalizeSecretRef(endpoint.connection.secretRef) })
-    },
+    connection: normalizeProviderConnection(endpoint.connection),
     protocol: {
       id: requireNonEmpty(endpoint.protocol.id, "provider protocol id"),
       ...(endpoint.protocol.version === undefined
@@ -102,6 +85,25 @@ export function normalizeModelEndpoint(endpoint: ModelEndpoint): ModelEndpoint {
     },
     model: normalizeModelDescriptor(endpoint.model)
   }
+}
+
+export function normalizeProviderConnection(connection: ProviderConnection): ProviderConnection {
+  return {
+    id: requireNonEmpty(connection.id, "provider connection id"),
+    providerId: requireNonEmpty(connection.providerId, "provider connection providerId"),
+    ...(connection.baseUrl === undefined ? {} : {
+      baseUrl: requireNonEmpty(connection.baseUrl, "provider connection baseUrl").replace(/\/+$/, "")
+    }),
+    ...(connection.secretRef === undefined ? {} : { secretRef: normalizeSecretRef(connection.secretRef) })
+  }
+}
+
+export function providerConnectionToJson(connection: ProviderConnection): JsonValue {
+  return { ...normalizeProviderConnection(connection) }
+}
+
+export function providerConnectionDigest(connection: ProviderConnection): string {
+  return createHash("sha256").update(stableJson(providerConnectionToJson(connection))).digest("hex")
 }
 
 export function modelEndpointDigest(endpoint: ModelEndpoint): string {
@@ -256,7 +258,7 @@ export function summarizeModelEndpoint(
   }
 }
 
-function modelDescriptorToJson(model: ModelDescriptor): JsonValue {
+export function modelDescriptorToJson(model: ModelDescriptor): JsonValue {
   return {
     id: model.id,
     operations: [...model.operations],
@@ -281,9 +283,9 @@ function modelDescriptorFromJson(value: JsonValue | undefined): ModelDescriptor 
 }
 
 
-function providerConnectionFromJson(value: JsonValue | undefined): ProviderConnection {
+export function providerConnectionFromJson(value: JsonValue | undefined): ProviderConnection {
   const connection = expectRecord(value, "provider connection")
-  return {
+  return normalizeProviderConnection({
     id: expectString(connection.id, "provider connection id"),
     providerId: expectString(
       connection.providerId,
@@ -295,7 +297,7 @@ function providerConnectionFromJson(value: JsonValue | undefined): ProviderConne
     ...(connection.secretRef === undefined
       ? {}
       : { secretRef: expectString(connection.secretRef, "provider connection secretRef") })
-  }
+  })
 }
 
 function providerProtocolFromJson(

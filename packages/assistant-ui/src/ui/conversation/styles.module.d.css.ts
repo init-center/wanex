@@ -40,6 +40,7 @@ declare const styles: {
   readonly "question-editor": string;
   readonly "quick-start": string;
   readonly "quick-starts": string;
+  readonly "quote-popover": string;
   readonly "replaced-history": string;
   readonly "replaced-history-content": string;
   readonly "response-row": string;
@@ -50,6 +51,7 @@ declare const styles: {
   readonly "step-heading": string;
   readonly "step-leading": string;
   readonly "step-list": string;
+  readonly "step-reason": string;
   readonly "step-state": string;
   readonly "step-success": string;
   readonly "step-symbol": string;

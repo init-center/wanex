@@ -1,3 +1,4 @@
+import { isCalendarWeekTrigger } from "../../schedule/calendar-week.js";
 import type {
   ScheduleDefinition,
   ScheduleDefinitionReadResult,
@@ -5,6 +6,9 @@ import type {
   ScheduleInvalidatedEvent,
   ScheduleListReadModel,
   ScheduleMutationResult,
+  ScheduleRunHistoryReadResult,
+  ScheduleRunNowResult,
+  ScheduleRunRecord,
   ScheduleStatus,
 } from "../../schedule/model.js";
 import { isNonNegativeSafeInteger, isPositiveSafeInteger, isRecord } from "./common.js";
@@ -41,6 +45,70 @@ export function isScheduleDefinitionReadResult(
     exactRecord(value, ["kind", "availability"]) &&
     isScheduleAvailability(value.availability)
   );
+}
+
+export function isScheduleRunHistoryReadResult(
+  value: unknown,
+): value is ScheduleRunHistoryReadResult {
+  if (!isRecord(value)) return false;
+  if (value.kind === "assistant.schedule.runs") {
+    return (
+      exactRecord(value, ["kind", "scheduleId", "runs"]) &&
+      nonEmptyString(value.scheduleId) &&
+      Array.isArray(value.runs) &&
+      value.runs.every(isScheduleRunRecord)
+    );
+  }
+  if (value.kind === "assistant.schedule.missing") {
+    return exactRecord(value, ["kind", "scheduleId"]) && nonEmptyString(value.scheduleId);
+  }
+  return (
+    value.kind === "assistant.schedule.unavailable" &&
+    exactRecord(value, ["kind", "availability"]) &&
+    isScheduleAvailability(value.availability)
+  );
+}
+
+export function isScheduleRunNowResult(value: unknown): value is ScheduleRunNowResult {
+  if (!isRecord(value)) return false;
+  if (value.kind === "assistant.schedule.triggered") {
+    return (
+      exactRecord(value, ["kind", "scheduleId", "occurrenceAt", "sessionId", "turnId", "jobId"]) &&
+      nonEmptyString(value.scheduleId) &&
+      isNonNegativeSafeInteger(value.occurrenceAt) &&
+      nonEmptyString(value.sessionId) &&
+      nonEmptyString(value.turnId) &&
+      nonEmptyString(value.jobId)
+    );
+  }
+  if (value.kind === "assistant.schedule.skipped") {
+    return (
+      exactRecord(value, ["kind", "scheduleId", "reason", "message"]) &&
+      nonEmptyString(value.scheduleId) &&
+      value.reason === "previous_job_active" &&
+      typeof value.message === "string"
+    );
+  }
+  if (value.kind === "assistant.schedule.conflict") {
+    return (
+      exactRecord(value, ["kind", "operation", "reason", "scheduleId", "message"]) &&
+      value.operation === "run_now" &&
+      (value.reason === "not_found" || value.reason === "idempotency_conflict") &&
+      nonEmptyString(value.scheduleId) &&
+      typeof value.message === "string"
+    );
+  }
+  if (value.kind === "assistant.schedule.rejected") {
+    return (
+      exactRecord(value, ["kind", "operation", "reason", "message"]) &&
+      value.operation === "run_now" &&
+      ["not_configured", "invalid_definition", "storage_failed", "disposed"].includes(
+        String(value.reason),
+      ) &&
+      typeof value.message === "string"
+    );
+  }
+  return false;
 }
 
 export function isScheduleMutationResult(value: unknown): value is ScheduleMutationResult {
@@ -111,6 +179,8 @@ function isScheduleDefinitionSummary(value: unknown): value is ScheduleDefinitio
       "title",
       "enabled",
       "trigger",
+      "endsAt",
+      "assistantId",
       "revision",
       "updatedAt",
       "status",
@@ -120,6 +190,8 @@ function isScheduleDefinitionSummary(value: unknown): value is ScheduleDefinitio
     optionalString(value.title) &&
     typeof value.enabled === "boolean" &&
     isScheduleTrigger(value.trigger) &&
+    optionalNonNegativeInteger(value.endsAt) &&
+    optionalString(value.assistantId) &&
     isPositiveSafeInteger(value.revision) &&
     isNonNegativeSafeInteger(value.updatedAt) &&
     isScheduleStatus(value.status) &&
@@ -137,8 +209,10 @@ function isScheduleDefinition(value: unknown): value is ScheduleDefinition {
       "prompt",
       "enabled",
       "trigger",
+      "endsAt",
       "sessionPolicy",
       "modelPolicy",
+      "assistantId",
       "overlapPolicy",
       "misfirePolicy",
       "revision",
@@ -151,8 +225,10 @@ function isScheduleDefinition(value: unknown): value is ScheduleDefinition {
     typeof value.prompt === "string" &&
     typeof value.enabled === "boolean" &&
     isScheduleTrigger(value.trigger) &&
+    optionalNonNegativeInteger(value.endsAt) &&
     isSessionPolicy(value.sessionPolicy) &&
     isModelPolicy(value.modelPolicy) &&
+    optionalString(value.assistantId) &&
     value.overlapPolicy === "skip_if_running" &&
     (value.misfirePolicy === "fire_once" || value.misfirePolicy === "skip") &&
     isPositiveSafeInteger(value.revision) &&
@@ -196,18 +272,81 @@ function isScheduleStatus(value: unknown): value is ScheduleStatus {
 
 function isLastOutcome(value: unknown): boolean {
   return (
-    exactRecord(value, ["kind", "occurrenceAt", "settledAt", "reason"]) &&
+    exactRecord(value, [
+      "kind",
+      "occurrenceAt",
+      "settledAt",
+      "reason",
+      "sessionId",
+      "turnId",
+      "executionState",
+      "finishedAt",
+      "errorMessage",
+    ]) &&
     (value.kind === "submitted" || value.kind === "skipped") &&
     isNonNegativeSafeInteger(value.occurrenceAt) &&
     isNonNegativeSafeInteger(value.settledAt) &&
     (value.kind === "submitted"
       ? value.reason === undefined
-      : ["misfire", "previous_job_active", "superseded"].includes(String(value.reason)))
+      : ["misfire", "previous_job_active", "superseded"].includes(String(value.reason))) &&
+    optionalString(value.sessionId) &&
+    optionalString(value.turnId) &&
+    optionalExecutionState(value.executionState) &&
+    optionalNonNegativeInteger(value.finishedAt) &&
+    optionalString(value.errorMessage)
+  );
+}
+
+function isScheduleRunRecord(value: unknown): value is ScheduleRunRecord {
+  return (
+    exactRecord(value, [
+      "occurrenceAt",
+      "definitionRevision",
+      "triggerKind",
+      "state",
+      "settledAt",
+      "reason",
+      "sessionId",
+      "turnId",
+      "executionState",
+      "finishedAt",
+      "errorMessage",
+    ]) &&
+    isNonNegativeSafeInteger(value.occurrenceAt) &&
+    isPositiveSafeInteger(value.definitionRevision) &&
+    (value.triggerKind === "scheduled" || value.triggerKind === "manual") &&
+    (value.state === "pending" || value.state === "submitted" || value.state === "skipped") &&
+    optionalNonNegativeInteger(value.settledAt) &&
+    (value.reason === undefined ||
+      ["misfire", "previous_job_active", "superseded"].includes(String(value.reason))) &&
+    optionalString(value.sessionId) &&
+    optionalString(value.turnId) &&
+    optionalExecutionState(value.executionState) &&
+    optionalNonNegativeInteger(value.finishedAt) &&
+    optionalString(value.errorMessage)
+  );
+}
+
+function optionalExecutionState(value: unknown): boolean {
+  return (
+    value === undefined ||
+    [
+      "queued",
+      "running",
+      "waiting",
+      "cancel_requested",
+      "succeeded",
+      "failed",
+      "cancelled",
+      "interrupted",
+      "recovery_required",
+    ].includes(String(value))
   );
 }
 
 function isScheduleTrigger(value: unknown): boolean {
   if (!isRecord(value)) return false;
+  if (value.kind === "calendarWeek") return isCalendarWeekTrigger(value);
   if (value.kind === "once") {
     return exactRecord(value, ["kind", "at"]) && isNonNegativeSafeInteger(value.at);
   }
@@ -228,7 +367,9 @@ function isScheduleTrigger(value: unknown): boolean {
 
 function isSessionPolicy(value: unknown): boolean {
   if (!isRecord(value)) return false;
-  if (value.kind === "isolated") return exactRecord(value, ["kind"]);
+  if (value.kind === "isolated" || value.kind === "new_each_run") {
+    return exactRecord(value, ["kind"]);
+  }
   return (
     value.kind === "reuse" &&
     exactRecord(value, ["kind", "sessionId"]) &&
@@ -258,12 +399,18 @@ function isScheduleAvailability(value: unknown): boolean {
       "canEdit",
       "canSetEnabled",
       "canRemove",
+      "canRunNow",
+      "canListRuns",
     ]) &&
     typeof value.capabilities.canList === "boolean" &&
     typeof value.capabilities.canCreate === "boolean" &&
     typeof value.capabilities.canEdit === "boolean" &&
     typeof value.capabilities.canSetEnabled === "boolean" &&
-    typeof value.capabilities.canRemove === "boolean"
+    typeof value.capabilities.canRemove === "boolean" &&
+    (value.capabilities.canRunNow === undefined ||
+      typeof value.capabilities.canRunNow === "boolean") &&
+    (value.capabilities.canListRuns === undefined ||
+      typeof value.capabilities.canListRuns === "boolean")
   );
 }
 
@@ -277,6 +424,10 @@ function optionalString(value: unknown): boolean {
 
 function optionalPositiveInteger(value: unknown): boolean {
   return value === undefined || isPositiveSafeInteger(value);
+}
+
+function optionalNonNegativeInteger(value: unknown): boolean {
+  return value === undefined || isNonNegativeSafeInteger(value);
 }
 
 function nonEmptyString(value: unknown): value is string {

@@ -688,7 +688,7 @@ describe("@wanex/assistant-ui", () => {
         descriptor: {
           ok: true,
           value: {
-            commandCount: 105,
+            commandCount: 115,
           },
         },
         view: {
@@ -746,21 +746,13 @@ describe("@wanex/assistant-ui", () => {
               rendererMayReceiveServiceBinaryPath: false,
             },
           },
-          commandCount: 105,
-          commandPaletteCount: 1,
+          commandCount: 115,
+          commandPaletteCount: 0,
           commandPalette: {
             kind: "web.command-palette",
             state: "ready",
-            message: "1 command available",
-            rows: expect.arrayContaining([
-              expect.objectContaining({
-                id: "assistant.status",
-                handlerRef: "wanex.assistant.backend.status",
-                sourceKind: "builtin",
-                trust: "trusted",
-                input: { mode: "none" },
-              }),
-            ]),
+            message: "No commands available",
+            rows: [],
             diagnostics: [],
           },
           sessionCount: 0,

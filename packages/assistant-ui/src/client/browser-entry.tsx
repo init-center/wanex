@@ -24,6 +24,9 @@ const modelCatalogRefreshPath = script.dataset.modelCatalogRefreshPath;
 const capabilitySetupPath = script.dataset.capabilitySetupPath;
 const skillSettingsPath = script.dataset.skillSettingsPath;
 const mcpSettingsPath = script.dataset.mcpSettingsPath;
+const audioTranscriptionPath = script.dataset.audioTranscriptionPath;
+const audioSpeechPath = script.dataset.audioSpeechPath;
+const channelSettingsPath = script.dataset.channelSettingsPath;
 const client = createHttpClient({
   requestPath,
   hostSessionToken,
@@ -37,8 +40,21 @@ const client = createHttpClient({
   ...(capabilitySetupPath === undefined ? {} : { capabilitySetupPath }),
   ...(skillSettingsPath === undefined ? {} : { skillSettingsPath }),
   ...(mcpSettingsPath === undefined ? {} : { mcpSettingsPath }),
+  ...(audioTranscriptionPath === undefined ? {} : { audioTranscriptionPath }),
+  ...(audioSpeechPath === undefined ? {} : { audioSpeechPath }),
+  ...(channelSettingsPath === undefined ? {} : { channelSettingsPath }),
 });
 mountClient({ root, client, onLanguageChange: locale => { document.documentElement.lang = locale; } });
+
+if (
+  typeof window !== "undefined" &&
+  typeof navigator !== "undefined" &&
+  "serviceWorker" in navigator &&
+  (window.location.protocol === "http:" || window.location.protocol === "https:") &&
+  !("wanexServer" in window)
+) {
+  void navigator.serviceWorker.register("/sw.js").catch(() => {});
+}
 
 function requiredDataset(element: HTMLScriptElement, key: string): string {
   const value = element.dataset[key];

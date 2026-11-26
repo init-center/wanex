@@ -25,6 +25,9 @@
 .workspace-change-files li { min-width: 0; display: flex; align-items: center; gap: 8px; color: var(--color-text-secondary); font-size: var(--font-size-sm); }
 .workspace-change-files li svg { flex: 0 0 auto; color: var(--color-text-muted); }
 .workspace-change-files code { overflow: hidden; font-family: var(--font-mono); font-size: var(--font-size-sm); text-overflow: ellipsis; white-space: nowrap; }
+.workspace-file-open { margin-inline-start: auto; flex: none; width: 24px; height: 24px; display: inline-grid; place-items: center; padding: 0; border: 0; border-radius: var(--r-full); background: transparent; color: var(--text-3); cursor: pointer; }
+.workspace-file-open:hover { background: var(--hover); color: var(--text); }
+.workspace-file-open:focus-visible { outline: var(--outline-focus); outline-offset: -1px; }
 .workspace-change-more { color: var(--color-text-muted); }
 .workspace-change-detail { display: grid; gap: 10px; }
 .workspace-review-loading { display: flex; align-items: center; gap: 8px; margin: 0; padding: 8px 0; color: var(--color-text-secondary); font-size: var(--font-size-sm); }

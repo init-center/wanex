@@ -59,8 +59,10 @@
 :global([data-motion="reduce"]) .tabThumb { transition: none; }
 .library > fieldset { padding: 6px; gap: var(--s-1); border-radius: var(--r-lg); background: var(--tray); }
 .library > fieldset > legend { margin-bottom: 8px; padding-inline: 10px; color: var(--text-2); font-size: var(--fs-small); font-weight: var(--fw-medium); }
-.library > fieldset > label { min-height: 48px; gap: var(--s-3); padding: 10px 14px 10px 16px; border-radius: var(--r-md); background: var(--card); }
-.library > fieldset > label > span { min-width: 0; overflow-wrap: anywhere; }
+.library > fieldset > label, .library .skillSource > label { min-height: 48px; gap: var(--s-4); padding: 10px 14px 10px 16px; border-radius: var(--r-md); background: var(--card); }
+.library > fieldset > label > span, .library .skillSource > label > span { min-width: 0; overflow-wrap: anywhere; }
+.library .skillSource { gap: var(--s-1); }
+.library .skillSource > h3 { margin-block: var(--s-2); }
 .library > fieldset > p { margin: 0; padding: 10px; font-size: var(--fs-small); line-height: var(--lh-small); }
 .library > fieldset > [role="group"] { margin: 6px; align-self: flex-start; }
 .tabPanel[data-entering]:not([hidden]) { animation: assistant-panel-in var(--dur-tab) ease-out; }

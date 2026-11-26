@@ -1,33 +1,38 @@
-import { Code2, FileText, FolderOpen, History, ListChecks } from "../icons/index.js";
-import type { ComponentType } from "react";
+import { Code2, FolderOpen, History, ListChecks, Target } from "../icons/index.js";
 import type { Snapshot } from "../../application/model.js";
 import type { TFunction } from "i18next";
 import { createAppI18n } from "../../i18n/instance.js";
 
-type SuggestionIcon = ComponentType<{ readonly size?: number; readonly "aria-hidden"?: boolean | "true" | "false" }>;
+export type EmptyStateSuggestion = {
+  readonly label: string;
+  readonly description: string;
+  readonly icon: typeof Code2;
+} & (
+  | { readonly kind: "explain" | "plan" | "goal"; readonly prompt: string }
+  | { readonly kind: "regrant"; readonly recentRef: string }
+  | { readonly kind: "grant" }
+);
 
-export type EmptyStateSuggestion =
-  | { readonly key: string; readonly label: string; readonly icon: SuggestionIcon; readonly kind: "prompt"; readonly prompt: string }
-  | { readonly key: string; readonly label: string; readonly icon: SuggestionIcon; readonly kind: "regrant"; readonly recentRef: string }
-  | { readonly key: string; readonly label: string; readonly icon: SuggestionIcon; readonly kind: "grant" };
-
-/** At most three suggestions, chosen from the folders and abilities that exist right now. */
 export function emptyStateSuggestions(snapshot: Snapshot, t: TFunction<"conversation"> = createAppI18n("en").getFixedT("en", "conversation")): readonly EmptyStateSuggestion[] {
   const folders = snapshot.view.workspaceFolders;
-  const starters: EmptyStateSuggestion[] = [];
-  if (!folders.available) {
-    starters.push({ key: "explain", label: t("explainCodebase"), icon: Code2, kind: "prompt", prompt: t("explainPrompt") });
-  } else if (folders.folders.length > 0) {
-    starters.push({ key: "explain", label: t("explainFolder", { name: folders.folders[0]!.name }), icon: Code2, kind: "prompt", prompt: t("explainPrompt") });
-  } else if (folders.recent.length > 0) {
-    const recent = folders.recent[0]!;
-    starters.push({ key: "continue", label: t("continueFolder", { name: recent.name }), icon: History, kind: "regrant", recentRef: recent.recentRef });
-  } else if (folders.canPick) {
-    starters.push({ key: "open", label: t("workFolder"), icon: FolderOpen, kind: "grant" });
+  const canRun = snapshot.view.providerRunGate.canRun;
+  const cards: EmptyStateSuggestion[] = [];
+  const current = folders.folders[0];
+  const recent = folders.recent[0];
+  if (folders.available) {
+    if (current) {
+      if (canRun) cards.push({ kind: "explain", label: t("explainFolder", { name: current.name }), description: t("explainDescription"),
+        icon: Code2, prompt: t("explainPrompt", { path: current.displayPath }) });
+    } else if (recent) {
+      cards.push({ kind: "regrant", label: t("continueFolder", { name: recent.name }), description: t("continueDescription"), icon: History, recentRef: recent.recentRef });
+    } else if (folders.canPick) {
+      cards.push({ kind: "grant", label: t("workFolder"), description: t("folderDescription"), icon: FolderOpen });
+    }
   }
-  starters.push({ key: "plan", label: t("draftPlan"), icon: ListChecks, kind: "prompt", prompt: t("planPrompt") });
-  if (snapshot.view.conversationAttachmentCanUpload) {
-    starters.push({ key: "summarize", label: t("summarizeDocument"), icon: FileText, kind: "prompt", prompt: t("summarizePrompt") });
+  if (canRun) {
+    cards.push({ kind: "plan", label: t("draftPlan"), description: t("planDescription"), icon: ListChecks, prompt: t("planPrompt") });
+    if (!["active", "paused", "blocked", "cancel_requested"].includes(snapshot.goal.state))
+      cards.push({ kind: "goal", label: t("setGoal"), description: t("goalDescription"), icon: Target, prompt: t("goalPrompt") });
   }
-  return starters.slice(0, 3);
+  return cards;
 }

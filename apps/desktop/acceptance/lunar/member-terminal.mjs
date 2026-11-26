@@ -42,7 +42,7 @@ const configs = [{ width: 1440, mode: 'light', locale: 'zh-CN' }, { width: 1181,
 const inspect = node => { const s = getComputedStyle(node); return { radius: s.borderRadius, padding: s.padding, color: s.color, background: s.backgroundColor, size: s.fontSize, weight: s.fontWeight, line: s.lineHeight, gap: s.gap, display: s.display }; };
 const label = (config, zh, en) => config.locale === 'zh-CN' ? zh : en;
 const pane = page => page.locator('[data-ui-team-context]');
-const mutations = calls => calls.filter(call => !['read-projects', 'list-assistants', 'read-context-compaction', 'read-memories'].includes(call.type));
+const mutations = calls => calls.filter(call => !['read-group-folders', 'list-assistants', 'read-context-compaction', 'read-memories', 'configure-memory'].includes(call.type));
 async function photo(page, name) { await page.screenshot({ path: join(out, name + '.png') }); evidence.screenshots.push(name); }
 async function compare(page, reference, config, stage, mappings) {
   await page.mouse.move(0, 0); await reference.mouse.move(0, 0);
@@ -101,6 +101,21 @@ try {
     page.on('pageerror', error => evidence.errors.push(error.message)); page.on('console', message => { if (message.type() === 'error') evidence.errors.push(message.text()); });
     await page.goto(origin);
     await page.locator('[data-ui-action="toggle-group-details"]').click(); await expect(pane(page)).toBeVisible();
+    const memoryScope = { kind: 'group', id: 'team-0' };
+    const memory = { scope: memoryScope, id: 'mem_group_conclusion', revision: 1, state: 'saved', text: 'Keep the shared interface small.', updatedAt: 1 };
+    const memoryResult = settings => ({ ok: true, action: 'read-memories', snapshot: active, output: { kind: 'web.memory', result: { kind: 'assistant.memory-page', scope: memoryScope, settings, records: [memory], history: [] } } });
+    await page.locator('[data-ui-close-workbench]').click();
+    await expect(pane(page)).toBeHidden();
+    await page.evaluate(response => window.__lunarRespondActions('read-memories', [response]), memoryResult({ revision: 1, recall: true, suggestions: true, useUserMemory: false }));
+    await page.locator('[data-ui-action="toggle-group-details"]').click();
+    const groupMemory = pane(page).locator('[data-ui-team-memory]');
+    await expect(groupMemory).toContainText(memory.text);
+    const useYourMemory = groupMemory.getByRole('switch', { name: label(config, '使用你的记忆', 'Use your memory'), exact: true });
+    await expect(useYourMemory).not.toBeChecked();
+    await page.evaluate(({ snapshot }) => window.__lunarRespondActions('configure-memory', [{ ok: true, action: 'configure-memory', snapshot, output: { kind: 'web.memory', result: { kind: 'assistant.memory-settings.saved', settings: { revision: 2, recall: true, suggestions: true, useUserMemory: true } } } }]), { snapshot: active });
+    await useYourMemory.check(); await expect(useYourMemory).toBeChecked();
+    assert.deepEqual((await page.evaluate(() => window.__lunarActions)).filter(call => call.type === 'configure-memory').at(-1).input, { scope: memoryScope, useUserMemory: true, expectedRevision: 1, recall: true, suggestions: true });
+    await photo(page, prefix + '-group-memory');
     const reference = await context.newPage(), url = pathToFileURL(referencePath); url.search = `quiet=1&motion=reduce&mode=${config.mode}&conv=g-weekly&panel=members`;
     await reference.goto(url.href); await reference.waitForFunction(() => !!window.WX_APP);
     await compare(page, reference, config, 'members', [
@@ -142,36 +157,36 @@ try {
     // Re-enter the member pane with a real linked-project response. It owns no
     // file authority; the controlled Client only exercises the existing CAS.
     const project = { id: `prj_${'a'.repeat(64)}`, name: 'Project A', displayPath: '/fixture/project' };
-    const projectPage = { kind: 'assistant.projects', canPick: false, projects: [project], link: { revision: 1, project } };
+    const projectPage = { kind: 'assistant.group-folders', canPick: false, folders: [project], link: { revision: 1, folder: project } };
     await page.getByRole('tab', { name: label(config, '成果', 'Results'), exact: true }).click();
-    await page.evaluate(({ snapshot, result }) => window.__lunarRespondActions('read-projects', [{ ok: true, action: 'read-projects', snapshot, output: { kind: 'web.projects', result } }]), { snapshot: changed, result: projectPage });
+    await page.evaluate(({ snapshot, result }) => window.__lunarRespondActions('read-group-folders', [{ ok: true, action: 'read-group-folders', snapshot, output: { kind: 'web.group-folders', result } }]), { snapshot: changed, result: projectPage });
     await page.getByRole('tab', { name: label(config, '成员', 'Members'), exact: true }).click();
     const projects = page.locator('[data-ui-group-project]');
     await projects.getByRole('button', { name: /Project A/u }).click();
-    const unlink = projects.getByRole('button', { name: label(config, '解除关联', 'Unlink project'), exact: true });
+    const unlink = projects.getByRole('button', { name: label(config, '解除关联', 'Unlink folder'), exact: true });
     await unlink.click();
-    await page.evaluate(snapshot => window.__lunarRespondActions('link-project', [{ ok: false, action: 'link-project', snapshot, message: 'PRIVATE_PROJECT', hold: true }]), changed);
+    await page.evaluate(snapshot => window.__lunarRespondActions('link-group-folder', [{ ok: false, action: 'link-group-folder', snapshot, message: 'PRIVATE_PROJECT', hold: true }]), changed);
     const unlinkConfirm = page.getByRole('alertdialog');
-    await unlinkConfirm.getByRole('button', { name: label(config, '解除关联', 'Unlink project'), exact: true }).evaluate(node => { node.click(); node.click(); });
-    await expect(unlinkConfirm.getByRole('button', { name: label(config, '解除关联', 'Unlink project'), exact: true })).toBeDisabled();
-    await page.evaluate(() => window.__lunarReleaseAction('link-project')); await expect(unlinkConfirm.getByRole('alert')).toBeVisible();
+    await unlinkConfirm.getByRole('button', { name: label(config, '解除关联', 'Unlink folder'), exact: true }).evaluate(node => { node.click(); node.click(); });
+    await expect(unlinkConfirm.getByRole('button', { name: label(config, '解除关联', 'Unlink folder'), exact: true })).toBeDisabled();
+    await page.evaluate(() => window.__lunarReleaseAction('link-group-folder')); await expect(unlinkConfirm.getByRole('alert')).toBeVisible();
     await photo(page, prefix + '-unlink-failed');
     await unlinkConfirm.getByRole('button', { name: label(config, '取消', 'Cancel'), exact: true }).click(); await expect(unlink).toBeFocused();
-    assert.deepEqual((await page.evaluate(() => window.__lunarActions)).filter(call => call.type === 'link-project'), [{ type: 'link-project', input: { conversationId: 'team-0', projectId: null, expectedRevision: 1 } }]);
-    await page.evaluate(({ snapshot, result }) => window.__lunarRespondActions('read-projects', [{ ok: true, action: 'read-projects', snapshot, output: { kind: 'web.projects', result } }]), { snapshot: changed, result: projectPage });
+    assert.deepEqual((await page.evaluate(() => window.__lunarActions)).filter(call => call.type === 'link-group-folder'), [{ type: 'link-group-folder', input: { conversationId: 'team-0', folderId: null, expectedRevision: 1 } }]);
+    await page.evaluate(({ snapshot, result }) => window.__lunarRespondActions('read-group-folders', [{ ok: true, action: 'read-group-folders', snapshot, output: { kind: 'web.group-folders', result } }]), { snapshot: changed, result: projectPage });
     await page.locator('[data-ui-action="open-team-sources"]').click();
     const sources = page.locator('[data-ui-team-sources]'); await expect(sources).toBeVisible();
-    await expect(sources.getByRole('tab', { name: label(config, '项目知识', 'Project knowledge'), exact: true })).toBeEnabled();
-    await sources.getByRole('tab', { name: label(config, '群组结论', 'Conclusions'), exact: true }).click();
+    await expect(sources.getByRole('tab', { name: label(config, '文件夹知识', 'Folder knowledge'), exact: true })).toBeEnabled();
+    await sources.getByRole('tab', { name: label(config, '记忆', 'Memory'), exact: true }).click();
     await sources.locator('textarea').fill('保留群组结论草稿');
     await sources.getByRole('tab', { name: label(config, '资料', 'Sources'), exact: true }).click();
     const discard = page.locator('[data-ui-settings-confirmation="memory-discard"]');
     await expect(discard).toBeVisible(); await photo(page, prefix + '-sources-dirty');
     await discard.getByRole('button', { name: label(config, '继续编辑', 'Keep editing'), exact: true }).click();
     await expect(sources.locator('textarea')).toHaveValue('保留群组结论草稿');
-    await sources.getByRole('tab', { name: label(config, '项目知识', 'Project knowledge'), exact: true }).click();
+    await sources.getByRole('tab', { name: label(config, '文件夹知识', 'Folder knowledge'), exact: true }).click();
     await discard.getByRole('button', { name: label(config, '放弃更改', 'Discard changes'), exact: true }).click();
-    await expect(sources.getByRole('tab', { name: label(config, '项目知识', 'Project knowledge'), exact: true })).toHaveAttribute('aria-selected', 'true');
+    await expect(sources.getByRole('tab', { name: label(config, '文件夹知识', 'Folder knowledge'), exact: true })).toHaveAttribute('aria-selected', 'true');
     await expect(sources.locator('textarea')).toHaveValue(''); await photo(page, prefix + '-project-knowledge');
     await sources.getByRole('button', { name: label(config, '关闭记忆', 'Close memory'), exact: true }).click(); await expect(sources).toHaveCount(0);
     await expect(page.locator('[data-ui-action="open-team-sources"]')).toBeFocused();

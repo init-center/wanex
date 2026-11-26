@@ -290,6 +290,10 @@ fn settle_session_turn_tx(
         }),
         now,
     )?;
+    if request.outcome == "recovery_required" {
+        let turn = get_turn_tx(tx, &request.turn_id)?;
+        super::recovery::settle_interrupted_team_provider_tx(tx, &turn, now)?;
+    }
     Ok(SettleSessionTurnReceipt {
         turn: get_turn_tx(tx, &request.turn_id)?,
         attempt: get_attempt_tx(tx, &request.attempt_id)?,

@@ -18,6 +18,8 @@ export interface LocalScheduleOccurrenceRecord {
   readonly scheduleId: string
   readonly definitionRevision: number
   readonly occurrenceAt: number
+  readonly triggerKind?: "scheduled" | "manual"
+  readonly manualDigest?: string
   readonly definition: ScheduleDefinitionSpec
   readonly execution: LocalScheduleExecutionIdentity
   readonly claimedAt: number
@@ -136,6 +138,11 @@ export type ClaimLocalScheduleOccurrenceResult =
 
 export interface LocalScheduleAdapter {
   readonly port: SchedulePort
+  subscribeDefinitionInvalidations(listener: () => void): () => void
+  notifyExecutionChanged(at?: number): void
+  bindSubmitScheduledTick(
+    submitScheduledTick: import("@wanex/app").WanexAppTrustedExecutionHost["submitScheduledTick"]
+  ): void
   listDefinitionRecords(request: {
     readonly afterKey?: string
     readonly limit: number

@@ -33,7 +33,7 @@ export interface ProviderSetupInput {
 
 export interface ConversationModelResolver {
   resolveConversationModel(
-    providerId: StandardProviderPresetId,
+    providerId: StandardProviderPresetId | "google" | "volcengine" | "openrouter",
     modelId: string
   ): ModelDescriptor
 }
@@ -72,7 +72,7 @@ export function resolveImageGenerationInputModalities(input: {
     : ["text"]
 }
 
-const STANDARD_PROVIDER_CONNECTIONS = {
+export const STANDARD_PROVIDER_CONNECTIONS = {
   openai: {
     id: "openai",
     providerId: "openai",

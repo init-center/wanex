@@ -8,6 +8,7 @@ declare const styles: {
   readonly "diagramHeader": string;
   readonly "imageAlt": string;
   readonly "markdown": string;
+  readonly "mention": string;
   readonly "notice": string;
   readonly "preview": string;
   readonly "renderer": string;

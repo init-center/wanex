@@ -37,7 +37,9 @@ export function writeHistory(storage: HistoryStorage | undefined, records: Reado
 export function cleanRows(rows: readonly Row[]): readonly Row[] { return rows.slice(0, LIMIT).map(cleanRow); }
 function cleanRow(row: Row): Row {
   return { sessionId: row.sessionId, label: row.label, kind: row.kind, status: row.status, revision: row.revision,
-    createdAt: row.createdAt, updatedAt: row.updatedAt, archived: row.archived, selected: false, ...(row.pinned === undefined ? {} : { pinned: row.pinned === true }) };
+    createdAt: row.createdAt, updatedAt: row.updatedAt, archived: row.archived, selected: false,
+    ...(row.pinned === undefined ? {} : { pinned: row.pinned === true }),
+    ...(typeof row.forkedFromSessionId === "string" ? { forkedFromSessionId: row.forkedFromSessionId } : {}) };
 }
 function validRows(value: unknown): value is Row[] {
   return Array.isArray(value) && value.length <= LIMIT && value.every(row => row !== null && typeof row === "object" &&

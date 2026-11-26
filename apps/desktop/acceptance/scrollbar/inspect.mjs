@@ -61,13 +61,18 @@ try {
     const box = await viewport.boundingBox();
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     const start = await viewport.evaluate(v => v.scrollTop);
+    await viewport.evaluate(v => {
+      window.__scrollGestureFinished = new Promise(resolve => v.addEventListener("scrollend", resolve, { once: true }));
+    });
     await page.mouse.wheel(0, -100);
     await page.waitForFunction(start => document.querySelector("[data-ui-conversation-timeline]").scrollTop < start, start);
+    await page.evaluate(() => window.__scrollGestureFinished);
     await assertSingle();
     await page.locator("[data-jump]").waitFor();
     const held = await viewport.evaluate(v => v.scrollTop);
     await page.evaluate(() => { for (let i = 0; i < 10; i++) window.append(); });
-    assert.ok(Math.abs(await viewport.evaluate(v => v.scrollTop) - held) <= 1);
+    const afterAppend = await viewport.evaluate(v => ({ top: v.scrollTop, anchor: getComputedStyle(v).overflowAnchor }));
+    assert.ok(Math.abs(afterAppend.top - held) <= 1, JSON.stringify({ held, afterAppend }));
     await page.screenshot({ path: join(output, `${theme}-${width}-hover.png`) });
     await thumb.hover();
     const t = await thumb.boundingBox();

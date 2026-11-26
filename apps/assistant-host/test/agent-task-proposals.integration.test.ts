@@ -1,3 +1,4 @@
+import { handleSessionTitleRequest } from "./support/session-title.js";
 import { createHash } from "node:crypto";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
@@ -29,6 +30,7 @@ it.each(["success", "conflict", "verification_failure", "cancel", "cancel_runnin
       const chunks: Buffer[] = [];
       for await (const chunk of request) chunks.push(Buffer.from(chunk));
       const body = JSON.parse(Buffer.concat(chunks).toString());
+      if (handleSessionTitleRequest(body, response)) return;
       requests.push(body);
       const child = body.messages.some((message: any) => message.role === "user" && JSON.stringify(message.content).includes("Complete only this delegated isolated change task"));
       const calls = body.messages.flatMap((message: any) => message.tool_calls ?? []).map((call: any) => call.function.name);
@@ -90,6 +92,15 @@ it.each(["success", "conflict", "verification_failure", "cancel", "cancel_runnin
       await expect.poll(async () => (await host.runtime.storage.listSessionTurns({ sessionId: "parent" }))[0]?.state, { timeout: 30000 }).not.toMatch(/queued|running|waiting|cancel_requested/);
       const parent = (await host.runtime.storage.listSessionTurns({ sessionId: "parent" }))[0]!;
       const children = (await host.runtime.storage.listSessions({})).filter((session) => session.scope?.kind === "agent_task");
+      if (mode === "success" || mode === "verification_failure") {
+        const lookup = await host.runtime.storage.readSessionTurnQueue({ sessionId: "parent", lookupTurnId: parent.id });
+        expect(lookup.lookupRegeneratable).toBe(false);
+        await expect(host.runtime.storage.submitSessionTurn({
+          sessionId: "parent", principalId: lookup.lookup!.input.principalId, content: lookup.lookup!.input.content,
+          executionBinding: parent.executionBinding, regeneratesTurnId: parent.id, idempotencyKey: "blocked-parent-retry",
+        })).rejects.toThrow("possible side effects");
+        expect(await host.runtime.storage.listSessionTurns({sessionId:"parent"})).toHaveLength(1);
+      }
       const workspace = createWorkspaceStore(host.runtime.transport);
       expect(await readFile(join(project, "note.txt"), "utf8")).toBe("BEFORE\n");
       if (mode === "read_only" || mode === "unavailable") {

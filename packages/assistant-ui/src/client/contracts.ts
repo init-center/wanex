@@ -1,3 +1,4 @@
+import type { ProviderConnectionCommand, ProviderModelInventory } from "@wanex/assistant/provider-configuration";
 import type { SkillLibraryPort } from "@wanex/assistant/skills";
 import type { ModelEndpointReadModel } from "@wanex/assistant";
 type ModelReasoning = NonNullable<ModelEndpointReadModel["model"]["reasoning"]>;
@@ -13,6 +14,277 @@ import type {
 
 export { MAX_CONVERSATION_ATTACHMENT_BYTES } from "@wanex/assistant/attachments";
 
+export type AudioTranscriptionProtocol = "openai-compatible" | "gemini";
+export type AudioTranscriptionMode = "auto" | "custom";
+
+export interface AudioTranscriptionConfigView {
+  readonly mode: AudioTranscriptionMode;
+  readonly protocol?: AudioTranscriptionProtocol;
+  readonly baseUrl?: string;
+  readonly modelId?: string;
+  readonly credentialConfigured: boolean;
+}
+
+export interface AudioTranscriptionReadiness {
+  readonly ready: boolean;
+  readonly source:
+    | "custom"
+    | "explicit_endpoint"
+    | "auto_google"
+    | "auto_openai"
+    | "auto_openai_compatible"
+    | "none";
+  readonly protocol?: AudioTranscriptionProtocol;
+  readonly providerLabel?: string;
+  readonly modelId?: string;
+  readonly reason?: "no_transcription_provider" | "missing_credential" | "invalid_configuration";
+}
+
+export interface AudioTranscriptionConfigSnapshot {
+  readonly kind: "web.audio-transcription-config";
+  readonly config: AudioTranscriptionConfigView;
+  readonly readiness: AudioTranscriptionReadiness;
+}
+
+export interface SaveAudioTranscriptionConfigRequest {
+  readonly mode: AudioTranscriptionMode;
+  readonly protocol?: AudioTranscriptionProtocol;
+  readonly baseUrl?: string;
+  readonly modelId?: string;
+  readonly credential?: string;
+  readonly clearCredential?: boolean;
+}
+
+export interface AudioTranscriptionRequest {
+  readonly content: Uint8Array;
+  readonly mediaType: string;
+  readonly filename?: string;
+  readonly language?: string;
+}
+
+export interface AudioTranscriptionResult {
+  readonly kind: "web.audio-transcribed";
+  readonly text: string;
+  readonly modelId: string;
+  readonly providerId: string;
+}
+
+export type AudioSpeechMode = "browser" | "auto" | "custom";
+
+export interface AudioSpeechConfigView {
+  readonly mode: AudioSpeechMode;
+  readonly baseUrl?: string;
+  readonly modelId?: string;
+  readonly voice?: string;
+  readonly speed: number;
+  readonly autoSpeakAfterVoiceInput: boolean;
+  readonly credentialConfigured: boolean;
+}
+
+export interface AudioSpeechReadiness {
+  readonly ready: boolean;
+  readonly engine: "browser" | "host";
+  readonly source: "browser" | "custom" | "auto_openai" | "auto_openai_compatible" | "none";
+  readonly providerLabel?: string;
+  readonly modelId?: string;
+  readonly voice?: string;
+  readonly reason?: "no_speech_provider" | "missing_credential" | "invalid_configuration";
+}
+
+export interface AudioSpeechConfigSnapshot {
+  readonly kind: "web.audio-speech-config";
+  readonly config: AudioSpeechConfigView;
+  readonly readiness: AudioSpeechReadiness;
+}
+
+export interface SaveAudioSpeechConfigRequest {
+  readonly mode: AudioSpeechMode;
+  readonly baseUrl?: string;
+  readonly modelId?: string;
+  readonly voice?: string;
+  readonly speed?: number;
+  readonly autoSpeakAfterVoiceInput?: boolean;
+  readonly credential?: string;
+  readonly clearCredential?: boolean;
+}
+
+export interface AudioSpeechSynthesizeRequest {
+  readonly text: string;
+  readonly voice?: string;
+  readonly speed?: number;
+}
+
+export interface AudioSpeechSynthesizeResult {
+  readonly kind: "web.audio-synthesized";
+  readonly content: Uint8Array;
+  readonly mediaType: string;
+  readonly modelId: string;
+  readonly providerId: string;
+}
+
+export type ChannelPlatform =
+  | "wechat"
+  | "wecom"
+  | "feishu"
+  | "dingtalk"
+  | "qq"
+  | "telegram";
+export type FeishuDomain = "feishu" | "lark";
+export type ChannelConnectionState =
+  | "online"
+  | "connecting"
+  | "reconnecting"
+  | "pairing_owner"
+  | "paused"
+  | "error";
+export type ChannelDmPolicy = "owner_only" | "allowlist";
+export type ChannelErrorCode =
+  | "session_expired"
+  | "auth_invalid"
+  | "conflict"
+  | "network_error"
+  | "rate_limited"
+  | "invalid_configuration"
+  | "owner_not_bound"
+  | "context_required"
+  | "channel_not_found"
+  | "onboarding_not_found"
+  | "unknown";
+
+export interface ChannelOwnerPairingView {
+  readonly pairUrl?: string;
+  readonly pairCode: string;
+  readonly expiresAt: number;
+}
+
+export interface ChannelAccountView {
+  readonly channelId: string;
+  readonly platform: ChannelPlatform;
+  readonly label: string;
+  readonly enabled: boolean;
+  readonly state: ChannelConnectionState;
+  readonly botUsername?: string;
+  readonly domain?: FeishuDomain;
+  readonly ownerBound: boolean;
+  readonly ownerLabel?: string;
+  readonly dmPolicy: ChannelDmPolicy;
+  readonly allowedPeerIds: readonly string[];
+  readonly allowGroups: boolean;
+  readonly assistantId?: string;
+  readonly supportsProactivePush: boolean;
+  readonly errorCode?: ChannelErrorCode;
+  readonly errorMessage?: string;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+  readonly lastActivityAt?: number;
+  readonly ownerPairing?: ChannelOwnerPairingView;
+}
+
+export interface ChannelQrStartResult {
+  readonly onboardingId: string;
+  readonly platform: "wechat";
+  readonly qrText?: string;
+  readonly qrImageUrl?: string;
+  readonly expiresAt: number;
+  readonly status: "wait";
+}
+
+export interface ChannelQrStatusResult {
+  readonly onboardingId: string;
+  readonly platform: "wechat";
+  readonly status: "wait" | "scanned" | "confirmed" | "expired" | "failed";
+  readonly channel?: ChannelAccountView;
+  readonly message?: string;
+}
+
+export interface ChannelTestResult {
+  readonly ok: true;
+  readonly delivered: boolean;
+  readonly message: string;
+}
+
+export interface ScheduleChannelPushDeliveryRecord {
+  readonly turnId: string;
+  readonly at: number;
+  readonly status: "sent" | "failed" | "skipped";
+  readonly message?: string;
+}
+
+export interface ScheduleChannelPushBinding {
+  readonly scheduleId: string;
+  readonly channelId: string;
+  readonly updatedAt: number;
+  readonly lastDelivery?: ScheduleChannelPushDeliveryRecord;
+}
+
+export type ConnectChannelRequest =
+  | {
+      readonly platform: "feishu";
+      readonly appId: string;
+      readonly appSecret: string;
+      readonly domain?: FeishuDomain;
+      readonly label?: string;
+      readonly assistantId?: string;
+    }
+  | {
+      readonly platform: "wecom";
+      readonly botId: string;
+      readonly secret: string;
+      readonly label?: string;
+      readonly assistantId?: string;
+    }
+  | {
+      readonly platform: "dingtalk";
+      readonly clientId: string;
+      readonly clientSecret: string;
+      readonly label?: string;
+      readonly assistantId?: string;
+    }
+  | {
+      readonly platform: "qq";
+      readonly appId: string;
+      readonly clientSecret: string;
+      readonly label?: string;
+      readonly assistantId?: string;
+    };
+
+export interface ChannelSettingsClient {
+  listChannels(): Promise<readonly ChannelAccountView[]>;
+  startQrOnboarding(request: {
+    readonly platform: "wechat";
+    readonly channelId?: string;
+  }): Promise<ChannelQrStartResult>;
+  pollQrOnboarding(request: { readonly onboardingId: string }): Promise<ChannelQrStatusResult>;
+  cancelQrOnboarding(request: { readonly onboardingId: string }): Promise<void>;
+  connectTelegram(request: {
+    readonly botToken: string;
+    readonly label?: string;
+    readonly assistantId?: string;
+  }): Promise<ChannelAccountView>;
+  connectChannel(request: ConnectChannelRequest): Promise<ChannelAccountView>;
+  refreshOwnerPairing(request: { readonly channelId: string }): Promise<ChannelAccountView>;
+  waitOwnerPairing?(
+    request: { readonly channelId: string },
+    options?: { readonly signal?: AbortSignal },
+  ): Promise<ChannelAccountView>;
+  updateChannel(request: {
+    readonly channelId: string;
+    readonly label?: string;
+    readonly enabled?: boolean;
+    readonly dmPolicy?: ChannelDmPolicy;
+    readonly allowedPeerIds?: readonly string[];
+    readonly allowGroups?: boolean;
+    readonly assistantId?: string | null;
+  }): Promise<ChannelAccountView>;
+  sendTestMessage(request: { readonly channelId: string }): Promise<ChannelTestResult>;
+  listSchedulePushes?(): Promise<readonly ScheduleChannelPushBinding[]>;
+  setSchedulePush?(request: {
+    readonly scheduleId: string;
+    readonly channelId: string | null;
+  }): Promise<ScheduleChannelPushBinding | null>;
+  disconnectChannel(request: { readonly channelId: string }): Promise<void>;
+}
+
 export interface AttachmentUploadRequest {
   readonly content: Uint8Array;
   readonly mediaType: string;
@@ -27,11 +299,7 @@ export interface AttachmentUploadResult {
   readonly snapshot: Snapshot;
 }
 
-export type ProviderPresetId =
-  | "openai"
-  | "anthropic"
-  | "deepseek"
-  | "openai-compatible";
+export type ProviderPresetId = import("@wanex/assistant/provider-configuration").ProviderConnectionPresetId;
 
 export interface ReasoningTemplate { readonly providerId: "openai" | "deepseek"; readonly modelId: string }
 
@@ -51,6 +319,7 @@ export interface ProviderEndpoint {
 }
 
 export interface Provider {
+  readonly inventory?: ProviderModelInventory;
   readonly connectionId: string;
   readonly providerId: string;
   readonly presetId?: ProviderPresetId;
@@ -61,29 +330,17 @@ export interface Provider {
 }
 
 export interface ProviderList {
+  readonly purposes?: import("@wanex/assistant/provider-configuration").ModelPurposes;
   readonly kind: "assistant-host.configured-provider-list";
   readonly providers: readonly Provider[];
 }
 
-export interface SaveProviderRequest {
-  readonly conversationReasoningTemplate?: ReasoningTemplate | null;
-  readonly connectionId?: string;
-  readonly presetId: ProviderPresetId;
-  readonly conversationModelId: string;
-  readonly conversationInputModalities?: readonly ("text" | "image")[];
-  readonly conversationFeatures?: readonly "tool_calling"[];
-  readonly conversationReasoning?: ModelReasoning | null | "automatic";
-  readonly imageGenerationModelId?: string;
-  readonly imageGenerationAcceptsImages?: boolean;
-  readonly baseUrl?: string;
-  readonly credential?: string;
-  readonly makeConversationActive?: boolean;
-}
-
-export interface ProviderMutationResult {
+export interface ProviderConnectionMutationResult {
   readonly kind: "web.provider-mutated";
-  readonly providers: ProviderList;
-  readonly snapshot: Snapshot;
+  readonly providers?: ProviderList;
+  readonly snapshot?: Snapshot;
+  readonly discoveryFailure?: string;
+  readonly readbackFailed?: boolean;
 }
 
 export interface ModelCatalogRefreshResult {
@@ -229,6 +486,7 @@ export interface McpContentPreview { readonly text: string; readonly truncated: 
 export interface McpSettingsClient {
   beginAuth?(request: { readonly serverId: string; readonly expectedRevision: number }): Promise<{ readonly state: string; readonly authorizationUrl: string }>;
   authStatus?(request: { readonly state: string }): Promise<{ readonly status: "pending" | "complete" | "failed" | "cancelled" }>;
+  waitAuth?(request: { readonly state: string }, options?: { readonly signal?: AbortSignal }): Promise<{ readonly status: "pending" | "complete" | "failed" | "cancelled" }>;
   cancelAuth?(request: { readonly state: string }): Promise<unknown>;
   readDetail?(request: { readonly serverId: string }): Promise<McpServerDetail>;
   catalog?(request: { readonly serverId: string }): Promise<McpCatalog>;
@@ -308,7 +566,11 @@ export type ClientEvent =
     };
 
 export interface Client {
+  readConversationMemories?(request: import("@wanex/assistant/memories").ReadMemoriesRequest): Promise<import("@wanex/assistant/memories").MemoryPage | null>;
   readConversation?(request: import("../application/model.js").ConversationReadRequest, options?: { readonly signal?: AbortSignal }): Promise<import("../application/model.js").ConversationReadResult>;
+  searchConversations?(request: import("../application/model.js").ConversationSearchRequest, options?: { readonly signal?: AbortSignal }): Promise<import("../application/model.js").ConversationSearchResult>;
+  readUsageSummary?(request?: import("../application/model.js").UsageSummaryRequest, options?: { readonly signal?: AbortSignal }): Promise<import("../application/model.js").UsageSummaryResult>;
+  searchWorkspaceFiles?(request: import("../application/model.js").WorkspaceFileSearchRequest, options?: { readonly signal?: AbortSignal }): Promise<import("../application/model.js").WorkspaceFileSearchResult>;
   readonly supportsNativeNotifications?: boolean;
   readonly composerPredictions?: import("@wanex/assistant/surface").ComposerPredictionClient;
   readInitialSnapshot?(): Promise<Snapshot>;
@@ -320,6 +582,21 @@ export interface Client {
   uploadAttachment?(
     request: AttachmentUploadRequest,
   ): Promise<AttachmentUploadResult>;
+  transcribeAudio?(
+    request: AudioTranscriptionRequest,
+  ): Promise<AudioTranscriptionResult>;
+  readAudioTranscriptionConfig?(): Promise<AudioTranscriptionConfigSnapshot>;
+  saveAudioTranscriptionConfig?(
+    request: SaveAudioTranscriptionConfigRequest,
+  ): Promise<AudioTranscriptionConfigSnapshot>;
+  readAudioSpeechConfig?(): Promise<AudioSpeechConfigSnapshot>;
+  saveAudioSpeechConfig?(
+    request: SaveAudioSpeechConfigRequest,
+  ): Promise<AudioSpeechConfigSnapshot>;
+  synthesizeSpeech?(
+    request: AudioSpeechSynthesizeRequest,
+    options?: { readonly signal?: AbortSignal },
+  ): Promise<AudioSpeechSynthesizeResult>;
   prepareResourceDelivery?(request: {
     readonly resourceId: string;
     readonly sha256: string;
@@ -331,13 +608,10 @@ export interface Client {
   ): Promise<void>;
   openExternalUrl?(url: string): Promise<void>;
   listProviders?(): Promise<ProviderList>;
-  saveProvider?(
-    request: SaveProviderRequest,
-  ): Promise<ProviderMutationResult>;
+  configureProviderConnection?(request: ProviderConnectionCommand): Promise<ProviderConnectionMutationResult>;
   removeProvider?(request: {
     readonly connectionId: string;
-  }): Promise<ProviderMutationResult>;
-  refreshProviderReasoning?(request: { readonly connectionId: string }): Promise<ProviderMutationResult>;
+  }): Promise<ProviderConnectionMutationResult>;
   refreshModelCatalog?(): Promise<ModelCatalogRefreshResult>;
   readModelCatalog?(): Promise<ModelCatalogReadResult>;
   discoverProviderModels?(request: DiscoverProviderModelsRequest): Promise<ProviderModelList>;
@@ -349,6 +623,7 @@ export interface Client {
   }): Promise<CapabilitySetupResult>;
   readonly skillLibrary?: SkillLibraryPort;
   readonly mcpSettings?: McpSettingsClient;
+  readonly channelSettings?: ChannelSettingsClient;
   subscribe?(listener: (event: ClientEvent) => void): () => void;
 }
 
@@ -364,19 +639,63 @@ export type NavigationSession = import("../application/model.js").RecentSessionR
     readonly select: () => void;
     readonly dispatch: (action: Action) => Promise<boolean>;
     readonly setPinned?: (pinned: boolean) => Promise<boolean>;
+    readonly readConversation?: Client["readConversation"];
   };
 };
 
 export type NavigationTeam = Snapshot["team"]["conversations"][number] & {
+  readonly pinned?: boolean;
   readonly attention?: "completed" | "approval" | "failed" | "review";
-  readonly navigation?: { readonly key: string; readonly locationLabel?: string; readonly selected: boolean; readonly select: () => void };
+  readonly navigation?: {
+    readonly key: string;
+    readonly locationLabel?: string;
+    readonly selected: boolean;
+    readonly select: () => void;
+    readonly dispatch?: (action: Action) => Promise<boolean>;
+    readonly setPinned?: (pinned: boolean) => Promise<boolean>;
+  };
 };
+export type NavigationSearchHit = import("../application/model.js").ConversationSearchHit & {
+  readonly navigation?: {
+    readonly key: string;
+    readonly locationLabel?: string;
+    readonly unavailable: boolean;
+    readonly select: () => void;
+    readonly dispatch: (action: Action) => Promise<boolean>;
+    readonly readConversation?: Client["readConversation"];
+  };
+};
+
 export interface SessionNavigation {
   readonly groups?: readonly NavigationTeam[];
   readonly sessions: readonly NavigationSession[];
   readonly archived: readonly NavigationSession[];
   readonly status?: import("react").ReactNode;
   readonly startNew: () => void;
+  readonly searchConversations?: (
+    request: import("../application/model.js").ConversationSearchRequest,
+    options?: { readonly signal?: AbortSignal },
+  ) => Promise<readonly NavigationSearchHit[]>;
+}
+
+export interface SkillTarget {
+  assistantId: string | null;
+  sessionId?: string;
+  participantId?: string;
+  member?: string;
+}
+export type DraftSkill = Pick<import("@wanex/assistant/skills").ComposerSkill, "id" | "hash" | "name"> & SkillTarget;
+
+export interface QueuedTeamMessage {
+  readonly id: string;
+  readonly text: string;
+  readonly skill?: DraftSkill;
+  readonly picks?: readonly import("@wanex/assistant/team").TeamMention[];
+  readonly mentions?: readonly import("@wanex/assistant/team").TeamMention[];
+  readonly targetParticipantIds?: readonly string[];
+  readonly attachmentResourceIds?: readonly string[];
+  readonly attachmentCount?: number;
+  readonly discussionStyle?: "auto" | "sequential" | "independent";
 }
 
 export interface AppProps {
@@ -384,10 +703,19 @@ export interface AppProps {
   readonly workspaceTools?: {
     readonly render: (input: {
       readonly id: string;
-      readonly kind: "browser" | "terminal";
+      readonly kind: "browser" | "terminal" | "files";
       readonly visible: boolean;
       readonly onAdopt: (text: string) => void;
       readonly onTitle: (title: string) => void;
+      readonly defaultWorkspacePath?: string;
+      readonly sessionId?: string;
+      readonly initialUrl?: string;
+      readonly onOpenBrowserTab?: (url: string) => void;
+      readonly requestedFile?: {
+        readonly relativePath: string;
+        readonly folderName?: string;
+        readonly nonce: number;
+      };
     }) => import("react").ReactNode;
   };
   /** Explicit, owner-scoped navigation result; subsequent updates use the Client event stream. */
@@ -404,8 +732,20 @@ export interface AppProps {
   };
   readonly openSettingsSection?: "connections";
   readonly onSettingsRequestHandled?: () => void;
+  readonly openShortcutsRequest?: number;
+  readonly onShortcutsRequestHandled?: () => void;
   /** Borrowed per-Client draft store; never shared across execution locations. */
-  readonly drafts?: Map<string, { readonly text: string; readonly target?: string; readonly admissionKey?: string }>;
+  readonly drafts?: Map<
+    string,
+    {
+      readonly text: string;
+      readonly skill?: DraftSkill;
+      readonly picks?: readonly import("@wanex/assistant/team").TeamMention[];
+      readonly admissionKey?: string;
+      readonly discussionStyle?: "auto" | "sequential" | "independent";
+      readonly queued?: readonly QueuedTeamMessage[];
+    }
+  >;
   readonly workflowDrafts?: Map<string, Readonly<Record<string, string>>>;
   readonly headerActions?: import("react").ReactNode;
   readonly navigationFooter?: import("react").ReactNode;

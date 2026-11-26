@@ -22,7 +22,7 @@ import {
   ListChecks,
   UserRound,
 } from "../icons/index.js";
-import { Fragment, isValidElement, useEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { VirtualTimeline, type TimelineNavigation } from "./virtual-timeline.js";
 import type { WorkspaceChangeReadModel, WorkspaceChangeSummary } from "@wanex/assistant";
 import type { ConversationHistoryRow, Action, Snapshot } from "../../application/model.js";
@@ -32,8 +32,10 @@ import { WorkspaceChangeGroupCard } from "./workspace-change-group.js";
 import { WorkspaceChangeCard } from "./workspace-change.js";
 import { OperationDetailContext, useOperationAccessKey } from "./operation-details.js";
 import { cx } from "../cx.js";
+import { MoonMark } from "../primitives/moon.js";
 import { emptyStateSuggestions, type EmptyStateSuggestion } from "./suggestions.js";
-import { requestKey } from "../shared/request-key.js";
+import { parseCardActionMessage } from "@wanex/assistant/ui-cards";
+import { CardActionBubble } from "../cards/card-action-bubble.js";
 import { ResourceCard } from "../resources/card.js";
 import type { DispatchAction } from "../shared/action.js";
 import { ConversationRichText, projectMessageClipboardText } from "./content.js";
@@ -45,12 +47,16 @@ import { Reasoning } from "./reasoning.js";
 import { QuestionEditor } from "./question-editor.js";
 import { useQuestionBubbleMotion } from "./use-question-bubble-motion.js";
 import { MessageActions } from "./message-actions.js";
+import { BranchLinksPill, ForkOriginDivider } from "./fork-lineage.js";
+import { downloadReplyMarkdown } from "./export-markdown.js";
+import { ConversationFindBar, findConversationMatches, useFindTextHighlights } from "./find-bar.js";
 import { ContextCompaction } from "./context-compaction.js";
 import { ConversationScrollArea } from "../primitives/scroll-area.js";
 import { groupResponses, isContextRow, isProcessPart } from "./response-groups.js";
 import { assistantStreamText } from "../../application/conversation/stream.js";
 import { useConversationScrollOwnership } from "./scroll.js";
 import { ConversationMap } from "./conversation-map.js";
+import { SelectionQuotePopover } from "./quote-selection.js";
 import { useAppTranslation } from "../../i18n/provider.js";
 import { ToolActivity, type ConversationToolPart } from "./tool-activity.js";
 
@@ -65,12 +71,41 @@ export function ConversationTimeline({
   onPlanImplemented,
   onPlanEdit,
   planActionsDisabled,
+  onQuote,
+  onCompact,
+  onFork,
+  forkBusy = false,
+  onSelectSession,
+  onExportReply,
+  onBranchAndSubmit,
+  jumpTarget,
+  onJumpHandled,
+  findOpen = false,
+  findOpenNonce = 0,
+  onCloseFind,
 }: {
   readonly embedded?: boolean;
   readonly approvalsInComposer?: boolean;
   readonly onPlanImplemented?: () => void;
   readonly onPlanEdit?: () => void;
   readonly planActionsDisabled?: boolean;
+  readonly onQuote?: (quoteMarkdown: string) => void;
+  readonly onCompact?: () => void;
+  readonly onFork?: (request: { readonly cursor?: string; readonly effectsPossible: boolean }) => void;
+  readonly forkBusy?: boolean;
+  readonly onSelectSession?: (sessionId: string) => void;
+  readonly onExportReply?: () => void;
+  readonly onBranchAndSubmit?: (request: { readonly cursor: string; readonly text: string }) => Promise<boolean>;
+  readonly jumpTarget?: {
+    readonly sessionId: string;
+    readonly sequence: number;
+    readonly nonce: number;
+    readonly query?: string;
+  };
+  readonly onJumpHandled?: () => void;
+  readonly findOpen?: boolean;
+  readonly findOpenNonce?: number;
+  readonly onCloseFind?: () => void;
   readonly snapshot: Snapshot;
   readonly dispatch: DispatchAction;
   readonly client: Client;
@@ -135,6 +170,13 @@ export function ConversationTimeline({
     if (editing === undefined || sessionId === undefined) return null;
     const row = editing.row;
     const sourceIndex = conversation.historyRows.findIndex((candidate) => candidate.id === row.id);
+    const previousForkRow =
+      sourceIndex > 0
+        ? [...conversation.historyRows.slice(0, sourceIndex)]
+            .reverse()
+            .find((candidate) => candidate.forkSource !== undefined)
+        : undefined;
+    const hasResourceAttachments = row.parts.some((part) => part.type === "resource");
     const operations =
       sourceIndex < 0
         ? []
@@ -160,6 +202,20 @@ export function ConversationTimeline({
           effectsPossible={conversation.historyPage.liveRowsTruncated || operations.some(operation =>
             (operation.workspaceChanges?.length ?? 0) > 0 || operation.parts.some(part => part.type === "tool" &&
               !["read", "list", "search", "inspect", "review", "analyze"].includes(part.presentation?.action ?? "unknown")))}
+          {...(onBranchAndSubmit !== undefined &&
+          previousForkRow?.forkSource !== undefined &&
+          !hasResourceAttachments
+            ? {
+                onBranchAndSend: async (editedText: string) => {
+                  const ok = await onBranchAndSubmit({
+                    cursor: previousForkRow.forkSource!.cursor,
+                    text: editedText,
+                  });
+                  if (ok) closeQuestion();
+                  return ok;
+                },
+              }
+            : {})}
           onDraftChange={(text) =>
             setQuestionDrafts((previous) =>
               previous[sessionId] === undefined
@@ -266,8 +322,9 @@ export function ConversationTimeline({
     pauseFollowing,
     isFollowing,
   } = useConversationScrollOwnership({
-    sessionKey: conversation.sessionId ?? "new-conversation",
+    sessionKey: conversation.sessionId === undefined ? "new-conversation" : `session:${conversation.sessionId}`,
     canonicalRevision,
+    persistPosition: conversation.sessionId !== undefined,
     ...(conversation.transientAssistant === undefined
       ? {}
       : { transientRevision: `${conversation.transientAssistant.lastSequence}` }),
@@ -289,10 +346,58 @@ export function ConversationTimeline({
   );
   const [historyLoadState, setHistoryLoadState] = useState<"idle" | "loading" | "failed">("idle");
   const [historyLoadError, setHistoryLoadError] = useState<string>();
+  const [highlightedRowId, setHighlightedRowId] = useState<string>();
+  const [jumpHighlightQuery, setJumpHighlightQuery] = useState("");
+  const [findQuery, setFindQuery] = useState("");
+  const [findIndex, setFindIndex] = useState(0);
+  const highlightTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const jumpTracking = useRef<{ nonce?: number; pagesLoaded: number; handledNonce?: number }>({
+    pagesLoaded: 0,
+  });
   useEffect(() => {
     setHistoryLoadState("idle");
     setHistoryLoadError(undefined);
+    setHighlightedRowId(undefined);
+    setJumpHighlightQuery("");
+    setFindQuery("");
+    setFindIndex(0);
+    if (highlightTimer.current !== undefined) {
+      clearTimeout(highlightTimer.current);
+      highlightTimer.current = undefined;
+    }
   }, [conversation.sessionId]);
+  const findMatches = useMemo(
+    () => (findOpen ? findConversationMatches(conversation.historyRows, findQuery) : []),
+    [findOpen, conversation.historyRows, findQuery],
+  );
+  const findMatchSet = useMemo(() => new Set(findMatches), [findMatches]);
+  const safeFindIndex =
+    findMatches.length === 0 ? 0 : ((findIndex % findMatches.length) + findMatches.length) % findMatches.length;
+  const activeFindRowId = findMatches.length > 0 ? findMatches[safeFindIndex] : undefined;
+  useEffect(() => {
+    if (!findOpen || activeFindRowId === undefined) return;
+    pauseFollowing();
+    virtualNavigation.current?.reveal(activeFindRowId, navigateToElement);
+  }, [findOpen, activeFindRowId]);
+  const activeHighlightQuery = findOpen
+    ? findQuery
+    : highlightedRowId !== undefined
+      ? jumpHighlightQuery
+      : "";
+  const activeHighlightRow = findOpen ? activeFindRowId : highlightedRowId;
+  useFindTextHighlights(
+    contentRef,
+    activeHighlightQuery,
+    activeHighlightRow,
+    `${canonicalRevision}|${findOpen ? "1" : "0"}|${safeFindIndex}|${highlightedRowId ?? ""}|${jumpHighlightQuery}`,
+    findOpen ? undefined : { tokenize: true, restrictToActiveRow: true },
+  );
+  useEffect(
+    () => () => {
+      if (highlightTimer.current !== undefined) clearTimeout(highlightTimer.current);
+    },
+    [],
+  );
 
   async function loadEarlierHistory(): Promise<void> {
     const sessionId = conversation.sessionId;
@@ -320,7 +425,63 @@ export function ConversationTimeline({
       setHistoryLoadError(reason instanceof Error ? reason.message : t("historyFailed"));
     }
   }
-  const rows: ReactNode[] = [];
+  useEffect(() => {
+    if (jumpTarget === undefined) return;
+    if (jumpTracking.current.nonce !== jumpTarget.nonce) {
+      jumpTracking.current = { nonce: jumpTarget.nonce, pagesLoaded: 0 };
+    }
+    if (jumpTracking.current.handledNonce === jumpTarget.nonce) return;
+    if (conversation.sessionId !== jumpTarget.sessionId) return;
+    const targetRow =
+      conversation.historyRows.find(
+        (row) => row.sequence === jumpTarget.sequence && !row.superseded,
+      ) ?? conversation.historyRows.find((row) => row.sequence === jumpTarget.sequence);
+    if (targetRow !== undefined) {
+      jumpTracking.current.handledNonce = jumpTarget.nonce;
+      pauseFollowing();
+      virtualNavigation.current?.reveal(targetRow.id, navigateToElement);
+      setHighlightedRowId(targetRow.id);
+      setJumpHighlightQuery(jumpTarget.query?.trim() ?? "");
+      if (highlightTimer.current !== undefined) clearTimeout(highlightTimer.current);
+      highlightTimer.current = setTimeout(() => {
+        setHighlightedRowId((current) => (current === targetRow.id ? undefined : current));
+        setJumpHighlightQuery("");
+        highlightTimer.current = undefined;
+      }, 3200);
+      onJumpHandled?.();
+      return;
+    }
+    if (
+      conversation.historyPage.hasMore &&
+      conversation.historyPage.nextCursor !== undefined &&
+      historyLoadState === "idle" &&
+      jumpTracking.current.pagesLoaded < 8
+    ) {
+      jumpTracking.current.pagesLoaded += 1;
+      void loadEarlierHistory();
+      return;
+    }
+    if (
+      !conversation.historyPage.hasMore ||
+      historyLoadState === "failed" ||
+      jumpTracking.current.pagesLoaded >= 8
+    ) {
+      jumpTracking.current.handledNonce = jumpTarget.nonce;
+      onJumpHandled?.();
+    }
+  }, [
+    jumpTarget,
+    conversation.sessionId,
+    conversation.historyRows,
+    conversation.historyPage.hasMore,
+    conversation.historyPage.nextCursor,
+    historyLoadState,
+  ]);
+  const timelineItems: {
+    readonly key: string;
+    readonly rowIds: readonly string[];
+    readonly content: ReactNode;
+  }[] = [];
   const changeGroups = groupWorkspaceChanges(conversation.historyRows);
   const groupedChanges = new Set(changeGroups.flatMap(group => group.changes.map(change => change.changeRef)));
   const units = [
@@ -365,16 +526,23 @@ export function ConversationTimeline({
       ...(conversation.sessionId === undefined ? {} : { sessionId: conversation.sessionId }),
     };
     if (unit.kind === "row") {
-      rows.push(
-        <TimelineRow
-          key={unit.row.id}
-          row={unit.row}
-          timestamp={unit.row.createdAt}
-          hideProcess={false}
-          {...(editing?.row.id === unit.row.id ? { questionEditor: renderQuestionEditor() } : {})}
-          {...props}
-        />,
-      );
+      timelineItems.push({
+        key: unit.row.id,
+        rowIds: [unit.row.id],
+        content: (
+          <TimelineRow
+            key={unit.row.id}
+            row={unit.row}
+            timestamp={unit.row.createdAt}
+            hideProcess={false}
+            highlighted={highlightedRowId === unit.row.id}
+            findMatch={findMatchSet.has(unit.row.id)}
+            findActive={activeFindRowId === unit.row.id}
+            {...(editing?.row.id === unit.row.id ? { questionEditor: renderQuestionEditor() } : {})}
+            {...props}
+          />
+        ),
+      });
       continue;
     }
     const current = needsTail
@@ -406,6 +574,34 @@ export function ConversationTimeline({
       : (process ?? (current ? undefined : { state: "unknown" }));
     const lastAssistantRow = unit.rows.filter((row) => row.role === "assistant").at(-1);
     const footerId = lastAssistantRow?.id ?? conversation.operationId ?? unit.key;
+    const forkSource = lastAssistantRow?.forkSource;
+    const branches = lastAssistantRow?.branches;
+    const forkOrigin = unit.rows.find((row) => row.forkOrigin !== undefined)?.forkOrigin;
+    const canForkRow =
+      !editBusy &&
+      forkSource !== undefined &&
+      onFork !== undefined &&
+      sessionId !== undefined;
+    const forkEffectsPossible = (() => {
+      if (lastAssistantRow === undefined) return false;
+      const idx = conversation.historyRows.findIndex((candidate) => candidate.id === lastAssistantRow.id);
+      if (idx < 0) return false;
+      return conversation.historyRows.slice(idx + 1).some(
+        (candidate) =>
+          (candidate.workspaceChanges?.length ?? 0) > 0 ||
+          candidate.parts.some(
+            (part) =>
+              part.type === "tool" &&
+              !["read", "list", "search", "inspect", "review", "analyze"].includes(
+                part.presentation?.action ?? "unknown",
+              ),
+          ),
+      );
+    })();
+    const selectBranchSession = (targetSessionId: string): void => {
+      if (onSelectSession !== undefined) onSelectSession(targetSessionId);
+      else void dispatch({ type: "select-session", sessionId: targetSessionId });
+    };
     const timestamp = laterSegment
       ? lastAssistantRow?.createdAt
       : current
@@ -440,14 +636,25 @@ export function ConversationTimeline({
     });
     const detachedPlan = current && operationPlan?.content && !operationPlan.ready && !sourcePresent
       ? <ConversationPlan plan={operationPlan}/> : null;
-    rows.push(
-      <article
-        key={unit.key}
-        className={cx(conversationStyles["message"], conversationStyles["is-assistant"])}
-        data-ui-assistant-response={unit.key}
-        data-ui-latest-response={unit === latestResponse || undefined}
-        data-ui-response-target={footerId}
-      >
+    const isSearchTarget =
+      highlightedRowId !== undefined && unit.rows.some((row) => row.id === highlightedRowId);
+    const isFindMatch = unit.rows.some((row) => findMatchSet.has(row.id));
+    const isFindActive =
+      activeFindRowId !== undefined && unit.rows.some((row) => row.id === activeFindRowId);
+    timelineItems.push({
+      key: unit.key,
+      rowIds: unit.rows.map((row) => row.id),
+      content: (
+        <article
+          key={unit.key}
+          className={cx(conversationStyles["message"], conversationStyles["is-assistant"])}
+          data-ui-assistant-response={unit.key}
+          data-ui-latest-response={unit === latestResponse || undefined}
+          data-ui-response-target={footerId}
+          data-ui-search-target={isSearchTarget ? "true" : undefined}
+          data-ui-find-match={isFindMatch ? "true" : undefined}
+          data-ui-find-active={isFindActive ? "true" : undefined}
+        >
         {author ? (
           <MessageHeader label={author.name} meta={undefined} role="assistant" assistant={author} />
         ) : null}
@@ -485,20 +692,97 @@ export function ConversationTimeline({
           {...(!current && !laterSegment && process ? { process } : {})}
           {...(process?.modelId === undefined ? {} : { modelId: process.modelId })}
           {...(copyText.length === 0 ? {} : { text: copyText })}
+          {...(copyText.length > 0 && (!current || !["running", "queued", "waiting", "cancel_requested"].includes(conversation.state))
+            ? {
+                onExport: () => {
+                  const activeTitle = snapshot.view.recentSessions.find(
+                    (item) => item.sessionId === conversation.sessionId,
+                  )?.label;
+                  downloadReplyMarkdown(activeTitle, copyText);
+                  onExportReply?.();
+                },
+              }
+            : {})}
           {...(timestamp === undefined ? {} : { timestamp })}
           {...(current ? { conversation } : {})}
+          {...(current && onCompact ? { onCompact } : {})}
+          {...(canForkRow
+            ? {
+                onFork: () =>
+                  onFork!({
+                    cursor: forkSource!.cursor,
+                    effectsPossible: forkEffectsPossible,
+                  }),
+                forkBusy,
+              }
+            : {})}
+          {...(branches && branches.length > 0
+            ? { trailing: <BranchLinksPill branches={branches} onSelectSession={selectBranchSession} /> }
+            : {})}
           dispatch={dispatch}
         />
-      </article>,
-    );
+        </article>
+      ),
+    });
+    if (forkOrigin !== undefined) {
+      timelineItems.push({
+        key: `fork-origin:${unit.key}`,
+        rowIds: [],
+        content: (
+          <ForkOriginDivider
+            key={`fork-origin:${unit.key}`}
+            fork={forkOrigin}
+            onSelectSession={selectBranchSession}
+          />
+        ),
+      });
+    }
   }
-  if (editing !== undefined && !sourceStillCurrent) rows.push(<article key={`editing:${sessionId}`} className={cx(conversationStyles.message, conversationStyles["is-user"])} data-ui-editing-question={editing.row.id}>
-    <div className={cx(conversationStyles["message-body"], conversationStyles["question-bubble"])} data-editing="true">{renderQuestionEditor()}</div>
-  </article>);
+  if (
+    conversation.history?.fork !== undefined &&
+    !conversation.historyRows.some((row) => row.forkOrigin !== undefined) &&
+    timelineItems.length > 0
+  ) {
+    timelineItems.unshift({
+      key: "fork-origin:top",
+      rowIds: [],
+      content: (
+        <ForkOriginDivider
+          key="fork-origin:top"
+          fork={conversation.history.fork}
+          onSelectSession={(targetSessionId) => {
+            if (onSelectSession !== undefined) onSelectSession(targetSessionId);
+            else void dispatch({ type: "select-session", sessionId: targetSessionId });
+          }}
+        />
+      ),
+    });
+  }
+  if (editing !== undefined && !sourceStillCurrent)
+    timelineItems.push({
+      key: `editing:${sessionId}`,
+      rowIds: [editing.row.id],
+      content: (
+        <article
+          key={`editing:${sessionId}`}
+          className={cx(conversationStyles.message, conversationStyles["is-user"])}
+          data-ui-editing-question={editing.row.id}
+        >
+          <div
+            className={cx(conversationStyles["message-body"], conversationStyles["question-bubble"])}
+            data-editing="true"
+          >
+            {renderQuestionEditor()}
+          </div>
+        </article>
+      ),
+    });
   if (units.length === 0)
-    rows.push(
-      <ConversationActivity key="activity" conversation={conversation} dispatch={dispatch} />,
-    );
+    timelineItems.push({
+      key: "activity",
+      rowIds: [],
+      content: <ConversationActivity key="activity" conversation={conversation} dispatch={dispatch} />,
+    });
   return (
     <OperationDetailContext.Provider
       value={{ client, sessionId: conversation.sessionId, accessKey: operationAccessKey }}
@@ -506,18 +790,52 @@ export function ConversationTimeline({
       <GeneratedImageReveal client={client} sessionId={sessionId} operationId={conversation.operationId} rows={conversation.historyRows} runningGeneration={conversation.operation?.state === "running" && conversation.operation.transcript.rows.some(row => row.parts.some(part => part.type === "tool" && part.state === "running" && part.activityMessages?.summary.code === "generate_image"))}>
       <ConversationScrollArea
         overlay={
-          <ConversationMap
-            key={conversation.sessionId ?? "new"}
-            rows={conversation.historyRows}
-            viewportRef={viewportRef}
-            contentRef={contentRef}
-            navigate={navigateToElement}
-            virtualNavigation={virtualNavigation}
-            navigateRow={id => {
-              pauseFollowing();
-              virtualNavigation.current?.reveal(id, navigateToElement);
-            }}
-          />
+          <>
+            <ConversationMap
+              key={conversation.sessionId ?? "new"}
+              rows={conversation.historyRows}
+              viewportRef={viewportRef}
+              contentRef={contentRef}
+              navigate={navigateToElement}
+              virtualNavigation={virtualNavigation}
+              navigateRow={id => {
+                pauseFollowing();
+                virtualNavigation.current?.reveal(id, navigateToElement);
+              }}
+            />
+            {findOpen && onCloseFind ? (
+              <ConversationFindBar
+                query={findQuery}
+                onQueryChange={(value) => {
+                  setFindQuery(value);
+                  setFindIndex(0);
+                }}
+                matchCount={findMatches.length}
+                activeIndex={safeFindIndex}
+                openNonce={findOpenNonce}
+                onNext={() =>
+                  setFindIndex((current) =>
+                    findMatches.length === 0 ? 0 : (current + 1) % findMatches.length,
+                  )
+                }
+                onPrev={() =>
+                  setFindIndex((current) =>
+                    findMatches.length === 0
+                      ? 0
+                      : (current - 1 + findMatches.length) % findMatches.length,
+                  )
+                }
+                onClose={onCloseFind}
+              />
+            ) : null}
+            {onQuote ? (
+              <SelectionQuotePopover
+                viewportRef={viewportRef}
+                contentRef={contentRef}
+                onQuote={onQuote}
+              />
+            ) : null}
+          </>
         }
         ref={viewportRef}
         className={conversationStyles["timeline"]}
@@ -577,13 +895,14 @@ export function ConversationTimeline({
               {t("pendingHidden")}
             </p>
           ) : null}
-          <VirtualTimeline key={sessionId ?? "new"} ref={virtualNavigation} viewportRef={viewportRef}
-            liveTail={units.at(-1)?.kind === "response"} isFollowing={isFollowing}
-            items={rows.map((content, index) => ({
-              key: isValidElement(content) && content.key !== null ? String(content.key) : `tail:${index}`,
-              rowIds: units[index]?.kind === "row" ? [units[index].row.id] : units[index]?.rows.map(row => row.id) ?? [],
-              content,
-            }))} />
+          <VirtualTimeline
+            key={sessionId ?? "new"}
+            ref={virtualNavigation}
+            viewportRef={viewportRef}
+            liveTail={units.at(-1)?.kind === "response"}
+            isFollowing={isFollowing}
+            items={timelineItems}
+          />
           {conversation.operation?.steering?.pending.map((item) => (
             <PendingMessage
               key={item.steeringId}
@@ -614,79 +933,39 @@ export function ConversationTimeline({
 }
 
 /** Greeting shown above the composer when a conversation has no messages yet. */
-export function EmptyGreeting({ now = new Date() }: { readonly now?: Date }): ReactNode {
+export function EmptyGreeting({ canAddFolder, now = new Date() }: { readonly canAddFolder: boolean; readonly now?: Date }): ReactNode {
   const { t } = useAppTranslation("conversation");
   const hour = now.getHours();
   const greeting = hour < 5 ? "late" : hour < 12 ? "morning" : hour < 18 ? "afternoon" : "evening";
   return (
     <div className={conversationStyles["empty-heading"]}>
+      <MoonMark state="usage" phase={0.62} size={44} />
       <h2>{t(greeting)}</h2>
-      <p>{t("greeting")}</p>
+      <p>{t(canAddFolder ? "greeting" : "greetingWithoutFolder")}</p>
     </div>
   );
 }
 
-/**
- * Suggestions below the composer. They follow what is true right now: a folder
- * the user already trusts comes first, then generic starters. Without a model
- * there are none; the composer's model control is the one place to fix that.
- */
-export function QuickStarts({
-  snapshot,
-  dispatch,
-  onSelectPrompt,
-}: {
+export function QuickStarts({ snapshot, disabled, folderBusy, onChoose }: {
   readonly snapshot: Snapshot;
-  readonly dispatch: DispatchAction;
-  readonly onSelectPrompt: (prompt: string) => void;
+  readonly disabled: boolean;
+  readonly folderBusy: boolean;
+  readonly onChoose: (card: EmptyStateSuggestion) => void;
 }): ReactNode {
   const { t } = useAppTranslation("conversation");
-  const canRun = snapshot.view.providerRunGate.canRun;
-  const suggestions = emptyStateSuggestions(snapshot, t);
-  const sessionId = snapshot.conversation.sessionId;
-  const session = sessionId === undefined ? {} : { sessionId };
-  function choose(suggestion: EmptyStateSuggestion): void {
-    if (suggestion.kind === "prompt") {
-      onSelectPrompt(suggestion.prompt);
-    } else if (suggestion.kind === "regrant") {
-      void dispatch({
-        type: "regrant-workspace-folder",
-        input: {
-          ...session,
-          recentRef: suggestion.recentRef,
-          idempotencyKey: requestKey("folder-reuse"),
-        },
-      });
-    } else {
-      void dispatch({
-        type: "grant-workspace-folder",
-        input: { ...session, access: "read_write", idempotencyKey: requestKey("folder-add") },
-      });
-    }
-  }
-  return (
-    <div className={conversationStyles["empty"]}>
-      {canRun ? (
-        <div
-          className={conversationStyles["quick-starts"]}
-          data-ui-quick-starts
-          aria-label={t("suggestions")}
-        >
-          {suggestions.map((suggestion) => (
-            <button
-              key={suggestion.key}
-              type="button"
-              className={conversationStyles["quick-start"]}
-              onClick={() => choose(suggestion)}
-            >
-              <suggestion.icon size={16} aria-hidden="true" />
-              <span>{suggestion.label}</span>
-            </button>
-          ))}
-        </div>
-      ) : null}
+  const cards = emptyStateSuggestions(snapshot, t);
+  if (!cards.length) return null;
+  return <div className={conversationStyles.empty}>
+    <div className={conversationStyles["quick-starts"]} data-ui-quick-starts role="group" aria-label={t("suggestions")}>
+      {cards.map(card => <button key={card.kind} type="button" data-ui-home-action={card.kind}
+        disabled={disabled || (folderBusy && (card.kind === "grant" || card.kind === "regrant"))}
+        className={conversationStyles["quick-start"]} onClick={() => onChoose(card)}>
+        <card.icon size={18} aria-hidden="true" />
+        <span>{card.label}</span>
+        <small>{card.description}</small>
+      </button>)}
     </div>
-  );
+  </div>;
 }
 
 export function TimelineRow({
@@ -703,6 +982,9 @@ export function TimelineRow({
   timestamp,
   grouped = false,
   partial = false,
+  highlighted = false,
+  findMatch = false,
+  findActive = false,
   onEditQuestion,
   questionEditor,
 }: {
@@ -719,6 +1001,9 @@ export function TimelineRow({
   readonly timestamp: number;
   readonly grouped?: boolean;
   readonly partial?: boolean;
+  readonly highlighted?: boolean;
+  readonly findMatch?: boolean;
+  readonly findActive?: boolean;
   readonly onEditQuestion?: (row: ConversationHistoryRow) => void;
   readonly questionEditor?: ReactNode;
 }): ReactNode {
@@ -766,6 +1051,9 @@ export function TimelineRow({
       data-ui-conversation-row={row.id}
       data-ui-role={role}
       data-ui-editing-question={questionEditor === undefined ? undefined : row.id}
+      data-ui-search-target={highlighted ? "true" : undefined}
+      data-ui-find-match={findMatch ? "true" : undefined}
+      data-ui-find-active={findActive ? "true" : undefined}
     >
       {role === "user" || isToolRow || (role === "assistant" && status === undefined) ? null : (
         <MessageHeader
@@ -792,6 +1080,12 @@ export function TimelineRow({
             return <Reasoning key={part.key} text={part.text} />;
           }
           if (part.type === "text") {
+            if (role === "user") {
+              const cardAction = parseCardActionMessage(part.text);
+              if (cardAction) {
+                return <CardActionBubble key={part.key} action={cardAction} />;
+              }
+            }
             return <ConversationRichText key={part.key} source={part.text} partial={part === lastTextPart} />;
           }
           return (

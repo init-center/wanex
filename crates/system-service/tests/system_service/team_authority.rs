@@ -1678,3 +1678,143 @@ fn run_lead_delegation(private_child_case: Option<&str>) {
         "ready"
     );
 }
+
+#[test]
+fn routes_orchestrated_messages_to_several_mentioned_participants() {
+    let dir = tempdir().unwrap();
+    let service = SystemService::open(dir.path()).unwrap();
+    let conversation = service
+        .put_team_conversation(&PutTeamConversation {
+            id: Some("team_mentions".to_string()),
+            principal_id: "team_mentions_owner".to_string(),
+            title: None,
+            mode: Some("orchestrated".to_string()),
+            metadata: None,
+            idempotency_key: None,
+        })
+        .unwrap();
+    let user = service
+        .put_team_participant(&PutTeamParticipant {
+            id: Some("team_mentions_user".to_string()),
+            conversation_id: conversation.id.clone(),
+            principal_id: "team_mentions_user_principal".to_string(),
+            kind: "user".to_string(),
+            display_name: None,
+            role: None,
+            agent_session_id: None,
+            metadata: None,
+            idempotency_key: None,
+        })
+        .unwrap();
+    let mut agents = Vec::new();
+    for name in ["lead", "first", "second"] {
+        let session = format!("ses_team_mentions_{name}");
+        service
+            .create_session(Some(&session), None, Some("agent"), None)
+            .unwrap();
+        agents.push(
+            service
+                .put_team_participant(&PutTeamParticipant {
+                    id: Some(format!("team_mentions_{name}")),
+                    conversation_id: conversation.id.clone(),
+                    principal_id: format!("team_mentions_{name}_principal"),
+                    kind: "agent".to_string(),
+                    display_name: None,
+                    role: None,
+                    agent_session_id: Some(session),
+                    metadata: None,
+                    idempotency_key: None,
+                })
+                .unwrap(),
+        );
+    }
+    let (lead, first, second) = (&agents[0], &agents[1], &agents[2]);
+    service
+        .set_team_conversation_lead(&SetTeamConversationLead {
+            conversation_id: conversation.id.clone(),
+            expected_lead_participant_id: None,
+            lead_participant_id: Some(lead.id.clone()),
+        })
+        .unwrap();
+    let message = service
+        .admit_team_message(&AdmitTeamMessage {
+            id: Some("team_mentions_message".to_string()),
+            conversation_id: conversation.id.clone(),
+            author_participant_id: user.id.clone(),
+            parent_message_id: None,
+            kind: None,
+            targets: [first, second]
+                .iter()
+                .map(|agent| TeamTarget {
+                    kind: "participant".to_string(),
+                    participant_id: Some(agent.id.clone()),
+                })
+                .collect(),
+            content: json!([{ "type": "text", "id": "part_team_mentions", "text": "@first @second compare notes." }]),
+            metadata: None,
+            idempotency_key: "team-mentions-message".to_string(),
+        })
+        .unwrap();
+    let delivery = |target: &str, trigger: &str| RouteTeamDelivery {
+        id: None,
+        target_participant_id: target.to_string(),
+        role: "speaker".to_string(),
+        trigger: trigger.to_string(),
+        budget_grant_id: None,
+    };
+    let route = |key: &str, deliveries: Vec<RouteTeamDelivery>| {
+        service.route_team_message(&RouteTeamMessage {
+            id: None,
+            message_id: message.id.clone(),
+            expected_revision: 1,
+            expected_lead_participant_id: Some(lead.id.clone()),
+            mode: "orchestrated".to_string(),
+            outcome: "deliver".to_string(),
+            actor_principal_id: user.principal_id.clone(),
+            reason: "Explicit participant targets".to_string(),
+            metadata: None,
+            idempotency_key: format!("team-mentions-{key}"),
+            deliveries,
+        })
+    };
+    for (key, deliveries) in [
+        ("missing", vec![delivery(&first.id, "direct")]),
+        (
+            "extra",
+            vec![
+                delivery(&first.id, "direct"),
+                delivery(&second.id, "direct"),
+                delivery(&lead.id, "direct"),
+            ],
+        ),
+        (
+            "lead-trigger",
+            vec![delivery(&first.id, "direct"), delivery(&second.id, "lead")],
+        ),
+    ] {
+        let error = route(key, deliveries).unwrap_err();
+        assert!(matches!(error, SystemServiceError::Invariant(_)), "{key}");
+    }
+    let receipt = route(
+        "accepted",
+        vec![
+            delivery(&first.id, "direct"),
+            delivery(&second.id, "direct"),
+        ],
+    )
+    .unwrap();
+    let targets: Vec<_> = receipt
+        .deliveries
+        .iter()
+        .map(|item| (item.target_participant_id.as_str(), item.trigger.as_str()))
+        .collect();
+    assert_eq!(
+        targets,
+        vec![
+            (first.id.as_str(), "direct"),
+            (second.id.as_str(), "direct")
+        ]
+    );
+    let round = receipt.round.expect("deliver route opens one round");
+    assert_eq!(round.expected_delivery_count, 2);
+}

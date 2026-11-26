@@ -1,4 +1,4 @@
-.positioner { z-index: 80; outline: none; }
+.positioner { z-index: 120; outline: none; }
 .trigger {
   width: 100%;
   min-width: 0;
@@ -82,10 +82,61 @@
   box-shadow: inset 0 0 0 1px var(--line-strong);
   font-size: var(--font-size-sm);
 }
+.trigger[data-variant="pill"] {
+  width: auto;
+  max-width: min(168px, 100%);
+  min-height: 28px;
+  gap: 5px;
+  padding: 0 8px 0 11px;
+  border: 0;
+  border-radius: var(--r-full);
+  background: var(--tray);
+  color: var(--text-2);
+  font-size: var(--fs-caption);
+  line-height: var(--lh-caption);
+  cursor: pointer;
+  transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast);
+}
+.trigger[data-variant="pill"]:hover:not(:disabled) {
+  color: var(--text);
+  background: var(--hover);
+  box-shadow: none;
+}
+.trigger[data-variant="pill"][data-active="true"] {
+  color: var(--accent);
+  background: var(--selected);
+  font-weight: var(--fw-medium);
+}
+.trigger[data-variant="pill"][data-active="true"] .icon {
+  color: var(--accent);
+}
+.content[data-variant="pill"] {
+  min-width: max(148px, var(--anchor-width));
+  max-width: min(260px, var(--available-width));
+  max-height: min(280px, var(--available-height));
+}
+.content[data-variant="pill"] .viewport {
+  max-height: min(264px, calc(var(--available-height) - 12px));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
 @media (pointer: coarse) {
   .trigger,
   .trigger[data-variant="compact"],
+  .trigger[data-variant="pill"],
   .item {
     min-height: 44px;
   }
 }
+@media (prefers-reduced-motion: reduce) {
+  .trigger[data-variant="pill"],
+  .icon {
+    transition: none;
+  }
+}
+:global([data-motion="reduce"]) :is(.trigger[data-variant="pill"], .icon) {
+  transition: none;
+}
+
+.content[data-variant="numeric"] { min-width: 78px; max-height: min(248px, var(--available-height)); }
+.content[data-variant="numeric"] .viewport { max-height: min(232px, calc(var(--available-height) - 12px)); overflow-y: auto; overscroll-behavior: contain; font-variant-numeric: tabular-nums; }

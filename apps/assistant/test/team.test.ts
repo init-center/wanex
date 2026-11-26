@@ -183,9 +183,29 @@ describe("Assistant Team boundary", () => {
       })
       expect(port.submitRequest).toEqual({
         conversationId: "team_assistant",
-        text: "Compare the designs",
+        text: "  Compare the designs  ",
         idempotencyKey: "submit-round"
       })
+      await app.teamConversations.submitRound({
+        conversationId: "team_assistant",
+        text: "@A @B compare",
+        targetParticipantIds: [" participant_agent_a ", "participant_agent_b"],
+        idempotencyKey: "submit-mentions"
+      })
+      expect(port.submitRequest).toEqual({
+        conversationId: "team_assistant",
+        text: "@A @B compare",
+        targetParticipantIds: ["participant_agent_a", "participant_agent_b"],
+        idempotencyKey: "submit-mentions"
+      })
+      for (const targetParticipantIds of [[], ["participant_agent_a", " participant_agent_a"]]) {
+        await expect(app.teamConversations.submitRound({
+          conversationId: "team_assistant",
+          text: "invalid mentions",
+          targetParticipantIds,
+          idempotencyKey: "submit-invalid-mentions"
+        })).rejects.toThrow(/targetParticipantIds/)
+      }
       await app.teamConversations.setCoordinator({
         conversationId: " team_assistant ",
         expectedCoordinatorParticipantId: null,
@@ -415,6 +435,31 @@ describe("Assistant Team boundary", () => {
           code: "validation_error",
           message: expect.stringContaining("mode is not supported")
         }
+      })
+      for (const [key, value] of [
+        ["targetParticipantId", "participant_agent_a"],
+        ["targetParticipantIds", "participant_agent_a"],
+        ["targetParticipantIds", ["participant_agent_a", "participant_agent_a"]],
+        ["targetParticipantIds", []]
+      ] as const) {
+        await expect(surface.dispatchSurfaceCommand({
+          command: "submitTeamRound",
+          input: {
+            conversationId: "team_assistant",
+            text: "Mentions must be a unique member list",
+            idempotencyKey: "surface-team-invalid-mentions",
+            [key]: value
+          }
+        })).resolves.toMatchObject({ ok: false, error: { code: "validation_error" } })
+      }
+      await expect(client.submitTeamRound({
+        conversationId: "team_assistant",
+        text: "@A @B review",
+        targetParticipantIds: ["participant_agent_a", "participant_agent_b"],
+        idempotencyKey: "surface-team-mentions"
+      })).resolves.toMatchObject({ ok: true })
+      expect(port.submitRequest).toMatchObject({
+        targetParticipantIds: ["participant_agent_a", "participant_agent_b"]
       })
 
       port.emit({

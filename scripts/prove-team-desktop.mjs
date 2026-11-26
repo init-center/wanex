@@ -488,7 +488,7 @@ try {
   await expect(knowledge.locator("[data-ui-memory-record]")).toContainText("PROJECT-88");
   await capture("project-knowledge.png");
   await expect(page.locator("[data-ui-memory-scope]")).toHaveAttribute("aria-busy", "false");
-  await page.getByRole("tab", { name: /^(Conclusions|Group conclusions|结论|群组结论)$/ }).click();
+  await page.getByRole("tab", { name: /^(Memory|记忆)$/ }).click();
   const memory = page
     .locator('[role="alertdialog"]')
     .filter({ hasText: /Group sources|群组资料/ })
@@ -524,11 +524,11 @@ try {
   await expect(sourceTab).toHaveAttribute("aria-selected", "true");
   await sourceTab.focus();
   await page.keyboard.press("ArrowRight");
-  const conclusionsTab = sources.getByRole("tab", { name: /^(Conclusions|群组结论)$/ });
-  await expect(conclusionsTab).toBeFocused();
+  const memoryTab = sources.getByRole("tab", { name: /^(Memory|记忆)$/ });
+  await expect(memoryTab).toBeFocused();
   await expect(sourceTab).toHaveAttribute("aria-selected", "true");
   await page.keyboard.press("Enter");
-  await expect(conclusionsTab).toHaveAttribute("aria-selected", "true");
+  await expect(memoryTab).toHaveAttribute("aria-selected", "true");
 
   await expect(page.locator("[data-ui-memory-scope]")).toHaveAttribute("aria-busy", "false");
   await sources.locator('button[aria-label^="Close"], button[aria-label^="关闭"]').click();
@@ -1039,7 +1039,7 @@ async function editGroupMemory(next) {
     .locator('[role="alertdialog"]')
     .filter({ hasText: /Group sources|群组资料/ })
     .last();
-  await page.getByRole("tab", { name: /^(Conclusions|Group conclusions|结论|群组结论)$/ }).click();
+  await page.getByRole("tab", { name: /^(Memory|记忆)$/ }).click();
   const panel = sources.locator('[data-ui-memory-scope="group"]');
   if (next !== undefined) {
     await panel.getByRole("button", { name: /^(Edit|编辑)$/, exact: true }).click();

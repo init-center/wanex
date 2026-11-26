@@ -46,6 +46,7 @@ export function createAgentDelegateTool(options: {
     readonly binding?: SessionTurnExecutionBinding;
     readonly contextIdentity?: SessionTurnAgentContextIdentity;
     readonly allowIsolated?: boolean;
+    readonly queryTools?: readonly string[];
     readonly workspaceRoots?: readonly {
         readonly workspaceId: string;
         readonly rootIdentity: WorkspaceTaskRootIdentity;
@@ -1403,6 +1404,8 @@ export interface ToolDescriptor {
     readonly resultMode: ToolResultMode;
     // (undocumented)
     readonly risk: ToolRisk;
+    readonly unchangedResult?: Readonly<Record<string, JsonValue>>;
+    readonly userEffect?: "observation" | "metered";
 }
 
 // @public (undocumented)
@@ -1448,9 +1451,6 @@ interface ToolExecutionAttemptRecord {
 
 // @public (undocumented)
 type ToolExecutionAttemptState = "running" | "suspended" | "succeeded" | "failed" | "cancelled" | "interrupted" | "recovery_required";
-
-// @public
-export function toolExecutionBlocksRegeneration(execution: Pick<ToolExecutionRecord, "attemptCount" | "descriptor" | "state" | "toolName">, binding: Pick<SessionTurnExecutionBinding, "toolSnapshot">): boolean;
 
 // @public (undocumented)
 export type ToolExecutionOutcome = (ToolExecutionOutcomeBase & {

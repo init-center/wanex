@@ -1,4 +1,4 @@
-.map { position: absolute; z-index: 3; right: 10px; top: 50%; transform: translateY(-50%); width: 36px; max-height: 40vh; padding: 6px 4px; display: flex; flex-direction: column; gap: 2px; }
+.map { position: absolute; z-index: 3; right: 10px; top: 50%; transform: translateY(-50%); width: 36px; max-height: 40vh; overflow-y: auto; scrollbar-width: none; padding: 6px 4px; display: flex; flex-direction: column; gap: 2px; }
 /* The main column begins below the sheet's fixed header. */
 .map[data-sheet] { top: calc(50% - var(--size-topbar) / 2); }
 .marker { position: relative; display: flex; align-items: center; justify-content: flex-end; width: 28px; height: 14px; min-height: 0; padding: 0; border: 0; background: transparent; cursor: pointer; }

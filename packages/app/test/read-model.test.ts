@@ -516,3 +516,11 @@ it("projects each response model from its frozen turn binding, without exposing 
   expect(rows.map(row => row.process?.modelId)).toEqual(["actual-old-model", "actual-new-model", undefined, undefined]);
   for (const row of rows) expect(JSON.stringify(row.process) ?? "").not.toMatch(/endpointDigest|connection|credential|executionBinding/);
 });
+
+it("retains unknown terminal reasons in history without serializing the raw error object", () => {
+  const source = message({ id: "failed-answer", sequence: 1, turnId: "failed-turn", role: "assistant", content: [{ id: "partial", type: "text", text: "Partial" }] });
+  const turn = { id: "failed-turn", state: "failed", createdAt: 1, finishedAt: 2, error: { name: "Error", message: "provider invocation checkpoint digest is invalid", stack: "private-stack" } } as unknown as SessionTurnRecord;
+  const rows = projectWanexAppSessionTranscriptReadModel("session", { inputs: [], messages: [source], turns: [turn] }).rows;
+  expect(rows[0]?.process).toMatchObject({ state: "failed", termination: "conversation_operation_failed", errorMessage: "provider invocation checkpoint digest is invalid" });
+  expect(JSON.stringify(rows)).not.toContain("private-stack");
+});

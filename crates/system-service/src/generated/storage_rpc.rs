@@ -1268,14 +1268,14 @@ impl ::std::convert::TryFrom<::std::string::String> for AppendSessionMessageComm
 #[doc = "        \"maxLength\": 512,"]
 #[doc = "        \"minLength\": 1"]
 #[doc = "      },"]
-#[doc = "      \"maxItems\": 64"]
+#[doc = "      \"maxItems\": 2048"]
 #[doc = "    },"]
 #[doc = "    \"puts\": {"]
 #[doc = "      \"type\": \"array\","]
 #[doc = "      \"items\": {"]
 #[doc = "        \"$ref\": \"#/$defs/ConfigPutWire\""]
 #[doc = "      },"]
-#[doc = "      \"maxItems\": 64"]
+#[doc = "      \"maxItems\": 2048"]
 #[doc = "    }"]
 #[doc = "  },"]
 #[doc = "  \"additionalProperties\": false"]
@@ -6045,6 +6045,292 @@ pub struct ClaimJobWire {
     pub queues: NullableStringArrayWire,
     pub worker_id: ::std::string::String,
 }
+#[doc = "`ClaimSessionTitleCommand`"]
+#[doc = r""]
+#[doc = r" <details><summary>JSON schema</summary>"]
+#[doc = r""]
+#[doc = r" ```json"]
+#[doc = "{"]
+#[doc = "  \"type\": \"object\","]
+#[doc = "  \"required\": ["]
+#[doc = "    \"command\","]
+#[doc = "    \"request\""]
+#[doc = "  ],"]
+#[doc = "  \"properties\": {"]
+#[doc = "    \"command\": {"]
+#[doc = "      \"type\": \"string\","]
+#[doc = "      \"enum\": ["]
+#[doc = "        \"claim-session-title\""]
+#[doc = "      ]"]
+#[doc = "    },"]
+#[doc = "    \"request\": {"]
+#[doc = "      \"$ref\": \"#/$defs/ClaimSessionTitleWire\""]
+#[doc = "    }"]
+#[doc = "  },"]
+#[doc = "  \"additionalProperties\": false"]
+#[doc = "}"]
+#[doc = r" ```"]
+#[doc = r" </details>"]
+#[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct ClaimSessionTitleCommand {
+    pub command: ClaimSessionTitleCommandCommand,
+    pub request: ClaimSessionTitleWire,
+}
+#[doc = "`ClaimSessionTitleCommandCommand`"]
+#[doc = r""]
+#[doc = r" <details><summary>JSON schema</summary>"]
+#[doc = r""]
+#[doc = r" ```json"]
+#[doc = "{"]
+#[doc = "  \"type\": \"string\","]
+#[doc = "  \"enum\": ["]
+#[doc = "    \"claim-session-title\""]
+#[doc = "  ]"]
+#[doc = "}"]
+#[doc = r" ```"]
+#[doc = r" </details>"]
+#[derive(
+    :: serde :: Deserialize,
+    :: serde :: Serialize,
+    Clone,
+    Copy,
+    Debug,
+    Eq,
+    Hash,
+    Ord,
+    PartialEq,
+    PartialOrd,
+)]
+pub enum ClaimSessionTitleCommandCommand {
+    #[serde(rename = "claim-session-title")]
+    ClaimSessionTitle,
+}
+impl ::std::fmt::Display for ClaimSessionTitleCommandCommand {
+    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+        match *self {
+            Self::ClaimSessionTitle => f.write_str("claim-session-title"),
+        }
+    }
+}
+impl ::std::str::FromStr for ClaimSessionTitleCommandCommand {
+    type Err = self::error::ConversionError;
+    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+        match value {
+            "claim-session-title" => Ok(Self::ClaimSessionTitle),
+            _ => Err("invalid value".into()),
+        }
+    }
+}
+impl ::std::convert::TryFrom<&str> for ClaimSessionTitleCommandCommand {
+    type Error = self::error::ConversionError;
+    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<&::std::string::String> for ClaimSessionTitleCommandCommand {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: &::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<::std::string::String> for ClaimSessionTitleCommandCommand {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: ::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+#[doc = "`ClaimSessionTitleWire`"]
+#[doc = r""]
+#[doc = r" <details><summary>JSON schema</summary>"]
+#[doc = r""]
+#[doc = r" ```json"]
+#[doc = "{"]
+#[doc = "  \"type\": \"object\","]
+#[doc = "  \"required\": ["]
+#[doc = "    \"fallback_title\","]
+#[doc = "    \"input_id\","]
+#[doc = "    \"operation_id\","]
+#[doc = "    \"session_id\","]
+#[doc = "    \"turn_id\""]
+#[doc = "  ],"]
+#[doc = "  \"properties\": {"]
+#[doc = "    \"fallback_title\": {"]
+#[doc = "      \"type\": \"string\","]
+#[doc = "      \"maxLength\": 200,"]
+#[doc = "      \"minLength\": 1"]
+#[doc = "    },"]
+#[doc = "    \"input_id\": {"]
+#[doc = "      \"type\": \"string\""]
+#[doc = "    },"]
+#[doc = "    \"operation_id\": {"]
+#[doc = "      \"type\": \"string\","]
+#[doc = "      \"minLength\": 1"]
+#[doc = "    },"]
+#[doc = "    \"session_id\": {"]
+#[doc = "      \"type\": \"string\""]
+#[doc = "    },"]
+#[doc = "    \"turn_id\": {"]
+#[doc = "      \"type\": \"string\""]
+#[doc = "    }"]
+#[doc = "  },"]
+#[doc = "  \"additionalProperties\": false"]
+#[doc = "}"]
+#[doc = r" ```"]
+#[doc = r" </details>"]
+#[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct ClaimSessionTitleWire {
+    pub fallback_title: ClaimSessionTitleWireFallbackTitle,
+    pub input_id: ::std::string::String,
+    pub operation_id: ClaimSessionTitleWireOperationId,
+    pub session_id: ::std::string::String,
+    pub turn_id: ::std::string::String,
+}
+#[doc = "`ClaimSessionTitleWireFallbackTitle`"]
+#[doc = r""]
+#[doc = r" <details><summary>JSON schema</summary>"]
+#[doc = r""]
+#[doc = r" ```json"]
+#[doc = "{"]
+#[doc = "  \"type\": \"string\","]
+#[doc = "  \"maxLength\": 200,"]
+#[doc = "  \"minLength\": 1"]
+#[doc = "}"]
+#[doc = r" ```"]
+#[doc = r" </details>"]
+#[derive(:: serde :: Serialize, Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+#[serde(transparent)]
+pub struct ClaimSessionTitleWireFallbackTitle(::std::string::String);
+impl ::std::ops::Deref for ClaimSessionTitleWireFallbackTitle {
+    type Target = ::std::string::String;
+    fn deref(&self) -> &::std::string::String {
+        &self.0
+    }
+}
+impl ::std::convert::From<ClaimSessionTitleWireFallbackTitle> for ::std::string::String {
+    fn from(value: ClaimSessionTitleWireFallbackTitle) -> Self {
+        value.0
+    }
+}
+impl ::std::str::FromStr for ClaimSessionTitleWireFallbackTitle {
+    type Err = self::error::ConversionError;
+    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+        if value.chars().count() > 200usize {
+            return Err("longer than 200 characters".into());
+        }
+        if value.chars().count() < 1usize {
+            return Err("shorter than 1 characters".into());
+        }
+        Ok(Self(value.to_string()))
+    }
+}
+impl ::std::convert::TryFrom<&str> for ClaimSessionTitleWireFallbackTitle {
+    type Error = self::error::ConversionError;
+    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<&::std::string::String> for ClaimSessionTitleWireFallbackTitle {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: &::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<::std::string::String> for ClaimSessionTitleWireFallbackTitle {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: ::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl<'de> ::serde::Deserialize<'de> for ClaimSessionTitleWireFallbackTitle {
+    fn deserialize<D>(deserializer: D) -> ::std::result::Result<Self, D::Error>
+    where
+        D: ::serde::Deserializer<'de>,
+    {
+        ::std::string::String::deserialize(deserializer)?
+            .parse()
+            .map_err(|e: self::error::ConversionError| {
+                <D::Error as ::serde::de::Error>::custom(e.to_string())
+            })
+    }
+}
+#[doc = "`ClaimSessionTitleWireOperationId`"]
+#[doc = r""]
+#[doc = r" <details><summary>JSON schema</summary>"]
+#[doc = r""]
+#[doc = r" ```json"]
+#[doc = "{"]
+#[doc = "  \"type\": \"string\","]
+#[doc = "  \"minLength\": 1"]
+#[doc = "}"]
+#[doc = r" ```"]
+#[doc = r" </details>"]
+#[derive(:: serde :: Serialize, Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+#[serde(transparent)]
+pub struct ClaimSessionTitleWireOperationId(::std::string::String);
+impl ::std::ops::Deref for ClaimSessionTitleWireOperationId {
+    type Target = ::std::string::String;
+    fn deref(&self) -> &::std::string::String {
+        &self.0
+    }
+}
+impl ::std::convert::From<ClaimSessionTitleWireOperationId> for ::std::string::String {
+    fn from(value: ClaimSessionTitleWireOperationId) -> Self {
+        value.0
+    }
+}
+impl ::std::str::FromStr for ClaimSessionTitleWireOperationId {
+    type Err = self::error::ConversionError;
+    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+        if value.chars().count() < 1usize {
+            return Err("shorter than 1 characters".into());
+        }
+        Ok(Self(value.to_string()))
+    }
+}
+impl ::std::convert::TryFrom<&str> for ClaimSessionTitleWireOperationId {
+    type Error = self::error::ConversionError;
+    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<&::std::string::String> for ClaimSessionTitleWireOperationId {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: &::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<::std::string::String> for ClaimSessionTitleWireOperationId {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: ::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl<'de> ::serde::Deserialize<'de> for ClaimSessionTitleWireOperationId {
+    fn deserialize<D>(deserializer: D) -> ::std::result::Result<Self, D::Error>
+    where
+        D: ::serde::Deserializer<'de>,
+    {
+        ::std::string::String::deserialize(deserializer)?
+            .parse()
+            .map_err(|e: self::error::ConversionError| {
+                <D::Error as ::serde::de::Error>::custom(e.to_string())
+            })
+    }
+}
 #[doc = "`ClaimWorkspaceChangeProposalApplyCommand`"]
 #[doc = r""]
 #[doc = r" <details><summary>JSON schema</summary>"]
@@ -8113,7 +8399,7 @@ pub struct CommitBudgetWire {
 #[doc = "      \"items\": {"]
 #[doc = "        \"$ref\": \"#/$defs/ConfigMutationConditionWire\""]
 #[doc = "      },"]
-#[doc = "      \"maxItems\": 64,"]
+#[doc = "      \"maxItems\": 2048,"]
 #[doc = "      \"minItems\": 1"]
 #[doc = "    },"]
 #[doc = "    \"deletes\": {"]
@@ -8123,14 +8409,14 @@ pub struct CommitBudgetWire {
 #[doc = "        \"maxLength\": 512,"]
 #[doc = "        \"minLength\": 1"]
 #[doc = "      },"]
-#[doc = "      \"maxItems\": 64"]
+#[doc = "      \"maxItems\": 2048"]
 #[doc = "    },"]
 #[doc = "    \"puts\": {"]
 #[doc = "      \"type\": \"array\","]
 #[doc = "      \"items\": {"]
 #[doc = "        \"$ref\": \"#/$defs/ConfigPutWire\""]
 #[doc = "      },"]
-#[doc = "      \"maxItems\": 64"]
+#[doc = "      \"maxItems\": 2048"]
 #[doc = "    }"]
 #[doc = "  },"]
 #[doc = "  \"additionalProperties\": false"]
@@ -10653,7 +10939,8 @@ impl ::std::convert::TryFrom<::std::string::String> for CreateResourceTicketComm
 #[doc = "    \"id\","]
 #[doc = "    \"kind\","]
 #[doc = "    \"scope\","]
-#[doc = "    \"title\""]
+#[doc = "    \"title\","]
+#[doc = "    \"title_source\""]
 #[doc = "  ],"]
 #[doc = "  \"properties\": {"]
 #[doc = "    \"command\": {"]
@@ -10673,6 +10960,17 @@ impl ::std::convert::TryFrom<::std::string::String> for CreateResourceTicketComm
 #[doc = "    },"]
 #[doc = "    \"title\": {"]
 #[doc = "      \"$ref\": \"#/$defs/NullableString\""]
+#[doc = "    },"]
+#[doc = "    \"title_source\": {"]
+#[doc = "      \"type\": ["]
+#[doc = "        \"string\","]
+#[doc = "        \"null\""]
+#[doc = "      ],"]
+#[doc = "      \"enum\": ["]
+#[doc = "        \"fallback\","]
+#[doc = "        \"user\","]
+#[doc = "        null"]
+#[doc = "      ]"]
 #[doc = "    }"]
 #[doc = "  },"]
 #[doc = "  \"additionalProperties\": false"]
@@ -10687,6 +10985,7 @@ pub struct CreateSessionCommand {
     pub kind: NullableSessionKindWire,
     pub scope: NullableSessionScopeWire,
     pub title: NullableString,
+    pub title_source: ::std::option::Option<CreateSessionCommandTitleSource>,
 }
 #[doc = "`CreateSessionCommandCommand`"]
 #[doc = r""]
@@ -10748,6 +11047,78 @@ impl ::std::convert::TryFrom<&::std::string::String> for CreateSessionCommandCom
     }
 }
 impl ::std::convert::TryFrom<::std::string::String> for CreateSessionCommandCommand {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: ::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+#[doc = "`CreateSessionCommandTitleSource`"]
+#[doc = r""]
+#[doc = r" <details><summary>JSON schema</summary>"]
+#[doc = r""]
+#[doc = r" ```json"]
+#[doc = "{"]
+#[doc = "  \"type\": \"string\","]
+#[doc = "  \"enum\": ["]
+#[doc = "    \"fallback\","]
+#[doc = "    \"user\""]
+#[doc = "  ]"]
+#[doc = "}"]
+#[doc = r" ```"]
+#[doc = r" </details>"]
+#[derive(
+    :: serde :: Deserialize,
+    :: serde :: Serialize,
+    Clone,
+    Copy,
+    Debug,
+    Eq,
+    Hash,
+    Ord,
+    PartialEq,
+    PartialOrd,
+)]
+pub enum CreateSessionCommandTitleSource {
+    #[serde(rename = "fallback")]
+    Fallback,
+    #[serde(rename = "user")]
+    User,
+}
+impl ::std::fmt::Display for CreateSessionCommandTitleSource {
+    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+        match *self {
+            Self::Fallback => f.write_str("fallback"),
+            Self::User => f.write_str("user"),
+        }
+    }
+}
+impl ::std::str::FromStr for CreateSessionCommandTitleSource {
+    type Err = self::error::ConversionError;
+    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+        match value {
+            "fallback" => Ok(Self::Fallback),
+            "user" => Ok(Self::User),
+            _ => Err("invalid value".into()),
+        }
+    }
+}
+impl ::std::convert::TryFrom<&str> for CreateSessionCommandTitleSource {
+    type Error = self::error::ConversionError;
+    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<&::std::string::String> for CreateSessionCommandTitleSource {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: &::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<::std::string::String> for CreateSessionCommandTitleSource {
     type Error = self::error::ConversionError;
     fn try_from(
         value: ::std::string::String,
@@ -14081,6 +14452,105 @@ impl ::std::convert::From<MaterializeReadyDelegationGraphNodeCommand>
         Self::MaterializeReadyDelegationGraphNodeCommand(value)
     }
 }
+#[doc = "`DeleteArchivedSessionCommand`"]
+#[doc = r""]
+#[doc = r" <details><summary>JSON schema</summary>"]
+#[doc = r""]
+#[doc = r" ```json"]
+#[doc = "{"]
+#[doc = "  \"type\": \"object\","]
+#[doc = "  \"required\": ["]
+#[doc = "    \"command\","]
+#[doc = "    \"request\""]
+#[doc = "  ],"]
+#[doc = "  \"properties\": {"]
+#[doc = "    \"command\": {"]
+#[doc = "      \"type\": \"string\","]
+#[doc = "      \"enum\": ["]
+#[doc = "        \"delete-archived-session\""]
+#[doc = "      ]"]
+#[doc = "    },"]
+#[doc = "    \"request\": {"]
+#[doc = "      \"$ref\": \"#/$defs/SessionStateTransitionWire\""]
+#[doc = "    }"]
+#[doc = "  },"]
+#[doc = "  \"additionalProperties\": false"]
+#[doc = "}"]
+#[doc = r" ```"]
+#[doc = r" </details>"]
+#[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct DeleteArchivedSessionCommand {
+    pub command: DeleteArchivedSessionCommandCommand,
+    pub request: SessionStateTransitionWire,
+}
+#[doc = "`DeleteArchivedSessionCommandCommand`"]
+#[doc = r""]
+#[doc = r" <details><summary>JSON schema</summary>"]
+#[doc = r""]
+#[doc = r" ```json"]
+#[doc = "{"]
+#[doc = "  \"type\": \"string\","]
+#[doc = "  \"enum\": ["]
+#[doc = "    \"delete-archived-session\""]
+#[doc = "  ]"]
+#[doc = "}"]
+#[doc = r" ```"]
+#[doc = r" </details>"]
+#[derive(
+    :: serde :: Deserialize,
+    :: serde :: Serialize,
+    Clone,
+    Copy,
+    Debug,
+    Eq,
+    Hash,
+    Ord,
+    PartialEq,
+    PartialOrd,
+)]
+pub enum DeleteArchivedSessionCommandCommand {
+    #[serde(rename = "delete-archived-session")]
+    DeleteArchivedSession,
+}
+impl ::std::fmt::Display for DeleteArchivedSessionCommandCommand {
+    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+        match *self {
+            Self::DeleteArchivedSession => f.write_str("delete-archived-session"),
+        }
+    }
+}
+impl ::std::str::FromStr for DeleteArchivedSessionCommandCommand {
+    type Err = self::error::ConversionError;
+    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+        match value {
+            "delete-archived-session" => Ok(Self::DeleteArchivedSession),
+            _ => Err("invalid value".into()),
+        }
+    }
+}
+impl ::std::convert::TryFrom<&str> for DeleteArchivedSessionCommandCommand {
+    type Error = self::error::ConversionError;
+    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<&::std::string::String> for DeleteArchivedSessionCommandCommand {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: &::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<::std::string::String> for DeleteArchivedSessionCommandCommand {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: ::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
 #[doc = "`DoctorCommand`"]
 #[doc = r""]
 #[doc = r" <details><summary>JSON schema</summary>"]
@@ -16543,6 +17013,208 @@ impl ::std::convert::TryFrom<::std::string::String> for FinishProviderInvocation
         value.parse()
     }
 }
+#[doc = "`FinishSessionTitleCommand`"]
+#[doc = r""]
+#[doc = r" <details><summary>JSON schema</summary>"]
+#[doc = r""]
+#[doc = r" ```json"]
+#[doc = "{"]
+#[doc = "  \"type\": \"object\","]
+#[doc = "  \"required\": ["]
+#[doc = "    \"command\","]
+#[doc = "    \"request\""]
+#[doc = "  ],"]
+#[doc = "  \"properties\": {"]
+#[doc = "    \"command\": {"]
+#[doc = "      \"type\": \"string\","]
+#[doc = "      \"enum\": ["]
+#[doc = "        \"finish-session-title\""]
+#[doc = "      ]"]
+#[doc = "    },"]
+#[doc = "    \"request\": {"]
+#[doc = "      \"$ref\": \"#/$defs/FinishSessionTitleWire\""]
+#[doc = "    }"]
+#[doc = "  },"]
+#[doc = "  \"additionalProperties\": false"]
+#[doc = "}"]
+#[doc = r" ```"]
+#[doc = r" </details>"]
+#[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct FinishSessionTitleCommand {
+    pub command: FinishSessionTitleCommandCommand,
+    pub request: FinishSessionTitleWire,
+}
+#[doc = "`FinishSessionTitleCommandCommand`"]
+#[doc = r""]
+#[doc = r" <details><summary>JSON schema</summary>"]
+#[doc = r""]
+#[doc = r" ```json"]
+#[doc = "{"]
+#[doc = "  \"type\": \"string\","]
+#[doc = "  \"enum\": ["]
+#[doc = "    \"finish-session-title\""]
+#[doc = "  ]"]
+#[doc = "}"]
+#[doc = r" ```"]
+#[doc = r" </details>"]
+#[derive(
+    :: serde :: Deserialize,
+    :: serde :: Serialize,
+    Clone,
+    Copy,
+    Debug,
+    Eq,
+    Hash,
+    Ord,
+    PartialEq,
+    PartialOrd,
+)]
+pub enum FinishSessionTitleCommandCommand {
+    #[serde(rename = "finish-session-title")]
+    FinishSessionTitle,
+}
+impl ::std::fmt::Display for FinishSessionTitleCommandCommand {
+    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+        match *self {
+            Self::FinishSessionTitle => f.write_str("finish-session-title"),
+        }
+    }
+}
+impl ::std::str::FromStr for FinishSessionTitleCommandCommand {
+    type Err = self::error::ConversionError;
+    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+        match value {
+            "finish-session-title" => Ok(Self::FinishSessionTitle),
+            _ => Err("invalid value".into()),
+        }
+    }
+}
+impl ::std::convert::TryFrom<&str> for FinishSessionTitleCommandCommand {
+    type Error = self::error::ConversionError;
+    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<&::std::string::String> for FinishSessionTitleCommandCommand {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: &::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<::std::string::String> for FinishSessionTitleCommandCommand {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: ::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+#[doc = "`FinishSessionTitleWire`"]
+#[doc = r""]
+#[doc = r" <details><summary>JSON schema</summary>"]
+#[doc = r""]
+#[doc = r" ```json"]
+#[doc = "{"]
+#[doc = "  \"type\": \"object\","]
+#[doc = "  \"required\": ["]
+#[doc = "    \"operation_id\","]
+#[doc = "    \"session_id\","]
+#[doc = "    \"title\""]
+#[doc = "  ],"]
+#[doc = "  \"properties\": {"]
+#[doc = "    \"operation_id\": {"]
+#[doc = "      \"type\": \"string\","]
+#[doc = "      \"minLength\": 1"]
+#[doc = "    },"]
+#[doc = "    \"session_id\": {"]
+#[doc = "      \"type\": \"string\""]
+#[doc = "    },"]
+#[doc = "    \"title\": {"]
+#[doc = "      \"$ref\": \"#/$defs/NullableString\""]
+#[doc = "    }"]
+#[doc = "  },"]
+#[doc = "  \"additionalProperties\": false"]
+#[doc = "}"]
+#[doc = r" ```"]
+#[doc = r" </details>"]
+#[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct FinishSessionTitleWire {
+    pub operation_id: FinishSessionTitleWireOperationId,
+    pub session_id: ::std::string::String,
+    pub title: NullableString,
+}
+#[doc = "`FinishSessionTitleWireOperationId`"]
+#[doc = r""]
+#[doc = r" <details><summary>JSON schema</summary>"]
+#[doc = r""]
+#[doc = r" ```json"]
+#[doc = "{"]
+#[doc = "  \"type\": \"string\","]
+#[doc = "  \"minLength\": 1"]
+#[doc = "}"]
+#[doc = r" ```"]
+#[doc = r" </details>"]
+#[derive(:: serde :: Serialize, Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+#[serde(transparent)]
+pub struct FinishSessionTitleWireOperationId(::std::string::String);
+impl ::std::ops::Deref for FinishSessionTitleWireOperationId {
+    type Target = ::std::string::String;
+    fn deref(&self) -> &::std::string::String {
+        &self.0
+    }
+}
+impl ::std::convert::From<FinishSessionTitleWireOperationId> for ::std::string::String {
+    fn from(value: FinishSessionTitleWireOperationId) -> Self {
+        value.0
+    }
+}
+impl ::std::str::FromStr for FinishSessionTitleWireOperationId {
+    type Err = self::error::ConversionError;
+    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+        if value.chars().count() < 1usize {
+            return Err("shorter than 1 characters".into());
+        }
+        Ok(Self(value.to_string()))
+    }
+}
+impl ::std::convert::TryFrom<&str> for FinishSessionTitleWireOperationId {
+    type Error = self::error::ConversionError;
+    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<&::std::string::String> for FinishSessionTitleWireOperationId {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: &::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<::std::string::String> for FinishSessionTitleWireOperationId {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: ::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl<'de> ::serde::Deserialize<'de> for FinishSessionTitleWireOperationId {
+    fn deserialize<D>(deserializer: D) -> ::std::result::Result<Self, D::Error>
+    where
+        D: ::serde::Deserializer<'de>,
+    {
+        ::std::string::String::deserialize(deserializer)?
+            .parse()
+            .map_err(|e: self::error::ConversionError| {
+                <D::Error as ::serde::de::Error>::custom(e.to_string())
+            })
+    }
+}
 #[doc = "`FinishToolExecutionCommand`"]
 #[doc = r""]
 #[doc = r" <details><summary>JSON schema</summary>"]
@@ -16824,6 +17496,144 @@ impl ::std::convert::TryFrom<::std::string::String> for FinishToolExecutionWireS
     ) -> ::std::result::Result<Self, self::error::ConversionError> {
         value.parse()
     }
+}
+#[doc = "`ForkSessionCommand`"]
+#[doc = r""]
+#[doc = r" <details><summary>JSON schema</summary>"]
+#[doc = r""]
+#[doc = r" ```json"]
+#[doc = "{"]
+#[doc = "  \"type\": \"object\","]
+#[doc = "  \"required\": ["]
+#[doc = "    \"command\","]
+#[doc = "    \"request\""]
+#[doc = "  ],"]
+#[doc = "  \"properties\": {"]
+#[doc = "    \"command\": {"]
+#[doc = "      \"type\": \"string\","]
+#[doc = "      \"enum\": ["]
+#[doc = "        \"fork-session\""]
+#[doc = "      ]"]
+#[doc = "    },"]
+#[doc = "    \"request\": {"]
+#[doc = "      \"$ref\": \"#/$defs/ForkSessionWire\""]
+#[doc = "    }"]
+#[doc = "  },"]
+#[doc = "  \"additionalProperties\": false"]
+#[doc = "}"]
+#[doc = r" ```"]
+#[doc = r" </details>"]
+#[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct ForkSessionCommand {
+    pub command: ForkSessionCommandCommand,
+    pub request: ForkSessionWire,
+}
+#[doc = "`ForkSessionCommandCommand`"]
+#[doc = r""]
+#[doc = r" <details><summary>JSON schema</summary>"]
+#[doc = r""]
+#[doc = r" ```json"]
+#[doc = "{"]
+#[doc = "  \"type\": \"string\","]
+#[doc = "  \"enum\": ["]
+#[doc = "    \"fork-session\""]
+#[doc = "  ]"]
+#[doc = "}"]
+#[doc = r" ```"]
+#[doc = r" </details>"]
+#[derive(
+    :: serde :: Deserialize,
+    :: serde :: Serialize,
+    Clone,
+    Copy,
+    Debug,
+    Eq,
+    Hash,
+    Ord,
+    PartialEq,
+    PartialOrd,
+)]
+pub enum ForkSessionCommandCommand {
+    #[serde(rename = "fork-session")]
+    ForkSession,
+}
+impl ::std::fmt::Display for ForkSessionCommandCommand {
+    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+        match *self {
+            Self::ForkSession => f.write_str("fork-session"),
+        }
+    }
+}
+impl ::std::str::FromStr for ForkSessionCommandCommand {
+    type Err = self::error::ConversionError;
+    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+        match value {
+            "fork-session" => Ok(Self::ForkSession),
+            _ => Err("invalid value".into()),
+        }
+    }
+}
+impl ::std::convert::TryFrom<&str> for ForkSessionCommandCommand {
+    type Error = self::error::ConversionError;
+    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<&::std::string::String> for ForkSessionCommandCommand {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: &::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<::std::string::String> for ForkSessionCommandCommand {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: ::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+#[doc = "`ForkSessionWire`"]
+#[doc = r""]
+#[doc = r" <details><summary>JSON schema</summary>"]
+#[doc = r""]
+#[doc = r" ```json"]
+#[doc = "{"]
+#[doc = "  \"type\": \"object\","]
+#[doc = "  \"required\": ["]
+#[doc = "    \"idempotency_key\","]
+#[doc = "    \"source_session_id\","]
+#[doc = "    \"through_message_id\","]
+#[doc = "    \"title\""]
+#[doc = "  ],"]
+#[doc = "  \"properties\": {"]
+#[doc = "    \"idempotency_key\": {"]
+#[doc = "      \"type\": \"string\""]
+#[doc = "    },"]
+#[doc = "    \"source_session_id\": {"]
+#[doc = "      \"type\": \"string\""]
+#[doc = "    },"]
+#[doc = "    \"through_message_id\": {"]
+#[doc = "      \"$ref\": \"#/$defs/NullableString\""]
+#[doc = "    },"]
+#[doc = "    \"title\": {"]
+#[doc = "      \"$ref\": \"#/$defs/NullableString\""]
+#[doc = "    }"]
+#[doc = "  },"]
+#[doc = "  \"additionalProperties\": false"]
+#[doc = "}"]
+#[doc = r" ```"]
+#[doc = r" </details>"]
+#[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct ForkSessionWire {
+    pub idempotency_key: ::std::string::String,
+    pub source_session_id: ::std::string::String,
+    pub through_message_id: NullableString,
+    pub title: NullableString,
 }
 #[doc = "`GetActiveContextEpochCommand`"]
 #[doc = r""]
@@ -21276,6 +22086,524 @@ impl ::std::convert::TryFrom<::std::string::String>
     }
 }
 impl<'de> ::serde::Deserialize<'de> for ImageNormalizationResourceProvenanceCauseWirePolicy {
+    fn deserialize<D>(deserializer: D) -> ::std::result::Result<Self, D::Error>
+    where
+        D: ::serde::Deserializer<'de>,
+    {
+        ::std::string::String::deserialize(deserializer)?
+            .parse()
+            .map_err(|e: self::error::ConversionError| {
+                <D::Error as ::serde::de::Error>::custom(e.to_string())
+            })
+    }
+}
+#[doc = "`ImageQuestionResourceProvenanceCauseWire`"]
+#[doc = r""]
+#[doc = r" <details><summary>JSON schema</summary>"]
+#[doc = r""]
+#[doc = r" ```json"]
+#[doc = "{"]
+#[doc = "  \"type\": \"object\","]
+#[doc = "  \"required\": ["]
+#[doc = "    \"description_key\","]
+#[doc = "    \"endpoint_digest\","]
+#[doc = "    \"kind\","]
+#[doc = "    \"prompt_version\","]
+#[doc = "    \"question_digest\","]
+#[doc = "    \"scope_key\""]
+#[doc = "  ],"]
+#[doc = "  \"properties\": {"]
+#[doc = "    \"description_key\": {"]
+#[doc = "      \"type\": \"string\","]
+#[doc = "      \"maxLength\": 64,"]
+#[doc = "      \"minLength\": 64"]
+#[doc = "    },"]
+#[doc = "    \"endpoint_digest\": {"]
+#[doc = "      \"type\": \"string\","]
+#[doc = "      \"maxLength\": 64,"]
+#[doc = "      \"minLength\": 64"]
+#[doc = "    },"]
+#[doc = "    \"kind\": {"]
+#[doc = "      \"type\": \"string\","]
+#[doc = "      \"enum\": ["]
+#[doc = "        \"image_question\""]
+#[doc = "      ]"]
+#[doc = "    },"]
+#[doc = "    \"prompt_version\": {"]
+#[doc = "      \"type\": \"string\","]
+#[doc = "      \"minLength\": 1"]
+#[doc = "    },"]
+#[doc = "    \"question_digest\": {"]
+#[doc = "      \"type\": \"string\","]
+#[doc = "      \"maxLength\": 64,"]
+#[doc = "      \"minLength\": 64"]
+#[doc = "    },"]
+#[doc = "    \"scope_key\": {"]
+#[doc = "      \"type\": \"string\","]
+#[doc = "      \"maxLength\": 64,"]
+#[doc = "      \"minLength\": 64"]
+#[doc = "    }"]
+#[doc = "  },"]
+#[doc = "  \"additionalProperties\": false"]
+#[doc = "}"]
+#[doc = r" ```"]
+#[doc = r" </details>"]
+#[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct ImageQuestionResourceProvenanceCauseWire {
+    pub description_key: ImageQuestionResourceProvenanceCauseWireDescriptionKey,
+    pub endpoint_digest: ImageQuestionResourceProvenanceCauseWireEndpointDigest,
+    pub kind: ImageQuestionResourceProvenanceCauseWireKind,
+    pub prompt_version: ImageQuestionResourceProvenanceCauseWirePromptVersion,
+    pub question_digest: ImageQuestionResourceProvenanceCauseWireQuestionDigest,
+    pub scope_key: ImageQuestionResourceProvenanceCauseWireScopeKey,
+}
+#[doc = "`ImageQuestionResourceProvenanceCauseWireDescriptionKey`"]
+#[doc = r""]
+#[doc = r" <details><summary>JSON schema</summary>"]
+#[doc = r""]
+#[doc = r" ```json"]
+#[doc = "{"]
+#[doc = "  \"type\": \"string\","]
+#[doc = "  \"maxLength\": 64,"]
+#[doc = "  \"minLength\": 64"]
+#[doc = "}"]
+#[doc = r" ```"]
+#[doc = r" </details>"]
+#[derive(:: serde :: Serialize, Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+#[serde(transparent)]
+pub struct ImageQuestionResourceProvenanceCauseWireDescriptionKey(::std::string::String);
+impl ::std::ops::Deref for ImageQuestionResourceProvenanceCauseWireDescriptionKey {
+    type Target = ::std::string::String;
+    fn deref(&self) -> &::std::string::String {
+        &self.0
+    }
+}
+impl ::std::convert::From<ImageQuestionResourceProvenanceCauseWireDescriptionKey>
+    for ::std::string::String
+{
+    fn from(value: ImageQuestionResourceProvenanceCauseWireDescriptionKey) -> Self {
+        value.0
+    }
+}
+impl ::std::str::FromStr for ImageQuestionResourceProvenanceCauseWireDescriptionKey {
+    type Err = self::error::ConversionError;
+    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+        if value.chars().count() > 64usize {
+            return Err("longer than 64 characters".into());
+        }
+        if value.chars().count() < 64usize {
+            return Err("shorter than 64 characters".into());
+        }
+        Ok(Self(value.to_string()))
+    }
+}
+impl ::std::convert::TryFrom<&str> for ImageQuestionResourceProvenanceCauseWireDescriptionKey {
+    type Error = self::error::ConversionError;
+    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<&::std::string::String>
+    for ImageQuestionResourceProvenanceCauseWireDescriptionKey
+{
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: &::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<::std::string::String>
+    for ImageQuestionResourceProvenanceCauseWireDescriptionKey
+{
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: ::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl<'de> ::serde::Deserialize<'de> for ImageQuestionResourceProvenanceCauseWireDescriptionKey {
+    fn deserialize<D>(deserializer: D) -> ::std::result::Result<Self, D::Error>
+    where
+        D: ::serde::Deserializer<'de>,
+    {
+        ::std::string::String::deserialize(deserializer)?
+            .parse()
+            .map_err(|e: self::error::ConversionError| {
+                <D::Error as ::serde::de::Error>::custom(e.to_string())
+            })
+    }
+}
+#[doc = "`ImageQuestionResourceProvenanceCauseWireEndpointDigest`"]
+#[doc = r""]
+#[doc = r" <details><summary>JSON schema</summary>"]
+#[doc = r""]
+#[doc = r" ```json"]
+#[doc = "{"]
+#[doc = "  \"type\": \"string\","]
+#[doc = "  \"maxLength\": 64,"]
+#[doc = "  \"minLength\": 64"]
+#[doc = "}"]
+#[doc = r" ```"]
+#[doc = r" </details>"]
+#[derive(:: serde :: Serialize, Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+#[serde(transparent)]
+pub struct ImageQuestionResourceProvenanceCauseWireEndpointDigest(::std::string::String);
+impl ::std::ops::Deref for ImageQuestionResourceProvenanceCauseWireEndpointDigest {
+    type Target = ::std::string::String;
+    fn deref(&self) -> &::std::string::String {
+        &self.0
+    }
+}
+impl ::std::convert::From<ImageQuestionResourceProvenanceCauseWireEndpointDigest>
+    for ::std::string::String
+{
+    fn from(value: ImageQuestionResourceProvenanceCauseWireEndpointDigest) -> Self {
+        value.0
+    }
+}
+impl ::std::str::FromStr for ImageQuestionResourceProvenanceCauseWireEndpointDigest {
+    type Err = self::error::ConversionError;
+    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+        if value.chars().count() > 64usize {
+            return Err("longer than 64 characters".into());
+        }
+        if value.chars().count() < 64usize {
+            return Err("shorter than 64 characters".into());
+        }
+        Ok(Self(value.to_string()))
+    }
+}
+impl ::std::convert::TryFrom<&str> for ImageQuestionResourceProvenanceCauseWireEndpointDigest {
+    type Error = self::error::ConversionError;
+    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<&::std::string::String>
+    for ImageQuestionResourceProvenanceCauseWireEndpointDigest
+{
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: &::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<::std::string::String>
+    for ImageQuestionResourceProvenanceCauseWireEndpointDigest
+{
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: ::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl<'de> ::serde::Deserialize<'de> for ImageQuestionResourceProvenanceCauseWireEndpointDigest {
+    fn deserialize<D>(deserializer: D) -> ::std::result::Result<Self, D::Error>
+    where
+        D: ::serde::Deserializer<'de>,
+    {
+        ::std::string::String::deserialize(deserializer)?
+            .parse()
+            .map_err(|e: self::error::ConversionError| {
+                <D::Error as ::serde::de::Error>::custom(e.to_string())
+            })
+    }
+}
+#[doc = "`ImageQuestionResourceProvenanceCauseWireKind`"]
+#[doc = r""]
+#[doc = r" <details><summary>JSON schema</summary>"]
+#[doc = r""]
+#[doc = r" ```json"]
+#[doc = "{"]
+#[doc = "  \"type\": \"string\","]
+#[doc = "  \"enum\": ["]
+#[doc = "    \"image_question\""]
+#[doc = "  ]"]
+#[doc = "}"]
+#[doc = r" ```"]
+#[doc = r" </details>"]
+#[derive(
+    :: serde :: Deserialize,
+    :: serde :: Serialize,
+    Clone,
+    Copy,
+    Debug,
+    Eq,
+    Hash,
+    Ord,
+    PartialEq,
+    PartialOrd,
+)]
+pub enum ImageQuestionResourceProvenanceCauseWireKind {
+    #[serde(rename = "image_question")]
+    ImageQuestion,
+}
+impl ::std::fmt::Display for ImageQuestionResourceProvenanceCauseWireKind {
+    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+        match *self {
+            Self::ImageQuestion => f.write_str("image_question"),
+        }
+    }
+}
+impl ::std::str::FromStr for ImageQuestionResourceProvenanceCauseWireKind {
+    type Err = self::error::ConversionError;
+    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+        match value {
+            "image_question" => Ok(Self::ImageQuestion),
+            _ => Err("invalid value".into()),
+        }
+    }
+}
+impl ::std::convert::TryFrom<&str> for ImageQuestionResourceProvenanceCauseWireKind {
+    type Error = self::error::ConversionError;
+    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<&::std::string::String>
+    for ImageQuestionResourceProvenanceCauseWireKind
+{
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: &::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<::std::string::String>
+    for ImageQuestionResourceProvenanceCauseWireKind
+{
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: ::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+#[doc = "`ImageQuestionResourceProvenanceCauseWirePromptVersion`"]
+#[doc = r""]
+#[doc = r" <details><summary>JSON schema</summary>"]
+#[doc = r""]
+#[doc = r" ```json"]
+#[doc = "{"]
+#[doc = "  \"type\": \"string\","]
+#[doc = "  \"minLength\": 1"]
+#[doc = "}"]
+#[doc = r" ```"]
+#[doc = r" </details>"]
+#[derive(:: serde :: Serialize, Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+#[serde(transparent)]
+pub struct ImageQuestionResourceProvenanceCauseWirePromptVersion(::std::string::String);
+impl ::std::ops::Deref for ImageQuestionResourceProvenanceCauseWirePromptVersion {
+    type Target = ::std::string::String;
+    fn deref(&self) -> &::std::string::String {
+        &self.0
+    }
+}
+impl ::std::convert::From<ImageQuestionResourceProvenanceCauseWirePromptVersion>
+    for ::std::string::String
+{
+    fn from(value: ImageQuestionResourceProvenanceCauseWirePromptVersion) -> Self {
+        value.0
+    }
+}
+impl ::std::str::FromStr for ImageQuestionResourceProvenanceCauseWirePromptVersion {
+    type Err = self::error::ConversionError;
+    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+        if value.chars().count() < 1usize {
+            return Err("shorter than 1 characters".into());
+        }
+        Ok(Self(value.to_string()))
+    }
+}
+impl ::std::convert::TryFrom<&str> for ImageQuestionResourceProvenanceCauseWirePromptVersion {
+    type Error = self::error::ConversionError;
+    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<&::std::string::String>
+    for ImageQuestionResourceProvenanceCauseWirePromptVersion
+{
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: &::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<::std::string::String>
+    for ImageQuestionResourceProvenanceCauseWirePromptVersion
+{
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: ::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl<'de> ::serde::Deserialize<'de> for ImageQuestionResourceProvenanceCauseWirePromptVersion {
+    fn deserialize<D>(deserializer: D) -> ::std::result::Result<Self, D::Error>
+    where
+        D: ::serde::Deserializer<'de>,
+    {
+        ::std::string::String::deserialize(deserializer)?
+            .parse()
+            .map_err(|e: self::error::ConversionError| {
+                <D::Error as ::serde::de::Error>::custom(e.to_string())
+            })
+    }
+}
+#[doc = "`ImageQuestionResourceProvenanceCauseWireQuestionDigest`"]
+#[doc = r""]
+#[doc = r" <details><summary>JSON schema</summary>"]
+#[doc = r""]
+#[doc = r" ```json"]
+#[doc = "{"]
+#[doc = "  \"type\": \"string\","]
+#[doc = "  \"maxLength\": 64,"]
+#[doc = "  \"minLength\": 64"]
+#[doc = "}"]
+#[doc = r" ```"]
+#[doc = r" </details>"]
+#[derive(:: serde :: Serialize, Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+#[serde(transparent)]
+pub struct ImageQuestionResourceProvenanceCauseWireQuestionDigest(::std::string::String);
+impl ::std::ops::Deref for ImageQuestionResourceProvenanceCauseWireQuestionDigest {
+    type Target = ::std::string::String;
+    fn deref(&self) -> &::std::string::String {
+        &self.0
+    }
+}
+impl ::std::convert::From<ImageQuestionResourceProvenanceCauseWireQuestionDigest>
+    for ::std::string::String
+{
+    fn from(value: ImageQuestionResourceProvenanceCauseWireQuestionDigest) -> Self {
+        value.0
+    }
+}
+impl ::std::str::FromStr for ImageQuestionResourceProvenanceCauseWireQuestionDigest {
+    type Err = self::error::ConversionError;
+    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+        if value.chars().count() > 64usize {
+            return Err("longer than 64 characters".into());
+        }
+        if value.chars().count() < 64usize {
+            return Err("shorter than 64 characters".into());
+        }
+        Ok(Self(value.to_string()))
+    }
+}
+impl ::std::convert::TryFrom<&str> for ImageQuestionResourceProvenanceCauseWireQuestionDigest {
+    type Error = self::error::ConversionError;
+    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<&::std::string::String>
+    for ImageQuestionResourceProvenanceCauseWireQuestionDigest
+{
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: &::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<::std::string::String>
+    for ImageQuestionResourceProvenanceCauseWireQuestionDigest
+{
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: ::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl<'de> ::serde::Deserialize<'de> for ImageQuestionResourceProvenanceCauseWireQuestionDigest {
+    fn deserialize<D>(deserializer: D) -> ::std::result::Result<Self, D::Error>
+    where
+        D: ::serde::Deserializer<'de>,
+    {
+        ::std::string::String::deserialize(deserializer)?
+            .parse()
+            .map_err(|e: self::error::ConversionError| {
+                <D::Error as ::serde::de::Error>::custom(e.to_string())
+            })
+    }
+}
+#[doc = "`ImageQuestionResourceProvenanceCauseWireScopeKey`"]
+#[doc = r""]
+#[doc = r" <details><summary>JSON schema</summary>"]
+#[doc = r""]
+#[doc = r" ```json"]
+#[doc = "{"]
+#[doc = "  \"type\": \"string\","]
+#[doc = "  \"maxLength\": 64,"]
+#[doc = "  \"minLength\": 64"]
+#[doc = "}"]
+#[doc = r" ```"]
+#[doc = r" </details>"]
+#[derive(:: serde :: Serialize, Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+#[serde(transparent)]
+pub struct ImageQuestionResourceProvenanceCauseWireScopeKey(::std::string::String);
+impl ::std::ops::Deref for ImageQuestionResourceProvenanceCauseWireScopeKey {
+    type Target = ::std::string::String;
+    fn deref(&self) -> &::std::string::String {
+        &self.0
+    }
+}
+impl ::std::convert::From<ImageQuestionResourceProvenanceCauseWireScopeKey>
+    for ::std::string::String
+{
+    fn from(value: ImageQuestionResourceProvenanceCauseWireScopeKey) -> Self {
+        value.0
+    }
+}
+impl ::std::str::FromStr for ImageQuestionResourceProvenanceCauseWireScopeKey {
+    type Err = self::error::ConversionError;
+    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+        if value.chars().count() > 64usize {
+            return Err("longer than 64 characters".into());
+        }
+        if value.chars().count() < 64usize {
+            return Err("shorter than 64 characters".into());
+        }
+        Ok(Self(value.to_string()))
+    }
+}
+impl ::std::convert::TryFrom<&str> for ImageQuestionResourceProvenanceCauseWireScopeKey {
+    type Error = self::error::ConversionError;
+    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<&::std::string::String>
+    for ImageQuestionResourceProvenanceCauseWireScopeKey
+{
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: &::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<::std::string::String>
+    for ImageQuestionResourceProvenanceCauseWireScopeKey
+{
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: ::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl<'de> ::serde::Deserialize<'de> for ImageQuestionResourceProvenanceCauseWireScopeKey {
     fn deserialize<D>(deserializer: D) -> ::std::result::Result<Self, D::Error>
     where
         D: ::serde::Deserializer<'de>,
@@ -41579,6 +42907,134 @@ pub struct ReadTeamConversationPageWire {
     pub conversation_id: ::std::string::String,
     pub limit: NullableInteger,
 }
+#[doc = "`ReadUsageSummaryCommand`"]
+#[doc = r""]
+#[doc = r" <details><summary>JSON schema</summary>"]
+#[doc = r""]
+#[doc = r" ```json"]
+#[doc = "{"]
+#[doc = "  \"type\": \"object\","]
+#[doc = "  \"required\": ["]
+#[doc = "    \"command\","]
+#[doc = "    \"request\""]
+#[doc = "  ],"]
+#[doc = "  \"properties\": {"]
+#[doc = "    \"command\": {"]
+#[doc = "      \"type\": \"string\","]
+#[doc = "      \"enum\": ["]
+#[doc = "        \"read-usage-summary\""]
+#[doc = "      ]"]
+#[doc = "    },"]
+#[doc = "    \"request\": {"]
+#[doc = "      \"$ref\": \"#/$defs/ReadUsageSummaryWire\""]
+#[doc = "    }"]
+#[doc = "  },"]
+#[doc = "  \"additionalProperties\": false"]
+#[doc = "}"]
+#[doc = r" ```"]
+#[doc = r" </details>"]
+#[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct ReadUsageSummaryCommand {
+    pub command: ReadUsageSummaryCommandCommand,
+    pub request: ReadUsageSummaryWire,
+}
+#[doc = "`ReadUsageSummaryCommandCommand`"]
+#[doc = r""]
+#[doc = r" <details><summary>JSON schema</summary>"]
+#[doc = r""]
+#[doc = r" ```json"]
+#[doc = "{"]
+#[doc = "  \"type\": \"string\","]
+#[doc = "  \"enum\": ["]
+#[doc = "    \"read-usage-summary\""]
+#[doc = "  ]"]
+#[doc = "}"]
+#[doc = r" ```"]
+#[doc = r" </details>"]
+#[derive(
+    :: serde :: Deserialize,
+    :: serde :: Serialize,
+    Clone,
+    Copy,
+    Debug,
+    Eq,
+    Hash,
+    Ord,
+    PartialEq,
+    PartialOrd,
+)]
+pub enum ReadUsageSummaryCommandCommand {
+    #[serde(rename = "read-usage-summary")]
+    ReadUsageSummary,
+}
+impl ::std::fmt::Display for ReadUsageSummaryCommandCommand {
+    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+        match *self {
+            Self::ReadUsageSummary => f.write_str("read-usage-summary"),
+        }
+    }
+}
+impl ::std::str::FromStr for ReadUsageSummaryCommandCommand {
+    type Err = self::error::ConversionError;
+    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+        match value {
+            "read-usage-summary" => Ok(Self::ReadUsageSummary),
+            _ => Err("invalid value".into()),
+        }
+    }
+}
+impl ::std::convert::TryFrom<&str> for ReadUsageSummaryCommandCommand {
+    type Error = self::error::ConversionError;
+    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<&::std::string::String> for ReadUsageSummaryCommandCommand {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: &::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<::std::string::String> for ReadUsageSummaryCommandCommand {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: ::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+#[doc = "`ReadUsageSummaryWire`"]
+#[doc = r""]
+#[doc = r" <details><summary>JSON schema</summary>"]
+#[doc = r""]
+#[doc = r" ```json"]
+#[doc = "{"]
+#[doc = "  \"type\": \"object\","]
+#[doc = "  \"required\": ["]
+#[doc = "    \"since_ms\","]
+#[doc = "    \"until_ms\""]
+#[doc = "  ],"]
+#[doc = "  \"properties\": {"]
+#[doc = "    \"since_ms\": {"]
+#[doc = "      \"$ref\": \"#/$defs/NullableInteger\""]
+#[doc = "    },"]
+#[doc = "    \"until_ms\": {"]
+#[doc = "      \"$ref\": \"#/$defs/NullableInteger\""]
+#[doc = "    }"]
+#[doc = "  },"]
+#[doc = "  \"additionalProperties\": false"]
+#[doc = "}"]
+#[doc = r" ```"]
+#[doc = r" </details>"]
+#[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct ReadUsageSummaryWire {
+    pub since_ms: NullableInteger,
+    pub until_ms: NullableInteger,
+}
 #[doc = "`ReconcileObjectiveCancellationCommand`"]
 #[doc = r""]
 #[doc = r" <details><summary>JSON schema</summary>"]
@@ -46769,7 +48225,8 @@ impl ::std::convert::TryFrom<::std::string::String> for ResourceOriginWire {
 #[doc = "    \"media_generation\","]
 #[doc = "    \"image_description\","]
 #[doc = "    \"provider_output\","]
-#[doc = "    \"image_normalization\""]
+#[doc = "    \"image_normalization\","]
+#[doc = "    \"image_question\""]
 #[doc = "  ]"]
 #[doc = "}"]
 #[doc = r" ```"]
@@ -46797,6 +48254,8 @@ pub enum ResourceProvenanceCauseKindWire {
     ProviderOutput,
     #[serde(rename = "image_normalization")]
     ImageNormalization,
+    #[serde(rename = "image_question")]
+    ImageQuestion,
 }
 impl ::std::fmt::Display for ResourceProvenanceCauseKindWire {
     fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
@@ -46806,6 +48265,7 @@ impl ::std::fmt::Display for ResourceProvenanceCauseKindWire {
             Self::ImageDescription => f.write_str("image_description"),
             Self::ProviderOutput => f.write_str("provider_output"),
             Self::ImageNormalization => f.write_str("image_normalization"),
+            Self::ImageQuestion => f.write_str("image_question"),
         }
     }
 }
@@ -46818,6 +48278,7 @@ impl ::std::str::FromStr for ResourceProvenanceCauseKindWire {
             "image_description" => Ok(Self::ImageDescription),
             "provider_output" => Ok(Self::ProviderOutput),
             "image_normalization" => Ok(Self::ImageNormalization),
+            "image_question" => Ok(Self::ImageQuestion),
             _ => Err("invalid value".into()),
         }
     }
@@ -46865,6 +48326,9 @@ impl ::std::convert::TryFrom<::std::string::String> for ResourceProvenanceCauseK
 #[doc = "    },"]
 #[doc = "    {"]
 #[doc = "      \"$ref\": \"#/$defs/ImageDescriptionResourceProvenanceCauseWire\""]
+#[doc = "    },"]
+#[doc = "    {"]
+#[doc = "      \"$ref\": \"#/$defs/ImageQuestionResourceProvenanceCauseWire\""]
 #[doc = "    }"]
 #[doc = "  ]"]
 #[doc = "}"]
@@ -46878,6 +48342,7 @@ pub enum ResourceProvenanceCauseWire {
     ToolExecutionResourceProvenanceCauseWire(ToolExecutionResourceProvenanceCauseWire),
     MediaGenerationResourceProvenanceCauseWire(MediaGenerationResourceProvenanceCauseWire),
     ImageDescriptionResourceProvenanceCauseWire(ImageDescriptionResourceProvenanceCauseWire),
+    ImageQuestionResourceProvenanceCauseWire(ImageQuestionResourceProvenanceCauseWire),
 }
 impl ::std::convert::From<ImageNormalizationResourceProvenanceCauseWire>
     for ResourceProvenanceCauseWire
@@ -46912,6 +48377,13 @@ impl ::std::convert::From<ImageDescriptionResourceProvenanceCauseWire>
 {
     fn from(value: ImageDescriptionResourceProvenanceCauseWire) -> Self {
         Self::ImageDescriptionResourceProvenanceCauseWire(value)
+    }
+}
+impl ::std::convert::From<ImageQuestionResourceProvenanceCauseWire>
+    for ResourceProvenanceCauseWire
+{
+    fn from(value: ImageQuestionResourceProvenanceCauseWire) -> Self {
+        Self::ImageQuestionResourceProvenanceCauseWire(value)
     }
 }
 #[doc = "`ResourceSourceWire`"]
@@ -48797,6 +50269,174 @@ impl ::std::convert::From<ListJobsCommand> for SchedulerStorageRpcCommand {
         Self::ListJobsCommand(value)
     }
 }
+#[doc = "`SearchSessionsCommand`"]
+#[doc = r""]
+#[doc = r" <details><summary>JSON schema</summary>"]
+#[doc = r""]
+#[doc = r" ```json"]
+#[doc = "{"]
+#[doc = "  \"type\": \"object\","]
+#[doc = "  \"required\": ["]
+#[doc = "    \"command\","]
+#[doc = "    \"request\""]
+#[doc = "  ],"]
+#[doc = "  \"properties\": {"]
+#[doc = "    \"command\": {"]
+#[doc = "      \"type\": \"string\","]
+#[doc = "      \"enum\": ["]
+#[doc = "        \"search-sessions\""]
+#[doc = "      ]"]
+#[doc = "    },"]
+#[doc = "    \"request\": {"]
+#[doc = "      \"$ref\": \"#/$defs/SearchSessionsWire\""]
+#[doc = "    }"]
+#[doc = "  },"]
+#[doc = "  \"additionalProperties\": false"]
+#[doc = "}"]
+#[doc = r" ```"]
+#[doc = r" </details>"]
+#[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct SearchSessionsCommand {
+    pub command: SearchSessionsCommandCommand,
+    pub request: SearchSessionsWire,
+}
+#[doc = "`SearchSessionsCommandCommand`"]
+#[doc = r""]
+#[doc = r" <details><summary>JSON schema</summary>"]
+#[doc = r""]
+#[doc = r" ```json"]
+#[doc = "{"]
+#[doc = "  \"type\": \"string\","]
+#[doc = "  \"enum\": ["]
+#[doc = "    \"search-sessions\""]
+#[doc = "  ]"]
+#[doc = "}"]
+#[doc = r" ```"]
+#[doc = r" </details>"]
+#[derive(
+    :: serde :: Deserialize,
+    :: serde :: Serialize,
+    Clone,
+    Copy,
+    Debug,
+    Eq,
+    Hash,
+    Ord,
+    PartialEq,
+    PartialOrd,
+)]
+pub enum SearchSessionsCommandCommand {
+    #[serde(rename = "search-sessions")]
+    SearchSessions,
+}
+impl ::std::fmt::Display for SearchSessionsCommandCommand {
+    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+        match *self {
+            Self::SearchSessions => f.write_str("search-sessions"),
+        }
+    }
+}
+impl ::std::str::FromStr for SearchSessionsCommandCommand {
+    type Err = self::error::ConversionError;
+    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+        match value {
+            "search-sessions" => Ok(Self::SearchSessions),
+            _ => Err("invalid value".into()),
+        }
+    }
+}
+impl ::std::convert::TryFrom<&str> for SearchSessionsCommandCommand {
+    type Error = self::error::ConversionError;
+    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<&::std::string::String> for SearchSessionsCommandCommand {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: &::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<::std::string::String> for SearchSessionsCommandCommand {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: ::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+#[doc = "`SearchSessionsWire`"]
+#[doc = r""]
+#[doc = r" <details><summary>JSON schema</summary>"]
+#[doc = r""]
+#[doc = r" ```json"]
+#[doc = "{"]
+#[doc = "  \"type\": \"object\","]
+#[doc = "  \"required\": ["]
+#[doc = "    \"include_archived\","]
+#[doc = "    \"limit\","]
+#[doc = "    \"query\""]
+#[doc = "  ],"]
+#[doc = "  \"properties\": {"]
+#[doc = "    \"archived_only\": {"]
+#[doc = "      \"$ref\": \"#/$defs/NullableBoolean\""]
+#[doc = "    },"]
+#[doc = "    \"assistant_id\": {"]
+#[doc = "      \"$ref\": \"#/$defs/NullableString\""]
+#[doc = "    },"]
+#[doc = "    \"channel_id\": {"]
+#[doc = "      \"$ref\": \"#/$defs/NullableString\""]
+#[doc = "    },"]
+#[doc = "    \"include_archived\": {"]
+#[doc = "      \"type\": \"boolean\""]
+#[doc = "    },"]
+#[doc = "    \"limit\": {"]
+#[doc = "      \"$ref\": \"#/$defs/NullableUnsigned32\""]
+#[doc = "    },"]
+#[doc = "    \"query\": {"]
+#[doc = "      \"type\": \"string\""]
+#[doc = "    },"]
+#[doc = "    \"role\": {"]
+#[doc = "      \"$ref\": \"#/$defs/NullableString\""]
+#[doc = "    },"]
+#[doc = "    \"since_ms\": {"]
+#[doc = "      \"$ref\": \"#/$defs/NullableInteger\""]
+#[doc = "    },"]
+#[doc = "    \"source_kind\": {"]
+#[doc = "      \"$ref\": \"#/$defs/NullableString\""]
+#[doc = "    },"]
+#[doc = "    \"until_ms\": {"]
+#[doc = "      \"$ref\": \"#/$defs/NullableInteger\""]
+#[doc = "    }"]
+#[doc = "  },"]
+#[doc = "  \"additionalProperties\": false"]
+#[doc = "}"]
+#[doc = r" ```"]
+#[doc = r" </details>"]
+#[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct SearchSessionsWire {
+    #[serde(default, skip_serializing_if = "::std::option::Option::is_none")]
+    pub archived_only: ::std::option::Option<NullableBoolean>,
+    #[serde(default, skip_serializing_if = "::std::option::Option::is_none")]
+    pub assistant_id: ::std::option::Option<NullableString>,
+    #[serde(default, skip_serializing_if = "::std::option::Option::is_none")]
+    pub channel_id: ::std::option::Option<NullableString>,
+    pub include_archived: bool,
+    pub limit: NullableUnsigned32,
+    pub query: ::std::string::String,
+    #[serde(default, skip_serializing_if = "::std::option::Option::is_none")]
+    pub role: ::std::option::Option<NullableString>,
+    #[serde(default, skip_serializing_if = "::std::option::Option::is_none")]
+    pub since_ms: ::std::option::Option<NullableInteger>,
+    #[serde(default, skip_serializing_if = "::std::option::Option::is_none")]
+    pub source_kind: ::std::option::Option<NullableString>,
+    #[serde(default, skip_serializing_if = "::std::option::Option::is_none")]
+    pub until_ms: ::std::option::Option<NullableInteger>,
+}
 #[doc = "`SessionHistoryRevisionWire`"]
 #[doc = r""]
 #[doc = r" <details><summary>JSON schema</summary>"]
@@ -50189,6 +51829,12 @@ impl ::std::convert::TryFrom<::std::string::String> for SessionTurnStateWire {
 #[doc = "      \"$ref\": \"#/$defs/ListSessionsCommand\""]
 #[doc = "    },"]
 #[doc = "    {"]
+#[doc = "      \"$ref\": \"#/$defs/SearchSessionsCommand\""]
+#[doc = "    },"]
+#[doc = "    {"]
+#[doc = "      \"$ref\": \"#/$defs/ReadUsageSummaryCommand\""]
+#[doc = "    },"]
+#[doc = "    {"]
 #[doc = "      \"$ref\": \"#/$defs/RenameSessionCommand\""]
 #[doc = "    },"]
 #[doc = "    {"]
@@ -50196,6 +51842,12 @@ impl ::std::convert::TryFrom<::std::string::String> for SessionTurnStateWire {
 #[doc = "    },"]
 #[doc = "    {"]
 #[doc = "      \"$ref\": \"#/$defs/RestoreSessionCommand\""]
+#[doc = "    },"]
+#[doc = "    {"]
+#[doc = "      \"$ref\": \"#/$defs/DeleteArchivedSessionCommand\""]
+#[doc = "    },"]
+#[doc = "    {"]
+#[doc = "      \"$ref\": \"#/$defs/ForkSessionCommand\""]
 #[doc = "    },"]
 #[doc = "    {"]
 #[doc = "      \"$ref\": \"#/$defs/AdmitSessionInputCommand\""]
@@ -50271,6 +51923,12 @@ impl ::std::convert::TryFrom<::std::string::String> for SessionTurnStateWire {
 #[doc = "    },"]
 #[doc = "    {"]
 #[doc = "      \"$ref\": \"#/$defs/CheckpointSessionAccountingCommand\""]
+#[doc = "    },"]
+#[doc = "    {"]
+#[doc = "      \"$ref\": \"#/$defs/ClaimSessionTitleCommand\""]
+#[doc = "    },"]
+#[doc = "    {"]
+#[doc = "      \"$ref\": \"#/$defs/FinishSessionTitleCommand\""]
 #[doc = "    }"]
 #[doc = "  ]"]
 #[doc = "}"]
@@ -50282,9 +51940,13 @@ pub enum SessionsStorageRpcCommand {
     CreateSessionCommand(CreateSessionCommand),
     GetSessionCommand(GetSessionCommand),
     ListSessionsCommand(ListSessionsCommand),
+    SearchSessionsCommand(SearchSessionsCommand),
+    ReadUsageSummaryCommand(ReadUsageSummaryCommand),
     RenameSessionCommand(RenameSessionCommand),
     ArchiveSessionCommand(ArchiveSessionCommand),
     RestoreSessionCommand(RestoreSessionCommand),
+    DeleteArchivedSessionCommand(DeleteArchivedSessionCommand),
+    ForkSessionCommand(ForkSessionCommand),
     AdmitSessionInputCommand(AdmitSessionInputCommand),
     SubmitSessionTurnCommand(SubmitSessionTurnCommand),
     StartSessionTurnAttemptCommand(StartSessionTurnAttemptCommand),
@@ -50310,6 +51972,8 @@ pub enum SessionsStorageRpcCommand {
     ReadSessionHistoryCommand(ReadSessionHistoryCommand),
     ReadSessionAccountingCommand(ReadSessionAccountingCommand),
     CheckpointSessionAccountingCommand(CheckpointSessionAccountingCommand),
+    ClaimSessionTitleCommand(ClaimSessionTitleCommand),
+    FinishSessionTitleCommand(FinishSessionTitleCommand),
 }
 impl ::std::convert::From<CreateSessionCommand> for SessionsStorageRpcCommand {
     fn from(value: CreateSessionCommand) -> Self {
@@ -50326,6 +51990,16 @@ impl ::std::convert::From<ListSessionsCommand> for SessionsStorageRpcCommand {
         Self::ListSessionsCommand(value)
     }
 }
+impl ::std::convert::From<SearchSessionsCommand> for SessionsStorageRpcCommand {
+    fn from(value: SearchSessionsCommand) -> Self {
+        Self::SearchSessionsCommand(value)
+    }
+}
+impl ::std::convert::From<ReadUsageSummaryCommand> for SessionsStorageRpcCommand {
+    fn from(value: ReadUsageSummaryCommand) -> Self {
+        Self::ReadUsageSummaryCommand(value)
+    }
+}
 impl ::std::convert::From<RenameSessionCommand> for SessionsStorageRpcCommand {
     fn from(value: RenameSessionCommand) -> Self {
         Self::RenameSessionCommand(value)
@@ -50339,6 +52013,16 @@ impl ::std::convert::From<ArchiveSessionCommand> for SessionsStorageRpcCommand {
 impl ::std::convert::From<RestoreSessionCommand> for SessionsStorageRpcCommand {
     fn from(value: RestoreSessionCommand) -> Self {
         Self::RestoreSessionCommand(value)
+    }
+}
+impl ::std::convert::From<DeleteArchivedSessionCommand> for SessionsStorageRpcCommand {
+    fn from(value: DeleteArchivedSessionCommand) -> Self {
+        Self::DeleteArchivedSessionCommand(value)
+    }
+}
+impl ::std::convert::From<ForkSessionCommand> for SessionsStorageRpcCommand {
+    fn from(value: ForkSessionCommand) -> Self {
+        Self::ForkSessionCommand(value)
     }
 }
 impl ::std::convert::From<AdmitSessionInputCommand> for SessionsStorageRpcCommand {
@@ -50464,6 +52148,16 @@ impl ::std::convert::From<ReadSessionAccountingCommand> for SessionsStorageRpcCo
 impl ::std::convert::From<CheckpointSessionAccountingCommand> for SessionsStorageRpcCommand {
     fn from(value: CheckpointSessionAccountingCommand) -> Self {
         Self::CheckpointSessionAccountingCommand(value)
+    }
+}
+impl ::std::convert::From<ClaimSessionTitleCommand> for SessionsStorageRpcCommand {
+    fn from(value: ClaimSessionTitleCommand) -> Self {
+        Self::ClaimSessionTitleCommand(value)
+    }
+}
+impl ::std::convert::From<FinishSessionTitleCommand> for SessionsStorageRpcCommand {
+    fn from(value: FinishSessionTitleCommand) -> Self {
+        Self::FinishSessionTitleCommand(value)
     }
 }
 #[doc = "`SetTeamConversationLeadCommand`"]
@@ -62501,4 +64195,4 @@ impl ::std::convert::TryFrom<::std::string::String> for WriteAtomicFileCommandCo
 }
 
 pub const STORAGE_RPC_SCHEMA_SHA256: &str =
-    "a35686b6df439d2c4849188738a8dcbfc34bb34372d5e79e540559d7a30b7e0b";
+    "dd339d5d8496d5a336f3710181dbdbfac6667b4bfdd92e06842f0037568bcf44";

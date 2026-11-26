@@ -45,6 +45,8 @@ describe("Assistant Schedule boundary", () => {
           canEdit: false,
           canSetEnabled: false,
           canRemove: false,
+          canRunNow: false,
+          canListRuns: false,
         },
       });
       await expect(shell.schedules.listDefinitions()).resolves.toEqual({
@@ -381,6 +383,7 @@ describe("Assistant Schedule boundary", () => {
         definition: {
           title: "Queue check",
           prompt: "Check the queue",
+          assistantId: "asst_ops",
           trigger: { kind: "interval", anchorAt: 1_000, intervalMs: 60_000 }
         },
         idempotencyKey: "surface-create"
@@ -392,6 +395,7 @@ describe("Assistant Schedule boundary", () => {
         definition: {
           title: "Queue check",
           prompt: "Check the queue",
+          assistantId: "asst_ops",
           enabled: true,
           overlapPolicy: "skip_if_running"
         },

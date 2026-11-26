@@ -14,6 +14,7 @@ export interface McpOAuthController {
   provider(definition: LocalMcpServerDefinition): Promise<McpOAuthProvider | undefined>;
   begin(request: { readonly serverId: string; readonly expectedRevision: number }): Promise<{ readonly state: string; readonly authorizationUrl: string }>;
   status(request: { readonly state: string }): { readonly status: Attempt["outcome"] };
+  wait(request: { readonly state: string }, signal?: AbortSignal): Promise<{ readonly status: Attempt["outcome"] }>;
   cancel(request: { readonly state: string }): Promise<void>;
   reconcile(): Promise<void>;
   dispose(): Promise<void>;
@@ -169,6 +170,20 @@ export function createMcpOAuthController(options: { readonly storage: Pick<CoreS
       } catch { await settle("failed"); throw new Error("MCP sign-in could not be started"); }
     }),
     status(request) { const attempt = attempts.get(request.state); if (!attempt) throw new Error("Sign-in attempt unavailable"); return { status: attempt.outcome }; },
+    async wait(request, signal) {
+      const attempt = attempts.get(request.state);
+      if (!attempt) throw new Error("Sign-in attempt unavailable");
+      if (attempt.outcome !== "pending" || signal?.aborted) return { status: attempt.outcome };
+      await new Promise<void>((resolve) => {
+        const onAbort = () => resolve();
+        signal?.addEventListener("abort", onAbort, { once: true });
+        void attempt.done.finally(() => {
+          signal?.removeEventListener("abort", onAbort);
+          resolve();
+        });
+      });
+      return { status: attempt.outcome };
+    },
     async cancel(request) { await attempts.get(request.state)?.cancel(); },
     async dispose() { disposed = true; await Promise.all([...attempts.values()].map(attempt => attempt.cancel())); await Promise.allSettled([...inFlight]); await credentialTail; attempts.clear(); },
   };

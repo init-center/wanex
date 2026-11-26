@@ -1,7 +1,9 @@
+import { isA2uiMediaType, isMcpAppMediaType } from "@wanex/assistant/ui-cards";
 import type { ResourcePresentation } from "./card.js";
 import { useAppTranslation } from "../../i18n/provider.js";
 import styles from "./reader.module.css";
-export function resourceFormat(resource: Pick<ResourcePresentation, "mediaType">): "markdown" | "web" | "image" | "audio" | "video" | "pdf" | "text" | "file" {
+export function resourceFormat(resource: Pick<ResourcePresentation, "mediaType">): "markdown" | "web" | "image" | "audio" | "video" | "pdf" | "text" | "card" | "file" {
+  if (isA2uiMediaType(resource.mediaType) || isMcpAppMediaType(resource.mediaType)) return "card";
   const media = resource.mediaType?.split(";", 1)[0]?.toLowerCase();
   if (media === "text/markdown") return "markdown";
   if (media === "text/html") return "web";

@@ -526,6 +526,114 @@ fn image_description_provenance_is_keyed_by_source_endpoint_and_prompt() {
 }
 
 #[test]
+fn image_question_provenance_binds_order_question_and_session() {
+    let dir = tempdir().unwrap();
+    let service = SystemService::open(dir.path()).unwrap();
+    let ingest = |bytes: &[u8], kind: &str, media_type: &str, origin: &str| {
+        service
+            .ingest_resource(&IngestResource {
+                id: None,
+                logical_path: None,
+                content: bytes.to_vec(),
+                media_type: Some(media_type.to_string()),
+                kind: Some(kind.to_string()),
+                origin: Some(origin.to_string()),
+                label: None,
+                source: None,
+                metadata: None,
+                width: None,
+                height: None,
+                duration_ms: None,
+                expected_sha256: None,
+            })
+            .unwrap()
+    };
+    let evidence = |record: &wanex_system_service::ResourceRecord| {
+        wanex_system_service::ResourceInputEvidence {
+            resource_id: record.id.clone(),
+            sha256: record.sha256.clone(),
+            size_bytes: record.size_bytes,
+            kind: record.kind.clone(),
+            media_type: record.media_type.clone(),
+        }
+    };
+    let first = evidence(&ingest(b"first-image", "image", "image/png", "user_upload"));
+    let second = evidence(&ingest(
+        b"second-image",
+        "image",
+        "image/png",
+        "user_upload",
+    ));
+    let answer = evidence(&ingest(
+        b"First is darker.",
+        "document",
+        "text/plain",
+        "model_output",
+    ));
+    let endpoint = "e".repeat(64);
+    let question = "a".repeat(64);
+    let scope = "b".repeat(64);
+    let key = sha256_hex(
+        serde_json::to_string(&json!([
+            "image-question-v1",
+            scope,
+            endpoint,
+            question,
+            [
+                [first.resource_id, first.sha256],
+                [second.resource_id, second.sha256]
+            ]
+        ]))
+        .unwrap()
+        .as_bytes(),
+    );
+    let record = wanex_system_service::RecordResourceProvenance {
+        resource: answer,
+        cause: wanex_system_service::ResourceProvenanceCause::ImageQuestion {
+            description_key: key.clone(),
+            endpoint_digest: endpoint,
+            prompt_version: "image-question-v1".to_string(),
+            question_digest: question,
+            scope_key: scope,
+        },
+        input_resources: vec![first, second],
+    };
+    let mut reversed = record.clone();
+    reversed.input_resources.reverse();
+    assert!(service.record_resource_provenance(&reversed).is_err());
+    let mut changed = record.clone();
+    if let wanex_system_service::ResourceProvenanceCause::ImageQuestion {
+        ref mut question_digest,
+        ..
+    } = changed.cause
+    {
+        *question_digest = "c".repeat(64);
+    }
+    assert!(service.record_resource_provenance(&changed).is_err());
+    let mut foreign = record.clone();
+    if let wanex_system_service::ResourceProvenanceCause::ImageQuestion {
+        ref mut scope_key, ..
+    } = foreign.cause
+    {
+        *scope_key = "d".repeat(64);
+    }
+    assert!(service.record_resource_provenance(&foreign).is_err());
+    let mut empty = record.clone();
+    empty.input_resources.clear();
+    assert!(service.record_resource_provenance(&empty).is_err());
+    service.record_resource_provenance(&record).unwrap();
+    let found = service
+        .list_resource_provenance(&wanex_system_service::ListResourceProvenance {
+            resource_id: None,
+            cause_kind: Some("image_question".to_string()),
+            cause_id: Some(key),
+            limit: Some(1),
+        })
+        .unwrap();
+    assert_eq!(found.len(), 1);
+}
+
+#[test]
 fn deferred_media_generation_accepts_only_resources_visible_in_the_session() {
     let dir = tempdir().unwrap();
     let service = SystemService::open(dir.path()).unwrap();

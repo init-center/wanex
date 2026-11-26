@@ -2,6 +2,7 @@ import type {
   AdmissionReceipt,
   AdmitSessionInputRequest,
   ArchiveSessionRequest,
+  DeleteArchivedSessionRequest,
   AppendSessionMessageRequest,
   ApplySessionTurnControlReceipt,
   ApplySessionTurnControlRequest,
@@ -12,6 +13,8 @@ import type {
   InterruptSessionTurnRequest,
   FinishProviderInvocationReceipt,
   FinishProviderInvocationRequest,
+  ForkSessionReceipt,
+  ForkSessionRequest,
   ListSessionAttemptsRequest,
   ListSessionInputsRequest,
   ListSessionMessagesRequest,
@@ -21,14 +24,17 @@ import type {
   ListProviderInvocationsRequest,
   MarkProviderInvocationOutputRequest,
   ProviderInvocationRecord,
+  ReadUsageSummaryRequest,
   RequestSessionTurnCancelReceipt,
   RequestSessionTurnCancelRequest,
   RenameSessionRequest,
   RestoreSessionRequest,
+  SearchSessionsRequest,
   SessionAttemptRecord,
   SessionInputRecord,
   SessionMessageRecord,
   SessionRecord,
+  SessionSearchHit,
   SessionTurnControlRecord,
   SessionTurnRecord,
   SettleSessionTurnReceipt,
@@ -38,7 +44,8 @@ import type {
   SteerSessionTurnReceipt,
   SteerSessionTurnRequest,
   SubmitSessionTurnReceipt,
-  SubmitSessionTurnRequest
+  SubmitSessionTurnRequest,
+  UsageSummaryReadModel
 } from "@wanex/protocol"
 
 export interface SessionStore {
@@ -48,12 +55,18 @@ export interface SessionStore {
   readSessionTurnQueue(request: import("@wanex/protocol").ReadSessionTurnQueueRequest): Promise<import("@wanex/protocol").SessionTurnQueueSnapshot>
   mutateSessionTurnQueue(request: import("@wanex/protocol").MutateSessionTurnQueueRequest): Promise<import("@wanex/protocol").MutateSessionTurnQueueReceipt>
   checkpointProviderInvocation(request: CheckpointProviderInvocationRequest): Promise<ProviderInvocationRecord | null>
+  claimSessionTitle(request: import("@wanex/protocol").ClaimSessionTitleRequest): Promise<boolean>
+  finishSessionTitle(request: import("@wanex/protocol").FinishSessionTitleRequest): Promise<SessionRecord | null>
   createSession(request: CreateSessionRequest): Promise<SessionRecord>
   getSession(id: string): Promise<SessionRecord | null>
   listSessions(request: ListSessionsRequest): Promise<SessionRecord[]>
+  searchSessions(request: SearchSessionsRequest): Promise<SessionSearchHit[]>
+  readUsageSummary(request?: ReadUsageSummaryRequest): Promise<UsageSummaryReadModel>
   renameSession(request: RenameSessionRequest): Promise<SessionRecord>
   archiveSession(request: ArchiveSessionRequest): Promise<SessionRecord>
+  deleteArchivedSession(request: DeleteArchivedSessionRequest): Promise<void>
   restoreSession(request: RestoreSessionRequest): Promise<SessionRecord>
+  forkSession(request: ForkSessionRequest): Promise<ForkSessionReceipt>
   admitSessionInput(request: AdmitSessionInputRequest): Promise<AdmissionReceipt>
   submitSessionTurn(
     request: SubmitSessionTurnRequest

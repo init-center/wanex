@@ -1,20 +1,20 @@
-import { normalizeProviderBaseUrl, type Shell } from "@wanex/assistant"
+import { normalizeProviderBaseUrl } from "@wanex/assistant"
 import type { ProviderConnection } from "@wanex/protocol"
-import { modelEndpointConfigKey, modelEndpointFromJson } from "@wanex/runtime/provider"
+import { readProviderConnectionSnapshot } from "@wanex/app/provider-mutation"
 import type { SecretResolverPort } from "@wanex/runtime/secrets"
 import type { CoreStore } from "@wanex/storage"
 import type { LocalProviderModelDiscoveryRequest } from "../model.js"
 import { ProviderModelDiscoveryError } from "./model-discovery-input.js"
 
 export interface ProviderModelDiscoveryIdentityOwner {
-  readonly modelEndpoints: Pick<Shell["modelEndpoints"], "listModelEndpoints">
   readonly storage: Pick<CoreStore, "getConfigEntry">
   readonly secretResolver: SecretResolverPort
 }
 
 interface ConnectionSnapshot {
   readonly connection: ProviderConnection
-  readonly endpoints: readonly { readonly id: string; readonly revision: number; readonly updatedAt: number }[]
+  readonly revision: number
+  readonly updatedAt: number
 }
 
 export async function resolveModelDiscoveryIdentity(
@@ -47,9 +47,6 @@ export async function resolveModelDiscoveryIdentity(
   if (credential === undefined && secretRef !== undefined) {
     try {
       const secret = await owner.secretResolver.resolve(secretRef, {
-        ...(snapshot?.endpoints[0] === undefined ? {} : {
-          modelEndpointId: snapshot.endpoints[0].id
-        }),
         signal
       })
       try {
@@ -86,26 +83,9 @@ async function readConnection(
   const fail = () => new ProviderModelDiscoveryError(recheck
     ? "provider_model_discovery_connection_changed"
     : "provider_model_discovery_connection_mismatch")
-  const listed = await owner.modelEndpoints.listModelEndpoints()
-  const ids = listed.endpoints.filter((endpoint) =>
-    endpoint.connection.id === connectionId
-  ).map((endpoint) => endpoint.id).sort()
-  if (ids.length === 0 || ids.length > 16) throw fail()
-  const endpoints: { id: string; revision: number; updatedAt: number }[] = []
-  let connection: ProviderConnection | undefined
-  for (const id of ids) {
-    const entry = await owner.storage.getConfigEntry(modelEndpointConfigKey(id))
-    if (entry === null) throw fail()
-    const endpoint = modelEndpointFromJson(entry.value)
-    if (endpoint.id !== id || endpoint.connection.id !== connectionId) throw fail()
-    if (connection !== undefined && !sameConnection(connection, endpoint.connection)) {
-      throw fail()
-    }
-    connection = endpoint.connection
-    endpoints.push({ id, revision: entry.revision, updatedAt: entry.updatedAt })
-  }
-  if (connection === undefined) throw fail()
-  return { connection, endpoints }
+  const snapshot = await readProviderConnectionSnapshot(owner.storage, connectionId)
+  if (snapshot === null) throw fail()
+  return snapshot
 }
 
 function matchesRequest(
@@ -127,10 +107,5 @@ function sameConnection(left: ProviderConnection, right: ProviderConnection): bo
 
 function sameSnapshot(left: ConnectionSnapshot, right: ConnectionSnapshot): boolean {
   return sameConnection(left.connection, right.connection) &&
-    left.endpoints.length === right.endpoints.length &&
-    left.endpoints.every((endpoint, index) =>
-      endpoint.id === right.endpoints[index]?.id &&
-      endpoint.revision === right.endpoints[index]?.revision &&
-      endpoint.updatedAt === right.endpoints[index]?.updatedAt
-    )
+    left.revision === right.revision && left.updatedAt === right.updatedAt
 }

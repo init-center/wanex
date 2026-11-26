@@ -11,6 +11,7 @@ if (window.parent !== window) {
   const send = (kind: string, fields: Record<string, unknown> = {}) => window.parent.postMessage({ kind, id, ...fields }, "*");
   terminal.onData(data => { if (id) send("terminal.input", { data }); });
   terminal.onResize(size => { if (id) send("terminal.resize", size); });
+  terminal.onSelectionChange(() => { if (id) send("terminal.selection", { hasSelection: terminal.hasSelection() }); });
   window.addEventListener("message", event => {
     if (event.source !== window.parent || !event.data || typeof event.data !== "object") return;
     const v = event.data;
@@ -21,6 +22,18 @@ if (window.parent !== window) {
     if (v.kind === "terminal.enabled" && typeof v.enabled === "boolean") terminal.options.disableStdin = !v.enabled;
     if (v.kind === "terminal.fit") { fit.fit(); send("terminal.resize", { cols: terminal.cols, rows: terminal.rows }); }
     if (v.kind === "terminal.focus") terminal.focus();
+    if (v.kind === "terminal.read-selection") send("terminal.selection-text", { text: terminal.getSelection().slice(0, 24000) });
+    if (v.kind === "terminal.read-tail") {
+      const buffer = terminal.buffer.active;
+      const lines: string[] = [];
+      for (let index = 0; index < buffer.length; index += 1) {
+        const line = buffer.getLine(index);
+        if (line) lines.push(line.translateToString(true));
+      }
+      while (lines.length > 0 && lines[lines.length - 1]!.trim().length === 0) lines.pop();
+      const tail = lines.slice(-80).join("\n").slice(-24000);
+      send("terminal.tail-text", { text: tail });
+    }
     // Queue the clear after preceding writes, preserving every output acknowledgement.
     // This changes the local viewport only; it sends no shell input or native request.
     if (v.kind === "terminal.clear") terminal.write("", () => { terminal.clear(); terminal.focus(); });

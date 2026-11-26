@@ -1,4 +1,9 @@
-import { NOTIFICATION_IPC, isAttentionNotification, type AttentionTarget } from "./bridge.js";
+import {
+  NOTIFICATION_IPC,
+  isAttentionBadgeCount,
+  isAttentionNotification,
+  type AttentionTarget,
+} from "./bridge.js";
 interface NativeNotification {
   on(event: "click" | "close", listener: () => void): unknown;
   show(): void;
@@ -20,14 +25,21 @@ export function installAttentionNotifications(options: {
   readonly locale: () => "en" | "zh-CN";
   readonly supported: () => boolean;
   readonly create: (options: { title: string; body: string; silent: boolean }) => NativeNotification;
+  readonly setBadgeCount?: (count: number) => void;
 }): () => void {
   const active = new Set<NativeNotification>();
   const byTarget = new Map<string, NativeNotification>();
   const seen = new Set<string>();
   let disposed = false;
-  options.ipcMain.handle(NOTIFICATION_IPC.show, async (event, value) => {
+  const requireOwnedMainFrame = (event: { sender: unknown; senderFrame?: unknown }) => {
     const window = options.getWindow();
-    if (!window || window.isDestroyed() || event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame) throw new Error("Notification requires the owned main frame");
+    if (!window || window.isDestroyed() || event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame) {
+      throw new Error("Notification requires the owned main frame");
+    }
+    return window;
+  };
+  options.ipcMain.handle(NOTIFICATION_IPC.show, async (event, value) => {
+    const window = requireOwnedMainFrame(event);
     if (!isAttentionNotification(value)) throw new Error("Invalid notification");
     const key = JSON.stringify([value.target.key, value.target.generation, value.target.scope, value.target.id, value.id]);
     if (seen.has(key)) return false;
@@ -36,8 +48,16 @@ export function installAttentionNotifications(options: {
     if (disposed || window.isFocused() || !options.supported() || (!byTarget.has(targetKey) && active.size >= 16)) return false;
     const previous = byTarget.get(targetKey);
     if (previous) { active.delete(previous); byTarget.delete(targetKey); previous.close(); }
-    const copy = options.locale() === "zh-CN" ? { completed: "回复已完成", approval: "有一项操作需要你批准", failed: "回复失败，请查看详情", review: "对话需要你处理" } : { completed: "Response completed", approval: "An operation needs your approval", failed: "Response failed. Open the chat for details.", review: "A chat needs your attention" };
-    const notification = options.create({ title: "Wanex", body: copy[value.state], silent: true });
+    const copy =
+      value.scheduled === true
+        ? options.locale() === "zh-CN"
+          ? { completed: "定时任务已完成", approval: "定时任务有一项操作需要你批准", failed: "定时任务执行失败，请查看详情", review: "定时任务需要你处理" }
+          : { completed: "Scheduled task completed", approval: "A scheduled task needs your approval", failed: "Scheduled task failed. Open the chat for details.", review: "A scheduled task needs your attention" }
+        : options.locale() === "zh-CN"
+          ? { completed: "回复已完成", approval: "有一项操作需要你批准", failed: "回复失败，请查看详情", review: "对话需要你处理" }
+          : { completed: "Response completed", approval: "An operation needs your approval", failed: "Response failed. Open the chat for details.", review: "A chat needs your attention" };
+    const title = value.title ? `Wanex · ${value.title}` : "Wanex";
+    const notification = options.create({ title, body: copy[value.state], silent: true });
     active.add(notification);
     byTarget.set(targetKey, notification);
     notification.on("close", () => { active.delete(notification); if (byTarget.get(targetKey) === notification) byTarget.delete(targetKey); });
@@ -53,5 +73,20 @@ export function installAttentionNotifications(options: {
     notification.show();
     return true;
   });
-  return () => { disposed = true; options.ipcMain.removeHandler(NOTIFICATION_IPC.show); for (const item of active) item.close(); active.clear(); byTarget.clear(); seen.clear(); };
+  options.ipcMain.handle(NOTIFICATION_IPC.badge, async (event, value) => {
+    requireOwnedMainFrame(event);
+    if (!isAttentionBadgeCount(value)) throw new Error("Invalid badge count");
+    if (!disposed) options.setBadgeCount?.(value);
+    return true;
+  });
+  return () => {
+    disposed = true;
+    options.ipcMain.removeHandler(NOTIFICATION_IPC.show);
+    options.ipcMain.removeHandler(NOTIFICATION_IPC.badge);
+    options.setBadgeCount?.(0);
+    for (const item of active) item.close();
+    active.clear();
+    byTarget.clear();
+    seen.clear();
+  };
 }

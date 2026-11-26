@@ -10,7 +10,7 @@ import styles from "./user-input.module.css";
 import dock from "./dock-card.module.css";
 import shared from "../shared/styles.module.css";
 
-type Drafts = Map<string, { readonly text: string; readonly target?: string; readonly admissionKey?: string }>;
+type Drafts = Map<string, { readonly text: string; readonly picks?: readonly import("@wanex/assistant/team").TeamMention[]; readonly admissionKey?: string }>;
 interface Draft { readonly answers: readonly UserInputAnswer[]; readonly index: number; readonly collapsed: boolean; readonly review?: boolean }
 function readDraft(drafts: Drafts, key: string): Draft {
   try {

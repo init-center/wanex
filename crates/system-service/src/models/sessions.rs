@@ -13,6 +13,8 @@ pub struct SessionRecord {
     pub created_at: i64,
     pub updated_at: i64,
     pub archived_at: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub forked_from_session_id: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -38,6 +40,49 @@ pub struct RenameSession {
 pub struct SessionStateTransition {
     pub session_id: String,
     pub expected_revision: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ForkSession {
+    pub source_session_id: String,
+    pub through_message_id: Option<String>,
+    pub idempotency_key: String,
+    pub title: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SessionForkProvenance {
+    pub source_session_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_session_title: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_session_status: Option<String>,
+    pub source_deleted: bool,
+    pub source_message_id: String,
+    pub source_sequence: i64,
+    pub forked_message_count: i64,
+    pub forked_at: i64,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub siblings: Vec<SessionForkChildSummary>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SessionForkChildSummary {
+    pub session_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    pub status: String,
+    pub source_message_id: String,
+    pub source_sequence: i64,
+    pub created_at: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ForkSessionReceipt {
+    pub session: SessionRecord,
+    pub fork: SessionForkProvenance,
+    pub copied_message_count: i64,
+    pub repeated: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

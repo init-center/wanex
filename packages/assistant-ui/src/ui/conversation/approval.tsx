@@ -3,12 +3,38 @@ import approvalStyles from "./approval.module.css";
 import dockStyles from "../composer/dock-card.module.css";
 import { MoonMark } from "../primitives/moon.js";
 import { cx } from "../cx.js";
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import type { ConversationApprovalDecision, ConversationApprovalItem } from "@wanex/assistant";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import type {
+  ConversationApprovalDecision,
+  ConversationApprovalItem,
+  ConversationApprovalRememberRule,
+} from "@wanex/assistant";
 import type { Snapshot } from "../../application/model.js";
 import type { DispatchAction } from "../shared/action.js";
 import { useAppTranslation } from "../../i18n/provider.js";
+import { hasActiveBlockingLayer } from "../shared/active-layer.js";
 import { activityMessage, activityValue } from "../../i18n/activity-message.js";
+
+function isDirectoryApproval(item: ConversationApprovalItem): boolean {
+  return (
+    item.tool.name === "workspace_request_access" &&
+    item.presentation.details.some(
+      (detail) => detail.label === "Scope" && (detail.value === "turn" || detail.value === "session"),
+    )
+  );
+}
+
+function rememberRuleForItem(item: ConversationApprovalItem): ConversationApprovalRememberRule | undefined {
+  if (isDirectoryApproval(item) || !item.availableDecisions.includes("approve_once")) return undefined;
+  return item.tool.name === "workspace_exec" ? "session_command_prefix" : "session_tool";
+}
+
+function isEditableTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  if (target.isContentEditable) return true;
+  const tag = target.tagName;
+  return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
+}
 
 export function ApprovalPanel({
   snapshot,
@@ -21,17 +47,191 @@ export function ApprovalPanel({
 }): ReactNode {
   const { t } = useAppTranslation("conversation");
   const items = snapshot.conversation.operation?.approvals?.items ?? [];
+  const batchAllowable = items.filter((item) => item.availableDecisions.includes("approve_once"));
+  const batchDeniable = items.filter((item) => item.availableDecisions.includes("deny"));
+  const [batchAction, setBatchAction] = useState<"approve_once" | "deny" | undefined>(undefined);
+  const [batchFailed, setBatchFailed] = useState(false);
+  const batchBusy = batchAction !== undefined;
+  const batchSubmitting = useRef(false);
+  const active = useRef(true);
+  useLayoutEffect(() => {
+    active.current = true;
+    return () => {
+      active.current = false;
+    };
+  }, []);
+
+  async function resolveBatch(decision: "approve_once" | "deny"): Promise<void> {
+    const targets = decision === "approve_once" ? batchAllowable : batchDeniable;
+    if (batchSubmitting.current || targets.length < 2) return;
+    batchSubmitting.current = true;
+    setBatchAction(decision);
+    setBatchFailed(false);
+    const sessionId = snapshot.conversation.sessionId;
+    let allSucceeded = true;
+    try {
+      for (const item of targets) {
+        if (!active.current) return;
+        const directory = isDirectoryApproval(item);
+        const accepted = await dispatch({
+          type: "resolve-conversation-approval",
+          input: {
+            ...(sessionId === undefined ? {} : { sessionId }),
+            approvalId: item.approvalId,
+            expectedApprovalRevision: item.approvalRevision,
+            decision,
+            ...(decision === "approve_once" && directory ? { workspaceScope: "turn" as const } : {}),
+            reason:
+              decision === "approve_once"
+                ? "User allowed this request once"
+                : "User denied this request",
+          },
+        });
+        if (!accepted) {
+          allSucceeded = false;
+          break;
+        }
+      }
+    } catch {
+      allSucceeded = false;
+    }
+    batchSubmitting.current = false;
+    if (!active.current) return;
+    setBatchAction(undefined);
+    if (!allSucceeded) setBatchFailed(true);
+  }
+
+  const shortcutState = useRef({
+    items,
+    batchAllowable,
+    batchBusy,
+    sessionId: snapshot.conversation.sessionId,
+    dispatch,
+    resolveBatch,
+  });
+  shortcutState.current = {
+    items,
+    batchAllowable,
+    batchBusy,
+    sessionId: snapshot.conversation.sessionId,
+    dispatch,
+    resolveBatch,
+  };
+
+  useEffect(() => {
+    if (items.length === 0) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      const current = shortcutState.current;
+      if (
+        event.defaultPrevented ||
+        event.isComposing ||
+        event.metaKey ||
+        event.ctrlKey ||
+        event.altKey ||
+        current.batchBusy ||
+        current.items.length === 0 ||
+        isEditableTarget(event.target) ||
+        hasActiveBlockingLayer(document)
+      ) {
+        return;
+      }
+      const key = event.key.toLowerCase();
+      if (key !== "y" && key !== "n" && key !== "a") return;
+      const first = current.items[0]!;
+      const directory = isDirectoryApproval(first);
+      if (key === "a") {
+        if (current.batchAllowable.length >= 2) {
+          event.preventDefault();
+          void current.resolveBatch("approve_once");
+          return;
+        }
+        if (first.availableDecisions.includes("approve_once")) {
+          const rule = rememberRuleForItem(first);
+          if (directory || rule !== undefined) {
+            event.preventDefault();
+            void current.dispatch({
+              type: "resolve-conversation-approval",
+              input: {
+                ...(current.sessionId === undefined ? {} : { sessionId: current.sessionId }),
+                approvalId: first.approvalId,
+                expectedApprovalRevision: first.approvalRevision,
+                decision: "approve_once",
+                ...(directory ? { workspaceScope: "session" as const } : {}),
+                ...(rule !== undefined ? { rememberRule: rule } : {}),
+                reason: directory
+                  ? "User allowed this directory for this conversation"
+                  : "User allowed this rule for this conversation",
+              },
+            });
+          }
+        }
+        return;
+      }
+      const decision: ConversationApprovalDecision = key === "y" ? "approve_once" : "deny";
+      if (!first.availableDecisions.includes(decision)) return;
+      event.preventDefault();
+      void current.dispatch({
+        type: "resolve-conversation-approval",
+        input: {
+          ...(current.sessionId === undefined ? {} : { sessionId: current.sessionId }),
+          approvalId: first.approvalId,
+          expectedApprovalRevision: first.approvalRevision,
+          decision,
+          ...(directory && decision === "approve_once" ? { workspaceScope: "turn" as const } : {}),
+          reason:
+            decision === "approve_once"
+              ? "User allowed this request once"
+              : "User denied this request",
+        },
+      });
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [items.length > 0]);
+
   return (
-    <section className={cx(dockStyles.card, approvalStyles.panel, !docked && approvalStyles.inline)} data-ui-approval>
+    <section className={cx(dockStyles.card, approvalStyles.panel, !docked && approvalStyles.inline)} data-ui-approval aria-busy={batchBusy || undefined}>
       <div className={dockStyles.heading}>
         <MoonMark state="waiting" size={14}/>
         <h2>{t("waitingApproval")}</h2>
+        {batchAllowable.length >= 2 || batchDeniable.length >= 2 ? (
+          <div className={approvalStyles["batch-actions"]}>
+            {batchDeniable.length >= 2 ? (
+              <button
+                type="button"
+                className={approvalStyles["batch-button"]}
+                data-tone="danger"
+                data-ui-approval-batch="deny"
+                disabled={batchBusy}
+                onClick={() => void resolveBatch("deny")}
+              >
+                {batchAction === "deny" ? t("denyingAll") : t("denyAll", { count: batchDeniable.length })}
+              </button>
+            ) : null}
+            {batchAllowable.length >= 2 ? (
+              <button
+                type="button"
+                className={approvalStyles["batch-button"]}
+                data-ui-approval-batch="approve_once"
+                disabled={batchBusy}
+                onClick={() => void resolveBatch("approve_once")}
+              >
+                {batchAction === "approve_once" ? t("allowingAll") : t("allowAllOnce", { count: batchAllowable.length })}
+                <kbd className={approvalStyles.kbd} aria-hidden="true">A</kbd>
+              </button>
+            ) : null}
+          </div>
+        ) : null}
       </div>
-      {items.map((item) => (
+      {batchFailed ? <p className={dockStyles.error} role="alert">{t("approvalDecisionFailed")}</p> : null}
+      {items.map((item, index) => (
         <ApprovalItemView
           key={`${snapshot.conversation.sessionId}:${item.approvalId}:${item.approvalRevision}`}
           item={item}
+          isPrimaryShortcut={index === 0}
+          hasBatchApprove={batchAllowable.length >= 2}
           dispatch={dispatch}
+          disabled={batchBusy}
           {...(snapshot.conversation.sessionId === undefined
             ? {}
             : { sessionId: snapshot.conversation.sessionId })}
@@ -40,14 +240,21 @@ export function ApprovalPanel({
     </section>
   );
 }
+
 function ApprovalItemView({
   item,
   sessionId,
   dispatch,
+  disabled = false,
+  isPrimaryShortcut = false,
+  hasBatchApprove = false,
 }: {
   readonly item: ConversationApprovalItem;
   readonly sessionId?: string;
   readonly dispatch: DispatchAction;
+  readonly disabled?: boolean;
+  readonly isPrimaryShortcut?: boolean;
+  readonly hasBatchApprove?: boolean;
 }): ReactNode {
   const { t } = useAppTranslation("conversation");
   const { t: activityT, i18n } = useAppTranslation("activity");
@@ -62,9 +269,17 @@ function ApprovalItemView({
       retryFocus.current.focus({ preventScroll: true });
   }, [busy, failed]);
 
-  const directoryApproval = item.tool.name === "workspace_request_access" && item.presentation.details.some((detail) => detail.label === "Scope" && (detail.value === "turn" || detail.value === "session"));
-  async function decide(decision: ConversationApprovalDecision, workspaceScope?: "turn" | "session"): Promise<void> {
-    if (submitting.current) return;
+  const directoryApproval = isDirectoryApproval(item);
+  const rememberRule = rememberRuleForItem(item);
+
+  async function decide(
+    decision: ConversationApprovalDecision,
+    options?: {
+      readonly workspaceScope?: "turn" | "session";
+      readonly rememberRule?: ConversationApprovalRememberRule;
+    },
+  ): Promise<void> {
+    if (submitting.current || disabled) return;
     const focused = document.activeElement;
     retryFocus.current = focused instanceof HTMLElement && focused.closest("[data-ui-approval-item]")?.getAttribute("data-ui-approval-item") === item.approvalId ? focused : null;
     submitting.current = true; setBusy(true); setFailed(false);
@@ -76,9 +291,14 @@ function ApprovalItemView({
         approvalId: item.approvalId,
         expectedApprovalRevision: item.approvalRevision,
         decision,
-        ...(workspaceScope === undefined ? {} : { workspaceScope }),
+        ...(options?.workspaceScope === undefined ? {} : { workspaceScope: options.workspaceScope }),
+        ...(options?.rememberRule === undefined ? {} : { rememberRule: options.rememberRule }),
         reason: decision === "approve_once"
-          ? workspaceScope === "session" ? "User allowed this directory for this conversation" : "User allowed this request once"
+          ? options?.workspaceScope === "session"
+            ? "User allowed this directory for this conversation"
+            : options?.rememberRule !== undefined
+              ? "User allowed this rule for this conversation"
+              : "User allowed this request once"
           : "User denied this request",
       },
     }); } catch { /* A missing acknowledgement never claims that no decision occurred. */ }
@@ -107,17 +327,28 @@ function ApprovalItemView({
       </div>
       {failed ? <p className={dockStyles.error} role="alert">{t("approvalDecisionFailed")}</p> : null}
       <div className={dockStyles.footer} data-ui-inline-actions>
-        {directoryApproval && item.availableDecisions.includes("approve_once") ? <button type="button" data-ui-approval-scope="session" disabled={busy} onClick={() => void decide("approve_once", "session")}>{t("allowConversation")}</button> : null}
+        {directoryApproval && item.availableDecisions.includes("approve_once") ? (
+          <button type="button" data-ui-approval-scope="session" disabled={busy || disabled} onClick={() => void decide("approve_once", { workspaceScope: "session" })}>
+            {t("allowConversation")}
+            {isPrimaryShortcut && !hasBatchApprove ? <kbd className={approvalStyles.kbd} aria-hidden="true">A</kbd> : null}
+          </button>
+        ) : rememberRule !== undefined ? (
+          <button type="button" data-ui-approval-rule={rememberRule} disabled={busy || disabled} onClick={() => void decide("approve_once", { rememberRule })}>
+            {t(rememberRule === "session_command_prefix" ? "allowCommandPrefixInConversation" : "allowToolInConversation")}
+            {isPrimaryShortcut && !hasBatchApprove ? <kbd className={approvalStyles.kbd} aria-hidden="true">A</kbd> : null}
+          </button>
+        ) : null}
         {[...item.availableDecisions].sort((a, b) => Number(a === "approve_once") - Number(b === "approve_once")).map((decision) => (
           <button
             key={decision}
             type="button"
             data-ui-approval-decision={decision}
-            disabled={busy}
+            disabled={busy || disabled}
             className={decision === "approve_once" ? dockStyles.primary : undefined}
-            onClick={() => void decide(decision, directoryApproval && decision === "approve_once" ? "turn" : undefined)}
+            onClick={() => void decide(decision, directoryApproval && decision === "approve_once" ? { workspaceScope: "turn" } : undefined)}
           >
             {directoryApproval && decision === "approve_once" ? t("allowTurn") : t(decision === "approve_once" ? "allowOnce" : "deny")}
+            {isPrimaryShortcut ? <kbd className={approvalStyles.kbd} aria-hidden="true">{decision === "approve_once" ? "Y" : "N"}</kbd> : null}
           </button>
         ))}
       </div>

@@ -287,6 +287,7 @@ fn abandon_recovered_turn_tx(
     if let Some(grant_id) = &job.budget_grant_id {
         crate::scheduler::commit_job_budget_tx(tx, grant_id, now)?;
     }
+    crate::team::enqueue_team_delivery_outcome_tx(tx, &job, now)?;
     Ok(())
 }
 

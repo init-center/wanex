@@ -69,7 +69,15 @@ describe("Desktop Assistant IPC", () => {
       window.webContents,
       "http://127.0.0.1:4321/",
     );
-    expect(opened).toEqual(["http://127.0.0.1:4321/"]);
+    await ipcMain.invoke(
+      DESKTOP_ASSISTANT_IPC.openExternalUrl,
+      window.webContents,
+      "https://oauth.example.com/authorize?state=1",
+    );
+    expect(opened).toEqual([
+      "http://127.0.0.1:4321/",
+      "https://oauth.example.com/authorize?state=1",
+    ]);
 
     owner.publish({ generation: 1, event: { kind: "snapshot-invalidated" } });
     expect(window.sent).toEqual([{
@@ -113,13 +121,28 @@ describe("Desktop Assistant IPC", () => {
     await expect(ipcMain.invoke(
       DESKTOP_ASSISTANT_IPC.openExternalUrl,
       window.webContents,
-      "https://example.com/",
-    )).rejects.toThrow("loopback preview");
+      "http://example.com/",
+    )).rejects.toThrow("external URL is not allowed");
     await expect(ipcMain.invoke(
       DESKTOP_ASSISTANT_IPC.openExternalUrl,
       window.webContents,
       "http://localhost:4321/",
-    )).rejects.toThrow("loopback preview");
+    )).rejects.toThrow("external URL is not allowed");
+    await expect(ipcMain.invoke(
+      DESKTOP_ASSISTANT_IPC.openExternalUrl,
+      window.webContents,
+      "https://user:pass@example.com/",
+    )).rejects.toThrow("external URL is not allowed");
+    await expect(ipcMain.invoke(
+      DESKTOP_ASSISTANT_IPC.openExternalUrl,
+      window.webContents,
+      "file:///etc/passwd",
+    )).rejects.toThrow("external URL is not allowed");
+    await expect(ipcMain.invoke(
+      DESKTOP_ASSISTANT_IPC.openExternalUrl,
+      window.webContents,
+      "javascript:alert(1)",
+    )).rejects.toThrow("external URL is not allowed");
     await expect(ipcMain.invoke(
       DESKTOP_ASSISTANT_IPC.uploadAttachment,
       window.webContents,
@@ -140,21 +163,89 @@ describe("Desktop Assistant IPC", () => {
       },
     )).rejects.toThrow("upload request is invalid");
   });
+
+  it("validates and forwards structured search filters over searchConversations IPC", async () => {
+    const ipcMain = new TestIpcMain();
+    const window = new TestWindow();
+    const owner = testOwner();
+    const remove = installDesktopAssistantIpc({
+      ipcMain,
+      owner,
+      getWindow: () => window,
+      openExternalUrl: async () => {},
+    });
+
+    await ipcMain.invoke(DESKTOP_ASSISTANT_IPC.searchConversations, window.webContents, {
+      generation: 1,
+      query: "",
+      includeArchived: true,
+      archivedOnly: true,
+      role: "assistant",
+      sinceMs: 1_000,
+      untilMs: 2_000,
+      assistantId: "asst_reviewer",
+      sourceKind: "channel",
+      channelId: "ch_tg_1",
+      limit: 15,
+    });
+
+    expect(owner.observedSearches).toEqual([
+      {
+        generation: 1,
+        query: "",
+        includeArchived: true,
+        archivedOnly: true,
+        role: "assistant",
+        sinceMs: 1_000,
+        untilMs: 2_000,
+        assistantId: "asst_reviewer",
+        sourceKind: "channel",
+        channelId: "ch_tg_1",
+        limit: 15,
+      },
+    ]);
+
+    await expect(ipcMain.invoke(DESKTOP_ASSISTANT_IPC.searchConversations, window.webContents, {
+      generation: 1,
+      query: "   ",
+    })).rejects.toThrow("Conversation search query is invalid");
+
+    await expect(ipcMain.invoke(DESKTOP_ASSISTANT_IPC.searchConversations, window.webContents, {
+      generation: 1,
+      query: "hello",
+      role: "tool",
+    })).rejects.toThrow("Conversation search role is invalid");
+
+    await expect(ipcMain.invoke(DESKTOP_ASSISTANT_IPC.searchConversations, window.webContents, {
+      generation: 1,
+      query: "hello",
+      sinceMs: 5_000,
+      untilMs: 1_000,
+    })).rejects.toThrow("Conversation search time range is invalid");
+    remove();
+  });
 });
 
 function testOwner(): DesktopAssistantLocationOwner & {
   readonly observedActions: unknown[];
   readonly observedUploads: unknown[];
+  readonly observedSearches: unknown[];
   publish(event: DesktopAssistantEvent): void;
 } {
   const listeners = new Set<(event: DesktopAssistantEvent) => void>();
   const observedActions: unknown[] = [];
   const observedUploads: unknown[] = [];
+  const observedSearches: unknown[] = [];
   const current = snapshot();
   return {
     observedActions,
     observedUploads,
+    observedSearches,
     publish(event) { for (const listener of listeners) listener(event); },
+    async searchConversations(request) {
+      observedSearches.push(request);
+      return { kind: "web.conversation-search", hits: [] };
+    },
     async readNavigation() { return { history: "[]", preferredLocation: "local" }; },
     async writeNavigation() {},
     async disconnectServer() {},

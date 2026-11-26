@@ -57,8 +57,9 @@ describe("Team delivery agent context", () => {
     ).digest("hex"))
   })
 
-  it("injects team_delegate only for the exact current orchestrated lead delivery", async () => {
-    const context = currentLeadContext()
+  it.each(["lead", "direct"] as const)("fences coordinator tools by the delivery trigger: %s", async (trigger) => {
+    const lead = currentLeadContext()
+    const context = { ...lead, delivery: { ...lead.delivery, trigger } }
     const target = {
       id: "participant_target",
       conversationId: context.conversation.id,
@@ -98,10 +99,10 @@ describe("Team delivery agent context", () => {
       origin: context.childPlan.origin,
       signal: new AbortController().signal
     })
-    expect(resolved?.tools?.list().map((tool) => tool.name)).toEqual([
-      TEAM_DELEGATE_TOOL_NAME,
-      TEAM_PASS_TOOL_NAME
-    ])
+    const admittedTools = trigger === "lead"
+      ? [TEAM_DELEGATE_TOOL_NAME, TEAM_PASS_TOOL_NAME]
+      : [TEAM_PASS_TOOL_NAME]
+    expect(resolved?.tools?.list().map((tool) => tool.name)).toEqual(admittedTools)
 
     const stale = {
       ...context,
@@ -136,10 +137,7 @@ describe("Team delivery agent context", () => {
         toolSnapshot: resolved?.tools?.snapshot()
       } as unknown as SessionTurnExecutionBinding
     })
-    expect(resumed?.tools?.list().map((tool) => tool.name)).toEqual([
-      TEAM_DELEGATE_TOOL_NAME,
-      TEAM_PASS_TOOL_NAME
-    ])
+    expect(resumed?.tools?.list().map((tool) => tool.name)).toEqual(admittedTools)
     const expanded = createTeamDeliveryAgentContextResolver({
       storage: {...storage, listTeamParticipants: async () => [context.participant, target, {...target, id: "new-member", agentSessionId: "new-session"}]} as TeamConversationStorage,
       prepareDelegatedExecutionBinding: unavailableDelegatedBinding,
@@ -280,7 +278,8 @@ function currentLeadContext(): TeamDeliveryMaterializationContext {
       ...context.delivery,
       conversationId: context.conversation.id,
       routingDecisionId: "route_exact",
-      role: "speaker"
+      role: "speaker",
+      trigger: "lead"
     }
   } as TeamDeliveryMaterializationContext
 }

@@ -46,7 +46,10 @@ const PROVIDER_INPUT_SUPPORT: Readonly<
 > = {
   openai: ["text", "image"],
   anthropic: ["text", "image", "document"],
-  deepseek: ["text"]
+  deepseek: ["text", "image"],
+  google: ["text", "image", "audio", "video", "document"],
+  volcengine: ["text", "image"],
+  openrouter: ["text", "image"]
 }
 
 export class LocalModelCatalogValidationError extends Error {
@@ -62,7 +65,7 @@ export function projectModelsDevCatalog(
 ): LocalModelCatalog {
   const payload = record(value, "models.dev catalog")
   const providers = Object.fromEntries(
-    LOCAL_CATALOG_PROVIDER_IDS.map((providerId) => [
+    LOCAL_CATALOG_PROVIDER_IDS.filter(id => payload[id] !== undefined || ["openai", "anthropic", "deepseek"].includes(id)).map((providerId) => [
       providerId,
       projectProvider(payload[providerId], providerId)
     ])
@@ -100,10 +103,12 @@ export function parseLocalModelCatalog(
   exactKeys(
     providerValues,
     LOCAL_CATALOG_PROVIDER_IDS,
-    "cached catalog providers"
+    "cached catalog providers",
+    3
   )
+  if (["openai", "anthropic", "deepseek"].some(id => !Object.hasOwn(providerValues, id))) invalid("cached catalog providers are incomplete")
   const providers = Object.fromEntries(
-    LOCAL_CATALOG_PROVIDER_IDS.map((providerId) => [
+    LOCAL_CATALOG_PROVIDER_IDS.filter(id => providerValues[id] !== undefined).map((providerId) => [
       providerId,
       parseCachedProvider(providerValues[providerId], providerId)
     ])

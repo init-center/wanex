@@ -1,3 +1,4 @@
+import { seedProvider } from "./support/provider.js"
 import { mkdtemp, rm } from "node:fs/promises"
 import { createServer } from "node:http"
 import type { AddressInfo } from "node:net"
@@ -42,7 +43,7 @@ it("production discovery uses stored credentials without saving, inference, or c
     expect(app.providers.discoverModels).toBeTypeOf("function")
     const port = (fixture.address() as AddressInfo).port
     const baseUrl = `http://127.0.0.1:${port}/v1`
-    const saved = await app.providers.saveProvider({
+    const saved = await seedProvider(app, credentialStore, directory, {
       presetId: "openai-compatible", baseUrl, conversationModelId: "saved-current-model",
       credential: "local-only-secret", makeConversationActive: true
     })

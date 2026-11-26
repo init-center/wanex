@@ -8,6 +8,65 @@ use tempfile::tempdir;
 use wanex_system_service::{ConfigMutationCondition, QueryEvents, SystemService};
 
 #[test]
+fn commits_large_config_graphs_atomically_and_rejects_excess_entries() {
+    let dir = tempdir().unwrap();
+    let service = SystemService::open(dir.path()).unwrap();
+    let puts: Vec<_> = (0..2048)
+        .map(|index| (format!("provider-graph.{index}"), json!({"revision": 1})))
+        .collect();
+    let conditions: Vec<_> = puts
+        .iter()
+        .map(|(key, _)| ConfigMutationCondition {
+            key: key.clone(),
+            expected_revision: None,
+        })
+        .collect();
+    let created = service
+        .compare_and_apply_config_mutations(&conditions, &puts, &[])
+        .unwrap();
+    assert!(created.applied);
+    assert_eq!(created.entries.len(), 2048);
+
+    let mut stale: Vec<_> = conditions
+        .iter()
+        .map(|condition| ConfigMutationCondition {
+            key: condition.key.clone(),
+            expected_revision: Some(1),
+        })
+        .collect();
+    stale[2047].expected_revision = Some(2);
+    let replacements: Vec<_> = puts
+        .iter()
+        .map(|(key, _)| (key.clone(), json!({"revision": 2})))
+        .collect();
+    let rejected = service
+        .compare_and_apply_config_mutations(&stale, &replacements, &[])
+        .unwrap();
+    assert!(!rejected.applied);
+    assert_eq!(rejected.conflicts.len(), 1);
+    assert_eq!(
+        service.get_config("provider-graph.0").unwrap(),
+        Some(json!({"revision": 1}))
+    );
+
+    let mut excess = puts.clone();
+    excess.push(("provider-graph.excess".to_string(), json!(true)));
+    assert!(service.apply_config_mutations(&excess, &[]).is_err());
+    assert!(service
+        .get_config("provider-graph.excess")
+        .unwrap()
+        .is_none());
+    let mut excess_conditions = stale;
+    excess_conditions.push(ConfigMutationCondition {
+        key: "provider-graph.excess".to_string(),
+        expected_revision: None,
+    });
+    assert!(service
+        .compare_and_apply_config_mutations(&excess_conditions, &replacements, &[])
+        .is_err());
+}
+
+#[test]
 fn upserts_and_reads_config_json() {
     let dir = tempdir().unwrap();
     let service = SystemService::open(dir.path()).unwrap();

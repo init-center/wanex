@@ -157,7 +157,7 @@ try {
     assert.equal(await page.evaluate(() => window.__workbenchCalls.filter(c => c.type === 'close').length), 2, 'each tool closes once');
     await page.keyboard.press('Escape'); await expect(panel(page)).toBeHidden(); await expect(opener).toBeFocused();
     await expect(draft).toHaveValue('保留工作面主草稿\n\nFixture page\nhttps://fixture.invalid/\n\nExplicit page text');
-    assert.deepEqual(await page.evaluate(() => window.__lunarActions.filter(c => !['read-projects', 'list-assistants', 'read-context-compaction'].includes(c.type))), [], 'no execution actions');
+    assert.deepEqual(await page.evaluate(() => window.__lunarActions.filter(c => !['read-group-folders', 'list-assistants', 'read-context-compaction'].includes(c.type))), [], 'no execution actions');
     evidence.paths.push({ config, checks: ['prototype shell/tab geometry', 'overlay without squeeze', 'Plus menu/focus', 'arrows/Home/End/IME', 'persistent tool DOM/address', 'hide/reopen without creation replay', 'exact cleanup/neighbor focus', 'menu Escape/panel Escape/opener', 'main draft'] });
     await context.close();
   }

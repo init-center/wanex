@@ -5,22 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 import { AssistantsSection } from "../src/ui/settings/assistants.js";
 import { AppLanguageProvider } from "../src/i18n/provider.js";
 import type { Action, ActionResult, Snapshot } from "../src/application/model.js";
-vi.mock("../src/ui/primitives/select.js", () => ({
-  Select: ({ label, value, onValueChange, options, disabled }: any) => (
-    <select
-      aria-label={label}
-      value={value}
-      disabled={disabled}
-      onChange={(e) => onValueChange(e.target.value)}
-    >
-      {options.map((o: any) => (
-        <option key={o.value} value={o.value}>
-          {o.label}
-        </option>
-      ))}
-    </select>
-  ),
-}));
+import { chooseOption } from "./support/select.js";
 let root: Root;
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -104,18 +89,16 @@ for (const target of ["default", "model-b"])
     await act(async () =>
       document.querySelector<HTMLButtonElement>("[data-ui-assistant-open]")!.click(),
     );
-    const select = document.querySelector<HTMLSelectElement>('select[aria-label="Default model"]')!;
+    const select = document.querySelector<HTMLButtonElement>('button[aria-haspopup="listbox"][aria-label="Model"]')!;
     expect(select).not.toBeNull();
-    await act(async () => {
-      select.value = target;
-      select.dispatchEvent(new Event("change", { bubbles: true }));
-    });
+    await chooseOption(select, target);
     await act(async () =>
       document
         .querySelector("form")!
         .dispatchEvent(new SubmitEvent("submit", { bubbles: true, cancelable: true })),
     );
     const save = calls.find((a) => a.type === "save-assistant");
+    expect(save?.type === "save-assistant" ? save.input.definition.modelEndpointId : "missing-save").toBe(target === "default" ? undefined : target);
     expect(
       save?.type === "save-assistant" ? save.input.definition.reasoningOptionId : undefined,
     ).toBeUndefined();

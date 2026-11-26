@@ -5,6 +5,58 @@ import { readDiagramTheme, type DiagramTheme } from "../../client/diagram-theme.
 import { ContentCopyButton } from "./content-copy.js";
 import styles from "./markdown.module.css";
 
+const MAX_DIAGRAM_CACHE_ENTRIES = 48;
+const MAX_DIAGRAM_CACHE_BYTES = 4 * 1024 * 1024;
+
+interface CachedDiagram {
+  readonly svg: string;
+  readonly bytes: number;
+  height?: number;
+}
+
+const diagramCache = new Map<string, CachedDiagram>();
+let diagramCacheBytes = 0;
+
+function diagramCacheKey(source: string, theme: DiagramTheme): string {
+  return `${JSON.stringify(theme)}|${source}`;
+}
+
+function getCachedDiagram(source: string, theme: DiagramTheme): CachedDiagram | undefined {
+  const key = diagramCacheKey(source, theme);
+  const existing = diagramCache.get(key);
+  if (existing === undefined) return undefined;
+  diagramCache.delete(key);
+  diagramCache.set(key, existing);
+  return existing;
+}
+
+function setCachedDiagram(source: string, theme: DiagramTheme, svg: string): CachedDiagram {
+  const key = diagramCacheKey(source, theme);
+  const previous = diagramCache.get(key);
+  if (previous !== undefined) {
+    diagramCacheBytes -= previous.bytes;
+    diagramCache.delete(key);
+  }
+  const bytes = svg.length * 2;
+  const entry: CachedDiagram = {
+    svg,
+    bytes,
+    ...(previous?.height === undefined ? {} : { height: previous.height }),
+  };
+  if (bytes <= MAX_DIAGRAM_CACHE_BYTES) {
+    diagramCache.set(key, entry);
+    diagramCacheBytes += bytes;
+    while (diagramCache.size > MAX_DIAGRAM_CACHE_ENTRIES || diagramCacheBytes > MAX_DIAGRAM_CACHE_BYTES) {
+      const oldestKey = diagramCache.keys().next().value;
+      if (oldestKey === undefined) break;
+      const oldest = diagramCache.get(oldestKey);
+      diagramCache.delete(oldestKey);
+      if (oldest !== undefined) diagramCacheBytes -= oldest.bytes;
+    }
+  }
+  return entry;
+}
+
 function startRender(source: string, theme: DiagramTheme, container: HTMLDivElement): { promise: Promise<string>; dispose(): void } {
   const frame = document.createElement("iframe");
   frame.src = "/assets/diagram.html";
@@ -43,9 +95,11 @@ function startRender(source: string, theme: DiagramTheme, container: HTMLDivElem
   return { promise, dispose };
 }
 
-// Prevent embedded resources/config overrides before the renderer sees untrusted text.
-function canPreview(source: string): boolean {
-  return source.length <= 20_000 && !/%%\{|^\s*---|(?:https?:|data:|file:|javascript:|\/\/)|<|url\s*\(|\b(?:click|image|img|icon)\b/imu.test(source);
+// Prevent embedded resources, dangerous HTML tags, and directive overrides before the sandboxed renderer sees untrusted text.
+// Allow valid Mermaid syntax such as <br/>, reverse arrows (A <-- B), generics (List<T>), and UML stereotypes (<<interface>>).
+export function canPreviewDiagram(source: string): boolean {
+  return source.length <= 20_000 &&
+    !/%%\{|^\s*---|(?:https?:|data:|file:|javascript:|\/\/)|url\s*\(|\b(?:click|image|img|icon)\b|<(?:\/?\s*(?:script|iframe|object|embed|foreignobject|img|image|svg|a|link|style|form|input|meta|base)\b|!)|\bon[a-z]+\s*=/imu.test(source);
 }
 
 export function MarkdownDiagram({ source, children }: { readonly source: string; readonly children: ReactNode }): ReactNode {
@@ -54,11 +108,12 @@ export function MarkdownDiagram({ source, children }: { readonly source: string;
   const [visible, setVisible] = useState(false);
   const [theme, setTheme] = useState<DiagramTheme>();
   const [result, setResult] = useState<{ source: string; theme: DiagramTheme; url?: string; failed?: boolean }>();
+  const [reservedHeight, setReservedHeight] = useState<number | undefined>(undefined);
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const renderer = useRef<HTMLDivElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
-  const allowed = canPreview(source);
+  const allowed = canPreviewDiagram(source);
 
   useEffect(() => {
     const element = root.current;
@@ -86,7 +141,15 @@ export function MarkdownDiagram({ source, children }: { readonly source: string;
   }, []);
 
   useEffect(() => {
-    if (!visible || !allowed || theme === undefined || renderer.current === null) return;
+    if (!allowed || theme === undefined || renderer.current === null) return;
+    const cached = getCachedDiagram(source, theme);
+    if (cached !== undefined) {
+      if (cached.height !== undefined) setReservedHeight(cached.height);
+      const url = URL.createObjectURL(new Blob([cached.svg], { type: "image/svg+xml" }));
+      setResult({ source, theme, url });
+      return () => { URL.revokeObjectURL(url); };
+    }
+    if (!visible) return;
     let current = true;
     let url: string | undefined;
     let job: ReturnType<typeof startRender> | undefined;
@@ -95,6 +158,8 @@ export function MarkdownDiagram({ source, children }: { readonly source: string;
       job = startRender(source, theme, container);
       void job.promise.then(svg => {
         if (!current) return;
+        const entry = setCachedDiagram(source, theme, svg);
+        if (entry.height !== undefined) setReservedHeight(entry.height);
         url = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" }));
         setResult({ source, theme, url });
       }).catch(() => { if (current) setResult({ source, theme, failed: true }); });
@@ -107,7 +172,21 @@ export function MarkdownDiagram({ source, children }: { readonly source: string;
   }, [open]);
   const current = result?.source === source && result.theme === theme ? result : undefined;
   const preview = allowed && mode === "preview";
-  const image = current?.url === undefined ? null : <img src={current.url} alt={t("diagram")} onError={() => { setOpen(false); if (theme) setResult({ source, theme, failed: true }); }} />;
+  const image = current?.url === undefined ? null : (
+    <img
+      src={current.url}
+      alt={t("diagram")}
+      onLoad={event => {
+        const measured = Math.round(event.currentTarget.getBoundingClientRect().height);
+        if (measured > 0 && theme !== undefined) {
+          const cached = getCachedDiagram(source, theme);
+          if (cached !== undefined) cached.height = measured;
+          setReservedHeight(measured);
+        }
+      }}
+      onError={() => { setOpen(false); if (theme) setResult({ source, theme, failed: true }); }}
+    />
+  );
 
   return <div ref={root} className={styles.diagram} data-ui-diagram>
     <div className={`${styles.toolbar} ${styles.diagramHeader}`} data-ui-diagram-header>
@@ -118,7 +197,15 @@ export function MarkdownDiagram({ source, children }: { readonly source: string;
         <ContentCopyButton kind="code" label={t("copySource")} qaValue="diagram" getText={() => source}/>
       </div>
     </div>
-    {preview && !current?.failed ? <div className={styles.preview} data-ui-diagram-preview>{image ?? <span className={styles.notice} role="status">{t("loading")}</span>}</div> : <>{current?.failed && <p className={styles.notice} role="status">{t("unavailable")}</p>}{children}</>}
+    {preview && !current?.failed ? (
+      <div
+        className={styles.preview}
+        data-ui-diagram-preview
+        style={reservedHeight !== undefined ? { minHeight: `${reservedHeight + 40}px` } : undefined}
+      >
+        {image ?? <span className={styles.notice} role="status">{t("loading")}</span>}
+      </div>
+    ) : <>{current?.failed && <p className={styles.notice} role="status">{t("unavailable")}</p>}{children}</>}
     <div ref={renderer} className={styles.renderer} aria-hidden="true" inert />
     <dialog ref={dialog} className={styles.viewer} aria-label={t("diagram")} onCancel={() => setOpen(false)} onClose={() => setOpen(false)}>
       <header>{t("diagram")}<button type="button" aria-label={t("close")} title={t("close")} onClick={() => setOpen(false)}><X size={18} /></button></header>

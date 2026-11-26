@@ -1,3 +1,4 @@
+import { handleSessionTitleRequest } from "./support/session-title.js";
 import { createServer } from "node:http";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -22,7 +23,9 @@ it("freezes ordinary assistant identity, model, tools and private recall while f
   const server = createServer(async (req, res) => {
     const chunks: Buffer[] = [];
     for await (const chunk of req) chunks.push(Buffer.from(chunk));
-    requests.push(JSON.parse(Buffer.concat(chunks).toString()) as Wire);
+    const wire = JSON.parse(Buffer.concat(chunks).toString()) as Wire;
+    if (handleSessionTitleRequest(wire, res)) return;
+    requests.push(wire);
     res.writeHead(200, { "content-type": "text/event-stream" });
     res.write(
       `data: ${JSON.stringify({ choices: [{ delta: { role: "assistant", content: "Answer " }, finish_reason: null }] })}\n\n`,
@@ -279,6 +282,7 @@ it("freezes ordinary assistant identity, model, tools and private recall while f
     expect(JSON.stringify(history)).toContain('"name":"Reviewer"');
     expect(JSON.stringify(history)).toContain('"name":"Reviewer v2"');
     expect((await host.shell.readHome()).conversationAssistant).toEqual({ assistant: null });
+
   } finally {
     release();
     await host.close();

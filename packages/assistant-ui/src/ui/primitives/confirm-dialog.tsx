@@ -2,6 +2,7 @@ import { AlertDialog } from "@base-ui/react/alert-dialog";
 import { X } from "../icons/index.js";
 import { useLayoutEffect, useRef, type ReactNode } from "react";
 import { usePortalContainer } from "./portal.js";
+import { captureReturnFocus, resolveReturnFocus } from "../shared/active-layer.js";
 import styles from "./styles.module.css";
 import { useAppTranslation } from "../../i18n/provider.js";
 
@@ -56,13 +57,12 @@ export function ConfirmDialog({
         <AlertDialog.Backdrop className={styles.overlay} />
         <AlertDialog.Popup ref={content} className={styles.dialog} inert={!open}
           initialFocus={() => {
-            returnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+            returnFocus.current = captureReturnFocus();
             return cancelButton.current;
           }}
           finalFocus={() => {
-            const target = returnFocus.current;
             if (currentlyOpen.current || (document.activeElement !== document.body && !content.current?.contains(document.activeElement))) return false;
-            return target?.isConnected && !target.matches(":disabled") && !target.closest("[inert], [hidden]") ? target : false;
+            return resolveReturnFocus(returnFocus.current);
           }}
           onKeyDownCapture={(event) => {
             if (event.key !== "Escape") return; event.preventDefault(); event.stopPropagation(); if (!busy) onCancel(); }}

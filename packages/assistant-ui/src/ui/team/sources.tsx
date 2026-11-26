@@ -1,7 +1,8 @@
 import { AlertDialog as Dialog } from "@base-ui/react/alert-dialog";
 import { FileText, Project, X } from "../icons/index.js";
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { isProjectResult, type KnowledgeProject } from "@wanex/assistant/projects";
+import { isGroupFolderResult } from "@wanex/assistant/group-folders";
+import type { ConversationFolder } from "@wanex/assistant/folders";
 import type { Snapshot } from "../../application/model.js";
 import type { DispatchActionResult } from "../shared/action.js";
 import { useAppTranslation } from "../../i18n/provider.js";
@@ -40,7 +41,7 @@ function SourcesContent({ open, snapshot, conversationId, dispatch, onClose, onE
   const [tab, setTab] = useState<SourceTab>("sources");
   const segmented = useSegmentedThumb(tab);
   const [focusedTab, setFocusedTab] = useState<SourceTab>("sources");
-  const [project, setProject] = useState<KnowledgeProject>();
+  const [project, setProject] = useState<ConversationFolder>();
   const [projectState, setProjectState] = useState<"loading" | "ready" | "error">("loading");
   const [refresh, setRefresh] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -59,20 +60,20 @@ function SourcesContent({ open, snapshot, conversationId, dispatch, onClose, onE
     void (async () => {
       try {
         const result = await dispatchRef.current({
-          type: "read-projects",
+          type: "read-group-folders",
           input: { conversationId },
         });
         if (!current) return;
         if (
           !result?.ok ||
-          result.output?.kind !== "web.projects" ||
-          !isProjectResult(result.output.result) ||
-          result.output.result.kind !== "assistant.projects"
+          result.output?.kind !== "web.group-folders" ||
+          !isGroupFolderResult(result.output.result) ||
+          result.output.result.kind !== "assistant.group-folders"
         ) {
           setProjectState("error");
           return;
         }
-        setProject(result.output.result.link.project ?? undefined);
+        setProject(result.output.result.link.folder ?? undefined);
         setProjectState("ready");
       } catch {
         if (current) setProjectState("error");
@@ -273,7 +274,7 @@ function SourcesContent({ open, snapshot, conversationId, dispatch, onClose, onE
                     scope={
                       value === "group"
                         ? { kind: "group", id: conversationId }
-                        : { kind: "project", id: project!.id }
+                        : { kind: "folder", id: project!.id }
                     }
                     dispatch={dispatch}
                     navigationGuard={guard}

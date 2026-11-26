@@ -179,6 +179,46 @@ describe("shell-free process steps", () => {
     ).toThrow(/npm JavaScript CLI/)
   })
 
+  it("runs pnpm v11 native executables directly without wrapping them in Node", () => {
+    expect(
+      resolveStepCommand(
+        {
+          command: "pnpm",
+          args: ["audit", "--prod"]
+        },
+        {
+          env: {
+            npm_execpath: "/store/node_modules/@pnpm/exe/pnpm"
+          },
+          nodeExecutable: "/node/bin/node",
+          platform: "darwin"
+        }
+      )
+    ).toEqual({
+      command: "/store/node_modules/@pnpm/exe/pnpm",
+      args: ["audit", "--prod"]
+    })
+
+    expect(
+      resolveStepCommand(
+        {
+          command: "pnpm",
+          args: ["audit"]
+        },
+        {
+          env: {
+            npm_execpath: "C:\\pnpm\\node_modules\\@pnpm\\exe\\pnpm.exe"
+          },
+          nodeExecutable: "D:\\node\\node.exe",
+          platform: "win32"
+        }
+      )
+    ).toEqual({
+      command: "C:\\pnpm\\node_modules\\@pnpm\\exe\\pnpm.exe",
+      args: ["audit"]
+    })
+  })
+
   it("launches native commands directly on every platform", () => {
     expect(
       resolveStepCommand(

@@ -7,6 +7,7 @@ export class ConversationAttention {
   private readonly unread = new Map<string, AttentionNotification>();
   private visible: AttentionTarget | undefined;
   private key(target: AttentionTarget): string { return JSON.stringify([target.key, target.generation, target.scope, target.id]); }
+  count(): number { return this.unread.size; }
   read(target: AttentionTarget) { return this.unread.get(this.key(target))?.state; }
   view(target: AttentionTarget | undefined): boolean { this.visible = target; return target ? this.unread.delete(this.key(target)) : false; }
   accept(key: string, generation: number, event: ClientEvent): AttentionNotification | undefined {

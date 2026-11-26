@@ -24,6 +24,7 @@ import type {
 import {
   attachmentDraftsForConversation,
   clearAttachmentDraftsForConversation,
+  projectAttachment,
 } from "../attachments/service.js";
 import type { AttachmentDraft } from "../attachments/model.js";
 import { conversationOperationId, projectConversationOperation } from "./projection.js";
@@ -60,7 +61,12 @@ export async function submitConversationOperation(request: {
   readonly input: SubmitConversationOperationRequest;
 }): Promise<SubmitConversationOperationResult> {
   return await request.state.mutate<SubmitConversationOperationResult>(async (state) => {
-    const sessionId = resolveSessionId(state, request.input.sessionId);
+    const createNewSession =
+      request.input.createNewSession === true && request.input.sessionId === undefined;
+    const preserveSelection = request.input.preserveSelection === true;
+    const sessionId = createNewSession
+      ? undefined
+      : resolveSessionId(state, request.input.sessionId);
     const idempotencyKey =
       request.input.idempotencyKey === undefined
         ? undefined
@@ -137,8 +143,28 @@ export async function submitConversationOperation(request: {
       }
     }
 
-    const attachments =
-      request.input.edit === undefined ? attachmentDraftsForConversation(state, sessionId) : [];
+    const explicitResourceIds =
+      request.input.edit === undefined ? request.input.attachmentResourceIds : undefined;
+    let attachments: readonly AttachmentDraft[];
+    if (explicitResourceIds !== undefined) {
+      const resolved: AttachmentDraft[] = [];
+      const seen = new Set<string>();
+      const addedAt = Date.now();
+      for (const rawId of explicitResourceIds) {
+        const resourceId = rawId.trim();
+        if (resourceId.length === 0 || seen.has(resourceId)) continue;
+        seen.add(resourceId);
+        const resource = await request.backend.commands.readResource({ resourceId });
+        if (resource === null) {
+          throw new Error("attachment resource was not found");
+        }
+        resolved.push(projectAttachment(resource, addedAt));
+      }
+      attachments = resolved;
+    } else {
+      attachments =
+        request.input.edit === undefined ? attachmentDraftsForConversation(state, sessionId) : [];
+    }
     let content = conversationContent(request.input.text, attachments);
     let conversationMode = request.input.conversationMode;
     let historyRevision: SessionHistoryRevisionRequest | undefined;
@@ -319,8 +345,10 @@ export async function submitConversationOperation(request: {
       }
     }
 
-    // A new conversation that already has folders starts in its reserved Session.
-    const newSessionId = sessionId ?? state.newConversationSessionId;
+    // A new conversation that already has folders starts in its reserved Session,
+    // unless an isolated background caller explicitly requested a fresh session.
+    const newSessionId =
+      sessionId ?? (createNewSession ? undefined : state.newConversationSessionId);
     const receipt = await request.backend.commands.submitConversationOperation({
       content,
       ...(modelEndpointId === undefined ? {} : { modelEndpointId }),
@@ -337,6 +365,7 @@ export async function submitConversationOperation(request: {
         sourceRef: request.input.edit === undefined ? "assistant" : "assistant.edit",
         metadata: {
           ...(conversationMode === undefined ? {} : { conversationMode }),
+          ...(request.input.skill ? { selectedSkill: { ...request.input.skill } } : {}),
           ...conversationAssistantMetadata(selected),
           ...(request.input.edit === undefined || submission === undefined
             ? {}
@@ -348,12 +377,13 @@ export async function submitConversationOperation(request: {
     const trackedNext = withTrackedConversationOperation(
       state,
       submission === undefined ? receipt : { ...receipt, submission },
+      preserveSelection ? { preserveSelection: true } : undefined,
     );
     const next =
-      request.input.edit === undefined
+      request.input.edit === undefined && explicitResourceIds === undefined
         ? clearAttachmentDraftsForConversation(trackedNext, sessionId)
         : trackedNext;
-    if (sessionId === undefined) delete next.newConversationSessionId;
+    if (sessionId === undefined && !createNewSession) delete next.newConversationSessionId;
     return {
       value: await readSubmittedOperation(request.backend, receipt),
       next,

@@ -1,3 +1,4 @@
+import { initializeProviderConnectionCatalog, initializeProviderModelConfigurations } from "./provider-connections.js"
 import { createWanexAppCommands } from "./commands.js"
 import { createWanexAppExtensionContributionManager } from "./app-extension.js"
 import { WanexAppAgentContextRefreshMonitor } from "./context-monitor.js"
@@ -32,6 +33,13 @@ export async function createWanexApp(
       ? {}
       : { app: { secretResolver: options.secretResolver } })
   })
+  try {
+    await initializeProviderConnectionCatalog(runtime.storage)
+    await initializeProviderModelConfigurations(runtime.storage)
+  } catch (error) {
+    await runtime.dispose()
+    throw error
+  }
   const agentContext = await createWanexAppAgentContextProfileManager({
     app: runtime.app,
     ...(options.agentContextProfile === undefined
@@ -120,7 +128,9 @@ export async function createWanexApp(
   })
   const conversationOperations = new WanexAppConversationOperationController({
     storage: runtime.app.storage,
-    host
+    host,
+    events,
+    ...(options.observeConversationSubmitted === undefined ? {} : { observeSubmitted: options.observeConversationSubmitted })
   })
   const mediaGenerationOperations =
     new WanexAppMediaGenerationOperationController({

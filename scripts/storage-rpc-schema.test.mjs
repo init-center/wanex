@@ -168,6 +168,7 @@ describe("storage RPC canonical schema", () => {
         request_id: "rpc_sessions_scoped_create",
         request: {
           command: "create-session",
+          title_source: null,
           id: "ses_schema_scoped",
           title: null,
           kind: "agent",
@@ -182,6 +183,7 @@ describe("storage RPC canonical schema", () => {
         request_id: "rpc_sessions_open_scope",
         request: {
           command: "create-session",
+          title_source: null,
           id: "ses_schema_scoped",
           title: null,
           kind: "agent",
@@ -801,6 +803,7 @@ function sessionsRequests() {
   return [
     {
       command: "create-session",
+      title_source: null,
       id: null,
       title: null,
       kind: null,
@@ -1103,6 +1106,12 @@ function sessionsRequests() {
       command: "restore-session",
       request: { session_id: "ses_schema", expected_revision: 3 }
     },
+    {
+      command: "delete-archived-session",
+      request: { session_id: "ses_schema", expected_revision: 4 }
+    },
+    { command: "claim-session-title", request: { session_id: "ses_schema", input_id: "inp_schema", turn_id: "turn_schema", operation_id: "title_schema", fallback_title: "Fallback" } },
+    { command: "finish-session-title", request: { session_id: "ses_schema", operation_id: "title_schema", title: "AI title" } },
     { command: "read-session-history", session_id: "ses_schema" },
     { command: "read-session-accounting", request: {
       session_id: "ses_schema", version: 1, changes: false, after_revision: null, expected_revision: null
@@ -1110,6 +1119,16 @@ function sessionsRequests() {
     { command: "checkpoint-session-accounting", request: {
       session_id: "ses_schema", version: 1, expected_revision: 2, context_revision: 1,
       summary: { totalTokens: 12 }, state: { invocation: [] }
+    } },
+    { command: "search-sessions", request: {
+      query: "deploy", include_archived: true, archived_only: false, limit: 20,
+      role: "assistant", since_ms: 1000, until_ms: 2000,
+      assistant_id: "asst_schema", source_kind: "channel", channel_id: "ch_schema"
+    } },
+    { command: "read-usage-summary", request: { since_ms: 1000, until_ms: 2000 } },
+    { command: "fork-session", request: {
+      source_session_id: "ses_schema", through_message_id: "msg_schema",
+      idempotency_key: "fork_schema", title: "Forked"
     } },
   ]
 }

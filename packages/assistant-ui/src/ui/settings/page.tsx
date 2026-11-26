@@ -10,8 +10,10 @@ import {
   ArrowLeft,
   ModelChip,
   Memory,
+  MessagesSquare,
   BookOpen,
   Devices,
+  Gauge,
   Sliders,
   CalendarClock,
   Palette,
@@ -30,14 +32,17 @@ import { GeneralSection } from "./general.js";
 import { AppearanceSection } from "./appearance.js";
 import { ExtensionsSection } from "./extensions.js";
 import { McpSection } from "./mcp.js";
+import { ChannelsSection } from "./channels.js";
 import { ImageUnderstandingSetting } from "./image-understanding.js";
 import { ModelsSection } from "./models.js";
 import { SchedulesSection } from "./schedules.js";
+import { UsageSection } from "./usage.js";
 import { useSectionMotion } from "./use-section-motion.js";
 
 export type SettingsSectionId =
   | "memory"
   | "archived"
+  | "usage"
   | "skills"
   | "assistants"
   | "models"
@@ -46,11 +51,13 @@ export type SettingsSectionId =
   | "schedules"
   | "extensions"
   | "tool-servers"
+  | "channels"
   | "connections";
 
 const sectionIcons = {
   memory: Memory,
   archived: Archive,
+  usage: Gauge,
   skills: BookOpen,
   assistants: Assistant,
   models: ModelChip,
@@ -59,12 +66,14 @@ const sectionIcons = {
   schedules: CalendarClock,
   extensions: Puzzle,
   "tool-servers": Plug,
+  channels: MessagesSquare,
   connections: Devices,
 } as const;
 
 const sectionLabels = {
   memory: "memory",
   archived: "archived",
+  usage: "usage",
   skills: "skills",
   assistants: "assistants",
   models: "models",
@@ -73,6 +82,7 @@ const sectionLabels = {
   schedules: "schedules",
   extensions: "extensions",
   "tool-servers": "toolServers",
+  channels: "channels",
 } as const;
 
 /**
@@ -100,11 +110,16 @@ export function SettingsPage({
   onClose,
   onKeyDown,
   onStartConversation,
+  onOpenSession,
   onUseDraft,
 }: {
   readonly sessionNavigation?: AppProps["sessionNavigation"];
   readonly connectionSettings?: AppProps["connectionSettings"];
-  readonly selectionRequest?: { readonly id: number; readonly section: "models" | "connections" };
+  readonly selectionRequest?: {
+    readonly id: number;
+    readonly section: "models" | "connections";
+    readonly focus?: "voice-input";
+  };
   readonly selectedSection: SettingsSectionId | undefined;
   readonly onSectionChange: (section: SettingsSectionId) => void;
   readonly pageRef: Ref<HTMLElement>;
@@ -121,6 +136,7 @@ export function SettingsPage({
   readonly onClose: () => void;
   readonly onKeyDown: (event: KeyboardEvent<HTMLElement>) => void;
   readonly onUseDraft?: (text: string) => void;
+  readonly onOpenSession?: (sessionId: string) => void;
   readonly onStartConversation?: (
     profile: import("@wanex/assistant/assistants").AssistantProfile,
   ) => void;
@@ -160,6 +176,7 @@ export function SettingsPage({
   const sections = [
     ...availableSections(snapshot, client),
     ...(connectionSettings === undefined ? [] : ["connections" as const]),
+    ...(client.readUsageSummary === undefined ? [] : ["usage" as const]),
     "archived" as const,
   ];
   const section =
@@ -215,10 +232,11 @@ export function SettingsPage({
         </button>
         <h2 className={settingsStyles["settings-nav-title"]}>{t("settings")}</h2>
         <ul>
-          {sections.map((id) => {
+          {sections.map((id, index) => {
             const Icon = sectionIcons[id];
+            const groupStart = index > 0 && sectionGroup(sections[index - 1]!) !== sectionGroup(id);
             return (
-              <li key={id}>
+              <li key={id} data-ui-settings-group-start={groupStart ? "true" : undefined}>
                 <button
                   type="button"
                   className={settingsStyles["settings-nav-item"]}
@@ -261,14 +279,18 @@ export function SettingsPage({
               {...(onStartConversation ? { onStartConversation } : {})}
             />
           ) : section === "skills" && client.skillLibrary ? (
-            <SkillsSection library={client.skillLibrary} navigationGuard={navigationGuard} {...(snapshot.workspaceFolders.ok && snapshot.workspaceFolders.value.canPick ? { pickProject: async () => {
-              const result = await dispatchResult({ type: "pick-project" });
-              if (!result?.ok || result.output?.kind !== "web.projects" || result.output.result.kind !== "assistant.project-picked") throw new Error("Project selection failed");
-              return result.output.result.project?.id;
-            } } : {})} />
+            <SkillsSection library={client.skillLibrary} navigationGuard={navigationGuard}/>
           ) : section === "models" ? (
             <>
-              <ModelsSection client={client} onSnapshot={onSnapshot} onError={onError} />
+              <ModelsSection
+                client={client}
+                onSnapshot={onSnapshot}
+                onError={onError}
+                navigationGuard={navigationGuard}
+                {...(selectionRequest?.section === "models" && selectionRequest.focus === "voice-input"
+                  ? { openVoiceRequestId: selectionRequest.id }
+                  : {})}
+              />
               <ImageUnderstandingSetting snapshot={snapshot} dispatch={dispatch} />
             </>
           ) : section === "general" ? (
@@ -279,6 +301,8 @@ export function SettingsPage({
             />
           ) : section === "memory" ? (
             <MemoriesSection snapshot={snapshot} dispatch={dispatchResult} navigationGuard={navigationGuard}/>
+          ) : section === "usage" ? (
+            <UsageSection client={client} snapshot={snapshot} dispatch={dispatch} />
           ) : section === "archived" ? (
             <ArchivedSection client={client} snapshot={snapshot} dispatch={dispatch} {...(sessionNavigation ? { sessionNavigation } : {})}/>
           ) : section === "appearance" ? (
@@ -288,9 +312,19 @@ export function SettingsPage({
               scheduleSettings={snapshot.view.settings.schedules}
               snapshot={snapshot}
               dispatch={dispatchResult}
+              navigationGuard={navigationGuard}
+              {...(client.channelSettings === undefined ? {} : { channelSettings: client.channelSettings })}
+              {...(onOpenSession ? { onOpenSession } : {})}
             />
           ) : section === "extensions" ? (
             <ExtensionsSection plugins={snapshot.view.settings.plugins} dispatch={dispatchResult} />
+          ) : section === "channels" ? (
+            <ChannelsSection
+              {...(client.channelSettings === undefined ? {} : { channels: client.channelSettings })}
+              snapshot={snapshot}
+              dispatch={dispatchResult}
+              {...(client.openExternalUrl ? { openExternalUrl: client.openExternalUrl } : {})}
+            />
           ) : (
             <McpSection settings={client.mcpSettings} navigationGuard={navigationGuard} {...(client.openExternalUrl ? { openExternalUrl: client.openExternalUrl } : {})} {...(onUseDraft ? { onUseDraft } : {})} />
           )}
@@ -298,6 +332,13 @@ export function SettingsPage({
       </div>
     </section>
   );
+}
+
+function sectionGroup(id: SettingsSectionId): number {
+  if (id === "general" || id === "appearance") return 0;
+  if (id === "assistants" || id === "memory" || id === "models") return 1;
+  if (id === "skills" || id === "tool-servers" || id === "channels" || id === "schedules" || id === "extensions") return 2;
+  return 3;
 }
 
 function availableSections(snapshot: Snapshot, client: Client): readonly SettingsSectionId[] {
@@ -310,6 +351,7 @@ function availableSections(snapshot: Snapshot, client: Client): readonly Setting
     // A capability this host does not offer gets no page, rather than a page saying so.
     ...(client.skillLibrary === undefined ? [] : ["skills" as const]),
     ...(client.mcpSettings === undefined ? [] : ["tool-servers" as const]),
+    ...(client.channelSettings === undefined ? [] : ["channels" as const]),
     ...(snapshot.view.settings.schedules.state === "unavailable" ? [] : ["schedules" as const]),
     ...(snapshot.view.settings.plugins.state === "unavailable" ? [] : ["extensions" as const]),
   ];

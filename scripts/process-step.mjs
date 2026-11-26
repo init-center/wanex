@@ -33,6 +33,12 @@ export function resolveStepCommand(step, options = {}) {
         args: [packageManagerCli, ...step.args]
       }
     }
+    if (isPnpmNativeCli(packageManagerCli)) {
+      return {
+        command: packageManagerCli,
+        args: [...step.args]
+      }
+    }
     if (platform === "win32") {
       throw new Error(
         "Windows repository scripts must run through pnpm so npm_execpath identifies its JavaScript CLI"
@@ -102,7 +108,14 @@ function isPnpmJavaScriptCli(value) {
   if (typeof value !== "string" || value.length === 0) {
     return false
   }
-  return /(?:^|[\\/])pnpm(?:\.[cm]?js)?$/i.test(value)
+  return /(?:^|[\\/])pnpm\.[cm]?js$/i.test(value)
+}
+
+function isPnpmNativeCli(value) {
+  if (typeof value !== "string" || value.length === 0) {
+    return false
+  }
+  return /(?:^|[\\/])pnpm(?:\.exe)?$/i.test(value)
 }
 
 function isNpmJavaScriptCli(value) {

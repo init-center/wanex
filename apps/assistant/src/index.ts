@@ -34,5 +34,6 @@ export { projectConversationToolExecutionState } from "./conversation/tool-state
 export type * from "./memories.js";
 
 export type * from "./composer-predictions.js";
+export type * from "./session-titles.js";
 
 export type * from "./conversation/tasks.js";

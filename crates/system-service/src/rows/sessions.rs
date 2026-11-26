@@ -19,6 +19,7 @@ pub(crate) fn row_to_session(row: &rusqlite::Row<'_>) -> rusqlite::Result<Sessio
         created_at: row.get(7)?,
         updated_at: row.get(8)?,
         archived_at: row.get(9)?,
+        forked_from_session_id: row.get(10)?,
     })
 }
 

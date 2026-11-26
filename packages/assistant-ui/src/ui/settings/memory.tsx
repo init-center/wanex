@@ -1,5 +1,6 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
-import { Ellipsis, Pencil, History, Trash2, FileText } from "../icons/index.js";
+import { MemoryRefreshContext, memoryScopeKey } from "../shared/memory-refresh.js";
+import { useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode, Fragment } from "react";
+import { Ellipsis, Pencil, History, Trash2, FileText, X } from "../icons/index.js";
 import {
   isMemoryPage,
   isMemoryMutation,
@@ -29,23 +30,26 @@ function ScopedMemoryPanel({
   scope,
   dispatch,
   navigationGuard,
-  sourceMessageId,
-  initialText,
   onBusyChange,
-  editorOnly = false,
+  embedded = false,
 }: {
   readonly scope: MemoryScope;
   readonly dispatch: DispatchActionResult;
   readonly navigationGuard?: SettingsNavigationGuard;
-  readonly sourceMessageId?: string;
-  readonly initialText?: string;
   readonly onBusyChange?: (busy: boolean) => void;
-  readonly editorOnly?: boolean;
+  readonly embedded?: boolean;
 }): ReactNode {
   const { t } = useAppTranslation("memories");
+  const refresh = useContext(MemoryRefreshContext).revisions[memoryScopeKey(scope)] ?? 0;
+  const loadedRefresh = useRef(refresh);
+  const loadEpoch = useRef(0);
   const [page, setPage] = useState<MemoryPage>();
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    onBusyChange?.(busy);
+    return () => onBusyChange?.(false);
+  }, [busy, onBusyChange]);
   const [error, setError] = useState<"unavailable" | "saveFailed" | "conflict">();
   const [filter, setFilter] = useState<"saved" | "candidate">("saved");
   const [query, setQuery] = useState("");
@@ -54,10 +58,7 @@ function ScopedMemoryPanel({
     id: string;
     revision: number | null;
     text: string;
-    sourceMessageId?: string;
-  } | undefined>(() => sourceMessageId === undefined ? undefined : {
-    id: `mem_${crypto.randomUUID()}`, revision: null, text: initialText ?? "", sourceMessageId,
-  });
+  }>();
   const [forgetting, setForgetting] = useState<MemoryRecord>();
   const [reviewing, setReviewing] = useState<MemoryRecord>();
   const [conflictRecord, setConflictRecord] = useState<MemoryRecord | null>();
@@ -76,10 +77,6 @@ function ScopedMemoryPanel({
   const actionFocus = useRef<HTMLElement | null>(null);
   const [leave, setLeave] = useState<{ run: () => void }>();
   const [status, setStatus] = useState<"savedStatus" | "forgottenStatus">();
-  useEffect(() => {
-    onBusyChange?.(busy);
-    return () => onBusyChange?.(false);
-  }, [busy, onBusyChange]);
   useLayoutEffect(() => {
     const target = actionFocus.current;
     if (busy || !target?.isConnected || target.matches(":disabled") || target.closest("[inert], [hidden]")) return;
@@ -98,12 +95,15 @@ function ScopedMemoryPanel({
     (reviewing !== undefined &&
       reviewing.text !==
         (page?.records.find((record) => record.id === reviewing.id)?.text ?? reviewing.text));
-  async function load(): Promise<void> {
-    setLoading(true);
-    setError(undefined);
+  async function load(background = false): Promise<void> {
+    const epoch = ++loadEpoch.current;
+    if (!background) {
+      setLoading(true);
+      setError(undefined);
+    }
     try {
       const result = await dispatchRef.current({ type: "read-memories", input: { scope } });
-      if (!live.current) return;
+      if (!live.current || loadEpoch.current !== epoch) return;
       if (
         result?.ok &&
         result.output?.kind === "web.memory" &&
@@ -112,11 +112,11 @@ function ScopedMemoryPanel({
         result.output.result.scope.id === scope.id
       )
         setPage(result.output.result);
-      else setError("unavailable");
+      else if (!background) setError("unavailable");
     } catch {
-      if (live.current) setError("unavailable");
+      if (!background && live.current && loadEpoch.current === epoch) setError("unavailable");
     } finally {
-      if (live.current) setLoading(false);
+      if (live.current && loadEpoch.current === epoch) setLoading(false);
     }
   }
   useEffect(() => {
@@ -127,6 +127,11 @@ function ScopedMemoryPanel({
       detailEpoch.current++;
     };
   }, [scope.kind, scope.id]);
+  useEffect(() => {
+    if (loadedRefresh.current === refresh || busy) return;
+    loadedRefresh.current = refresh;
+    void load(true);
+  }, [refresh, busy]);
   useEffect(() => {
     if (!navigationGuard) return;
     const guard = (next: () => void) => {
@@ -157,7 +162,6 @@ function ScopedMemoryPanel({
       id: record?.id ?? `mem_${crypto.randomUUID()}`,
       revision: record?.revision ?? null,
       text,
-      ...(sourceMessageId === undefined ? {} : { sourceMessageId }),
     });
     setError(undefined);
     setConflictRecord(undefined);
@@ -268,7 +272,7 @@ function ScopedMemoryPanel({
   }
   const records = (page?.records ?? []).filter(
     (record) =>
-      record.state === filter &&
+      (scope.kind === "user" || embedded ? record.state === "saved" || record.state === "candidate" : record.state === filter) &&
       (!query || record.text.toLocaleLowerCase().includes(query.toLocaleLowerCase())),
   );
   const target =
@@ -277,7 +281,7 @@ function ScopedMemoryPanel({
       : page?.records.find(
           (record) => record.id === reviewing.replaces!.id && record.state === "saved",
         );
-  const list = useListPresenceMotion(records.slice(0, limit), JSON.stringify([filter, query, limit]), record => record.id);
+  const list = useListPresenceMotion(records.slice(0, limit), JSON.stringify([filter, query, limit]), record => record.id, ":scope > [data-ui-memory-record-group] > [data-ui-list-item]");
   const listBusy = busy && !editing && !reviewing && !forgetting;
   const closeEditor = () => guard(() => { setEditing(undefined); setReviewing(undefined); setConflictRecord(undefined); setError(undefined); });
   const issue = error ? <div className={styles.error} role="alert" data-ui-memory-error>
@@ -287,8 +291,7 @@ function ScopedMemoryPanel({
   const editor = editing || reviewing ? <form className={memoryStyles.editor} data-ui-memory-editor onSubmit={event => {
     event.preventDefault();
     if (editing && editing.text.trim() && editing.text.length <= 2000 && !conflictRecord)
-      void mutate({ type: "save-memory", input: { scope, id: editing.id, expectedRevision: editing.revision, text: editing.text, state: "saved",
-        ...(editing.sourceMessageId === undefined ? {} : { sourceMessageId: editing.sourceMessageId }) } });
+      void mutate({ type: "save-memory", input: { scope, id: editing.id, expectedRevision: editing.revision, text: editing.text, state: "saved" } });
     else if (reviewing && reviewing.text.trim() && reviewing.text.length <= 2000 &&
       (!reviewing.replaces || target?.revision === reviewing.replaces.revision))
       void mutate({ type: "decide-memory", input: { scope, id: reviewing.id, expectedRevision: reviewing.revision,
@@ -312,6 +315,7 @@ function ScopedMemoryPanel({
         onChange={event => editing ? setEditing({ ...editing, text: event.target.value }) : reviewing && setReviewing({ ...reviewing, text: event.target.value })}/>
     </label>
     {(editing?.text ?? reviewing?.text ?? "").length > 2000 ? <p role="alert">{t("tooLong")}</p> : null}
+    {reviewing?.supportingSource ? <blockquote className={memoryStyles.quote}>{reviewing.supportingSource.excerpt}</blockquote> : null}
     {reviewing?.source ? <blockquote className={memoryStyles.quote}>{reviewing.source.excerpt}</blockquote> : null}
     <footer className={memoryStyles.footer}>
       {issue}
@@ -322,34 +326,39 @@ function ScopedMemoryPanel({
     </footer>
   </form> : null;
   return <section className={memoryStyles.root} data-ui-memory-scope={scope.kind} aria-busy={busy}>
-    {!editorOnly || !editor ? <>
-      {page?.settings && scope.kind === "assistant" ? <div className={memoryStyles.settings} data-ui-memory-preferences>
-        {(["recall", "suggestions"] as const).map(key => <label key={key} className={memoryStyles.setting}>
-          <span>{t(key === "recall" ? "useSaved" : "suggestions")}{key === "suggestions" ? <small>{t("suggestionsHint")}</small> : null}</span>
-          <Switch checked={page.settings![key]} disabled={busy} onChange={event => void mutate({ type: "configure-memory", input: {
-            assistantId: scope.id, expectedRevision: page.settings!.revision, recall: page.settings!.recall, suggestions: page.settings!.suggestions, [key]: event.target.checked,
+    <>
+      {page?.settings ? <div className={memoryStyles.settings} data-ui-memory-preferences>
+        {(scope.kind === "assistant" ? ["useUserMemory", "recall"] as const : scope.kind === "group" ? ["useUserMemory"] as const : scope.kind === "user" ? ["recall", "autoRememberPreferences"] as const : ["recall", "suggestions"] as const).map(key => <label key={key} className={memoryStyles.setting}>
+          <span>{t(key === "useUserMemory" ? "useYourMemory" : key === "recall" ? scope.kind === "user" ? "useGlobal" : scope.kind === "assistant" ? "ownMemory" : "useSaved" : key === "autoRememberPreferences" ? "autoRememberPreferences" : "suggestions")}{key === "autoRememberPreferences" ? <small>{t("autoRememberHint")}</small> : null}</span>
+          <Switch checked={page.settings![key] ?? false} disabled={busy} onChange={event => void mutate({ type: "configure-memory", input: {
+            scope, ...(page.settings!.useUserMemory === undefined ? {} : { useUserMemory: page.settings!.useUserMemory }), expectedRevision: page.settings!.revision, recall: page.settings!.recall, suggestions: key === "autoRememberPreferences" ? false : page.settings!.suggestions, ...(page.settings!.autoRememberPreferences ? { autoRememberPreferences: true } : {}), [key]: event.target.checked,
           } })}/>
         </label>)}
       </div> : null}
       <section ref={collection} className={memoryStyles.collection}>
-        <div className={memoryStyles.heading}>
+        {scope.kind !== "user" && !embedded ? <div className={memoryStyles.heading}>
           <h3>{t("contents")}</h3>
           {filter === "candidate" || page?.records.some(record => record.state === "candidate") ? <Segmented label={t("memory")} value={filter}
             options={[{ value: "saved", label: t("saved") }, { value: "candidate", label: t("pending") }]} onChange={value => { setFilter(value); setLimit(30); }}/>: null}
-        </div>
+        </div> : null}
         {(page?.records.length ?? 0) > 6 || query ? <input className={memoryStyles.search} data-ui-field aria-label={t("search")} placeholder={t("search")} value={query}
           onChange={event => { setQuery(event.target.value); setLimit(30); }}/> : null}
         {loading ? <p className={memoryStyles.empty} role="status">{t("loading")}</p> : null}
-        {list.rows.length ? <div ref={list.root} className={memoryStyles.records} data-ui-memory-records>
-          {list.rows.map(({ record, exiting }) => <article key={record.id} className={memoryStyles.record} data-ui-list-item={record.id} data-ui-list-exiting={exiting ? "" : undefined} data-ui-memory-record={record.id} data-ui-memory-exiting={exiting ? "" : undefined} inert={exiting || undefined} aria-hidden={exiting || undefined}>
-            <div className={memoryStyles.copy}><p>{record.text}</p>{record.replaces ? <small>{t("replaceTitle")}</small> : null}</div>
+        {list.rows.length ? <div ref={list.root} className={memoryStyles.collection} data-ui-memory-records>
+          {(scope.kind === "user" || embedded ? ["candidate", "saved"] as const : [filter]).map(state => {
+            const rows = list.rows.filter(item => item.record.state === state);
+            return rows.length ? <Fragment key={state}>
+              {scope.kind === "user" || embedded && state === "candidate" ? <div className={memoryStyles.heading}><h3>{t(state === "candidate" ? "pending" : "remembered")}{state === "candidate" ? ` · ${rows.filter(item => !item.exiting).length}` : ""}</h3></div> : null}
+              <div className={memoryStyles.records} data-ui-memory-record-group>
+          {rows.map(({ record, exiting }) => <article key={record.id} className={memoryStyles.record} data-ui-list-item={record.id} data-ui-list-exiting={exiting ? "" : undefined} data-ui-memory-record={record.id} data-ui-memory-exiting={exiting ? "" : undefined} inert={exiting || undefined} aria-hidden={exiting || undefined}>
+            <div className={memoryStyles.copy}><p>{record.text}</p>{record.state === "candidate" && record.source ? <button type="button" className={memoryStyles.sourceLink} disabled={listBusy} onClick={event => { editorReturn.current = event.currentTarget; detailEpoch.current++; setDetail({ record, kind: "source" }); }}>{record.source.conversationTitle ? t("fromNamedConversation", { name: record.source.conversationTitle }) : t("fromConversation")}</button> : null}{record.replaces ? <small>{t("replaceTitle")}</small> : null}</div>
             <div className={memoryStyles.actions}>
               {record.state === "candidate" ? <>
-                <button type="button" className={buttons.button} data-size="compact" disabled={listBusy} data-ui-memory-review={record.id} onClick={event => { editorReturn.current = event.currentTarget; guard(() => { setEditing(undefined); setReviewing(record); setConflictRecord(undefined); setError(undefined); }); }}>{t("confirm")}</button>
+                <button type="button" className={buttons.button} data-size="compact" disabled={listBusy} data-ui-memory-review={record.id} onClick={event => { editorReturn.current = event.currentTarget; guard(() => { if ((scope.kind === "user" || scope.kind === "group") && !record.replaces) { void mutate({ type: "decide-memory", input: { scope, id: record.id, expectedRevision: record.revision, decision: "confirm" } }); } else { setEditing(undefined); setReviewing(record); setConflictRecord(undefined); setError(undefined); } }); }}>{t((scope.kind === "user" || scope.kind === "group") && !record.replaces ? "remember" : "confirm")}</button>
                 <button type="button" className={memoryStyles.icon} aria-label={t("ignore")} title={t("ignore")} disabled={listBusy} onClick={event => {
                   returnFocus.current = event.currentTarget;
                   void mutate({ type: "decide-memory", input: { scope, id: record.id, expectedRevision: record.revision, decision: "ignore" } });
-                }}><Trash2 size={16}/></button>
+                }}><X size={16}/></button>
               </> : <button type="button" ref={node => { if (node) rowControls.current.set(record.id, node); else rowControls.current.delete(record.id); }}
                 className={memoryStyles.icon} data-ui-memory-forget={record.id} aria-label={t("forget")} title={t("forget")} disabled={listBusy}
                 onClick={event => { returnFocus.current = event.currentTarget; setError(undefined); setForgetting(record); }}><Trash2 size={16}/></button>}
@@ -362,29 +371,33 @@ function ScopedMemoryPanel({
               </Menu>
             </div>
           </article>)}
+              </div>
+            </Fragment> : null;
+          })}
         </div> : !loading && !error ? <p className={memoryStyles.empty}>{t(query ? "noResults" : filter === "saved" ? "empty" : "emptyPending")}</p> : null}
         {records.length > limit ? <button type="button" className={buttons.button} onClick={() => setLimit(limit + 30)}>{t("showMore")}</button> : null}
         {filter === "saved" ? <form className={memoryStyles.add} data-ui-memory-add onSubmit={event => {
           event.preventDefault(); if (busy || !adding.text.trim() || adding.text.length > 2000) return;
           void mutate({ type: "save-memory", input: { scope, id: adding.id, expectedRevision: null, text: adding.text, state: "saved" } });
-        }}><textarea ref={addInput} data-ui-field rows={1} maxLength={2000} aria-label={t("add")} placeholder={t("addPlaceholder")} value={adding.text} disabled={busy || loading}
+        }}><textarea ref={addInput} data-ui-field rows={1} maxLength={2000} aria-label={t("add")} placeholder={t(scope.kind === "user" ? "addUserPlaceholder" : scope.kind === "group" ? "addGroupPlaceholder" : scope.kind === "folder" ? "addFolderPlaceholder" : "addPlaceholder")} value={adding.text} disabled={busy || loading}
           onChange={event => { setAdding({ ...adding, text: event.target.value }); setError(undefined); }}/>
           <button className={buttons.button} disabled={busy || loading || !adding.text.trim() || adding.text.length > 2000}>{t("addAction")}</button>
         </form> : null}
       </section>
       {!editing && !reviewing && !forgetting ? issue : null}
-    </> : null}
-    {editorOnly ? editor : editor ? <EditorDialog title={t(reviewing?.replaces ? "replaceTitle" : reviewing ? "confirm" : editing?.revision === null ? "add" : "edit")}
+    </>
+    {editor ? <EditorDialog title={t(reviewing?.replaces ? "replaceTitle" : reviewing ? "confirm" : editing?.revision === null ? "add" : "edit")}
       closeLabel={t("close")} busy={busy} onClose={closeEditor} returnFocus={editorReturn}>{editor}</EditorDialog> : null}
     {forgetting ? <SettingsConfirmation qa="memory-forget" title={t("forgetTitle")} description={<><span className={memoryStyles.forgottenExcerpt}>{forgetting.text.length > 120 ? `${forgetting.text.slice(0, 120)}…` : forgetting.text}</span>{t("forgetHint")}</>}
       confirmLabel={t("forget")} cancelLabel={t("cancel")} busy={busy} isBusy={() => locked.current} returnFocus={returnFocus} fallbackFocus={addInput}
       error={error ? t(error) : undefined} onConfirm={() => {
-        const index = records.findIndex(record => record.id === forgetting.id);
-        nextFocus.current = rowControls.current.get(records[index + 1]?.id ?? records[index - 1]?.id ?? "") ?? addInput.current;
+        const saved = records.filter(record => record.state === "saved");
+        const index = saved.findIndex(record => record.id === forgetting.id);
+        nextFocus.current = rowControls.current.get(saved[index + 1]?.id ?? saved[index - 1]?.id ?? "") ?? addInput.current;
         void mutate({ type: "save-memory", input: { scope, id: forgetting.id, expectedRevision: forgetting.revision, text: "", state: "forgotten" } });
       }} onCancel={() => { setForgetting(undefined); setError(undefined); }}/>: null}
     {detail ? <EditorDialog title={t(detail.kind)} closeLabel={t("close")} busy={false} returnFocus={editorReturn} onClose={() => { detailEpoch.current++; setDetail(undefined); }}>
-      {detail.kind === "source" ? <div className={memoryStyles.details}><small>{t("sourceMessage")}</small><blockquote className={memoryStyles.quote}>{detail.record.source?.excerpt}</blockquote>{detail.record.source?.truncated ? <p>{t("truncated")}</p> : null}</div>
+      {detail.kind === "source" ? <div className={memoryStyles.details}><small>{t("sourceMessage")}</small>{detail.record.supportingSource ? <blockquote className={memoryStyles.quote}>{detail.record.supportingSource.excerpt}</blockquote> : null}<blockquote className={memoryStyles.quote}>{detail.record.source?.excerpt}</blockquote>{detail.record.source?.truncated || detail.record.supportingSource?.truncated ? <p>{t("truncated")}</p> : null}</div>
         : detail.failed ? <div className={styles.error} role="alert">{t("unavailable")} <button className={buttons.button} onClick={() => void readHistory(detail.record)}>{t("retry")}</button></div>
         : detail.records === undefined ? <p role="status">{t("loading")}</p>
         : <div className={memoryStyles.details}>{detail.records.length ? detail.records.map(revision => <section key={revision.revision} className={memoryStyles.comparison}><h3>{t("revision", { revision: revision.revision })}</h3><p>{revision.text}</p></section>) : <p>{t("noHistory")}</p>}</div>}
@@ -395,27 +408,4 @@ function ScopedMemoryPanel({
       const next = leave.run; setLeave(undefined); dirty.current = false; setAdding({ id: `mem_${crypto.randomUUID()}`, text: "" }); next();
     }} onCancel={() => setLeave(undefined)}/> : null}
   </section>;
-}
-
-export function MemoryDialog({ open = true, returnFocus, scope, dispatch, onClose, sourceMessageId, initialText }: {
-  readonly open?: boolean;
-  readonly returnFocus?: RefObject<HTMLButtonElement | null>;
-  readonly scope: MemoryScope;
-  readonly dispatch: DispatchActionResult;
-  readonly onClose: () => void;
-  readonly sourceMessageId?: string;
-  readonly initialText?: string;
-}): ReactNode {
-  const { t } = useAppTranslation("memories");
-  const [busy, setBusy] = useState(false);
-  const guard = useRef<SettingsNavigationGuard["current"]>(undefined);
-  const close = () => { if (guard.current) guard.current(onClose); else onClose(); };
-  if (!open) return null;
-  return <EditorDialog title={t(scope.kind === "assistant" ? "memory" : scope.kind === "project" ? "projectKnowledge" : "groupMemory")}
-    closeLabel={t("close")} busy={busy} onClose={close} {...(returnFocus ? { returnFocus } : {})}>
-    <MemoryPanel scope={scope} dispatch={dispatch} onBusyChange={setBusy} navigationGuard={guard}
-      editorOnly={sourceMessageId !== undefined}
-      {...(sourceMessageId === undefined ? {} : { sourceMessageId })}
-      {...(initialText === undefined ? {} : { initialText })}/>
-  </EditorDialog>;
 }

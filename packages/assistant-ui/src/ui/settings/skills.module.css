@@ -1,14 +1,17 @@
 .page { display: flex; flex-direction: column; gap: var(--s-5); min-width: 0; font-size: var(--fs-body); line-height: var(--lh-body); }
 .page > header { margin-bottom: 0; }
+.headingActions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); }
+@media (max-width: 560px) { .headingActions { flex-basis: 100%; } }
 .group { display: flex; flex-direction: column; align-items: stretch; gap: var(--s-2); min-width: 0; }
-.group > [role="group"] { align-self: flex-start; max-width: 100%; }
-.toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-3); min-height: 36px; }
-.search { flex: 1; min-width: 140px; padding: 6px 14px; color: var(--text); background: var(--field-bg); border: var(--field-border); border-radius: var(--field-radius); font: inherit; }
+.sources { display: flex; flex-direction: column; gap: var(--s-5); min-width: 0; }
+.search { width: 100%; min-width: 0; min-height: var(--h-md); padding: 6px 14px; color: var(--text); background: var(--field-bg); border: var(--field-border); border-radius: var(--field-radius); font: inherit; }
 .list { display: flex; flex-direction: column; gap: var(--s-1); list-style: none; margin: 0; padding: 6px; background: var(--tray); border-radius: var(--r-lg); }
 .row { display: flex; align-items: center; gap: var(--s-4); min-height: 60px; padding: 10px 14px 10px 16px; background: var(--card); border-radius: var(--r-md); min-width: 0; }
 .rowMain { flex: 1; display: block; min-width: 0; padding: 0; color: var(--text); background: transparent; border: 0; border-radius: var(--r-sm); text-align: left; font: inherit; }
 .rowMain strong { display: block; font-weight: var(--fw-medium); overflow-wrap: anywhere; }
 .rowMain span, .muted { display: block; margin: 0; color: var(--text-3); font-size: var(--fs-small); line-height: var(--lh-small); overflow-wrap: anywhere; }
+.rowMain > strong, .rowMain > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row > .muted { flex: none; white-space: nowrap; }
 .rowMain small { color: var(--text-3); font-size: var(--fs-caption); line-height: var(--lh-caption); }
 .feedback { display: flex; align-items: center; gap: var(--s-3); color: var(--bad); font-size: var(--fs-small); line-height: var(--lh-small); }
 .feedback p { flex: 1; margin: 0; overflow-wrap: anywhere; }
@@ -28,3 +31,8 @@
 .instructions { display: grid; gap: var(--s-2); }
 .footer { flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--s-2); padding: 16px 24px 20px; }
 .footer > .feedback { flex-basis: 100%; max-height: 25dvh; overflow-y: auto; }
+
+.sourceHeading { margin: 0; padding-inline: 10px; font-size: var(--fs-small); font-weight: var(--fw-medium); color: var(--text-2); }
+
+.more { flex: none; }
+@media (pointer: coarse) { .more { min-width: 44px; min-height: 44px; } .search { min-height: 44px; } }

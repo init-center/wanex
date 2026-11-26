@@ -289,7 +289,7 @@ it("retains queue edit state and revision without mutations on a language switch
 });
 
 it("retains group drafts and retry idempotency through language changes", async () => {
-  const dispatch = vi.fn(async () => false);
+  const dispatch = vi.fn(async () => undefined);
   await render(<TeamComposer onOpenModels={() => {}} drafts={new Map()} snapshot={teamSnapshot()} dispatch={dispatch} />);
   const input = element<HTMLTextAreaElement>("textarea");
   await edit(input, "User message unchanged");
@@ -297,7 +297,7 @@ it("retains group drafts and retry idempotency through language changes", async 
   await switchLanguage("zh-CN");
   expect(element("textarea")).toBe(input);
   expect(input.value).toBe("User message unchanged");
-  expect(input.placeholder).toBe("给协调者发消息");
+  expect(input.placeholder).toBe("给协调者发消息，输入 @ 可指定成员");
   expect(container.textContent).toContain("Reviewer <raw>");
   expect(dispatch).toHaveBeenCalledTimes(1);
   await click('button[type="submit"]');
@@ -308,7 +308,7 @@ it("retains group drafts and retry idempotency through language changes", async 
 it("opens model setup without losing the group draft and hides setup behind higher-priority round feedback", async () => {
   const original = teamSnapshot();
   const missing = {...original, view: {...original.view, settings: {...original.view.settings, profile: {...original.view.settings.profile, activeModelEndpointId: undefined}}}} as unknown as Snapshot;
-  const open = vi.fn(), dispatch = vi.fn(async () => false), drafts = new Map();
+  const open = vi.fn(), dispatch = vi.fn(async () => undefined), drafts = new Map();
   await render(<TeamComposer onOpenModels={open} drafts={drafts} snapshot={missing} dispatch={dispatch} />);
   await edit(element<HTMLTextAreaElement>("textarea"), "Keep this group question");
   await click('[data-ui-team-composer-dock] > div button');
@@ -351,7 +351,7 @@ it("retains group history error state and timeline identity when changing langua
   const snapshot = { ...source, team: { ...source.team, page: { ...source.team.page!, nextCursor: "cursor_raw" } } };
   const target = client();
   const dispatch = vi.fn(async () => false);
-  await render(<TeamTimeline dispatchResult={async () => undefined} onSnapshot={() => {}} onError={() => {}} snapshot={snapshot} dispatch={dispatch} client={target} />);
+  await render(<TeamTimeline onSnapshot={() => {}} onError={() => {}} snapshot={snapshot} dispatch={dispatch} client={target} />);
   const timeline = element('[data-ui-team-timeline]');
   await click('[data-ui-team-history-loader] button');
   expect(element('[role="alert"]').textContent).toBe("Earlier group messages could not be loaded");
@@ -434,19 +434,19 @@ it("invites a saved assistant without private chats and preserves failed admissi
 
 it("opens the shared group sources entry and exposes the three bounded scopes", async () => {
   const dispatch = vi.fn(async (action: Parameters<Client["dispatchAction"]>[0]) => {
-    if (action.type === "read-projects") {
+    if (action.type === "read-group-folders") {
       return {
         ok: true,
         action: action.type,
         output: {
-          kind: "web.projects" as const,
+          kind: "web.group-folders" as const,
           result: {
-            kind: "assistant.projects" as const,
+            kind: "assistant.group-folders" as const,
             canPick: false,
-            projects: [],
+            folders: [],
             link: {
               revision: null,
-              project: { id: `prj_${"a".repeat(64)}`, name: "Workspace", displayPath: "/tmp/workspace" },
+              folder: { id: `prj_${"a".repeat(64)}`, name: "Workspace", displayPath: "/tmp/workspace" },
             },
           },
         },
@@ -467,13 +467,13 @@ it("opens the shared group sources entry and exposes the three bounded scopes", 
   await click('[data-ui-action="open-team-sources"]');
   expect(document.querySelector('[role="tablist"]')).not.toBeNull();
   expect(document.body.textContent).toContain("Sources");
-  expect(document.body.textContent).toContain("Conclusions");
-  expect(document.body.textContent).toContain("Project knowledge");
+  expect(document.querySelector('[role="tab"][id$="-tab-group"]')?.textContent).toBe("Memory");
+  expect(document.body.textContent).toContain("Folder knowledge");
   await vi.waitFor(() =>
     expect(document.querySelector<HTMLButtonElement>('[role="tab"][aria-selected="false"]:last-child')?.disabled).toBe(false),
   );
   await act(async () => document.querySelector<HTMLButtonElement>('[role="tab"][aria-selected="false"]')?.click());
-  expect(document.body.textContent).toContain("Conclusions");
+  expect(document.querySelector('[role="tab"][id$="-tab-group"]')?.textContent).toBe("Memory");
 });
 
 it("renders the group context as a modal panel on narrow layouts", async () => {
@@ -500,7 +500,7 @@ it("renders the group context as a modal panel on narrow layouts", async () => {
 
 it("keeps group drafts through group changes and ordinary chat unmounts", async () => {
   const drafts = new Map<string, {readonly text: string}>();
-  const snapshot = teamSnapshot(); const dispatch = vi.fn(async () => true);
+  const snapshot = teamSnapshot(); const dispatch = vi.fn(async () => undefined);
   await render(<TeamComposer onOpenModels={() => {}} key="first" drafts={drafts} snapshot={snapshot} dispatch={dispatch}/>);
   await edit(element<HTMLTextAreaElement>('textarea'), "Keep this group draft");
   await render(<div>Another conversation</div>);
@@ -511,7 +511,7 @@ it("keeps group drafts through group changes and ordinary chat unmounts", async 
 
 it("retains an uncertain group submission identity across unmounts", async () => {
   const drafts = new Map<string, {readonly text: string}>();
-  const snapshot = teamSnapshot(); const dispatch = vi.fn(async () => false);
+  const snapshot = teamSnapshot(); const dispatch = vi.fn(async () => undefined);
   await render(<TeamComposer onOpenModels={() => {}} drafts={drafts} snapshot={snapshot} dispatch={dispatch}/>);
   await edit(element<HTMLTextAreaElement>("textarea"), "Retry this exact task");
   await click('button[type="submit"]');

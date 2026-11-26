@@ -65,7 +65,7 @@ describe("Assistant Host model catalog", () => {
     ).toMatchObject({
       inputModalities: ["text", "image", "document"],
       limits: {
-        contextWindowTokens: 1_000_000,
+        contextWindowTokens: 200_000,
         maxOutputTokens: 64_000
       }
     })
@@ -104,6 +104,17 @@ describe("Assistant Host model catalog", () => {
       .not.toContain("claude-sonnet-4-5")
     expect(resolver.listConversationModelIds("deepseek"))
       .not.toContain("deepseek-reasoner")
+  })
+
+  it("resolves additional official providers without granting official capabilities to custom gateways", () => {
+    const resolver = new LocalModelCatalogResolver()
+    expect(resolver.resolveConversationModel("google", "gemini-3.5-flash")).toMatchObject({ inputModalities: expect.arrayContaining(["image"]), features: expect.arrayContaining(["tool_calling", "reasoning"]), reasoning: { kind: "gemini-level" } })
+    expect(resolver.resolveConversationModel("volcengine", "doubao-seed-2-1-turbo-260628")).toMatchObject({ inputModalities: ["text", "image"], features: expect.arrayContaining(["tool_calling"]) })
+    expect(resolver.resolveConversationModel("openrouter", "nvidia/nemotron-3.5-lightning")).toMatchObject({ inputModalities: ["text"], catalog: { source: "builtin", catalogId: "models.dev/openrouter" } })
+    expect(resolver.resolveConversationModel("google", "unknown-private-model")).toMatchObject({ features: [], inputModalities: ["text"], catalog: { source: "custom" } })
+    const cached = projectModelsDevCatalog(modelsDevPayload({ openai: model("cached-model", { context: 123_456 }) }), "provider")
+    resolver.replaceCache(cached)
+    expect(resolver.resolveConversationModel("google", "gemini-3.5-flash").reasoning?.kind).toBe("gemini-level")
   })
 
   it("bounds suggestions while preferring validated cache models", () => {

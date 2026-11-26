@@ -82,6 +82,10 @@ export function parseSurfaceListPlanProposalsRequest(input: unknown): ListPlanPr
 export function parseSurfaceRevisePlanProposalRequest(input: unknown): RevisePlanProposalRequest {
   const context = "revisePlanProposal input";
   const record = parseRecord(input, context);
+  const conversation = record.conversation === undefined ? undefined : parseRecord(record.conversation, "conversation plan source");
+  if (conversation !== undefined && record.proposalId !== undefined) {
+    throw new SurfaceValidationError("conversation plan revision must not also specify proposalId");
+  }
   const title = parseBoundedText(record.title, `${context}.title`, 500);
   const summary = parseBoundedText(record.summary, `${context}.summary`, 20_000);
   const references =
@@ -89,6 +93,12 @@ export function parseSurfaceRevisePlanProposalRequest(input: unknown): RevisePla
       ? undefined
       : parsePlanReferences(record.references, `${context}.references`);
   return {
+    ...(conversation === undefined ? {} : {
+      conversation: {
+        sessionId: parseRequiredBoundedIdentityField(conversation, "sessionId", context),
+        operationId: parseRequiredBoundedIdentityField(conversation, "operationId", context),
+      },
+    }),
     ...optionalBoundedIdentityField(record, "proposalId", context),
     expectedRevision: parseRequiredPositiveIntegerField(record, "expectedRevision", context),
     title,
@@ -103,11 +113,21 @@ export function parseSurfaceRevisePlanProposalRequest(input: unknown): RevisePla
 export function parseSurfaceDecidePlanProposalRequest(input: unknown): DecidePlanProposalRequest {
   const context = "decidePlanProposal input";
   const record = parseRecord(input, context);
+  const conversation = record.conversation === undefined ? undefined : parseRecord(record.conversation, "conversation plan source");
+  if (conversation !== undefined && record.proposalId !== undefined) {
+    throw new SurfaceValidationError("conversation plan decision must not also specify proposalId");
+  }
   const decision = parseString(record.decision, `${context}.decision`);
   if (decision !== "approve" && decision !== "reject" && decision !== "withdraw") {
     throw new SurfaceValidationError(`${context}.decision is not supported`);
   }
   return {
+    ...(conversation === undefined ? {} : {
+      conversation: {
+        sessionId: parseRequiredBoundedIdentityField(conversation, "sessionId", context),
+        operationId: parseRequiredBoundedIdentityField(conversation, "operationId", context),
+      },
+    }),
     ...optionalBoundedIdentityField(record, "proposalId", context),
     expectedRevision: parseRequiredPositiveIntegerField(record, "expectedRevision", context),
     decision,

@@ -6,8 +6,10 @@ import navigationStyles from "./styles.module.css";
 import { useAppTranslation } from "../../i18n/provider.js";
 import {
   Archive,
+  CalendarClock,
   Check,
   Ellipsis,
+  GitBranch,
   Pencil,
   Pin,
   RotateCcw,
@@ -39,6 +41,7 @@ export function SessionRow({
   beginRename,
   finishRename,
   onPin,
+  onFork,
   hidden = false,
 }: {
   readonly hidden?: boolean;
@@ -49,6 +52,7 @@ export function SessionRow({
   readonly editing: boolean;
   readonly onSelect?: () => void;
   readonly onPin?: () => void;
+  readonly onFork?: () => void;
   readonly setMenuOpen: (open: boolean) => void;
   readonly beginRename?: () => void;
   readonly finishRename?: () => void;
@@ -130,6 +134,9 @@ export function SessionRow({
   const trailingTime = trailing === undefined ? null : <time className={navigationStyles["session-when"]} data-ui-session-when
     dateTime={date?.toISOString()} title={date?.toLocaleString(i18n.language)}>{trailing}</time>;
 
+  const isScheduled = session.sessionId.startsWith("ses_schedule_");
+  const isBranched = session.forkedFromSessionId !== undefined;
+  const forkBusy = pendingActionTypes.has("fork-session");
   return (
     <li hidden={hidden}
       ref={rowRef}
@@ -179,7 +186,7 @@ export function SessionRow({
         <>
           {session.archived ? (
             <div className={cx(navigationStyles["session-primary"], navigationStyles["session-primary-static"])}>
-              <span data-ui-session-state={marker ?? ""} data-ui-attention={marker === session.attention ? session.attention : undefined} role={marker ? "img" : undefined} aria-label={marker ? t(`attention.${marker}`) : undefined} title={marker ? t(`attention.${marker}`) : undefined}>{marker ? <MoonMark size={10} state={marker === "running" ? "working" : marker === "completed" ? "done" : marker === "failed" ? "failed" : "waiting"} /> : null}</span>
+              <span data-ui-session-state={marker ?? (isScheduled ? "scheduled" : isBranched ? "branch" : "")} data-ui-session-branch={isBranched ? "true" : undefined} data-ui-attention={marker === session.attention ? session.attention : undefined} role={marker ? "img" : undefined} aria-label={marker ? t(`attention.${marker}`) : undefined} title={marker ? t(`attention.${marker}`) : undefined}>{marker ? <MoonMark size={10} state={marker === "running" ? "working" : marker === "completed" ? "done" : marker === "failed" ? "failed" : "waiting"} /> : isScheduled ? <CalendarClock size={12} aria-hidden="true" /> : isBranched ? <GitBranch size={12} aria-hidden="true" /> : null}</span>
               <span data-ui-session-title>{session.label}</span>
               {session.navigation?.locationLabel ? <small data-ui-session-location title={session.navigation.locationLabel}>{session.navigation.locationLabel}</small> : null}
               {trailingTime}
@@ -192,7 +199,7 @@ export function SessionRow({
               aria-current={session.selected ? "true" : undefined}
               onClick={onSelect}
             >
-              <span data-ui-session-state={marker ?? ""} data-ui-attention={marker === session.attention ? session.attention : undefined} role={marker ? "img" : undefined} aria-label={marker ? t(`attention.${marker}`) : undefined} title={marker ? t(`attention.${marker}`) : undefined}>{marker ? <MoonMark size={10} state={marker === "running" ? "working" : marker === "completed" ? "done" : marker === "failed" ? "failed" : "waiting"} /> : null}</span>
+              <span data-ui-session-state={marker ?? (isScheduled ? "scheduled" : isBranched ? "branch" : "")} data-ui-session-branch={isBranched ? "true" : undefined} data-ui-attention={marker === session.attention ? session.attention : undefined} role={marker ? "img" : undefined} aria-label={marker ? t(`attention.${marker}`) : undefined} title={marker ? t(`attention.${marker}`) : undefined}>{marker ? <MoonMark size={10} state={marker === "running" ? "working" : marker === "completed" ? "done" : marker === "failed" ? "failed" : "waiting"} /> : isScheduled ? <CalendarClock size={12} aria-hidden="true" /> : isBranched ? <GitBranch size={12} aria-hidden="true" /> : null}</span>
               <span data-ui-session-title>{session.label}</span>
               {session.navigation?.locationLabel ? <small data-ui-session-location title={session.navigation.locationLabel}>{session.navigation.locationLabel}</small> : null}
               {trailingTime}
@@ -215,6 +222,7 @@ export function SessionRow({
                   setMenuOpen(false); beginRename?.();
                 }}/>
                 {onPin ? <MenuItem title={t(session.pinned ? "unpin" : "pin")} icon={<Pin size={16}/>} disabled={pendingActionTypes.has("update-preferences")} onSelect={() => { setMenuOpen(false); onPin(); }}/> : null}
+                {onFork ? <MenuItem title={t("branch")} icon={<GitBranch size={16}/>} disabled={forkBusy} onSelect={() => { setMenuOpen(false); onFork(); }}/> : null}
                 <MenuItem title={t("archive")} icon={<Archive size={16}/>} disabled={actionBusy} onSelect={() => {
                   setMenuOpen(false); void dispatch({ type: "archive-session", input: { sessionId: session.sessionId, expectedRevision: session.revision } });
                 }}/>

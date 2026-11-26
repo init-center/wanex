@@ -10,6 +10,7 @@ import type {
   SurfaceClientEventsResult,
   TeamAvailability,
   TeamConversationListReadModel,
+  TeamConversationPageReadModel,
 } from "@wanex/assistant/surface";
 import type { TeamViewModel } from "./model.js";
 
@@ -23,7 +24,7 @@ export function projectTeamView(request: {
   readonly previous?: TeamViewModel;
 }): TeamViewModel {
   if (!request.list.ok) {
-    return failedTeam(request.previous, request.list.error.message);
+    return failedTeam(request.previous, request.list.error);
   }
   const conversations = request.list.value.conversations;
   const availability = request.list.value.availability;
@@ -46,7 +47,7 @@ export function projectTeamView(request: {
   if (!request.read.ok) {
     return failedTeam(
       request.previous,
-      request.read.error.message,
+      request.read.error,
       conversations,
       availability,
       request.selectedConversationId,
@@ -58,7 +59,7 @@ export function projectTeamView(request: {
       return {
         ...failedTeam(
           request.previous,
-          "selected group response does not match the requested conversation",
+          { message: "selected group response does not match the requested conversation" },
           conversations,
           availability,
           request.selectedConversationId,
@@ -66,13 +67,16 @@ export function projectTeamView(request: {
         messageCode: "responseMismatch",
       };
     }
+    const expandedPage = request.previous?.historyExpanded && request.previous.conversationId === request.selectedConversationId
+      ? retainEarlierTeamHistory(request.previous.page, result.page) : undefined;
     return {
       kind: "web.team",
       state: "ready",
       availability,
       conversations,
       conversationId: request.selectedConversationId,
-      page: result.page,
+      ...(expandedPage ? { historyExpanded: true } : {}),
+      page: expandedPage ?? result.page,
       work: result.page.work.map((item) => ({
         ...(item.avatarId === undefined ? {} : { avatarId: item.avatarId }),
         participantId: item.participantId,
@@ -84,7 +88,7 @@ export function projectTeamView(request: {
         conversation: applyConversationHistory(
           projectConversationFromResult(
             item.operation,
-            request.previous?.work?.find((prior) => prior.participantId === item.participantId)
+            request.previous?.work?.find((prior) => prior.turnId === item.turnId && prior.participantId === item.participantId)
               ?.conversation,
           ),
           item.transcript,
@@ -166,7 +170,7 @@ export async function reconcileTeamEvents(request: {
   ]);
   if (read === undefined) {
     if (!list.ok) {
-      return { list, team: failedTeam(request.previous, list.error.message) };
+      return { list, team: failedTeam(request.previous, list.error) };
     }
     return {
       list,
@@ -193,6 +197,23 @@ export async function reconcileTeamEvents(request: {
   };
 }
 
+/** Keep explicitly paged-in history only while the refreshed window still overlaps it. */
+function retainEarlierTeamHistory(previous: TeamConversationPageReadModel | undefined, latest: TeamConversationPageReadModel) {
+  if (!previous || latest.nextCursor === undefined) return;
+  const start = previous.messages.findIndex(message => message.messageId === latest.messages[0]?.messageId);
+  if (start < 1) return;
+  const earlier = previous.messages.slice(0, start);
+  const ids = new Set(earlier.map(message => message.messageId));
+  const { nextCursor: _latestCursor, ...rest } = latest;
+  return {
+    ...rest,
+    ...(previous.nextCursor === undefined ? {} : { nextCursor: previous.nextCursor }),
+    messages: [...earlier, ...latest.messages],
+    rounds: mergeRows([previous.rounds.filter(round => ids.has(round.sourceMessageId)), latest.rounds], row => row.roundId),
+    deliveries: mergeRows([previous.deliveries.filter(item => ids.has(item.sourceMessageId)), latest.deliveries], row => row.deliveryId, true),
+  };
+}
+
 export function mergeEarlierTeamPage(request: {
   readonly current: TeamViewModel;
   readonly previous: TeamViewModel;
@@ -216,6 +237,7 @@ export function mergeEarlierTeamPage(request: {
   const { nextCursor: _currentCursor, ...currentWithoutCursor } = current;
   return {
     ...request.current,
+    historyExpanded: true,
     page: {
       ...currentWithoutCursor,
       participants: mergeRows(
@@ -230,6 +252,7 @@ export function mergeEarlierTeamPage(request: {
       deliveries: mergeRows(
         [earlier.deliveries, previous.deliveries, current.deliveries],
         (row) => row.deliveryId,
+        true,
       ),
       observedAt: Math.max(earlier.observedAt, previous.observedAt, current.observedAt),
       ...(earlier.nextCursor === undefined ? {} : { nextCursor: earlier.nextCursor }),
@@ -240,11 +263,13 @@ export function mergeEarlierTeamPage(request: {
 function mergeRows<T extends { readonly createdAt: number }>(
   groups: readonly (readonly T[])[],
   id: (row: T) => string,
+  preserveOrder = false,
 ): readonly T[] {
   const rows = new Map<string, T>();
   for (const group of groups) {
     for (const row of group) rows.set(id(row), row);
   }
+  if (preserveOrder) return [...rows.values()];
   return [...rows.values()].sort(
     (left, right) => left.createdAt - right.createdAt || id(left).localeCompare(id(right)),
   );
@@ -266,7 +291,7 @@ function isFoundTeamResult(
 
 function failedTeam(
   previous: TeamViewModel | undefined,
-  message: string,
+  error: { readonly message: string; readonly code?: string },
   conversations = previous?.conversations ?? [],
   availability?: TeamAvailability,
   conversationId = previous?.conversationId,
@@ -278,7 +303,8 @@ function failedTeam(
     ...(availability === undefined ? {} : { availability }),
     ...(conversationId === undefined ? {} : { conversationId }),
     ...(previous?.page === undefined ? {} : { page: previous.page }),
-    message,
+    message: error.message,
+    ...(error.code === "invalid_transport_response" ? { messageCode: "invalidResponse" as const } : {}),
   };
 }
 

@@ -20,19 +20,20 @@ import type {
 export const NEW_CONVERSATION_DRAFT_KEY = "__new__" as const
 
 export async function prepareConversationAttachment(request: {
-  readonly backend: BackendShell
+  readonly backend: { readonly commands: Pick<BackendShell["commands"], "readResource"> }
   readonly state: StateCoordinator
   readonly input: PrepareConversationAttachmentRequest
   readonly now?: () => number
 }): Promise<PrepareConversationAttachmentResult> {
   const resourceId = required(request.input.resourceId, "attachment resourceId")
-  const resource = await request.backend.commands.readResource({ resourceId })
-  if (resource === null) {
-    throw new Error("attachment resource was not found")
-  }
-  const draft = projectAttachment(resource, request.now?.() ?? Date.now())
-
   return await request.state.mutate<PrepareConversationAttachmentResult>(async (state) => {
+    // Archive deletion shares this queue. Resolve the resource within the
+    // draft publication boundary so a deleted attachment cannot be repinned.
+    const resource = await request.backend.commands.readResource({ resourceId })
+    if (resource === null) {
+      throw new Error("attachment resource was not found")
+    }
+    const draft = projectAttachment(resource, request.now?.() ?? Date.now())
     const target = resolveAttachmentTarget(state, request.input.sessionId)
     const current = state.conversationAttachmentDrafts[target.draftKey] ?? []
     const existing = current.find(
@@ -138,6 +139,9 @@ function resolveAttachmentTarget(
   state: MutableState,
   requestedSessionId: string | undefined
 ): { readonly draftKey: string; readonly sessionId?: string } {
+  if (requestedSessionId === undefined && state.selection?.kind === "team") {
+    return { draftKey: `team:${state.selection.conversationId}` }
+  }
   const sessionId = resolveSessionId(state, requestedSessionId)
   return sessionId === undefined
     ? { draftKey: NEW_CONVERSATION_DRAFT_KEY }
@@ -156,7 +160,7 @@ function attachmentReadModel(
   }
 }
 
-function projectAttachment(
+export function projectAttachment(
   resource: ResourceRecord,
   addedAt: number
 ): AttachmentDraft {

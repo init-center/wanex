@@ -1,22 +1,30 @@
 export interface MemoryScope {
-  readonly kind: "assistant" | "group" | "project";
+  readonly kind: "user" | "assistant" | "group" | "folder";
   readonly id: string;
 }
 export interface MemorySource {
   readonly conversationId?: string;
+  readonly conversationTitle?: string;
   readonly messageId: string;
+  readonly executionTurnId?: string;
   readonly revision: number;
   readonly excerpt: string;
   readonly truncated: boolean;
 }
 export type MemoryState = "saved" | "candidate" | "ignored" | "forgotten" | "accepted";
+export type MemoryPreferenceKind = "language" | "brevity" | "structure";
 export interface MemoryRecord {
   readonly scope: MemoryScope;
   readonly id: string;
   readonly revision: number;
   readonly text: string;
   readonly state: MemoryState;
+  readonly applicability?: "general";
+  readonly preferenceKind?: MemoryPreferenceKind;
+  readonly reviewPreference?: true;
+  readonly shareFrom?: { readonly id: string; readonly revision: number };
   readonly source?: MemorySource;
+  readonly supportingSource?: MemorySource;
   readonly replaces?: { readonly id: string; readonly revision: number };
   readonly updatedAt: number;
 }
@@ -24,10 +32,13 @@ export interface MemorySettings {
   readonly revision: number | null;
   readonly recall: boolean;
   readonly suggestions: boolean;
+  readonly autoRememberPreferences?: boolean;
+  readonly useUserMemory?: boolean;
 }
 export interface ReadMemoriesRequest {
   readonly scope: MemoryScope;
   readonly recordId?: string;
+  readonly conversationId?: string;
 }
 export interface MemoryPage {
   readonly kind: "assistant.memory-page";
@@ -42,6 +53,7 @@ export interface SaveMemoryRequest {
   readonly expectedRevision: number | null;
   readonly text: string;
   readonly state: "saved" | "forgotten";
+  readonly undo?: true;
   readonly sourceMessageId?: string;
 }
 export interface DecideMemoryRequest {
@@ -49,14 +61,17 @@ export interface DecideMemoryRequest {
   readonly id: string;
   readonly expectedRevision: number;
   readonly decision: "confirm" | "ignore" | "replace";
+  readonly enableAutomatic?: { readonly settingsRevision: number };
   readonly text?: string;
   readonly replacement?: { readonly id: string; readonly revision: number };
 }
 export interface ConfigureMemoryRequest {
-  readonly assistantId: string;
+  readonly scope: MemoryScope;
   readonly expectedRevision: number | null;
   readonly recall: boolean;
   readonly suggestions: boolean;
+  readonly autoRememberPreferences?: boolean;
+  readonly useUserMemory?: boolean;
 }
 export interface ReadUsedMemoryRequest {
   readonly sessionId: string;
@@ -93,13 +108,14 @@ function row(value: unknown, allowed: readonly string[]): Record<string, unknown
 export function parseMemoryScope(value: unknown): MemoryScope {
   const record = row(value, ["kind", "id"]);
   if (
-    (record.kind !== "assistant" && record.kind !== "group" && record.kind !== "project") ||
+    (record.kind !== "user" && record.kind !== "assistant" && record.kind !== "group" && record.kind !== "folder") ||
     typeof record.id !== "string" ||
     record.id.length < 1 ||
     record.id.length > 256 ||
     !/^[a-zA-Z0-9_-]+$/u.test(record.id)
   )
     throw new Error("Invalid memory scope");
+  if (record.kind === "user" && record.id !== "self") throw new Error("Invalid user memory scope");
   return { kind: record.kind, id: record.id };
 }
 export function parseMemoryId(value: unknown): string {
@@ -130,9 +146,11 @@ function optionalSource(value: unknown): { sourceMessageId?: string } {
   return { sourceMessageId: value };
 }
 export function parseReadMemoriesRequest(value: unknown): ReadMemoriesRequest {
-  const record = row(value, ["scope", "recordId"]);
+  const record = row(value, ["scope", "recordId", "conversationId"]);
+  if (record.conversationId !== undefined && (typeof record.conversationId !== "string" || !/^[a-zA-Z0-9_-]{1,256}$/u.test(record.conversationId) || record.recordId !== undefined)) throw new Error("Invalid conversation memory source");
   return {
     scope: parseMemoryScope(record.scope),
+    ...(record.conversationId === undefined ? {} : { conversationId: record.conversationId }),
     ...(record.recordId === undefined ? {} : { recordId: parseMemoryId(record.recordId) }),
   };
 }
@@ -144,12 +162,15 @@ export function parseSaveMemoryRequest(value: unknown): SaveMemoryRequest {
     "text",
     "state",
     "sourceMessageId",
+    "undo",
   ]);
   if (record.state !== "saved" && record.state !== "forgotten")
     throw new Error("Invalid memory state");
+  if (record.undo !== undefined && (record.undo !== true || record.state !== "forgotten" || record.sourceMessageId !== undefined)) throw new Error("Invalid memory undo");
   return {
     scope: parseMemoryScope(record.scope),
     id: parseMemoryId(record.id),
+    ...(record.undo === true ? { undo: true } : {}),
     expectedRevision: record.expectedRevision === null ? null : revision(record.expectedRevision),
     text: record.state === "forgotten" ? "" : memoryText(record.text),
     state: record.state,
@@ -157,17 +178,20 @@ export function parseSaveMemoryRequest(value: unknown): SaveMemoryRequest {
   };
 }
 export function parseDecideMemoryRequest(value: unknown): DecideMemoryRequest {
-  const record = row(value, ["scope", "id", "expectedRevision", "decision", "text", "replacement"]);
+  const record = row(value, ["scope", "id", "expectedRevision", "decision", "text", "replacement", "enableAutomatic"]);
   if (!["confirm", "ignore", "replace"].includes(String(record.decision)))
     throw new Error("Invalid memory decision");
   const target =
     record.replacement === undefined ? undefined : row(record.replacement, ["id", "revision"]);
   if ((record.decision === "replace") !== (target !== undefined))
     throw new Error("Invalid memory replacement");
+  const automatic = record.enableAutomatic === undefined ? undefined : row(record.enableAutomatic, ["settingsRevision"]);
+  if (automatic && record.decision !== "confirm") throw new Error("Invalid preference confirmation");
   return {
     scope: parseMemoryScope(record.scope),
     id: parseMemoryId(record.id),
     expectedRevision: revision(record.expectedRevision),
+    ...(automatic ? { enableAutomatic: { settingsRevision: revision(automatic.settingsRevision) } } : {}),
     decision: record.decision as DecideMemoryRequest["decision"],
     ...(record.text === undefined ? {} : { text: memoryText(record.text) }),
     ...(target === undefined
@@ -176,21 +200,14 @@ export function parseDecideMemoryRequest(value: unknown): DecideMemoryRequest {
   };
 }
 export function parseConfigureMemoryRequest(value: unknown): ConfigureMemoryRequest {
-  const record = row(value, ["assistantId", "expectedRevision", "recall", "suggestions"]);
-  if (
-    typeof record.assistantId !== "string" ||
-    !/^asst_[a-zA-Z0-9_-]{1,100}$/u.test(record.assistantId) ||
-    typeof record.recall !== "boolean" ||
-    typeof record.suggestions !== "boolean"
-  )
-    throw new Error("Invalid memory settings");
-  return {
-    assistantId: record.assistantId,
-    expectedRevision: record.expectedRevision === null ? null : revision(record.expectedRevision),
-    recall: record.recall,
-    suggestions: record.suggestions,
-  };
+  const record = row(value, ["scope", "expectedRevision", "recall", "suggestions", "autoRememberPreferences", "useUserMemory"]);
+  const scope = parseMemoryScope(record.scope);
+  if (typeof record.recall !== "boolean" || typeof record.suggestions !== "boolean" || (record.autoRememberPreferences !== undefined && (typeof record.autoRememberPreferences !== "boolean" || scope.kind !== "user")) || record.useUserMemory !== undefined && typeof record.useUserMemory !== "boolean") throw new Error("Invalid memory settings");
+  return { scope, expectedRevision: record.expectedRevision === null ? null : revision(record.expectedRevision), recall: record.recall, suggestions: record.suggestions,
+    ...(record.autoRememberPreferences === undefined ? {} : { autoRememberPreferences: record.autoRememberPreferences as boolean }),
+    ...(record.useUserMemory === undefined ? {} : { useUserMemory: record.useUserMemory as boolean }) };
 }
+
 export function isMemoryRecord(value: unknown): value is MemoryRecord {
   try {
     const record = row(value, [
@@ -200,7 +217,12 @@ export function isMemoryRecord(value: unknown): value is MemoryRecord {
       "text",
       "state",
       "source",
+      "supportingSource",
       "replaces",
+      "applicability",
+      "reviewPreference",
+      "preferenceKind",
+      "shareFrom",
       "updatedAt",
     ]);
     parseMemoryScope(record.scope);
@@ -208,6 +230,9 @@ export function isMemoryRecord(value: unknown): value is MemoryRecord {
     revision(record.revision);
     if (
       !["saved", "candidate", "ignored", "forgotten", "accepted"].includes(String(record.state)) ||
+      (record.reviewPreference !== undefined && (record.reviewPreference !== true || record.state !== "candidate")) ||
+      (record.preferenceKind !== undefined && !["language", "brevity", "structure"].includes(String(record.preferenceKind))) ||
+      (record.applicability !== undefined && record.applicability !== "general") ||
       typeof record.text !== "string" ||
       record.text.length > 2000 ||
       !Number.isSafeInteger(record.updatedAt) ||
@@ -215,17 +240,21 @@ export function isMemoryRecord(value: unknown): value is MemoryRecord {
     )
       return false;
     if (record.state === "saved" || record.state === "candidate") memoryText(record.text);
-    if (record.source !== undefined) {
-      const source = row(record.source, [
+    for (const evidence of [record.source, record.supportingSource]) {
+      if (evidence === undefined) continue;
+      const source = row(evidence, [
         "messageId",
+        "executionTurnId",
         "revision",
         "excerpt",
         "truncated",
         "conversationId",
+        "conversationTitle",
       ]);
       if (
         typeof source.messageId !== "string" ||
         !source.messageId ||
+        (source.executionTurnId !== undefined && (typeof source.executionTurnId !== "string" || !source.executionTurnId || source.executionTurnId.length > 256)) ||
         typeof source.excerpt !== "string" ||
         source.excerpt.length > 8000 ||
         typeof source.truncated !== "boolean" ||
@@ -234,7 +263,15 @@ export function isMemoryRecord(value: unknown): value is MemoryRecord {
             !/^[a-zA-Z0-9_-]{1,256}$/u.test(source.conversationId)))
       )
         return false;
+      if (source.conversationTitle !== undefined && (typeof source.conversationTitle !== "string" || source.conversationTitle.length > 512)) return false;
       revision(source.revision);
+    }
+    if (record.supportingSource !== undefined && (record.source === undefined || (record.scope as MemoryScope).kind !== "group")) return false;
+    if (record.shareFrom !== undefined) {
+      if ((record.scope as MemoryScope).kind !== "group" || record.state !== "candidate") return false;
+      const target = row(record.shareFrom, ["id", "revision"]);
+      parseMemoryId(target.id);
+      revision(target.revision);
     }
     if (record.replaces !== undefined) {
       const target = row(record.replaces, ["id", "revision"]);
@@ -248,9 +285,9 @@ export function isMemoryRecord(value: unknown): value is MemoryRecord {
 }
 function isSettings(value: unknown): value is MemorySettings {
   try {
-    const settings = row(value, ["revision", "recall", "suggestions"]);
+    const settings = row(value, ["revision", "recall", "suggestions", "autoRememberPreferences", "useUserMemory"]);
     if (settings.revision !== null) revision(settings.revision);
-    return typeof settings.recall === "boolean" && typeof settings.suggestions === "boolean";
+    return typeof settings.recall === "boolean" && typeof settings.suggestions === "boolean" && (settings.autoRememberPreferences === undefined || typeof settings.autoRememberPreferences === "boolean") && (settings.useUserMemory === undefined || typeof settings.useUserMemory === "boolean");
   } catch {
     return false;
   }

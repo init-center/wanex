@@ -3,24 +3,23 @@ import type { ConversationToolState } from "./model.js";
 
 /** Shared by transcript projection and trusted Host presentation validation. */
 export function projectConversationToolExecutionState(
-  executionState: ToolExecutionState,
+  executionState: ToolExecutionState | undefined,
   turnState?: string,
 ): ConversationToolState {
-  // Approval is durable, but waiting only describes a turn that can still run.
-  // Keep this projection separate from the stored Tool outcome and its effects.
-  const pending = executionState === "approved" || executionState === "approval_required" || executionState === "retry_ready" || executionState === "waiting";
-  if (pending && turnState === "cancelled") return "cancelled";
-  if (pending && ["failed", "interrupted", "succeeded"].includes(turnState ?? "")) return "not_continued";
+  const terminal = turnState === "cancelled" || turnState === "failed" ||
+    turnState === "interrupted" || turnState === "succeeded" || turnState === "rejected";
   switch (executionState) {
-    case "running":
-      return "running";
+    case undefined:
     case "waiting":
     case "retry_ready":
-      return "waiting";
     case "approved":
-      return "approved";
     case "approval_required":
-      return "approval_required";
+      if (terminal) return turnState === "cancelled" ? "cancelled" : "not_continued";
+      return executionState === "approved" || executionState === "approval_required" ? executionState : "waiting";
+    case "running":
+      // A terminal owner cannot substantiate continued activity. Preserve
+      // uncertainty about effects instead of inferring a successful stop.
+      return terminal ? "needs_attention" : "running";
     case "succeeded":
       return "succeeded";
     case "failed":

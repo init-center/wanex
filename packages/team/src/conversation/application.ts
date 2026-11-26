@@ -71,6 +71,10 @@ export async function submitOrchestratedMessage(
   if (leadParticipantId === undefined) {
     throw new Error("Orchestrated Team conversation requires an active lead")
   }
+  if (request.expectedLeadParticipantId !== undefined &&
+      request.expectedLeadParticipantId !== leadParticipantId) {
+    throw new Error("Team conversation lead changed before routing")
+  }
   const participants = await storage.listTeamParticipants({
     conversationId: conversation.id
   })
@@ -81,7 +85,7 @@ export async function submitOrchestratedMessage(
     throw new Error("Orchestrated Team message author is missing")
   }
   requireRoutableAgent(participants, leadParticipantId, "lead")
-  const route = resolveOrchestratedTarget(message, participants, leadParticipantId)
+  const route = resolveOrchestratedTargets(message, participants, leadParticipantId)
   return await storage.routeTeamMessage({
     messageId: message.id,
     expectedRevision: 1,
@@ -91,11 +95,11 @@ export async function submitOrchestratedMessage(
     actorPrincipalId: author.principalId,
     reason: route.reason,
     idempotencyKey: `${namespace}:route`,
-    deliveries: [{
-      targetParticipantId: route.targetParticipantId,
+    deliveries: route.targetParticipantIds.map((targetParticipantId) => ({
+      targetParticipantId,
       role: "speaker",
       trigger: route.trigger
-    }]
+    }))
   })
 }
 
@@ -123,41 +127,42 @@ function validateSubmitRequest(
   }
 }
 
-function resolveOrchestratedTarget(
+/**
+ * No target or one lead target goes to the coordinator. One or more mentioned
+ * participants receive direct deliveries in the same round; a lead target
+ * cannot be mixed with participant targets.
+ */
+function resolveOrchestratedTargets(
   message: TeamMessageRecord,
   participants: readonly TeamParticipantRecord[],
   leadParticipantId: string
 ): {
-  readonly targetParticipantId: string
+  readonly targetParticipantIds: readonly string[]
   readonly trigger: "lead" | "direct"
   readonly reason: string
 } {
-  if (message.targets.length === 0) {
+  const [first] = message.targets
+  if (first === undefined || (message.targets.length === 1 && first.kind === "lead")) {
     return {
-      targetParticipantId: leadParticipantId,
+      targetParticipantIds: [leadParticipantId],
       trigger: "lead",
       reason: "Orchestrated lead route"
     }
   }
-  if (message.targets.length !== 1) {
-    throw new Error("Orchestrated Team message accepts exactly one typed target")
-  }
-  const target = message.targets[0]
-  if (target?.kind === "lead") {
-    return {
-      targetParticipantId: leadParticipantId,
-      trigger: "lead",
-      reason: "Orchestrated lead route"
+  const ids = message.targets.map((target) => {
+    if (target.kind !== "participant" || target.participantId === undefined) {
+      throw new Error("Orchestrated Team message targets must be one lead or participants")
     }
+    requireRoutableAgent(participants, target.participantId, "target")
+    return target.participantId
+  })
+  if (new Set(ids).size !== ids.length) {
+    throw new Error("Orchestrated Team message targets must be unique")
   }
-  if (target?.kind !== "participant" || target.participantId === undefined) {
-    throw new Error("Orchestrated Team message target must be lead or participant")
-  }
-  requireRoutableAgent(participants, target.participantId, "target")
   return {
-    targetParticipantId: target.participantId,
+    targetParticipantIds: ids,
     trigger: "direct",
-    reason: "Explicit participant target"
+    reason: "Explicit participant targets"
   }
 }
 
@@ -184,14 +189,12 @@ async function replayOrchestratedRoute(
   decision: TeamRoutingDecisionRecord,
   deliveries: readonly TeamDeliveryRecord[]
 ): Promise<RouteTeamMessageReceipt> {
-  const [delivery] = deliveries
   const leadParticipantId = decision.leadParticipantId
   if (
-    delivery === undefined ||
-    deliveries.length !== 1 ||
+    deliveries.length === 0 ||
     leadParticipantId === undefined
   ) {
-    throw new Error("Existing orchestrated Team route must have one delivery")
+    throw new Error("Existing orchestrated Team route must have deliveries and a lead")
   }
   return await storage.routeTeamMessage({
     id: decision.id,
@@ -204,7 +207,7 @@ async function replayOrchestratedRoute(
     reason: decision.reason,
     ...(decision.metadata === undefined ? {} : { metadata: decision.metadata }),
     idempotencyKey: decision.idempotencyKey,
-    deliveries: [{
+    deliveries: deliveries.map(delivery => ({
       id: delivery.id,
       targetParticipantId: delivery.targetParticipantId,
       role: delivery.role,
@@ -212,6 +215,6 @@ async function replayOrchestratedRoute(
       ...(delivery.budgetGrantId === undefined
         ? {}
         : { budgetGrantId: delivery.budgetGrantId })
-    }]
+    }))
   })
 }

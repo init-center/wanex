@@ -24,7 +24,7 @@ export function backendBuiltinCommandContributions():
       name: "status",
       title: "Status",
       category: "system",
-      paletteVisibility: "visible",
+      paletteVisibility: "hidden",
       handlerRef: BACKEND_HANDLER_REFS.status,
       order: 20
     }),

@@ -113,7 +113,7 @@ class LocalScheduleControllerImpl implements LocalScheduleController {
     if (this.#disposed) throw new Error("Schedule controller is disposed")
     if (this.#started) return await this.idle()
     this.#started = true
-    this.#unsubscribe = this.#adapter.port.subscribeInvalidations(() => this.wake())
+    this.#unsubscribe = this.#adapter.subscribeDefinitionInvalidations(() => this.wake())
     this.wake()
     await this.idle()
   }

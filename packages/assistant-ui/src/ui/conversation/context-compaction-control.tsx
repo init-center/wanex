@@ -37,11 +37,17 @@ export function useContextCompaction({ client, sessionId, enabled = true, busy, 
     if (!client || !sessionId || !enabled) return;
     let live = true;
     let inFlight = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
+    let queued = false;
+    let active = false;
     const current = generation.current;
     async function read() {
-      if (!live || document.hidden || inFlight) return;
+      if (!live || document.hidden) return;
+      if (inFlight) {
+        queued = true;
+        return;
+      }
       inFlight = true;
+      queued = false;
       try {
         const response = await client!.dispatchAction({
           type: "read-context-compaction",
@@ -52,9 +58,10 @@ export function useContextCompaction({ client, sessionId, enabled = true, busy, 
           response.output?.kind === "web.context-compaction" ? response.output.result : undefined;
         if (!response.ok || !isContextCompactionResult(value) || value.sessionId !== sessionId)
           throw new Error("Context compaction read failed");
+        active = value.state === "queued" || value.state === "running";
         setResult(value);
         setError(false);
-        if (value.state === "queued" || value.state === "running") tracked.current = value.operationId;
+        if (active) tracked.current = value.operationId;
         // Reading stored success is not a new completion. Refresh only work this
         // owner observed active or explicitly submitted, once per operation.
         if (value.state === "succeeded" && value.operationId !== undefined &&
@@ -68,22 +75,34 @@ export function useContextCompaction({ client, sessionId, enabled = true, busy, 
           completed.current = value.operationId;
           onSnapshotRef.current?.(refreshed.snapshot);
         }
-        if (value.state === "queued" || value.state === "running") timer = setTimeout(read, 1000);
       } catch {
         if (live && current === generation.current) setError(true);
       } finally {
         inFlight = false;
+        if (live && queued) {
+          queued = false;
+          void read();
+        }
       }
     }
+    const unsubscribe = client.subscribe?.((event) => {
+      if (!live || !active) return;
+      if (
+        (event.kind === "snapshot-invalidated" &&
+          (event.sessionId === undefined || event.sessionId === sessionId)) ||
+        (event.kind === "stream-state" && event.state === "open")
+      ) {
+        void read();
+      }
+    });
     const visibility = () => {
-      clearTimeout(timer);
       if (!document.hidden) void read();
     };
     document.addEventListener("visibilitychange", visibility);
     void read();
     return () => {
       live = false;
-      clearTimeout(timer);
+      unsubscribe?.();
       document.removeEventListener("visibilitychange", visibility);
     };
   }, [client, sessionId, enabled, attempt, busy]);

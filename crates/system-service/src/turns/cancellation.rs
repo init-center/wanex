@@ -459,22 +459,28 @@ impl SystemService {
 
 /// Explicitly discard a missing text Provider response, never an unresolved tool effect.
 /// Used only by user cancellation/resume, not by startup reconciliation.
-pub(crate) fn abandon_provider_response_tx(
+pub(super) fn can_abandon_provider_response_tx(
     tx: &rusqlite::Transaction<'_>,
     turn: &SessionTurnRecord,
-    reason: &str,
-    now: i64,
-) -> Result<()> {
-    let attempt_id = turn.current_attempt_id.as_deref().ok_or_else(|| {
-        SystemServiceError::Conflict("Provider recovery has no exact attempt".into())
-    })?;
-    let safe: bool = tx.query_row(
+) -> Result<bool> {
+    let Some(attempt_id) = turn.current_attempt_id.as_deref() else {
+        return Ok(false);
+    };
+    if turn.state != "recovery_required"
+        || !turn.execution_binding["modelEndpoint"]["model"]["outputModalities"]
+            .as_array()
+            .is_some_and(|values| values.len() == 1 && values[0] == "text")
+    {
+        return Ok(false);
+    }
+    Ok(tx.query_row(
         "SELECT EXISTS(SELECT 1 FROM provider_invocation p
          JOIN session_attempt a ON a.id=p.attempt_id
          JOIN scheduler_job j ON j.id=p.job_id
          WHERE p.turn_id=? AND p.attempt_id=? AND p.state='ambiguous'
            AND p.response_checkpoint_json IS NULL AND a.state='recovery_required'
-           AND j.state='failed' AND j.lease_owner IS NULL)
+           AND j.state='failed' AND j.lease_owner IS NULL AND j.lease_token IS NULL
+           AND p.job_id=?)
          AND NOT EXISTS(SELECT 1 FROM tool_execution WHERE turn_id=?
            AND state NOT IN ('succeeded','failed','denied','cancelled'))
          AND NOT EXISTS(SELECT 1 FROM media_generation_operation WHERE turn_id=?)
@@ -483,23 +489,39 @@ pub(crate) fn abandon_provider_response_tx(
            AND NOT EXISTS(SELECT 1 FROM tool_execution e WHERE e.turn_id=m.turn_id AND e.source_message_id=m.id
              AND e.tool_call_id=json_extract(c.value,'$.toolCallId') AND e.tool_name=json_extract(c.value,'$.toolName')
              AND e.state IN ('succeeded','failed','denied','cancelled') AND e.content_digest IS NOT NULL))",
-        params![turn.id, attempt_id, turn.id, turn.id, turn.id],
+        params![turn.id, attempt_id, turn.job_id, turn.id, turn.id, turn.id],
         |row| row.get(0),
-    )?;
-    if turn.state != "recovery_required"
-        || !safe
-        || !turn
-            .error
-            .as_ref()
-            .is_some_and(|error| error["name"] == "ProviderStreamError")
-        || !turn.execution_binding["modelEndpoint"]["model"]["outputModalities"]
-            .as_array()
-            .is_some_and(|values| values.len() == 1 && values[0] == "text")
+    )?)
+}
+
+pub(crate) fn abandon_provider_response_tx(
+    tx: &rusqlite::Transaction<'_>,
+    turn: &SessionTurnRecord,
+    reason: &str,
+    now: i64,
+) -> Result<()> {
+    if !turn
+        .error
+        .as_ref()
+        .is_some_and(|error| error["name"] == "ProviderStreamError")
+        || !can_abandon_provider_response_tx(tx, turn)?
     {
         return Err(SystemServiceError::Conflict(
             "resolve uncertain tool or media effects before continuing".into(),
         ));
     }
+    settle_abandoned_provider_response_tx(tx, turn, reason, now)
+}
+
+pub(super) fn settle_abandoned_provider_response_tx(
+    tx: &rusqlite::Transaction<'_>,
+    turn: &SessionTurnRecord,
+    reason: &str,
+    now: i64,
+) -> Result<()> {
+    let attempt_id = turn.current_attempt_id.as_deref().ok_or_else(|| {
+        SystemServiceError::Invariant("Provider recovery has no exact attempt".into())
+    })?;
     // Preserve the ambiguous invocation and original cause for diagnostics. No fake Provider result.
     let error = serde_json::json!({ "code": "provider_response_abandoned", "reason": reason, "cause": turn.error });
     let error_json = serde_json::to_string(&error)?;
@@ -516,6 +538,7 @@ pub(crate) fn abandon_provider_response_tx(
     if let Some(grant_id) = &job.budget_grant_id {
         crate::scheduler::commit_job_budget_tx(tx, grant_id, now)?;
     }
+    crate::team::enqueue_team_delivery_outcome_tx(tx, &job, now)?;
     append_event_tx(
         tx,
         &format!("evt_{}", Uuid::now_v7()),

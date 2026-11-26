@@ -10,10 +10,11 @@ import { ToolActivity } from "./tool-activity.js";
 import { ProcessSummary } from "./process-summary.js";
 import { ConversationRichText } from "./content.js";
 import { isProcessPart, type ResponsePart } from "./response-groups.js";
+import { ChildTasks } from "./child-tasks.js";
 import { ContextCompaction } from "./context-compaction.js";
 import { useAppTranslation } from "../../i18n/provider.js";
 
-export function ConversationActivity({ childTasks = [], conversation, dispatch, parts: suppliedParts, process, showFeedback = true, preserveReading = false, terminalAfterAnswer = false }: {
+export function ConversationActivity({ childTasks = [], conversation, dispatch, parts: suppliedParts, process, showFeedback = true, preserveReading = false, terminalAfterAnswer = false, compactTerminal = false }: {
   readonly childTasks?: readonly import("@wanex/assistant").ConversationTask[];
   readonly conversation: ConversationViewModel;
   readonly dispatch: DispatchAction;
@@ -21,6 +22,7 @@ export function ConversationActivity({ childTasks = [], conversation, dispatch, 
   readonly process?: { readonly termination?: string; readonly state: string; readonly createdAt?: number; readonly finishedAt?: number };
   readonly showFeedback?: boolean;
   readonly terminalAfterAnswer?: boolean;
+  readonly compactTerminal?: boolean;
   readonly preserveReading?: boolean;
 }): ReactNode {
   const { t } = useAppTranslation("conversation");
@@ -32,7 +34,10 @@ export function ConversationActivity({ childTasks = [], conversation, dispatch, 
     (["running", "waiting", "succeeded"].includes(part.state) ||
       (part.state === "failed" && childTasks.some(task => task.state === "cancelled" || task.state === "stopping")))));
   const activeChildren = childTasks.some(task => ["queued", "running", "waiting", "stopping"].includes(task.state));
-  const displayedParts = showReasoning ? parts : parts.filter(part => part.type !== "reasoning");
+  const displayedParts = parts.filter(part =>
+    (showReasoning || part.type !== "reasoning") &&
+    (!compactTerminal || part.type !== "text"),
+  );
   const processParts = displayedParts.filter(part => isProcessPart(part) &&
     ((part.type !== "reasoning" && part.type !== "text") || part.text.trim().length > 0));
   const hasAnswer = parts.some(part => part.type === "resource" ||
@@ -69,14 +74,17 @@ export function ConversationActivity({ childTasks = [], conversation, dispatch, 
   if (!hasActivity) return null;
   return <section className={activityStyles["conversation-activity"]} data-ui-conversation-activity
     aria-label={t("activity")}>
-    <ProcessSummary state={state} termination={process?.termination ?? (showFeedback ? conversation.operation?.error?.code : undefined)} hasDetails={processParts.length > 0} hasAnswer={hasAnswer} preserveReading={preserveReading}
+    <ProcessSummary stepCount={conversation.operation?.transcript.truncated ? 0 : parts.filter(part => part.type === "tool").length + childTasks.length} state={state} termination={process?.termination ?? (showFeedback ? conversation.operation?.error?.code : undefined)} hasDetails={processParts.length > 0 || (compactTerminal && childTasks.length > 0)} hasAnswer={hasAnswer} preserveReading={preserveReading} compactTerminal={compactTerminal}
       {...(activityLabel === undefined ? {} : {activityLabel})} activityKind={activityKind}
       {...(timing?.createdAt === undefined ? {} : {createdAt:timing.createdAt})}
       {...(timing?.finishedAt === undefined ? {} : {finishedAt:timing.finishedAt})}>
-      {(visible, readerOwned, presented) => <OrderedProcess parts={displayedParts} visible={visible} presented={presented}
+      {(visible, readerOwned, presented) => <>
+        <OrderedProcess parts={displayedParts} visible={visible} presented={presented}
         keepStepsOpen={readerOwned || ["running", "queued", "waiting", "cancel_requested"].includes(state) || !hasAnswer}
         {...(activeReasoningKey === undefined ? {} : {activeReasoningKey})}
-        {...(activeCommentaryKey === undefined ? {} : {activeCommentaryKey})} />}
+        {...(activeCommentaryKey === undefined ? {} : {activeCommentaryKey})} />
+        {compactTerminal ? <ChildTasks tasks={childTasks} /> : null}
+      </>}
     </ProcessSummary>
     {showFeedback ? <ConversationFeedback conversation={conversation} dispatch={dispatch} progressInSummary terminalAfterAnswer={terminalAfterAnswer} /> : null}
   </section>;

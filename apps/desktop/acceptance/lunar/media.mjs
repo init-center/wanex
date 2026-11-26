@@ -341,7 +341,7 @@ try {
     assert.equal(await page.locator('[data-ui-stream-caret]').count(), 0, 'completion removes the live cursor');
     assert.equal(await page.locator('[data-ui-transient-assistant]').count(), 0, 'canonical answer replaces transient ownership');
     assert.equal(await draft.inputValue(), '保留我的草稿');
-    assert.equal((await page.evaluate(() => window.__lunarActions)).filter(action => !['read-projects', 'list-assistants', 'read-context-compaction'].includes(action.type)).length, 0, 'media and streaming adds no execution');
+    assert.equal((await page.evaluate(() => window.__lunarActions)).filter(action => !['read-group-folders', 'list-assistants', 'read-context-compaction'].includes(action.type)).length, 0, 'media and streaming adds no execution');
     await publish(page, [{ key: "generate", type: "tool", name: "image_generate", state: "running", activityMessages: { summary: { code: "generate_image" }, details: [] } }], config.mode, "tool");
     const generating = page.locator('[data-ui-image-generating]'); await generating.waitFor(); await generating.scrollIntoViewIfNeeded();
     const geometry = await generating.evaluate(node => { const frame = node.firstChild.getBoundingClientRect(), moon = node.querySelector('[data-ui-moon]').getBoundingClientRect(); return { ratio: frame.width / frame.height, moon: parseFloat(getComputedStyle(node.querySelector("[data-ui-moon]")).width) }; });

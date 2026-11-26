@@ -1,0 +1,49 @@
+.sandbox-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  min-width: 0;
+}
+
+.sandbox-wrap[data-detached="true"] {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.iframe {
+  display: block;
+  width: 100%;
+  border: 0;
+  border-radius: 0;
+  background: var(--sheet);
+  opacity: 0;
+  transition: opacity var(--dur-fast) var(--ease-out);
+}
+
+.iframe[data-ready="true"] {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .iframe {
+    opacity: 1;
+    transition: none;
+  }
+}
+
+:global([data-motion="reduce"]) .iframe {
+  opacity: 1;
+  transition: none;
+}
+
+.sandbox-wrap[data-detached="true"] .iframe {
+  flex: 1 1 auto;
+  min-height: 100%;
+}
+
+.feedback {
+  margin: 0;
+  padding: 8px 16px 12px;
+  font-size: var(--fs-caption);
+  color: var(--text-3);
+}

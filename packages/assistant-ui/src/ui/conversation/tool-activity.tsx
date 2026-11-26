@@ -6,7 +6,7 @@ import conversationStyles from "./styles.module.css";
 import resourcesStyles from "../resources/styles.module.css";
 import {
   Check, CheckCheck, ChevronDown, CircleAlert, CircleCheck, CircleMinus, Clock3, FilePen,
-  FileText, FolderOpen, Image, ScanEye, Search,
+  FileText, FolderOpen, Globe, Sun, Image, Memory, ScanEye, Search,
   ShieldCheck, Sparkles, Terminal, Undo2, Wrench,
 } from "../icons/index.js";
 import { useContext, useState, type ReactNode } from "react";
@@ -21,6 +21,17 @@ import { activityMessage, activityValue } from "../../i18n/activity-message.js";
 export type ConversationToolPart = Extract<ConversationHistoryRow["parts"][number], { readonly type: "tool" }>;
 type ToolActivityState = ConversationToolPart["state"];
 type Action = NonNullable<NonNullable<ConversationToolPart["presentation"]>["action"]>;
+
+type DisplayAction = Action | "weather" | "webpage" | "webSearch" | "tool";
+
+function displayAction(tool: ConversationToolPart): DisplayAction {
+  switch (tool.activityMessages?.summary.code) {
+    case "check_weather": return "weather";
+    case "read_webpage": return "webpage";
+    case "search_web": return "webSearch";
+    default: return tool.presentation?.action ?? "tool";
+  }
+}
 
 export function ToolActivity({ tools, visible = true, presented = visible, expandedByDefault = false }: { readonly tools: readonly ConversationToolPart[]; readonly visible?: boolean; readonly presented?: boolean; readonly expandedByDefault?: boolean }): ReactNode {
   const { t, i18n } = useAppTranslation("conversation");
@@ -64,25 +75,36 @@ function StepRow({ tool, open, visible, presented, onToggle }: { readonly tool: 
   const targets = tool.activityMessages?.targets ?? presentation?.targets ?? [];
   const summary = tool.name === "request_user_input" ? t("askUser") : tool.name === "agent_delegate" ? t("delegateTasks") : tool.activityMessages === undefined ? presentation?.summary ?? humanizeToolName(tool.name, t("tool")) : activityMessage(tool.activityMessages.summary, activityT, i18n.language);
   const expandable = targets.length > 1 || rich || additionalDetails.length > 0;
-  const generatingImage = tool.activityMessages?.summary.code === "generate_image" && tool.state === "running";
+  const activityCode = tool.activityMessages?.summary.code;
+  const generatingImage = activityCode === "generate_image" && tool.state === "running";
+  const memoryOutcome = activityCode === "memory_saved" || activityCode === "memory_pending"
+    || activityCode === "memory_forgotten" || activityCode === "memory_skipped";
+  const memoryUpdate = memoryOutcome || activityCode === "update_memory";
+  const memoryFailed = memoryUpdate && tool.state === "failed";
+  const memoryFailureReason = memoryFailed && additionalDetails.length === 1 ? additionalDetails[0]?.value : undefined;
+  const canPrefetch = rich && !memoryUpdate;
+  const action = displayAction(tool);
+  const symbol = tool.state === "running" ? <MoonMark /> : memoryUpdate ? <Memory size={14} /> : <SemanticIcon action={action} />;
   const [prefetch, setPrefetch] = useState(false);
   const header = <>
-    <span className={conversationStyles["step-leading"]} data-ui-tool-action={presentation?.action ?? "tool"} aria-hidden="true">
-      <span className={conversationStyles["step-symbol"]}>{tool.state === "running" ? <MoonMark /> : <SemanticIcon action={presentation?.action} />}</span>
+    <span className={conversationStyles["step-leading"]} data-ui-tool-action={action} aria-hidden="true">
+      <span className={conversationStyles["step-symbol"]}>{symbol}</span>
       {expandable ? <span className={conversationStyles["step-arrow"]}><ChevronDown size={14} /></span> : null}
     </span>
-    <span className={cx(conversationStyles["step-verb"], tool.state === "running" && activityStyles["activity-shimmer"])}>{summary}</span>
+    <span className={cx(conversationStyles["step-verb"], tool.state === "running" && activityStyles["activity-shimmer"])} role={memoryFailed && !expandable ? "status" : undefined}>{memoryFailed ? t("memoryUpdateFailed") : summary}</span>
     {targets.length > 0 ? <span className={conversationStyles["step-target"]} title={targets.join("\n")}><code className={conversationStyles["step-target-value"]}>{targets[0]}</code>{targets.length > 1 ? <span>+{targets.length - 1}</span> : null}</span> : null}
     {tool.state === "running" ? <span className={sharedStyles["sr-only"]} role="status">{t("toolStates.running")}</span> : null}
     {tool.state === "succeeded" ? <span className={conversationStyles["step-success"]} data-ui-tool-success aria-label={t("toolStates.succeeded")}><Check size={13} aria-hidden="true" /></span> : null}
-    {tool.state !== "succeeded" && tool.state !== "running" ? <span className={conversationStyles["step-state"]} role="status"><ActivityIcon state={tool.state} /><span>{t(`toolStates.${tool.state}`)}</span></span> : null}
+    {tool.state !== "succeeded" && tool.state !== "running" && !memoryFailed ? <span className={conversationStyles["step-state"]} role="status"><ActivityIcon state={tool.state} /><span>{t(`toolStates.${tool.state}`)}</span></span> : null}
   </>;
   return <div className={conversationStyles["step"]} data-ui-tool={tool.name} data-ui-tool-key={tool.key} data-ui-tool-state={tool.state}>
     {expandable ? <DisclosureRoot open={open} data-ui-tool-details data-ui-disclosure onOpenChange={onToggle}>
-      <DisclosureTrigger data-ui-live={tool.state === "running" || tool.state === "waiting" || tool.state === "approval_required"} className={conversationStyles["step-heading"]} onPointerEnter={() => { if (rich) setPrefetch(true); }} onPointerLeave={() => setPrefetch(false)} onFocus={() => { if (rich) setPrefetch(true); }} onBlur={() => setPrefetch(false)}>{header}</DisclosureTrigger>
+      <DisclosureTrigger data-ui-live={tool.state === "running" || tool.state === "waiting" || tool.state === "approval_required"} className={conversationStyles["step-heading"]} onPointerEnter={() => { if (canPrefetch) setPrefetch(true); }} onPointerLeave={() => setPrefetch(false)} onFocus={() => { if (canPrefetch) setPrefetch(true); }} onBlur={() => setPrefetch(false)}>{header}</DisclosureTrigger>
       <DisclosurePanel inert={!open}>{detailPresented => <div className={conversationStyles["step-details"]}>
         {targets.length > 0 && (targets.length > 1 || !rich) ? <ul className={conversationStyles["step-target-list"]}>{targets.map((target, index) => <li key={`${index}:${target}`}>{target}</li>)}</ul> : null}
-        {rich ? <OperationDetails tool={tool} active={open && visible} presented={presented && (open || detailPresented)} prefetch={prefetch && visible} /> : <dl>{additionalDetails.map((detail, index) => <div key={index}><dt>{detail.label}</dt><dd>{detail.value}</dd></div>)}</dl>}
+        {rich ? <OperationDetails tool={tool} active={open && visible} presented={presented && (open || detailPresented)} prefetch={canPrefetch && prefetch && visible} />
+          : memoryFailureReason !== undefined ? <p className={conversationStyles["step-reason"]}>{memoryFailureReason}</p>
+          : <dl>{additionalDetails.map((detail, index) => <div key={index}><dt>{detail.label}</dt><dd>{detail.value}</dd></div>)}</dl>}
       </div>}</DisclosurePanel>
     </DisclosureRoot> : <div className={conversationStyles["step-heading"]}>{header}</div>}
     {generatingImage && visible ? <ImageGenerationPreview /> : null}
@@ -111,11 +133,14 @@ function GroupIcon({ state }: { readonly state: ToolActivityState }): ReactNode 
   return <ActivityIcon state={state} />;
 }
 
-function SemanticIcon({ action }: { readonly action: Action | undefined }): ReactNode {
+function SemanticIcon({ action }: { readonly action: DisplayAction }): ReactNode {
   switch (action) {
+    case "weather": return <Sun size={14} />;
+    case "webpage": return <Globe size={14} />;
+    case "webSearch":
+    case "search": return <Search size={14} />;
     case "read": return <FileText size={14} />;
     case "list": return <FolderOpen size={14} />;
-    case "search": return <Search size={14} />;
     case "execute": return <Terminal size={14} />;
     case "edit": return <FilePen size={14} />;
     case "undo": return <Undo2 size={14} />;
@@ -142,9 +167,9 @@ function ActivityIcon({ state }: { readonly state: ToolActivityState }): ReactNo
   }
 }
 function groupLabel(tools: readonly ConversationToolPart[], t: TFunction<"conversation">, locale: string): string {
-  const counts = new Map<Action | "tool", number>();
+  const counts = new Map<DisplayAction, number>();
   for (const tool of tools) {
-    const action = tool.presentation?.action ?? "tool";
+    const action = displayAction(tool);
     counts.set(action, (counts.get(action) ?? 0) + 1);
   }
   return [...counts].map(([action, count]) => t(`counts.${action}`, { count, formatParams: { count: { lng: locale } } })).join(" · ");

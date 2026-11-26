@@ -1,0 +1,244 @@
+.divider {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  margin: var(--s-4) 0 var(--s-5);
+  color: var(--text-3);
+  font-size: var(--fs-caption);
+  line-height: var(--lh-caption);
+}
+
+.divider::before,
+.divider::after {
+  content: "";
+  flex: 1 1 auto;
+  height: 1px;
+  background: var(--line);
+}
+
+.dividerInner {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.dividerInner > svg {
+  flex: none;
+  color: var(--text-3);
+}
+
+.dividerLabel {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dividerLink {
+  flex: none;
+  padding: 2px 7px;
+  border: 0;
+  border-radius: var(--r-full);
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  font-weight: var(--fw-medium);
+  cursor: pointer;
+  transition: color var(--dur-fast), background var(--dur-fast);
+}
+
+.dividerLink:hover {
+  color: var(--text);
+  background: var(--hover);
+}
+
+.dividerLink:focus-visible {
+  outline: var(--outline-focus);
+  outline-offset: 1px;
+}
+
+.branchPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  width: auto;
+  height: 24px;
+  padding: 0 7px;
+  border: 0;
+  border-radius: var(--r-full);
+  background: transparent;
+  color: var(--color-text-muted);
+  font-size: var(--fs-caption);
+  line-height: 1;
+  font-weight: var(--fw-medium);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color var(--dur-fast), background var(--dur-fast);
+}
+
+.branchPill > svg {
+  flex: none;
+}
+
+.branchPill:hover,
+.branchPill[data-popup-open] {
+  color: var(--color-text);
+  background: var(--color-control-hover);
+}
+
+.branchPill:focus-visible {
+  outline: var(--outline-focus);
+  outline-offset: 1px;
+}
+
+.dialogBody {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-4);
+}
+
+.dialogLead {
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--fs-body);
+  line-height: var(--lh-body);
+}
+
+.effectsNotice {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s-2);
+  padding: var(--s-3) var(--s-4);
+  border-radius: var(--r-md);
+  background: var(--tray);
+  border: 1px solid var(--line);
+  color: var(--text-2);
+  font-size: var(--fs-small);
+  line-height: var(--lh-small);
+}
+
+.effectsNotice > svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--text-3);
+}
+
+.folderGroup {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+  border: 0;
+  margin: 0;
+  padding: 0;
+}
+
+.folderLegend {
+  margin: 0 0 var(--s-1);
+  padding: 0;
+  color: var(--text);
+  font-size: var(--fs-small);
+  line-height: var(--lh-small);
+  font-weight: var(--fw-medium);
+}
+
+.folderOption {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s-3);
+  width: 100%;
+  padding: var(--s-3) var(--s-4);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--card);
+  color: var(--text);
+  text-align: start;
+  cursor: pointer;
+  transition: border-color var(--dur-fast), background var(--dur-fast);
+}
+
+.folderOption:hover {
+  border-color: var(--line-strong);
+}
+
+.folderOption[aria-checked="true"] {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 6%, var(--card));
+}
+
+.folderOption:focus-visible {
+  outline: var(--outline-focus);
+  outline-offset: 1px;
+}
+
+.folderRadio {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin-top: 2px;
+  border-radius: var(--r-full);
+  border: 1.5px solid var(--line-strong);
+  display: grid;
+  place-items: center;
+}
+
+.folderOption[aria-checked="true"] .folderRadio {
+  border-color: var(--accent);
+}
+
+.folderOption[aria-checked="true"] .folderRadio::after {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: var(--r-full);
+  background: var(--accent);
+}
+
+.folderOptionText {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.folderOptionTitle {
+  color: var(--text);
+  font-size: var(--fs-small);
+  line-height: var(--lh-small);
+  font-weight: var(--fw-medium);
+}
+
+.folderOptionDetail {
+  color: var(--text-3);
+  font-size: var(--fs-caption);
+  line-height: var(--lh-caption);
+}
+
+.dialogError {
+  margin: 0;
+  color: var(--color-danger);
+  font-size: var(--fs-small);
+  line-height: var(--lh-small);
+}
+
+.dialogActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--s-2);
+  padding-top: var(--s-2);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dividerLink,
+  .branchPill,
+  .folderOption {
+    transition: none;
+  }
+}
+
+:global([data-motion="reduce"]) .dividerLink,
+:global([data-motion="reduce"]) .branchPill,
+:global([data-motion="reduce"]) .folderOption {
+  transition: none;
+}

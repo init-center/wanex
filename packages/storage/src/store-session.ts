@@ -2,6 +2,7 @@ import type {
   AdmissionReceipt,
   AdmitSessionInputRequest,
   ArchiveSessionRequest,
+  DeleteArchivedSessionRequest,
   AppendSessionMessageRequest,
   ApplySessionTurnControlReceipt,
   ApplySessionTurnControlRequest,
@@ -12,6 +13,8 @@ import type {
   InterruptSessionTurnRequest,
   FinishProviderInvocationReceipt,
   FinishProviderInvocationRequest,
+  ForkSessionReceipt,
+  ForkSessionRequest,
   ListSessionAttemptsRequest,
   ListProviderInvocationsRequest,
   ListSessionInputsRequest,
@@ -21,14 +24,17 @@ import type {
   ListSessionsRequest,
   MarkProviderInvocationOutputRequest,
   ProviderInvocationRecord,
+  ReadUsageSummaryRequest,
   RequestSessionTurnCancelReceipt,
   RequestSessionTurnCancelRequest,
   RenameSessionRequest,
   RestoreSessionRequest,
+  SearchSessionsRequest,
   SessionAttemptRecord,
   SessionInputRecord,
   SessionMessageRecord,
   SessionRecord,
+  SessionSearchHit,
   SessionTurnControlRecord,
   SessionTurnRecord,
   SettleSessionTurnReceipt,
@@ -38,7 +44,8 @@ import type {
   SteerSessionTurnReceipt,
   SteerSessionTurnRequest,
   SubmitSessionTurnReceipt,
-  SubmitSessionTurnRequest
+  SubmitSessionTurnRequest,
+  UsageSummaryReadModel
 } from "@wanex/protocol"
 
 import {
@@ -46,6 +53,7 @@ import {
   fromRpcAdmissionReceipt,
   fromRpcApplySessionTurnControlReceipt,
   fromRpcFinishProviderInvocationReceipt,
+  fromRpcForkSessionReceipt,
   fromRpcInterruptSessionTurnReceipt,
   fromRpcProviderInvocationRecord,
   fromRpcRequestSessionTurnCancelReceipt,
@@ -53,6 +61,8 @@ import {
   fromRpcSessionInputRecord,
   fromRpcSessionMessageRecord,
   fromRpcSessionRecord,
+  fromRpcSessionSearchHit,
+  fromRpcUsageSummary,
   fromRpcSessionTurnControlRecord,
   fromRpcSessionTurnRecord,
   fromRpcSettleSessionTurnReceipt,
@@ -66,13 +76,17 @@ import {
   toRpcBeginProviderInvocationRequest,
   toRpcCheckpointProviderInvocationRequest,
   toRpcFinishProviderInvocationRequest,
+  toRpcForkSessionRequest,
   toRpcInterruptSessionTurnRequest,
   toRpcListProviderInvocationsRequest,
   toRpcListSessionsRequest,
+  toRpcSearchSessionsRequest,
+  toRpcReadUsageSummaryRequest,
   toRpcListSessionTurnControlsRequest,
   toRpcRequestSessionTurnCancelRequest,
   toRpcRenameSessionRequest,
   toRpcRestoreSessionRequest,
+  toRpcSessionStateTransitionRequest,
   toRpcMarkProviderInvocationOutputRequest,
   toRpcSettleSessionTurnRequest,
   toRpcStartSessionTurnAttemptRequest,
@@ -121,11 +135,28 @@ export class SessionStoreMethods extends RpcStoreFacetBase {
     const value = await this.callSession({ command: "checkpoint-provider-invocation", request: toRpcCheckpointProviderInvocationRequest(request) })
     return value === null ? null : fromRpcProviderInvocationRecord(value)
   }
+  async claimSessionTitle(request: import("@wanex/protocol").ClaimSessionTitleRequest): Promise<boolean> {
+    const value = await this.callSession({ command: "claim-session-title", request: {
+      session_id: request.sessionId, input_id: request.inputId, turn_id: request.turnId,
+      operation_id: request.operationId, fallback_title: request.fallbackTitle,
+    } })
+    if (typeof value !== "boolean") throw new Error("invalid session title claim receipt")
+    return value
+  }
+
+  async finishSessionTitle(request: import("@wanex/protocol").FinishSessionTitleRequest): Promise<SessionRecord | null> {
+    const value = await this.callSession({ command: "finish-session-title", request: {
+      session_id: request.sessionId, operation_id: request.operationId, title: request.title ?? null,
+    } })
+    return value === null ? null : fromRpcSessionRecord(value)
+  }
+
   async createSession(request: CreateSessionRequest): Promise<SessionRecord> {
     const value = await this.callSession({
       command: "create-session",
       id: request.id ?? null,
       title: request.title ?? null,
+      title_source: request.titleSource ?? null,
       kind: request.kind ?? null,
       scope: request.scope === undefined
         ? null
@@ -148,6 +179,23 @@ export class SessionStoreMethods extends RpcStoreFacetBase {
     return value.map(fromRpcSessionRecord)
   }
 
+  async searchSessions(request: SearchSessionsRequest): Promise<SessionSearchHit[]> {
+    const value = await this.callSession({
+      command: "search-sessions",
+      request: toRpcSearchSessionsRequest(request)
+    })
+    assertArray(value, "session search hits")
+    return value.map(fromRpcSessionSearchHit)
+  }
+
+  async readUsageSummary(request?: ReadUsageSummaryRequest): Promise<UsageSummaryReadModel> {
+    const value = await this.callSession({
+      command: "read-usage-summary",
+      request: toRpcReadUsageSummaryRequest(request)
+    })
+    return fromRpcUsageSummary(value)
+  }
+
   async renameSession(request: RenameSessionRequest): Promise<SessionRecord> {
     const value = await this.callSession({
       command: "rename-session",
@@ -164,12 +212,27 @@ export class SessionStoreMethods extends RpcStoreFacetBase {
     return fromRpcSessionRecord(value)
   }
 
+  async deleteArchivedSession(request: DeleteArchivedSessionRequest): Promise<void> {
+    await this.callSession({
+      command: "delete-archived-session",
+      request: toRpcSessionStateTransitionRequest(request)
+    })
+  }
+
   async restoreSession(request: RestoreSessionRequest): Promise<SessionRecord> {
     const value = await this.callSession({
       command: "restore-session",
       request: toRpcRestoreSessionRequest(request)
     })
     return fromRpcSessionRecord(value)
+  }
+
+  async forkSession(request: ForkSessionRequest): Promise<ForkSessionReceipt> {
+    const value = await this.callSession({
+      command: "fork-session",
+      request: toRpcForkSessionRequest(request)
+    })
+    return fromRpcForkSessionReceipt(value)
   }
 
   async admitSessionInput(

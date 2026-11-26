@@ -1,12 +1,12 @@
 import { Disclosure, DisclosureTrigger } from "../primitives/disclosure.js";
+import { assistantIsWorking } from "../assistant-avatar/working.js";
 import { AssistantAvatar } from "../assistant-avatar/index.js";
 import { HistoricalTeamActivity } from "./historical-activity.js";
 import { UsedMemoryDisclosure } from "../settings/used-memory.js";
-import { MemoryDialog } from "../settings/memory.js";
 import { MessageActions } from "../conversation/message-actions.js";
-import { Memory } from "../icons/index.js";
-import { TeamMemberActivity } from "./member-activity.js";
-import { Fragment } from "react";
+import { StopTeamMember, TeamMemberActivity } from "./member-activity.js";
+import { deliveryNeedsRecovery, roundNeedsRecovery } from "./round-activity.js";
+import { teamTimelineRows } from "./timeline-rows.js";
 import conversationStyles from "../conversation/styles.module.css";
 import teamStyles from "./styles.module.css";
 import { useAppTranslation } from "../../i18n/provider.js";
@@ -21,7 +21,7 @@ import {
   UserRound,
   X,
 } from "../icons/index.js";
-import { useEffect, useMemo, useState, useRef, type ReactNode } from "react";
+import { useEffect, useMemo, useState, useImperativeHandle, type Ref, type ReactNode } from "react";
 import type { Snapshot } from "../../application/model.js";
 import type {
   TeamDeliveryReadModel,
@@ -33,22 +33,27 @@ import type {
 import type { Client } from "../../client/contracts.js";
 import { ConversationRichText } from "../conversation/content.js";
 import { useConversationScrollOwnership } from "../conversation/scroll.js";
+import { ConversationScrollArea } from "../primitives/scroll-area.js";
 import { ResourceCard } from "../resources/card.js";
-import type { DispatchAction, DispatchActionResult } from "../shared/action.js";
+import type { DispatchAction } from "../shared/action.js";
 import { cx } from "../cx.js";
 import type { ControlsTranslator } from "../../i18n/controls.js";
 
+export interface TeamTimelineHandle {
+  jumpToLatest(): void;
+}
+
 export function TeamTimeline({
+  ref,
   snapshot,
   dispatch,
-  dispatchResult,
   client,
   onSnapshot,
   onError,
 }: {
+  readonly ref?: Ref<TeamTimelineHandle>;
   readonly snapshot: Snapshot;
   readonly dispatch: DispatchAction;
-  readonly dispatchResult: DispatchActionResult;
   readonly client: Client;
   readonly onSnapshot: (snapshot: Snapshot) => void;
   readonly onError: (message: string) => void;
@@ -56,6 +61,12 @@ export function TeamTimeline({
   const { t } = useAppTranslation("controls");
   const team = snapshot.team;
   const page = team.page;
+  const continuedDeliveries = useMemo(() => new Set(page?.messages.flatMap(message =>
+    message.continuesDeliveryId !== undefined && message.status === "sent" ? [message.continuesDeliveryId] : [],
+  )), [page?.messages]);
+  const rows = useMemo(() => page ? teamTimelineRows(page.messages, page.deliveries, team.work ?? []) : [],
+    [page, team.work]);
+  const groupBusy = page?.conversation.activeRound ?? false;
   const canonicalRevision =
     page === undefined
       ? team.state
@@ -75,9 +86,11 @@ export function TeamTimeline({
     prepareForHistoryPrepend,
     cancelHistoryPrepend,
   } = useConversationScrollOwnership({
-    sessionKey: team.conversationId ?? "no-team",
+    sessionKey: team.conversationId === undefined ? "no-team" : `team:${team.conversationId}`,
     canonicalRevision,
+    persistPosition: team.conversationId !== undefined,
   });
+  useImperativeHandle(ref, () => ({ jumpToLatest }), [jumpToLatest]);
   const [historyLoadState, setHistoryLoadState] = useState<"idle" | "loading" | "failed">("idle");
   const [historyLoadError, setHistoryLoadError] = useState<"groupHistoryFailed">();
   const participants = useMemo(
@@ -113,208 +126,189 @@ export function TeamTimeline({
   }
 
   return (
-    <div className={cx(conversationStyles["timeline-frame"], teamStyles["team-timeline-frame"])}>
-      <div
-        ref={viewportRef}
-        className={cx(conversationStyles["timeline"], teamStyles["team-timeline"])}
-        role="log"
-        aria-label={t("groupMessages")}
-        aria-live="polite"
-        aria-relevant="additions text"
-        data-ui-team-timeline
-        data-ui-team-state={team.state}
-        onScroll={handleScroll}
-      >
-        <div
-          ref={contentRef}
-          className={cx(
-            conversationStyles["timeline-content"],
-            teamStyles["team-timeline-content"],
-          )}
-        >
-          {page?.nextCursor === undefined ? null : (
-            <div className={conversationStyles["history-loader"]} data-ui-team-history-loader>
-              <button
-                type="button"
-                disabled={historyLoadState === "loading"}
-                onClick={() => void loadEarlierHistory()}
-              >
-                {historyLoadState === "loading" ? (
-                  <LoaderCircle size={14} className={teamStyles["is-running"]} />
-                ) : (
-                  <ArrowUp size={14} />
-                )}
-                {t(historyLoadState === "loading" ? "loadingEarlier" : "loadEarlier")}
-              </button>
-              {historyLoadError === undefined ? null : (
-                <span role="alert">{t(historyLoadError)}</span>
-              )}
-            </div>
-          )}
-          {team.state !== "ready" || page === undefined ? (
-            <TeamUnavailable
-              state={team.state}
-              message={team.message}
-              messageCode={team.messageCode}
-            />
-          ) : page.messages.length === 0 ? (
-            <div className={teamStyles["team-empty"]}>
-              <div className={teamStyles["team-empty-members"]} aria-hidden="true">
-                {page.participants
-                  .filter((member) => member.kind === "agent" && member.state === "active")
-                  .slice(0, 4)
-                  .map((member) => (
-                    <AssistantAvatar
-                      key={member.participantId}
-                      identity={member.assistant?.id ?? member.participantId}
-                      avatarId={member.avatarId}
-                      size={48}
-                      motion="static"
-                    />
-                  ))}
-              </div>
-              <h2>{t("startGroup")}</h2>
-              <p>
-                {page.conversation.mode === "coordinated"
-                  ? t("coordinatedExplanation")
-                  : t("discussionExplanation")}
-              </p>
-            </div>
-          ) : (
-            page.messages.map((message) => {
-              const published = snapshot.team.work?.find(
-                (work) => work.replyMessageId === message.messageId,
-              );
-              return (
-                <Fragment key={message.messageId}>
-                  <TeamMessage
-                    conversationId={page.conversation.conversationId}
-                    dispatch={dispatch}
-                    dispatchResult={dispatchResult}
-                    message={message}
-                    mode={page.conversation.mode}
-                    participant={participants.get(message.authorParticipantId)}
-                    participants={participants}
-                    rounds={page.rounds}
-                    deliveries={page.deliveries}
-                    client={client}
-                    activity={
-                      published === undefined ? (
-                        message.authorSnapshot === undefined ? undefined : (
-                          <HistoricalTeamActivity
-                            message={message}
-                            snapshot={snapshot}
-                            dispatch={dispatch}
-                            client={client}
-                            onSnapshot={onSnapshot}
-                            onError={onError}
-                            preserveReading={showJumpToLatest}
-                          />
-                        )
-                      ) : published.conversation.operation?.childTasks?.length ? undefined : (
-                        <TeamMemberActivity
-                          member={published}
-                          published
-                          snapshot={snapshot}
-                          dispatch={dispatch}
-                          client={client}
-                          onSnapshot={onSnapshot}
-                          onError={onError}
-                          preserveReading={showJumpToLatest}
-                        />
-                      )
-                    }
-                  />
-                  {snapshot.team.work
-                    ?.filter(
-                      (work) =>
-                        work.sourceMessageId === message.messageId &&
-                        (work.replyMessageId === undefined ||
-                          (work.conversation.operation?.childTasks?.length ?? 0) > 0),
-                    )
-                    .map((work) => (
-                      <TeamMemberActivity
-                        key={`${work.participantId}:${work.turnId}`}
-                        member={work}
-                        published={work.replyMessageId !== undefined}
-                        snapshot={snapshot}
-                        dispatch={dispatch}
-                        client={client}
-                        onSnapshot={onSnapshot}
-                        onError={onError}
-                        preserveReading={showJumpToLatest}
-                      />
-                    ))}
-                </Fragment>
-              );
-            })
-          )}
-        </div>
-      </div>
-      {showJumpToLatest ? (
+    <ConversationScrollArea
+      overlay={showJumpToLatest ? (
         <button type="button" className={conversationStyles["jump-latest"]} onClick={jumpToLatest}>
           <ArrowDown size={14} aria-hidden="true" /> {t("jumpToLatest")}
         </button>
       ) : null}
-    </div>
+      ref={viewportRef}
+      className={cx(conversationStyles["timeline"], teamStyles["team-timeline"])}
+      role="log"
+      aria-label={t("groupMessages")}
+      aria-live="polite"
+      aria-relevant="additions text"
+      data-ui-team-timeline
+      data-reading-history={showJumpToLatest || undefined}
+      data-ui-team-state={team.state}
+      onScroll={handleScroll}
+    >
+      <div
+        ref={contentRef}
+        className={cx(
+          conversationStyles["timeline-content"],
+          teamStyles["team-timeline-content"],
+        )}
+      >
+        {page?.nextCursor === undefined ? null : (
+          <div className={conversationStyles["history-loader"]} data-ui-team-history-loader>
+            <button
+              type="button"
+              disabled={historyLoadState === "loading"}
+              onClick={() => void loadEarlierHistory()}
+            >
+              {historyLoadState === "loading" ? (
+                <LoaderCircle size={14} className={teamStyles["is-running"]} />
+              ) : (
+                <ArrowUp size={14} />
+              )}
+              {t(historyLoadState === "loading" ? "loadingEarlier" : "loadEarlier")}
+            </button>
+            {historyLoadError === undefined ? null : (
+              <span role="alert">{t(historyLoadError)}</span>
+            )}
+          </div>
+        )}
+        {team.state !== "ready" || page === undefined ? (
+          <TeamUnavailable
+            state={team.state}
+            message={team.message}
+            messageCode={team.messageCode}
+          />
+        ) : page.messages.length === 0 ? (
+          <div className={teamStyles["team-empty"]}>
+            <div className={teamStyles["team-empty-members"]} aria-hidden="true">
+              {page.participants
+                .filter((member) => member.kind === "agent" && member.state === "active")
+                .slice(0, 4)
+                .map((member) => (
+                  <AssistantAvatar
+                    key={member.participantId}
+                    identity={member.assistant?.id ?? member.participantId}
+                    avatarId={member.avatarId}
+                    size={48}
+                    motion="static"
+                  />
+                ))}
+            </div>
+            <h2>{t("startGroup")}</h2>
+            <p>
+              {page.conversation.mode === "coordinated"
+                ? t("coordinatedExplanation")
+                : t("discussionExplanation")}
+            </p>
+          </div>
+        ) : (
+          rows.map(({ key, message, work, delivery }) => {
+            const activityProps = { snapshot, dispatch, client, onSnapshot, onError, preserveReading: showJumpToLatest };
+            if (delivery?.interruptedExecution) {
+              return (
+                <HistoricalTeamActivity
+                  key={key}
+                  {...activityProps}
+                  delivery={delivery}
+                  currentMember={work?.conversation.operation?.capabilities.terminal ? work : undefined}
+                  canContinue={delivery.status === "failed" && !groupBusy && page.conversation.state === "open" &&
+                    participants.get(delivery.participantId)?.state === "active" && !continuedDeliveries.has(delivery.deliveryId)}
+                  onContinued={jumpToLatest}
+                />
+              );
+            }
+            const activity = work ? <TeamMemberActivity {...activityProps} member={work} published={message !== undefined} />
+              : message?.authorSnapshot ? <HistoricalTeamActivity {...activityProps} message={message} /> : undefined;
+            const authorId = message?.authorParticipantId ?? work?.participantId ?? delivery?.participantId;
+            return (
+              <TeamMessage
+                key={key}
+                conversationId={page.conversation.conversationId}
+                dispatch={dispatch}
+                message={message}
+                work={work}
+                pendingStatus={delivery && !message && !work ? delivery.status : undefined}
+                mode={page.conversation.mode}
+                participant={authorId ? participants.get(authorId) : undefined}
+                participants={participants}
+                rounds={page.rounds}
+                deliveries={page.deliveries}
+                memberWork={team.work}
+                continuationSourceVisible={message?.continuesDeliveryId !== undefined && page.deliveries.some(item =>
+                  item.deliveryId === message.continuesDeliveryId && item.interruptedExecution !== undefined,
+                )}
+                client={client}
+                activity={activity}
+              />
+            );
+          })
+        )}
+      </div>
+    </ConversationScrollArea>
   );
 }
 
 function TeamMessage({
   conversationId,
   dispatch,
-  dispatchResult,
   message,
+  work,
+  pendingStatus,
   mode,
   participant,
   participants,
   rounds,
   deliveries,
+  memberWork,
+  continuationSourceVisible,
   client,
   activity,
 }: {
   readonly conversationId: string;
   readonly dispatch: DispatchAction;
-  readonly dispatchResult: DispatchActionResult;
-  readonly message: TeamMessageReadModel;
+  readonly message: TeamMessageReadModel | undefined;
+  readonly work: NonNullable<Snapshot["team"]["work"]>[number] | undefined;
+  readonly pendingStatus: TeamDeliveryReadModel["status"] | undefined;
   readonly mode: TeamConversationSummary["mode"];
   readonly participant: TeamParticipantReadModel | undefined;
   readonly participants: ReadonlyMap<string, TeamParticipantReadModel>;
   readonly rounds: readonly TeamRoundReadModel[];
   readonly deliveries: readonly TeamDeliveryReadModel[];
+  readonly memberWork: Snapshot["team"]["work"];
+  readonly continuationSourceVisible: boolean;
   readonly client: Client;
   readonly activity?: ReactNode;
 }): ReactNode {
   const { t } = useAppTranslation("controls");
-  const { t: memoryText } = useAppTranslation("memories");
-  const memoryTrigger = useRef<HTMLButtonElement>(null);
-  const [savingMemory, setSavingMemory] = useState(false);
-  const text = message.content
+  const isContinuation = message?.continuesDeliveryId !== undefined;
+  const text = isContinuation ? "" : message?.content
     .filter((part) => part.type === "text")
     .map((part) => part.text)
     .join("\n\n");
-  const authorKind = participant?.kind ?? "system";
-  const round = rounds.find((candidate) => candidate.sourceMessageId === message.messageId);
+  const authorKind = participant?.kind ?? (work || pendingStatus || message?.authorSnapshot ? "agent" : "system");
+  const round = rounds.find((candidate) => candidate.sourceMessageId === message?.messageId);
   const roundDeliveries =
     round === undefined ? [] : deliveries.filter((delivery) => delivery.roundId === round.roundId);
+  const successor = isContinuation ? participants.get(roundDeliveries[0]?.participantId ?? "") : undefined;
+  const continuationLabel = t("groupContinuedWith", {name: successor?.displayName ?? t("participantKind.agent")});
+  const onlyDelivery = roundDeliveries.length === 1 ? roundDeliveries[0] : undefined;
+  const serial = message?.discussionStyle === "sequential" || message?.discussionStyle === "ordered";
+  const showProgress = round !== undefined && !(serial && round.status === "completed" && round.replied > 0) && !(round.status !== "running" &&
+    (onlyDelivery?.interruptedExecution !== undefined || (isContinuation && onlyDelivery?.status === "replied")));
   return (
     <article
       className={cx(teamStyles["team-message"], authorKind === "user" && teamStyles["is-user"])}
-      data-ui-team-message
-      data-ui-team-message-status={message.status}
+      data-ui-team-message={message ? true : undefined}
+      data-ui-team-reply={authorKind === "agent" || !message ? true : undefined}
+      data-ui-team-message-status={message?.status}
     >
       <header className={teamStyles["team-message-header"]}>
         {authorKind === "agent" ? (
           <AssistantAvatar
             identity={
-              message.authorSnapshot?.assistantId ??
+              message?.authorSnapshot?.assistantId ??
               participant?.assistant?.id ??
-              message.authorParticipantId
+              message?.authorParticipantId ?? work?.participantId ?? "member"
             }
-            motion="static"
-            avatarId={
-              message.authorSnapshot ? message.authorSnapshot.avatarId : participant?.avatarId
-            }
+            motion={!message && work && assistantIsWorking(work.conversation) ? "working" : "static"}
+            avatarId={message?.authorSnapshot ? message.authorSnapshot.avatarId : work?.avatarId ?? participant?.avatarId}
           />
         ) : (
           <span className={teamStyles["team-message-avatar"]} aria-hidden="true">
@@ -322,74 +316,65 @@ function TeamMessage({
           </span>
         )}
         <strong>
-          {message.authorSnapshot?.name ??
+          {message?.authorSnapshot?.name ?? work?.displayName ??
             participant?.displayName ??
             t(`participantKind.${authorKind}`)}
         </strong>
-        {message.status === "failed" ? <span>{t("messageStatus.failed")}</span> : null}
+        {!message && work ? <StopTeamMember member={work} dispatch={dispatch} /> : null}
+        {pendingStatus ? <span>{t(`deliveryStatus.${pendingStatus}`)}</span> : null}
+        {message?.status === "failed" ? <span>{t("messageStatus.failed")}</span> : null}
       </header>
       {activity}
-      <div className={cx(conversationStyles["message-body"], teamStyles["team-message-body"])}>
-        {message.content.map((part) =>
-          part.type === "text" ? (
-            <ConversationRichText key={part.partId} source={part.text} />
-          ) : (
-            <ResourceCard
-              key={part.partId}
-              client={client}
-              resource={part}
-              {...(message.authorSnapshot?.sessionId === undefined
-                ? {}
-                : { sessionId: message.authorSnapshot.sessionId })}
-            />
-          ),
-        )}
-      </div>
-      {!activity && message.authorSnapshot && message.authorSnapshot.memoryCount > 0 ? (
-        <UsedMemoryDisclosure
-          key={message.authorSnapshot.turnId}
-          sessionId={message.authorSnapshot.sessionId}
-          turnId={message.authorSnapshot.turnId}
-          client={client}
-        />
-      ) : null}
-      <MessageActions
-        rowId={message.messageId}
-        timestamp={message.createdAt}
-        {...(text ? { text } : {})}
-        dispatch={dispatch}
-      >
-        {text ? (
-          <button
-            ref={memoryTrigger}
-            type="button"
-            aria-label={memoryText("saveConclusion")}
-            title={memoryText("saveConclusion")}
-            onClick={() => setSavingMemory(true)}
-          >
-            <Memory size={14} aria-hidden="true" />
-          </button>
+      {message && (<>
+        <div className={cx(conversationStyles["message-body"], teamStyles["team-message-body"])}>
+          {isContinuation ? (
+            continuationSourceVisible ? (
+              <button type="button" className={teamStyles["team-continuation-source"]} onClick={() =>
+                document.getElementById(`group-interruption-${message.continuesDeliveryId}`)?.scrollIntoView({ block: "nearest" })
+              }>{continuationLabel}</button>
+            ) : continuationLabel
+          ) : message.content.map((part) =>
+            part.type === "text" ? (
+              <ConversationRichText key={part.partId} source={part.text} {...(part.mentions === undefined ? {} : { mentions: part.mentions })} />
+            ) : (
+              <ResourceCard
+                key={part.partId}
+                client={client}
+                resource={part}
+                {...(message.authorSnapshot?.sessionId === undefined
+                  ? {}
+                  : { sessionId: message.authorSnapshot.sessionId })}
+              />
+            ),
+          )}
+        </div>
+        {!activity && message.authorSnapshot && message.authorSnapshot.memoryCount > 0 ? (
+          <UsedMemoryDisclosure
+            key={message.authorSnapshot.turnId}
+            sessionId={message.authorSnapshot.sessionId}
+            turnId={message.authorSnapshot.turnId}
+            client={client}
+          />
         ) : null}
-      </MessageActions>
-      {savingMemory ? (
-        <MemoryDialog
-          returnFocus={memoryTrigger}
-          key={message.messageId}
-          scope={{ kind: "group", id: conversationId }}
-          dispatch={dispatchResult}
-          onClose={() => setSavingMemory(false)}
-          sourceMessageId={message.messageId}
-          initialText={text}
+        <MessageActions
+          rowId={message.messageId}
+          timestamp={message.createdAt}
+          {...(text ? { text } : {})}
+          dispatch={dispatch}
         />
-      ) : null}
-      {round === undefined ? null : (
-        <RoundProgress
-          round={round}
-          mode={mode}
-          deliveries={roundDeliveries}
-          participants={participants}
-        />
-      )}
+        {showProgress ? (
+          <RoundProgress
+            round={round}
+            mode={mode}
+            directRecipient={successor}
+            serial={serial}
+            message={message}
+            deliveries={roundDeliveries}
+            memberWork={memberWork}
+            participants={participants}
+          />
+        ) : null}
+      </>)}
     </article>
   );
 }
@@ -397,31 +382,51 @@ function TeamMessage({
 function RoundProgress({
   round,
   mode,
+  directRecipient,
+  serial,
+  message,
   deliveries,
+  memberWork,
   participants,
 }: {
   readonly round: TeamRoundReadModel;
   readonly mode: TeamConversationSummary["mode"];
+  readonly directRecipient?: TeamParticipantReadModel | undefined;
+  readonly serial: boolean;
+  readonly message: TeamMessageReadModel;
   readonly deliveries: readonly TeamDeliveryReadModel[];
+  readonly memberWork: Snapshot["team"]["work"];
   readonly participants: ReadonlyMap<string, TeamParticipantReadModel>;
 }): ReactNode {
   const { t } = useAppTranslation("controls");
+  const needsRecovery = roundNeedsRecovery(round, deliveries, memberWork, [message]);
+  const delivery = deliveries[0];
+  const speaker = serial && round.status === "running"
+    ? participants.get(deliveries.find(item => item.status === "responding")?.participantId ?? "")
+    : undefined;
+  const label = needsRecovery ? t("groupRoundNeedsRecovery")
+    : directRecipient && delivery ? `${directRecipient.displayName} · ${t(`deliveryStatus.${delivery.status}`)}`
+    : speaker ? t("discussionMemberResponding", { name: speaker.displayName })
+    : roundStatusLabel(round, mode, t);
   return (
-    <Disclosure className={teamStyles["team-round"]} data-ui-team-round-status={round.status}>
+    <Disclosure className={teamStyles["team-round"]} data-ui-team-round-status={needsRecovery ? "recovery_required" : round.status}>
       <DisclosureTrigger className={teamStyles["team-round-summary"]}>
-        <RoundStatusIcon status={round.status} />
-        <span>{roundStatusLabel(round, mode, t)}</span>
+        {needsRecovery ? <CircleAlert size={13} /> : <RoundStatusIcon status={round.status} />}
+        <span>{label}</span>
       </DisclosureTrigger>
       <ul className={teamStyles["team-deliveries"]} aria-label={t("agentResponses")}>
-        {deliveries.map((delivery) => (
-          <li key={delivery.deliveryId} data-ui-team-delivery-status={delivery.status}>
-            <DeliveryStatusIcon status={delivery.status} />
-            <span>
-              {participants.get(delivery.participantId)?.displayName ?? t("participantKind.agent")}
-            </span>
-            <small>{t(`deliveryStatus.${delivery.status}`)}</small>
-          </li>
-        ))}
+        {deliveries.map((delivery) => {
+          const needsRecovery = deliveryNeedsRecovery(delivery, memberWork);
+          return (
+            <li key={delivery.deliveryId} data-ui-team-delivery-status={needsRecovery ? "recovery_required" : delivery.status}>
+              {needsRecovery ? <CircleAlert size={12} /> : <DeliveryStatusIcon status={delivery.status} />}
+              <span>
+                {participants.get(delivery.participantId)?.displayName ?? t("participantKind.agent")}
+              </span>
+              <small>{needsRecovery ? t("groupMemberNeedsRecovery") : delivery.sourceUnavailable ? t("discussionSourceUnavailable") : t(`deliveryStatus.${delivery.status}`)}</small>
+            </li>
+          );
+        })}
       </ul>
     </Disclosure>
   );
@@ -434,7 +439,7 @@ function TeamUnavailable({
 }: {
   readonly state: Snapshot["team"]["state"];
   readonly message: string | undefined;
-  readonly messageCode: "missing" | "responseMismatch" | undefined;
+  readonly messageCode: Snapshot["team"]["messageCode"];
 }): ReactNode {
   const { t } = useAppTranslation("controls");
   return (

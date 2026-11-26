@@ -5,6 +5,7 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type RefObject,
 } from "react";
+import { resolveReturnFocus } from "./active-layer.js";
 
 const FOCUSABLE_SELECTOR = [
   "a[href]",
@@ -55,9 +56,10 @@ export function useFocusBoundary({
     const returnTarget = pendingReturnFocus.current;
     pendingReturnFocus.current = null;
     returnFocusRef.current = null;
-    if (returnTarget?.isConnected === true && returnTarget.closest('[inert], [hidden]') === null) {
-      const style = getComputedStyle(returnTarget);
-      if (style.display !== "none" && style.visibility !== "hidden") returnTarget.focus();
+    const resolved = resolveReturnFocus(returnTarget);
+    if (resolved) {
+      const style = getComputedStyle(resolved);
+      if (style.display !== "none" && style.visibility !== "hidden") resolved.focus();
     }
   }, [active, returnFocusRef]);
 

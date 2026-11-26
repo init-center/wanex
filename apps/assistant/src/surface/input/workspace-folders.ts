@@ -3,6 +3,7 @@ import type {
   ListWorkspaceFoldersRequest,
   RegrantWorkspaceFolderRequest,
   RevokeWorkspaceFolderRequest,
+  SearchWorkspaceFilesRequest,
   SetWorkspaceFolderAccessRequest,
   WorkspaceFolderAccess,
 } from "../../workspace-folders.js";
@@ -11,6 +12,7 @@ import type { ConfigureWorkspacePermissionsRequest } from "../../workspace-permi
 
 const FIELDS = {
   list: new Set(["sessionId"]),
+  searchFiles: new Set(["sessionId", "query", "limit"]),
   grant: new Set(["sessionId", "access", "idempotencyKey"]),
   regrant: new Set(["sessionId", "recentRef", "idempotencyKey"]),
   setAccess: new Set(["sessionId", "grantId", "access", "idempotencyKey"]),
@@ -53,6 +55,24 @@ export function parseListWorkspaceFolders(value: unknown): ListWorkspaceFoldersR
   if (value === undefined) return {};
   const input = strict(value, "workspace folder list", FIELDS.list);
   return optionalSession(input);
+}
+
+export function parseSearchWorkspaceFiles(value: unknown): SearchWorkspaceFilesRequest {
+  const input = strict(value, "workspace file search", FIELDS.searchFiles);
+  if (typeof input.query !== "string" || input.query.length > 256 || input.query.includes("\0")) {
+    throw new SurfaceValidationError("workspace file search query is invalid");
+  }
+  if (
+    input.limit !== undefined &&
+    (typeof input.limit !== "number" || !Number.isSafeInteger(input.limit) || input.limit < 1 || input.limit > 50)
+  ) {
+    throw new SurfaceValidationError("workspace file search limit is invalid");
+  }
+  return {
+    ...optionalSession(input),
+    query: input.query,
+    ...(input.limit === undefined ? {} : { limit: input.limit }),
+  };
 }
 
 export function parseGrantWorkspaceFolder(value: unknown): GrantWorkspaceFolderRequest {

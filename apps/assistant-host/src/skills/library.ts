@@ -1,33 +1,37 @@
 import { createHash, randomUUID } from "node:crypto";
-import { constants } from "node:fs";
-import { lstat, mkdir, open, readdir, realpath, rename, rm, mkdtemp } from "node:fs/promises";
+import { lstat, mkdir, realpath, rename, rm, mkdtemp } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import type { JsonValue } from "@wanex/protocol";
 import type { CoreStore } from "@wanex/storage";
 import { parseSkillMarkdown, type SkillSource, type SkillSnapshot } from "@wanex/runtime/context";
 import type { AssistantSkillSelection, SkillLibraryPort, SkillSummary, SkillFile } from "@wanex/assistant/skills";
-import { assertKnowledgeProject, readKnowledgeProject } from "../assistants/projects.js";
+import { assertConversationFolder, listConversationFolders } from "../directories/catalog.js";
+
+import { readStoredAssistant } from "../assistants/store.js";
+import { safeRead, readPackage, writePackage } from "./files.js";
+import { readSharedSkills, type SharedPreference, SHARED_PACKAGE_LIMITS } from "./shared.js";
 
 const INDEX = "assistant.skills.index";
 const MAX_BYTES = 2 * 1024 * 1024;
 const MAX_FILES = 128;
 const hash = (value: string) => createHash("sha256").update(value).digest("hex");
-export const projectSkillId = (directory: string) => "skill_" + hash(`project:${directory}`);
+export const folderSkillId = (directory: string) => "skill_" + hash(`project:${directory}`);
 type Personal = { id: string; name: string; description: string; directory: string; digest: string; enabled: boolean; revision: number };
 type ProjectPackage = Personal & { projectId: string };
-type Index = { personal: Personal[]; projectSkills: ProjectPackage[] };
+type FolderPreference = { id: string; folderId: string; enabled: boolean; revision: number; hash: string };
+type Index = { personal: Personal[]; projectSkills: ProjectPackage[]; folderPreferences?: FolderPreference[]; sharedPreferences?: SharedPreference[] };
 type Stage = { files: { path: string; bytes: Buffer }[]; name: string; description: string; expiresAt: number; digest: string };
 export interface SkillLibrary extends SkillLibraryPort {
   dispose(): Promise<void>;
   snapshot(): Promise<SkillSnapshot>;
-  admission(selection?: AssistantSkillSelection, projectId?: string, projectPaths?: readonly string[]): Promise<{
+  admission(selection?: AssistantSkillSelection): Promise<{
     snapshot: SkillSnapshot;
     condition: import("@wanex/protocol").SessionTurnAdmissionCondition;
     include(source: SkillSource): boolean;
   }>;
 }
 
-export function createSkillLibrary(options: { readonly storage: CoreStore; readonly directory: string; readonly now?: () => number }): SkillLibrary {
+export function createSkillLibrary(options: { readonly storage: CoreStore; readonly directory: string; readonly now?: () => number; readonly userSkillsDirectory?: string; readonly selectedPaths?: (sessionId: string) => Promise<readonly string[]>; readonly readFolderSkills?: (paths?: readonly string[]) => Promise<readonly { path: string; snapshot: SkillSnapshot }[]> }): SkillLibrary {
   const { storage } = options;
   let directory = resolve(options.directory);
   let initialized = false;
@@ -50,8 +54,12 @@ export function createSkillLibrary(options: { readonly storage: CoreStore; reado
     const value = entry?.value as unknown as Index | undefined;
     if (value && (!Array.isArray(value.personal) || !Array.isArray(value.projectSkills) || value.personal.length > 256 || value.projectSkills.length > 512)) throw new Error("Skill index is invalid");
     if (value) {
-      if (Object.keys(value).some(key => !["personal", "projectSkills"].includes(key))) throw new Error("Skill index is invalid");
+      if (Object.keys(value).some(key => !["personal", "projectSkills", "folderPreferences", "sharedPreferences"].includes(key))) throw new Error("Skill index is invalid");
       if (value.personal.length || value.projectSkills.length) await ensureDirectory();
+      if (value.folderPreferences !== undefined && (!Array.isArray(value.folderPreferences) || value.folderPreferences.length > 2048 || value.folderPreferences.some(item => !item || typeof item.id !== "string" || !/^skill_[a-f0-9]{64}$/u.test(item.id) || typeof item.folderId !== "string" || !/^prj_[a-f0-9]{64}$/u.test(item.folderId) || typeof item.enabled !== "boolean" || !Number.isSafeInteger(item.revision) || item.revision < 1 || typeof item.hash !== "string" || !/^[a-f0-9]{64}$/u.test(item.hash)))) throw new Error("Folder Skill preferences are invalid");
+      if (new Set(value.folderPreferences?.map(item => item.id)).size !== (value.folderPreferences?.length ?? 0)) throw new Error("Duplicate Folder Skill preferences");
+      const shared = value.sharedPreferences;
+      if (shared !== undefined && (!Array.isArray(shared) || shared.length > 2048 || shared.some(item => !item || typeof item.id !== "string" || !/^skill_[a-f0-9]{64}$/u.test(item.id) || typeof item.enabled !== "boolean" || !Number.isSafeInteger(item.revision) || item.revision < 1 || typeof item.hash !== "string" || !/^[a-f0-9]{64}$/u.test(item.hash)) || new Set(shared.map(item => item.id)).size !== shared.length)) throw new Error("Shared Skill preferences are invalid");
       const seen = new Set<string>();
       for (const item of [...value.personal, ...value.projectSkills]) {
         const projectId = "projectId" in item ? item.projectId : undefined;
@@ -68,36 +76,42 @@ export function createSkillLibrary(options: { readonly storage: CoreStore; reado
     const result = await storage.compareAndApplyConfigMutations({ conditions: [{ key: INDEX, expectedRevision: current.entry?.revision ?? null }], puts: [{ key: INDEX, value: JSON.parse(JSON.stringify(value)) as JsonValue }], deletes: [] });
     return { kind: result.kind === "applied" ? "skill.saved" : "skill.conflict" } as const;
   }
-  async function projects() {
-    const projects: { id: string; name: string; path: string }[] = [];
-    let afterKey: string | undefined;
-    for (;;) {
-      const entries = await storage.listConfigEntries({ prefix: "assistant.knowledge-project.", limit: 100, ...(afterKey === undefined ? {} : { afterKey }) });
-      for (const entry of entries) {
-        const project = await readKnowledgeProject(storage, entry.key.slice("assistant.knowledge-project.".length));
-        if (!project) throw new Error("Project is unavailable");
-        projects.push({ id: project.id, name: project.name, path: project.displayPath });
-      }
-      if (projects.length > 1000) throw new Error("Project list exceeds limit");
-      if (entries.length < 100) return projects;
-      afterKey = entries.at(-1)!.key;
-    }
-  }
-
-  async function list(request: { projectId?: string } = {}) {
-    const current = await index();
-    const skills: SkillSummary[] = current.value.personal.map(p => ({ id: p.id, name: p.name, description: p.description, scope: "personal", path: join(p.directory, "SKILL.md"), enabled: p.enabled, revision: p.revision }));
-    if (request.projectId) {
-      await assertKnowledgeProject(storage, request.projectId);
-      for (const packageRecord of current.value.projectSkills.filter(item => item.projectId === request.projectId)) {
-        skills.push({ id: packageRecord.id, name: packageRecord.name, description: packageRecord.description, scope: "project", projectId: request.projectId, path: join(packageRecord.directory, "SKILL.md"), enabled: packageRecord.enabled, revision: packageRecord.revision });
-      }
-    }
-    return { skills, projects: await projects() };
-  }
-  async function personalSnapshot(value: Index, projectIds: readonly string[] = []): Promise<SkillSnapshot> {
+  async function folderInventory(value: Index, paths?: readonly string[]) {
+    const available = await options.readFolderSkills?.(paths) ?? [];
+    const folders = await listConversationFolders(storage);
+    const skills: SkillSummary[] = [];
     const sources: SkillSource[] = [];
-    const packages = [...value.personal.filter(p => p.enabled), ...value.projectSkills.filter(p => p.enabled && projectIds.includes(p.projectId))];
+    for (const entry of available) {
+      const folder = folders.find(folder => folder.displayPath === entry.path);
+      if (!folder) continue;
+      await assertConversationFolder(storage, folder.id);
+      for (const source of entry.snapshot.sources) {
+        const id = folderSkillId(source.directory);
+        const preference = value.folderPreferences?.find(item => item.id === id && item.folderId === folder.id);
+        skills.push({ id, name: source.name, description: source.description, scope: "folder", folderId: folder.id, path: source.path, enabled: preference?.enabled ?? true, revision: preference?.hash === source.hash ? preference.revision : Number.parseInt(source.hash.slice(0, 12), 16) + 1 });
+        sources.push({ ...source, id });
+      }
+    }
+    return { folders: folders.filter(folder => available.some(entry => entry.path === folder.displayPath)).map(folder => ({ id: folder.id, name: folder.name, path: folder.displayPath })), skills, sources };
+  }
+  async function readInventory(value: Index) {
+    const folder = await folderInventory(value);
+    const shared = await readSharedSkills(options.userSkillsDirectory, value.sharedPreferences);
+    return { folders: folder.folders, skills: [...shared.skills, ...folder.skills], sources: [...shared.sources, ...folder.sources] };
+  }
+  function listing(value: Index, inventory: Awaited<ReturnType<typeof readInventory>>, request: { folderId?: string } = {}) {
+    const personal: SkillSummary[] = value.personal.map(p => ({ id: p.id, name: p.name, description: p.description, scope: "personal", path: join(p.directory, "SKILL.md"), enabled: p.enabled, revision: p.revision }));
+    if (request.folderId && !inventory.folders.some(folder => folder.id === request.folderId)) throw new Error("Folder Skill source is unavailable");
+    return { skills: request.folderId ? inventory.skills.filter(skill => skill.folderId === request.folderId) : [...personal, ...inventory.skills], folders: inventory.folders, ...(value.projectSkills.length ? { retainedImports: value.projectSkills.map(item => ({ name: item.name, folderId: item.projectId, path: item.directory })) } : {}) };
+  }
+  async function list(request: { folderId?: string } = {}) {
+    const current = await index();
+    return listing(current.value, await readInventory(current.value), request);
+  }
+  async function personalSnapshot(value: Index): Promise<SkillSnapshot> {
+    const sources: SkillSource[] = [];
+    // Former project imports remain durable recovery evidence, never silently promoted.
+    const packages = value.personal.filter(p => p.enabled);
     if (packages.length) await ensureDirectory();
     for (const p of packages) {
       if (!p.directory.startsWith(directory + "/") || basename(dirname(p.directory)) !== p.digest || basename(p.directory) !== p.name) throw new Error("Skill artifact identity changed");
@@ -109,13 +123,90 @@ export function createSkillLibrary(options: { readonly storage: CoreStore; reado
     }
     return { complete: true, sources, diagnostics: [] };
   }
+  async function materialize(name: string, files: { path: string; bytes: Buffer }[], shared = false) {
+    await ensureDirectory();
+    const digest = hash(JSON.stringify(files.map(f => [f.path, hash(f.bytes.toString("base64"))])));
+    const parent = shared ? join(directory, "shared") : directory;
+    await mkdir(parent, { recursive: true, mode: 0o700 });
+    const version = join(parent, digest), target = join(version, name);
+    const verify = async () => {
+      const existing = await readPackage(target, shared ? SHARED_PACKAGE_LIMITS : undefined);
+      if (hash(JSON.stringify(existing.map(f => [f.path, hash(f.bytes.toString("base64"))]))) !== digest) throw new Error("Skill artifact content changed");
+    };
+    try { await lstat(target); await verify(); }
+    catch (error) {
+      if (!missing(error)) throw error;
+      const temporary = await mkdtemp(join(parent, ".import-"));
+      try {
+        await mkdir(join(temporary, name));
+        await writePackage(join(temporary, name), files);
+        try { await rename(temporary, version); }
+        catch (error) {
+          if (!["EEXIST", "ENOTEMPTY"].includes((error as NodeJS.ErrnoException).code ?? "")) throw error;
+          await verify();
+        }
+      } finally { await rm(temporary, { recursive: true, force: true }); }
+    }
+    return target;
+  }
+  async function globalSnapshot(value: Index, selected?: ReadonlySet<string>): Promise<SkillSnapshot> {
+    const personal = await personalSnapshot(value);
+    const sources = personal.sources.filter(source => !selected || selected.has(source.id));
+    const names = new Set(sources.map(source => source.name));
+    const shared = await readSharedSkills(options.userSkillsDirectory, value.sharedPreferences);
+    for (const source of shared.sources) {
+      if (!shared.skills.find(row => row.id === source.id)!.enabled || selected && !selected.has(source.id) || names.has(source.name)) continue;
+      const files = await readPackage(source.directory, SHARED_PACKAGE_LIMITS);
+      const instructions = files.find(file => file.path === "SKILL.md");
+      if (!instructions || hash(instructions.bytes.toString("utf8")) !== source.hash) throw new Error("Shared Skill changed before admission");
+      const frozen = await materialize(source.name, files, true);
+      sources.push({ ...source, directory: frozen, path: join(frozen, "SKILL.md"), order: sources.length });
+      names.add(source.name);
+    }
+    return { complete: true, sources, diagnostics: personal.diagnostics };
+  }
   return {
     async dispose() { closed = true; await tail; stages.clear(); },
     list,
+    async composer({ assistantId, sessionId }) {
+      const profile = assistantId === null ? null : await readStoredAssistant(storage, assistantId);
+      if (assistantId !== null && (!profile || profile.archived)) return { skills: [] };
+      const selected = profile?.skills?.mode === "selected" ? new Set(profile.skills.ids) : undefined;
+      const current = await index();
+      const paths = sessionId && profile?.toolPreferences?.workspaceRead !== false ? await options.selectedPaths?.(sessionId) ?? [] : [];
+      const shared = await readSharedSkills(options.userSkillsDirectory, current.value.sharedPreferences);
+      const folder = paths.length ? await folderInventory(current.value, paths) : { folders: [], skills: [], sources: [] };
+      const inventory = { folders: folder.folders, skills: [...shared.skills, ...folder.skills], sources: [...shared.sources, ...folder.sources] };
+      const folders = new Map(folder.folders.filter(f => paths.includes(f.path)).map(f => [f.id, f.name]));
+      const names = new Set<string>();
+      const skills = [];
+      for (const row of listing(current.value, inventory).skills) {
+        if (!row.enabled || selected && !selected.has(row.id)) continue;
+        if (row.folderId ? !folders.has(row.folderId) : names.has(row.name)) continue;
+        if (!row.folderId) names.add(row.name);
+        const source = inventory.sources.find(s => s.id === row.id);
+        skills.push({ id: row.id, name: row.name, description: row.description,
+          hash: source?.hash ?? hash(await safeRead(row.path)),
+          ...(row.folderId ? { source: folders.get(row.folderId)! } : {}) });
+      }
+      return { skills };
+    },
     async detail(request) {
-      const row = (await list(request)).skills.find(s => s.id === request.id);
+      const current = await index();
+      const inventory = await readInventory(current.value);
+      const row = listing(current.value, inventory, request).skills.find(s => s.id === request.id);
       if (!row) throw new Error("Skill is unavailable");
-      return { ...row, instructions: await safeRead(row.path), files: (await readPackage(dirname(row.path))).map(f => f.path) };
+      const instructions = await safeRead(row.path);
+      const files = (await readPackage(dirname(row.path), row.scope === "shared" ? SHARED_PACKAGE_LIMITS : undefined)).map(f => f.path);
+      const source = inventory.sources.find(source => source.id === row.id);
+      if (source !== undefined && hash(instructions) !== source.hash) throw new Error("Folder Skill changed while reading");
+      // Folder discovery rechecks the current grants. Never publish bytes read
+      // under an authorization that was revoked while the detail was loading.
+      const latest = await index();
+      const latestInventory = await readInventory(latest.value);
+      const next = listing(latest.value, latestInventory, request).skills.find(s => s.id === row.id);
+      if (closed || JSON.stringify(next) !== JSON.stringify(row) || source !== undefined && latestInventory.sources.find(s => s.id === row.id)?.hash !== source.hash) throw new Error("Skill changed while reading");
+      return { ...row, instructions, files };
     },
     async preview(request) {
       if (closed) throw new Error("Skill library is closed");
@@ -134,51 +225,11 @@ export function createSkillLibrary(options: { readonly storage: CoreStore; reado
       const stage = stages.get(request.token);
       if (!stage || stage.expiresAt <= now()) throw new Error("Import preview expired");
       const current = await index();
-      if (request.projectId) {
-        await assertKnowledgeProject(storage, request.projectId);
-        const previous = current.value.projectSkills.find(p => p.projectId === request.projectId && p.name === stage.name);
-        if ((previous?.revision ?? null) !== request.expectedRevision) return { kind: "skill.conflict" };
-        if (!previous && current.value.projectSkills.length >= 512) throw new Error("Project Skill limit exceeded");
-        await ensureDirectory();
-        const projectRoot = join(directory, "projects", hash(request.projectId));
-        const version = join(projectRoot, stage.digest), target = join(version, stage.name);
-        await mkdir(projectRoot, { recursive: true, mode: 0o700 });
-        if (await realpath(projectRoot) !== projectRoot) throw new Error("Unsafe Skill library directory");
-        try {
-          await lstat(target);
-          const existing = await readPackage(target);
-          if (JSON.stringify(existing.map(f => [f.path, hash(f.bytes.toString("base64"))])) !== JSON.stringify(stage.files.map(f => [f.path, hash(f.bytes.toString("base64"))]))) throw new Error("Skill artifact content changed");
-        } catch (e) {
-          if (!missing(e)) throw e;
-          const temporary = await mkdtemp(join(projectRoot, ".import-"));
-          try { await mkdir(join(temporary, stage.name)); await writePackage(join(temporary, stage.name), stage.files); await rename(temporary, version); }
-          finally { await rm(temporary, { recursive: true, force: true }); }
-        }
-        const record: ProjectPackage = { id: "skill_" + hash(`project:${request.projectId}:${stage.name}`), projectId: request.projectId, name: stage.name, description: stage.description, directory: target, digest: stage.digest, enabled: previous?.enabled ?? true, revision: (current.entry?.revision ?? 0) + 1 };
-        const result = await save(current, { ...current.value, projectSkills: [...current.value.projectSkills.filter(p => !(p.projectId === request.projectId && p.name === stage.name)), record] });
-        if (result.kind === "skill.saved") stages.delete(request.token);
-        return result;
-      }
       const id = "skill_" + hash(`personal:${stage.name}`);
       const previous = current.value.personal.find(p => p.id === id);
       if ((previous?.revision ?? null) !== request.expectedRevision) return { kind: "skill.conflict" };
       if (!previous && current.value.personal.length >= 256) throw new Error("Skill library limit exceeded");
-      await ensureDirectory();
-      const version = join(directory, stage.digest);
-      const target = join(version, stage.name);
-      try {
-        await lstat(target);
-        const existing = await readPackage(target);
-        if (JSON.stringify(existing.map(f => [f.path, hash(f.bytes.toString("base64"))])) !== JSON.stringify(stage.files.map(f => [f.path, hash(f.bytes.toString("base64"))]))) throw new Error("Skill artifact content changed");
-      } catch (e) {
-        if (!missing(e)) throw e;
-        const temporary = await mkdtemp(join(directory, ".import-"));
-        try {
-          await mkdir(join(temporary, stage.name));
-          await writePackage(join(temporary, stage.name), stage.files);
-          await rename(temporary, version);
-        } finally { await rm(temporary, { recursive: true, force: true }); }
-      }
+      const target = await materialize(stage.name, stage.files);
       const record: Personal = { id, name: stage.name, description: stage.description, directory: target, digest: stage.digest, enabled: previous?.enabled ?? true, revision: (current.entry?.revision ?? 0) + 1 };
       const result = await save(current, { ...current.value, personal: [...current.value.personal.filter(p => p.id !== id), record] });
       if (result.kind === "skill.saved") stages.delete(request.token);
@@ -186,38 +237,43 @@ export function createSkillLibrary(options: { readonly storage: CoreStore; reado
     }),
     setEnabled: request => serialize(async () => {
       const current = await index();
-      const row = (await list(request)).skills.find(s => s.id === request.id);
+      const inventory = await readInventory(current.value);
+      const row = listing(current.value, inventory, request).skills.find(s => s.id === request.id);
       if (!row) throw new Error("Skill is unavailable");
       if (row.revision !== request.expectedRevision) return { kind: "skill.conflict" };
-      return save(current, row.scope === "personal"
-        ? { ...current.value, personal: current.value.personal.map(p => p.id === row.id ? { ...p, enabled: request.enabled, revision: (current.entry?.revision ?? 0) + 1 } : p) }
-        : { ...current.value, projectSkills: current.value.projectSkills.map(p => p.id === row.id ? { ...p, enabled: request.enabled, revision: (current.entry?.revision ?? 0) + 1 } : p) });
+      if (row.scope === "shared") {
+        const source = inventory.sources.find(source => source.id === row.id)!;
+        const preference: SharedPreference = { id: row.id, enabled: request.enabled, revision: row.revision + 1, hash: source.hash };
+        return save(current, { ...current.value, sharedPreferences: [...(current.value.sharedPreferences ?? []).filter(item => item.id !== row.id), preference] });
+      }
+      if (row.scope === "folder") {
+        const source = inventory.sources.find(source => source.id === row.id);
+        if (!source) throw new Error("Folder Skill changed");
+        const preference: FolderPreference = { id: row.id, folderId: row.folderId!, enabled: request.enabled, revision: row.revision + 1, hash: source.hash };
+        return save(current, { ...current.value, folderPreferences: [...(current.value.folderPreferences ?? []).filter(item => item.id !== row.id), preference] });
+      }
+      return save(current, { ...current.value, personal: current.value.personal.map(p => p.id === row.id ? { ...p, enabled: request.enabled, revision: (current.entry?.revision ?? 0) + 1 } : p) });
     }),
     remove: request => serialize(async () => {
       const current = await index();
-      if (request.projectId !== undefined) await assertKnowledgeProject(storage, request.projectId);
-      const row = request.projectId === undefined
-        ? current.value.personal.find(p => p.id === request.id)
-        : current.value.projectSkills.find(p => p.id === request.id && p.projectId === request.projectId);
+      if (request.folderId !== undefined) throw new Error("Folder Skills are read-only");
+      const row = current.value.personal.find(p => p.id === request.id);
       if (!row) throw new Error("Imported Skill is unavailable");
       if (row.revision !== request.expectedRevision) return { kind: "skill.conflict" };
       // Immutable versions are retained for admitted/recovered work. Original imports are never deleted.
-      return save(current, request.projectId === undefined
-        ? { ...current.value, personal: current.value.personal.filter(p => p.id !== row.id) }
-        : { ...current.value, projectSkills: current.value.projectSkills.filter(p => p.id !== row.id) });
+      return save(current, { ...current.value, personal: current.value.personal.filter(p => p.id !== row.id) });
     }),
-    async snapshot() { return personalSnapshot((await index()).value); },
-    async admission(selection, projectId, projectPaths = []) {
+    snapshot: () => serialize(async () => globalSnapshot((await index()).value)),
+    admission: selection => serialize(async () => {
       const current = await index();
-      const projectIds = new Set(projectId ? [projectId] : []);
-      if (projectPaths.length) for (const project of await projects()) if (projectPaths.includes(project.path)) projectIds.add(project.id);
-      for (const id of projectIds) await assertKnowledgeProject(storage, id);
+      // Folder sources are read by the same bounded workspace discovery at admission.
+      // Linking group knowledge never grants file reads.
       const selected = selection?.mode === "selected" ? new Set(selection.ids) : undefined;
-      const snapshot = await personalSnapshot(current.value, [...projectIds]);
+      const snapshot = await globalSnapshot(current.value, selected);
       return { snapshot: { ...snapshot, sources: snapshot.sources.filter(s => !selected || selected.has(s.id)) },
         condition: { key: INDEX, expectedRevision: current.entry?.revision ?? null, expectedValueDigest: current.entry === null ? null : configDigest(current.entry.value) },
-        include: source => !selected || selected.has(source.id) };
-    },
+        include: source => (!selected || selected.has(source.id)) && !current.value.folderPreferences?.some(item => item.id === source.id && !item.enabled) };
+    }),
   };
 }
 function missing(error: unknown) { return (error as NodeJS.ErrnoException).code === "ENOENT"; }
@@ -237,42 +293,6 @@ function validateFiles(input: readonly SkillFile[]) {
   if (files.some(file => files.some(other => file.path !== other.path && other.path.toLowerCase().startsWith(file.path.toLowerCase() + "/")))) throw new Error("Skill file conflicts with a directory");
   if (!files.some(f => f.path === "SKILL.md")) throw new Error("SKILL.md is required");
   return files;
-}
-async function safeRead(path: string): Promise<string> {
-  const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW);
-  try {
-    const info = await file.stat();
-    if (!info.isFile() || info.size > MAX_BYTES || await realpath(path) !== resolve(path)) throw new Error("Unsafe Skill file");
-    return new TextDecoder("utf-8", { fatal: true }).decode(await file.readFile());
-  } finally { await file.close(); }
-}
-async function readPackage(directory: string) {
-  const files: { path: string; bytes: Buffer }[] = [];
-  let size = 0, entriesSeen = 0;
-  async function walk(path: string, prefix: string) {
-    const entries = await readdir(path, { withFileTypes: true });
-    if ((entriesSeen += entries.length) > MAX_FILES * 9) throw new Error("Skill file limit exceeded");
-    for (const entry of entries) {
-      if (entry.name.startsWith(".")) continue;
-      if (entry.isSymbolicLink()) throw new Error("Skill symlinks are not supported");
-      const relative = prefix + entry.name, absolute = join(path, entry.name);
-      if (entry.isDirectory()) { if (relative.split("/").length > 8) throw new Error("Skill nesting exceeds limit"); await walk(absolute, relative + "/"); }
-      else {
-        const file = await open(absolute, constants.O_RDONLY | constants.O_NOFOLLOW);
-        try { const stat = await file.stat(); if (!stat.isFile() || files.length >= MAX_FILES || (size += stat.size) > MAX_BYTES || await realpath(absolute) !== resolve(absolute)) throw new Error("Unsafe Skill file"); const bytes = await file.readFile(); if (bytes.length !== stat.size || size > MAX_BYTES) throw new Error("Skill file changed while reading"); files.push({ path: relative, bytes }); } finally { await file.close(); }
-      }
-    }
-  }
-  await walk(directory, "");
-  return files.sort((a, b) => a.path.localeCompare(b.path));
-}
-async function writePackage(directory: string, files: Stage["files"]) {
-  for (const file of files) {
-    const path = join(directory, file.path);
-    await mkdir(dirname(path), { recursive: true, mode: 0o700 });
-    const handle = await open(path, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
-    try { await handle.writeFile(file.bytes); } finally { await handle.close(); }
-  }
 }
 function configDigest(value: unknown): string {
   const canonical = (item: unknown): string => Array.isArray(item) ? `[${item.map(canonical).join(",")}]` : item !== null && typeof item === "object" ? `{${Object.entries(item as Record<string, unknown>).sort(([a],[b]) => a < b ? -1 : a > b ? 1 : 0).map(([k,v]) => `${JSON.stringify(k)}:${canonical(v)}`).join(",")}}` : JSON.stringify(item);

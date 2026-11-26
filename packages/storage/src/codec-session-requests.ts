@@ -1,12 +1,15 @@
 import type {
   ApplySessionTurnControlRequest,
   ArchiveSessionRequest,
+  ForkSessionRequest,
   InterruptSessionTurnRequest,
   ListSessionTurnControlsRequest,
   ListSessionsRequest,
+  ReadUsageSummaryRequest,
   RequestSessionTurnCancelRequest,
   RenameSessionRequest,
   RestoreSessionRequest,
+  SearchSessionsRequest,
   SettleSessionTurnRequest,
   StartSessionTurnAttemptRequest,
   SteerSessionTurnRequest,
@@ -21,11 +24,14 @@ import {
 } from "./codec-session-values.js"
 import type {
   ApplySessionTurnControlWire,
+  ForkSessionWire,
   InterruptSessionTurnWire,
   ListSessionTurnControlsWire,
   ListSessionsWire,
+  ReadUsageSummaryWire,
   RenameSessionWire,
   RequestSessionTurnCancelWire,
+  SearchSessionsWire,
   SettleSessionTurnWire,
   SessionStateTransitionWire,
   StartSessionTurnAttemptWire,
@@ -55,6 +61,32 @@ export function toRpcListSessionsRequest(
   }
 }
 
+export function toRpcSearchSessionsRequest(
+  request: SearchSessionsRequest
+): SearchSessionsWire {
+  return {
+    query: request.query,
+    include_archived: request.includeArchived ?? false,
+    limit: request.limit ?? null,
+    ...(request.archivedOnly === undefined ? {} : { archived_only: request.archivedOnly }),
+    ...(request.role === undefined ? {} : { role: request.role }),
+    ...(request.sinceMs === undefined ? {} : { since_ms: request.sinceMs }),
+    ...(request.untilMs === undefined ? {} : { until_ms: request.untilMs }),
+    ...(request.assistantId === undefined ? {} : { assistant_id: request.assistantId }),
+    ...(request.sourceKind === undefined ? {} : { source_kind: request.sourceKind }),
+    ...(request.channelId === undefined ? {} : { channel_id: request.channelId })
+  }
+}
+
+export function toRpcReadUsageSummaryRequest(
+  request: ReadUsageSummaryRequest = {}
+): ReadUsageSummaryWire {
+  return {
+    since_ms: request.sinceMs ?? null,
+    until_ms: request.untilMs ?? null
+  }
+}
+
 export function toRpcRenameSessionRequest(
   request: RenameSessionRequest
 ): RenameSessionWire {
@@ -77,7 +109,18 @@ export function toRpcRestoreSessionRequest(
   return toRpcSessionStateTransitionRequest(request)
 }
 
-function toRpcSessionStateTransitionRequest(request: {
+export function toRpcForkSessionRequest(
+  request: ForkSessionRequest
+): ForkSessionWire {
+  return {
+    source_session_id: request.sourceSessionId,
+    through_message_id: request.throughMessageId ?? null,
+    idempotency_key: request.idempotencyKey,
+    title: request.title ?? null
+  }
+}
+
+export function toRpcSessionStateTransitionRequest(request: {
   readonly sessionId: string
   readonly expectedRevision: number
 }): SessionStateTransitionWire {

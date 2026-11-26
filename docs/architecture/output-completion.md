@@ -78,7 +78,18 @@ turn, preserves history, resolves current policy/authority and uses request
 idempotency plus native `expectedTurnId` terminal-head admission. Competing windows,
 queued work and stale history cannot silently append to the wrong source. The
 internal continuation input is not displayed as a duplicate user bubble.
-Regeneration retains its history-replacement and side-effect restrictions.
+Continuation and regeneration are independent capabilities. Any settled unfinished
+turn, including provider rejection or cancellation, can be continued explicitly;
+unresolved recovery evidence never grants either action. Regeneration retains its
+history-replacement and side-effect restrictions. A missing durable operation read
+cannot authorize either action. These actions do not automatically repair provider
+configuration or promise a failed request will succeed.
+
+Lunar shows Continue as primary and Regenerate as secondary. Completed effects
+leave Continue available and omit Regenerate without additional explanation. Queued
+messages temporarily disable actions without removing them. Historic failure
+notices never dispatch against the current head. Pending/error UI belongs to the
+exact source operation, and the command boundary independently revalidates it.
 
 Goal execution consumes typed incomplete outcomes without passing partial work to
 a success verifier. Plan generation rejects non-stop responses as proposals.
@@ -228,3 +239,20 @@ from English error text or rewrite historical records. Latest attempts appear
 first; model-written verification prose remains unchanged. An automatic retry
 or linked continuation therefore has a semantic explanation instead of exposing
 an internal English instruction as the user's failure message.
+
+## Tool activity after a terminal turn
+
+A model-emitted tool call alone does not establish a running invocation. For
+missing Tool journal evidence, the transcript uses a correlated result when
+available. Otherwise it renders waiting for an active owner and a static
+not-continued or cancelled state for the exact terminal owner. A stale running
+record with a terminal owner retains uncertainty as needs attention. Confirmed
+outcomes remain intact. This presentation rule is shared by live and historical
+transcripts and does not update execution records or replay tools. See
+implementation 1991 for the read-only reconstruction and renderer transition.
+
+Unknown failures retain their original recorded message after bounded credential
+redaction. Localized categories take precedence over that fallback. Historical
+process rows carry the same projected error message and category so reopening or
+continuing a later turn does not erase the earlier reason. Never render a raw error
+object, stack, provider body, or mutate a historical failure into a success.

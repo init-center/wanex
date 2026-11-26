@@ -1,3 +1,4 @@
+import type { ProviderConnectionCommand, ProviderConnectionCommandResult, ProviderModelInventory, ProviderConnectionPresetId } from "@wanex/assistant/provider-configuration";
 import type { SkillLibraryPort } from "@wanex/assistant/skills";
 import type {
   ConversationOperationFoundResult,
@@ -7,8 +8,6 @@ import type {
   ModelEndpointCommands,
   ModelEndpointListReadModel,
   ProviderPresetId,
-  ProviderSetupInput,
-  MediaProviderSetupInput,
   ProviderReadinessReadModel,
   SelectSessionRequest,
   SetLayoutRequest,
@@ -41,12 +40,15 @@ import type {
   WebNodeHostServer,
   WebBrowserAssets,
 } from "./web-host/types.js";
+import type { LocalMobileAccessPort } from "./web-host/mobile-access.js";
+import type { LocalChannelPort } from "./channels/model.js";
 import type { WebWindowChrome } from "./web-host/window-chrome.js";
 import type { LocalAttachmentUploadPort } from "./resources/attachment.js";
 import type { ResourceDeliveryPort } from "./resources/delivery.js";
 import type { LocalPluginCompositionPort } from "./application/plugin.js";
 import type { LocalMcpSettingsPort } from "./mcp/settings/model.js";
 import type { WorkspaceHostOptions, WorkspaceHostPort } from "./workspace/model.js";
+import type { WeatherProxyEnvironment } from "./public-query/http.js";
 
 export type LocalStorageMode = "oneshot" | "persistent";
 
@@ -104,8 +106,16 @@ export interface AssistantWebHostOptions {
 }
 
 export interface StartAssistantWebAppOptions {
+  /** Trusted product-owned user Skill root; absent for embedded/isolated hosts. */
+  readonly userSkillsDirectory?: string;
   readonly browserAssets: WebBrowserAssets;
   readonly workspace?: WorkspaceHostOptions;
+  readonly weatherProxyEnvironment?: WeatherProxyEnvironment;
+  /** Optional trusted web search credential, kept in Host memory. */
+  readonly tavilyApiKey?: string;
+  /** Optional default audio transcription model ID injected from bootstrap roots. */
+  readonly defaultTranscriptionModelId?: string;
+  readonly memoryEmbedding?: import("./assistants/local-memory-ranker.js").LocalMemoryEmbeddingOptions;
   readonly storage: LocalStorageConfig;
   readonly serviceBin: string;
   readonly modelEndpoints?: LocalModelEndpointsOptions;
@@ -182,7 +192,13 @@ export interface LocalConfigurationConflict {
 }
 
 export interface StartAssistantHostOptions {
+  /** Trusted product-owned user Skill root; absent for embedded/isolated hosts. */
+  readonly userSkillsDirectory?: string;
   readonly workspace?: WorkspaceHostOptions;
+  /** Trusted process configuration for the fixed public weather API only. */
+  readonly weatherProxyEnvironment?: WeatherProxyEnvironment;
+  readonly tavilyApiKey?: string;
+  readonly memoryEmbedding?: import("./assistants/local-memory-ranker.js").LocalMemoryEmbeddingOptions;
   readonly storage: AssistantHostStorageConfig;
   readonly serviceBin?: string;
   readonly modelEndpoint?: LocalModelEndpointOptions;
@@ -223,7 +239,6 @@ export interface AssistantWebApp {
   readonly skillLibrary?: SkillLibraryPort;
   readonly mcpSettings: LocalMcpSettingsPort;
   readonly providers: LocalProviderCommands;
-  readonly mediaProviders: LocalMediaProviderCommands;
   readonly modelCatalog: LocalModelCatalogCommands;
   readonly capabilitySetup: LocalCapabilitySetupCommands;
   readonly settings: LocalSettingsCommands;
@@ -234,7 +249,10 @@ export interface AssistantWebApp {
   readonly resourceDeliveries: ResourceDeliveryPort;
   readonly controller: Controller;
   readonly host: WebNodeHostServer;
+  readonly mobileAccess: LocalMobileAccessPort;
+  readonly channels: LocalChannelPort;
   readonly url: string;
+  wakeSchedules(): void;
   readSnapshot(): Promise<AssistantHostSnapshot>;
   close(): Promise<void>;
 }
@@ -307,21 +325,20 @@ export interface LocalSettingsCommands {
 }
 
 export interface LocalProviderCommands {
-  refreshReasoning?(request: { readonly connectionId: string }): Promise<{ readonly kind: "assistant-host.reasoning-refreshed"; readonly updated: number; readonly resetSelections: number; readonly manualPreserved: number }>;
+  refreshCatalog?(): Promise<void>;
+  readModelInventory?(connectionId: string): Promise<ProviderModelInventory>;
+  configureConnection?(request: ProviderConnectionCommand): Promise<ProviderConnectionCommandResult>;
   discoverModels?(
     request: LocalProviderModelDiscoveryRequest,
   ): Promise<LocalProviderModelList>;
   listProviders(): Promise<LocalConfiguredProviderListReadModel>;
-  saveProvider(
-    request: ProviderSetupInput,
-  ): Promise<LocalSaveProviderResult>;
   removeProvider(
     request: LocalRemoveProviderRequest,
   ): Promise<LocalRemoveProviderResult>;
 }
 
 export interface LocalProviderModelDiscoveryRequest {
-  readonly presetId: ProviderPresetId;
+  readonly presetId: ProviderConnectionPresetId;
   readonly connectionId?: string;
   readonly baseUrl?: string;
   readonly credential?: string;
@@ -329,7 +346,7 @@ export interface LocalProviderModelDiscoveryRequest {
 
 export interface LocalProviderModelList {
   readonly kind: "assistant-host.provider-model-list";
-  readonly models: readonly { readonly id: string; readonly name?: string }[];
+  readonly models: readonly { readonly id: string; readonly name?: string; readonly reasoning?: import("@wanex/protocol").ModelReasoning | null }[];
   readonly source: "provider";
 }
 
@@ -350,22 +367,6 @@ export type LocalProviderModelDiscoveryErrorCode =
   | "provider_model_discovery_model_limit_exceeded"
   | "provider_model_discovery_page_limit_exceeded"
   | "provider_model_discovery_failed";
-
-export interface LocalMediaProviderCommands {
-  listProviders(): Promise<LocalConfiguredProviderListReadModel>;
-  saveMediaProvider(
-    request: MediaProviderSetupInput,
-  ): Promise<LocalSaveProviderResult>;
-  removeProvider(
-    request: LocalRemoveProviderRequest,
-  ): Promise<LocalRemoveProviderResult>;
-  readImageGenerationRoute(): ReturnType<
-    Shell["modelCapabilities"]["readModelCapabilityReadiness"]
-  >;
-  selectImageGenerationEndpoint(request: {
-    readonly modelEndpointId: string;
-  }): ReturnType<Shell["modelCapabilities"]["setModelCapabilityRoute"]>;
-}
 
 export interface LocalConfigureImageGenerationCapabilityRequest {
   readonly imageGenerationModelId: string;
@@ -420,9 +421,10 @@ export interface LocalConfiguredProviderEndpointReadModel {
 }
 
 export interface LocalConfiguredProviderReadModel {
+  readonly inventory?: ProviderModelInventory;
   readonly connectionId: string;
   readonly providerId: string;
-  readonly presetId?: ProviderPresetId;
+  readonly presetId?: ProviderConnectionPresetId;
   readonly baseUrl?: string;
   readonly credentialConfigured: boolean;
   readonly active: boolean;
@@ -430,15 +432,9 @@ export interface LocalConfiguredProviderReadModel {
 }
 
 export interface LocalConfiguredProviderListReadModel {
+  readonly purposes?: import("@wanex/app").WanexAppModelPurposes;
   readonly kind: "assistant-host.configured-provider-list";
   readonly providers: readonly LocalConfiguredProviderReadModel[];
-}
-
-export interface LocalSaveProviderResult {
-  readonly kind: "assistant-host.provider.saved";
-  readonly provider: LocalConfiguredProviderReadModel;
-  readonly readiness: ProviderReadinessReadModel;
-  readonly credentialCleanupPending: boolean;
 }
 
 export interface LocalRemoveProviderRequest {

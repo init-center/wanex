@@ -1,5 +1,6 @@
+import { MemoryPanel } from "../settings/memory.js";
 import { AssistantAvatar } from "../assistant-avatar/index.js";
-import { GroupProject } from "./project.js";
+import { GroupFolder } from "./folder.js";
 import { TeamSourcesDialog } from "./sources.js";
 import primitiveStyles from "../primitives/styles.module.css";
 import { ConfirmDialog } from "../primitives/confirm-dialog.js";
@@ -213,6 +214,11 @@ function TeamContextContent({
         </ul>
       </section>
 
+      <section className={teamStyles["team-context-section"]} data-ui-team-memory>
+        <div className={teamStyles["team-context-heading"]}><h3>{memoryText("groupMemory")}</h3></div>
+        <MemoryPanel scope={{ kind: "group", id: conversationId }} dispatch={dispatchResult} embedded/>
+      </section>
+
       <section className={teamStyles["team-context-section"]} data-ui-team-mode>
         <div className={teamStyles["team-context-heading"]}><h3>{t("collaborationMethod")}</h3></div>
         <div className={teamStyles["team-context-summary"]}>
@@ -228,8 +234,8 @@ function TeamContextContent({
       </section>
 
       <div className={teamStyles["team-context-settings"]}>
-        <GroupProject
-          key={`project:${conversationId}`}
+        <GroupFolder
+          key={`folder:${conversationId}`}
           conversationId={conversationId}
           dispatch={dispatchResult}
         />

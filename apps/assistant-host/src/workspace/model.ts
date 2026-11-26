@@ -52,8 +52,6 @@ export interface WorkspaceHostOptions {
    * folders themselves; the model can still request access in the conversation.
    */
   readonly selectDirectory?: () => Promise<string | undefined>;
-  /** Project identity picker; selecting it does not create a tool grant. */
-  readonly selectProjectDirectory?: () => Promise<string | undefined>;
 }
 
 export interface WorkspaceControllerDependencies {

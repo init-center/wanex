@@ -5,9 +5,37 @@ export function browserAddress(input: string): string {
   return url.href;
 }
 
+const ALLOWED_POSIX_SHELLS = new Set([
+  "/bin/zsh",
+  "/bin/bash",
+  "/bin/sh",
+  "/usr/bin/zsh",
+  "/usr/bin/bash",
+  "/usr/bin/fish",
+  "/opt/homebrew/bin/zsh",
+  "/opt/homebrew/bin/bash",
+  "/opt/homebrew/bin/fish",
+  "/usr/local/bin/zsh",
+  "/usr/local/bin/bash",
+  "/usr/local/bin/fish",
+]);
+
+export function resolveTerminalShell(platform: NodeJS.Platform, source: NodeJS.ProcessEnv): string {
+  if (platform === "win32") return source.COMSPEC ?? "C:\\Windows\\System32\\cmd.exe";
+  const candidate = typeof source.SHELL === "string" ? source.SHELL.trim() : "";
+  if (ALLOWED_POSIX_SHELLS.has(candidate)) return candidate;
+  return platform === "darwin" ? "/bin/zsh" : "/bin/bash";
+}
+
 export function terminalEnvironment(source: NodeJS.ProcessEnv): Record<string, string> {
   const env: Record<string, string> = { TERM: "xterm-256color", COLORTERM: "truecolor", TERM_PROGRAM: "Wanex" };
-  for (const key of ["PATH", "HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "LC_CTYPE", "TMPDIR", "TEMP", "TMP", "SystemRoot", "WINDIR", "COMSPEC", "PATHEXT"]) {
+  for (const key of [
+    "PATH", "HOME", "USER", "LOGNAME", "SHELL", "LANG", "LC_ALL", "LC_CTYPE",
+    "TMPDIR", "TEMP", "TMP", "SystemRoot", "WINDIR", "COMSPEC", "PATHEXT",
+    "SSH_AUTH_SOCK", "NVM_DIR", "CARGO_HOME", "RUSTUP_HOME", "GOPATH",
+    "VIRTUAL_ENV", "CONDA_PREFIX", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME",
+    "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy",
+  ]) {
     if (typeof source[key] === "string") env[key] = source[key]!;
   }
   return env;

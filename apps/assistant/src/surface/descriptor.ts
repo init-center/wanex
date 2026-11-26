@@ -13,21 +13,21 @@ export const surfaceCommandDescriptors: readonly SurfaceCommandDescriptor[] = [
   { command: SURFACE_COMMANDS.requestComposerPrediction, title: "Predict next message", input: "composer-prediction", mutatesState: false },
   { command: SURFACE_COMMANDS.cancelComposerPrediction, title: "Cancel message prediction", input: "composer-prediction-cancel", mutatesState: false },
   {
-    command: SURFACE_COMMANDS.readProjects,
-    title: "readProjects",
-    input: "knowledge-project",
+    command: SURFACE_COMMANDS.readGroupFolders,
+    title: "readGroupFolders",
+    input: "conversation-folder",
     mutatesState: false,
   },
   {
-    command: SURFACE_COMMANDS.pickProject,
-    title: "pickProject",
+    command: SURFACE_COMMANDS.pickGroupFolder,
+    title: "pickGroupFolder",
     input: "none",
     mutatesState: true,
   },
   {
-    command: SURFACE_COMMANDS.linkProject,
-    title: "linkProject",
-    input: "knowledge-project",
+    command: SURFACE_COMMANDS.linkGroupFolder,
+    title: "linkGroupFolder",
+    input: "conversation-folder",
     mutatesState: true,
   },
   {
@@ -79,6 +79,18 @@ export const surfaceCommandDescriptors: readonly SurfaceCommandDescriptor[] = [
     mutatesState: false,
   },
   {
+    command: SURFACE_COMMANDS.readChildTaskDetail,
+    title: "Read child task detail",
+    input: "child-task-read",
+    mutatesState: false,
+  },
+  {
+    command: SURFACE_COMMANDS.cancelChildTask,
+    title: "Cancel child task",
+    input: "child-task-cancel",
+    mutatesState: true,
+  },
+  {
     command: SURFACE_COMMANDS.readWorkspaceChange,
     title: "Read workspace change",
     input: "workspace-review-reference",
@@ -112,6 +124,12 @@ export const surfaceCommandDescriptors: readonly SurfaceCommandDescriptor[] = [
     command: SURFACE_COMMANDS.listWorkspaceFolders,
     title: "List conversation folders",
     input: "workspace-folder-list",
+    mutatesState: false,
+  },
+  {
+    command: SURFACE_COMMANDS.searchWorkspaceFiles,
+    title: "Search files in conversation folders",
+    input: "workspace-file-search",
     mutatesState: false,
   },
   {
@@ -169,6 +187,18 @@ export const surfaceCommandDescriptors: readonly SurfaceCommandDescriptor[] = [
     mutatesState: true,
   },
   {
+    command: SURFACE_COMMANDS.searchSessions,
+    title: "Search conversations",
+    input: "session-search",
+    mutatesState: false,
+  },
+  {
+    command: SURFACE_COMMANDS.readUsageSummary,
+    title: "Read usage summary",
+    input: "usage-summary-read",
+    mutatesState: false,
+  },
+  {
     command: SURFACE_COMMANDS.renameSession,
     title: "Rename session",
     input: "session-rename",
@@ -181,9 +211,21 @@ export const surfaceCommandDescriptors: readonly SurfaceCommandDescriptor[] = [
     mutatesState: true,
   },
   {
+    command: SURFACE_COMMANDS.deleteArchivedSession,
+    title: "Permanently delete archived conversation",
+    input: "session-lifecycle",
+    mutatesState: true,
+  },
+  {
     command: SURFACE_COMMANDS.restoreSession,
     title: "Restore session",
     input: "session-lifecycle",
+    mutatesState: true,
+  },
+  {
+    command: SURFACE_COMMANDS.forkSession,
+    title: "Branch conversation",
+    input: "session-fork",
     mutatesState: true,
   },
   {
@@ -274,6 +316,18 @@ export const surfaceCommandDescriptors: readonly SurfaceCommandDescriptor[] = [
     command: SURFACE_COMMANDS.readSchedule,
     title: "Read schedule",
     input: "schedule-read",
+    mutatesState: false,
+  },
+  {
+    command: SURFACE_COMMANDS.listScheduleRuns,
+    title: "List schedule runs",
+    input: "schedule-runs",
+    mutatesState: false,
+  },
+  {
+    command: SURFACE_COMMANDS.runScheduleNow,
+    title: "Run schedule now",
+    input: "schedule-run-now",
     mutatesState: false,
   },
   {
@@ -539,6 +593,12 @@ export const surfaceCommandDescriptors: readonly SurfaceCommandDescriptor[] = [
     title: "Create group conversation",
     input: "team-conversation-create",
     mutatesState: true,
+  },
+  {
+    command: SURFACE_COMMANDS.renameTeamConversation,
+    title: "Rename group conversation",
+    input: "team-conversation-rename",
+    mutatesState: false,
   },
   {
     command: SURFACE_COMMANDS.closeTeamConversation,

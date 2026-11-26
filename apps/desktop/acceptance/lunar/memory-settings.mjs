@@ -43,7 +43,7 @@ async function photo(page, name) {
   await page.screenshot({ path: join(out, name + ".png"), animations: "disabled" }); evidence.screenshots.push(name);
 }
 async function navigate(page, section) {
-  const toggle = page.locator("[data-ui-settings-navigation-open]"); if (await toggle.isVisible()) await toggle.click();
+  const toggle = page.locator("[data-ui-settings-navigation-open]"); if (await toggle.isVisible() && await toggle.getAttribute("aria-expanded") !== "true") await toggle.click();
   await page.locator(`[data-ui-settings-nav="${section}"]`).click();
 }
 const inspect = node => { const s = getComputedStyle(node); return { radius: s.borderRadius, background: s.backgroundColor, padding: s.padding, gap: s.gap, font: s.fontSize }; };
@@ -51,7 +51,7 @@ const inspectDialog = node => { const s = getComputedStyle(node), r = node.getBo
 async function respond(page, type, results) {
   await page.evaluate(({ type, results }) => window.__lunarRespondActions(type, results), { type, results });
 }
-const scope = { kind: "assistant", id: "asst_lunar_0" };
+const scope = { kind: "user", id: "self" };
 const record = { scope, id: "mem_fact", revision: 1, state: "saved", text: "请使用简体中文回答，代码注释保留英文。", updatedAt: 1,
   source: { messageId: "message_0", revision: 1, excerpt: "以后回答请使用简体中文，代码注释保留英文。", truncated: false } };
 const second = { ...record, id: "mem_second", text: "我通常使用 macOS 和 TypeScript。", source: undefined };
@@ -87,9 +87,9 @@ try {
     if (await reference.locator(".app").getAttribute("data-sidebar") === "closed") await reference.locator('#sheet-head [data-action="toggle-sidebar"]').click();
     await reference.locator('[data-action="open-settings"]').click(); await reference.locator('#settings-nav [data-section="memory"]').click();
     await reference.locator('#memory-list').evaluate((node, values) => { [...node.children].forEach((row, index) => { if (index >= values.length) row.remove(); else row.querySelector('.grow').textContent = values[index]; }); }, [record.text, second.text]);
-    const actualRow = page.locator('[data-ui-memory-record]').first(), refRow = reference.locator('#memory-list .set-row').first();
+    const actualRow = page.locator('[data-ui-memory-record="mem_fact"]'), refRow = reference.locator('#memory-list .set-row').first();
     for (const [name, actual, expected] of [
-      ["tray", await page.locator('[data-ui-memory-records]').evaluate(inspect), await reference.locator('#memory-list').evaluate(inspect)],
+      ["tray", await page.locator('[data-ui-memory-record="mem_fact"]').locator('..').evaluate(inspect), await reference.locator('#memory-list').evaluate(inspect)],
       ["row", await actualRow.evaluate(inspect), await refRow.evaluate(inspect)],
       ["switch-row", await page.locator('[data-ui-memory-preferences] > label').first().evaluate(inspect), await reference.locator('#settings-page .set-row').first().evaluate(inspect)],
       ["forget-button", await page.locator('[data-ui-memory-forget]').first().evaluate(inspect), await refRow.locator('button').evaluate(inspect)],
@@ -110,9 +110,9 @@ try {
     await respond(page, "configure-memory", [result({ kind: "assistant.memory-settings.saved", settings: { revision: 3, recall: false, suggestions: true } })]);
     await suggestions.press("Space"); await expect(suggestions).toBeChecked();
     assert.deepEqual(await page.evaluate(() => window.__lunarActions.filter(action => action.type === "configure-memory").map(action => action.input)), [
-      { assistantId: scope.id, expectedRevision: 1, recall: false, suggestions: false },
-      { assistantId: scope.id, expectedRevision: 2, recall: false, suggestions: true },
-      { assistantId: scope.id, expectedRevision: 2, recall: false, suggestions: true },
+      { scope, expectedRevision: 1, recall: false, suggestions: false },
+      { scope, expectedRevision: 2, recall: false, suggestions: true },
+      { scope, expectedRevision: 2, recall: false, suggestions: true },
     ]);
     const add = page.locator('[data-ui-memory-add] textarea'), addButton = page.locator('[data-ui-memory-add] button');
     assert.equal(await addButton.isDisabled(), true); await add.fill("会议纪要包含结论与行动项。\n每项行动写明负责人。");
@@ -166,7 +166,7 @@ try {
     await expect(dialog).toContainText(record.text); await photo(page, `${prefix}-history`); await dialog.getByRole('button', { name: text.close, exact: true }).click();
     await expect(page.locator(`[data-ui-memory-more="${record.id}"]`)).toBeFocused();
     await openMore(page, record.id, text.source); await expect(dialog.locator('blockquote')).toHaveText(record.source.excerpt); await photo(page, `${prefix}-source`); await page.keyboard.press("Escape"); await dialog.waitFor({ state: "detached" });
-    await page.getByRole('button', { name: text.pending, exact: true }).click(); await page.locator(`[data-ui-memory-review="${candidate.id}"]`).click();
+    await page.locator(`[data-ui-memory-review="${candidate.id}"]`).click();
     await expect(editor.getByRole('button', { name: text.replace, exact: true })).toBeDisabled();
     await editor.locator('textarea').fill("人工核对后的新记忆。");
     const footer = await editor.locator('footer').boundingBox(), popup = await dialog.boundingBox();
@@ -174,25 +174,19 @@ try {
     await photo(page, `${prefix}-replacement`); await editor.getByRole('button', { name: text.review, exact: true }).click();
     const replacement = { ...saved, revision: 4, text: "人工核对后的新记忆。" }; rows = rows.filter(row => row.id !== candidate.id).map(row => row.id === record.id ? replacement : row);
     await respond(page, "decide-memory", [result({ kind: "assistant.memory.saved", record: replacement })]); await respond(page, "read-memories", [pageResult(rows)]);
-    await editor.getByRole('button', { name: text.replace, exact: true }).click(); await dialog.waitFor({ state: "detached" }); await expect(page.getByRole('button', { name: text.pending, exact: true })).toBeFocused(); await photo(page, `${prefix}-pending-empty`);
+    await editor.getByRole('button', { name: text.replace, exact: true }).click(); await dialog.waitFor({ state: "detached" });  await photo(page, `${prefix}-pending-empty`);
     const decision = await page.evaluate(() => window.__lunarActions.filter(action => action.type === "decide-memory").at(-1));
     assert.deepEqual(decision.input, { scope, id: candidate.id, expectedRevision: 1, decision: "replace", text: replacement.text, replacement: { id: record.id, revision: 3 } });
-    await page.getByRole('button', { name: zh ? "已保存" : "Saved", exact: true }).click();
-    await add.fill("切换范围之前需要确认这份草稿。");
-    const scopePicker = page.getByRole('combobox', { name: zh ? "记忆范围" : "Memory scope", exact: true });
-    await scopePicker.click();
-    const nextScope = { kind: "assistant", id: "asst_lunar_1" };
-    await page.locator('[role="option"]').filter({ hasText: '写作助手' }).click();
-    await page.locator('[data-ui-settings-confirmation="memory-discard"]').waitFor(); await photo(page, `${prefix}-scope-discard`);
+    await add.fill("切换页面之前需要确认这份草稿。");
+    await navigate(page, "assistants");
+    await page.locator('[data-ui-settings-confirmation="memory-discard"]').waitFor();
+    await photo(page, `${prefix}-navigation-discard`);
     await page.locator('[role="alertdialog"]').getByRole('button', { name: text.keep, exact: true }).click();
-    await expect(add).toHaveValue("切换范围之前需要确认这份草稿。");
-    assert.ok((await scopePicker.innerText()).includes('通用助手'));
-    await scopePicker.click(); await page.locator('[role="option"]').filter({ hasText: '写作助手' }).click();
-    await respond(page, "read-memories", [pageResult([], nextScope)]);
+    await expect(add).toHaveValue("切换页面之前需要确认这份草稿。");
+    await navigate(page, "assistants");
     await page.locator('[role="alertdialog"]').getByRole('button', { name: text.discard, exact: true }).click();
-    await expect(scopePicker).toContainText('写作助手'); await expect(add).toHaveValue("");
-    await photo(page, `${prefix}-scope-empty`);
-    const navToggle = page.locator('[data-ui-settings-navigation-open]'); if (await navToggle.isVisible()) await navToggle.click(); await page.locator('[data-ui-action="close-settings"]').click();
+    await expect(page.locator('[data-ui-settings-panel]')).toHaveAttribute('data-ui-settings-section', 'assistants');
+    const navToggle = page.locator('[data-ui-settings-navigation-open]'); if (await navToggle.isVisible() && await navToggle.getAttribute("aria-expanded") !== "true") await navToggle.click(); await page.locator('[data-ui-action="close-settings"]').click();
     await expect(page.locator('[data-ui-composer] textarea')).toHaveValue("主聊天草稿不要丢失");
     assert.ok(!(await page.locator('body').textContent()).includes('private-'), 'memory failures do not become conversation errors');
     evidence.paths.push({ config, path: "saved tray / multiline add failure and exact retry / dirty modal / edit conflict and explicit review / forget cancel pending failure retry and focus / delayed history cancellation and retry / source / replacement comparison / preserved main draft" });

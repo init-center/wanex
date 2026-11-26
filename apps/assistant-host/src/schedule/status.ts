@@ -1,4 +1,9 @@
-import type { ScheduleStatus } from "@wanex/assistant/schedule"
+import type { JsonValue } from "@wanex/protocol"
+import type {
+  ScheduleExecutionState,
+  ScheduleRunRecord,
+  ScheduleStatus,
+} from "@wanex/assistant/schedule"
 import type { CoreStore } from "@wanex/storage"
 import {
   decodeLocalScheduleDefinitionEntry,
@@ -8,6 +13,7 @@ import {
 import {
   isLocalScheduleId,
   localScheduleDefinitionKey,
+  localScheduleOccurrenceKey,
   localScheduleOccurrencePrefix,
   localSchedulePendingKey,
 } from "./identity.js"
@@ -15,6 +21,13 @@ import type { LocalScheduleOccurrence } from "./model.js"
 import { planLocalScheduleRecurrence } from "./recurrence.js"
 
 const MAX_HISTORY_SCAN = 65
+const MAX_ERROR_MESSAGE_LENGTH = 240
+const ACTIVE_EXECUTION_STATES = new Set<ScheduleExecutionState>([
+  "queued",
+  "running",
+  "waiting",
+  "cancel_requested",
+])
 
 export function createLocalScheduleStatusReader(options: {
   readonly storage: CoreStore
@@ -23,6 +36,11 @@ export function createLocalScheduleStatusReader(options: {
   return {
     readStatus: async (scheduleId: string): Promise<ScheduleStatus | null> =>
       await readStatus(options.storage, scheduleId, options.now),
+    listRuns: async (request: {
+      readonly scheduleId: string
+      readonly limit: number
+    }): Promise<readonly ScheduleRunRecord[] | null> =>
+      await listRuns(options.storage, request.scheduleId, request.limit),
   }
 }
 
@@ -80,12 +98,32 @@ async function readStatus(
     }
   }
 
+  if (
+    latestOutcome?.kind === "submitted" &&
+    latestOutcome.executionState !== undefined &&
+    ACTIVE_EXECUTION_STATES.has(latestOutcome.executionState)
+  ) {
+    return {
+      kind: "assistant.schedule-status",
+      scheduleId,
+      definitionRevision: definition.revision,
+      state: "running",
+      lastOutcome: latestOutcome,
+    }
+  }
+
   const plan = planLocalScheduleRecurrence({
     definition,
     now: safeNow(now),
   })
-  const dueAlreadySettled = plan.due !== undefined &&
-    latestOutcome?.occurrenceAt === plan.due.occurrenceAt
+  const dueAlreadySettled =
+    plan.due !== undefined &&
+    (await isScheduledOccurrenceSettled(
+      storage,
+      scheduleId,
+      definition.revision,
+      plan.due.occurrenceAt,
+    ))
   if (plan.due !== undefined && !dueAlreadySettled) {
     return {
       kind: "assistant.schedule-status",
@@ -122,6 +160,88 @@ async function readStatus(
   }
 }
 
+async function listRuns(
+  storage: CoreStore,
+  scheduleId: string,
+  limit: number,
+): Promise<readonly ScheduleRunRecord[] | null> {
+  if (!isLocalScheduleId(scheduleId)) return null
+  const definitionEntry = await storage.getConfigEntry(
+    localScheduleDefinitionKey(scheduleId),
+  )
+  if (definitionEntry === null) return null
+  const prefix = localScheduleOccurrencePrefix(scheduleId)
+  const entries = await storage.listConfigEntries({
+    prefix,
+    limit: MAX_HISTORY_SCAN,
+  })
+  const sorted = entries
+    .map(decodeLocalScheduleOccurrenceEntry)
+    .sort(
+      (left, right) =>
+        right.record.occurrenceAt - left.record.occurrenceAt ||
+        right.record.definitionRevision - left.record.definitionRevision,
+    )
+    .slice(0, limit)
+  return await Promise.all(
+    sorted.map((occurrence) => projectRun(storage, occurrence)),
+  )
+}
+
+async function projectRun(
+  storage: CoreStore,
+  occurrence: LocalScheduleOccurrence,
+): Promise<ScheduleRunRecord> {
+  const delivery = occurrence.record.delivery
+  const triggerKind = occurrence.record.triggerKind ?? "scheduled"
+  if (delivery.state === "pending") {
+    return {
+      occurrenceAt: occurrence.record.occurrenceAt,
+      definitionRevision: occurrence.record.definitionRevision,
+      triggerKind,
+      state: "pending",
+    }
+  }
+  if (delivery.state === "skipped") {
+    return {
+      occurrenceAt: occurrence.record.occurrenceAt,
+      definitionRevision: occurrence.record.definitionRevision,
+      triggerKind,
+      state: "skipped",
+      settledAt: delivery.settledAt,
+      reason: delivery.reason,
+    }
+  }
+  const turnEvidence = await readTurnExecutionEvidence(storage, delivery.turnId)
+  return {
+    occurrenceAt: occurrence.record.occurrenceAt,
+    definitionRevision: occurrence.record.definitionRevision,
+    triggerKind,
+    state: "submitted",
+    settledAt: delivery.settledAt,
+    sessionId: delivery.sessionId,
+    turnId: delivery.turnId,
+    ...turnEvidence,
+  }
+}
+
+async function isScheduledOccurrenceSettled(
+  storage: CoreStore,
+  scheduleId: string,
+  definitionRevision: number,
+  occurrenceAt: number,
+): Promise<boolean> {
+  const entry = await storage.getConfigEntry(
+    localScheduleOccurrenceKey({
+      scheduleId,
+      definitionRevision,
+      occurrenceAt,
+    }),
+  )
+  if (entry === null) return false
+  return decodeLocalScheduleOccurrenceEntry(entry).record.delivery.state !== "pending"
+}
+
 async function latestSettledOutcome(
   storage: CoreStore,
   scheduleId: string,
@@ -144,10 +264,14 @@ async function latestSettledOutcome(
   if (latest === undefined) return undefined
   const delivery = latest.record.delivery
   if (delivery.state === "submitted") {
+    const turnEvidence = await readTurnExecutionEvidence(storage, delivery.turnId)
     return {
       kind: "submitted",
       occurrenceAt: latest.record.occurrenceAt,
       settledAt: delivery.settledAt,
+      sessionId: delivery.sessionId,
+      turnId: delivery.turnId,
+      ...turnEvidence,
     }
   }
   if (delivery.state !== "skipped") return undefined
@@ -157,6 +281,42 @@ async function latestSettledOutcome(
     settledAt: delivery.settledAt,
     reason: delivery.reason,
   }
+}
+
+async function readTurnExecutionEvidence(
+  storage: CoreStore,
+  turnId: string,
+): Promise<{
+  readonly executionState?: ScheduleExecutionState
+  readonly finishedAt?: number
+  readonly errorMessage?: string
+}> {
+  const turn = await storage.getSessionTurn(turnId)
+  if (turn === null) return {}
+  const errorMessage = extractTurnError(turn.error)
+  return {
+    executionState: turn.state,
+    ...(turn.finishedAt === undefined ? {} : { finishedAt: turn.finishedAt }),
+    ...(errorMessage === undefined ? {} : { errorMessage }),
+  }
+}
+
+function extractTurnError(error: JsonValue | undefined): string | undefined {
+  if (error === undefined || error === null) return undefined
+  let raw: string | undefined
+  if (typeof error === "string") {
+    raw = error
+  } else if (typeof error === "object" && !Array.isArray(error)) {
+    const record = error as Record<string, JsonValue>
+    if (typeof record.message === "string") raw = record.message
+    else if (typeof record.code === "string") raw = record.code
+  }
+  if (raw === undefined) return undefined
+  const normalized = raw.replace(/\s+/gu, " ").trim()
+  if (normalized.length === 0) return undefined
+  return normalized.length <= MAX_ERROR_MESSAGE_LENGTH
+    ? normalized
+    : `${normalized.slice(0, MAX_ERROR_MESSAGE_LENGTH - 1)}…`
 }
 
 function safeNow(now: () => number): number {

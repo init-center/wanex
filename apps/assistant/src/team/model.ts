@@ -69,6 +69,7 @@ export type TeamMessageStatus = "queued" | "sent" | "failed" | "superseded";
 export type TeamMessageContentPart = TeamTextContentPart | TeamResourceContentPart;
 
 export interface TeamTextContentPart {
+  readonly mentions?: readonly import("./mentions.js").TeamMention[];
   readonly type: "text";
   readonly partId: string;
   readonly text: string;
@@ -97,6 +98,8 @@ export interface TeamMessageReadModel {
   readonly messageId: string;
   readonly authorParticipantId: string;
   readonly parentMessageId?: string;
+  readonly continuesDeliveryId?: string;
+  readonly discussionStyle?: "sequential" | "ordered" | "independent";
   readonly roundId?: string;
   readonly kind: "message" | "decision" | "handoff" | "system";
   readonly status: TeamMessageStatus;
@@ -115,11 +118,14 @@ export type TeamDeliveryStatus =
   | "cancelled";
 
 export interface TeamDeliveryReadModel {
+  /** Exact historical execution for an unsuccessful delivery without a public reply. */
+  readonly interruptedExecution?: { readonly sessionId: string; readonly turnId: string };
   readonly deliveryId: string;
   readonly sourceMessageId: string;
   readonly roundId: string;
   readonly participantId: string;
   readonly status: TeamDeliveryStatus;
+  readonly sourceUnavailable?: true;
   readonly replyMessageId?: string;
   readonly createdAt: number;
   readonly updatedAt: number;

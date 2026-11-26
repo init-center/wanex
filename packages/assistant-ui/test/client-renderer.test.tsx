@@ -32,6 +32,33 @@ afterEach(async () => {
 });
 
 describe("Web client", () => {
+  it("updates an automatic session title in place without moving rows, replacing the reader or disturbing the draft", async () => {
+    const initial = sessionLibrarySnapshot();
+    let current = initial;
+    let listener: ((event: ClientEvent) => void) | undefined;
+    const client: Client = { ...createClient(initial), readSnapshot: async () => current,
+      subscribe(next) { listener = next; return () => {}; } };
+    await mount(client, initial);
+    const row = requiredElement('[data-ui-session="session_react"]');
+    const answer = requiredElement('[data-ui-conversation-row="row_assistant"]');
+    const input = requiredElement<HTMLTextAreaElement>("[data-ui-composer] textarea");
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(input, "Keep my unsent draft");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      input.focus();
+    });
+    const order = [...document.querySelectorAll("[data-ui-session]")].map(node => node.getAttribute("data-ui-session"));
+    current = renameLibrarySession(initial, "session_react", "优化对话切换性能");
+    await act(async () => listener?.({ kind: "snapshot-invalidated" }));
+    await waitFor(() => row.querySelector("[data-ui-session-title]")?.textContent === "优化对话切换性能");
+    expect(document.querySelector('[data-ui-session="session_react"]')).toBe(row);
+    expect(document.querySelector('[data-ui-conversation-row="row_assistant"]')).toBe(answer);
+    expect(document.querySelector("[data-ui-composer] textarea")).toBe(input);
+    expect(document.activeElement).toBe(input);
+    expect(input.value).toBe("Keep my unsent draft");
+    expect([...document.querySelectorAll("[data-ui-session]")].map(node => node.getAttribute("data-ui-session"))).toEqual(order);
+  });
+
   it.each([true, false])("keeps the cached usage layout independently of optional read scheduling (%s)", async pending => {
     const base = runningSnapshot();
     const snapshot: Snapshot = { ...base, conversation: { ...base.conversation, detailsPending: false,
@@ -353,6 +380,40 @@ describe("Web client", () => {
     expect(f.request).toHaveBeenCalledTimes(1);
   });
 
+  it.each([false, true])("keeps an in-flight suggestion across an assistant switch when assistant bound is %s", async assistantBound => {
+    type Prediction = import("@wanex/assistant/surface").ComposerPredictionResult;
+    let resolve!: (result: Prediction) => void;
+    const f = await predictionFixture({
+      assistants: true,
+      reply: () => new Promise<Prediction>(done => { resolve = done; }),
+    });
+    await f.complete();
+    expect(f.request).toHaveBeenCalledTimes(1);
+    await f.choose("asst_reviewer");
+    await act(async () => resolve({
+      kind: "assistant.composer-prediction",
+      operationId: "operation_react",
+      text: "把方案整理成实施步骤",
+      ...(assistantBound ? { assistantBound: true } : {}),
+    }));
+    const hint = () => document.querySelector("[data-ui-composer-prediction]");
+    expect(Boolean(hint())).toBe(!assistantBound);
+    await f.choose("default");
+    expect(hint()).not.toBeNull();
+    await f.choose("asst_reviewer");
+    expect(Boolean(hint())).toBe(!assistantBound);
+    expect(f.cancel).not.toHaveBeenCalled();
+    expect(f.request).toHaveBeenCalledTimes(1);
+
+    if (!assistantBound) {
+      const input = requiredElement<HTMLTextAreaElement>("[data-ui-composer] textarea");
+      input.focus();
+      await act(async () => input.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true })));
+      expect(input.value).toBe("把方案整理成实施步骤");
+      expect(f.dispatch.mock.calls.every(([action]) => action.type === "list-assistants")).toBe(true);
+    }
+  });
+
   it("uses the coarse-pointer adoption control without submitting", async () => {
     const f = await predictionFixture();
     await f.complete();
@@ -371,7 +432,7 @@ describe("Web client", () => {
     let complete!: (result: ActionResult) => void;
     let request!: Action;
     const dispatch = vi.spyOn(client, "dispatchAction").mockImplementation((action) => {
-      if (action.type !== "read-projects") return originalDispatch(action);
+      if (action.type !== "read-group-folders") return originalDispatch(action);
       request = action;
       return new Promise((resolve) => {
         complete = resolve;
@@ -384,7 +445,7 @@ describe("Web client", () => {
     await act(async () =>
       requiredElement<HTMLButtonElement>('[data-ui-action="open-team-sources"]').click(),
     );
-    expect(dispatch.mock.calls.filter(([action]) => action.type === "read-projects")).toHaveLength(
+    expect(dispatch.mock.calls.filter(([action]) => action.type === "read-group-folders")).toHaveLength(
       1,
     );
     const project = {
@@ -398,17 +459,17 @@ describe("Web client", () => {
         action: request.type,
         snapshot,
         output: {
-          kind: "web.projects",
+          kind: "web.group-folders",
           result: {
-            kind: "assistant.projects",
+            kind: "assistant.group-folders",
             canPick: false,
-            projects: [project],
-            link: { revision: 1, project },
+            folders: [project],
+            link: { revision: 1, folder: project },
           },
         },
       } as ActionResult),
     );
-    const tab = requiredButton("Project knowledge");
+    const tab = requiredButton("Folder knowledge");
     expect(tab.disabled).toBe(false);
     expect(requiredElement("[data-ui-team-sources]").textContent).toContain("/work/architecture");
     expect(requiredElement("[data-ui-team-context]").textContent).toContain("Architecture");
@@ -420,7 +481,7 @@ describe("Web client", () => {
     await act(async () =>
       requiredElement<HTMLButtonElement>('[data-ui-action="open-team-sources"]').click(),
     );
-    expect(dispatch.mock.calls.filter(([action]) => action.type === "read-projects")).toHaveLength(
+    expect(dispatch.mock.calls.filter(([action]) => action.type === "read-group-folders")).toHaveLength(
       2,
     );
     await act(async () =>
@@ -429,17 +490,17 @@ describe("Web client", () => {
         action: request.type,
         snapshot,
         output: {
-          kind: "web.projects",
+          kind: "web.group-folders",
           result: {
-            kind: "assistant.projects",
+            kind: "assistant.group-folders",
             canPick: false,
-            projects: [],
-            link: { revision: 2, project: null },
+            folders: [],
+            link: { revision: 2, folder: null },
           },
         },
       } as ActionResult),
     );
-    expect(requiredButton("Project knowledge").disabled).toBe(true);
+    expect(requiredButton("Folder knowledge").disabled).toBe(true);
     expect(requiredElement("[data-ui-team-sources]").textContent).not.toContain(
       "/work/architecture",
     );
@@ -775,7 +836,10 @@ describe("Web client", () => {
     expect(requiredElement("[data-ui-conversation-timeline]")).toBe(reader);
     expect(document.activeElement).toBe(search);
     expect(composer.value).toBe("Keep this draft / 保留这份草稿");
-    expect(requests).not.toHaveBeenCalled();
+    expect(requests.mock.calls.map(([action]) => action)).toEqual([
+      { type: "update-preferences", input: { preferences: { sidebarCollapsed: true } } },
+      { type: "update-preferences", input: { preferences: { sidebarCollapsed: false } } },
+    ]);
   });
 
   it("does not fabricate an empty response or move reply actions when background compaction follows completion", async () => {
@@ -1277,7 +1341,7 @@ describe("Web client", () => {
           ...running.conversation.operation!,
           state: "failed",
           error: {
-            code: "conversation_operation_failed",
+            code: "provider_timeout",
             category: "runtime",
             message: "The model service did not respond in time. Your message is saved.",
           },
@@ -1707,7 +1771,7 @@ describe("Web client", () => {
     await openSettings("tool-servers");
     await waitFor(() => document.querySelector("[data-ui-mcp-settings]") !== null);
     expect(document.body.textContent).toContain("Tool servers");
-    expect(document.body.textContent).toContain("Connect a tool server");
+    expect(document.body.textContent).toContain("No tool servers connected");
     await act(async () => requiredButton("Add server").click());
     const form = requiredElement<HTMLFormElement>('[data-ui-mcp-form="create"]');
     expect(document.querySelector('input[name="serverId"]')).toBeNull();
@@ -2761,6 +2825,46 @@ describe("Web client", () => {
     });
   });
 
+  it("deletes only a confirmed archived conversation and leaves Restore available", async () => {
+    const base = sessionLibrarySnapshot();
+    const archived = { ...base.view.archivedSessions[0]!, kind: "agent" };
+    const group = { ...archived, kind: "team", sessionId: "archived_group", label: "Archived group" };
+    const snapshot = { ...base, view: { ...base.view, archivedSessions: [archived, group] } };
+    const afterDelete = { ...base, view: { ...base.view, archivedSessions: [group] } };
+    const requests: Action[] = [];
+    await mount(createClient(snapshot, async (action) => {
+      requests.push(action);
+      return requests.length === 1
+        ? { ok: false, action: action.type, snapshot, message: "internal storage error" }
+        : { ok: true, action: action.type, snapshot: afterDelete };
+    }), snapshot);
+    await openSettings("archived");
+    const trigger = requiredElement<HTMLButtonElement>('[data-ui-archive-delete="session_archived"]');
+    const dialog = '[data-ui-settings-confirmation="archived-conversation"]';
+    const cancel = () => requiredElement<HTMLButtonElement>('[data-ui-settings-cancel-action="archived-conversation"]');
+    const confirm = () => requiredElement<HTMLButtonElement>('[data-ui-settings-confirm-action="archived-conversation"]');
+    expect(document.querySelector('[data-ui-archive-delete="archived_group"]')).toBeNull();
+    expect(document.querySelector('[data-ui-archive-restore="session_archived"]')).not.toBeNull();
+    await act(async () => trigger.click());
+    expect(requiredElement(dialog).textContent).toContain("Release history");
+    expect(document.activeElement).toBe(cancel());
+    await act(async () => cancel().click());
+    expect(requests).toHaveLength(0);
+    await act(async () => trigger.click());
+    await act(async () => confirm().click());
+    await waitFor(() => requiredElement(dialog).textContent!.includes("Deletion could not be confirmed"));
+    expect(requiredElement(dialog).textContent).not.toContain("internal storage error");
+    expect(trigger.isConnected).toBe(true);
+    await act(async () => confirm().click());
+    await waitFor(() => document.querySelector('[data-ui-archive-delete="session_archived"]') === null);
+    expect(document.querySelector(dialog)).toBeNull();
+    expect(document.querySelector('[data-ui-archive-restore="archived_group"]')).not.toBeNull();
+    expect(requests).toEqual([1, 2].map(() => ({
+      type: "delete-archived-session",
+      input: { sessionId: archived.sessionId, expectedRevision: archived.revision },
+    })));
+  });
+
   it("searches active chats in navigation and archived chats in their Settings library", async () => {
     const snapshot = sessionLibrarySnapshot();
     await mount(createClient(snapshot), snapshot);
@@ -3107,26 +3211,27 @@ describe("Web client", () => {
     expect(document.querySelector("[data-ui-permission-folders-menu]")).toBeNull();
   });
 
-  it("turns a quick start into a focused composer draft", async () => {
+  it("starts real plan and goal drafts from home and submits only on request", async () => {
     const initial = baseSnapshot();
-    const empty: Snapshot = {
-      ...initial,
-      conversation: {
-        ...initial.conversation,
-        historyRows: [],
-      },
-    };
-    await mount(createClient(empty));
-
-    await act(async () => requiredButton("Explain a codebase").click());
-
-    const textarea = requiredElement<HTMLTextAreaElement>("textarea[aria-label=Message]");
-    expect(textarea.value).toBe(
-      "Explain this codebase and point out the most important files to understand first.",
-    );
-    expect(document.querySelector("[data-ui-quick-starts]")).not.toBeNull();
-    expect(textarea.placeholder).toBe("Ask anything...");
-    expect(document.body.textContent).not.toContain("Wanex");
+    const empty = { ...initial, conversation: { ...initial.conversation, historyRows: [] } };
+    const actions: Action[] = [];
+    await mount(createClient(empty, async action => { actions.push(action); return { ok: true, action: action.type, snapshot: empty }; }), empty);
+    const composer = requiredElement<HTMLTextAreaElement>("[data-ui-composer] textarea");
+    const card = (kind: string) => requiredElement<HTMLButtonElement>(`[data-ui-home-action="${kind}"]`);
+    await act(async () => card("plan").click());
+    expect(document.querySelector("[data-ui-plan-mode]")).not.toBeNull();
+    expect(composer.value).toBeTruthy();
+    await setTextarea(composer, "Review my changes");
+    await act(async () => card("goal").click());
+    expect(document.querySelector("[data-ui-goal-mode]")).not.toBeNull();
+    expect(composer.value).toBe("Review my changes");
+    expect(document.activeElement).toBe(composer);
+    expect(actions).toEqual([]);
+    await submitComposer();
+    expect(actions[0]).toMatchObject({ type: "start-goal", input: { objective: "Review my changes" } });
+    await act(async () => card("plan").click());
+    await submitComposer();
+    expect(actions[1]).toMatchObject({ type: "submit-conversation", input: { conversationMode: "plan" } });
   });
 
   it("places supplied composer context inside the input only before a conversation starts", async () => {
@@ -4418,29 +4523,60 @@ describe("Web client", () => {
     expect(document.querySelector("[data-ui-command-palette]")).toBeNull();
     expect(document.activeElement).toBe(opener);
 
-    await setTextarea(textarea, "");
-    textarea.focus();
-    const shortcut = new KeyboardEvent("keydown", {
-      key: "/",
-      bubbles: true,
-      cancelable: true,
-    });
-    await act(async () => textarea.dispatchEvent(shortcut));
-    expect(shortcut.defaultPrevented).toBe(true);
-    await waitFor(() => document.activeElement?.hasAttribute("data-ui-command-search") === true);
+  });
 
-    const search = requiredElement<HTMLInputElement>("[data-ui-command-search]");
-    await act(async () =>
-      search.dispatchEvent(
-        new KeyboardEvent("keydown", {
-          key: "Escape",
-          bubbles: true,
-          cancelable: true,
-        }),
-      ),
-    );
+  it("filters slash actions in the composer and selects a goal without sending a message", async () => {
+    const snapshot = completedSnapshot();
+    const actions: Action[] = [];
+    await mount(createClient(snapshot, async action => {
+      actions.push(action);
+      return { ok: true, action: action.type, snapshot };
+    }), snapshot);
+    const composer = requiredElement<HTMLTextAreaElement>("[data-ui-composer] textarea");
+    const press = async (key: string, isComposing = false) => act(async () => {
+      composer.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, isComposing }));
+    });
+    composer.focus();
+    await setTextarea(composer, "/");
+    expect(document.querySelector("[data-ui-composer-commands]")).not.toBeNull();
     expect(document.querySelector("[data-ui-command-palette]")).toBeNull();
-    expect(document.activeElement).toBe(textarea);
+    expect(document.querySelector("[data-ui-composer-commands]")?.textContent).toContain("/new");
+    expect(document.activeElement).toBe(composer);
+    await press("ArrowDown");
+    expect(document.getElementById(composer.getAttribute("aria-activedescendant")!)?.textContent).toContain("/goal");
+
+    await setTextarea(composer, "/go");
+    await press("Enter", true);
+    expect(composer.value).toBe("/go");
+    await press("Escape");
+    expect(document.querySelector("[data-ui-composer-commands]")).toBeNull();
+    expect(composer.value).toBe("/go");
+    await setTextarea(composer, "/goal");
+    await press("Enter");
+    expect(composer.value).toBe("");
+    expect(composer.closest("form")?.getAttribute("data-ui-composer-mode")).toBe("goal");
+    expect(document.activeElement).toBe(composer);
+    expect(actions).toEqual([]);
+  });
+
+  it("prioritizes recent chats and opens Settings directly from global search", async () => {
+    const snapshot = sessionLibrarySnapshot();
+    const actions: Action[] = [];
+    await mount(createClient(snapshot, async action => {
+      actions.push(action);
+      return { ok: true, action: action.type, snapshot };
+    }), snapshot);
+    const composer = requiredElement<HTMLTextAreaElement>("[data-ui-composer] textarea");
+    await setTextarea(composer, "Keep my draft");
+    await act(async () => requiredElement<HTMLButtonElement>("[data-ui-session-search]").click());
+    const search = requiredElement<HTMLInputElement>("[data-ui-command-search]");
+    expect(document.querySelector("[data-ui-command-palette] [aria-selected=true]")?.getAttribute("data-ui-search-result")).toMatch(/^session:/u);
+    await setInput(search, "settings");
+    await act(async () => search.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })));
+    expect(document.querySelector("[data-ui-command-palette]")).toBeNull();
+    expect(document.querySelector("[data-ui-settings-nav=general]")).not.toBeNull();
+    expect(composer.value).toBe("Keep my draft");
+    expect(actions.filter(action => action.type === "preview-command" || action.type === "execute-command")).toEqual([]);
   });
 
   it("searches commands and executes generated structured input after explicit review", async () => {
@@ -5376,7 +5512,7 @@ describe("Web client", () => {
       async listProviders() {
         return { kind: "assistant-host.configured-provider-list", providers: [] };
       },
-      async saveProvider(request) {
+      async configureProviderConnection(request) {
         saveRequests.push(request);
         return {
           kind: "web.provider-mutated",
@@ -5413,9 +5549,7 @@ describe("Web client", () => {
     await waitFor(() => document.querySelector("[data-ui-provider-form]") !== null);
 
     const form = requiredElement<HTMLFormElement>("[data-ui-provider-form]");
-    const modelInput = requiredElement<HTMLInputElement>('input[name="conversationModelId"]');
     const credentialInput = requiredElement<HTMLInputElement>('input[name="credential"]');
-    const advanced = requiredElement<HTMLElement>("[data-ui-provider-advanced]");
     expect(
       requiredElement("[data-ui-settings-panel]").getAttribute("data-ui-settings-section"),
     ).toBe("models");
@@ -5428,104 +5562,42 @@ describe("Web client", () => {
     await act(async () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
     expect(document.activeElement?.closest("[data-ui-editor-dialog]")).not.toBeNull();
     expect(credentialInput.value).toBe("");
-    expect(disclosureOpen(advanced)).toBe(false);
-    expect(advanced.textContent).toContain("Image generation model");
     expect(document.body.textContent).not.toMatch(/trusted host|renderer|redacted/u);
-    modelInput.value = "gpt-5.4";
-    requiredElement<HTMLInputElement>('input[name="credential"]').value = "secret-provider-key";
+    await setInput(credentialInput, "secret-provider-key");
     await act(async () => {
       form.dispatchEvent(new SubmitEvent("submit", { bubbles: true, cancelable: true }));
     });
-    await waitFor(() => document.body.textContent?.includes("Provider saved") === true);
+    await waitFor(() => document.querySelector("[data-ui-provider-form]") === null);
 
     expect(saveRequests).toEqual([
       {
-        presetId: "openai",
-        conversationModelId: "gpt-5.4",
-        credential: "secret-provider-key",
-        makeConversationActive: true,
+        action: "connect", connectionId: expect.stringMatching(/^connection_/), presetId: "openai", credential: "secret-provider-key",
       },
     ]);
     expect(document.body.textContent).toContain("OpenAI");
     expect(document.body.textContent).not.toContain("secret-provider-key");
     expect(document.querySelector("[data-ui-provider-form]")).toBeNull();
-    expect(document.querySelector('[data-ui-provider-edit="openai"]')).not.toBeNull();
+    expect(document.querySelector('[data-ui-provider-select="openai"]')).not.toBeNull();
     await act(async () =>
       requiredElement<HTMLButtonElement>('[data-ui-action="add-provider"]').click(),
     );
     expect(requiredElement<HTMLInputElement>('input[name="credential"]').value).toBe("");
   });
 
-  it("keeps optional Provider capabilities behind one advanced disclosure", async () => {
-    const snapshot = baseSnapshot();
-    const saveRequests: unknown[] = [];
-    const providers = {
-      kind: "assistant-host.configured-provider-list" as const,
-      providers: [],
-    };
-    const client: Client = {
-      async readSnapshot() {
-        return snapshot;
-      },
-      async dispatchAction(action) {
-        return { ok: true, action: action.type, snapshot };
-      },
-      async listProviders() {
-        return providers;
-      },
-      async saveProvider(request) {
-        saveRequests.push(request);
-        return { kind: "web.provider-mutated", providers, snapshot };
-      },
-      async removeProvider() {
-        throw new Error("not used");
-      },
-    };
-    await mount(client);
-    await openSettings();
-
+  it("connects a custom provider before requiring model capabilities", async () => {
+    const snapshot = baseSnapshot(), calls: unknown[] = [];
+    const client: Client = { readSnapshot: async () => snapshot, dispatchAction: async action => ({ ok: true, action: action.type, snapshot }),
+      listProviders: async () => ({ kind: "assistant-host.configured-provider-list", providers: [] }),
+      configureProviderConnection: async request => { calls.push(request); return { kind: "web.provider-mutated", providers: { kind: "assistant-host.configured-provider-list", providers: [] }, snapshot }; } };
+    await mount(client); await openSettings();
     await act(async () => requiredElement<HTMLButtonElement>('[data-ui-action="add-provider"]').click());
     await act(async () => requiredElement<HTMLButtonElement>('[data-ui-provider-preset="openai-compatible"]').click());
-    const advanced = requiredElement<HTMLElement>("[data-ui-provider-advanced]");
-    expect(disclosureOpen(advanced)).toBe(false);
-    expect(advanced.textContent).toContain("Accepts images");
-    expect(advanced.textContent).toContain("Supports tool calling");
-    setDisclosureOpen(advanced, true);
-
-    await setInput(
-      requiredElement<HTMLInputElement>('input[name="conversationModelId"]'),
-      "custom-chat",
-    );
-    await setInput(
-      requiredElement<HTMLInputElement>('input[name="baseUrl"]'),
-      "https://provider.example.test/v1",
-    );
+    expect(document.querySelector('input[name="conversationModelId"]')).toBeNull();
+    expect(document.querySelector('input[name="imageGenerationModelId"]')).toBeNull();
+    await setInput(requiredElement<HTMLInputElement>('input[name="baseUrl"]'), "https://provider.example.test/v1");
     await setInput(requiredElement<HTMLInputElement>('input[name="credential"]'), "custom-secret");
-    await setInput(
-      requiredElement<HTMLInputElement>('input[name="imageGenerationModelId"]'),
-      "custom-image",
-    );
-    const imageInput = requiredElement<HTMLInputElement>('input[name="conversationInputImage"]');
-    const toolCalling = requiredElement<HTMLInputElement>('input[name="conversationToolCalling"]');
-    imageInput.checked = true;
-    toolCalling.checked = true;
     await submitForm(requiredElement<HTMLFormElement>("[data-ui-provider-form]"));
-
-    expect(saveRequests).toEqual([
-      {
-        presetId: "openai-compatible",
-        conversationModelId: "custom-chat",
-        conversationInputModalities: ["text", "image"],
-        conversationFeatures: ["tool_calling"],
-        conversationReasoning: "automatic",
-        conversationReasoningTemplate: null,
-        imageGenerationModelId: "custom-image",
-        imageGenerationAcceptsImages: false,
-        baseUrl: "https://provider.example.test/v1",
-        credential: "custom-secret",
-        makeConversationActive: true,
-      },
-    ]);
+    expect(calls).toEqual([{ action: "connect", connectionId: expect.stringMatching(/^connection_/), presetId: "openai-compatible", baseUrl: "https://provider.example.test/v1", credential: "custom-secret" }]);
     expect(document.body.textContent).not.toContain("custom-secret");
   });
 
@@ -5535,6 +5607,7 @@ describe("Web client", () => {
       kind: "assistant-host.configured-provider-list" as const,
       providers: [],
     };
+    let listReads = 0;
     let resolveProviders: ((value: typeof providerList) => void) | undefined;
     const client: Client = {
       async readSnapshot() {
@@ -5544,11 +5617,12 @@ describe("Web client", () => {
         return { ok: true, action: action.type, snapshot };
       },
       listProviders() {
+        if (listReads++) return Promise.resolve(providerList);
         return new Promise((resolve) => {
           resolveProviders = resolve;
         });
       },
-      async saveProvider() {
+      async configureProviderConnection() {
         throw new Error("Provider credential was rejected");
       },
       async removeProvider() {
@@ -5559,27 +5633,26 @@ describe("Web client", () => {
     await openSettings();
 
     const dialog = requiredElement<HTMLElement>('[data-ui-settings-panel][aria-label="Settings"]');
-    expect(dialog.querySelector("[role=status]")?.textContent).toContain("Loading providers");
+    expect(dialog.querySelector("[data-ui-provider-loading]")?.textContent).toContain("Loading…");
     expect(dialog.querySelector("[data-ui-provider-loading]")).not.toBeNull();
 
     await act(async () => resolveProviders?.(providerList));
     await waitFor(() => document.querySelector('[data-ui-action="add-provider"]') !== null);
-    expect(dialog.textContent).not.toContain("Loading providers");
+    expect(dialog.textContent).not.toContain("Loading models");
     expect(dialog.querySelector("[data-ui-provider-loading]")).toBeNull();
     expect(
       dialog.querySelector("[data-ui-provider-settings]")?.getAttribute("data-ui-provider-count"),
     ).toBe("0");
-    expect(dialog.querySelector("[data-ui-provider-list]")).toBeNull();
+    expect(dialog.querySelector("[data-ui-provider-list]")).not.toBeNull();
 
     await act(async () => requiredElement<HTMLButtonElement>('[data-ui-action="add-provider"]').click());
     const editor = requiredElement<HTMLElement>("[data-ui-editor-dialog]");
-    requiredElement<HTMLInputElement>('input[name="conversationModelId"]').value = "gpt-test";
-    requiredElement<HTMLInputElement>('input[name="credential"]').value = "rejected-secret";
+    await setInput(requiredElement<HTMLInputElement>('input[name="credential"]'), "rejected-secret");
     await submitForm(requiredElement<HTMLFormElement>("[data-ui-provider-form]"));
     await waitFor(() => editor.querySelector("[role=alert]") !== null);
 
     expect(editor.querySelector("[role=alert]")?.textContent).toContain(
-      "Provider request failed",
+      "could not be confirmed",
     );
     expect(editor.textContent).not.toContain("Provider credential was rejected");
     expect(editor.querySelector('[data-ui-form-actions] [role=alert]')).not.toBeNull();
@@ -5629,9 +5702,6 @@ describe("Web client", () => {
       },
       async listProviders() {
         throw new Error("Provider list is unavailable");
-      },
-      async saveProvider() {
-        throw new Error("not used");
       },
       async removeProvider() {
         throw new Error("not used");
@@ -5695,9 +5765,6 @@ describe("Web client", () => {
       async listProviders() {
         return configured;
       },
-      async saveProvider() {
-        throw new Error("not used");
-      },
       async removeProvider(request) {
         removals.push(request);
         return {
@@ -5711,15 +5778,15 @@ describe("Web client", () => {
     await openSettings();
     await waitFor(() => document.querySelector('[data-ui-provider="openai"]') !== null);
 
-    await act(async () => requiredElement<HTMLButtonElement>("[data-ui-provider-remove]").click());
+    await act(async () => requiredElement<HTMLButtonElement>('[data-ui-provider-menu="openai"]').click());
+    await act(async () => requiredButton("Disconnect").click());
     expect(removals).toEqual([]);
-    await act(async () => requiredButton("Keep").click());
+    await act(async () => requiredButton("Cancel").click());
     expect(document.querySelector("[data-ui-provider-remove-confirm]")).toBeNull();
 
-    await act(async () => requiredElement<HTMLButtonElement>("[data-ui-provider-remove]").click());
-    await act(async () =>
-      requiredElement<HTMLButtonElement>("[data-ui-provider-remove-confirm]").click(),
-    );
+    await act(async () => requiredElement<HTMLButtonElement>('[data-ui-provider-menu="openai"]').click());
+    await act(async () => requiredButton("Disconnect").click());
+    await act(async () => requiredElement<HTMLButtonElement>('[data-ui-settings-confirm-action="provider-remove"]').click());
     await waitFor(() => document.querySelector('[data-ui-provider-count="0"]') !== null);
     expect(document.querySelector("[data-ui-provider-form]")).toBeNull();
     expect(removals).toEqual([{ connectionId: "openai" }]);
@@ -7088,7 +7155,7 @@ describe("Web client", () => {
                 ...source.conversation.operation!,
                 state: "failed",
                 error: {
-                  code: "conversation_operation_failed",
+                  code: "provider_server",
                   category: "runtime",
                   message: "Review service unavailable",
                 },
@@ -7109,11 +7176,54 @@ describe("Web client", () => {
     ).toBeNull();
     expect(
       document.querySelector("[data-ui-team-work] [data-ui-conversation-failure]")?.textContent,
-    ).toContain("Review service unavailable");
+    ).toContain("The model service returned an error");
     expect(
       document.querySelector('[data-ui-team-work] [data-ui-action="regenerate-conversation"]'),
     ).toBeNull();
     expect(document.querySelector("[data-ui-team-work] [data-ui-edit-question]")).toBeNull();
+  });
+
+  it.each(["retry", "abandon_turn"] as const)("offers only permitted member review actions after interruption (%s)", async (decision) => {
+    const group = teamSnapshot({ activeRound: true });
+    const recovery = recoverySnapshot(runningSnapshot()).conversation;
+    const operation = recovery.operation!;
+    const item = operation.recovery!.items[0]!;
+    const reviewed = {
+      ...operation,
+      recovery: { truncated: false, items: [{ ...item, availableDecisions: [decision] }] },
+    };
+    const team = {
+      ...group.team,
+      work: [{
+        participantId: "participant_reviewer",
+        sourceMessageId: "team_message_user",
+        turnId: "turn_member",
+        conversation: { ...recovery, canCancel: false, operation: reviewed },
+      }],
+    };
+    const snapshot = { ...group, team, view: { ...group.view, team } };
+    const actions: Action[] = [];
+    await mount(createClient(snapshot, async (action) => {
+      actions.push(action);
+      return { ok: true, action: action.type, snapshot };
+    }), snapshot);
+
+    expect(document.querySelector('[data-ui-team-round-status="running"]')).toBeNull();
+    expect(document.querySelector('[data-ui-team-delivery-status="responding"]')).toBeNull();
+    expect(requiredElement('[data-ui-team-round-status="recovery_required"]').textContent).toContain("Round interrupted");
+    expect(document.querySelector('[data-ui-team-row] [aria-label="Agents responding"]')).toBeNull();
+    const unavailable = decision === "retry" ? "abandon_turn" : "retry";
+    expect(document.querySelector(`[data-ui-recovery-decision="${unavailable}"]`)).toBeNull();
+    expect([...document.querySelectorAll("[data-ui-team-composer] button")].some((button) => button.textContent === "Stop round")).toBe(false);
+
+    const action = requiredElement<HTMLButtonElement>(`[data-ui-team-work] [data-ui-recovery-decision="${decision}"]`);
+    await act(async () => { action.click(); });
+    expect(actions).toEqual([expect.objectContaining({
+      type: "resolve-conversation-recovery",
+      input: expect.objectContaining({
+        recoveryId: "recovery_react", expectedRecoveryRevision: 2, decision,
+      }),
+    })]);
   });
 
   it("does not lose a group completion invalidation overtaken by an action snapshot", async () => {
@@ -7185,7 +7295,7 @@ describe("Web client", () => {
     await act(async () => resolveRead(finished));
     await waitFor(() => reads === 2);
     expect(
-      [...document.querySelectorAll("[data-ui-team-work] button")].some(
+      [...document.querySelectorAll("[data-ui-team-reply] button")].some(
         (button) => button.textContent === "Stop member",
       ),
     ).toBe(false);
@@ -8349,6 +8459,9 @@ describe("Web client", () => {
       "Architecture review",
     );
     expect(document.querySelector("[data-ui-team-timeline]")).not.toBeNull();
+    expect(requiredElement<HTMLElement>("[data-ui-team-timeline]").tabIndex).toBe(0);
+    requiredElement<HTMLElement>("[data-ui-team-timeline]").focus();
+    expect(document.activeElement).toBe(document.querySelector("[data-ui-team-timeline]"));
     expect(document.querySelector("[data-ui-conversation-timeline]")).toBeNull();
     expect(document.querySelector("[data-ui-team-composer]")).not.toBeNull();
     expect(document.querySelector("[data-ui-composer]")).toBeNull();
@@ -8809,7 +8922,7 @@ describe("Web client", () => {
     expect(snapshot.team.page?.conversation.coordinatorParticipantId).toBeUndefined();
   });
 
-  it("loads earlier group history and disables admission with a contextual reason", async () => {
+  it("loads earlier group history and queues follow-ups instead of admitting while a round is active", async () => {
     const snapshot = teamSnapshot({ activeRound: true, nextCursor: "team-cursor" });
     const actions: Action[] = [];
     await mount(
@@ -8822,8 +8935,12 @@ describe("Web client", () => {
 
     const textarea = requiredElement<HTMLTextAreaElement>('textarea[name="team-message"]');
     await setTextarea(textarea, "A follow-up while agents are busy");
-    expect(requiredButton("Send to group").disabled).toBe(true);
+    const queueButton = requiredButton("Queue for next round");
+    expect(queueButton.disabled).toBe(false);
     expect(document.body.textContent).toContain("Draft the next message while this round runs");
+    await act(async () => queueButton.click());
+    expect(document.querySelectorAll("[data-ui-team-queued-item]")).toHaveLength(1);
+    expect(actions.some((action) => action.type === "submit-team-round")).toBe(false);
     await act(async () => requiredButton("Load earlier messages").click());
     await waitFor(() => actions.some((action) => action.type === "load-earlier-team-history"));
     expect(actions).toContainEqual({
@@ -11028,12 +11145,20 @@ async function predictionFixture(
     historical?: boolean;
     disabled?: boolean;
     newConversation?: boolean;
+    assistants?: boolean;
     reply?: () => Promise<import("@wanex/assistant/surface").ComposerPredictionResult>;
   } = {},
 ) {
   const base = baseSnapshot();
   let current: Snapshot = {
     ...base,
+    ...(options.assistants ? { home: {
+      ...base.home,
+      value: { conversationAssistant: { assistant: null } },
+    } as Snapshot["home"], modelEndpoints: {
+      ok: true, command: "listModelEndpoints", value: { endpoints: [] },
+      event: { id: "models", sequence: 0, command: "listModelEndpoints", type: "assistant.surface.command_completed", at: 0 },
+    } } : {}),
     settings: {
       ...base.settings,
       value: {
@@ -11073,7 +11198,16 @@ async function predictionFixture(
         view: { ...current.view, selection: base.view.selection },
         conversation: { ...base.conversation, state: "succeeded" },
       };
-    return { ok: true as const, action: action.type, snapshot: current };
+    return {
+      ok: true as const, action: action.type, snapshot: current,
+      ...(action.type === "list-assistants" ? { output: {
+        kind: "web.assistant-library" as const,
+        result: { kind: "assistant.library" as const, available: true as const, assistants: [{
+          id: "asst_reviewer", revision: 1, updatedAt: 1, archived: false,
+          name: "Reviewer", description: "", identity: "", workingRules: "", access: "read_only" as const,
+        }] },
+      } } : {}),
+    };
   });
   const client: Client = {
     readSnapshot: async () => current,
@@ -11089,6 +11223,13 @@ async function predictionFixture(
     request,
     cancel,
     dispatch,
+    async choose(id: string) {
+      const selector = requiredElement<HTMLButtonElement>("[data-ui-assistant-selector]");
+      await act(async () => selector.click());
+      await waitFor(() => document.querySelector(`[data-ui-assistant-option="${id}"]`) !== null);
+      await act(async () => requiredElement<HTMLElement>(`[data-ui-assistant-option="${id}"]`).click());
+      expect(selector.textContent).toContain(id === "default" ? "General" : "Reviewer");
+    },
     async complete() {
       current = { ...current, conversation: { ...current.conversation, state: "succeeded" } };
       await act(async () => {

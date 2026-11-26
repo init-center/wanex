@@ -150,7 +150,7 @@ it("renders command exit status, honest truncation and historical diffs without 
   await render(client(dispatch));
   expect(host.textContent).toMatch(/tail -25 output.log/);
   expect(host.textContent).toMatch(/Exit 0.*1.2s.*Output truncated/);
-  expect(host.querySelector('[data-ui-diff-file="note.txt"]')?.textContent).toMatch(/old.*new.*shortened/);
+  expect(host.querySelector('[data-ui-diff-file="note.txt"]')?.textContent).toMatch(/shortened.*old.*new/);
   expect(host.textContent).toContain("Additional files are not shown");
   expect(host.textContent).not.toMatch(/Undo|Apply changes|Approve/);
 });
@@ -254,8 +254,8 @@ it("separates captured stderr from stdout and labels failed write plans without 
     { type: "command", command: "python3 write.py", cwd: ".", output: "wrote\nPermissionError", stdout: "wrote", stderr: "PermissionError", exitCode: 1, truncated: false },
     { type: "change_plan", totalFileCount: 1, files: [{ path: "描述.md", kind: "create", after: { text: "<script>literal</script>", truncated: false } }] },
   ]))));
-  expect(host.textContent).toContain("Standard output"); expect(host.textContent).toContain("Standard error");
-  expect(host.textContent).toContain("Planned changes"); expect(host.textContent).not.toContain("Applied changes");
+  expect(host.querySelector('[aria-label="Standard output"]')?.textContent).toBe("wrote"); expect(host.querySelector('[aria-label="Standard error"]')?.textContent).toBe("PermissionError");
+  expect(host.textContent).toContain("Proposed changes"); expect(host.textContent).not.toContain("Applied changes");
   expect(host.querySelector('[data-ui-diff-file="描述.md"]')?.textContent).toContain("<script>literal</script>");
   expect(host.querySelector("script")).toBeNull();
 });
@@ -303,4 +303,18 @@ it("renders snippet intent separately from full-file changes", async () => {
   expect(host.textContent).toContain("matches more than once");
   expect(host.textContent).not.toContain("Applied changes");
   expect(host.querySelector("script")).toBeNull();
+});
+
+it("keeps a failed command compact without hiding exit evidence or changing copied command", async () => {
+  const command = 'curl --max-time 25 "https://example.invalid/weather"';
+  const write = vi.fn(async () => {}); vi.spyOn(navigator.clipboard, "writeText").mockImplementation(write);
+  const detail = model([{ type: "command", command, cwd: "Workspace", output: "", stdout: "", stderr: "", exitCode: 28, durationMs: 25000, truncated: false }, { type: "notice", code: "command_failed" }]);
+  const value = client(async () => response({ ...detail, blockMessages: [{ blockIndex: 0, code: "workspace_directory" }] }));
+  await act(async () => root.render(<AppLanguageProvider locale="zh-CN"><OperationDetailContext.Provider value={{ client: value, sessionId: "session", accessKey: "access" }}><OperationDetails tool={tool} active /></OperationDetailContext.Provider></AppLanguageProvider>));
+  expect(host.textContent).toContain(command);
+  expect(host.textContent).toMatch(/退出码 28.*25.0秒/);
+  expect(host.textContent).not.toMatch(/Workspace|工作区|未产生输出|请查看/);
+  expect(host.querySelectorAll("pre")).toHaveLength(1);
+  await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="复制命令"]')!.click());
+  expect(write).toHaveBeenCalledWith(command);
 });

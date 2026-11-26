@@ -7,6 +7,7 @@ type Preferences = {
   readonly sendKey?: "enter" | "mod-enter";
   readonly showReasoning?: boolean;
   readonly motion?: "full" | "reduce";
+  readonly textSize?: "small" | "default" | "large";
   readonly palette?: "moon" | "sand" | "jade" | "ink";
   readonly theme?: "system" | "light" | "dark";
   readonly density?: "comfortable" | "compact";

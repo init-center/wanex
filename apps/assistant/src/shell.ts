@@ -2,7 +2,7 @@ import { projectConversationPlan } from "./conversation/projection.js";
 import { conversationUserInputId } from "./conversation/projection.js";
 import { conversationOperationId } from "./conversation/projection.js";
 import { turnReference } from "./conversation/tracking.js";
-import { createProjects } from "./projects.js";
+import { createGroupFolders } from "./group-folders.js";
 import { createAssistantMemory } from "./memories.js";
 import { createAssistantLibrary } from "./assistants.js";
 import {
@@ -34,6 +34,8 @@ import type {
   RegenerateTrackedConversationOperationRequest,
   ResolveTrackedConversationRecoveryRequest,
   RestoreSessionRequest,
+  DeleteArchivedSessionRequest,
+  ForkSessionRequest,
   SelectSessionRequest,
   SetLayoutRequest,
   SetModeRequest,
@@ -81,6 +83,7 @@ import {
 } from "./backend/port/policy.js";
 import { projectProviderReadiness } from "./provider/readiness.js";
 import {
+  clearAttachmentDraftsForConversation,
   prepareConversationAttachment,
   readConversationAttachments,
   removeConversationAttachment,
@@ -101,7 +104,12 @@ import {
   parseConversationHistoryCursor,
 } from "./conversation/history-row.js";
 import { projectConversationTimelineParts } from "./conversation/timeline.js";
-import { projectHistoryState, projectQuestionReference } from "./conversation/history-reference.js";
+import {
+  projectForkProvenance,
+  projectForkReference,
+  projectHistoryState,
+  projectQuestionReference,
+} from "./conversation/history-reference.js";
 import { attachWorkspaceChanges } from "./conversation/workspace-changes.js";
 import type { WorkspaceReviewPort } from "./workspace-review.js";
 import type { ConversationActivityPresentationPort } from "./conversation/model.js";
@@ -216,6 +224,7 @@ export async function createShell(options: ShellOptions): Promise<Shell> {
   }
 
   return {
+    ...(options.sessionTitles === undefined ? {} : { sessionTitles: options.sessionTitles }),
     async requestComposerPrediction(input) {
       const absent = {
         kind: "assistant.composer-prediction" as const,
@@ -267,7 +276,7 @@ export async function createShell(options: ShellOptions): Promise<Shell> {
       async compact({ sessionId }) { return { kind: "assistant.context-compaction", sessionId, state: "idle", canCompact: false, reason: "unavailable" }; },
       async cancel({ sessionId }) { return { kind: "assistant.context-compaction", sessionId, state: "idle", canCompact: false, reason: "unavailable" }; },
     },
-    projects: createProjects(options.projects),
+    groupFolders: createGroupFolders(options.groupFolders),
     assistants: createAssistantLibrary(options.assistants),
     memory: createAssistantMemory(options.memory),
     teamConversations: teams.commands,
@@ -328,10 +337,18 @@ export async function createShell(options: ShellOptions): Promise<Shell> {
         };
       });
     },
+    async searchSessions(request) {
+      return await backend.commands.searchSessions(request);
+    },
+    async readUsageSummary(request) {
+      return await backend.commands.readUsageSummary(request);
+    },
     async renameSession(request: RenameSessionRequest) {
+      options.sessionTitles?.cancel(request.sessionId);
       return await backend.commands.renameSession(request);
     },
     async archiveSession(request: ArchiveSessionRequest) {
+      options.sessionTitles?.cancel(request.sessionId);
       const session = await backend.commands.archiveSession(request);
       if (selectedSessionId(stateCoordinator.state) === request.sessionId) {
         await stateCoordinator.mutate(async (current) => {
@@ -344,8 +361,84 @@ export async function createShell(options: ShellOptions): Promise<Shell> {
       }
       return session;
     },
+    async deleteArchivedSession(request: DeleteArchivedSessionRequest) {
+      return await stateCoordinator.mutate(async (current) => {
+        const value = await backend.commands.deleteArchivedSession(request);
+        const id = request.sessionId;
+        const pinnedSessions = current.preferences.pinnedSessions;
+        if (current.trackedConversationOperations[id] === undefined &&
+            current.conversationAttachmentDrafts[id] === undefined &&
+            !pinnedSessions?.includes(id) && selectedSessionId(current) !== id) return { value };
+        const withoutDrafts = clearAttachmentDraftsForConversation(current, id);
+        const next = withoutDrafts === current ? copyState(current) : withoutDrafts;
+        delete next.trackedConversationOperations[id];
+        if (pinnedSessions?.includes(id)) next.preferences = { ...next.preferences, pinnedSessions: pinnedSessions.filter(sessionId => sessionId !== id) };
+        if (selectedSessionId(next) === id) {
+          delete next.selection;
+          delete next.selectedPlanProposalId;
+          next.mode = "chat";
+        }
+        return { value, next };
+      });
+    },
     async restoreSession(request: RestoreSessionRequest) {
       return await backend.commands.restoreSession(request);
+    },
+    async forkSession(request: ForkSessionRequest) {
+      options.composerPredictions?.invalidate(request.sessionId);
+      let throughMessageId: string | undefined;
+      if (request.cursor !== undefined) {
+        const sequence = parseConversationHistoryCursor(request.sessionId, request.cursor) - 1;
+        const exact = await backend.commands.readSessionTranscript({
+          sessionId: request.sessionId,
+          atSequence: sequence,
+          includeSuperseded: false,
+        });
+        const match = exact.rows.find(
+          (row) => row.kind === "message" && row.sequence === sequence && !row.superseded,
+        );
+        if (match === undefined) {
+          throw new Error("The selected branch point is no longer available. Refresh and try again.");
+        }
+        throughMessageId = match.recordId;
+      }
+      const idempotencyKey = request.idempotencyKey ?? `fork_${globalThis.crypto.randomUUID()}`;
+      const receipt = await backend.commands.forkSession({
+        sourceSessionId: request.sessionId,
+        ...(throughMessageId === undefined ? {} : { throughMessageId }),
+        idempotencyKey,
+        ...(request.title === undefined ? {} : { title: request.title }),
+      });
+      let inheritedFolderCount = 0;
+      if (
+        (request.inheritWorkspaceFolders === "read" ||
+          request.inheritWorkspaceFolders === "same") &&
+        options.workspaceFolders?.inheritFolders !== undefined
+      ) {
+        const inherited = await options.workspaceFolders.inheritFolders({
+          sourceSessionId: request.sessionId,
+          targetSessionId: receipt.session.sessionId,
+          mode: request.inheritWorkspaceFolders,
+          idempotencyKey: `fork_folders:${idempotencyKey}`,
+        });
+        inheritedFolderCount = inherited.length;
+      }
+      const state = await stateCoordinator.mutate(async (current) => {
+        const next = copyState(current);
+        next.selection = { kind: "session", sessionId: receipt.session.sessionId };
+        delete next.selectedPlanProposalId;
+        next.mode = "chat";
+        return { value: stateSnapshot(next), next };
+      });
+      return {
+        kind: "assistant.session.forked" as const,
+        session: receipt.session,
+        fork: projectForkProvenance(receipt.fork),
+        copiedMessageCount: receipt.copiedMessageCount,
+        repeated: receipt.repeated,
+        inheritedFolderCount,
+        state,
+      };
     },
     async startNewConversation() {
       options.composerPredictions?.invalidate();
@@ -379,17 +472,28 @@ export async function createShell(options: ShellOptions): Promise<Shell> {
       if (request.preferences.composerPredictions === false)
         options.composerPredictions?.invalidate();
       return await stateCoordinator.mutate(async (current) => {
+        const merged: Record<string, unknown> = {
+          ...current.preferences,
+          ...request.preferences,
+        };
+        if (request.preferences.workbenchPanelWidth === null) {
+          delete merged.workbenchPanelWidth;
+        }
+        if (request.preferences.monthlyBudgetUsd === null) {
+          delete merged.monthlyBudgetUsd;
+        }
         const next = {
           ...copyState(current),
-          preferences: {
-            ...current.preferences,
-            ...request.preferences,
-          },
+          preferences: merged as unknown as typeof current.preferences,
         };
         return { value: stateSnapshot(next), next };
       });
     },
     modelEndpoints: {
+      listProviderConnections: backend.commands.listProviderConnections,
+      readProviderModels: backend.commands.readProviderModels,
+      readModelPurposes: backend.commands.readModelPurposes,
+      setModelPurpose: backend.commands.setModelPurpose,
       readActiveModelEndpoint: backend.commands.readActiveModelEndpoint,
       setActiveModelEndpoint: async (request) => {
         options.composerPredictions?.invalidate();
@@ -588,6 +692,33 @@ export async function createShell(options: ShellOptions): Promise<Shell> {
       });
       return { ...result, operation: await withConversationAssistant(result.operation) };
     },
+    async readChildTaskDetail(request) {
+      if (options.conversationTasks?.readDetail === undefined) {
+        return { kind: "assistant.child-task.missing", taskId: request.taskId };
+      }
+      return await options.conversationTasks.readDetail(request);
+    },
+    async cancelChildTask(request) {
+      if (options.conversationTasks?.resolveCancelTarget === undefined) {
+        return { kind: "assistant.child-task.cancel", taskId: request.taskId, status: "missing" };
+      }
+      const target = await options.conversationTasks.resolveCancelTarget({
+        sessionId: request.sessionId,
+        taskId: request.taskId,
+      });
+      if (target === undefined) {
+        return { kind: "assistant.child-task.cancel", taskId: request.taskId, status: "missing" };
+      }
+      const receipt = await backend.commands.cancelConversationOperation({
+        ...target,
+        reason: request.reason?.trim() || "Cancelled by user",
+      });
+      return {
+        kind: "assistant.child-task.cancel",
+        taskId: request.taskId,
+        status: receipt.status,
+      };
+    },
     async regenerateTrackedConversationOperation(request) {
       return await withConversationAssistant(
         await regenerateTrackedConversationOperation({
@@ -647,12 +778,16 @@ export async function createShell(options: ShellOptions): Promise<Shell> {
         ...(options.workspaceFolders?.runApproval === undefined
           ? {}
           : { runApproval: options.workspaceFolders.runApproval }),
+        ...(options.rememberApprovalRule === undefined
+          ? {}
+          : { rememberApprovalRule: options.rememberApprovalRule }),
       });
       return result.kind !== "assistant.conversation-approval.resolved"
         ? result
         : { ...result, operation: await withConversationAssistant(result.operation) };
     },
     async dispose() {
+      await options.sessionTitles?.close();
       unsubscribePredictions();
       options.composerPredictions?.invalidate();
       commandCatalogEvents.dispose();
@@ -850,18 +985,48 @@ function projectConversationHistory(
     (row) => !(row.role === "user" && row.regeneratesTurnId !== undefined),
   );
   const timelineParts = projectConversationTimelineParts(transcript.sessionId, rows);
+  const forkProvenance =
+    transcript.history?.fork === undefined
+      ? undefined
+      : projectForkProvenance(transcript.history.fork);
+  const branchesByMessageId = new Map<
+    string,
+    import("./conversation/model.js").ConversationBranchLink[]
+  >();
+  for (const child of transcript.history?.childForks ?? []) {
+    const existing = branchesByMessageId.get(child.sourceMessageId) ?? [];
+    existing.push({
+      sessionId: child.sessionId,
+      ...(child.title === undefined ? {} : { title: child.title }),
+      status: child.status,
+      createdAt: child.createdAt,
+    });
+    branchesByMessageId.set(child.sourceMessageId, existing);
+  }
   const projectedRows = rows.flatMap((row, rowIndex) => {
     const parts = row.presentation !== undefined ? [] : timelineParts[rowIndex] ?? [];
     const capabilityRequests = projectCapabilityRequests(row.parts);
     if (parts.length === 0 && capabilityRequests.length === 0 && row.presentation === undefined) return [];
     const editSource = projectQuestionReference(transcript.sessionId, row);
+    const forkSource = projectForkReference(transcript.sessionId, row);
+    const forkOrigin =
+      forkProvenance !== undefined &&
+      row.kind === "message" &&
+      row.sequence === forkProvenance.forkedMessageCount
+        ? forkProvenance
+        : undefined;
+    const branches = row.kind === "message" ? branchesByMessageId.get(row.recordId) : undefined;
     return [
       {
         ...(row.presentation === undefined ? {} : { presentation: row.presentation }),
         ...(editSource === undefined ? {} : { editSource }),
+        ...(forkSource === undefined ? {} : { forkSource }),
+        ...(forkOrigin === undefined ? {} : { forkOrigin }),
+        ...(branches === undefined || branches.length === 0 ? {} : { branches }),
         ...(row.superseded === undefined ? {} : { superseded: row.superseded }),
         ...(row.plan === undefined ? {} : { plan: projectConversationPlan(transcript.sessionId, row.plan) }),
         id: conversationHistoryRowId(transcript.sessionId, row),
+        ...(row.kind === "message" && row.sequence !== undefined ? { sequence: row.sequence } : {}),
         kind: row.kind,
         role: row.role,
         status: row.status,

@@ -10,6 +10,7 @@ owners and must be reported separately.
 | Command | Execution | Evidence |
 | --- | --- | --- |
 | `pnpm test:desktop` | Unit and boundary tests, no Electron window | Policy, ownership, lifecycle and packaging contracts |
+| `node apps/desktop/acceptance/lunar/close-lifecycle.mjs` | Hidden Electron with isolated HOME/userData | Window-close/cleanup ordering, repeated disposal, replacement-window IPC ownership |
 | `pnpm proof:desktop` | Installed Electron with hidden windows and isolated user data | Functional journeys, real Renderer/IPC/Host, restart recovery, screenshots, UI copying through a virtual clipboard |
 | `pnpm proof:desktop -- --suite native --interactive` | Explicit foreground run on a dedicated desktop runner | Actual window visibility/focus, native clipboard copying and denied clipboard reads |
 | `pnpm proof:desktop -- --suite performance --interactive` | Explicit foreground run on a benchmark/CI runner | One process-cold and four warm startup samples |
@@ -26,6 +27,11 @@ a violation fails acceptance. Hidden capture uses Electron's `stayHidden` option
 Background throttling is disabled only for hidden acceptance so streaming, paint
 and input can progress. Those timings are diagnostic, never foreground performance
 measurements. Performance sampling does not reset operating-system caches.
+
+The targeted close-lifecycle script loads production IPC/lifecycle modules into
+the installed Electron runtime; it is not a full packaged Host journey. The Lunar
+native workbench script additionally closes a window with a live browser and
+terminal, waits for browser destruction, and verifies that the owned shell exits.
 
 All suites use isolated profiles and controlled local Provider fixtures. Existing
 request ledgers, permission checks, denied-read assertions, recovery checks and

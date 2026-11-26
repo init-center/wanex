@@ -86,9 +86,9 @@ export function UsedMemoryDisclosure({
           <div key={`${record.scope.kind}:${record.scope.id}:${record.id}:${record.revision}`}>
             <small>
               {t(
-                record.scope.kind === "assistant"
+                record.scope.kind === "user" ? "yourMemory" : record.scope.kind === "assistant"
                   ? "scopeAssistant"
-                  : record.scope.kind === "project"
+                  : record.scope.kind === "folder"
                     ? "projectKnowledge"
                     : "scopeGroup",
               )}{" "}

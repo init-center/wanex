@@ -154,21 +154,33 @@ it("never rounds a partial cache hit to 100% or marks reported usage approximate
   expect(document.querySelector('[data-ui-statistics-details]')?.textContent).not.toContain("~");
 });
 
-it("keeps compression progress and completion refresh alive while its popover is closed", async () => {
+it("keeps compression progress and completion refresh alive via SSE while its popover is closed", async () => {
   vi.useFakeTimers();
   let result: import("@wanex/assistant").ContextCompactionResult = {kind:"assistant.context-compaction",sessionId:"session",state:"running",canCompact:false,operationId:"job",attempt:2};
   const snapshot = {} as import("../src/application/model.js").Snapshot;
   const onSnapshot = vi.fn();
+  const listeners = new Set<(event: import("../src/client/contracts.js").ClientEvent) => void>();
   const dispatchAction = vi.fn(async (action: import("../src/application/model.js").Action) => action.type === "refresh-conversation"
     ? {ok:true as const,action:action.type,snapshot} : {ok:true as const,action:action.type,snapshot,output:{kind:"web.context-compaction" as const,result}});
+  const client: import("../src/client/contracts.js").Client = {
+    dispatchAction,
+    readSnapshot: vi.fn(),
+    subscribe: (listener) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
+  };
   try {
-    await act(async () => root.render(<ConversationStatistics client={{dispatchAction,readSnapshot:vi.fn()}} sessionId="session" onSnapshot={onSnapshot} statistics={{scope:"session",turns:3,steps:3,providerInvocations:3,reportedInvocations:3,contextUsage:{inputTokens:300,systemPromptTokens:0,toolDefinitionTokens:0,conversationTokens:300,contextWindowTokens:1000}}}/>));
+    await act(async () => root.render(<ConversationStatistics client={client} sessionId="session" onSnapshot={onSnapshot} statistics={{scope:"session",turns:3,steps:3,providerInvocations:3,reportedInvocations:3,contextUsage:{inputTokens:300,systemPromptTokens:0,toolDefinitionTokens:0,conversationTokens:300,contextWindowTokens:1000}}}/>));
     const trigger = document.querySelector<HTMLButtonElement>('[data-ui-statistics-trigger="context"]')!;
     expect(trigger.textContent).toContain("Retrying compression");
     expect(trigger.querySelector('[data-ui-moon="working"]')).not.toBeNull();
     expect(document.querySelector("[data-ui-compact-context]")).toBeNull();
+    const beforeAdvance = dispatchAction.mock.calls.length;
+    await act(async () => vi.advanceTimersByTimeAsync(5000));
+    expect(dispatchAction).toHaveBeenCalledTimes(beforeAdvance);
     result = {...result,state:"succeeded"};
-    await act(async () => vi.advanceTimersByTimeAsync(1000));
+    await act(async () => {
+      for (const listener of listeners) listener({ kind: "snapshot-invalidated" });
+      await Promise.resolve();
+    });
     expect(onSnapshot).toHaveBeenCalledExactlyOnceWith(snapshot);
     expect(trigger.textContent).toContain("Context 30%");
     expect(trigger.querySelector('[data-ui-moon="usage"]')).not.toBeNull();

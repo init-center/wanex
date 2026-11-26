@@ -60,7 +60,10 @@ function projectSessions(
     createdAt: session.createdAt,
     updatedAt: session.updatedAt,
     selected: session.sessionId === selectedSessionId,
-    archived: session.archivedAt !== undefined
+    archived: session.archivedAt !== undefined,
+    ...(session.forkedFromSessionId === undefined
+      ? {}
+      : { forkedFromSessionId: session.forkedFromSessionId })
   }))
 }
 

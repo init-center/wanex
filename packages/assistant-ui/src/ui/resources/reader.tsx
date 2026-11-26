@@ -1,9 +1,15 @@
+import { isA2uiMediaType, isHtmlArtifactResource, isMcpAppMediaType } from "@wanex/assistant/ui-cards";
+import { A2uiCard } from "../cards/a2ui-card.js";
+import { usePopoutCard } from "../cards/card-context.js";
+import { HtmlArtifactCard } from "../cards/html-artifact-card.js";
+import { McpAppCard } from "../cards/mcp-app-card.js";
+import { readActiveShellAppearance } from "../cards/sandbox-theme.js";
 import { ResultReaderContext, changedResultFiles, retainOpenResultHistory, type ResultEntry } from "./results.js";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { Snapshot } from "../../application/model.js";
 import type { Client } from "../../client/contracts.js";
 import { useAppTranslation } from "../../i18n/provider.js";
-import { ArrowLeft, ChevronRight, FileCode, FilePenLine, FileX2, FolderOpen, X } from "../icons/index.js";
+import { ArrowLeft, ChevronRight, ExternalLink, FileCode, FilePenLine, FileX2, FolderOpen, X } from "../icons/index.js";
 import { WorkspaceChangeGroupDetails } from "../conversation/workspace-change-group.js";
 import { groupFilePaths } from "../conversation/workspace-change-groups.js";
 import { WorkspaceChangeCard } from "../conversation/workspace-change.js";
@@ -41,8 +47,19 @@ export function ResultsReader({
   const { t, i18n } = useAppTranslation("resources");
   const { t: changes } = useAppTranslation("changes");
   const { t: controls } = useAppTranslation("controls");
+  const popout = usePopoutCard();
   const previousSelection = useRef<ResultEntry | undefined>(undefined);
   const selected = retainOpenResultHistory(entries.find((entry) => entry.key === selectedKey), previousSelection.current, entries);
+  const selectedCardProtocol =
+    selected && "resource" in selected
+      ? isA2uiMediaType(selected.resource.mediaType)
+        ? ("a2ui" as const)
+        : isMcpAppMediaType(selected.resource.mediaType)
+          ? ("mcp-app" as const)
+          : isHtmlArtifactResource(selected.resource)
+            ? ("html-artifact" as const)
+            : undefined
+      : undefined;
   useLayoutEffect(() => { previousSelection.current = selected; }, [selected]);
   const changedFiles = changedResultFiles(entries);
   const container = useRef<HTMLElement>(null);
@@ -117,7 +134,33 @@ export function ResultsReader({
           <FolderOpen size={17} aria-hidden="true" />
         )}
         <strong title={selected ? title(selected) : undefined}>{selected ? title(selected) : t("results")}</strong>
-        {selected && "resource" in selected && canReadText(selected.resource) ? <span ref={setTextActions} className={styles.actions}/> : null}
+        {selected && "resource" in selected && selectedCardProtocol && popout ? (
+          <button
+            type="button"
+            className={shared["icon-button"]}
+            data-ui-action="popout-result"
+            aria-label={t("popoutCard")}
+            title={t("popoutCard")}
+            onClick={() => {
+              const appearance = readActiveShellAppearance();
+              void popout.openCardPopout({
+                protocol: selectedCardProtocol,
+                sessionId: selected.sessionId,
+                resourceId: selected.resource.resourceId,
+                sha256: selected.resource.sha256,
+                sizeBytes: selected.resource.sizeBytes,
+                kind: selected.resource.kind,
+                ...(selected.resource.mediaType === undefined ? {} : { mediaType: selected.resource.mediaType }),
+                title: title(selected) ?? t("results"),
+                theme: appearance.theme,
+                palette: appearance.palette,
+              });
+            }}
+          >
+            <ExternalLink size={16} aria-hidden="true" />
+          </button>
+        ) : null}
+        {selected && "resource" in selected && !selectedCardProtocol && canReadText(selected.resource) ? <span ref={setTextActions} className={styles.actions}/> : null}
         {!embedded ? <button
           type="button"
           className={shared["icon-button"]}
@@ -128,7 +171,13 @@ export function ResultsReader({
           <X size={17} aria-hidden="true" />
         </button> : null}
       </header> : null}
-      <div ref={body} className={styles.body} data-ui-result-detail={selected ? true : undefined} key={selected?.key ?? "list"}>
+      <div
+        ref={body}
+        className={styles.body}
+        data-ui-result-detail={selected ? true : undefined}
+        data-ui-result-card={selectedCardProtocol}
+        key={selected?.key ?? "list"}
+      >
         {!selected && entries.length === 0 ? <WorkbenchEmpty icon={<FolderOpen size={20}/>} title={t("emptyTitle")}>{t("emptyDescription")}</WorkbenchEmpty> : !selected ? (
           <>
             {(["deliveries", "changes"] as const).map(kind => {
@@ -162,6 +211,30 @@ export function ResultsReader({
                 onSnapshot={onSnapshot}
                 onError={onError}
                 initiallyExpanded
+              />
+            ) : isA2uiMediaType(selected.resource.mediaType) ? (
+              <A2uiCard
+                client={client}
+                resource={selected.resource}
+                sessionId={selected.sessionId}
+                expanded
+                detached
+              />
+            ) : isMcpAppMediaType(selected.resource.mediaType) ? (
+              <McpAppCard
+                client={client}
+                resource={selected.resource}
+                sessionId={selected.sessionId}
+                expanded
+                detached
+              />
+            ) : isHtmlArtifactResource(selected.resource) ? (
+              <HtmlArtifactCard
+                client={client}
+                resource={selected.resource}
+                sessionId={selected.sessionId}
+                expanded
+                detached
               />
             ) : canReadText(selected.resource) ? (
               <ResourceText

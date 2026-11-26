@@ -45,3 +45,6 @@
 @media (pointer: coarse) { .icon { width: 44px; height: 44px; } .add > button, .add > textarea, .search, .source :global([data-ui-disclosure-trigger]) { min-height: 44px; } }
 @media (prefers-reduced-motion: reduce) { .icon, .add > button { transition: none; } }
 :global([data-motion="reduce"]) :is(.icon, .add > button) { transition: none; }
+
+.sourceLink { display: inline; padding: 0; margin-top: 3px; border: 0; background: none; color: var(--text-3); font: inherit; font-size: var(--fs-small); cursor: pointer; text-align: start; }
+.sourceLink:hover { color: var(--text); }

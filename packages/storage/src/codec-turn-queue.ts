@@ -30,6 +30,7 @@ export function fromRpcSessionTurnQueueSnapshot(
   if (!isRecord(value) || !Array.isArray(value.items))
     throw new Error("invalid queue snapshot")
   return {
+    ...(typeof value.lookup_regeneratable === "boolean" ? { lookupRegeneratable: value.lookup_regeneratable } : {}),
     items: value.items.map(fromRpcSessionTurnQueueItem),
     ...(value.lookup === null
       ? {}

@@ -9,41 +9,75 @@ recovery and non-replay rules continue to govern tool execution.
 
 `@wanex/assistant/skills` is a private application port. Assistant Host owns the
 library, imported artifacts, OAuth and secret lifecycle. Workspace remains the
-only owner of authorized project-source discovery. The MCP client package owns
+only owner of authorized conversation-folder discovery. Desktop supplies the
+user-level shared root to Host explicitly; Runtime never scans the user home. The MCP client package owns
 protocol adaptation. Neither Runtime nor storage imports Settings or React.
 
 ## Skill library
 
-Settings → Skills manages immutable imported copies. A folder must contain
-`SKILL.md`; its frontmatter supplies the name and description. Preview validates
-the entire uploaded package before import. Import, replacement, enable and removal
-use the existing SQLite Config CAS boundary. There are no runtime JSON state files.
+Settings → Skills groups managed imports and user-level shared packages under
+“My skills”, with built-ins separate. Authorized conversation-folder sources stay
+in their conversation context. There is no additional Project entity or global
+settings scan of every conversation's directories. The assistant editor offers
+all enabled skills or exact selected IDs; this selection is an unsaved editor
+draft until committed.
 
-Imports contain at most 128 regular files, eight directory levels, and 2 MiB total;
-`SKILL.md` is at most 64 KiB. Paths are relative, unique ignoring case, and cannot
-contain traversal, hidden segments, file/directory collisions or symlinks.
-Artifacts are written exclusively to a private temporary directory, then published
-under their content digest. Reads verify artifact identity and content. The
-preview token expires in ten minutes, with at most eight staged imports.
+A package contains `SKILL.md` with a validated name and description. Metadata is
+bounded JSON-compatible annotation data (including nested mappings), not executable
+configuration or additional authority. Required fields and allowed-tools retain
+their existing validation. Nested metadata is limited to 16 levels and 2048 values;
+cycles and non-finite numbers are rejected.
 
-Personal imports apply across projects. Project imports carry an exact registered
-project identity and are admitted only for that linked group project or explicitly
-selected ordinary-conversation roots. Importing a project copy writes to Host
-artifact storage, never the user's project directory. Registering a project does
-not grant access to its files. Native `.agents/skills` sources are discovered by
-Workspace inside its existing authorized roots; Settings does not enumerate them.
+### Managed imports
 
-The assistant editor offers automatic enabled skills or an explicit selection.
-The editor's selection is part of its existing unsaved draft. Native project
-sources remain available through Workspace discovery in automatic mode; Settings'
-selection list manages imported packages, not arbitrary project filesystem reads.
+Preview validates the entire uploaded package before import. Import, replacement,
+enable and removal use SQLite Config CAS. Uploads contain at most 128 regular
+files, eight directory levels and 2 MiB total; `SKILL.md` is at most 64 KiB. Paths
+are relative, unique ignoring case, and cannot contain traversal, hidden segments,
+file/directory collisions or symlinks. Artifacts are published exclusively through
+a private temporary directory under their content digest. The preview token
+expires in ten minutes, with at most eight staged imports.
 
-At admission, library contents and selection are frozen in an immutable,
-content-addressed Config generation and fenced by current Config revisions.
-Recovery and child inheritance read that exact generation. They do not consult
-live enable settings to widen admitted work. Replacement/removal retains previous
-artifacts so running tasks can activate their admitted version. Missing historical
-Skill evidence does not authorize adding a fresh library to old work.
+### Shared user directory
+
+Desktop supplies `~/.agents/skills` as the trusted `userSkillsDirectory` Host
+option. Embedded Hosts and Server instances do not read ambient HOME unless their
+owner explicitly injects a root. Codex/Claude private directories and plugin caches
+are not scanned. Existing import remains available for deliberate copies.
+
+Discovery reads bounded metadata, canonicalizes root package symlinks and removes
+aliases to the same directory. Missing roots, broken aliases and invalid metadata
+are skipped; other unsafe I/O fails explicitly. Limits are 2048 root entries and
+256 valid packages. Shared originals are read-only: the row exposes enable/disable
+and details, never removal. Wanex enable preferences persist separately in Config
+using canonical identity, source hash and revision CAS, including across process
+restarts and subsequent source changes.
+
+Full shared packages have a distinct bounded local-read budget of 16 MiB and 1024
+files; the upload budget is unchanged. Internal package symlinks are rejected,
+and file reads are bounded and verify canonical paths and stable sizes. This
+supports installed skills with reference assets without granting workspace,
+network or process capabilities.
+
+### Admission and lifecycle
+
+At admission, enabled shared packages are copied to immutable content-addressed
+Host artifacts. The execution snapshot points to these copies, not the live home
+directory. Assistant selection filters exact IDs before name collision resolution;
+managed packages precede shared packages in automatic selection. Explicit selection
+can choose the shared package instead. Name-based activation still has one winner.
+
+Library contents and selection are frozen in a Config generation fenced by current
+Config revisions. Recovery and child inheritance read that exact generation.
+Replacement, disable, removal or external source edits do not change admitted work.
+Old artifacts are retained so admitted activation can finish. Missing historical
+evidence never authorizes adding a fresh library to old work. Host owns its cache
+and library lifecycle; injected Storage and authorized folder readers are borrowed.
+Disposal joins serialized materialization and mutation work.
+
+Conversation-folder Skills continue through Workspace's bounded authorized
+`.agents/skills` / `.claude/skills` discovery. Merely linking a folder to a group
+or displaying a skill never grants filesystem access.
 
 ## MCP management and execution
 
@@ -197,3 +231,13 @@ Production dependency audit reports no known vulnerabilities after updating the
 MCP client. The complete audit still reports two existing development-tool
 advisories in `glob`/`minimatch` through Electron packaging/API extraction; this
 change does not suppress them or claim a clean complete dependency audit.
+
+## Explicit selection in chat
+
+The composer reads a Host-filtered catalog for the intended assistant and its
+session. Selecting a skill edits the draft. Sending carries its ID and
+instruction digest. A group message additionally names the participant. Host
+checks that recipient before routing and loads the exact source from that
+member's admitted catalog. Folder instructions use the workspace's authorized
+reader. The existing immutable turn context retains the instructions for
+execution and recovery. An ordinary follow-up starts with its own selection.

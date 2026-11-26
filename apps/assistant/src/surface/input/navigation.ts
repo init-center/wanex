@@ -2,6 +2,7 @@ import type { BackendCommandPortRequest } from "@wanex/assistant/backend";
 import type {
   ArchiveSessionRequest,
   ExecuteCommandRequest,
+  ForkSessionRequest,
   HomeOptions,
   Layout,
   Mode,
@@ -9,9 +10,12 @@ import type {
   PreviewCommandInvocationRequest,
   ReadExecutionReferenceRequest,
   ReadSessionTranscriptRequest,
+  ReadUsageSummaryRequest,
   RenameSessionRequest,
   RendererPreferences,
   RestoreSessionRequest,
+  SearchSessionsRequest,
+  DeleteArchivedSessionRequest,
   UpdatePreferencesRequest,
 } from "../../model.js";
 import type { SurfaceCommandRequest, SurfaceError } from "../model.js";
@@ -98,6 +102,94 @@ export function parseSurfaceSessionSelector(input: unknown): {
   };
 }
 
+export function parseSurfaceSearchSessionsRequest(input: unknown): SearchSessionsRequest {
+  const record = parseRecord(input, "searchSessions input");
+  const query = parseString(record.query, "searchSessions input.query").trim();
+  if ([...query].length > 200) {
+    throw new SurfaceValidationError("searchSessions input.query must contain 1 to 200 characters");
+  }
+  const includeArchived = optionalBooleanField(record, "includeArchived");
+  const archivedOnly = optionalBooleanField(record, "archivedOnly");
+  const limit = optionalPositiveIntegerField(record, "limit", "searchSessions input");
+  const roleRaw = record.role === undefined ? undefined : parseString(record.role, "searchSessions input.role").trim();
+  if (roleRaw !== undefined && roleRaw !== "user" && roleRaw !== "assistant") {
+    throw new SurfaceValidationError("searchSessions input.role must be 'user' or 'assistant'");
+  }
+  const sourceKindRaw =
+    record.sourceKind === undefined
+      ? undefined
+      : parseString(record.sourceKind, "searchSessions input.sourceKind").trim();
+  if (sourceKindRaw !== undefined && sourceKindRaw !== "desktop" && sourceKindRaw !== "channel") {
+    throw new SurfaceValidationError("searchSessions input.sourceKind must be 'desktop' or 'channel'");
+  }
+  const sinceMs = optionalNumberField(record, "sinceMs", "searchSessions input");
+  const untilMs = optionalNumberField(record, "untilMs", "searchSessions input");
+  if (sinceMs.sinceMs !== undefined && !Number.isSafeInteger(sinceMs.sinceMs)) {
+    throw new SurfaceValidationError("searchSessions input.sinceMs must be an integer");
+  }
+  if (untilMs.untilMs !== undefined && !Number.isSafeInteger(untilMs.untilMs)) {
+    throw new SurfaceValidationError("searchSessions input.untilMs must be an integer");
+  }
+  if (
+    sinceMs.sinceMs !== undefined &&
+    untilMs.untilMs !== undefined &&
+    sinceMs.sinceMs > untilMs.untilMs
+  ) {
+    throw new SurfaceValidationError("searchSessions input.sinceMs must not exceed untilMs");
+  }
+  const assistantIdRaw =
+    record.assistantId === undefined
+      ? undefined
+      : parseString(record.assistantId, "searchSessions input.assistantId").trim();
+  if (assistantIdRaw !== undefined && (assistantIdRaw.length === 0 || [...assistantIdRaw].length > 200)) {
+    throw new SurfaceValidationError("searchSessions input.assistantId must contain 1 to 200 characters");
+  }
+  const channelIdRaw =
+    record.channelId === undefined
+      ? undefined
+      : parseString(record.channelId, "searchSessions input.channelId").trim();
+  if (channelIdRaw !== undefined && (channelIdRaw.length === 0 || [...channelIdRaw].length > 200)) {
+    throw new SurfaceValidationError("searchSessions input.channelId must contain 1 to 200 characters");
+  }
+  const hasFilters =
+    archivedOnly.archivedOnly === true ||
+    roleRaw !== undefined ||
+    sinceMs.sinceMs !== undefined ||
+    untilMs.untilMs !== undefined ||
+    assistantIdRaw !== undefined ||
+    sourceKindRaw !== undefined ||
+    channelIdRaw !== undefined;
+  if (query.length === 0 && !hasFilters) {
+    throw new SurfaceValidationError("searchSessions input.query must contain 1 to 200 characters");
+  }
+  return {
+    query,
+    ...(includeArchived.includeArchived === undefined ? {} : includeArchived),
+    ...(archivedOnly.archivedOnly === undefined ? {} : archivedOnly),
+    ...(limit.limit === undefined ? {} : { limit: Math.min(limit.limit, 50) }),
+    ...(roleRaw === undefined ? {} : { role: roleRaw }),
+    ...sinceMs,
+    ...untilMs,
+    ...(assistantIdRaw === undefined ? {} : { assistantId: assistantIdRaw }),
+    ...(sourceKindRaw === undefined ? {} : { sourceKind: sourceKindRaw }),
+    ...(channelIdRaw === undefined ? {} : { channelId: channelIdRaw }),
+  };
+}
+
+export function parseSurfaceReadUsageSummaryRequest(input: unknown): ReadUsageSummaryRequest {
+  if (input === undefined) return {};
+  const record = parseRecord(input, "readUsageSummary input");
+  const sinceMs = optionalNumberField(record, "sinceMs", "readUsageSummary input");
+  const untilMs = optionalNumberField(record, "untilMs", "readUsageSummary input");
+  if (sinceMs.sinceMs !== undefined && !Number.isSafeInteger(sinceMs.sinceMs)) {
+    throw new SurfaceValidationError("readUsageSummary input.sinceMs must be an integer");
+  }
+  if (untilMs.untilMs !== undefined && !Number.isSafeInteger(untilMs.untilMs)) {
+    throw new SurfaceValidationError("readUsageSummary input.untilMs must be an integer");
+  }
+  return { ...sinceMs, ...untilMs };
+}
+
 export function parseSurfaceRenameSessionRequest(input: unknown): RenameSessionRequest {
   const record = parseRecord(input, "renameSession input");
   return {
@@ -115,8 +207,37 @@ export function parseSurfaceArchiveSessionRequest(input: unknown): ArchiveSessio
   return parseSurfaceSessionStateRequest(input, "archiveSession");
 }
 
+export function parseSurfaceDeleteArchivedSessionRequest(input: unknown): DeleteArchivedSessionRequest {
+  return parseSurfaceSessionStateRequest(input, "deleteArchivedSession");
+}
+
 export function parseSurfaceRestoreSessionRequest(input: unknown): RestoreSessionRequest {
   return parseSurfaceSessionStateRequest(input, "restoreSession");
+}
+
+export function parseSurfaceForkSessionRequest(input: unknown): ForkSessionRequest {
+  const record = parseRecord(input, "forkSession input");
+  const sessionId = parseString(record.sessionId, "forkSession input.sessionId");
+  const cursor = optionalStringField(record, "cursor", "forkSession input");
+  const title = optionalStringField(record, "title", "forkSession input");
+  const idempotencyKey = optionalStringField(record, "idempotencyKey", "forkSession input");
+  const inheritRaw = record.inheritWorkspaceFolders;
+  let inheritWorkspaceFolders: ForkSessionRequest["inheritWorkspaceFolders"];
+  if (inheritRaw !== undefined) {
+    if (inheritRaw !== "none" && inheritRaw !== "read" && inheritRaw !== "same") {
+      throw new SurfaceValidationError(
+        "forkSession input.inheritWorkspaceFolders must be 'none', 'read', or 'same'",
+      );
+    }
+    inheritWorkspaceFolders = inheritRaw;
+  }
+  return {
+    sessionId,
+    ...cursor,
+    ...title,
+    ...idempotencyKey,
+    ...(inheritWorkspaceFolders === undefined ? {} : { inheritWorkspaceFolders }),
+  };
 }
 
 export function parseSurfaceMode(input: unknown): Mode {

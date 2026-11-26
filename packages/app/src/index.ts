@@ -115,6 +115,7 @@ export type {
   WanexAppPlanProposalHistory,
   WanexAppProviderCatalogContributionRow,
   WanexAppModelEndpointCommands,
+  WanexAppProviderConnectionReadModel,
   WanexAppModelEndpointListReadModel,
   WanexAppModelEndpointOptions,
   WanexAppModelEndpointReadModel,
@@ -210,3 +211,7 @@ export type {
   WanexAppWorkflowEnvelopeNormalizationResult,
   WanexAppWorkflowEnvelopeNormalizedResult,
 } from "./types.js";
+
+export type { WanexAppProviderModelConfiguration, WanexAppModelOverrides } from "./types.js";
+
+export type { WanexAppModelPurpose, WanexAppModelPurposes } from "./types.js";

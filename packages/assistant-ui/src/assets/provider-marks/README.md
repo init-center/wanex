@@ -23,6 +23,9 @@ Pinned original sources and SHA-256 hashes of their complete UTF-8 response byte
 | [openai.svg](https://raw.githubusercontent.com/lobehub/lobe-icons/8a1b2821bb768c484fe8da20c5e1838b6bf551a9/packages/static-svg/icons/openai.svg) | `a595df6b423920c67a7f8f73c063e4bfb72d415948097b6cac063a2366bb5186` |
 | [anthropic.svg](https://raw.githubusercontent.com/lobehub/lobe-icons/8a1b2821bb768c484fe8da20c5e1838b6bf551a9/packages/static-svg/icons/anthropic.svg) | `e833fdfa7e7187a86a05b870925067556a506dcd4239089aed73e1e58c9366a3` |
 | [deepseek.svg](https://raw.githubusercontent.com/lobehub/lobe-icons/8a1b2821bb768c484fe8da20c5e1838b6bf551a9/packages/static-svg/icons/deepseek.svg) | `8f9443e351b6dacce71871790201b799d92e8bf96a45ef79aeb5e9bf4db423e2` |
+| [gemini.svg](https://raw.githubusercontent.com/lobehub/lobe-icons/8a1b2821bb768c484fe8da20c5e1838b6bf551a9/packages/static-svg/icons/gemini.svg) | `87d5b3c4be75a66f54c1936482a263df68185545b741129badd1b7c2449c18d3` |
+| [siliconcloud.svg](https://raw.githubusercontent.com/lobehub/lobe-icons/8a1b2821bb768c484fe8da20c5e1838b6bf551a9/packages/static-svg/icons/siliconcloud.svg) | `50025587d401e07f7d82a2977146176bd8c9d9f52c54c452f31bb49c16d0cf3c` |
+| [groq.svg](https://raw.githubusercontent.com/lobehub/lobe-icons/8a1b2821bb768c484fe8da20c5e1838b6bf551a9/packages/static-svg/icons/groq.svg) | `078d5cf6e7a54905040c15ddacf5ea33c13042fe7739e820cedc2096e4406651` |
 | [LICENSE](https://raw.githubusercontent.com/lobehub/lobe-icons/8a1b2821bb768c484fe8da20c5e1838b6bf551a9/LICENSE) | `add9d7531d1b21646317a8958e38fc727506fa39d24bdecb44154d943c82753a` |
 
 For example, retrieve and verify without adding files to the repository:

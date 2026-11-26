@@ -1,3 +1,4 @@
+import { isPublicQuery } from "../public-query/tools.js";
 import { ToolRegistry, type ToolDefinition } from "@wanex/runtime/tools";
 import {
   DEFAULT_ASSISTANT_TOOL_PREFERENCES,
@@ -52,7 +53,7 @@ export function assistantTools(
       });
       continue;
     }
-    if (access === "read_only" && descriptor.risk !== "read_only") continue;
+    if (access === "read_only" && descriptor.risk !== "read_only" && !isPublicQuery(tool)) continue;
     result.register(tool);
   }
   if (history !== undefined) result.register(history);

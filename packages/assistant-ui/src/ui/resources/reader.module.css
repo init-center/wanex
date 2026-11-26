@@ -23,6 +23,9 @@
 .paper b { position: absolute; left: -5px; bottom: 5px; padding: 0 4px; border-radius: var(--r-xxs); background: var(--ink); color: var(--on-ink); font-size: var(--fs-paper-label); line-height: 14px; font-weight: var(--fw-semibold); letter-spacing: .02em; }
 .paper[data-kind="web"] b { background: var(--accent); color: var(--on-accent); }
 .body[data-ui-result-detail] { padding: 8px 12px 0; }
+.body[data-ui-result-card="html-artifact"],
+.body[data-ui-result-card="mcp-app"] { padding: 0; }
+.body[data-ui-result-card="a2ui"] { padding: 12px 14px 20px; }
 .text { margin: 0; font: var(--fs-small)/1.7 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 .notice { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; color: var(--color-text-secondary); font-size: var(--fs-small); }
 .notice button { padding: 6px 10px; border: 1px solid var(--color-line); border-radius: var(--radius-control); background: transparent; color: inherit; }

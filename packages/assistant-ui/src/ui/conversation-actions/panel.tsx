@@ -57,6 +57,7 @@ export function ConversationActionPanel({
   returnFocus,
   onAdopt,
   onSetGoal,
+  onConfigureGoal,
 }: {
   readonly kind: ConversationPanelKind;
   readonly snapshot: Snapshot;
@@ -70,6 +71,7 @@ export function ConversationActionPanel({
   readonly returnFocus: React.RefObject<HTMLElement | null>;
   readonly onAdopt: (text: string) => void;
   readonly onSetGoal?: () => void;
+  readonly onConfigureGoal?: () => void;
 }): ReactNode {
   const { t } = useAppTranslation("workflows");
   const panel = useRef<HTMLElement>(null);
@@ -126,7 +128,13 @@ export function ConversationActionPanel({
           </button>
         </div> : null}
         {kind === "goal" ? (
-          <GoalJourney snapshot={snapshot} busy={busy} dispatch={dispatch} {...(onSetGoal ? { onSetGoal } : {})} />
+          <GoalJourney
+            snapshot={snapshot}
+            busy={busy}
+            dispatch={dispatch}
+            {...(onSetGoal ? { onSetGoal } : {})}
+            {...(onConfigureGoal ? { onConfigureGoal } : {})}
+          />
         ) : (
           <SideQueryJourney key={`${snapshot.sideQuery.queryId ?? "idle"}:${snapshot.sideQuery.state}`} snapshot={snapshot} busy={busy} dispatch={dispatch} onAdopt={onAdopt} />
         )}

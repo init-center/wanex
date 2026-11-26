@@ -86,7 +86,9 @@ export const webSurfaceContractScenario = createEvalScenario({
           initial.snapshot.kind === "web.snapshot" &&
           initial.snapshot.view.ready &&
           initial.snapshot.view.mode === "chat" &&
-          initial.snapshot.view.commandPaletteCount === 1,
+          initial.snapshot.view.commandPalette.state === "ready" &&
+          initial.snapshot.view.commandPaletteCount === 0 &&
+          initial.snapshot.view.commandPalette.rows.length === 0,
         "initial Web request should return the canonical typed chat snapshot",
       );
 

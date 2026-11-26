@@ -59,13 +59,13 @@ describe("conversationModelLabels", () => {
 import { emptyStateSuggestions } from "../src/ui/conversation/suggestions.js";
 
 describe("emptyStateSuggestions", () => {
-  const snapshot = (folders: object, upload = true) =>
-    ({ view: { workspaceFolders: folders, conversationAttachmentCanUpload: upload } }) as never;
+  const snapshot = (folders: object, canRun = true) =>
+    ({ goal: { state: "idle" }, view: { workspaceFolders: folders, providerRunGate: { canRun } } }) as never;
   const labels = (value: never) => emptyStateSuggestions(value).map((item) => item.label);
 
   it("offers the generic starters when the host has no folder support", () => {
     expect(labels(snapshot({ available: false, canPick: false, folders: [], recent: [] }))).toEqual([
-      "Explain a codebase", "Draft a plan", "Summarize a document",
+      "Plan first", "Set a goal",
     ]);
   });
 
@@ -78,8 +78,12 @@ describe("emptyStateSuggestions", () => {
     expect(labels(snapshot({ available: true, canPick: true, folders: [{ grantId: "g", name: "notes", displayPath: "/workspace/notes", access: "read" }], recent: [] }))[0]).toBe("Explain notes");
   });
 
-  it("offers to open a folder when none is known, and drops summarize without uploads", () => {
+  it("offers to open a folder when none is known, and offers both workflow starters", () => {
+    const value = snapshot({ available: true, canPick: true, folders: [], recent: [] });
+    expect(emptyStateSuggestions(value).map((item) => item.kind)).toEqual(["grant", "plan", "goal"]);
+  });
+  it("keeps folder selection available before a model is configured", () => {
     const value = snapshot({ available: true, canPick: true, folders: [], recent: [] }, false);
-    expect(emptyStateSuggestions(value).map((item) => item.kind)).toEqual(["grant", "prompt"]);
+    expect(emptyStateSuggestions(value).map(item => item.kind)).toEqual(["grant"]);
   });
 });

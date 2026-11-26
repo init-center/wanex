@@ -1,3 +1,5 @@
+import { handleSessionTitleRequest } from "./support/session-title.js";
+import { seedProvider } from "./support/provider.js"
 import { createEmptyTeamFixture, saveTestAssistant } from "./support/team.js";
 import { browserAssets } from "./support/browser-assets.js"
 import { createServer, type Server } from "node:http"
@@ -137,10 +139,10 @@ idempotencyKey: "team-local-pass-agent",
 
     const setupInput = {
       presetId: "openai-compatible",
-      conversationModelId: modelId,
+      action: "connect",
+      connectionId: "first-run",
       baseUrl: provider.baseUrl,
-      credential: secretValue,
-      makeConversationActive: true
+      credential: secretValue
     }
     const deniedSetup = await fetch(
       `${app.url}/wanex/assistant/providers`,
@@ -170,17 +172,18 @@ idempotencyKey: "team-local-pass-agent",
       }
     )
     expect(configured.status).toBe(200)
-    const configuredBody = (await configured.json()) as Record<string, unknown>
+    const connectionBody = await configured.json() as { providers: import("../src/model.js").LocalConfiguredProviderListReadModel }
+    const inventory = connectionBody.providers.providers[0]!.inventory!
+    const model = inventory.models[0]!
+    const enabled = await fetch(`${app.url}/wanex/assistant/providers`, { method: "POST", headers: { "content-type": "application/json", "x-wanex-host-session": hostSessionToken }, body: JSON.stringify({ action: "configure-model", connectionId: "first-run", endpointId: model.endpointId, expectedModelsDigest: inventory.modelsDigest, enabled: true }) })
+    expect(enabled.status).toBe(200)
+    const configuredBody = await enabled.json()
     expect(configuredBody).toMatchObject({
       ok: true,
       kind: "web.provider-management-response",
       result: {
-        kind: "assistant-host.provider.saved",
-        provider: {
-          credentialConfigured: true,
-          endpoints: [{ model: { id: modelId } }]
-        },
-        readiness: { status: "ready" }
+        kind: "assistant-host.provider-connection-updated",
+        connectionId: "first-run"
       },
       snapshot: {
         view: {
@@ -255,15 +258,16 @@ idempotencyKey: "team-local-pass-agent",
     expect(stateDb.includes(credentialRef)).toBe(true)
   })
 
-  it("runs through the surviving Provider immediately after active removal", async () => {
+  it("requires an explicit surviving Provider after active removal", async () => {
     const provider = await listenOpenAICompatibleProvider()
     const credentialStore = new MemorySecretStore()
+    const storeDir = await createTempDir("wanex-provider-fallback-run-")
     const app = await startAssistantWebApp({
       browserAssets,
       storage: {
         kind: "store-dir",
         mode: "persistent",
-        storeDir: await createTempDir("wanex-provider-fallback-run-")
+        storeDir
       },
       serviceBin,
       credentialStore,
@@ -271,14 +275,14 @@ idempotencyKey: "team-local-pass-agent",
     })
     apps.push(app)
 
-    const primary = await app.providers.saveProvider({
+    const primary = await seedProvider(app, credentialStore, storeDir, {
       presetId: "openai-compatible",
       conversationModelId: "fallback-primary-model",
       baseUrl: `${provider.baseUrl}/primary`,
       credential: "fallback-primary-secret",
       makeConversationActive: true
     })
-    const selected = await app.providers.saveProvider({
+    const selected = await seedProvider(app, credentialStore, storeDir, {
       presetId: "openai-compatible",
       conversationModelId: "fallback-selected-model",
       baseUrl: `${provider.baseUrl}/selected`,
@@ -310,14 +314,15 @@ idempotencyKey: "team-local-pass-agent",
     expect(removed).toMatchObject({
       removedEndpointIds: [selectedEndpointId],
       readiness: {
-        activeEndpointId: primary.provider.endpoints[0]?.id,
-        canRun: true
+        canRun: false,
+        status: "missing_active_endpoint"
       }
     })
 
     await app.shell.submitConversationOperation({
       sessionId: first.operation.sessionId,
-      text: "Run immediately through the surviving Provider"
+      modelEndpointId: primary.provider.endpoints[0]!.id,
+      text: "Explicitly select the surviving Provider"
     })
     const fallback = await waitForConversationTerminal(app)
 
@@ -334,15 +339,16 @@ idempotencyKey: "team-local-pass-agent",
     })
   })
 
-  it("keeps a running turn bound while removing its Provider, then falls back", async () => {
+  it("keeps a running turn bound while removing its Provider, then allows explicit selection", async () => {
     const provider = await listenControlledProviderRemovalProvider()
     const credentialStore = new MemorySecretStore()
+    const storeDir = await createTempDir("wanex-provider-active-removal-")
     const app = await startAssistantWebApp({
       browserAssets,
       storage: {
         kind: "store-dir",
         mode: "persistent",
-        storeDir: await createTempDir("wanex-provider-active-removal-")
+        storeDir
       },
       serviceBin,
       credentialStore,
@@ -350,14 +356,14 @@ idempotencyKey: "team-local-pass-agent",
     })
     apps.push(app)
 
-    const primary = await app.providers.saveProvider({
+    const primary = await seedProvider(app, credentialStore, storeDir, {
       presetId: "openai-compatible",
       conversationModelId: "active-removal-primary-model",
       baseUrl: `${provider.baseUrl}/primary`,
       credential: "active-removal-primary-secret",
       makeConversationActive: true
     })
-    const selected = await app.providers.saveProvider({
+    const selected = await seedProvider(app, credentialStore, storeDir, {
       presetId: "openai-compatible",
       conversationModelId: "active-removal-selected-model",
       baseUrl: `${provider.baseUrl}/selected`,
@@ -391,8 +397,8 @@ idempotencyKey: "team-local-pass-agent",
       expect(removed).toMatchObject({
         removedEndpointIds: [selectedEndpointId],
         readiness: {
-          activeEndpointId: primary.provider.endpoints[0]?.id,
-          canRun: true
+          canRun: false,
+          status: "missing_active_endpoint"
         },
         credentialCleanupPending: true
       })
@@ -412,7 +418,8 @@ idempotencyKey: "team-local-pass-agent",
 
       await app.shell.submitConversationOperation({
         sessionId: first.operation.sessionId,
-        text: "Use the surviving Provider for the next turn"
+        modelEndpointId: primary.provider.endpoints[0]!.id,
+        text: "Explicitly select the surviving Provider for the next turn"
       })
       const fallback = await waitForConversationTerminal(app)
       expect(provider.requests).toHaveLength(2)
@@ -650,7 +657,7 @@ idempotencyKey: "team-local-pass-agent",
           terminal: true,
           continuable: true,
           cancellable: false,
-          regeneratable: false,
+          regeneratable: true,
           steerable: false
         }
       }
@@ -726,7 +733,7 @@ idempotencyKey: "team-local-pass-agent",
     })
     const serialized = JSON.stringify(response)
     expect(serialized).not.toContain(secretRef)
-    expect(serialized).not.toContain("WANEX_ASSISTANT_REAL_PROVIDER_KEY")
+    expect(serialized).toContain("environment secret not found: WANEX_ASSISTANT_REAL_PROVIDER_KEY")
     expect(containsSensitiveText(response, storeDir)).toBe(false)
     expect(containsSensitiveText(response, serviceBin)).toBe(false)
 
@@ -856,13 +863,19 @@ async function listenOpenAICompatibleProvider(): Promise<{
     readonly body: unknown
   }> = []
   const server = createServer(async (request, response) => {
+    if (request.method === "GET" && request.url?.endsWith("/models")) {
+      response.writeHead(200, { "content-type": "application/json" });
+      response.end(JSON.stringify({ data: [{ id: modelId }] })); return;
+    }
     const chunks: Buffer[] = []
     for await (const chunk of request) {
       chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk))
     }
+    const body = JSON.parse(Buffer.concat(chunks).toString("utf8")) as unknown;
+    if (handleSessionTitleRequest(body, response)) return;
     requests.push({
       authorization: request.headers.authorization ?? "",
-      body: JSON.parse(Buffer.concat(chunks).toString("utf8")) as unknown
+      body
     })
     response.writeHead(200, {
       "content-type": "text/event-stream; charset=utf-8",
@@ -913,6 +926,7 @@ async function listenControlledProviderRemovalProvider(): Promise<{
       chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk))
     }
     const body = JSON.parse(Buffer.concat(chunks).toString("utf8")) as unknown
+    if (handleSessionTitleRequest(body, response)) return;
     requests.push({
       authorization: request.headers.authorization ?? "",
       body
@@ -986,10 +1000,12 @@ async function listenAnthropicProvider(options: {
     for await (const chunk of request) {
       chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk))
     }
+    const body = JSON.parse(Buffer.concat(chunks).toString("utf8")) as unknown;
+    if (handleSessionTitleRequest(body, response)) return;
     requests.push({
       apiKey: headerValue(request.headers["x-api-key"]),
       anthropicVersion: headerValue(request.headers["anthropic-version"]),
-      body: JSON.parse(Buffer.concat(chunks).toString("utf8")) as unknown
+      body
     })
     response.writeHead(200, {
       "content-type": "text/event-stream; charset=utf-8",
@@ -1047,6 +1063,7 @@ async function listenTeamPassProvider(protocol: "openai-chat-completions" | "gem
       chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk))
     }
     const body = JSON.parse(Buffer.concat(chunks).toString("utf8")) as unknown
+    if (handleSessionTitleRequest(body, response)) return;
     requests.push({
       authorization: request.headers.authorization ?? "",
       body

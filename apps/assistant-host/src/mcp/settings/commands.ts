@@ -60,6 +60,7 @@ export function createLocalMcpSettings(options: {
     readServers: async () => { await options.oauth?.reconcile(); return await options.management.readServers(); },
     async beginAuth(request) { if (!options.oauth) throw new Error("OAuth unavailable"); return options.oauth.begin(request); },
     async authStatus(request) { if (!options.oauth) throw new Error("OAuth unavailable"); return options.oauth.status(request); },
+    async waitAuth(request, signal) { if (!options.oauth) throw new Error("OAuth unavailable"); return options.oauth.wait(request, signal); },
     async cancelAuth(request) { await options.oauth?.cancel(request); },
     async readDetail(request) {
       const entry = await options.storage.getConfigEntry(localMcpServerKey(request.serverId));

@@ -161,7 +161,7 @@ it.each([
       const submitted = await host.shell.teamConversations.submitRound({
         conversationId: team.conversationId,
         text: "member-private-assignment-849",
-        ...(mode === "coordinated" ? {} : { targetParticipantId: member.participantId }),
+        ...(mode === "coordinated" ? {} : { targetParticipantIds: [member.participantId] }),
         idempotencyKey: "round",
       });
       if (mode === "disabled") {

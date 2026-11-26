@@ -24,6 +24,18 @@ export async function main(
   const packagedArtifacts = await resolvePackagedArtifacts()
   const server = await startWanexServerFromParsedConfig({
     config: parsed.server,
+    ...(environment.WANEX_TAVILY_API_KEY ? { tavilyApiKey: environment.WANEX_TAVILY_API_KEY } : {}),
+    ...(environment.WANEX_MEMORY_EMBEDDINGS_URL ? { memoryEmbedding: {
+      url: environment.WANEX_MEMORY_EMBEDDINGS_URL,
+      model: environment.WANEX_MEMORY_EMBEDDINGS_MODEL ?? "Qwen3-Embedding-0.6B",
+      ...(environment.WANEX_MEMORY_RERANK_URL ? { rerankUrl: environment.WANEX_MEMORY_RERANK_URL } : {}),
+    } } : {}),
+    weatherProxyEnvironment: {
+      HTTPS_PROXY: environment.HTTPS_PROXY,
+      https_proxy: environment.https_proxy,
+      NO_PROXY: environment.NO_PROXY,
+      no_proxy: environment.no_proxy
+    },
     tls: {
       key: await readFile(parsed.tls.keyFile),
       cert: await readFile(parsed.tls.certFile)

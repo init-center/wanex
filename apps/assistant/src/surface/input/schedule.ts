@@ -1,8 +1,11 @@
+import { isCalendarWeekTrigger } from "../../schedule/calendar-week.js";
 import type {
   CreateScheduleDefinitionRequest,
   ListScheduleDefinitionsRequest,
+  ListScheduleRunsRequest,
   RemoveScheduleDefinitionRequest,
   ReplaceScheduleDefinitionRequest,
+  RunScheduleNowRequest,
   ScheduleDefinitionInput,
   ScheduleReplacementInput,
   SetScheduleEnabledRequest,
@@ -38,6 +41,30 @@ export function parseSurfaceReadScheduleRequest(input: unknown): {
   assertFields(record, ["scheduleId"], context);
   return {
     scheduleId: parseRequiredStringField(record, "scheduleId", context),
+  };
+}
+
+export function parseSurfaceListScheduleRunsRequest(
+  input: unknown,
+): ListScheduleRunsRequest {
+  const context = "listScheduleRuns input";
+  const record = parseRecord(input, context);
+  assertFields(record, ["scheduleId", "limit"], context);
+  return {
+    scheduleId: parseRequiredStringField(record, "scheduleId", context),
+    ...optionalPositiveIntegerField(record, "limit", context),
+  };
+}
+
+export function parseSurfaceRunScheduleNowRequest(
+  input: unknown,
+): RunScheduleNowRequest {
+  const context = "runScheduleNow input";
+  const record = parseRecord(input, context);
+  assertFields(record, ["scheduleId", "idempotencyKey"], context);
+  return {
+    scheduleId: parseRequiredStringField(record, "scheduleId", context),
+    idempotencyKey: parseString(record.idempotencyKey, `${context}.idempotencyKey`),
   };
 }
 
@@ -104,8 +131,10 @@ function parseScheduleDefinitionInput(
     "prompt",
     "enabled",
     "trigger",
+    "endsAt",
     "sessionPolicy",
     "modelPolicy",
+    "assistantId",
     "misfirePolicy",
   ];
   assertFields(record, allowed, context);
@@ -124,12 +153,16 @@ function parseScheduleDefinitionInput(
     ...optionalStringField(record, "title", context),
     prompt: parseString(record.prompt, `${context}.prompt`),
     trigger: parseScheduleTrigger(record.trigger, context),
+    ...(record.endsAt === undefined
+      ? {}
+      : { endsAt: parseNonNegativeInteger(record.endsAt, `${context}.endsAt`) }),
     ...(record.sessionPolicy === undefined
       ? {}
       : { sessionPolicy: parseSessionPolicy(record.sessionPolicy, context) }),
     ...(record.modelPolicy === undefined
       ? {}
       : { modelPolicy: parseModelPolicy(record.modelPolicy, context) }),
+    ...optionalStringField(record, "assistantId", context),
     ...(record.misfirePolicy === undefined
       ? {}
       : { misfirePolicy: parseMisfirePolicy(record.misfirePolicy, context) }),
@@ -148,6 +181,7 @@ function parseScheduleTrigger(
 ): ScheduleDefinitionInput["trigger"] {
   const context = `${parentContext}.trigger`;
   const record = parseRecord(input, context);
+  if (isCalendarWeekTrigger(record)) return record;
   if (record.kind === "once") {
     assertFields(record, ["kind", "at"], context);
     return {
@@ -183,6 +217,10 @@ function parseSessionPolicy(
   if (record.kind === "isolated") {
     assertFields(record, ["kind"], context);
     return { kind: "isolated" };
+  }
+  if (record.kind === "new_each_run") {
+    assertFields(record, ["kind"], context);
+    return { kind: "new_each_run" };
   }
   if (record.kind === "reuse") {
     assertFields(record, ["kind", "sessionId"], context);

@@ -7,6 +7,7 @@ import {
   type ToolPermissionPolicy,
 } from "@wanex/runtime/tools";
 import type { SessionTurnExecutionBinding } from "@wanex/protocol";
+import { isPublicQuery } from "../public-query/tools.js";
 
 function record(value: unknown): value is Record<string, import("@wanex/protocol").JsonValue> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -126,18 +127,20 @@ export function childTaskTools(
   tools: ToolRegistry | undefined,
   binding: SessionTurnExecutionBinding,
   access: "read_only" | "isolated" | "isolated_workspace",
+  includeQuery: (name: string) => boolean,
 ) {
   const result = new ToolRegistry();
   const admitted = new Set(declaredTools(binding).map(canonical));
   for (const descriptor of tools?.list() ?? []) {
+    const tool = tools!.get(descriptor.name)!;
+    const publicRead = isPublicQuery(tool) && includeQuery(descriptor.name);
     if (
-      !((access === "isolated_workspace" && descriptor.executionTarget === "workspace") || (access !== "isolated_workspace" && descriptor.risk === "read_only" && descriptor.effectScope === undefined) ||
+      !(publicRead || (access === "isolated_workspace" && descriptor.executionTarget === "workspace") || (access !== "isolated_workspace" && descriptor.risk === "read_only" && descriptor.effectScope === undefined) ||
         (access === "isolated" && descriptor.risk === "mutating" && descriptor.effectScope === "isolated" && descriptor.concurrency === "exclusive")) ||
       descriptor.resultMode !== "immediate" ||
       ["agent_delegate", "team_delegate", "workspace_request_access"].includes(descriptor.name)
     )
       continue;
-    const tool = tools!.get(descriptor.name)!;
     const candidate = new ToolRegistry();
     candidate.register(tool);
     if (admitted.has(canonical(candidate.snapshot().tools[0]))) result.register(tool);

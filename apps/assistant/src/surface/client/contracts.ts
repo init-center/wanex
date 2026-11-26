@@ -35,6 +35,7 @@ import type {
   ReadConversationAttachmentsRequest,
   ReadExecutionReferenceRequest,
   ReadSessionTranscriptRequest,
+  ReadUsageSummaryRequest,
   ReadSideQueryRequest,
   ReadSideQueryResult,
   ReadTrackedConversationOperationRequest,
@@ -49,8 +50,14 @@ import type {
   ResolveTrackedConversationRecoveryRequest,
   ResolveTrackedConversationRecoveryResult,
   RestoreSessionRequest,
+  DeleteArchivedSessionRequest,
+  DeletedArchivedSession,
+  ForkSessionRequest,
+  ForkSessionResult,
+  SearchSessionsRequest,
   SelectSessionRequest,
   SessionRow,
+  SessionSearchHit,
   SessionTranscriptReadResult,
   SetLayoutRequest,
   SetModeRequest,
@@ -64,6 +71,7 @@ import type {
   SubmitConversationOperationRequest,
   SubmitConversationOperationResult,
   UpdatePreferencesRequest,
+  UsageSummaryReadModel,
   WorkspaceChangeDecisionRequest,
   WorkspaceChangeMutationRequest,
   WorkspaceChangeMutationResult,
@@ -74,10 +82,12 @@ import type {
 import type {
   GrantWorkspaceFolderRequest,
   ListWorkspaceFoldersRequest,
+  SearchWorkspaceFilesRequest,
   RegrantWorkspaceFolderRequest,
   SetWorkspaceFolderAccessRequest,
   RevokeWorkspaceFolderRequest,
   WorkspaceFoldersReadModel,
+  WorkspaceFileSearchReadModel,
 } from "../../workspace-folders.js";
 import type { ConfigureWorkspacePermissionsRequest } from "../../workspace-permissions.js";
 import type {
@@ -132,12 +142,16 @@ import type {
 import type {
   CreateScheduleDefinitionRequest,
   ListScheduleDefinitionsRequest,
+  ListScheduleRunsRequest,
   ReadScheduleDefinitionRequest,
   RemoveScheduleDefinitionRequest,
   ReplaceScheduleDefinitionRequest,
+  RunScheduleNowRequest,
   ScheduleDefinitionReadResult,
   ScheduleListReadModel,
   ScheduleMutationResult,
+  ScheduleRunHistoryReadResult,
+  ScheduleRunNowResult,
   SetScheduleEnabledRequest,
 } from "../../schedule/model.js";
 import type {
@@ -167,6 +181,14 @@ export interface SurfaceClient {
     input: SelectSessionRequest,
     options?: SurfaceClientRequestOptions,
   ): Promise<SurfaceClientCommandEnvelope<StateSnapshot>>;
+  searchSessions(
+    input: SearchSessionsRequest,
+    options?: SurfaceClientRequestOptions,
+  ): Promise<SurfaceClientCommandEnvelope<readonly SessionSearchHit[]>>;
+  readUsageSummary(
+    input?: ReadUsageSummaryRequest,
+    options?: SurfaceClientRequestOptions,
+  ): Promise<SurfaceClientCommandEnvelope<UsageSummaryReadModel>>;
   renameSession(
     input: RenameSessionRequest,
     options?: SurfaceClientRequestOptions,
@@ -175,10 +197,18 @@ export interface SurfaceClient {
     input: ArchiveSessionRequest,
     options?: SurfaceClientRequestOptions,
   ): Promise<SurfaceClientCommandEnvelope<SessionRow>>;
+  deleteArchivedSession(
+    input: DeleteArchivedSessionRequest,
+    options?: SurfaceClientRequestOptions,
+  ): Promise<SurfaceClientCommandEnvelope<DeletedArchivedSession>>;
   restoreSession(
     input: RestoreSessionRequest,
     options?: SurfaceClientRequestOptions,
   ): Promise<SurfaceClientCommandEnvelope<SessionRow>>;
+  forkSession(
+    input: ForkSessionRequest,
+    options?: SurfaceClientRequestOptions,
+  ): Promise<SurfaceClientCommandEnvelope<ForkSessionResult>>;
   startNewConversation(
     options?: SurfaceClientRequestOptions,
   ): Promise<SurfaceClientCommandEnvelope<StateSnapshot>>;
@@ -239,6 +269,14 @@ export interface SurfaceClient {
     input: ReadScheduleDefinitionRequest,
     options?: SurfaceClientRequestOptions,
   ): Promise<SurfaceClientCommandEnvelope<ScheduleDefinitionReadResult>>;
+  listScheduleRuns(
+    input: ListScheduleRunsRequest,
+    options?: SurfaceClientRequestOptions,
+  ): Promise<SurfaceClientCommandEnvelope<ScheduleRunHistoryReadResult>>;
+  runScheduleNow(
+    input: RunScheduleNowRequest,
+    options?: SurfaceClientRequestOptions,
+  ): Promise<SurfaceClientCommandEnvelope<ScheduleRunNowResult>>;
   createSchedule(
     input: CreateScheduleDefinitionRequest,
     options?: SurfaceClientRequestOptions,
@@ -413,17 +451,17 @@ export interface SurfaceClient {
     input: { readonly conversationId: string },
     options?: SurfaceClientRequestOptions,
   ): Promise<SurfaceClientCommandEnvelope<TeamConversationSummary>>;
-  readProjects(
-    input: import("../../projects.js").ReadProjectsRequest,
+  readGroupFolders(
+    input: import("../../group-folders.js").ReadGroupFoldersRequest,
     options?: SurfaceClientRequestOptions,
-  ): Promise<SurfaceClientCommandEnvelope<import("../../projects.js").ProjectPage>>;
-  pickProject(
+  ): Promise<SurfaceClientCommandEnvelope<import("../../group-folders.js").GroupFolderPage>>;
+  pickGroupFolder(
     options?: SurfaceClientRequestOptions,
-  ): Promise<SurfaceClientCommandEnvelope<import("../../projects.js").PickProjectResult>>;
-  linkProject(
-    input: import("../../projects.js").LinkProjectRequest,
+  ): Promise<SurfaceClientCommandEnvelope<import("../../group-folders.js").PickGroupFolderResult>>;
+  linkGroupFolder(
+    input: import("../../group-folders.js").LinkGroupFolderRequest,
     options?: SurfaceClientRequestOptions,
-  ): Promise<SurfaceClientCommandEnvelope<import("../../projects.js").LinkProjectResult>>;
+  ): Promise<SurfaceClientCommandEnvelope<import("../../group-folders.js").LinkGroupFolderResult>>;
   readUsedMemory(
     input: import("../../memories.js").ReadUsedMemoryRequest,
     options?: SurfaceClientRequestOptions,
@@ -453,6 +491,10 @@ export interface SurfaceClient {
   ): Promise<SurfaceClientCommandEnvelope<import("../../assistants.js").SaveAssistantResult>>;
   createTeamConversation(
     input: CreateTeamConversationRequest,
+    options?: SurfaceClientRequestOptions,
+  ): Promise<SurfaceClientCommandEnvelope<TeamConversationSummary>>;
+  renameTeamConversation(
+    input: import("../../team/port.js").RenameTeamConversationRequest,
     options?: SurfaceClientRequestOptions,
   ): Promise<SurfaceClientCommandEnvelope<TeamConversationSummary>>;
   closeTeamConversation(
@@ -504,6 +546,14 @@ export interface SurfaceClient {
     input: OperationDetailRequest,
     options?: SurfaceClientRequestOptions,
   ): Promise<SurfaceClientCommandEnvelope<OperationDetailReadModel>>;
+  readChildTaskDetail(
+    input: import("../../conversation/tasks.js").ReadChildTaskDetailRequest,
+    options?: SurfaceClientRequestOptions,
+  ): Promise<SurfaceClientCommandEnvelope<import("../../conversation/tasks.js").ReadChildTaskDetailResult>>;
+  cancelChildTask(
+    input: import("../../conversation/tasks.js").CancelChildTaskRequest,
+    options?: SurfaceClientRequestOptions,
+  ): Promise<SurfaceClientCommandEnvelope<import("../../conversation/tasks.js").CancelChildTaskResult>>;
   readWorkspaceChange(
     input: WorkspaceChangeReference,
     options?: SurfaceClientRequestOptions,
@@ -528,6 +578,10 @@ export interface SurfaceClient {
     input?: ListWorkspaceFoldersRequest,
     options?: SurfaceClientRequestOptions,
   ): Promise<SurfaceClientCommandEnvelope<WorkspaceFoldersReadModel>>;
+  searchWorkspaceFiles(
+    input: SearchWorkspaceFilesRequest,
+    options?: SurfaceClientRequestOptions,
+  ): Promise<SurfaceClientCommandEnvelope<WorkspaceFileSearchReadModel>>;
   configureWorkspacePermissions(
     input: ConfigureWorkspacePermissionsRequest,
     options?: SurfaceClientRequestOptions,

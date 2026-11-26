@@ -1,3 +1,4 @@
+import { handleSessionTitleRequest } from "./support/session-title.js";
 import { browserAssets } from "./support/browser-assets.js";
 import { createServer, type Server } from "node:http";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
@@ -482,6 +483,7 @@ async function listenToolCallingProvider(delegate = false): Promise<{
       chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
     }
     const body = JSON.parse(Buffer.concat(chunks).toString("utf8")) as unknown;
+    if (handleSessionTitleRequest(body, response)) return;
     requests.push(body as Record<string, unknown>);
     const results = observedToolResults(body);
     response.writeHead(200, {

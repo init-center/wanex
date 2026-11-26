@@ -1,8 +1,30 @@
 import type { ToolExecutionRecord } from "@wanex/protocol";
 import { OPERATION_DETAIL_LIMITS, type OperationDetailBlock, type OperationDetailNoticeCode } from "@wanex/assistant";
 
+import { memoryText } from "@wanex/assistant/memories";
+import { memoryWriteImplementation, memoryWriteToolName } from "./assistants/conversation-memory-write.js";
+
+/** Only a committed save can disclose the historical value in its own conversation. */
+export function capturedSavedMemory(execution: ToolExecutionRecord): string | undefined {
+  const binding = record(record(execution.descriptor).runtimeBinding);
+  if (binding.implementationId !== memoryWriteImplementation || execution.toolName !== memoryWriteToolName || execution.state !== "succeeded") return;
+  const content = execution.content?.find(part => part.type === "json");
+  const result = record(content?.value);
+  if (result.state !== "saved") return;
+  const input = record(execution.input);
+  // Older receipts stored only the state. For undated writes the writer used
+  // memoryText(input.text) verbatim. Dated and shared text have other sources.
+  const legacy = ["explicit", "correct", "preference"].includes(String(input.intent)) && !input.timeDependent;
+  const text = result.savedText === undefined && legacy ? input.text : result.savedText;
+  try { return memoryText(text); } catch { return undefined; }
+}
+
 /** Only known result owners can project rich bodies; unknown tools keep admitted metadata. */
 export function projectCapturedDetail(execution: ToolExecutionRecord, implementation: string): OperationDetailBlock[] {
+  if (implementation === memoryWriteImplementation) {
+    const text = capturedSavedMemory(execution);
+    return text === undefined ? [] : [{ type: "saved_memory", text }];
+  }
   const blocks: OperationDetailBlock[] = [];
   const json = execution.content?.find(part => part.type === "json");
   const data = record(json?.type === "json" ? json.value : undefined);

@@ -1,4 +1,4 @@
-import { readExecutionPlan } from "./workflows/plan/read-model.js";
+import { readCapturedConversationPlan, readExecutionPlan } from "./workflows/plan/read-model.js";
 import { randomUUID } from "node:crypto"
 import type { SessionMessageRecord, ToolActivityRecord } from "@wanex/protocol"
 import type { WanexRuntimeHost } from "@wanex/runtime/host"
@@ -13,6 +13,7 @@ import {
 } from "./conversation-operation-read-model.js"
 import type { AppStore } from "./storage.js"
 import { ConversationStatisticsReader } from "./conversation-statistics-reader.js"
+import type { WanexAppEvents } from "./types-events.js"
 import type {
   WanexAppCancelConversationOperationReceipt,
   WanexAppCancelConversationOperationRequest,
@@ -39,7 +40,6 @@ import type {
 import {
   parseUserInputQuestions,
   normalizeToolResultContent,
-  toolExecutionBlocksRegeneration,
   toolResultContentDigest
 } from "@wanex/runtime/tools"
 
@@ -58,16 +58,23 @@ export interface SubmitWanexAppConversationOperationOptions {
 export class WanexAppConversationOperationController {
   readonly #storage: AppStore
   readonly #statistics: ConversationStatisticsReader
+  readonly #observeSubmitted: ((reference: WanexAppConversationOperationReference) => void) | undefined
   readonly #host: WanexRuntimeHost
+  readonly #events: Pick<WanexAppEvents, "subscribeConversationEvents"> | undefined
+  readonly #stopWaiters = new Set<() => void>()
   #disposed = false
 
   constructor(options: {
     readonly storage: AppStore
     readonly host: WanexRuntimeHost
+    readonly events?: Pick<WanexAppEvents, "subscribeConversationEvents">
+    readonly observeSubmitted?: (reference: WanexAppConversationOperationReference) => void
   }) {
     this.#storage = options.storage
     this.#statistics = new ConversationStatisticsReader(options.storage)
+    this.#observeSubmitted = options.observeSubmitted
     this.#host = options.host
+    this.#events = options.events
   }
 
   start(): void {
@@ -87,6 +94,7 @@ export class WanexAppConversationOperationController {
       return
     }
     await this.#host.stop()
+    this.#wakeStopWaiters()
   }
 
   isStarted(): boolean {
@@ -102,7 +110,14 @@ export class WanexAppConversationOperationController {
       return
     }
     this.#disposed = true
+    this.#wakeStopWaiters()
     await this.#host.dispose()
+  }
+
+  #wakeStopWaiters(): void {
+    for (const wake of [...this.#stopWaiters]) {
+      wake()
+    }
   }
 
   async submit(
@@ -151,6 +166,11 @@ export class WanexAppConversationOperationController {
         : { jobIdempotencyKey: options.request.jobIdempotencyKey })
     })
     const receipt = submitted.receipt
+    try {
+      this.#observeSubmitted?.({ sessionId: receipt.admission.sessionId, inputId: receipt.admission.inputId, turnId: receipt.turn.id, jobId: receipt.job.id })
+    } catch {
+      // Optional metadata work cannot invalidate an acknowledged user submission.
+    }
     return {
       sessionId: receipt.admission.sessionId,
       inputId: receipt.admission.inputId,
@@ -341,9 +361,9 @@ export class WanexAppConversationOperationController {
       const plan = await readExecutionPlan(this.#storage, input, turn, sessionTools);
       return { ...projected, operation: { ...projected.operation, ...(plan === undefined ? {} : { plan }), userInputs: projectUserInputs(sessionTools.filter(tool => tool.turnId === reference.turnId), state) } }
     }
-    const [session, inputs, messages, recoveryExecutions] = await Promise.all([
+    const [session, queue, messages, recoveryExecutions] = await Promise.all([
       this.#storage.getSession(reference.sessionId),
-      this.#storage.listSessionInputs({ sessionId: reference.sessionId }),
+      this.#storage.readSessionTurnQueue({ sessionId: reference.sessionId, lookupTurnId: reference.turnId }),
       this.#storage.listSessionMessages({ sessionId: reference.sessionId, turnIds: [reference.turnId], ...messageLimit }),
       state === "recovery_required"
         ? this.#storage.listToolExecutions({
@@ -353,7 +373,7 @@ export class WanexAppConversationOperationController {
           })
         : Promise.resolve([])
     ])
-    const input = inputs.find((candidate) => candidate.id === reference.inputId)
+    const input = queue.lookup?.input
     if (session === null || input === undefined) {
       return { kind: "missing", reference }
     }
@@ -374,7 +394,6 @@ export class WanexAppConversationOperationController {
             )
           })
         : undefined
-    const executions = usage === undefined ? sessionTools : await this.#storage.listToolExecutions({ turnId: reference.turnId, limit: 1000 })
     const projected = projectWanexAppConversationOperation({
       ...(statistics === undefined ? {} : { statistics }),
         ...(usage === undefined ? {} : { statisticsPending: usage.statisticsPending, statisticsRevision: usage.statisticsRevision }),
@@ -389,12 +408,16 @@ export class WanexAppConversationOperationController {
         ? {}
         : { transcriptLimit })
     })
-    const plan = await readExecutionPlan(this.#storage, input, turn, executions);
+    const executionPlan = await readExecutionPlan(this.#storage, input, turn, sessionTools);
+    const plan =
+      executionPlan ??
+      (projected.operation.plan?.ready === true
+        ? await readCapturedConversationPlan(this.#storage, reference.sessionId, reference.turnId)
+        : undefined);
     return { ...projected, operation: { ...projected.operation,
       ...(plan === undefined ? {} : { plan }),
-      userInputs: projectUserInputs(executions, state),
-      restartBlocked: executions.length >= 1000 || executions.some(execution =>
-        toolExecutionBlocksRegeneration(execution, turn.executionBinding))
+      userInputs: projectUserInputs(sessionTools, state),
+      restartBlocked: queue.lookupRegeneratable !== true
     } }
   }
 
@@ -581,14 +604,68 @@ export class WanexAppConversationOperationController {
     } = {}
   ): Promise<WanexAppConversationOperationFoundResult> {
     this.#assertActive()
-    const pollIntervalMs = normalizePollInterval(options.pollIntervalMs)
-    for (;;) {
-      const result = await this.read({
+    const readOnce = async () =>
+      await this.read({
         ...reference,
         ...(options.transcriptLimit === undefined
           ? {}
           : { transcriptLimit: options.transcriptLimit })
       })
+
+    if (this.#events !== undefined && options.pollIntervalMs === undefined) {
+      let wakeResolve: (() => void) | undefined
+      let pendingWake = false
+      const wake = () => {
+        if (wakeResolve !== undefined) {
+          const resolve = wakeResolve
+          wakeResolve = undefined
+          resolve()
+        } else {
+          pendingWake = true
+        }
+      }
+      const unsubscribe = this.#events.subscribeConversationEvents((event) => {
+        if (
+          event.kind === "wanex-app.conversation.operation-invalidated" &&
+          event.reference.sessionId === reference.sessionId &&
+          event.reference.turnId === reference.turnId &&
+          event.reference.jobId === reference.jobId
+        ) {
+          wake()
+        }
+      })
+      this.#stopWaiters.add(wake)
+      try {
+        for (;;) {
+          this.#assertActive()
+          const result = await readOnce()
+          if (result.kind === "missing") {
+            throw new Error("conversation operation was not found")
+          }
+          if (isTerminalOperationState(result.operation.state)) {
+            return result
+          }
+          if (!this.#host.status().started) {
+            throw new Error("conversation operation processor is stopped")
+          }
+          if (pendingWake) {
+            pendingWake = false
+            continue
+          }
+          await new Promise<void>((resolve) => {
+            wakeResolve = resolve
+          })
+          pendingWake = false
+        }
+      } finally {
+        this.#stopWaiters.delete(wake)
+        unsubscribe()
+      }
+    }
+
+    const pollIntervalMs = normalizePollInterval(options.pollIntervalMs)
+    for (;;) {
+      const result = await readOnce()
       if (result.kind === "missing") {
         throw new Error("conversation operation was not found")
       }

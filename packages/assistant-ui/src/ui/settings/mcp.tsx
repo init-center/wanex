@@ -57,17 +57,38 @@ function McpSectionContent({ settings, navigationGuard, openExternalUrl, onUseDr
     return () => { live.current = false; sequence.current++; listSequence.current++; if (navigationGuard?.current === guard) navigationGuard.current = undefined; if (activeAuth.current) void settings?.cancelAuth?.({ state: activeAuth.current }).catch(() => {}); };
   }, [settings, navigationGuard]);
   useEffect(() => {
-    if (!auth || !settings?.authStatus) return;
-    let cancelled = false, timer: ReturnType<typeof setTimeout>;
-    const poll = async () => {
+    if (!auth || (!settings?.waitAuth && !settings?.authStatus)) return;
+    let cancelled = false;
+    const controller = new AbortController();
+    const awaitOutcome = async () => {
       try {
-        const result = await settings.authStatus!({ state: auth });
-        if (cancelled) return;
-        if (result.status === "pending") timer = setTimeout(() => { void poll(); }, 1000);
-        else { activeAuth.current = undefined; setAuth(undefined); setAuthUrl(undefined); if (result.status === "failed") setError("auth"); else setAuthStatus(result.status); const latest = await load(); if (live.current && result.status === "complete" && selected) { const row = latest?.servers.find(server => server.serverId === selected.serverId); if (row) await show(row); setAuthStatus("complete"); } }
-      } catch { if (!cancelled) { stopAuth(); setError("auth"); } }
+        const result = settings.waitAuth
+          ? await settings.waitAuth({ state: auth }, { signal: controller.signal })
+          : await settings.authStatus!({ state: auth });
+        if (cancelled || controller.signal.aborted || result.status === "pending") return;
+        activeAuth.current = undefined;
+        setAuth(undefined);
+        setAuthUrl(undefined);
+        if (result.status === "failed") setError("auth");
+        else setAuthStatus(result.status);
+        const latest = await load();
+        if (live.current && result.status === "complete" && selected) {
+          const row = latest?.servers.find(server => server.serverId === selected.serverId);
+          if (row) await show(row);
+          setAuthStatus("complete");
+        }
+      } catch {
+        if (!cancelled && !controller.signal.aborted) {
+          stopAuth();
+          setError("auth");
+        }
+      }
     };
-    void poll(); return () => { cancelled = true; clearTimeout(timer); };
+    void awaitOutcome();
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
   }, [auth, settings]);
   if (!settings) return null;
   const client = settings;

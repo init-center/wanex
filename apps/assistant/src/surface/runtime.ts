@@ -105,6 +105,9 @@ export function createSurfaceAdapter(
       schedule,
     });
   });
+  const unsubscribeTitles = app.sessionTitles?.subscribe(() => {
+    events.record({ type: "assistant.surface.state_changed", command: SURFACE_COMMANDS.readHome });
+  });
   const unsubscribeContextCompaction = app.contextCompaction.subscribe?.(() => {
     events.record({ type: "assistant.surface.state_changed", command: SURFACE_COMMANDS.readContextCompaction });
   });
@@ -137,6 +140,7 @@ export function createSurfaceAdapter(
       unsubscribeTeams();
       unsubscribePluginManagement();
       unsubscribeSchedules();
+      unsubscribeTitles?.();
       unsubscribeContextCompaction?.();
       events.dispose();
     },

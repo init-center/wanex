@@ -1,3 +1,4 @@
+import { failureMessage } from "./failure-message.js";
 import activityStyles from "./activity.module.css";
 import { Atom, CircleAlert, Clock3 } from "../icons/index.js";
 import { useEffect, useState, type ReactNode } from "react";
@@ -30,17 +31,11 @@ export function ConversationFeedback({ conversation, dispatch, progressInSummary
 
   // The terminal notice belongs after the answer, next to its admitted continuation.
   if (terminalAfterAnswer && ["failed", "rejected", "cancelled", "interrupted"].includes(state)) return null;
-  const terminationMessage = operation?.error?.code === "provider_connection_lost" ? t("connectionLost")
-    : operation?.error?.code === "provider_request_rejected" ? t("providerRequestRejected")
-    : operation?.error?.code === "invalid_tool_call" ? t("invalidToolCall")
-    : operation?.error?.code === "output_limit" ? t("outputLimitStatus")
-    : operation?.error?.code === "empty_response" ? t("emptyAnswer")
-    : operation?.error?.code === "content_filter" ? t("filteredAnswer")
-    : operation?.error?.code === "incomplete_response" ? t("unknownFinish") : undefined;
+  const terminationMessage = failureMessage(operation?.error?.code, t) ?? operation?.error?.message;
   if (state === "failed" || state === "rejected") {
     return <div className={activityStyles["activity-failure"]} role="alert" data-ui-conversation-failure>
       <CircleAlert size={14} aria-hidden="true" />{" "}
-      <span>{terminationMessage ?? operation?.error?.message ?? conversation.message ?? (state === "rejected"
+      <span>{terminationMessage ?? (state === "rejected"
         ? t("requestRejected")
         : t("responseIncomplete"))}</span>
     </div>;

@@ -24,6 +24,12 @@ export async function resolveTrackedConversationApproval(request: {
   readonly state: StateCoordinator;
   readonly input: ResolveTrackedConversationApprovalRequest;
   readonly runApproval?: import("../workspace-folders.js").WorkspaceFolderPort["runApproval"];
+  readonly rememberApprovalRule?: (request: {
+    readonly sessionId: string;
+    readonly executionId: string;
+    readonly expectedApprovalRevision: number;
+    readonly rule: import("./model.js").ConversationApprovalRememberRule;
+  }) => Promise<void>;
 }): Promise<ResolveTrackedConversationApprovalResult> {
   const sessionId = resolveSessionId(
     request.state.state,
@@ -99,6 +105,14 @@ export async function resolveTrackedConversationApproval(request: {
       projected.operation,
     );
   }
+  if (request.input.rememberRule !== undefined && request.input.decision !== "approve_once") {
+    return rejected(
+      "invalid_approval_payload",
+      "rememberRule is only valid when approving",
+      sessionId,
+      projected.operation,
+    );
+  }
   const execute = () => request.backend.commands.resolveConversationOperationApproval({
       ...reference,
       executionId: trustedApproval.executionId,
@@ -114,6 +128,14 @@ export async function resolveTrackedConversationApproval(request: {
         ),
     });
   if (request.input.workspaceScope !== undefined && request.runApproval === undefined) throw new Error("scoped workspace approval is unavailable");
+  if (request.input.rememberRule !== undefined && request.rememberApprovalRule !== undefined) {
+    await request.rememberApprovalRule({
+      sessionId,
+      executionId: trustedApproval.executionId,
+      expectedApprovalRevision: request.input.expectedApprovalRevision,
+      rule: request.input.rememberRule,
+    });
+  }
   const receipt = request.runApproval === undefined ? await execute() : await request.runApproval({
     sessionId, executionId: trustedApproval.executionId, expectedApprovalRevision: request.input.expectedApprovalRevision,
     decision: request.input.decision, ...(request.input.workspaceScope === undefined ? {} : { scope: request.input.workspaceScope }),
@@ -140,6 +162,7 @@ function assistantApprovalDecisionIdempotencyKey(
       JSON.stringify({
         approvalId: input.approvalId,
         ...(input.workspaceScope === undefined ? {} : { workspaceScope: input.workspaceScope }),
+        ...(input.rememberRule === undefined ? {} : { rememberRule: input.rememberRule }),
         decision: input.decision,
         expectedApprovalRevision: input.expectedApprovalRevision,
         operationId,

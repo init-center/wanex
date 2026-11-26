@@ -43,9 +43,12 @@ programmatic browser actions may produce trusted events.
 
 ## Scrollbar And CSP
 
-`ConversationScrollArea` keeps one native scrolling viewport and one edge-aligned
-Radix vertical track. Assistant Host serves `style-src 'self'`; Radix's attempted
-inline viewport stylesheet is therefore denied. Native-scrollbar suppression
+Ordinary and group timelines both use `ConversationScrollArea`, which keeps one
+native scrolling viewport and one edge-aligned Base UI vertical track. Its Content
+component observes content growth/shrinkage to update thumb and overflow geometry.
+Do not replace the viewport with a plain div that only borrows its CSS class.
+Assistant Host serves `style-src 'self'`; Base UI's style-element injection is
+disabled through CSPProvider. Native-scrollbar suppression
 must be part of the viewport's external CSS (`scrollbar-width: none` and its
 scoped WebKit pseudo-element), not dependent on that injected style tag. Do not
 relax CSP or hide scrollbars globally. Nested reasoning/code/review regions
@@ -53,9 +56,17 @@ retain their independent overflow and input boundaries.
 
 This changes scrollbar presentation only: the viewport remains natively
 scrollable, keeps keyboard focus and its ref, and retains all reader-ownership
-listeners. Radix still owns thumb geometry, pointer capture, hover visibility
-and the track's overflow-dependent mounting. There is no second scroll owner,
+listeners. Native scroll anchoring is disabled on the viewport because the shared
+hook owns position. Base UI owns thumb geometry, pointer capture and overflow;
+CSS reveals the track on its hover/scroll attributes or keyboard focus. There is no second scroll owner,
 custom wheel physics, polling or duplicate track.
+
+The ownership observer watches both content and viewport size. On successful
+group submission, the still-mounted composer explicitly asks the current timeline
+owner to jump to latest. This also handles the native bottom clamp when a wrapped
+placeholder becomes a shorter draft and then clears. Failed admission and passive
+reply refresh do not reclaim manual reading ownership; unmounted composers cannot
+move a different group's viewport.
 
 The shipped-CSS guard is `test/scroll-area.test.tsx`. Run the browser regression
 from the repository root with
@@ -65,6 +76,11 @@ It serves bundled production component styles through the actual Host
 browser harness, it verifies native suppression under CSP, edge geometry and
 hover/wheel/drag in light/dark desktop and narrow viewports, plus reader-held
 streaming, nested input, jump, resize, short content and session changes.
+
+`node apps/desktop/acceptance/lunar/team-scroll.mjs <output-directory>` exercises
+the full production Client group layout, scrolling above the composer, keyboard
+focus, accepted/rejected sends and subscription-delivered replies. Its controlled
+Client responses do not constitute live provider evidence.
 
 Keep the existing initial-session positioning and prepend anchor. The near-latest
 fallback for unclassified scroll notifications may conservatively detach, but

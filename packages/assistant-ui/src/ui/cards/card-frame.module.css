@@ -1,0 +1,180 @@
+.frame {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  margin: 12px 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--card);
+  color: var(--text);
+  box-shadow: var(--shadow-composer);
+  overflow: hidden;
+  transition: border-color var(--dur-fast) var(--ease-out);
+}
+
+.frame:hover,
+.frame[data-hovered="true"] {
+  border-color: var(--line-strong);
+}
+
+.frame[data-expanded="true"] {
+  margin: 0;
+  border-radius: var(--r-md);
+  box-shadow: none;
+}
+
+.frame[data-detached="true"] {
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.floating-actions {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 4;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: var(--r-full);
+  background: var(--float);
+  box-shadow: var(--shadow-float);
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(-2px);
+  transition: opacity var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out);
+}
+
+.frame:hover .floating-actions,
+.frame:has(:focus-visible) .floating-actions,
+.frame[data-hovered="true"] .floating-actions {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translateY(0);
+}
+
+@media (pointer: coarse) {
+  .floating-actions {
+    opacity: 1;
+    pointer-events: auto;
+    transform: none;
+  }
+}
+
+.action-button {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-full);
+  display: inline-grid;
+  place-items: center;
+  background: transparent;
+  color: var(--text-2);
+  cursor: pointer;
+  transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+}
+
+.action-button:hover:not(:disabled) {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.action-button:focus-visible {
+  outline: var(--outline-focus);
+  outline-offset: -2px;
+}
+
+.action-button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.body {
+  padding: 20px 22px;
+  min-width: 0;
+}
+
+.body[data-bleed="true"] {
+  padding: 0;
+}
+
+.body[data-detached="true"] {
+  padding: 0;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.status {
+  margin: 0;
+  padding: 20px 22px;
+  font-size: var(--fs-small);
+  color: var(--text-3);
+}
+
+.error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 18px;
+  background: var(--bad-soft);
+  color: var(--bad);
+  font-size: var(--fs-small);
+}
+
+.retry {
+  flex: 0 0 auto;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-sm);
+  background: var(--sheet);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-caption);
+  font-weight: var(--fw-medium);
+  cursor: pointer;
+}
+
+.retry:hover {
+  background: var(--hover);
+}
+
+.retry:focus-visible {
+  outline: var(--outline-focus);
+  outline-offset: 1px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .frame,
+  .floating-actions,
+  .action-button {
+    transition: none;
+  }
+}
+
+[data-motion="reduce"] .frame,
+[data-motion="reduce"] .floating-actions,
+[data-motion="reduce"] .action-button {
+  transition: none;
+}
+
+@media (width <= 520px) {
+  .body {
+    padding: 16px;
+  }
+
+  .body[data-bleed="true"],
+  .body[data-detached="true"] {
+    padding: 0;
+  }
+}

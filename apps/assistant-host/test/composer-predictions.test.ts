@@ -57,6 +57,7 @@ async function fixture() {
     },
   };
   let selectedAssistant = false;
+  let lightweight: string | null = null;
   let revision = 1,
     latest = "turn",
     enabled = true;
@@ -109,14 +110,14 @@ async function fixture() {
         : {},
     readSessionHistory: async () => ({ sessionId: "session", latestTurnId: latest, revisions: [] }),
     listSessionMessages: async () => messages,
-    getConfigEntry: async (key: string) => ({
+    getConfigEntry: async (key: string) => key === "wanex-app.lightweight.endpointId" ? (lightweight === null ? null : { key, revision, value: lightweight }) : ({
       key,
       revision,
       value:
         key === "wanex-app.modelEndpoint.activeEndpointId"
           ? "model"
           : modelEndpointToJson(
-              key === modelEndpointConfigKey("assistant-model")
+              key === modelEndpointConfigKey("light-model") ? { ...endpoint, id: "light-model", model: { ...endpoint.model, id: "light-wire" } } : key === modelEndpointConfigKey("assistant-model")
                 ? {
                     ...endpoint,
                     id: "assistant-model",
@@ -147,6 +148,7 @@ async function fixture() {
     requests,
     accounted,
     messages,
+    selectLightweight: () => { lightweight = "light-model"; revision++; },
     selectAssistant: () => {
       selectedAssistant = true;
     },
@@ -184,6 +186,14 @@ describe("composer predictions at the Provider boundary", () => {
     expect((await f.port.request(f.request)).text).not.toBeNull();
     expect(f.requests).toHaveLength(1);
     expect(f.requests[0]).toMatchObject({ model: "assistant-wire" });
+  });
+  it("prefers the explicit lightweight model to the assistant model and accounts only that request", async () => {
+    const f = await fixture();
+    f.selectAssistant(); f.selectLightweight();
+    expect((await f.port.request(f.request)).text).not.toBeNull();
+    expect(f.requests).toHaveLength(1);
+    expect(f.requests[0]?.model).toBe("light-wire");
+    expect(f.accounted.filter(event => (event.payload as { state?: string }).state === "completed")).toHaveLength(1);
   });
   it("uses one bounded text-only request, shares concurrent readers, records separate usage and changes no messages", async () => {
     const f = await fixture(),
@@ -229,8 +239,16 @@ describe("composer predictions at the Provider boundary", () => {
     expect((await b).text).not.toBeNull();
     expect(f.requests).toHaveLength(1);
   });
+  it("carries assistant dependence as advisory metadata on a single prediction request", async () => {
+    const f = await fixture();
+    f.setReply('{"suggestion":"继续你刚才暂停的任务","assistantBound":true}');
+    expect(await f.port.request(f.request)).toMatchObject({ text: "继续你刚才暂停的任务", assistantBound: true });
+    expect(f.requests).toHaveLength(1);
+  });
   it.each([
     '{"suggestion":null}',
+    '{"suggestion":null,"assistantBound":true}',
+    '{"suggestion":"Continue","assistantBound":"true"}',
     '{"suggestion":"line 1\\nline 2"}',
     '{"suggestion":"' + "a".repeat(241) + '"}',
     "not JSON",

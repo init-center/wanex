@@ -1,6 +1,7 @@
 export { WanexMediaGenerationRuntime } from "./runtime.js"
 export { createMediaGenerationCapability } from "./capability.js"
 export { imageGenerationOptionCatalog, imageGenerationOptionModelIds } from "./option-catalog.js"
+export { OpenAIResponsesImageAdapter } from "./openai-responses-image.js"
 export { GeminiImageAdapter } from "./gemini-image.js"
 export { OpenRouterImagesAdapter } from "./openrouter-images.js"
 export { VolcengineSeedreamAdapter } from "./volcengine-seedream.js"

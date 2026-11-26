@@ -30,15 +30,15 @@ export class LocalModelCatalogResolver
     modelId: string
   ): ModelDescriptor {
     const normalizedModelId = requireModelId(modelId)
-    const source = this.cached?.providers[providerId][normalizedModelId] === undefined
+    const source = this.cached?.providers[providerId]?.[normalizedModelId] === undefined
       ? this.bundled
       : this.cached
-    const entry = source.providers[providerId][normalizedModelId]
+    const entry = source.providers[providerId]?.[normalizedModelId]
     if (entry === undefined) {
       return unresolvedConversationModel(providerId, normalizedModelId)
     }
-    const cachedEntry = this.cached?.providers[providerId][normalizedModelId]
-    const reasoning = this.cached === undefined ? entry.reasoning : cachedEntry === undefined ? undefined : cachedEntry.reasoningKnown === true || cachedEntry.reasoning !== undefined ? cachedEntry.reasoning : this.bundled.providers[providerId][normalizedModelId]?.reasoning
+    const cachedEntry = this.cached?.providers[providerId]?.[normalizedModelId]
+    const reasoning = this.cached?.providers[providerId] === undefined ? entry.reasoning : cachedEntry === undefined ? undefined : cachedEntry.reasoningKnown === true || cachedEntry.reasoning !== undefined ? cachedEntry.reasoning : this.bundled.providers[providerId]?.[normalizedModelId]?.reasoning
     return {
       id: entry.id,
       operations: ["conversation"],
@@ -69,7 +69,7 @@ export class LocalModelCatalogResolver
     // A validated refresh replaces suggestions, even when its provider is empty.
     // Descriptor resolution above deliberately retains its bundled fallback.
     const source = this.cached ?? this.bundled
-    return Object.keys(source.providers[providerId]).sort()
+    return Object.keys(source.providers[providerId] ?? {}).sort()
       .filter((modelId) => this.isConversationModelCandidate(providerId, modelId))
       .slice(0, LOCAL_MODEL_SUGGESTION_LIMIT)
   }
@@ -82,7 +82,7 @@ export class LocalModelCatalogResolver
     // Missing metadata in an older cache is not evidence against a bundled
     // exclusion. This affects suggestions only, never descriptor precedence.
     return [this.cached, this.bundled].every((catalog) => {
-      const candidate = catalog?.providers[providerId][modelId]?.candidate
+      const candidate = catalog?.providers[providerId]?.[modelId]?.candidate
       return candidate?.purpose === undefined && candidate?.lifecycle === undefined
     })
   }

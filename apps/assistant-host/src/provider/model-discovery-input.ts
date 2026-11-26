@@ -1,14 +1,11 @@
-import { isProviderPresetId, normalizeProviderBaseUrl } from "@wanex/assistant"
+import { isProviderConnectionPresetId, PROVIDER_CONNECTION_PRESETS } from "@wanex/assistant/provider-configuration"
+import { normalizeProviderBaseUrl } from "@wanex/assistant"
 import type {
   LocalProviderModelDiscoveryErrorCode,
   LocalProviderModelDiscoveryRequest
 } from "../model.js"
 
-export const PROVIDER_MODEL_BASE_URLS = {
-  openai: "https://api.openai.com/v1",
-  anthropic: "https://api.anthropic.com/v1",
-  deepseek: "https://api.deepseek.com/v1"
-} as const
+export const PROVIDER_MODEL_BASE_URLS = Object.fromEntries(Object.entries(PROVIDER_CONNECTION_PRESETS).map(([id, preset]) => [id, preset.baseUrl])) as { readonly [K in keyof typeof PROVIDER_CONNECTION_PRESETS]: typeof PROVIDER_CONNECTION_PRESETS[K]["baseUrl"] }
 
 const FAILURE_MESSAGES = {
   invalid_provider_model_discovery: "Provider model discovery request is invalid",
@@ -51,7 +48,7 @@ export function parseProviderModelDiscoveryRequest(
     !["presetId", "connectionId", "baseUrl", "credential"].includes(key)
   )) throw invalid()
   const presetId = optionalString(input.presetId, 64)
-  if (presetId === undefined || !isProviderPresetId(presetId)) throw invalid()
+  if (presetId === undefined || !isProviderConnectionPresetId(presetId)) throw invalid()
   const connectionId = optionalString(input.connectionId, 256)
   const credential = optionalString(input.credential, 16_384)
   if (credential !== undefined && /[^\x20-\x7e]/.test(credential)) throw invalid()

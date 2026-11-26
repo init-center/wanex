@@ -26,7 +26,10 @@ describe("Select", () => {
     await chooseOption(trigger(), "second");
     expect(trigger().textContent).toContain("Second choice");
     expect(new FormData(document.querySelector("form")!).get("choice")).toBe("second");
-    await vi.waitFor(() => expect(document.querySelector('[role="listbox"]')).toBeNull());
+    await vi.waitFor(() => {
+      expect(trigger().getAttribute("aria-expanded")).toBe("false");
+      expect(visibleListbox()).toBeNull();
+    });
   });
 
   it("honours a controlled value and calls its owner only once", async () => {
@@ -45,7 +48,7 @@ describe("Select", () => {
     await render(<form><Select name="choice" label="Choice" disabled defaultValue="first" options={options} /></form>);
     expect(trigger().disabled).toBe(true);
     await act(async () => trigger().click());
-    expect(document.querySelector('[role="listbox"]')).toBeNull();
+    expect(visibleListbox()).toBeNull();
     expect(document.querySelector<HTMLInputElement>('input[name="choice"]')?.disabled).toBe(true);
   });
 
@@ -62,11 +65,14 @@ describe("Select", () => {
       <Select label="Choice" defaultValue="first" options={options} />
     </div>);
     await act(async () => trigger().dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })));
-    const list = document.querySelector<HTMLElement>('[role="listbox"]')!;
+    const list = visibleListbox()!;
     expect(list.closest('[role="dialog"]')).not.toBeNull();
     parentKey.mockClear();
     await act(async () => list.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
-    expect(document.querySelector('[role="listbox"]')).toBeNull();
+    await vi.waitFor(() => {
+      expect(trigger().getAttribute("aria-expanded")).toBe("false");
+      expect(visibleListbox()).toBeNull();
+    });
     expect(parentKey).not.toHaveBeenCalled();
     expect(document.querySelector('[role="dialog"]')).not.toBeNull();
   });
@@ -77,7 +83,7 @@ describe("Select", () => {
     document.body.append(shell);
     await render(<PortalContainerProvider value={shell}><Select label="Choice" options={options} /></PortalContainerProvider>);
     await act(async () => trigger().dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })));
-    expect(shell.querySelector('[role="listbox"]')).not.toBeNull();
+    expect(visibleListbox(shell)).not.toBeNull();
   });
 });
 
@@ -110,6 +116,11 @@ function trigger(label = "Choice"): HTMLButtonElement {
   const button = document.querySelector<HTMLButtonElement>(`button[role="combobox"][aria-label="${label}"]`);
   if (button === null) throw new Error(`Missing choice trigger: ${label}`);
   return button;
+}
+
+function visibleListbox(root: ParentNode = document): HTMLElement | null {
+  return [...root.querySelectorAll<HTMLElement>('[role="listbox"]')]
+    .find((candidate) => candidate.closest("[hidden]") === null) ?? null;
 }
 
 async function render(node: ReactNode): Promise<void> {

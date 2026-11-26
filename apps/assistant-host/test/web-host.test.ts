@@ -318,7 +318,7 @@ describe("@wanex/assistant-host Web host", () => {
 
   it("exposes authenticated network-free catalog reads and parameterless refresh", async () => {
     const imageGenerationSuggestions = {
-      openai: ["dall-e-2", "dall-e-3", "gpt-image-1", "gpt-image-1-mini", "gpt-image-1.5"]
+      openai: ["dall-e-2", "dall-e-3", "gpt-image-1", "gpt-image-1-mini", "gpt-image-1.5", "gpt-image-2", "gpt-image-2.5-flare", "gpt-image-2.5-sunburst"]
     }
     let refreshes = 0
     let suggestions = {
@@ -429,7 +429,6 @@ describe("@wanex/assistant-host Web host", () => {
     }
     const providers: LocalProviderCommands = {
       async listProviders() { throw new Error("Discovery must not list renderer providers") },
-      async saveProvider() { throw new Error("Discovery must never save") },
       async removeProvider() { throw new Error("Discovery must never remove") },
       async discoverModels(input) { calls.push(input); return models }
     }
@@ -473,7 +472,6 @@ describe("@wanex/assistant-host Web host", () => {
   it("keeps old provider command mocks usable and sanitizes injected discovery failures", async () => {
     const providers: LocalProviderCommands = {
       async listProviders() { return { kind: "assistant-host.configured-provider-list", providers: [] } },
-      async saveProvider() { throw new Error("unused") },
       async removeProvider() { throw new Error("unused") }
     }
     for (const enabled of [false, true]) {
@@ -515,7 +513,6 @@ describe("@wanex/assistant-host Web host", () => {
     let current: LocalProviderModelDiscoveryErrorCode = "provider_model_discovery_failed"
     const providers: LocalProviderCommands = {
       async listProviders() { throw new Error("unused") },
-      async saveProvider() { throw new Error("unused") },
       async removeProvider() { throw new Error("unused") },
       async discoverModels() { throw new ProviderModelDiscoveryError(current) }
     }
@@ -1853,7 +1850,7 @@ function expectSecurityHeaders(response: Response): void {
     "same-origin"
   )
   expect(response.headers.get("permissions-policy")).toBe(
-    "camera=(), microphone=(), geolocation=()"
+    "camera=(), microphone=(self), geolocation=()"
   )
   const csp = response.headers.get("content-security-policy") ?? ""
   expect(csp).toContain("default-src 'none'")

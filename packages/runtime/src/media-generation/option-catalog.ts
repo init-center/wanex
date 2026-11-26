@@ -17,7 +17,7 @@ const catalog: readonly {
 }[] = [
   {
     protocolId: "openai-images",
-    modelIds: ["gpt-image-1", "gpt-image-1-mini", "gpt-image-1.5"],
+    modelIds: ["gpt-image-1", "gpt-image-1-mini", "gpt-image-1.5", "gpt-image-2", "gpt-image-2.5-sunburst", "gpt-image-2.5-flare"],
     options: [
       count(10),
       choice("quality", "Image rendering quality.", ["auto", "low", "medium", "high"]),
@@ -71,6 +71,17 @@ export function imageGenerationOptionModelIds(protocolId: string): readonly stri
 
 /** Conservative, exact-ID catalog. Unknown IDs never inherit family-wide options. */
 export function imageGenerationOptionCatalog(protocolId: string, modelId: string): readonly ModelOptionDescriptor[] {
+  // Hosted tool parameters belong to the explicitly selected protocol, not
+  // to an inferred capability of every mainline language model.
+  if (protocolId === "openai-responses-image") return normalizeModelOptions([
+    choice("image_model", "Image model used by the hosted tool.", ["gpt-image-1-mini", "gpt-image-1.5", "gpt-image-2", "gpt-image-2.5-sunburst", "gpt-image-2.5-flare"]),
+    choice("quality", "Image rendering quality.", ["auto", "low", "medium", "high"]),
+    choice("size", "Output image dimensions.", ["auto", "1024x1024", "1024x1536", "1536x1024"]),
+    choice("output_format", "Output image format.", ["png", "jpeg", "webp"]),
+    { name: "output_compression", description: "JPEG or WebP compression percentage.", type: "integer", minimum: 0, maximum: 100 },
+    choice("background", "Output image background.", ["auto", "opaque", "transparent"]),
+    choice("action", "Generate a new image or edit the supplied images.", ["auto", "generate", "edit"])
+  ])
   // OpenRouter support is endpoint-specific, not implied by a model slug.
   const entry = catalog.find((entry) => entry.protocolId === protocolId && entry.modelIds.includes(modelId))
   return normalizeModelOptions(entry?.options ?? [])

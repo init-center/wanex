@@ -149,9 +149,16 @@ export interface CommandPortJsonResult {
 export interface ShellOptions extends BackendAppOptions {
   readonly contextCompaction?: import("./context-compaction.js").ContextCompactionPort;
   readonly conversationTasks?: import("./conversation/tasks.js").ConversationTaskPort;
+  readonly rememberApprovalRule?: (request: {
+    readonly sessionId: string;
+    readonly executionId: string;
+    readonly expectedApprovalRevision: number;
+    readonly rule: import("./conversation/model.js").ConversationApprovalRememberRule;
+  }) => Promise<void>;
   readonly readAttentionTarget?: (sessionId: string) => Promise<{ readonly kind: "session" } | { readonly kind: "group"; readonly conversationId: string } | undefined>;
+  readonly sessionTitles?: import("./session-titles.js").SessionTitlesPort;
   readonly composerPredictions?: import("./composer-predictions.js").ComposerPredictionPort;
-  readonly projects?: import("./projects.js").ProjectsPort;
+  readonly groupFolders?: import("./group-folders.js").GroupFoldersPort;
   readonly memory?: import("./memories.js").AssistantMemoryPort;
   readonly assistants?: import("./assistants.js").AssistantLibraryPort;
   readonly conversationAssistants?: import("./assistants.js").ConversationAssistantPort;
@@ -199,8 +206,13 @@ export interface RendererPreferences {
   readonly sendKey?: "enter" | "mod-enter";
   readonly showReasoning?: boolean;
   readonly motion?: "full" | "reduce";
+  readonly textSize?: "small" | "default" | "large";
+  readonly sidebarCollapsed?: boolean;
+  readonly workbenchPanelWidth?: number | null;
+  readonly monthlyBudgetUsd?: number | null;
   /** Client-owned display preference; session identity never crosses connection scope. */
   readonly pinnedSessions?: readonly string[];
+  readonly pinnedGroups?: readonly string[];
   readonly palette?: "moon" | "sand" | "jade" | "ink";
   /** Absence in existing preferences means follow the client's system language. */
   readonly language?: LanguagePreference;
@@ -333,10 +345,11 @@ export interface CommandPortSummary {
 }
 
 export interface Shell {
+  readonly sessionTitles?: import("./session-titles.js").SessionTitlesPort;
   readonly contextCompaction: import("./context-compaction.js").ContextCompactionPort;
   requestComposerPrediction(input: import("./composer-predictions.js").ComposerPredictionRequest): Promise<import("./composer-predictions.js").ComposerPredictionResult>;
   cancelComposerPrediction(input: { readonly requestId: string }): { readonly kind: "assistant.composer-prediction.canceled" };
-  readonly projects: import("./projects.js").ProjectsPort;
+  readonly groupFolders: import("./group-folders.js").GroupFoldersPort;
   readonly memory: import("./memories.js").AssistantMemoryPort;
   readonly assistants: import("./assistants.js").AssistantLibraryPort;
   readonly operationDetails?: OperationDetailPort;
@@ -360,9 +373,13 @@ export interface Shell {
   readHome(options?: HomeOptions): Promise<HomeReadModel>;
   readSettings(): SettingsReadModel;
   selectSession(request: SelectSessionRequest): Promise<StateSnapshot>;
+  searchSessions(request: SearchSessionsRequest): Promise<readonly SessionSearchHit[]>;
+  readUsageSummary(request?: ReadUsageSummaryRequest): Promise<UsageSummaryReadModel>;
   renameSession(request: RenameSessionRequest): Promise<SessionRow>;
   archiveSession(request: ArchiveSessionRequest): Promise<SessionRow>;
+  deleteArchivedSession(request: DeleteArchivedSessionRequest): Promise<DeletedArchivedSession>;
   restoreSession(request: RestoreSessionRequest): Promise<SessionRow>;
+  forkSession(request: ForkSessionRequest): Promise<ForkSessionResult>;
   /**
    * Return the Assistant to an unselected chat composer. Session creation stays
    * owned by first-message admission rather than this UI-state transition.
@@ -430,6 +447,12 @@ export interface Shell {
   cancelTrackedConversationOperation(
     request: CancelTrackedConversationOperationRequest,
   ): Promise<CancelTrackedConversationOperationResult>;
+  readChildTaskDetail(
+    request: import("./conversation/tasks.js").ReadChildTaskDetailRequest,
+  ): Promise<import("./conversation/tasks.js").ReadChildTaskDetailResult>;
+  cancelChildTask(
+    request: import("./conversation/tasks.js").CancelChildTaskRequest,
+  ): Promise<import("./conversation/tasks.js").CancelChildTaskResult>;
   regenerateTrackedConversationOperation(
     request: RegenerateTrackedConversationOperationRequest,
   ): Promise<RegenerateTrackedConversationOperationResult>;
@@ -482,13 +505,51 @@ export interface SelectSessionRequest {
 }
 
 export type SessionRow = BackendRecentSessionRow;
+export type SearchSessionsRequest = Parameters<
+  BackendSessionLifecycleCommands["searchSessions"]
+>[0];
+export type SessionSearchHit = Awaited<ReturnType<
+  BackendSessionLifecycleCommands["searchSessions"]
+>>[number];
+export type ReadUsageSummaryRequest = NonNullable<
+  Parameters<BackendSessionLifecycleCommands["readUsageSummary"]>[0]
+>;
+export type UsageSummaryReadModel = Awaited<ReturnType<
+  BackendSessionLifecycleCommands["readUsageSummary"]
+>>;
 export type RenameSessionRequest = Parameters<BackendSessionLifecycleCommands["renameSession"]>[0];
 export type ArchiveSessionRequest = Parameters<
   BackendSessionLifecycleCommands["archiveSession"]
 >[0];
+export type DeleteArchivedSessionRequest = Parameters<
+  BackendSessionLifecycleCommands["deleteArchivedSession"]
+>[0];
+export type DeletedArchivedSession = Awaited<ReturnType<
+  BackendSessionLifecycleCommands["deleteArchivedSession"]
+>>;
 export type RestoreSessionRequest = Parameters<
   BackendSessionLifecycleCommands["restoreSession"]
 >[0];
+
+export type ForkSessionWorkspaceFoldersMode = import("./workspace-folders.js").WorkspaceFolderInheritanceMode;
+
+export interface ForkSessionRequest {
+  readonly sessionId: string;
+  readonly cursor?: string;
+  readonly title?: string;
+  readonly idempotencyKey?: string;
+  readonly inheritWorkspaceFolders?: ForkSessionWorkspaceFoldersMode;
+}
+
+export interface ForkSessionResult {
+  readonly kind: "assistant.session.forked";
+  readonly session: SessionRow;
+  readonly fork: import("./conversation/model.js").ConversationForkProvenance;
+  readonly copiedMessageCount: number;
+  readonly repeated: boolean;
+  readonly inheritedFolderCount: number;
+  readonly state: StateSnapshot;
+}
 
 export interface SetLayoutRequest {
   readonly layout: Layout;

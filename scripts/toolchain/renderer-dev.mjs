@@ -18,6 +18,7 @@ export async function startRendererDevelopment({ root, backendUrl, port = 5173, 
     server: { middlewareMode: true, hmr: { server: http }, host: "127.0.0.1", port, strictPort: true,
       proxy: { "/wanex/assistant": { target: backend.origin, changeOrigin: true },
         "/assets/diagram": { target: backend.origin, changeOrigin: true },
+        "/assets/card-sandbox": { target: backend.origin, changeOrigin: true },
         "/assets/terminal": { target: backend.origin, changeOrigin: true } },
     },
     plugins: [react(), ...plugins, {

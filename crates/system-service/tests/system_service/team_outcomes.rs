@@ -851,3 +851,127 @@ fn rolls_back_team_pass_projection_without_partial_terminal_state() {
         "running"
     );
 }
+
+#[test]
+fn settles_interrupted_team_provider_on_failure_and_reopen_without_replay() {
+    for mode in ["worker", "legacy", "settle"] {
+        let dir = tempdir().unwrap();
+        let service = SystemService::open(dir.path()).unwrap();
+        let fixture = create_team_delivery_fixture(&service, "interrupted_provider");
+        let materialized =
+            materialize_team_delivery_fixture(&service, &fixture, "interrupted_provider");
+        let worker = "interrupted_team_member";
+        let job = claim_session_turn_job(&service, worker, 60_000).unwrap();
+        let started = start_test_turn(&service, &materialized.submission, &job, worker);
+        let invocation = begin_test_provider_invocation(
+            &service,
+            &materialized.submission,
+            &started,
+            &job,
+            worker,
+        );
+        let abort = json!({"type": "worker.error", "name": "ProviderStreamError", "message": "The response stream was aborted"});
+        if mode == "settle" {
+            service
+                .settle_session_turn(&SettleSessionTurn {
+                    session_id: fixture.session_id.clone(),
+                    turn_id: materialized.submission.turn.id.clone(),
+                    attempt_id: started.attempt.id,
+                    input_id: materialized.submission.admission.input_id,
+                    job_id: job.id,
+                    worker_id: worker.to_string(),
+                    lease_token: job.lease_token.unwrap(),
+                    outcome: "recovery_required".to_string(),
+                    provider_invocation_id: None,
+                    assistant_message: None,
+                    provider_state: None,
+                    result: None,
+                    error: Some(abort.clone()),
+                    reason: None,
+                })
+                .unwrap();
+        } else {
+            service
+                .fail_job(&FailJob {
+                    job_id: job.id,
+                    worker_id: worker.to_string(),
+                    lease_token: job.lease_token.unwrap(),
+                    error: if mode == "legacy" {
+                        json!({"type": "worker.error"})
+                    } else {
+                        abort.clone()
+                    },
+                })
+                .unwrap();
+        }
+        let turn_id = &materialized.submission.turn.id;
+        if mode == "legacy" {
+            assert_eq!(
+                service.get_session_turn(turn_id).unwrap().unwrap().state,
+                "recovery_required"
+            );
+            assert!(service
+                .get_team_delivery_materialization_context(&fixture.delivery_id)
+                .unwrap()
+                .unwrap()
+                .delivery
+                .outcome_job_id
+                .is_none());
+            // Construct the previously persisted error shape with an otherwise real
+            // interrupted execution. The unclassified failure alone cannot settle it.
+            let conn = rusqlite::Connection::open(service.db_path()).unwrap();
+            conn.execute("UPDATE session_turn SET error_json=json_set(error_json, '$.cause', json(?)) WHERE id=?", rusqlite::params![abort.to_string(), turn_id]).unwrap();
+        } else {
+            assert_eq!(
+                service.get_session_turn(turn_id).unwrap().unwrap().state,
+                "failed"
+            );
+        }
+        drop(service);
+        let service = SystemService::open(dir.path()).unwrap();
+        let turn = service.get_session_turn(turn_id).unwrap().unwrap();
+        assert_eq!(turn.state, "failed");
+        assert_eq!(turn.error.unwrap()["code"], "provider_response_abandoned");
+        assert!(claim_session_turn_job(&service, "unexpected_replay", 60_000).is_none());
+        let conn = rusqlite::Connection::open(service.db_path()).unwrap();
+        let state: String = conn
+            .query_row(
+                "SELECT state FROM provider_invocation WHERE id=?",
+                [&invocation.id],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(state, "ambiguous");
+        drop(conn);
+        let outcome = service
+            .claim_job(&ClaimJob {
+                worker_id: "settle_interrupted_team".to_string(),
+                lease_ms: 60_000,
+                kinds: Some(vec![SchedulerJobKind::TeamDeliveryOutcome]),
+                queues: None,
+            })
+            .unwrap()
+            .unwrap();
+        let receipt = service
+            .project_team_delivery_outcome(&ProjectTeamDeliveryOutcome {
+                delivery_id: fixture.delivery_id.clone(),
+                outcome_job_id: outcome.id,
+                worker_id: "settle_interrupted_team".to_string(),
+                lease_token: outcome.lease_token.unwrap(),
+            })
+            .unwrap();
+        assert!(receipt.reply_message.is_none());
+        assert_team_round_result(&service, &fixture, "failed", 0, 0, 1, 0);
+        assert_eq!(
+            service
+                .list_jobs(&wanex_system_service::ListJobs {
+                    state: None,
+                    kind: Some("team.delivery.outcome".to_string()),
+                    limit: Some(10)
+                })
+                .unwrap()
+                .len(),
+            1
+        );
+    }
+}

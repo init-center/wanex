@@ -32,9 +32,12 @@ export async function handleMcpSettings(request: {
   const body = await readJsonBody(request.request, request.maxBodyBytes)
   if (body && typeof body === "object" && !Array.isArray(body)) {
     const raw = body as Record<string, unknown>;
-    if (["begin-auth", "auth-status", "cancel-auth"].includes(raw.operation as string)) {
+    if (["begin-auth", "auth-status", "wait-auth", "cancel-auth"].includes(raw.operation as string)) {
       const row = raw.request as Record<string, unknown>;
       if (!row || typeof row !== "object" || Object.keys(raw).some(k => k !== "request" && k !== "operation")) throw new WebHostHttpError(400, "invalid_mcp_request", "Invalid authentication request");
+      const disconnect = new AbortController();
+      const onClose = () => { if (!request.response.writableEnded) disconnect.abort(); };
+      request.response.once("close", onClose);
       try {
         let result;
         if (raw.operation === "begin-auth") {
@@ -43,10 +46,20 @@ export async function handleMcpSettings(request: {
         } else {
           if (Object.keys(row).some(k => k !== "state") || typeof row.state !== "string" || !/^[a-zA-Z0-9_-]{32,64}$/u.test(row.state)) throw new Error();
           if (raw.operation === "auth-status") { if (!request.settings.authStatus) throw new Error(); result = await request.settings.authStatus({ state: row.state }); }
+          else if (raw.operation === "wait-auth") {
+            if (!request.settings.waitAuth) throw new Error();
+            result = await request.settings.waitAuth({ state: row.state }, disconnect.signal);
+            if (disconnect.signal.aborted || request.response.writableEnded) return;
+          }
           else { await request.settings.cancelAuth?.({ state: row.state }); result = { status: "cancelled" }; }
         }
         sendJson(request.response, 200, { ok: true, kind: "web.mcp-settings-response", operation: raw.operation, result }); return;
-      } catch { throw new WebHostHttpError(400, "mcp_auth_failed", "Authentication could not be completed"); }
+      } catch {
+        if (disconnect.signal.aborted || request.response.writableEnded) return;
+        throw new WebHostHttpError(400, "mcp_auth_failed", "Authentication could not be completed");
+      } finally {
+        request.response.off("close", onClose);
+      }
     }
     const operations = ["read-detail", "catalog", "preview-resource", "preview-prompt"];
     if (typeof raw.operation === "string" && operations.includes(raw.operation)) {

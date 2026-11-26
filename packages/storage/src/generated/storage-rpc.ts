@@ -70,17 +70,27 @@ export type ResourceProvenanceCauseWire =
   | ProviderOutputResourceProvenanceCauseWire
   | ToolExecutionResourceProvenanceCauseWire
   | MediaGenerationResourceProvenanceCauseWire
-  | ImageDescriptionResourceProvenanceCauseWire;
+  | ImageDescriptionResourceProvenanceCauseWire
+  | ImageQuestionResourceProvenanceCauseWire;
 export type NullableResourceProvenanceCauseKindWire = ResourceProvenanceCauseKindWire | null;
 export type ResourceProvenanceCauseKindWire =
-  "tool_execution" | "media_generation" | "image_description" | "provider_output" | "image_normalization";
+  | "tool_execution"
+  | "media_generation"
+  | "image_description"
+  | "provider_output"
+  | "image_normalization"
+  | "image_question";
 export type SessionsStorageRpcCommand =
   | CreateSessionCommand
   | GetSessionCommand
   | ListSessionsCommand
+  | SearchSessionsCommand
+  | ReadUsageSummaryCommand
   | RenameSessionCommand
   | ArchiveSessionCommand
   | RestoreSessionCommand
+  | DeleteArchivedSessionCommand
+  | ForkSessionCommand
   | AdmitSessionInputCommand
   | SubmitSessionTurnCommand
   | StartSessionTurnAttemptCommand
@@ -105,13 +115,16 @@ export type SessionsStorageRpcCommand =
   | AppendSessionMessageCommand
   | ReadSessionHistoryCommand
   | ReadSessionAccountingCommand
-  | CheckpointSessionAccountingCommand;
+  | CheckpointSessionAccountingCommand
+  | ClaimSessionTitleCommand
+  | FinishSessionTitleCommand;
 export type NullableSessionKindWire = SessionKindWire | null;
 export type SessionKindWire = "chat" | "agent";
 export type NullableSessionScopeWire = SessionScopeWire | null;
 export type NullableSessionStatusWire = SessionStatusWire | null;
 export type SessionStatusWire = "active" | "archived";
 export type NullableSessionPageCursorWire = SessionPageCursorWire | null;
+export type NullableBoolean = boolean | null;
 export type MessagePartsWire = JsonValue[];
 export type NullableSessionInputOriginWire = SessionInputOriginWire | null;
 export type NullableSessionInputIntentWire = SessionInputIntentWire | null;
@@ -151,7 +164,6 @@ export type ContextStorageRpcCommand =
   | ListContextEpochsCommand
   | GetActiveContextEpochCommand;
 export type ContextEpochGenerationOutcomeWire = "succeeded" | "failed_before_output" | "rejected" | "ambiguous";
-export type NullableBoolean = boolean | null;
 export type NullableContextEpochStateWire = ContextEpochStateWire | null;
 export type ContextEpochStateWire = "building" | "active" | "superseded" | "failed";
 export type SchedulerStorageRpcCommand =
@@ -618,11 +630,11 @@ export interface PutConfigCommand {
 export interface ApplyConfigMutationsCommand {
   command: "apply-config-mutations";
   /**
-   * @maxItems 64
+   * @maxItems 2048
    */
   puts: ConfigPutWire[];
   /**
-   * @maxItems 64
+   * @maxItems 2048
    */
   deletes: string[];
 }
@@ -634,15 +646,15 @@ export interface CompareAndApplyConfigMutationsCommand {
   command: "compare-and-apply-config-mutations";
   /**
    * @minItems 1
-   * @maxItems 64
+   * @maxItems 2048
    */
   conditions: [ConfigMutationConditionWire, ...ConfigMutationConditionWire[]];
   /**
-   * @maxItems 64
+   * @maxItems 2048
    */
   puts: ConfigPutWire[];
   /**
-   * @maxItems 64
+   * @maxItems 2048
    */
   deletes: string[];
 }
@@ -776,6 +788,14 @@ export interface ImageDescriptionResourceProvenanceCauseWire {
   endpoint_digest: string;
   prompt_version: string;
 }
+export interface ImageQuestionResourceProvenanceCauseWire {
+  kind: "image_question";
+  description_key: string;
+  endpoint_digest: string;
+  prompt_version: string;
+  question_digest: string;
+  scope_key: string;
+}
 export interface ListResourceProvenanceCommand {
   command: "list-resource-provenance";
   request: ListResourceProvenanceWire;
@@ -795,6 +815,7 @@ export interface CreateSessionCommand {
   title: NullableString;
   kind: NullableSessionKindWire;
   scope: NullableSessionScopeWire;
+  title_source: "fallback" | "user" | null;
 }
 export interface SessionScopeWire {
   kind: string;
@@ -822,6 +843,30 @@ export interface SessionPageCursorWire {
   updated_at: number;
   session_id: string;
 }
+export interface SearchSessionsCommand {
+  command: "search-sessions";
+  request: SearchSessionsWire;
+}
+export interface SearchSessionsWire {
+  query: string;
+  include_archived: boolean;
+  archived_only?: NullableBoolean;
+  limit: NullableUnsigned32;
+  role?: NullableString;
+  since_ms?: NullableInteger;
+  until_ms?: NullableInteger;
+  assistant_id?: NullableString;
+  source_kind?: NullableString;
+  channel_id?: NullableString;
+}
+export interface ReadUsageSummaryCommand {
+  command: "read-usage-summary";
+  request: ReadUsageSummaryWire;
+}
+export interface ReadUsageSummaryWire {
+  since_ms: NullableInteger;
+  until_ms: NullableInteger;
+}
 export interface RenameSessionCommand {
   command: "rename-session";
   request: RenameSessionWire;
@@ -842,6 +887,20 @@ export interface SessionStateTransitionWire {
 export interface RestoreSessionCommand {
   command: "restore-session";
   request: SessionStateTransitionWire;
+}
+export interface DeleteArchivedSessionCommand {
+  command: "delete-archived-session";
+  request: SessionStateTransitionWire;
+}
+export interface ForkSessionCommand {
+  command: "fork-session";
+  request: ForkSessionWire;
+}
+export interface ForkSessionWire {
+  source_session_id: string;
+  through_message_id: NullableString;
+  idempotency_key: string;
+  title: NullableString;
 }
 export interface AdmitSessionInputCommand {
   command: "admit-session-input";
@@ -1172,6 +1231,26 @@ export interface CheckpointSessionAccountingWire {
   context_revision: number;
   summary: JsonValue;
   state: JsonValue;
+}
+export interface ClaimSessionTitleCommand {
+  command: "claim-session-title";
+  request: ClaimSessionTitleWire;
+}
+export interface ClaimSessionTitleWire {
+  session_id: string;
+  input_id: string;
+  turn_id: string;
+  operation_id: string;
+  fallback_title: string;
+}
+export interface FinishSessionTitleCommand {
+  command: "finish-session-title";
+  request: FinishSessionTitleWire;
+}
+export interface FinishSessionTitleWire {
+  session_id: string;
+  operation_id: string;
+  title: NullableString;
 }
 export interface BeginContextEpochCommand {
   command: "begin-context-epoch";
@@ -3445,4 +3524,4 @@ export interface StorageRpcError {
   message: string;
 }
 
-export const STORAGE_RPC_SCHEMA_SHA256 = "a35686b6df439d2c4849188738a8dcbfc34bb34372d5e79e540559d7a30b7e0b" as const
+export const STORAGE_RPC_SCHEMA_SHA256 = "dd339d5d8496d5a336f3710181dbdbfac6667b4bfdd92e06842f0037568bcf44" as const

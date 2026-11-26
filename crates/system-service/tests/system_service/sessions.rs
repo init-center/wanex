@@ -1,5 +1,6 @@
 use super::support::{
-    claim_session_turn_job, start_test_turn, submit_test_turn, test_turn_request, TestTurn,
+    claim_session_turn_job, settle_test_turn_success, start_test_turn, submit_test_turn,
+    test_turn_request, TestTurn,
 };
 use serde_json::json;
 use tempfile::tempdir;
@@ -379,5 +380,550 @@ fn renaming_a_running_session_preserves_execution_and_transcript() {
     assert_eq!(
         service.list_session_messages(&session.id).unwrap(),
         messages_before
+    );
+}
+
+#[test]
+fn automatic_title_is_one_shot_durable_and_preserves_activity_order() {
+    let dir = tempdir().unwrap();
+    let service = SystemService::open(dir.path()).unwrap();
+    service
+        .create_session_with_title_source(
+            Some("ses_title"),
+            Some("provisional"),
+            Some("agent"),
+            None,
+            Some("fallback"),
+        )
+        .unwrap();
+    submit_test_turn(
+        &service,
+        TestTurn {
+            session_id: "ses_title",
+            input_id: "inp_title",
+            turn_id: "turn_title",
+            job_id: "job_title",
+            principal_id: "user",
+            idempotency_key: "title",
+            text: "A long request",
+        },
+    );
+    let before = service.get_session("ses_title").unwrap().unwrap();
+    assert!(service
+        .claim_session_title(
+            "ses_title",
+            "inp_title",
+            "turn_title",
+            "title_1",
+            "provisional"
+        )
+        .unwrap());
+    assert!(!service
+        .claim_session_title(
+            "ses_title",
+            "inp_title",
+            "turn_title",
+            "title_2",
+            "provisional"
+        )
+        .unwrap());
+    drop(service);
+    let service = SystemService::open(dir.path()).unwrap();
+    assert!(!service
+        .claim_session_title(
+            "ses_title",
+            "inp_title",
+            "turn_title",
+            "title_3",
+            "provisional"
+        )
+        .unwrap());
+    assert!(service
+        .finish_session_title("ses_title", "wrong", Some("wrong"))
+        .unwrap()
+        .is_none());
+    let saved = service
+        .finish_session_title("ses_title", "title_1", Some("具体任务标题"))
+        .unwrap()
+        .unwrap();
+    assert_eq!(saved.title.as_deref(), Some("具体任务标题"));
+    assert_eq!(saved.updated_at, before.updated_at);
+    assert_eq!(saved.revision, before.revision + 1);
+    assert!(service
+        .finish_session_title("ses_title", "title_1", Some("duplicate"))
+        .unwrap()
+        .is_none());
+}
+
+#[test]
+fn manual_titles_and_same_text_renames_revoke_automatic_results() {
+    for rename_before_claim in [false, true] {
+        let dir = tempdir().unwrap();
+        let service = SystemService::open(dir.path()).unwrap();
+        service
+            .create_session_with_title_source(
+                Some("ses_title"),
+                Some("same title"),
+                Some("agent"),
+                None,
+                Some("fallback"),
+            )
+            .unwrap();
+        submit_test_turn(
+            &service,
+            TestTurn {
+                session_id: "ses_title",
+                input_id: "inp_title",
+                turn_id: "turn_title",
+                job_id: "job_title",
+                principal_id: "user",
+                idempotency_key: "title",
+                text: "A request",
+            },
+        );
+        if !rename_before_claim {
+            assert!(service
+                .claim_session_title(
+                    "ses_title",
+                    "inp_title",
+                    "turn_title",
+                    "title_1",
+                    "fallback"
+                )
+                .unwrap());
+        }
+        let before = service.get_session("ses_title").unwrap().unwrap();
+        service
+            .rename_session(&RenameSession {
+                session_id: "ses_title".into(),
+                title: "same title".into(),
+                expected_revision: before.revision,
+            })
+            .unwrap();
+        assert!(!service
+            .claim_session_title(
+                "ses_title",
+                "inp_title",
+                "turn_title",
+                "title_2",
+                "fallback"
+            )
+            .unwrap());
+        assert!(service
+            .finish_session_title("ses_title", "title_1", Some("late generated title"))
+            .unwrap()
+            .is_none());
+        assert_eq!(
+            service
+                .get_session("ses_title")
+                .unwrap()
+                .unwrap()
+                .title
+                .as_deref(),
+            Some("same title")
+        );
+    }
+}
+
+#[test]
+fn failed_title_claims_are_consumed_and_explicit_or_scoped_titles_are_protected() {
+    for (suffix, title, scope, eligible) in [
+        ("empty", None, None, true),
+        ("named", Some("Chosen name"), None, false),
+        (
+            "scoped",
+            None,
+            Some(SessionScope {
+                kind: "team".into(),
+                id: "group".into(),
+            }),
+            false,
+        ),
+    ] {
+        let dir = tempdir().unwrap();
+        let service = SystemService::open(dir.path()).unwrap();
+        service
+            .create_session(Some("ses_title"), title, Some("agent"), scope.as_ref())
+            .unwrap();
+        submit_test_turn(
+            &service,
+            TestTurn {
+                session_id: "ses_title",
+                input_id: "inp_title",
+                turn_id: "turn_title",
+                job_id: "job_title",
+                principal_id: "user",
+                idempotency_key: suffix,
+                text: "A request",
+            },
+        );
+        assert_eq!(
+            service
+                .claim_session_title(
+                    "ses_title",
+                    "inp_title",
+                    "turn_title",
+                    "title_1",
+                    "Visible fallback"
+                )
+                .unwrap(),
+            eligible
+        );
+        assert!(service
+            .finish_session_title("ses_title", "title_1", None)
+            .unwrap()
+            .is_none());
+        assert!(!service
+            .claim_session_title(
+                "ses_title",
+                "inp_title",
+                "turn_title",
+                "title_retry",
+                "Visible fallback"
+            )
+            .unwrap());
+        if eligible {
+            assert_eq!(
+                service
+                    .get_session("ses_title")
+                    .unwrap()
+                    .unwrap()
+                    .title
+                    .as_deref(),
+                Some("Visible fallback")
+            );
+        }
+    }
+}
+
+#[test]
+fn title_results_are_fenced_by_exact_input_and_history_and_old_titles_are_not_backfilled() {
+    for scenario in ["legacy", "edited_before_claim", "edited_after_claim"] {
+        let dir = tempdir().unwrap();
+        let service = SystemService::open(dir.path()).unwrap();
+        service
+            .create_session_with_title_source(
+                Some("ses_title"),
+                Some("fallback"),
+                Some("agent"),
+                None,
+                Some("fallback"),
+            )
+            .unwrap();
+        let submitted = submit_test_turn(
+            &service,
+            TestTurn {
+                session_id: "ses_title",
+                input_id: "inp_title",
+                turn_id: "turn_title",
+                job_id: "job_title",
+                principal_id: "user",
+                idempotency_key: "title",
+                text: "A request",
+            },
+        );
+        assert!(!service
+            .claim_session_title(
+                "ses_title",
+                "wrong_input",
+                "turn_title",
+                "title_wrong",
+                "fallback"
+            )
+            .unwrap());
+        if scenario != "legacy" {
+            if scenario == "edited_after_claim" {
+                assert!(service
+                    .claim_session_title(
+                        "ses_title",
+                        "inp_title",
+                        "turn_title",
+                        "title_1",
+                        "fallback"
+                    )
+                    .unwrap());
+            }
+            settle_test_turn_success(&service, &submitted, "title_worker");
+            let source = service.list_session_messages("ses_title").unwrap()[0].clone();
+            let mut edit = test_turn_request(TestTurn {
+                session_id: "ses_title",
+                input_id: "inp_title_edit",
+                turn_id: "turn_title_edit",
+                job_id: "job_title_edit",
+                principal_id: "user",
+                idempotency_key: "title_edit",
+                text: "A revised request",
+            });
+            edit.history_revision = Some(wanex_system_service::SessionHistoryRevisionRequest {
+                source_message_id: source.id,
+                expected_latest_turn_id: submitted.turn.id,
+            });
+            service.submit_session_turn(&edit).unwrap();
+            assert!(!service
+                .claim_session_title(
+                    "ses_title",
+                    "inp_title",
+                    "turn_title",
+                    "title_late_claim",
+                    "fallback"
+                )
+                .unwrap());
+            assert!(service
+                .finish_session_title("ses_title", "title_1", Some("stale result"))
+                .unwrap()
+                .is_none());
+        } else {
+            service
+                .apply_config_mutations(&[], &["session.title.ses_title".into()])
+                .unwrap();
+            assert!(!service
+                .claim_session_title(
+                    "ses_title",
+                    "inp_title",
+                    "turn_title",
+                    "title_1",
+                    "fallback"
+                )
+                .unwrap());
+        }
+        assert_eq!(
+            service
+                .get_session("ses_title")
+                .unwrap()
+                .unwrap()
+                .title
+                .as_deref(),
+            Some("fallback")
+        );
+    }
+}
+
+#[test]
+fn permanently_delete_archived_session_fences_restore_and_late_writes() {
+    use wanex_system_service::{EventScope, RuntimeEvent};
+    let directory = tempdir().unwrap();
+    let service = SystemService::open(directory.path()).unwrap();
+    let session = service
+        .create_session(
+            Some("delete_parent"),
+            Some("Private history"),
+            Some("agent"),
+            None,
+        )
+        .unwrap();
+    let scoped = service
+        .create_session(
+            Some("scoped_agent"),
+            None,
+            Some("agent"),
+            Some(&SessionScope {
+                kind: "team".into(),
+                id: "other_team".into(),
+            }),
+        )
+        .unwrap();
+    let archived_scoped = service
+        .archive_session(&SessionStateTransition {
+            session_id: scoped.id.clone(),
+            expected_revision: scoped.revision,
+        })
+        .unwrap();
+    assert!(service
+        .delete_archived_session(&SessionStateTransition {
+            session_id: scoped.id,
+            expected_revision: archived_scoped.revision
+        })
+        .is_err());
+
+    let active = SessionStateTransition {
+        session_id: session.id.clone(),
+        expected_revision: session.revision,
+    };
+    assert!(service.delete_archived_session(&active).is_err());
+    let turn = submit_test_turn(
+        &service,
+        TestTurn {
+            session_id: &session.id,
+            input_id: "delete_input",
+            turn_id: "delete_turn",
+            job_id: "delete_job",
+            principal_id: "user",
+            idempotency_key: "delete",
+            text: "Private message",
+        },
+    );
+    settle_test_turn_success(&service, &turn, "delete_worker");
+    let archived = service.archive_session(&active).unwrap();
+    assert!(service.delete_archived_session(&active).is_err());
+    assert_eq!(service.get_session(&session.id).unwrap().unwrap(), archived);
+    let restored = service
+        .restore_session(&SessionStateTransition {
+            session_id: session.id.clone(),
+            expected_revision: archived.revision,
+        })
+        .unwrap();
+    let archived = service
+        .archive_session(&SessionStateTransition {
+            session_id: session.id.clone(),
+            expected_revision: restored.revision,
+        })
+        .unwrap();
+    let request = SessionStateTransition {
+        session_id: session.id.clone(),
+        expected_revision: archived.revision,
+    };
+    service.delete_archived_session(&request).unwrap();
+    assert!(service.restore_session(&request).is_err());
+    assert!(service.get_session(&session.id).unwrap().is_none());
+    assert!(service
+        .get_job(&wanex_system_service::GetJob {
+            job_id: "delete_job".into()
+        })
+        .unwrap()
+        .is_none());
+    assert!(service.list_session_inputs(&session.id).unwrap().is_empty());
+    assert!(service
+        .append_event(&RuntimeEvent {
+            id: "late_accounting".into(),
+            event_type: "provider.call.accounted".into(),
+            scope: EventScope {
+                session_id: Some(session.id.clone()),
+                ..EventScope::default()
+            },
+            payload: json!({}),
+            occurred_at: 1,
+        })
+        .is_err());
+    assert!(service
+        .create_session(Some(&session.id), None, Some("agent"), None)
+        .is_err());
+    drop(service);
+    let reopened = SystemService::open(directory.path()).unwrap();
+    reopened.delete_archived_session(&request).unwrap();
+    assert!(reopened.get_session(&session.id).unwrap().is_none());
+    let db = rusqlite::Connection::open(reopened.db_path()).unwrap();
+    for table in [
+        "session_input",
+        "session_message",
+        "session_turn",
+        "session_attempt",
+        "provider_invocation",
+        "event_log",
+    ] {
+        let count: i64 = db
+            .query_row(
+                &format!(
+                    "SELECT count(*) FROM {table} WHERE {}session_id = ?",
+                    if table == "event_log" { "scope_" } else { "" }
+                ),
+                [&session.id],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(count, 0, "{table}");
+    }
+}
+
+#[test]
+fn archived_delete_unlinks_exclusive_bytes_and_keeps_other_owners() {
+    use wanex_system_service::IngestResource;
+    let directory = tempdir().unwrap();
+    let service = SystemService::open(directory.path()).unwrap();
+    let ingest = |text: &str| {
+        service
+            .ingest_resource(&IngestResource {
+                id: None,
+                logical_path: None,
+                content: text.as_bytes().to_vec(),
+                media_type: Some("text/plain".into()),
+                kind: Some("document".into()),
+                origin: Some("user_upload".into()),
+                label: None,
+                source: None,
+                metadata: None,
+                width: None,
+                height: None,
+                duration_ms: None,
+                expected_sha256: None,
+            })
+            .unwrap()
+    };
+    let private = ingest("private bytes");
+    assert!(service
+        .write_atomic_file(&private.logical_path, b"replacement", None)
+        .is_err());
+    let shared = ingest("shared bytes");
+    let drafted = ingest("other draft bytes");
+    service
+        .put_config("other-owner-draft", &json!({ "resourceId": drafted.id }))
+        .unwrap();
+    let workspace_file = directory.path().join("user-workspace-file");
+    std::fs::write(&workspace_file, "preserve workspace").unwrap();
+    let archive = |id: &str, resources: &[&wanex_system_service::ResourceRecord]| {
+        let session = service
+            .create_session(Some(id), None, Some("agent"), None)
+            .unwrap();
+        let mut turn = test_turn_request(TestTurn {
+            session_id: id,
+            input_id: &format!("input_{id}"),
+            turn_id: &format!("turn_{id}"),
+            job_id: &format!("job_{id}"),
+            principal_id: "user",
+            idempotency_key: id,
+            text: "Attachment message",
+        });
+        for resource in resources {
+            turn.content.as_array_mut().unwrap().push(json!({
+                "id": format!("part_{}", resource.id), "type": "resource", "resourceId": resource.id, "resourceKind": resource.kind,
+                "mediaType": resource.media_type, "sha256": resource.sha256, "sizeBytes": resource.size_bytes
+            }));
+        }
+        let receipt = service.submit_session_turn(&turn).unwrap();
+        settle_test_turn_success(&service, &receipt, "purge_worker");
+        let archived = service
+            .archive_session(&SessionStateTransition {
+                session_id: id.into(),
+                expected_revision: session.revision,
+            })
+            .unwrap();
+        SessionStateTransition {
+            session_id: id.into(),
+            expected_revision: archived.revision,
+        }
+    };
+    let first = archive("first_owner", &[&private, &shared, &drafted]);
+    let last = archive("last_owner", &[&shared]);
+    let file = |resource: &wanex_system_service::ResourceRecord| {
+        directory.path().join("files").join(&resource.logical_path)
+    };
+    assert_eq!(std::fs::read(file(&private)).unwrap(), b"private bytes");
+    service.delete_archived_session(&first).unwrap();
+    assert!(service.get_resource(&private.id).unwrap().is_none());
+    assert!(!file(&private).exists());
+    assert!(service.get_resource(&shared.id).unwrap().is_some());
+    assert_eq!(std::fs::read(file(&shared)).unwrap(), b"shared bytes");
+    assert_eq!(std::fs::read(file(&drafted)).unwrap(), b"other draft bytes");
+    assert_eq!(
+        std::fs::read(&workspace_file).unwrap(),
+        b"preserve workspace"
+    );
+
+    // Force an unlink failure after commit, then simulate reopening the service.
+    let blocked = file(&shared);
+    std::fs::remove_file(&blocked).unwrap();
+    std::fs::create_dir(&blocked).unwrap();
+    assert!(service.delete_archived_session(&last).is_err());
+    assert!(service.get_session(&last.session_id).unwrap().is_none());
+    assert!(service.get_resource(&shared.id).unwrap().is_none());
+    std::fs::remove_dir(&blocked).unwrap();
+    std::fs::write(&blocked, "shared bytes").unwrap();
+    drop(service);
+    let reopened = SystemService::open(directory.path()).unwrap();
+    assert!(!blocked.exists(), "startup must finish the prior unlink");
+    reopened.delete_archived_session(&last).unwrap();
+    assert!(reopened.get_resource(&drafted.id).unwrap().is_some());
+    assert_eq!(
+        std::fs::read(&workspace_file).unwrap(),
+        b"preserve workspace"
     );
 }

@@ -1,4 +1,7 @@
 import { EventEmitter } from "node:events";
+import { mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 import type { BrowserWindow } from "electron";
 import type { IPty } from "node-pty";
@@ -26,17 +29,32 @@ vi.mock("electron", () => ({ WebContentsView: class {
   setVisible(value: boolean) { this.visible = value; }
   setBounds(value: unknown) { this.bounds = value; }
 } }));
-import { createWorkbenchOwner } from "../src/workbench/owner.js";
+import { createWorkbenchOwner, WORKBENCH_BROWSER_PARTITION } from "../src/workbench/owner.js";
+import { resolveTerminalShell, terminalEnvironment } from "../src/workbench/policy.js";
 
-function setup(chooseDirectory: () => Promise<string | undefined> = async () => "/tmp") {
+function setup(
+  chooseDirectory: () => Promise<string | undefined> = async () => "/tmp",
+  revealItem: (absolutePath: string) => void = vi.fn(),
+  resolveAuthorizedDirectory?: (candidatePath: string, sessionId?: string) => Promise<string | undefined>,
+) {
   const events: WorkbenchEvent[] = [];
   let onData = (_data: string) => {}, onExit = (_event: { exitCode: number }) => {};
   const pty = { pause: vi.fn(), resume: vi.fn(), write: vi.fn(), resize: vi.fn(), kill: vi.fn(),
     onData: (fn: typeof onData) => { onData = fn; }, onExit: (fn: typeof onExit) => { onExit = fn; } };
   const spawn = vi.fn<typeof import("node-pty").spawn>(() => pty as unknown as IPty);
   const window = { isDestroyed: () => false, contentView: { addChildView: vi.fn(), removeChildView: vi.fn() }, getContentBounds: () => ({ width: 1440, height: 900 }) } as unknown as BrowserWindow;
-  const owner = createWorkbenchOwner({ window, environment: { PATH: "/usr/bin", HOME: "/tmp" }, appOrigin: "http://127.0.0.1:1234", blockedOrigins: ["http://127.0.0.1:5678"], chooseDirectory, send: event => events.push(event), spawn });
-  return { owner, events, spawn, pty, data: (data: string) => onData(data), exit: (code: number) => onExit({ exitCode: code }) };
+  const owner = createWorkbenchOwner({
+    window,
+    environment: { PATH: "/usr/bin", HOME: "/tmp" },
+    appOrigin: "http://127.0.0.1:1234",
+    blockedOrigins: ["http://127.0.0.1:5678"],
+    chooseDirectory,
+    ...(resolveAuthorizedDirectory ? { resolveAuthorizedDirectory } : {}),
+    revealItem,
+    send: event => events.push(event),
+    spawn,
+  });
+  return { owner, events, spawn, pty, revealItem, data: (data: string) => onData(data), exit: (code: number) => onExit({ exitCode: code }) };
 }
 afterEach(() => { views.length = 0; vi.useRealTimers(); });
 
@@ -128,4 +146,117 @@ it("stops an unresponsive owned shell without signaling a reused PID after obser
   await vi.advanceTimersByTimeAsync(500);
   expect(second.pty.kill).toHaveBeenCalledOnce();
   second.owner.dispose();
+});
+
+it("uses persistent isolated browser partition, emits browser-open-tab for allowed target=_blank, clears data only explicitly, and preserves developer terminal env", async () => {
+  const { owner, events } = setup();
+  try {
+    await owner.request({ type: "browser-create", id: "tool_browser2" });
+    const view = views[0], wc = view.webContents;
+    expect(view.options.webPreferences.partition).toBe(WORKBENCH_BROWSER_PARTITION);
+    expect(wc.open({ url: "https://docs.example.com/guide" })).toEqual({ action: "deny" });
+    expect(events).toContainEqual({
+      kind: "browser-open-tab",
+      id: "tool_browser2",
+      url: "https://docs.example.com/guide",
+    });
+    const beforeBlocked = events.length;
+    expect(wc.open({ url: "http://127.0.0.1:1234/secret" })).toEqual({ action: "deny" });
+    expect(events.length).toBe(beforeBlocked);
+    expect(wc.session.clearStorageData).not.toHaveBeenCalled();
+    await expect(owner.request({ type: "browser-clear-data", id: "tool_browser2" })).resolves.toEqual({ cleared: true });
+    expect(wc.session.clearStorageData).toHaveBeenCalledOnce();
+    wc.session.clearStorageData.mockClear();
+    await owner.request({ type: "close", id: "tool_browser2" });
+    expect(wc.session.clearStorageData).not.toHaveBeenCalled();
+  } finally {
+    owner.dispose();
+  }
+  const env = terminalEnvironment({
+    PATH: "/usr/bin",
+    SHELL: "/opt/homebrew/bin/fish",
+    SSH_AUTH_SOCK: "/tmp/ssh.sock",
+    CARGO_HOME: "/Users/dev/.cargo",
+    HTTPS_PROXY: "http://proxy.internal:8080",
+    SECRET_API_KEY: "must-not-leak",
+  });
+  expect(env.SSH_AUTH_SOCK).toBe("/tmp/ssh.sock");
+  expect(env.CARGO_HOME).toBe("/Users/dev/.cargo");
+  expect(env.HTTPS_PROXY).toBe("http://proxy.internal:8080");
+  expect(env.SECRET_API_KEY).toBeUndefined();
+  expect(resolveTerminalShell("darwin", { SHELL: "/opt/homebrew/bin/fish" })).toBe("/opt/homebrew/bin/fish");
+  expect(resolveTerminalShell("darwin", { SHELL: "/tmp/untrusted-shell" })).toBe("/bin/zsh");
+});
+
+it("resolves host-authorized preferredCwd without picker and rejects unauthorized autoOnly requests", async () => {
+  const root = await mkdtemp(join(tmpdir(), "wanex-auth-cwd-"));
+  const resolvedRoot = await realpath(root);
+  const chooseDirectory = vi.fn(async () => resolvedRoot);
+  const resolveAuthorizedDirectory = vi.fn(async (candidate: string, sessionId?: string) =>
+    candidate === resolvedRoot && sessionId === "ses_1" ? resolvedRoot : undefined,
+  );
+  try {
+    const { owner, spawn } = setup(chooseDirectory, vi.fn(), resolveAuthorizedDirectory);
+    try {
+      const openedFiles = await owner.request({
+        type: "files-open",
+        id: "tool_files_auth",
+        preferredCwd: resolvedRoot,
+        sessionId: "ses_1",
+        autoOnly: true,
+      });
+      expect(openedFiles).toMatchObject({ cwd: resolvedRoot });
+      expect(chooseDirectory).not.toHaveBeenCalled();
+
+      const rejectedAuto = await owner.request({
+        type: "terminal-open",
+        id: "tool_term_reject",
+        preferredCwd: "/etc",
+        sessionId: "ses_1",
+        autoOnly: true,
+      });
+      expect(rejectedAuto).toBeUndefined();
+      expect(chooseDirectory).not.toHaveBeenCalled();
+      expect(spawn).not.toHaveBeenCalled();
+
+      const fallbackManual = await owner.request({
+        type: "terminal-open",
+        id: "tool_term_manual",
+        preferredCwd: "/etc",
+        sessionId: "ses_1",
+      });
+      expect(fallbackManual).toEqual({ cwd: resolvedRoot });
+      expect(chooseDirectory).toHaveBeenCalledOnce();
+      expect(spawn).toHaveBeenCalledOnce();
+    } finally {
+      owner.dispose();
+    }
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+it("reveals only contained relative paths for open Files tabs and rejects traversal or absolute paths", async () => {
+  const root = await mkdtemp(join(tmpdir(), "wanex-reveal-"));
+  const revealItem = vi.fn();
+  try {
+    const file = join(root, "readme.md");
+    await writeFile(file, "hello", "utf8");
+    const { owner } = setup(async () => root, revealItem);
+    try {
+      await owner.request({ type: "files-open", id: "tool_files001" });
+      await owner.request({ type: "files-reveal", id: "tool_files001", relativePath: "readme.md" });
+      expect(revealItem).toHaveBeenCalledExactlyOnceWith(await realpath(file));
+      await expect(
+        owner.request({ type: "files-reveal", id: "tool_files001", relativePath: "../etc/passwd" }),
+      ).rejects.toThrow();
+      await expect(
+        owner.request({ type: "files-reveal", id: "tool_files001", relativePath: "/etc/passwd" }),
+      ).rejects.toThrow();
+    } finally {
+      owner.dispose();
+    }
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 });

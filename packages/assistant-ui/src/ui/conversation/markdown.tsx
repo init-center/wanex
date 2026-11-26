@@ -11,6 +11,39 @@ import styles from "./markdown.module.css";
 
 type Element = NonNullable<ExtraProps["node"]>;
 type Node = Element["children"][number];
+type Mention = import("@wanex/assistant/team").TeamMention;
+
+/** Only decorate exact persisted source ranges, never today's member names. */
+function prepareMentions(options: { source: string; mentions: readonly Mention[] }) {
+  return (tree: { children: Node[] }) => {
+    const visit = (parent: { children: Node[] }) => {
+      parent.children = parent.children.flatMap((node): Node[] => {
+        if (node.type === "element") {
+          if (!["code", "pre", "a"].includes(node.tagName)) visit(node);
+          return [node];
+        }
+        const start = node.position?.start.offset;
+        const end = node.position?.end.offset;
+        if (node.type !== "text" || start === undefined || end === undefined ||
+            options.source.slice(start, end) !== node.value) return [node];
+        const result: Node[] = [];
+        let offset = start;
+        for (const mention of options.mentions) {
+          if (mention.start < offset || mention.end > end ||
+              options.source.slice(mention.start, mention.end) !== `@${mention.displayName}`) continue;
+          if (mention.start > offset) result.push({ type: "text", value: options.source.slice(offset, mention.start) });
+          result.push({ type: "element", tagName: "span", properties: { className: [styles.mention], dataMentionParticipant: mention.participantId },
+            children: [{ type: "text", value: options.source.slice(mention.start, mention.end) }] });
+          offset = mention.end;
+        }
+        if (offset === start) return [node];
+        if (offset < end) result.push({ type: "text", value: options.source.slice(offset, end) });
+        return result;
+      });
+    };
+    visit(tree);
+  };
+}
 
 function textOf(node: Node): string {
   return "value" in node ? node.value : "children" in node ? node.children.map(textOf).join("") : "";
@@ -99,15 +132,20 @@ const rehypePlugins: NonNullable<ComponentProps<typeof Markdown>["rehypePlugins"
   output: "mathml", trust: false, maxExpand: 1000, maxSize: 10, throwOnError: false, strict: "ignore",
 }]];
 
-export const ConversationRichText = memo(function ConversationRichText({ source, compact = false, streaming = false, caret = true, partial = false }: { readonly source: string; readonly compact?: boolean; readonly streaming?: boolean; readonly caret?: boolean; readonly partial?: boolean }): ReactNode {
+export const ConversationRichText = memo(function ConversationRichText({ source, mentions, compact = false, streaming = false, caret = true, partial = false }: { readonly source: string; readonly mentions?: readonly Mention[]; readonly compact?: boolean; readonly streaming?: boolean; readonly caret?: boolean; readonly partial?: boolean }): ReactNode {
   // Retain the wrappers after completion so the reader's selection and local
   // controls are not replaced merely to remove presentation-only motion.
   const [decorated, setDecorated] = useState(streaming);
   if (streaming && !decorated) setDecorated(true);
-  const plugins = useMemo<NonNullable<ComponentProps<typeof Markdown>["rehypePlugins"]>>(() => decorated
-    ? [...rehypePlugins, [prepareStreaming, { active: streaming && caret }]] : rehypePlugins, [decorated, streaming, caret]);
+  const mentionSource = mentions?.length ? source : undefined;
+  const plugins = useMemo<NonNullable<ComponentProps<typeof Markdown>["rehypePlugins"]>>(() => {
+    const result = [...rehypePlugins];
+    if (mentionSource !== undefined && mentions) result.push([prepareMentions, { source: mentionSource, mentions }]);
+    if (decorated) result.push([prepareStreaming, { active: streaming && caret }]);
+    return result;
+  }, [decorated, streaming, caret, mentionSource, mentions]);
   return <div data-ui-rich-text data-ui-streaming={streaming || undefined} data-ui-partial={partial || undefined} className={compact ? `${styles.markdown} ${styles.compact}` : styles.markdown}>
-    <Markdown remarkPlugins={remarkPlugins} rehypePlugins={plugins} components={components} skipHtml>{visiblePlanMarkdown(source)}</Markdown>
+    <Markdown remarkPlugins={remarkPlugins} rehypePlugins={plugins} components={components} skipHtml>{mentions ? source : visiblePlanMarkdown(source)}</Markdown>
   </div>;
 });
 

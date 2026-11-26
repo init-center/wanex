@@ -8,7 +8,8 @@ import styles from "./model-select.module.css";
 
 interface SearchableOption { readonly value: string; readonly label: string }
 
-export function ModelSelect({ name, label, options, value, placeholder, searchLabel, emptyLabel, disabled, onValueChange }: {
+export function ModelSelect({ name, label, options, value, placeholder, searchLabel, emptyLabel, disabled, onValueChange, variant = "field" }: {
+  readonly variant?: "field" | "compact";
   readonly name: string;
   readonly label: string;
   readonly options: readonly SearchableOption[];
@@ -58,12 +59,12 @@ export function ModelSelect({ name, label, options, value, placeholder, searchLa
         onKeyDown={event => {
           if (event.key === "Tab") { cancelPointerOpen.current = true; setOpen(false); setQuery(""); }
         }}
-        data-ui-field data-ui-select={name} data-placeholder={value ? undefined : ""}>
+        data-ui-field={variant === "field" ? "" : undefined} data-variant={variant} data-ui-select={name} data-placeholder={value ? undefined : ""}>
         <span className={selectStyles.value}><Combobox.Value placeholder={placeholder} /></span>
         <ChevronDown className={selectStyles.icon} size={14} aria-hidden="true" />
       </Combobox.Trigger>
       {/* Keep input registration stable; HTML hidden excludes the closed popup from tab order. */}
-      <Combobox.Portal container={container} keepMounted hidden={!open || disabled}>
+      <Combobox.Portal container={container} keepMounted hidden={!open || disabled} inert={!open || disabled || undefined}>
         <Combobox.Positioner className={styles.positioner} align="start" sideOffset={5} collisionPadding={12}>
           <Combobox.Popup className={styles.popup} aria-label={label} finalFocus={false}
             onKeyDown={event => {

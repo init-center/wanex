@@ -253,6 +253,7 @@ export class WanexAgentRuntime {
     const session = existingSession ?? await this.session.create({
       id: request.sessionId ?? `ses_${randomUUID()}`,
       title,
+      titleSource: request.title === undefined ? "fallback" : "user",
       kind: "agent",
       ...(request.sessionScope === undefined
         ? {}

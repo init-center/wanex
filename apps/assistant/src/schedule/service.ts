@@ -1,9 +1,13 @@
+import { parseAssistantId } from "../assistants.js";
+import { isCalendarWeekTrigger } from "./calendar-week.js";
 import type {
   CreateScheduleDefinitionRequest,
   ListScheduleDefinitionsRequest,
+  ListScheduleRunsRequest,
   ReadScheduleDefinitionRequest,
   RemoveScheduleDefinitionRequest,
   ReplaceScheduleDefinitionRequest,
+  RunScheduleNowRequest,
   ScheduleAvailability,
   ScheduleCommands,
   ScheduleDefinition,
@@ -11,11 +15,13 @@ import type {
   ScheduleDefinitionSpec,
   ScheduleDefinitionSummary,
   ScheduleEvents,
+  ScheduleExecutionState,
   ScheduleInvalidatedEvent,
   ScheduleMisfirePolicy,
   ScheduleModelPolicy,
   ScheduleMutationOperation,
   ScheduleMutationRejectedResult,
+  ScheduleRunRecord,
   ScheduleSessionPolicy,
   ScheduleSkipReason,
   ScheduleStatus,
@@ -27,9 +33,12 @@ import type { SchedulePort } from "./port.js";
 
 const DEFAULT_PAGE_LIMIT = 50;
 const MAX_PAGE_LIMIT = 100;
+const DEFAULT_RUNS_LIMIT = 20;
+const MAX_RUNS_LIMIT = 64;
 const MAX_ID_BYTES = 256;
 const MAX_CURSOR_BYTES = 1_024;
 const MAX_TITLE_LENGTH = 200;
+const MAX_ERROR_MESSAGE_LENGTH = 240;
 const MAX_PROMPT_BYTES = 64 * 1_024;
 const MAX_CRON_EXPRESSION_LENGTH = 256;
 const MAX_TIME_ZONE_LENGTH = 128;
@@ -67,7 +76,7 @@ export function createScheduleService(options: {
   return {
     commands: {
       readAvailability() {
-        return availability(options.port !== undefined);
+        return availability(options.port);
       },
       async listDefinitions(request = {}) {
         if (options.port === undefined) {
@@ -95,7 +104,7 @@ export function createScheduleService(options: {
         );
         return {
           kind: "assistant.schedule-list",
-          availability: readySchedule(),
+          availability: readySchedule(options.port),
           schedules: definitions.map(({ definition, status }) =>
             projectSummary(definition, status),
           ),
@@ -123,6 +132,43 @@ export function createScheduleService(options: {
             definition.revision,
           ),
         };
+      },
+      async listRuns(request: ListScheduleRunsRequest) {
+        if (options.port?.listRuns === undefined) {
+          return {
+            kind: "assistant.schedule.unavailable",
+            availability: unavailableSchedule(),
+          };
+        }
+        const scheduleId = requiredId(request.scheduleId, "scheduleId");
+        const limit = normalizeRunsLimit(request.limit);
+        const runs = await options.port.listRuns({ scheduleId, limit });
+        if (runs === null) {
+          return { kind: "assistant.schedule.missing", scheduleId };
+        }
+        return {
+          kind: "assistant.schedule.runs",
+          scheduleId,
+          runs: runs.map(projectRunRecord),
+        };
+      },
+      async runNow(request: RunScheduleNowRequest) {
+        if (options.port?.runNow === undefined) {
+          return {
+            kind: "assistant.schedule.rejected",
+            operation: "run_now",
+            reason: "not_configured",
+            message: "Manual schedule runs are not configured.",
+          };
+        }
+        return await options.port.runNow({
+          scheduleId: requiredId(request.scheduleId, "scheduleId"),
+          idempotencyKey: boundedRequiredString(
+            request.idempotencyKey,
+            "idempotencyKey",
+            MAX_ID_BYTES,
+          ),
+        });
       },
       async createDefinition(request: CreateScheduleDefinitionRequest) {
         if (options.port === undefined) return notConfigured("create");
@@ -183,12 +229,12 @@ export function createScheduleService(options: {
   };
 }
 
-export function readySchedule(): ScheduleAvailability {
+export function readySchedule(port?: SchedulePort): ScheduleAvailability {
   return {
     kind: "assistant.schedule-availability",
     state: "ready",
     reason: "configured",
-    capabilities: capabilities(true),
+    capabilities: capabilities(true, port),
   };
 }
 
@@ -203,17 +249,19 @@ export function unavailableSchedule(): ScheduleAvailability & {
   };
 }
 
-function availability(configured: boolean): ScheduleAvailability {
-  return configured ? readySchedule() : unavailableSchedule();
+function availability(port: SchedulePort | undefined): ScheduleAvailability {
+  return port !== undefined ? readySchedule(port) : unavailableSchedule();
 }
 
-function capabilities(enabled: boolean) {
+function capabilities(enabled: boolean, port?: SchedulePort) {
   return {
     canList: enabled,
     canCreate: enabled,
     canEdit: enabled,
     canSetEnabled: enabled,
     canRemove: enabled,
+    canRunNow: enabled && (port === undefined || port.runNow !== undefined),
+    canListRuns: enabled && (port === undefined || port.listRuns !== undefined),
   } as const;
 }
 
@@ -256,6 +304,8 @@ function normalizeDefinition(
   if (typeof enabled !== "boolean") {
     throw new Error("schedule enabled must be an explicit boolean");
   }
+  const endsAt = optionalNonNegativeSafeInteger(input.endsAt, "schedule endsAt");
+  const assistantId = input.assistantId === undefined ? undefined : parseAssistantId(input.assistantId);
   return {
     ...(title === undefined ? {} : { title }),
     prompt: boundedRequiredString(
@@ -265,14 +315,17 @@ function normalizeDefinition(
     ),
     enabled,
     trigger: normalizeTrigger(input.trigger),
+    ...(endsAt === undefined ? {} : { endsAt }),
     sessionPolicy: normalizeSessionPolicy(input.sessionPolicy),
     modelPolicy: normalizeModelPolicy(input.modelPolicy),
+    ...(assistantId === undefined ? {} : { assistantId }),
     overlapPolicy: "skip_if_running",
     misfirePolicy: normalizeMisfirePolicy(input.misfirePolicy),
   };
 }
 
 function normalizeTrigger(trigger: ScheduleTrigger): ScheduleTrigger {
+  if (isCalendarWeekTrigger(trigger)) return { ...trigger, weekDays: [...trigger.weekDays] };
   if (trigger.kind === "once") {
     return {
       kind: "once",
@@ -320,6 +373,9 @@ function normalizeSessionPolicy(
   if (policy === undefined || policy.kind === "isolated") {
     return { kind: "isolated" };
   }
+  if (policy.kind === "new_each_run") {
+    return { kind: "new_each_run" };
+  }
   if (policy.kind === "reuse") {
     return {
       kind: "reuse",
@@ -356,12 +412,19 @@ function projectSummary(
   definition: ScheduleDefinition,
   status: ScheduleStatus,
 ): ScheduleDefinitionSummary {
+  const endsAt = optionalNonNegativeSafeInteger(definition.endsAt, "schedule endsAt");
+  const assistantId =
+    definition.assistantId === undefined
+      ? undefined
+      : parseAssistantId(definition.assistantId);
   return {
     kind: "assistant.schedule-summary",
     scheduleId: definition.scheduleId,
     ...(definition.title === undefined ? {} : { title: definition.title }),
     enabled: definition.enabled,
     trigger: definition.trigger,
+    ...(endsAt === undefined ? {} : { endsAt }),
+    ...(assistantId === undefined ? {} : { assistantId }),
     revision: positiveRevision(definition.revision),
     updatedAt: nonNegativeSafeInteger(definition.updatedAt, "schedule updatedAt"),
     status: projectStatus(status, definition.scheduleId, definition.revision),
@@ -450,12 +513,78 @@ function projectLastOutcome(
   if (kind === "submitted" && reason !== undefined) {
     throw new Error("submitted Schedule outcome cannot have a skip reason");
   }
+  const sessionId = optionalBoundedString(outcome.sessionId, "schedule outcome sessionId", MAX_ID_BYTES);
+  const turnId = optionalBoundedString(outcome.turnId, "schedule outcome turnId", MAX_ID_BYTES);
+  const executionState = outcome.executionState === undefined ? undefined : parseExecutionState(outcome.executionState);
+  const finishedAt = optionalNonNegativeSafeInteger(outcome.finishedAt, "schedule outcome finishedAt");
+  const errorMessage = optionalBoundedText(outcome.errorMessage, "schedule outcome errorMessage", MAX_ERROR_MESSAGE_LENGTH);
   return {
     kind,
     occurrenceAt,
     settledAt,
     ...(reason === undefined ? {} : { reason: skipReason(reason) }),
+    ...(sessionId === undefined ? {} : { sessionId }),
+    ...(turnId === undefined ? {} : { turnId }),
+    ...(executionState === undefined ? {} : { executionState }),
+    ...(finishedAt === undefined ? {} : { finishedAt }),
+    ...(errorMessage === undefined ? {} : { errorMessage }),
   };
+}
+
+function projectRunRecord(run: ScheduleRunRecord): ScheduleRunRecord {
+  const occurrenceAt = nonNegativeSafeInteger(run.occurrenceAt, "schedule run occurrenceAt");
+  const definitionRevision = positiveRevision(run.definitionRevision);
+  if (run.triggerKind !== "scheduled" && run.triggerKind !== "manual") {
+    throw new Error("Schedule run triggerKind is invalid");
+  }
+  if (run.state !== "pending" && run.state !== "submitted" && run.state !== "skipped") {
+    throw new Error("Schedule run state is invalid");
+  }
+  const settledAt = optionalNonNegativeSafeInteger(run.settledAt, "schedule run settledAt");
+  const reason = run.reason === undefined ? undefined : skipReason(run.reason);
+  const sessionId = optionalBoundedString(run.sessionId, "schedule run sessionId", MAX_ID_BYTES);
+  const turnId = optionalBoundedString(run.turnId, "schedule run turnId", MAX_ID_BYTES);
+  const executionState = run.executionState === undefined ? undefined : parseExecutionState(run.executionState);
+  const finishedAt = optionalNonNegativeSafeInteger(run.finishedAt, "schedule run finishedAt");
+  const errorMessage = optionalBoundedText(run.errorMessage, "schedule run errorMessage", MAX_ERROR_MESSAGE_LENGTH);
+  return {
+    occurrenceAt,
+    definitionRevision,
+    triggerKind: run.triggerKind,
+    state: run.state,
+    ...(settledAt === undefined ? {} : { settledAt }),
+    ...(reason === undefined ? {} : { reason }),
+    ...(sessionId === undefined ? {} : { sessionId }),
+    ...(turnId === undefined ? {} : { turnId }),
+    ...(executionState === undefined ? {} : { executionState }),
+    ...(finishedAt === undefined ? {} : { finishedAt }),
+    ...(errorMessage === undefined ? {} : { errorMessage }),
+  };
+}
+
+function normalizeRunsLimit(limit: number | undefined): number {
+  const value = limit ?? DEFAULT_RUNS_LIMIT;
+  if (!Number.isSafeInteger(value) || value < 1) {
+    throw new Error("schedule runs limit must be a positive safe integer");
+  }
+  return Math.min(value, MAX_RUNS_LIMIT);
+}
+
+function parseExecutionState(value: ScheduleExecutionState): ScheduleExecutionState {
+  if (
+    value === "queued" ||
+    value === "running" ||
+    value === "waiting" ||
+    value === "cancel_requested" ||
+    value === "succeeded" ||
+    value === "failed" ||
+    value === "cancelled" ||
+    value === "interrupted" ||
+    value === "recovery_required"
+  ) {
+    return value;
+  }
+  throw new Error("Schedule execution state is invalid");
 }
 
 function statusState(value: ScheduleStatusState): ScheduleStatusState {

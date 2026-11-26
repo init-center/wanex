@@ -1,0 +1,4 @@
+CREATE TEMP TABLE deleting_sessions(id TEXT PRIMARY KEY);
+CREATE TEMP TABLE deleting_graphs(id TEXT PRIMARY KEY);
+CREATE TEMP TABLE deleting_jobs(id TEXT PRIMARY KEY);
+CREATE TEMP TABLE deleting_resources(id TEXT PRIMARY KEY);

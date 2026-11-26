@@ -130,9 +130,11 @@ pub(super) fn validate(
                 && d["effectScope"] == "isolated"
                 && d["concurrency"] == "exclusive";
             has_isolated |= isolated;
-            if !((task.access == "isolated_workspace"
-                && d["executionTarget"] == "workspace"
-                && d.get("effectScope").is_none())
+            let public_read = is_public_query_binding(tool);
+            if !(public_read
+                || (task.access == "isolated_workspace"
+                    && d["executionTarget"] == "workspace"
+                    && d.get("effectScope").is_none())
                 || isolated
                 || (task.access != "isolated_workspace"
                     && d["risk"] == "read_only"
@@ -157,4 +159,28 @@ pub(super) fn validate(
         }
     }
     Ok(())
+}
+
+// The Host owns these exact public-query implementations. A generic external
+// tool and a server's self-reported read-only annotation carry no such grant.
+pub(crate) fn is_public_query_binding(tool: &serde_json::Value) -> bool {
+    let descriptor = &tool["descriptor"];
+    let binding = &tool["runtimeBinding"];
+    let implementation = match descriptor["name"].as_str() {
+        Some("web_fetch") => "wanex.assistant-host.web-fetch",
+        Some("weather_forecast") => "wanex.assistant-host.weather-forecast",
+        _ => return false,
+    };
+    descriptor
+        .get("userEffect")
+        .is_none_or(|effect| effect == "observation")
+        && descriptor["risk"] == "external"
+        && descriptor.get("effectScope").is_none()
+        && descriptor["resultMode"] == "immediate"
+        && descriptor["concurrency"] == "parallel_safe"
+        && descriptor["idempotent"] == true
+        && binding["implementationId"] == implementation
+        && (binding["implementationRevision"] == "1"
+            || (descriptor["name"] == "weather_forecast"
+                && binding["implementationRevision"] == "2"))
 }

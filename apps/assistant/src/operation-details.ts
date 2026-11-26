@@ -1,3 +1,4 @@
+import { memoryText } from "./memories.js";
 import type { WorkspaceChangeReadModel } from "./workspace-review.js";
 
 export interface OperationDetailRequest {
@@ -10,6 +11,7 @@ export interface OperationDetailPort {
 export const OPERATION_DETAIL_NOTICE_CODES = ["read_version_changed", "read_range_invalid", "read_encoding_invalid", "edit_basis_invalid", "edit_version_changed", "edit_no_match", "edit_ambiguous", "edit_overlap", "edit_attributes_unsupported", "edit_access_denied", "edit_save_failed", "output_pending", "details_unavailable", "target_directory_invalid", "tool_input_invalid", "directory_access_unavailable", "directory_edit_required", "program_not_allowed", "command_failed", "file_unavailable", "file_too_large", "operation_timed_out", "operation_failed", "operation_denied", "operation_cancelled", "recovery_required", "additional_change_groups"] as const;
 export type OperationDetailNoticeCode = typeof OPERATION_DETAIL_NOTICE_CODES[number];
 export type OperationDetailBlock =
+  | { readonly type: "saved_memory"; readonly text: string }
   | { readonly type: "text"; readonly title: string; readonly text: string; readonly truncated: boolean }
   | { readonly type: "list"; readonly title: string; readonly entries: readonly { readonly name: string; readonly kind: string }[]; readonly truncated: boolean }
   | { readonly type: "folders"; readonly entries: readonly { readonly name: string }[]; readonly truncated: boolean }
@@ -62,6 +64,8 @@ export function isOperationDetailReadModel(value: unknown): value is OperationDe
   return value.blocks.every(block => {
     if (!record(block)) return false;
     switch (block.type) {
+      case "saved_memory":
+        try { return keys(block, ["type", "text"]) && memoryText(block.text) === block.text; } catch { return false; }
       case "text": return keys(block, ["type", "title", "text", "truncated"]) && text(block.title, 1024) && body(block.text) && typeof block.truncated === "boolean";
       case "list": return keys(block, ["type", "title", "entries", "truncated"]) && text(block.title, 1024) && typeof block.truncated === "boolean" && Array.isArray(block.entries) && block.entries.length <= OPERATION_DETAIL_LIMITS.entries && block.entries.every(entry => record(entry) && keys(entry, ["name", "kind"]) && text(entry.name, 1024) && ["file", "directory", "symlink", "other"].includes(String(entry.kind)));
       case "command": return keys(block, ["type", "command", "cwd", "output", "stdout", "stderr", "truncated", "exitCode", "durationMs"]) && text(block.command, 8192) && text(block.cwd, 1024) && body(block.output) && (block.stdout === undefined || body(block.stdout)) && (block.stderr === undefined || body(block.stderr)) && typeof block.truncated === "boolean" && (block.exitCode === undefined || Number.isSafeInteger(block.exitCode)) && (block.durationMs === undefined || typeof block.durationMs === "number" && Number.isFinite(block.durationMs) && block.durationMs >= 0);

@@ -1,6 +1,30 @@
 export { startAssistantWebApp } from "./application/start.js"
 export type * from "./model.js"
 export type {
+  LocalMobileAccessPort,
+  MobileAccessState,
+  MobileLanAddress,
+  MobilePairedDeviceView,
+  MobilePairingChallenge,
+} from "./web-host/mobile-access.js"
+export type {
+  ChannelAccountView,
+  ChannelConnectionState,
+  ChannelDmPolicy,
+  ChannelErrorCode,
+  ChannelOwnerPairingView,
+  ChannelPlatform,
+  ChannelQrStartRequest,
+  ChannelQrStartResult,
+  ChannelQrStatusResult,
+  ChannelTestResult,
+  ConnectChannelRequest,
+  ConnectTelegramChannelRequest,
+  FeishuDomain,
+  LocalChannelPort,
+  UpdateChannelRequest,
+} from "./channels/model.js"
+export type {
   LocalMcpCredentialSetupRequest,
   LocalMcpCredentialSetupResult,
   LocalMcpSettingsNamedValueInput,

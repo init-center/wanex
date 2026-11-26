@@ -3,19 +3,34 @@ import type { SkillDetail, SkillImportPreview, SkillLibraryPort, SkillLibraryRea
 import { useSettingsOperation } from "./use-operation.js";
 
 export type SkillFailure = "import" | "change" | "conflict" | "detail";
-const address = (row: SkillSummary) => ({ id: row.id, ...(row.projectId ? { projectId: row.projectId } : {}) });
+const address = (row: SkillSummary) => ({ id: row.id, ...(row.folderId ? { folderId: row.folderId } : {}) });
+
+function encodeUtf8Base64(text: string): string {
+  return btoa(Array.from(new TextEncoder().encode(text), byte => String.fromCharCode(byte)).join(""));
+}
+
+/** Extract the editable Markdown body from a SKILL.md document with optional YAML frontmatter. */
+export function stripSkillFrontmatter(markdown: string): string {
+  const match = /^---\r?\n[\s\S]*?\r?\n---\r?\n?/.exec(markdown);
+  const body = match ? markdown.slice(match[0].length) : markdown;
+  return body.replace(/\r?\n$/, "");
+}
+
+/** Only single-file personal skills can be edited inline without dropping supporting files. */
+export function canEditSkillInline(detail: SkillDetail | undefined): boolean {
+  return detail !== undefined && detail.scope === "personal" && detail.files.every(file => file === "SKILL.md");
+}
 
 /** Local admission/publication only; mutations retain their exact library CAS. */
 export function useSkills(library: SkillLibraryPort) {
-  const [projectId, setProjectId] = useState("");
   const [data, setData] = useState<SkillLibraryReadModel>();
-  const [projects, setProjects] = useState<SkillLibraryReadModel["projects"]>([]);
   const [loading, setLoading] = useState(true), [loadError, setLoadError] = useState(false), [reload, setReload] = useState(0);
   const [selected, setSelected] = useState<SkillSummary>(), [detail, setDetail] = useState<SkillDetail>();
-  const [preview, setPreview] = useState<SkillImportPreview>(), [destination, setDestination] = useState("");
+  const [preview, setPreview] = useState<SkillImportPreview>();
   const [conflict, setConflict] = useState<SkillSummary>(), [needsConflictRead, setNeedsConflictRead] = useState(false);
   const [removing, setRemoving] = useState<SkillSummary>(), [removeBlocked, setRemoveBlocked] = useState(false);
   const [error, setError] = useState<SkillFailure>();
+  const [notice, setNotice] = useState<"saved" | "removed">();
   const failure = useRef<SkillFailure>("change"), live = useRef(false);
   useLayoutEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
   const operation = useSettingsOperation(() => setError(undefined), () => setError(failure.current));
@@ -27,12 +42,11 @@ export function useSkills(library: SkillLibraryPort) {
   useEffect(() => {
     let active = true;
     setLoading(true); setLoadError(false);
-    void library.list(projectId ? { projectId } : {}).then(value => { if (active) { setData(value); setProjects(value.projects); } })
+    void library.list().then(value => { if (active) { setData(value); } })
       .catch(() => { if (active) setLoadError(true); }).finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, [library, projectId, reload]);
+  }, [library, reload]);
   function refresh() { setReload(value => value + 1); }
-  function changeProject(id: string) { if (id === projectId) return; setData(undefined); setProjectId(id); setError(undefined); }
   function close() {
     if (operation.isBusy()) return;
     setPreview(undefined); setSelected(undefined); setDetail(undefined); setConflict(undefined); setNeedsConflictRead(false); setError(undefined);
@@ -59,22 +73,23 @@ export function useSkills(library: SkillLibraryPort) {
       }));
       if (!live.current) throw new Error();
       return library.preview({ files: encoded });
-    }, value => { setPreview(value); setDestination(projectId); });
+    }, value => { setPreview(value); });
   }
   function readConflict() {
     if (!preview) return;
-    return run("conflict", () => library.list(destination ? { projectId: destination } : {}), value => {
-      const existing = value.skills.find(row => row.name === preview.name && row.scope === (destination ? "project" : "personal") && (row.projectId ?? "") === destination);
+    return run("conflict", () => library.list(), value => {
+      const existing = value.skills.find(row => row.name === preview.name && row.scope === "personal");
       if (existing) { setConflict(existing); setNeedsConflictRead(false); } else setError("conflict");
     });
   }
   useEffect(() => { if (needsConflictRead) void readConflict(); }, [needsConflictRead]);
   function save(expectedRevision: number | null = null) {
     if (!preview || needsConflictRead) return;
-    return run("import", () => library.import({ token: preview.token, ...(destination ? { projectId: destination } : {}), expectedRevision }), result => {
+    return run("import", () => library.import({ token: preview.token, expectedRevision }), result => {
       if (result.kind === "skill.conflict") { setConflict(undefined); setNeedsConflictRead(true); return; }
       setPreview(undefined); setConflict(undefined); setError(undefined);
-      if (projectId === destination) refresh(); else changeProject(destination);
+      setNotice("saved");
+      refresh();
     });
   }
   function enabled(row: SkillSummary, value: boolean) {
@@ -88,18 +103,31 @@ export function useSkills(library: SkillLibraryPort) {
     if (!removing || removeBlocked) return;
     return run("change", () => library.remove({ ...address(removing), expectedRevision: removing.revision }), result => {
       if (result.kind === "skill.conflict") { setRemoveBlocked(true); setError("conflict"); return; }
-      setRemoving(undefined); setSelected(undefined); setDetail(undefined); refresh();
+      setRemoving(undefined); setSelected(undefined); setDetail(undefined); setNotice("removed"); refresh();
     });
   }
   function refreshRemoval() {
     if (!removing) return;
     return run("detail", () => library.detail(address(removing)), value => { setRemoving(value); setDetail(value); setSelected(value); setRemoveBlocked(false); });
   }
-  return { ...operation, data, projects, loading, loadError, refresh, projectId, changeProject, selected, detail, show, readDetail, preview, choose, destination,
-    setDestination: (value: string) => { if (!operation.isBusy()) { setDestination(value); setConflict(undefined); setNeedsConflictRead(false); setError(undefined); } },
+  function updatePersonal(content: string, expectedRevision: number, accepted: () => void) {
+    return run("import", async () => {
+      const staged = await library.preview({ files: [{ path: "SKILL.md", content: encodeUtf8Base64(content) }] });
+      return library.import({ token: staged.token, expectedRevision });
+    }, result => {
+      if (result.kind === "skill.conflict") { setError("conflict"); return; }
+      setSelected(undefined); setDetail(undefined); setError(undefined);
+      setNotice("saved");
+      accepted();
+      refresh();
+    });
+  }
+  return { ...operation, data, loading, loadError, refresh, selected, detail, show, readDetail, preview, choose,
+    create: (content: string, accepted: () => void) => run("import", () => library.preview({ files: [{ path: "SKILL.md", content: encodeUtf8Base64(content) }] }), value => { setPreview(value); accepted(); }),
+    updatePersonal,
     conflict, cancelConflict: () => { setConflict(undefined); setError(undefined); }, needsConflictRead, readConflict, save, close, enabled,
     removing, beginRemoval: (row: SkillSummary) => { setRemoving(row); setRemoveBlocked(false); setError(undefined); },
     cancelRemoval: () => { if (!operation.isBusy()) { setRemoving(undefined); setError(undefined); } }, remove, removeBlocked, refreshRemoval,
-    error, pickProject: (pick: () => Promise<string | undefined>) => run("change", pick, id => { if (id) changeProject(id); }),
+    error, notice, clearNotice: () => setNotice(undefined),
   };
 }

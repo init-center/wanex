@@ -159,7 +159,8 @@ export async function readSubmittedOperation(
       transcript: { rows: [], totalRows: 0, truncated: false },
       capabilities: {
         cancellable: cancellableStates.has(receipt.state),
-        regeneratable: terminal,
+        regeneratable: false,
+        continuable: false,
         steerable: false,
         terminal,
       },

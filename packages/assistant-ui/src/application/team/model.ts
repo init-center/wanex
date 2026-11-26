@@ -9,6 +9,7 @@ import type {
 export type TeamViewState = "unavailable" | "no-selection" | "missing" | "ready" | "failed";
 
 export interface TeamViewModel {
+  readonly historyExpanded?: true;
   readonly work?: readonly {
     readonly participantId: string;
     readonly displayName?: string;
@@ -26,5 +27,5 @@ export interface TeamViewModel {
   readonly conversationId?: string;
   readonly page?: TeamConversationPageReadModel;
   readonly message?: string;
-  readonly messageCode?: "missing" | "responseMismatch";
+  readonly messageCode?: "missing" | "responseMismatch" | "invalidResponse";
 }

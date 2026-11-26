@@ -54,5 +54,7 @@ declare const styles: {
   readonly "viewer-label": string;
   readonly "viewer-nav": string;
   readonly "viewer-stage": string;
+  readonly "viewer-zoom": string;
+  readonly "viewer-zoom-reset": string;
 };
 export default styles;

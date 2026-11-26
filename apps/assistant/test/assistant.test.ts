@@ -1842,14 +1842,17 @@ describe("@wanex/assistant", () => {
       expect(descriptor.commands.map((command) => command.command)).toEqual([
         "readContextCompaction", "compactContext", "cancelContextCompaction",
         "requestComposerPrediction", "cancelComposerPrediction",
-        "readProjects", "pickProject", "linkProject", "readUsedMemory", "readMemories", "saveMemory", "decideMemory", "configureMemory", "listAssistants", "saveAssistant",
+        "readGroupFolders", "pickGroupFolder", "linkGroupFolder", "readUsedMemory", "readMemories", "saveMemory", "decideMemory", "configureMemory", "listAssistants", "saveAssistant",
         "readOperationDetail",
+        "readChildTaskDetail",
+        "cancelChildTask",
         "readWorkspaceChange",
         "decideWorkspaceChange",
         "applyWorkspaceChange",
         "undoWorkspaceChange",
         "reapplyWorkspaceChange",
         "listWorkspaceFolders",
+        "searchWorkspaceFiles",
         "configureWorkspacePermissions",
         "grantWorkspaceFolder",
         "regrantWorkspaceFolder",
@@ -1859,9 +1862,13 @@ describe("@wanex/assistant", () => {
         "readHome",
         "readSettings",
         "selectSession",
+        "searchSessions",
+        "readUsageSummary",
         "renameSession",
         "archiveSession",
+        "deleteArchivedSession",
         "restoreSession",
+        "forkSession",
         "startNewConversation",
         "setLayout",
         "setMode",
@@ -1877,6 +1884,8 @@ describe("@wanex/assistant", () => {
         "readExecutionReference",
         "listSchedules",
         "readSchedule",
+        "listScheduleRuns",
+        "runScheduleNow",
         "createSchedule",
         "replaceSchedule",
         "setScheduleEnabled",
@@ -1921,6 +1930,7 @@ describe("@wanex/assistant", () => {
         "readTeamConversation",
         "selectTeamConversation",
         "createTeamConversation",
+        "renameTeamConversation",
         "closeTeamConversation",
         "addTeamParticipant",
         "updateTeamParticipant",
@@ -2506,7 +2516,7 @@ describe("@wanex/assistant", () => {
     }
   })
 
-  it("continues truncated work through the surface after restart without regenerating a file effect", async () => {
+  it.each(["output_limit", "provider_request_rejected"])("continues %s through the surface after restart without regenerating a file effect", async failure => {
     const storeDir = await createStoreDir();
     const file = join(storeDir, "written-once.txt");
     let calls = 0, writes = 0;
@@ -2514,7 +2524,8 @@ describe("@wanex/assistant", () => {
     globalThis.fetch = (async () => {
       calls++;
       if (calls === 1) return openAIToolCallResponse("write_once", "write_once", {});
-      if (calls <= 4) return { ok: true, status: 200, statusText: "OK", text: async () => "", body: (async function* () {
+      if (failure === "provider_request_rejected" && calls === 2) return new Response(JSON.stringify({ error: { message: "Invalid request", type: "invalid_request_error" } }), { status: 400 });
+      if (failure === "output_limit" && calls <= 4) return { ok: true, status: 200, statusText: "OK", text: async () => "", body: (async function* () {
         yield `data: ${JSON.stringify({ choices: [{ delta: { reasoning_content: `Unfinished thought ${calls}` }, finish_reason: "length" }], usage: { prompt_tokens: 10, completion_tokens: 200 } })}\n\ndata: [DONE]\n\n`;
       })() };
       return openAIResponse("The remaining work is finished");
@@ -2532,8 +2543,9 @@ describe("@wanex/assistant", () => {
       if (submitted.kind !== "assistant.conversation-operation.found") throw new Error("missing operation");
       const sessionId = submitted.operation.sessionId, operationId = submitted.operation.operationId;
       await waitForAssistantConversation(app, sessionId);
-      expect(await app.readTrackedConversationOperation({ sessionId })).toMatchObject({ operation: { state: "failed", error: { code: "output_limit" }, capabilities: { regeneratable: false, continuable: true } } });
-      expect(calls).toBe(4); expect(writes).toBe(1);
+      expect(await app.readTrackedConversationOperation({ sessionId })).toMatchObject({ operation: { state: "failed", error: { code: failure }, capabilities: { regeneratable: false, continuable: true } } });
+      expect(await app.regenerateTrackedConversationOperation({ sessionId, operationId, requestId: "unsafe-restart" })).toMatchObject({ kind: "assistant.conversation-operation.rejected" });
+      expect(calls).toBe(failure === "output_limit" ? 4 : 2); expect(writes).toBe(1);
       await app.dispose(); app = await createTestApp(storeDir, options);
       const surface = createSurfaceAdapter(app);
       try {
@@ -2544,7 +2556,7 @@ describe("@wanex/assistant", () => {
         expect(await surface.dispatchSurfaceCommand(command)).toMatchObject({ ok: true });
         const final = await app.readTrackedConversationOperation({ sessionId });
         expect(final).toMatchObject({ operation: { state: "succeeded", capabilities: { continuable: false } } });
-        expect(calls).toBe(5); expect(writes).toBe(1);
+        expect(calls).toBe(failure === "output_limit" ? 5 : 3); expect(writes).toBe(1);
         expect(await readFile(file, "utf8")).toBe("written\n");
         expect(await app.continueTrackedConversationOperation({ sessionId, operationId, requestId: "stale" })).toMatchObject({ reason: "operation_identity_mismatch" });
         const history = await app.readSessionTranscript({ sessionId });
@@ -2942,7 +2954,7 @@ describe("@wanex/assistant", () => {
         ok: true,
         value: {
           kind: "assistant.surface-descriptor",
-          commandCount: 105
+          commandCount: 115
         }
       })
       const commandCatalog = await client.readAssistantCommands({
@@ -3179,7 +3191,7 @@ describe("@wanex/assistant", () => {
         ok: true,
         value: {
           kind: "assistant.surface-descriptor",
-          commandCount: 105
+          commandCount: 115
         }
       })
 
@@ -3322,7 +3334,7 @@ describe("@wanex/assistant", () => {
         ok: true,
         value: {
           kind: "assistant.surface-descriptor",
-          commandCount: 105
+          commandCount: 115
         }
       })
       expect(selected).toMatchObject({

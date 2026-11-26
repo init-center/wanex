@@ -592,12 +592,8 @@ describe("@wanex/app model endpoint commands", () => {
       })).resolves.toEqual({
         connectionId: connection.id,
         removedEndpointIds: ["managed-conversation"],
-        activeEndpointId: "fallback-conversation",
       });
-      await expect(app.commands.readActiveModelEndpoint()).resolves.toMatchObject({
-        id: "fallback-conversation",
-        active: true,
-      });
+      await expect(app.commands.readActiveModelEndpoint()).resolves.toBeNull();
       await expect(app.commands.removeModelEndpointConnection({
         connectionId: "connection-fallback",
       })).resolves.toEqual({

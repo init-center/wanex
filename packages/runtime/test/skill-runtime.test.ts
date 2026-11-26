@@ -14,6 +14,7 @@ import type {
 import { unavailableToolResources } from "./tool-invocation-fixture.js"
 import {
   activateSkill,
+  parseSkillMarkdown,
   discoverSkillSnapshot,
   renderSkillSnapshot,
   SkillActivationTool,
@@ -27,8 +28,8 @@ const appDir = join(projectRoot, "app")
 const packageAppDir = join(projectRoot, "packages", "app")
 const globalSkillsDir = join(fixtureRoot, "home", "user", ".wanex", "skills")
 const projectSkillsDir = join(projectRoot, ".agents", "skills")
-const appSkillsDir = join(appDir, ".wanex", "skills")
-const packageAppSkillsDir = join(packageAppDir, ".wanex", "skills")
+const appSkillsDir = join(appDir, ".claude", "skills")
+const packageAppSkillsDir = join(packageAppDir, ".agents", "skills")
 
 function skillFile(
   directory: string,
@@ -705,3 +706,15 @@ function memoryFs(files: Readonly<Record<string, string>>): SkillFileSystem {
 function normalize(path: string): string {
   return resolve(path)
 }
+
+
+it("retains nested JSON skill annotations without treating them as allowed tools", () => {
+  const parsed = parseSkillMarkdown({ directoryName: "shared-review", path: "SKILL.md", content: "---\nname: shared-review\ndescription: Review\nmetadata:\n  requires:\n    bins: [example-cli]\n  priority: 2\n---\nReview instructions" })
+  expect(parsed.metadata).toEqual({ requires: { bins: ["example-cli"] }, priority: 2 })
+  expect(parsed.allowedTools).toBeUndefined()
+})
+it("rejects cyclic, non-finite and excessively nested skill annotations", () => {
+  for (const metadata of ["&cycle { child: *cycle }", "{ number: .inf }", "{ child: ".repeat(18) + "true" + " }".repeat(18)]) {
+    expect(() => parseSkillMarkdown({ directoryName: "shared-review", path: "SKILL.md", content: `---\nname: shared-review\ndescription: Review\nmetadata: ${metadata}\n---\nReview instructions` })).toThrow("bounded JSON mapping")
+  }
+})

@@ -50,6 +50,22 @@ export async function handleRequest(
       if (controller.readConversation === undefined) throw new Error("Conversation reads are unavailable");
       return { kind: "web.response", ok: true, operation: request.operation, ...optionalRequestId(request.requestId), result: await controller.readConversation(request.input) };
     }
+    case "searchConversations": {
+      if (controller.searchConversations === undefined) {
+        return { kind: "web.response", ok: true, operation: request.operation, ...optionalRequestId(request.requestId), result: { kind: "web.conversation-search", hits: [] } };
+      }
+      return { kind: "web.response", ok: true, operation: request.operation, ...optionalRequestId(request.requestId), result: await controller.searchConversations(request.input) };
+    }
+    case "readUsageSummary": {
+      if (controller.readUsageSummary === undefined) throw new Error("Usage summary is unavailable");
+      return { kind: "web.response", ok: true, operation: request.operation, ...optionalRequestId(request.requestId), result: await controller.readUsageSummary(request.input) };
+    }
+    case "searchWorkspaceFiles": {
+      if (controller.searchWorkspaceFiles === undefined) {
+        return { kind: "web.response", ok: true, operation: request.operation, ...optionalRequestId(request.requestId), result: { kind: "web.workspace-file-search", query: request.input.query, hits: [], truncated: false } };
+      }
+      return { kind: "web.response", ok: true, operation: request.operation, ...optionalRequestId(request.requestId), result: await controller.searchWorkspaceFiles(request.input) };
+    }
     case "snapshot":
       return snapshotResponse({
         operation: request.operation,
@@ -126,6 +142,155 @@ export function parseRequest(
         return withRequestContext(requestId.value, operation.value, { code: "invalid_request", field: "input", message: "Invalid conversation read" });
       }
       return ok({ kind: "web.request", operation: operation.value, ...optionalRequestId(requestId.value), input: { sessionId } });
+    }
+    case "searchConversations": {
+      const input = readRecord(record.value.input, "input");
+      if (!input.ok) return withRequestContext(requestId.value, operation.value, input.error);
+      const allowedKeys = [
+        "query",
+        "includeArchived",
+        "archivedOnly",
+        "limit",
+        "role",
+        "sinceMs",
+        "untilMs",
+        "assistantId",
+        "sourceKind",
+        "channelId",
+      ];
+      if (Object.keys(input.value).some(key => !allowedKeys.includes(key))) {
+        return withRequestContext(requestId.value, operation.value, { code: "invalid_request", field: "input", message: "Invalid conversation search" });
+      }
+      if (typeof input.value.query !== "string") {
+        return withRequestContext(requestId.value, operation.value, { code: "invalid_request", field: "input.query", message: "Invalid conversation search query" });
+      }
+      const query = input.value.query.trim();
+      if ([...query].length > 200) {
+        return withRequestContext(requestId.value, operation.value, { code: "invalid_request", field: "input.query", message: "Invalid conversation search query" });
+      }
+      const includeArchived = input.value.includeArchived;
+      if (includeArchived !== undefined && typeof includeArchived !== "boolean") {
+        return withRequestContext(requestId.value, operation.value, { code: "invalid_request", field: "input.includeArchived", message: "includeArchived must be boolean" });
+      }
+      const archivedOnly = input.value.archivedOnly;
+      if (archivedOnly !== undefined && typeof archivedOnly !== "boolean") {
+        return withRequestContext(requestId.value, operation.value, { code: "invalid_request", field: "input.archivedOnly", message: "archivedOnly must be boolean" });
+      }
+      const limit = input.value.limit;
+      if (limit !== undefined && (typeof limit !== "number" || !Number.isSafeInteger(limit) || limit < 1 || limit > 50)) {
+        return withRequestContext(requestId.value, operation.value, { code: "invalid_request", field: "input.limit", message: "limit must be between 1 and 50" });
+      }
+      const role = input.value.role;
+      if (role !== undefined && role !== "user" && role !== "assistant") {
+        return withRequestContext(requestId.value, operation.value, { code: "invalid_request", field: "input.role", message: "role must be 'user' or 'assistant'" });
+      }
+      const sinceMs = input.value.sinceMs;
+      if (sinceMs !== undefined && (typeof sinceMs !== "number" || !Number.isSafeInteger(sinceMs))) {
+        return withRequestContext(requestId.value, operation.value, { code: "invalid_request", field: "input.sinceMs", message: "sinceMs must be an integer" });
+      }
+      const untilMs = input.value.untilMs;
+      if (untilMs !== undefined && (typeof untilMs !== "number" || !Number.isSafeInteger(untilMs))) {
+        return withRequestContext(requestId.value, operation.value, { code: "invalid_request", field: "input.untilMs", message: "untilMs must be an integer" });
+      }
+      if (sinceMs !== undefined && untilMs !== undefined && sinceMs > untilMs) {
+        return withRequestContext(requestId.value, operation.value, { code: "invalid_request", field: "input.sinceMs", message: "sinceMs must not exceed untilMs" });
+      }
+      const assistantId = typeof input.value.assistantId === "string" ? input.value.assistantId.trim() : undefined;
+      if (input.value.assistantId !== undefined && (typeof input.value.assistantId !== "string" || assistantId!.length === 0 || [...assistantId!].length > 200)) {
+        return withRequestContext(requestId.value, operation.value, { code: "invalid_request", field: "input.assistantId", message: "assistantId must be a non-empty string" });
+      }
+      const sourceKind = input.value.sourceKind;
+      if (sourceKind !== undefined && sourceKind !== "desktop" && sourceKind !== "channel") {
+        return withRequestContext(requestId.value, operation.value, { code: "invalid_request", field: "input.sourceKind", message: "sourceKind must be 'desktop' or 'channel'" });
+      }
+      const channelId = typeof input.value.channelId === "string" ? input.value.channelId.trim() : undefined;
+      if (input.value.channelId !== undefined && (typeof input.value.channelId !== "string" || channelId!.length === 0 || [...channelId!].length > 200)) {
+        return withRequestContext(requestId.value, operation.value, { code: "invalid_request", field: "input.channelId", message: "channelId must be a non-empty string" });
+      }
+      const hasFilters =
+        archivedOnly === true ||
+        role !== undefined ||
+        sinceMs !== undefined ||
+        untilMs !== undefined ||
+        assistantId !== undefined ||
+        sourceKind !== undefined ||
+        channelId !== undefined;
+      if (query.length === 0 && !hasFilters) {
+        return withRequestContext(requestId.value, operation.value, { code: "invalid_request", field: "input.query", message: "Invalid conversation search query" });
+      }
+      return ok({
+        kind: "web.request",
+        operation: operation.value,
+        ...optionalRequestId(requestId.value),
+        input: {
+          query,
+          ...(includeArchived === undefined ? {} : { includeArchived }),
+          ...(archivedOnly === undefined ? {} : { archivedOnly }),
+          ...(limit === undefined ? {} : { limit }),
+          ...(role === undefined ? {} : { role }),
+          ...(sinceMs === undefined ? {} : { sinceMs }),
+          ...(untilMs === undefined ? {} : { untilMs }),
+          ...(assistantId === undefined ? {} : { assistantId }),
+          ...(sourceKind === undefined ? {} : { sourceKind }),
+          ...(channelId === undefined ? {} : { channelId }),
+        },
+      });
+    }
+    case "readUsageSummary": {
+      if (record.value.input === undefined) {
+        return ok({ kind: "web.request", operation: operation.value, ...optionalRequestId(requestId.value) });
+      }
+      const input = readRecord(record.value.input, "input");
+      if (!input.ok) return withRequestContext(requestId.value, operation.value, input.error);
+      if (Object.keys(input.value).some(key => !["sinceMs", "untilMs"].includes(key))) {
+        return withRequestContext(requestId.value, operation.value, { code: "invalid_request", field: "input", message: "Invalid usage summary request" });
+      }
+      const sinceMs = input.value.sinceMs;
+      if (sinceMs !== undefined && (typeof sinceMs !== "number" || !Number.isSafeInteger(sinceMs))) {
+        return withRequestContext(requestId.value, operation.value, { code: "invalid_request", field: "input.sinceMs", message: "sinceMs must be an integer" });
+      }
+      const untilMs = input.value.untilMs;
+      if (untilMs !== undefined && (typeof untilMs !== "number" || !Number.isSafeInteger(untilMs))) {
+        return withRequestContext(requestId.value, operation.value, { code: "invalid_request", field: "input.untilMs", message: "untilMs must be an integer" });
+      }
+      return ok({
+        kind: "web.request",
+        operation: operation.value,
+        ...optionalRequestId(requestId.value),
+        input: {
+          ...(sinceMs === undefined ? {} : { sinceMs }),
+          ...(untilMs === undefined ? {} : { untilMs }),
+        },
+      });
+    }
+    case "searchWorkspaceFiles": {
+      const input = readRecord(record.value.input, "input");
+      if (!input.ok) return withRequestContext(requestId.value, operation.value, input.error);
+      if (Object.keys(input.value).some(key => !["sessionId", "query", "limit"].includes(key))) {
+        return withRequestContext(requestId.value, operation.value, { code: "invalid_request", field: "input", message: "Invalid workspace file search request" });
+      }
+      const query = input.value.query;
+      if (typeof query !== "string" || query.length > 256 || query.includes("\0")) {
+        return withRequestContext(requestId.value, operation.value, { code: "invalid_request", field: "input.query", message: "query must be a string up to 256 characters" });
+      }
+      const sessionId = input.value.sessionId;
+      if (sessionId !== undefined && (typeof sessionId !== "string" || sessionId.trim().length === 0)) {
+        return withRequestContext(requestId.value, operation.value, { code: "invalid_request", field: "input.sessionId", message: "sessionId must be a non-empty string" });
+      }
+      const limit = input.value.limit;
+      if (limit !== undefined && (typeof limit !== "number" || !Number.isSafeInteger(limit) || limit < 1 || limit > 50)) {
+        return withRequestContext(requestId.value, operation.value, { code: "invalid_request", field: "input.limit", message: "limit must be between 1 and 50" });
+      }
+      return ok({
+        kind: "web.request",
+        operation: operation.value,
+        ...optionalRequestId(requestId.value),
+        input: {
+          query,
+          ...(sessionId === undefined ? {} : { sessionId }),
+          ...(limit === undefined ? {} : { limit }),
+        },
+      });
     }
     case "snapshot":
       return ok({
@@ -338,6 +503,8 @@ const ACTION_TYPES = {
   "rename-session": true,
   "archive-session": true,
   "restore-session": true,
+  "delete-archived-session": true,
+  "fork-session": true,
   "set-layout": true,
   "set-mode": true,
   "update-preferences": true,
@@ -346,6 +513,9 @@ const ACTION_TYPES = {
   "preview-command": true,
   "execute-command": true,
   "read-schedule": true,
+  "list-schedule-runs": true,
+  "run-schedule-now": true,
+  "load-more-schedules": true,
   "create-schedule": true,
   "replace-schedule": true,
   "set-schedule-enabled": true,
@@ -379,6 +549,8 @@ const ACTION_TYPES = {
   "revoke-workspace-folder": true,
   "read-workspace-change": true,
   "read-operation-detail": true,
+  "read-child-task-detail": true,
+  "cancel-child-task": true,
   "read-context-compaction": true,
   "compact-context": true,
   "cancel-context-compaction": true,
@@ -395,9 +567,9 @@ const ACTION_TYPES = {
   "resolve-conversation-approval": true,
   "resolve-conversation-recovery": true,
   "read-team-execution":true,
-  "read-projects":true,
-  "pick-project":true,
-  "link-project":true,
+  "read-group-folders":true,
+  "pick-group-folder":true,
+  "link-group-folder":true,
   "read-used-memory": true,
   "read-memories": true,
   "save-memory": true,
@@ -406,6 +578,7 @@ const ACTION_TYPES = {
   "list-assistants": true,
   "save-assistant": true,
   "create-team-conversation": true,
+  "rename-team-conversation": true,
   "select-team-conversation": true,
   "close-team-conversation": true,
   "add-team-participant": true,

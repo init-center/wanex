@@ -239,13 +239,13 @@ function toRpcResourceProvenanceCause(
   if (cause.kind === "media_generation") {
     return { kind: cause.kind, operation_id: requireNonEmpty(cause.operationId, "operationId") }
   }
-  if (cause.kind === "image_description") {
-    return {
-      kind: cause.kind,
+  if (cause.kind === "image_description" || cause.kind === "image_question") {
+    const fields = {
       description_key: requireNonEmpty(cause.descriptionKey, "descriptionKey"),
       endpoint_digest: requireNonEmpty(cause.endpointDigest, "endpointDigest"),
-      prompt_version: requireNonEmpty(cause.promptVersion, "promptVersion")
+      prompt_version: requireNonEmpty(cause.promptVersion, "promptVersion"),
     }
+    return cause.kind === "image_question" ? { ...fields, kind: cause.kind, question_digest: cause.questionDigest, scope_key: cause.scopeKey } : { ...fields, kind: cause.kind }
   }
   return {
     kind: cause.kind,
@@ -274,13 +274,13 @@ function fromRpcResourceProvenanceCause(value: JsonValue): ResourceProvenanceCau
       )
     }
   }
-  if (value.kind === "image_description") {
-    return {
-      kind: value.kind,
+  if (value.kind === "image_description" || value.kind === "image_question") {
+    const fields = {
       descriptionKey: requireNonEmpty(expectString(value.description_key, "cause.description_key"), "description_key"),
       endpointDigest: requireNonEmpty(expectString(value.endpoint_digest, "cause.endpoint_digest"), "endpoint_digest"),
-      promptVersion: requireNonEmpty(expectString(value.prompt_version, "cause.prompt_version"), "prompt_version")
+      promptVersion: requireNonEmpty(expectString(value.prompt_version, "cause.prompt_version"), "prompt_version"),
     }
+    return value.kind === "image_question" ? { ...fields, kind: value.kind, questionDigest: expectString(value.question_digest, "cause.question_digest"), scopeKey: expectString(value.scope_key, "cause.scope_key") } : { ...fields, kind: value.kind }
   }
   if (value.kind !== "tool_execution") {
     throw new Error("resource provenance cause kind is invalid")
@@ -324,12 +324,13 @@ function resourceProvenanceCauseJson(
 ): Readonly<Record<string, JsonValue>> {
   if (cause.kind === "image_normalization") return { kind: cause.kind, normalizationKey: cause.normalizationKey, policy: cause.policy }
   if (cause.kind === "provider_output") return { kind: cause.kind, invocationId: cause.invocationId, partId: cause.partId }
-  if (cause.kind === "image_description") {
+  if (cause.kind === "image_description" || cause.kind === "image_question") {
     return {
       kind: cause.kind,
       descriptionKey: cause.descriptionKey,
       endpointDigest: cause.endpointDigest,
-      promptVersion: cause.promptVersion
+      promptVersion: cause.promptVersion,
+      ...(cause.kind === "image_question" ? { questionDigest: cause.questionDigest, scopeKey: cause.scopeKey } : {})
     }
   }
   return cause.kind === "media_generation"

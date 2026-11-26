@@ -1,5 +1,3 @@
-import { AssistantAvatar } from "../assistant-avatar/index.js";
-import { assistantIsWorking } from "../assistant-avatar/working.js";
 import { UsedMemoryDisclosure } from "../settings/used-memory.js";
 import { useState, type ReactNode } from "react";
 import type { Snapshot } from "../../application/model.js";
@@ -24,6 +22,7 @@ import buttons from "../primitives/styles.module.css";
 export function TeamMemberActivity({
   member,
   published,
+  interrupted = false,
   snapshot,
   dispatch,
   client,
@@ -33,6 +32,7 @@ export function TeamMemberActivity({
 }: {
   readonly member: NonNullable<Snapshot["team"]["work"]>[number];
   readonly published: boolean;
+  readonly interrupted?: boolean;
   readonly snapshot: Snapshot;
   readonly dispatch: DispatchAction;
   readonly client: Client;
@@ -40,8 +40,6 @@ export function TeamMemberActivity({
   readonly onError: (message: string) => void;
   readonly preserveReading: boolean;
 }): ReactNode {
-  const { t } = useAppTranslation("controls");
-  const [stopping, setStopping] = useState(false);
   const conversation = member.conversation;
   const accessKey = useOperationAccessKey(conversation.sessionId, snapshot.workspaceFolders);
   if (!conversation.operation) return null;
@@ -58,9 +56,6 @@ export function TeamMemberActivity({
       key: `stream:${index}`,
     })) ?? [];
   const text = assistantStreamText(conversation.transientAssistant);
-  const participant = snapshot.team.page?.participants.find(
-    (item) => item.participantId === member.participantId,
-  );
   const active = !conversation.operation.capabilities.terminal;
   return (
     <section
@@ -69,37 +64,6 @@ export function TeamMemberActivity({
       data-ui-member-state={conversation.state}
       data-ui-team-turn={member.turnId}
     >
-      {!published ? (
-        <header className={styles["team-member-activity-heading"]}>
-          <AssistantAvatar
-            identity={participant?.assistant?.id ?? member.participantId}
-            avatarId={member.avatarId}
-            motion={assistantIsWorking(conversation) ? "working" : "static"}
-          />
-          <strong>{member.displayName ?? participant?.displayName}</strong>
-          {conversation.canCancel ? (
-            <button
-              type="button"
-              className={buttons.button}
-              data-variant="quiet"
-              disabled={stopping}
-              onClick={() => {
-                setStopping(true);
-                void dispatch({
-                  type: "cancel-conversation",
-                  input: {
-                    sessionId: conversation.sessionId!,
-                    operationId: conversation.operationId!,
-                    reason: "User stopped team member",
-                  },
-                }).finally(() => setStopping(false));
-              }}
-            >
-              {t("stopMember")}
-            </button>
-          ) : null}
-        </header>
-      ) : null}
       <OperationDetailContext.Provider
         value={{ client, sessionId: conversation.sessionId, accessKey }}
       >
@@ -110,8 +74,10 @@ export function TeamMemberActivity({
           parts={[...rows.flatMap((row) => row.parts), ...stream]}
           showFeedback
           preserveReading={preserveReading}
+          compactTerminal={interrupted}
+          terminalAfterAnswer={interrupted}
         />
-        <ChildTasks tasks={conversation.operation.childTasks ?? []} />
+        {interrupted ? null : <ChildTasks tasks={conversation.operation.childTasks ?? []} />}
         <>
           {rows.map((row) => (
             <TimelineRow
@@ -153,5 +119,25 @@ export function TeamMemberActivity({
         />
       ) : null}
     </section>
+  );
+}
+
+export function StopTeamMember({ member, dispatch }: {
+  readonly member: NonNullable<Snapshot["team"]["work"]>[number];
+  readonly dispatch: DispatchAction;
+}): ReactNode {
+  const { t } = useAppTranslation("controls");
+  const [stopping, setStopping] = useState(false);
+  const { sessionId, operationId, canCancel } = member.conversation;
+  if (!canCancel || !sessionId || !operationId) return null;
+  return (
+    <button type="button" className={buttons.button} data-variant="quiet" disabled={stopping}
+      onClick={() => {
+        setStopping(true);
+        void dispatch({ type: "cancel-conversation", input: {
+          sessionId, operationId, reason: "User stopped team member",
+        } }).finally(() => setStopping(false));
+      }}
+    >{t("stopMember")}</button>
   );
 }

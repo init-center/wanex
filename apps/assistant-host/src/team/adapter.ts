@@ -1,3 +1,4 @@
+import type { createDiscussionIntent } from "./discussion-intent.js";
 import {
   assistantAvatarId,
   summarizeAssistant,
@@ -9,10 +10,11 @@ import { memberForSession, readMemberSelection } from "./context.js";
 import { stopTeamRound } from "./stop.js";
 import type { CoreStore } from "@wanex/storage";
 import type { TeamStore } from "@wanex/storage/team";
-import { provisionMember, prepareMember, MEMBER_LIMIT } from "./members.js";
+import { provisionMember, prepareMember, teamRoster, MEMBER_LIMIT } from "./members.js";
 import { assistantVersionEvidence, createStoredAssistantLibrary } from "../assistants/store.js";
 import { createHash } from "node:crypto";
 import type {
+  AdmitTeamMessageRequest,
   TeamConversationRecord,
   TeamDeliveryRecord,
   TeamDiscussionRoundRecord,
@@ -23,6 +25,7 @@ import type {
 import type { TeamConversationRuntime } from "@wanex/team/conversation";
 import {
   projectDelivery,
+  normalizeTeamMentions,
   projectMessage,
   projectParticipant,
   projectRound,
@@ -40,10 +43,13 @@ import {
 import { createLocalTeamInvalidationHub, type LocalTeamInvalidationHub } from "./events.js";
 import { decodeTeamPageCursor, encodeTeamPageCursor } from "./cursor.js";
 
+type ComposerSkills = NonNullable<import("@wanex/assistant/skills").SkillLibraryPort["composer"]>;
+
 const LOCAL_TEAM_PRINCIPAL = "assistant-host-team";
 const LOCAL_USER_PRINCIPAL = "assistant-host-user";
 const MAX_TEAM_PAGE_LIMIT = 50;
 const MAX_TEAM_LIST_LIMIT = 100;
+const TEAM_TITLES_CONFIG_KEY = "assistant.team.titles";
 
 export interface LocalTeamConversationAdapter {
   readonly port: TeamConversationPort;
@@ -55,6 +61,8 @@ export function createLocalTeamConversationAdapter(options: {
   readonly runtime: TeamConversationRuntime;
   readonly storage: CoreStore;
   readonly teamStorage: TeamStore;
+  readonly composerSkills?: ComposerSkills;
+  readonly classifyDiscussion?: ReturnType<typeof createDiscussionIntent>;
   readonly readWork?: (
     sessionId: string,
   ) => Promise<
@@ -71,6 +79,8 @@ export function createLocalTeamConversationAdapter(options: {
     options.storage,
     options.teamStorage,
     options.readWork,
+    options.composerSkills,
+    options.classifyDiscussion,
   );
   return {
     port,
@@ -122,7 +132,10 @@ function createPort(
       "participantId" | "sourceMessageId" | "replyMessageId" | "turnId" | "memoryCount"
     >
   >,
+  composerSkills?: ComposerSkills,
+  classifyDiscussion?: ReturnType<typeof createDiscussionIntent>,
 ): TeamConversationPort {
+  const pending = new Map<string, { payload: string; result: Promise<TeamRoundReceipt> }>();
   return {
     readAvailability() {
       return {
@@ -140,14 +153,19 @@ function createPort(
       };
     },
     async listConversations(request) {
-      const conversations = await listAssistantConversations(runtime, request);
-      const profiles = (await createStoredAssistantLibrary(storage).list()).assistants;
+      const [conversations, library, titles] = await Promise.all([
+        listAssistantConversations(runtime, request),
+        createStoredAssistantLibrary(storage).list(),
+        readTeamTitles(storage),
+      ]);
+      const profiles = library.assistants;
       return {
         kind: "assistant.team-conversation-list",
         availability: this.readAvailability(),
         conversations: await Promise.all(
           conversations.map(
-            async (conversation) => await projectSummary(runtime, conversation, storage, profiles),
+            async (conversation) =>
+              await projectSummary(runtime, conversation, storage, profiles, titles),
           ),
         ),
       };
@@ -156,7 +174,7 @@ function createPort(
       const conversation = await getAssistantConversation(runtime, request.conversationId);
       if (conversation === null) return null;
       const cursor = decodeTeamPageCursor(request.cursor);
-      const [page, participants] = await Promise.all([
+      const [page, storedParticipants] = await Promise.all([
         runtime.readConversationPage({
           conversationId: request.conversationId,
           ...(cursor === undefined
@@ -170,6 +188,7 @@ function createPort(
         runtime.listParticipants(request.conversationId),
       ]);
       if (page === null) return null;
+      const participants = teamRoster(conversation, storedParticipants);
       const projected = projectTeamConversationPage(
         { ...page, participants },
         page.nextCursor === undefined ? undefined : encodeTeamPageCursor(page.nextCursor),
@@ -265,7 +284,11 @@ function createPort(
           };
         }),
       );
-      const profiles = (await createStoredAssistantLibrary(storage).list()).assistants;
+      const [profilesResult, titles] = await Promise.all([
+        createStoredAssistantLibrary(storage).list(),
+        readTeamTitles(storage),
+      ]);
+      const profiles = profilesResult.assistants;
       const currentParticipants = participants.map((source) => {
         const member = projectMember(source);
         const current = profiles.find((profile) => profile.id === member.assistant?.id);
@@ -279,10 +302,12 @@ function createPort(
           ...(current.description ? { role: current.description } : {}),
         };
       });
+      const renamedTitle = titles[projected.conversation.conversationId];
       return {
         ...projected,
         conversation: {
           ...projected.conversation,
+          ...(renamedTitle === undefined ? {} : { title: renamedTitle }),
           memberPreviews: previewMembers(participants, profiles),
         },
         participants: currentParticipants,
@@ -353,6 +378,20 @@ function createPort(
       events.notify({ conversationId, cause: "conversation_changed", at: conversation.updatedAt });
       return await projectSummary(runtime, conversation, storage);
     },
+    async renameConversation(request) {
+      const conversation = await requireOpenAssistantConversation(runtime, request.conversationId);
+      const title = request.title.trim();
+      if (title.length === 0 || title.length > 200 || /\p{Cc}/u.test(title)) {
+        throw new Error("Group title must be 1..200 printable characters");
+      }
+      await writeTeamTitle(storage, conversation.id, title);
+      events.notify({
+        conversationId: conversation.id,
+        cause: "conversation_changed",
+        at: Date.now(),
+      });
+      return await projectSummary(runtime, conversation, storage);
+    },
     async closeConversation(request) {
       await requireOpenAssistantConversation(runtime, request.conversationId);
       const openRounds = await runtime.listDiscussionRounds({
@@ -421,7 +460,16 @@ function createPort(
       return await projectSummary(runtime, conversation, storage);
     },
     async submitRound(request) {
-      const receipt = await submitRound(runtime, request);
+      const key = JSON.stringify([request.conversationId, request.continueDeliveryId === undefined ? "send" : "continue", request.continueDeliveryId ?? request.idempotencyKey]);
+      const payload = JSON.stringify(request);
+      const previous = pending.get(key);
+      if (previous) {
+        if (previous.payload !== payload) throw new Error("Group message submission changed");
+        return await previous.result;
+      }
+      const result = submitRound(runtime, storage, teamStorage, request, composerSkills, classifyDiscussion);
+      pending.set(key, { payload, result });
+      const receipt = await result.finally(() => pending.delete(key));
       events.notify({
         conversationId: request.conversationId,
         cause: "message_changed",
@@ -464,29 +512,57 @@ async function projectSummary(
   conversation: TeamConversationRecord,
   storage: CoreStore,
   profiles?: readonly AssistantProfile[],
+  titles?: Readonly<Record<string, string>>,
 ) {
-  const [participants, rounds] = await Promise.all([
+  const [participants, rounds, resolvedTitles] = await Promise.all([
     runtime.listParticipants(conversation.id),
     runtime.listDiscussionRounds({
       conversationId: conversation.id,
       state: "open",
       limit: 1,
     }),
+    titles === undefined ? readTeamTitles(storage) : Promise.resolve(titles),
   ]);
   const library = profiles ?? (await createStoredAssistantLibrary(storage).list()).assistants;
+  const summary = projectTeamConversationSummary({ conversation, participants, rounds });
+  const renamedTitle = resolvedTitles[conversation.id];
   return {
-    ...projectTeamConversationSummary({ conversation, participants, rounds }),
-    memberPreviews: previewMembers(participants, library),
+    ...summary,
+    ...(renamedTitle === undefined ? {} : { title: renamedTitle }),
+    memberPreviews: previewMembers(teamRoster(conversation, participants), library),
   };
+}
+
+async function readTeamTitles(storage: CoreStore): Promise<Readonly<Record<string, string>>> {
+  const raw = await storage.getConfig(TEAM_TITLES_CONFIG_KEY);
+  if (raw === null || typeof raw !== "object" || Array.isArray(raw)) return {};
+  const result: Record<string, string> = {};
+  for (const [key, value] of Object.entries(raw)) {
+    if (typeof value === "string" && value.trim().length > 0 && value.length <= 200) {
+      result[key] = value.trim();
+    }
+  }
+  return result;
+}
+
+async function writeTeamTitle(
+  storage: CoreStore,
+  conversationId: string,
+  title: string,
+): Promise<void> {
+  const current = await readTeamTitles(storage);
+  await storage.putConfig(TEAM_TITLES_CONFIG_KEY, {
+    ...current,
+    [conversationId]: title,
+  });
 }
 
 function previewMembers(
   participants: readonly TeamParticipantRecord[],
   profiles: readonly AssistantProfile[],
 ) {
-  return [...participants]
+  return participants
     .filter((member) => member.kind === "agent" && member.state === "active")
-    .sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id))
     .flatMap((source) => {
       const member = projectMember(source);
       const profile = profiles.find((item) => item.id === member.assistant?.id);
@@ -534,13 +610,38 @@ async function setCoordinator(
 
 async function submitRound(
   runtime: TeamConversationRuntime,
+  storage: CoreStore,
+  teamStorage: TeamStore,
   request: SubmitTeamRoundRequest,
+  composerSkills?: ComposerSkills,
+  classifyDiscussion?: ReturnType<typeof createDiscussionIntent>,
 ): Promise<TeamRoundReceipt> {
   const conversation = await requireOpenAssistantConversation(runtime, request.conversationId);
-  const digest = stableDigest(request.idempotencyKey);
+  const digest = stableDigest(request.continueDeliveryId === undefined
+    ? request.idempotencyKey
+    : JSON.stringify(["continue-group-delivery", conversation.id, request.continueDeliveryId]));
   const messageId = `tmsg_assistant_${digest.slice(0, 32)}`;
   const existingMessage = await runtime.getMessage(messageId);
-  const participants = await runtime.listParticipants(conversation.id);
+  const participants = teamRoster(conversation, await runtime.listParticipants(conversation.id));
+  const mentions = request.mentions === undefined ? undefined : normalizeTeamMentions(request.text, request.mentions);
+  if (mentions !== undefined) {
+    const ids = [...new Set(mentions.map(mention => mention.participantId))];
+    if (JSON.stringify(ids) !== JSON.stringify(request.targetParticipantIds ?? []))
+      throw new Error("Group mentions do not match their recipients");
+    if (existingMessage === null && mentions.some(mention => !participants.some(member =>
+      member.id === mention.participantId && member.kind === "agent" && member.state === "active" && member.displayName === mention.displayName)))
+      throw new Error("Mentioned group member changed; choose the member again");
+  }
+  const skill = request.skill;
+  if (skill && !(request.targetParticipantIds ?? [conversation.leadParticipantId]).includes(skill.participantId))
+    throw new Error("The selected skill must belong to a recipient");
+  if (skill && existingMessage === null) {
+    const recipient = participants.find(p => p.id === skill.participantId && p.kind === "agent" && p.state === "active");
+    const assistantId = (recipient?.metadata as { assistantId?: string } | undefined)?.assistantId;
+    const catalog = assistantId && recipient?.agentSessionId ? await composerSkills?.({ assistantId, sessionId: recipient.agentSessionId }) : undefined;
+    if (!catalog?.skills.some(s => s.id === skill.id && s.hash === skill.hash))
+      throw new Error("Selected skill changed or is unavailable for this member");
+  }
   const localUsers = participants.filter(
     (participant) =>
       participant.id === localUserParticipantId(conversation.id) &&
@@ -556,33 +657,50 @@ async function submitRound(
     throw new Error("Team conversation has no active local user participant");
   }
 
-  if (existingMessage === null) {
+  if (existingMessage === null || (request.continueDeliveryId !== undefined && existingMessage.state === "admitted")) {
     const openRounds = await runtime.listDiscussionRounds({
       conversationId: conversation.id,
       state: "open",
       limit: 1,
     });
-    if (openRounds.length > 0) {
+    if (openRounds.some(round => request.continueDeliveryId === undefined || round.sourceMessageId !== messageId)) {
       throw new Error("Team conversation already has an active round");
     }
   }
-  const message = {
+  const resourceParts =
+    request.continueDeliveryId === undefined &&
+    request.attachmentResourceIds !== undefined &&
+    request.attachmentResourceIds.length > 0
+      ? await resolveTeamAttachmentParts(storage, request.attachmentResourceIds, digest)
+      : [];
+  const message: Omit<AdmitTeamMessageRequest, "idempotencyKey"> = {
     id: messageId,
     conversationId: conversation.id,
     authorParticipantId: user.id,
-    targets:
-      request.targetParticipantId === undefined
-        ? []
-        : ([
-            { kind: "participant", participantId: request.targetParticipantId },
-          ] as readonly TeamTarget[]),
-    content: [
-      {
-        type: "text" as const,
-        id: `part_assistant_${digest.slice(0, 32)}`,
-        text: request.text,
-      },
-    ],
+    ...(request.continueDeliveryId === undefined
+      ? {
+          ...(mentions === undefined && !request.skill ? {} : { metadata: {
+            ...(mentions === undefined ? {} : { assistantMentions: { version: 1, items: mentions.map(mention => ({ ...mention })) } }),
+            ...(request.skill ? { selectedSkill: { ...request.skill } } : {}),
+          } }),
+          // Exact retries retain the admitted targets, including a named coordinator's delegating route.
+          targets: conversation.mode !== "peer" && existingMessage !== null && mentions !== undefined
+            ? existingMessage.targets
+            : mentionedTargets(conversation, request.targetParticipantIds),
+          content: [
+            ...(request.text.trim().length > 0 || resourceParts.length === 0
+              ? [{ type: "text" as const, id: `part_assistant_${digest.slice(0, 32)}`, text: request.text }]
+              : []),
+            ...resourceParts,
+          ],
+        }
+      : await continuationMessage(runtime, storage, {
+          conversationId: conversation.id,
+          deliveryId: request.continueDeliveryId,
+          userId: user.id,
+          partId: `part_assistant_${digest.slice(0, 32)}`,
+          existingMessage,
+        })),
   };
   const routed =
     conversation.mode === "peer"
@@ -592,24 +710,140 @@ async function submitRound(
           existingMessage,
           participants,
           actorPrincipalId: user.principalId,
+          requestedStyle:
+            request.continueDeliveryId === undefined ? request.discussionStyle : undefined,
+          classify: request.continueDeliveryId === undefined ? classifyDiscussion : undefined,
         })
       : await runtime.submitOrchestratedMessage({
           idempotencyKey: `assistant-team-submit:${digest}`,
           message,
+          ...(message.targets.length === 0 && mentions?.length === 1
+            ? { expectedLeadParticipantId: mentions[0]!.participantId }
+            : {}),
         });
   if (routed.round === undefined) {
     throw new Error("Finite peer delivery did not create a discussion round");
   }
+  const titles = await readTeamTitles(storage);
+  const summary = projectTeamConversationSummary({
+    conversation,
+    participants,
+    rounds: [routed.round],
+  });
+  const renamedTitle = titles[conversation.id];
   return {
     kind: "assistant.team-round.submitted",
-    conversation: projectTeamConversationSummary({
-      conversation,
-      participants,
-      rounds: [routed.round],
-    }),
+    conversation: {
+      ...summary,
+      ...(renamedTitle === undefined ? {} : { title: renamedTitle }),
+    },
     message: projectMessage(routed.message),
     round: projectRound(routed.round),
     deliveries: routed.deliveries.map(projectDelivery),
+  };
+}
+
+async function resolveTeamAttachmentParts(
+  storage: CoreStore,
+  resourceIds: readonly string[],
+  digest: string,
+): Promise<
+  readonly Extract<AdmitTeamMessageRequest["content"][number], { readonly type: "resource" }>[]
+> {
+  return await Promise.all(
+    resourceIds.map(async (resourceId, index) => {
+      const resource = await storage.getResource({ resourceId });
+      if (resource === null) {
+        throw new Error(`Attachment resource was not found: ${resourceId}`);
+      }
+      if (resource.state !== "available") {
+        throw new Error(`Attachment resource is not available (${resource.state})`);
+      }
+      if (!Number.isSafeInteger(resource.sizeBytes) || resource.sizeBytes <= 0) {
+        throw new Error("Attachment resource has an invalid size");
+      }
+      if (!/^[a-f0-9]{64}$/.test(resource.sha256)) {
+        throw new Error("Attachment resource has an invalid digest");
+      }
+      return {
+        type: "resource" as const,
+        id: `part_assistant_res_${digest.slice(0, 24)}_${index}`,
+        resourceId: resource.id,
+        sha256: resource.sha256,
+        sizeBytes: resource.sizeBytes,
+        kind: resource.kind,
+        ...(resource.mediaType === undefined ? {} : { mediaType: resource.mediaType }),
+      };
+    }),
+  );
+}
+
+function continuationMetadata(source: TeamMessageRecord, deliveryId: string) {
+  const prior = source.metadata as { selectedSkill?: import("@wanex/protocol").JsonValue } | undefined;
+  return { continuesDeliveryId: deliveryId, ...(prior?.selectedSkill ? { selectedSkill: prior.selectedSkill } : {}) };
+}
+
+async function continuationMessage(
+  runtime: TeamConversationRuntime,
+  storage: CoreStore,
+  options: {
+    readonly conversationId: string;
+    readonly deliveryId: string;
+    readonly userId: string;
+    readonly partId: string;
+    readonly existingMessage: TeamMessageRecord | null;
+  },
+): Promise<Pick<AdmitTeamMessageRequest, "targets" | "content" | "metadata" | "parentMessageId">> {
+  const { existingMessage } = options;
+  if (existingMessage !== null && existingMessage.state !== "admitted") {
+    if (
+      existingMessage.conversationId !== options.conversationId ||
+      existingMessage.authorParticipantId !== options.userId ||
+      projectMessage(existingMessage).continuesDeliveryId !== options.deliveryId ||
+      existingMessage.parentMessageId === undefined
+    ) throw new Error("Group continuation does not match the admitted message");
+    return {
+      parentMessageId: existingMessage.parentMessageId,
+      metadata: continuationMetadata(existingMessage, options.deliveryId),
+      targets: existingMessage.targets,
+      content: existingMessage.content,
+    };
+  }
+  const source = await runtime.getDeliveryMaterializationContext(options.deliveryId);
+  if (
+    source === null ||
+    source.conversation.id !== options.conversationId ||
+    source.message.authorParticipantId !== options.userId ||
+    source.message.state === "blocked" || source.message.state === "superseded" ||
+    source.delivery.state !== "failed" ||
+    source.delivery.replyMessageId !== undefined ||
+    source.delivery.childTurnId === undefined ||
+    source.participant.state !== "active" ||
+    source.participant.agentSessionId !== source.delivery.targetSessionId
+  ) throw new Error("This group reply is no longer available to continue");
+
+  const [turn, round] = await Promise.all([
+    storage.getSessionTurn(source.delivery.childTurnId),
+    runtime.getDiscussionRound(source.delivery.discussionRoundId),
+  ]);
+  if (
+    !turn || turn.sessionId !== source.delivery.targetSessionId ||
+    (turn.state !== "failed" && turn.state !== "interrupted") ||
+    round?.state !== "closed"
+  ) throw new Error("This group reply needs to settle before continuing");
+
+  const content = projectMessage(source.message).continuesDeliveryId === undefined
+    ? [{
+        type: "text" as const,
+        id: options.partId,
+        text: "Continue this interrupted task. Use the work already recorded and check current state before taking any action that may already have been done. The original request follows.",
+      }, ...source.message.content]
+    : source.message.content;
+  return {
+    parentMessageId: source.message.id,
+    metadata: continuationMetadata(source.message, source.delivery.id),
+    targets: [{ kind: "participant", participantId: source.participant.id }],
+    content,
   };
 }
 
@@ -617,23 +851,15 @@ async function submitDiscussionRound(
   runtime: TeamConversationRuntime,
   options: {
     readonly digest: string;
-    readonly message: {
-      readonly id: string;
-      readonly conversationId: string;
-      readonly authorParticipantId: string;
-      readonly targets: readonly TeamTarget[];
-      readonly content: readonly {
-        readonly type: "text";
-        readonly id: string;
-        readonly text: string;
-      }[];
-    };
+    readonly message: Omit<AdmitTeamMessageRequest, "idempotencyKey">;
     readonly existingMessage: TeamMessageRecord | null;
     readonly participants: readonly TeamParticipantRecord[];
     readonly actorPrincipalId: string;
+    readonly requestedStyle: "auto" | "sequential" | "independent" | undefined;
+    readonly classify: ReturnType<typeof createDiscussionIntent> | undefined;
   },
 ) {
-  const targetIds =
+  let targetIds =
     options.existingMessage === null && options.message.targets.length > 0
       ? requireUniqueTargetIds(
           options.message.targets.map((target) => {
@@ -654,18 +880,56 @@ async function submitDiscussionRound(
           message: options.existingMessage,
           participants: options.participants,
         });
+  const recorded = options.existingMessage?.metadata as { requestedDiscussion?: string; discussionStyle?: string } | undefined;
+  const requested = stableDigest(
+    JSON.stringify([options.message.targets, options.requestedStyle ?? "auto"]),
+  );
+  if (recorded?.requestedDiscussion !== undefined && recorded.requestedDiscussion !== requested)
+    throw new Error("Group discussion request changed");
+  let style = recorded?.discussionStyle;
+  if (options.existingMessage === null && targetIds.length > 1) {
+    if (options.requestedStyle === "sequential" || options.requestedStyle === "independent") {
+      style = options.requestedStyle;
+    } else {
+      const members = targetIds.map(id => options.participants.find(member => member.id === id)!);
+      const text = options.message.content.find((part) => part.type === "text");
+      const plan = text?.type === "text"
+        ? await options.classify?.(text.text, members, options.message.id!)
+        : undefined;
+      const admittedPlan = plan?.style === "ordered" && options.message.targets.length > 0 &&
+        plan.participantIds.length !== targetIds.length ? undefined : plan;
+      style = admittedPlan?.style === "roster" ? "sequential" : admittedPlan?.style ?? "sequential";
+      if (admittedPlan?.style === "ordered") targetIds = [...admittedPlan.participantIds];
+      if (style === "sequential" && admittedPlan?.style !== "roster" && options.message.targets.length === 0) {
+        const [previousRound] = await runtime.listDiscussionRounds({ conversationId: options.message.conversationId, limit: 1 });
+        const previous = previousRound ? await runtime.getMessage(previousRound.sourceMessageId) : null;
+        const first = previous?.targets[0];
+        const start = first?.kind === "participant" ? targetIds.indexOf(first.participantId) + 1 : 0;
+        targetIds = [...targetIds.slice(start), ...targetIds.slice(0, start)];
+      }
+    }
+  }
   const targets: TeamTarget[] = targetIds.map((participantId) => ({
     kind: "participant",
     participantId,
   }));
   return await runtime.submitRoutedMessage({
     idempotencyKey: `assistant-team-submit:${options.digest}`,
-    message: { ...options.message, targets },
+    message: {
+      ...options.message,
+      targets,
+      ...(style === undefined ? {} : { metadata: {
+        ...(options.message.metadata as Record<string, import("@wanex/protocol").JsonValue> | undefined),
+        requestedDiscussion: requested,
+        discussionStyle: style,
+      } }),
+    },
     route: {
       mode: "peer",
       outcome: "deliver",
       actorPrincipalId: options.actorPrincipalId,
       reason: "Finite discussion round",
+      ...(style === "sequential" || style === "ordered" ? { metadata: { discussionStyle: style } } : {}),
       deliveries: targetIds.map((targetParticipantId) => ({
         id: `tdel_assistant_${stableDigest(`${options.message.id}\u0000${targetParticipantId}`).slice(0, 32)}`,
         targetParticipantId,
@@ -674,6 +938,26 @@ async function submitDiscussionRound(
       })),
     },
   });
+}
+
+/**
+ * Mentioned members become typed participant targets. In coordinated mode a
+ * message that mentions only the coordinator keeps the ordinary lead route, so
+ * the coordinator can still delegate.
+ */
+function mentionedTargets(
+  conversation: TeamConversationRecord,
+  ids: readonly string[] | undefined,
+): readonly TeamTarget[] {
+  if (ids === undefined) return [];
+  if (
+    conversation.mode === "orchestrated" &&
+    ids.length === 1 &&
+    ids[0] === conversation.leadParticipantId
+  ) {
+    return [];
+  }
+  return ids.map((participantId) => ({ kind: "participant", participantId }));
 }
 
 function targetParticipantIds(options: {

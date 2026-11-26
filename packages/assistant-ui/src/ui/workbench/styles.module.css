@@ -1,4 +1,8 @@
-.panel { width: var(--panel-w); min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--sheet); color: var(--text); line-height: var(--lh-body); border-radius: var(--r-lg); box-shadow: 0 0 0 1px var(--line); overflow: hidden; opacity: 1; translate: 0 0; transition: opacity var(--dur-base) var(--ease-out), translate var(--dur-layout) var(--spring-soft), display var(--dur-layout) allow-discrete; }
+.panel { position: relative; width: var(--panel-w); min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--sheet); color: var(--text); line-height: var(--lh-body); border-radius: var(--r-lg); box-shadow: 0 0 0 1px var(--line); overflow: hidden; opacity: 1; translate: 0 0; transition: opacity var(--dur-base) var(--ease-out), translate var(--dur-layout) var(--spring-soft), display var(--dur-layout) allow-discrete; }
+.resize-handle { position: absolute; inset: 12px auto 12px 0; z-index: 4; width: 8px; cursor: col-resize; touch-action: none; }
+.resize-handle::after { content: ""; position: absolute; inset: 0 auto 0 2px; width: 2px; border-radius: var(--r-full); background: transparent; transition: background var(--dur-fast) var(--ease-out); }
+.resize-handle:is(:hover, :focus-visible)::after { background: var(--accent); }
+.resize-handle:focus-visible { outline: none; }
 .panel[hidden] { display: none; opacity: 0; translate: 24px 0; pointer-events: none; }
 @starting-style { .panel:not([hidden]) { opacity: 0; translate: 24px 0; } }
 /* Reduced motion closes synchronously, including display's discrete transition. */

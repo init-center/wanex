@@ -1,11 +1,15 @@
 mod admission;
 mod binding;
+mod deletion;
+pub(crate) mod fork;
 pub(crate) mod history;
 mod lifecycle;
 mod model_reasoning;
 mod query;
 mod regeneration;
+pub(crate) use regeneration::regeneration_blocker_tx;
 mod repository;
+mod title;
 mod validation;
 
 pub(crate) use admission::submit_session_turn_tx;

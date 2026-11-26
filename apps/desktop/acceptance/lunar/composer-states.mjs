@@ -23,7 +23,7 @@ const imageBytes=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0
 const imageResource={resourceId:'composer-image',sha256:createHash('sha256').update(imageBytes).digest('hex'),kind:'image',mediaType:'image/png',sizeBytes:imageBytes.length,label:'参考图.png'};
 const fixtureResources={...JSON.parse(await readFile(join(fixtures,'resources.json'),'utf8')),[imageResource.resourceId]:imageResource};
 let active;
-const mutations = calls => calls.filter(call => !['read-projects', 'list-assistants', 'read-context-compaction', 'read-workspace-change'].includes(call.type));
+const mutations = calls => calls.filter(call => !['read-group-folders', 'list-assistants', 'read-context-compaction', 'read-workspace-change'].includes(call.type));
 const server = createServer(async (req, res) => {
   try {
     const name = req.url.slice(1).split('?')[0];

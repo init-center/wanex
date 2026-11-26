@@ -428,7 +428,7 @@ export type WanexAppConversationOperationError =
 export interface WanexAppConversationOperationRuntimeError {
   readonly code:
     | "conversation_operation_failed"
-    | "conversation_operation_recovery_required" | "output_limit" | "content_filter" | "empty_response" | "incomplete_response" | "invalid_tool_call" | "provider_connection_lost" | "provider_request_rejected";
+    | "conversation_operation_recovery_required" | "output_limit" | "content_filter" | "empty_response" | "incomplete_response" | "invalid_tool_call" | "provider_connection_lost" | "provider_request_rejected" | "provider_timeout" | "provider_network" | "provider_server" | "provider_rate_limit" | "provider_access_denied" | "provider_not_found" | "provider_protocol" | "provider_conflict";
   readonly category: "runtime";
   readonly message: string;
 }

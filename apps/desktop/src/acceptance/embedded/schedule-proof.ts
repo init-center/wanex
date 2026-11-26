@@ -84,22 +84,21 @@ export async function runWanexDesktopScheduleCreateAdmissionProof(
   }, 10_000, "create_form")
   setField(form, "title", expected.title)
   setField(form, "prompt", expected.prompt)
-  await chooseField(form, "triggerKind", "interval")
-  setField(form, "intervalAnchorAt", localMinute(Date.now()))
+  await chooseField(form, "frequency", "interval")
+  const [date, time] = localMinute(Date.now()).split("T")
+  setField(form, "intervalAnchorAt", date!)
+  setField(form, "scheduleTime", time!.slice(0, 5))
   setField(form, "intervalValue", String(expected.intervalSeconds))
   await chooseField(form, "intervalUnit", "seconds")
 
   const isolatedSessionSelected = fieldValue(form, "sessionMode") === "isolated"
   const activeModelSelected = fieldValue(form, "modelMode") === "active"
   const skipMisfireSelected = fieldValue(form, "misfirePolicy") === "skip"
-  const enabled = form.elements.namedItem("enabled")
-  const enabledAtCreation = enabled instanceof HTMLInputElement && enabled.checked
   const initialSessionIds = sessionIds()
   if (
     !isolatedSessionSelected ||
     !activeModelSelected ||
-    !skipMisfireSelected ||
-    !enabledAtCreation
+    !skipMisfireSelected
   ) {
     throw new Error("Desktop Schedule proof safe defaults are unavailable")
   }

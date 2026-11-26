@@ -91,9 +91,11 @@ the selector rather than broadening it when the plugin changes version.
 
 Wanex uses API Extractor's programmatic library for SDK reports. Version 7.59.4
 still declares a CLI dependency that reaches vulnerable `sprintf-js` through
-`argparse` 1.x. The only retained override removes that unused CLI dependency
-from this specific Extractor version. Its bundled `api-extractor init/run` CLI
-is not supported; Wanex CLI/TUI are unaffected.
+`argparse` 1.x and pins `minimatch` `10.2.3` below the
+[GHSA-g3hv-75wg-m249](https://github.com/advisories/GHSA-g3hv-75wg-m249) fix.
+Version-scoped overrides remove that unused CLI dependency and select compatible
+`minimatch` `^11.0.1` for this specific Extractor version. Its bundled
+`api-extractor init/run` CLI is not supported; Wanex CLI/TUI are unaffected.
 
 The library closure, unchanged public API reports, signature-drift rejection and
 compiler diagnostics remain checked by existing SDK tests. The version-specific

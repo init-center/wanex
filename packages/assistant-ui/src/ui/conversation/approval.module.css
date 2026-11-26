@@ -1,5 +1,12 @@
 .panel { max-height: min(520px, 65dvh); }
 .panel h2 { margin: 0; font: inherit; }
+.batch-actions { margin-inline-start: auto; display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.batch-button { display: inline-flex; align-items: center; gap: 5px; flex: none; min-height: 28px; padding: 0 12px; border: 1px solid var(--line); border-radius: var(--r-full); background: var(--card); color: var(--text); font: var(--fw-medium) var(--fs-caption)/1 var(--font-ui); cursor: pointer; transition: background var(--dur-fast), border-color var(--dur-fast), color var(--dur-fast); }
+.batch-button:hover:not(:disabled) { background: var(--hover); border-color: var(--line-strong); }
+.batch-button[data-tone="danger"]:hover:not(:disabled) { color: var(--color-danger); }
+.batch-button:focus-visible { outline: var(--outline-focus); outline-offset: 2px; }
+.batch-button:disabled { opacity: .5; cursor: default; }
+.kbd { display: inline-grid; place-items: center; min-width: 16px; height: 16px; padding: 0 4px; margin-inline-start: 4px; border-radius: var(--r-xs); background: var(--well); color: var(--text-3); font: var(--fw-medium) var(--fs-caption)/1 var(--font-mono); opacity: 0.85; }
 .inline { width: 100%; box-shadow: none; background: var(--tray); }
 .approval-item + .approval-item { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--line); }
 .approval-item p:not([role="alert"]) { margin: 0; color: var(--text-2); font-size: var(--fs-small); line-height: var(--lh-small); overflow-wrap: anywhere; }
@@ -12,4 +19,9 @@
 .approval-details [data-ui-disclosure-trigger]:hover { color: var(--text); }
 .approval-details > [data-ui-disclosure-trigger]::before { content: ""; width: 6px; height: 6px; flex: none; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(-45deg); transition: transform var(--dur-base) var(--spring-gentle); }
 .approval-details[data-open] > [data-ui-disclosure-trigger]::before { transform: rotate(45deg); }
-@media (pointer: coarse) { .approval-details [data-ui-disclosure-trigger] { min-height: 44px; } }
+@media (pointer: coarse) {
+  .approval-details [data-ui-disclosure-trigger], .batch-button { min-height: 44px; }
+  .kbd { display: none; }
+}
+@media (prefers-reduced-motion: reduce) { .batch-button { transition: none; } }
+:global([data-motion="reduce"]) .batch-button { transition: none; }

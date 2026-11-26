@@ -4,6 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 import { AppLanguageProvider } from "../src/i18n/provider.js";
 import { ConversationRichText } from "../src/ui/conversation/content.js";
+import { canPreviewDiagram } from "../src/ui/conversation/markdown-diagram.js";
 
 let root: Root, host: HTMLDivElement;
 beforeEach(() => {
@@ -103,4 +104,83 @@ it("bounds streaming decorations without splitting graphemes or decorating math 
   expect(host.querySelector('math [data-ui-stream-chunk]')).toBeNull();
   expect(host.querySelector('code [data-ui-stream-chunk]')).toBeNull();
   expect(host.querySelector('[data-ui-stream-caret]')).toBeNull();
+});
+
+it("allows valid Mermaid syntax with <br/>, arrows, generics and stereotypes while blocking HTML/resource injection", () => {
+  expect(canPreviewDiagram("flowchart LR\n  A[Line 1<br/>Line 2] <--> B[List<string>]\n  B <-- C")).toBe(true);
+  expect(canPreviewDiagram("classDiagram\n  class Service {\n    <<interface>>\n    +run() bool\n  }")).toBe(true);
+  expect(canPreviewDiagram("flowchart TD\n  A --> B\n  <script>alert(1)</script>")).toBe(false);
+  expect(canPreviewDiagram("flowchart TD\n  A[<img src=x onerror=alert(1)>]")).toBe(false);
+  expect(canPreviewDiagram("flowchart TD\n  A[<foreignObject></foreignObject>]")).toBe(false);
+  expect(canPreviewDiagram("%%{init: {'theme':'dark'}}%%\nflowchart TD\n  A --> B")).toBe(false);
+  expect(canPreviewDiagram("flowchart TD\n  click A \"https://evil.example\"")).toBe(false);
+});
+
+it("highlights expanded languages including go, yaml, toml, diff and dockerfile", async () => {
+  await render([
+    "```go\nfunc main() { return }\n```",
+    "```yaml\nname: wanex\nenabled: true\n```",
+    "```toml\n[package]\nname = \"wanex\"\n```",
+    "```diff\n-old\n+new\n```",
+    "```dockerfile\nFROM node:24\nRUN echo hi\n```",
+  ].join("\n\n"));
+  const codes = [...host.querySelectorAll("pre code")];
+  expect(codes).toHaveLength(5);
+  for (const block of codes) {
+    expect(block.querySelector("[class^='hljs-']")).not.toBeNull();
+  }
+});
+
+it("caches rendered Mermaid SVGs and hydrates immediately on remount without spawning a second iframe", async () => {
+  vi.useFakeTimers();
+  vi.stubGlobal("IntersectionObserver", undefined);
+  vi.spyOn(window, "getComputedStyle").mockReturnValue({
+    colorScheme: "light",
+    backgroundColor: "rgb(255, 255, 255)",
+    color: "rgb(20, 20, 19)",
+    borderTopColor: "rgb(180, 180, 180)",
+    outlineColor: "rgb(56, 107, 255)",
+    fontFamily: "Inter, sans-serif",
+    fontSize: "14px",
+    borderRadius: "8px",
+  } as unknown as CSSStyleDeclaration);
+  try {
+    const createdUrls: string[] = [];
+    const createUrl = vi.spyOn(URL, "createObjectURL").mockImplementation(() => {
+      const url = `blob:mermaid-${createdUrls.length + 1}`;
+      createdUrls.push(url);
+      return url;
+    });
+    vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+    const source = "```mermaid\nflowchart LR\n  CacheStart --> CacheEnd\n```";
+
+    await render(source);
+    await act(async () => { vi.advanceTimersByTime(300); });
+    const frame = host.querySelector("iframe") as HTMLIFrameElement;
+    expect(frame).not.toBeNull();
+    let renderId = "";
+    const fakeWin = {
+      postMessage: vi.fn((msg: { readonly kind?: string; readonly id?: string }) => {
+        if (msg.kind === "wanex.diagram.render" && msg.id) renderId = msg.id;
+      }),
+    };
+    Object.defineProperty(frame, "contentWindow", { value: fakeWin, configurable: true });
+    await act(async () => {
+      window.dispatchEvent(new MessageEvent("message", { source: fakeWin as unknown as Window, origin: "null", data: { kind: "wanex.diagram.ready" } }));
+    });
+    expect(renderId).not.toBe("");
+    await act(async () => {
+      window.dispatchEvent(new MessageEvent("message", { source: fakeWin as unknown as Window, origin: "null", data: { kind: "wanex.diagram.result", id: renderId, svg: "<svg viewBox=\"0 0 100 60\"></svg>" } }));
+    });
+    expect(host.querySelector('[data-ui-diagram-preview] img')?.getAttribute("src")).toBe("blob:mermaid-1");
+
+    // Unmount and remount: hydrates immediately from cache with ZERO iframe created and ZERO 250ms wait!
+    await act(async () => root.render(<div />));
+    await render(source);
+    expect(host.querySelector("iframe")).toBeNull();
+    expect(host.querySelector('[data-ui-diagram-preview] img')?.getAttribute("src")).toBe("blob:mermaid-2");
+    expect(createUrl).toHaveBeenCalledTimes(2);
+  } finally {
+    vi.useRealTimers();
+  }
 });

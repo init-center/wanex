@@ -1,4 +1,5 @@
 import { createServer, type Server } from "node:http"
+import { createHash } from "node:crypto"
 import { describe, expect, it } from "vite-plus/test"
 import { SecretResolver, StaticSecretProvider } from "@wanex/runtime/secrets"
 import { createStorageTestStore } from "@wanex/storage/testing"
@@ -220,6 +221,17 @@ describe("@wanex/app workflow commands", () => {
           { type: "resource", resourceId: image.id }
         ]
       })
+      const imageEvidence = await storage.listResourceProvenance({ causeKind: "image_question", limit: 10 })
+      expect(imageEvidence).toEqual([
+        expect.objectContaining({
+          cause: expect.objectContaining({
+            endpointDigest: expect.any(String),
+            questionDigest: createHash("sha256").update("keep this image in the conversation").digest("hex"),
+            scopeKey: createHash("sha256").update("ses_wanex_app_side_query_image").digest("hex")
+          }),
+          inputResources: [expect.objectContaining({ resourceId: image.id })]
+        })
+      ])
 
       await expect(
         app.commands.askSideQuery({
@@ -233,17 +245,11 @@ describe("@wanex/app workflow commands", () => {
       })
       await expect(
         storage.listResourceProvenance({
-          causeKind: "image_description",
+          causeKind: "image_question",
           limit: 10
         })
-      ).resolves.toEqual([
-        expect.objectContaining({
-          cause: expect.objectContaining({
-            endpointDigest: expect.any(String)
-          }),
-          inputResources: [expect.objectContaining({ resourceId: image.id })]
-        })
-      ])
+      ).resolves.toEqual(imageEvidence)
+      await expect(storage.listResourceProvenance({ causeKind: "image_description", limit: 10 })).resolves.toEqual([])
     } finally {
       await storage.dispose()
       await app.dispose()

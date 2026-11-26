@@ -65,6 +65,7 @@ it("keeps explicit memory, pending proposals and group scopes separate; replaces
       revision: null,
       recall: true,
       suggestions: false,
+      useUserMemory: true,
     });
     await memory.save({
       scope: assistantScope,
@@ -83,26 +84,27 @@ it("keeps explicit memory, pending proposals and group scopes separate; replaces
     });
     const proposal = {
       conversationId: "group",
-      assistantId: "asst_writer",
       sourceMessageId: "source",
-      id: "mem_candidate",
       text: "Release on Friday.",
       replaces: { id: "mem_release", revision: 1 },
     };
+    await memory.configure({ scope: groupScope, expectedRevision: null, recall: true, suggestions: false });
     await expect(proposeGroupMemory(storage, storage, proposal)).rejects.toThrow(/disabled/);
+    await memory.configure({ scope: groupScope, expectedRevision: 1, recall: true, suggestions: true });
     await memory.configure({
-      assistantId: "asst_writer",
+      scope: { kind: "assistant", id: "asst_writer" },
       expectedRevision: null,
       recall: true,
       suggestions: true,
     });
-    expect(await proposeGroupMemory(storage, storage, proposal)).toMatchObject({
+    const candidate = await proposeGroupMemory(storage, storage, proposal);
+    expect(candidate).toMatchObject({
       state: "candidate",
       source: { messageId: "source", excerpt: "The release date is Friday." },
     });
     expect(
       (await recallMemories(storage, storage, "asst_writer", "group", "clear examples release")).map((record) => record.text).sort(),
-    ).toEqual(["Release on Thursday.", "Use clear examples."]);
+    ).toEqual(["Release on Thursday."]);
     expect(await recallMemories(storage, storage, "asst_writer", "group", "unrelated astronomy")).toEqual([]);
     await expect(
       memory.save({
@@ -120,7 +122,7 @@ it("keeps explicit memory, pending proposals and group scopes separate; replaces
     expect(
       await memory.decide({
         scope: groupScope,
-        id: "mem_candidate",
+        id: candidate.id,
         expectedRevision: 1,
         decision: "replace",
         replacement: { id: "mem_release", revision: 9 },
@@ -129,7 +131,7 @@ it("keeps explicit memory, pending proposals and group scopes separate; replaces
     expect(
       await memory.decide({
         scope: groupScope,
-        id: "mem_candidate",
+        id: candidate.id,
         expectedRevision: 1,
         decision: "replace",
         replacement: { id: "mem_release", revision: 1 },
@@ -142,7 +144,7 @@ it("keeps explicit memory, pending proposals and group scopes separate; replaces
     expect(history.history).toMatchObject([{ revision: 1, text: "Release on Thursday." }]);
     expect(
       (await memory.read({ scope: groupScope })).records.find(
-        (record) => record.id === "mem_candidate",
+        (record) => record.id === candidate.id,
       )?.state,
     ).toBe("accepted");
     const member = await storage.provisionTeamParticipant({
@@ -170,15 +172,16 @@ it("keeps explicit memory, pending proposals and group scopes separate; replaces
     await expect(frozen.verify()).rejects.toThrow(/forgotten/);
     expect(
       (await recallMemories(storage, storage, "asst_writer", "group", "clear examples release")).map((record) => record.id),
-    ).toEqual(["mem_preference"]);
+    ).toEqual([]);
     await expect(
-      proposeGroupMemory(storage, storage, { ...proposal, id: "mem_resurrected" }),
+      proposeGroupMemory(storage, storage, proposal),
     ).rejects.toThrow(/forgotten/);
     await memory.configure({
-      assistantId: "asst_writer",
+      scope: { kind: "assistant", id: "asst_writer" },
       expectedRevision: 1,
       recall: false,
       suggestions: false,
+      useUserMemory: true,
     });
     expect(await recallMemories(storage, storage, "asst_writer", "group", "clear examples release")).toEqual([]);
     expect((await memory.read({ scope: assistantScope })).records).toHaveLength(1);
@@ -191,7 +194,7 @@ it("keeps explicit memory, pending proposals and group scopes separate; replaces
       ),
     ).toMatchObject({ state: "forgotten", text: "", revision: 4 });
     expect((await memory.read({ scope: groupScope, recordId: "mem_release" })).history).toEqual([]);
-    await memory.configure({ assistantId: "asst_writer", expectedRevision: 2, recall: true, suggestions: false });
+    await memory.configure({ scope: { kind: "assistant", id: "asst_writer" }, expectedRevision: 2, recall: true, suggestions: false });
     for (let index = 0; index < 12; index++) {
       await memory.save({ scope: groupScope, id: `mem_short_${index}`, expectedRevision: null, text: `Rollout decision ${index}`, state: "saved" });
       await memory.save({ scope: groupScope, id: `mem_large_${index}`, expectedRevision: null, text: `部署区域${"甲".repeat(1900)}${index}`, state: "saved" });
@@ -249,21 +252,44 @@ it("settles a pending memory exactly once under concurrent confirmation", async 
     });
     const memory = createStoredAssistantMemory(storage, storage);
     await memory.configure({
-      assistantId: "asst_worker",
+      scope: { kind: "assistant", id: "asst_worker" },
       expectedRevision: null,
       recall: true,
       suggestions: true,
     });
-    await proposeGroupMemory(storage, storage, {
+    const supporting = await storage.admitTeamMessage({
+      id: "format-source",
       conversationId: "group",
-      assistantId: "asst_worker",
-      sourceMessageId: "source",
-      id: "mem_pending",
-      text: "Use the approved design.",
+      authorParticipantId: "user",
+      targets: [{ kind: "all" }],
+      content: [{ type: "text", id: "format-part", text: "Report temperature and rain probability." }],
+      idempotencyKey: "format-source",
     });
+    const formatMessage = await storage.getTeamMessage("format-source");
+    if (!formatMessage) throw new Error("Missing source for group memory");
+    expect(supporting).toBeDefined();
+    await expect(proposeGroupMemory(storage, storage, {
+      conversationId: "group", sourceMessageId: "source", text: "Report temperature and rain probability.",
+      supportingMessage: { id: formatMessage.id, revision: formatMessage.revision + 1 },
+    })).rejects.toThrow(/evidence/);
+    const propose = (text: string) => proposeGroupMemory(storage, storage, {
+      conversationId: "group",
+      sourceMessageId: "source",
+      supportingMessage: { id: formatMessage.id, revision: formatMessage.revision },
+      text,
+    });
+    const [candidate, duplicate] = await Promise.all([
+      propose("Use the approved design."),
+      propose("Use the approved design"),
+    ]);
+    expect(candidate.supportingSource).toMatchObject({ messageId: "format-source",
+      excerpt: "Report temperature and rain probability." });
+    expect(candidate.state).toBe("candidate");
+    expect(duplicate.id).toBe(candidate.id);
+
     const request = {
       scope: { kind: "group" as const, id: "group" },
-      id: "mem_pending",
+      id: candidate.id,
       expectedRevision: 1,
       decision: "confirm" as const,
     };
@@ -274,9 +300,33 @@ it("settles a pending memory exactly once under concurrent confirmation", async 
     ]);
     expect(
       (await recallMemories(storage, storage, "asst_worker", "group", "approved design")).map((record) => record.id),
-    ).toEqual(["mem_pending"]);
+    ).toEqual([candidate.id]);
   } finally {
     await storage.dispose();
     await rm(dir, { recursive: true, force: true });
   }
+});
+
+it("requires group opt-in and assistant permission for global memory without sharing private assistant memory", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "wanex-memory-opt-in-"));
+  const storage = createStorageTestStore({ kind: "local-system-service", mode: "persistent", storeDir: dir, serviceBin });
+  const assistant = { kind: "assistant", id: "asst_writer" } as const;
+  const group = { kind: "group", id: "group" } as const;
+  const user = { kind: "user", id: "self" } as const;
+  try {
+    await createStoredAssistantLibrary(storage).save({ id: assistant.id, expectedRevision: null, archived: false, definition: { name: "Writer", description: "", identity: "", workingRules: "", access: "read_only" } });
+    await storage.putTeamConversation({ id: group.id, principalId: "assistant-host-team", mode: "peer" });
+    const memory = createStoredAssistantMemory(storage, storage);
+    for (const [scope, id, text] of [[user, "mem_user", "Timezone user UTC"], [assistant, "mem_private", "Timezone private UTC"], [group, "mem_group", "Timezone group UTC"]] as const) await memory.save({ scope, id, expectedRevision: null, text, state: "saved" });
+    const recalled = async () => (await recallMemories(storage, storage, assistant.id, group.id, "Timezone UTC")).map(record => record.id).sort();
+    expect(await recalled()).toEqual(["mem_group"]);
+    await memory.configure({ scope: group, expectedRevision: null, recall: true, suggestions: true, useUserMemory: true });
+    expect(await recalled()).toEqual(["mem_group", "mem_user"]);
+    await memory.configure({ scope: assistant, expectedRevision: null, recall: true, suggestions: false, useUserMemory: false });
+    expect(await recalled()).toEqual(["mem_group"]);
+    await memory.configure({ scope: assistant, expectedRevision: 1, recall: false, suggestions: false, useUserMemory: true });
+    expect(await recalled()).toEqual(["mem_group", "mem_user"]);
+    await memory.configure({ scope: user, expectedRevision: null, recall: false, suggestions: true });
+    expect(await recalled()).toEqual(["mem_group"]);
+  } finally { await storage.dispose(); await rm(dir, { recursive: true, force: true }); }
 });

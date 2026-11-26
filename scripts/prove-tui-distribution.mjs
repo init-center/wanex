@@ -55,6 +55,28 @@ export function installedTuiPtyJourneyIds() {
   return ["provider-lifecycle", "team", "final-provider-removal"]
 }
 
+/** A terminal frame can paint its heading, status and body in either byte order. */
+export function installedTuiCompletedReplyWait() {
+  return [
+    'proc await_observed {needles {ready_after ""} {ready ""}} {',
+    '  set observed ""',
+    "  expect {",
+    "    -re {(?s).+} {",
+    "      append observed $expect_out(0,string)",
+    '      if {[string length $observed] > 1048576} { error "terminal observation exceeded limit" }',
+    "      set missing 0",
+    "      foreach needle $needles { if {[string first $needle $observed] < 0} { set missing 1; break } }",
+    '      if {!$missing && $ready_after ne "" && [string first $ready $observed [string first $ready_after $observed]] < 0} { set missing 1 }',
+    "      if {$missing} { exp_continue -continue_timer }",
+    "    }",
+    '    timeout { error "terminal observation missing required content" }',
+    '    eof { error "terminal observation ended without required content" }',
+    "  }",
+    "}",
+    'proc await_completed_reply {reply} { await_observed [list $reply "Wanex | completed"] $reply "Send | F7 regenerate | Enter submit" }'
+  ].join("\n")
+}
+
 export function installedTuiProviderJourneySteps(secondaryChoice) {
   if (secondaryChoice !== "1" && secondaryChoice !== "2") {
     throw new Error("installed TUI proof requires exactly two provider choices")
@@ -99,8 +121,7 @@ export function installedTuiProviderJourneySteps(secondaryChoice) {
     "expect -exact \"Model selected | installed-secondary-model\"",
     "expect -re {Send \\|[^\\r\\n]*Enter submit}",
     "send -- \"$secondary_prompt\\r\"",
-    "expect -exact $secondary_reply",
-    "expect -exact \"Wanex | completed\"",
+    "await_completed_reply $secondary_reply",
     "send -- \"\\033\\\[19~\"",
     "expect -exact \"Wanex Provider Management\"",
     "expect -exact \"Action \\[1-5\\]: \"",
@@ -118,8 +139,7 @@ export function installedTuiProviderJourneySteps(secondaryChoice) {
     "expect -exact \"Ready | installed-secondary-model\"",
     "expect -re {Send \\|[^\\r\\n]*Enter submit}",
     "send -- \"$rotated_prompt\\r\"",
-    "expect -exact $rotated_reply",
-    "expect -exact \"Wanex | completed\"",
+    "await_completed_reply $rotated_reply",
     "send -- \"\\033\\\[19~\"",
     "expect -exact \"Wanex Provider Management\"",
     "expect -exact \"Action \\[1-5\\]: \"",
@@ -136,8 +156,7 @@ export function installedTuiProviderJourneySteps(secondaryChoice) {
     "expect -exact \"Ready | installed-secondary-model-edited\"",
     "expect -re {Send \\|[^\\r\\n]*Enter submit}",
     "send -- \"$edited_prompt\\r\"",
-    "expect -exact $edited_reply",
-    "expect -exact \"Wanex | completed\"",
+    "await_completed_reply $edited_reply",
     "send -- \"\\033\\\[19~\"",
     "expect -exact \"Wanex Provider Management\"",
     "expect -exact \"Action \\[1-5\\]: \"",
@@ -146,16 +165,19 @@ export function installedTuiProviderJourneySteps(secondaryChoice) {
     "send -- \"$secondary_choice\\r\"",
     "expect -exact \"Type REMOVE to delete\"",
     "send -- \"REMOVE\\r\"",
-    "expect -exact \"Provider removed. Active model: \"",
+    "expect -exact \"Provider removed. Select a model.\"",
     "expect -exact \"Press Enter to continue...\"",
     "send -- \"\\r\"",
     "expect -exact \"Action \\[1-5\\]: \"",
     "send -- \"5\\r\"",
-    "expect -exact \"Ready | installed-assistant-tui-model\"",
+    "expect -exact \"Select a model provider\"",
+    "send -- \"\\033OQ\"",
+    "expect -exact \"Models\"",
+    "send -- \"\\r\"",
+    "expect -exact \"Model selected | installed-assistant-tui-model\"",
     "expect -re {Send \\|[^\\r\\n]*Enter submit}",
     "send -- \"$fallback_prompt\\r\"",
-    "expect -exact $fallback_reply",
-    "expect -exact \"Wanex | completed\"",
+    "await_completed_reply $fallback_reply",
     "send -- \"\\021\"",
     "expect eof",
     "set status [wait]",
@@ -176,9 +198,7 @@ export function installedTuiTeamAgentSetupReadySteps() {
     "send -- \"\\r\"",
     "expect -exact $secondary_prompt",
     "send -- \"\\r\"",
-    "expect -exact \"Agent added\"",
-    "expect -exact \"Group details\"",
-    "expect -exact \"Installed reviewer | Active\""
+    'await_observed [list "Agent added" "Group details" "Installed reviewer | Active"]'
   ]
 }
 
@@ -211,8 +231,7 @@ export function installedTuiTeamJourneySteps() {
     "send -- \"\\033\\\[B\"",
     "send -- \"\\033\\\[B\"",
     "send -- \"\\r\"",
-    "expect -exact \"Group created\"",
-    "expect -exact $team_title",
+    'await_observed [list "Group created" $team_title]',
     ...installedTuiTeamAgentSetupReadySteps(),
     "send -- \"\\033\\\[B\"",
     "send -- \"\\033\\\[B\"",
@@ -224,19 +243,16 @@ export function installedTuiTeamJourneySteps() {
     "send -- \"\\r\"",
     "expect -exact \"Set coordinator?\"",
     "send -- \"\\r\"",
-    "expect -exact \"Coordinator updated\"",
-    "expect -exact \"Group details\"",
+    'await_observed [list "Coordinator updated" "Group details"]',
     ...installedTuiTeamComposerReadySteps(),
-    "expect -exact \"Coordinator replied\"",
-    "expect -exact $team_reply",
+    'await_observed [list "Coordinator replied" $team_reply]',
     "send -- \"\\017\"",
     "expect -exact \"Conversations\"",
     "expect -exact $team_title",
     "send -- \"\\033\\\[A\"",
     "send -- \"\\033\\\[A\"",
     "send -- \"\\r\"",
-    "expect -exact \"Conversation selected\"",
-    "expect -exact $fallback_prompt",
+    'await_observed [list "Conversation selected" $fallback_prompt]',
     "send -- \"\\021\"",
     "expect eof",
     "set status [wait]",
@@ -255,7 +271,7 @@ export function installedTuiFinalRemovalJourneySteps() {
     "send -- \"1\\r\"",
     "expect -exact \"Type REMOVE to delete\"",
     "send -- \"REMOVE\\r\"",
-    "expect -exact \"No configured conversation Provider remains.\"",
+    "expect -exact \"Provider removed. Select a model.\"",
     "expect -exact \"Press Enter to continue...\"",
     "send -- \"\\r\"",
     "expect -exact \"Action \\[1-5\\]: \"",
@@ -683,6 +699,7 @@ async function runInstalledFullScreenTui(options) {
           "set rotated_credential [read -nonewline $channel]",
           "close $channel",
           "log_file -noappend -a $transcript",
+          installedTuiCompletedReplyWait(),
           "spawn -noecho $node $entry fullscreen",
           ...installedTuiProviderJourneySteps(secondaryChoice)
         ].join("\n") + "\n",
@@ -703,6 +720,7 @@ async function runInstalledFullScreenTui(options) {
           "set team_prompt [lindex $argv 6]",
           "set team_reply [lindex $argv 7]",
           "log_file -noappend -a $transcript",
+          installedTuiCompletedReplyWait(),
           "spawn -noecho $node $entry fullscreen",
           ...installedTuiTeamJourneySteps()
         ].join("\n") + "\n",

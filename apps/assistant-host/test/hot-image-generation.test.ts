@@ -1,3 +1,5 @@
+import { sessionTitleStream, handleSessionTitleRequest } from "./support/session-title.js";
+import { seedProvider } from "./support/provider.js"
 import { browserAssets } from "./support/browser-assets.js"
 import { createHash } from "node:crypto";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
@@ -52,6 +54,8 @@ describe("Assistant Host hot image generation", () => {
       const url = String(input);
       if (url.endsWith("/chat/completions")) {
         const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+        if (JSON.stringify(body).includes("Name the user's conversation from their request."))
+          return new Response(sessionTitleStream(body), { headers: { "content-type": "text/event-stream" } });
         conversationRequests.push(body);
         switch (conversationRequests.length) {
           case 1:
@@ -102,7 +106,7 @@ describe("Assistant Host hot image generation", () => {
     });
     apps.push(app);
 
-    await app.providers.saveProvider({
+    await seedProvider(app, credentialStore, storeDir, {
       presetId: "openai",
       conversationModelId: "linked-conversation-model",
       credential: "linked-one-connection-secret",
@@ -299,7 +303,7 @@ describe("Assistant Host hot image generation", () => {
       reason: "provider_not_ready",
     });
 
-    const configured = await app.providers.saveProvider({
+    const configured = await seedProvider(app, credentialStore, storeDir, {
       presetId: "openai-compatible",
       baseUrl: provider.baseUrl,
       conversationModelId: "gpt-5.2",
@@ -309,7 +313,7 @@ describe("Assistant Host hot image generation", () => {
       makeConversationActive: true,
     });
     expect(configured).toMatchObject({
-      kind: "assistant-host.provider.saved",
+      kind: "fixture.provider-seeded",
       provider: {
         providerId: "openai-compatible",
         baseUrl: provider.baseUrl,
@@ -429,7 +433,13 @@ describe("Assistant Host hot image generation", () => {
         model: "gpt-5.2",
         tools: [
           { type: "function", function: { name: "agent_delegate" } },
+          { type: "function", function: { name: "create_html_artifact" } },
           { type: "function", function: { name: "image_generate" } },
+          { type: "function", function: { name: "list_schedules" } },
+          { type: "function", function: { name: "manage_conversation_memory" } },
+          { type: "function", function: { name: "manage_schedule" } },
+          { type: "function", function: { name: "read_memory" } },
+          { type: "function", function: { name: "render_ui_card" } },
           { type: "function", function: { name: "request_user_input" } },
         ],
       },
@@ -474,7 +484,7 @@ describe("Assistant Host hot image generation", () => {
     });
     apps.push(app);
 
-    await app.providers.saveProvider({
+    await seedProvider(app, credentialStore, storeDir, {
       presetId: "openai-compatible",
       baseUrl: provider.baseUrl,
       conversationModelId: "failed-image-conversation-model",
@@ -623,7 +633,7 @@ describe("Assistant Host hot image generation", () => {
     apps.push(app);
 
     await expect(
-      app.providers.saveProvider({
+      seedProvider(app, credentialStore, storeDir, {
         presetId: "deepseek",
         conversationModelId: "deepseek-chat-test",
         imageGenerationModelId: "unsupported-image-test",
@@ -690,6 +700,7 @@ async function listenImageProvider(options: {
   const server = createServer((request, response) => {
     void (async () => {
       const body = await readJsonRequest(request);
+      if (handleSessionTitleRequest(body, response)) return;
       const authorization = request.headers.authorization ?? "";
       const path = new URL(request.url ?? "/", "http://127.0.0.1").pathname;
       if (request.method === "POST" && path === "/v1/chat/completions") {

@@ -65,6 +65,7 @@ export function buildViewModel(
       : { selection: { ...state.selection } }),
     ...(selectedSessionTitle === undefined ? {} : { selectedSessionTitle }),
     motion: settings.renderer.motion ?? "full",
+    textSize: settings.renderer.textSize ?? "default",
     palette: settings.renderer.palette ?? "moon",
     theme: settings.renderer.theme,
     density: settings.renderer.density,

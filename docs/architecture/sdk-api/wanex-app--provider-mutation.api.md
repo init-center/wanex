@@ -8,6 +8,12 @@ import { CoreStore } from '@wanex/storage';
 import { SecretStorePort } from '@wanex/runtime/secrets';
 
 // @public (undocumented)
+export const APP_LIGHTWEIGHT_MODEL_ENDPOINT_KEY = "wanex-app.lightweight.endpointId";
+
+// @public (undocumented)
+type CapabilityRouteSource = "configured" | "single_candidate";
+
+// @public (undocumented)
 export function createWanexAppProviderMutationCoordinator(options: {
     readonly storage: CoreStore;
     readonly modelEndpoints: WanexAppModelEndpointCommands;
@@ -15,6 +21,9 @@ export function createWanexAppProviderMutationCoordinator(options: {
     readonly credentialPolicy: WanexAppProviderCredentialPolicy;
     readonly createRevisionId?: () => string;
 }): WanexAppProviderMutationCoordinator;
+
+// @public (undocumented)
+export function effectiveProviderModel(configuration: WanexAppProviderModelConfiguration): ModelDescriptor;
 
 // @public (undocumented)
 type JsonPrimitive = string | number | boolean | null;
@@ -31,6 +40,28 @@ interface ModelBehavior {
 }
 
 // @public (undocumented)
+interface ModelCapabilityRequirement {
+    // (undocumented)
+    readonly features: readonly ModelFeature[];
+    // (undocumented)
+    readonly inputModalities: readonly ModelInputModality[];
+    // (undocumented)
+    readonly operation: ModelOperation;
+    // (undocumented)
+    readonly outputModalities: readonly ModelOutputModality[];
+}
+
+// @public (undocumented)
+interface ModelCapabilityRouteExecutionBinding {
+    // (undocumented)
+    readonly modelEndpoint: ModelEndpointExecutionBinding;
+    // (undocumented)
+    readonly requirement: ModelCapabilityRequirement;
+    // (undocumented)
+    readonly source: CapabilityRouteSource;
+}
+
+// @public (undocumented)
 interface ModelCatalogProvenance {
     // (undocumented)
     readonly catalogId: string;
@@ -39,6 +70,9 @@ interface ModelCatalogProvenance {
     // (undocumented)
     readonly source: "builtin" | "provider" | "custom";
 }
+
+// @public (undocumented)
+export function modelConfigurationFromEndpoint(endpoint: ModelEndpoint): WanexAppProviderModelConfiguration;
 
 // @public (undocumented)
 interface ModelDescriptor {
@@ -70,6 +104,22 @@ interface ModelEndpoint {
     readonly connection: ProviderConnection;
     // (undocumented)
     readonly id: string;
+    // (undocumented)
+    readonly model: ModelDescriptor;
+    // (undocumented)
+    readonly protocol: ProviderProtocolDescriptor;
+    // (undocumented)
+    readonly reasoningOptionId?: string;
+}
+
+// @public (undocumented)
+interface ModelEndpointExecutionBinding {
+    // (undocumented)
+    readonly connection: ProviderConnection;
+    // (undocumented)
+    readonly endpointDigest: string;
+    // (undocumented)
+    readonly endpointId: string;
     // (undocumented)
     readonly model: ModelDescriptor;
     // (undocumented)
@@ -148,6 +198,9 @@ export function modelReasoningStateJson(state: WanexAppModelReasoningState): Jso
 export function modelReasoningStateKey(endpointId: string): string;
 
 // @public (undocumented)
+export function normalizeProviderModelConfigurations(models: readonly WanexAppProviderModelConfiguration[]): readonly WanexAppProviderModelConfiguration[];
+
+// @public (undocumented)
 export function normalizeReasoningTemplate(value: unknown): WanexAppReasoningTemplate;
 
 // @public (undocumented)
@@ -163,6 +216,9 @@ interface ProviderConnection {
 }
 
 // @public (undocumented)
+export function providerModelConfigurationDigest(models: readonly WanexAppProviderModelConfiguration[]): string;
+
+// @public (undocumented)
 interface ProviderProtocolDescriptor {
     // (undocumented)
     readonly id: string;
@@ -171,10 +227,40 @@ interface ProviderProtocolDescriptor {
 }
 
 // @public (undocumented)
+export function readProviderConnectionSnapshot(storage: Pick<CoreStore, "getConfigEntry">, connectionId: string): Promise<{
+    connection: ProviderConnection;
+    revision: number;
+    updatedAt: number;
+} | null>;
+
+// @public (undocumented)
+export function readProviderModelConfigurations(storage: Pick<CoreStore, "getConfigEntry">, connectionId: string): Promise<{
+    readonly revision: null;
+    readonly models: null;
+    readonly digest: null;
+} | {
+    revision: number;
+    models: readonly WanexAppProviderModelConfiguration[];
+    digest: string;
+}>;
+
+// @public (undocumented)
+export function readWanexAppModelPurposes(storage: CoreStore): Promise<WanexAppModelPurposes>;
+
+// @public (undocumented)
 export function reconcileModelReasoning(previous: ModelEndpoint | undefined, requested: ModelEndpoint, state: WanexAppModelReasoningState, template?: WanexAppReasoningTemplate | null): {
     endpoint: ModelEndpoint;
     state: WanexAppModelReasoningState;
 };
+
+// @public (undocumented)
+export function resolveWanexAppLightweightRoute(storage: CoreStore): Promise<ModelCapabilityRouteExecutionBinding | undefined>;
+
+// @public (undocumented)
+export function resolveWanexAppModelPurpose(options: {
+    readonly storage: CoreStore;
+    readonly purpose: WanexAppModelPurpose;
+}): Promise<ModelEndpoint | undefined>;
 
 // @public (undocumented)
 export const WANEX_APP_CREDENTIAL_RETIREMENT_KEY = "wanex-app.providerMutation.credentialRetirement";
@@ -187,9 +273,20 @@ interface WanexAppModelEndpointCommands {
     // (undocumented)
     listModelEndpoints(): Promise<WanexAppModelEndpointListReadModel>;
     // (undocumented)
+    listProviderConnections(): Promise<readonly WanexAppProviderConnectionReadModel[]>;
+    // (undocumented)
     readActiveModelEndpoint(): Promise<WanexAppModelEndpointReadModel | null>;
     // (undocumented)
     readModelEndpoint(request: WanexAppReadModelEndpointRequest): Promise<WanexAppModelEndpointReadModel | null>;
+    // (undocumented)
+    readModelPurposes(): Promise<WanexAppModelPurposes>;
+    // (undocumented)
+    readProviderModels(request: {
+        readonly connectionId: string;
+    }): Promise<{
+        readonly models: readonly WanexAppProviderModelConfiguration[];
+        readonly digest: string | null;
+    }>;
     // (undocumented)
     removeModelEndpointConnection(request: WanexAppRemoveModelEndpointConnectionRequest): Promise<WanexAppRemoveModelEndpointConnectionResult>;
     // (undocumented)
@@ -197,6 +294,12 @@ interface WanexAppModelEndpointCommands {
     // (undocumented)
     setActiveModelEndpoint(request: WanexAppSetActiveModelEndpointRequest): Promise<WanexAppModelEndpointReadModel>;
     setImageUnderstandingEndpoint(request: WanexAppSetImageUnderstandingEndpointRequest): Promise<WanexAppModelEndpointListReadModel>;
+    // (undocumented)
+    setModelPurpose(request: {
+        readonly purpose: WanexAppModelPurpose;
+        readonly endpointId: string | null;
+        readonly expectedEndpointId: string | null;
+    }): Promise<WanexAppModelPurposes>;
     // (undocumented)
     upsertModelEndpoint(request: WanexAppUpsertModelEndpointRequest): Promise<WanexAppModelEndpointReadModel>;
     // (undocumented)
@@ -237,6 +340,37 @@ interface WanexAppModelEndpointReadModel {
 }
 
 // @public (undocumented)
+interface WanexAppModelOverrides {
+    // (undocumented)
+    readonly contextWindowTokens?: number;
+    // (undocumented)
+    readonly displayName?: string;
+    // (undocumented)
+    readonly maxOutputTokens?: number;
+    // (undocumented)
+    readonly reasoning?: ModelReasoning | null;
+    // (undocumented)
+    readonly toolCalling?: boolean;
+    // (undocumented)
+    readonly vision?: boolean;
+}
+
+// @public (undocumented)
+type WanexAppModelPurpose = "default" | "vision" | "image-generation" | "lightweight";
+
+// @public (undocumented)
+interface WanexAppModelPurposes {
+    // (undocumented)
+    readonly "image-generation"?: string;
+    // (undocumented)
+    readonly default?: string;
+    // (undocumented)
+    readonly lightweight?: string;
+    // (undocumented)
+    readonly vision?: string;
+}
+
+// @public (undocumented)
 export interface WanexAppModelReasoningState {
     // (undocumented)
     readonly modelId: string;
@@ -246,6 +380,12 @@ export interface WanexAppModelReasoningState {
     readonly protocolId: string;
     // (undocumented)
     readonly template?: WanexAppReasoningTemplate;
+}
+
+// @public (undocumented)
+interface WanexAppProviderConnectionReadModel extends Omit<ProviderConnection, "secretRef"> {
+    // (undocumented)
+    readonly credentialConfigured: boolean;
 }
 
 // @public (undocumented)
@@ -259,6 +399,22 @@ export interface WanexAppProviderCredentialPolicy {
     ownsRef(ref: string): boolean;
     // (undocumented)
     readonly scheme: string;
+}
+
+// @public
+interface WanexAppProviderModelConfiguration {
+    // (undocumented)
+    readonly catalogModel: ModelDescriptor;
+    // (undocumented)
+    readonly enabled: boolean;
+    // (undocumented)
+    readonly endpointId: string;
+    // (undocumented)
+    readonly overrides?: WanexAppModelOverrides;
+    // (undocumented)
+    readonly protocol: ProviderProtocolDescriptor;
+    // (undocumented)
+    readonly providerReasoning?: ModelReasoning | null;
 }
 
 // @public (undocumented)
@@ -293,11 +449,19 @@ export interface WanexAppProviderReplaceRequest {
     // (undocumented)
     readonly activateByDefault?: boolean;
     // (undocumented)
+    readonly connection?: ProviderConnection;
+    // (undocumented)
     readonly connectionId: string;
     // (undocumented)
     readonly credential?: string;
     // (undocumented)
+    readonly expectedConnectionDigest?: string | null;
+    // (undocumented)
+    readonly expectedModelConfigurationDigest?: string | null;
+    // (undocumented)
     readonly makeActiveEndpointId?: string;
+    // (undocumented)
+    readonly modelConfigurations?: readonly WanexAppProviderModelConfiguration[];
     // (undocumented)
     readonly modelEndpoints: readonly ModelEndpoint[];
     // (undocumented)
@@ -338,6 +502,15 @@ export interface WanexAppReasoningTemplate {
 interface WanexAppRemoveModelEndpointConnectionRequest {
     // (undocumented)
     readonly connectionId: string;
+    // (undocumented)
+    readonly expectedConnectionDigest?: string | null;
+    // (undocumented)
+    readonly expectedModelConfigurationDigest?: string | null;
+    // (undocumented)
+    readonly expectedPreviousEndpoints?: readonly {
+        readonly id: string;
+        readonly digest: string;
+    }[];
 }
 
 // @public (undocumented)
@@ -359,12 +532,18 @@ interface WanexAppReplaceConnectedModelEndpointsRequest {
     // (undocumented)
     readonly endpoints: readonly Omit<ModelEndpoint, "connection">[];
     // (undocumented)
+    readonly expectedConnectionDigest?: string | null;
+    // (undocumented)
+    readonly expectedModelConfigurationDigest?: string | null;
+    // (undocumented)
     readonly expectedPreviousEndpoints?: readonly {
         readonly id: string;
         readonly digest: string;
     }[];
     // (undocumented)
     readonly makeActiveEndpointId?: string;
+    // (undocumented)
+    readonly modelConfigurations?: readonly WanexAppProviderModelConfiguration[];
     // (undocumented)
     readonly reasoningTemplates?: readonly {
         readonly endpointId: string;

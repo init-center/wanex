@@ -130,6 +130,14 @@ impl SystemService {
             .join(format!("{resource_id}.lock"));
         let prepared = crate::atomic_file::prepare_replacement(&absolute_path, content)?;
         let _path_lock = crate::atomic_file::acquire_path_write_lock(&lock_path)?;
+        let mut conn = self.connect()?;
+        let tx = crate::db::begin_immediate_write_transaction(&mut conn)?;
+        let existing = get_resource_identity_conflict_tx(&tx, &resource_id, logical_path)?;
+        if existing.is_some_and(|resource| resource.id != resource_id) {
+            return Err(SystemServiceError::Conflict(
+                "cannot replace an immutable resource".into(),
+            ));
+        }
         prepared.commit()?;
         crate::util::sync_parent_dir(&absolute_path)?;
 
@@ -143,8 +151,6 @@ impl SystemService {
             updated_at,
         };
 
-        let mut conn = self.connect()?;
-        let tx = crate::db::begin_immediate_write_transaction(&mut conn)?;
         tx.execute(
             "INSERT INTO resource (
                 id, logical_path, absolute_path, kind, origin, media_type, label,
@@ -222,7 +228,7 @@ impl SystemService {
             .map(serde_json::to_string)
             .transpose()?;
         let mut conn = self.connect()?;
-        let tx = crate::db::begin_write_transaction(&mut conn)?;
+        let tx = crate::db::begin_immediate_write_transaction(&mut conn)?;
         if let Some(existing) = get_resource_identity_conflict_tx(&tx, &resource_id, &logical_path)?
         {
             if existing.id != resource_id

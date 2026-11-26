@@ -13,6 +13,9 @@ export type RequestOperation =
   | "requestComposerPrediction"
   | "cancelComposerPrediction"
   | "readConversation"
+  | "searchConversations"
+  | "readUsageSummary"
+  | "searchWorkspaceFiles"
 
 export type Request =
   | SnapshotRequest
@@ -21,6 +24,9 @@ export type Request =
   | DispatchActionRequest
   | ComposerPredictionWebRequest
   | (RequestBase & { readonly operation: "readConversation"; readonly input: import("./contracts.js").ConversationReadRequest })
+  | (RequestBase & { readonly operation: "searchConversations"; readonly input: import("./contracts.js").ConversationSearchRequest })
+  | (RequestBase & { readonly operation: "readUsageSummary"; readonly input?: import("./contracts.js").UsageSummaryRequest })
+  | (RequestBase & { readonly operation: "searchWorkspaceFiles"; readonly input: import("./contracts.js").WorkspaceFileSearchRequest })
 
 export type ComposerPredictionWebRequest = RequestBase & (
   | { readonly operation: "requestComposerPrediction"; readonly input: ComposerPredictionRequest }
@@ -54,6 +60,9 @@ export interface DispatchActionRequest extends RequestBase {
 
 export type ApplicationResponse =
   | { readonly kind: "web.response"; readonly ok: true; readonly operation: "readConversation"; readonly requestId?: string; readonly result: import("./contracts.js").ConversationReadResult }
+  | { readonly kind: "web.response"; readonly ok: true; readonly operation: "searchConversations"; readonly requestId?: string; readonly result: import("./contracts.js").ConversationSearchResult }
+  | { readonly kind: "web.response"; readonly ok: true; readonly operation: "readUsageSummary"; readonly requestId?: string; readonly result: import("./contracts.js").UsageSummaryResult }
+  | { readonly kind: "web.response"; readonly ok: true; readonly operation: "searchWorkspaceFiles"; readonly requestId?: string; readonly result: import("./contracts.js").WorkspaceFileSearchResult }
   | ComposerPredictionWebResponse
   | SnapshotResponse
   | DispatchActionResponse
@@ -64,7 +73,7 @@ export interface SnapshotResponse {
   readonly ok: true
   readonly operation: Exclude<
     RequestOperation,
-    "dispatchAction" | "requestComposerPrediction" | "cancelComposerPrediction" | "readConversation"
+    "dispatchAction" | "requestComposerPrediction" | "cancelComposerPrediction" | "readConversation" | "searchConversations" | "readUsageSummary" | "searchWorkspaceFiles"
   >
   readonly requestId?: string
   readonly snapshot: Snapshot

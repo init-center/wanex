@@ -9,7 +9,7 @@ use crate::{
 use rusqlite::params;
 use uuid::Uuid;
 
-fn normalize_session_title(title: &str) -> Result<String> {
+pub(super) fn normalize_session_title(title: &str) -> Result<String> {
     let normalized = title.trim();
     if normalized.is_empty() {
         return Err(SystemServiceError::InvalidInput(
@@ -24,7 +24,7 @@ fn normalize_session_title(title: &str) -> Result<String> {
     Ok(normalized.to_string())
 }
 
-fn validate_session_revision(session_id: &str, expected_revision: i64) -> Result<()> {
+pub(super) fn validate_session_revision(session_id: &str, expected_revision: i64) -> Result<()> {
     if session_id.is_empty() {
         return Err(SystemServiceError::InvalidInput(
             "session_id must not be empty".to_string(),
@@ -38,7 +38,10 @@ fn validate_session_revision(session_id: &str, expected_revision: i64) -> Result
     Ok(())
 }
 
-fn require_session_revision(session: &SessionRecord, expected_revision: i64) -> Result<()> {
+pub(super) fn require_session_revision(
+    session: &SessionRecord,
+    expected_revision: i64,
+) -> Result<()> {
     if session.revision != expected_revision {
         return Err(session_revision_conflict(&session.id, expected_revision));
     }
@@ -83,6 +86,23 @@ impl SystemService {
         kind: Option<&str>,
         scope: Option<&SessionScope>,
     ) -> Result<SessionRecord> {
+        self.create_session_with_title_source(id, title, kind, scope, None)
+    }
+
+    pub fn create_session_with_title_source(
+        &self,
+        id: Option<&str>,
+        title: Option<&str>,
+        kind: Option<&str>,
+        scope: Option<&SessionScope>,
+        title_source: Option<&str>,
+    ) -> Result<SessionRecord> {
+        let source = title_source.unwrap_or(if title.is_some() { "user" } else { "fallback" });
+        if source != "fallback" && source != "user" {
+            return Err(SystemServiceError::InvalidInput(
+                "invalid title source".into(),
+            ));
+        }
         let now = crate::util::now_ms();
         let id = id
             .map(ToOwned::to_owned)
@@ -107,6 +127,7 @@ impl SystemService {
                 now
             ],
         )?;
+        super::title::record_title_source(&tx, &id, source, 1)?;
         append_event_tx(
             &tx,
             &format!("evt_{}", Uuid::now_v7()),
@@ -149,6 +170,12 @@ impl SystemService {
                 request.expected_revision,
             ));
         }
+        super::title::record_title_source(
+            &tx,
+            &request.session_id,
+            "user",
+            request.expected_revision + 1,
+        )?;
         append_event_tx(
             &tx,
             &format!("evt_{}", Uuid::now_v7()),

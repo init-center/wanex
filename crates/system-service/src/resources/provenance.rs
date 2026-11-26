@@ -325,6 +325,46 @@ fn validate_provenance_cause_tx(
                 ));
             }
         }
+        ResourceProvenanceCause::ImageQuestion {
+            description_key,
+            endpoint_digest,
+            prompt_version,
+            question_digest,
+            scope_key,
+        } => {
+            if output.origin != "model_output"
+                || output.kind != "document"
+                || output.media_type.as_deref() != Some("text/plain")
+                || input_resources.is_empty()
+                || input_resources.len() > 8
+                || input_resources.iter().any(|r| r.kind != "image")
+                || prompt_version != "image-question-v1"
+            {
+                return Err(SystemServiceError::Invariant("image question provenance requires bounded ordered images and a model_output text document".to_string()));
+            }
+            for value in [endpoint_digest, question_digest, scope_key] {
+                crate::sessions::validate_sha256(value, "image question evidence digest")?;
+            }
+            let images: Vec<Value> = input_resources
+                .iter()
+                .map(|r| serde_json::json!([r.resource_id, r.sha256]))
+                .collect();
+            let expected = crate::util::hex_sha256(
+                serde_json::to_string(&serde_json::json!([
+                    prompt_version,
+                    scope_key,
+                    endpoint_digest,
+                    question_digest,
+                    images
+                ]))?
+                .as_bytes(),
+            );
+            if *description_key != expected {
+                return Err(SystemServiceError::Invariant(
+                    "image question key does not match its ordered evidence".to_string(),
+                ));
+            }
+        }
         ResourceProvenanceCause::ImageDescription {
             description_key,
             endpoint_digest,
@@ -380,6 +420,9 @@ fn provenance_cause_identity(cause: &ResourceProvenanceCause) -> (&'static str, 
         ResourceProvenanceCause::ImageDescription {
             description_key, ..
         } => ("image_description", description_key),
+        ResourceProvenanceCause::ImageQuestion {
+            description_key, ..
+        } => ("image_question", description_key),
     }
 }
 
@@ -426,6 +469,15 @@ fn resource_provenance_cause_json(cause: &ResourceProvenanceCause) -> Value {
         ResourceProvenanceCause::MediaGeneration { operation_id } => serde_json::json!({
             "kind": "media_generation",
             "operationId": operation_id
+        }),
+        ResourceProvenanceCause::ImageQuestion {
+            description_key,
+            endpoint_digest,
+            prompt_version,
+            question_digest,
+            scope_key,
+        } => serde_json::json!({
+            "kind": "image_question", "descriptionKey": description_key, "endpointDigest": endpoint_digest, "promptVersion": prompt_version, "questionDigest": question_digest, "scopeKey": scope_key
         }),
         ResourceProvenanceCause::ImageDescription {
             description_key,
@@ -523,6 +575,7 @@ impl SystemService {
                 "tool_execution"
                     | "media_generation"
                     | "image_description"
+                    | "image_question"
                     | "provider_output"
                     | "image_normalization"
             )

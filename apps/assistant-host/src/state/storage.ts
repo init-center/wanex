@@ -97,7 +97,12 @@ function persistedStateToJson(
         theme: state.ui.preferences.theme,
         density: state.ui.preferences.density,
         ...(state.ui.preferences.motion === undefined ? {} : { motion: state.ui.preferences.motion }),
+        ...(state.ui.preferences.textSize === undefined ? {} : { textSize: state.ui.preferences.textSize }),
+        ...(state.ui.preferences.sidebarCollapsed === undefined ? {} : { sidebarCollapsed: state.ui.preferences.sidebarCollapsed }),
+        ...(typeof state.ui.preferences.workbenchPanelWidth === "number" ? { workbenchPanelWidth: state.ui.preferences.workbenchPanelWidth } : {}),
+        ...(typeof state.ui.preferences.monthlyBudgetUsd === "number" ? { monthlyBudgetUsd: state.ui.preferences.monthlyBudgetUsd } : {}),
         ...(state.ui.preferences.pinnedSessions === undefined ? {} : { pinnedSessions: [...state.ui.preferences.pinnedSessions] }),
+        ...(state.ui.preferences.pinnedGroups === undefined ? {} : { pinnedGroups: [...state.ui.preferences.pinnedGroups] }),
         ...(state.ui.preferences.palette === undefined ? {} : { palette: state.ui.preferences.palette }),
         ...(state.ui.preferences.backgroundNotifications === undefined ? {} : { backgroundNotifications: state.ui.preferences.backgroundNotifications }),
         ...(state.ui.preferences.composerPredictions === undefined ? {} : { composerPredictions: state.ui.preferences.composerPredictions }),
@@ -264,9 +269,45 @@ function persistedPreferencesFromJson(
   const sendKey = value.sendKey === undefined ? undefined : requiredEnum(value.sendKey, ["enter", "mod-enter"] as const, "preferences.sendKey");
   if (value.showReasoning !== undefined && typeof value.showReasoning !== "boolean") throw new Error("Invalid reasoning display preference");
   const motion = value.motion === undefined ? undefined : requiredEnum(value.motion, ["full", "reduce"] as const, "preferences.motion");
+  const textSize = value.textSize === undefined ? undefined : requiredEnum(value.textSize, ["small", "default", "large"] as const, "preferences.textSize");
+  if (value.sidebarCollapsed !== undefined && typeof value.sidebarCollapsed !== "boolean") throw new Error("Invalid sidebar collapsed preference");
+  const workbenchPanelWidth = value.workbenchPanelWidth;
+  if (
+    workbenchPanelWidth !== undefined &&
+    workbenchPanelWidth !== null &&
+    (typeof workbenchPanelWidth !== "number" ||
+      !Number.isInteger(workbenchPanelWidth) ||
+      workbenchPanelWidth < 320 ||
+      workbenchPanelWidth > 820)
+  ) {
+    throw new Error("Invalid workbench panel width preference");
+  }
+  const monthlyBudgetUsd = value.monthlyBudgetUsd;
+  if (
+    monthlyBudgetUsd !== undefined &&
+    monthlyBudgetUsd !== null &&
+    (typeof monthlyBudgetUsd !== "number" ||
+      !Number.isFinite(monthlyBudgetUsd) ||
+      monthlyBudgetUsd <= 0 ||
+      monthlyBudgetUsd > 100_000)
+  ) {
+    throw new Error("Invalid monthly budget preference");
+  }
   const pins = value.pinnedSessions;
   if (pins !== undefined && (!Array.isArray(pins) || pins.length > 256 || pins.some(id => typeof id !== "string" || id.length === 0 || Buffer.byteLength(id, "utf8") > 256) || new Set(pins).size !== pins.length)) throw new Error("Invalid pinned sessions");
-  const presentation = { ...(sendKey === undefined ? {} : { sendKey }), ...(value.showReasoning === undefined ? {} : { showReasoning: value.showReasoning }), ...(motion === undefined ? {} : { motion }), ...(pins === undefined ? {} : { pinnedSessions: pins as string[] }) };
+  const pinnedGroups = value.pinnedGroups;
+  if (pinnedGroups !== undefined && (!Array.isArray(pinnedGroups) || pinnedGroups.length > 256 || pinnedGroups.some(id => typeof id !== "string" || id.length === 0 || Buffer.byteLength(id, "utf8") > 256) || new Set(pinnedGroups).size !== pinnedGroups.length)) throw new Error("Invalid pinned groups");
+  const presentation = {
+    ...(sendKey === undefined ? {} : { sendKey }),
+    ...(value.showReasoning === undefined ? {} : { showReasoning: value.showReasoning }),
+    ...(motion === undefined ? {} : { motion }),
+    ...(textSize === undefined ? {} : { textSize }),
+    ...(value.sidebarCollapsed === undefined ? {} : { sidebarCollapsed: value.sidebarCollapsed }),
+    ...(typeof workbenchPanelWidth === "number" ? { workbenchPanelWidth } : {}),
+    ...(typeof monthlyBudgetUsd === "number" ? { monthlyBudgetUsd } : {}),
+    ...(pins === undefined ? {} : { pinnedSessions: pins as string[] }),
+    ...(pinnedGroups === undefined ? {} : { pinnedGroups: pinnedGroups as string[] }),
+  };
   const palette = value.palette === undefined ? undefined : requiredEnum(value.palette, ["moon", "sand", "jade", "ink"] as const, "preferences.palette");
   return { theme, density, ...presentation, ...(palette === undefined ? {} : { palette }), ...(value.backgroundNotifications === undefined ? {} : { backgroundNotifications: value.backgroundNotifications }), ...(language === undefined ? {} : { language }), ...(value.composerPredictions === undefined ? {} : { composerPredictions: value.composerPredictions }) }
 }

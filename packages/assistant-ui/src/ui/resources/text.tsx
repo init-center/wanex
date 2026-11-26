@@ -6,12 +6,16 @@ import { ConversationRichText } from "../conversation/markdown.js";
 import type { ResourcePresentation } from "./card.js";
 import styles from "./reader.module.css";
 import shared from "../shared/styles.module.css";
-import { Check, Copy } from "../icons/index.js";
+import { Check, Copy, Download } from "../icons/index.js";
 import { useClipboardWriter } from "../shared/clipboard.js";
 
 export const MAX_TEXT_PREVIEW_BYTES = 256 * 1024;
 const textKinds = new Set(["document", "artifact", "file", "log", "patch"]);
-const textMediaTypes = new Set(["text/plain", "text/markdown", "text/x-markdown", "application/json", "text/csv", "text/x-diff", "text/html"]);
+const textMediaTypes = new Set([
+  "text/plain", "text/markdown", "text/x-markdown", "application/json", "text/csv", "text/x-diff", "text/html",
+  "text/javascript", "application/javascript", "text/typescript", "text/x-python", "text/css",
+  "application/xml", "text/xml", "text/yaml", "application/x-yaml", "application/toml", "text/x-shellscript", "text/rust",
+]);
 export function canReadText(resource: ResourcePresentation): boolean {
   return textKinds.has(resource.kind) && textMediaTypes.has((resource.mediaType ?? "").toLowerCase()) && resource.sizeBytes > 0 && resource.sizeBytes <= MAX_TEXT_PREVIEW_BYTES;
 }
@@ -69,13 +73,42 @@ export function ResourceText({ client, resource, sessionId, actions }: {
   return <>
     {actions ? createPortal(current.text === undefined
       ? <button type="button" className={shared["icon-button"]} disabled aria-label={t("copyText")}><Copy size={16}/></button>
-      : <ResourceCopy text={current.text}/>, actions) : null}
+      : <><ResourceCopy text={current.text}/><ResourceDownload text={current.text} label={resource.label} mediaType={resource.mediaType} /></>, actions) : null}
     {current.failed ? <div role="alert" className={styles.notice}><span>{t("readFailed")}</span><button type="button" onClick={() => { setState({}); retry(value => value + 1); }}>{t("retry")}</button></div>
       : current.text === undefined ? <p role="status" className={styles.notice}>{t("reading")}</p>
       : resource.mediaType?.toLowerCase() === "text/markdown" || resource.mediaType?.toLowerCase() === "text/x-markdown"
         ? <ConversationRichText source={current.text} />
         : <pre className={styles.text} tabIndex={0}>{current.text}</pre>}
   </>;
+}
+
+/** Saves the already-verified UTF-8 preview locally without issuing another delivery. */
+function ResourceDownload({ text, label, mediaType }: { readonly text: string; readonly label?: string | undefined; readonly mediaType?: string | undefined }) {
+  const { t } = useAppTranslation("resources");
+  function download(): void {
+    const safeName = (label ?? "").replace(/[/\\:*?"<>|\u0000-\u001f]+/gu, "_").trim() || "resource.txt";
+    const blob = new Blob([text], { type: mediaType || "text/plain;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = safeName;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+  return (
+    <button
+      type="button"
+      className={shared["icon-button"]}
+      data-ui-download-resource
+      aria-label={t("downloadText")}
+      title={t("downloadText")}
+      onClick={download}
+    >
+      <Download size={16} />
+    </button>
+  );
 }
 
 /** Copies only the already-verified preview; it never starts another delivery. */

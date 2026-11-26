@@ -32,9 +32,13 @@
     "@wanex/storage": "workspace:*",
     "@wanex/team": "workspace:*",
     "@wanex/workspace": "workspace:*",
-    "croner": "^10.0.1"
+    "parse5": "^7.3.0",
+    "saxes": "^6.0.0",
+    "unpdf": "^2.2.1",
+    "yauzl": "^3.4.0"
   },
   "devDependencies": {
+    "@types/yauzl": "^3.4.0",
     "happy-dom": "^21.0.4"
   }
 }

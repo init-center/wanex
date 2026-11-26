@@ -88,6 +88,8 @@ export interface SubmitRoutedTeamMessageRequest {
 export interface SubmitOrchestratedTeamMessageRequest {
   readonly idempotencyKey: string
   readonly message: TeamMessageAdmissionInput
+  /** Fence a named coordinator before the route exists; committed retries use their frozen route. */
+  readonly expectedLeadParticipantId?: string
 }
 
 export interface TeamMessageAdmissionInput {

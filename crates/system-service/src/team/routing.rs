@@ -172,6 +172,11 @@ impl SystemService {
             )?;
         }
 
+        let mut predecessor: Option<String> = None;
+        let style = request
+            .metadata
+            .as_ref()
+            .and_then(|value| value["discussionStyle"].as_str());
         for delivery in &request.deliveries {
             let delivery_id = delivery
                 .id
@@ -211,7 +216,9 @@ impl SystemService {
                         "teamMessageId": message.id,
                         "teamDiscussionRoundId": discussion_round_id,
                         "targetParticipantId": delivery.target_participant_id,
-                        "targetSessionId": target_session_id
+                        "targetSessionId": target_session_id,
+                        "previousTeamDeliveryId": predecessor,
+                        "requiresPreviousReply": style == Some("ordered")
                     }),
                     scheduled_at: None,
                     not_before: None,
@@ -262,6 +269,9 @@ impl SystemService {
                     now
                 ],
             )?;
+            if matches!(style, Some("sequential" | "ordered")) {
+                predecessor = Some(delivery_id);
+            }
         }
 
         let message_state = if request.outcome == "deliver" {
@@ -467,37 +477,47 @@ fn validate_orchestrated_route_tx(
         ));
     }
 
-    let (target_participant_id, trigger) = match message.targets.as_slice() {
-        [] => (current_lead, "lead"),
+    // No target or one lead target routes to the current lead. One or more
+    // participant targets each receive a direct delivery in the same round.
+    let (target_participant_ids, trigger): (Vec<&str>, &str) = match message.targets.as_slice() {
+        [] => (vec![current_lead], "lead"),
         [target] if target.kind == "lead" && target.participant_id.is_none() => {
-            (current_lead, "lead")
+            (vec![current_lead], "lead")
         }
-        [target] if target.kind == "participant" => (
-            target.participant_id.as_deref().ok_or_else(|| {
-                SystemServiceError::Invariant(
-                    "orchestrated participant target is missing its identity".to_string(),
-                )
-            })?,
+        targets if targets.iter().all(|target| target.kind == "participant") => (
+            targets
+                .iter()
+                .map(|target| {
+                    target.participant_id.as_deref().ok_or_else(|| {
+                        SystemServiceError::Invariant(
+                            "orchestrated participant target is missing its identity".to_string(),
+                        )
+                    })
+                })
+                .collect::<Result<Vec<_>>>()?,
             "direct",
         ),
         _ => {
             return Err(SystemServiceError::Invariant(
-                "orchestrated team route accepts one lead or participant target".to_string(),
+                "orchestrated team route accepts one lead target or participant targets"
+                    .to_string(),
             ));
         }
     };
-    require_routable_agent_participant_tx(tx, &conversation.id, target_participant_id)?;
-    let [delivery] = request.deliveries.as_slice() else {
-        return Err(SystemServiceError::Invariant(
-            "orchestrated team route requires exactly one delivery".to_string(),
-        ));
-    };
-    if delivery.target_participant_id != target_participant_id
-        || delivery.role != "speaker"
-        || delivery.trigger != trigger
+    for target_participant_id in &target_participant_ids {
+        require_routable_agent_participant_tx(tx, &conversation.id, target_participant_id)?;
+    }
+    if request.deliveries.len() != target_participant_ids.len()
+        || request.deliveries.iter().zip(&target_participant_ids).any(
+            |(delivery, target_participant_id)| {
+                delivery.target_participant_id != *target_participant_id
+                    || delivery.role != "speaker"
+                    || delivery.trigger != trigger
+            },
+        )
     {
         return Err(SystemServiceError::Invariant(
-            "orchestrated team delivery does not match its typed target".to_string(),
+            "orchestrated team deliveries do not match their typed targets".to_string(),
         ));
     }
     Ok(())

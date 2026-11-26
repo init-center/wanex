@@ -10,6 +10,7 @@ export interface SessionTurnQueueItem {
 export interface SessionTurnQueueSnapshot {
   readonly items: readonly SessionTurnQueueItem[]
   readonly current?: SessionTurnRecord
+  readonly lookupRegeneratable?: boolean
   readonly lookup?: SessionTurnQueueItem
   readonly receipt?: {
     readonly fingerprint: string

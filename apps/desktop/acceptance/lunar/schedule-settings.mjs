@@ -120,19 +120,24 @@ try {
       ['field label', editor.locator('label > span').first(), reference.locator('label[for="sc-name"]')],
       ['name input', input, reference.locator('#sc-name')],
       ['prompt textarea', editor.locator('textarea'), reference.locator('#sc-prompt')],
-      ['time input', editor.locator('input[type="time"]'), reference.locator('#sc-time')],
     ]) { const a = await actual.evaluate(inspectFull), b = await expected.evaluate(inspectFull); assert.deepEqual(a, b, prefix + ': ' + name); evidence.comparisons.push({ config, name, actual: a, expected: b }); }
     assert.equal(await form.locator('button[type="submit"]').isEnabled(), false);
     await photo(page, prefix + '-create'); await photo(reference, prefix + '-reference-create');
     const background = await page.locator('[data-ui-schedule-empty]').boundingBox();
     await input.fill('晨间检查'); await editor.locator('textarea').fill('检查昨天的工作并整理摘要。');
-    const frequency = editor.getByRole('group', { name: config.locale === 'en' ? 'Frequency' : '频率', exact: true });
-    for (const label of config.locale === 'en' ? ['Weekly', 'Daily', 'Weekdays'] : ['每周', '每天', '工作日']) await frequency.getByRole('button', { name: label, exact: true }).click();
-    await editor.locator('input[type="time"]').fill('07:30');
+    await expect(editor.locator('[name="cronExpression"],input[type="time"],input[type="datetime-local"]')).toHaveCount(0);
+    await choose(page, 'frequency', 'weekly');
+    const weekday = editor.getByRole('button', { name: config.locale === 'en' ? 'Fri' : '周五', exact: true });
+    await weekday.click(); await expect(weekday).toHaveAttribute('aria-pressed', 'true');
+    await choose(page, 'frequency', 'monthly'); await choose(page, 'monthDay', '31');
+    await choose(page, 'frequency', 'weekdays');
+    await editor.getByRole("button", { name: config.locale === "en" ? "Choose time" : "选择时间" }).click();
+    await choose(page, 'scheduleHour', '07'); await choose(page, 'scheduleMinute', '30');
+    await expect(editor.locator('[data-ui-schedule-preview]')).toContainText('07:30');
     await editor.locator('[data-ui-disclosure-trigger]').click();
-    await editor.locator('input[name="timeZone"]').fill('Pacific/Auckland');
+    await choose(page, 'timeZone', 'Pacific/Auckland');
     await choose(page, 'sessionMode', 'reuse'); await choose(page, 'modelMode', 'pinned:endpoint_react'); await choose(page, 'misfirePolicy', 'fire_once');
-    await editor.locator('input[role="switch"]').click();
+    await expect(editor.locator('input[role="switch"]')).toHaveCount(0);
     await respondAction(page, 'create-schedule', [actionResult('create-schedule', { ok: false, hold: true, message: '受控保存失败' })]);
     await form.locator('button[type="submit"]').click();
     await form.evaluate(node => node.requestSubmit()); await page.keyboard.press('Escape');
@@ -140,7 +145,7 @@ try {
     assert.equal((await creates()).length, 1); await expect(editor).toBeVisible();
     await expect(input).toBeDisabled(); await page.evaluate(() => window.__lunarReleaseAction('create-schedule'));
     await expect(editor.locator('[role="alert"]')).toHaveText('受控保存失败');
-    const created = (await creates())[0]; assert.deepEqual(created.input.definition, { title: '晨间检查', prompt: '检查昨天的工作并整理摘要。', enabled: false, trigger: { kind: 'cron', expression: '30 7 * * 1-5', timeZone: 'Pacific/Auckland' }, sessionPolicy: { kind: 'reuse', sessionId: active.conversation.sessionId }, modelPolicy: { kind: 'pinned', endpointId: 'endpoint_react' }, misfirePolicy: 'fire_once' });
+    const created = (await creates())[0]; assert.deepEqual(created.input.definition, { title: '晨间检查', prompt: '检查昨天的工作并整理摘要。', enabled: true, trigger: { kind: 'cron', expression: '30 7 * * 1-5', timeZone: 'Pacific/Auckland' }, sessionPolicy: { kind: 'reuse', sessionId: active.conversation.sessionId }, modelPolicy: { kind: 'pinned', endpointId: 'endpoint_react' }, misfirePolicy: 'fire_once' });
     const footer = await editor.locator('footer').boundingBox(), box = await editor.boundingBox(); assert.ok(footer.y >= box.y && footer.y + footer.height <= box.y + box.height, prefix + ': sticky footer');
     assert.deepEqual(await page.locator('[data-ui-schedule-empty]').boundingBox(), background);
     await photo(page, prefix + '-save-error');
@@ -179,11 +184,13 @@ try {
     await editor.waitFor({ state: 'detached' }); await expect(row.locator('[data-ui-schedule-menu]')).toBeFocused();
     const replacement = await page.evaluate(() => window.__lunarActions.filter(a => a.type === 'replace-schedule').at(-1)); assert.equal(replacement.input.expectedRevision, 7); assert.equal(replacement.input.definition.prompt, '保留我的本地修订。');
     await respondAction(page, 'read-schedule', [found({ ...definition, trigger: { kind: 'interval', intervalMs: 7200000, anchorAt: 1794690000000 } })]); await menu(page, 'edit');
-    await expect(editor.locator('[data-ui-select="triggerKind"]')).toHaveText(config.locale === 'en' ? 'Interval' : '间隔');
+    await expect(editor.locator('[data-ui-select="frequency"]')).toHaveText(config.locale === 'en' ? 'Interval' : '间隔');
     await editor.locator('input[name="intervalValue"]').fill('3'); await choose(page, 'intervalUnit', 'days');
-    await choose(page, 'triggerKind', 'once'); await editor.locator('input[name="onceAt"]').fill('2026-11-20T14:25');
-    await choose(page, 'triggerKind', 'interval'); await expect(editor.locator('input[name="intervalValue"]')).toHaveValue('3');
-    await choose(page, 'triggerKind', 'cron'); await editor.locator('input[name="cronExpression"]').fill('5 12 * * 2'); await editor.locator('input[name="timeZone"]').fill('Europe/Paris');
+    await choose(page, 'frequency', 'once'); await editor.locator('input[name="onceAt"]').fill('2000-01-01');
+    await editor.getByRole('button', { name: config.locale === 'en' ? 'Move to tomorrow' : '改为明天' }).click();
+    await expect(editor.locator('[data-ui-schedule-preview]')).toContainText(config.locale === 'en' ? 'Next run' : '下次执行');
+    await choose(page, 'frequency', 'interval'); await expect(editor.locator('input[name="intervalValue"]')).toHaveValue('3');
+    await choose(page, 'frequency', 'calendarWeek'); await expect(editor.locator('[data-ui-schedule-preview] li')).toHaveCount(3); await editor.locator('[data-ui-rule-mode]').click(); await editor.locator('input[name="cronExpression"]').fill('5 12 * * 2'); await choose(page, 'timeZone', 'Europe/Paris'); await expect(editor.locator('[data-ui-schedule-preview] li')).toHaveCount(3);
     await photo(page, prefix + '-custom');
     await editor.getByRole('button', { name: cancelName, exact: true }).click(); await discard.getByRole('button', { name: config.locale === 'en' ? 'Discard changes' : '放弃修改', exact: true }).click(); await editor.waitFor({ state: 'detached' });
     await respondAction(page, 'set-schedule-enabled', [actionResult('set-schedule-enabled', { ok: false, hold: true, message: '停用失败' })]);

@@ -1,6 +1,6 @@
 import { isComposerPredictionResult } from "../../composer-predictions.js";
 import { isContextCompactionResult } from "../../context-compaction.js";
-import { isProjectResult } from "../../projects.js";
+import { isGroupFolderResult } from "../../group-folders.js";
 import { isUsedMemory, isMemoryPage, isMemoryMutation } from "../../memories.js";
 import { isAssistantLibrary, isSaveAssistantResult } from "../../assistants.js";
 import type { SurfaceCommand } from "../model.js";
@@ -33,6 +33,8 @@ import {
   isScheduleDefinitionReadResult,
   isScheduleListReadModel,
   isScheduleMutationResult,
+  isScheduleRunHistoryReadResult,
+  isScheduleRunNowResult,
 } from "./schedule.js";
 
 export function isSurfaceCommandValue(value: unknown, command: SurfaceCommand): boolean {
@@ -42,10 +44,10 @@ export function isSurfaceCommandValue(value: unknown, command: SurfaceCommand): 
     case "compactContext": return isContextCompactionResult(value);
     case "requestComposerPrediction": return isComposerPredictionResult(value);
     case "cancelComposerPrediction": return isRecord(value) && value.kind === "assistant.composer-prediction.canceled";
-    case "readProjects":
-    case "pickProject":
-    case "linkProject":
-      return isProjectResult(value);
+    case "readGroupFolders":
+    case "pickGroupFolder":
+    case "linkGroupFolder":
+      return isGroupFolderResult(value);
     case "readUsedMemory":
       return isUsedMemory(value);
     case "readMemories":
@@ -60,6 +62,10 @@ export function isSurfaceCommandValue(value: unknown, command: SurfaceCommand): 
       return isSaveAssistantResult(value);
     case "readOperationDetail":
       return isOperationDetailReadModel(value);
+    case "readChildTaskDetail":
+      return isReadChildTaskDetailResult(value);
+    case "cancelChildTask":
+      return isCancelChildTaskResult(value);
     case "readWorkspaceChange":
     case "decideWorkspaceChange":
     case "applyWorkspaceChange":
@@ -73,6 +79,8 @@ export function isSurfaceCommandValue(value: unknown, command: SurfaceCommand): 
     case "setWorkspaceFolderAccess":
     case "revokeWorkspaceFolder":
       return isWorkspaceFoldersReadModel(value);
+    case "searchWorkspaceFiles":
+      return isWorkspaceFileSearchReadModel(value);
     case "readPluginManagement":
       return isPluginManagementReadResult(value);
     case "requestLocalPluginReview":
@@ -87,6 +95,10 @@ export function isSurfaceCommandValue(value: unknown, command: SurfaceCommand): 
       return isScheduleListReadModel(value);
     case "readSchedule":
       return isScheduleDefinitionReadResult(value);
+    case "listScheduleRuns":
+      return isScheduleRunHistoryReadResult(value);
+    case "runScheduleNow":
+      return isScheduleRunNowResult(value);
     case "createSchedule":
     case "replaceSchedule":
     case "setScheduleEnabled":
@@ -98,6 +110,7 @@ export function isSurfaceCommandValue(value: unknown, command: SurfaceCommand): 
       return isReadTeamConversationResult(value);
     case "selectTeamConversation":
     case "createTeamConversation":
+    case "renameTeamConversation":
     case "closeTeamConversation":
     case "stopTeamRound":
     case "setTeamCoordinator":
@@ -155,9 +168,40 @@ export function isSurfaceCommandValue(value: unknown, command: SurfaceCommand): 
     case "resumeGoal":
     case "cancelGoal":
       return isGoalReadModel(value);
+    case "forkSession":
+      return (
+        isRecord(value) &&
+        value.kind === "assistant.session.forked" &&
+        isRecord(value.session) &&
+        typeof value.session.sessionId === "string" &&
+        isRecord(value.fork) &&
+        typeof value.fork.sourceSessionId === "string" &&
+        isNonNegativeSafeInteger(value.copiedMessageCount) &&
+        typeof value.repeated === "boolean" &&
+        isNonNegativeSafeInteger(value.inheritedFolderCount) &&
+        isRecord(value.state)
+      );
     default:
       return true;
   }
+}
+
+function isWorkspaceFileSearchReadModel(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    value.kind === "assistant.workspace-file-search" &&
+    typeof value.query === "string" &&
+    typeof value.truncated === "boolean" &&
+    Array.isArray(value.hits) &&
+    value.hits.every(
+      (hit) =>
+        isRecord(hit) &&
+        typeof hit.folderName === "string" &&
+        typeof hit.relativePath === "string" &&
+        typeof hit.name === "string" &&
+        typeof hit.insertPath === "string",
+    )
+  );
 }
 
 function isWorkspaceFoldersReadModel(value: unknown): boolean {
@@ -543,4 +587,45 @@ function isSideQueryReadModel(value: unknown): boolean {
     default:
       return false;
   }
+}
+
+
+function isChildTaskUsage(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    isNonNegativeSafeInteger(value.inputTokens) &&
+    isNonNegativeSafeInteger(value.outputTokens) &&
+    isNonNegativeSafeInteger(value.totalTokens)
+  );
+}
+
+function isReadChildTaskDetailResult(value: unknown): boolean {
+  if (!isRecord(value)) return false;
+  if (value.kind === "assistant.child-task.missing") {
+    return typeof value.taskId === "string" && value.taskId.length > 0;
+  }
+  return (
+    value.kind === "assistant.child-task.detail" &&
+    typeof value.id === "string" &&
+    typeof value.name === "string" &&
+    typeof value.state === "string" &&
+    (value.stepCount === undefined || isNonNegativeSafeInteger(value.stepCount)) &&
+    (value.usage === undefined || isChildTaskUsage(value.usage)) &&
+    typeof value.canCancel === "boolean" &&
+    typeof value.prompt === "string" &&
+    Array.isArray(value.steps) &&
+    typeof value.truncated === "boolean"
+  );
+}
+
+function isCancelChildTaskResult(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    value.kind === "assistant.child-task.cancel" &&
+    typeof value.taskId === "string" &&
+    (value.status === "cancel_requested" ||
+      value.status === "cancelled" ||
+      value.status === "already_terminal" ||
+      value.status === "missing")
+  );
 }

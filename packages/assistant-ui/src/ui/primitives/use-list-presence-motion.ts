@@ -6,7 +6,7 @@ const same = <T,>(a: readonly T[], b: readonly T[]) => a.length === b.length && 
 
 /** Only inert presentation survives a canonical removal. Callers must revoke
  * outgoing actions immediately. Filter and owner changes cut over. */
-export function useListPresenceMotion<T, E extends HTMLElement = HTMLDivElement>(records: readonly T[], context: unknown, key: (record: T) => string) {
+export function useListPresenceMotion<T, E extends HTMLElement = HTMLDivElement>(records: readonly T[], context: unknown, key: (record: T) => string, selector = ":scope > [data-ui-list-item]") {
   const [list, setList] = useState<List<T>>(() => ({ context, target: records, rows: records.map(record => ({ record, exiting: false })) }));
   if (context !== list.context || !same(records, list.target)) {
     const rows: Row<T>[] = records.map(record => ({ record, exiting: false }));
@@ -27,7 +27,7 @@ export function useListPresenceMotion<T, E extends HTMLElement = HTMLDivElement>
     const container = root.current;
     if (!container) { positions.current.clear(); return; }
     const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches || container.closest('[data-motion="reduce"]') !== null || document.hidden;
-    const nodes = [...container.querySelectorAll<HTMLElement>(":scope > [data-ui-list-item]")];
+    const nodes = [...container.querySelectorAll<HTMLElement>(selector)];
     const next = new Map(nodes.map(node => [node.dataset.uiListItem!, node.offsetTop]));
     const styles = getComputedStyle(container);
     for (const [node, animation] of animations.current) if (!node.isConnected) { animation.cancel(); animations.current.delete(node); exits.current.delete(node); }
@@ -55,7 +55,7 @@ export function useListPresenceMotion<T, E extends HTMLElement = HTMLDivElement>
           animations.current.delete(node);
           exits.current.delete(node);
           settledRemoval.current = true;
-          positions.current = new Map([...container.querySelectorAll<HTMLElement>(":scope > [data-ui-list-item]:not([data-ui-list-exiting])")].map(row => [row.dataset.uiListItem!, row.offsetTop]));
+          positions.current = new Map([...container.querySelectorAll<HTMLElement>(`${selector}:not([data-ui-list-exiting])`)].map(row => [row.dataset.uiListItem!, row.offsetTop]));
           setList(current => current.context === context ? { ...current, rows: current.rows.filter(row => key(row.record) !== id || !row.exiting) } : current);
         }, () => {});
         continue;

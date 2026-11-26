@@ -233,7 +233,8 @@ function projectRecentSession(
     revision: session.revision,
     createdAt: session.createdAt,
     updatedAt: session.updatedAt,
-    ...(session.archivedAt === undefined ? {} : { archivedAt: session.archivedAt })
+    ...(session.archivedAt === undefined ? {} : { archivedAt: session.archivedAt }),
+    ...(session.forkedFromSessionId === undefined ? {} : { forkedFromSessionId: session.forkedFromSessionId })
   }
 }
 

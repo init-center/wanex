@@ -36,11 +36,17 @@ export function localScheduleOccurrenceKey(request: {
   readonly scheduleId: string
   readonly definitionRevision: number
   readonly occurrenceAt: number
+  readonly manualDigest?: string
 }): string {
   requireLocalScheduleId(request.scheduleId)
   requirePositiveInteger(request.definitionRevision, "definition revision")
   requireNonNegativeInteger(request.occurrenceAt, "occurrence time")
-  return `${localScheduleOccurrencePrefix(request.scheduleId)}${paddedInteger(request.definitionRevision)}.${paddedInteger(request.occurrenceAt)}`
+  const base = `${localScheduleOccurrencePrefix(request.scheduleId)}${paddedInteger(request.definitionRevision)}.${paddedInteger(request.occurrenceAt)}`
+  return request.manualDigest === undefined ? base : `${base}.m.${request.manualDigest.slice(0, 16)}`
+}
+
+export function deriveManualRunDigest(idempotencyKey: string): string {
+  return createHash("sha256").update(idempotencyKey, "utf8").digest("hex")
 }
 
 export function localScheduleOccurrencePrefix(scheduleId: string): string {
@@ -57,24 +63,29 @@ export function deriveLocalScheduleExecutionIdentity(request: {
   readonly scheduleId: string
   readonly definitionRevision: number
   readonly occurrenceAt: number
+  readonly manualDigest?: string
   readonly definition: ScheduleDefinitionSpec
 }): LocalScheduleExecutionIdentity {
   requireLocalScheduleId(request.scheduleId)
   requirePositiveInteger(request.definitionRevision, "definition revision")
   requireNonNegativeInteger(request.occurrenceAt, "occurrence time")
+  const material =
+    request.manualDigest === undefined
+      ? `${request.scheduleId}\0${request.definitionRevision}\0${request.occurrenceAt}`
+      : `${request.scheduleId}\0manual\0${request.manualDigest}`
   const digest = createHash("sha256")
-    .update(
-      `${request.scheduleId}\0${request.definitionRevision}\0${request.occurrenceAt}`,
-      "utf8"
-    )
+    .update(material, "utf8")
     .digest("hex")
   const suffix = digest.slice(0, 32)
+  const sessionId =
+    request.definition.sessionPolicy.kind === "reuse"
+      ? request.definition.sessionPolicy.sessionId
+      : request.definition.sessionPolicy.kind === "new_each_run"
+        ? `ses_schedule_${suffix}`
+        : `ses_schedule_${request.scheduleId.slice("schedule_".length)}`
   return {
     tickId: `tick_${suffix}`,
-    sessionId:
-      request.definition.sessionPolicy.kind === "reuse"
-        ? request.definition.sessionPolicy.sessionId
-        : `ses_schedule_${request.scheduleId.slice("schedule_".length)}`,
+    sessionId,
     inputId: `inp_schedule_${suffix}`,
     turnId: `turn_schedule_${suffix}`,
     jobId: `job_schedule_${suffix}`,

@@ -10,6 +10,7 @@ declare const styles: {
   readonly "footer": string;
   readonly "history": string;
   readonly "journey": string;
+  readonly "meta": string;
   readonly "noAttempts": string;
   readonly "node": string;
   readonly "primary": string;

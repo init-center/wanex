@@ -2,8 +2,8 @@ import { sanitizeNavigationState } from "./navigation-store.js";
 import { isDesktopServerProfileId } from "../server/profile.js";
 import {
   DESKTOP_ASSISTANT_IPC,
+  isDesktopAllowedExternalUrl,
   isDesktopAssistantAttachmentUploadRequest,
-  isDesktopLoopbackPreviewUrl,
   type DesktopAssistantEvent,
 } from "./bridge.js";
 import type { DesktopAssistantLocationOwner } from "./owner.js";
@@ -59,6 +59,111 @@ export function installDesktopAssistantIpc(options: {
     const request = requireRecord(value, ["generation", "sessionId"]);
     if (options.owner.readConversation === undefined) throw new Error("Conversation read is invalid");
     return options.owner.readConversation({ generation: requireGeneration(request.generation), sessionId: requireIdentity(request.sessionId, "session ID") });
+  });
+  options.ipcMain.handle(DESKTOP_ASSISTANT_IPC.searchConversations, async (event, value) => {
+    assertActiveRenderer(options.getWindow(), event.sender);
+    const request = requireRecord(
+      value,
+      ["generation", "query"],
+      ["includeArchived", "archivedOnly", "limit", "role", "sinceMs", "untilMs", "assistantId", "sourceKind", "channelId"],
+    );
+    if (options.owner.searchConversations === undefined) return { kind: "web.conversation-search", hits: [] };
+    if (typeof request.query !== "string" || [...request.query.trim()].length > 200) {
+      throw new Error("Conversation search query is invalid");
+    }
+    const query = request.query.trim();
+    if (request.includeArchived !== undefined && typeof request.includeArchived !== "boolean") {
+      throw new Error("Conversation search includeArchived is invalid");
+    }
+    if (request.archivedOnly !== undefined && typeof request.archivedOnly !== "boolean") {
+      throw new Error("Conversation search archivedOnly is invalid");
+    }
+    if (request.limit !== undefined && (typeof request.limit !== "number" || !Number.isSafeInteger(request.limit) || request.limit < 1 || request.limit > 50)) {
+      throw new Error("Conversation search limit is invalid");
+    }
+    if (request.role !== undefined && request.role !== "user" && request.role !== "assistant") {
+      throw new Error("Conversation search role is invalid");
+    }
+    if (request.sinceMs !== undefined && (typeof request.sinceMs !== "number" || !Number.isSafeInteger(request.sinceMs))) {
+      throw new Error("Conversation search sinceMs is invalid");
+    }
+    if (request.untilMs !== undefined && (typeof request.untilMs !== "number" || !Number.isSafeInteger(request.untilMs))) {
+      throw new Error("Conversation search untilMs is invalid");
+    }
+    if (request.sinceMs !== undefined && request.untilMs !== undefined && request.sinceMs > request.untilMs) {
+      throw new Error("Conversation search time range is invalid");
+    }
+    const assistantId = typeof request.assistantId === "string" ? request.assistantId.trim() : undefined;
+    if (request.assistantId !== undefined && (typeof request.assistantId !== "string" || assistantId!.length === 0 || [...assistantId!].length > 200)) {
+      throw new Error("Conversation search assistantId is invalid");
+    }
+    if (request.sourceKind !== undefined && request.sourceKind !== "desktop" && request.sourceKind !== "channel") {
+      throw new Error("Conversation search sourceKind is invalid");
+    }
+    const channelId = typeof request.channelId === "string" ? request.channelId.trim() : undefined;
+    if (request.channelId !== undefined && (typeof request.channelId !== "string" || channelId!.length === 0 || [...channelId!].length > 200)) {
+      throw new Error("Conversation search channelId is invalid");
+    }
+    const hasFilters =
+      request.archivedOnly === true ||
+      request.role !== undefined ||
+      request.sinceMs !== undefined ||
+      request.untilMs !== undefined ||
+      assistantId !== undefined ||
+      request.sourceKind !== undefined ||
+      channelId !== undefined;
+    if (query.length === 0 && !hasFilters) {
+      throw new Error("Conversation search query is invalid");
+    }
+    return options.owner.searchConversations({
+      generation: requireGeneration(request.generation),
+      query,
+      ...(request.includeArchived === undefined ? {} : { includeArchived: request.includeArchived }),
+      ...(request.archivedOnly === undefined ? {} : { archivedOnly: request.archivedOnly }),
+      ...(request.limit === undefined ? {} : { limit: request.limit }),
+      ...(request.role === undefined ? {} : { role: request.role }),
+      ...(request.sinceMs === undefined ? {} : { sinceMs: request.sinceMs }),
+      ...(request.untilMs === undefined ? {} : { untilMs: request.untilMs }),
+      ...(assistantId === undefined ? {} : { assistantId }),
+      ...(request.sourceKind === undefined ? {} : { sourceKind: request.sourceKind }),
+      ...(channelId === undefined ? {} : { channelId }),
+    });
+  });
+  options.ipcMain.handle(DESKTOP_ASSISTANT_IPC.readUsageSummary, async (event, value) => {
+    assertActiveRenderer(options.getWindow(), event.sender);
+    const request = requireRecord(value, ["generation"], ["sinceMs", "untilMs"]);
+    if (options.owner.readUsageSummary === undefined) throw new Error("Usage summary is invalid");
+    if (request.sinceMs !== undefined && (typeof request.sinceMs !== "number" || !Number.isSafeInteger(request.sinceMs))) {
+      throw new Error("Usage summary sinceMs is invalid");
+    }
+    if (request.untilMs !== undefined && (typeof request.untilMs !== "number" || !Number.isSafeInteger(request.untilMs))) {
+      throw new Error("Usage summary untilMs is invalid");
+    }
+    return options.owner.readUsageSummary({
+      generation: requireGeneration(request.generation),
+      ...(request.sinceMs === undefined ? {} : { sinceMs: request.sinceMs }),
+      ...(request.untilMs === undefined ? {} : { untilMs: request.untilMs }),
+    });
+  });
+  options.ipcMain.handle(DESKTOP_ASSISTANT_IPC.searchWorkspaceFiles, async (event, value) => {
+    assertActiveRenderer(options.getWindow(), event.sender);
+    const request = requireRecord(value, ["generation", "query"], ["sessionId", "limit"]);
+    if (options.owner.searchWorkspaceFiles === undefined) throw new Error("Workspace file search is invalid");
+    if (typeof request.query !== "string" || request.query.length > 256 || request.query.includes("\0")) {
+      throw new Error("Workspace file search query is invalid");
+    }
+    if (request.sessionId !== undefined && (typeof request.sessionId !== "string" || request.sessionId.trim().length === 0)) {
+      throw new Error("Workspace file search sessionId is invalid");
+    }
+    if (request.limit !== undefined && (typeof request.limit !== "number" || !Number.isSafeInteger(request.limit) || request.limit < 1 || request.limit > 50)) {
+      throw new Error("Workspace file search limit is invalid");
+    }
+    return options.owner.searchWorkspaceFiles({
+      generation: requireGeneration(request.generation),
+      query: request.query,
+      ...(request.sessionId === undefined ? {} : { sessionId: request.sessionId }),
+      ...(request.limit === undefined ? {} : { limit: request.limit }),
+    });
   });
   options.ipcMain.handle(DESKTOP_ASSISTANT_IPC.dispatchAction, async (event, value) => {
     assertActiveRenderer(options.getWindow(), event.sender);
@@ -117,8 +222,8 @@ export function installDesktopAssistantIpc(options: {
   });
   options.ipcMain.handle(DESKTOP_ASSISTANT_IPC.openExternalUrl, async (event, value) => {
     assertActiveRenderer(options.getWindow(), event.sender);
-    if (!isDesktopLoopbackPreviewUrl(value)) {
-      throw new Error("Assistant external URL is not a loopback preview");
+    if (!isDesktopAllowedExternalUrl(value)) {
+      throw new Error("Assistant external URL is not allowed");
     }
     await options.openExternalUrl(value);
   });
@@ -137,6 +242,9 @@ export function installDesktopAssistantIpc(options: {
     options.ipcMain.removeHandler(DESKTOP_ASSISTANT_IPC.disconnectServer);
     options.ipcMain.removeHandler(DESKTOP_ASSISTANT_IPC.readSnapshot);
     options.ipcMain.removeHandler(DESKTOP_ASSISTANT_IPC.readConversation);
+    options.ipcMain.removeHandler(DESKTOP_ASSISTANT_IPC.searchConversations);
+    options.ipcMain.removeHandler(DESKTOP_ASSISTANT_IPC.readUsageSummary);
+    options.ipcMain.removeHandler(DESKTOP_ASSISTANT_IPC.searchWorkspaceFiles);
     options.ipcMain.removeHandler(DESKTOP_ASSISTANT_IPC.dispatchAction);
     options.ipcMain.removeHandler(DESKTOP_ASSISTANT_IPC.uploadAttachment);
     options.ipcMain.removeHandler(DESKTOP_ASSISTANT_IPC.prepareResourceDelivery);

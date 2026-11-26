@@ -143,3 +143,78 @@ it("marks only completed successful tool rows with a check", async () => {
     expect(container.querySelector('[data-ui-tool-key="live"] [role="status"]')).not.toBeNull();
   } finally { await act(async () => root.unmount()); vi.unstubAllGlobals(); }
 });
+
+it("uses the shared success check and the settings icon for completed memory operations", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  try {
+    const outcomes = [
+      ["memory_saved", "Remembered"],
+      ["memory_pending", "Memory awaiting confirmation"],
+      ["memory_forgotten", "Forgotten"],
+      ["memory_skipped", "Memory not written"],
+    ] as const;
+    const memoryTools: ConversationToolPart[] = outcomes.map(([code]) => ({
+      key: code, type: "tool", name: "manage_conversation_memory", state: "succeeded",
+      activityMessages: { summary: { code }, details: [] },
+    }));
+    const unlabeled: ConversationToolPart = { key: "unlabeled", type: "tool", name: "manage_conversation_memory", state: "succeeded" };
+    await act(async () => root.render(<ToolActivity tools={[...memoryTools, unlabeled]} expandedByDefault />));
+    for (const [code, label] of outcomes) {
+      const row = container.querySelector(`[data-ui-tool-key="${code}"]`)!;
+      expect(row.textContent).toBe(label);
+      expect(row.querySelector('[data-ui-icon="Memory"]')).not.toBeNull();
+      expect(row.querySelector('[data-ui-tool-success]')).not.toBeNull();
+    }
+    const genericRow = container.querySelector('[data-ui-tool-key="unlabeled"]')!;
+    expect(genericRow.querySelector('[data-ui-icon="Wrench"]')).not.toBeNull();
+    expect(genericRow.querySelector('[data-ui-tool-success]')).not.toBeNull();
+  } finally { await act(async () => root.unmount()); vi.unstubAllGlobals(); }
+});
+
+it("discloses a localized memory failure reason only when the projection provides one", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  const failed: ConversationToolPart = {
+    key: "failed", type: "tool", name: "manage_conversation_memory", state: "failed",
+    activityMessages: {
+      summary: { code: "update_memory" },
+      details: [{
+        label: { type: "message", message: { code: "reason" } },
+        value: { type: "message", message: { code: "memory_source_mismatch" } },
+      }],
+    },
+  };
+  try {
+    const render = async (part: ConversationToolPart) => {
+      await act(async () => root.render(<AppLanguageProvider locale="zh-CN"><ToolActivity tools={[part]} /></AppLanguageProvider>));
+    };
+    await render(failed);
+    const button = container.querySelector<HTMLButtonElement>("button")!;
+    expect(button.textContent).toBe("未能更新记忆");
+    expect(button.querySelector('[data-ui-icon="Memory"]')).not.toBeNull();
+    expect(button.querySelector('[data-ui-icon="ChevronDown"]')).not.toBeNull();
+    expect(button.getAttribute("aria-expanded")).toBe("false");
+    await act(async () => button.click());
+    expect(button.getAttribute("aria-expanded")).toBe("true");
+    expect(container.querySelector("[data-ui-tool-details] p")?.textContent).toBe("引用的文字与用户原话不一致。");
+    await render({ ...failed, activityMessages: { summary: { code: "update_memory" }, details: [] } });
+    expect(container.querySelector("button")).toBeNull();
+    expect(container.querySelector('[role="status"]')?.textContent).toBe("未能更新记忆");
+  } finally { await act(async () => root.unmount()); vi.unstubAllGlobals(); }
+});
+
+it("groups verified public queries by what they did, including old read receipts", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const container = document.createElement("div"), root = createRoot(container);
+  const queries = (["check_weather", "check_weather", "read_webpage", "search_web"] as const).map((code, i) => ({
+    ...tool(String(i)), activityMessages: { summary: { code }, details: [] },
+  }));
+  try {
+    await act(async () => root.render(<AppLanguageProvider locale="zh-CN"><ToolActivity tools={[...queries, tool("file")]} expandedByDefault /></AppLanguageProvider>));
+    expect(container.querySelector("[data-ui-tool-group-toggle]")?.textContent).toBe("查询天气 2 次 · 读取网页 1 次 · 搜索网页 1 次 · 读取 1 次文件");
+    expect(container.querySelectorAll('[data-ui-tool-action="read"]')).toHaveLength(1);
+  } finally { await act(async () => root.unmount()); vi.unstubAllGlobals(); }
+});

@@ -10,6 +10,8 @@ export interface ComposerPredictionResult {
   readonly kind: "assistant.composer-prediction";
   readonly operationId: string;
   readonly text: string | null;
+  /** The suggestion relies on the assistant that supplied the source reply. */
+  readonly assistantBound?: true;
   readonly usage?: {
     readonly inputTokens?: number;
     readonly outputTokens?: number;
@@ -42,10 +44,11 @@ export function parseComposerPredictionRequest(input: unknown): ComposerPredicti
 }
 
 export function isComposerPredictionResult(value: unknown): value is ComposerPredictionResult {
-  if (value === null || typeof value !== "object" || Array.isArray(value) || Object.keys(value).some(key => !["kind", "operationId", "text", "usage"].includes(key))) return false;
+  if (value === null || typeof value !== "object" || Array.isArray(value) || Object.keys(value).some(key => !["kind", "operationId", "text", "assistantBound", "usage"].includes(key))) return false;
   const result = value as ComposerPredictionResult;
   return result.kind === "assistant.composer-prediction" && typeof result.operationId === "string" && result.operationId.trim().length > 0 && result.operationId.length <= 256 &&
     (result.text === null || (typeof result.text === "string" && result.text.trim().length > 0 && result.text.length <= 240 && [...result.text].length <= 160 && !/[\r\n\u0000-\u001f\u007f]/.test(result.text))) &&
+    (result.assistantBound === undefined || (result.assistantBound === true && typeof result.text === "string")) &&
     (result.usage === undefined || (result.usage !== null && typeof result.usage === "object" && !Array.isArray(result.usage) &&
       Object.entries(result.usage).every(([key, count]) => ["inputTokens", "outputTokens", "reasoningTokens", "cacheReadTokens"].includes(key) && Number.isSafeInteger(count) && count >= 0)));
 }

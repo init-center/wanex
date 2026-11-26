@@ -1,7 +1,10 @@
 import type {
   ScheduleDefinitionReadResult,
   ScheduleDefinitionSummary,
+  ScheduleListReadModel,
   ScheduleMutationResult,
+  ScheduleRunHistoryReadResult,
+  ScheduleRunNowResult,
   ScheduleStatus,
   ScheduleTrigger,
 } from "@wanex/assistant"
@@ -29,6 +32,9 @@ export function projectScheduleSettings(
       ? "ready"
       : "unavailable",
     schedules: result.value.schedules,
+    ...(result.value.nextCursor === undefined
+      ? {}
+      : { nextCursor: result.value.nextCursor }),
     availability: result.value.availability,
     ...(result.value.availability.state === "unavailable"
       ? { message: "Schedules are not configured for this host." }
@@ -42,6 +48,8 @@ export function formatScheduleTrigger(trigger: ScheduleTrigger): string {
       return `Once · ${formatDateTime(trigger.at)}`
     case "interval":
       return `Every ${formatDuration(trigger.intervalMs)} · starts ${formatDateTime(trigger.anchorAt)}`
+    case "calendarWeek":
+      return `Every ${trigger.everyWeeks} weeks · ${trigger.time} · ${trigger.timeZone}`
     case "cron":
       return `Cron · ${trigger.expression} · ${trigger.timeZone}`
   }
@@ -117,6 +125,45 @@ export function projectScheduleActionOutput(
       result: result.value as ScheduleDefinitionReadResult,
     }
   }
+  if (action.type === "list-schedule-runs") {
+    if (![
+      "assistant.schedule.runs",
+      "assistant.schedule.missing",
+      "assistant.schedule.unavailable",
+    ].includes(String(result.value.kind))) {
+      return undefined
+    }
+    return {
+      kind: "web.schedule-action",
+      action: action.type,
+      result: result.value as ScheduleRunHistoryReadResult,
+    }
+  }
+  if (action.type === "run-schedule-now") {
+    if (![
+      "assistant.schedule.triggered",
+      "assistant.schedule.skipped",
+      "assistant.schedule.conflict",
+      "assistant.schedule.rejected",
+    ].includes(String(result.value.kind))) {
+      return undefined
+    }
+    return {
+      kind: "web.schedule-action",
+      action: action.type,
+      result: result.value as unknown as ScheduleRunNowResult,
+    }
+  }
+  if (action.type === "load-more-schedules") {
+    if (String(result.value.kind) !== "assistant.schedule-list") {
+      return undefined
+    }
+    return {
+      kind: "web.schedule-action",
+      action: action.type,
+      result: result.value as unknown as ScheduleListReadModel,
+    }
+  }
   if (![
     "assistant.schedule.applied",
     "assistant.schedule.conflict",
@@ -135,6 +182,9 @@ export function isScheduleAction(
   action: Action,
 ): action is Extract<Action, { readonly type: ScheduleActionType }> {
   return action.type === "read-schedule" ||
+    action.type === "list-schedule-runs" ||
+    action.type === "run-schedule-now" ||
+    action.type === "load-more-schedules" ||
     action.type === "create-schedule" ||
     action.type === "replace-schedule" ||
     action.type === "set-schedule-enabled" ||

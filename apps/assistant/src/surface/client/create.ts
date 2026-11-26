@@ -22,6 +22,9 @@ import type {
   ResolveTrackedConversationApprovalResult,
   ResolveTrackedConversationRecoveryResult,
   SessionRow,
+  SessionSearchHit,
+  DeletedArchivedSession,
+  ForkSessionResult,
   SessionTranscriptReadResult,
   SettingsReadModel,
   ShellStatus,
@@ -29,6 +32,7 @@ import type {
   StateSnapshot,
   SteerTrackedConversationOperationResult,
   SubmitConversationOperationResult,
+  UsageSummaryReadModel,
 } from "../../model.js";
 import type {
   DismissPlanGenerationResult,
@@ -56,6 +60,8 @@ import type {
   ScheduleDefinitionReadResult,
   ScheduleListReadModel,
   ScheduleMutationResult,
+  ScheduleRunHistoryReadResult,
+  ScheduleRunNowResult,
 } from "../../schedule/model.js";
 import type {
   WorkspaceChangeDecisionRequest,
@@ -65,7 +71,7 @@ import type {
   WorkspaceChangeReference,
   WorkspaceChangeSummary,
 } from "../../workspace-review.js";
-import type { WorkspaceFoldersReadModel } from "../../workspace-folders.js";
+import type { WorkspaceFileSearchReadModel, WorkspaceFoldersReadModel } from "../../workspace-folders.js";
 import { SURFACE_COMMANDS, type SurfaceCommand } from "../model.js";
 import type { SurfaceClientTransport } from "../client-model.js";
 import { createSurfaceClientEventFactory } from "../events.js";
@@ -117,12 +123,20 @@ export function createSurfaceClient(transport: SurfaceClientTransport): SurfaceC
       send<SettingsReadModel>(SURFACE_COMMANDS.readSettings, undefined, options),
     selectSession: (input, options) =>
       send<StateSnapshot>(SURFACE_COMMANDS.selectSession, input, options),
+    searchSessions: (input, options) =>
+      send<readonly SessionSearchHit[]>(SURFACE_COMMANDS.searchSessions, input, options),
+    readUsageSummary: (input, options) =>
+      send<UsageSummaryReadModel>(SURFACE_COMMANDS.readUsageSummary, input, options),
     renameSession: (input, options) =>
       send<SessionRow>(SURFACE_COMMANDS.renameSession, input, options),
     archiveSession: (input, options) =>
       send<SessionRow>(SURFACE_COMMANDS.archiveSession, input, options),
+    deleteArchivedSession: (input, options) =>
+      send<DeletedArchivedSession>(SURFACE_COMMANDS.deleteArchivedSession, input, options),
     restoreSession: (input, options) =>
       send<SessionRow>(SURFACE_COMMANDS.restoreSession, input, options),
+    forkSession: (input, options) =>
+      send<ForkSessionResult>(SURFACE_COMMANDS.forkSession, input, options),
     startNewConversation: (options) =>
       send<StateSnapshot>(SURFACE_COMMANDS.startNewConversation, undefined, options),
     setLayout: (input, options) => send<StateSnapshot>(SURFACE_COMMANDS.setLayout, input, options),
@@ -159,6 +173,10 @@ export function createSurfaceClient(transport: SurfaceClientTransport): SurfaceC
       send<ScheduleListReadModel>(SURFACE_COMMANDS.listSchedules, input, options),
     readSchedule: (input, options) =>
       send<ScheduleDefinitionReadResult>(SURFACE_COMMANDS.readSchedule, input, options),
+    listScheduleRuns: (input, options) =>
+      send<ScheduleRunHistoryReadResult>(SURFACE_COMMANDS.listScheduleRuns, input, options),
+    runScheduleNow: (input, options) =>
+      send<ScheduleRunNowResult>(SURFACE_COMMANDS.runScheduleNow, input, options),
     createSchedule: (input, options) =>
       send<ScheduleMutationResult>(SURFACE_COMMANDS.createSchedule, input, options),
     replaceSchedule: (input, options) =>
@@ -288,17 +306,17 @@ export function createSurfaceClient(transport: SurfaceClientTransport): SurfaceC
       send<ReadTeamConversationResult>(SURFACE_COMMANDS.readTeamConversation, input, options),
     selectTeamConversation: (input, options) =>
       send<TeamConversationSummary>(SURFACE_COMMANDS.selectTeamConversation, input, options),
-    readProjects: (input, options) =>
-      send<import("../../projects.js").ProjectPage>(SURFACE_COMMANDS.readProjects, input, options),
-    pickProject: (options) =>
-      send<import("../../projects.js").PickProjectResult>(
-        SURFACE_COMMANDS.pickProject,
+    readGroupFolders: (input, options) =>
+      send<import("../../group-folders.js").GroupFolderPage>(SURFACE_COMMANDS.readGroupFolders, input, options),
+    pickGroupFolder: (options) =>
+      send<import("../../group-folders.js").PickGroupFolderResult>(
+        SURFACE_COMMANDS.pickGroupFolder,
         undefined,
         options,
       ),
-    linkProject: (input, options) =>
-      send<import("../../projects.js").LinkProjectResult>(
-        SURFACE_COMMANDS.linkProject,
+    linkGroupFolder: (input, options) =>
+      send<import("../../group-folders.js").LinkGroupFolderResult>(
+        SURFACE_COMMANDS.linkGroupFolder,
         input,
         options,
       ),
@@ -338,6 +356,8 @@ export function createSurfaceClient(transport: SurfaceClientTransport): SurfaceC
       ),
     createTeamConversation: (input, options) =>
       send<TeamConversationSummary>(SURFACE_COMMANDS.createTeamConversation, input, options),
+    renameTeamConversation: (input, options) =>
+      send<TeamConversationSummary>(SURFACE_COMMANDS.renameTeamConversation, input, options),
     closeTeamConversation: (input, options) =>
       send<TeamConversationSummary>(SURFACE_COMMANDS.closeTeamConversation, input, options),
     addTeamParticipant: (input, options) =>
@@ -376,6 +396,18 @@ export function createSurfaceClient(transport: SurfaceClientTransport): SurfaceC
         input,
         options,
       ),
+    readChildTaskDetail: (input, options) =>
+      send<import("../../conversation/tasks.js").ReadChildTaskDetailResult>(
+        SURFACE_COMMANDS.readChildTaskDetail,
+        input,
+        options,
+      ),
+    cancelChildTask: (input, options) =>
+      send<import("../../conversation/tasks.js").CancelChildTaskResult>(
+        SURFACE_COMMANDS.cancelChildTask,
+        input,
+        options,
+      ),
     readWorkspaceChange: (input, options) =>
       send<WorkspaceChangeReadModel>(SURFACE_COMMANDS.readWorkspaceChange, input, options),
     decideWorkspaceChange: (input, options) =>
@@ -388,6 +420,8 @@ export function createSurfaceClient(transport: SurfaceClientTransport): SurfaceC
       send<WorkspaceChangeMutationResult>(SURFACE_COMMANDS.reapplyWorkspaceChange, input, options),
     listWorkspaceFolders: (input, options) =>
       send<WorkspaceFoldersReadModel>(SURFACE_COMMANDS.listWorkspaceFolders, input, options),
+    searchWorkspaceFiles: (input, options) =>
+      send<WorkspaceFileSearchReadModel>(SURFACE_COMMANDS.searchWorkspaceFiles, input, options),
     configureWorkspacePermissions: (input, options) =>
       send<WorkspaceFoldersReadModel>(
         SURFACE_COMMANDS.configureWorkspacePermissions,

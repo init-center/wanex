@@ -172,6 +172,22 @@ interface DecidePlanProposalRequest {
 }
 
 // @public (undocumented)
+interface DeleteArchivedSessionRequest {
+    // (undocumented)
+    readonly expectedRevision: number;
+    // (undocumented)
+    readonly sessionId: SessionId;
+}
+
+// @public (undocumented)
+interface DeletedArchivedSession {
+    // (undocumented)
+    readonly kind: "wanex-app.session.deleted";
+    // (undocumented)
+    readonly sessionId: string;
+}
+
+// @public (undocumented)
 interface DoctorCheck {
     // (undocumented)
     readonly message: string;
@@ -319,6 +335,18 @@ interface ExecutionProcessPolicy {
     readonly managed: boolean;
     // (undocumented)
     readonly oneShot: boolean;
+}
+
+// @public (undocumented)
+interface ForkSessionRequest {
+    // (undocumented)
+    readonly idempotencyKey: string;
+    // (undocumented)
+    readonly sourceSessionId: SessionId;
+    // (undocumented)
+    readonly throughMessageId?: MessageId;
+    // (undocumented)
+    readonly title?: string;
 }
 
 // @public (undocumented)
@@ -1219,6 +1247,14 @@ interface ReadSessionTurnQueueRequest {
 }
 
 // @public (undocumented)
+interface ReadUsageSummaryRequest {
+    // (undocumented)
+    readonly sinceMs?: number;
+    // (undocumented)
+    readonly untilMs?: number;
+}
+
+// @public (undocumented)
 interface ReasoningMessagePart extends MessagePartBase {
     // (undocumented)
     readonly providerState?: ProviderState;
@@ -1498,10 +1534,71 @@ interface SchedulerJobRecord {
 type SchedulerJobState = "pending" | "ready" | "running" | "waiting" | "succeeded" | "retry_scheduled" | "failed" | "cancelled";
 
 // @public (undocumented)
+interface SearchSessionsRequest {
+    // (undocumented)
+    readonly archivedOnly?: boolean;
+    readonly assistantId?: string;
+    // (undocumented)
+    readonly channelId?: string;
+    // (undocumented)
+    readonly includeArchived?: boolean;
+    // (undocumented)
+    readonly limit?: number;
+    // (undocumented)
+    readonly query: string;
+    // (undocumented)
+    readonly role?: SessionSearchRole;
+    // (undocumented)
+    readonly sinceMs?: number;
+    // (undocumented)
+    readonly sourceKind?: SessionSearchSourceKind;
+    // (undocumented)
+    readonly untilMs?: number;
+}
+
+// @public (undocumented)
 type SessionAttemptId = string;
 
 // @public (undocumented)
 type SessionEventType = "session.created" | "session.input.admitted" | "session.turn.submitted" | "session.turn.attempt_started" | "session.turn.interrupt_requested" | "session.turn.steer_accepted" | "session.turn.control_applied" | "session.turn.cancel_requested" | "session.turn.interrupted" | "session.turn.recovery_required" | "session.ephemeral_query.completed" | "session.message.appended" | "session.turn.succeeded" | "session.turn.failed" | "session.turn.cancelled";
+
+// @public (undocumented)
+interface SessionForkChildSummary {
+    // (undocumented)
+    readonly createdAt: number;
+    // (undocumented)
+    readonly sessionId: SessionId;
+    // (undocumented)
+    readonly sourceMessageId: MessageId;
+    // (undocumented)
+    readonly sourceSequence: number;
+    // (undocumented)
+    readonly status: SessionStatus;
+    // (undocumented)
+    readonly title?: string;
+}
+
+// @public (undocumented)
+interface SessionForkProvenance {
+    // (undocumented)
+    readonly forkedAt: number;
+    // (undocumented)
+    readonly forkedMessageCount: number;
+    // (undocumented)
+    readonly siblings?: readonly SessionForkChildSummary[];
+    // (undocumented)
+    readonly sourceDeleted: boolean;
+    // (undocumented)
+    readonly sourceMessageId: MessageId;
+    // (undocumented)
+    readonly sourceSequence: number;
+    // (undocumented)
+    readonly sourceSessionId: SessionId;
+    // (undocumented)
+    readonly sourceSessionStatus?: SessionStatus;
+    // (undocumented)
+    readonly sourceSessionTitle?: string;
+}
 
 // @public (undocumented)
 interface SessionHistoryRevision {
@@ -1531,6 +1628,10 @@ interface SessionHistoryRevisionRequest {
 
 // @public (undocumented)
 interface SessionHistorySnapshot {
+    // (undocumented)
+    readonly childForks?: readonly SessionForkChildSummary[];
+    // (undocumented)
+    readonly fork?: SessionForkProvenance;
     // (undocumented)
     readonly headMessageId?: string;
     // (undocumented)
@@ -1600,6 +1701,46 @@ type SessionInputState = "admitted" | "control_pending" | "promoted" | "complete
 
 // @public (undocumented)
 type SessionKind = "chat" | "agent";
+
+// @public (undocumented)
+interface SessionSearchHit {
+    // (undocumented)
+    readonly assistantId?: string;
+    // (undocumented)
+    readonly channelId?: string;
+    // (undocumented)
+    readonly matchCount?: number;
+    // (undocumented)
+    readonly matchedIn: "title" | "message" | "both";
+    // (undocumented)
+    readonly messageCreatedAt?: number;
+    // (undocumented)
+    readonly messageId?: MessageId;
+    // (undocumented)
+    readonly messageRole?: SessionSearchRole;
+    // (undocumented)
+    readonly messageSequence?: number;
+    // (undocumented)
+    readonly revision: number;
+    // (undocumented)
+    readonly sessionId: SessionId;
+    // (undocumented)
+    readonly snippet?: string;
+    // (undocumented)
+    readonly sourceKind?: SessionSearchSourceKind;
+    // (undocumented)
+    readonly status: SessionStatus;
+    // (undocumented)
+    readonly title: string;
+    // (undocumented)
+    readonly updatedAt: number;
+}
+
+// @public (undocumented)
+type SessionSearchRole = "user" | "assistant";
+
+// @public (undocumented)
+type SessionSearchSourceKind = "desktop" | "channel";
 
 // @public (undocumented)
 type SessionStatus = "active" | "archived";
@@ -1693,6 +1834,8 @@ interface SessionTurnQueueSnapshot {
     readonly items: readonly SessionTurnQueueItem[];
     // (undocumented)
     readonly lookup?: SessionTurnQueueItem;
+    // (undocumented)
+    readonly lookupRegeneratable?: boolean;
     // (undocumented)
     readonly receipt?: {
         readonly fingerprint: string;
@@ -1906,6 +2049,76 @@ interface ToolResultTextContentPart {
     readonly text: string;
     // (undocumented)
     readonly type: "text";
+}
+
+// @public (undocumented)
+interface UsageDayBreakdown {
+    // (undocumented)
+    readonly day: string;
+    // (undocumented)
+    readonly inputTokens: number;
+    // (undocumented)
+    readonly outputTokens: number;
+    // (undocumented)
+    readonly requests: number;
+    // (undocumented)
+    readonly totalTokens: number;
+}
+
+// @public (undocumented)
+interface UsageModelBreakdown {
+    // (undocumented)
+    readonly cacheReadTokens: number;
+    // (undocumented)
+    readonly cacheWriteTokens: number;
+    // (undocumented)
+    readonly inputTokens: number;
+    // (undocumented)
+    readonly modelId: string;
+    // (undocumented)
+    readonly outputTokens: number;
+    // (undocumented)
+    readonly providerId: string;
+    // (undocumented)
+    readonly reasoningTokens: number;
+    // (undocumented)
+    readonly requests: number;
+    // (undocumented)
+    readonly totalTokens: number;
+}
+
+// @public (undocumented)
+interface UsageSummaryReadModel {
+    // (undocumented)
+    readonly byDay: readonly UsageDayBreakdown[];
+    // (undocumented)
+    readonly byModel: readonly UsageModelBreakdown[];
+    // (undocumented)
+    readonly sinceMs?: number;
+    // (undocumented)
+    readonly totals: UsageTotals;
+    // (undocumented)
+    readonly untilMs?: number;
+}
+
+// @public (undocumented)
+interface UsageTotals {
+    // (undocumented)
+    readonly cacheReadTokens: number;
+    // (undocumented)
+    readonly cacheWriteTokens: number;
+    // (undocumented)
+    readonly inputTokens: number;
+    // (undocumented)
+    readonly outputTokens: number;
+    // (undocumented)
+    readonly reasoningTokens: number;
+    // (undocumented)
+    readonly requests: number;
+    // (undocumented)
+    readonly sessions: number;
+    // (undocumented)
+    readonly totalTokens: number;
 }
 
 // @public (undocumented)
@@ -2634,7 +2847,7 @@ interface WanexAppConversationOperationRuntimeError {
     // (undocumented)
     readonly category: "runtime";
     // (undocumented)
-    readonly code: "conversation_operation_failed" | "conversation_operation_recovery_required" | "output_limit" | "content_filter" | "empty_response" | "incomplete_response" | "invalid_tool_call" | "provider_connection_lost" | "provider_request_rejected";
+    readonly code: "conversation_operation_failed" | "conversation_operation_recovery_required" | "output_limit" | "content_filter" | "empty_response" | "incomplete_response" | "invalid_tool_call" | "provider_connection_lost" | "provider_request_rejected" | "provider_timeout" | "provider_network" | "provider_server" | "provider_rate_limit" | "provider_access_denied" | "provider_not_found" | "provider_protocol" | "provider_conflict";
     // (undocumented)
     readonly message: string;
 }
@@ -2947,6 +3160,20 @@ export interface WanexAppExtensionStatus {
 }
 
 // @public (undocumented)
+interface WanexAppForkSessionResult {
+    // (undocumented)
+    readonly copiedMessageCount: number;
+    // (undocumented)
+    readonly fork: SessionForkProvenance;
+    // (undocumented)
+    readonly kind: "wanex-app.session.forked";
+    // (undocumented)
+    readonly repeated: boolean;
+    // (undocumented)
+    readonly session: WanexAppRecentSessionRow;
+}
+
+// @public (undocumented)
 export type WanexAppGeneratePlanProposalRequest = Omit<GeneratePlanProposalRequest, "modelEndpointId">;
 
 // @public (undocumented)
@@ -3213,9 +3440,20 @@ export interface WanexAppModelEndpointCommands {
     // (undocumented)
     listModelEndpoints(): Promise<WanexAppModelEndpointListReadModel>;
     // (undocumented)
+    listProviderConnections(): Promise<readonly WanexAppProviderConnectionReadModel[]>;
+    // (undocumented)
     readActiveModelEndpoint(): Promise<WanexAppModelEndpointReadModel | null>;
     // (undocumented)
     readModelEndpoint(request: WanexAppReadModelEndpointRequest): Promise<WanexAppModelEndpointReadModel | null>;
+    // (undocumented)
+    readModelPurposes(): Promise<WanexAppModelPurposes>;
+    // (undocumented)
+    readProviderModels(request: {
+        readonly connectionId: string;
+    }): Promise<{
+        readonly models: readonly WanexAppProviderModelConfiguration[];
+        readonly digest: string | null;
+    }>;
     // (undocumented)
     removeModelEndpointConnection(request: WanexAppRemoveModelEndpointConnectionRequest): Promise<WanexAppRemoveModelEndpointConnectionResult>;
     // (undocumented)
@@ -3223,6 +3461,12 @@ export interface WanexAppModelEndpointCommands {
     // (undocumented)
     setActiveModelEndpoint(request: WanexAppSetActiveModelEndpointRequest): Promise<WanexAppModelEndpointReadModel>;
     setImageUnderstandingEndpoint(request: WanexAppSetImageUnderstandingEndpointRequest): Promise<WanexAppModelEndpointListReadModel>;
+    // (undocumented)
+    setModelPurpose(request: {
+        readonly purpose: WanexAppModelPurpose;
+        readonly endpointId: string | null;
+        readonly expectedEndpointId: string | null;
+    }): Promise<WanexAppModelPurposes>;
     // (undocumented)
     upsertModelEndpoint(request: WanexAppUpsertModelEndpointRequest): Promise<WanexAppModelEndpointReadModel>;
     // (undocumented)
@@ -3266,6 +3510,37 @@ export interface WanexAppModelEndpointReadModel {
 }
 
 // @public (undocumented)
+export interface WanexAppModelOverrides {
+    // (undocumented)
+    readonly contextWindowTokens?: number;
+    // (undocumented)
+    readonly displayName?: string;
+    // (undocumented)
+    readonly maxOutputTokens?: number;
+    // (undocumented)
+    readonly reasoning?: ModelReasoning | null;
+    // (undocumented)
+    readonly toolCalling?: boolean;
+    // (undocumented)
+    readonly vision?: boolean;
+}
+
+// @public (undocumented)
+export type WanexAppModelPurpose = "default" | "vision" | "image-generation" | "lightweight";
+
+// @public (undocumented)
+export interface WanexAppModelPurposes {
+    // (undocumented)
+    readonly "image-generation"?: string;
+    // (undocumented)
+    readonly default?: string;
+    // (undocumented)
+    readonly lightweight?: string;
+    // (undocumented)
+    readonly vision?: string;
+}
+
+// @public (undocumented)
 export interface WanexAppNormalizedWorkflowAgentInput {
     // (undocumented)
     readonly intent?: Extract<SessionInputIntent, "normal">;
@@ -3299,6 +3574,8 @@ export interface WanexAppOptions extends BootstrapWanexStorageOptions {
     readonly mediaGeneration?: MediaGenerationCapability;
     // (undocumented)
     readonly modelEndpoint?: WanexAppModelEndpointOptions;
+    // (undocumented)
+    readonly observeConversationSubmitted?: (reference: WanexAppConversationOperationReference) => void;
     // (undocumented)
     readonly observeSessionTurnLifecycle?: (signal: RuntimeHostSessionTurnLifecycleSignal) => void;
     // (undocumented)
@@ -3357,6 +3634,12 @@ export interface WanexAppProviderCatalogContributionRow extends WanexAppExtensio
 }
 
 // @public (undocumented)
+export interface WanexAppProviderConnectionReadModel extends Omit<ProviderConnection, "secretRef"> {
+    // (undocumented)
+    readonly credentialConfigured: boolean;
+}
+
+// @public (undocumented)
 interface WanexAppProviderCredentialPolicy {
     // (undocumented)
     createRef(input: {
@@ -3367,6 +3650,22 @@ interface WanexAppProviderCredentialPolicy {
     ownsRef(ref: string): boolean;
     // (undocumented)
     readonly scheme: string;
+}
+
+// @public
+export interface WanexAppProviderModelConfiguration {
+    // (undocumented)
+    readonly catalogModel: ModelDescriptor;
+    // (undocumented)
+    readonly enabled: boolean;
+    // (undocumented)
+    readonly endpointId: string;
+    // (undocumented)
+    readonly overrides?: WanexAppModelOverrides;
+    // (undocumented)
+    readonly protocol: ProviderProtocolDescriptor;
+    // (undocumented)
+    readonly providerReasoning?: ModelReasoning | null;
 }
 
 // @public (undocumented)
@@ -3401,11 +3700,19 @@ interface WanexAppProviderReplaceRequest {
     // (undocumented)
     readonly activateByDefault?: boolean;
     // (undocumented)
+    readonly connection?: ProviderConnection;
+    // (undocumented)
     readonly connectionId: string;
     // (undocumented)
     readonly credential?: string;
     // (undocumented)
+    readonly expectedConnectionDigest?: string | null;
+    // (undocumented)
+    readonly expectedModelConfigurationDigest?: string | null;
+    // (undocumented)
     readonly makeActiveEndpointId?: string;
+    // (undocumented)
+    readonly modelConfigurations?: readonly WanexAppProviderModelConfiguration[];
     // (undocumented)
     readonly modelEndpoints: readonly ModelEndpoint[];
     // (undocumented)
@@ -3626,6 +3933,8 @@ export interface WanexAppRecentSessionRow {
     // (undocumented)
     readonly createdAt: number;
     // (undocumented)
+    readonly forkedFromSessionId?: SessionId;
+    // (undocumented)
     readonly kind: SessionKind;
     // (undocumented)
     readonly revision: number;
@@ -3653,6 +3962,15 @@ export interface WanexAppRecentSessionsReadModel {
 export interface WanexAppRemoveModelEndpointConnectionRequest {
     // (undocumented)
     readonly connectionId: string;
+    // (undocumented)
+    readonly expectedConnectionDigest?: string | null;
+    // (undocumented)
+    readonly expectedModelConfigurationDigest?: string | null;
+    // (undocumented)
+    readonly expectedPreviousEndpoints?: readonly {
+        readonly id: string;
+        readonly digest: string;
+    }[];
 }
 
 // @public (undocumented)
@@ -3674,12 +3992,18 @@ export interface WanexAppReplaceConnectedModelEndpointsRequest {
     // (undocumented)
     readonly endpoints: readonly Omit<ModelEndpoint, "connection">[];
     // (undocumented)
+    readonly expectedConnectionDigest?: string | null;
+    // (undocumented)
+    readonly expectedModelConfigurationDigest?: string | null;
+    // (undocumented)
     readonly expectedPreviousEndpoints?: readonly {
         readonly id: string;
         readonly digest: string;
     }[];
     // (undocumented)
     readonly makeActiveEndpointId?: string;
+    // (undocumented)
+    readonly modelConfigurations?: readonly WanexAppProviderModelConfiguration[];
     // (undocumented)
     readonly reasoningTemplates?: readonly {
         readonly endpointId: string;
@@ -4013,11 +4337,19 @@ export interface WanexAppSessionLifecycleCommands {
     // (undocumented)
     archiveSession(request: ArchiveSessionRequest): Promise<WanexAppRecentSessionRow>;
     // (undocumented)
+    deleteArchivedSession(request: DeleteArchivedSessionRequest): Promise<DeletedArchivedSession>;
+    // (undocumented)
+    forkSession(request: ForkSessionRequest): Promise<WanexAppForkSessionResult>;
+    // (undocumented)
     readSession(request: WanexAppReadSessionRequest): Promise<WanexAppReadSessionResult>;
+    // (undocumented)
+    readUsageSummary(request?: ReadUsageSummaryRequest): Promise<UsageSummaryReadModel>;
     // (undocumented)
     renameSession(request: RenameSessionRequest): Promise<WanexAppRecentSessionRow>;
     // (undocumented)
     restoreSession(request: RestoreSessionRequest): Promise<WanexAppRecentSessionRow>;
+    // (undocumented)
+    searchSessions(request: SearchSessionsRequest): Promise<readonly SessionSearchHit[]>;
 }
 
 // @public (undocumented)
@@ -4161,6 +4493,7 @@ export interface WanexAppSessionTranscriptRow {
     // (undocumented)
     readonly process?: {
         readonly modelId?: string;
+        readonly errorMessage?: string;
         readonly termination?: string;
         readonly key: string;
         readonly state: string;

@@ -312,8 +312,20 @@ pub(crate) fn sync_team_delivery_cancelled_tx(
             "team delivery dispatch job has no delivery: {dispatch_job_id}"
         )));
     };
+    if record_team_delivery_cancelled_tx(tx, &delivery, reason, now)? {
+        reconcile_team_discussion_round_tx(tx, &delivery.discussion_round_id, now)?;
+    }
+    Ok(())
+}
+
+pub(super) fn record_team_delivery_cancelled_tx(
+    tx: &rusqlite::Transaction<'_>,
+    delivery: &TeamDeliveryRecord,
+    reason: &str,
+    now: i64,
+) -> Result<bool> {
     if delivery.state != "queued" {
-        return Ok(());
+        return Ok(false);
     }
     let error = serde_json::json!({ "type": "cancelled", "reason": reason });
     let updated = tx.execute(
@@ -334,13 +346,12 @@ pub(crate) fn sync_team_delivery_cancelled_tx(
             "conversationId": delivery.conversation_id,
             "messageId": delivery.message_id,
             "deliveryId": delivery.id,
-            "dispatchJobId": dispatch_job_id,
+            "dispatchJobId": delivery.dispatch_job_id,
             "reason": reason
         }),
         now,
     )?;
-    reconcile_team_discussion_round_tx(tx, &delivery.discussion_round_id, now)?;
-    Ok(())
+    Ok(true)
 }
 
 fn validate_materialize_request(request: &MaterializeTeamDelivery) -> Result<()> {

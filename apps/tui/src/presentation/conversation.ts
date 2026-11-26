@@ -105,8 +105,31 @@ function renderFoundOperationModel(
           return [localization.t("conversation_contextAutomaticallyCompacted", { ns: "terminalLine" })]
         case "tool":
           return renderToolLines(part, localization)
-        case "resource":
+        case "resource": {
+          const media = part.mediaType?.split(";", 1)[0]?.trim().toLowerCase()
+          if (media === "application/vnd.a2ui+json") {
+            return [
+              part.label
+                ? `[Interactive Card: ${singleLine(part.label)}]`
+                : `[Interactive Card: ${singleLine(part.resourceId)}]`,
+            ]
+          }
+          if (media === "application/vnd.wanex.mcp-app+json") {
+            return [
+              part.label
+                ? `[MCP App: ${singleLine(part.label)}]`
+                : `[MCP App: ${singleLine(part.resourceId)}]`,
+            ]
+          }
+          if (part.kind === "artifact" && media === "text/html") {
+            return [
+              part.label
+                ? `[HTML Artifact: ${singleLine(part.label)}]`
+                : `[HTML Artifact: ${singleLine(part.resourceId)}]`,
+            ]
+          }
           return [localization.t("conversation_resource", { ns: "terminalLine", kind: part.kind, resourceId: singleLine(part.resourceId) })]
+        }
         case "text":
           return []
       }

@@ -1,6 +1,7 @@
+import { roundNeedsRecovery } from "../team/round-activity.js";
+import { ConfirmDialog } from "../primitives/confirm-dialog.js";
 import { MoonMark } from "../primitives/moon.js";
 import { TeamCreateDialog } from "../team/create.js";
-import { TeamPortraits } from "../team/portraits.js";
 import type { SessionNavigation, NavigationSession, NavigationTeam } from "../../client/contracts.js";
 import navigationStyles from "./styles.module.css";
 import sharedStyles from "../shared/styles.module.css";
@@ -25,6 +26,7 @@ import type {
 import { cx } from "../cx.js";
 import { groupSidebarSessions } from "./recency.js";
 import type { DispatchAction, DispatchActionResult } from "../shared/action.js";
+import { GroupRow } from "./group-row.js";
 import { SessionRow } from "./session-row.js";
 import { useNavigationShortcuts, primaryModifierLabel } from "./shortcuts.js";
 import { useSidebarLayout } from "./use-sidebar-layout.js";
@@ -44,8 +46,17 @@ export function Sidebar({
   onNavigate,
   onCloseNavigation,
   onGroupCreated,
+  onForkSession,
   openSettings,
   openSearch,
+  startNew,
+  toggleSidebar,
+  toggleWorkbench,
+  openFind,
+  openShortcuts,
+  navigateBack,
+  navigateForward,
+  toggleTheme,
   footer,
 }: {
   readonly navigation?: SessionNavigation;
@@ -61,8 +72,17 @@ export function Sidebar({
   readonly onNavigate: () => void;
   readonly onCloseNavigation: () => void;
   readonly onGroupCreated: (mode: "discussion" | "coordinated") => void;
+  readonly onForkSession?: (session: NavigationSession) => void;
   readonly openSettings: () => void;
   readonly openSearch: () => void;
+  readonly startNew: () => void;
+  readonly toggleSidebar?: () => void;
+  readonly toggleWorkbench?: () => void;
+  readonly openFind?: () => void;
+  readonly openShortcuts?: () => void;
+  readonly navigateBack?: () => void;
+  readonly navigateForward?: () => void;
+  readonly toggleTheme: () => void;
   readonly footer?: ReactNode;
 }): ReactNode {
   const { t } = useAppTranslation("controls");
@@ -74,17 +94,45 @@ export function Sidebar({
   const [groupsExpanded, setGroupsExpanded] = useState(true);
   const [openMenuSessionId, setOpenMenuSessionId] = useState<string | undefined>();
   const [editingSessionId, setEditingSessionId] = useState<string | undefined>();
+  const [openMenuGroupId, setOpenMenuGroupId] = useState<string | undefined>();
+  const [editingGroupId, setEditingGroupId] = useState<string | undefined>();
+  const [closingGroup, setClosingGroup] = useState<NavigationTeam | undefined>();
   const recencyGroups = groupSidebarSessions<NavigationSession>(navigation?.sessions ?? state.recentSessions);
-  const groups: readonly NavigationTeam[] = navigation?.groups ?? snapshot.team.conversations;
+  const pinnedGroupIds = new Set(
+    snapshot.status.ok ? (snapshot.status.value?.state?.preferences?.pinnedGroups ?? []) : [],
+  );
+  const rawGroups: readonly NavigationTeam[] = navigation?.groups ?? snapshot.team.conversations;
+  const isGroupPinned = (group: NavigationTeam): boolean =>
+    group.pinned ?? pinnedGroupIds.has(group.conversationId);
+  const groups: readonly NavigationTeam[] = [
+    ...rawGroups.filter(isGroupPinned),
+    ...rawGroups.filter((group) => !isGroupPinned(group)),
+  ];
   const visibleGroups = groupsAll ? groups : groups.slice(0, 4);
-  const groupWorking = groups.some(group => group.activeRound);
+  const selectedTeamPage = snapshot.team.state === "ready" ? snapshot.team.page : undefined;
+  const needsRecovery = selectedTeamPage?.rounds.some((round) =>
+    roundNeedsRecovery(round, selectedTeamPage.deliveries, snapshot.team.work, selectedTeamPage.messages)
+  ) === true;
+  const recoveryOnly = needsRecovery && !selectedTeamPage?.rounds.some((round) =>
+    round.status === "running" && !roundNeedsRecovery(round, selectedTeamPage.deliveries, snapshot.team.work, selectedTeamPage.messages)
+  );
+  const groupIsWorking = (group: NavigationTeam) =>
+    group.activeRound && !(recoveryOnly && group.conversationId === selectedTeamPage?.conversation.conversationId);
+  const groupWorking = groups.some(groupIsWorking);
   const groupAttention = groupWorking || groups.some(group => group.attention);
-  function startNew(): void {
-    onNavigate();
-    if (navigation !== undefined) navigation.startNew();
-    else void dispatch({ type: "start-new-conversation" });
-  }
-  useNavigationShortcuts({ navigationRef, inactive, openSearch, startNew });
+  useNavigationShortcuts({
+    navigationRef,
+    inactive,
+    openSearch,
+    startNew,
+    openSettings,
+    ...(toggleSidebar ? { toggleSidebar } : {}),
+    ...(toggleWorkbench ? { toggleWorkbench } : {}),
+    ...(openFind ? { openFind } : {}),
+    ...(openShortcuts ? { openShortcuts } : {}),
+    ...(navigateBack ? { navigateBack } : {}),
+    ...(navigateForward ? { navigateForward } : {}),
+  });
   const modifier = primaryModifierLabel();
   const canCreateDiscussion =
     snapshot.team.availability?.capabilities.canCreateDiscussion === true;
@@ -93,7 +141,18 @@ export function Sidebar({
 
   function setSessionMenu(sessionId: string, open: boolean): void {
     setOpenMenuSessionId(open ? sessionId : undefined);
-    if (open) setEditingSessionId(undefined);
+    if (open) {
+      setEditingSessionId(undefined);
+      setOpenMenuGroupId(undefined);
+    }
+  }
+
+  function setGroupMenu(groupKey: string, open: boolean): void {
+    setOpenMenuGroupId(open ? groupKey : undefined);
+    if (open) {
+      setEditingGroupId(undefined);
+      setOpenMenuSessionId(undefined);
+    }
   }
 
   const renderSessionGroup = ({ group, rows }: (typeof recencyGroups)[number]): ReactNode[] => [
@@ -112,6 +171,7 @@ export function Sidebar({
                       if (!session.pinned && ids.length >= 256) return;
                       void dispatch({ type: "update-preferences", input: { preferences: { pinnedSessions: session.pinned ? ids.filter(id => id !== session.sessionId) : [...new Set([...ids, session.sessionId])] } } });
                     }}
+                    {...(onForkSession && !session.archived && !session.navigation?.unavailable ? { onFork: () => onForkSession(session) } : {})}
                     dispatch={session.navigation?.dispatch ?? dispatch}
                     pendingActionTypes={pendingActionTypes}
                     menuOpen={openMenuSessionId === (session.navigation?.key ?? session.sessionId)}
@@ -207,33 +267,56 @@ export function Sidebar({
           )}
           <ul id="sidebar-group-list" className={cx(navigationStyles["session-list"], navigationStyles["group-list"])} aria-label={t("groups")} hidden={!groupsExpanded}>
             {visibleGroups.map((conversation) => {
+              const groupKey = conversation.navigation?.key ?? conversation.conversationId;
               const selected = conversation.navigation?.selected ?? (state.selection?.kind === "team" &&
                 state.selection.conversationId === conversation.conversationId);
+              const pinned = isGroupPinned(conversation);
               return (
-                <li key={conversation.navigation?.key ?? conversation.conversationId}>
-                  <button
-                    type="button"
-                    className={cx(navigationStyles["group-row"], selected && navigationStyles["is-selected"])}
-                    data-ui-team-row
-                    aria-current={selected ? "page" : undefined}
-                    onClick={() => {
-                      onNavigate();
-                      if (conversation.navigation !== undefined) { conversation.navigation.select(); return; }
-                      void dispatch({
-                        type: "select-team-conversation",
-                        conversationId: conversation.conversationId,
-                      });
-                    }}
-                  >
-                    <TeamPortraits members={conversation.memberPreviews} />
-                    <span>{conversation.title}{conversation.navigation?.locationLabel === undefined ? null : <small className={navigationStyles["group-location"]}>{conversation.navigation.locationLabel}</small>}</span>
-                    <small className={navigationStyles["group-mode"]}>
-                      {conversation.attention ? <span data-ui-attention={conversation.attention} role="img" aria-label={t(`attention.${conversation.attention}`)} title={t(`attention.${conversation.attention}`)}><MoonMark size={8} state={conversation.attention === "completed" ? "done" : conversation.attention === "failed" ? "failed" : "waiting"} /></span> : null}
-                      {conversation.activeRound ? <MoonMark size={8} label={t("agentsResponding")} /> : null}
-                      {t(conversation.mode === "coordinated" ? "coordinated" : "discussion")}
-                    </small>
-                  </button>
-                </li>
+                <GroupRow
+                  key={groupKey}
+                  conversation={conversation}
+                  selected={selected}
+                  pinned={pinned}
+                  working={groupIsWorking(conversation)}
+                  dispatch={conversation.navigation?.dispatch ?? dispatch}
+                  pendingActionTypes={pendingActionTypes}
+                  menuOpen={openMenuGroupId === groupKey}
+                  editing={editingGroupId === groupKey}
+                  setMenuOpen={(open) => setGroupMenu(groupKey, open)}
+                  beginRename={() => {
+                    setOpenMenuGroupId(undefined);
+                    setEditingGroupId(groupKey);
+                  }}
+                  finishRename={() => setEditingGroupId(undefined)}
+                  onPin={() => {
+                    if (conversation.navigation?.setPinned) {
+                      void conversation.navigation.setPinned(!pinned);
+                      return;
+                    }
+                    if (!snapshot.status.ok) return;
+                    const ids = snapshot.status.value?.state?.preferences?.pinnedGroups ?? [];
+                    if (!pinned && ids.length >= 256) return;
+                    void dispatch({
+                      type: "update-preferences",
+                      input: {
+                        preferences: {
+                          pinnedGroups: pinned
+                            ? ids.filter((id) => id !== conversation.conversationId)
+                            : [...new Set([...ids, conversation.conversationId])],
+                        },
+                      },
+                    });
+                  }}
+                  onRequestClose={() => setClosingGroup(conversation)}
+                  onSelect={() => {
+                    onNavigate();
+                    if (conversation.navigation !== undefined) { conversation.navigation.select(); return; }
+                    void dispatch({
+                      type: "select-team-conversation",
+                      conversationId: conversation.conversationId,
+                    });
+                  }}
+                />
               );
             })}
           </ul>
@@ -246,6 +329,26 @@ export function Sidebar({
 
       </ul>
       {creatingGroup ? <TeamCreateDialog snapshot={snapshot} dispatch={dispatchResult} onClose={() => setCreatingGroup(false)} onCreated={mode => { setCreatingGroup(false); setGroupsExpanded(true); onNavigate(); onGroupCreated(mode); }} /> : null}
+      <ConfirmDialog
+        open={closingGroup !== undefined}
+        title={t("closeGroup")}
+        description={t("closeGroupConfirmation")}
+        confirmLabel={t("closeGroup")}
+        cancelLabel={t("keepOpen")}
+        busy={pendingActionTypes.has("close-team-conversation")}
+        onCancel={() => setClosingGroup(undefined)}
+        onConfirm={() => {
+          if (closingGroup === undefined) return;
+          const target = closingGroup;
+          const targetDispatch = target.navigation?.dispatch ?? dispatch;
+          void targetDispatch({
+            type: "close-team-conversation",
+            input: { conversationId: target.conversationId },
+          }).then((ok) => {
+            if (ok) setClosingGroup(undefined);
+          });
+        }}
+      />
       <div className={navigationStyles["sidebar-footer"]}>
       {footer}
       <div className={navigationStyles["sidebar-footer-actions"]}>
@@ -269,11 +372,7 @@ export function Sidebar({
         aria-label={t("toggleTheme")}
         title={t("toggleTheme")}
         aria-disabled={pendingActionTypes.has("update-preferences")}
-        onClick={() => {
-          if (pendingActionTypes.has("update-preferences")) return;
-          const dark = snapshot.view.theme === "dark" || snapshot.view.theme === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches;
-          void dispatch({ type: "update-preferences", input: { preferences: { theme: dark ? "light" : "dark" } } });
-        }}
+        onClick={toggleTheme}
       >
         <ThemeIcon theme={state.theme} motion={state.motion} inactive={inactive || (collapsed && !drawerOpen)} />
       </button>

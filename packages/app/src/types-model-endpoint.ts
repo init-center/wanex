@@ -1,4 +1,5 @@
 import type {
+  ModelReasoning,
   ModelDescriptor,
   ModelEndpoint,
   ProviderConnection,
@@ -9,7 +10,15 @@ import type { WanexAppReasoningTemplate, WanexAppReasoningNotice } from "./model
 
 export type WanexAppModelEndpointOptions = ModelEndpoint;
 
+export interface WanexAppProviderConnectionReadModel extends Omit<ProviderConnection, "secretRef"> {
+  readonly credentialConfigured: boolean;
+}
+
 export interface WanexAppModelEndpointCommands {
+  readModelPurposes(): Promise<WanexAppModelPurposes>;
+  setModelPurpose(request: { readonly purpose: WanexAppModelPurpose; readonly endpointId: string | null; readonly expectedEndpointId: string | null }): Promise<WanexAppModelPurposes>;
+  readProviderModels(request: { readonly connectionId: string }): Promise<{ readonly models: readonly WanexAppProviderModelConfiguration[]; readonly digest: string | null }>;
+  listProviderConnections(): Promise<readonly WanexAppProviderConnectionReadModel[]>;
   readActiveModelEndpoint(): Promise<WanexAppModelEndpointReadModel | null>;
   setActiveModelEndpoint(
     request: WanexAppSetActiveModelEndpointRequest,
@@ -54,9 +63,12 @@ export interface WanexAppUpsertModelEndpointRequest {
 }
 
 export interface WanexAppReplaceConnectedModelEndpointsRequest {
+  readonly expectedModelConfigurationDigest?: string | null;
+  readonly expectedConnectionDigest?: string | null;
   readonly expectedPreviousEndpoints?: readonly { readonly id: string; readonly digest: string }[];
   readonly reasoningTemplates?: readonly { readonly endpointId: string; readonly template: WanexAppReasoningTemplate | null }[];
   readonly connection: ProviderConnection;
+  readonly modelConfigurations?: readonly WanexAppProviderModelConfiguration[];
   readonly endpoints: readonly Omit<ModelEndpoint, "connection">[];
   readonly makeActiveEndpointId?: string;
   readonly activateByDefault?: boolean;
@@ -64,6 +76,9 @@ export interface WanexAppReplaceConnectedModelEndpointsRequest {
 
 export interface WanexAppRemoveModelEndpointConnectionRequest {
   readonly connectionId: string;
+  readonly expectedModelConfigurationDigest?: string | null;
+  readonly expectedConnectionDigest?: string | null;
+  readonly expectedPreviousEndpoints?: readonly { readonly id: string; readonly digest: string }[];
 }
 
 export interface WanexAppRemoveModelEndpointConnectionResult {
@@ -100,4 +115,31 @@ export interface WanexAppModelEndpointListReadModel {
   /** Present only while the chosen endpoint exists and accepts images. */
   readonly imageUnderstandingEndpointId?: string;
   readonly endpoints: readonly WanexAppModelEndpointReadModel[];
+}
+
+export interface WanexAppModelOverrides {
+  readonly displayName?: string
+  readonly contextWindowTokens?: number
+  readonly maxOutputTokens?: number
+  readonly vision?: boolean
+  readonly toolCalling?: boolean
+  readonly reasoning?: ModelReasoning | null
+}
+
+/** Catalog evidence stays separate from deliberate user changes. No credentials. */
+export interface WanexAppProviderModelConfiguration {
+  readonly endpointId: string
+  readonly protocol: ProviderProtocolDescriptor
+  readonly catalogModel: ModelDescriptor
+  readonly enabled: boolean
+  readonly overrides?: WanexAppModelOverrides
+  readonly providerReasoning?: ModelReasoning | null
+}
+
+export type WanexAppModelPurpose = "default" | "vision" | "image-generation" | "lightweight"
+export interface WanexAppModelPurposes {
+  readonly default?: string
+  readonly vision?: string
+  readonly "image-generation"?: string
+  readonly lightweight?: string
 }

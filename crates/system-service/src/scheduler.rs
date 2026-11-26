@@ -809,6 +809,16 @@ fn ready_candidates_tx(
              WHERE blocked.session_id=selected.session_id AND blocked.state='recovery_required'
          ))"
         .to_string(),
+        "(candidate.kind != 'team.delivery'
+           OR json_extract(candidate.payload_json, '$.previousTeamDeliveryId') IS NULL
+           OR EXISTS (
+             SELECT 1 FROM team_delivery previous
+             WHERE previous.id = json_extract(candidate.payload_json, '$.previousTeamDeliveryId')
+               AND (previous.state = 'responded'
+                 OR (previous.state IN ('passed', 'failed', 'cancelled')
+                   AND json_extract(candidate.payload_json, '$.requiresPreviousReply') = 0))
+           ))"
+        .to_string(),
         "(candidate.concurrency_key IS NULL OR NOT EXISTS (
              SELECT 1 FROM scheduler_job active
              WHERE active.concurrency_key = candidate.concurrency_key

@@ -1,3 +1,4 @@
+import { resolveAuxiliaryModel } from "./provider/auxiliary-model.js";
 import { createHash, randomUUID } from "node:crypto";
 import {
   parseCompactContextRequest,
@@ -9,7 +10,7 @@ import {
   type ContextCompactionReason,
   type ContextCompactionResult,
 } from "@wanex/assistant";
-import type { JsonValue, SchedulerJobRecord } from "@wanex/protocol";
+import type { JsonValue, ModelEndpointExecutionBinding, SchedulerJobRecord } from "@wanex/protocol";
 import type { CoreStore } from "@wanex/storage";
 import { contextDigest, prepareManualContextCompaction } from "@wanex/runtime/context";
 import { ActiveExecutionAbortRegistry, WanexWorker } from "@wanex/runtime/jobs";
@@ -22,9 +23,7 @@ import {
   submitMemoryCompactionJob,
 } from "@wanex/runtime/memory";
 import {
-  modelEndpointConfigKey,
   modelEndpointExecutionBinding,
-  modelEndpointFromJson,
 } from "@wanex/runtime/provider";
 import type { SecretResolverPort } from "@wanex/runtime/secrets";
 
@@ -100,6 +99,13 @@ export function createContextCompaction(options: {
     secretResolver: options.secretResolver,
     enforceMinimumTokenSavings: true,
   });
+  const listeners = new Set<() => void>();
+  const notify = () => {
+    if (closed) return;
+    for (const listener of listeners) {
+      try { listener(); } catch { /* Presentation listeners cannot affect durable execution. */ }
+    }
+  };
   worker.register("memory.compaction", async (context) => {
     if (closed || context.signal.aborted) throw new Error("Context compaction Host stopped");
     if (context.job.principalId !== principalId) return handler(context);
@@ -118,17 +124,14 @@ export function createContextCompaction(options: {
         tokenEstimateAfter: active.tokenEstimateAfter,
         ...(payload.metadata === undefined ? {} : { metadata: payload.metadata }),
       });
-    const source = await capture(payload.evidence.sessionId);
+    const source = await capture(payload.evidence.sessionId, payload.evidence.modelEndpoint);
     if (!source.prepared?.evidence || source.digest !== saved.value.sourceDigest)
       throw new Error("Manual context compaction source changed before dispatch");
     return manualHandler(context);
   });
-  const listeners = new Set<() => void>();
   const loop = worker.start({ idleIntervalMs: 1000, onResult(result) {
-    if (result.status === "idle" || result.job?.principalId !== principalId || closed) return;
-    for (const listener of listeners) {
-      try { listener(); } catch { /* Presentation listeners cannot affect durable execution. */ }
-    }
+    if (result.status === "idle" || result.job?.principalId !== principalId) return;
+    notify();
   } });
   let closed = false;
   // Resume only a previously committed explicit request. Status reads never enqueue work.
@@ -150,7 +153,7 @@ export function createContextCompaction(options: {
       ? session
       : undefined;
   }
-  async function capture(sessionId: string) {
+  async function capture(sessionId: string, frozenEndpoint?: ModelEndpointExecutionBinding) {
     const [session, messages, turns, activeEpoch, history, queue] = await Promise.all([
       availableSession(sessionId),
       storage.listSessionMessages({ sessionId }),
@@ -164,11 +167,9 @@ export function createContextCompaction(options: {
       return { reason: "busy" as const };
     const latest = turns.find((turn) => turn.id === history.latestTurnId);
     if (!latest) return { reason: "no_compactable_turns" as const };
-    const entry = await storage.getConfigEntry(
-      modelEndpointConfigKey(latest.executionBinding.modelEndpoint.endpointId),
-    );
-    if (!entry) return { reason: "unavailable" as const };
-    const modelEndpoint = modelEndpointExecutionBinding(modelEndpointFromJson(entry.value));
+    const endpoint = frozenEndpoint === undefined ? await resolveAuxiliaryModel(storage, latest.executionBinding.modelEndpoint.endpointId) : undefined;
+    const modelEndpoint = frozenEndpoint ?? (endpoint === undefined ? undefined : modelEndpointExecutionBinding(endpoint.endpoint));
+    if (modelEndpoint === undefined) return { reason: "unavailable" as const };
     const prepared = prepareManualContextCompaction({
       sessionId,
       messages,
@@ -180,7 +181,7 @@ export function createContextCompaction(options: {
       sessionId,
       history,
       sessionRevision: session.revision,
-      endpointRevision: entry.revision,
+      modelEndpoint,
       evidence: prepared.evidence ?? null,
     });
     const reason: ContextCompactionReason | undefined =
@@ -354,6 +355,7 @@ export function createContextCompaction(options: {
     if (!terminalJobs.has(job.state)) {
       await storage.cancelJob({ jobId: job.id, reason: "summary_cancelled" });
       aborts.abort({ jobId: job.id }, { kind: "cancel", message: "Context compaction cancelled" });
+      notify();
     }
     return read(input);
   }

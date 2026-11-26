@@ -26,6 +26,9 @@ type Wire = {
 it("runs isolated members with their own model and role, public context, real delegation policy and restart persistence", async () => {
   const dir = await mkdtemp(join(tmpdir(), "wanex-team-members-"));
   await mkdir(join(dir, "project"));
+  const personalScope = { kind: "user", id: "self" } as const;
+  const shareRequest = "Share my preference for concise answers with this group.";
+  const personalMemory = "Keep replies concise.";
   const requests: Wire[] = [];
   let releaseReview = () => {};
   const reviewGate = new Promise<void>((resolve) => {
@@ -39,13 +42,14 @@ it("runs isolated members with their own model and role, public context, real de
     const delegate = body.tools?.find((tool) => tool.function.name === "team_delegate");
     const delegated = body.messages.some((message) => message.tool_call_id === "call_delegate");
     res.writeHead(200, { "content-type": "text/event-stream" });
-    const memoryRound = JSON.stringify(
-      body.messages.filter((message) => message.role === "user").at(-1)?.content,
-    ).includes("Offer a memory for review");
+    const user = JSON.stringify(body.messages.filter(message => message.role === "user").at(-1)?.content);
+    const sharing = user?.includes(shareRequest);
+    const memoryRound = sharing || user?.includes("Offer a memory for review");
+    const memoryCall = sharing ? "call_memory_share" : "call_memory";
     if (
       memoryRound &&
-      body.tools?.some((tool) => tool.function.name === "team_propose_memory") &&
-      !body.messages.some((message) => message.tool_call_id === "call_memory")
+      body.tools?.some((tool) => tool.function.name === "manage_conversation_memory") &&
+      !body.messages.some((message) => message.tool_call_id === memoryCall)
     ) {
       res.end(
         stream(
@@ -53,11 +57,12 @@ it("runs isolated members with their own model and role, public context, real de
             tool_calls: [
               {
                 index: 0,
-                id: "call_memory",
+                id: memoryCall,
                 type: "function",
                 function: {
-                  name: "team_propose_memory",
-                  arguments: JSON.stringify({
+                  name: "manage_conversation_memory",
+                  arguments: JSON.stringify(sharing ? { intent: "share", scope: "group", targetId: "mem_share_me", targetRevision: 1 } : {
+                    intent: "review", scope: "group",
                     text: "proposal-fact-617: publish only after approval.",
                   }),
                 },
@@ -133,7 +138,7 @@ it("runs isolated members with their own model and role, public context, real de
     workspace: {
       hostId: "team-host",
       taskDirectory: join(dir, "tasks"),
-      selectProjectDirectory: async () => join(dir, "project"),
+      selectDirectory: async () => join(dir, "project"),
     },
     secretResolver: new SecretResolver([
       new EnvSecretProvider({ WANEX_TEAM_TEST_KEY: "local-fixture-only" }),
@@ -214,15 +219,15 @@ it("runs isolated members with their own model and role, public context, real de
     expect(leader.sessionId).not.toBe("private-chat");
     expect(reviewer.sessionId).not.toBe(leader.sessionId);
     expect(team.coordinatorParticipantId).toBe(leader.participantId);
-    const pickedProject = await host.shell.projects.pick();
-    if (!pickedProject.project) throw new Error("Missing picked project");
-    await host.shell.projects.link({
+    const pickedProject = await host.shell.groupFolders.pick();
+    if (!pickedProject.folder) throw new Error("Missing picked project");
+    await host.shell.groupFolders.link({
       conversationId: team.conversationId,
-      projectId: pickedProject.project.id,
+      folderId: pickedProject.folder.id,
       expectedRevision: null,
     });
     await host.shell.memory.save({
-      scope: { kind: "project", id: pickedProject.project.id },
+      scope: { kind: "folder", id: pickedProject.folder.id },
       id: "mem_project",
       expectedRevision: null,
       text: "directory-knowledge-503: review within the project directory.",
@@ -244,6 +249,7 @@ it("runs isolated members with their own model and role, public context, real de
       text: "group-shared-memory-920: review the shared proposal before publishing.",
       state: "saved",
     });
+    await host.shell.memory.configure({ scope: groupMemoryScope, expectedRevision: null, recall: true, suggestions: false });
     const startIndex = requests.length;
     await host.shell.teamConversations.submitRound({
       conversationId: team.conversationId,
@@ -338,7 +344,7 @@ it("runs isolated members with their own model and role, public context, real de
     expect(JSON.stringify(resumedLead)).toContain("review-result-729");
     expect(JSON.stringify(resumedLead.messages)).toContain("leader-role-314");
     expect(JSON.stringify(resumedLead.messages)).not.toContain("persona-v2-sentinel");
-    expect(JSON.stringify(resumedLead.messages)).toContain("preference-private-v1-861: review with clear examples.");
+    expect(JSON.stringify(resumedLead.messages)).not.toContain("preference-private-v1-861: review with clear examples.");
     expect(JSON.stringify(resumedLead.messages)).not.toContain("preference-private-v2-153: review with concrete examples.");
     expect(await storage.listSessionMessages({ sessionId: "private-chat" })).toEqual(privateBefore);
     expect(page.page.assistants).toHaveLength(2);
@@ -362,7 +368,7 @@ it("runs isolated members with their own model and role, public context, real de
       .toBe(0);
     expect(JSON.stringify(requests.at(-1)?.messages)).toContain("public-answer-541");
     expect(JSON.stringify(requests.at(-1)?.messages)).toContain("persona-v2-sentinel");
-    expect(JSON.stringify(requests.at(-1)?.messages)).toContain("preference-private-v2-153: review with concrete examples.");
+    expect(JSON.stringify(requests.at(-1)?.messages)).not.toContain("preference-private-v2-153: review with concrete examples.");
     const firstLeadTurn = (await storage.listSessionTurns({ sessionId: leader.sessionId! })).find(
       (turn) =>
         turn.executionBinding.admissionConditions?.some(
@@ -375,12 +381,11 @@ it("runs isolated members with their own model and role, public context, real de
       kind: "assistant.memory-use",
       available: true,
       records: expect.arrayContaining([
-        expect.objectContaining({ id: "mem_preference", revision: 1, text: "preference-private-v1-861: review with clear examples." }),
         expect.objectContaining({ id: "mem_group" }),
-        expect.objectContaining({ id: "mem_project", scope: { kind: "project", id: pickedProject.project.id } }),
+        expect.objectContaining({ id: "mem_project", scope: { kind: "folder", id: pickedProject.folder.id } }),
       ]),
     });
-    expect((await host.shell.memory.used({ sessionId: leader.sessionId!, turnId: firstLeadTurn.id })).records).toHaveLength(3);
+    expect((await host.shell.memory.used({ sessionId: leader.sessionId!, turnId: firstLeadTurn.id })).records).toHaveLength(2);
     await host.shell.memory.save({
       scope: assistantMemoryScope,
       id: "mem_preference",
@@ -426,9 +431,9 @@ it("runs isolated members with their own model and role, public context, real de
         JSON.stringify(request.messages).includes("directory-knowledge-503"),
       ),
     ).toBe(true);
-    await host.shell.projects.link({
+    await host.shell.groupFolders.link({
       conversationId: team.conversationId,
-      projectId: null,
+      folderId: null,
       expectedRevision: 1,
     });
     const afterVersions = await host.shell.teamConversations.readConversation({
@@ -453,16 +458,10 @@ it("runs isolated members with their own model and role, public context, real de
         .filter((message) => message.authorSnapshot?.assistantId === "asst_lead")
         .map((message) => message.authorSnapshot!.revision),
     ).toEqual([1, 2, 2]);
-    expect(
-      requests
-        .filter((request) => request.model === "lead-model")
-        .every(
-          (request) => !request.tools?.some((tool) => tool.function.name === "team_propose_memory"),
-        ),
-    ).toBe(true);
+    expect((await host.shell.memory.read({ scope: groupMemoryScope })).records.some(record => record.state === "candidate")).toBe(false);
     await host.shell.memory.configure({
-      assistantId: "asst_lead",
-      expectedRevision: null,
+      scope: groupMemoryScope,
+      expectedRevision: 1,
       recall: true,
       suggestions: true,
     });
@@ -550,6 +549,20 @@ it("runs isolated members with their own model and role, public context, real de
       (await host.shell.memory.used({ sessionId: leader.sessionId!, turnId: confirmedTurn.id }))
         .records,
     ).toEqual(expect.arrayContaining([expect.objectContaining({ id: proposal.id, revision: 2 })]));
+    await host.shell.memory.save({ scope: personalScope, id: "mem_share_me", expectedRevision: null, state: "saved", text: personalMemory });
+    await host.shell.memory.configure({ scope: groupMemoryScope, expectedRevision: 2, recall: true, suggestions: true, useUserMemory: true });
+    await host.shell.teamConversations.submitRound({ conversationId: team.conversationId, text: shareRequest, idempotencyKey: "share-memory" });
+    const readShare = async () => (await host.shell.memory.read({ scope: groupMemoryScope })).records
+      .find(record => record.text === personalMemory);
+    await expect.poll(async () => (await storage.listTeamDiscussionRounds({ conversationId: team.conversationId, state: "open" })).length).toBe(0);
+    expect(await readShare()).toMatchObject({ state: "candidate", shareFrom: { id: "mem_share_me", revision: 1 } });
+    const share = (await readShare())!;
+    await host.shell.memory.save({ scope: personalScope, id: "mem_share_me", expectedRevision: 1, state: "saved", text: "Keep replies brief." });
+    expect(await host.shell.memory.decide({ scope: groupMemoryScope, id: share.id, expectedRevision: share.revision, decision: "confirm" }))
+      .toMatchObject({ kind: "assistant.memory.conflict" });
+    expect(await readShare()).toMatchObject({ state: "candidate" });
+    await expect.poll(async () => (await storage.listTeamDiscussionRounds({ conversationId: team.conversationId, state: "open" })).length)
+      .toBe(0);
     const beforeRestart = requests.length;
     await host.close();
     host = await startAssistantHost(options);

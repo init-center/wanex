@@ -130,15 +130,60 @@ export async function listPlanProposals(request: {
   }
 }
 
+async function captureConversationPlanProposal(request: {
+  readonly backend: PlanBackend
+  readonly state: StateCoordinator
+  readonly conversation: { readonly sessionId: string; readonly operationId: string }
+}): Promise<PlanProposalRecord> {
+  const source = request.conversation;
+  let reference = request.state.state.trackedConversationOperations[source.sessionId];
+  if (selectedSessionId(request.state.state) !== source.sessionId) {
+    throw new Error("The plan response changed. Review the current conversation before updating.");
+  }
+  if (reference === undefined || conversationOperationId(reference) !== source.operationId) {
+    const current = reference === undefined ? undefined : (await request.backend.commands.readConversationQueue({ sessionId: source.sessionId, lookupTurnId: reference.turnId })).lookup;
+    const origin = current?.input.origin;
+    const selected = origin?.kind === "plan" ? origin.sourceRef : undefined;
+    const view = selected === undefined ? null : await request.backend.commands.readPlanProposal({ proposalId: selected });
+    const turnId = view?.proposal.source.headTurnId;
+    if (!turnId || view?.proposal.source.sessionId !== source.sessionId || !view.execution ||
+        reference?.turnId !== view.execution.turn.id) {
+      throw new Error("The plan response changed. Review the current conversation before updating.");
+    }
+    const original = await request.backend.commands.readConversationQueue({ sessionId: source.sessionId, lookupTurnId: turnId });
+    if (!original.lookup) throw new Error("The plan source is unavailable");
+    reference = { sessionId: source.sessionId, inputId: original.lookup.input.id, turnId: original.lookup.turn.id, jobId: original.lookup.turn.jobId };
+    if (conversationOperationId(reference) !== source.operationId) {
+      throw new Error("The plan response changed. Review the current conversation before updating.");
+    }
+  }
+  return await request.backend.commands.generatePlanProposal({
+    sessionId: source.sessionId,
+    sourceTurnId: reference.turnId,
+    planningRequest: [],
+    idempotencyKey: `conversation-plan:${reference.turnId}`,
+  });
+}
+
 export async function revisePlanProposal(request: {
   readonly backend: PlanBackend
   readonly state: StateCoordinator
   readonly input: RevisePlanProposalRequest
 }): Promise<ReadPlanProposalResult> {
-  const proposal = await requireSelectedProposal(request)
+  const source = request.input.conversation;
+  const proposal =
+    source !== undefined
+      ? await captureConversationPlanProposal({
+          backend: request.backend,
+          state: request.state,
+          conversation: source,
+        })
+      : await requireSelectedProposal(request);
+  const expectedRevision =
+    source !== undefined ? proposal.revision : normalizeRevision(request.input.expectedRevision);
   await request.backend.commands.revisePlanProposal({
     proposalId: proposal.id,
-    expectedRevision: normalizeRevision(request.input.expectedRevision),
+    expectedRevision,
     actorId: PLAN_ACTOR_ID,
     content: {
       title: request.input.title,
@@ -170,7 +215,17 @@ export async function decidePlanProposal(request: {
   readonly state: StateCoordinator
   readonly input: DecidePlanProposalRequest
 }): Promise<ReadPlanProposalResult> {
-  const proposal = await requireSelectedProposal(request)
+  const source = request.input.conversation;
+  const proposal =
+    source !== undefined
+      ? await captureConversationPlanProposal({
+          backend: request.backend,
+          state: request.state,
+          conversation: source,
+        })
+      : await requireSelectedProposal(request);
+  const expectedRevision =
+    source !== undefined ? proposal.revision : normalizeRevision(request.input.expectedRevision);
   const decision = request.input.decision
   const command =
     decision === "approve"
@@ -180,7 +235,7 @@ export async function decidePlanProposal(request: {
         : request.backend.commands.withdrawPlanProposal
   await command({
     proposalId: proposal.id,
-    expectedRevision: normalizeRevision(request.input.expectedRevision),
+    expectedRevision,
     actorId: PLAN_ACTOR_ID,
     ...(request.input.reason === undefined
       ? {}
@@ -207,38 +262,28 @@ export async function executePlanProposal(request: {
   let proposal: PlanProposalRecord;
   const source = request.input.conversation;
   if (source !== undefined) {
-    let reference = request.state.state.trackedConversationOperations[source.sessionId];
-    if (selectedSessionId(request.state.state) !== source.sessionId || request.input.expectedRevision !== 1)
+    if (request.input.expectedRevision !== 1) {
       throw new Error("The plan response changed. Review the current conversation before executing.");
-    if (reference === undefined || conversationOperationId(reference) !== source.operationId) {
-      // A lost execution response may have already advanced the tracked turn. Only
-      // replay the selected proposal when both its original and execution identities match.
-      const current = reference === undefined ? undefined : (await request.backend.commands.readConversationQueue({ sessionId: source.sessionId, lookupTurnId: reference.turnId })).lookup;
-      const origin = current?.input.origin;
-      const selected = origin?.kind === "plan" ? origin.sourceRef : undefined;
-      const view = selected === undefined ? null : await request.backend.commands.readPlanProposal({ proposalId: selected });
-      const turnId = view?.proposal.source.headTurnId;
-      if (!turnId || view?.proposal.source.sessionId !== source.sessionId || !view.execution ||
-          reference?.turnId !== view.execution.turn.id)
-        throw new Error("The plan response changed. Review the current conversation before executing.");
-      const original = await request.backend.commands.readConversationQueue({ sessionId: source.sessionId, lookupTurnId: turnId });
-      if (!original.lookup) throw new Error("The plan source is unavailable");
-      reference = { sessionId: source.sessionId, inputId: original.lookup.input.id, turnId: original.lookup.turn.id, jobId: original.lookup.turn.jobId };
-      if (conversationOperationId(reference) !== source.operationId)
-        throw new Error("The plan response changed. Review the current conversation before executing.");
     }
-    proposal = await request.backend.commands.generatePlanProposal({
-      sessionId: source.sessionId, sourceTurnId: reference.turnId, planningRequest: [],
-      idempotencyKey: `conversation-plan:${reference.turnId}`,
+    proposal = await captureConversationPlanProposal({
+      backend: request.backend,
+      state: request.state,
+      conversation: source,
     });
   } else proposal = await requireSelectedProposal(request);
-  let revision = normalizeRevision(request.input.expectedRevision);
+  let revision =
+    source !== undefined ? proposal.revision : normalizeRevision(request.input.expectedRevision);
   if (source !== undefined) {
-    const approval = await request.backend.commands.approvePlanProposal({
-      proposalId: proposal.id, expectedRevision: revision, actorId: PLAN_ACTOR_ID,
-      idempotencyKey: `approve-and-execute:${proposal.id}:${revision}`,
-    });
-    revision = approval.toRevision;
+    if (proposal.state === "rejected" || proposal.state === "withdrawn") {
+      throw new Error("This plan was rejected and cannot be executed.");
+    }
+    if (proposal.state === "open") {
+      const approval = await request.backend.commands.approvePlanProposal({
+        proposalId: proposal.id, expectedRevision: revision, actorId: PLAN_ACTOR_ID,
+        idempotencyKey: `approve-and-execute:${proposal.id}:${revision}`,
+      });
+      revision = approval.toRevision;
+    }
   }
   const assistant = proposal.execution === undefined ? await prepareConversationAssistant(request.assistants, proposal.source.sessionId, proposal.summary, proposal.source.headTurnId) : { model: {}, metadata: {} };
   const receipt = await request.backend.commands.executePlanProposal({

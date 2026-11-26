@@ -165,6 +165,21 @@ impl SystemService {
     }
 }
 
+pub(crate) fn has_unsettled_delivery_for_turn_tx(
+    tx: &rusqlite::Transaction<'_>,
+    turn: &SessionTurnRecord,
+) -> Result<bool> {
+    Ok(
+        get_delivery_by_child_turn_job_tx(tx, &turn.job_id)?.is_some_and(|delivery| {
+            delivery.state == "dispatched"
+                && delivery.outcome_job_id.is_none()
+                && delivery.child_turn_id.as_deref() == Some(turn.id.as_str())
+                && delivery.child_input_id.as_deref() == Some(turn.primary_input_id.as_str())
+                && delivery.target_session_id == turn.session_id
+        }),
+    )
+}
+
 pub(crate) fn enqueue_team_delivery_outcome_tx(
     tx: &rusqlite::Transaction<'_>,
     child_job: &SchedulerJobRecord,
@@ -179,6 +194,10 @@ pub(crate) fn enqueue_team_delivery_outcome_tx(
         )
     })?;
     let child_turn = crate::sessions::get_turn_tx(tx, child_turn_id)?;
+    if child_turn.state == "recovery_required" && child_job.state == "failed" {
+        // The attempt ended, but the logical turn may still resume after review.
+        return Ok(());
+    }
     validate_child_terminal_state(&child_turn, child_job)?;
 
     if let Some(outcome_job_id) = &delivery.outcome_job_id {

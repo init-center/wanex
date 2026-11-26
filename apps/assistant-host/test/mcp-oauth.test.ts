@@ -45,8 +45,10 @@ it("uses explicit browser OAuth with state/PKCE, secret-only tokens and cancelle
     })).toBe(400);
     expect((await fetch(redirect + "?state=wrong&code=code")).status).toBe(400);
     expect(tokenRequests).toBe(0);
+    const waitResult = controller.wait({ state: started.state });
     expect((await fetch(redirect + `?state=${started.state}&code=code`)).status).toBe(200);
-    await expect.poll(() => controller.status({ state: started.state }).status).toBe("complete");
+    await expect(waitResult).resolves.toEqual({ status: "complete" });
+    expect(controller.status({ state: started.state }).status).toBe("complete");
     expect(verifier.length).toBeGreaterThan(32);
     expect(reloads).toBe(1);
     expect(tokenRequests).toBe(1);
@@ -72,7 +74,13 @@ it("uses explicit browser OAuth with state/PKCE, secret-only tokens and cancelle
     controller = createMcpOAuthController({ storage, secrets, policy: wanexLocalCredentialPolicy({ namespace: "a".repeat(64), scheme: "memory" }), reload: async () => { reloads++; } });
     const cancelled = await controller.begin({ serverId: "oauth", expectedRevision: 1 });
     const callback = redirect;
+    const abortedWait = new AbortController();
+    const waitAborted = controller.wait({ state: cancelled.state }, abortedWait.signal);
+    abortedWait.abort();
+    await expect(waitAborted).resolves.toEqual({ status: "pending" });
+    const waitCancel = controller.wait({ state: cancelled.state });
     await controller.cancel({ state: cancelled.state });
+    await expect(waitCancel).resolves.toEqual({ status: "cancelled" });
     expect(controller.status({ state: cancelled.state }).status).toBe("cancelled");
     await expect(fetch(callback + `?state=${cancelled.state}&code=late`)).rejects.toThrow();
     expect(tokenRequests).toBe(3);

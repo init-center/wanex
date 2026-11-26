@@ -1,9 +1,4 @@
-import { createHash } from "node:crypto"
 import { normalizeModelReasoning, type ModelReasoning } from "@wanex/protocol"
-
-export function reasoningDiscoveryScope(preset: string, baseUrl: string, credential?: string): string {
-  return createHash("sha256").update(JSON.stringify([preset, baseUrl, credential ?? null])).digest("hex")
-}
 
 /** Optional provider extension. Plain /models IDs never prove adjustable reasoning. */
 export function discoveredReasoning(entry: Record<string, unknown>, preset: string): ModelReasoning | null | undefined {
@@ -29,23 +24,4 @@ export function discoveredReasoning(entry: Record<string, unknown>, preset: stri
     }) })
   }
   return undefined
-}
-
-export class ReasoningDiscoveryCache {
-  private readonly entries = new Map<string, { readonly expires: number; readonly models: ReadonlyMap<string, ModelReasoning | null> }>()
-  remember(scope: string, models: ReadonlyMap<string, ModelReasoning | null>): void {
-    this.entries.delete(scope)
-    this.entries.set(scope, { expires: Date.now() + 600_000, models: new Map(models) })
-    while (this.entries.size > 16) this.entries.delete(this.entries.keys().next().value!)
-  }
-  has(scope: string): boolean {
-    const entry = this.entries.get(scope)
-    if (entry === undefined || entry.expires < Date.now()) { this.entries.delete(scope); return false }
-    return true
-  }
-  read(scope: string, modelId: string): ModelReasoning | null | undefined {
-    const entry = this.entries.get(scope)
-    if (entry === undefined || entry.expires < Date.now()) { this.entries.delete(scope); return undefined }
-    return entry.models.get(modelId)
-  }
 }

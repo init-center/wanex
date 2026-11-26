@@ -1,5 +1,5 @@
 import composerStyles from "./styles.module.css";
-import { ChevronDown } from "../icons/index.js";
+import { ChevronDown, Sparkles } from "../icons/index.js";
 import type { ReactNode } from "react";
 import type { Snapshot } from "../../application/model.js";
 import type { conversationModelEndpoints } from "../../application/conversation/endpoints.js";
@@ -52,9 +52,10 @@ export function ComposerReasoningPicker({
           className={composerStyles["model-picker"]}
           data-ui-reasoning-selector
           aria-label={t("reasoningIntensity")}
-          title={t("reasoningIntensity")}
+          title={`${t("reasoningIntensity")}: ${label(selected)}`}
           disabled={busy || endpoint.endpointDigest === undefined}
         >
+          <Sparkles size={14} data-ui-reasoning-icon aria-hidden="true" />
           <span>{label(selected)}</span>
           <ChevronDown size={14} aria-hidden="true" />
         </button>

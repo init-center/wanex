@@ -14,9 +14,9 @@ export async function dispatchAction(
     case "compact-context": return options.client.compactContext(action.input, requestOptions)
     case "cancel-context-compaction": return options.client.cancelContextCompaction(action.input, requestOptions)
     case "read-team-execution":return options.client.readTrackedConversationOperation(action.input,requestOptions)
-    case "read-projects":return options.client.readProjects(action.input,requestOptions)
-    case "pick-project":return options.client.pickProject(requestOptions)
-    case "link-project":return options.client.linkProject(action.input,requestOptions)
+    case "read-group-folders":return options.client.readGroupFolders(action.input,requestOptions)
+    case "pick-group-folder":return options.client.pickGroupFolder(requestOptions)
+    case "link-group-folder":return options.client.linkGroupFolder(action.input,requestOptions)
     case "read-used-memory": return await options.client.readUsedMemory(action.input, requestOptions)
     case "read-memories": return await options.client.readMemories(action.input, requestOptions)
     case "save-memory": return await options.client.saveMemory(action.input, requestOptions)
@@ -25,6 +25,8 @@ export async function dispatchAction(
     case "list-assistants": return await options.client.listAssistants(requestOptions)
     case "save-assistant": return await options.client.saveAssistant(action.input, requestOptions)
     case "read-operation-detail": return await options.client.readOperationDetail(action.input, requestOptions)
+    case "read-child-task-detail": return await options.client.readChildTaskDetail(action.input, requestOptions)
+    case "cancel-child-task": return await options.client.cancelChildTask(action.input, requestOptions)
     case "refresh":
       return await options.client.status(requestOptions)
     case "start-new-conversation":
@@ -38,8 +40,12 @@ export async function dispatchAction(
       return await options.client.renameSession(action.input, requestOptions)
     case "archive-session":
       return await options.client.archiveSession(action.input, requestOptions)
+    case "delete-archived-session":
+      return await options.client.deleteArchivedSession(action.input, requestOptions)
     case "restore-session":
       return await options.client.restoreSession(action.input, requestOptions)
+    case "fork-session":
+      return await options.client.forkSession(action.input, requestOptions)
     case "set-layout":
       return await options.client.setLayout(action.input, requestOptions)
     case "set-mode":
@@ -59,6 +65,12 @@ export async function dispatchAction(
       return await options.client.executeAssistantCommand(action.input, requestOptions)
     case "read-schedule":
       return await options.client.readSchedule(action.input, requestOptions)
+    case "list-schedule-runs":
+      return await options.client.listScheduleRuns(action.input, requestOptions)
+    case "run-schedule-now":
+      return await options.client.runScheduleNow(action.input, requestOptions)
+    case "load-more-schedules":
+      return await options.client.listSchedules(action.input, requestOptions)
     case "create-schedule":
       return await options.client.createSchedule(action.input, requestOptions)
     case "replace-schedule":
@@ -179,6 +191,8 @@ export async function dispatchAction(
       )
     case "create-team-conversation":
       return await options.client.createTeamConversation(action.input, requestOptions)
+    case "rename-team-conversation":
+      return await options.client.renameTeamConversation(action.input, requestOptions)
     case "select-team-conversation":
       return await options.client.selectTeamConversation({
         conversationId: action.conversationId

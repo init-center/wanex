@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, symlink } from "node:fs/promises";
+import { mkdtemp, readFile, realpath, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { expect, it } from "vite-plus/test";
@@ -57,31 +57,40 @@ it("rejects unsafe, incomplete, oversized and duplicate file packages before any
   } finally { await storage.dispose(); await rm(dir, { recursive: true, force: true }); }
 });
 
-it("binds imported project skills to exact linked project scope and freezes admission through disable and restart", async () => {
-  const { mkdir } = await import("node:fs/promises");
-  const { createStoredProjects } = await import("../src/assistants/projects.js");
-  const { resolveSkillLibraryContext } = await import("../src/skills/context.js");
-  const dir = await mkdtemp(join(tmpdir(), "wanex-project-skills-"));
+it("discovers read-only folder skills, prefers .agents over .claude, and persists per-source switches", async () => {
+  const { mkdir, writeFile } = await import("node:fs/promises");
+  const { discoverSkillSnapshot } = await import("@wanex/runtime/context");
+  const { registerConversationFolder } = await import("../src/directories/catalog.js");
+  const { inspectDirectory } = await import("../src/directories/identity.js");
+  const dir = await mkdtemp(join(tmpdir(), "wanex-folder-skills-"));
   const storage = createStorageTestStore({ kind: "local-system-service", mode: "persistent", storeDir: join(dir, "store"), serviceBin: join(import.meta.dirname, "../../../target/debug/wanex-system-service") });
   try {
-    const projectPath = join(dir, "project"); await mkdir(projectPath);
-    const project = (await createStoredProjects(storage, storage, async () => projectPath).pick()).project!;
-    const library = createSkillLibrary({ storage, directory: join(dir, "packages") });
-    const preview = await library.preview({ files: files() });
-    expect(await library.import({ token: preview.token, projectId: project.id, expectedRevision: null })).toEqual({ kind: "skill.saved" });
-    expect((await library.snapshot()).sources).toEqual([]);
-    expect((await library.admission(undefined, project.id)).snapshot.sources.map(s => s.name)).toEqual(["review-code"]);
-    expect((await library.admission({ mode: "selected", ids: [] }, project.id)).snapshot.sources).toEqual([]);
-    const context = await resolveSkillLibraryContext(storage, library, { phase: "admission", signal: new AbortController().signal, sessionId: "session", inputId: "input", turnId: "turn" }, undefined, project.id);
-    expect(context!.snapshot.sources).toHaveLength(1);
-    const current = (await library.list({ projectId: project.id })).skills[0]!;
-    await library.setEnabled({ id: current.id, projectId: project.id, expectedRevision: current.revision, enabled: false });
-    expect((await library.admission(undefined, project.id)).snapshot.sources).toEqual([]);
-    // This parser test supplies only the binding fields the resolver reads. The end-to-end admission proof covers native admission.
-    const bound = { admissionConditions: context!.conditions } as unknown as import("@wanex/protocol").SessionTurnExecutionBinding;
-    const recovered = await resolveSkillLibraryContext(storage, library, { phase: "execution", signal: new AbortController().signal, sessionId: "session", inputId: "input", turnId: "turn", executionBinding: bound });
-    expect(recovered!.snapshot.sources).toEqual(context!.snapshot.sources);
-    await expect((await import("node:fs/promises")).readdir(projectPath)).resolves.toEqual([]);
+    await mkdir(join(dir, "folder")); const folderPath = await realpath(join(dir, "folder"));
+    const folder = await registerConversationFolder(storage, await inspectDirectory(folderPath));
+    for (const [relative, name, body] of [[".agents/skills/review-code", "review-code", "Primary source"], [".claude/skills/review-code", "review-code", "Duplicate source"], [".claude/skills/other", "other", "Compatible source"]]) {
+      const path = join(folderPath, relative!); await mkdir(path, { recursive: true });
+      await writeFile(join(path, "SKILL.md"), `---\nname: ${name}\ndescription: Review carefully\n---\n${body}\n`);
+    }
+    const readFolderSkills = async () => [{ path: folderPath, snapshot: await discoverSkillSnapshot({ cwd: folderPath, projectRoot: folderPath, trust: { projectSkills: "trusted" } }) }];
+    let library = createSkillLibrary({ storage, directory: join(dir, "packages"), readFolderSkills });
+    const catalog = await library.list();
+    expect(catalog.folders.map(item => item.id)).toEqual([folder.id]);
+    expect(catalog.skills.map(item => item.name)).toEqual(["review-code", "other"]);
+    const row = catalog.skills[0]!;
+    expect(row.scope).toBe("folder");
+    expect((await library.detail({ id: row.id, folderId: folder.id })).instructions).toContain("Primary source");
+    expect((await library.admission()).snapshot.sources).toEqual([]);
+    expect((await library.admission()).include((await readFolderSkills())[0]!.snapshot.sources[0]!)).toBe(true);
+    await library.setEnabled({ id: row.id, folderId: folder.id, expectedRevision: row.revision, enabled: false });
+    expect((await library.setEnabled({ id: row.id, folderId: folder.id, expectedRevision: row.revision, enabled: true })).kind).toBe("skill.conflict");
+    await library.dispose();
+    library = createSkillLibrary({ storage, directory: join(dir, "packages"), readFolderSkills });
+    expect((await library.list()).skills[0]!.enabled).toBe(false);
+    const source = (await readFolderSkills())[0]!.snapshot.sources[0]!;
+    expect((await library.admission()).include({ ...source, id: row.id })).toBe(false);
+    await expect(library.remove({ id: row.id, folderId: folder.id, expectedRevision: row.revision })).rejects.toThrow("read-only");
+    expect(await readFile(row.path, "utf8")).toContain("Primary source");
+    await library.dispose();
   } finally { await storage.dispose(); await rm(dir, { recursive: true, force: true }); }
 });
 
@@ -98,4 +107,48 @@ it("rejects a substituted artifact symlink instead of following it during detail
     await expect(library.detail({ id: skill.id })).rejects.toThrow("symlinks");
     await expect(library.admission()).rejects.toThrow("symlinks");
   } finally { await library.dispose(); await storage.dispose(); await rm(dir, { recursive: true, force: true }); }
+});
+
+it("does not publish folder detail after discovery authorization is revoked", async () => {
+  const { mkdir, writeFile } = await import("node:fs/promises");
+  const { discoverSkillSnapshot } = await import("@wanex/runtime/context");
+  const { registerConversationFolder } = await import("../src/directories/catalog.js");
+  const { inspectDirectory } = await import("../src/directories/identity.js");
+  const dir = await mkdtemp(join(tmpdir(), "wanex-folder-revoked-"));
+  const storage = createStorageTestStore({ kind: "local-system-service", mode: "persistent", storeDir: join(dir, "store"), serviceBin: join(import.meta.dirname, "../../../target/debug/wanex-system-service") });
+  try {
+    const folderPath = join(await realpath(dir), "folder");
+    const skillPath = join(folderPath, ".agents/skills/review-code");
+    await mkdir(skillPath, { recursive: true });
+    await writeFile(join(skillPath, "SKILL.md"), Buffer.from(files()[0]!.content, "base64"));
+    const folder = await registerConversationFolder(storage, await inspectDirectory(folderPath));
+    let reads = 0, revokeAt = Infinity;
+    const library = createSkillLibrary({ storage, directory: join(dir, "packages"), async readFolderSkills() {
+      if (++reads >= revokeAt) return [];
+      return [{ path: folderPath, snapshot: await discoverSkillSnapshot({ cwd: folderPath, projectRoot: folderPath, trust: { projectSkills: "trusted" } }) }];
+    } });
+    const row = (await library.list()).skills[0]!;
+    revokeAt = reads + 2;
+    await expect(library.detail({ id: row.id, folderId: folder.id })).rejects.toThrow(/unavailable|changed/);
+    expect((await library.list()).skills).toEqual([]);
+    await library.dispose();
+  } finally { await storage.dispose(); await rm(dir, { recursive: true, force: true }); }
+});
+
+it("preserves and reports former folder imports without promoting them into admitted skills", async () => {
+  const { createHash } = await import("node:crypto");
+  const digest = (value: string) => createHash("sha256").update(value).digest("hex");
+  const dir = await mkdtemp(join(tmpdir(), "wanex-retained-import-"));
+  const storage = createStorageTestStore({ kind: "local-system-service", mode: "persistent", storeDir: join(dir, "store"), serviceBin: join(import.meta.dirname, "../../../target/debug/wanex-system-service") });
+  try {
+    const folderId = "prj_" + "a".repeat(64), artifactDigest = "b".repeat(64);
+    const directory = join(await realpath(dir), "packages");
+    const record = { id: "skill_" + digest(`project:${folderId}:review-code`), name: "review-code", description: "Old import", projectId: folderId, directory: join(directory, "projects", digest(folderId), artifactDigest, "review-code"), digest: artifactDigest, enabled: true, revision: 1 };
+    await storage.putConfig("assistant.skills.index", { personal: [], projectSkills: [record] });
+    const library = createSkillLibrary({ storage, directory });
+    expect(await library.list()).toMatchObject({ skills: [], retainedImports: [{ name: record.name, folderId, path: record.directory }] });
+    expect((await library.admission()).snapshot.sources).toEqual([]);
+    expect(await storage.getConfig("assistant.skills.index")).toEqual({ personal: [], projectSkills: [record] });
+    await library.dispose();
+  } finally { await storage.dispose(); await rm(dir, { recursive: true, force: true }); }
 });

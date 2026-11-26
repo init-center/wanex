@@ -7,8 +7,10 @@ declare const styles: {
   readonly "footer": string;
   readonly "frame": string;
   readonly "group": string;
+  readonly "headingActions": string;
   readonly "instructions": string;
   readonly "list": string;
+  readonly "more": string;
   readonly "muted": string;
   readonly "page": string;
   readonly "path": string;
@@ -16,6 +18,7 @@ declare const styles: {
   readonly "row": string;
   readonly "rowMain": string;
   readonly "search": string;
-  readonly "toolbar": string;
+  readonly "sourceHeading": string;
+  readonly "sources": string;
 };
 export default styles;

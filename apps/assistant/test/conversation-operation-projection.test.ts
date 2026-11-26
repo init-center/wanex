@@ -11,6 +11,14 @@ const reference = {
 } as const;
 
 describe("Assistant conversation operation projection", () => {
+  it.each(["provider_request_rejected", "output_limit", "provider_connection_lost", "empty_response"] as const)("independently authorizes continuation and safe regeneration for %s", code => {
+    const source = foundOperation({ state: "failed", transcript: { rows: [], totalRows: 0, truncated: false }, error: { code, category: "runtime", message: "fixture" } });
+    expect(projectConversationOperation(source).operation.capabilities).toMatchObject({ continuable: true, regeneratable: true });
+    expect(projectConversationOperation({ ...source, operation: { ...source.operation, restartBlocked: true } }).operation.capabilities).toMatchObject({ continuable: true, regeneratable: false });
+    expect(projectConversationOperation({ ...source, operation: { ...source.operation, state: "recovery_required" } }).operation.capabilities).toMatchObject({ continuable: false, regeneratable: false });
+    expect(projectConversationOperation({ ...source, operation: { ...source.operation, recovery: { items: [], truncated: true } } }).operation.capabilities).toMatchObject({ continuable: false, regeneratable: false });
+  });
+
   it("preserves optional turn statistics and reported zero without inventing missing metrics", () => {
     const operation = { state: "succeeded", transcript: { rows: [], totalRows: 0, truncated: false } } as const;
     expect(projectConversationOperation(foundOperation(operation)).operation).not.toHaveProperty("statistics");

@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 
-export function projectProcess(sessionId: string, process: { readonly modelId?: string; readonly termination?: string; readonly key: string; readonly state: string; readonly createdAt: number; readonly finishedAt?: number } | undefined) {
+export function projectProcess(sessionId: string, process: { readonly modelId?: string; readonly errorMessage?: string; readonly termination?: string; readonly key: string; readonly state: string; readonly createdAt: number; readonly finishedAt?: number } | undefined) {
   return process === undefined ? {} : { process: { ...process,
     key: createHash("sha256").update(`${sessionId}\u0000${process.key}`).digest("hex").slice(0, 24),
   } };

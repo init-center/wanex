@@ -1,24 +1,48 @@
+import { handleSessionTitleRequest } from "./support/session-title.js";
 import { createServer } from "node:http";
-import { mkdtemp, readdir, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createAssistantHostHandle } from "../src/application/assistant.js";
 import { createWorkspaceAccessStore } from "../src/workspace/access.js";
-import { expect, it } from "vite-plus/test";
+import { afterEach, expect, it, vi } from "vite-plus/test";
 import { EnvSecretProvider, SecretResolver } from "@wanex/runtime/secrets";
 import { createStorageTestStore } from "@wanex/storage/testing";
 import { startWorkspaceAssistantHostInternal } from "../src/application/workspace.js";
 
-it.each(["success", "failure", "cancel", "revoke", "disabled"] as const)(
+vi.mock(import("../src/public-query/http.js"), async (original) => ({
+  ...await original(),
+  readPublicUrl: async url => (await import("./support/public-query.js")).publicQueryFixture(url),
+  readWeatherUrl: async url => (await import("./support/public-query.js")).publicQueryFixture(url),
+}));
+afterEach(() => vi.unstubAllGlobals());
+
+it.each(["success", "failure", "cancel", "revoke", "disabled", "queries", "partial-forecast", "fetch", "search", "search-web"] as const)(
   "runs durable isolated read-only children: %s",
   async (mode) => {
+    const forecasts = mode === "queries" || mode === "partial-forecast";
+    const period = mode === "partial-forecast" ? { date: "tomorrow", days: 5 } : { date: "tomorrow" };
+    const when = mode === "partial-forecast" ? "从明天起五天" : "明天";
     const dir = await mkdtemp(join(tmpdir(), "wanex-agent-tasks-"));
+    const searchRoot = join(dir, "search");
+    if (mode === "search") {
+      await mkdir(searchRoot);
+      await writeFile(join(searchRoot, "settings.txt"), "Example setting\nlookup-marker = 19\n");
+    }
     const serviceBin = join(import.meta.dirname, "../../../target/debug/wanex-system-service");
     const requests: {
       model: string;
       messages: { role: string; content?: unknown }[];
       tools?: { function: { name: string } }[];
     }[] = [];
+    const searchService = vi.fn(async () => Response.json({
+      results: [{ url: "https://example.com/read", title: "Fixture article", content: "Source preview" }],
+    }));
+    if (mode === "search-web") {
+      const fetch = globalThis.fetch;
+      vi.stubGlobal("fetch", (url: string, options?: RequestInit) => url === "https://api.tavily.com/search"
+        ? searchService() : fetch(url, options));
+    }
     let parentRootId = "missing";
     let releaseChildren!: () => void;
     const childrenMayFinish = new Promise<void>((resolve) => {
@@ -28,6 +52,7 @@ it.each(["success", "failure", "cancel", "revoke", "disabled"] as const)(
       const chunks: Buffer[] = [];
       for await (const chunk of req) chunks.push(Buffer.from(chunk));
       const body = JSON.parse(Buffer.concat(chunks).toString());
+      if (handleSessionTitleRequest(body, res)) return;
       requests.push(body);
       const child = body.messages.some(
         (message: { role: string; content?: unknown }) =>
@@ -41,10 +66,37 @@ it.each(["success", "failure", "cancel", "revoke", "disabled"] as const)(
         res.end(JSON.stringify({ error: { message: "fixture-upstream-secret-do-not-show" } }));
         return;
       }
+      const queryChild = child && forecasts && !collected;
+      const searchChild = child && mode === "search" && !collected;
+      const queryCity = JSON.stringify(body.messages).includes("深圳") ? "深圳" : "桂林";
+      const toolResults = body.messages.filter((message: { role: string }) => message.role === "tool").length;
+      const web = [
+        { name: "web_search", input: { query: "example source" } },
+        { name: "web_fetch", input: { url: "https://example.com/read" } },
+        { name: "web_fetch", input: { url: "https://example.com/other" } },
+      ][toolResults];
       const delta =
-        mode === "disabled"
+        mode === "search-web"
+          ? web === undefined ? { role: "assistant", content: "Verified source: https://example.com/read" }
+            : { role: "assistant", tool_calls: [{
+              index: 0, id: `web-${toolResults}`, type: "function",
+              function: { name: web.name, arguments: JSON.stringify(web.input) },
+            }] }
+        : mode === "disabled"
           ? { role: "assistant", content: "direct answer without delegation" }
-          : child && mode === "revoke" && !collected
+          : mode === "fetch" && !collected
+            ? { role: "assistant", tool_calls: [{
+                index: 0, id: "read-public", type: "function",
+                function: { name: "web_fetch", arguments: JSON.stringify({ url: "https://example.com/read" }) },
+              }] }
+          : mode === "fetch"
+            ? { role: "assistant", content: "finished reading the public article" }
+            : searchChild
+              ? { role: "assistant", tool_calls: [{
+                  index: 0, id: "search-file", type: "function",
+                  function: { name: "workspace_search_text", arguments: JSON.stringify({ rootId: "fixtures", query: "lookup-marker" }) },
+                }] }
+            : child && mode === "revoke" && !collected
             ? {
                 role: "assistant",
                 tool_calls: [
@@ -59,6 +111,11 @@ it.each(["success", "failure", "cancel", "revoke", "disabled"] as const)(
                   },
                 ],
               }
+            : queryChild
+              ? { role: "assistant", tool_calls: [{
+                  index: 0, id: "city-forecast", type: "function",
+                  function: { name: "weather_forecast", arguments: JSON.stringify({ city: queryCity, countryCode: "CN", ...period }) },
+                }] }
             : child
               ? {
                   role: "assistant",
@@ -78,7 +135,11 @@ it.each(["success", "failure", "cancel", "revoke", "disabled"] as const)(
                         function: {
                           name: "agent_delegate",
                           arguments: JSON.stringify({
-                            tasks: [
+                            tasks: forecasts
+                              ? ["深圳", "桂林"].map(city => ({
+                                  name: city, task: "查询" + city + when + "的天气", requiredTools: ["weather_forecast"],
+                                }))
+                              : mode === "search" ? [{ name: "Find setting", task: "Find the lookup-marker in the fixture folder" }] : [
                               {
                                 name: "First review",
                                 task: "review-first",
@@ -97,7 +158,7 @@ it.each(["success", "failure", "cancel", "revoke", "disabled"] as const)(
                   };
       res.writeHead(200, { "content-type": "text/event-stream" });
       res.end(
-        `data: ${JSON.stringify({ choices: [{ delta, finish_reason: mode === "disabled" ? "stop" : child && mode === "revoke" && !collected ? "tool_calls" : child || collected ? "stop" : "tool_calls" }] })}\n\ndata: [DONE]\n\n`,
+        `data: ${JSON.stringify({ choices: [{ delta, finish_reason: "tool_calls" in delta ? "tool_calls" : "stop" }] })}\n\ndata: [DONE]\n\n`,
       );
     });
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -106,7 +167,11 @@ it.each(["success", "failure", "cancel", "revoke", "disabled"] as const)(
     const host = await startWorkspaceAssistantHostInternal({
       storage: { kind: "store-dir", storeDir: dir, mode: "persistent" },
       serviceBin,
-      workspace: { hostId: "agent-task-test", taskDirectory: join(dir, "tasks") },
+      ...(mode === "search-web" ? { tavilyApiKey: "fixture-search-key" } : {}),
+      workspace: {
+        hostId: "agent-task-test", taskDirectory: join(dir, "tasks"),
+        ...(mode === "search" ? { initialRoots: [{ id: "fixtures", path: searchRoot }] } : {}),
+      },
       secretResolver: new SecretResolver([
         new EnvSecretProvider({ WANEX_CHILD_TEST: "fixture-only" }),
       ]),
@@ -163,7 +228,7 @@ it.each(["success", "failure", "cancel", "revoke", "disabled"] as const)(
       const submitted = await host.shell.submitConversationOperation({
         ...(mode === "disabled" ? { assistantId: "asst_solo" } : {}),
         sessionId: "parent",
-        text: "private-parent-text-943; compare two reviews",
+        text: mode === "fetch" ? "请读 https://example.com/read。" : forecasts ? "让两个子代理分别查询深圳、桂林" + when + "的天气" : "private-parent-text-943; compare two reviews",
       });
       if (submitted.kind !== "assistant.conversation-operation.found")
         throw new Error("parent missing");
@@ -273,6 +338,64 @@ it.each(["success", "failure", "cancel", "revoke", "disabled"] as const)(
             (session) => session.scope?.kind === "agent_task",
           ),
         ).toEqual([]);
+        return;
+      }
+      if (mode === "fetch") {
+        expect(requests).toHaveLength(2);
+        const record = (await storage.listToolExecutions({ sessionId: "parent" })).find(item => item.toolName === "web_fetch");
+        expect(record?.state).toBe("succeeded");
+        expect(JSON.stringify(record?.content)).toContain("Verified public article");
+        expect(JSON.stringify(requests.at(-1)?.messages)).toContain("https://example.com/read");
+        expect(requests[0]?.tools?.map(tool => tool.function.name)).not.toContain("web_search");
+        return;
+      }
+      if (mode === "search-web") {
+        expect(searchService).toHaveBeenCalledTimes(1);
+        const calls = await storage.listToolExecutions({ sessionId: "parent" });
+        expect(calls.map(call => [call.toolName, call.state])).toEqual([
+          ["web_search", "succeeded"], ["web_fetch", "succeeded"], ["web_fetch", "failed"],
+        ]);
+        expect(JSON.stringify(calls)).not.toContain("fixture-search-key");
+        expect(JSON.stringify(calls[1]?.content)).toContain("Verified public article");
+        expect(JSON.stringify(calls[2]?.content)).toContain("destination_blocked");
+        return;
+      }
+      if (mode === "search") {
+        const children = (await storage.listSessions({})).filter(session => session.scope?.kind === "agent_task");
+        expect(children).toHaveLength(1);
+        const call = (await storage.listToolExecutions({ sessionId: children[0]!.id }))
+          .find(item => item.toolName === "workspace_search_text");
+        expect(call).toMatchObject({ state: "succeeded", content: [{ type: "json", value: {
+          matches: [{ path: "settings.txt", line: 2, preview: "lookup-marker = 19" }],
+        } }] });
+        const tools = requests[1]?.tools?.map(tool => tool.function.name);
+        expect(tools).toContain("workspace_search_text");
+        expect(tools).not.toContain("workspace_exec");
+        return;
+      }
+      if (forecasts) {
+        expect(requests).toHaveLength(6);
+        const children = requests.filter(request => request.messages.some(message => message.role === "user" &&
+          JSON.stringify(message.content).includes("Complete only this delegated read-only task")));
+        expect(children).toHaveLength(4);
+        for (const child of children) {
+          const names = child.tools?.map(item => item.function.name) ?? [];
+          expect(names).toContain("weather_forecast");
+          expect(names).not.toContain("web_fetch");
+          expect(names).not.toContain("workspace_exec");
+        }
+        const final = requests.at(-1);
+        expect(JSON.stringify(final?.messages)).toContain("queryOutcome");
+        const operation = await host.shell.readTrackedConversationOperation({ sessionId: "parent" });
+        expect(operation).toMatchObject({
+          kind: "assistant.conversation-operation.found", operation: {
+            childTasks: [
+              { name: "深圳", state: "succeeded", queryOutcome: mode === "partial-forecast" ? "partial" : "found" },
+              { name: "桂林", state: "succeeded", queryOutcome: "timeout" },
+            ],
+          },
+        });
+        expect(JSON.stringify(children.flatMap(child => child.messages))).toContain("19");
         return;
       }
       expect(requests).toHaveLength(4);

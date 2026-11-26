@@ -6,8 +6,15 @@ export interface TeamModelIssue {
   readonly names: string;
 }
 
-/** Display preflight for the actual recipients. Host admission remains authoritative. */
-export function teamModelIssue(snapshot: Snapshot, target = "all"): TeamModelIssue | undefined {
+/**
+ * Display preflight for the actual recipients: the mentioned members, or the
+ * conversation's default recipients when nobody is mentioned. Host admission
+ * remains authoritative.
+ */
+export function teamModelIssue(
+  snapshot: Snapshot,
+  mentioned: readonly string[] = [],
+): TeamModelIssue | undefined {
   const page = snapshot.team.page;
   if (!page) return undefined;
   const endpoints = conversationModelEndpoints(snapshot, false);
@@ -15,9 +22,11 @@ export function teamModelIssue(snapshot: Snapshot, target = "all"): TeamModelIss
     (member) =>
       member.kind === "agent" &&
       member.state === "active" &&
-      (page.conversation.mode === "coordinated"
-        ? member.participantId === page.conversation.coordinatorParticipantId
-        : target === "all" || member.participantId === target),
+      (mentioned.length > 0
+        ? mentioned.includes(member.participantId)
+        : page.conversation.mode === "coordinated"
+          ? member.participantId === page.conversation.coordinatorParticipantId
+          : true),
   );
   for (const member of recipients) {
     const assistant = page.assistants.find((item) => item.id === member.assistant?.id);

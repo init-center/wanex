@@ -1,6 +1,6 @@
 .positioner { z-index: 65; max-width: calc(100vw - 24px); }
 /* The portal stays HTML-hidden immediately on close for keyboard/IME ownership. */
-.popup { composes: surface from "../primitives/floating-menu.module.css"; display: flex; flex-direction: column; width: 280px; max-width: min(var(--available-width), calc(100vw - 24px)); overflow: hidden; }
+.popup { composes: surface from "../primitives/floating-menu.module.css"; display: flex; flex-direction: column; width: 280px; max-width: min(var(--available-width), calc(100vw - 24px)); max-height: min(400px, var(--available-height)); overflow: hidden; }
 .viewport, .viewport > [data-current] { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
 .search { position: relative; flex: none; padding: 2px 2px 6px; }
 .search > svg { position: absolute; top: 12px; left: 14px; color: var(--text-3); pointer-events: none; }

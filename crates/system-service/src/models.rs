@@ -114,9 +114,10 @@ pub use scheduler::{
 
 pub use sessions::{
     AdmissionReceipt, AdmitSessionInput, AppendSessionMessage, ApplySessionTurnControl,
-    ApplySessionTurnControlReceipt, InterruptSessionTurn, InterruptSessionTurnReceipt,
-    ListSessionAttempts, ListSessionTurnControls, ListSessionTurns, ListSessions, RenameSession,
-    RequestSessionTurnCancel, RequestSessionTurnCancelReceipt, SessionAttemptRecord,
+    ApplySessionTurnControlReceipt, ForkSession, ForkSessionReceipt, InterruptSessionTurn,
+    InterruptSessionTurnReceipt, ListSessionAttempts, ListSessionTurnControls, ListSessionTurns,
+    ListSessions, RenameSession, RequestSessionTurnCancel, RequestSessionTurnCancelReceipt,
+    SessionAttemptRecord, SessionForkChildSummary, SessionForkProvenance,
     SessionHistoryRevisionRequest, SessionInputRecord, SessionMessageRecord, SessionPageCursor,
     SessionRecord, SessionScope, SessionStateTransition, SessionTurnControlRecord,
     SessionTurnPageCursor, SessionTurnRecord, SettleSessionTurn, SettleSessionTurnReceipt,

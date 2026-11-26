@@ -32,10 +32,16 @@ mod scheduler;
 mod secret_references;
 mod session_accounting;
 mod session_admission;
+mod session_search;
+pub use session_search::{SearchSessions, SessionSearchHit};
 mod sessions;
 mod team;
 mod tools;
 mod turns;
+mod usage_summary;
+pub use usage_summary::{
+    ReadUsageSummary, UsageDayBreakdown, UsageModelBreakdown, UsageSummary, UsageTotals,
+};
 mod util;
 mod workspace;
 mod workspace_child;
@@ -83,6 +89,10 @@ impl SystemService {
         };
         service.initialize_schema()?;
         service.initialize_session_accounting()?;
+        service.initialize_session_deletion()?;
+        service.initialize_session_search()?;
+        service.initialize_session_fork()?;
+        service.reconcile_interrupted_team_responses_on_open()?;
         Ok(service)
     }
 

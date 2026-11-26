@@ -7,8 +7,11 @@ import type {
 export function conversationSubmissionIdentity(
   request: Pick<
     SubmitConversationOperationRequest,
+    | "skill"
     | "text"
+    | "attachmentResourceIds"
     | "sessionId"
+    | "createNewSession"
     | "principalId"
     | "idempotencyKey"
     | "edit"
@@ -27,6 +30,11 @@ export function conversationSubmissionIdentity(
         request.text,
         request.sessionId ?? null,
         request.principalId ?? null,
+        ...(request.attachmentResourceIds === undefined
+          ? []
+          : [{ attachmentResourceIds: [...request.attachmentResourceIds] }]),
+        ...(request.createNewSession ? [{ createNewSession: true }] : []),
+        ...(request.skill ? [[request.skill.id, request.skill.hash]] : []),
         ...(request.conversationMode === undefined ? [] : [{ conversationMode: request.conversationMode }]),
         ...(request.assistantId === undefined &&
         request.modelEndpointId === undefined &&

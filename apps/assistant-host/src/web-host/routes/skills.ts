@@ -12,9 +12,11 @@ export async function handleSkillSettings(input: { readonly library?: SkillLibra
     const { operation, request, ...extra } = raw as Record<string, unknown>;
     if (Object.keys(extra).length || !request || typeof request !== "object" || Array.isArray(request)) throw new Error("Invalid command");
     const row = request as Record<string, unknown>;
-    const allowed: Record<string, readonly string[]> = { list: ["projectId"], detail: ["id", "projectId"], preview: ["files"], import: ["token", "projectId", "expectedRevision"], setEnabled: ["id", "projectId", "enabled", "expectedRevision"], remove: ["id", "projectId", "expectedRevision"] };
+    const allowed: Record<string, readonly string[]> = { composer: ["assistantId", "sessionId"], list: ["folderId"], detail: ["id", "folderId"], preview: ["files"], import: ["token", "expectedRevision"], setEnabled: ["id", "folderId", "enabled", "expectedRevision"], remove: ["id", "folderId", "expectedRevision"] };
     if (typeof operation !== "string" || !Object.hasOwn(allowed, operation) || Object.keys(row).some(key => !allowed[operation]!.includes(key))) throw new Error("Invalid command");
-    for (const key of ["id", "projectId", "token"]) if (row[key] !== undefined && (typeof row[key] !== "string" || (row[key] as string).length > 128 || !/^[a-zA-Z0-9_-]+$/u.test(row[key] as string))) throw new Error("Invalid identity");
+    if (operation === "composer" && (row.assistantId !== null && (typeof row.assistantId !== "string" || !/^asst_[a-zA-Z0-9_-]{1,100}$/u.test(row.assistantId)) ||
+      row.sessionId !== undefined && (typeof row.sessionId !== "string" || !/^[a-zA-Z0-9_-]{1,128}$/u.test(row.sessionId)))) throw new Error("Invalid composer scope");
+    for (const key of ["id", "folderId", "token"]) if (row[key] !== undefined && (typeof row[key] !== "string" || (row[key] as string).length > 128 || !/^[a-zA-Z0-9_-]+$/u.test(row[key] as string))) throw new Error("Invalid identity");
     if (["detail", "remove", "setEnabled"].includes(operation) && !row.id) throw new Error("Missing identity");
     if (operation === "import" && !row.token) throw new Error("Missing import preview");
     if (["import", "remove", "setEnabled"].includes(operation) && !(operation === "import" && row.expectedRevision === null) && (!Number.isSafeInteger(row.expectedRevision) || (row.expectedRevision as number) < 1)) throw new Error("Invalid revision");

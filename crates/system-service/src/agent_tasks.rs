@@ -13,6 +13,7 @@ use uuid::Uuid;
 
 mod settlement;
 mod validation;
+pub(crate) use validation::is_public_query_binding;
 mod workspace;
 pub(crate) use settlement::{cancel_tx, settle_child_tx, waiting_graph_tx};
 pub(crate) use workspace::{

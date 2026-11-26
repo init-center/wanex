@@ -7,7 +7,8 @@ import {
 } from "@wanex/protocol"
 import type {
   WanexAppConversationOperationCapacityEvidence,
-  WanexAppConversationOperationError
+  WanexAppConversationOperationError,
+  WanexAppConversationOperationRuntimeError
 } from "./types-conversation-operation.js"
 
 const MAX_REASON_COUNT = 2
@@ -39,9 +40,9 @@ export function projectWanexAppConversationOperationError(
         message: "The model service rejected the request. Your message and completed work are preserved." }
     }
     return {
-      code: "conversation_operation_failed",
+      code: providerFailureCode(turn.error),
       category: "runtime",
-      message: providerFailureMessage(turn.error) ??
+      message: providerFailureMessage(turn.error) ?? originalErrorMessage(turn.error) ??
         "The response could not be completed. Your message is saved. Please try again."
     }
   }
@@ -51,6 +52,22 @@ export function projectWanexAppConversationOperationError(
     message: capacityMessage(capacity.reasons),
     modelEndpointId: turn.executionBinding.modelEndpoint.endpointId,
     capacity
+  }
+}
+
+function providerFailureCode(value: JsonValue | undefined): WanexAppConversationOperationRuntimeError["code"] {
+  if (!isRecord(value) || value.name !== "ProviderStreamError" || !isRecord(value.provider)) return "conversation_operation_failed"
+  switch (value.provider.category) {
+    case "timeout": return "provider_timeout"
+    case "network": return "provider_network"
+    case "server": return "provider_server"
+    case "rate_limit": return "provider_rate_limit"
+    case "authentication":
+    case "authorization": return "provider_access_denied"
+    case "not_found": return "provider_not_found"
+    case "protocol": return "provider_protocol"
+    case "conflict": return "provider_conflict"
+    default: return "conversation_operation_failed"
   }
 }
 
@@ -69,9 +86,19 @@ function providerFailureMessage(value: JsonValue | undefined): string | undefine
     case "not_found": return "The configured model or endpoint was not found. Check the provider settings. Your message is saved."
     case "protocol": return "The model service returned an incomplete or invalid response. Your message is saved. You can try again."
     case "conflict": return "The model service could not process this request right now. Your message is saved. Please try again later."
-    case "unknown": return "The response could not be completed. Your message is saved. Please try again."
+    case "unknown": return undefined
     default: return undefined
   }
+}
+
+/** Only project the recorded message, never the error object or provider body. */
+function originalErrorMessage(value: JsonValue | undefined): string | undefined {
+  if (!isRecord(value) || value.kind === SESSION_TURN_CONTEXT_CAPACITY_ERROR_KIND || typeof value.message !== "string" || !value.message.trim()) return undefined
+  const text = value.message.trim()
+    .replace(/(\bauthorization\s*[:=]\s*)(?:(?:bearer|basic)\s+)?[^\s,;]+/gi, "$1[redacted]")
+    .replace(/(\b(?:api[_-]?key|access[_-]?token|password|secret)\s*[:=]\s*)([^\s,;]+)/gi, "$1[redacted]")
+    .replace(/(https?:\/\/)[^\s/@]+:[^\s/@]+@/gi, "$1[redacted]@")
+  return text.length > MAX_MESSAGE_CHARS ? `${text.slice(0, MAX_MESSAGE_CHARS)}…` : text
 }
 
 function decodeCapacityEvidence(

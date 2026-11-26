@@ -1,16 +1,69 @@
 .footer { display: flex; flex-direction: column; gap: 6px; padding: 6px 4px 2px; }
 .buttons { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 6px; }
-.buttons > button { flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: var(--h-sm); padding: 0 12px; border: 0; border-radius: var(--r-full); font: inherit; font-size: var(--fs-small); font-weight: var(--fw-medium); white-space: nowrap; user-select: none; cursor: pointer; transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out), transform var(--dur-base) var(--spring-gentle), opacity var(--dur-fast); }
-.buttons > button:focus-visible { outline: var(--outline-focus); outline-offset: -2px; }
-.buttons > button:active:not(:disabled) { transform: scale(.97); transition-duration: var(--dur-fast), var(--dur-fast), var(--dur-press), var(--dur-fast); }
-.buttons > button > svg { margin-inline-start: -2px; }
-.buttons > button:disabled { opacity: .45; cursor: default; }
+.buttons > button, .editor-actions > button { flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: var(--h-sm); padding: 0 12px; border: 0; border-radius: var(--r-full); font: inherit; font-size: var(--fs-small); font-weight: var(--fw-medium); white-space: nowrap; user-select: none; cursor: pointer; transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out), transform var(--dur-base) var(--spring-gentle), opacity var(--dur-fast); }
+.buttons > button:focus-visible, .editor-actions > button:focus-visible, .add-step:focus-visible, .step-controls > button:focus-visible { outline: var(--outline-focus); outline-offset: -2px; }
+.buttons > button:active:not(:disabled), .editor-actions > button:active:not(:disabled) { transform: scale(.97); transition-duration: var(--dur-fast), var(--dur-fast), var(--dur-press), var(--dur-fast); }
+.buttons > button > svg, .editor-actions > button > svg { margin-inline-start: -2px; }
+.buttons > button:disabled, .editor-actions > button:disabled { opacity: .45; cursor: default; }
 .edit { color: var(--text); background: transparent; }
 .edit:hover:not(:disabled) { background: var(--hover); }
+.reject { color: var(--text-2); background: transparent; margin-inline-end: auto; }
+.reject:hover:not(:disabled) { color: var(--bad); background: var(--hover); }
+.secondary { color: var(--text); background: var(--tray); }
+.secondary:hover:not(:disabled) { background: var(--hover); }
 .implement { color: var(--on-ink); background: var(--ink); }
 .implement:hover:not(:disabled) { background: var(--ink-hover); }
 .error { margin: 0; padding: 2px 10px; color: var(--bad); font-size: var(--fs-small); line-height: var(--lh-small); }
-@media (pointer: coarse) { .buttons > button { min-height: 44px; } }
-@media (prefers-reduced-motion: reduce) { .buttons > button { transition: none; } .buttons > button:active:not(:disabled) { transform: none; } }
-:global([data-motion="reduce"]) .buttons > button { transition: none; }
-:global([data-motion="reduce"]) .buttons > button:active:not(:disabled) { transform: none; }
+
+.editor { display: flex; flex-direction: column; gap: 14px; }
+.field { display: flex; flex-direction: column; gap: 6px; }
+.field > span { color: var(--text-2); font-size: var(--fs-caption); font-weight: var(--fw-medium); }
+.field > input, .field > textarea, .step-inputs > input, .step-inputs > textarea {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  color: var(--text);
+  background: var(--well);
+  font: inherit;
+  font-size: var(--fs-small);
+  line-height: var(--lh-small);
+}
+.field > textarea, .step-inputs > textarea { resize: vertical; }
+.field > input:focus-visible, .field > textarea:focus-visible, .step-inputs > input:focus-visible, .step-inputs > textarea:focus-visible {
+  outline: var(--outline-focus);
+  outline-offset: -1px;
+}
+
+.steps-section { display: flex; flex-direction: column; gap: 8px; }
+.steps-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.steps-header > span { color: var(--text-2); font-size: var(--fs-caption); font-weight: var(--fw-medium); }
+.add-step { display: inline-flex; align-items: center; gap: 4px; min-height: 28px; padding: 0 10px; border: 0; border-radius: var(--r-full); color: var(--text); background: var(--tray); font: inherit; font-size: var(--fs-caption); font-weight: var(--fw-medium); cursor: pointer; }
+.add-step:hover:not(:disabled) { background: var(--hover); }
+.add-step:disabled { opacity: .45; cursor: default; }
+
+.step-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.step-item { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; align-items: start; gap: 8px; padding: 8px; border-radius: var(--r-md); background: var(--tray); }
+.step-index { display: grid; place-items: center; width: 22px; height: 22px; margin-top: 6px; border-radius: var(--r-full); background: var(--well); color: var(--text-2); font-size: var(--fs-caption); font-weight: var(--fw-medium); }
+.step-inputs { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.step-controls { display: flex; flex-direction: column; gap: 2px; }
+.step-controls > button { display: grid; place-items: center; width: 26px; height: 26px; padding: 0; border: 0; border-radius: var(--r-xs); color: var(--text-2); background: transparent; cursor: pointer; }
+.step-controls > button:hover:not(:disabled) { color: var(--text); background: var(--hover); }
+.step-controls > button:disabled { opacity: .35; cursor: default; }
+.step-remove:hover:not(:disabled) { color: var(--bad); }
+
+.editor-actions { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 6px; padding-top: 4px; }
+
+@media (pointer: coarse) {
+  .buttons > button, .editor-actions > button { min-height: 44px; }
+  .step-controls > button { width: 36px; height: 36px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .buttons > button, .editor-actions > button { transition: none; }
+  .buttons > button:active:not(:disabled), .editor-actions > button:active:not(:disabled) { transform: none; }
+}
+:global([data-motion="reduce"]) .buttons > button,
+:global([data-motion="reduce"]) .editor-actions > button { transition: none; }
+:global([data-motion="reduce"]) .buttons > button:active:not(:disabled),
+:global([data-motion="reduce"]) .editor-actions > button:active:not(:disabled) { transform: none; }

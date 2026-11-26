@@ -6,7 +6,7 @@ import { modelEndpointDigest, modelEndpointToJson, modelEndpointFromJson, modelE
 
 describe("image generation option catalog", () => {
   it.each([
-    ["openai-images", ["dall-e-2", "dall-e-3", "gpt-image-1", "gpt-image-1-mini", "gpt-image-1.5"]],
+    ["openai-images", ["dall-e-2", "dall-e-3", "gpt-image-1", "gpt-image-1-mini", "gpt-image-1.5", "gpt-image-2", "gpt-image-2.5-flare", "gpt-image-2.5-sunburst"]],
     ["gemini-image", ["gemini-2.5-flash-image", "gemini-3-pro-image", "gemini-3.1-flash-image", "gemini-nano-banana-2.1"]],
     ["volcengine-seedream", ["doubao-seedream-4-0-250828", "doubao-seedream-4-5-251128"]],
     ["openrouter-images", []],

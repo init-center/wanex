@@ -79,7 +79,7 @@ try {
     const page = await context.newPage(), reference = await context.newPage(), zh = config.locale === "zh-CN";
     page.on("pageerror", error => evidence.errors.push(error.message)); page.on("console", message => { if (message.type() === "error") evidence.errors.push(message.text()); });
     const prefix = `${config.width}${config.height ? `x${config.height}` : ""}-${config.mode}-${config.locale}`;
-    const text = { cancel: zh ? "取消" : "Cancel", retry: zh ? "重试" : "Retry", model: zh ? "默认模型" : "Default model", access: zh ? "工具偏好" : "Tool preference", selected: zh ? "指定技能" : "Select skills", all: zh ? "允许所有已启用的服务器" : "Allow all enabled servers", loadSaved: zh ? "载入已保存版本" : "Load saved version", duplicate: zh ? "创建副本" : "Create a copy", keep: zh ? "继续编辑" : "Keep editing", discard: zh ? "放弃更改" : "Discard changes" };
+    const text = { cancel: zh ? "取消" : "Cancel", retry: zh ? "重试" : "Retry", model: zh ? "模型" : "Model", access: zh ? "工具偏好" : "Tool preference", selected: zh ? "指定" : "Selected", all: zh ? "允许所有已启用的服务器" : "Allow all enabled servers", loadSaved: zh ? "载入已保存版本" : "Load saved version", duplicate: zh ? "创建副本" : "Create a copy", keep: zh ? "继续编辑" : "Keep editing", discard: zh ? "放弃更改" : "Discard changes" };
     await page.goto(origin); await page.locator('[data-ui-composer] textarea').fill("主对话草稿不要丢失");
     await respond(page, "list-assistants", [{ ok: false, action: "list-assistants", snapshot: active, message: "PRIVATE_ASSISTANT_READ" }, library(profiles)]);
     if (config.width <= 860) await page.locator('[data-ui-action="open-conversations"]').click();
@@ -140,6 +140,7 @@ try {
     await capabilities.locator('label').filter({ hasText: "PDF 处理" }).locator('input').check();
     const serverAll = capabilities.locator('fieldset').nth(1).locator('label').first().locator('input'); await serverAll.uncheck();
     await capabilities.locator('label').filter({ hasText: "网页搜索" }).locator('input').check();
+    await compare(page, reference, config, "selected skill row", '[data-ui-assistant-skill-source] label', '#d-assistant [data-tab="ability"] .set-row');
     await photo(page, prefix + "-capabilities");
     await editor.locator('#assistant-tab-config').click(); await choose(page, editor, text.model, 'endpoint_react');
     const rulesTrigger = editor.getByRole('button', { name: 'AGENTS.md', exact: true }); await rulesTrigger.click();

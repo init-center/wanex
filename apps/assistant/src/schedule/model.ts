@@ -1,7 +1,17 @@
 export type ScheduleTrigger =
   | ScheduleOnceTrigger
   | ScheduleIntervalTrigger
-  | ScheduleCronTrigger;
+  | ScheduleCronTrigger
+  | ScheduleCalendarWeekTrigger;
+
+export interface ScheduleCalendarWeekTrigger {
+  readonly kind: "calendarWeek";
+  readonly everyWeeks: number;
+  readonly startDate: string;
+  readonly weekDays: readonly number[];
+  readonly time: string;
+  readonly timeZone: string;
+}
 
 export interface ScheduleOnceTrigger {
   readonly kind: "once";
@@ -22,6 +32,7 @@ export interface ScheduleCronTrigger {
 
 export type ScheduleSessionPolicy =
   | { readonly kind: "isolated" }
+  | { readonly kind: "new_each_run" }
   | { readonly kind: "reuse"; readonly sessionId: string };
 
 export type ScheduleModelPolicy =
@@ -31,13 +42,26 @@ export type ScheduleModelPolicy =
 export type ScheduleOverlapPolicy = "skip_if_running";
 export type ScheduleMisfirePolicy = "fire_once" | "skip";
 
+export type ScheduleExecutionState =
+  | "queued"
+  | "running"
+  | "waiting"
+  | "cancel_requested"
+  | "succeeded"
+  | "failed"
+  | "cancelled"
+  | "interrupted"
+  | "recovery_required";
+
 export interface ScheduleDefinitionSpec {
   readonly title?: string;
   readonly prompt: string;
   readonly enabled: boolean;
   readonly trigger: ScheduleTrigger;
+  readonly endsAt?: number;
   readonly sessionPolicy: ScheduleSessionPolicy;
   readonly modelPolicy: ScheduleModelPolicy;
+  readonly assistantId?: string;
   readonly overlapPolicy: ScheduleOverlapPolicy;
   readonly misfirePolicy: ScheduleMisfirePolicy;
 }
@@ -56,6 +80,8 @@ export interface ScheduleDefinitionSummary {
   readonly title?: string;
   readonly enabled: boolean;
   readonly trigger: ScheduleTrigger;
+  readonly endsAt?: number;
+  readonly assistantId?: string;
   readonly revision: number;
   readonly updatedAt: number;
   readonly status: ScheduleStatus;
@@ -78,6 +104,25 @@ export interface ScheduleLastOutcome {
   readonly occurrenceAt: number;
   readonly settledAt: number;
   readonly reason?: ScheduleSkipReason;
+  readonly sessionId?: string;
+  readonly turnId?: string;
+  readonly executionState?: ScheduleExecutionState;
+  readonly finishedAt?: number;
+  readonly errorMessage?: string;
+}
+
+export interface ScheduleRunRecord {
+  readonly occurrenceAt: number;
+  readonly definitionRevision: number;
+  readonly triggerKind: "scheduled" | "manual";
+  readonly state: "pending" | "submitted" | "skipped";
+  readonly settledAt?: number;
+  readonly reason?: ScheduleSkipReason;
+  readonly sessionId?: string;
+  readonly turnId?: string;
+  readonly executionState?: ScheduleExecutionState;
+  readonly finishedAt?: number;
+  readonly errorMessage?: string;
 }
 
 export interface ScheduleStatus {
@@ -114,6 +159,8 @@ export interface ScheduleCapabilities {
   readonly canEdit: boolean;
   readonly canSetEnabled: boolean;
   readonly canRemove: boolean;
+  readonly canRunNow?: boolean;
+  readonly canListRuns?: boolean;
 }
 
 export interface ScheduleDefinitionPage {
@@ -148,8 +195,10 @@ export interface ScheduleDefinitionInput {
   readonly prompt: string;
   readonly enabled?: boolean;
   readonly trigger: ScheduleTrigger;
+  readonly endsAt?: number;
   readonly sessionPolicy?: ScheduleSessionPolicy;
   readonly modelPolicy?: ScheduleModelPolicy;
+  readonly assistantId?: string;
   readonly misfirePolicy?: ScheduleMisfirePolicy;
 }
 
@@ -168,6 +217,60 @@ export interface ListScheduleDefinitionsRequest {
 export interface ReadScheduleDefinitionRequest {
   readonly scheduleId: string;
 }
+
+export interface ListScheduleRunsRequest {
+  readonly scheduleId: string;
+  readonly limit?: number;
+}
+
+export type ScheduleRunHistoryReadResult =
+  | {
+      readonly kind: "assistant.schedule.runs";
+      readonly scheduleId: string;
+      readonly runs: readonly ScheduleRunRecord[];
+    }
+  | {
+      readonly kind: "assistant.schedule.missing";
+      readonly scheduleId: string;
+    }
+  | {
+      readonly kind: "assistant.schedule.unavailable";
+      readonly availability: ScheduleUnavailableAvailability;
+    };
+
+export interface RunScheduleNowRequest {
+  readonly scheduleId: string;
+  readonly idempotencyKey: string;
+}
+
+export type ScheduleRunNowResult =
+  | {
+      readonly kind: "assistant.schedule.triggered";
+      readonly scheduleId: string;
+      readonly occurrenceAt: number;
+      readonly sessionId: string;
+      readonly turnId: string;
+      readonly jobId: string;
+    }
+  | {
+      readonly kind: "assistant.schedule.skipped";
+      readonly scheduleId: string;
+      readonly reason: "previous_job_active";
+      readonly message: string;
+    }
+  | {
+      readonly kind: "assistant.schedule.conflict";
+      readonly operation: "run_now";
+      readonly reason: "not_found" | "idempotency_conflict";
+      readonly scheduleId: string;
+      readonly message: string;
+    }
+  | {
+      readonly kind: "assistant.schedule.rejected";
+      readonly operation: "run_now";
+      readonly reason: "not_configured" | "invalid_definition" | "storage_failed" | "disposed";
+      readonly message: string;
+    };
 
 export interface CreateScheduleDefinitionRequest {
   readonly definition: ScheduleDefinitionInput;
@@ -264,6 +367,12 @@ export interface ScheduleCommands {
   readDefinition(
     request: ReadScheduleDefinitionRequest,
   ): Promise<ScheduleDefinitionReadResult>;
+  listRuns(
+    request: ListScheduleRunsRequest,
+  ): Promise<ScheduleRunHistoryReadResult>;
+  runNow(
+    request: RunScheduleNowRequest,
+  ): Promise<ScheduleRunNowResult>;
   createDefinition(
     request: CreateScheduleDefinitionRequest,
   ): Promise<ScheduleMutationResult>;

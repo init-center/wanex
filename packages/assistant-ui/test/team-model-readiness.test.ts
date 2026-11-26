@@ -68,7 +68,7 @@ function fixture({
   } as unknown as Snapshot;
 }
 it("checks the selected recipient and ignores unrelated missing models and muted members", () => {
-  expect(teamModelIssue(fixture(), "lead")).toBeUndefined();
+  expect(teamModelIssue(fixture(), ["lead"])).toBeUndefined();
   expect(teamModelIssue(fixture())).toEqual({ kind: "missingModel", names: "Reviewer" });
 });
 it("uses the coordinator for coordinated admission and permits an explicit model without a global default", () => {
@@ -81,11 +81,11 @@ it("uses the coordinator for coordinated admission and permits an explicit model
   });
 });
 it("distinguishes missing credentials from a missing model and excludes non-conversation endpoints", () => {
-  expect(teamModelIssue(fixture({ credential: false }), "lead")).toEqual({
+  expect(teamModelIssue(fixture({ credential: false }), ["lead"])).toEqual({
     kind: "missingCredential",
     names: "Lead",
   });
-  expect(teamModelIssue(fixture({ explicit: "removed" }), "lead")).toEqual({
+  expect(teamModelIssue(fixture({ explicit: "removed" }), ["lead"])).toEqual({
     kind: "missingModel",
     names: "Lead",
   });
@@ -95,5 +95,5 @@ it("distinguishes missing credentials from a missing model and excludes non-conv
     1,
     "image.generate",
   );
-  expect(teamModelIssue(snapshot, "lead")?.kind).toBe("missingDefault");
+  expect(teamModelIssue(snapshot, ["lead"])?.kind).toBe("missingDefault");
 });

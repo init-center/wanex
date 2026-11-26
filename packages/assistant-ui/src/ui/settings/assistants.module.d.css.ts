@@ -30,6 +30,7 @@ declare const styles: {
   readonly "rulesHeading": string;
   readonly "search": string;
   readonly "setting": string;
+  readonly "skillSource": string;
   readonly "tab": string;
   readonly "tabPanel": string;
   readonly "tabThumb": string;

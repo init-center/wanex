@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import type { Snapshot } from "../../application/model.js";
 import type { DispatchAction } from "../shared/action.js";
 import { useAppTranslation } from "../../i18n/provider.js";
-import { ListChecks, CirclePause, Play, Ellipsis, Target, X, CircleCheck, ChevronRight } from "../icons/index.js";
+import { ListChecks, CirclePause, Play, Ellipsis, Target, X, CircleCheck, ChevronRight, Sliders } from "../icons/index.js";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "../primitives/menu.js";
 import { workflowState } from "./state.js";
 import styles from "./styles.module.css";
@@ -35,26 +35,47 @@ export function PlanModeControl({
 
 export function GoalModeControl({
   disabled,
+  configuredCount = 0,
+  onConfigure,
   onLeave,
 }: {
   readonly disabled: boolean;
+  readonly configuredCount?: number;
+  readonly onConfigure?: () => void;
   readonly onLeave: () => void;
 }): ReactNode {
   const { t } = useAppTranslation("workflows");
   return (
-    <button
-      type="button"
-      className={styles["plan-mode"]}
-      data-ui-goal-mode
-      aria-label={t("leaveGoal")}
-      title={t("leaveGoal")}
-      disabled={disabled}
-      onClick={onLeave}
-    >
-      <Target size={15} />
-      <span>{t("goal")}</span>
-      <X size={12} />
-    </button>
+    <span className={styles["goal-mode-group"]}>
+      <button
+        type="button"
+        className={styles["plan-mode"]}
+        data-ui-goal-mode
+        aria-label={t("leaveGoal")}
+        title={t("leaveGoal")}
+        disabled={disabled}
+        onClick={onLeave}
+      >
+        <Target size={15} />
+        <span>{t("goal")}</span>
+        <X size={12} />
+      </button>
+      {onConfigure ? (
+        <button
+          type="button"
+          className={styles["goal-configure"]}
+          data-ui-goal-configure
+          data-configured={configuredCount > 0 ? "true" : undefined}
+          aria-label={t("configureGoal")}
+          title={t("configureGoal")}
+          disabled={disabled}
+          onClick={onConfigure}
+        >
+          <Sliders size={13} aria-hidden="true" />
+          <span>{configuredCount > 0 ? t("goalOptionsConfigured", { count: configuredCount }) : t("advanced")}</span>
+        </button>
+      ) : null}
+    </span>
   );
 }
 
@@ -116,8 +137,9 @@ export function GoalProgress({
           <span>{t(goal.reason.code === "verification_inconclusive" ? "retryVerification" : "resume")}</span>
         </button>
       ) : null}
-      <button type="button" className={styles["quiet-action"]} aria-label={t("goalDetails")} onClick={onDetails}><ChevronRight size={14}/></button>
-      {!goal.canCancel ? null : <Menu modal={false}>
+      {!goal.canCancel ? (
+        <button type="button" className={styles["quiet-action"]} aria-label={t("goalDetails")} onClick={onDetails}><ChevronRight size={14}/></button>
+      ) : <Menu modal={false}>
         <MenuTrigger>
           <button type="button" className={styles["quiet-action"]} aria-label={t("goalDetails")}>
             <Ellipsis size={17} />
@@ -125,22 +147,20 @@ export function GoalProgress({
         </MenuTrigger>
         <MenuContent label={t("goal")}>
           <MenuItem title={t("goalDetails")} onSelect={onDetails} />
-          {goal.canCancel ? (
-            <MenuItem
-              title={t("finishGoal")}
-              disabled={busy}
-              onSelect={() =>
-                void dispatch({
-                  type: "cancel-goal",
-                  input: {
-                    goalId: goal.goalId,
-                    expectedRevision: goal.revision,
-                    reason: "cancelled by user",
-                  },
-                })
-              }
-            />
-          ) : null}
+          <MenuItem
+            title={t("finishGoal")}
+            disabled={busy}
+            onSelect={() =>
+              void dispatch({
+                type: "cancel-goal",
+                input: {
+                  goalId: goal.goalId,
+                  expectedRevision: goal.revision,
+                  reason: "cancelled by user",
+                },
+              })
+            }
+          />
         </MenuContent>
       </Menu>}
     </div>

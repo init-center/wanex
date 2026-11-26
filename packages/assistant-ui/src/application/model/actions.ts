@@ -17,6 +17,8 @@ import type {
   RenameSessionRequest,
   ArchiveSessionRequest,
   RestoreSessionRequest,
+  DeleteArchivedSessionRequest,
+  ForkSessionRequest,
   SetLayoutRequest,
   SetModeRequest,
   StartSideQueryRequest,
@@ -38,9 +40,12 @@ import type {
   SubmitTeamRoundRequest,
   UpdateTeamParticipantRequest,
   CreateScheduleDefinitionRequest,
+  ListScheduleDefinitionsRequest,
+  ListScheduleRunsRequest,
   ReadScheduleDefinitionRequest,
   RemoveScheduleDefinitionRequest,
   ReplaceScheduleDefinitionRequest,
+  RunScheduleNowRequest,
   SetScheduleEnabledRequest
 } from "@wanex/assistant/surface"
 import type {
@@ -62,9 +67,9 @@ export type Action =
   | { readonly type: "compact-context"; readonly input: import("@wanex/assistant").CompactContextRequest }
   | { readonly type: "cancel-context-compaction"; readonly input: import("@wanex/assistant").CancelContextCompactionRequest }
   | {readonly type:"read-team-execution";readonly input:{readonly sessionId:string;readonly turnId:string}}
-  | {readonly type:"read-projects";readonly input:import("@wanex/assistant/projects").ReadProjectsRequest}
-  | {readonly type:"pick-project"}
-  | {readonly type:"link-project";readonly input:import("@wanex/assistant/projects").LinkProjectRequest}
+  | {readonly type:"read-group-folders";readonly input:import("@wanex/assistant/group-folders").ReadGroupFoldersRequest}
+  | {readonly type:"pick-group-folder"}
+  | {readonly type:"link-group-folder";readonly input:import("@wanex/assistant/group-folders").LinkGroupFolderRequest}
   | {readonly type: "read-used-memory"; readonly input: import("@wanex/assistant/memories").ReadUsedMemoryRequest}
   | { readonly type: "read-memories"; readonly input: import("@wanex/assistant/memories").ReadMemoriesRequest }
   | { readonly type: "save-memory"; readonly input: import("@wanex/assistant/memories").SaveMemoryRequest }
@@ -92,8 +97,16 @@ export type Action =
       readonly input: ArchiveSessionRequest
     }
   | {
+      readonly type: "delete-archived-session"
+      readonly input: DeleteArchivedSessionRequest
+    }
+  | {
       readonly type: "restore-session"
       readonly input: RestoreSessionRequest
+    }
+  | {
+      readonly type: "fork-session"
+      readonly input: ForkSessionRequest
     }
   | {
       readonly type: "set-layout"
@@ -131,6 +144,18 @@ export type Action =
   | {
       readonly type: "read-schedule"
       readonly input: ReadScheduleDefinitionRequest
+    }
+  | {
+      readonly type: "list-schedule-runs"
+      readonly input: ListScheduleRunsRequest
+    }
+  | {
+      readonly type: "run-schedule-now"
+      readonly input: RunScheduleNowRequest
+    }
+  | {
+      readonly type: "load-more-schedules"
+      readonly input: ListScheduleDefinitionsRequest
     }
   | {
       readonly type: "create-schedule"
@@ -264,6 +289,8 @@ export type Action =
       readonly input: WorkspaceChangeReference
     }
   | { readonly type: "read-operation-detail"; readonly input: OperationDetailRequest }
+  | { readonly type: "read-child-task-detail"; readonly input: import("@wanex/assistant").ReadChildTaskDetailRequest }
+  | { readonly type: "cancel-child-task"; readonly input: import("@wanex/assistant").CancelChildTaskRequest }
   | {
       readonly type: "decide-workspace-change"
       readonly input: WorkspaceChangeDecisionRequest
@@ -307,6 +334,10 @@ export type Action =
   | {
       readonly type: "create-team-conversation"
       readonly input: CreateTeamConversationRequest
+    }
+  | {
+      readonly type: "rename-team-conversation"
+      readonly input: import("@wanex/assistant/team").RenameTeamConversationRequest
     }
   | {
       readonly type: "select-team-conversation"

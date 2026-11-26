@@ -51,12 +51,10 @@ export function projectConversationTimelineParts(
         case "tool_call": {
           const correlationKey = toolCorrelationKey(row, part.toolCallId);
           const result = results.get(correlationKey);
-          const state = part.executionState === undefined
-            ? result === undefined ? "running" : result.failed ? "failed" : "succeeded"
-            : projectConversationToolExecutionState(
-              part.executionState,
-              row.process?.state ?? (row.turnId === operation?.turnId ? operation?.state : undefined),
-            );
+          const turnState = row.process?.state ?? (row.turnId === operation?.turnId ? operation?.state : undefined);
+          const state = part.executionState === undefined && result !== undefined
+            ? result.failed ? "failed" : "succeeded"
+            : projectConversationToolExecutionState(part.executionState, turnState);
           return [
             {
               key,

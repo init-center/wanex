@@ -578,6 +578,9 @@ interface ModelDescriptor {
 }
 
 // @public (undocumented)
+export function modelDescriptorToJson(model: ModelDescriptor): JsonValue;
+
+// @public (undocumented)
 interface ModelEndpoint {
     // (undocumented)
     readonly connection: ProviderConnection;
@@ -715,6 +718,9 @@ export function normalizeModelDescriptor(value: unknown): ModelDescriptor;
 
 // @public (undocumented)
 export function normalizeModelEndpoint(endpoint: ModelEndpoint): ModelEndpoint;
+
+// @public (undocumented)
+export function normalizeProviderConnection(connection: ProviderConnection): ProviderConnection;
 
 // @public (undocumented)
 type ObjectiveEventType = "objective.created" | "objective.state_changed" | "objective.attempt.admitted" | "objective.attempt.reviewed" | "objective.verification.recorded";
@@ -907,6 +913,15 @@ interface ProviderConnection {
     // (undocumented)
     readonly secretRef?: string;
 }
+
+// @public (undocumented)
+export function providerConnectionDigest(connection: ProviderConnection): string;
+
+// @public (undocumented)
+export function providerConnectionFromJson(value: JsonValue | undefined): ProviderConnection;
+
+// @public (undocumented)
+export function providerConnectionToJson(connection: ProviderConnection): JsonValue;
 
 // @public (undocumented)
 export interface ProviderContextUsage {

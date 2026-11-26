@@ -131,6 +131,16 @@ export function nextWorkbenchAfterAction(request: {
     return idleWorkbench(request.action.sessionId)
   }
   if (
+    request.action.type === "fork-session" &&
+    request.actionResult.ok &&
+    isRecord(request.actionResult.value) &&
+    request.actionResult.value.kind === "assistant.session.forked" &&
+    isRecord(request.actionResult.value.session) &&
+    typeof request.actionResult.value.session.sessionId === "string"
+  ) {
+    return idleWorkbench(request.actionResult.value.session.sessionId)
+  }
+  if (
     request.action.type === "archive-session" &&
     request.actionResult.ok &&
     request.previous.sessionId === request.action.input.sessionId
@@ -180,6 +190,16 @@ export function nextConversationAfterAction(request: {
   }
   if (request.action.type === "select-session" && request.actionResult.ok) {
     return idleConversation(request.action.sessionId)
+  }
+  if (
+    request.action.type === "fork-session" &&
+    request.actionResult.ok &&
+    isRecord(request.actionResult.value) &&
+    request.actionResult.value.kind === "assistant.session.forked" &&
+    isRecord(request.actionResult.value.session) &&
+    typeof request.actionResult.value.session.sessionId === "string"
+  ) {
+    return idleConversation(request.actionResult.value.session.sessionId)
   }
   if (
     request.action.type === "archive-session" &&

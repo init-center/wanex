@@ -8,6 +8,7 @@ export function useComposerPrediction(options: {
   readonly snapshot: Snapshot | undefined;
   readonly draft: string;
   readonly blocked: boolean;
+  readonly assistantChanged: boolean;
 }) {
   const { client, snapshot, draft, blocked } = options;
   const enabled = (snapshot?.settings.ok ? snapshot.settings.value?.renderer.preferences.composerPredictions : snapshot?.status.ok ? snapshot.status.value?.state.preferences.composerPredictions : false) === true;
@@ -30,7 +31,7 @@ export function useComposerPrediction(options: {
   }
   const latest = useRef({ key, source, allowed });
   latest.current = { key, source, allowed };
-  const [prediction, setPrediction] = useState<{ readonly source: string; readonly text: string }>();
+  const [prediction, setPrediction] = useState<{ readonly source: string; readonly text: string; readonly assistantBound?: true }>();
 
   function onEvent(event: ClientEvent): void {
     const current = latest.current;
@@ -67,7 +68,7 @@ export function useComposerPrediction(options: {
       started = true;
       void port.request({ sessionId, operationId, requestId }).then(result => {
         if (live && latest.current.allowed && latest.current.source === source && result.operationId === operationId && result.text) {
-          setPrediction({ source, text: result.text });
+          setPrediction({ source, text: result.text, ...(result.assistantBound ? { assistantBound: true } : {}) });
         }
       }).catch(() => {});
     }, 450);
@@ -85,7 +86,8 @@ export function useComposerPrediction(options: {
       }
     },
     onEvent,
-    text: allowed && conversation?.state === "succeeded" && prediction?.source === source ? prediction.text : undefined,
+    text: allowed && conversation?.state === "succeeded" && prediction?.source === source &&
+      (!prediction.assistantBound || !options.assistantChanged) ? prediction.text : undefined,
     dismiss() { setPrediction(undefined); },
   };
 }

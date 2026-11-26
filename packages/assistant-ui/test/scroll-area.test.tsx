@@ -15,5 +15,6 @@ describe("Conversation scroll area stylesheet", () => {
     expect(webkit?.style.width).toBe("0px");
     expect(webkit?.style.height).toBe("0px");
     expect(viewport?.style.overflow).not.toBe("hidden");
+    expect(viewport?.style.getPropertyValue("overflow-anchor")).toBe("none");
   });
 });

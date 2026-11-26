@@ -12,7 +12,7 @@ type EditSource = NonNullable<ConversationHistoryRow["editSource"]> & {
   readonly expectedHistoryRevision: string;
 };
 
-export function QuestionEditor({ sendKey, text, source, sessionId, disabled, dispatch, onCancel, onSent, attachments, value, onDraftChange, stale = false, onRefresh, effectsPossible = false }: {
+export function QuestionEditor({ sendKey, text, source, sessionId, disabled, dispatch, onCancel, onSent, onBranchAndSend, attachments, value, onDraftChange, stale = false, onRefresh, effectsPossible = false }: {
   readonly sendKey?: "enter" | "mod-enter" | undefined;
   readonly effectsPossible?: boolean;
   readonly value?: string;
@@ -27,6 +27,7 @@ export function QuestionEditor({ sendKey, text, source, sessionId, disabled, dis
   readonly dispatch: DispatchAction;
   readonly onCancel: () => void;
   readonly onSent: () => void;
+  readonly onBranchAndSend?: (editedText: string) => Promise<boolean>;
 }): ReactNode {
   const { t } = useAppTranslation("conversation");
   const [localDraft, setLocalDraft] = useState(text);
@@ -60,6 +61,18 @@ export function QuestionEditor({ sendKey, text, source, sessionId, disabled, dis
     } catch { setFailed(true); }
     finally { inFlight.current = false; setPending(false); }
   }
+  async function branchAndSend(): Promise<void> {
+    if (onBranchAndSend === undefined || inFlight.current || disabled || stale || draft.trim().length === 0 || draft.length > 65_536) return;
+    inFlight.current = true;
+    setPending(true);
+    setFailed(false);
+    try {
+      const accepted = await onBranchAndSend(draft);
+      if (accepted) onSent();
+      else setFailed(true);
+    } catch { setFailed(true); }
+    finally { inFlight.current = false; setPending(false); }
+  }
   return <form className={conversationStyles["question-editor"]} data-ui-question-editor onSubmit={event => { event.preventDefault(); void send(); }}>
     <textarea ref={input} aria-label={t("editQuestion")} value={draft} maxLength={65_536} disabled={pending}
       rows={1} onChange={event => { setDraft(event.target.value); setFailed(false); }}
@@ -77,6 +90,9 @@ export function QuestionEditor({ sendKey, text, source, sessionId, disabled, dis
       {stale ? <MessageCopyAction rowId={`edit:${captured.rowId}`} text={draft} /> : null}
       {stale && onRefresh !== undefined ? <button className={actions.button} data-size="compact" type="button" data-variant="quiet" disabled={pending || disabled} onClick={onRefresh}>{t("reviewEditAgain")}</button> : null}
       <button className={actions.button} data-size="compact" type="button" data-ui-cancel-question data-variant="quiet" disabled={pending} onClick={onCancel}>{t("cancelEdit")}</button>
+      {onBranchAndSend === undefined ? null : (
+        <button className={actions.button} data-size="compact" type="button" data-ui-branch-and-send data-variant="quiet" disabled={pending || disabled || stale || draft.trim().length === 0} onClick={() => void branchAndSend()}>{t("sendInNewBranch")}</button>
+      )}
       <button className={actions.button} data-size="compact" data-primary="true" type="submit" disabled={pending || disabled || stale || draft.trim().length === 0} aria-busy={pending}>{t(pending ? "sendingEdit" : "sendEdit")}</button>
     </div>
   </form>;

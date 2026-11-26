@@ -1340,7 +1340,7 @@ describe("@wanex/app durable conversation operations", () => {
     }
   })
 
-  it("projects provider failures as safe terminal errors", async () => {
+  it("preserves unmatched provider setup failures without exposing credential values", async () => {
     const storeDir = await createStoreDir()
     const app = await createRealProviderApp(storeDir, {})
 
@@ -1359,7 +1359,7 @@ describe("@wanex/app durable conversation operations", () => {
               code: "conversation_operation_failed",
               category: "runtime",
               message:
-                "The response could not be completed. Your message is saved. Please try again."
+                "environment secret not found: WANEX_APP_OPERATION_PROVIDER_KEY"
             }
           }
         })

@@ -22,14 +22,20 @@ export const capabilitySetupContinuationScenario = createEvalScenario({
   async run(context) {
     const storeDir = join(context.storeDir, "assistant-capability-setup-continuation")
     const conversationRequests: Record<string, unknown>[] = []
+    const titleRequests: Record<string, unknown>[] = []
     const imageRequests: Record<string, unknown>[] = []
     const originalFetch = globalThis.fetch
     const appUrlBeforeSetup = { value: undefined as string | undefined }
 
     globalThis.fetch = (async (input: unknown, init?: RequestInit) => {
       const url = String(input)
+      if (url.endsWith("/models") && init?.method === "GET") return Response.json({ data: [{ id: "eval-capability-conversation-model" }] })
       if (url.endsWith("/chat/completions")) {
         const body = JSON.parse(String(init?.body)) as Record<string, unknown>
+        if (JSON.stringify(body).includes("Name the user's conversation from their request.")) {
+          titleRequests.push(body)
+          return openAITextResponse(JSON.stringify({ title: "Generate a green square" }))
+        }
         conversationRequests.push(body)
         switch (conversationRequests.length) {
           case 1:
@@ -75,14 +81,14 @@ export const capabilitySetupContinuationScenario = createEvalScenario({
       })
       appUrlBeforeSetup.value = app.url
 
-      const configured = await app.providers.saveProvider({
-        presetId: "openai",
-        conversationModelId: "eval-capability-conversation-model",
-        credential: "eval-capability-secret",
-        makeConversationActive: true
-      })
+      await app.providers.configureConnection!({ action: "connect", connectionId: "openai", presetId: "openai", credential: "eval-capability-secret" })
+      const inventory = await app.providers.readModelInventory!("openai")
+      const model = inventory.models.find(model => model.catalogModel.id === "eval-capability-conversation-model")
+      assert(model !== undefined, "discovery must return the exact conversation model")
+      await app.providers.configureConnection!({ action: "configure-model", connectionId: "openai", expectedModelsDigest: inventory.modelsDigest, endpointId: model.endpointId, enabled: true, overrides: { toolCalling: true } })
+      const configured = (await app.providers.listProviders()).providers.find(provider => provider.connectionId === "openai")!
       assert(
-        configured.provider.endpoints.every(
+        configured.endpoints.every(
           (endpoint) => !endpoint.model.operations.includes("image.generate")
         ),
         "conversation setup must leave optional image generation unconfigured"
@@ -188,6 +194,8 @@ export const capabilitySetupContinuationScenario = createEvalScenario({
         imageRequests.length === 1 && conversationRequests.length === 4,
         "linked continuation must generate exactly once with no duplicate Provider execution"
       )
+      assert(titleRequests.length === 1 && titleRequests[0]!.tools === undefined,
+        "auxiliary naming must remain one isolated request without executable tools")
       assert(
         generatedResource.sha256 ===
           createHash("sha256").update(GENERATED_IMAGE_BYTES).digest("hex"),
@@ -242,6 +250,7 @@ export const capabilitySetupContinuationScenario = createEvalScenario({
           generatedResourceSha256: createHash("sha256").update(GENERATED_IMAGE_BYTES).digest("hex"),
           imageRequestCount: imageRequests.length,
           conversationRequestCount: conversationRequests.length,
+          titleRequestCount: titleRequests.length,
           hostRestarted: false
         }
       } finally {

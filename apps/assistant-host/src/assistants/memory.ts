@@ -1,6 +1,9 @@
-import { assertKnowledgeProject, readKnowledgeProject, readProjectLink } from "./projects.js";
+import { readGroupFolderLink } from "./group-folders.js";
+import { readConversationFolder, assertConversationFolder } from "../directories/catalog.js";
 import { readUsedMemory } from "./memory-use.js";
-import { relevantMemories } from "./memory-retrieval.js";
+import { personalMemoryContext } from "./memory-topics.js";
+import { generalMemoryPreference } from "./memory-retrieval.js";
+import { rankMemories, type LocalMemoryRanker } from "./local-memory-ranker.js";
 import { createHash } from "node:crypto";
 import {
   isMemoryRecord,
@@ -12,6 +15,7 @@ import {
   parseSaveMemoryRequest,
   type AssistantMemoryPort,
   type MemoryRecord,
+  type MemoryPreferenceKind,
   type MemoryScope,
   type MemorySettings,
   type MemorySource,
@@ -25,17 +29,29 @@ const VERSION = "assistant.memory.version.";
 const SETTINGS = "assistant.memory.settings.";
 const SUPPRESS = "assistant.memory.suppressed.";
 const digest = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
-const scopeKey = (scope: MemoryScope) => digest([scope.kind, scope.id]) + ".";
+// Version-one storage identity stays stable; the public concept is a folder.
+const storedScope = (scope: MemoryScope) => ({ kind: scope.kind === "folder" ? "project" : scope.kind, id: scope.id });
+const scopeKey = (scope: MemoryScope) => digest([storedScope(scope).kind, scope.id]) + ".";
 const recordKey = (scope: MemoryScope, id: string) => PREFIX + scopeKey(scope) + id;
 const versionKey = (scope: MemoryScope, id: string, revision: number) =>
   VERSION + scopeKey(scope) + id + "." + String(revision).padStart(12, "0");
+export function decodeStoredMemory(value: unknown): unknown {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return value;
+  const record = value as Record<string, unknown>, scope = record.scope as Record<string, unknown> | undefined;
+  return scope?.kind === "project" ? { ...record, scope: { ...scope, kind: "folder" } } : value;
+}
 function valueOf(record: MemoryRecord) {
   return {
-    scope: { ...record.scope },
+    scope: storedScope(record.scope),
     id: record.id,
     text: record.text,
     state: record.state,
+    ...(record.shareFrom ? { shareFrom: { ...record.shareFrom } } : {}),
+    ...(record.reviewPreference ? { reviewPreference: true } : {}),
+    ...(record.preferenceKind ? { preferenceKind: record.preferenceKind } : {}),
+    ...(record.applicability === undefined ? {} : { applicability: record.applicability }),
     ...(record.source === undefined ? {} : { source: { ...record.source } }),
+    ...(record.supportingSource === undefined ? {} : { supportingSource: { ...record.supportingSource } }),
     ...(record.replaces === undefined ? {} : { replaces: { ...record.replaces } }),
   };
 }
@@ -47,7 +63,7 @@ function fromEntry(
   const value = entry.value;
   if (value === null || typeof value !== "object" || Array.isArray(value))
     throw new Error("Invalid saved memory");
-  const candidate = { ...value, revision, updatedAt: entry.updatedAt };
+  const candidate = decodeStoredMemory({ ...value, revision, updatedAt: entry.updatedAt });
   if (
     !isMemoryRecord(candidate) ||
     candidate.scope.kind !== scope.kind ||
@@ -67,12 +83,13 @@ async function assertScope(
   scope: MemoryScope,
 ): Promise<void> {
   parseMemoryScope(scope);
-  if (scope.kind === "assistant") {
+  if (scope.kind === "user") { if (scope.id !== "self") throw new Error("User memory is unavailable"); }
+  else if (scope.kind === "assistant") {
     if (!(await readStoredAssistant(storage, scope.id)))
       throw new Error("Assistant is unavailable");
-  } else if (scope.kind === "project") {
-    if (!(await readKnowledgeProject(storage, scope.id)))
-      throw new Error("Project knowledge is unavailable");
+  } else if (scope.kind === "folder") {
+    if (!(await readConversationFolder(storage, scope.id)))
+      throw new Error("Folder is unavailable");
   } else if ((await teams.getTeamConversation(scope.id))?.principalId !== "assistant-host-team")
     throw new Error("Group memory is unavailable");
 }
@@ -100,24 +117,20 @@ async function get(
   const entry = await storage.getConfigEntry(recordKey(scope, id));
   return entry === null ? null : fromEntry(entry, scope);
 }
-export async function readMemorySettings(
-  storage: CoreStore,
-  assistantId: string,
-): Promise<MemorySettings> {
-  const entry = await storage.getConfigEntry(SETTINGS + assistantId);
-  if (entry === null) return { revision: null, recall: true, suggestions: false };
-  const value = entry.value as Record<string, unknown>;
-  if (
-    value === null ||
-    typeof value !== "object" ||
-    Object.keys(value).some((key) => key !== "recall" && key !== "suggestions") ||
-    typeof value.recall !== "boolean" ||
-    typeof value.suggestions !== "boolean"
-  )
-    throw new Error("Invalid memory settings");
-  return { revision: entry.revision, recall: value.recall, suggestions: value.suggestions };
+function settingsKey(scope: MemoryScope): string { return SETTINGS + (scope.kind === "assistant" ? scope.id : `${scope.kind}.${scope.id}`); }
+export async function readMemorySettings(storage: CoreStore, assistantId: string): Promise<MemorySettings> {
+  return readScopedMemorySettings(storage, { kind: "assistant", id: assistantId });
 }
-async function sourceFor(
+export async function readScopedMemorySettings(storage: CoreStore, scope: MemoryScope): Promise<MemorySettings> {
+  const entry = await storage.getConfigEntry(settingsKey(scope));
+  if (entry === null) return { revision: null, recall: true, suggestions: scope.kind === "group", ...(scope.kind === "assistant" || scope.kind === "group" ? { useUserMemory: scope.kind === "assistant" } : {}) };
+  const value = entry.value as Record<string, unknown>;
+  if (!value || typeof value !== "object" || Array.isArray(value) || Object.keys(value).some(key => !["recall", "suggestions", "autoRememberPreferences", "useUserMemory"].includes(key)) || typeof value.recall !== "boolean" || typeof value.suggestions !== "boolean" || (value.autoRememberPreferences !== undefined && typeof value.autoRememberPreferences !== "boolean") || value.useUserMemory !== undefined && typeof value.useUserMemory !== "boolean") throw new Error("Invalid memory settings");
+  return { revision: entry.revision, recall: value.recall, suggestions: value.suggestions,
+    ...(value.autoRememberPreferences === true ? { autoRememberPreferences: true } : {}),
+    ...(scope.kind === "assistant" || scope.kind === "group" ? { useUserMemory: value.useUserMemory === undefined ? scope.kind === "assistant" : value.useUserMemory as boolean } : {}) };
+}
+export async function sourceFor(
   storage: CoreStore,
   teams: TeamStore,
   scope: MemoryScope,
@@ -127,10 +140,10 @@ async function sourceFor(
   const message = await teams.getTeamMessage(messageId);
   if (
     !message ||
-    (scope.kind !== "group" && scope.kind !== "project") ||
+    (scope.kind !== "group" && scope.kind !== "folder") ||
     (scope.kind === "group"
       ? message.conversationId !== scope.id
-      : (await readProjectLink(storage, teams, message.conversationId)).project?.id !== scope.id) ||
+      : (await readGroupFolderLink(storage, teams, message.conversationId)).folder?.id !== scope.id) ||
     !["visible", "routed", "admitted"].includes(message.state)
   )
     throw new Error("Memory source is outside this group");
@@ -142,7 +155,7 @@ async function sourceFor(
   if (end < text.length && /[\uD800-\uDBFF]/u.test(text[end - 1]!)) end--;
   return {
     messageId,
-    ...(scope.kind === "project" ? { conversationId: message.conversationId } : {}),
+    conversationId: message.conversationId,
     revision: message.revision,
     excerpt: text.slice(0, end),
     truncated: text.length > end,
@@ -177,13 +190,15 @@ async function persist(
   storage: CoreStore,
   changes: readonly { previous: MemoryRecord | null; next: MemoryRecord }[],
   suppress: readonly MemorySource[] = [],
+  fence: readonly { key: string; expectedRevision: number | null }[] = [],
+  preferenceSetting?: { key: string; value: { recall: boolean; suggestions: boolean; autoRememberPreferences: boolean } },
 ): Promise<MemoryRecord | null> {
   const primary = changes[0]!;
-  const conditions = changes.flatMap(({ previous, next }) => [
+  const conditions = [...fence, ...changes.flatMap(({ previous, next }) => [
     { key: recordKey(next.scope, next.id), expectedRevision: previous?.revision ?? null },
     { key: versionKey(next.scope, next.id, next.revision), expectedRevision: null },
-  ]);
-  const puts = changes.flatMap(({ next }) => [
+  ])];
+  const puts: { key: string; value: import("@wanex/protocol").JsonValue }[] = changes.flatMap(({ next }) => [
     { key: recordKey(next.scope, next.id), value: valueOf(next) },
     { key: versionKey(next.scope, next.id, next.revision), value: valueOf(next) },
   ]);
@@ -203,6 +218,7 @@ async function persist(
         },
       });
   }
+  if (preferenceSetting) puts.push(preferenceSetting);
   const result = await storage.compareAndApplyConfigMutations({ conditions, puts, deletes: [] });
   if (result.kind !== "applied") return null;
   return fromEntry(
@@ -239,14 +255,24 @@ export function createStoredAssistantMemory(
           history.push(fromEntry(entry, request.scope, revision));
         }
       }
+      if (request.conversationId !== undefined) {
+        return {
+          kind: "assistant.memory-page",
+          scope: request.scope,
+          records: records.filter(record =>
+            record.source?.conversationId === request.conversationId &&
+            (record.state === "saved" || record.state === "candidate" || record.state === "forgotten"),
+          ).slice(0, 8),
+          history: [],
+          settings: await readScopedMemorySettings(storage, request.scope),
+        };
+      }
       return {
         kind: "assistant.memory-page",
         scope: request.scope,
         records,
         history,
-        ...(request.scope.kind === "assistant"
-          ? { settings: await readMemorySettings(storage, request.scope.id) }
-          : {}),
+        settings: await readScopedMemorySettings(storage, request.scope),
       };
     },
     async save(input) {
@@ -268,6 +294,17 @@ export function createStoredAssistantMemory(
         return { kind: "assistant.memory.conflict", current };
       if (current && current.state !== "saved" && request.state === "saved")
         throw new Error("Confirm a candidate through its review decision");
+      if (request.undo && current?.state === "saved" && current.revision > 1) {
+        const previous = await storage.getConfigEntry(versionKey(request.scope, current.id, current.revision - 1));
+        if (!previous) throw new Error("Previous memory revision is unavailable");
+        const prior = fromEntry(previous, request.scope, current.revision - 1);
+        if (prior.state === "saved") {
+          const restored = await persist(storage, [{ previous: current, next: { ...prior, revision: current.revision + 1 } }],
+            current.source && current.source.messageId !== prior.source?.messageId ? [current.source] : []);
+          return restored ? { kind: "assistant.memory.saved", record: restored }
+            : { kind: "assistant.memory.conflict", current: await get(storage, request.scope, request.id) };
+        }
+      }
       const source =
         request.sourceMessageId === undefined
           ? current?.source
@@ -279,7 +316,9 @@ export function createStoredAssistantMemory(
         text: request.text,
         state: request.state,
         updatedAt: 0,
+        ...preference(request.scope, request.text),
         ...(source === undefined ? {} : { source }),
+        ...(request.sourceMessageId !== undefined || current?.supportingSource === undefined ? {} : { supportingSource: current.supportingSource }),
       };
       const record = await persist(
         storage,
@@ -302,11 +341,38 @@ export function createStoredAssistantMemory(
         current.revision !== request.expectedRevision
       )
         return { kind: "assistant.memory.conflict", current };
+      const fences: { key: string; expectedRevision: number | null }[] = [];
+      if (current.shareFrom && request.decision !== "ignore") {
+        const personalScope = { kind: "user", id: "self" } as const;
+        const personal = await readScopedMemorySettings(storage, personalScope);
+        const group = await readScopedMemorySettings(storage, request.scope);
+        const original = await get(storage, personalScope, current.shareFrom.id);
+        if (request.text !== undefined || !personal.recall || !group.recall || !group.useUserMemory ||
+            original?.state !== "saved" || original.revision !== current.shareFrom.revision || original.text !== current.text)
+          return { kind: "assistant.memory.conflict", current };
+        fences.push(
+          { key: recordKey(personalScope, original.id), expectedRevision: original.revision },
+          { key: settingsKey(request.scope), expectedRevision: group.revision },
+          { key: settingsKey(personalScope), expectedRevision: personal.revision },
+        );
+      }
+      let preferenceSetting: { key: string; value: { recall: boolean; suggestions: boolean; autoRememberPreferences: boolean } } | undefined;
+      if (request.enableAutomatic) {
+        const settings = await readScopedMemorySettings(storage, request.scope);
+        if (request.scope.kind !== "user" || !current.reviewPreference || current.replaces || !settings.recall ||
+            !settings.suggestions || settings.revision !== request.enableAutomatic.settingsRevision)
+          return { kind: "assistant.memory.conflict", current };
+        const key = settingsKey(request.scope);
+        fences.push({ key, expectedRevision: settings.revision });
+        preferenceSetting = { key, value: { recall: true, suggestions: false, autoRememberPreferences: true } };
+      }
+      const { reviewPreference: _reviewPreference, shareFrom: _shareFrom, ...reviewed } = current;
       const next = {
-        ...current,
+        ...reviewed,
         revision: current.revision + 1,
         text: request.text ?? current.text,
         state: request.decision === "ignore" ? ("ignored" as const) : ("saved" as const),
+        ...preference(request.scope, request.text ?? current.text, request.text === undefined ? current.preferenceKind : undefined),
       };
       if (request.replacement) {
         const target = await get(storage, request.scope, request.replacement.id);
@@ -316,10 +382,13 @@ export function createStoredAssistantMemory(
           current.replaces?.id !== target.id
         )
           return { kind: "assistant.memory.conflict", current: target };
+        const { applicability: _priorApplicability, preferenceKind: _priorPreferenceKind, supportingSource: _priorSupport, ...original } = target;
         const replacement = {
-          ...target,
+          ...original,
+          ...preference(request.scope, next.text),
           text: next.text,
           ...(current.source === undefined ? {} : { source: current.source }),
+          ...(current.supportingSource === undefined ? {} : { supportingSource: current.supportingSource }),
           revision: target.revision + 1,
         };
         const record = await persist(storage, [
@@ -339,6 +408,8 @@ export function createStoredAssistantMemory(
         storage,
         [{ previous: current, next }],
         request.decision === "ignore" && current.source ? [current.source] : [],
+        fences,
+        preferenceSetting,
       );
       return record === null
         ? {
@@ -349,15 +420,15 @@ export function createStoredAssistantMemory(
     },
     async configure(input) {
       const request = parseConfigureMemoryRequest(input);
-      await assertScope(storage, teams, { kind: "assistant", id: request.assistantId });
+      await assertScope(storage, teams, request.scope);
       const result = await storage.compareAndApplyConfigMutations({
         conditions: [
-          { key: SETTINGS + request.assistantId, expectedRevision: request.expectedRevision },
+          { key: settingsKey(request.scope), expectedRevision: request.expectedRevision },
         ],
         puts: [
           {
-            key: SETTINGS + request.assistantId,
-            value: { recall: request.recall, suggestions: request.suggestions },
+            key: settingsKey(request.scope),
+            value: { recall: request.recall, suggestions: request.suggestions, ...(request.autoRememberPreferences === undefined ? {} : { autoRememberPreferences: request.autoRememberPreferences }), ...(request.useUserMemory === undefined ? {} : { useUserMemory: request.useUserMemory }) },
           },
         ],
         deletes: [],
@@ -367,10 +438,20 @@ export function createStoredAssistantMemory(
           result.kind === "applied"
             ? "assistant.memory-settings.saved"
             : "assistant.memory-settings.conflict",
-        settings: await readMemorySettings(storage, request.assistantId),
+        settings: await readScopedMemorySettings(storage, request.scope),
       };
     },
   };
+}
+
+function preference(scope: MemoryScope, text: string, inferred?: MemoryPreferenceKind) {
+  // Folder notes are topic-specific evidence, even if a sentence resembles a preference.
+  const kind = scope.kind === "folder" ? undefined : inferred ?? generalMemoryPreference(text);
+  return kind ? { applicability: "general" as const, preferenceKind: kind } : {};
+}
+
+function groupMemoryTextKey(text: string): string {
+  return text.normalize("NFKC").trim().replace(/\s+/gu, " ").replace(/[。.!！]+$/u, "");
 }
 
 export async function proposeGroupMemory(
@@ -378,20 +459,35 @@ export async function proposeGroupMemory(
   teams: TeamStore,
   input: {
     conversationId: string;
-    assistantId: string;
     sourceMessageId: string;
-    id: string;
+    supportingMessage?: { id: string; revision: number };
     text: string;
     replaces?: { id: string; revision: number };
   },
 ): Promise<MemoryRecord> {
   const scope: MemoryScope = { kind: "group", id: input.conversationId };
   await assertScope(storage, teams, scope);
-  if (!(await readMemorySettings(storage, input.assistantId)).suggestions)
+  if (!(await readScopedMemorySettings(storage, scope)).suggestions)
     throw new Error("Memory suggestions are disabled");
   const source = await sourceFor(storage, teams, scope, input.sourceMessageId);
+  if (!source) throw new Error("Memory source is unavailable");
+  const supportingSource = await sourceFor(storage, teams, scope, input.supportingMessage?.id);
+  if (input.supportingMessage && (supportingSource?.revision !== input.supportingMessage.revision ||
+      input.supportingMessage.id === input.sourceMessageId)) throw new Error("Memory evidence has changed");
+  const text = memoryText(input.text);
+  const key = groupMemoryTextKey(text);
+  const id = "mem_group_" + digest(supportingSource
+    ? ["decision", source.messageId, supportingSource.messageId, input.replaces?.id ?? null]
+    : ["proposal", key, input.replaces?.id ?? null]);
+  return proposeMemoryCandidate(storage, scope, source, {
+    ...input, id, text, ...(supportingSource === undefined ? {} : { supportingSource }),
+  });
+}
+
+export async function proposeMemoryCandidate(storage: CoreStore, scope: MemoryScope, source: MemorySource, input: {
+  id: string; text: string; supportingSource?: MemorySource; replaces?: { id: string; revision: number };
+}): Promise<MemoryRecord> {
   if (
-    !source ||
     (await storage.getConfigEntry(SUPPRESS + scopeKey(scope) + digest(source.messageId)))
   )
     throw new Error("This source was forgotten");
@@ -399,9 +495,8 @@ export async function proposeGroupMemory(
   if (existing !== null) return existing;
   const records = await list(storage, scope);
   const text = memoryText(input.text);
-  const duplicate = records.find(
-    (record) => (record.state === "saved" || record.state === "candidate") && record.text === text,
-  );
+  const duplicate = records.find(record => (record.state === "saved" || record.state === "candidate") &&
+    (scope.kind === "group" ? groupMemoryTextKey(record.text) === groupMemoryTextKey(text) : record.text === text));
   if (duplicate) return duplicate;
   if (records.filter((record) => record.state === "candidate").length >= 50)
     throw new Error("Review pending memory suggestions first");
@@ -422,6 +517,7 @@ export async function proposeGroupMemory(
     text,
     state: "candidate",
     source,
+    ...(input.supportingSource === undefined ? {} : { supportingSource: input.supportingSource }),
     updatedAt: 0,
     ...(input.replaces === undefined ? {} : { replaces: input.replaces }),
   };
@@ -441,20 +537,22 @@ export async function recallMemories(
   conversationId: string,
   query: string,
   frozenProjectId?: string | null,
+  ranker?: LocalMemoryRanker,
 ): Promise<MemoryRecord[]> {
-  if (!(await readMemorySettings(storage, assistantId)).recall) return [];
   const scopes: MemoryScope[] = [
-    { kind: "assistant", id: assistantId },
     { kind: "group", id: conversationId },
   ];
   const projectId =
     frozenProjectId === undefined
-      ? (await readProjectLink(storage, teams, conversationId)).project?.id
+      ? (await readGroupFolderLink(storage, teams, conversationId)).folder?.id
       : frozenProjectId;
   if (projectId) {
-    await assertKnowledgeProject(storage, projectId);
-    scopes.push({ kind: "project", id: projectId });
+    await assertConversationFolder(storage, projectId);
+    scopes.push({ kind: "folder", id: projectId });
   }
+  const groupSettings = await readScopedMemorySettings(storage, { kind: "group", id: conversationId });
+  if (!groupSettings.recall) return [];
+  if (groupSettings.useUserMemory && (await readMemorySettings(storage, assistantId)).useUserMemory && (await readScopedMemorySettings(storage, { kind: "user", id: "self" })).recall) scopes.push({ kind: "user", id: "self" });
   const records: MemoryRecord[] = [];
   let bytes = 0;
   const collections = await Promise.all(
@@ -463,7 +561,7 @@ export async function recallMemories(
       return (await list(storage, scope)).filter((record) => record.state === "saved");
     }),
   );
-  for (const record of relevantMemories(collections.flat(), query)) {
+  for (const record of await rankMemories(collections.flat(), query, ranker)) {
     if (records.length >= 10) break;
     const size = Buffer.byteLength(record.text);
     if (bytes + size > 16000) continue;
@@ -473,22 +571,41 @@ export async function recallMemories(
   return records;
 }
 
-/** Ordinary conversations recall only this assistant's explicitly saved memory. */
-export async function recallAssistantMemories(storage: CoreStore, assistantId: string, query: string): Promise<MemoryRecord[]> {
-  if (!(await readMemorySettings(storage, assistantId)).recall) return [];
+/** User memory is shared deliberately; assistant memory remains private. */
+export async function conversationMemoryScopes(storage: CoreStore, assistantId: string | null): Promise<MemoryScope[]> {
+  const own = assistantId ? await readMemorySettings(storage, assistantId) : undefined;
+  const user = await readScopedMemorySettings(storage, { kind: "user", id: "self" });
+  const scopes: MemoryScope[] = [];
+  if (assistantId && own?.recall) scopes.push({ kind: "assistant", id: assistantId });
+  if (user.recall && (!own || own.useUserMemory)) scopes.push({ kind: "user", id: "self" });
+  return scopes;
+}
+
+export async function listSavedConversationMemories(storage: CoreStore, scopes: readonly MemoryScope[]): Promise<MemoryRecord[]> {
+  return (await Promise.all(scopes.map(scope => list(storage, scope))))
+    .flat().filter(record => record.state === "saved");
+}
+
+export async function recallAssistantMemories(
+  storage: CoreStore, assistantId: string | null, query: string, ranker?: LocalMemoryRanker,
+) {
   const records: MemoryRecord[] = [];
-  let bytes = 0;
-  let evidenceBytes = 2;
-  for (const record of relevantMemories((await list(storage, { kind: "assistant", id: assistantId })).filter(record => record.state === "saved"), query)) {
+  let bytes = 0, evidenceBytes = 2;
+  const available = await listSavedConversationMemories(storage, await conversationMemoryScopes(storage, assistantId));
+  const ranked = await rankMemories(available, query, ranker);
+  const profile = personalMemoryContext(available);
+  const supplemental = profile.filter(record => !ranked.includes(record));
+  // Reserve space for the profile independently of the number of topical matches.
+  for (const record of new Set([...profile, ...ranked])) {
     if (records.length >= 10) break;
-    const size = Buffer.byteLength(record.text);
-    const evidenceSize = Buffer.byteLength(JSON.stringify(record)) + 1;
+    const size = Buffer.byteLength(record.text), evidenceSize = Buffer.byteLength(JSON.stringify(record)) + 1;
     if (bytes + size > 16000 || evidenceBytes + evidenceSize > 32768) continue;
-    bytes += size;
-    evidenceBytes += evidenceSize;
-    records.push(record);
+    bytes += size; evidenceBytes += evidenceSize; records.push(record);
   }
-  return records;
+  return {
+    records,
+    personalContextIds: records.filter(record => supplemental.includes(record)).map(record => record.id),
+  };
 }
 
 export async function readCurrentMemory(
@@ -497,4 +614,51 @@ export async function readCurrentMemory(
   id: string,
 ): Promise<MemoryRecord | null> {
   return get(storage, scope, id);
+}
+
+export async function applyConversationMemory(storage: CoreStore, scope: MemoryScope, input: {
+  source: MemorySource;
+  supportingSource?: MemorySource | undefined;
+  settings: MemorySettings;
+  personal?: MemorySettings | undefined;
+  id: string;
+  text: string;
+  state: "saved" | "candidate" | "forgotten";
+  reviewPreference: boolean;
+  preferenceKind?: MemoryPreferenceKind;
+  shareFrom?: { id: string; revision: number };
+  target?: { id: string; revision: number };
+}): Promise<"saved" | "candidate" | "forgotten" | "skipped"> {
+  const { source, supportingSource, settings, personal, id, text, state, target } = input;
+  const suppressionKey = SUPPRESS + scopeKey(scope) + digest(source.messageId);
+  const fence = [
+    { key: settingsKey(scope), expectedRevision: settings.revision },
+    { key: suppressionKey, expectedRevision: null },
+    ...(personal ? [{ key: settingsKey({ kind: "user", id: "self" }), expectedRevision: personal.revision }] : []),
+  ];
+  if (await storage.getConfigEntry(suppressionKey)) return "skipped";
+  const records = await list(storage, scope);
+  const current = target ? records.find(record => record.id === target.id) : undefined;
+  if (current?.source?.messageId === source.messageId && current.state === state && current.text === text) return state;
+  if (target && (current?.state !== "saved" || current.revision !== target.revision)) throw new Error("Memory changed; look it up again");
+  if (records.some(record => record.id === id)) return "skipped";
+  const duplicate = records.find(record => record.id !== current?.id &&
+    (record.state === "saved" || record.state === "candidate") &&
+    groupMemoryTextKey(record.text) === groupMemoryTextKey(text));
+  if (duplicate?.state === "saved" || (state === "candidate" && duplicate)) return "skipped";
+  if (state === "candidate" && records.filter(record => record.state === "candidate").length >= 50) return "skipped";
+  const next: MemoryRecord = {
+    scope, id: current?.id ?? duplicate?.id ?? id, text, state, source, updatedAt: 0,
+    revision: (current?.revision ?? duplicate?.revision ?? 0) + 1,
+    ...(state === "saved" || state === "candidate" ? preference(scope, text, input.preferenceKind) : {}),
+    ...(state === "candidate" && input.reviewPreference ? { reviewPreference: true } : {}),
+    ...(input.shareFrom ? { shareFrom: input.shareFrom } : {}),
+    ...(supportingSource === undefined ? {} : { supportingSource }),
+  };
+  const suppress = state === "forgotten" && current ? (await memorySources(storage, current)).filter(item => item.messageId !== source.messageId) : [];
+  const changed = await persist(storage, [{ previous: current ?? duplicate ?? null, next }], suppress, fence);
+  if (changed) return state;
+  const replay = await get(storage, scope, next.id);
+  if (replay?.source?.messageId === source.messageId && replay.state === state && replay.text === text) return state;
+  throw new Error("Memory or its settings changed before saving");
 }

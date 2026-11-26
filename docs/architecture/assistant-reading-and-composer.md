@@ -341,6 +341,8 @@ retained evidence reaching Provider requests, unchanged file content/mtime,
 independent undo/reapply, later-edit conflicts, bilingual controls and restart.
 It does not establish that every live model will avoid all semantic duplicates.
 
+The exact Turn lookup and explicit regeneration admission use the same SQLite decision. It evaluates started operations against their frozen implementation and revision, including the settled child Turns for a bounded delegation. Free observations remain eligible even when a query times out. A metered lookup, attempted mutation, or unresolved external outcome blocks regeneration. A conditional operation may certify a no-op through one successful attempt with its exact declared JSON result. Looking up eligibility never executes the tools. Historical Host-owned public observations use their original admission evidence.
+
 ## Reading and Resources
 
 Markdown uses a React AST with GFM, finite syntax highlighting and bounded
@@ -504,6 +506,13 @@ count as draft content. Native composition and key code 229 bypass shortcuts;
 typing, attachments, navigation, visibility loss and settings overlays suppress
 or cancel advisory work. Clearing text never revives a dismissed suggestion.
 There is no loading indicator or user-facing error for an absent prediction.
+
+Changing the intended assistant in the same individual chat keeps its live
+suggestion and any pending request for the same completed response. The
+prediction can explicitly mark its text as dependent on the previous
+assistant's own execution state. The UI presents that suggestion only while
+the intended assistant matches the source assistant. The marker is advisory.
+Selection alone never starts a prediction or changes a user-owned draft.
 
 Assistant resolves the public session/operation identity to its private tracked
 turn and requires successful completion and the saved opt-in. Host owns one

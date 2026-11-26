@@ -46,6 +46,10 @@ export function AppearanceSection({ snapshot, dispatch }: {
         <Segmented<"comfortable" | "compact"> label={t("density")} value={snapshot.view.density === "compact" ? "compact" : "comfortable"} disabled={busy} preference="density" options={(["comfortable", "compact"] as const).map(value => ({ value, label: t(value) }))} onChange={value => { if (snapshot.view.density !== value) void update({ density: value }); }}/>
       </div>
       <div className={styles["settings-row"]}>
+        <span className={styles["settings-row-copy"]}><strong>{t("textSize")}</strong><small>{t("textSizeHint")}</small></span>
+        <Segmented<"small" | "default" | "large"> label={t("textSize")} value={snapshot.view.textSize === "small" || snapshot.view.textSize === "large" ? snapshot.view.textSize : "default"} disabled={busy} preference="textSize" options={(["small", "default", "large"] as const).map(value => ({ value, label: t(value === "small" ? "textSizeSmall" : value === "large" ? "textSizeLarge" : "textSizeDefault") }))} onChange={value => { if ((snapshot.view.textSize ?? "default") !== value) void update({ textSize: value }); }}/>
+      </div>
+      <div className={styles["settings-row"]}>
         <span className={styles["settings-row-copy"]}><strong>{t("motion")}</strong><small>{t("motionHint")}</small></span>
         <Segmented<"full" | "reduce"> label={t("motion")} value={snapshot.view.motion === "reduce" ? "reduce" : "full"} disabled={busy} preference="motion" options={(["full", "reduce"] as const).map(value => ({ value, label: t(value) }))} onChange={value => { if ((snapshot.view.motion ?? "full") !== value) void update({ motion: value }); }}/>
       </div>

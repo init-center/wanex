@@ -1,3 +1,5 @@
+import { memoryWriteToolName } from "../assistants/conversation-memory-write.js";
+import { buildScheduleApprovalPresentation, MANAGE_SCHEDULE_TOOL } from "../schedule/tool.js";
 import {
   createToolRuntimeBinding,
   type ToolPermissionDecision,
@@ -9,7 +11,7 @@ export class LocalToolPermissionPolicy implements ToolPermissionPolicy {
   snapshot() {
     return createToolRuntimeBinding({
       implementationId: "wanex.assistant-host.tool-policy",
-      implementationRevision: "6",
+      implementationRevision: "7",
       configuration: {
         readOnly: "allow",
         workspaceChanges: "allow_exact_builtin_contract",
@@ -17,6 +19,7 @@ export class LocalToolPermissionPolicy implements ToolPermissionPolicy {
         imageAnalyze: "allow_exact_builtin_contract",
         teamDelegate: "allow_exact_builtin_contract",
         memoryProposal: "allow_exact_builtin_contract",
+        scheduleManage: "approval_required_exact_builtin_contract",
         other: "deny",
       },
     });
@@ -30,7 +33,7 @@ export class LocalToolPermissionPolicy implements ToolPermissionPolicy {
       };
     }
     if (
-      request.descriptor.name === "team_propose_memory" &&
+      [memoryWriteToolName, "team_propose_memory", "propose_user_memory"].includes(request.descriptor.name) &&
       request.descriptor.risk === "mutating" &&
       request.descriptor.idempotent &&
       request.descriptor.concurrency === "exclusive" &&
@@ -127,6 +130,19 @@ export class LocalToolPermissionPolicy implements ToolPermissionPolicy {
       request.descriptor.resultMode === "deferred"
     ) {
       return { status: "allow", reason: "assistant_team_delegation" };
+    }
+    if (
+      request.descriptor.name === MANAGE_SCHEDULE_TOOL &&
+      request.descriptor.risk === "mutating" &&
+      request.descriptor.idempotent === true &&
+      request.descriptor.concurrency === "exclusive" &&
+      request.descriptor.resultMode === "immediate"
+    ) {
+      return {
+        status: "approval_required",
+        reason: "assistant_local_schedule_mutation",
+        presentation: buildScheduleApprovalPresentation(request.call.input),
+      };
     }
     return {
       status: "deny",

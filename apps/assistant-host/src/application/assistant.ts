@@ -1,24 +1,44 @@
+import { createLocalMemoryRanker, type LocalMemoryRanker } from "../assistants/local-memory-ranker.js";
+import { createConversationMemoryReadTool, memoryReadPolicy } from "../assistants/memory-read-tool.js";
 import { createPlanProgressTool, PLAN_PROGRESS_TOOL } from "@wanex/app/workflows/plan";
 import { createContextCompaction } from "../context-compaction.js";
 import { readApprovedPlanExecution } from "../context/plan-execution.js";
 import { createPlanStore } from "@wanex/storage/plan";
 import { prepareMcpWorkingDirectory } from "../mcp/working-directory.js";
 import { createMcpOAuthController, type McpOAuthController } from "../mcp/oauth.js";
+import { explicitSkillInstructions } from "../skills/explicit.js";
+import { parseComposerSkill } from "@wanex/assistant/skills";
 import { resolveSkillLibraryContext } from "../skills/context.js";
 import { createSkillLibrary, type SkillLibrary } from "../skills/library.js";
 import { resolveLocalStore } from "@wanex/storage";
 import { resolve } from "node:path";
 import { SkillActivationTool, SkillContextCompiler, SemanticContextCompiler } from "@wanex/runtime/context";
+import { createSessionTitles } from "../session-titles.js";
 import { createComposerPredictions } from "../composer-predictions.js";
 import type { ComposerPredictionPort } from "@wanex/assistant";
-import { createStoredProjects } from "../assistants/projects.js";
+import { createStoredGroupFolders } from "../assistants/group-folders.js";
+import { userMemoryProposalTool } from "../assistants/user-memory-tool.js";
 import { createStoredAssistantMemory } from "../assistants/memory.js";
 import { createStoredAssistantLibrary } from "../assistants/store.js";
 import {
   createConversationAssistants,
   conversationAssistantContext,
+  conversationUserMemoryContext,
+  scheduledAssistantContext,
 } from "../assistants/conversation.js";
+import {
+  createListSchedulesTool,
+  createManageScheduleTool,
+  LIST_SCHEDULES_TOOL,
+  MANAGE_SCHEDULE_TOOL,
+} from "../schedule/tool.js";
+import { createRenderUiCardTool, RENDER_UI_CARD_TOOL } from "../ui-cards/tool.js";
+import {
+  CREATE_HTML_ARTIFACT_TOOL,
+  createHtmlArtifactTool,
+} from "../ui-cards/html-artifact-tool.js";
 import { assistantTools } from "../assistants/tools.js";
+import { createDiscussionIntent } from "../team/discussion-intent.js";
 import { teamContext, prepareMemberAssistant } from "../team/context.js";
 import {
   bootstrapWanexStorage,
@@ -35,6 +55,7 @@ import { OpenAIImagesAdapter } from "@wanex/runtime/media-generation/openai-imag
 import {
   createMediaGenerationCapability,
   GeminiImageAdapter,
+  OpenAIResponsesImageAdapter,
   OpenRouterImagesAdapter,
   VolcengineSeedreamAdapter,
 } from "@wanex/runtime/media-generation";
@@ -68,6 +89,7 @@ import {
   type ResourceDeliveryPort,
 } from "../resources/delivery.js";
 import { LocalToolPermissionPolicy } from "../provider/tool-permission.js";
+import { recordSessionApprovalRule, sessionApprovalPolicy } from "../provider/approval-rules.js";
 import {
   createLocalTeamConversationAdapter,
   type LocalTeamConversationAdapter,
@@ -102,9 +124,12 @@ import type { WorkspaceController } from "../workspace/controller.js";
 import type { WorkspaceHostOptions } from "../workspace/model.js";
 import { resolveAssistantContext } from "../context/resolve.js";
 import { planningInstructions, planningTools, planningPolicy } from "../context/planning.js";
+import { isPublicQuery, publicQueryPolicy, publicQueryTools, queryDeclared } from "../public-query/tools.js";
 
 export interface StartedAssistantHost {
+  readonly memoryRanker?: LocalMemoryRanker;
   readonly contextCompaction: ReturnType<typeof createContextCompaction>;
+  readonly sessionTitles: ReturnType<typeof createSessionTitles>;
   readonly composerPredictions: ComposerPredictionPort;
   readonly workspace?: WorkspaceController;
   readonly runtime: BootstrappedWanexStorage;
@@ -114,6 +139,13 @@ export interface StartedAssistantHost {
   readonly teamAdapter: LocalTeamConversationAdapter;
   readonly scheduleAdapter: LocalScheduleAdapter;
   readonly scheduleController: LocalScheduleController;
+  readonly subscribeScheduleTurnLifecycle: (
+    listener: (notice: {
+      readonly sessionId: string;
+      readonly turnId: string;
+      readonly jobId: string;
+    }) => void,
+  ) => () => void;
   readonly teamHost: TeamConversationExecutionHost;
   readonly attachments: ReturnType<typeof createLocalAttachmentUploadPort>;
   readonly resourceDeliveries: ReturnType<typeof createResourceDeliveryPort>;
@@ -157,6 +189,7 @@ export async function startAssistantHostInternal(
   if (options.workspace !== undefined && workspaceFactory === undefined) {
     throw new Error("Workspace Assistant Host requires the workspace application composition");
   }
+  const memoryRanker = options.memoryEmbedding === undefined ? undefined : createLocalMemoryRanker(options.memoryEmbedding);
   const modelEndpoints = resolveLocalModelEndpoints(options.modelEndpoints);
   const secrets = await composeLocalSecretStore({
     storage: options.storage,
@@ -168,14 +201,21 @@ export async function startAssistantHostInternal(
   const runtime = await bootstrapWanexStorage({
     storage: toBootstrapStorage(options.storage, options.serviceBin),
   });
+  let workspace: WorkspaceController | undefined;
   const skillLibrary = options.storage.kind === "injected" ? undefined : createSkillLibrary({
     storage: runtime.storage,
+    ...(options.userSkillsDirectory === undefined ? {} : { userSkillsDirectory: options.userSkillsDirectory }),
+    selectedPaths: async sessionId => (await workspace?.selectedSkillFolders(sessionId))?.paths ?? [],
+    readFolderSkills: paths => workspace?.readFolderSkills(paths) ?? Promise.resolve([]),
     directory: resolve(options.storage.kind === "store-dir" ? options.storage.storeDir : resolveLocalStore(options.storage).storeDir, "skill-packages"),
   });
   const teamStorage = createTeamStore(runtime.transport);
   const planStorage = createPlanStore(runtime.transport);
   const delegationStorage = createDelegationStore(runtime.transport);
   const scheduleAdapter = createLocalScheduleAdapter({ storage: runtime.storage });
+  const scheduleTurnLifecycleListeners = new Set<
+    (notice: { readonly sessionId: string; readonly turnId: string; readonly jobId: string }) => void
+  >();
   let shell: Shell | undefined;
   let surface: SurfaceAdapter | undefined;
   let teamHost: TeamConversationExecutionHost | undefined;
@@ -187,7 +227,12 @@ export async function startAssistantHostInternal(
   let mcpManagement: LocalMcpManagementPort | undefined;
   let mcpSettings: LocalMcpSettingsPort | undefined;
   let resourceDeliveries: ResourceDeliveryPort | undefined;
-  let workspace: WorkspaceController | undefined;
+  const sessionTitles = createSessionTitles({ storage: runtime.storage, secretResolver: secrets.secretResolver,
+    language: () => {
+      const language = shell?.status().state.preferences.language;
+      return language === "zh-CN" || ((language === undefined || language === "system") && Intl.DateTimeFormat().resolvedOptions().locale.startsWith("zh")) ? "zh-CN" : "en";
+    },
+  });
   const composerPredictions = createComposerPredictions({
     storage: runtime.storage,
     secretResolver: secrets.secretResolver,
@@ -201,6 +246,8 @@ export async function startAssistantHostInternal(
   });
   const teamAdapter = createLocalTeamConversationAdapter({
     runtime: teamConversations,
+    ...(skillLibrary?.composer ? { composerSkills: skillLibrary.composer } : {}),
+    classifyDiscussion: createDiscussionIntent(runtime.storage, secrets.secretResolver),
     storage: runtime.storage,
     teamStorage,
     readWork: async (sessionId) => {
@@ -232,6 +279,7 @@ export async function startAssistantHostInternal(
         sessionId,
         turnId,
         origin,
+        memoryRanker,
       );
       return await shell.trustedExecution.prepareExecutionBinding({
         ...(member?.assistant.modelEndpointId === undefined
@@ -321,6 +369,7 @@ export async function startAssistantHostInternal(
     const startedMcpController = mcpController;
     const detailWorkspace = workspace;
     shell = await createShell({
+      observeConversationSubmitted(reference) { void sessionTitles.request(reference); },
       workerCount: 2,
       readAttentionTarget: async (sessionId) => {
         const session = await runtime.storage.getSession(sessionId);
@@ -333,6 +382,7 @@ export async function startAssistantHostInternal(
         return { kind: "group" as const, conversationId: group.id };
       },
       contextCompaction,
+      sessionTitles,
       composerPredictions,
       storage: {
         kind: "injected",
@@ -345,6 +395,7 @@ export async function startAssistantHostInternal(
       mediaGeneration: createMediaGenerationCapability({
         adapters: [
           new OpenAIImagesAdapter({ secretResolver: secrets.secretResolver }),
+          new OpenAIResponsesImageAdapter({ secretResolver: secrets.secretResolver }),
           new GeminiImageAdapter({ secretResolver: secrets.secretResolver }),
           new OpenRouterImagesAdapter({ secretResolver: secrets.secretResolver }),
           new VolcengineSeedreamAdapter({ secretResolver: secrets.secretResolver }),
@@ -354,7 +405,10 @@ export async function startAssistantHostInternal(
         ? {}
         : { toolApprovalContinuation: workspace.toolApprovalContinuation }),
       runtimeContext: {
-        toolPermissionPolicy: workspace?.toolPermissionPolicy ?? new LocalToolPermissionPolicy(),
+        toolPermissionPolicy: sessionApprovalPolicy(
+          workspace?.toolPermissionPolicy ?? new LocalToolPermissionPolicy(),
+          runtime.storage,
+        ),
       },
       runtimeContextResolver: async (request, defaultContext) => {
         const child = await childTaskContext(runtime.storage, delegationStorage, request);
@@ -374,20 +428,36 @@ export async function startAssistantHostInternal(
           const memberContext = await teamContext(runtime.storage, teamStorage, child?.sourceRequest ?? request);
           const conversationContext =
             memberContext === undefined
-              ? await conversationAssistantContext(runtime.storage, child?.sourceRequest ?? request)
+              ? await conversationAssistantContext(runtime.storage, child?.sourceRequest ?? request,
+                  child === undefined && request.origin?.kind === "interactive" && !planning)
               : undefined;
-          const profileContext = memberContext ?? conversationContext;
+          const scheduledContext =
+            memberContext === undefined && conversationContext === undefined && child === undefined
+              ? await scheduledAssistantContext(
+                  runtime.storage,
+                  (scheduleId) => scheduleAdapter.port.readDefinition(scheduleId),
+                  request,
+                )
+              : undefined;
+          const userMemoryContext = memberContext === undefined && conversationContext === undefined && scheduledContext === undefined && child === undefined ? await conversationUserMemoryContext(runtime.storage, request) : undefined;
+          const profileContext = memberContext ?? conversationContext ?? scheduledContext;
           // Verified Team members, approved Plans and user-submitted Goals can provision a fresh
           // workspace. Other background origins retain their original boundary.
           const skillRequest = child?.sourceRequest ?? request;
-          const selectedSkillProjects = workspace && skillRequest.phase === "admission" && !(await runtime.storage.getSessionTurn(skillRequest.turnId))?.executionBinding
-            ? await workspace.selectedSkillProjects(skillRequest.sessionId) : undefined;
-          const skillAdmission = await resolveSkillLibraryContext(runtime.storage, skillLibrary, skillRequest, profileContext?.definition.skills, memberContext?.skillProjectId, selectedSkillProjects);
+          const existingBinding = skillRequest.executionBinding ??
+            (skillRequest.phase === "admission" ? (await runtime.storage.getSessionTurn(skillRequest.turnId))?.executionBinding : undefined);
+          const selectedSkillFolders = workspace && skillRequest.phase === "admission" && !existingBinding
+            ? await workspace.selectedSkillFolders(skillRequest.sessionId) : undefined;
+          const skillAdmission = await resolveSkillLibraryContext(runtime.storage, skillLibrary, skillRequest.phase, existingBinding, profileContext?.definition.skills, selectedSkillFolders);
           const skillBase = skillAdmission === undefined ? defaultContext : {
             ...defaultContext, skillSnapshot: { ...skillAdmission.snapshot, sources: [...(defaultContext?.skillSnapshot?.sources ?? []), ...skillAdmission.snapshot.sources] },
             contextCompiler: new SkillContextCompiler({ snapshot: skillAdmission.snapshot, downstream: defaultContext?.contextCompiler ?? new SemanticContextCompiler({ epochStore: runtime.storage }) }),
           };
+          const explicit = memberContext ? memberContext.selectedSkill : request.origin?.metadata?.selectedSkill;
+          const selectedSkill = child === undefined && request.phase === "admission" && !existingBinding && explicit !== undefined
+            ? parseComposerSkill(explicit) : undefined;
           const workspaceContext = await workspace?.resolve(request, skillBase, {
+            ...(selectedSkill ? { selectedSkill, allowSelectedFolderSkill: profileContext?.definition.toolPreferences?.workspaceRead !== false } : {}),
             ...(skillAdmission === undefined ? {} : { skillFilter: skillAdmission.include, skillConditions: skillAdmission.conditions }),
             allowFreshWorkspace: child === undefined && (planExecution || memberContext !== undefined || (request.origin?.kind === "objective" && request.origin.metadata?.conversationGoal === true)),
             ...(child?.workspace === undefined ? {} : { isolatedWorkspace: child.workspace }),
@@ -402,7 +472,35 @@ export async function startAssistantHostInternal(
             registry.register(new SkillActivationTool({ snapshot: skillBase!.skillSnapshot! }));
             (base as { tools?: ToolRegistry }).tools = registry;
           }
-          const mergedTools = mergeToolRegistries(base?.tools, mcp?.context?.tools, team?.tools);
+          const scheduledTurn =
+            skillRequest.origin?.kind === "scheduler" &&
+            typeof skillRequest.origin.sourceRef === "string" &&
+            skillRequest.origin.sourceRef.trim().length > 0;
+          const queryTools =
+            workspace &&
+            (skillRequest.origin?.kind === "interactive" || memberContext !== undefined || scheduledTurn)
+            ? publicQueryTools({
+                frozenSnapshot: existingBinding?.toolSnapshot,
+                weatherProxyEnvironment: options.weatherProxyEnvironment,
+                tavilyApiKey: options.tavilyApiKey,
+                searchExecutions: async () => (await runtime.storage.listToolExecutions({
+                  sessionId: skillRequest.sessionId, turnId: skillRequest.turnId,
+                })).filter(record => record.inputId === skillRequest.inputId),
+                sourceTexts: async () => {
+                  const source = await runtime.storage.readSessionTurnQueue({
+                    sessionId: skillRequest.sessionId, lookupTurnId: skillRequest.turnId,
+                  });
+                  const input = source.lookup?.input;
+                  if (!input || input.id !== skillRequest.inputId || input.inputType !== "user") return [];
+                  return input.content.flatMap(part => part.type === "text" ? [part.text] : []);
+                },
+                include: name => existingBinding === undefined
+                  ? skillRequest.phase === "admission"
+                  : queryDeclared(existingBinding.toolSnapshot, name),
+              })
+            : undefined;
+          const mergedTools = mergeToolRegistries(base?.tools, mcp?.context?.tools, team?.tools,
+            queryTools?.list().length ? queryTools : undefined);
           let tools =
             profileContext === undefined
               ? mergedTools
@@ -414,11 +512,65 @@ export async function startAssistantHostInternal(
                   profileContext.definition.mcpServerIds,
                 );
           if (memberContext?.proposalTool) tools!.register(memberContext.proposalTool);
+          let ordinaryMemoryPolicy: string | undefined;
+          if (child === undefined && memberContext === undefined && !planning && (request.origin?.kind === "interactive")) {
+            const candidate = await userMemoryProposalTool(runtime.storage, request);
+            if (candidate) { tools ??= new ToolRegistry(); tools.register(candidate); }
+            const readMemory = await createConversationMemoryReadTool(runtime.storage, request, memoryRanker);
+            if (readMemory) {
+              tools ??= new ToolRegistry();
+              tools.register(readMemory);
+              ordinaryMemoryPolicy = memoryReadPolicy(readMemory);
+            }
+            if ((await runtime.storage.getSession(request.sessionId))?.scope === undefined) {
+              if (request.phase === "admission" || hasToolNamed(request.executionBinding, LIST_SCHEDULES_TOOL)) {
+                tools ??= new ToolRegistry();
+                tools.register(createListSchedulesTool({ getSchedules: () => shell?.schedules }));
+              }
+              if (
+                profileContext?.definition.access !== "read_only" &&
+                (request.phase === "admission" || hasToolNamed(request.executionBinding, MANAGE_SCHEDULE_TOOL))
+              ) {
+                tools ??= new ToolRegistry();
+                tools.register(
+                  createManageScheduleTool({
+                    getSchedules: () => shell?.schedules,
+                    storage: runtime.storage,
+                    sessionId: request.sessionId,
+                    turnId: request.turnId,
+                  }),
+                );
+              }
+            }
+          }
+          if (
+            child === undefined &&
+            memberContext === undefined &&
+            !planning &&
+            (request.origin?.kind === "interactive" || scheduledTurn) &&
+            (await runtime.storage.getSession(request.sessionId))?.scope === undefined
+          ) {
+            if (request.phase === "admission" || hasToolNamed(request.executionBinding, RENDER_UI_CARD_TOOL)) {
+              tools ??= new ToolRegistry();
+              tools.register(createRenderUiCardTool());
+            }
+            if (request.phase === "admission" || hasToolNamed(request.executionBinding, CREATE_HTML_ARTIFACT_TOOL)) {
+              tools ??= new ToolRegistry();
+              tools.register(createHtmlArtifactTool());
+            }
+          }
           const workspaceRoots = profileContext?.definition.access === "read_only" ||
             tools?.get("workspace_apply_changeset") === undefined ||
             (child !== undefined && child.access !== "isolated_workspace")
             ? [] : workspaceContext?.workspaceRoots ?? [];
-          if (child !== undefined) tools = childTaskTools(tools, child.binding, child.access);
+          if (child !== undefined) {
+            tools = childTaskTools(tools, child.binding, child.access, name =>
+              name !== "web_search" && (request.phase === "inheritance"
+                ? Array.isArray(request.origin?.metadata?.agentTaskQueryTools) &&
+                  request.origin.metadata.agentTaskQueryTools.includes(name)
+                : queryDeclared(request.executionBinding?.toolSnapshot, name)),
+            );
+          }
           else if (
             !planning &&
             (planExecution || memberContext !== undefined || request.origin === undefined || request.origin.kind === "interactive" || (request.origin.kind === "objective" && request.origin.metadata?.conversationGoal === true)) &&
@@ -426,9 +578,13 @@ export async function startAssistantHostInternal(
             (request.phase === "admission" || hasDelegate(request.executionBinding))
           ) {
             tools ??= new ToolRegistry();
+            const queryNames = tools.list().filter(descriptor =>
+              descriptor.name !== "web_search" && isPublicQuery(tools?.get(descriptor.name)),
+            ).map(descriptor => descriptor.name);
             tools.register(
               createAgentDelegateTool({
                 workspaceRoots,
+                ...(queryNames.length ? { queryTools: queryNames } : {}),
                 allowIsolated: tools.list().some((d) => d.effectScope === "isolated"),
                 ...(request.phase === "admission" ? {} : { binding: request.executionBinding }),
                 ...(request.phase === "admission" || request.contextIdentity === undefined
@@ -441,10 +597,13 @@ export async function startAssistantHostInternal(
               }),
             );
           }
+          const queryPolicy = queryTools?.list().length
+            ? publicQueryPolicy(base?.toolPermissionPolicy ?? workspace?.toolPermissionPolicy ?? new LocalToolPermissionPolicy(), queryTools)
+            : base?.toolPermissionPolicy;
           const taskPolicy =
             (child !== undefined || tools?.get("agent_delegate") !== undefined) &&
-            base?.toolPermissionPolicy !== undefined
-              ? agentTaskPolicy(base.toolPermissionPolicy)
+            queryPolicy !== undefined
+              ? agentTaskPolicy(queryPolicy)
               : undefined;
           if (child === undefined && memberContext === undefined &&
             ((request.origin === undefined || request.origin.kind === "interactive") || planExecution) &&
@@ -462,18 +621,29 @@ export async function startAssistantHostInternal(
               sessionId: request.sessionId, inputId: request.inputId, turnId: request.turnId }));
           }
           if (planning) tools = planningTools(tools);
+          const rawPermissionPolicy = taskPolicy ?? queryPolicy;
+          const permissionPolicy =
+            rawPermissionPolicy === undefined
+              ? undefined
+              : sessionApprovalPolicy(rawPermissionPolicy, runtime.storage);
+          const skillText = workspaceContext?.skillInstructions ?? (selectedSkill
+            ? await explicitSkillInstructions(selectedSkill, skillAdmission?.snapshot.sources ?? []) : undefined);
+          const identityText = child !== undefined && memberContext !== undefined
+            ? memberContext.childText : profileContext?.text ?? userMemoryContext?.text;
+          const assistantText = [identityText, planning ? planningInstructions : ordinaryMemoryPolicy, skillText].filter(Boolean).join("\n\n");
+          const verifyContext = profileContext ?? userMemoryContext;
+          const beforeCompile =
+            verifyContext !== undefined && "verify" in verifyContext ? verifyContext.verify : undefined;
           const product = await resolveAssistantContext({
-            ...(profileContext === undefined
-              ? {}
-              : { assistantText: child !== undefined && memberContext !== undefined ? memberContext.childText : profileContext.text, beforeCompile: profileContext.verify }),
+            ...(assistantText ? { assistantText } : {}),
+            ...(beforeCompile ? { beforeCompile } : {}),
             storage: runtime.storage,
             request,
-            ...(planning ? { assistantText: [child !== undefined && memberContext !== undefined ? memberContext.childText : profileContext?.text, planningInstructions].filter(Boolean).join("\n\n") } : {}),
             base: {
               ...base,
               ...(tools === undefined ? {} : { tools }),
-              ...(taskPolicy === undefined ? {} : { toolPermissionPolicy: taskPolicy }),
-              ...(planning ? { toolPermissionPolicy: planningPolicy(taskPolicy ?? base?.toolPermissionPolicy) } : {}),
+              ...(permissionPolicy === undefined ? {} : { toolPermissionPolicy: permissionPolicy }),
+              ...(planning ? { toolPermissionPolicy: planningPolicy(permissionPolicy, tools) } : {}),
             },
             ...(workspaceContext === undefined
               ? {}
@@ -493,6 +663,8 @@ export async function startAssistantHostInternal(
             ...(conversationContext === undefined
               ? []
               : [conversationContext.condition, conversationContext.memoryCondition]),
+            ...(scheduledContext === undefined ? [] : [scheduledContext.condition]),
+            ...(userMemoryContext === undefined ? [] : [userMemoryContext.condition]),
             ...(memberContext === undefined
               ? []
               : [
@@ -525,16 +697,34 @@ export async function startAssistantHostInternal(
       observeSessionTurnLifecycle(signal) {
         startedMcpController.observeTurnLifecycle(signal);
         teamHost?.wake();
+        if (
+          signal.reference.turnId.startsWith("turn_schedule_") ||
+          signal.reference.sessionId.startsWith("ses_schedule_")
+        ) {
+          scheduleAdapter.notifyExecutionChanged();
+          if (signal.phase === "terminal") {
+            for (const listener of scheduleTurnLifecycleListeners) {
+              try {
+                listener(signal.reference);
+              } catch {
+                // Non-fatal observer errors never interrupt runtime settlement.
+              }
+            }
+          }
+        }
       },
       stateStore: createStorageStateStore({ storage: runtime.storage }),
-      projects: createStoredProjects(
+      groupFolders: createStoredGroupFolders(
         runtime.storage,
         teamStorage,
-        options.workspace?.selectProjectDirectory,
+        options.workspace?.selectDirectory,
       ),
       assistants: createStoredAssistantLibrary(runtime.storage),
-      conversationAssistants: createConversationAssistants(runtime.storage),
+      conversationAssistants: createConversationAssistants(runtime.storage, memoryRanker),
       conversationTasks: createConversationTasks(runtime.storage, delegationStorage),
+      rememberApprovalRule: async (request) => {
+        await recordSessionApprovalRule(runtime.storage, request);
+      },
       memory: createStoredAssistantMemory(runtime.storage, teamStorage),
       teamConversations: teamAdapter.port,
       schedules: scheduleAdapter.port,
@@ -581,6 +771,7 @@ export async function startAssistantHostInternal(
           plan.sessionId,
           plan.turnId,
           origin,
+          memoryRanker,
         );
         return await startedShell.trustedExecution.prepareExecutionBinding({
           ...(member?.assistant.modelEndpointId === undefined
@@ -606,6 +797,9 @@ export async function startAssistantHostInternal(
       authorizer: createResourceDeliveryAuthorizer(shell),
     });
     await pluginComposition?.start();
+    scheduleAdapter.bindSubmitScheduledTick(
+      startedShell.trustedExecution.submitScheduledTick,
+    );
     scheduleController = createLocalScheduleController({
       adapter: scheduleAdapter,
       storage: runtime.storage,
@@ -614,7 +808,9 @@ export async function startAssistantHostInternal(
     await scheduleController.start();
     return {
       contextCompaction,
+      sessionTitles,
       composerPredictions,
+      ...(memoryRanker === undefined ? {} : { memoryRanker }),
       runtime,
       ...(workspace === undefined ? {} : { workspace }),
       shell,
@@ -623,6 +819,12 @@ export async function startAssistantHostInternal(
       teamAdapter,
       scheduleAdapter,
       scheduleController,
+      subscribeScheduleTurnLifecycle(listener) {
+        scheduleTurnLifecycleListeners.add(listener);
+        return () => {
+          scheduleTurnLifecycleListeners.delete(listener);
+        };
+      },
       teamHost,
       attachments,
       resourceDeliveries,
@@ -638,7 +840,9 @@ export async function startAssistantHostInternal(
     try {
       await closeStartedAssistantHost({
         contextCompaction,
+        sessionTitles,
         composerPredictions,
+        ...(memoryRanker === undefined ? {} : { memoryRanker }),
         ...(skillLibrary === undefined ? {} : { skillLibrary }),
         runtime,
         ...(workspace === undefined ? {} : { workspace }),
@@ -683,6 +887,8 @@ export function createAssistantHostHandle(started: StartedAssistantHost): Assist
 }
 
 export async function closeStartedAssistantHost(request: {
+  readonly memoryRanker?: LocalMemoryRanker;
+  readonly sessionTitles?: ReturnType<typeof createSessionTitles>;
   readonly contextCompaction?: ReturnType<typeof createContextCompaction>;
   readonly composerPredictions?: ComposerPredictionPort;
   readonly skillLibrary?: SkillLibrary;
@@ -702,6 +908,8 @@ export async function closeStartedAssistantHost(request: {
 }): Promise<void> {
   let firstError: unknown;
   for (const close of [
+    async () => request.memoryRanker?.close(),
+    async () => await request.sessionTitles?.close(),
     async () => await request.contextCompaction?.close(),
     async () => request.composerPredictions?.dispose(),
     async () => request.resourceDeliveries?.close(),
@@ -777,8 +985,15 @@ function toBootstrapStorage(
 }
 
 function hasUserInput(binding: import("@wanex/protocol").SessionTurnExecutionBinding | undefined): boolean {
-  const snapshot = binding?.toolSnapshot as { tools?: {descriptor?: {name?: string}}[] } | undefined;
-  return snapshot?.tools?.some(item => item.descriptor?.name === "request_user_input") === true;
+  return hasToolNamed(binding, "request_user_input");
+}
+
+function hasToolNamed(
+  binding: import("@wanex/protocol").SessionTurnExecutionBinding | undefined,
+  name: string,
+): boolean {
+  const snapshot = binding?.toolSnapshot as { tools?: { descriptor?: { name?: string } }[] } | undefined;
+  return snapshot?.tools?.some(item => item.descriptor?.name === name) === true;
 }
 
 function hasPlanProgress(binding: import("@wanex/protocol").SessionTurnExecutionBinding): boolean {

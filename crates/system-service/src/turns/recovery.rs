@@ -567,9 +567,64 @@ pub(crate) fn require_session_turn_recovery_tx(
         if let Some(grant_id) = &job.budget_grant_id {
             crate::scheduler::commit_job_budget_tx(tx, grant_id, now)?;
         }
+        let updated_turn = crate::sessions::get_turn_tx(tx, &turn.id)?;
+        settle_interrupted_team_provider_tx(tx, &updated_turn, now)?;
     }
     let terminal_job = crate::scheduler::get_job_tx(tx, &job.id)?;
     crate::team::settle_team_delegation_child_tx(tx, &terminal_job, now)?;
     crate::agent_tasks::settle_child_tx(tx, &terminal_job, now)?;
     Ok(())
+}
+
+// There is no resumable response checkpoint. This closes the old member turn
+// without issuing a new request or discarding its recorded execution evidence.
+pub(super) fn settle_interrupted_team_provider_tx(
+    tx: &rusqlite::Transaction<'_>,
+    turn: &SessionTurnRecord,
+    now: i64,
+) -> Result<()> {
+    let provider_interrupted = turn.error.as_ref().is_some_and(|error| {
+        error["name"] == "ProviderStreamError"
+            || error["reason"] == "provider_invocation_ambiguous"
+            || (error["reason"] == "worker_reported_failure_after_promotion"
+                && error["cause"]["name"] == "ProviderStreamError")
+    });
+    if provider_interrupted
+        && crate::team::has_unsettled_delivery_for_turn_tx(tx, turn)?
+        && !crate::agent_tasks::has_workspace_execution_tx(tx, &turn.job_id)?
+        && super::cancellation::can_abandon_provider_response_tx(tx, turn)?
+    {
+        super::cancellation::settle_abandoned_provider_response_tx(
+            tx,
+            turn,
+            "Group member response interrupted",
+            now,
+        )?;
+    }
+    Ok(())
+}
+
+impl crate::SystemService {
+    pub(crate) fn reconcile_interrupted_team_responses_on_open(&self) -> Result<()> {
+        let mut conn = self.connect()?;
+        let candidates = {
+            let mut stmt = conn.prepare(
+                "SELECT t.id FROM team_delivery d JOIN session_turn t ON t.id = d.child_turn_id
+                 WHERE d.state = 'dispatched' AND d.outcome_job_id IS NULL
+                   AND t.state = 'recovery_required'",
+            )?;
+            let rows = stmt.query_map([], |row| row.get::<_, String>(0))?;
+            rows.collect::<std::result::Result<Vec<_>, _>>()?
+        };
+        if candidates.is_empty() {
+            return Ok(());
+        }
+        let tx = crate::db::begin_write_transaction(&mut conn)?;
+        for id in candidates {
+            let turn = crate::sessions::get_turn_tx(&tx, &id)?;
+            settle_interrupted_team_provider_tx(&tx, &turn, crate::util::now_ms())?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
 }

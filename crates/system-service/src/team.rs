@@ -46,8 +46,8 @@ pub(crate) use delegation::{
 pub(crate) use materialization::{sync_team_delivery_cancelled_tx, sync_team_delivery_failure_tx};
 pub(crate) use message::admit_team_message_tx;
 pub(crate) use outcome::{
-    enqueue_team_delivery_outcome_tx, sync_team_delivery_outcome_cancelled_tx,
-    sync_team_delivery_outcome_failure_tx,
+    enqueue_team_delivery_outcome_tx, has_unsettled_delivery_for_turn_tx,
+    sync_team_delivery_outcome_cancelled_tx, sync_team_delivery_outcome_failure_tx,
 };
 use repository::*;
 use round::reconcile_team_discussion_round_tx;

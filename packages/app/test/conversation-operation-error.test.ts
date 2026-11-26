@@ -16,17 +16,33 @@ describe("Wanex App conversation error projection", () => {
     ["authorization", "rejected access"],
     ["not_found", "was not found"],
     ["protocol", "incomplete or invalid response"],
-    ["conflict", "could not process this request"],
-    ["unknown", "could not be completed"]
+    ["conflict", "could not process this request"]
   ])("projects safe actionable %s feedback without provider payloads", (category, expected) => {
     const error = projectWanexAppConversationOperationError(turn({
       name: "ProviderStreamError", message: "secret-api-key",
       provider: { category: category!, message: "secret-body", providerId: "secret-endpoint" }
     }))
+    expect(error.code).toBe(category === "unknown" ? "conversation_operation_failed" : ["authentication", "authorization"].includes(category!) ? "provider_access_denied" : `provider_${category}`)
     expect(error.message).toContain(expected)
     expect(error.message.toLowerCase()).toContain("message is saved")
     expect(JSON.stringify(error)).not.toContain("secret")
   })
+
+  it.each(["Error", "ProviderInvocationCheckpointError", "ProviderStreamError"])("retains unmatched %s message without exposing structured diagnostics", name => {
+    const message = "provider invocation checkpoint digest is invalid";
+    const error = projectWanexAppConversationOperationError(turn({ name, message,
+      provider: { category: "unknown", body: "private response body" }, stack: "private stack" }));
+    expect(error).toEqual({ code: "conversation_operation_failed", category: "runtime", message });
+    expect(JSON.stringify(error)).not.toContain("private");
+  });
+
+  it("bounds raw fallback and redacts credential patterns without replacing the explanation", () => {
+    const error = projectWanexAppConversationOperationError(turn({ name: "Error", message: "Unexpected format; Authorization: Bearer token-value; api_key=key-value https://user:pass@example.test/ " + "x".repeat(800) }));
+    expect(error.message).toContain("Unexpected format");
+    expect(error.message).not.toMatch(/token-value|key-value|user:pass/);
+    expect(error.message.length).toBeLessThanOrEqual(513);
+    expect(error.message.endsWith("…")).toBe(true);
+  });
 
   it("projects request rejection without blaming attachments or exposing upstream diagnostics", () => {
     const error = projectWanexAppConversationOperationError(turn({ name: "ProviderStreamError",

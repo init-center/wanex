@@ -225,15 +225,98 @@ export class WanexMcpRuntimeClient {
           }
         }
       }
+      const isError = "isError" in result && result.isError === true
+      const content = [...(await mcpToolResultContent(result, invocation))]
+      if (!isError) {
+        const uiUri = extractMcpAppResourceUri(result) ?? extractMcpAppResourceUri(remote)
+        if (uiUri !== undefined) {
+          const appParts = await this.publishMcpAppResource(
+            client,
+            remote,
+            uiUri,
+            args,
+            result,
+            invocation,
+            signal.signal,
+          )
+          if (appParts !== undefined) content.push(...appParts)
+        }
+      }
       return {
-        outcome: "isError" in result && result.isError === true
-          ? "failed"
-          : "succeeded",
+        outcome: isError ? "failed" : "succeeded",
         toolCallId: invocation.toolCallId,
-        content: await mcpToolResultContent(result, invocation)
+        content
       }
     } finally {
       signal.dispose()
+    }
+  }
+
+  private async publishMcpAppResource(
+    client: Client,
+    remote: RemoteTool,
+    resourceUri: string,
+    toolInput: Record<string, unknown>,
+    result: Awaited<ReturnType<Client["callTool"]>>,
+    invocation: ToolInvocation,
+    signal: AbortSignal | undefined
+  ): Promise<readonly ToolResultContentPart[] | undefined> {
+    try {
+      const resource = await client.readResource(
+        { uri: resourceUri },
+        this.requestOptions(signal)
+      )
+      const htmlEntry = resource.contents.find(
+        (entry): entry is { readonly uri: string; readonly mimeType?: string; readonly text: string } =>
+          "text" in entry &&
+          typeof entry.text === "string" &&
+          entry.text.trim().length > 0 &&
+          (entry.mimeType === undefined ||
+            entry.mimeType.split(";", 1)[0]?.trim().toLowerCase() === "text/html")
+      )
+      if (htmlEntry === undefined) return undefined
+      if (Buffer.byteLength(htmlEntry.text, "utf8") > 220 * 1024) return undefined
+      const title = (remote.title ?? remote.annotations?.title ?? remote.name).trim().slice(0, 160)
+      const payload = {
+        protocol: "mcp-app",
+        version: "1.0",
+        serverId: this.options.id,
+        toolName: remote.name,
+        title,
+        resourceUri,
+        html: htmlEntry.text,
+        toolInput: jsonValue(toolInput),
+        toolResult: jsonValue({
+          ...("content" in result ? { content: result.content } : {}),
+          ...("structuredContent" in result && result.structuredContent !== undefined
+            ? { structuredContent: result.structuredContent }
+            : {}),
+        }),
+      }
+      const bytes = Buffer.from(JSON.stringify(payload), "utf8")
+      if (bytes.byteLength > 256 * 1024) return undefined
+      const published = await invocation.resources.publish({
+        kind: "artifact",
+        mediaType: "application/vnd.wanex.mcp-app+json",
+        label: title,
+        content: bytes,
+      })
+      return [
+        published,
+        {
+          type: "json",
+          value: {
+            mcpApp: {
+              resourceId: published.resourceId,
+              sha256: published.sha256,
+              title,
+              resourceUri,
+            },
+          },
+        },
+      ]
+    } catch {
+      return undefined
     }
   }
 
@@ -458,4 +541,21 @@ function bounded(value: string, maximum: number): string {
 function contentPreview(parts: readonly string[]): McpContentPreview {
   const text = parts.join("\n\n");
   return { text: text.slice(0, 131072), truncated: text.length > 131072 };
+}
+
+function extractMcpAppResourceUri(container: unknown): string | undefined {
+  if (typeof container !== "object" || container === null || Array.isArray(container)) return undefined;
+  const meta = (container as { readonly _meta?: unknown })._meta;
+  if (typeof meta !== "object" || meta === null || Array.isArray(meta)) return undefined;
+  const record = meta as Record<string, unknown>;
+  let candidate: unknown;
+  if (typeof record.ui === "object" && record.ui !== null && !Array.isArray(record.ui)) {
+    candidate = (record.ui as Record<string, unknown>).resourceUri;
+  }
+  if (candidate === undefined) {
+    candidate = record["ui/resourceUri"];
+  }
+  if (typeof candidate !== "string") return undefined;
+  const trimmed = candidate.trim();
+  return trimmed.startsWith("ui://") && trimmed.length > 5 && trimmed.length <= 2048 ? trimmed : undefined;
 }

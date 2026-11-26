@@ -143,6 +143,7 @@ async function isCurrentOrchestratedLeadDelivery(
     context.conversation.leadParticipantId !== context.participant.id ||
     context.delivery.targetParticipantId !== context.participant.id ||
     context.delivery.role !== "speaker" ||
+    context.delivery.trigger !== "lead" ||
     (context.delivery.state !== "queued" && context.delivery.state !== "dispatched")
   ) {
     return false

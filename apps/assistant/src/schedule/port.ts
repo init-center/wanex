@@ -4,6 +4,8 @@ import type {
   ScheduleDefinitionSpec,
   ScheduleMutationResult,
   SchedulePortInvalidation,
+  ScheduleRunNowResult,
+  ScheduleRunRecord,
   ScheduleStatus,
 } from "./model.js";
 
@@ -14,6 +16,14 @@ export interface SchedulePort {
   }): Promise<ScheduleDefinitionPage>;
   readDefinition(scheduleId: string): Promise<ScheduleDefinition | null>;
   readStatus(scheduleId: string): Promise<ScheduleStatus | null>;
+  listRuns?(request: {
+    readonly scheduleId: string;
+    readonly limit: number;
+  }): Promise<readonly ScheduleRunRecord[] | null>;
+  runNow?(request: {
+    readonly scheduleId: string;
+    readonly idempotencyKey: string;
+  }): Promise<ScheduleRunNowResult>;
   createDefinition(request: {
     readonly definition: ScheduleDefinitionSpec;
     readonly idempotencyKey: string;

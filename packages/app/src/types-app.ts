@@ -94,6 +94,7 @@ export interface WanexAppOptions extends BootstrapWanexStorageOptions {
   /** Host-owned continuation after a persisted Tool approval decision. */
   readonly toolApprovalContinuation?: RuntimeHostToolApprovalContinuation
   readonly runtimeContextResolver?: WanexAppRuntimeContextResolver
+  readonly observeConversationSubmitted?: (reference: import("./types-conversation-operation.js").WanexAppConversationOperationReference) => void
   readonly observeSessionTurnLifecycle?: (
     signal: RuntimeHostSessionTurnLifecycleSignal
   ) => void

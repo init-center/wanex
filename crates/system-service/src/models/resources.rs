@@ -83,6 +83,18 @@ pub enum ResourceProvenanceCause {
         #[serde(alias = "operationId")]
         operation_id: String,
     },
+    ImageQuestion {
+        #[serde(alias = "descriptionKey")]
+        description_key: String,
+        #[serde(alias = "endpointDigest")]
+        endpoint_digest: String,
+        #[serde(alias = "promptVersion")]
+        prompt_version: String,
+        #[serde(alias = "questionDigest")]
+        question_digest: String,
+        #[serde(alias = "scopeKey")]
+        scope_key: String,
+    },
     /// A cached text description of one image, produced by an
     /// image-understanding endpoint for a model that cannot see images.
     ImageDescription {

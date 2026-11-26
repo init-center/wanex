@@ -87,7 +87,15 @@ pub(super) fn reconcile_team_discussion_round_tx(
         )));
     }
 
-    let deliveries = list_deliveries_by_round_tx(tx, round_id)?;
+    let mut deliveries = list_deliveries_by_round_tx(tx, round_id)?;
+    let decision = get_routing_decision_tx(tx, &round.routing_decision_id)?;
+    if decision
+        .as_ref()
+        .and_then(|value| value.metadata.as_ref())
+        .is_some_and(|value| value["discussionStyle"] == "ordered")
+    {
+        skip_unavailable_discussion_steps_tx(tx, &mut deliveries, now)?;
+    }
     if deliveries.len() as i64 != round.expected_delivery_count {
         return Err(SystemServiceError::Invariant(format!(
             "team discussion round delivery snapshot mismatch: expected={}, actual={}",
@@ -134,6 +142,60 @@ pub(super) fn reconcile_team_discussion_round_tx(
             "closed team discussion round could not be reloaded: {round_id}"
         ))
     })
+}
+
+/// A requested review requires a public reply from the previous member.
+fn skip_unavailable_discussion_steps_tx(
+    tx: &rusqlite::Transaction<'_>,
+    deliveries: &mut [TeamDeliveryRecord],
+    now: i64,
+) -> Result<()> {
+    while deliveries
+        .iter()
+        .any(|value| matches!(value.state.as_str(), "failed" | "passed" | "cancelled"))
+    {
+        let mut skipped = false;
+        for index in 0..deliveries.len() {
+            let delivery = &deliveries[index];
+            if delivery.state != "queued" {
+                continue;
+            }
+            let job = crate::scheduler::get_job_tx(tx, &delivery.dispatch_job_id)?;
+            let previous = job.payload["previousTeamDeliveryId"].as_str();
+            if !deliveries.iter().any(|candidate| {
+                Some(candidate.id.as_str()) == previous
+                    && matches!(candidate.state.as_str(), "failed" | "passed" | "cancelled")
+            }) {
+                continue;
+            }
+            let reason = "discussion_source_unavailable";
+            let error = serde_json::json!({"type": "cancelled", "reason": reason});
+            if tx.execute(
+                "UPDATE scheduler_job SET state='cancelled', last_error_json=?, updated_at=?, finished_at=?
+                 WHERE id=? AND state IN ('pending', 'ready', 'retry_scheduled')",
+                params![serde_json::to_string(&error)?, now, now, delivery.dispatch_job_id],
+            )? != 1 {
+                return Err(SystemServiceError::Invariant("Dependent discussion delivery has an invalid dispatch job".to_string()));
+            }
+            crate::scheduler::append_scheduler_event_tx(
+                tx,
+                "scheduler.job.cancelled",
+                &delivery.dispatch_job_id,
+                &error,
+                now,
+            )?;
+            if let Some(grant_id) = &job.budget_grant_id {
+                crate::scheduler::commit_job_budget_tx(tx, grant_id, now)?;
+            }
+            super::materialization::record_team_delivery_cancelled_tx(tx, delivery, reason, now)?;
+            deliveries[index].state = "cancelled".to_string();
+            skipped = true;
+        }
+        if !skipped {
+            break;
+        }
+    }
+    Ok(())
 }
 
 fn validate_list_discussion_rounds(request: &ListTeamDiscussionRounds) -> Result<()> {

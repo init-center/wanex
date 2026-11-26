@@ -1211,7 +1211,7 @@ export interface ParsedSkillMarkdown {
     // (undocumented)
     readonly description: string;
     // (undocumented)
-    readonly metadata?: Readonly<Record<string, string>>;
+    readonly metadata?: Readonly<Record<string, JsonValue>>;
     // (undocumented)
     readonly name: string;
 }
@@ -2100,7 +2100,7 @@ export interface SkillSource {
     // (undocumented)
     readonly id: string;
     // (undocumented)
-    readonly metadata?: Readonly<Record<string, string>>;
+    readonly metadata?: Readonly<Record<string, JsonValue>>;
     // (undocumented)
     readonly mtimeMs?: number;
     // (undocumented)
@@ -2124,7 +2124,7 @@ export interface SkillSourceProvenance {
     // (undocumented)
     readonly hash: string;
     // (undocumented)
-    readonly metadata?: Readonly<Record<string, string>>;
+    readonly metadata?: Readonly<Record<string, JsonValue>>;
     // (undocumented)
     readonly name: string;
     // (undocumented)
@@ -2380,6 +2380,8 @@ interface ToolDescriptor {
     readonly resultMode: ToolResultMode;
     // (undocumented)
     readonly risk: ToolRisk;
+    readonly unchangedResult?: Readonly<Record<string, JsonValue>>;
+    readonly userEffect?: "observation" | "metered";
 }
 
 // @public (undocumented)

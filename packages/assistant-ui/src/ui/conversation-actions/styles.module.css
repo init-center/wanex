@@ -105,6 +105,44 @@
 .plan-mode:disabled {
   opacity: 0.5;
 }
+.goal-mode-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.goal-configure {
+  flex: 0 0 auto;
+  min-height: 28px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  color: var(--text-2);
+  background: transparent;
+  border: 1px solid var(--line);
+  border-radius: var(--r-full);
+  font: inherit;
+  font-size: var(--fs-caption);
+  line-height: 20px;
+  cursor: pointer;
+}
+.goal-configure[data-configured="true"] {
+  color: var(--text);
+  background: var(--tray);
+  border-color: var(--line-strong);
+}
+.goal-configure:hover:not(:disabled) {
+  color: var(--text);
+  background: var(--hover);
+}
+.goal-configure:focus-visible {
+  outline: var(--outline-focus);
+  outline-offset: -2px;
+}
+.goal-configure:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
 .goal-progress { width: calc(100% - 28px); min-width: 0; display: flex; align-items: center; gap: 10px; height: 38px; margin: 0 14px -6px; padding: 0 8px 6px 12px; border-radius: var(--r-lg) var(--r-lg) 0 0; color: var(--text-2); background: var(--tray); font-size: var(--fs-small); }
 .goal-title .goal-success { color: var(--color-success); }
 .goal-title {

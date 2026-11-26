@@ -163,6 +163,8 @@ describe("line terminal localization", () => {
     expect(renderTerminalActivityMessage({ code: "read_group_history" }, zh)).toBe("读取群组消息")
     expect(renderTerminalActivityMessage({ code: "propose_memory" })).toBe("Suggest a memory")
     expect(renderTerminalActivityMessage({ code: "read_group_history" })).toBe("Read group messages")
+    expect(renderTerminalActivityMessage({ code: "render_ui_card" }, zh)).toBe("生成交互卡片")
+    expect(renderTerminalActivityMessage({ code: "render_ui_card" })).toBe("Render interactive card")
     expect(renderTerminalActivityMessage({ code: "review_previous_operations" }, zh)).toBe("查看原操作")
     expect(renderTerminalActivityMessage({ code: "review_previous_operations" })).toBe("Review previous operations")
     expect(renderTerminalActivityMessage({ code: "already_matches" }, zh)).toBe("内容已符合要求，无需写入")

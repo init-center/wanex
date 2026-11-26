@@ -14,7 +14,7 @@ export function useSidebarLayout() {
   function move(): void {
     const library = libraryRef.current, highlight = highlightRef.current;
     if (!library || !highlight) return;
-    const row = library.querySelector<HTMLElement>('[data-ui-session]:has([aria-current]), [data-ui-team-row][aria-current]');
+    const row = library.querySelector<HTMLElement>('[data-ui-session]:has([aria-current]), [data-ui-team-item]:has([aria-current]), [data-ui-team-row][aria-current]');
     if (!row?.offsetHeight) { delete library.dataset.hoverActive; return; }
     highlight.style.left = `${row.offsetLeft}px`;
     highlight.style.width = `${row.offsetWidth}px`;

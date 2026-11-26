@@ -1,3 +1,4 @@
+import { parseComposerSkill } from "../../skills.js";
 import type {
   CancelTrackedConversationOperationRequest,
   PrepareConversationAttachmentRequest,
@@ -33,6 +34,7 @@ export function parseSurfaceConversationSubmitRequest(
   if (record.conversationMode !== undefined && record.conversationMode !== "plan")
     throw new SurfaceValidationError("unsupported conversation mode");
   return {
+    ...(record.skill === undefined ? {} : { skill: parseComposerSkill(record.skill) }),
     ...(record.conversationMode === "plan" ? { conversationMode: "plan" as const } : {}),
     ...(record.assistantId === undefined ? {} : { assistantId: record.assistantId === null ? null : parseAssistantId(record.assistantId) }),
     ...optionalStringField(record, "modelEndpointId", "submitConversationOperation input"),
@@ -267,6 +269,12 @@ export function parseSurfaceConversationApprovalRequest(
     record.workspaceScope !== "session"
   )
     throw new SurfaceValidationError("workspace approval scope is invalid");
+  if (
+    record.rememberRule !== undefined &&
+    record.rememberRule !== "session_tool" &&
+    record.rememberRule !== "session_command_prefix"
+  )
+    throw new SurfaceValidationError("approval rememberRule is invalid");
   const approvalId = parseString(record.approvalId, `${context}.approvalId`);
   if (Buffer.byteLength(approvalId, "utf8") > 512) {
     throw new SurfaceValidationError(`${context}.approvalId exceeds 512 bytes`);
@@ -274,6 +282,9 @@ export function parseSurfaceConversationApprovalRequest(
   const decision = parseString(record.decision, `${context}.decision`);
   if (decision !== "approve_once" && decision !== "deny") {
     throw new SurfaceValidationError(`${context}.decision is not supported`);
+  }
+  if (record.rememberRule !== undefined && decision !== "approve_once") {
+    throw new SurfaceValidationError("approval rememberRule requires approve_once decision");
   }
   const reason = parseString(record.reason, `${context}.reason`);
   if (Buffer.byteLength(reason, "utf8") > 1_024) {
@@ -290,6 +301,9 @@ export function parseSurfaceConversationApprovalRequest(
     ...(record.workspaceScope === undefined
       ? {}
       : { workspaceScope: record.workspaceScope as "turn" | "session" }),
+    ...(record.rememberRule === undefined
+      ? {}
+      : { rememberRule: record.rememberRule as "session_tool" | "session_command_prefix" }),
     reason,
     ...optionalStringField(record, "sessionId", context),
   };

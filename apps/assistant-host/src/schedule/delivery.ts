@@ -1,5 +1,6 @@
 import type { WanexAppTrustedExecutionHost } from "@wanex/app"
 import type { CoreStore } from "@wanex/storage"
+import { readStoredAssistant } from "../assistants/store.js"
 import type {
   LocalScheduleAdapter,
   LocalScheduleOccurrence,
@@ -65,10 +66,26 @@ export async function deliverLocalScheduleOccurrence(request: {
     request.adapter,
     occurrence
   )
+  let modelEndpointId =
+    occurrence.record.definition.modelPolicy.kind === "active"
+      ? undefined
+      : occurrence.record.definition.modelPolicy.endpointId
   let result: Awaited<ReturnType<
     WanexAppTrustedExecutionHost["submitScheduledTick"]
   >>
   try {
+    if (occurrence.record.definition.assistantId !== undefined) {
+      const assistant = await readStoredAssistant(
+        request.storage,
+        occurrence.record.definition.assistantId
+      )
+      if (assistant === null || assistant.archived) {
+        throw new Error("Scheduled assistant is unavailable; choose another assistant")
+      }
+      if (modelEndpointId === undefined && assistant.modelEndpointId !== undefined) {
+        modelEndpointId = assistant.modelEndpointId
+      }
+    }
     result = await request.submitScheduledTick({
       scheduleId: occurrence.record.scheduleId,
       tickId: occurrence.record.execution.tickId,
@@ -81,12 +98,7 @@ export async function deliverLocalScheduleOccurrence(request: {
       jobIdempotencyKey: occurrence.record.execution.jobIdempotencyKey,
       nonOverlap: true,
       ...(previousJobId === undefined ? {} : { previousJobId }),
-      ...(occurrence.record.definition.modelPolicy.kind === "active"
-        ? {}
-        : {
-            modelEndpointId:
-              occurrence.record.definition.modelPolicy.endpointId,
-          }),
+      ...(modelEndpointId === undefined ? {} : { modelEndpointId }),
     })
   } catch {
     const attempts = pending.attempts + 1

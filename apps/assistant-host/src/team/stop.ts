@@ -16,20 +16,26 @@ export async function stopTeamRound(
     !deliveries.some((item) => item.targetParticipantId === request.participantId)
   )
     throw new Error("member is outside this round");
-  for (const delivery of deliveries.filter(
-    (item) =>
-      request.participantId === undefined || item.targetParticipantId === request.participantId,
-  )) {
-    // Cancelling dispatch fences materialization. If dispatch committed first,
-    // reread its child and cancel that exact Turn, never a later member task.
-    if (delivery.state === "queued" && delivery.dispatchJobId !== undefined) {
-      await storage.cancelJob({ jobId: delivery.dispatchJobId, reason: "User stopped team work" });
-    }
-    const current = (await runtime.listDeliveries({ messageId: round.sourceMessageId })).find(
-      (item) => item.id === delivery.id,
-    );
+  const selected = deliveries.filter(item =>
+    request.participantId === undefined || item.targetParticipantId === request.participantId,
+  );
+  // A cancelled predecessor can release an ordinary sequential successor. Fence
+  // the queued jobs from last to first before stopping the in-flight member.
+  const source = await runtime.getMessage(round.sourceMessageId);
+  const positions = new Map(source?.targets.flatMap((target, index) =>
+    target.kind === "participant" ? [[target.participantId, index] as const] : [],
+  ));
+  const queued = selected.filter(delivery => delivery.state === "queued")
+    .sort((left, right) => (positions.get(right.targetParticipantId) ?? 0) -
+      (positions.get(left.targetParticipantId) ?? 0));
+  for (const delivery of queued) {
+    await storage.cancelJob({ jobId: delivery.dispatchJobId, reason: "User stopped team work" });
+  }
+  const selectedIds = new Set(selected.map(delivery => delivery.id));
+  const currentDeliveries = await runtime.listDeliveries({ messageId: round.sourceMessageId });
+  for (const current of currentDeliveries.filter(delivery => selectedIds.has(delivery.id))) {
     if (
-      current?.childTurnId !== undefined &&
+      current.childTurnId !== undefined &&
       current.childInputId !== undefined &&
       current.childTurnJobId !== undefined
     ) {

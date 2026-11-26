@@ -4,6 +4,7 @@ import { normalizeModelReasoning, type ModelReasoning } from "@wanex/protocol"
 export function projectCatalogReasoning(provider: string, modelId: string, source: unknown): ModelReasoning | undefined {
   if (!Array.isArray(source) || source.length === 0) return undefined
   const effort = source.find(option => option?.type === "effort")
+  if (provider === "google" && effort !== undefined) return normalizeModelReasoning({ kind: "gemini-level", options: effort.values.filter((value: string) => ["minimal", "low", "medium", "high"].includes(value)).map((value: string) => ({ id: value, value })) })
   if (provider === "openai" && effort !== undefined) return normalizeModelReasoning({ kind: "openai-effort", options: effort.values.map((value: unknown) => ({ id: value, value })) })
   if (provider === "deepseek" && effort !== undefined) return normalizeModelReasoning({ kind: "deepseek-effort", options: [...(source.some(option => option?.type === "toggle") ? [{ id: "none", value: "none" }] : []), ...effort.values.map((value: unknown) => ({ id: value, value }))] })
   // Adaptive thinking is not interchangeable with the older budget API.

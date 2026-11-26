@@ -4,7 +4,7 @@ import { useState } from "react";
 import type { DesktopServerProfile, SaveDesktopServerProfileInput } from "../../src/server/profile.js";
 import type { ServerProfileClient } from "../../src/renderer/server/client.js";
 import { mountClient } from "../../../../packages/assistant-ui/src/client/mount.js";
-import type { Client, ClientEvent, AttachmentUploadResult, McpSettingsClient, ProviderMutationResult, ProviderModelList, ModelCatalogReadResult, ModelCatalogRefreshResult } from "../../../../packages/assistant-ui/src/client/contracts.js";
+import type { Client, ClientEvent, AttachmentUploadResult, McpSettingsClient, ProviderConnectionMutationResult, ProviderModelList, ModelCatalogReadResult, ModelCatalogRefreshResult } from "../../../../packages/assistant-ui/src/client/contracts.js";
 import type { ActionResult, Snapshot } from "../../../../packages/assistant-ui/src/application/model.js";
 import { readWorkbenchTools } from "../../src/renderer/workbench/view.js";
 import { ConnectionsSection } from "../../src/renderer/server/connections.js";
@@ -35,7 +35,7 @@ Object.assign(window, {
   __lunarRespondProviders: (method: string, responses: ProviderResponse[]) => providerResponses.set(method, responses),
   __lunarReleaseProvider: (method: string) => providerReleases.get(method)?.(),
 });
-async function mutateProvider(method: "save" | "remove", request: unknown): Promise<ProviderMutationResult> {
+async function mutateProvider(method: "remove" | "configure", request: unknown): Promise<ProviderConnectionMutationResult> {
   return providerResult(method, request, unsupported);
 }
 async function providerResult<T>(method: string, request: unknown, fallback: () => Promise<T>): Promise<T> {
@@ -61,7 +61,7 @@ async function skillResult<T>(method: string, request: unknown, fallback?: T): P
   return result.result as T;
 }
 const skillLibrary: NonNullable<Client["skillLibrary"]> = {
-  list: input => skillResult("list", input, { skills: skillRows, projects: [] }),
+  list: input => skillResult("list", input, { skills: skillRows, folders: [] }),
   detail: input => skillResult("detail", input, { ...skillRows.find(row => row.id === input.id)!, instructions: "按工作需要读取文件并整理结果", files: ["SKILL.md"] }),
   preview: input => skillResult("preview", input), import: input => skillResult("import", input), remove: input => skillResult("remove", input), setEnabled: input => skillResult("setEnabled", input),
 };
@@ -102,8 +102,11 @@ const client: Client = {
   subscribe: listener => { listeners.add(listener); return () => { listeners.delete(listener); }; },
   skillLibrary,
   mcpSettings: mcpClient,
-  listProviders: async () => ({ kind: "assistant-host.configured-provider-list", providers: [{ connectionId: "fixture-provider", providerId: "openai", presetId: "openai", credentialConfigured: true, active: true, endpoints: [{ id: "endpoint_react", protocol: { id: "openai.chat.completions" }, active: true, model: { id: "gpt-react", operations: ["conversation"], inputModalities: ["text"], outputModalities: ["text"], features: ["tool_calling"] } }] }] }),
-  saveProvider: request => mutateProvider("save", request),
+  listProviders: async () => ({ kind: "assistant-host.configured-provider-list", purposes: { default: "endpoint_react" }, providers: [{ connectionId: "fixture-provider", providerId: "openai", presetId: "openai", credentialConfigured: true, active: true,
+    inventory: { connectionId: "fixture-provider", connectionRevision: 1, modelsDigest: "fixture-model-digest", models: [{ endpointId: "endpoint_react", protocol: { id: "openai-chat-completions" }, enabled: true,
+      catalogModel: { id: "gpt-react", operations: ["conversation"], inputModalities: ["text"], outputModalities: ["text"], features: ["tool_calling"], catalog: { source: "provider", catalogId: "fixture", revision: "1" } } }] },
+    endpoints: [{ id: "endpoint_react", protocol: { id: "openai-chat-completions" }, active: true, model: { id: "gpt-react", operations: ["conversation"], inputModalities: ["text"], outputModalities: ["text"], features: ["tool_calling"] } }] }] }),
+  configureProviderConnection: request => mutateProvider("configure", request),
   removeProvider: request => mutateProvider("remove", request),
   readSnapshot: async () => snapshot,
   prepareResourceDelivery: async input => {
@@ -132,7 +135,7 @@ const client: Client = {
       files: [{ path: "src/theme.css", kind: "update", before: { text: ".panel { padding: 12px; }", truncated: false }, after: { text: ".panel { padding: 16px; }", truncated: false } }, { path: "docs/design.md", kind: "create", after: { text: "# 设计规范", truncated: false } }],
     } } };
     if (action.type === "read-memories") return { ok: true, action: action.type, snapshot, output: { kind: "web.memory", result: { kind: "assistant.memory-page", scope: action.input.scope, records: [], history: [] } } };
-    if (action.type === "read-projects") return { ok: true, action: action.type, snapshot, output: { kind: "web.projects", result: { kind: "assistant.projects", canPick: false, projects: [], link: { revision: null, project: null } } } };
+    if (action.type === "read-group-folders") return { ok: true, action: action.type, snapshot, output: { kind: "web.group-folders", result: { kind: "assistant.group-folders", canPick: false, folders: [], link: { revision: null, folder: null } } } };
     if (action.type === "list-assistants") return { ok: true, action: action.type, snapshot, output: { kind: "web.assistant-library", result: { kind: "assistant.library", available: true, assistants } } };
     return { ok: true, action: action.type, snapshot };
   },

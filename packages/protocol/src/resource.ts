@@ -87,6 +87,7 @@ export type ResourceProvenanceCause =
   | ToolExecutionResourceProvenanceCause
   | MediaGenerationResourceProvenanceCause
   | ImageDescriptionResourceProvenanceCause
+  | ImageQuestionResourceProvenanceCause
   | ImageNormalizationResourceProvenanceCause
 
 export interface ImageNormalizationResourceProvenanceCause {
@@ -137,6 +138,16 @@ export interface ImageDescriptionResourceProvenanceCause {
   readonly descriptionKey: string
   readonly endpointDigest: string
   readonly promptVersion: string
+}
+
+/** Question-dependent evidence, keyed by session, question, endpoint and ordered images. */
+export interface ImageQuestionResourceProvenanceCause {
+  readonly kind: "image_question"
+  readonly descriptionKey: string
+  readonly endpointDigest: string
+  readonly promptVersion: string
+  readonly questionDigest: string
+  readonly scopeKey: string
 }
 
 export interface ResourceProvenanceRecord {

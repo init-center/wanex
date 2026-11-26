@@ -6,6 +6,14 @@ harness. They share the selected local Client lifetime and close when that Clien
 unmounts, reloads, crashes or the window closes. They do not expose a new model
 tool, inherit a conversation permission grant or execute prototype sample commands.
 
+The window's `closed` event releases its IPC handler, captured WebContents
+listeners and workbench owner exactly once. Disposal never reads WebContents
+through a destroyed BrowserWindow; repeating an old disposer cannot remove a
+reopened window's handler. App shutdown transfers owned handles before cleanup,
+attempts all detach/service closers even on failure, and releases assistant
+locations before their borrowed server connections. Unexpected cleanup failures
+remain errors after the remaining owners have settled.
+
 Lunar's one panel-width token owns both the grid track and the actual sheet:
 420px normally, min(620px,44vw) for tools. At <=1180px the panel overlays the
 conversation without shrinking it. Tabs retain their tool nodes and state while

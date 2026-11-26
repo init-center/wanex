@@ -4,6 +4,8 @@ import type { LocalCatalogProviderId, LocalModelCandidateMetadata } from "./type
 // ID-only discovery. Never apply official lifecycle rules to custom services.
 // https://developers.openai.com/api/docs/deprecations
 const OPENAI_RETIRED_OR_DEPRECATED = new Set([
+  // Official image tool guide reviewed 2026-11-15: shut down 2026-10-23.
+  "gpt-image-1",
   // 2026-04-22 announcement: shutdown 2026-10-23, already deprecated today.
   "gpt-3.5-turbo", "gpt-3.5-turbo-0125", "gpt-3.5-turbo-completions",
   "gpt-4", "gpt-4-0613", "gpt-4-0613-completions",
@@ -70,7 +72,7 @@ const OPENAI_NON_CONVERSATION = new Set([
   // https://models.dev/api.json, retrieved 2026-10-19: exact text-embedding and
   // gpt-image families (including misleading text-output metadata).
   "text-embedding-3-small", "text-embedding-3-large", "text-embedding-ada-002",
-  "gpt-image-1", "gpt-image-1-mini", "gpt-image-1.5", "gpt-image-2",
+  "gpt-image-1", "gpt-image-1-mini", "gpt-image-1.5", "gpt-image-2", "gpt-image-2.5-sunburst", "gpt-image-2.5-flare",
   "chatgpt-image-latest",
   // https://developers.openai.com/api/docs/models/omni-moderation-latest
   // identifies moderation purpose and this exact snapshot, reviewed 2026-10-19.
@@ -117,11 +119,15 @@ export function hasOfficialCandidateExclusion(
   providerId: LocalCatalogProviderId,
   modelId: string
 ): boolean {
+  return hasOfficialLifecycleExclusion(providerId, modelId) || providerId === "openai" && OPENAI_NON_CONVERSATION.has(modelId)
+}
+
+export function hasOfficialLifecycleExclusion(providerId: LocalCatalogProviderId, modelId: string): boolean {
   switch (providerId) {
-    case "openai": return OPENAI_RETIRED_OR_DEPRECATED.has(modelId) ||
-      OPENAI_NON_CONVERSATION.has(modelId)
+    case "openai": return OPENAI_RETIRED_OR_DEPRECATED.has(modelId)
     case "anthropic": return ANTHROPIC_RETIRED_OR_DEPRECATED.has(modelId)
     case "deepseek": return DEEPSEEK_RETIRED_OR_DEPRECATED.has(modelId)
+    default: return false
   }
 }
 

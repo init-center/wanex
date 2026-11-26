@@ -1,3 +1,4 @@
+import { readTeamMentions } from "./mentions.js";
 import type {
   MessagePart,
   TeamConversationPage,
@@ -81,10 +82,29 @@ export function projectTeamConversationPage(
     participants: page.participants.map(projectParticipant),
     messages: page.messages.map(projectMessage),
     rounds: page.rounds.map(projectRound),
-    deliveries: page.deliveries.map(projectDelivery),
+    deliveries: orderedPageDeliveries(page).map(projectDelivery),
     observedAt: page.observedAt,
     ...(nextCursor === undefined ? {} : { nextCursor }),
   };
+}
+
+/** Deliveries created together have hash IDs. Their storage order is not speaking order. */
+function orderedPageDeliveries(page: TeamConversationPage): TeamDeliveryRecord[] {
+  const bySource = new Map<string, TeamDeliveryRecord[]>();
+  for (const delivery of page.deliveries) {
+    const group = bySource.get(delivery.messageId);
+    if (group) group.push(delivery);
+    else bySource.set(delivery.messageId, [delivery]);
+  }
+  for (const message of page.messages) {
+    const group = bySource.get(message.id);
+    if (!group || group.length < 2) continue;
+    const order = new Map(message.targets.flatMap((target, index) =>
+      target.kind === "participant" ? [[target.participantId, index] as const] : [],
+    ));
+    group.sort((a, b) => (order.get(a.targetParticipantId) ?? order.size) - (order.get(b.targetParticipantId) ?? order.size));
+  }
+  return [...bySource.values()].flat();
 }
 
 export function projectParticipant(participant: TeamParticipantRecord): TeamParticipantReadModel {
@@ -112,14 +132,26 @@ export function projectParticipant(participant: TeamParticipantRecord): TeamPart
 }
 
 export function projectMessage(message: TeamMessageRecord): TeamMessageReadModel {
+  const mentions = message.content.length === 1 && message.content[0]?.type === "text"
+    ? readTeamMentions(message.content[0].text, message.metadata) : [];
+  const metadata = message.metadata as Record<string, unknown> | undefined;
+  const continuationId = metadata?.continuesDeliveryId;
+  const style = metadata?.discussionStyle;
   return {
+    ...(message.parentMessageId && typeof continuationId === "string" && continuationId
+      ? { continuesDeliveryId: continuationId }
+      : {}),
+    ...(style === "sequential" || style === "independent" || style === "ordered" ? { discussionStyle: style } : {}),
     messageId: message.id,
     authorParticipantId: message.authorParticipantId,
     ...(message.parentMessageId === undefined ? {} : { parentMessageId: message.parentMessageId }),
     ...(message.discussionRoundId === undefined ? {} : { roundId: message.discussionRoundId }),
     kind: message.kind,
     status: projectMessageStatus(message.state),
-    content: message.content.map(projectContentPart),
+    content: message.content.map(part => {
+      const projected = projectContentPart(part);
+      return projected.type === "text" && mentions.length > 0 ? { ...projected, mentions } : projected;
+    }),
     revision: message.revision,
     createdAt: message.createdAt,
     updatedAt: message.updatedAt,
@@ -150,6 +182,13 @@ export function projectDelivery(delivery: TeamDeliveryRecord): TeamDeliveryReadM
     roundId: delivery.discussionRoundId,
     participantId: delivery.targetParticipantId,
     status: projectDeliveryStatus(delivery.state),
+    ...(delivery.state === "cancelled" &&
+      (delivery.lastError as { reason?: unknown } | undefined)?.reason === "discussion_source_unavailable"
+      ? { sourceUnavailable: true } : {}),
+    ...((delivery.state === "failed" || delivery.state === "cancelled") &&
+      delivery.replyMessageId === undefined && delivery.childTurnId !== undefined
+      ? { interruptedExecution: { sessionId: delivery.targetSessionId, turnId: delivery.childTurnId } }
+      : {}),
     ...(delivery.replyMessageId === undefined ? {} : { replyMessageId: delivery.replyMessageId }),
     createdAt: delivery.createdAt,
     updatedAt: delivery.updatedAt,

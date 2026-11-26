@@ -157,6 +157,9 @@ function isPluginManagementAction(type: Action["type"]): boolean {
 
 function isScheduleAction(type: Action["type"]): boolean {
   return type === "read-schedule" ||
+    type === "list-schedule-runs" ||
+    type === "run-schedule-now" ||
+    type === "load-more-schedules" ||
     type === "create-schedule" ||
     type === "replace-schedule" ||
     type === "set-schedule-enabled" ||

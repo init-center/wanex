@@ -1,3 +1,5 @@
+import { PROVIDER_MODEL_LIMIT, prepareProviderModelsMutation, providerModelsKey, readProviderModelConfigurations, type WanexAppProviderModelConfiguration } from "./provider-models.js";
+import { APP_PROVIDER_CONNECTIONS_KEY, readProviderConnectionCatalog, providerConnectionCatalogJson } from "./provider-connections.js";
 import { modelReasoningStateKey, readModelReasoningState, modelReasoningState, modelReasoningStateJson, reconcileModelReasoning, type WanexAppModelReasoningState } from "./model-reasoning-state.js";
 import {
   assertConversationModelSupported,
@@ -6,6 +8,8 @@ import {
   modelEndpointConfigKey,
   modelEndpointToJson,
   normalizeModelEndpoint,
+  normalizeProviderConnection,
+  providerConnectionDigest,
   readModelEndpoint,
 } from "@wanex/runtime/provider";
 import type {
@@ -49,9 +53,12 @@ export async function upsertWanexAppModelEndpoint(options: {
 
 export async function replaceWanexAppConnectedModelEndpoints(options: {
   readonly storage: CoreStore;
+  readonly expectedModelConfigurationDigest?: string | null;
+  readonly expectedConnectionDigest?: string | null;
   readonly expectedPreviousEndpoints?: readonly { readonly id: string; readonly digest: string }[];
   readonly reasoningTemplates?: import("./types-model-endpoint.js").WanexAppReplaceConnectedModelEndpointsRequest["reasoningTemplates"];
   readonly connection: ProviderConnection;
+  readonly modelConfigurations?: readonly WanexAppProviderModelConfiguration[];
   readonly endpoints: readonly Omit<ModelEndpoint, "connection">[];
   readonly makeActiveEndpointId?: string;
   readonly activateByDefault?: boolean;
@@ -59,6 +66,10 @@ export async function replaceWanexAppConnectedModelEndpoints(options: {
   const outcome = await applyWanexAppModelEndpointConnectionMutation({
     storage: options.storage,
     connectionId: options.connection.id,
+    connection: normalizeProviderConnection(options.connection),
+    ...(options.modelConfigurations === undefined ? {} : { modelConfigurations: options.modelConfigurations }),
+    ...(options.expectedConnectionDigest === undefined ? {} : { expectedConnectionDigest: options.expectedConnectionDigest }),
+    ...(options.expectedModelConfigurationDigest === undefined ? {} : { expectedModelConfigurationDigest: options.expectedModelConfigurationDigest }),
     ...(options.expectedPreviousEndpoints === undefined ? {} : { expectedPreviousEndpoints: options.expectedPreviousEndpoints }),
     ...(options.reasoningTemplates === undefined ? {} : { reasoningTemplates: options.reasoningTemplates }),
     replacements: options.endpoints.map((endpoint) => ({
@@ -78,10 +89,16 @@ export async function replaceWanexAppConnectedModelEndpoints(options: {
 export async function removeWanexAppModelEndpointConnection(options: {
   readonly storage: CoreStore;
   readonly connectionId: string;
+  readonly expectedModelConfigurationDigest?: string | null;
+  readonly expectedConnectionDigest?: string | null;
+  readonly expectedPreviousEndpoints?: readonly { readonly id: string; readonly digest: string }[];
 }): Promise<WanexAppRemoveModelEndpointConnectionResult> {
   const outcome = await applyWanexAppModelEndpointConnectionMutation({
     storage: options.storage,
     connectionId: options.connectionId,
+    ...(options.expectedConnectionDigest === undefined ? {} : { expectedConnectionDigest: options.expectedConnectionDigest }),
+    ...(options.expectedModelConfigurationDigest === undefined ? {} : { expectedModelConfigurationDigest: options.expectedModelConfigurationDigest }),
+    ...(options.expectedPreviousEndpoints === undefined ? {} : { expectedPreviousEndpoints: options.expectedPreviousEndpoints }),
     replacements: [],
   });
   return {
@@ -176,8 +193,8 @@ async function upsertWanexAppModelEndpointSet(options: {
   readonly makeActiveEndpointId?: string;
   readonly activateByDefault?: boolean;
 }): Promise<readonly WanexAppModelEndpointReadModel[]> {
-  if (options.modelEndpoints.length === 0 || options.modelEndpoints.length > 16) {
-    throw new Error("model endpoint set must contain 1 to 16 endpoints");
+  if (options.modelEndpoints.length === 0 || options.modelEndpoints.length > PROVIDER_MODEL_LIMIT) {
+    throw new Error("model endpoint set must contain 1 to 512 endpoints");
   }
   let endpoints = options.modelEndpoints.map(normalizeModelEndpoint);
   const endpointIds = endpoints.map((endpoint) => endpoint.id);
@@ -185,6 +202,18 @@ async function upsertWanexAppModelEndpointSet(options: {
     throw new Error("model endpoint set IDs must be unique");
   }
 
+  const catalog = await readProviderConnectionCatalog(options.storage);
+  const connections = new Map(catalog.connections.map(connection => [connection.id, connection]));
+  for (const endpoint of endpoints) {
+    const previous = connections.get(endpoint.connection.id);
+    if (previous !== undefined && providerConnectionDigest(previous) !== providerConnectionDigest(endpoint.connection)) {
+      throw new Error("provider connection changes require replacing its model endpoint set");
+    }
+    connections.set(endpoint.connection.id, endpoint.connection);
+  }
+  const inventories = await Promise.all([...new Set(endpoints.map(endpoint => endpoint.connection.id))].map(connectionId => prepareProviderModelsMutation({
+    storage: options.storage, connectionId, endpoints: endpoints.filter(endpoint => endpoint.connection.id === connectionId), replace: false
+  })));
   const [indexEntry, activeEntry] = await Promise.all([options.storage.getConfigEntry(APP_MODEL_ENDPOINT_INDEX_KEY), options.storage.getConfigEntry(APP_ACTIVE_MODEL_ENDPOINT_KEY)]);
   const currentIndex = await readModelEndpointIndex(options.storage);
   const endpointEntries = await Promise.all(endpoints.map(endpoint => options.storage.getConfigEntry(modelEndpointConfigKey(endpoint.id))));
@@ -219,7 +248,7 @@ async function upsertWanexAppModelEndpointSet(options: {
   const defaultActive =
     explicitActiveEndpointId === undefined &&
     options.activateByDefault !== false &&
-    currentActiveEndpointId === null
+    activeEntry === null && currentActiveEndpointId === null
       ? endpoints.find(supportsConversation)?.id
       : undefined;
   const activeEndpointId =
@@ -229,8 +258,10 @@ async function upsertWanexAppModelEndpointSet(options: {
     endpointIds,
   );
   const applied = await options.storage.compareAndApplyConfigMutations({
-    conditions: [{ key: APP_MODEL_ENDPOINT_INDEX_KEY, expectedRevision: indexEntry?.revision ?? null }, { key: APP_ACTIVE_MODEL_ENDPOINT_KEY, expectedRevision: activeEntry?.revision ?? null }, ...endpoints.flatMap((endpoint, i) => [{ key: modelEndpointConfigKey(endpoint.id), expectedRevision: endpointEntries[i]?.revision ?? null }, { key: modelReasoningStateKey(endpoint.id), expectedRevision: stateEntries[i]?.revision ?? null }])],
+    conditions: [...inventories.map(inventory => ({ key: inventory.key, expectedRevision: inventory.revision })), { key: APP_PROVIDER_CONNECTIONS_KEY, expectedRevision: catalog.revision }, { key: APP_MODEL_ENDPOINT_INDEX_KEY, expectedRevision: indexEntry?.revision ?? null }, { key: APP_ACTIVE_MODEL_ENDPOINT_KEY, expectedRevision: activeEntry?.revision ?? null }, ...endpoints.flatMap((endpoint, i) => [{ key: modelEndpointConfigKey(endpoint.id), expectedRevision: endpointEntries[i]?.revision ?? null }, { key: modelReasoningStateKey(endpoint.id), expectedRevision: stateEntries[i]?.revision ?? null }])],
     puts: [
+      ...inventories.map(({ key, value }) => ({ key, value })),
+      { key: APP_PROVIDER_CONNECTIONS_KEY, value: providerConnectionCatalogJson([...connections.values()]) },
       ...[...reasoningStates].map(([id, state]) => ({ key: modelReasoningStateKey(id), value: modelReasoningStateJson(state) })),
       ...endpoints.map((endpoint) => ({
         key: modelEndpointConfigKey(endpoint.id),
@@ -249,9 +280,13 @@ async function upsertWanexAppModelEndpointSet(options: {
 
 async function applyWanexAppModelEndpointConnectionMutation(options: {
   readonly storage: CoreStore;
+  readonly expectedModelConfigurationDigest?: string | null;
+  readonly expectedConnectionDigest?: string | null;
   readonly expectedPreviousEndpoints?: readonly { readonly id: string; readonly digest: string }[];
   readonly reasoningTemplates?: import("./types-model-endpoint.js").WanexAppReplaceConnectedModelEndpointsRequest["reasoningTemplates"];
   readonly connectionId: string;
+  readonly connection?: ProviderConnection;
+  readonly modelConfigurations?: readonly WanexAppProviderModelConfiguration[];
   readonly replacements: readonly ModelEndpoint[];
   readonly makeActiveEndpointId?: string;
   readonly activateByDefault?: boolean;
@@ -263,8 +298,8 @@ async function applyWanexAppModelEndpointConnectionMutation(options: {
   if (options.connectionId.trim().length === 0) {
     throw new Error("model endpoint connection id must not be empty");
   }
-  if (options.replacements.length > 16) {
-    throw new Error("model endpoint connection must contain at most 16 endpoints");
+  if (options.replacements.length > PROVIDER_MODEL_LIMIT) {
+    throw new Error("model endpoint connection must contain at most 512 endpoints");
   }
   let replacements = options.replacements.map(normalizeModelEndpoint);
   if (replacements.some(
@@ -287,6 +322,27 @@ async function applyWanexAppModelEndpointConnectionMutation(options: {
   );
   if (explicitActive !== undefined) assertConversationEndpoint(explicitActive);
 
+  const catalog = await readProviderConnectionCatalog(options.storage);
+  const currentConnection = catalog.connections.find(connection => connection.id === options.connectionId);
+  const currentConnectionDigest = currentConnection === undefined ? null : providerConnectionDigest(currentConnection);
+  if (options.expectedConnectionDigest !== undefined && options.expectedConnectionDigest !== currentConnectionDigest) {
+    throw new Error("provider configuration changed before credential commit");
+  }
+  const nextConnection = options.connection === undefined ? undefined : normalizeProviderConnection(options.connection);
+  if (nextConnection !== undefined && nextConnection.id !== options.connectionId) throw new Error("provider connection identity mismatch");
+  if (replacements.some(endpoint => nextConnection === undefined || providerConnectionDigest(endpoint.connection) !== providerConnectionDigest(nextConnection))) {
+    throw new Error("replacement endpoints must use the exact provider connection");
+  }
+  const nextConnections = catalog.connections.filter(connection => connection.id !== options.connectionId);
+  if (nextConnection !== undefined) nextConnections.push(nextConnection);
+  const inventory = nextConnection === undefined ? await readProviderModelConfigurations(options.storage, options.connectionId) : await prepareProviderModelsMutation({
+    storage: options.storage, connectionId: options.connectionId, endpoints: replacements, replace: true,
+    ...(options.modelConfigurations === undefined ? {} : { models: options.modelConfigurations }),
+    ...(options.expectedModelConfigurationDigest === undefined ? {} : { expectedDigest: options.expectedModelConfigurationDigest })
+  });
+  if (nextConnection === undefined && options.expectedModelConfigurationDigest !== undefined && options.expectedModelConfigurationDigest !== ("digest" in inventory ? inventory.digest : null)) {
+    throw new Error("provider models changed before configuration commit");
+  }
   const rootEntries = await Promise.all([APP_MODEL_ENDPOINT_INDEX_KEY, APP_ACTIVE_MODEL_ENDPOINT_KEY, APP_MODEL_CAPABILITY_ROUTES_KEY].map(key => options.storage.getConfigEntry(key)));
   const [currentIndex, currentActiveEndpointId, currentRoutes] =
     await Promise.all([
@@ -342,8 +398,7 @@ async function applyWanexAppModelEndpointConnectionMutation(options: {
   );
   const shouldSelectDefault =
     options.makeActiveEndpointId !== undefined ||
-    currentActiveEndpointId !== null ||
-    options.activateByDefault !== false;
+    (rootEntries[1] === null && nextConnection !== undefined && !currentEndpoints.some(supportsConversation) && options.activateByDefault !== false);
   const activeEndpointId =
     options.makeActiveEndpointId ??
     currentActiveStillValid?.id ??
@@ -361,10 +416,14 @@ async function applyWanexAppModelEndpointConnectionMutation(options: {
   const removedEndpointIds = removed.map((endpoint) => endpoint.id).sort();
   const applied = await options.storage.compareAndApplyConfigMutations({
     conditions: [
+      { key: providerModelsKey(options.connectionId), expectedRevision: inventory.revision },
+      { key: APP_PROVIDER_CONNECTIONS_KEY, expectedRevision: catalog.revision },
       ...[APP_MODEL_ENDPOINT_INDEX_KEY, APP_ACTIVE_MODEL_ENDPOINT_KEY, APP_MODEL_CAPABILITY_ROUTES_KEY].map((key, i) => ({ key, expectedRevision: rootEntries[i]?.revision ?? null })),
       ...identities.flatMap((id, i) => [...(replacementIds.includes(id) || currentEndpoints.some(endpoint => endpoint.id === id && endpoint.connection.id === options.connectionId) ? [{ key: modelEndpointConfigKey(id), expectedRevision: endpointEntries[i]?.revision ?? null }] : []), ...(replacementIds.includes(id) ? [{ key: modelReasoningStateKey(id), expectedRevision: stateEntries[i]?.revision ?? null }] : [])]),
     ],
     puts: [
+      ...("value" in inventory ? [{ key: providerModelsKey(options.connectionId), value: inventory.value }] : []),
+      { key: APP_PROVIDER_CONNECTIONS_KEY, value: providerConnectionCatalogJson(nextConnections) },
       ...[...reasoningStates].map(([id, state]) => ({ key: modelReasoningStateKey(id), value: modelReasoningStateJson(state) })),
       ...replacements.map((endpoint) => ({
         key: modelEndpointConfigKey(endpoint.id),
@@ -383,13 +442,14 @@ async function applyWanexAppModelEndpointConnectionMutation(options: {
         : [{ key: APP_ACTIVE_MODEL_ENDPOINT_KEY, value: activeEndpointId }]),
     ],
     deletes: [
+      ...(nextConnection === undefined && inventory.revision !== null ? [providerModelsKey(options.connectionId)] : []),
       ...removedEndpointIds.map(modelEndpointConfigKey),
       ...(activeEndpointId === null && rootEntries[1] !== null ? [APP_ACTIVE_MODEL_ENDPOINT_KEY] : []),
     ],
   });
   if (applied.kind !== "applied") throw new Error("provider configuration changed during replacement");
   // Retired UI metadata is unreachable once its endpoint is removed. Clean it
-  // separately so replacing 16 endpoints stays within the native mutation bound.
+  // separately; removed endpoints cannot retain UI metadata authority.
   await Promise.all(removedEndpointIds.map(async id => {
     const old = stateEntries[identities.indexOf(id)];
     if (old === null || old === undefined) return;

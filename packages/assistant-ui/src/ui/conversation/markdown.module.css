@@ -1,5 +1,6 @@
 .markdown { min-width: 0; overflow-wrap: anywhere; font-size: var(--fs-reading); line-height: var(--lh-reading); color: var(--text); }
 .markdown > * { margin: 0; }
+.mention { color: var(--accent-ink); font-weight: var(--fw-medium); }
 .markdown > * + * { margin-top: 14px; }
 .markdown > :last-child { margin-bottom: 0; }
 .markdown[data-ui-partial] > :last-child:is(p, blockquote, ul, ol, h1, h2, h3, h4, h5, h6) { width: fit-content; max-width: 100%; mask: var(--mask-incomplete-text); }

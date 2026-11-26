@@ -127,12 +127,12 @@ function Fixture() {
       ok: true,
       action: action.type,
       snapshot,
-      ...(action.type === "read-projects"
+      ...(action.type === "read-group-folders"
         ? {
             output: {
-              kind: "web.projects",
+              kind: "web.group-folders",
               result: {
-                kind: "assistant.projects",
+                kind: "assistant.group-folders",
                 canPick: false,
                 projects: [],
                 link: { revision: null, project: null },

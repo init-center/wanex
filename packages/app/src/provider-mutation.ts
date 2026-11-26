@@ -1,8 +1,12 @@
+import { PROVIDER_MODEL_LIMIT, prepareProviderModelsMutation, providerModelConfigurationDigest, readProviderModelConfigurations, type WanexAppProviderModelConfiguration } from "./provider-models.js"
+import { readProviderConnection, readProviderConnectionCatalog } from "./provider-connections.js"
 import { reconcileModelReasoning } from "./model-reasoning-state.js"
 import { randomUUID } from "node:crypto"
-import type { JsonValue, ModelEndpoint } from "@wanex/protocol"
+import type { JsonValue, ModelEndpoint, ProviderConnection } from "@wanex/protocol"
 import {
   modelEndpointDigest,
+  normalizeProviderConnection,
+  providerConnectionDigest,
   readModelEndpoint
 } from "@wanex/runtime/provider"
 import type { SecretStorePort } from "@wanex/runtime/secrets"
@@ -14,6 +18,8 @@ import type {
 
 export { modelReasoningStateKey, modelReasoningState, modelReasoningStateJson, normalizeReasoningTemplate, reconcileModelReasoning } from "./model-reasoning-state.js"
 export type { WanexAppReasoningTemplate, WanexAppModelReasoningState } from "./model-reasoning-state.js"
+export { readProviderConnectionSnapshot } from "./provider-connections.js"
+export { effectiveProviderModel, modelConfigurationFromEndpoint, normalizeProviderModelConfigurations, providerModelConfigurationDigest, readProviderModelConfigurations } from "./provider-models.js"
 
 export const WANEX_APP_PROVIDER_MUTATION_INTENT_KEY =
   "wanex-app.providerMutation.intent"
@@ -21,9 +27,11 @@ export const WANEX_APP_CREDENTIAL_RETIREMENT_KEY =
   "wanex-app.providerMutation.credentialRetirement"
 
 const CREDENTIAL_RETIREMENT_LIMIT = 256
-const ENDPOINT_LIMIT = 16
+const ENDPOINT_LIMIT = PROVIDER_MODEL_LIMIT
 
 interface ProviderReplaceIntent {
+  readonly modelConfigurationDigest?: string | null
+  readonly connectionDigest?: string
   readonly kind: "wanex-app.provider-mutation.replace"
   readonly connectionId: string
   readonly stagedSecretRef: string
@@ -32,6 +40,8 @@ interface ProviderReplaceIntent {
 }
 
 interface ProviderRemoveIntent {
+  readonly modelConfigurationDigest?: string | null
+  readonly connectionDigest?: string
   readonly kind: "wanex-app.provider-mutation.remove"
   readonly connectionId: string
   readonly retiredSecretRefs: readonly string[]
@@ -84,6 +94,10 @@ export interface WanexAppProviderMutationCoordinator {
 }
 
 export interface WanexAppProviderReplaceRequest {
+  readonly expectedConnectionDigest?: string | null
+  readonly modelConfigurations?: readonly WanexAppProviderModelConfiguration[]
+  readonly expectedModelConfigurationDigest?: string | null
+  readonly connection?: ProviderConnection
   readonly reasoningTemplates?: import("./types-model-endpoint.js").WanexAppReplaceConnectedModelEndpointsRequest["reasoningTemplates"]
   readonly credential?: string
   readonly connectionId: string
@@ -153,7 +167,13 @@ export function createWanexAppProviderMutationCoordinator(options: {
     const current = await readConnectionEndpoints(intent.connectionId)
     const expectedIds = intent.endpoints.map((endpoint) => endpoint.id).sort()
     const currentIds = current.map((endpoint) => endpoint.id).sort()
-    const committed = sameStrings(currentIds, expectedIds) && intent.endpoints.every(
+    const connection = await readProviderConnection(options.storage, intent.connectionId)
+    const modelConfiguration = await readProviderModelConfigurations(options.storage, intent.connectionId)
+    const modelsMatch = intent.modelConfigurationDigest === undefined || modelConfiguration.digest === intent.modelConfigurationDigest
+    const connectionMatches = intent.connectionDigest === undefined
+      ? intent.endpoints.length > 0
+      : connection !== null && connection.secretRef === intent.stagedSecretRef && providerConnectionDigest(connection) === intent.connectionDigest
+    const committed = modelsMatch && connectionMatches && sameStrings(currentIds, expectedIds) && intent.endpoints.every(
       (expected) => {
         const endpoint = current.find((candidate) => candidate.id === expected.id)
         return endpoint !== undefined &&
@@ -165,7 +185,7 @@ export function createWanexAppProviderMutationCoordinator(options: {
       await queueRetirement(intent.retiredSecretRefs)
       return "committed"
     }
-    if (current.some(
+    if (connection?.secretRef === intent.stagedSecretRef || current.some(
       (endpoint) => endpoint.connection.secretRef === intent.stagedSecretRef
     )) {
       throw new Error("provider replacement recovery is ambiguous")
@@ -182,11 +202,13 @@ export function createWanexAppProviderMutationCoordinator(options: {
     intent: ProviderRemoveIntent
   ): Promise<"committed" | "rolled-back"> => {
     const current = await readConnectionEndpoints(intent.connectionId)
-    if (current.length === 0) {
+    const connection = await readProviderConnection(options.storage, intent.connectionId)
+    const models = await readProviderModelConfigurations(options.storage, intent.connectionId)
+    if (current.length === 0 && connection === null && models.models === null) {
       await queueRetirement(intent.retiredSecretRefs)
       return "committed"
     }
-    const unchanged = intent.endpoints.length === current.length &&
+    const unchanged = (intent.modelConfigurationDigest === undefined || models.digest === intent.modelConfigurationDigest) && (intent.connectionDigest === undefined || connection !== null && providerConnectionDigest(connection) === intent.connectionDigest) && intent.endpoints.length === current.length &&
       intent.endpoints.every((expected) => {
         const endpoint = current.find((candidate) => candidate.id === expected.id)
         return endpoint !== undefined &&
@@ -216,12 +238,13 @@ export function createWanexAppProviderMutationCoordinator(options: {
   const drainCredentialRetirement = async (): Promise<boolean> => {
     const refs = await readCredentialRetirement(options.storage)
     if (refs.length === 0) return false
+    const configuredRefs = new Set((await readProviderConnectionCatalog(options.storage)).connections.flatMap(connection => connection.secretRef === undefined ? [] : [connection.secretRef]))
     const retained: string[] = []
     for (const ref of refs) {
       if (!ownsRef(ref)) {
         throw new Error("provider credential retirement ref is not Host-owned")
       }
-      if (await options.storage.hasLiveSecretReference(ref)) {
+      if (configuredRefs.has(ref) || await options.storage.hasLiveSecretReference(ref)) {
         retained.push(ref)
         continue
       }
@@ -256,15 +279,26 @@ export function createWanexAppProviderMutationCoordinator(options: {
     replace: (request) => serialize(async () => {
       await reconcileMutationIntent()
       await bestEffortDrain(drainCredentialRetirement)
-      assertReplacementRequest(request)
+      const requestedConnection = replacementConnection(request)
+      assertReplacementRequest(request, requestedConnection)
 
+      const previousConnection = await readProviderConnection(options.storage, request.connectionId)
+      if (request.expectedConnectionDigest !== undefined && request.expectedConnectionDigest !== (previousConnection === null ? null : providerConnectionDigest(previousConnection))) {
+        throw new Error("provider connection changed before configuration commit")
+      }
       const previous = await readConnectionEndpoints(request.connectionId)
       // Freeze the final executable selection before creating credential intent
       // evidence. The App must commit these exact endpoint bytes or reject CAS.
       request = { ...request, modelEndpoints: request.modelEndpoints.map(endpoint => reconcileModelReasoning(previous.find(value => value.id === endpoint.id), endpoint, { modelId: endpoint.model.id, protocolId: endpoint.protocol.id }).endpoint) }
-      const previousRefs = uniqueSecretRefs(previous)
+      const previousModels = await readProviderModelConfigurations(options.storage, request.connectionId)
+      const inventory = await prepareProviderModelsMutation({ storage: options.storage, connectionId: request.connectionId,
+        endpoints: request.modelEndpoints, replace: true,
+        ...(request.modelConfigurations === undefined ? {} : { models: request.modelConfigurations }),
+        ...(request.expectedModelConfigurationDigest === undefined ? {} : { expectedDigest: request.expectedModelConfigurationDigest }) })
+      request = { ...request, modelConfigurations: inventory.models }
+      const previousRefs = connectionSecretRefs(previousConnection, previous)
       const suppliedCredential = normalizeCredential(request.credential)
-      if (previous.length === 0 && suppliedCredential === undefined) {
+      if (previousConnection === null && suppliedCredential === undefined) {
         throw new Error("new provider connection requires a credential")
       }
       if (suppliedCredential === undefined && previousRefs.length !== 1) {
@@ -278,7 +312,10 @@ export function createWanexAppProviderMutationCoordinator(options: {
           options.modelEndpoints,
           request,
           endpoints,
-          previous
+          previous,
+          { ...requestedConnection, secretRef },
+          previousConnection,
+          previousModels.digest
         )
         return {
           endpoints: written,
@@ -297,6 +334,8 @@ export function createWanexAppProviderMutationCoordinator(options: {
         kind: "wanex-app.provider-mutation.replace",
         connectionId: request.connectionId,
         stagedSecretRef,
+        connectionDigest: providerConnectionDigest({ ...requestedConnection, secretRef: stagedSecretRef }),
+        modelConfigurationDigest: providerModelConfigurationDigest(inventory.models),
         retiredSecretRefs: previousRefs.filter((ref) => ref !== stagedSecretRef),
         endpoints: endpointEvidence(endpoints)
       }
@@ -315,7 +354,10 @@ export function createWanexAppProviderMutationCoordinator(options: {
           options.modelEndpoints,
           request,
           endpoints,
-          previous
+          previous,
+          { ...requestedConnection, secretRef: stagedSecretRef },
+          previousConnection,
+          previousModels.digest
         )
       } catch (error) {
         let disposition: "none" | "committed" | "rolled-back"
@@ -341,14 +383,18 @@ export function createWanexAppProviderMutationCoordinator(options: {
       await reconcileMutationIntent()
       await bestEffortDrain(drainCredentialRetirement)
       const connectionId = normalizeConnectionId(request.connectionId)
+      const previousConnection = await readProviderConnection(options.storage, connectionId)
       const previous = await readConnectionEndpoints(connectionId)
-      if (previous.length === 0) {
+      const previousModels = await readProviderModelConfigurations(options.storage, connectionId)
+      if (previousConnection === null && previous.length === 0) {
         throw new Error("provider connection is not configured")
       }
       const intent: ProviderRemoveIntent = {
         kind: "wanex-app.provider-mutation.remove",
         connectionId,
-        retiredSecretRefs: uniqueSecretRefs(previous),
+        ...(previousConnection === null ? {} : { connectionDigest: providerConnectionDigest(previousConnection) }),
+        modelConfigurationDigest: previousModels.digest,
+        retiredSecretRefs: connectionSecretRefs(previousConnection, previous),
         endpoints: endpointEvidence(previous)
       }
       await options.storage.putConfig(
@@ -363,7 +409,10 @@ export function createWanexAppProviderMutationCoordinator(options: {
       >
       try {
         removed = await options.modelEndpoints.removeModelEndpointConnection({
-          connectionId
+          connectionId,
+          expectedConnectionDigest: previousConnection === null ? null : providerConnectionDigest(previousConnection),
+          expectedPreviousEndpoints: endpointEvidence(previous),
+          expectedModelConfigurationDigest: previousModels.digest
         })
       } catch (error) {
         let disposition: "none" | "committed" | "rolled-back"
@@ -396,16 +445,23 @@ export function createWanexAppProviderMutationCoordinator(options: {
 async function replaceConnectedEndpoints(
   modelEndpoints: WanexAppModelEndpointCommands,
   request: {
+    readonly modelConfigurations?: readonly WanexAppProviderModelConfiguration[]
     readonly reasoningTemplates?: import("./types-model-endpoint.js").WanexAppReplaceConnectedModelEndpointsRequest["reasoningTemplates"]
     readonly connectionId: string
     readonly makeActiveEndpointId?: string
     readonly activateByDefault?: boolean
   },
   endpoints: readonly ModelEndpoint[],
-  previous: readonly ModelEndpoint[]
+  previous: readonly ModelEndpoint[],
+  connection: ProviderConnection,
+  previousConnection: ProviderConnection | null,
+  previousModelConfigurationDigest: string | null
 ): Promise<readonly ModelEndpointReadModel[]> {
   return await modelEndpoints.replaceConnectedModelEndpoints({
-    connection: endpoints[0]!.connection,
+    connection,
+    ...(request.modelConfigurations === undefined ? {} : { modelConfigurations: request.modelConfigurations }),
+    expectedModelConfigurationDigest: previousModelConfigurationDigest,
+    expectedConnectionDigest: previousConnection === null ? null : providerConnectionDigest(previousConnection),
     expectedPreviousEndpoints: previous.map(endpoint => ({ id: endpoint.id, digest: modelEndpointDigest(endpoint) })),
     ...(request.reasoningTemplates === undefined ? {} : { reasoningTemplates: request.reasoningTemplates }),
     endpoints: endpoints.map(({ connection: _connection, ...endpoint }) => endpoint),
@@ -448,26 +504,34 @@ async function bestEffortCleanupPending(
   }
 }
 
-function assertReplacementRequest(request: {
-  readonly connectionId: string
-  readonly modelEndpoints: readonly ModelEndpoint[]
-}): void {
+function assertReplacementRequest(request: WanexAppProviderReplaceRequest, connection: ProviderConnection): void {
   normalizeConnectionId(request.connectionId)
   if (
-    request.modelEndpoints.length === 0 ||
     request.modelEndpoints.length > ENDPOINT_LIMIT
   ) {
-    throw new Error("provider replacement requires 1 to 16 model endpoints")
+    throw new Error("provider replacement requires at most 512 model endpoints")
   }
   const endpointIds = request.modelEndpoints.map((endpoint) => endpoint.id)
   if (new Set(endpointIds).size !== endpointIds.length) {
     throw new Error("provider replacement endpoint IDs must be unique")
   }
   if (request.modelEndpoints.some(
-    (endpoint) => endpoint.connection.id !== request.connectionId
+    (endpoint) => endpoint.connection.id !== request.connectionId || providerConnectionDigest(endpoint.connection) !== providerConnectionDigest(connection)
   )) {
     throw new Error("provider replacement endpoints must share the connection")
   }
+}
+
+function replacementConnection(request: WanexAppProviderReplaceRequest): ProviderConnection {
+  const value = request.connection ?? request.modelEndpoints[0]?.connection
+  if (value === undefined) throw new Error("provider replacement requires a connection")
+  const connection = normalizeProviderConnection(value)
+  if (connection.id !== request.connectionId) throw new Error("provider connection identity mismatch")
+  return connection
+}
+
+function connectionSecretRefs(connection: ProviderConnection | null, endpoints: readonly ModelEndpoint[]): readonly string[] {
+  return [...new Set([...uniqueSecretRefs(endpoints), ...(connection?.secretRef === undefined ? [] : [connection.secretRef])])].sort()
 }
 
 function normalizeConnectionId(value: string): string {
@@ -559,6 +623,8 @@ function providerMutationIntentToJson(intent: ProviderMutationIntent): JsonValue
   return {
     kind: intent.kind,
     connectionId: intent.connectionId,
+    ...(intent.connectionDigest === undefined ? {} : { connectionDigest: intent.connectionDigest }),
+    ...(intent.modelConfigurationDigest === undefined ? {} : { modelConfigurationDigest: intent.modelConfigurationDigest }),
     ...(intent.kind === "wanex-app.provider-mutation.replace"
       ? { stagedSecretRef: intent.stagedSecretRef }
       : {}),
@@ -581,11 +647,18 @@ function readProviderMutationIntent(value: JsonValue): ProviderMutationIntent {
       (ref) => typeof ref === "string" && ref.length > 0 && ref.length <= 2048
     ) ||
     !Array.isArray(value.endpoints) ||
-    value.endpoints.length === 0 ||
     value.endpoints.length > ENDPOINT_LIMIT
   ) {
     throw new Error("provider mutation intent is invalid")
   }
+  // Old nonempty intents remain recoverable; zero-model intents require exact
+  // connection evidence and can never be accepted from vacuous endpoint checks.
+  if (value.connectionDigest !== undefined && (typeof value.connectionDigest !== "string" || !/^[a-f0-9]{64}$/.test(value.connectionDigest)) || value.endpoints.length === 0 && value.connectionDigest === undefined) {
+    throw new Error("provider mutation connection evidence is invalid")
+  }
+  if (value.modelConfigurationDigest !== undefined && value.modelConfigurationDigest !== null && (typeof value.modelConfigurationDigest !== "string" || !/^[a-f0-9]{64}$/.test(value.modelConfigurationDigest))) throw new Error("provider mutation model evidence is invalid")
+  const modelEvidence = value.modelConfigurationDigest === undefined ? {} : { modelConfigurationDigest: value.modelConfigurationDigest as string | null }
+  const connectionEvidence = value.connectionDigest === undefined ? {} : { connectionDigest: value.connectionDigest as string }
   const endpoints = value.endpoints.map((candidate) => {
     if (
       !isJsonRecord(candidate) ||
@@ -610,6 +683,8 @@ function readProviderMutationIntent(value: JsonValue): ProviderMutationIntent {
       throw new Error("provider replacement staged credential is invalid")
     }
     return {
+      ...modelEvidence,
+      ...connectionEvidence,
       kind: value.kind,
       connectionId: value.connectionId,
       stagedSecretRef: value.stagedSecretRef,
@@ -618,6 +693,8 @@ function readProviderMutationIntent(value: JsonValue): ProviderMutationIntent {
     }
   }
   return {
+    ...modelEvidence,
+    ...connectionEvidence,
     kind: value.kind,
     connectionId: value.connectionId,
     retiredSecretRefs: value.retiredSecretRefs,
@@ -638,3 +715,5 @@ function isJsonRecord(
 ): value is { readonly [key: string]: JsonValue } {
   return typeof value === "object" && value !== null && !Array.isArray(value)
 }
+
+export { APP_LIGHTWEIGHT_MODEL_ENDPOINT_KEY, readWanexAppModelPurposes, resolveWanexAppModelPurpose, resolveWanexAppLightweightRoute } from "./model-purposes.js"

@@ -10,6 +10,9 @@ const FILESYSTEM_MODULES = new Set([
 
 const childProcessOwners = new Set([
   "apps/assistant-host/src/cli/open.ts",
+  // Reviewed Desktop Host user-triggered OS utilities (shell: false, never model-controlled).
+  "apps/desktop/src/quick-ask/capture.ts",
+  "apps/desktop/src/workbench/explorer.ts",
   "packages/eval-harness/src/distribution-audit.ts",
   "packages/eval-harness/src/workspace/task-conflict-scenario.ts",
   "packages/runtime/src/execution/native-managed-process.ts",

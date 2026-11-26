@@ -404,6 +404,125 @@ describe("User-granted conversation folders", () => {
     expect(await readFile(join(notes, "todo.txt"), "utf8")).toBe("new authorized edit\n")
     expect(await readFile(join(parent, "original-notes", "todo.txt"), "utf8")).toBe("final\n")
   })
+
+  it("searches files only inside active session folder grants while skipping vendor dirs and escaping symlinks", async () => {
+    const parent = await directory()
+    const repoA = join(parent, "alpha")
+    const repoB = join(parent, "beta")
+    const outside = await directory()
+    await mkdir(join(repoA, "src"), { recursive: true })
+    await mkdir(join(repoA, "node_modules", "pkg"), { recursive: true })
+    await mkdir(join(repoB, "docs"), { recursive: true })
+    await writeFile(join(repoA, "src", "usage.tsx"), "export {};\n")
+    await writeFile(join(repoA, "node_modules", "pkg", "usage.js"), "module.exports = {};\n")
+    await writeFile(join(outside, "usage-secret.txt"), "nope\n")
+    await writeFile(join(repoB, "docs", "usage-guide.md"), "# Guide\n")
+    const { symlink } = await import("node:fs/promises")
+    await symlink(join(outside, "usage-secret.txt"), join(repoA, "src", "escape-usage.txt"))
+
+    const picks = [repoA, repoB]
+    const started = await start(async () => picks.shift())
+    const sessionId = "ses_file_mentions"
+
+    const empty = await started.shell.workspaceFolders.searchWorkspaceFiles({ sessionId, query: "usage" })
+    expect(empty.hits).toEqual([])
+
+    await started.shell.workspaceFolders.grantWorkspaceFolder({
+      sessionId, access: "read", idempotencyKey: "grant-alpha"
+    })
+    const single = await started.shell.workspaceFolders.searchWorkspaceFiles({ sessionId, query: "usage" })
+    expect(single.hits.map((hit) => hit.insertPath)).toEqual(["src/usage.tsx"])
+
+    await started.shell.workspaceFolders.grantWorkspaceFolder({
+      sessionId, access: "read", idempotencyKey: "grant-beta"
+    })
+    const multi = await started.shell.workspaceFolders.searchWorkspaceFiles({ sessionId, query: "usage" })
+    expect(multi.hits.map((hit) => hit.insertPath)).toEqual([
+      "alpha/src/usage.tsx",
+      "beta/docs/usage-guide.md"
+    ])
+  })
+
+  it("forks a conversation with independent workspace folder inheritance and revocation isolation", async () => {
+    const parent = await directory()
+    const repo = join(parent, "project")
+    await mkdir(repo, { recursive: true })
+    await writeFile(join(repo, "README.md"), "# Project\n")
+    const started = await start(async () => repo)
+    const sourceSessionId = "ses_fork_host"
+
+    const granted = await started.shell.workspaceFolders.grantWorkspaceFolder({
+      sessionId: sourceSessionId,
+      access: "read_write",
+      idempotencyKey: "grant-fork-src"
+    })
+    const sourceGrantId = granted.folders[0]!.grantId
+    await submit(started, sourceSessionId, sourceSessionId, "Plan the refactor")
+    await submit(started, sourceSessionId, sourceSessionId, "Second follow-up")
+
+    const sourceTranscript = await started.shell.readSessionTranscript({ sessionId: sourceSessionId })
+    expect(sourceTranscript.kind).toBe("assistant.session-transcript.found")
+    if (sourceTranscript.kind !== "assistant.session-transcript.found") throw new Error("missing transcript")
+    const assistantRows = sourceTranscript.transcript.rows.filter((row) => row.role === "assistant")
+    expect(assistantRows).toHaveLength(2)
+    const firstCursor = assistantRows[0]!.forkSource?.cursor
+    expect(firstCursor).toBeDefined()
+
+    // Fork at first assistant reply with read-only folder downgrade
+    const readFork = await started.shell.forkSession({
+      sessionId: sourceSessionId,
+      cursor: firstCursor!,
+      inheritWorkspaceFolders: "read",
+      idempotencyKey: "fork-read-only"
+    })
+    expect(readFork.kind).toBe("assistant.session.forked")
+    expect(readFork.copiedMessageCount).toBe(2)
+    expect(readFork.inheritedFolderCount).toBe(1)
+    expect(readFork.session.forkedFromSessionId).toBe(sourceSessionId)
+
+    const readForkFolders = await started.shell.workspaceFolders.listWorkspaceFolders({
+      sessionId: readFork.session.sessionId
+    })
+    expect(readForkFolders.folders).toHaveLength(1)
+    expect(readForkFolders.folders[0]!.access).toBe("read")
+    expect(readForkFolders.folders[0]!.grantId).not.toBe(sourceGrantId)
+
+    // Fork with "same" access preserves read_write as an independent grant
+    const sameFork = await started.shell.forkSession({
+      sessionId: sourceSessionId,
+      inheritWorkspaceFolders: "same",
+      idempotencyKey: "fork-same-access"
+    })
+    expect(sameFork.copiedMessageCount).toBe(4)
+    const sameForkFolders = await started.shell.workspaceFolders.listWorkspaceFolders({
+      sessionId: sameFork.session.sessionId
+    })
+    expect(sameForkFolders.folders).toHaveLength(1)
+    expect(sameForkFolders.folders[0]!.access).toBe("read_write")
+    expect(sameForkFolders.folders[0]!.grantId).not.toBe(sourceGrantId)
+
+    // Revoking source folder does NOT affect forked sessions' independent grants
+    await started.shell.workspaceFolders.revokeWorkspaceFolder({
+      sessionId: sourceSessionId,
+      grantId: sourceGrantId,
+      idempotencyKey: "revoke-source-after-fork"
+    })
+    const stillActive = await started.shell.workspaceFolders.listWorkspaceFolders({
+      sessionId: readFork.session.sessionId
+    })
+    expect(stillActive.folders).toHaveLength(1)
+
+    // Transcript lineage projection: source message carries branch link, forked boundary row carries forkOrigin
+    const updatedSource = await started.shell.readSessionTranscript({ sessionId: sourceSessionId })
+    if (updatedSource.kind !== "assistant.session-transcript.found") throw new Error("missing source")
+    const firstAssistantUpdated = updatedSource.transcript.rows.find((row) => row.id === assistantRows[0]!.id)
+    expect(firstAssistantUpdated?.branches?.map((b) => b.sessionId)).toEqual([readFork.session.sessionId])
+
+    const forkedTranscript = await started.shell.readSessionTranscript({ sessionId: readFork.session.sessionId })
+    if (forkedTranscript.kind !== "assistant.session-transcript.found") throw new Error("missing fork")
+    expect(forkedTranscript.transcript.history?.fork?.sourceSessionId).toBe(sourceSessionId)
+    expect(forkedTranscript.transcript.rows.at(-1)?.forkOrigin?.sourceSessionId).toBe(sourceSessionId)
+  })
 })
 
 async function reviewFixture(expiresAt?: number) {

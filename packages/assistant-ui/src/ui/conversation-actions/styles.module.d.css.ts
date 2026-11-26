@@ -9,6 +9,8 @@ declare const styles: {
   readonly "aside-out": string;
   readonly "aside-owner": string;
   readonly "aside-question": string;
+  readonly "goal-configure": string;
+  readonly "goal-mode-group": string;
   readonly "goal-progress": string;
   readonly "goal-state": string;
   readonly "goal-success": string;

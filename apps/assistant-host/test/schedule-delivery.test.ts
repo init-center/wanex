@@ -97,6 +97,8 @@ describe("Local Schedule durable delivery", () => {
         kind: "submitted",
         occurrenceAt: 10_000,
         settledAt: 12_000,
+        sessionId: retry.occurrence.record.execution.sessionId,
+        turnId: retry.occurrence.record.execution.turnId,
       },
     })
 
@@ -469,6 +471,182 @@ describe("Local Schedule durable delivery", () => {
       .not.toContain(10_000)
     expect(page.occurrences.map((item) => item.record.occurrenceAt))
       .toContain(10_064)
+  })
+
+  it("runs manually with idempotency, records run history, isolates new_each_run sessions, and emits execution invalidations", async () => {
+    const storeDir = await createStoreDir()
+    const storage = createStorageTestStore({
+      kind: "local-system-service",
+      mode: "persistent",
+      storeDir,
+      serviceBin,
+    })
+    stores.push(storage)
+    let clock = 50_000
+    const adapter = createLocalScheduleAdapter({ storage, now: () => clock })
+    adapters.push(adapter)
+    const invalidations: number[] = []
+    adapter.port.subscribeInvalidations((event) => invalidations.push(event.at))
+
+    const created = await adapter.port.createDefinition({
+      definition: {
+        ...scheduleSpec("Manual check"),
+        trigger: { kind: "interval", anchorAt: 50_000, intervalMs: 60_000 },
+        endsAt: 120_000,
+        sessionPolicy: { kind: "new_each_run" },
+      },
+      idempotencyKey: "manual-new-each-run",
+    })
+    const definition = requireDefinition(created)
+    const submittedTicks: Array<{ sessionId: string | undefined; turnId: string | undefined; jobId: string | undefined }> = []
+    adapter.bindSubmitScheduledTick(async (request) => {
+      submittedTicks.push({
+        sessionId: request.sessionId,
+        turnId: request.turnId,
+        jobId: request.jobId,
+      })
+      return {
+        status: "submitted",
+        scheduleId: request.scheduleId,
+        tickId: request.tickId,
+        modelEndpointId: "ep_test",
+        receipt: {
+          kind: "wanex-app.conversation-operation.submitted",
+          state: "queued",
+          sessionId: request.sessionId!,
+          inputId: request.inputId!,
+          turnId: request.turnId!,
+          jobId: request.jobId!,
+          idempotencyKey: request.idempotencyKey!,
+          submittedAt: clock,
+        },
+      }
+    })
+
+    const invalidationsBefore = invalidations.length
+    const first = await adapter.port.runNow!({
+      scheduleId: definition.scheduleId,
+      idempotencyKey: "manual-run-1",
+    })
+    expect(first.kind).toBe("assistant.schedule.triggered")
+    if (first.kind !== "assistant.schedule.triggered") throw new Error("expected triggered")
+
+    const replay = await adapter.port.runNow!({
+      scheduleId: definition.scheduleId,
+      idempotencyKey: "manual-run-1",
+    })
+    expect(replay).toEqual(first)
+    expect(submittedTicks).toHaveLength(1)
+
+    clock = 60_000
+    const second = await adapter.port.runNow!({
+      scheduleId: definition.scheduleId,
+      idempotencyKey: "manual-run-2",
+    })
+    expect(second.kind).toBe("assistant.schedule.triggered")
+    if (second.kind !== "assistant.schedule.triggered") throw new Error("expected triggered")
+    expect(second.sessionId).not.toBe(first.sessionId)
+    expect(invalidations.length).toBeGreaterThan(invalidationsBefore)
+
+    const runs = await adapter.port.listRuns!({
+      scheduleId: definition.scheduleId,
+      limit: 10,
+    })
+    expect(runs).toHaveLength(2)
+    expect(runs![0]).toMatchObject({
+      triggerKind: "manual",
+      state: "submitted",
+      sessionId: second.sessionId,
+      turnId: second.turnId,
+    })
+
+    clock = 130_000
+    await expect(adapter.readStatus(definition.scheduleId)).resolves.toMatchObject({
+      state: "completed",
+      lastOutcome: {
+        kind: "submitted",
+        sessionId: second.sessionId,
+        turnId: second.turnId,
+      },
+    })
+  })
+
+  it("stays scheduled after a manual run follows an already-settled recurring occurrence", async () => {
+    const storeDir = await createStoreDir()
+    const storage = createStorageTestStore({
+      kind: "local-system-service",
+      mode: "persistent",
+      storeDir,
+      serviceBin,
+    })
+    stores.push(storage)
+
+    // Daily 08:00 UTC schedule created at 07:00 UTC
+    const createdAt = Date.UTC(2026, 10, 25, 7, 0, 0)
+    const scheduledAt = Date.UTC(2026, 10, 25, 8, 0, 0)
+    const manualAt = Date.UTC(2026, 10, 25, 11, 1, 0)
+    const laterAt = Date.UTC(2026, 10, 25, 11, 24, 0)
+    const nextDayAt = Date.UTC(2026, 10, 26, 8, 0, 0)
+    let clock = createdAt
+
+    const adapter = createLocalScheduleAdapter({ storage, now: () => clock })
+    adapters.push(adapter)
+    adapter.bindSubmitScheduledTick(async (request) => ({
+      status: "submitted",
+      scheduleId: request.scheduleId,
+      tickId: request.tickId,
+      modelEndpointId: "ep_default",
+      receipt: {
+        sessionId: request.sessionId ?? "ses_manual",
+        inputId: request.inputId ?? "inp_manual",
+        turnId: request.turnId ?? "turn_manual",
+        jobId: request.jobId ?? "job_manual",
+        state: "queued",
+        submittedAt: clock,
+      },
+    }))
+
+    const created = await adapter.port.createDefinition({
+      definition: {
+        ...scheduleSpec("Daily weather"),
+        trigger: { kind: "cron", expression: "0 8 * * *", timeZone: "UTC" },
+        sessionPolicy: { kind: "new_each_run" },
+      },
+      idempotencyKey: "daily-weather-manual-after-due",
+    })
+    const definition = requireDefinition(created)
+
+    // 08:00 scheduled occurrence claims and settles
+    clock = scheduledAt
+    const claimed = await adapter.claimOccurrence({
+      scheduleId: definition.scheduleId,
+      expectedDefinitionRevision: definition.revision,
+      occurrenceAt: scheduledAt,
+    })
+    const scheduledOccurrence = requireOccurrence(claimed)
+    await settleSkipped(adapter, scheduledOccurrence, scheduledAt + 100)
+
+    // 11:01 user triggers a manual Run Now; its occurrenceAt (11:01) supersedes latestOutcome (08:00)
+    clock = manualAt
+    const manual = await adapter.port.runNow!({
+      scheduleId: definition.scheduleId,
+      idempotencyKey: "manual-weather-1101",
+    })
+    expect(manual.kind).toBe("assistant.schedule.triggered")
+    if (manual.kind !== "assistant.schedule.triggered") return
+
+    // 11:24 status MUST be "scheduled" for tomorrow 08:00, NOT stuck on "running"
+    clock = laterAt
+    await expect(adapter.readStatus(definition.scheduleId)).resolves.toMatchObject({
+      state: "scheduled",
+      nextAt: nextDayAt,
+      lastOutcome: {
+        kind: "submitted",
+        occurrenceAt: manualAt,
+        sessionId: manual.sessionId,
+        turnId: manual.turnId,
+      },
+    })
   })
 })
 

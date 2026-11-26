@@ -23,8 +23,21 @@ const response = (action: Action["type"], result = eligible): ActionResult => ({
   output: { kind: "web.context-compaction", result },
 });
 const button = () => document.querySelector<HTMLButtonElement>("[data-ui-compact-context]")!;
-function clientWith(dispatch: (action: Action) => Promise<ActionResult>): Client {
-  return { dispatchAction: vi.fn(dispatch), readSnapshot: vi.fn() };
+function clientWith(dispatch: (action: Action) => Promise<ActionResult>) {
+  const listeners = new Set<(event: import("../src/client/contracts.js").ClientEvent) => void>();
+  const client: Client = {
+    dispatchAction: vi.fn(dispatch),
+    readSnapshot: vi.fn(),
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => { listeners.delete(listener); };
+    },
+  };
+  return Object.assign(client, {
+    emit(event: import("../src/client/contracts.js").ClientEvent) {
+      for (const listener of listeners) listener(event);
+    },
+  });
 }
 async function render(
   client: Client,
@@ -57,7 +70,7 @@ afterEach(async () => {
   vi.restoreAllMocks();
 });
 
-it("sends one explicit request, polls only active work and refreshes usage on completion", async () => {
+it("sends one explicit request, reacts to SSE invalidation without polling, and refreshes usage on completion", async () => {
   vi.useFakeTimers();
   let state: ContextCompactionResult = eligible;
   const onSnapshot = vi.fn();
@@ -80,6 +93,9 @@ it("sends one explicit request, polls only active work and refreshes usage on co
   ).toHaveLength(1);
   expect(button().getAttribute("aria-label")).toBe("Compressing");
   expect(button().disabled).toBe(true);
+  const callsWhileRunning = vi.mocked(client.dispatchAction).mock.calls.length;
+  await act(async () => vi.advanceTimersByTimeAsync(5000));
+  expect(vi.mocked(client.dispatchAction).mock.calls).toHaveLength(callsWhileRunning);
   state = {
     ...eligible,
     state: "succeeded",
@@ -87,7 +103,10 @@ it("sends one explicit request, polls only active work and refreshes usage on co
     reason: "no_compactable_turns",
     operationId: "job-a",
   };
-  await act(async () => vi.advanceTimersByTimeAsync(1000));
+  await act(async () => {
+    client.emit({ kind: "snapshot-invalidated" });
+    await Promise.resolve();
+  });
   expect(onSnapshot).toHaveBeenCalledExactlyOnceWith(snapshot);
   expect(button().disabled).toBe(true);
   expect(button().getAttribute("aria-description")).toBe("No older conversation to compress.");
@@ -96,7 +115,10 @@ it("sends one explicit request, polls only active work and refreshes usage on co
   expect(document.querySelector("[data-hint]")).toBeNull();
   expect(document.querySelector('[role="status"]')).toBeNull();
   const count = vi.mocked(client.dispatchAction).mock.calls.length;
-  await act(async () => vi.advanceTimersByTimeAsync(5000));
+  await act(async () => {
+    client.emit({ kind: "snapshot-invalidated" });
+    await vi.advanceTimersByTimeAsync(5000);
+  });
   expect(vi.mocked(client.dispatchAction).mock.calls).toHaveLength(count);
 });
 
@@ -259,7 +281,10 @@ it("allows a failed progress query to retry its read without starting another ta
   });
   await render(client);
   expect(button().disabled).toBe(true);
-  await act(async () => vi.advanceTimersByTimeAsync(1000));
+  await act(async () => {
+    client.emit({ kind: "snapshot-invalidated" });
+    await Promise.resolve();
+  });
   expect(button().disabled).toBe(false);
   expect(button().getAttribute("aria-label")).toBe("Retry");
   await act(async () => button().click());

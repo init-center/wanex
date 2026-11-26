@@ -17,7 +17,7 @@ const evidence = { paths: [], comparisons: [], screenshots: [], errors: [], exte
 let active;
 base.goal.state = 'succeeded'; base.goal.goal.state = 'succeeded'; base.goal.goal.reason = { code: 'verification_succeeded' };
 base.goal.goal.attempts[1].review.disposition = 'succeeded'; base.goal.goal.attempts[1].trigger = 'automatic_continuation';
-const mutations = calls => calls.filter(call => !['read-projects', 'list-assistants', 'read-context-compaction', 'read-workspace-change'].includes(call.type));
+const mutations = calls => calls.filter(call => !['read-group-folders', 'list-assistants', 'read-context-compaction', 'read-workspace-change'].includes(call.type));
 const server = createServer(async (req, res) => {
   try {
     const name = req.url.slice(1).split('?')[0];

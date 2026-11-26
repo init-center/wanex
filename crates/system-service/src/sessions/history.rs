@@ -194,9 +194,18 @@ pub(crate) fn read_history(conn: &Connection, session_id: &str) -> Result<Value>
             .remove("request");
         revisions.push(value);
     }
-    Ok(
-        json!({"sessionId":session_id,"headMessageId":head,"latestTurnId":latest,"revisions":revisions}),
-    )
+    let mut value = json!({"sessionId":session_id,"headMessageId":head,"latestTurnId":latest,"revisions":revisions});
+    if let Some(fork) = super::fork::read_fork_provenance_tx(conn, session_id)? {
+        value["fork"] = super::fork::provenance_to_camel_json(&fork);
+    }
+    let child_forks = super::fork::list_child_forks_tx(conn, session_id)?;
+    if !child_forks.is_empty() {
+        value["childForks"] = json!(child_forks
+            .iter()
+            .map(super::fork::child_fork_to_camel_json)
+            .collect::<Vec<_>>());
+    }
+    Ok(value)
 }
 
 impl SystemService {

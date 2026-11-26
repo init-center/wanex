@@ -29,12 +29,18 @@ import {
   MenuRadioItem,
   MenuSeparator,
   MenuTrigger,
+  PopoutCardContext,
+  ScreenCaptureContext,
+  type ScreenCaptureContextValue,
 } from "@wanex/assistant-ui/client";
+import type { DesktopCardsRendererBridge } from "../cards/bridge.js";
+import type { DesktopQuickAskRendererBridge } from "../quick-ask/bridge.js";
 import type { Client as AssistantClient, AppProps } from "@wanex/assistant-ui/client";
 import type { Snapshot } from "@wanex/assistant-ui";
 import type { ServerProfileClient } from "./server/client.js";
 import { ConnectionsSection } from "./server/connections.js";
 import type { DesktopServerProfile } from "../server/profile.js";
+import type { DesktopMobileAccessRendererBridge } from "../mobile/bridge.js";
 import type {
   DesktopAssistantLocation,
   DesktopAssistantRendererBridge,
@@ -52,6 +58,7 @@ export function ProductRenderer({
   createLocalAssistantClient,
   assistantLocationClient,
   serverProfileClient,
+  mobileAccessClient,
   localizationClient,
   initialLocale,
   onLanguageChange: notifyBootstrapLanguage,
@@ -60,6 +67,7 @@ export function ProductRenderer({
   readonly createLocalAssistantClient: () => AssistantClient;
   readonly assistantLocationClient: DesktopAssistantRendererBridge | undefined;
   readonly serverProfileClient: ServerProfileClient | undefined;
+  readonly mobileAccessClient?: DesktopMobileAccessRendererBridge | undefined;
   readonly localizationClient?: DesktopLocalizationBridge | undefined;
   readonly initialLocale?: AppLocale;
   readonly onLanguageChange?: (locale: AppLocale) => void;
@@ -78,6 +86,7 @@ export function ProductRenderer({
         createLocalAssistantClient={createLocalAssistantClient}
         assistantLocationClient={assistantLocationClient}
         serverProfileClient={serverProfileClient}
+        mobileAccessClient={mobileAccessClient}
         locale={locale}
         clientLanguages={clientLanguages}
         onLanguageChange={onLanguageChange}
@@ -86,23 +95,37 @@ export function ProductRenderer({
   );
 }
 
-function ProductContents({ createLocalAssistantClient, assistantLocationClient, serverProfileClient, locale, clientLanguages, onLanguageChange }: {
+function ProductContents({ createLocalAssistantClient, assistantLocationClient, serverProfileClient, mobileAccessClient, locale, clientLanguages, onLanguageChange }: {
   readonly createLocalAssistantClient: () => AssistantClient;
   readonly assistantLocationClient: DesktopAssistantRendererBridge | undefined;
   readonly serverProfileClient: ServerProfileClient | undefined;
+  readonly mobileAccessClient?: DesktopMobileAccessRendererBridge | undefined;
   readonly locale: AppLocale;
   readonly clientLanguages: readonly string[];
   readonly onLanguageChange: (locale: AppLocale) => void;
 }): ReactNode {
   const t = useDesktopTranslation();
   useLayoutEffect(markDesktopRendererRootCommit, []);
-  const [settingsRequest, setSettingsRequest] = useState<number>();
+  const [settingsRequest, setSettingsRequest] = useState<{
+    readonly id: number;
+    readonly section?: "connections";
+  }>();
+  const [shortcutsRequest, setShortcutsRequest] = useState<number>();
   const requestSequence = useRef(0);
   const connectionBusy = useRef(false);
   const [connectionsBusy, setConnectionsBusy] = useState(false);
   const onConnectionPending = useCallback((pending: boolean) => { connectionBusy.current = pending; setConnectionsBusy(pending); }, []);
   const canLeaveConnections = useCallback(() => !connectionBusy.current, []);
   const consumeSettingsRequest = useCallback(() => setSettingsRequest(undefined), []);
+  const consumeShortcutsRequest = useCallback(() => setShortcutsRequest(undefined), []);
+  const openGeneralSettings = useCallback(() => {
+    requestSequence.current += 1;
+    setSettingsRequest({ id: requestSequence.current });
+  }, []);
+  const openShortcuts = useCallback(() => {
+    requestSequence.current += 1;
+    setShortcutsRequest(requestSequence.current);
+  }, []);
   const locationTriggerRef = useRef<HTMLButtonElement | null>(null);
   const [theme, setTheme] = useState<Snapshot["view"]["theme"]>("system");
   const [profiles, setProfiles] = useState<readonly DesktopServerProfile[]>([]);
@@ -136,7 +159,7 @@ function ProductContents({ createLocalAssistantClient, assistantLocationClient, 
   const openConnections = useCallback(() => {
     if (serverProfileClient !== undefined) {
       requestSequence.current += 1;
-      setSettingsRequest(requestSequence.current);
+      setSettingsRequest({ id: requestSequence.current, section: "connections" });
     }
   }, [serverProfileClient]);
   return (
@@ -152,11 +175,16 @@ function ProductContents({ createLocalAssistantClient, assistantLocationClient, 
           onLanguageChange={onLanguageChange}
           clientLanguages={clientLanguages}
           onManageServers={serverProfileClient === undefined ? undefined : openConnections}
-          openSettingsRequest={settingsRequest}
+          onOpenSettings={openGeneralSettings}
+          onOpenShortcuts={openShortcuts}
+          openSettingsRequest={settingsRequest?.id}
+          openSettingsSection={settingsRequest?.section}
           onSettingsRequestHandled={consumeSettingsRequest}
+          openShortcutsRequest={shortcutsRequest}
+          onShortcutsRequestHandled={consumeShortcutsRequest}
           connectionSettings={serverProfileClient === undefined ? undefined : {
             label: t("connections"), busy: connectionsBusy, canLeave: canLeaveConnections,
-            content: <ConnectionsSection client={serverProfileClient} profiles={profiles} loading={profilesLoading}
+            content: <ConnectionsSection client={serverProfileClient} {...(mobileAccessClient === undefined ? {} : { mobileAccessClient })} profiles={profiles} loading={profilesLoading}
               loadError={profilesError === undefined ? undefined : profilesError.detail ?? t(profilesError.key)}
               onPendingChange={onConnectionPending}
               onProfilesChanged={value => { setProfiles(value); setProfilesError(undefined); }} />,
@@ -171,7 +199,12 @@ function ProductContents({ createLocalAssistantClient, assistantLocationClient, 
 interface WorkspaceProps {
   readonly connectionSettings?: AppProps["connectionSettings"];
   readonly openSettingsRequest?: number | undefined;
+  readonly openSettingsSection?: "connections" | undefined;
   readonly onSettingsRequestHandled?: (() => void) | undefined;
+  readonly openShortcutsRequest?: number | undefined;
+  readonly onShortcutsRequestHandled?: (() => void) | undefined;
+  readonly onOpenSettings?: (() => void) | undefined;
+  readonly onOpenShortcuts?: (() => void) | undefined;
   readonly createLocalClient: () => AssistantClient;
   readonly locationClient: DesktopAssistantRendererBridge | undefined;
   readonly profiles: readonly DesktopServerProfile[];
@@ -202,8 +235,8 @@ export function AssistantWorkspace(props: WorkspaceProps): ReactNode {
   return <DirectoryWorkspace {...props} directory={directory} />;
 }
 
-function DirectoryWorkspace({ directory, profiles, profilesLoading, locationClient, onManageServers,
-  onThemeChange, onLanguageChange, clientLanguages, locationTriggerRef, connectionSettings, openSettingsRequest, onSettingsRequestHandled }: WorkspaceProps & { readonly directory: AssistantDirectory }): ReactNode {
+function DirectoryWorkspace({ directory, profiles, profilesLoading, locationClient, onManageServers, onOpenSettings, onOpenShortcuts,
+  onThemeChange, onLanguageChange, clientLanguages, locationTriggerRef, connectionSettings, openSettingsRequest, openSettingsSection, onSettingsRequestHandled, openShortcutsRequest, onShortcutsRequestHandled }: WorkspaceProps & { readonly directory: AssistantDirectory }): ReactNode {
   const t = useDesktopTranslation();
   useSyncExternalStore(directory.subscribe, directory.version, directory.version);
   const [route, setRoute] = useState<{ key: string; generation: number; snapshot: Snapshot | undefined }>({ key: "local", generation: 0, snapshot: undefined });
@@ -245,6 +278,49 @@ function DirectoryWorkspace({ directory, profiles, profilesLoading, locationClie
     if (!entry || entry.generation !== target.generation) return;
     void attentionNavigate.current(target.key, target.scope === "session" ? target.id : undefined, false, target.scope === "group" ? target.id : undefined);
   }), [directory, locationClient]);
+  const startPreferredNewRef = useRef<() => void>(() => {});
+  startPreferredNewRef.current = () => {
+    void navigate(
+      directory.preferredLocation === "local" ||
+        profiles.some((profile) => `server:${profile.profileId}` === directory.preferredLocation)
+        ? directory.preferredLocation
+        : "local",
+    );
+  };
+  useEffect(() => locationClient?.subscribeSummon?.(mode => {
+    if (mode === "settings") {
+      onOpenSettings?.();
+      return;
+    }
+    if (mode === "shortcuts") {
+      onOpenShortcuts?.();
+      return;
+    }
+    const focusComposer = () => {
+      const hasBlockingLayer = [
+        ...document.querySelectorAll('[role="dialog"], [role="alertdialog"], [data-ui-settings-panel]'),
+      ].some((node) => node.closest("[hidden], [inert], [data-closed]") === null);
+      if (hasBlockingLayer) return;
+      const active = document.activeElement;
+      if (
+        mode === "focus" &&
+        active instanceof Element &&
+        active.closest('input, textarea, select, [contenteditable="true"], [data-ui-terminal]') !== null
+      ) {
+        return;
+      }
+      const composer =
+        document.querySelector<HTMLTextAreaElement>('[data-ui-composer] textarea[name="text"]') ??
+        document.querySelector<HTMLTextAreaElement>('textarea[name="team-message"]');
+      if (composer && !composer.disabled) composer.focus();
+    };
+    if (mode === "new") {
+      startPreferredNewRef.current();
+      setTimeout(focusComposer, 60);
+    } else {
+      requestAnimationFrame(focusComposer);
+    }
+  }), [locationClient, onOpenSettings, onOpenShortcuts]);
 
   async function navigate(key: string, sessionId?: string, chooseLocation = false, teamId?: string): Promise<void> {
     const currentSelection = workspace.snapshot?.view.selection;
@@ -310,6 +386,10 @@ function DirectoryWorkspace({ directory, profiles, profilesLoading, locationClie
             try { if (entry === undefined) throw new Error("Location unavailable"); return await directory.dispatch(entry, action); }
             catch { setError(true); return false; }
           },
+          ...(entry?.client.readConversation === undefined ? {} : {
+            readConversation: (request: Parameters<NonNullable<AssistantClient["readConversation"]>>[0], options?: Parameters<NonNullable<AssistantClient["readConversation"]>>[1]) =>
+              entry.client.readConversation!(request, options),
+          }),
         },
       };
     });
@@ -324,7 +404,49 @@ function DirectoryWorkspace({ directory, profiles, profilesLoading, locationClie
   const unavailable = profiles.filter(profile => failed.has(`server:${profile.profileId}`) || directory.get(`server:${profile.profileId}`)?.unavailable);
 
   const failedCreationProfile = profiles.find(profile => `server:${profile.profileId}` === failedCreation);
-  return <section className="assistant-workspace" data-ui-assistant-location={workspace.location.kind} data-ui-location-key={workspace.key}>
+  const cardsBridge = (globalThis as typeof globalThis & { wanexCards?: DesktopCardsRendererBridge }).wanexCards;
+  const popoutValue = workspace.location.kind === "local" && cardsBridge
+    ? { openCardPopout: (target: Parameters<DesktopCardsRendererBridge["openPopout"]>[0]) => cardsBridge.openPopout(target).then(() => undefined) }
+    : undefined;
+  useEffect(() => {
+    const quickAskBridge = (globalThis as typeof globalThis & {
+      wanexQuickAsk?: DesktopQuickAskRendererBridge;
+    }).wanexQuickAsk;
+    return quickAskBridge?.subscribeOpenSession((sessionId) => {
+      if (sessionId !== undefined) {
+        void attentionNavigate.current("local", sessionId);
+      }
+    });
+  }, []);
+
+  const screenCaptureValue = useRef<ScreenCaptureContextValue | undefined>(undefined);
+  const quickAskBridgeForCapture = (globalThis as typeof globalThis & {
+    wanexQuickAsk?: DesktopQuickAskRendererBridge;
+  }).wanexQuickAsk;
+  if (quickAskBridgeForCapture === undefined) {
+    screenCaptureValue.current = undefined;
+  } else if (screenCaptureValue.current === undefined) {
+    screenCaptureValue.current = {
+      captureScreenRegion: async () => {
+        const result = await quickAskBridgeForCapture.captureRegion();
+        if (result.kind === "captured") {
+          const copy = new Uint8Array(result.bytes);
+          return {
+            kind: "captured",
+            file: new File([copy], result.filename, { type: result.mediaType }),
+          };
+        }
+        if (result.kind === "permission_denied") {
+          void quickAskBridgeForCapture.openScreenPermissionSettings().catch(() => {});
+        }
+        return result;
+      },
+      openScreenPermissionSettings: () =>
+        quickAskBridgeForCapture.openScreenPermissionSettings(),
+    };
+  }
+
+  return <ScreenCaptureContext.Provider value={screenCaptureValue.current}><PopoutCardContext.Provider value={popoutValue}><section className="assistant-workspace" data-ui-assistant-location={workspace.location.kind} data-ui-location-key={workspace.key}>
     {!error ? null : <div className="assistant-location-error" role="alert">
       <AlertCircle size={13} aria-hidden="true" /><span>{t("locationUnavailable")}</span>
       {failedCreation === undefined ? null : <div className="assistant-location-error-choice"><AssistantLocationControl
@@ -349,20 +471,67 @@ function DirectoryWorkspace({ directory, profiles, profilesLoading, locationClie
       {...(onLanguageChange === undefined ? {} : { onLanguageChange })}
       {...(clientLanguages === undefined ? {} : { clientLanguages })}
       {...(connectionSettings === undefined ? {} : { connectionSettings })}
-      {...(openSettingsRequest === undefined ? {} : { openSettingsRequest, openSettingsSection: "connections" as const })}
+      {...(openSettingsRequest === undefined ? {} : { openSettingsRequest, ...(openSettingsSection === undefined ? {} : { openSettingsSection }) })}
       {...(onSettingsRequestHandled === undefined ? {} : { onSettingsRequestHandled })}
+      {...(openShortcutsRequest === undefined ? {} : { openShortcutsRequest })}
+      {...(onShortcutsRequestHandled === undefined ? {} : { onShortcutsRequestHandled })}
       sessionNavigation={{
         sessions: rows(false), archived: rows(true),
-        groups: directory.list().flatMap(entry => (entry.index?.team.conversations ?? []).map(group => ({ ...group,
-          ...(directory.attention.read({ key: entry.key, generation: entry.generation, scope: "group", id: group.conversationId }) ? { attention: directory.attention.read({ key: entry.key, generation: entry.generation, scope: "group", id: group.conversationId })! } : {}),
-          navigation: {
-          key: JSON.stringify([entry.key, group.conversationId]),
-          ...(entry.location.kind === "server" ? { locationLabel: entry.location.name } : {}),
-          selected: pendingSelection !== undefined ? pendingSelection.key === entry.key && pendingSelection.teamId === group.conversationId
-            : entry === workspace && entry.snapshot?.view.selection?.kind === "team" && entry.snapshot.view.selection.conversationId === group.conversationId,
-          select: () => { void navigate(entry.key, undefined, false, group.conversationId); },
-        } }))),
+        groups: directory.list().flatMap(entry => {
+          const pinnedGroups = new Set(entry.index?.status.ok ? (entry.index.status.value?.state.preferences.pinnedGroups ?? []) : []);
+          return (entry.index?.team.conversations ?? []).map(group => ({ ...group,
+            pinned: pinnedGroups.has(group.conversationId),
+            ...(directory.attention.read({ key: entry.key, generation: entry.generation, scope: "group", id: group.conversationId }) ? { attention: directory.attention.read({ key: entry.key, generation: entry.generation, scope: "group", id: group.conversationId })! } : {}),
+            navigation: {
+              key: JSON.stringify([entry.key, group.conversationId]),
+              ...(entry.location.kind === "server" ? { locationLabel: entry.location.name } : {}),
+              selected: pendingSelection !== undefined ? pendingSelection.key === entry.key && pendingSelection.teamId === group.conversationId
+                : entry === workspace && entry.snapshot?.view.selection?.kind === "team" && entry.snapshot.view.selection.conversationId === group.conversationId,
+              select: () => { void navigate(entry.key, undefined, false, group.conversationId); },
+              dispatch: (action) => directory.dispatch(entry, action),
+              setPinned: (pinned) => directory.setGroupPinned(entry, group.conversationId, pinned),
+            },
+          }));
+        }),
         startNew: () => { void navigate(directory.preferredLocation === "local" || profiles.some(profile => `server:${profile.profileId}` === directory.preferredLocation) ? directory.preferredLocation : "local"); },
+        searchConversations: async (request, options) => {
+          const entries = directory.list().filter(entry => !entry.unavailable && entry.client.searchConversations !== undefined);
+          if (entries.length === 0) return [];
+          const settled = await Promise.allSettled(
+            entries.map(async entry => {
+              const result = await entry.client.searchConversations!(request, options);
+              return result.hits.map(hit => ({
+                ...hit,
+                navigation: {
+                  key: JSON.stringify([entry.key, hit.sessionId]),
+                  ...(entry.location.kind === "server" ? { locationLabel: entry.location.name } : {}),
+                  unavailable: entry.unavailable,
+                  select: () => { void navigate(entry.key, hit.sessionId); },
+                  dispatch: async (action: Parameters<AssistantClient["dispatchAction"]>[0]) => {
+                    try { return await directory.dispatch(entry, action); }
+                    catch { setError(true); return false; }
+                  },
+                  ...(entry.client.readConversation === undefined ? {} : {
+                    readConversation: (readReq: Parameters<NonNullable<AssistantClient["readConversation"]>>[0], readOpts?: Parameters<NonNullable<AssistantClient["readConversation"]>>[1]) =>
+                      entry.client.readConversation!(readReq, readOpts),
+                  }),
+                },
+              }));
+            }),
+          );
+          if (options?.signal?.aborted) return [];
+          const merged = settled.flatMap(item => item.status === "fulfilled" ? item.value : []);
+          merged.sort((left, right) => {
+            const activeLeft = left.status === "active" ? 0 : 1;
+            const activeRight = right.status === "active" ? 0 : 1;
+            if (activeLeft !== activeRight) return activeLeft - activeRight;
+            const rankLeft = left.matchedIn === "both" ? 0 : left.matchedIn === "title" ? 1 : 2;
+            const rankRight = right.matchedIn === "both" ? 0 : right.matchedIn === "title" ? 1 : 2;
+            if (rankLeft !== rankRight) return rankLeft - rankRight;
+            return right.updatedAt - left.updatedAt || (left.navigation?.key ?? left.sessionId).localeCompare(right.navigation?.key ?? right.sessionId);
+          });
+          return merged.slice(0, request.limit ?? 20);
+        },
         status: unavailable.length === 0 ? null : <div className="location-status-list">{unavailable.map(profile => <button key={profile.profileId} type="button" className="quiet-button" title={t("reconnectLocation", { name: profile.name })} aria-label={t("reconnectLocation", { name: profile.name })} onClick={() => { void retry(`server:${profile.profileId}`); }}><AlertCircle size={13} aria-hidden="true" />{profile.name} · {t("locationOffline")}</button>)}</div>,
       }}
       conversationLocation={<span className="conversation-location" data-ui-conversation-location title={t("executionLocation")}>{workspace.location.kind === "local" ? <Laptop size={14} aria-hidden="true" /> : <Server size={14} aria-hidden="true" />}{label}{workspace.unavailable ? ` · ${t("locationOffline")}` : ""}</span>}
@@ -374,7 +543,7 @@ function DirectoryWorkspace({ directory, profiles, profilesLoading, locationClie
         onSelect={value => { if (value !== workspace.key) void navigate(value, undefined, true); }}
       />}
     />
-  </section>;
+  </section></PopoutCardContext.Provider></ScreenCaptureContext.Provider>;
 }
 
 export function AssistantLocationControl({

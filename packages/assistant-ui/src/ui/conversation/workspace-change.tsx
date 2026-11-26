@@ -7,6 +7,7 @@ import {
   FileDiff,
   FilePlus2,
   FileX2,
+  FolderOpen,
   LoaderCircle,
 } from "../icons/index.js";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
@@ -20,6 +21,7 @@ import type { Client } from "../../client/contracts.js";
 import { cx } from "../cx.js";
 import { requestKey } from "../shared/request-key.js";
 import { FileDiffView } from "./file-diff.js";
+import { useOpenWorkbenchFile } from "../workbench/open-file-context.js";
 import primitives from "../primitives/styles.module.css";
 import { Segmented } from "../primitives/segmented.js";
 import { useAppTranslation } from "../../i18n/provider.js";
@@ -62,7 +64,9 @@ export function WorkspaceChangeCard({
   readonly onError: (message: string) => void;
 }): ReactNode {
   const { t } = useAppTranslation("changes");
+  const { t: workbenchT } = useAppTranslation("workbench");
   const openResult = useOpenResult();
+  const openWorkbenchFile = useOpenWorkbenchFile();
   const [showDocument, setShowDocument] = useState(false);
   const [detail, setDetail] = useState<WorkspaceChangeReadModel>();
   const [conflicts, setConflicts] = useState<readonly WorkspaceChangeConflict[]>([]);
@@ -287,6 +291,20 @@ export function WorkspaceChangeCard({
                 <FileDiff size={13} aria-hidden="true" />
               )}
               <code>{file.path}</code>
+              {openWorkbenchFile && file.kind !== "delete" ? (
+                <button
+                  type="button"
+                  className={workspaceChangeStyles["workspace-file-open"]}
+                  data-ui-open-in-workbench={file.path}
+                  aria-label={workbenchT("openInWorkbench")}
+                  title={workbenchT("openInWorkbench")}
+                  onClick={() =>
+                    openWorkbenchFile({ relativePath: file.path, folderName: summary.folder })
+                  }
+                >
+                  <FolderOpen size={13} aria-hidden="true" />
+                </button>
+              ) : null}
             </li>
           ))}
           {fileCount > summary.files.length ? (
@@ -363,6 +381,7 @@ export function WorkspaceChangeCard({
               <FileDiffView
                 key={file.path}
                 path={file.path}
+                folderName={summary.folder}
                 before={file.before}
                 after={file.after}
               />

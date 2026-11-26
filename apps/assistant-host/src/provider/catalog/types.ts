@@ -14,7 +14,10 @@ export const LOCAL_MODEL_CATALOG_CONFIG_KEY =
 export const LOCAL_CATALOG_PROVIDER_IDS = [
   "openai",
   "anthropic",
-  "deepseek"
+  "deepseek",
+  "google",
+  "volcengine",
+  "openrouter"
 ] as const
 
 export type LocalCatalogProviderId =
@@ -43,9 +46,9 @@ export interface LocalModelCatalog {
   readonly source: "builtin" | "provider"
   readonly revision: string
   readonly providers: Readonly<
-    Record<
+    Partial<Record<
       LocalCatalogProviderId,
       Readonly<Record<string, LocalModelCatalogEntry>>
-    >
+    >> & Record<"openai" | "anthropic" | "deepseek", Readonly<Record<string, LocalModelCatalogEntry>>>
   >
 }

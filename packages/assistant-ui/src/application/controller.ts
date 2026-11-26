@@ -11,6 +11,9 @@ export async function createController(
 
   return {
     readConversation: surface.readConversation,
+    ...(surface.searchConversations === undefined ? {} : { searchConversations: surface.searchConversations }),
+    ...(surface.readUsageSummary === undefined ? {} : { readUsageSummary: surface.readUsageSummary }),
+    ...(surface.searchWorkspaceFiles === undefined ? {} : { searchWorkspaceFiles: surface.searchWorkspaceFiles }),
     composerPredictions: {
       async request(input) {
         const result = await options.client.requestComposerPrediction(input);

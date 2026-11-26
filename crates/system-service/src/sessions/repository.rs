@@ -6,8 +6,11 @@ use crate::{
 use rusqlite::{params, OptionalExtension};
 
 pub(super) const SESSION_SELECT: &str =
-    "SELECT id, title, kind, scope_kind, scope_id, status, revision,
-    created_at, updated_at, archived_at FROM session";
+    "SELECT session.id, session.title, session.kind, session.scope_kind, session.scope_id,
+    session.status, session.revision, session.created_at, session.updated_at, session.archived_at,
+    session_fork.source_session_id
+    FROM session
+    LEFT JOIN session_fork ON session_fork.session_id = session.id";
 
 pub(crate) fn get_turn_tx(
     tx: &rusqlite::Transaction<'_>,

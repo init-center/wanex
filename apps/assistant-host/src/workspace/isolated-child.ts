@@ -1,4 +1,4 @@
-import { dirname, isAbsolute, relative, resolve } from "node:path";
+import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
 import type { AgentTaskWorkspaceBinding, JsonValue } from "@wanex/protocol";
 import type {
   ExecutionCompletionResource,
@@ -30,12 +30,17 @@ import { readOnlyPolicy } from "./model.js";
 import { scopedWorkspaceReadContext } from "./context.js";
 import { workspaceInput } from "./input.js";
 import { presentWorkspaceFiles, readDeliveredFile } from "./present-files.js";
+import { searchDirectory, searchWorkspace, WORKSPACE_FIND, WORKSPACE_SEARCH } from "./search.js";
+import { readWorkspaceDocument, WORKSPACE_DOCUMENT } from "./document.js";
 
 const TARGET_TOOLS = new Set([
   "workspace_read_text",
   "workspace_read_image",
   "workspace_present_files",
   "workspace_list_directory",
+  WORKSPACE_FIND,
+  WORKSPACE_SEARCH,
+  WORKSPACE_DOCUMENT,
   "workspace_apply_changeset",
   "workspace_exec",
 ]);
@@ -335,7 +340,7 @@ export async function openChildWorkspace(
                 const { rootId: _rootId, grantId: _grantId, ...relative } = value;
                 return relative;
               };
-              let result;
+              let result: import("@wanex/runtime/tools").ToolExecutionResult;
               if (source.name === "workspace_apply_changeset") {
                 if (!Array.isArray(input.changes)) throw new Error("Missing child changes");
                 const changes = input.changes.map((change) => target(workspaceInput(change)));
@@ -368,6 +373,30 @@ export async function openChildWorkspace(
                   const canonical = await context.executionScope.fileSystem.canonicalize(resolve(context.rootDir, relative.path));
                   return { canonical, file: await readDeliveredFile(context.executionScope.fileSystem, canonical, relative.expectedSha256) };
                 }, options.assertAuthority);
+              } else if (source.name === WORKSPACE_FIND || source.name === WORKSPACE_SEARCH) {
+                const value = target(input);
+                const fs = context.executionScope.fileSystem;
+                const directory = await fs.canonicalize(resolve(context.rootDir, searchDirectory(value)));
+                const pathPrefix = relative(context.rootDir, directory).split(sep).join("/");
+                searchDirectory({ path: pathPrefix });
+                result = {
+                  outcome: "succeeded",
+                  toolCallId: invocation.toolCallId,
+                  content: jsonToolResultContent(await searchWorkspace({
+                    fs, directory, rootId: root.id, pathPrefix, name: source.name, input: value, signal: invocation.signal,
+                  })),
+                };
+              } else if (source.name === WORKSPACE_DOCUMENT) {
+                const value = target(input);
+                if (typeof value.path !== "string") throw new Error("Missing document path");
+                const fs = context.executionScope.fileSystem;
+                const canonical = await fs.canonicalize(resolve(context.rootDir, value.path));
+                assertChildPath(relative(context.rootDir, canonical).split(sep).join("/"));
+                result = {
+                  outcome: "succeeded",
+                  toolCallId: invocation.toolCallId,
+                  content: jsonToolResultContent(await readWorkspaceDocument(fs, canonical, value, invocation.signal)),
+                };
               } else if (source.name === "workspace_list_directory") {
                 const value = target(input),
                   path = value.path;

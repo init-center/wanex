@@ -30,7 +30,15 @@ export interface WorkspaceEntry {
 /** A navigation index, never an execution authority. IDs stay inside their owning Client. */
 export class AssistantDirectory {
   readonly attention = new ConversationAttention();
-  setAttentionView(target: AttentionTarget | undefined): void { if (this.attention.view(target)) this.changed(); }
+  setAttentionView(target: AttentionTarget | undefined): void {
+    if (this.attention.view(target)) {
+      this.syncAttentionBadge();
+      this.changed();
+    }
+  }
+  private syncAttentionBadge(): void {
+    void this.bridge?.setAttentionBadge?.(Math.min(999, this.attention.count())).catch(() => {});
+  }
   private readonly entries = new Map<string, WorkspaceEntry>();
   private readonly pending = new Map<string, Promise<WorkspaceEntry>>();
   private readonly navigations = new Map<WorkspaceEntry, { revision: number; running?: number; tail: Promise<boolean> }>();
@@ -210,6 +218,24 @@ export class AssistantDirectory {
     finally { if (this.pinChanges.get(entry) === operation) this.pinChanges.delete(entry); }
   }
 
+  async setGroupPinned(entry: WorkspaceEntry, conversationId: string, pinned: boolean): Promise<boolean> {
+    const previous = this.pinChanges.get(entry) ?? Promise.resolve(true);
+    const operation = previous.catch(() => false).then(async () => {
+      if (this.closed || this.entries.get(entry.key) !== entry || entry.unavailable) return false;
+      const status = entry.index?.status;
+      if (!status?.ok || !status.value) return false;
+      const ids = status.value.state.preferences.pinnedGroups ?? [];
+      if (pinned === ids.includes(conversationId)) return true;
+      if (pinned && ids.length >= 256) return false;
+      return this.dispatch(entry, { type: "update-preferences", input: { preferences: {
+        pinnedGroups: pinned ? [...ids, conversationId] : ids.filter(id => id !== conversationId),
+      } } });
+    });
+    this.pinChanges.set(entry, operation);
+    try { return await operation; }
+    finally { if (this.pinChanges.get(entry) === operation) this.pinChanges.delete(entry); }
+  }
+
   close(): void {
     this.closed = true;
     for (const entry of this.entries.values()) entry.dispose();
@@ -307,6 +333,11 @@ export class AssistantDirectory {
         actionReads += 1;
         try {
           const result = await source.dispatchAction(action, options);
+          if (result.ok && action.type === "delete-archived-session") {
+            entry.conversations.delete(action.input.sessionId);
+            entry.drafts.delete(action.input.sessionId);
+            entry.workflowDrafts.delete(action.input.sessionId);
+          }
           if (current()) adopt(result.snapshot, revision);
           if (result.snapshotRefresh !== undefined) invalidations.push({ kind: "snapshot-invalidated" });
           return result;
@@ -330,7 +361,7 @@ export class AssistantDirectory {
         else emit({ kind: "snapshot-invalidated" });
         flush();
       }, snapshot: initial, index: initial, unavailable: false,
-      dispose: () => { disposed = true; this.attention.forget(key, generation); remove(); listeners.clear(); },
+      dispose: () => { disposed = true; this.attention.forget(key, generation); this.syncAttentionBadge(); remove(); listeners.clear(); },
     };
     const initialScope = initial?.view.selection?.kind === "team" ? `team:${initial.view.selection.conversationId}` : initial?.conversation.sessionId;
     if (initial !== undefined) entry.activity.snapshot(initial);
@@ -339,10 +370,18 @@ export class AssistantDirectory {
       if (disposed) return;
       const notice = this.attention.accept(key, generation, event);
       if (notice) {
+        this.syncAttentionBadge();
         this.changed();
         const snapshot = entry.snapshot;
         const preferences = snapshot?.settings?.ok ? snapshot.settings.value?.renderer?.preferences : snapshot?.status?.ok ? snapshot.status.value?.state?.preferences : undefined;
-        if (preferences?.backgroundNotifications === true) void this.bridge?.notifyAttention?.(notice).catch(() => {});
+        if (preferences?.backgroundNotifications === true) {
+          const meta = resolveAttentionMeta(entry.index ?? snapshot, notice.target);
+          void this.bridge?.notifyAttention?.({
+            ...notice,
+            ...(meta.title === undefined ? {} : { title: meta.title }),
+            ...(meta.scheduled ? { scheduled: true } : {}),
+          }).catch(() => {});
+        }
       }
       if (event.kind === "stream-state") {
         entry.unavailable = event.state === "unavailable" || event.state === "reconnecting";
@@ -364,4 +403,30 @@ export class AssistantDirectory {
     }) ?? (() => {});
     return entry;
   }
+}
+
+function resolveAttentionMeta(
+  snapshot: Snapshot | undefined,
+  target: AttentionTarget,
+): { readonly title?: string; readonly scheduled: boolean } {
+  if (snapshot === undefined) return { scheduled: false };
+  let raw: string | undefined;
+  let scheduled = false;
+  if (target.scope === "session") {
+    const row = snapshot.view.recentSessions.find(item => item.sessionId === target.id)
+      ?? snapshot.view.archivedSessions.find(item => item.sessionId === target.id);
+    if (row && row.label !== row.sessionId) raw = row.label;
+    const schedule = snapshot.view.settings.schedules.schedules.find(
+      item => item.status.lastOutcome?.sessionId === target.id,
+    );
+    scheduled = row?.kind === "schedule" || schedule !== undefined;
+    if (!raw && schedule?.title) raw = schedule.title;
+  } else {
+    raw = snapshot.view.team.conversations.find(item => item.conversationId === target.id)?.title;
+  }
+  if (!raw) return { scheduled };
+  const cleaned = raw.replace(/[\u0000-\u001f\u007f]+/gu, " ").replace(/\s+/gu, " ").trim();
+  if (cleaned.length === 0) return { scheduled };
+  const title = cleaned.length > 120 ? `${cleaned.slice(0, 119).trimEnd()}…` : cleaned;
+  return { title, scheduled };
 }

@@ -6,6 +6,14 @@ import {
   listenWebNodeHost,
   type WebNodeHostServer,
 } from "../web-host/index.js"
+import {
+  createLocalMobileAccessPort,
+  type LocalMobileAccessPort,
+} from "../web-host/mobile-access.js"
+import {
+  createLocalChannelManager,
+  type LocalChannelPort,
+} from "../channels/index.js"
 import type {
   LocalConfigurationPort,
   LocalSettingsCommands,
@@ -13,11 +21,11 @@ import type {
   AssistantWebApp,
   StartAssistantWebAppOptions,
 } from "../model.js"
-import { refreshConfiguredReasoning } from "../provider/reasoning-refresh.js"
 import { createLocalProviderCommands } from "../provider/management.js"
-import { createLocalMediaProviderCommands } from "../provider/media-management.js"
 import { projectLocalModelEndpoints } from "../provider/model-read-model.js"
 import { createLocalCapabilitySetupCommands } from "../provider/capability.js"
+import { createLocalAudioTranscriptionPort } from "../provider/audio-transcription.js"
+import { createLocalAudioSpeechPort } from "../provider/audio-speech.js"
 import { createLocalModelCatalogService } from "../provider/catalog/index.js"
 import {
   closeStartedAssistantHost,
@@ -35,6 +43,9 @@ export async function startAssistantWebApp(
     : await startWorkspaceAssistantHostInternal(options)
   let controller: Controller | undefined
   let host: WebNodeHostServer | undefined
+  let mobileAccess: LocalMobileAccessPort | undefined
+  let channels: LocalChannelPort | undefined
+  let unsubscribeSchedulePush: (() => void) | undefined
 
   try {
     const catalogService = await createLocalModelCatalogService({
@@ -42,15 +53,16 @@ export async function startAssistantWebApp(
     })
     const modelCatalog = { ...catalogService, async refresh() {
       const result = await catalogService.refresh()
-      if (result.kind === "assistant-host.model-catalog.refreshed") await refreshConfiguredReasoning(assistant.runtime.storage, assistant.shell, catalogService.resolver)
+      if (result.kind === "assistant-host.model-catalog.refreshed") await providers.refreshCatalog?.()
       return result
     } }
+    const credentialPolicy = wanexLocalCredentialPolicy({
+      namespace: assistant.secrets.namespace,
+      scheme: assistant.secrets.credentialStore.scheme,
+    })
     const providerMutation = createWanexAppProviderMutationCoordinator({
       credentialStore: assistant.secrets.credentialStore,
-      credentialPolicy: wanexLocalCredentialPolicy({
-        namespace: assistant.secrets.namespace,
-        scheme: assistant.secrets.credentialStore.scheme,
-      }),
+      credentialPolicy,
       modelEndpoints: assistant.shell.modelEndpoints,
       storage: assistant.runtime.storage,
     })
@@ -59,53 +71,115 @@ export async function startAssistantWebApp(
     } catch {
       // Durable intent remains for a strict retry before the next mutation.
     }
-    await refreshConfiguredReasoning(assistant.runtime.storage, assistant.shell, modelCatalog.resolver)
     const providers = createLocalProviderCommands({
       shell: assistant.shell,
       modelResolver: modelCatalog.resolver,
-      reasoningStorage: assistant.runtime.storage,
       mutationCoordinator: providerMutation,
       discovery: {
         storage: assistant.runtime.storage,
         secretResolver: assistant.secrets.secretResolver,
       },
     })
+    await providers.refreshCatalog?.()
     const capabilitySetup = createLocalCapabilitySetupCommands({
       shell: assistant.shell,
     })
-    const mediaProviders = createLocalMediaProviderCommands({
+    const audioTranscription = createLocalAudioTranscriptionPort({
       shell: assistant.shell,
-      mutationCoordinator: providerMutation
+      secretResolver: assistant.secrets.secretResolver,
+      storage: assistant.runtime.storage,
+      credentialStore: assistant.secrets.credentialStore,
+      createCredentialRef: (revisionId) =>
+        credentialPolicy.createRef({
+          connectionId: "voice-transcription",
+          revisionId,
+        }),
+      ...(options.defaultTranscriptionModelId
+        ? { defaultModelId: options.defaultTranscriptionModelId }
+        : {}),
+    })
+    const audioSpeech = createLocalAudioSpeechPort({
+      shell: assistant.shell,
+      secretResolver: assistant.secrets.secretResolver,
+      storage: assistant.runtime.storage,
+      credentialStore: assistant.secrets.credentialStore,
+      createCredentialRef: (revisionId) =>
+        credentialPolicy.createRef({
+          connectionId: "voice-speech",
+          revisionId,
+        }),
     })
     const client = createHostSurfaceClient({ surface: assistant.surface })
     controller = await createController({ client })
+    channels = createLocalChannelManager({
+      shell: assistant.shell,
+      storage: assistant.runtime.storage,
+      credentialStore: assistant.secrets.credentialStore,
+      secretResolver: assistant.secrets.secretResolver,
+      audioTranscription,
+      createCredentialRef: (channelId, revisionId) =>
+        credentialPolicy.createRef({
+          connectionId: `channel-${channelId}`,
+          revisionId,
+        }),
+    })
+    await channels.restore()
+    const channelManager = channels
+    unsubscribeSchedulePush = assistant.subscribeScheduleTurnLifecycle((notice) => {
+      void channelManager.handleScheduleTurnTerminal(notice).catch(() => {})
+    })
     host = await listenWebNodeHost({
       controller,
       surfaceEvents: client,
       attachments: assistant.attachments,
       resourceDeliveries: assistant.resourceDeliveries,
       providers,
-      mediaProviders,
       modelCatalog,
       capabilitySetup,
       mcpSettings: assistant.mcpSettings,
+      audioTranscription,
+      audioSpeech,
+      channels,
       ...(assistant.skillLibrary === undefined ? {} : { skillLibrary: assistant.skillLibrary }),
       ...(options.web ?? {}),
       browserAssets: options.browserAssets,
     })
+    mobileAccess = createLocalMobileAccessPort({
+      controller,
+      surfaceEvents: client,
+      attachments: assistant.attachments,
+      resourceDeliveries: assistant.resourceDeliveries,
+      audioTranscription,
+      audioSpeech,
+      storage: assistant.runtime.storage,
+      browserAssets: options.browserAssets,
+      ...(options.web?.maxBodyBytes === undefined ? {} : { maxBodyBytes: options.web.maxBodyBytes }),
+      ...(options.web?.maxAttachmentBytes === undefined
+        ? {}
+        : { maxAttachmentBytes: options.web.maxAttachmentBytes }),
+    })
+    await mobileAccess.restore()
 
     return createAssistantWebAppHandle({
       assistant,
       controller,
       host,
+      mobileAccess,
+      channels,
+      unsubscribeSchedulePush,
       providers,
-      mediaProviders,
       modelCatalog,
       capabilitySetup,
     })
   } catch (error) {
     try {
-      await closeStartedAssistantWebApp({ assistant, host })
+      await closeStartedAssistantWebApp({
+        assistant,
+        host,
+        mobileAccess,
+        channels,
+        unsubscribeSchedulePush,
+      })
     } catch (cleanupError) {
       throw preservePrimaryError(error, cleanupError)
     }
@@ -117,8 +191,10 @@ function createAssistantWebAppHandle(request: {
   readonly assistant: StartedAssistantHost
   readonly controller: Controller
   readonly host: WebNodeHostServer
+  readonly mobileAccess: LocalMobileAccessPort
+  readonly channels: LocalChannelPort
+  readonly unsubscribeSchedulePush?: (() => void) | undefined
   readonly providers: ReturnType<typeof createLocalProviderCommands>
-  readonly mediaProviders: ReturnType<typeof createLocalMediaProviderCommands>
   readonly modelCatalog: Awaited<ReturnType<typeof createLocalModelCatalogService>>
   readonly capabilitySetup: ReturnType<typeof createLocalCapabilitySetupCommands>
 }): AssistantWebApp {
@@ -131,7 +207,6 @@ function createAssistantWebAppHandle(request: {
     mcpSettings: request.assistant.mcpSettings,
     ...(request.assistant.skillLibrary === undefined ? {} : { skillLibrary: request.assistant.skillLibrary }),
     providers: request.providers,
-    mediaProviders: request.mediaProviders,
     modelCatalog: request.modelCatalog,
     capabilitySetup: request.capabilitySetup,
     settings: createLocalSettingsCommands(request.assistant.shell),
@@ -141,7 +216,12 @@ function createAssistantWebAppHandle(request: {
     resourceDeliveries: request.assistant.resourceDeliveries,
     controller: request.controller,
     host: request.host,
+    mobileAccess: request.mobileAccess,
+    channels: request.channels,
     url: request.host.url,
+    wakeSchedules() {
+      request.assistant.scheduleController.wake()
+    },
     async readSnapshot() {
       const web = await request.controller.refresh()
       return {
@@ -165,6 +245,9 @@ function createAssistantWebAppHandle(request: {
       closePromise ??= closeStartedAssistantWebApp({
         assistant: request.assistant,
         host: request.host,
+        mobileAccess: request.mobileAccess,
+        channels: request.channels,
+        unsubscribeSchedulePush: request.unsubscribeSchedulePush,
       })
       return await closePromise
     },
@@ -200,12 +283,30 @@ function createLocalSettingsCommands(
 async function closeStartedAssistantWebApp(request: {
   readonly assistant: StartedAssistantHost
   readonly host: WebNodeHostServer | undefined
+  readonly mobileAccess: LocalMobileAccessPort | undefined
+  readonly channels?: LocalChannelPort | undefined
+  readonly unsubscribeSchedulePush?: (() => void) | undefined
 }): Promise<void> {
   let firstError: unknown
   try {
-    await request.host?.close()
+    request.unsubscribeSchedulePush?.()
   } catch (error) {
     firstError = error
+  }
+  try {
+    await request.channels?.close()
+  } catch (error) {
+    firstError ??= error
+  }
+  try {
+    await request.mobileAccess?.close()
+  } catch (error) {
+    firstError ??= error
+  }
+  try {
+    await request.host?.close()
+  } catch (error) {
+    firstError ??= error
   }
   try {
     await closeStartedAssistantHost(request.assistant)

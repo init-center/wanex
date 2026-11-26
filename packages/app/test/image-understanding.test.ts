@@ -101,7 +101,7 @@ describe("@wanex/app image understanding for text-only models", () => {
       })
       await settled(app, second)
       expect(requests.filter((request) => request.url.startsWith("https://vision."))).toHaveLength(1)
-      const provenance = await storage.listResourceProvenance({ causeKind: "image_description" })
+      const provenance = await storage.listResourceProvenance({ causeKind: "image_question" })
       expect(provenance).toHaveLength(1)
       expect(provenance[0]?.inputResources).toEqual([expect.objectContaining({ resourceId: image.id })])
       // The canonical transcript keeps the original image.

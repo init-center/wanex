@@ -1,3 +1,5 @@
+import { parseAssistantId } from "@wanex/assistant/assistants"
+import { isCalendarWeekTrigger } from "@wanex/assistant/schedule"
 import type { JsonValue } from "@wanex/protocol"
 import type {
   ScheduleDefinition,
@@ -84,6 +86,8 @@ export function encodeLocalScheduleOccurrenceRecord(
     scheduleId: record.scheduleId,
     definitionRevision: record.definitionRevision,
     occurrenceAt: record.occurrenceAt,
+    ...(record.triggerKind === undefined ? {} : { triggerKind: record.triggerKind }),
+    ...(record.manualDigest === undefined ? {} : { manualDigest: record.manualDigest }),
     definition: encodeDefinitionSpec(record.definition),
     execution: encodeExecutionIdentity(record.execution),
     claimedAt: record.claimedAt,
@@ -94,19 +98,37 @@ export function encodeLocalScheduleOccurrenceRecord(
 export function decodeLocalScheduleOccurrenceEntry(
   entry: ConfigEntryRecord
 ): LocalScheduleOccurrence {
-  const value = exactRecord(entry.value, "Schedule occurrence record", [
-    "claimedAt",
-    "definition",
-    "definitionRevision",
-    "delivery",
-    "execution",
-    "kind",
-    "occurrenceAt",
-    "scheduleId",
-  ])
+  const value = recordValue(entry.value, "Schedule occurrence record")
+  allowedKeys(
+    value,
+    "Schedule occurrence record",
+    [
+      "claimedAt",
+      "definition",
+      "definitionRevision",
+      "delivery",
+      "execution",
+      "kind",
+      "occurrenceAt",
+      "scheduleId",
+    ],
+    ["triggerKind", "manualDigest"],
+  )
   if (value.kind !== "local.schedule-occurrence") {
     throw new Error("Schedule occurrence record kind is invalid")
   }
+  const triggerKind =
+    value.triggerKind === undefined
+      ? undefined
+      : value.triggerKind === "scheduled" || value.triggerKind === "manual"
+        ? value.triggerKind
+        : (() => {
+            throw new Error("Schedule occurrence triggerKind is invalid")
+          })()
+  const manualDigest =
+    value.manualDigest === undefined
+      ? undefined
+      : sha256(value.manualDigest, "Schedule occurrence manualDigest")
   const record: LocalScheduleOccurrenceRecord = {
     kind: "local.schedule-occurrence",
     scheduleId: requiredString(value.scheduleId, "Schedule occurrence ID"),
@@ -118,6 +140,8 @@ export function decodeLocalScheduleOccurrenceEntry(
       value.occurrenceAt,
       "Schedule occurrence time"
     ),
+    ...(triggerKind === undefined ? {} : { triggerKind }),
+    ...(manualDigest === undefined ? {} : { manualDigest }),
     definition: decodeDefinitionSpec(value.definition),
     execution: decodeExecutionIdentity(value.execution),
     claimedAt: nonNegativeInteger(value.claimedAt, "Schedule claim time"),
@@ -193,8 +217,10 @@ function encodeDefinitionSpec(spec: ScheduleDefinitionSpec): JsonValue {
     prompt: spec.prompt,
     enabled: spec.enabled,
     trigger: encodeTrigger(spec.trigger),
+    ...(spec.endsAt === undefined ? {} : { endsAt: spec.endsAt }),
     sessionPolicy: encodeSessionPolicy(spec.sessionPolicy),
     modelPolicy: encodeModelPolicy(spec.modelPolicy),
+    ...(spec.assistantId === undefined ? {} : { assistantId: spec.assistantId }),
     overlapPolicy: spec.overlapPolicy,
     misfirePolicy: spec.misfirePolicy,
   }
@@ -354,16 +380,22 @@ function executionIdentitiesEqual(
 }
 
 function decodeDefinitionSpec(value: unknown): ScheduleDefinitionSpec {
-  const record = exactRecord(value, "Schedule definition", [
-    "enabled",
-    "misfirePolicy",
-    "modelPolicy",
-    "overlapPolicy",
-    "prompt",
-    "sessionPolicy",
-    "title",
-    "trigger",
-  ])
+  const record = recordValue(value, "Schedule definition")
+  allowedKeys(
+    record,
+    "Schedule definition",
+    [
+      "enabled",
+      "misfirePolicy",
+      "modelPolicy",
+      "overlapPolicy",
+      "prompt",
+      "sessionPolicy",
+      "title",
+      "trigger",
+    ],
+    ["endsAt", "assistantId"],
+  )
   if (typeof record.enabled !== "boolean") {
     throw new Error("Schedule definition enabled is invalid")
   }
@@ -371,19 +403,30 @@ function decodeDefinitionSpec(value: unknown): ScheduleDefinitionSpec {
     throw new Error("Schedule overlap policy is invalid")
   }
   const title = optionalString(record.title, "Schedule title")
+  const endsAt =
+    record.endsAt === undefined || record.endsAt === null
+      ? undefined
+      : nonNegativeInteger(record.endsAt, "Schedule endsAt")
+  const assistantId =
+    record.assistantId === undefined || record.assistantId === null
+      ? undefined
+      : parseAssistantId(record.assistantId)
   return {
     ...(title === undefined ? {} : { title }),
     prompt: requiredString(record.prompt, "Schedule prompt"),
     enabled: record.enabled,
     trigger: decodeTrigger(record.trigger),
+    ...(endsAt === undefined ? {} : { endsAt }),
     sessionPolicy: decodeSessionPolicy(record.sessionPolicy),
     modelPolicy: decodeModelPolicy(record.modelPolicy),
+    ...(assistantId === undefined ? {} : { assistantId }),
     overlapPolicy: "skip_if_running",
     misfirePolicy: decodeMisfirePolicy(record.misfirePolicy),
   }
 }
 
 function encodeTrigger(trigger: ScheduleTrigger): JsonValue {
+  if (trigger.kind === "calendarWeek") return { ...trigger, weekDays: [...trigger.weekDays] }
   if (trigger.kind === "once") return { kind: "once", at: trigger.at }
   if (trigger.kind === "interval") {
     return {
@@ -401,6 +444,7 @@ function encodeTrigger(trigger: ScheduleTrigger): JsonValue {
 
 function decodeTrigger(value: unknown): ScheduleTrigger {
   const record = recordValue(value, "Schedule trigger")
+  if (isCalendarWeekTrigger(record)) return record
   if (record.kind === "once") {
     exactKeys(record, "Schedule once trigger", ["at", "kind"])
     return {
@@ -430,9 +474,9 @@ function decodeTrigger(value: unknown): ScheduleTrigger {
 }
 
 function encodeSessionPolicy(policy: ScheduleSessionPolicy): JsonValue {
-  return policy.kind === "isolated"
-    ? { kind: "isolated" }
-    : { kind: "reuse", sessionId: policy.sessionId }
+  if (policy.kind === "isolated") return { kind: "isolated" }
+  if (policy.kind === "new_each_run") return { kind: "new_each_run" }
+  return { kind: "reuse", sessionId: policy.sessionId }
 }
 
 function decodeSessionPolicy(value: unknown): ScheduleSessionPolicy {
@@ -440,6 +484,10 @@ function decodeSessionPolicy(value: unknown): ScheduleSessionPolicy {
   if (record.kind === "isolated") {
     exactKeys(record, "Schedule isolated session policy", ["kind"])
     return { kind: "isolated" }
+  }
+  if (record.kind === "new_each_run") {
+    exactKeys(record, "Schedule new-each-run session policy", ["kind"])
+    return { kind: "new_each_run" }
   }
   if (record.kind === "reuse") {
     exactKeys(record, "Schedule reused session policy", ["kind", "sessionId"])
@@ -502,6 +550,22 @@ function exactKeys(
 ): void {
   if (Object.keys(value).sort().join(",") !== [...keys].sort().join(",")) {
     throw new Error(`${label} fields are invalid`)
+  }
+}
+
+function allowedKeys(
+  value: Record<string, unknown>,
+  label: string,
+  required: readonly string[],
+  optional: readonly string[],
+): void {
+  const keys = Object.keys(value)
+  for (const key of required) {
+    if (!keys.includes(key)) throw new Error(`${label} fields are invalid`)
+  }
+  const allowed = new Set([...required, ...optional])
+  for (const key of keys) {
+    if (!allowed.has(key)) throw new Error(`${label} fields are invalid`)
   }
 }
 

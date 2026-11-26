@@ -688,6 +688,28 @@ interface ClaimJobWire {
 }
 
 // @public (undocumented)
+interface ClaimSessionTitleCommand {
+    // (undocumented)
+    command: "claim-session-title";
+    // (undocumented)
+    request: ClaimSessionTitleWire;
+}
+
+// @public (undocumented)
+interface ClaimSessionTitleWire {
+    // (undocumented)
+    fallback_title: string;
+    // (undocumented)
+    input_id: string;
+    // (undocumented)
+    operation_id: string;
+    // (undocumented)
+    session_id: string;
+    // (undocumented)
+    turn_id: string;
+}
+
+// @public (undocumented)
 interface ClaimWorkspaceChangeProposalApplyCommand {
     // (undocumented)
     command: "claim-workspace-change-proposal-apply";
@@ -1035,6 +1057,8 @@ interface CreateSessionCommand {
     scope: NullableSessionScopeWire;
     // (undocumented)
     title: NullableString;
+    // (undocumented)
+    title_source: "fallback" | "user" | null;
 }
 
 // @public (undocumented)
@@ -1198,6 +1222,14 @@ type DelegationNodeStateWire = "pending" | "ready" | "running" | "succeeded" | "
 
 // @public (undocumented)
 type DelegationStorageRpcCommand = PutDelegationGraphCommand | GetDelegationGraphCommand | ListDelegationGraphsCommand | PutDelegationGraphNodeCommand | GetDelegationGraphNodeCommand | ListDelegationGraphNodesCommand | PutDelegationGraphDependencyCommand | ListDelegationGraphDependenciesCommand | UpdateDelegationGraphStateCommand | UpdateDelegationGraphNodeStateCommand | AttachDelegationGraphNodeJobCommand | ListReadyDelegationGraphNodesCommand | MaterializeReadyDelegationGraphNodeCommand;
+
+// @public (undocumented)
+interface DeleteArchivedSessionCommand {
+    // (undocumented)
+    command: "delete-archived-session";
+    // (undocumented)
+    request: SessionStateTransitionWire;
+}
 
 // @public (undocumented)
 interface DoctorCommand {
@@ -1592,6 +1624,24 @@ interface FinishProviderInvocationWire {
 }
 
 // @public (undocumented)
+interface FinishSessionTitleCommand {
+    // (undocumented)
+    command: "finish-session-title";
+    // (undocumented)
+    request: FinishSessionTitleWire;
+}
+
+// @public (undocumented)
+interface FinishSessionTitleWire {
+    // (undocumented)
+    operation_id: string;
+    // (undocumented)
+    session_id: string;
+    // (undocumented)
+    title: NullableString;
+}
+
+// @public (undocumented)
 interface FinishToolExecutionCommand {
     // (undocumented)
     command: "finish-tool-execution";
@@ -1631,6 +1681,26 @@ interface FinishToolExecutionWire {
     turn_id: string;
     // (undocumented)
     worker_id: string;
+}
+
+// @public (undocumented)
+interface ForkSessionCommand {
+    // (undocumented)
+    command: "fork-session";
+    // (undocumented)
+    request: ForkSessionWire;
+}
+
+// @public (undocumented)
+interface ForkSessionWire {
+    // (undocumented)
+    idempotency_key: string;
+    // (undocumented)
+    source_session_id: string;
+    // (undocumented)
+    through_message_id: NullableString;
+    // (undocumented)
+    title: NullableString;
 }
 
 // @public (undocumented)
@@ -1997,6 +2067,22 @@ interface ImageNormalizationResourceProvenanceCauseWire {
     normalization_key: string;
     // (undocumented)
     policy: string;
+}
+
+// @public (undocumented)
+interface ImageQuestionResourceProvenanceCauseWire {
+    // (undocumented)
+    description_key: string;
+    // (undocumented)
+    endpoint_digest: string;
+    // (undocumented)
+    kind: "image_question";
+    // (undocumented)
+    prompt_version: string;
+    // (undocumented)
+    question_digest: string;
+    // (undocumented)
+    scope_key: string;
 }
 
 // @public (undocumented)
@@ -4753,6 +4839,22 @@ interface ReadTeamConversationPageWire {
 }
 
 // @public (undocumented)
+interface ReadUsageSummaryCommand {
+    // (undocumented)
+    command: "read-usage-summary";
+    // (undocumented)
+    request: ReadUsageSummaryWire;
+}
+
+// @public (undocumented)
+interface ReadUsageSummaryWire {
+    // (undocumented)
+    since_ms: NullableInteger;
+    // (undocumented)
+    until_ms: NullableInteger;
+}
+
+// @public (undocumented)
 interface ReasoningMessagePart extends MessagePartBase {
     // (undocumented)
     readonly providerState?: ProviderState;
@@ -5330,10 +5432,10 @@ interface ResourceMessagePart extends MessagePartBase, ResourceInputEvidence {
 type ResourceOriginWire = "user_upload" | "model_output" | "tool_output" | "provider_file" | "remote_url" | "system";
 
 // @public (undocumented)
-type ResourceProvenanceCauseKindWire = "tool_execution" | "media_generation" | "image_description" | "provider_output" | "image_normalization";
+type ResourceProvenanceCauseKindWire = "tool_execution" | "media_generation" | "image_description" | "provider_output" | "image_normalization" | "image_question";
 
 // @public (undocumented)
-type ResourceProvenanceCauseWire = ImageNormalizationResourceProvenanceCauseWire | ProviderOutputResourceProvenanceCauseWire | ToolExecutionResourceProvenanceCauseWire | MediaGenerationResourceProvenanceCauseWire | ImageDescriptionResourceProvenanceCauseWire;
+type ResourceProvenanceCauseWire = ImageNormalizationResourceProvenanceCauseWire | ProviderOutputResourceProvenanceCauseWire | ToolExecutionResourceProvenanceCauseWire | MediaGenerationResourceProvenanceCauseWire | ImageDescriptionResourceProvenanceCauseWire | ImageQuestionResourceProvenanceCauseWire;
 
 // @public (undocumented)
 interface ResourceSourceWire {
@@ -5651,6 +5753,38 @@ type SchedulerJobStateWire = "pending" | "ready" | "running" | "waiting" | "succ
 type SchedulerStorageRpcCommand = ReserveBudgetCommand | CommitBudgetCommand | RecordBudgetUsageCommand | ReleaseBudgetCommand | GetBudgetScopeCommand | ListBudgetGrantsCommand | EnqueueJobCommand | ClaimJobCommand | HeartbeatJobCommand | CompleteJobCommand | FailJobCommand | CancelJobCommand | GetJobCommand | ListJobsCommand;
 
 // @public (undocumented)
+interface SearchSessionsCommand {
+    // (undocumented)
+    command: "search-sessions";
+    // (undocumented)
+    request: SearchSessionsWire;
+}
+
+// @public (undocumented)
+interface SearchSessionsWire {
+    // (undocumented)
+    archived_only?: NullableBoolean;
+    // (undocumented)
+    assistant_id?: NullableString;
+    // (undocumented)
+    channel_id?: NullableString;
+    // (undocumented)
+    include_archived: boolean;
+    // (undocumented)
+    limit: NullableUnsigned32;
+    // (undocumented)
+    query: string;
+    // (undocumented)
+    role?: NullableString;
+    // (undocumented)
+    since_ms?: NullableInteger;
+    // (undocumented)
+    source_kind?: NullableString;
+    // (undocumented)
+    until_ms?: NullableInteger;
+}
+
+// @public (undocumented)
 type SessionAttemptId = string;
 
 // @public
@@ -5731,7 +5865,7 @@ interface SessionScopeWire {
 }
 
 // @public (undocumented)
-type SessionsStorageRpcCommand = CreateSessionCommand | GetSessionCommand | ListSessionsCommand | RenameSessionCommand | ArchiveSessionCommand | RestoreSessionCommand | AdmitSessionInputCommand | SubmitSessionTurnCommand | StartSessionTurnAttemptCommand | SettleSessionTurnCommand | BeginProviderInvocationCommand | CheckpointProviderInvocationCommand | MarkProviderInvocationOutputCommand | FinishProviderInvocationCommand | ListProviderInvocationsCommand | RequestSessionTurnCancelCommand | InterruptSessionTurnCommand | SteerSessionTurnCommand | ReadSessionTurnQueueCommand | MutateSessionTurnQueueCommand | ListSessionTurnControlsCommand | ApplySessionTurnControlCommand | ListSessionInputsCommand | ListSessionMessagesCommand | ListSessionTurnsCommand | GetSessionTurnCommand | ListSessionAttemptsCommand | AppendSessionMessageCommand | ReadSessionHistoryCommand | ReadSessionAccountingCommand | CheckpointSessionAccountingCommand;
+type SessionsStorageRpcCommand = CreateSessionCommand | GetSessionCommand | ListSessionsCommand | SearchSessionsCommand | ReadUsageSummaryCommand | RenameSessionCommand | ArchiveSessionCommand | RestoreSessionCommand | DeleteArchivedSessionCommand | ForkSessionCommand | AdmitSessionInputCommand | SubmitSessionTurnCommand | StartSessionTurnAttemptCommand | SettleSessionTurnCommand | BeginProviderInvocationCommand | CheckpointProviderInvocationCommand | MarkProviderInvocationOutputCommand | FinishProviderInvocationCommand | ListProviderInvocationsCommand | RequestSessionTurnCancelCommand | InterruptSessionTurnCommand | SteerSessionTurnCommand | ReadSessionTurnQueueCommand | MutateSessionTurnQueueCommand | ListSessionTurnControlsCommand | ApplySessionTurnControlCommand | ListSessionInputsCommand | ListSessionMessagesCommand | ListSessionTurnsCommand | GetSessionTurnCommand | ListSessionAttemptsCommand | AppendSessionMessageCommand | ReadSessionHistoryCommand | ReadSessionAccountingCommand | CheckpointSessionAccountingCommand | ClaimSessionTitleCommand | FinishSessionTitleCommand;
 
 // @public (undocumented)
 interface SessionStateTransitionWire {

@@ -107,6 +107,12 @@ it("continues disconnected work on a packaged Server and applies independent rem
     expect(transcript.value.transcript.rows.flatMap((row) => row.workspaceChanges ?? [])
       .filter((change) => change.changeKind === "proposal")).toHaveLength(2)
     expect(provider.preparations).toEqual(["remote-0", "remote-1"])
+    expect(provider.titleRequests).toHaveLength(1)
+    expect(provider.titleRequests[0].body.tools).toBeUndefined()
+    expect(provider.titleRequests[0].authorization).toBe("Bearer packaged-proof-provider")
+    await expect.poll(async () => JSON.stringify(await client.client.readHome()), {
+      timeout: 10_000
+    }).toContain("Remote workspace changes")
     for (const root of roots) {
       expect(JSON.stringify(transcript)).not.toContain(root)
       expect(await readFile(join(root, "note.txt"), "utf8")).toBe("before")
@@ -166,9 +172,16 @@ async function startProvider() {
   const released = Promise.withResolvers()
   const completed = Promise.withResolvers()
   const preparations = []
+  const titleRequests = []
   let first = true
   const server = createServer(async (request, response) => {
     const body = JSON.parse(await readRequest(request))
+    if (JSON.stringify(body).includes("Name the user's conversation from their request.")) {
+      titleRequests.push({ body, authorization: request.headers.authorization })
+      response.writeHead(200, { "content-type": "text/event-stream" })
+      response.end(`data: ${JSON.stringify({ choices: [{ delta: { content: JSON.stringify({ title: "Remote workspace changes" }) }, finish_reason: "stop" }] })}\n\ndata: [DONE]\n\n`)
+      return
+    }
     const lastUser = body.messages.map((message) => message.role).lastIndexOf("user")
     const input = JSON.parse(body.messages[lastUser].content)
     const hasResult = body.messages.slice(lastUser + 1).some((message) => message.role === "tool")
@@ -193,6 +206,7 @@ async function startProvider() {
     started: started.promise,
     completed: completed.promise,
     get preparations() { return [...preparations] },
+    get titleRequests() { return [...titleRequests] },
     release: () => released.resolve(),
     close: () => new Promise((resolve, reject) => {
       server.close((error) => error ? reject(error) : resolve())

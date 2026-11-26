@@ -115,6 +115,52 @@ describe("@wanex/team/conversation", () => {
       expect.objectContaining({ targetParticipantId: lead.id })
     )
 
+    const second = await addAgent(runtime, {
+      conversationId: conversation.id,
+      principalId: "orchestrated_second"
+    })
+    const mentionRoute = await runtime.submitOrchestratedMessage({
+      idempotencyKey: "orchestrated-mention-route",
+      message: {
+        id: "orchestrated_mention_message",
+        conversationId: conversation.id,
+        authorParticipantId: user.id,
+        targets: [
+          { kind: "participant", participantId: direct.id },
+          { kind: "participant", participantId: second.id }
+        ],
+        content: [{ type: "text", id: "orchestrated_mention_part", text: "Both of you, compare." }]
+      }
+    })
+    expect(mentionRoute.deliveries.map(item => [item.targetParticipantId, item.trigger]))
+      .toEqual([[direct.id, "direct"], [second.id, "direct"]])
+    expect(mentionRoute.round?.expectedDeliveryCount).toBe(2)
+    const mentionReplay = await runtime.submitOrchestratedMessage({
+      idempotencyKey: "orchestrated-mention-route",
+      message: {
+        id: "orchestrated_mention_message",
+        conversationId: conversation.id,
+        authorParticipantId: user.id,
+        targets: [
+          { kind: "participant", participantId: direct.id },
+          { kind: "participant", participantId: second.id }
+        ],
+        content: [{ type: "text", id: "orchestrated_mention_part", text: "Both of you, compare." }]
+      }
+    })
+    expect(mentionReplay.created).toBe(false)
+    expect(mentionReplay.deliveries).toEqual(mentionRoute.deliveries)
+    await expect(runtime.submitOrchestratedMessage({
+      idempotencyKey: "orchestrated-mixed-lead-route",
+      message: {
+        id: "orchestrated_mixed_lead_message",
+        conversationId: conversation.id,
+        authorParticipantId: user.id,
+        targets: [{ kind: "lead" }, { kind: "participant", participantId: second.id }],
+        content: [{ type: "text", id: "orchestrated_mixed_lead_part", text: "Mixed." }]
+      }
+    })).rejects.toThrow(/one lead or participants/)
+
     await runtime.updateParticipantState(direct.id, "muted")
     await expect(runtime.submitOrchestratedMessage({
       idempotencyKey: "orchestrated-inactive-target",
@@ -177,6 +223,7 @@ describe("@wanex/team/conversation", () => {
     })
     const request = {
       idempotencyKey: "orchestrated-response-loss",
+      expectedLeadParticipantId: firstLead.id,
       message: {
         id: "orchestrated_response_loss_message",
         conversationId: conversation.id,
@@ -204,6 +251,29 @@ describe("@wanex/team/conversation", () => {
       deliveries: [{ targetParticipantId: firstLead.id, trigger: "lead" }]
     })
     expect(recovered.deliveries).toHaveLength(1)
+  })
+
+  it("does not retarget a named coordinator before an uncommitted route", async () => {
+    const runtime = await createRuntime()
+    const conversation = await runtime.createConversation({ mode: "orchestrated" })
+    const user = await runtime.addParticipant({ conversationId: conversation.id, principalId: "mention_user", kind: "user" })
+    const first = await addAgent(runtime, { conversationId: conversation.id, principalId: "mention_first" })
+    const second = await addAgent(runtime, { conversationId: conversation.id, principalId: "mention_second" })
+    await runtime.setConversationLead({ conversationId: conversation.id, leadParticipantId: second.id })
+    const request = {
+      idempotencyKey: "named-coordinator-changed",
+      expectedLeadParticipantId: first.id,
+      message: {
+        id: "named_coordinator_message", conversationId: conversation.id, authorParticipantId: user.id,
+        targets: [], content: [{ type: "text" as const, id: "named_coordinator_part", text: "@first plan this" }]
+      }
+    }
+    await expect(runtime.submitOrchestratedMessage(request)).rejects.toThrow(/lead changed/)
+    // Admission can have succeeded; the explicit retry must retain the fence.
+    await expect(runtime.submitOrchestratedMessage(request)).rejects.toThrow(/lead changed/)
+    await expect(runtime.listDeliveries({ conversationId: conversation.id })).resolves.toEqual([])
+    await runtime.setConversationLead({ conversationId: conversation.id, expectedLeadParticipantId: second.id, leadParticipantId: first.id })
+    await expect(runtime.submitOrchestratedMessage(request)).resolves.toMatchObject({ deliveries: [{ targetParticipantId: first.id, trigger: "lead" }] })
   })
 
   it("keeps unroutable orchestrated messages admitted for explicit recovery", async () => {

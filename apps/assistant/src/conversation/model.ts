@@ -27,11 +27,34 @@ export interface ConversationQuestionReference {
   readonly cursor: string;
 }
 
+export interface ConversationForkReference {
+  readonly rowId: string;
+  readonly cursor: string;
+}
+
+export interface ConversationForkProvenance {
+  readonly sourceSessionId: string;
+  readonly sourceSessionTitle?: string;
+  readonly sourceSessionStatus?: "active" | "archived";
+  readonly sourceDeleted: boolean;
+  readonly forkedMessageCount: number;
+  readonly forkedAt: number;
+  readonly siblings?: readonly ConversationBranchLink[];
+}
+
+export interface ConversationBranchLink {
+  readonly sessionId: string;
+  readonly title?: string;
+  readonly status: "active" | "archived";
+  readonly createdAt: number;
+}
+
 export interface EditConversationSource extends ConversationQuestionReference {
   readonly expectedHistoryRevision: string;
 }
 
 export interface SubmitConversationOperationRequest {
+  readonly skill?: import("../skills.js").ComposerSkillRef;
   readonly conversationMode?: "plan";
   /** Omit to continue the session's assistant; null explicitly selects the default. */
   readonly assistantId?: string | null;
@@ -39,7 +62,13 @@ export interface SubmitConversationOperationRequest {
   readonly reasoningOptionId?: string | null;
   readonly edit?: EditConversationSource;
   readonly text: string;
+  /** Optional explicit ingested resource IDs attached to this turn without mutating UI drafts. */
+  readonly attachmentResourceIds?: readonly string[];
   readonly sessionId?: string;
+  /** When true and sessionId is omitted, start a fresh session instead of targeting the selected UI session. */
+  readonly createNewSession?: boolean;
+  /** When true, track this operation without changing the active UI conversation selection. */
+  readonly preserveSelection?: boolean;
   readonly principalId?: string;
   readonly idempotencyKey?: string;
 }
@@ -96,6 +125,7 @@ export interface ConversationHistoryReadModel {
 export interface ConversationHistoryState {
   readonly revision?: string;
   readonly revisions: readonly { readonly id: string }[];
+  readonly fork?: ConversationForkProvenance;
 }
 
 export interface ConversationHistoryPage {
@@ -111,10 +141,14 @@ export interface ConversationHistoryRow {
   readonly assistant?: import("../assistants.js").AssistantSummary;
   readonly childTasks?: readonly import("./tasks.js").ConversationTask[];
   readonly editSource?: ConversationQuestionReference;
+  readonly forkSource?: ConversationForkReference;
+  readonly forkOrigin?: ConversationForkProvenance;
+  readonly branches?: readonly ConversationBranchLink[];
   readonly superseded?: boolean;
   readonly process?: {
     /** Exact model from this turn's immutable binding; never the current selection. */
     readonly modelId?: string;
+    readonly errorMessage?: string;
     readonly termination?: string;
     readonly key: string;
     readonly state: string;
@@ -122,6 +156,7 @@ export interface ConversationHistoryRow {
     readonly finishedAt?: number;
   };
   readonly id: string;
+  readonly sequence?: number;
   readonly kind: "input" | "message";
   readonly role: "user" | "assistant" | "tool" | "system";
   readonly status: string;
@@ -176,6 +211,12 @@ export type ConversationActivityMessage =
       readonly code:
         | "present_files"
         | "read_file"
+        | "read_webpage"
+        | "search_web"
+        | "find_files"
+        | "search_file_contents"
+        | "read_document"
+        | "check_weather"
         | "read_image"
         | "list_directory"
         | "list_folders"
@@ -198,6 +239,19 @@ export type ConversationActivityMessage =
         | "capability_checked"
         | "capability_setup"
         | "propose_memory"
+        | "update_memory"
+        | "memory_saved"
+        | "memory_pending"
+        | "memory_forgotten"
+        | "memory_skipped"
+        | "memory_source_mismatch"
+        | "memory_source_unavailable"
+        | "memory_changed"
+        | "read_memory"
+        | "list_schedules"
+        | "manage_schedule"
+        | "render_ui_card"
+        | "create_html_artifact"
         | "read_group_history"
         | "delegate_work"
         | "run_command"
@@ -372,8 +426,11 @@ export type ConversationRecoveryDecision =
 
 export type ConversationApprovalDecision = "approve_once" | "deny";
 
+export type ConversationApprovalRememberRule = "session_tool" | "session_command_prefix";
+
 export interface ResolveTrackedConversationApprovalRequest {
   readonly workspaceScope?: "turn" | "session";
+  readonly rememberRule?: ConversationApprovalRememberRule;
   readonly sessionId?: string;
   readonly approvalId: string;
   readonly expectedApprovalRevision: number;
@@ -611,6 +668,7 @@ export interface ConversationOperationTranscriptRow {
   readonly process?: {
     /** Exact model from this turn's immutable binding; never the current selection. */
     readonly modelId?: string;
+    readonly errorMessage?: string;
     readonly termination?: string;
     readonly key: string;
     readonly state: string;
@@ -638,7 +696,7 @@ export type ConversationOperationError =
   | ConversationOperationCapacityError;
 
 export interface ConversationOperationRuntimeError {
-  readonly code: "conversation_operation_failed" | "conversation_operation_recovery_required" | "output_limit" | "content_filter" | "empty_response" | "incomplete_response" | "invalid_tool_call" | "provider_connection_lost" | "provider_request_rejected";
+  readonly code: "conversation_operation_failed" | "conversation_operation_recovery_required" | "output_limit" | "content_filter" | "empty_response" | "incomplete_response" | "invalid_tool_call" | "provider_connection_lost" | "provider_request_rejected" | "provider_timeout" | "provider_network" | "provider_server" | "provider_rate_limit" | "provider_access_denied" | "provider_not_found" | "provider_protocol" | "provider_conflict";
   readonly category: "runtime";
   readonly message: string;
 }

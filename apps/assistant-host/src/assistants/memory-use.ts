@@ -5,7 +5,7 @@ import {
 } from "@wanex/assistant/memories";
 import type { CoreStore } from "@wanex/storage";
 import type { TeamStore } from "@wanex/storage/team";
-import { readConversationMemory } from "./conversation-memory.js";
+import { allowsPersonalMemoryContext, readConversationMemory } from "./conversation-memory.js";
 import { readMemoryUsage } from "./memory-evidence.js";
 
 export async function readUsedMemory(
@@ -25,14 +25,17 @@ export async function readUsedMemory(
     if (refs.length !== 1) throw new Error("Ambiguous assistant memory evidence");
     const reference = refs[0]!;
     const entry = await storage.getConfigEntry(reference.key);
-    const value = entry?.value as { assistantId?: unknown; revision?: unknown } | undefined;
-    if (typeof value?.assistantId !== "string" || !Number.isSafeInteger(value.revision))
+    const value = entry?.value as { assistantId?: unknown; revision?: unknown; personalContextIds?: unknown } | undefined;
+    if ((value?.assistantId !== null && typeof value?.assistantId !== "string") || !Number.isSafeInteger(value.revision))
       throw new Error("Invalid assistant memory evidence");
+    const origin = value.personalContextIds === undefined ? undefined
+      : (await storage.readSessionTurnQueue({ sessionId: session.id, lookupTurnId: turn.id })).lookup?.input.origin;
     const context = await readConversationMemory(
       storage,
       reference.key,
       value.assistantId,
       value.revision as number,
+      allowsPersonalMemoryContext(origin),
     );
     if (
       reference.expectedRevision !== context.condition.expectedRevision ||

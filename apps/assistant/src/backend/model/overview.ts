@@ -136,6 +136,7 @@ export interface BackendOverviewSessionRow {
   readonly createdAt: number
   readonly updatedAt: number
   readonly archivedAt?: number
+  readonly forkedFromSessionId?: string
 }
 
 export interface BackendOverviewAction {

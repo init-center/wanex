@@ -8,7 +8,8 @@ use serde_json::Value;
 use std::collections::HashSet;
 use uuid::Uuid;
 
-const MAX_CONFIG_MUTATIONS: usize = 64;
+// A bounded provider graph may contain 512 models plus state and removals.
+const MAX_CONFIG_MUTATIONS: usize = 2048;
 const MAX_CONFIG_KEY_BYTES: usize = 512;
 const MAX_CONFIG_LIST_LIMIT: u32 = 200;
 

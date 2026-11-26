@@ -5,6 +5,8 @@ import type { ConfigureWorkspacePermissionsRequest, WorkspaceApprovalScopeReques
 /** Access the user chose for a folder they added to a conversation. */
 export type WorkspaceFolderAccess = "read" | "read_write"
 
+export type WorkspaceFolderInheritanceMode = "none" | "read" | "same"
+
 /**
  * Trusted Host port for folders the user grants to one conversation.
  * The Host owns directory selection. Canonical paths are display-only Surface
@@ -18,6 +20,15 @@ export interface WorkspaceFolderPort {
   readonly canPick: boolean
   /** Without a Session only recent folders are returned. */
   listFolders(request: { readonly sessionId?: string }): Promise<WorkspaceFolderListing>
+  /** Read-only bounded filename search within active Session folder grants. */
+  searchFiles?(request: { readonly sessionId?: string; readonly query: string; readonly limit?: number }): Promise<{ readonly hits: readonly WorkspaceFileMentionHit[]; readonly truncated: boolean }>
+  /** Mints independent grants on targetSessionId for active user folders of sourceSessionId. */
+  inheritFolders?(request: {
+    readonly sourceSessionId: string
+    readonly targetSessionId: string
+    readonly mode: "read" | "same"
+    readonly idempotencyKey: string
+  }): Promise<readonly WorkspaceFolderReadModel[]>
   /** Returns undefined when the user dismissed the picker. */
   grantFolder(request: WorkspaceFolderGrantRequest): Promise<WorkspaceFolderReadModel | undefined>
   regrantFolder(request: WorkspaceFolderRegrantRequest): Promise<WorkspaceFolderReadModel>
@@ -81,6 +92,26 @@ export interface ListWorkspaceFoldersRequest {
   readonly sessionId?: string
 }
 
+export interface WorkspaceFileMentionHit {
+  readonly folderName: string
+  readonly relativePath: string
+  readonly name: string
+  readonly insertPath: string
+}
+
+export interface SearchWorkspaceFilesRequest {
+  readonly sessionId?: string
+  readonly query: string
+  readonly limit?: number
+}
+
+export interface WorkspaceFileSearchReadModel {
+  readonly kind: "assistant.workspace-file-search"
+  readonly query: string
+  readonly hits: readonly WorkspaceFileMentionHit[]
+  readonly truncated: boolean
+}
+
 export interface GrantWorkspaceFolderRequest {
   readonly sessionId?: string
   readonly access: WorkspaceFolderAccess
@@ -102,6 +133,7 @@ export interface RevokeWorkspaceFolderRequest {
 export interface WorkspaceFolderCommands {
   configureWorkspacePermissions(request: ConfigureWorkspacePermissionsRequest): Promise<WorkspaceFoldersReadModel>
   listWorkspaceFolders(request?: ListWorkspaceFoldersRequest): Promise<WorkspaceFoldersReadModel>
+  searchWorkspaceFiles(request: SearchWorkspaceFilesRequest): Promise<WorkspaceFileSearchReadModel>
   grantWorkspaceFolder(request: GrantWorkspaceFolderRequest): Promise<WorkspaceFoldersReadModel>
   regrantWorkspaceFolder(request: RegrantWorkspaceFolderRequest): Promise<WorkspaceFoldersReadModel>
   setWorkspaceFolderAccess(request: SetWorkspaceFolderAccessRequest): Promise<WorkspaceFoldersReadModel>
@@ -171,6 +203,25 @@ export function createWorkspaceFolderService(options: {
     },
     async listWorkspaceFolders(request) {
       return await listing(conversationSessionId(options.state.state, request?.sessionId))
+    },
+    async searchWorkspaceFiles(request) {
+      const port = options.port
+      const query = request.query.trim()
+      if (port?.searchFiles === undefined) {
+        return { kind: "assistant.workspace-file-search", query, hits: [], truncated: false }
+      }
+      const sessionId = conversationSessionId(options.state.state, request.sessionId)
+      const result = await port.searchFiles({
+        ...(sessionId === undefined ? {} : { sessionId }),
+        query,
+        ...(request.limit === undefined ? {} : { limit: request.limit })
+      })
+      return {
+        kind: "assistant.workspace-file-search",
+        query,
+        hits: result.hits,
+        truncated: result.truncated
+      }
     },
     async grantWorkspaceFolder(request) {
       const port = requirePort()

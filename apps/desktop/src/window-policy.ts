@@ -11,12 +11,29 @@ export function allowsDesktopPermission(
     readonly mainFrame: boolean;
     readonly documentUrl: string;
     readonly requestingUrl: string | undefined;
+    readonly mediaTypes?: readonly string[];
   },
 ): boolean {
-  return request.permission === "clipboard-sanitized-write" &&
-    request.ownedContents && request.mainFrame &&
-    request.requestingUrl !== undefined &&
-    navigation.allows(request.documentUrl) && navigation.allows(request.requestingUrl);
+  if (
+    !request.ownedContents ||
+    !request.mainFrame ||
+    request.requestingUrl === undefined ||
+    !navigation.allows(request.documentUrl) ||
+    !navigation.allows(request.requestingUrl)
+  ) {
+    return false;
+  }
+  if (request.permission === "clipboard-sanitized-write") {
+    return true;
+  }
+  if (request.permission === "media") {
+    return (
+      request.mediaTypes !== undefined &&
+      request.mediaTypes.length > 0 &&
+      request.mediaTypes.every((type) => type === "audio")
+    );
+  }
+  return false;
 }
 
 export function createWanexDesktopNavigationPolicy(): WanexDesktopNavigationPolicy {

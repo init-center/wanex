@@ -145,11 +145,15 @@ export function trustedStateSnapshot(
 
 export function withTrackedConversationOperation(
   state: MutableState,
-  reference: TrustedConversationOperationReference
+  reference: TrustedConversationOperationReference,
+  options?: { readonly preserveSelection?: boolean }
 ): MutableState {
+  const nextSelection = options?.preserveSelection
+    ? optionalSelection(state.selection)
+    : { selection: { kind: "session" as const, sessionId: reference.sessionId } }
   return {
     ...state,
-    selection: { kind: "session", sessionId: reference.sessionId },
+    ...nextSelection,
     preferences: { ...state.preferences },
     trackedConversationOperations: {
       ...state.trackedConversationOperations,

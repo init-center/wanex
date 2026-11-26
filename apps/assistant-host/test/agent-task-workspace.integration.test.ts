@@ -267,8 +267,9 @@ it.each([
         if (page.kind !== "assistant.team-conversation.found") throw new Error("missing group");
         await host.shell.teamConversations.submitRound({
           conversationId: groupId,
-          targetParticipantId: page.page.participants.find((m) => m.sessionId === parentSessionId)!
-            .participantId,
+          targetParticipantIds: [
+            page.page.participants.find((m) => m.sessionId === parentSessionId)!.participantId,
+          ],
           text: "private-parent-928; prepare a change",
           idempotencyKey: "round",
         });

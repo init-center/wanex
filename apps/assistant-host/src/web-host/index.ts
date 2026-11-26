@@ -19,10 +19,12 @@ const DEFAULT_RESOURCE_DELIVERY_PREPARE_PATH =
   "/wanex/assistant/resource-delivery/prepare"
 const DEFAULT_RESOURCE_DELIVERY_PATH = "/wanex/assistant/resource-delivery"
 const DEFAULT_PROVIDER_MANAGEMENT_PATH = "/wanex/assistant/providers"
-const DEFAULT_MEDIA_PROVIDER_MANAGEMENT_PATH = "/wanex/assistant/media-providers"
 const DEFAULT_MODEL_CATALOG_REFRESH_PATH = "/wanex/assistant/model-catalog-refresh"
 const DEFAULT_CAPABILITY_SETUP_PATH = "/wanex/assistant/capability-setup"
 const DEFAULT_MCP_SETTINGS_PATH = "/wanex/assistant/mcp-settings"
+const DEFAULT_AUDIO_TRANSCRIPTION_PATH = "/wanex/assistant/audio-transcribe"
+const DEFAULT_AUDIO_SPEECH_PATH = "/wanex/assistant/audio-speech"
+const DEFAULT_CHANNEL_SETTINGS_PATH = "/wanex/assistant/channels"
 const DEFAULT_EVENT_STREAM_PATH = "/wanex/assistant/events"
 const DEFAULT_MAX_BODY_BYTES = 64 * 1024
 
@@ -39,10 +41,6 @@ export function createWebNodeRequestHandler(
   const eventStreamPath = options.eventStreamPath ?? DEFAULT_EVENT_STREAM_PATH
   const providerManagementPath =
     options.providers === undefined ? undefined : DEFAULT_PROVIDER_MANAGEMENT_PATH
-  const mediaProviderManagementPath =
-    options.mediaProviders === undefined
-      ? undefined
-      : DEFAULT_MEDIA_PROVIDER_MANAGEMENT_PATH
   const modelCatalogRefreshPath =
     options.modelCatalog === undefined
       ? undefined
@@ -54,6 +52,18 @@ export function createWebNodeRequestHandler(
   const skillSettingsPath = options.skillLibrary === undefined ? undefined : "/wanex/assistant/skills"
   const mcpSettingsPath =
     options.mcpSettings === undefined ? undefined : DEFAULT_MCP_SETTINGS_PATH
+  const audioTranscriptionPath =
+    options.audioTranscription === undefined
+      ? undefined
+      : options.audioTranscriptionPath ?? DEFAULT_AUDIO_TRANSCRIPTION_PATH
+  const audioSpeechPath =
+    options.audioSpeech === undefined
+      ? undefined
+      : options.audioSpeechPath ?? DEFAULT_AUDIO_SPEECH_PATH
+  const channelSettingsPath =
+    options.channels === undefined
+      ? undefined
+      : options.channelSettingsPath ?? DEFAULT_CHANNEL_SETTINGS_PATH
   const maxAttachmentBytes = normalizeMaxAttachmentBytes(
     options.maxAttachmentBytes
   )
@@ -85,9 +95,6 @@ export function createWebNodeRequestHandler(
       attachments: options.attachments,
       resourceDeliveries: options.resourceDeliveries,
       ...(options.providers === undefined ? {} : { providers: options.providers }),
-      ...(options.mediaProviders === undefined
-        ? {}
-        : { mediaProviders: options.mediaProviders }),
       ...(options.modelCatalog === undefined
         ? {}
         : { modelCatalog: options.modelCatalog }),
@@ -98,6 +105,13 @@ export function createWebNodeRequestHandler(
       ...(options.mcpSettings === undefined
         ? {}
         : { mcpSettings: options.mcpSettings }),
+      ...(options.audioTranscription === undefined
+        ? {}
+        : { audioTranscription: options.audioTranscription }),
+      ...(options.audioSpeech === undefined
+        ? {}
+        : { audioSpeech: options.audioSpeech }),
+      ...(options.channels === undefined ? {} : { channels: options.channels }),
       browserAssets,
       requestPath,
       maxBodyBytes,
@@ -109,15 +123,19 @@ export function createWebNodeRequestHandler(
       ...(providerManagementPath === undefined
         ? {}
         : { providerManagementPath }),
-      ...(mediaProviderManagementPath === undefined
-        ? {}
-        : { mediaProviderManagementPath }),
       ...(modelCatalogRefreshPath === undefined
         ? {}
         : { modelCatalogRefreshPath }),
       ...(capabilitySetupPath === undefined ? {} : { capabilitySetupPath }),
       ...(skillSettingsPath === undefined ? {} : { skillSettingsPath }),
       ...(mcpSettingsPath === undefined ? {} : { mcpSettingsPath }),
+      ...(audioTranscriptionPath === undefined
+        ? {}
+        : { audioTranscriptionPath }),
+      ...(audioSpeechPath === undefined
+        ? {}
+        : { audioSpeechPath }),
+      ...(channelSettingsPath === undefined ? {} : { channelSettingsPath }),
       maxAttachmentBytes,
       hostSessionToken,
       windowChrome: options.windowChrome ?? "standard",

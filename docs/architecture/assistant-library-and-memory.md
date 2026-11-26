@@ -248,3 +248,185 @@ Resumption uses this evidence; edits affect subsequent admissions. Forgotten
 records, revoked membership and changed project links retain their existing live
 checks. This is bounded lexical retrieval, not embedding search or cross-language
 semantic matching, and it makes no extra Provider request.
+
+## Conversation memory write and recall — 2007
+
+Ordinary conversation submission can save an explicit, self-contained user
+instruction after durable admission. Host reads the exact interactive input from
+the receipt. The default scope is user memory. An instruction addressed to the
+selected assistant belongs to that assistant. Explicit group instructions retain
+the same scoped save behavior. Existing Config transactions own versioning,
+source suppression, and undo. The submit acknowledgement drives a single brief
+Lunar notice, and a successful mutation refreshes the open management panel for
+the affected scope. The group message menu no longer offers raw message saves.
+
+Model proposals enter review. A group proposal can cite one supporting public
+message supplied to the model in that execution, in addition to the current
+message. The tool validates the cited identity and revision and preserves both
+source excerpts. Proposals grounded in the same two messages share one
+candidate identity. The current group composer has no persistent reply target
+for ordinary messages. A phrase such as “use that format from now on” therefore
+uses explicit review instead of granting automatic acceptance.
+
+Newly saved or confirmed, narrowly recognized general presentation preferences
+use a small fixed context allowance. Local scope wins over user scope for the
+same preference, and a newer preference wins within a scope. Current turn
+instructions take precedence. Older records retain their topical behavior until
+edited. Topical retrieval uses local word segmentation and requires stronger
+evidence for short Chinese matches in multiword queries. A recognized short
+follow-up can use a bounded prior same-conversation query. Scope gates and exact
+evidence are maintained by the existing Host read path.
+
+The local nine-case retrieval comparison selected eight expected outcomes with
+the revised implementation, versus five with the original matcher and five
+with a segmented SQLite FTS5 disjunction. All three selectors missed the
+tested synonym-only temperature/weather pair. This small fixture establishes
+specific local improvements. A production vector backend and a multilingual
+semantic benchmark require representative data and a suitable local or
+explicitly selected embedding endpoint.
+
+## Saved-memory reads and local semantic recall — 2011
+
+An ordinary interactive turn can call the read-only `read_memory` tool. The model
+selects list or search from the user's language. List reads the authorized saved
+collection, returns its count and uses an ID cursor. Search returns a bounded
+set of relevant entries. The Host checks the admitted scope ceiling, live
+settings, exact source turn and current record revisions. Pending and forgotten
+entries stay out. The model receives structured read status and provenance; a
+search miss does not establish an empty saved collection. Models without tool
+calling can still use automatic recall and the user's Settings view.
+
+Desktop, Web and Server accept trusted startup configuration for local semantic
+ranking. Set `WANEX_MEMORY_EMBEDDINGS_URL` to a literal loopback HTTP
+`/v1/embeddings` endpoint, optionally `WANEX_MEMORY_EMBEDDINGS_MODEL` (default
+`Qwen3-Embedding-0.6B`). `WANEX_MEMORY_RERANK_URL` optionally enables the
+loopback `/v1/rerank` endpoint. The examined pair is Qwen3-Embedding-0.6B and
+BGE-reranker-v2-m3 on llama.cpp. The deployment starts and supervises those
+services. Host makes bounded direct local calls with no redirect or proxy
+routing, and aborts in-flight inference on shutdown. No model artifacts are
+bundled.
+
+Authorized saved records enter both candidate selection paths. Embeddings use
+a bounded in-memory cache keyed by scope, identity, revision and a text digest.
+Each cold search fills a bounded batch, prioritizing matches from the existing
+lexical selector. Embedding and lexical ranks are fused, then the optional
+reranker scores up to ten candidates. Passive personalization requires stronger
+relevance than a direct lookup. Exact technical identifiers remain a retrieval
+signal. Missing or unavailable local services degrade to the available
+embedding or lexical path. The Host retains existing source evidence,
+collection and context budgets, and confirmation and group isolation settings.
+
+The phase's isolated macOS run used loaded quantized Qwen and BGE models.
+Twenty representative queries with seven fixture records scored 7/20 exactly
+with lexical recall and 20/20 with configured hybrid recall. Twenty is a small
+calibration suite and includes cases used in threshold development. The timings
+measure retrieval only. They do not establish end-to-end first-token latency.
+
+## Default personal context for ordinary conversations — 2012
+
+With user memory enabled and no local ranking service configured, ordinary
+interactive turns include a compact collection of the user's confirmed saved
+memories. The entire personal collection must fit at most four entries and
+1,024 UTF-8 bytes of text. The Host keeps the general preference conflict rules
+and the existing overall context limits. It sends compact attributed facts to
+the conversation model, which uses them when relevant, including when the user
+refers to a personal fact indirectly. For example, the user's birth year can
+inform a question about “my age”, at the precision supported by the record.
+The default path requires neither tool calling nor another model request.
+
+Larger libraries use query-driven selection and bounded memory reads.
+Configured local semantic ranking continues to select by relevance. When the
+model supports memory reads, it is instructed to look up a missing personal
+fact relevant to the question before asking the user for it again. The Host
+records which saved facts are available only in ordinary chat in the existing
+admission evidence. Plans, scoped children and groups receive no supplemental
+personal context. Pending and forgotten records are excluded, and the Host
+honors the live recall and assistant sharing switches before model dispatch.
+
+## Bounded personal context and topic lookup — 2013
+
+Ordinary interactive chat reserves a separate budget for short statements
+about the user's name, birth year or stated age, residence, time zone and
+occupation. The latest saved statement for a field takes precedence. The
+selection refers to original confirmed records and does not rewrite their
+facts. Adding unrelated notes does not affect the personal budget. The
+existing general preference policy remains in force. This replaces the
+whole-collection count and byte gate in 2012. The admitted context still
+uses content-addressed evidence and live recall and forget checks.
+
+New ordinary turns with tool calling get a short topic directory through
+the existing read tool. `topics` lists populated topics and `topic` reads
+a bounded page of their original confirmed records. Subjects are derived
+from the saved text and optional source title. Records without a specific
+subject are reachable through the remaining category and the full inventory.
+The conversation model can choose a topic without sharing words with the
+record. This default does not require a model request before answering.
+
+Explicit text searches use BM25 in a temporary FTS5 index built over the
+authorized collection. Indexing and lookup use the same normalization,
+word segmentation and Han character pairs. Full technical identifiers
+rank before partial word hits, followed by BM25. The scratch database is
+closed after the lookup. Admission and group topical retrieval retain their
+existing conservative selector. Configured embedding ranking remains
+available. The earlier read tool descriptor and selection behavior are
+available only when reconstructing an already admitted binding.
+
+Topic routing is deliberately broad. It cannot guarantee that a model will
+choose a tool or that a paraphrase will surface every relevant memory in a
+large collection. Test this separately from the transport and authorization
+checks.
+
+## Semantic memory writes in conversation — 2019
+
+The registered conversation memory tool replaces submission-time phrase
+matching. The active conversational model interprets intent and quotes the
+current human message. Assistant Host checks the quote against the admitted
+source, chooses among the actual conversation scopes, and checks live memory
+settings when committing. Independent discovery requests are unnecessary.
+A tool call uses the existing execution loop and result continuation.
+Previous admitted executions retain their original tool definition.
+
+Explicit writes, corrections and forgetting are checked against the current
+record revision. A forget can finish the exact turn that authorized it.
+Other turns with frozen evidence retain revocation checks, and fresh turns
+exclude forgotten records. Undo removes a new save or restores the previous
+saved revision of a correction. SQLite compare-and-apply owns these mutations.
+
+Automatic personal preferences require a distinct opt-in. A legacy
+discovery candidate can be confirmed and enable future automatic preference
+saves in one compare-and-apply transaction. Existing candidates keep their
+stored state. Representation of a reply language, brevity or structure
+preference can include its semantic category, which keeps the general-reply
+context bounded without requiring particular wording in the saved sentence.
+
+The conversation displays durable outcomes and actions via the existing
+scoped memory read and mutation interfaces. Group writes use the current group
+scope. Sharing a personal record is available when the group can already
+reference the exact record. The proposal never serves as recalled group
+memory. Confirmation checks the displayed record and both scopes' memory
+settings again. Non-selected scopes and separate conversations do not show
+the proposal. Settings remains the library management surface.
+
+## Host-bound source and memory activity — 2020
+
+New memory tool bindings carry the existing admitted source identity. The
+Host reads the exact written user message and records its provenance.
+The model provides the memory intent and proposed content. The first tool
+revision still verifies its literal quote for already-admitted turns.
+A group supporting reference resolves only among public messages available
+to the turn and retains its revision check.
+
+Execution details use the persisted tool result to distinguish a remembered
+item, pending confirmation, a forgotten item, and no write. A recognized
+failure has a localized reason. These projections expose neither source
+text nor raw tool errors and never run the tool again.
+
+## Inspect a saved memory from its execution row (2022)
+
+A successful write records the normalized saved text in its execution result.
+The collapsed row uses the outcome label and the common completion check.
+Opening the row reads a bounded plain-text detail for that specific execution,
+preserving the value at the time of the write. Existing undated saves with a
+verified write intent can recover the same text using the original normalization.
+Older dated saves require a receipt with the complete normalized text to show a
+disclosure. Pending, skipped and forgotten results supply their distinct labels.

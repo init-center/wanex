@@ -9,13 +9,17 @@
     "./backend": "./src/backend/index.ts",
     "./localization": "./src/localization/index.ts",
     "./plugin-management": "./src/plugin-management/index.ts",
+    "./schedule/occurrence": "./src/schedule/occurrence.ts",
     "./schedule": "./src/schedule/index.ts",
     "./team": "./src/team/index.ts",
     "./surface": "./src/surface/client.ts",
     "./assistants": "./src/assistants.ts",
     "./memories": "./src/memories.ts",
-    "./projects": "./src/projects.ts",
-    "./skills": "./src/skills.ts"
+    "./group-folders": "./src/group-folders.ts",
+    "./folders": "./src/folders.ts",
+    "./skills": "./src/skills.ts",
+    "./ui-cards": "./src/ui-cards/index.ts",
+    "./provider-configuration": "./src/provider/configuration.ts"
   },
   "scripts": {
     "check": "tsc --noEmit && tsc -p tsconfig.test.json",
@@ -25,6 +29,7 @@
     "@wanex/app": "workspace:*",
     "@wanex/extension": "workspace:*",
     "@wanex/protocol": "workspace:*",
+    "croner": "^10.0.1",
     "i18next": "26.4.2"
   },
   "devDependencies": {

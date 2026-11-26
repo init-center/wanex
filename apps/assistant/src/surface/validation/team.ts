@@ -1,4 +1,5 @@
 import { isAssistantSummary, isAssistantAvatarId, parseAssistantId } from "../../assistants.js";
+import { normalizeTeamMentions } from "../../team/mentions.js";
 import type {
   ReadTeamConversationResult,
   TeamConversationListReadModel,
@@ -213,6 +214,8 @@ function isTeamMessage(value: unknown): boolean {
       "authorParticipantId",
       "authorSnapshot",
       "parentMessageId",
+      "continuesDeliveryId",
+      "discussionStyle",
       "roundId",
       "kind",
       "status",
@@ -245,6 +248,10 @@ function isTeamMessage(value: unknown): boolean {
         (value.authorSnapshot.memoryCount as number) >= 0 &&
         (value.authorSnapshot.memoryCount as number) <= 10)) &&
     optionalString(value.parentMessageId) &&
+    (value.continuesDeliveryId === undefined ||
+      (nonEmptyString(value.continuesDeliveryId) && nonEmptyString(value.parentMessageId))) &&
+    (value.discussionStyle === undefined || value.discussionStyle === "sequential" ||
+      value.discussionStyle === "ordered" || value.discussionStyle === "independent") &&
     optionalString(value.roundId) &&
     ["message", "decision", "handoff", "system"].includes(String(value.kind)) &&
     ["queued", "sent", "failed", "superseded"].includes(String(value.status)) &&
@@ -261,9 +268,10 @@ function isTeamContentPart(value: unknown): boolean {
   if (!isRecord(value)) return false;
   if (value.type === "text") {
     return (
-      exactRecord(value, ["type", "partId", "text"]) &&
+      exactRecord(value, ["type", "partId", "text", "mentions"]) &&
       nonEmptyString(value.partId) &&
-      typeof value.text === "string"
+      typeof value.text === "string" &&
+      validTextMentions(value.text, value.mentions)
     );
   }
   if (value.type === "resource") {
@@ -288,6 +296,16 @@ function isTeamContentPart(value: unknown): boolean {
     );
   }
   return false;
+}
+
+function validTextMentions(text: string, mentions: unknown): boolean {
+  if (mentions === undefined) return true;
+  try {
+    normalizeTeamMentions(text, mentions);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 function isTeamRound(value: unknown): boolean {
@@ -321,6 +339,8 @@ function isTeamDelivery(value: unknown): boolean {
   return (
     exactRecord(value, [
       "deliveryId",
+      "interruptedExecution",
+      "sourceUnavailable",
       "sourceMessageId",
       "roundId",
       "participantId",
@@ -337,7 +357,14 @@ function isTeamDelivery(value: unknown): boolean {
     ["waiting", "responding", "replied", "passed", "failed", "cancelled"].includes(
       String(value.status),
     ) &&
+    (value.sourceUnavailable === undefined || (value.sourceUnavailable === true && value.status === "cancelled")) &&
     optionalString(value.replyMessageId) &&
+    (value.interruptedExecution === undefined ||
+      ((value.status === "failed" || value.status === "cancelled") &&
+        value.replyMessageId === undefined &&
+        exactRecord(value.interruptedExecution, ["sessionId", "turnId"]) &&
+        nonEmptyString(value.interruptedExecution.sessionId) &&
+        nonEmptyString(value.interruptedExecution.turnId))) &&
     timestamp(value.createdAt) &&
     timestamp(value.updatedAt) &&
     optionalTimestamp(value.finishedAt)

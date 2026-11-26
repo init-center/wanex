@@ -95,7 +95,7 @@ describe("one assistant activity area", () => {
     const toggle = container.querySelector<HTMLButtonElement>('[data-ui-process-summary] > button')!;
     expect(toggle).not.toBeNull();
     expect(toggle.textContent).toContain("Thinking");
-    expect(toggle.getAttribute("aria-label")).toBe("Thinking");
+    expect(toggle.getAttribute("aria-label")).toBe("Thinking · 1 step");
     expect(toggle.getAttribute("aria-expanded")).toBe("true");
     expect(container.querySelectorAll('[data-ui-process-summary] > button')).toHaveLength(1);
     expect(container.querySelectorAll('details[data-ui-reasoning]')).toHaveLength(0);
@@ -128,7 +128,7 @@ describe("one assistant activity area", () => {
       process={{ state: "succeeded", createdAt: 1000, finishedAt: 24000 }}
     />));
     const toggle = container.querySelector<HTMLButtonElement>('[data-ui-process-summary] > button')!;
-    expect(toggle.textContent).toBe("Completed · Total time 23s");
+    expect(toggle.textContent).toBe("Completed · Total time 23s · 3 steps");
     expect(toggle.textContent).not.toContain("Some steps need attention");
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
   });
@@ -272,7 +272,8 @@ describe("one assistant activity area", () => {
   it("places retry beside the failure, suppresses duplicate clicks, and keeps it retryable after rejection", async () => {
     let resolve: ((accepted: boolean) => void) | undefined;
     const dispatch = vi.fn<DispatchAction>(() => new Promise<boolean>(done => { resolve = done; }));
-    const failed = { ...running(), state: "failed" as const, canRegenerate: true, message: "The model service returned an error." };
+    const base = running();
+    const failed = { ...base, state: "failed" as const, canRegenerate: true, operation: { kind: "assistant.conversation-operation" as const, sessionId: "session", operationId: "operation", state: "failed" as const, createdAt: 1, updatedAt: 2, transcript: { rows: [], totalRows: 0, truncated: false }, capabilities: { terminal: true, cancellable: false, regeneratable: true, steerable: false }, error: { code: "provider_server" as const, category: "runtime" as const, message: "The model service returned an error." } } };
     await act(async () => root.render(<><ConversationActivity conversation={failed} dispatch={dispatch} />
       <MessageActions rowId="operation" conversation={failed} dispatch={dispatch} /></>));
     const retry = container.querySelector<HTMLButtonElement>('[data-ui-action="regenerate-conversation"]')!;

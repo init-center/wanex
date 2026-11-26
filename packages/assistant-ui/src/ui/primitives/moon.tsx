@@ -5,7 +5,7 @@ import styles from "./moon.module.css";
 export function MoonMark({ state = "working", phase, size = 14, label }: {
   readonly state?: "working" | "waiting" | "done" | "failed" | "stopped" | "usage";
   readonly phase?: number;
-  readonly size?: 8 | 10 | 12 | 14 | 16 | 26 | 40;
+  readonly size?: 8 | 10 | 12 | 14 | 16 | 26 | 40 | 44;
   readonly label?: string;
 }) {
   const bounded = phase === undefined ? undefined : Math.max(0, Math.min(1, phase));

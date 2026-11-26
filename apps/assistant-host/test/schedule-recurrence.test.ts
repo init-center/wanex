@@ -1,8 +1,7 @@
 import { describe, expect, it } from "vite-plus/test"
 import type { ScheduleDefinition } from "@wanex/assistant/schedule"
+import { latestOccurrenceAtOrBefore, nextOccurrenceAfter } from "@wanex/assistant/schedule/occurrence"
 import {
-  latestOccurrenceAtOrBefore,
-  nextOccurrenceAfter,
   planLocalScheduleRecurrence,
   validateLocalScheduleTrigger,
 } from "../src/schedule/recurrence.js"
@@ -94,6 +93,18 @@ describe("Local Schedule recurrence", () => {
       },
       nextAt: Date.parse("2026-01-01T14:00:00.000Z"),
     })
+  })
+
+  it("dispatches in the anchored week at local time and skips the intervening week", () => {
+    const trigger = { kind: "calendarWeek", everyWeeks: 2, startDate: "2026-10-28", weekDays: [1, 4],
+      time: "09:00", timeZone: "America/New_York" } as const;
+    const now = Date.parse("2026-11-09T14:00Z");
+    expect(planLocalScheduleRecurrence({ definition: scheduleDefinition({ trigger }), now })).toEqual({
+      due: { kind: "dispatch", timing: "on_time", occurrenceAt: now }, nextAt: Date.parse("2026-11-12T14:00Z"),
+    });
+    expect(planLocalScheduleRecurrence({ definition: scheduleDefinition({ trigger, updatedAt: Date.parse("2026-11-01T00:00Z") }),
+      now: Date.parse("2026-11-02T14:00Z") })).toEqual({ nextAt: now });
+    expect(() => validateLocalScheduleTrigger({ ...trigger, startDate: "2026-02-31" })).toThrow();
   })
 
   it("applies fire-once and skip misfire policies without backlog replay", () => {

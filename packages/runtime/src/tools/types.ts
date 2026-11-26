@@ -40,6 +40,10 @@ export interface ToolDescriptor {
   readonly description: string
   readonly inputSchema: ToolInputSchema
   readonly risk: ToolRisk
+  /** Host-owned user-visible effect, including charges from an external tool. */
+  readonly userEffect?: "observation" | "metered"
+  /** A single successful attempt returning exactly this JSON object certifies no user-visible change. */
+  readonly unchangedResult?: Readonly<Record<string, JsonValue>>
   /** Trusted implementation contract. Isolated effects stay in an owned task
    * and proposal records, never the original workspace. Neither scope grants
    * access, implies read-only execution, or permits attempt replay.

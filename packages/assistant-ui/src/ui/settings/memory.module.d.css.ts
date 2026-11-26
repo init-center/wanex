@@ -23,6 +23,7 @@ declare const styles: {
   readonly "setting": string;
   readonly "settings": string;
   readonly "source": string;
+  readonly "sourceLink": string;
   readonly "status": string;
 };
 export default styles;

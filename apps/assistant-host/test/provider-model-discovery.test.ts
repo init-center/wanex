@@ -2,7 +2,6 @@ import { createServer } from "node:http"
 import type { AddressInfo } from "node:net"
 import { describe, expect, it, vi } from "vite-plus/test"
 import type { ModelEndpoint } from "@wanex/protocol"
-import { modelEndpointConfigKey, modelEndpointToJson } from "@wanex/runtime/provider"
 import { InMemoryResolvedSecret } from "@wanex/runtime/secrets"
 import type { ConfigEntryRecord } from "@wanex/storage"
 import { LocalModelCatalogResolver, projectModelsDevCatalog } from "../src/provider/catalog/index.js"
@@ -20,6 +19,35 @@ import {
 } from "../src/provider/model-discovery-input.js"
 
 describe("Host provider model discovery", () => {
+  it("includes exactly supported image models without restoring retired or explicitly deprecated entries", async () => {
+    const fetch = vi.fn<ProviderModelDiscoveryFetch>(async () => response({ data: [
+      { id: "gpt-image-1.5", purpose: "image-generation" }, { id: "gpt-image-1-mini", status: "deprecated" },
+      { id: "dall-e-3" }, { id: "text-embedding-3-small" }, { id: "ordinary-chat" }
+    ] }))
+    const discover = createProviderModelDiscovery({ ...ownerFixture().owner, fetch, includeMedia: true })
+    const result = await discover({ presetId: "openai", credential: "key" })
+    expect(result.models.map(model => model.id)).toEqual(["gpt-image-1.5", "ordinary-chat"])
+  })
+
+  it("uses Google's authenticated native models API with bounded pagination and exact names", async () => {
+    const fetch = vi.fn<ProviderModelDiscoveryFetch>()
+      .mockResolvedValueOnce(response({ models: [{ name: "models/gemini-3.1-flash-image", displayName: "Gemini Image", supportedGenerationMethods: ["generateContent"] },
+        { name: "models/embedding-only", supportedGenerationMethods: ["embedContent"] }], nextPageToken: "page-two" }))
+      .mockResolvedValueOnce(response({ models: [{ name: "models/gemini-chat", supportedGenerationMethods: ["generateContent"] }] }))
+    const result = await createProviderModelDiscovery({ ...ownerFixture().owner, fetch, includeMedia: true })({ presetId: "google", credential: "google-key" })
+    expect(result.models).toEqual([{ id: "gemini-3.1-flash-image", name: "Gemini Image" }, { id: "gemini-chat" }])
+    expect(fetch.mock.calls[0]![0]).toBe("https://generativelanguage.googleapis.com/v1beta/models?pageSize=100")
+    expect(fetch.mock.calls[1]![0]).toContain("pageToken=page-two")
+    expect(fetch.mock.calls[0]![1].headers).toEqual({ accept: "application/json", "x-goog-api-key": "google-key" })
+    expect(fetch.mock.calls.flatMap(([url]) => url).join()).not.toContain("google-key")
+  })
+
+  it("rejects repeated Google page tokens rather than returning a partial list", async () => {
+    const fetch = vi.fn<ProviderModelDiscoveryFetch>(async () => response({ models: [], nextPageToken: "repeated" }))
+    await expect(createProviderModelDiscovery({ ...ownerFixture().owner, fetch })({ presetId: "google", credential: "key" }))
+      .rejects.toMatchObject({ code: "provider_model_discovery_malformed_response" })
+    expect(fetch).toHaveBeenCalledTimes(2)
+  })
   it("filters official purpose and lifecycle evidence with no extra request or mutation", async () => {
     const fixture = ownerFixture()
     const before = [...fixture.entries.values()]
@@ -174,7 +202,7 @@ describe("Host provider model discovery", () => {
       presetId: "openai", connectionId: "saved-openai", credential: "   "
     })
     expect(fixture.resolve).toHaveBeenCalledExactlyOnceWith("fixture:stored-ref", {
-      modelEndpointId: "saved-endpoint", signal: expect.any(AbortSignal)
+      signal: expect.any(AbortSignal)
     })
     expect(fixture.secret.disposed).toBe(true)
     expect(fetch.mock.calls[0]?.[1].headers.authorization).toBe("Bearer stored-secret")
@@ -577,20 +605,13 @@ function ownerFixture(providerId = "openai", baseUrl = "https://api.openai.com/v
     protocol: { id: "openai-chat-completions" },
     model: new LocalModelCatalogResolver().resolveConversationModel("openai", "fixture-model")
   }
-  const entries = new Map<string, ConfigEntryRecord>([[modelEndpointConfigKey(endpoint.id), {
-    key: modelEndpointConfigKey(endpoint.id), value: modelEndpointToJson(endpoint), revision: 1, updatedAt: 1
+  const connectionKey = "wanex-app.providerConnections"
+  const entries = new Map<string, ConfigEntryRecord>([[connectionKey, {
+    key: connectionKey, value: { version: 1, connections: [{ ...endpoint.connection }] }, revision: 1, updatedAt: 1
   }]])
   const secret = new InMemoryResolvedSecret({ ref: "fixture:stored-ref", provider: "fixture", value: "stored-secret" })
   const resolve = vi.fn<ProviderModelDiscoveryIdentityOwner["secretResolver"]["resolve"]>(async () => secret)
   const owner: ProviderModelDiscoveryIdentityOwner = {
-    modelEndpoints: {
-      async listModelEndpoints() {
-        return { endpoints: entries.size === 0 ? [] : [{
-          ...endpoint, connection: { id: "saved-openai", providerId, baseUrl },
-          active: true, credentialConfigured: true
-        }] }
-      }
-    },
     storage: { async getConfigEntry(key) { return entries.get(key) ?? null } },
     secretResolver: { resolve }
   }
@@ -601,8 +622,8 @@ function ownerFixture(providerId = "openai", baseUrl = "https://api.openai.com/v
       ...(kind === "ref" ? { secretRef: "fixture:changed" } : {}),
       ...(kind === "provider" ? { providerId: "deepseek" } : {})
     } }
-    entries.set(modelEndpointConfigKey(endpoint.id), {
-      key: modelEndpointConfigKey(endpoint.id), value: modelEndpointToJson(updated),
+    entries.set(connectionKey, {
+      key: connectionKey, value: { version: 1, connections: [{ ...updated.connection }] },
       revision: kind === "recreate" ? 1 : 2, updatedAt: 2
     })
   }

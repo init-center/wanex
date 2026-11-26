@@ -195,10 +195,7 @@ export class ToolRegistry {
       executionId: execution.id,
       invocationAttemptId: invocationAttempt.id,
       state: "cancelled",
-      content: result.content,
-      contentDigest: result.contentDigest,
-      isError: true,
-      error: { reason: "aborted", message: "tool invocation cancelled before start" }
+      error: { reason: "aborted", phase: "before_dispatch", message: "tool invocation cancelled before start" }
     }) === null) {
       throw new Error("tool execution lost its lease while recording cancellation")
     }
@@ -923,6 +920,15 @@ function validateDescriptor(tool: ToolDefinition): void {
   if (tool.executionTarget !== undefined && (tool.executionTarget !== "workspace" || tool.resultMode !== "immediate")) {
     throw new Error("workspace execution targets require an immediate Tool")
   }
+  if (tool.unchangedResult !== undefined && (
+    tool.risk !== "mutating" || tool.resultMode !== "immediate" || tool.effectScope !== undefined ||
+    typeof tool.unchangedResult !== "object" || tool.unchangedResult === null ||
+    Array.isArray(tool.unchangedResult) || !Object.keys(tool.unchangedResult).length
+  )) throw new Error("invalid unchanged tool result contract")
+  if (tool.userEffect !== undefined && (
+    !["observation", "metered"].includes(tool.userEffect) || tool.risk === "mutating" ||
+    tool.effectScope !== undefined || tool.resultMode !== "immediate"
+  )) throw new Error("invalid tool user effect contract")
   if (tool.effectScope !== undefined && (
     !["authorization", "isolated"].includes(tool.effectScope) || tool.risk !== "mutating" ||
     (tool.effectScope === "authorization" && !tool.idempotent) || tool.concurrency !== "exclusive" || tool.resultMode !== "immediate"
@@ -1003,6 +1009,8 @@ function projectDescriptor(tool: ToolDefinition): ToolDescriptor {
     description: tool.description,
     inputSchema: tool.inputSchema,
     risk: tool.risk,
+    ...(tool.unchangedResult === undefined ? {} : { unchangedResult: tool.unchangedResult }),
+    ...(tool.userEffect === undefined ? {} : { userEffect: tool.userEffect }),
     ...(tool.effectScope === undefined ? {} : { effectScope: tool.effectScope }),
     ...(tool.executionTarget === undefined ? {} : { executionTarget: tool.executionTarget }),
     idempotent: tool.idempotent,

@@ -195,7 +195,93 @@ fn child_result_tx(
         "interrupted" | "recovery_required" => Some("interrupted"),
         _ => Some("failed"),
     };
-    Ok(
-        json!({"reason":reason,"taskId":task.id,"name":task.name,"state":state,"text":text,"truncated":truncated}),
-    )
+    let mut result = json!({
+        "reason":reason,"taskId":task.id,"name":task.name,"state":state,
+        "text":text,"truncated":truncated,
+    });
+    if state == "succeeded" {
+        if let Some(query_outcome) = public_query_outcome_tx(tx, task)? {
+            result["queryOutcome"] = json!(query_outcome);
+        }
+    }
+    Ok(result)
+}
+
+fn public_query_outcome_tx(
+    tx: &rusqlite::Transaction<'_>,
+    task: &DeferredAgentTask,
+) -> Result<Option<&'static str>> {
+    let admitted = &task.execution_binding["toolSnapshot"]["tools"];
+    let Some(tools) = admitted.as_array() else {
+        return Ok(None);
+    };
+    let web = tools.iter().any(|tool| {
+        tool["descriptor"]["name"] == "web_fetch"
+            && super::validation::is_public_query_binding(tool)
+    });
+    let weather = tools.iter().any(|tool| {
+        tool["descriptor"]["name"] == "weather_forecast"
+            && super::validation::is_public_query_binding(tool)
+    });
+    if !web && !weather {
+        return Ok(None);
+    }
+    let mut stmt = tx.prepare(
+        "SELECT tool_name, input_json, state, content_json FROM tool_execution
+         WHERE session_id = ? AND turn_id = ? AND tool_name IN ('web_fetch','weather_forecast')
+         ORDER BY updated_at ASC, id ASC",
+    )?;
+    let mut rows = stmt.query(params![task.session_id, task.turn_id])?;
+    let mut outcomes = std::collections::BTreeMap::new();
+    while let Some(row) = rows.next()? {
+        let name: String = row.get(0)?;
+        if (name == "web_fetch" && !web) || (name == "weather_forecast" && !weather) {
+            continue;
+        }
+        let input: String = row.get(1)?;
+        let execution_state: String = row.get(2)?;
+        let content: Option<String> = row.get(3)?;
+        let content: Option<Value> = content.as_deref().map(serde_json::from_str).transpose()?;
+        let expected_kind = if name == "web_fetch" {
+            "public_query.web"
+        } else {
+            "public_query.weather"
+        };
+        let query = content
+            .as_ref()
+            .and_then(Value::as_array)
+            .and_then(|parts| {
+                parts.iter().find_map(|part| {
+                    let value = &part["value"];
+                    (part["type"] == "json" && value["kind"] == expected_kind)
+                        .then_some(&value["status"])
+                })
+            });
+        let status = match (execution_state.as_str(), query.and_then(Value::as_str)) {
+            ("succeeded", Some("found")) => "found",
+            ("succeeded", Some("partial")) if name == "weather_forecast" => "partial",
+            (_, Some("timeout")) => "timeout",
+            (_, Some("not_found")) => "not_found",
+            _ => "unavailable",
+        };
+        outcomes.insert((name, input), status);
+    }
+    if outcomes.is_empty() {
+        return Ok(Some("unavailable"));
+    }
+    let found = outcomes
+        .values()
+        .filter(|outcome| **outcome == "found")
+        .count();
+    Ok(Some(if found == outcomes.len() {
+        "found"
+    } else if found > 0 || outcomes.values().any(|status| *status == "partial") {
+        "partial"
+    } else if outcomes.values().all(|status| *status == "timeout") {
+        "timeout"
+    } else if outcomes.values().all(|status| *status == "not_found") {
+        "not_found"
+    } else {
+        "unavailable"
+    }))
 }

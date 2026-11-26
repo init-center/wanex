@@ -1,3 +1,4 @@
+import { seedProvider } from "./support/provider.js"
 import { createStoredAssistantLibrary } from "../src/assistants/store.js";
 import { createEmptyTeamFixture, saveTestAssistant } from "./support/team.js";
 import { browserAssets } from "./support/browser-assets.js"
@@ -626,7 +627,7 @@ idempotencyKey: "web-team-add-participant",
         input: {
           conversationId,
           text: "Review this through the Web boundary.",
-          targetParticipantId: app.controller.snapshot().team.page!.participants.find(member=>member.displayName==="Web agent")!.participantId,
+          targetParticipantIds: [app.controller.snapshot().team.page!.participants.find(member=>member.displayName==="Web agent")!.participantId],
           idempotencyKey: "web-team-submit"
         }
       }
@@ -1141,7 +1142,7 @@ idempotencyKey: "web-team-add-participant",
     })
     apps.push(app)
 
-    const configured = await app.providers.saveProvider({
+    const configured = await seedProvider(app, credentialStore, storeDir, {
       presetId: "openai",
       conversationModelId: "gpt-5.2",
       imageGenerationModelId: "local-image-model",
@@ -1150,7 +1151,7 @@ idempotencyKey: "web-team-add-participant",
     })
 
     expect(configured).toMatchObject({
-      kind: "assistant-host.provider.saved",
+      kind: "fixture.provider-seeded",
       provider: {
         connectionId: "openai",
         credentialConfigured: true,
@@ -1192,7 +1193,7 @@ idempotencyKey: "web-team-add-participant",
     expect(firstResolved.reveal()).toBe(credential)
     firstResolved.dispose()
 
-    const metadataEdit = await app.providers.saveProvider({
+    const metadataEdit = await seedProvider(app, credentialStore, storeDir, {
       connectionId: "openai",
       presetId: "openai",
       conversationModelId: "metadata-only-model",
@@ -1216,7 +1217,7 @@ idempotencyKey: "web-team-add-participant",
     })
 
     const replacement = "local-assistant-replacement-credential"
-    await app.providers.saveProvider({
+    await seedProvider(app, credentialStore, storeDir, {
       connectionId: "openai",
       presetId: "openai",
       conversationModelId: "local-credential-model",
@@ -1343,7 +1344,7 @@ idempotencyKey: "web-team-add-participant",
     }
   })
 
-  it("removes Providers with deterministic fallback and retains live credentials", async () => {
+  it("removes Providers without silent fallback and retains live credentials", async () => {
     const storeDir = await tempDir("wanex-assistant-host-provider-removal-")
     const credentialStore = new TestSecretStore()
     const app = await startAssistantWebApp({
@@ -1362,13 +1363,13 @@ idempotencyKey: "web-team-add-participant",
     })
 
     try {
-      await app.providers.saveProvider({
+      await seedProvider(app, credentialStore, storeDir, {
         presetId: "openai",
         conversationModelId: "removal-openai-model",
         credential: "removal-openai-secret",
         makeConversationActive: true
       })
-      await app.providers.saveProvider({
+      await seedProvider(app, credentialStore, storeDir, {
         presetId: "deepseek",
         conversationModelId: "removal-deepseek-model",
         credential: "removal-deepseek-secret",
@@ -1382,7 +1383,7 @@ idempotencyKey: "web-team-add-participant",
         removedEndpointIds: ["deepseek"],
         readiness: { activeEndpointId: "openai", canRun: true }
       })
-      await app.providers.saveProvider({
+      await seedProvider(app, credentialStore, storeDir, {
         presetId: "deepseek",
         conversationModelId: "removal-deepseek-model",
         credential: "removal-deepseek-secret-2",
@@ -1431,7 +1432,7 @@ idempotencyKey: "web-team-add-participant",
       })
       expect(openaiRemoved).toMatchObject({
         removedEndpointIds: ["openai"],
-        readiness: { activeEndpointId: "deepseek", canRun: true },
+        readiness: { status: "missing_active_endpoint", canRun: false },
         credentialCleanupPending: true
       })
       expect(credentialStore.refs()).toContain(openaiRef)
@@ -1442,7 +1443,7 @@ idempotencyKey: "web-team-add-participant",
         jobId: queued.job.id,
         reason: "finish Provider removal liveness test"
       })
-      await app.providers.saveProvider({
+      await seedProvider(app, credentialStore, storeDir, {
         connectionId: "deepseek",
         presetId: "deepseek",
         conversationModelId: "removal-deepseek-model-v2"
@@ -1476,7 +1477,7 @@ idempotencyKey: "web-team-add-participant",
       web: { hostname: "127.0.0.1" }
     })
     apps.push(app)
-    await app.providers.saveProvider({
+    await seedProvider(app, credentialStore, storeDir, {
       presetId: "openai",
       conversationModelId: "remove-recovery-model",
       credential: "remove-recovery-secret",
@@ -1767,237 +1768,29 @@ idempotencyKey: "web-team-add-participant",
     })
     expect(credentialStore.refs()).toEqual([])
 
-    const rejectedStandardFeatures = await fetch(
-      `${app.url}/wanex/assistant/providers`,
-      {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          "x-wanex-host-session": await readHostSessionToken(app.url)
-        },
-        body: JSON.stringify({
-          presetId: "openai",
-          conversationModelId: "browser-model",
-          conversationFeatures: ["tool_calling"],
-          credential,
-          makeConversationActive: true
-        })
-      }
-    )
-    expect(rejectedStandardFeatures.status).toBe(400)
-    expect(await rejectedStandardFeatures.json()).toMatchObject({
-      ok: false,
-      error: { code: "invalid_provider_mutation" }
+    const headers = { "content-type": "application/json", "x-wanex-host-session": await readHostSessionToken(app.url) }
+    for (const body of [
+      { presetId: "openai", conversationModelId: "browser-model", credential },
+      { action: "refresh-reasoning", connectionId: "gateway" },
+      { action: "connect", connectionId: "gateway", presetId: "openai", credential, baseUrl: "https://attacker.example.test/v1" },
+    ]) {
+      const rejected = await fetch(`${app.url}/wanex/assistant/providers`, { method: "POST", headers, body: JSON.stringify(body) })
+      expect(rejected.status).toBe(400)
+      expect(await rejected.json()).toMatchObject({ ok: false, error: { code: "invalid_provider_mutation" } })
+      expect(credentialStore.refs()).toEqual([])
+    }
+    const configured = await postJson(`${app.url}/wanex/assistant/providers`, {
+      action: "connect", connectionId: "gateway", presetId: "openai-compatible", baseUrl: "http://127.0.0.1:1/v1", credential,
     })
-    expect(credentialStore.refs()).toEqual([])
-
-    const rejectedCustomFeatures = await fetch(
-      `${app.url}/wanex/assistant/providers`,
-      {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          "x-wanex-host-session": await readHostSessionToken(app.url)
-        },
-        body: JSON.stringify({
-          presetId: "openai-compatible",
-          conversationModelId: "browser-custom-model",
-          conversationFeatures: ["tool_calling", "tool_calling"],
-          baseUrl: "https://custom.example.test/v1",
-          credential,
-          makeConversationActive: true
-        })
-      }
-    )
-    expect(rejectedCustomFeatures.status).toBe(400)
-    expect(await rejectedCustomFeatures.json()).toMatchObject({
-      ok: false,
-      error: { code: "invalid_provider_mutation" }
-    })
-    expect(credentialStore.refs()).toEqual([])
-
-    const rejectedStandardModalities = await fetch(
-      `${app.url}/wanex/assistant/providers`,
-      {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          "x-wanex-host-session": await readHostSessionToken(app.url)
-        },
-        body: JSON.stringify({
-          presetId: "openai",
-          conversationModelId: "browser-model",
-          conversationInputModalities: ["text", "image"],
-          credential,
-          makeConversationActive: true
-        })
-      }
-    )
-    expect(rejectedStandardModalities.status).toBe(400)
-    expect(await rejectedStandardModalities.json()).toMatchObject({
-      ok: false,
-      error: { code: "invalid_provider_mutation" }
-    })
-    expect(credentialStore.refs()).toEqual([])
-
-    const rejectedOverride = await fetch(
-      `${app.url}/wanex/assistant/providers`,
-      {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          "x-wanex-host-session": await readHostSessionToken(app.url)
-        },
-        body: JSON.stringify({
-          presetId: "openai",
-          conversationModelId: "browser-model",
-          baseUrl: "https://attacker.example.test/v1",
-          credential,
-          makeConversationActive: true
-        })
-      }
-    )
-    expect(rejectedOverride.status).toBe(400)
-    expect(await rejectedOverride.json()).toMatchObject({
-      ok: false,
-      error: { code: "invalid_provider_mutation" }
-    })
-    expect(credentialStore.refs()).toEqual([])
-
-    const rejectedImagePreset = await fetch(
-      `${app.url}/wanex/assistant/providers`,
-      {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          "x-wanex-host-session": await readHostSessionToken(app.url)
-        },
-        body: JSON.stringify({
-          presetId: "deepseek",
-          conversationModelId: "browser-deepseek-model",
-          imageGenerationModelId: "unsupported-browser-image-model",
-          credential,
-          makeConversationActive: true
-        })
-      }
-    )
-    expect(rejectedImagePreset.status).toBe(400)
-    expect(await rejectedImagePreset.json()).toMatchObject({
-      ok: false,
-      error: { code: "invalid_provider_mutation" }
-    })
-    expect(credentialStore.refs()).toEqual([])
-
-    const configured = await postJson(
-      `${app.url}/wanex/assistant/providers`,
-      {
-        presetId: "openai",
-        conversationModelId: "browser-model",
-        imageGenerationModelId: "browser-image-model",
-        credential,
-        makeConversationActive: true
-      }
-    )
-    expect(configured).toMatchObject({
-      ok: true,
-      kind: "web.provider-management-response",
-      result: {
-        kind: "assistant-host.provider.saved",
-        provider: {
-          connectionId: "openai",
-          credentialConfigured: true,
-          active: true,
-          endpoints: [
-            { id: "openai", active: true },
-            { id: "openai.image-generate", active: false }
-          ]
-        },
-        readiness: { status: "ready", canRun: true }
-      },
-      snapshot: {
-        view: { conversationCanSubmit: true }
-      }
-    })
-    const serialized = JSON.stringify(configured)
-    expect(serialized).not.toContain(credential)
-    expect(serialized).not.toContain("secretRef")
-    expect(credentialStore.refs()).toHaveLength(1)
-
-    const removed = await fetch(`${app.url}/wanex/assistant/providers`, {
-      method: "DELETE",
-      headers: {
-        "content-type": "application/json",
-        "x-wanex-host-session": await readHostSessionToken(app.url)
-      },
-      body: JSON.stringify({ connectionId: "openai" })
-    })
+    expect(configured).toMatchObject({ ok: true, result: { kind: "assistant-host.provider-connection-updated", connectionId: "gateway" }, providers: { providers: [{ connectionId: "gateway", credentialConfigured: true, endpoints: [] }] } })
+    expect(JSON.stringify(configured)).not.toContain(credential)
+    expect(JSON.stringify(configured)).not.toContain("secretRef")
+    const inventory = await app.providers.readModelInventory!("gateway")
+    const added = await postJson(`${app.url}/wanex/assistant/providers`, { action: "add-model", connectionId: "gateway", expectedModelsDigest: inventory.modelsDigest, modelId: "browser-custom-model" })
+    expect(added).toMatchObject({ ok: true, providers: { providers: [{ endpoints: [{ model: { id: "browser-custom-model" } }] }] } })
+    const removed = await fetch(`${app.url}/wanex/assistant/providers`, { method: "DELETE", headers, body: JSON.stringify({ connectionId: "gateway" }) })
     expect(removed.status).toBe(200)
-    const removedBody = await removed.json()
-    expect(removedBody).toMatchObject({
-      ok: true,
-      kind: "web.provider-management-response",
-      result: {
-        kind: "assistant-host.provider.removed",
-        connectionId: "openai",
-        removedEndpointIds: ["openai", "openai.image-generate"]
-      },
-      snapshot: {
-        view: { conversationCanSubmit: false }
-      }
-    })
-    expect(JSON.stringify(removedBody)).not.toContain("secretRef")
-    expect(JSON.stringify(removedBody)).not.toContain(credential)
-    expect(credentialStore.refs()).toEqual([])
-
-    const configuredCustom = await postJson(
-      `${app.url}/wanex/assistant/providers`,
-      {
-        presetId: "openai-compatible",
-        conversationModelId: "browser-custom-vision-model",
-        conversationInputModalities: ["image", "text"],
-        conversationFeatures: ["tool_calling"],
-        baseUrl: "https://custom.example.test/v1",
-        credential,
-        makeConversationActive: true
-      }
-    )
-    expect(configuredCustom).toMatchObject({
-      ok: true,
-      result: {
-        provider: {
-          connectionId: expect.stringMatching(
-            /^openai-compatible-[a-f0-9]{16}$/
-          ),
-          endpoints: [{
-            model: {
-              id: "browser-custom-vision-model",
-              inputModalities: ["text", "image"],
-              features: ["tool_calling"],
-              catalog: { revision: "explicit" }
-            }
-          }]
-        }
-      }
-    })
-    const customConnectionId = (
-      configuredCustom as {
-        readonly result: {
-          readonly provider: { readonly connectionId: string }
-        }
-      }
-    ).result.provider.connectionId
-    const removedCustom = await fetch(
-      `${app.url}/wanex/assistant/providers`,
-      {
-        method: "DELETE",
-        headers: {
-          "content-type": "application/json",
-          "x-wanex-host-session": await readHostSessionToken(app.url)
-        },
-        body: JSON.stringify({ connectionId: customConnectionId })
-      }
-    )
-    expect(removedCustom.status).toBe(200)
+    expect(await removed.json()).toMatchObject({ ok: true, result: { kind: "assistant-host.provider.removed", connectionId: "gateway", removedEndpointIds: expect.any(Array) } })
     expect(credentialStore.refs()).toEqual([])
   })
 
@@ -2029,10 +1822,7 @@ idempotencyKey: "web-team-add-participant",
         "x-wanex-host-session": await readHostSessionToken(app.url)
       },
       body: JSON.stringify({
-        presetId: "openai",
-        conversationModelId: "browser-model",
-        credential,
-        makeConversationActive: true
+        action: "connect", connectionId: "gateway", presetId: "openai-compatible", baseUrl: "http://127.0.0.1:1/v1", credential
       })
     })
     expect(response.status).toBe(500)

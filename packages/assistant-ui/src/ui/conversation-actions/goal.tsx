@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { Snapshot } from "../../application/model.js";
 import { useAppTranslation } from "../../i18n/provider.js";
-import { CirclePause, Play, Target } from "../icons/index.js";
+import { CirclePause, Play, Sliders, Target } from "../icons/index.js";
 import { StatusGlyph } from "../primitives/status-glyph.js";
 import type { DispatchAction } from "../shared/action.js";
 import { WorkbenchEmpty } from "../workbench/empty.js";
@@ -11,17 +11,24 @@ import styles from "./goal.module.css";
 type Goal = NonNullable<Snapshot["goal"]["goal"]>;
 type Change = "pause-goal" | "resume-goal" | "cancel-goal";
 
-export function GoalJourney({ snapshot, busy, dispatch, onSetGoal }: {
+export function GoalJourney({ snapshot, busy, dispatch, onSetGoal, onConfigureGoal }: {
   readonly snapshot: Snapshot;
   readonly busy: boolean;
   readonly dispatch: DispatchAction;
   readonly onSetGoal?: () => void;
+  readonly onConfigureGoal?: () => void;
 }): ReactNode {
   const { t } = useAppTranslation("workflows");
   const goal = snapshot.goal.goal;
   if (snapshot.goal.state === "unavailable") return <div className={styles.journey}><WorkbenchEmpty icon={<Target size={20}/>} title={t("states.unavailable")}>{t("goalReadFailed")}</WorkbenchEmpty></div>;
+  const emptyActions = onSetGoal || onConfigureGoal ? (
+    <div className={styles.actions}>
+      {onSetGoal ? <button type="button" className={styles.primary} disabled={busy} onClick={onSetGoal}><Target size={16}/>{t("setGoal")}</button> : null}
+      {onConfigureGoal ? <button type="button" data-ui-action="configure-goal" disabled={busy} onClick={onConfigureGoal}><Sliders size={15}/>{t("configureGoal")}</button> : null}
+    </div>
+  ) : undefined;
   return goal ? <GoalDetails key={JSON.stringify([goal.sessionId, goal.goalId])} goal={goal} busy={busy} dispatch={dispatch} />
-    : <div className={styles.journey}><WorkbenchEmpty icon={<Target size={20}/>} title={t("noGoal")} action={onSetGoal ? <button type="button" className={styles.primary} disabled={busy} onClick={onSetGoal}><Target size={16}/>{t("setGoal")}</button> : undefined}>{t("goalEmptyDescription")}</WorkbenchEmpty></div>;
+    : <div className={styles.journey}><WorkbenchEmpty icon={<Target size={20}/>} title={t("noGoal")} action={emptyActions}>{t("goalEmptyDescription")}</WorkbenchEmpty></div>;
 }
 
 /** State and evidence belong to the current Goal revision; writes never retry on render. */
@@ -59,8 +66,25 @@ function GoalDetails({ goal, busy, dispatch }: { readonly goal: Goal; readonly b
   const disabled = busy || pending !== undefined || locked.current;
   return <article className={styles.journey} data-ui-goal={goal.goalId} data-ui-goal-state={goal.state} data-ui-goal-revision={goal.revision}>
     <div className={styles.card} data-ui-goal-card>
-      <div className={styles.summary}><span className={styles.tag} data-tone={tone}>{goal.state === "succeeded" ? <span className={styles.dot} aria-hidden="true"/> : null}{workflowState(state, t)}</span><span className={styles.count}>{t("attemptCount", { count: goal.attemptCount })}</span></div>
+      <div className={styles.summary}>
+        <span className={styles.tag} data-tone={tone}>{goal.state === "succeeded" ? <span className={styles.dot} aria-hidden="true"/> : null}{workflowState(state, t)}</span>
+        <span className={styles.count}>
+          {goal.stopPolicy.maxAttempts !== undefined
+            ? `${goal.attemptCount} / ${goal.stopPolicy.maxAttempts} · ${t("attemptCount", { count: goal.attemptCount })}`
+            : t("attemptCount", { count: goal.attemptCount })}
+        </span>
+      </div>
       <p className={styles.statement}>{goal.objective}</p>
+      {goal.successCriteria.length > 0 || goal.boundaries.length > 0 || goal.constraints.length > 0 || goal.stopPolicy.deadlineAt !== undefined ? (
+        <dl className={styles.meta} data-ui-goal-criteria>
+          {goal.successCriteria.length > 0 ? <div><dt>{t("successCriteria")}</dt><dd><ul>{goal.successCriteria.map(item => <li key={item.id}>{item.description}</li>)}</ul></dd></div> : null}
+          {goal.boundaries.length > 0 ? <div><dt>{t("boundaries")}</dt><dd><ul>{goal.boundaries.map((item, i) => <li key={i}>{item}</li>)}</ul></dd></div> : null}
+          {goal.constraints.length > 0 ? <div><dt>{t("constraints")}</dt><dd><ul>{goal.constraints.map((item, i) => <li key={i}>{item}</li>)}</ul></dd></div> : null}
+          {goal.stopPolicy.deadlineAt !== undefined ? (
+            <div><dt>{t("goalDeadline")}</dt><dd>{new Date(goal.stopPolicy.deadlineAt).toLocaleString(i18n.language)}</dd></div>
+          ) : null}
+        </dl>
+      ) : null}
       <div className={styles.verdict} data-tone={tone} data-ui-goal-verdict>
         <StatusGlyph state={goal.state === "succeeded" ? "done" : goal.state === "failed" ? "failed" : goal.state === "active" ? "working" : goal.state === "cancelled" ? "stopped" : "waiting"}/>
         <div><b>{workflowState(state, t)}</b>{goal.reason.code !== state ? <span>{workflowState(goal.reason.code, t)}</span> : null}</div>

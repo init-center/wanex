@@ -15,7 +15,7 @@ const base = JSON.parse(await readFile(join(fixtures, 'fixture.json'), 'utf8'));
 const referencePath = '/Users/asuna/workspace/study/agent-runtime-kernel-design/implementation/design/lunar/standalone/wanex-lunar-app.html';
 const evidence = { paths: [], comparisons: [], screenshots: [], errors: [], externalRequests: [], scope: 'production renderer, actual CSP, controlled exact review and mutation responses; no workspace writes, model, shell, user store or OS effects' };
 let active;
-const mutations = calls => calls.filter(call => !['read-projects', 'list-assistants', 'read-context-compaction', 'read-workspace-change'].includes(call.type));
+const mutations = calls => calls.filter(call => !['read-group-folders', 'list-assistants', 'read-context-compaction', 'read-workspace-change'].includes(call.type));
 const server = createServer(async (req, res) => {
   try {
     const name = req.url.slice(1).split('?')[0];

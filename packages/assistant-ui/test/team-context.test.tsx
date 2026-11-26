@@ -14,8 +14,8 @@ function snapshot(id = "group", coordinator = "one"): Snapshot {
     assistants: [], participants: ["one", "two"].map(participantId => ({ participantId, displayName: participantId, kind: "agent", state: "active", role: "Assistant role" })),
   } } } as unknown as Snapshot;
 }
-const read = async (action: Action): Promise<ActionResult> => ({ ok: true, action: action.type, snapshot: snapshot(), output: {
-  kind: "web.projects", result: { kind: "assistant.projects", canPick: false, projects: [], link: { revision: null, project: null } },
+const read = async (action: Action): Promise<ActionResult> => ({ ok: true, action: action.type, snapshot: snapshot(), output: action.type === "read-memories" ? { kind: "web.memory", result: { kind: "assistant.memory-page", scope: { kind: "group", id: action.input.scope.id }, records: [], history: [], settings: { revision: null, recall: true, suggestions: true, useUserMemory: false } } } : {
+  kind: "web.group-folders", result: { kind: "assistant.group-folders", canPick: false, folders: [], link: { revision: null, folder: null } },
 } });
 const choose = () => document.querySelector<HTMLButtonElement>('[data-ui-assign-coordinator="two"]')!;
 

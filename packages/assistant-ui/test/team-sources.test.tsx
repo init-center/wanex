@@ -25,14 +25,14 @@ function response(action: Action, linked = true): ActionResult {
     action: action.type,
     snapshot,
     output:
-      action.type === "read-projects"
+      action.type === "read-group-folders"
         ? {
-            kind: "web.projects",
+            kind: "web.group-folders",
             result: {
-              kind: "assistant.projects",
+              kind: "assistant.group-folders",
               canPick: true,
-              projects: [project],
-              link: { revision: 1, project: linked ? project : null },
+              folders: [project],
+              link: { revision: 1, folder: linked ? project : null },
             },
           }
         : action.type === "read-memories"
@@ -77,7 +77,7 @@ async function click(text: string) {
   await act(async () => button(text).click());
 }
 async function draft() {
-  await click("Conclusions");
+  await click("Memory");
   const area = document.querySelector("textarea")!;
   await act(async () => {
     Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(
@@ -173,7 +173,7 @@ it("does not let a late project query from another group restore a stale associa
   let old!: (result: ActionResult) => void;
   let oldAction!: Action;
   const dispatch = async (action: Action) =>
-    action.type === "read-projects" && action.input.conversationId === "team_a"
+    action.type === "read-group-folders" && action.input.conversationId === "team_a"
       ? new Promise<ActionResult>((resolve) => {
           old = resolve;
           oldAction = action;
@@ -182,18 +182,18 @@ it("does not let a late project query from another group restore a stale associa
   await render(dispatch);
   await render(dispatch, "team_b");
   await act(async () => old(response(oldAction)));
-  expect(button("Project knowledge").disabled).toBe(true);
+  expect(button("Folder knowledge").disabled).toBe(true);
   expect(document.body.textContent).not.toContain("/project/a");
 });
 it("rechecks the project on reopen and respects an unlinked result", async () => {
   let linked = true;
   const dispatch = async (action: Action) => response(action, linked);
   await render(dispatch);
-  expect(button("Project knowledge").disabled).toBe(false);
+  expect(button("Folder knowledge").disabled).toBe(false);
   await act(async () => root.render(<div />));
   linked = false;
   await render(dispatch);
-  expect(button("Project knowledge").disabled).toBe(true);
+  expect(button("Folder knowledge").disabled).toBe(true);
 });
 it("retries failed project reads without an unhandled rejection", async () => {
   let fail = true;
@@ -202,25 +202,25 @@ it("retries failed project reads without an unhandled rejection", async () => {
     return response(action);
   };
   await render(dispatch);
-  expect(document.body.textContent).toContain("The linked project could not be loaded.");
+  expect(document.body.textContent).toContain("The linked folder could not be loaded.");
   fail = false;
   await click("Retry");
-  expect(button("Project knowledge").disabled).toBe(false);
+  expect(button("Folder knowledge").disabled).toBe(false);
 });
 it("moves tab focus with arrows and activates manually with associated panels", async () => {
   await render(async (action) => response(action));
   const source = button("Sources"),
-    conclusions = button("Conclusions");
+    memory = button("Memory");
   await act(async () => {
     source.focus();
     source.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
   });
-  expect(document.activeElement).toBe(conclusions);
+  expect(document.activeElement).toBe(memory);
   expect(source.getAttribute("aria-selected")).toBe("true");
-  await click("Conclusions");
+  await click("Memory");
   const panel = document.querySelector('[role="tabpanel"]:not([hidden])')!;
-  expect(panel.getAttribute("aria-labelledby")).toBe(conclusions.id);
-  expect(conclusions.getAttribute("aria-controls")).toBe(panel.id);
+  expect(panel.getAttribute("aria-labelledby")).toBe(memory.id);
+  expect(memory.getAttribute("aria-controls")).toBe(panel.id);
   expect(document.querySelectorAll('[role="tab"][tabindex="0"]')).toHaveLength(1);
 });
 it("shows the captured author name, participant name or localized kind instead of internal IDs", async () => {

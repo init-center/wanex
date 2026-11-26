@@ -131,6 +131,7 @@ async function fixture(count = 5, outputLimit = 512, reasoning = false) {
   cleanups.push(() => port.close());
   return {
     storage,
+    endpoint,
     requests,
     append,
     get port() {
@@ -341,4 +342,18 @@ it("cancels the exact durable operation and fences stale Stop after a new reques
   await expect.poll(async () => (await f.port.read(read)).state,{timeout:10000}).toBe("succeeded");
   expect((await f.port.cancel({...read,operationId:second.operationId!})).state).toBe("succeeded");
   expect(f.requests).toHaveLength(2);
+});
+
+it("uses the explicit lightweight route and persists its exact summary binding", async () => {
+  const f = await fixture();
+  const light = { ...f.endpoint, id: "light-endpoint", model: { ...f.endpoint.model, id: "light-wire" } };
+  await f.storage.putConfig(modelEndpointConfigKey(light.id), modelEndpointToJson(light));
+  await f.storage.putConfig("wanex-app.lightweight.endpointId", light.id);
+  const ready = await f.port.read(read);
+  await f.port.compact({ ...read, sourceDigest: ready.sourceDigest!, requestId: "light-summary" });
+  await expect.poll(async () => (await f.port.read(read)).state, { timeout: 10000 }).toBe("succeeded");
+  expect(f.requests).toHaveLength(1);
+  expect(f.requests[0]?.model).toBe("light-wire");
+  const epoch = (await f.storage.getActiveContextEpoch(read))!;
+  expect(JSON.stringify(epoch)).toContain("light-wire");
 });

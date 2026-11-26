@@ -2,6 +2,7 @@ import settingsStyles from "./styles.module.css";
 import { AlertDialog } from "@base-ui/react/alert-dialog";
 import { useCallback, useLayoutEffect, useRef, type ReactElement, type RefObject } from "react";
 import { usePortalContainer } from "../primitives/portal.js";
+import { resolveReturnFocus } from "../shared/active-layer.js";
 
 export const Title = AlertDialog.Title;
 export const Description = AlertDialog.Description;
@@ -63,10 +64,10 @@ export function SettingsSubdialog({
             aria-modal="true"
             aria-busy={busy}
             initialFocus={initialFocus}
-            finalFocus={() => {
-              const target = returnFocus.current?.isConnected ? returnFocus.current : fallbackFocus?.current;
-              return target ?? false;
-            }}
+            finalFocus={() =>
+              resolveReturnFocus(returnFocus.current, { requireInteractive: false }) ||
+              resolveReturnFocus(fallbackFocus?.current, { requireInteractive: false })
+            }
             onKeyDownCapture={(event) => {
             if (event.key !== "Escape") return;
               event.preventDefault();

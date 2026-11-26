@@ -24,6 +24,17 @@ function fixture(value = execution(), toolOverrides: Partial<ConversationToolPar
 }
 
 describe("first-party activity display semantics", () => {
+  it("labels an existing single-day weather receipt with its captured local date", async () => {
+    const f = fixture(execution({
+      toolName: "weather_forecast", input: { city: "Shenzhen", date: "today" },
+      descriptor: { runtimeBinding: { implementationId: "wanex.assistant-host.weather-forecast", implementationRevision: "1" } },
+      content: [{ type: "json", value: { kind: "public_query.weather", status: "found", date: "2026-11-20" } }],
+    }));
+    expect(await f.port.listPresentations(f.request)).toMatchObject([{ presentation: {
+      summary: { code: "check_weather" }, targets: ["Shenzhen · 2026-11-20"],
+    } }]);
+  });
+
   it.each([
     ["approval_required", "running", "approval_required"],
     ["approved", "running", "approved"],
@@ -37,6 +48,62 @@ describe("first-party activity display semantics", () => {
     f.getSessionTurn.mockResolvedValue({ sessionId: "session", state: turnState });
     expect(await f.port.listPresentations(f.request)).toMatchObject([{ presentation: { summary: { code: "request_access" } } }]);
     expect(value.state).toBe(state);
+  });
+
+  it.each([
+    ["saved", "memory_saved"],
+    ["candidate", "memory_pending"],
+    ["forgotten", "memory_forgotten"],
+    ["skipped", "memory_skipped"],
+  ] as const)("shows the result of a memory write with state %s", async (state, code) => {
+    const f = fixture(execution({
+      toolName: "manage_conversation_memory",
+      descriptor: { runtimeBinding: { implementationId: "wanex.assistant.conversation-memory-write" } },
+      input: { text: "PRIVATE PREFERENCE" },
+      content: [{ type: "json", value: { state } }],
+    }));
+    const result = await f.port.listPresentations(f.request);
+    expect(result).toEqual([{ detailRef: f.request.tools[0]!.detailRef, presentation: { summary: { code }, details: [] } }]);
+    expect(JSON.stringify(result)).not.toContain("PRIVATE PREFERENCE");
+  });
+
+  it.each([
+    { input: { intent: "explicit", text: "temporary wording" }, receipt: { state: "saved", savedText: "喜欢辣味。" }, expected: "喜欢辣味。" },
+    { input: { intent: "correct", text: "  喜欢辣味。 " }, receipt: { state: "saved" }, expected: "喜欢辣味。" },
+    { input: { intent: "explicit", timeDependent: true, text: "29" }, receipt: { state: "saved" }, expected: undefined },
+    { input: { intent: "review", text: "private" }, receipt: { state: "candidate" }, expected: undefined },
+    { input: { intent: "forget", text: "private" }, receipt: { state: "forgotten" }, expected: undefined },
+    { input: { intent: "explicit", text: "private" }, receipt: { state: "skipped" }, expected: undefined },
+  ])("reads only the verified saved value on disclosure ($receipt.state)", async ({ input, receipt, expected }) => {
+    const value = execution({
+      toolName: "manage_conversation_memory",
+      descriptor: { runtimeBinding: { implementationId: "wanex.assistant.conversation-memory-write" } },
+      input: { ...input, evidence: "PRIVATE QUOTE" }, content: [{ type: "json", value: receipt }],
+    });
+    const f = fixture(value);
+    const [entry] = await f.port.listPresentations(f.request);
+    expect(entry?.presentation.detailBody).toBe(expected === undefined ? undefined : "operation");
+    expect(entry?.presentation.details).toEqual([]);
+    const result = await createOperationDetailPort({ storage: f.storage }).readDetail({ sessionId: value.sessionId, detailRef: reference(value) });
+    expect(result.blocks).toEqual(expected === undefined ? [] : [{ type: "saved_memory", text: expected }]);
+  });
+
+  it("shows the fixed historical evidence error without leaking input or a raw tool exception", async () => {
+    const f = fixture(execution({
+      toolName: "manage_conversation_memory",
+      descriptor: { runtimeBinding: { implementationId: "wanex.assistant.conversation-memory-write" } },
+      state: "failed",
+      error: { error: "tool_exception", message: "Memory evidence does not appear in the current user message", telemetry: "PRIVATE INPUT" },
+    }), { state: "failed" });
+    const [result] = await f.port.listPresentations(f.request);
+    expect(result?.presentation).toEqual({
+      summary: { code: "update_memory" },
+      details: [{
+        label: { type: "message", message: { code: "reason" } },
+        value: { type: "message", message: { code: "memory_source_mismatch" } },
+      }],
+    });
+    expect(JSON.stringify(result)).not.toMatch(/PRIVATE|tool_exception/);
   });
 
   it("rejects stale pending status when the owning turn ends during enrichment", async () => {
@@ -334,4 +401,21 @@ describe("typed detail display labels", () => {
   ].map(blockMessages => ({ blockMessages })))("rejects unknown, duplicated or misbound block labels: %o", ({ blockMessages }) => {
     expect(isOperationDetailReadModel({ ...result, blockMessages })).toBe(false);
   });
+});
+
+it.each([['running', 'waiting'], ['failed', 'not_continued'], ['cancelled', 'cancelled']] as const)("labels a frozen first-party call before execution for %s", async (turnState, displayState) => {
+  const value = execution({ toolName: "workspace_apply_changeset" });
+  const getToolExecutionByCall = vi.fn(async () => null);
+  const turn = { sessionId: "session", state: turnState, executionBinding: { toolSnapshot: { tools: [{ descriptor: { name: value.toolName }, runtimeBinding: { implementationId: "wanex.assistant.workspace.apply-changeset" } }] } } };
+  const getSessionTurn = vi.fn(async () => turn);
+  const assertWorkspaceRead = vi.fn(async () => {});
+  const port = createOperationPresentationPort({ storage: { getToolExecutionByCall, getSessionTurn } as unknown as CoreStore, assertWorkspaceRead });
+  const request = { sessionId: "session", tools: [{ key: "t", type: "tool" as const, name: value.toolName, state: displayState, detailRef: reference(value) }] };
+  expect(await port.listPresentations(request)).toEqual([{ detailRef: reference(value), presentation: { summary: { code: "apply_changes" }, details: [] } }]);
+  expect(assertWorkspaceRead).not.toHaveBeenCalled();
+  turn.executionBinding.toolSnapshot.tools[0]!.runtimeBinding.implementationId = "third.party";
+  expect(await port.listPresentations(request)).toEqual([]);
+  turn.executionBinding.toolSnapshot.tools[0]!.runtimeBinding.implementationId = "wanex.assistant.workspace.apply-changeset";
+  turn.sessionId = "other";
+  expect(await port.listPresentations(request)).toEqual([]);
 });

@@ -3,9 +3,13 @@ export {
   parseSurfaceHomeOptions,
   parseSurfaceLayout,
   parseSurfaceSessionSelector,
+  parseSurfaceSearchSessionsRequest,
+  parseSurfaceReadUsageSummaryRequest,
   parseSurfaceRenameSessionRequest,
   parseSurfaceArchiveSessionRequest,
   parseSurfaceRestoreSessionRequest,
+  parseSurfaceDeleteArchivedSessionRequest,
+  parseSurfaceForkSessionRequest,
   parseSurfaceMode,
   parseSurfacePreferencesPatch,
   parseSurfaceModelEndpointSelector,
@@ -58,6 +62,7 @@ export {
   parseSurfaceReadTeamConversationRequest,
   parseSurfaceSelectTeamConversationRequest,
   parseSurfaceCreateTeamConversationRequest,
+  parseSurfaceRenameTeamConversationRequest,
   parseSurfaceCloseTeamConversationRequest,
   parseSurfaceAddTeamParticipantRequest,
   parseSurfaceUpdateTeamParticipantRequest,
@@ -72,6 +77,8 @@ export {
 export {
   parseSurfaceListSchedulesRequest,
   parseSurfaceReadScheduleRequest,
+  parseSurfaceListScheduleRunsRequest,
+  parseSurfaceRunScheduleNowRequest,
   parseSurfaceCreateScheduleRequest,
   parseSurfaceReplaceScheduleRequest,
   parseSurfaceSetScheduleEnabledRequest,
@@ -84,6 +91,7 @@ export {
 } from "./input/workspace-review.js";
 export {
   parseListWorkspaceFolders,
+  parseSearchWorkspaceFiles,
   parseConfigureWorkspacePermissions,
   parseGrantWorkspaceFolder,
   parseRegrantWorkspaceFolder,

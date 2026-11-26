@@ -87,7 +87,7 @@ try {
   await page.screenshot({ path: join(out, "browser-panel.png") });
   await newTab().click(); await page.getByRole("menuitem", { name: "终端", exact: true }).click();
   await page.getByRole("button", { name: "选择工作目录", exact: true }).click();
-  await page.locator(".workbench-terminal-bar > span").waitFor();
+  await page.locator(".workbench-terminal-cwd").waitFor();
   await page.evaluate(() => {
     window.__lunarOutput = "";
     window.__lunarUnsubscribe = window.wanexWorkbench.subscribe(event => { if (event.kind === "output") { window.__lunarOutput += event.data; window.__lunarTerminalId = event.id; } });
@@ -114,5 +114,35 @@ try {
   assert.equal(alive, false, "closed terminal left its shell running");
   await page.reload(); await page.locator('[data-ui-composer] textarea').waitFor();
   assert.equal(await app.evaluate(() => globalThis.__lunarAcceptance.window.contentView.children.filter(view => view.webContents).length), 0, "reload left a browser view alive");
-  await writeFile(join(out, "evidence.json"), JSON.stringify({ effects, browser: { ...browserEvidence, screenshot: undefined }, terminalId, output: observed, errors }, null, 2));
+  // Close the window with live tool resources; app quit later repeats disposal.
+  await page.evaluate(async () => {
+    window.__lunarOutput = "";
+    window.wanexWorkbench.subscribe(event => { if (event.kind === "output") window.__lunarOutput += event.data; });
+    await window.wanexWorkbench.request({ type: "browser-create", id: "tool_close_browser" });
+    await window.wanexWorkbench.request({ type: "terminal-open", id: "tool_close_terminal" });
+    await window.wanexWorkbench.request({ type: "terminal-input", id: "tool_close_terminal", data: "printf 'CLOSE_PID=%s\\n' $$\r" });
+  });
+  await page.waitForFunction(() => /CLOSE_PID=\d+/.test(window.__lunarOutput));
+  const closingShellPid = Number((await page.evaluate(() => window.__lunarOutput)).match(/CLOSE_PID=(\d+)/)[1]);
+  const windowClose = await app.evaluate(async () => {
+    const state = globalThis.__lunarAcceptance;
+    const contents = state.window.contentView.children.filter(view => view.webContents).map(view => view.webContents);
+    const destroyed = Promise.all(contents.map(wc => new Promise(done => wc.once("destroyed", done))));
+    await new Promise(done => { state.window.once("closed", done); state.window.close(); });
+    state.dispose(); state.dispose();
+    let timeout;
+    try {
+      await Promise.race([destroyed, new Promise((_, reject) => { timeout = setTimeout(() => reject(new Error("Window close left browser contents alive")), 5000); })]);
+    } finally { clearTimeout(timeout); }
+    return { destroyed: state.window.isDestroyed(), browserCount: contents.length, browsersDestroyed: contents.every(wc => wc.isDestroyed()) };
+  });
+  assert.deepEqual(windowClose, { destroyed: true, browserCount: 1, browsersDestroyed: true });
+  const deadline = Date.now() + 5000;
+  let closingShellAlive = true;
+  while (closingShellAlive && Date.now() < deadline) {
+    try { process.kill(closingShellPid, 0); } catch (error) { if (error.code === "ESRCH") closingShellAlive = false; else throw error; }
+    if (closingShellAlive) await new Promise(done => setTimeout(done, 25));
+  }
+  assert.equal(closingShellAlive, false, "closed window left its terminal shell running");
+  await writeFile(join(out, "evidence.json"), JSON.stringify({ effects, browser: { ...browserEvidence, screenshot: undefined }, terminalId, output: observed, errors, windowClose, closingShellAlive }, null, 2));
 } finally { await app.close(); await new Promise(done => fixture.close(done)); }

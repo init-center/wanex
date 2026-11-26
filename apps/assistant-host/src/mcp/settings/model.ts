@@ -88,6 +88,7 @@ export interface LocalMcpServerDetail {
 export interface LocalMcpSettingsPort {
   beginAuth?(request: { readonly serverId: string; readonly expectedRevision: number }): Promise<{ readonly state: string; readonly authorizationUrl: string }>;
   authStatus?(request: { readonly state: string }): Promise<{ readonly status: "pending" | "complete" | "failed" | "cancelled" }>;
+  waitAuth?(request: { readonly state: string }, signal?: AbortSignal): Promise<{ readonly status: "pending" | "complete" | "failed" | "cancelled" }>;
   cancelAuth?(request: { readonly state: string }): Promise<void>;
   readDetail?(request: { readonly serverId: string }): Promise<LocalMcpServerDetail>;
   catalog?(request: { readonly serverId: string }): Promise<import("@wanex/mcp/client").McpCatalog>;

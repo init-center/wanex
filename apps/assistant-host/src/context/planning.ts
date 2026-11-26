@@ -1,3 +1,4 @@
+import { isPublicQuery } from "../public-query/tools.js";
 import { ToolRegistry, createToolRuntimeBinding, type ToolPermissionPolicy } from "@wanex/runtime/tools";
 
 export const planningInstructions = [
@@ -11,19 +12,20 @@ export const planningInstructions = [
 export function planningTools(source: ToolRegistry | undefined): ToolRegistry {
   const tools = new ToolRegistry();
   for (const descriptor of source?.list() ?? []) {
-    if (allowed(descriptor.name, descriptor.risk)) tools.register(source!.get(descriptor.name)!);
+    const tool = source!.get(descriptor.name)!;
+    if (allowed(descriptor.name, descriptor.risk) || isPublicQuery(tool)) tools.register(tool);
   }
   return tools;
 }
 
-export function planningPolicy(base: ToolPermissionPolicy | undefined): ToolPermissionPolicy {
+export function planningPolicy(base: ToolPermissionPolicy | undefined, tools?: ToolRegistry): ToolPermissionPolicy {
   return {
     snapshot: () => createToolRuntimeBinding({
       implementationId: "wanex.assistant.plan-policy", implementationRevision: "1",
       configuration: { base: base === undefined ? null : JSON.parse(JSON.stringify(base.snapshot())) },
     }),
     authorize: async request => {
-      if (!allowed(request.descriptor.name, request.descriptor.risk)) return { status: "deny", reason: "plan_mode_read_only" };
+      if (!allowed(request.descriptor.name, request.descriptor.risk) && !isPublicQuery(tools?.get(request.descriptor.name))) return { status: "deny", reason: "plan_mode_read_only" };
       if (!base) return { status: "deny", reason: "plan_mode_requires_host_authority" };
       const decision = await base.authorize(request);
       return decision.status === "approval_required" ? { status: "deny", reason: "plan_mode_existing_authority_only" } : decision;

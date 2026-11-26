@@ -1,3 +1,7 @@
+import { isA2uiMediaType, isHtmlArtifactResource, isMcpAppMediaType } from "@wanex/assistant/ui-cards";
+import { A2uiCard } from "../cards/a2ui-card.js";
+import { HtmlArtifactCard } from "../cards/html-artifact-card.js";
+import { McpAppCard } from "../cards/mcp-app-card.js";
 import { FilePaper, resourceFormat } from "./presentation.js";
 import { resourceResultKey, useOpenResult } from "./results.js";
 import { canReadText } from "./text.js";
@@ -47,6 +51,33 @@ export function ResourceCard({
   const openResult = useOpenResult();
   const { t: resourceT } = useAppTranslation("resources");
   const resourceLabel = label ?? resource.label ?? t(`resourceKind.${resource.kind}`);
+  if (isA2uiMediaType(resource.mediaType)) {
+    return (
+      <A2uiCard
+        client={client}
+        resource={resource}
+        {...(sessionId === undefined ? {} : { sessionId })}
+      />
+    );
+  }
+  if (isMcpAppMediaType(resource.mediaType)) {
+    return (
+      <McpAppCard
+        client={client}
+        resource={resource}
+        {...(sessionId === undefined ? {} : { sessionId })}
+      />
+    );
+  }
+  if (isHtmlArtifactResource(resource)) {
+    return (
+      <HtmlArtifactCard
+        client={client}
+        resource={resource}
+        {...(sessionId === undefined ? {} : { sessionId })}
+      />
+    );
+  }
   const previewable = resource.kind === "image";
   const playable = resource.kind === "audio" || resource.kind === "video";
 

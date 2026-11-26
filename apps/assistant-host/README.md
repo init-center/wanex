@@ -295,52 +295,43 @@ await app.close();
 omitted, startup preserves any persisted active endpoint and otherwise uses the
 first endpoint. If it is provided, the id must be included in `endpoints`.
 
-For an Assistant onboarding flow, the trusted host can accept a credential once
-and store it through the injected OS-keychain-backed secret store:
+Provider connections are independent of their model endpoints. The trusted Host
+and Settings use the same connection commands; saving a key never requires
+choosing a model first:
 
 ```ts
-const saved = await app.providers.saveProvider({
+await app.providers.configureConnection!({
+  action: "connect",
+  connectionId: "my-openai",
   presetId: "openai",
-  conversationModelId: "your-conversation-model-id",
-  imageGenerationModelId: "your-image-model-id",
   credential: apiKey,
-  makeConversationActive: true,
 });
-
-console.log(saved.provider.credentialConfigured);
-console.log(saved.provider.endpoints);
-console.log(saved.readiness.status);
-
-const edited = await app.providers.saveProvider({
-  connectionId: saved.provider.connectionId,
-  presetId: "openai",
-  conversationModelId: "your-next-conversation-model-id",
-  // Omit credential to preserve the current credential reference exactly.
+const inventory = await app.providers.readModelInventory!("my-openai");
+console.log(inventory.models);
+// To add an ID absent from discovery:
+await app.providers.configureConnection!({
+  action: "add-model", connectionId: inventory.connectionId,
+  expectedModelsDigest: inventory.modelsDigest,
+  modelId: "your-model-id",
 });
-
 console.log(await app.providers.listProviders());
-await app.providers.removeProvider({
-  connectionId: edited.provider.connectionId,
-});
 ```
 
-The local browser host exposes this flow under its per-launch host-session
-capability. Its form asks for Provider, conversation model, an optional image
-generation model, and API key. OpenAI,
-Anthropic, and DeepSeek endpoint/adapter metadata is selected by trusted host
-code and cannot be overridden by the browser. The explicit
-`openai-compatible` preset additionally requires a custom HTTP(S) base URL and
-derives an opaque endpoint ID from the normalized service location.
+Connection discovery validates the credential and pulls the model inventory.
+An authentication error rejects the connection; unsupported or unavailable model
+listing retains a zero-model connection and an explicit manual-add path. Known
+models use catalog capabilities; unknown models have explicit capability controls.
+One global default and the vision, image-generation and lightweight purposes
+select enabled endpoints. Refresh and configuration carry exact inventory digests;
+credential changes also carry the connection revision. Running Turns retain their
+immutable admitted bindings and credentials. A disconnected default stays
+unavailable until explicitly replaced, with no silent provider failover.
 
-When no runnable Provider exists, Assistant Local presents this Host-owned form
-as blocking onboarding and marks the underlying Assistant shell inert. Once a
-Provider is ready, the same form is available through the header-level
-`Provider settings` modal and no longer occupies a separate document row.
-Closing the modal clears the credential field and restores focus to its
-trigger. A successful first-run setup replaces the onboarding chrome and
-unblocks the refreshed Assistant surface in place; it does not reload or restart
-the Host. Raw credentials never enter Assistant Web snapshots or application
-actions.
+The local browser exposes these commands through its per-launch Host capability.
+Settings remain available before a model is connected. A failed write preserves
+its draft; an acknowledged write clears secrets before readback. Raw keys never
+enter snapshots or application actions. Custom OpenAI-compatible connections
+require a normalized HTTP(S) base URL; preset service URLs are Host-owned.
 
 Standard Provider model metadata is resolved exactly by Provider ID and model
 ID from a generated, revisioned models.dev snapshot bundled with Assistant

@@ -1695,7 +1695,7 @@ describe("@wanex/assistant backend", () => {
           }),
           expect.objectContaining({
             id: "assistant.status",
-            paletteVisibility: "visible"
+            paletteVisibility: "hidden"
           }),
           expect.objectContaining({
             id: "assistant.diagnostics.read",
@@ -1725,9 +1725,7 @@ describe("@wanex/assistant backend", () => {
       ).not.toHaveProperty("inputSchema")
       expect(
         builtins.filter((command) => command.paletteVisibility === "visible")
-      ).toEqual([
-        expect.objectContaining({ id: "assistant.status" })
-      ])
+      ).toEqual([])
       expect(
         app.commands.previewAssistantCommandInvocation({
           commandId: "assistant.overview.read",

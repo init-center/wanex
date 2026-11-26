@@ -1,20 +1,46 @@
+import { legacyMemoryEvidenceError, memoryWriteImplementation, memoryWriteToolName } from "./assistants/conversation-memory-write.js";
+import { MEMORY_READ_IMPLEMENTATION } from "./assistants/memory-read-tool.js";
+import {
+  LIST_SCHEDULES_IMPLEMENTATION,
+  LIST_SCHEDULES_TOOL,
+  MANAGE_SCHEDULE_IMPLEMENTATION,
+  MANAGE_SCHEDULE_TOOL,
+} from "./schedule/tool.js";
+import {
+  RENDER_UI_CARD_IMPLEMENTATION,
+  RENDER_UI_CARD_TOOL,
+} from "./ui-cards/tool.js";
+import {
+  CREATE_HTML_ARTIFACT_IMPLEMENTATION,
+  CREATE_HTML_ARTIFACT_TOOL,
+} from "./ui-cards/html-artifact-tool.js";
 import { isAbsolute } from "node:path";
 import type { CoreStore } from "@wanex/storage";
 import { TOOL_ACTIVITY_PRESENTATION_LIMITS, type ToolActivityPresentation, type ToolExecutionRecord } from "@wanex/protocol";
 import type { ConversationActivityDisplayValue, ConversationActivityMessage, ConversationActivityMessages, ConversationActivityPresentationEntry, ConversationActivityPresentationPort, OperationDetailBlock, OperationDetailBlockMessage } from "@wanex/assistant";
 import { projectConversationToolExecutionState } from "@wanex/assistant";
 import { digest } from "./workspace/store.js";
-import { bounded, commandPreview } from "./operation-detail-projection.js";
+import { bounded, capturedSavedMemory, commandPreview } from "./operation-detail-projection.js";
 import { readConcurrently } from "./read-model-concurrency.js";
 import { readToolExecutionCalls } from "./tool-execution-reads.js";
+
+import { PUBLIC_QUERY_IMPLEMENTATIONS } from "./public-query/tools.js";
+import { WORKSPACE_FIND, WORKSPACE_SEARCH, workspaceSearchImplementations } from "./workspace/search.js";
+import { WORKSPACE_DOCUMENT, WORKSPACE_DOCUMENT_IMPLEMENTATION } from "./workspace/document.js";
 
 type StaticMessage = Exclude<ConversationActivityMessage, { readonly index: number } | { readonly count: number } | { readonly completed: number } | { readonly duration: number }>;
 type SummaryCode = StaticMessage["code"];
 const owners: Readonly<Record<string, { readonly name: string; readonly summary: SummaryCode; readonly workspace?: true; readonly detailBody?: true }>> = {
+  [PUBLIC_QUERY_IMPLEMENTATIONS.web_fetch]: { name: "web_fetch", summary: "read_webpage" },
+  [PUBLIC_QUERY_IMPLEMENTATIONS.weather_forecast]: { name: "weather_forecast", summary: "check_weather" },
+  [PUBLIC_QUERY_IMPLEMENTATIONS.web_search]: { name: "web_search", summary: "search_web" },
   "wanex.assistant.workspace.present-files": { name: "workspace_present_files", summary: "present_files", workspace: true },
   "wanex.assistant.workspace.read": { name: "workspace_read_text", summary: "read_file", workspace: true, detailBody: true },
   "wanex.assistant.workspace.read-image": { name: "workspace_read_image", summary: "read_image", workspace: true, detailBody: true },
   "wanex.assistant.workspace.list-directory": { name: "workspace_list_directory", summary: "list_directory", workspace: true, detailBody: true },
+  [workspaceSearchImplementations[WORKSPACE_FIND]]: { name: WORKSPACE_FIND, summary: "find_files", workspace: true },
+  [workspaceSearchImplementations[WORKSPACE_SEARCH]]: { name: WORKSPACE_SEARCH, summary: "search_file_contents", workspace: true },
+  [WORKSPACE_DOCUMENT_IMPLEMENTATION]: { name: WORKSPACE_DOCUMENT, summary: "read_document", workspace: true },
   "wanex.assistant.workspace.folders": { name: "workspace_list_folders", summary: "list_folders", workspace: true, detailBody: true },
   "wanex.assistant.workspace.propose-changes": { name: "workspace_propose_changes", summary: "review_changes", workspace: true },
   "wanex.assistant.workspace.apply-changeset": { name: "workspace_apply_changeset", summary: "apply_changes", workspace: true, detailBody: true },
@@ -32,6 +58,13 @@ const owners: Readonly<Record<string, { readonly name: string; readonly summary:
   "wanex.app.image-analyze": { name: "image_analyze", summary: "analyze_image", detailBody: true },
   "wanex.app.image-generate": { name: "image_generate", summary: "generate_image", detailBody: true },
   "wanex.app.tool.capability-request": { name: "capability_request", summary: "check_capability" },
+  [MEMORY_READ_IMPLEMENTATION]: { name: "read_memory", summary: "read_memory" },
+  [LIST_SCHEDULES_IMPLEMENTATION]: { name: LIST_SCHEDULES_TOOL, summary: "list_schedules" },
+  [MANAGE_SCHEDULE_IMPLEMENTATION]: { name: MANAGE_SCHEDULE_TOOL, summary: "manage_schedule" },
+  [RENDER_UI_CARD_IMPLEMENTATION]: { name: RENDER_UI_CARD_TOOL, summary: "render_ui_card" },
+  [CREATE_HTML_ARTIFACT_IMPLEMENTATION]: { name: CREATE_HTML_ARTIFACT_TOOL, summary: "create_html_artifact" },
+  [memoryWriteImplementation]: { name: memoryWriteToolName, summary: "update_memory" },
+  "wanex.assistant.user-memory-proposal": {name: "propose_user_memory", summary: "propose_memory"},
   "wanex.assistant.memory-proposal": {name: "team_propose_memory", summary: "propose_memory"},
   "wanex.assistant.team-history": {name: "team_read_history", summary: "read_group_history"},
   "wanex.team.tool.delegate": { name: "team_delegate", summary: "delegate_work" },
@@ -62,7 +95,23 @@ export function createOperationPresentationPort(options: {
       const executions = await readToolExecutionCalls(options.storage, tools.map(item => item.ref));
       const captured = await readConcurrently(tools.map((item, index) => ({ ...item, execution: executions[index] ?? null })), async ({ tool, ref, execution }) => {
         try {
-          if (execution === null || !matches(execution, ref)) return;
+          if (execution === null) {
+            let pendingTurn = turns.get(ref.turnId);
+            if (pendingTurn === undefined) { pendingTurn = options.storage.getSessionTurn(ref.turnId); turns.set(ref.turnId, pendingTurn); }
+            const turn = await pendingTurn;
+            if (turn === null || turn.sessionId !== request.sessionId || projectConversationToolExecutionState(undefined, turn.state) !== tool.state) return;
+            // Before execution exists, only the frozen tool owner can supply a label.
+            // This never supplies a detail body, input, target, or authority evidence.
+            const snapshot = object(turn.executionBinding?.toolSnapshot);
+            const descriptors = Array.isArray(snapshot.tools) ? snapshot.tools : [];
+            const matches = descriptors.filter(value => object(object(value).descriptor).name === tool.name);
+            if (matches.length !== 1) return;
+            const implementation = object(object(matches[0]).runtimeBinding).implementationId;
+            const owner = typeof implementation === "string" ? owners[implementation] : undefined;
+            if (owner?.name === tool.name) entries.push({ detailRef: tool.detailRef!, presentation: { summary: simple(owner.summary), details: [] } });
+            return;
+          }
+          if (!matches(execution, ref)) return;
           const fingerprint = digest(execution);
           let pendingTurn = turns.get(execution.turnId);
           if (pendingTurn === undefined) { pendingTurn = options.storage.getSessionTurn(execution.turnId); turns.set(execution.turnId, pendingTurn); }
@@ -158,6 +207,37 @@ function reviewMessages(execution: ToolExecutionRecord, title: SummaryCode): Con
   return { executionId: execution.id, kind: "approval", revision: execution.approvalRevision, title: simple(title), ...(presentation === undefined ? {} : { presentation }) };
 }
 
+function memoryFailureReason(error: unknown): SummaryCode | undefined {
+  switch (error) {
+    case legacyMemoryEvidenceError:
+      return "memory_source_mismatch";
+    case "Memory source is outside this conversation":
+    case "Only submitted user messages can authorize memory":
+    case "A written user message is required to authorize memory":
+    case "Group memory source changed":
+    case "Group memory evidence changed":
+      return "memory_source_unavailable";
+    case "Memory changed; look it up again":
+    case "Personal memory changed":
+    case "Memory or its settings changed before saving":
+      return "memory_changed";
+    default:
+      return undefined;
+  }
+}
+
+function weatherTarget(city: string, inputDate: unknown, data: Record<string, unknown>): string {
+  const isDate = (value: unknown): value is string => typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/u.test(value);
+  const dates = Array.isArray(data.days) ? data.days.slice(0, 7).map(day => object(day).date).filter(isDate) : [];
+  const first = dates[0];
+  let period = isDate(data.date) ? data.date : isDate(inputDate) ? inputDate : "";
+  if (first) {
+    const consecutive = dates.every((date, index) => Date.parse(date) - Date.parse(first) === index * 86400000);
+    period = dates.length > 1 && consecutive ? first + " – " + dates.at(-1) : dates.join(", ");
+  }
+  return [bounded(city, 80), period].filter(Boolean).join(" · ");
+}
+
 function project(execution: ToolExecutionRecord, summaryCode: SummaryCode, detailBody = false): ConversationActivityMessages {
   const input = object(execution.input);
   const content = execution.content?.find(part => part.type === "json");
@@ -168,12 +248,29 @@ function project(execution: ToolExecutionRecord, summaryCode: SummaryCode, detai
     summary,
     details: details.slice(0, 16),
     ...(summaryCode === "run_command" && typeof input.program === "string" ? { targets: [bounded(commandPreview(input.program, Array.isArray(input.args) ? input.args.filter((arg): arg is string => typeof arg === "string") : []), 1000)] }
+      : summaryCode === "check_weather" && typeof input.city === "string" ? { targets: [weatherTarget(input.city, input.date, data)] }
       : summaryCode === "present_files" && Array.isArray(input.files) ? { targets: input.files.slice(0, 8).map(item => safeTarget(object(item).path)).filter((path): path is string => path !== undefined) }
       : summaryCode === "apply_changes" && Array.isArray(input.changes) ? { targets: input.changes.slice(0, 32).map(item => safeTarget(object(item).path)).filter((path): path is string => path !== undefined) } : {}),
     ...(detailBody ? { detailBody: "operation" as const } : {}),
   });
   const detail = (label: ConversationActivityMessage, value: ConversationActivityDisplayValue) => { details.push({ label: message(label), value }); };
   const numeric = (label: ConversationActivityMessage, value: unknown) => { if (count(value)) detail(label, { type: "number", value }); };
+  if (summaryCode === "update_memory") {
+    if (execution.state === "succeeded") {
+      switch (data.state) {
+        case "saved":
+          summary = simple("memory_saved");
+          return capturedSavedMemory(execution) === undefined ? result() : { ...result(), detailBody: "operation" };
+        case "candidate": summary = simple("memory_pending"); break;
+        case "forgotten": summary = simple("memory_forgotten"); break;
+        case "skipped": summary = simple("memory_skipped"); break;
+      }
+    } else if (execution.state === "failed") {
+      const reason = memoryFailureReason(object(execution.error).message);
+      if (reason) detail(simple("reason"), message(simple(reason)));
+    }
+    return result();
+  }
   if (summaryCode === "request_access" && execution.state === "succeeded") {
     summary = simple(data.authorization === "automatic_full_access" ? "access_granted_automatically" : "access_granted")
   } else if (summaryCode === "analyze_image" || summaryCode === "generate_image") {

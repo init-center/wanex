@@ -14,6 +14,14 @@ export function createDesktopRemoteAssistantClient(
 ): Client {
   return Object.freeze({
     ...(bridge.readConversation === undefined ? {} : { readConversation: (request: import("@wanex/assistant-ui").ConversationReadRequest) => bridge.readConversation!({ ...request, generation: activation.generation }) }),
+    ...(bridge.searchConversations === undefined ? {} : { searchConversations: (request: import("@wanex/assistant-ui").ConversationSearchRequest) => bridge.searchConversations!({ ...request, generation: activation.generation }) }),
+    ...(bridge.readUsageSummary === undefined ? {} : { readUsageSummary: (request?: import("@wanex/assistant-ui").UsageSummaryRequest) => bridge.readUsageSummary!({ ...(request ?? {}), generation: activation.generation }) }),
+    ...(bridge.searchWorkspaceFiles === undefined ? {} : { searchWorkspaceFiles: (request: import("@wanex/assistant-ui").WorkspaceFileSearchRequest) => bridge.searchWorkspaceFiles!({ ...request, generation: activation.generation }) }),
+    async readConversationMemories(input: Parameters<NonNullable<Client["readConversationMemories"]>>[0]) {
+      const response = await bridge.dispatchAction({ generation: activation.generation, action: { type: "read-memories", input } });
+      const output = response.ok ? response.output : undefined;
+      return output?.kind === "web.memory" && output.result.kind === "assistant.memory-page" ? output.result : null;
+    },
     async readInitialSnapshot() {
       return activation.snapshot;
     },

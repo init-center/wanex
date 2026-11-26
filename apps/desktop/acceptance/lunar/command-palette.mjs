@@ -62,13 +62,82 @@ try {
     active.status.value.state.preferences = preferences; active.settings.value.renderer.preferences = preferences; active.view.theme = config.mode; active.view.motion = 'reduce';
     active.view.commandPalette.rows = [command('inspect', 'Inspect workspace', generated), command('status', 'Status'), command('duplicate', 'Status'), ...Array.from({ length: 14 }, (_, i) => command(`extra-${i}`, `Inspect record ${i + 1}`)), command('unsupported', 'Unsupported', { mode: 'unsupported', reason: 'open_object', message: 'Unsafe schema' })];
     active.view.commandCount = active.view.commandPaletteCount = active.view.commandPalette.rows.length;
+    active.view.sideQueryCanStart = true;
     const context = await browser.newContext({ viewport: { width: config.width, height: config.height ?? 960 }, hasTouch: !!config.touch, reducedMotion: 'reduce' });
     await context.route('**/*', route => { const url = route.request().url(); if (/^(?:file:|data:|blob:)/u.test(url) || url.startsWith(origin)) return route.continue(); evidence.externalRequests.push(url); return route.abort(); });
     const page = await context.newPage(), reference = await context.newPage(), prefix = `${config.width}${config.height ? 'x' + config.height : ''}-${config.mode}-${config.locale}`;
     page.on('pageerror', error => evidence.errors.push(error.message)); page.on('console', message => { if (message.type() === 'error') evidence.errors.push(message.text()); });
     const search = page.locator('[data-ui-command-search]'), palette = page.locator('[data-ui-command-palette]');
     await page.addInitScript(() => { window.__commandFocusTrace = []; document.addEventListener('focusin', event => window.__commandFocusTrace.push(event.target.outerHTML.slice(0, 220)), true); });
-    await page.goto(origin); await page.locator('[data-ui-composer] textarea').fill('保留主对话草稿');
+    await page.goto(origin);
+    const composer = page.locator('[data-ui-composer] textarea');
+    if ([1440, 390].includes(config.width)) {
+      const list = page.locator('[data-ui-composer-commands]');
+      await composer.press('/');
+      for (const slug of ['/plan', '/goal', '/aside', '/new']) await expect(list.getByRole('option').filter({ hasText: slug })).toBeVisible();
+      await expect(composer).toBeFocused();
+      await expect(palette).toHaveCount(0);
+      await expect(page.locator('[data-ui-composer] button[type="submit"]')).toBeDisabled();
+      const bounds = await list.boundingBox(), anchor = await composer.boundingBox();
+      assert.ok(bounds.x >= 0 && bounds.y >= 0 && bounds.x + bounds.width <= config.width, 'inline list fits viewport');
+      assert.ok(bounds.y + bounds.height <= anchor.y || bounds.y >= anchor.y + anchor.height, 'inline list keeps the text area visible');
+      if (config.touch) assert.ok((await list.getByRole('option').first().boundingBox()).height >= 44, 'touch target');
+      await photo(page, prefix + '-composer-commands');
+      await composer.press('g'); await composer.press('o');
+      await expect(list.getByRole('option')).toHaveCount(1);
+      await composer.press('Escape'); await expect(list).toHaveCount(0);
+      await expect(composer).toHaveValue('/go');
+      await composer.press('a');
+      if (config.touch) await list.getByRole('option').tap();
+      else await composer.press('Enter');
+      await expect(composer).toHaveValue('');
+      await expect(composer).toBeFocused();
+      await expect(page.locator('[data-ui-composer]')).toHaveAttribute('data-ui-composer-mode', 'goal');
+      await composer.fill('Keep the goal as a draft');
+      assert.equal((await actions(page, 'start-goal')).length, 0);
+      assert.equal((await actions(page, 'submit-conversation')).length, 0);
+      await page.reload();
+
+      await composer.fill('/usr/local/bin');
+      await expect(list).toHaveCount(0);
+      await page.locator('[data-ui-session-search]').evaluate(node => node.click());
+      await expect(search).toBeFocused();
+      await expect(palette.locator('[aria-selected="true"]')).toHaveAttribute('data-ui-search-result', /^(session|group):/);
+      if (config.width === 1440) {
+        const settings = await palette.locator('[data-ui-search-result="shortcut:settings"]').boundingBox();
+        const results = await palette.getByRole('listbox').boundingBox();
+        assert.ok(settings.y + settings.height <= results.y + results.height, 'default results show the settings shortcut');
+      }
+      await photo(page, prefix + '-navigation-search');
+      await search.fill(config.locale === 'en' ? 'Settings' : '设置');
+      await search.press('Enter');
+      await expect(palette).toHaveCount(0);
+      await expect(page.locator('[data-ui-settings-panel]')).toBeVisible();
+      await expect(composer).toHaveValue('/usr/local/bin');
+      assert.equal((await actions(page, 'preview-command')).length, 0);
+      await page.reload();
+
+      if (config.width === 1440) {
+        await composer.fill('/aside');
+        await composer.press('Enter');
+        const aside = page.locator('[data-ui-side-query-form] textarea');
+        await expect(aside).toBeFocused();
+        await aside.press('Escape');
+        await expect(composer).toBeFocused();
+        assert.equal((await actions(page, 'start-side-query')).length, 0);
+
+        await page.locator('[data-ui-session-search]').click();
+        await search.fill('添加文件夹');
+        await search.press('Enter');
+        await expect(palette).toHaveCount(0);
+        const grants = await actions(page, 'grant-workspace-folder');
+        assert.equal(grants.length, 1);
+        assert.equal(grants[0].input.sessionId, active.conversation.sessionId);
+        assert.equal(grants[0].input.access, 'read_write');
+        await page.reload();
+      }
+    }
+    await composer.fill('保留主对话草稿');
     await open(page);
     const referenceUrl = pathToFileURL(referencePath); referenceUrl.search = `quiet=1&motion=reduce&mode=${config.mode}`;
     await reference.goto(referenceUrl.href); await reference.waitForFunction(() => !document.querySelector('[data-booting]'));
@@ -161,7 +230,9 @@ try {
     await open(page); await search.fill('每周设计评审'); await search.press('Enter'); await expect(palette).toHaveCount(0);
     assert.deepEqual((await actions(page, 'select-team-conversation')).at(-1), { type: 'select-team-conversation', conversationId: 'team-0' });
     await expect(page.locator('[data-ui-composer] textarea')).toHaveValue('保留主对话草稿');
-    evidence.paths.push({ config, checks: ['prototype properties', 'search/empty/slash', 'group labels', 'keyboard wrap/scroll/IME', 'generated/long form', 'pending focus', 'safe failure and explicit exact retry', 'review/execution/completion', 'return focus/draft'] });
+    evidence.paths.push({ config, checks: ['prototype properties', 'search/empty/slash', 'group labels', 'keyboard wrap/scroll/IME', 'generated/long form', 'pending focus', 'safe failure and explicit exact retry', 'review/execution/completion', 'return focus/draft',
+      ...([1440, 390].includes(config.width) ? ['inline command placement and focus', 'Escape and literal text', 'goal without dispatch', 'recent conversations and direct Settings'] : []),
+      ...(config.width === 1440 ? ['temporary question focus and dismissal', 'folder picker uses existing authorized action'] : [])] });
     await context.close();
   }
   for (const width of [1440, 390]) {

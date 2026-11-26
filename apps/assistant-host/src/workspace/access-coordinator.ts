@@ -27,6 +27,7 @@ import {
   type WorkspaceAccessStore
 } from "./access.js"
 import { workspaceInput, requiredWorkspaceString } from "./input.js"
+import { inspectDirectory } from "../directories/identity.js"
 
 export const WORKSPACE_ACCESS_TOOL = "workspace_request_access"
 export const WORKSPACE_ACCESS_IMPLEMENTATION =
@@ -516,15 +517,11 @@ export async function inspectWorkspaceRoot(
   path: string,
   effects: readonly WorkspaceFileEffect[]
 ): Promise<RootIdentity> {
-  const canonical = await realpath(path)
-  const metadata = await stat(canonical, { bigint: true })
-  if (!metadata.isDirectory()) throw new Error("workspace access path is not a directory")
+  const directory = await inspectDirectory(path)
   return {
-    id: `access_${digest(canonical).slice(0, 40)}`,
-    path: canonical,
+    ...directory,
+    id: `access_${digest(directory.path).slice(0, 40)}`,
     effects,
-    device: String(metadata.dev),
-    inode: String(metadata.ino)
   }
 }
 

@@ -6,10 +6,25 @@ import type {
 } from "@wanex/app/provider-mutation"
 import type { SecretStorePort } from "@wanex/runtime/secrets"
 import { WANEX_LOCAL_KEYCHAIN_SECRET_SCHEME } from "@wanex/local-credential-store"
+import { normalizeModelEndpoint } from "@wanex/runtime/provider"
 import { createTuiTrustedProviderHost } from "../src/provider/host.js"
 import { TuiVirtualTerminal } from "./full-screen/virtual-terminal.js"
 
 describe("TUI trusted Provider host", () => {
+  it("retains saved credentials without onboarding when the user must choose a model", async () => {
+    const terminal = new TuiVirtualTerminal(96, 28)
+    const host = createTuiTrustedProviderHost({ terminal, namespace: "a".repeat(64), credentialStore: new NoopSecretStore() })
+    const endpoint = normalizeModelEndpoint({
+      id: "saved-model",
+      connection: { id: "saved-connection", providerId: "openai-compatible", baseUrl: "http://127.0.0.1:9876/v1", secretRef: "fixture://saved" },
+      protocol: { id: "openai-chat-completions" },
+      model: { id: "saved-model", operations: ["conversation"], inputModalities: ["text"], outputModalities: ["text"], features: [], catalog: { source: "custom", catalogId: "fixture", revision: "1" } }
+    })
+    await expect(host.requestInitialReplacement!({ endpoints: [{ ...endpoint, active: false, credentialConfigured: true }] })).resolves.toBeUndefined()
+    expect(terminal.outputHistory()).toBe("")
+    expect(terminal.lifecycle().active).toBe(false)
+  })
+
   it("lists, adds, rotates, edits, and removes without exposing credentials", async () => {
     const terminal = new TuiVirtualTerminal(96, 28)
     const fixture = new ProviderMutationFixture()
@@ -63,7 +78,7 @@ describe("TUI trusted Provider host", () => {
     terminal.sendInput("REMOVE\r")
     await waitForHistory(
       terminal,
-      "No configured conversation Provider remains."
+      "Provider removed. Select a model."
     )
     terminal.sendInput("\r")
 
@@ -133,7 +148,7 @@ class ProviderMutationFixture implements WanexAppProviderMutationCoordinator {
     this.endpoints = this.endpoints.filter(
       (endpoint) => endpoint.connection.id !== request.connectionId
     )
-    this.activeEndpointId = this.endpoints[0]?.id
+    if (removedEndpointIds.includes(this.activeEndpointId ?? "")) this.activeEndpointId = undefined
     return {
       connectionId: request.connectionId,
       removedEndpointIds,

@@ -5,9 +5,13 @@ import { afterEach, expect, it, vi } from "vite-plus/test"
 const mocks = vi.hoisted(() => ({
   render: vi.fn(),
   createHttpClient: vi.fn(() => ({})),
+  installScrollReveal: vi.fn(() => () => {}),
 }))
 vi.mock("react-dom/client", () => ({ createRoot: () => ({ render: mocks.render }) }))
-vi.mock("@wanex/assistant-ui/client", () => ({ createHttpClient: mocks.createHttpClient }))
+vi.mock("@wanex/assistant-ui/client", () => ({
+  createHttpClient: mocks.createHttpClient,
+  installScrollReveal: mocks.installScrollReveal,
+}))
 vi.mock("../src/renderer/product.js", () => ({ ProductRenderer: () => null }))
 
 afterEach(() => {

@@ -85,6 +85,47 @@ describe("LocalToolPermissionPolicy", () => {
       resultMode: "immediate"
     }))).resolves.toMatchObject({ status: "deny" })
   })
+
+  it("requires explicit approval for manage_schedule with structured details and denies lookalikes", async () => {
+    const decision = await policy.authorize({
+      ...permissionRequest({
+        ...descriptor("manage_schedule", "mutating"),
+        idempotent: true,
+        concurrency: "exclusive",
+        resultMode: "immediate",
+      }),
+      call: {
+        id: "part-call",
+        type: "tool_call",
+        toolCallId: "call_sched",
+        toolName: "manage_schedule",
+        input: {
+          operation: "create",
+          title: "Daily Digest",
+          prompt: "Summarize overnight activity",
+          trigger: { kind: "cron", expression: "0 9 * * *", timeZone: "Asia/Shanghai" },
+          assistantId: "asst_briefing",
+        },
+      },
+    })
+    expect(decision).toEqual({
+      status: "approval_required",
+      reason: "assistant_local_schedule_mutation",
+      presentation: {
+        summary: "Create a scheduled task",
+        details: [
+          { label: "Title", value: "Daily Digest" },
+          { label: "Schedule", value: "cron 0 9 * * * (Asia/Shanghai)" },
+          { label: "Assistant", value: "asst_briefing" },
+          { label: "Prompt", value: "Summarize overnight activity" },
+        ],
+      },
+    })
+    await expect(policy.authorize(permissionRequest({
+      ...descriptor("manage_schedule", "mutating"),
+      idempotent: false,
+    }))).resolves.toMatchObject({ status: "deny" })
+  })
 })
 
 function descriptor(name: string, risk: ToolDescriptor["risk"]): ToolDescriptor {

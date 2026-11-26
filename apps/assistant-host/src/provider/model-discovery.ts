@@ -1,8 +1,9 @@
 import type { ModelReasoning } from "@wanex/protocol"
-import { discoveredReasoning, reasoningDiscoveryScope } from "./reasoning-discovery.js"
+import { discoveredReasoning } from "./reasoning-discovery.js"
 import type { LocalProviderModelDiscoveryRequest, LocalProviderModelList } from "../model.js"
 import { LocalModelCatalogResolver } from "./catalog/resolver.js"
-import { projectCandidateMetadata } from "./catalog/candidate-evidence.js"
+import { hasOfficialLifecycleExclusion, projectCandidateMetadata } from "./catalog/candidate-evidence.js"
+import { knownImageModel } from "./connection-model.js"
 import {
   resolveModelDiscoveryIdentity,
   type ProviderModelDiscoveryIdentityOwner
@@ -31,8 +32,8 @@ export type ProviderModelDiscoveryFetch = (
 export function createProviderModelDiscovery(options: ProviderModelDiscoveryIdentityOwner & {
   readonly fetch?: ProviderModelDiscoveryFetch
   readonly timeoutMs?: number
-  readonly rememberReasoning?: (scope: string, models: ReadonlyMap<string, ModelReasoning | null>) => void
   readonly candidateCatalog?: Pick<LocalModelCatalogResolver, "isConversationModelCandidate">
+  readonly includeMedia?: boolean
 }): (request: LocalProviderModelDiscoveryRequest) => Promise<LocalProviderModelList> {
   const candidateCatalog = options.candidateCatalog ?? new LocalModelCatalogResolver()
   const timeoutMs = options.timeoutMs ?? PROVIDER_MODEL_DISCOVERY_TIMEOUT_MS
@@ -52,7 +53,7 @@ export function createProviderModelDiscovery(options: ProviderModelDiscoveryIden
     })
     try {
       return await Promise.race([
-        discover({ owner: options, request, signal: controller.signal, candidateCatalog }),
+        discover({ owner: options, request, signal: controller.signal, candidateCatalog, includeMedia: options.includeMedia === true }),
         deadline
       ])
     } catch (error) {
@@ -68,19 +69,22 @@ export function createProviderModelDiscovery(options: ProviderModelDiscoveryIden
 }
 
 async function discover(options: {
-  readonly owner: ProviderModelDiscoveryIdentityOwner & { readonly fetch?: ProviderModelDiscoveryFetch; readonly rememberReasoning?: (scope: string, models: ReadonlyMap<string, ModelReasoning | null>) => void }
+  readonly owner: ProviderModelDiscoveryIdentityOwner & { readonly fetch?: ProviderModelDiscoveryFetch }
   readonly request: LocalProviderModelDiscoveryRequest & { readonly baseUrl: string }
   readonly signal: AbortSignal
   readonly candidateCatalog: Pick<LocalModelCatalogResolver, "isConversationModelCandidate">
+  readonly includeMedia: boolean
 }): Promise<LocalProviderModelList> {
   const identity = await resolveModelDiscoveryIdentity(
     options.owner, options.request, options.signal
   )
   const anthropic = options.request.presetId === "anthropic"
+  const google = options.request.presetId === "google"
   const headers: Record<string, string> = { accept: "application/json" }
   if (anthropic) headers["anthropic-version"] = "2023-06-01"
   if (identity.credential !== undefined) {
     if (anthropic) headers["x-api-key"] = identity.credential
+    else if (google) headers["x-goog-api-key"] = identity.credential
     else headers.authorization = `Bearer ${identity.credential}`
   }
   const reasoning = new Map<string, ModelReasoning | null>()
@@ -96,6 +100,10 @@ async function discover(options: {
     if (anthropic) {
       url.searchParams.set("limit", "100")
       if (cursor !== undefined) url.searchParams.set("after_id", cursor)
+    }
+    if (google) {
+      url.searchParams.set("pageSize", "100")
+      if (cursor !== undefined) url.searchParams.set("pageToken", cursor)
     }
     let response: Response
     try {
@@ -127,16 +135,20 @@ async function discover(options: {
       } catch {
         throw malformed()
       }
-      if (!isRecord(body) || !Array.isArray(body.data)) throw malformed()
-      totalModels += body.data.length
+      if (!isRecord(body)) throw malformed()
+      const data = google ? body.models : body.data
+      if (!Array.isArray(data)) throw malformed()
+      totalModels += data.length
       if (totalModels > PROVIDER_MODEL_DISCOVERY_MAX_MODELS) {
         throw new ProviderModelDiscoveryError("provider_model_discovery_model_limit_exceeded")
       }
       const privateValues = [identity.credential, identity.secretRef].filter(
         (value): value is string => value !== undefined
       )
-      for (const entry of body.data) {
-        if (!isRecord(entry) || !validId(entry.id)) throw malformed()
+      for (const rawEntry of data) {
+        if (!isRecord(rawEntry)) throw malformed()
+        const entry = google ? { ...rawEntry, id: typeof rawEntry.name === "string" ? rawEntry.name.replace(/^models\//, "") : undefined } : rawEntry
+        if (!validId(entry.id)) throw malformed()
         const id = entry.id
         const capability = discoveredReasoning(entry, options.request.presetId)
         if (capability !== undefined) {
@@ -145,7 +157,7 @@ async function discover(options: {
           reasoning.set(id, capability)
         }
         if (privateValues.some((value) => id.includes(value))) throw malformed()
-        const rawName = anthropic ? entry.display_name : entry.name
+        const rawName = google ? entry.displayName : anthropic ? entry.display_name : entry.name
         if (rawName !== undefined && (
           typeof rawName !== "string" || rawName.trim().length === 0 ||
           Buffer.byteLength(rawName, "utf8") > 256 ||
@@ -154,9 +166,12 @@ async function discover(options: {
         )) throw malformed()
         // Validate and count every entry before filtering. A later duplicate
         // cannot restore an ID carrying explicit negative metadata on any page.
-        if (projectCandidateMetadata(entry) !== undefined ||
-          options.request.presetId !== "openai-compatible" &&
-          !options.candidateCatalog.isConversationModelCandidate(options.request.presetId, id)) {
+        const metadata = projectCandidateMetadata(entry)
+        const media = options.includeMedia && knownImageModel(options.request.presetId, id) !== undefined
+        const catalogProvider = options.request.presetId === "openai-compatible" ? undefined : options.request.presetId
+        if (metadata?.lifecycle !== undefined || catalogProvider !== undefined && hasOfficialLifecycleExclusion(catalogProvider, id) || metadata?.purpose !== undefined && !media ||
+          !media && catalogProvider !== undefined && !options.candidateCatalog.isConversationModelCandidate(catalogProvider, id) ||
+          google && (!Array.isArray(entry.supportedGenerationMethods) || !entry.supportedGenerationMethods.includes("generateContent"))) {
           excluded.add(id)
           models.delete(id)
         }
@@ -168,6 +183,13 @@ async function discover(options: {
           })
         }
       }
+      if (google) {
+        if (body.nextPageToken === undefined || body.nextPageToken === "") return await finish()
+        if (typeof body.nextPageToken !== "string" || body.nextPageToken.length > 2048 || /[\x00-\x1f\x7f]/.test(body.nextPageToken) || seenCursors.has(body.nextPageToken)) throw malformed()
+        cursor = body.nextPageToken
+        seenCursors.add(cursor)
+        continue
+      }
       if (!anthropic) {
         // Do not silently return a partial list from an unsupported paging API.
         if (body.has_more !== undefined && body.has_more !== false) throw malformed()
@@ -175,7 +197,7 @@ async function discover(options: {
       }
       if (typeof body.has_more !== "boolean") throw malformed()
       if (!body.has_more) return await finish()
-      const last = body.data[body.data.length - 1] as unknown
+      const last = data[data.length - 1] as unknown
       if (!validId(body.last_id) || !isRecord(last) || last.id !== body.last_id ||
         seenCursors.has(body.last_id)) throw malformed()
       cursor = body.last_id
@@ -188,10 +210,9 @@ async function discover(options: {
 
   async function finish(): Promise<LocalProviderModelList> {
     await identity.verify()
-    options.owner.rememberReasoning?.(reasoningDiscoveryScope(options.request.presetId, options.request.baseUrl, identity.credential), new Map([...reasoning].filter(([id]) => models.has(id))))
     return {
       kind: "assistant-host.provider-model-list",
-      models: [...models.values()].sort((left, right) =>
+      models: [...models.values()].map(model => ({ ...model, ...(reasoning.has(model.id) ? { reasoning: reasoning.get(model.id)! } : {}) })).sort((left, right) =>
         left.id < right.id ? -1 : left.id > right.id ? 1 : 0
       ),
       source: "provider"

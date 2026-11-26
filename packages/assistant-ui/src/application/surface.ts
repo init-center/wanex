@@ -1,7 +1,7 @@
 import {isSurfaceCommandValue} from "@wanex/assistant/surface";
 import { readConversation } from "./conversation/reader.js";
 import { isContextCompactionResult } from "@wanex/assistant/surface";
-import {isProjectResult} from "@wanex/assistant/projects";
+import {isGroupFolderResult} from "@wanex/assistant/group-folders";
 import { isUsedMemory, isMemoryPage, isMemoryMutation } from "@wanex/assistant/memories";
 import { isAssistantLibrary, isSaveAssistantResult } from "@wanex/assistant/assistants";
 import { idleCommandPreview } from "./commands/preview/projection.js"
@@ -128,6 +128,26 @@ export async function createSurface(
 
   return {
     readConversation: request => readConversation(options.client, request),
+    async searchConversations(request) {
+      const result = await options.client.searchSessions(request);
+      if (!result.ok) throw new Error("Conversation search is unavailable");
+      return { kind: "web.conversation-search", hits: result.value };
+    },
+    async readUsageSummary(request) {
+      const result = await options.client.readUsageSummary(request);
+      if (!result.ok) throw new Error("Usage summary is unavailable");
+      return { kind: "web.usage-summary", summary: result.value };
+    },
+    async searchWorkspaceFiles(request) {
+      const result = await options.client.searchWorkspaceFiles(request);
+      if (!result.ok) throw new Error("Workspace file search is unavailable");
+      return {
+        kind: "web.workspace-file-search",
+        query: result.value.query,
+        hits: result.value.hits,
+        truncated: result.value.truncated,
+      };
+    },
     snapshot() {
       return snapshot
     },
@@ -166,7 +186,7 @@ export async function createSurface(
       })
     },
     dispatchAction(action, actionOptions) {
-      const retainsSnapshot = action.type === "read-operation-detail" || action.type === "read-replaced-history" ||
+      const retainsSnapshot = action.type === "read-operation-detail" || action.type === "read-child-task-detail" || action.type === "read-replaced-history" ||
         action.type === "read-workspace-change" || action.type === "read-context-compaction" ||
         action.type === "compact-context" || action.type === "cancel-context-compaction"
       const execute = async () => {
@@ -196,6 +216,7 @@ export async function createSurface(
       if (action.type === "read-context-compaction" || action.type === "compact-context" || action.type === "cancel-context-compaction") return execute()
       if (action.type === "read-replaced-history") return execute()
       if (action.type === "read-workspace-change") return execute()
+      if (action.type === "read-child-task-detail") return execute()
       if (action.type !== "read-operation-detail") return mutateSnapshot(execute)
       if (actionOptions?.requestId !== undefined) return execute()
       const key = JSON.stringify([action.input.sessionId, action.input.detailRef])
@@ -710,22 +731,30 @@ async function dispatchAction(request: {
       : undefined
     const detailOutput = request.action.type === "read-operation-detail" && transition.actionResult.ok && isOperationDetailReadModel(transition.actionResult.value)
       ? { kind: "web.operation-detail" as const, result: transition.actionResult.value } : undefined
+    const childTaskDetailOutput = request.action.type === "read-child-task-detail" && transition.actionResult.ok && isSurfaceCommandValue(transition.actionResult.value, "readChildTaskDetail")
+      ? { kind: "web.child-task-detail" as const, result: transition.actionResult.value as import("@wanex/assistant").ReadChildTaskDetailResult } : undefined
+    const childTaskCancelOutput = request.action.type === "cancel-child-task" && transition.actionResult.ok && isSurfaceCommandValue(transition.actionResult.value, "cancelChildTask")
+      ? { kind: "web.child-task-cancel" as const, result: transition.actionResult.value as import("@wanex/assistant").CancelChildTaskResult } : undefined
     const historyOutput = request.action.type === "read-replaced-history" && transition.actionResult.ok && typeof transition.actionResult.value === "object" && transition.actionResult.value !== null && "kind" in transition.actionResult.value && transition.actionResult.value.kind === "assistant.session-transcript.found"
       ? { kind: "web.replaced-history" as const, result: transition.actionResult.value as Extract<import("@wanex/assistant").SessionTranscriptReadResult, { readonly kind: "assistant.session-transcript.found" }> } : undefined
     const assistantOutput = (request.action.type === "list-assistants" || request.action.type === "save-assistant") && transition.actionResult.ok && (isAssistantLibrary(transition.actionResult.value) || isSaveAssistantResult(transition.actionResult.value))
       ? { kind: "web.assistant-library" as const, result: transition.actionResult.value } : undefined
     const memoryOutput = ["read-used-memory", "read-memories", "save-memory", "decide-memory", "configure-memory"].includes(request.action.type) && transition.actionResult.ok && (isMemoryPage(transition.actionResult.value) || isMemoryMutation(transition.actionResult.value) || isUsedMemory(transition.actionResult.value)) ? {kind: "web.memory" as const, result: transition.actionResult.value} : undefined
-    const projectOutput=["read-projects","pick-project","link-project"].includes(request.action.type) && transition.actionResult.ok && isProjectResult(transition.actionResult.value)?{kind:"web.projects" as const,result:transition.actionResult.value}:undefined
+    const projectOutput=["read-group-folders","pick-group-folder","link-group-folder"].includes(request.action.type) && transition.actionResult.ok && isGroupFolderResult(transition.actionResult.value)?{kind:"web.group-folders" as const,result:transition.actionResult.value}:undefined
     const executionOutput=request.action.type==="read-team-execution" && transition.actionResult.ok && isSurfaceCommandValue(transition.actionResult.value,"readTrackedConversationOperation")?{kind:"web.team-execution" as const,result:transition.actionResult.value as import("@wanex/assistant").ReadTrackedConversationOperationResult}:undefined
     const compactionOutput = (request.action.type === "read-context-compaction" || request.action.type === "compact-context" || request.action.type === "cancel-context-compaction") && transition.actionResult.ok && isContextCompactionResult(transition.actionResult.value)
       ? { kind: "web.context-compaction" as const, result: transition.actionResult.value } : undefined
-    const output = compactionOutput ?? executionOutput ?? projectOutput ?? memoryOutput ?? assistantOutput ?? pluginOutput ?? scheduleOutput ?? workspaceChangeOutput ?? detailOutput ?? historyOutput
+    const teamRoundOutput = request.action.type === "submit-team-round" &&
+      transition.actionResult.ok && isSurfaceCommandValue(transition.actionResult.value, "submitTeamRound")
+      ? { kind: "web.team-round" as const, result: transition.actionResult.value as import("@wanex/assistant/surface").TeamRoundReceipt }
+      : undefined
+    const output = teamRoundOutput ?? compactionOutput ?? executionOutput ?? projectOutput ?? memoryOutput ?? assistantOutput ?? pluginOutput ?? scheduleOutput ?? workspaceChangeOutput ?? detailOutput ?? childTaskDetailOutput ?? childTaskCancelOutput ?? historyOutput
     if (request.action.type === "read-context-compaction" || request.action.type === "compact-context" || request.action.type === "cancel-context-compaction") {
       return transition.actionResult.ok && compactionOutput !== undefined
         ? { ok: true, action: request.action.type, snapshot: request.previousSnapshot, output: compactionOutput }
         : { ok: false, action: request.action.type, snapshot: request.previousSnapshot, message: "Context compaction is unavailable" }
     }
-    if (request.action.type === "read-team-execution" || request.action.type === "read-projects" || request.action.type === "pick-project" || request.action.type === "link-project" || request.action.type === "read-used-memory" || request.action.type === "read-memories" || request.action.type === "list-assistants" || request.action.type === "read-operation-detail" || request.action.type === "read-replaced-history" || request.action.type === "read-workspace-change") {
+    if (request.action.type === "read-team-execution" || request.action.type === "read-group-folders" || request.action.type === "pick-group-folder" || request.action.type === "link-group-folder" || request.action.type === "read-used-memory" || request.action.type === "read-memories" || request.action.type === "list-assistants" || request.action.type === "read-operation-detail" || request.action.type === "read-child-task-detail" || request.action.type === "read-replaced-history" || request.action.type === "read-workspace-change") {
       if (isFailedActionResult(transition.actionResult)) return { ok: false, action: request.action.type, snapshot: request.previousSnapshot, message: transition.actionResult.error.message };
       return {
         ok: true,
@@ -830,7 +859,7 @@ async function dispatchAction(request: {
       snapshot
     }
   } catch (error) {
-    if (request.action.type === "read-team-execution" || request.action.type === "read-projects" || request.action.type === "pick-project" || request.action.type === "link-project" || request.action.type === "read-used-memory" || request.action.type === "read-memories" || request.action.type === "list-assistants" || request.action.type === "read-operation-detail" || request.action.type === "read-replaced-history") return { ok: false, action: request.action.type, snapshot: request.previousSnapshot, message: "Operation details are unavailable or access has changed." };
+    if (request.action.type === "read-team-execution" || request.action.type === "read-group-folders" || request.action.type === "pick-group-folder" || request.action.type === "link-group-folder" || request.action.type === "read-used-memory" || request.action.type === "read-memories" || request.action.type === "list-assistants" || request.action.type === "read-operation-detail" || request.action.type === "read-child-task-detail" || request.action.type === "read-replaced-history") return { ok: false, action: request.action.type, snapshot: request.previousSnapshot, message: "Operation details are unavailable or access has changed." };
     const snapshot = await readSnapshot({
       options: request.options,
       now: request.now,

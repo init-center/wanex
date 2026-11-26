@@ -4,5 +4,6 @@ declare const styles: {
   readonly "body": string;
   readonly "dialog": string;
   readonly "header": string;
+  readonly "viewport": string;
 };
 export default styles;

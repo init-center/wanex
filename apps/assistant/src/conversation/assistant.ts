@@ -6,7 +6,7 @@ export function conversationAssistantMetadata(
   return selected === undefined
     ? {}
     : selected.assistant === null
-      ? { assistantId: null }
+      ? { assistantId: null, ...(selected.contextRef === undefined ? {} : { assistantContextRef: selected.contextRef }) }
       : {
           assistantId: selected.assistant.id,
           assistantRevision: selected.assistant.revision,
@@ -42,6 +42,6 @@ export async function prepareConversationAssistant(
         ? {}
         : { reasoningOptionId: selected.reasoningOptionId }),
     },
-    metadata: conversationAssistantMetadata(selected),
+    metadata: { ...conversationAssistantMetadata(selected), ...(selected?.sourceSkill ? { selectedSkill: { ...selected.sourceSkill } } : {}) },
   };
 }

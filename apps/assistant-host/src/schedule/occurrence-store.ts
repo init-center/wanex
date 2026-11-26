@@ -7,6 +7,7 @@ import {
   encodeLocalScheduleOccurrenceRecord,
   encodeLocalSchedulePendingRecord,
 } from "./codec.js"
+import type { LocalScheduleInvalidationHub } from "./events.js"
 import {
   deriveLocalScheduleExecutionIdentity,
   isLocalScheduleId,
@@ -32,6 +33,7 @@ const MAX_CLEANUP_BATCH = 64
 
 export function createLocalScheduleOccurrenceStore(options: {
   readonly storage: CoreStore
+  readonly events?: LocalScheduleInvalidationHub
   readonly now: () => number
 }) {
   return {
@@ -53,7 +55,26 @@ export function createLocalScheduleOccurrenceStore(options: {
     updateOccurrenceDelivery: async (request: {
       readonly occurrence: LocalScheduleOccurrence
       readonly delivery: LocalScheduleOccurrenceDelivery
-    }) => await updateOccurrenceDelivery(options.storage, request),
+    }) => {
+      const updated = await updateOccurrenceDelivery(options.storage, request)
+      if (updated.kind === "updated") {
+        options.events?.publish(
+          { at: safeNow(options.now), revision: updated.occurrence.revision },
+          "execution",
+        )
+      }
+      return updated
+    },
+    recordManualOccurrence: async (
+      record: LocalScheduleOccurrenceRecord
+    ): Promise<LocalScheduleOccurrence> => {
+      const stored = await recordManualOccurrence(options.storage, record)
+      options.events?.publish(
+        { at: safeNow(options.now), revision: stored.revision },
+        "execution",
+      )
+      return stored
+    },
     pruneSettledOccurrences: async (scheduleId: string): Promise<void> =>
       await pruneSettledOccurrences(options.storage, scheduleId),
   }
@@ -317,6 +338,24 @@ async function listPendingOccurrences(
       ? {}
       : { nextAfterKey: page.at(-1)!.key }),
   }
+}
+
+async function recordManualOccurrence(
+  storage: CoreStore,
+  record: LocalScheduleOccurrenceRecord
+): Promise<LocalScheduleOccurrence> {
+  const key = localScheduleOccurrenceKey(record)
+  const result = await storage.compareAndApplyConfigMutations({
+    conditions: [{ key, expectedRevision: null }],
+    puts: [{ key, value: encodeLocalScheduleOccurrenceRecord(record) }],
+    deletes: [],
+  })
+  if (result.kind === "applied") {
+    return decodeLocalScheduleOccurrenceEntry(requireEntry(result.entries, key))
+  }
+  const existing = await storage.getConfigEntry(key)
+  if (existing !== null) return decodeLocalScheduleOccurrenceEntry(existing)
+  throw new Error("Failed to persist manual schedule occurrence")
 }
 
 async function pruneSettledOccurrences(

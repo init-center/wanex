@@ -1,3 +1,4 @@
+import { handleSessionTitleRequest } from "./support/session-title.js";
 import { createServer } from "node:http";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -26,6 +27,7 @@ it.each(["default", "plan", "multilingual-limits"] as const)("durably asks, rest
     const chunks: Buffer[] = [];
     for await (const chunk of req) chunks.push(Buffer.from(chunk));
     const body = JSON.parse(Buffer.concat(chunks).toString());
+      if (handleSessionTitleRequest(body, res)) return;
     requests.push(body);
     const results = body.messages.filter((message: {role: string}) => message.role === "tool");
     const delta = body.messages.some((message: {role: string; content?: unknown}) => message.role === "user" && JSON.stringify(message.content).includes("Independent"))

@@ -3,10 +3,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vite-plus/test";
 import { createStorageTestStore } from "@wanex/storage/testing";
-import { createStoredProjects, assertKnowledgeProject } from "../src/assistants/projects.js";
+import { createStoredGroupFolders } from "../src/assistants/group-folders.js";
+import { assertConversationFolder } from "../src/directories/catalog.js";
 import { createStoredAssistantLibrary } from "../src/assistants/store.js";
 import { createStoredAssistantMemory, recallMemories } from "../src/assistants/memory.js";
 import { prepareMemoryContext, readMemoryContext } from "../src/assistants/memory-context.js";
+import { createWorkspaceFolderPort } from "../src/workspace/folders.js";
+import { createWorkspaceAccessStore } from "../src/workspace/access.js";
 
 it("binds directory knowledge explicitly, preserves scope through restart, revokes the next request and never grants file authority", async () => {
   const dir = await mkdtemp(join(tmpdir(), "wanex-project-"));
@@ -23,15 +26,18 @@ it("binds directory knowledge explicitly, preserves scope through restart, revok
   let storage = createStorageTestStore(options),
     chosen: string | undefined = directory;
   try {
-    let projects = createStoredProjects(storage, storage, async () => chosen);
+    let projects = createStoredGroupFolders(storage, storage, async () => chosen);
     const picked = await projects.pick();
-    if (!picked.project) throw new Error("Missing selected project");
-    const project = picked.project;
+    if (!picked.folder) throw new Error("Missing selected project");
+    const project = picked.folder;
     chosen = alias;
     expect(await projects.pick()).toEqual(picked);
     chosen = undefined;
-    expect(await projects.pick()).toEqual({ kind: "assistant.project-picked", project: null });
+    expect(await projects.pick()).toEqual({ kind: "assistant.group-folder-picked", folder: null });
     expect(await storage.listSessions({})).toEqual([]);
+    const accessStore = createWorkspaceAccessStore(storage, { hostId: "shared-folder-test" });
+    const folderPort = createWorkspaceFolderPort({ storage, accessStore, selectDirectory: async () => directory });
+    await folderPort.grantFolder({ sessionId: "private-conversation", access: "read", idempotencyKey: "user-folder" });
     await createStoredAssistantLibrary(storage).save({
       id: "asst_worker",
       expectedRevision: null,
@@ -58,7 +64,7 @@ it("binds directory knowledge explicitly, preserves scope through restart, revok
       });
     }
     const memory = createStoredAssistantMemory(storage, storage),
-      scope = { kind: "project" as const, id: project.id };
+      scope = { kind: "folder" as const, id: project.id };
     await memory.save({
       scope,
       id: "mem_project",
@@ -68,18 +74,21 @@ it("binds directory knowledge explicitly, preserves scope through restart, revok
     });
     expect(await recallMemories(storage, storage, "asst_worker", "first", "project shared")).toEqual([]);
     await expect(
-      projects.link({ conversationId: "foreign", projectId: project.id, expectedRevision: null }),
+      projects.link({ conversationId: "foreign", folderId: project.id, expectedRevision: null }),
     ).rejects.toThrow(/unavailable/);
     expect(
       await projects.link({
         conversationId: "first",
-        projectId: project.id,
+        folderId: project.id,
         expectedRevision: null,
       }),
-    ).toMatchObject({ kind: "assistant.project-linked", link: { revision: 1, project } });
+    ).toMatchObject({ kind: "assistant.group-folder-linked", link: { revision: 1, folder: project } });
+    expect((await projects.read({ conversationId: "first" })).folders).toEqual([project]);
+    expect(await accessStore.listGrants({ sessionId: "first", state: "active" })).toEqual([]);
+    expect((await accessStore.listGrants({ sessionId: "private-conversation", state: "active" })).map(grant => grant.effects)).toEqual([["read"]]);
     expect(
-      await projects.link({ conversationId: "first", projectId: null, expectedRevision: null }),
-    ).toMatchObject({ kind: "assistant.project-link-conflict" });
+      await projects.link({ conversationId: "first", folderId: null, expectedRevision: null }),
+    ).toMatchObject({ kind: "assistant.group-folder-link-conflict" });
     expect(
       (await recallMemories(storage, storage, "asst_worker", "first", "project shared")).map((record) => record.text),
     ).toEqual(["project-only-781"]);
@@ -128,25 +137,25 @@ it("binds directory knowledge explicitly, preserves scope through restart, revok
     await prepareMemoryContext(storage, storage, member, "asst_worker", "turn", "source-first");
     const frozen = await readMemoryContext(storage, storage, member, "asst_worker", "turn");
     await frozen.verify();
-    expect(frozen.records.some((record) => record.scope.kind === "project")).toBe(true);
-    await projects.link({ conversationId: "first", projectId: null, expectedRevision: 1 });
+    expect(frozen.records.some((record) => record.scope.kind === "folder")).toBe(true);
+    await projects.link({ conversationId: "first", folderId: null, expectedRevision: 1 });
     await expect(frozen.verify()).rejects.toThrow(/access changed/);
     expect(await recallMemories(storage, storage, "asst_worker", "first", "project shared")).toEqual([]);
     await projects.link({
       conversationId: "second",
-      projectId: project.id,
+      folderId: project.id,
       expectedRevision: null,
     });
     await storage.dispose();
     storage = createStorageTestStore(options);
-    projects = createStoredProjects(storage, storage);
-    expect((await projects.read({ conversationId: "second" })).link.project).toEqual(project);
+    projects = createStoredGroupFolders(storage, storage);
+    expect((await projects.read({ conversationId: "second" })).link.folder).toEqual(project);
     expect(
       (await recallMemories(storage, storage, "asst_worker", "second", "project shared")).map((record) => record.id),
     ).toContain("mem_project");
     await rename(directory, join(dir, "moved"));
     await mkdir(directory);
-    await expect(assertKnowledgeProject(storage, project.id)).rejects.toThrow(/identity changed/);
+    await expect(assertConversationFolder(storage, project.id)).rejects.toThrow(/identity changed/);
     await expect(recallMemories(storage, storage, "asst_worker", "second", "project shared")).rejects.toThrow(
       /identity changed/,
     );

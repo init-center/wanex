@@ -40,11 +40,8 @@
   --dur-icon-turn: 480ms;
   --dur-icon-spin: 620ms;
   --dur-icon-orbit: 700ms;
-  --dur-icon-write: 640ms;
   --dur-icon-hop: 520ms;
-  --dur-icon-slide: 560ms;
   --dur-icon-tilt: 600ms;
-  --dur-icon-hand: 800ms;
   --delay-icon-dot: 70ms;
   --delay-icon-ring: 120ms;
   --delay-menu-start: 40ms;
@@ -107,6 +104,8 @@
 [data-theme="light"] { color-scheme: light; }
 [data-theme="dark"] { color-scheme: dark; }
 [data-ui-assistant-shell][data-density="compact"] { --fs-reading: 14px; --lh-reading: 23px; --h-md: 32px; --column-w: 820px; }
+[data-ui-assistant-shell][data-text-size="small"] { --fs-reading: 13.5px; --lh-reading: 22px; --fs-markdown-h1: 20px; --fs-markdown-h2: 17px; }
+[data-ui-assistant-shell][data-text-size="large"] { --fs-reading: 17px; --lh-reading: 29px; --fs-markdown-h1: 24px; --fs-markdown-h2: 20px; }
 
 /* ── 2. Semantic colour roles ──────────────────────────────────
    ground  : window chrome (sidebar, frame)
@@ -210,7 +209,7 @@
   --line: light-dark(color-mix(in srgb, var(--tint) 9%, transparent), color-mix(in srgb, var(--tint) 9%, transparent));
   --line-strong: light-dark(color-mix(in srgb, var(--tint) 17%, transparent), color-mix(in srgb, var(--tint) 18%, transparent));
   --backdrop: light-dark(rgb(18 19 22 / 0.32), rgb(0 0 0 / 0.6));
-  --scroll-thumb: color-mix(in srgb, var(--tint) 26%, transparent);
+  --scroll-thumb: light-dark(color-mix(in srgb, var(--tint) 16%, transparent), color-mix(in srgb, var(--tint) 20%, transparent));
   --fill-quiet: color-mix(in srgb, var(--tint) 14%, transparent);
   --focus-ring: 0 0 0 2px var(--sheet), 0 0 0 4px var(--accent);
 
@@ -266,7 +265,7 @@
   --color-success: var(--ok); --color-success-soft: var(--ok-soft); --color-success-line: color-mix(in srgb, var(--ok) 20%, transparent);
   --color-warning: var(--warn); --color-warning-soft: var(--warn-soft); --color-warning-line: color-mix(in srgb, var(--warn) 20%, transparent);
   --color-danger: var(--bad); --color-danger-soft: var(--bad-soft); --color-danger-line: color-mix(in srgb, var(--bad) 20%, transparent);
-  --color-scrollbar-thumb: var(--scroll-thumb); --color-scrollbar-hover: color-mix(in srgb, var(--tint) 36%, transparent); --color-scrollbar-active: color-mix(in srgb, var(--tint) 46%, transparent);
+  --color-scrollbar-thumb: var(--scroll-thumb); --color-scrollbar-hover: light-dark(color-mix(in srgb, var(--tint) 30%, transparent), color-mix(in srgb, var(--tint) 34%, transparent)); --color-scrollbar-active: light-dark(color-mix(in srgb, var(--tint) 44%, transparent), color-mix(in srgb, var(--tint) 48%, transparent));
   --color-media-canvas: var(--code-bg); --color-code: var(--code-bg); --color-code-line: #303238; --color-code-text: var(--code-text);
   --color-code-inline: var(--well); --color-code-inline-text: var(--text-2); --color-code-action: var(--code-text); --color-code-action-surface: #212226; --color-code-action-line: #ffffff1f;
   --color-shadow: light-dark(#1213160f, #00000050); --shadow-control: none; --shadow-soft: var(--shadow-float);

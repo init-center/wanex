@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { isMemoryRecord, type MemoryRecord } from "@wanex/assistant/memories";
+import { decodeStoredMemory } from "./memory.js";
 import type { CoreStore } from "@wanex/storage";
 import type { TeamParticipantRecord } from "@wanex/protocol";
 const hash = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
@@ -32,17 +33,18 @@ export async function readMemoryUsage(
         (value.projectLinkRevision as number) < 1)) ||
     !Array.isArray(value.records) ||
     value.records.length > 10 ||
-    !value.records.every(
+    !value.records.map(decodeStoredMemory).every(
       (record) =>
         isMemoryRecord(record) &&
         record.state === "saved" &&
         ((record.scope.kind === "assistant" && record.scope.id === assistantId) ||
           (record.scope.kind === "group" && record.scope.id === member.conversationId) ||
-          (record.scope.kind === "project" && record.scope.id === value.projectId)),
+          (record.scope.kind === "folder" && record.scope.id === value.projectId) ||
+          (record.scope.kind === "user" && record.scope.id === "self" && value.userMemory === true)),
     )
   )
     throw new Error("Memory request evidence is missing or changed");
-  const records = value.records as MemoryRecord[];
+  const records = value.records.map(decodeStoredMemory) as MemoryRecord[];
   return {
     records,
     ...(typeof value.projectId === "string"

@@ -27,6 +27,33 @@ export function previewConversationPlan(text: string): WanexAppConversationPlan 
   return { ready: true, content: content(conversationPlanContent(text)) };
 }
 
+export async function readCapturedConversationPlan(
+  storage: AppStore,
+  sessionId: string,
+  turnId: string,
+): Promise<WanexAppConversationPlan | undefined> {
+  const proposal = await storage.getPlanProposal({
+    proposalId: conversationPlanId(sessionId, turnId),
+  });
+  if (proposal === null) return undefined;
+  if (proposal.source.sessionId !== sessionId || proposal.source.headTurnId !== turnId) {
+    return undefined;
+  }
+  if (proposal.execution) {
+    const execution = await storage.getSessionTurn(proposal.execution.turnId);
+    if (execution && matchesPlanExecution(proposal, execution)) {
+      return await executedPlan(storage, proposal, execution);
+    }
+  }
+  return {
+    ready: proposal.state === "open",
+    ...(proposal.source.headMessageId === undefined
+      ? {}
+      : { sourceMessageId: `message:${proposal.source.headMessageId}` }),
+    content: content(proposal),
+  };
+}
+
 export async function readExecutionPlan(
   storage: AppStore,
   input: SessionInputRecord,

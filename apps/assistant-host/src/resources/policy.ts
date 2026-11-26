@@ -6,7 +6,7 @@ import { ResourceDeliveryError } from "./model.js"
 export const MAX_TEXT_PREVIEW_BYTES = 256 * 1024
 
 const textKinds = new Set<ResourceKind>(["document", "artifact", "file", "log", "patch"])
-const textMediaTypes = new Set(["text/plain", "text/markdown", "text/x-markdown", "application/json", "text/csv", "text/x-diff", "text/html"])
+const textMediaTypes = new Set(["text/plain", "text/markdown", "text/x-markdown", "application/json", "application/vnd.a2ui+json", "application/vnd.wanex.mcp-app+json", "text/csv", "text/x-diff", "text/html"])
 
 export const MAX_IMAGE_PREVIEW_BYTES = 25 * 1024 * 1024
 export const MAX_AUDIO_DELIVERY_BYTES = 256 * 1024 * 1024

@@ -78,6 +78,149 @@ describe("@wanex/assistant Plan journey", () => {
     } finally { await adapter.dispose(); await app.dispose(); await storage.dispose(); }
   });
 
+  it("revises a completed conversational plan in place and executes the revised steps", async () => {
+    const storeDir = await createStoreDir();
+    const provider = await listenPlanProvider(true);
+    const storage = createStorageTestStore({ kind: "local-system-service", mode: "oneshot", storeDir, serviceBin });
+    await storage.createSession({ id: "conversational-plan-revise", title: "Plan Revise", kind: "agent" });
+    const app = await createShell({ storage: { kind: "local-system-service", storeDir }, artifacts: { explicitPath: serviceBin }, modelEndpoint: modelEndpoint(provider.baseUrl), secretResolver: secretResolver(), stateStore: createMemoryStateStore() });
+    const adapter = createSurfaceAdapter(app);
+    const client = createSurfaceClient(createInProcessSurfaceClientTransport(adapter));
+    try {
+      await app.selectSession({ sessionId: "conversational-plan-revise" });
+      const source = await client.submitConversationOperation({ text: "Investigate and plan", conversationMode: "plan" });
+      expect(source.ok).toBe(true);
+      let current = await app.readTrackedConversationOperation();
+      for (let count = 0; count < 100; count++) {
+        current = await app.readTrackedConversationOperation();
+        if (current.kind === "assistant.conversation-operation.found" && current.operation.state === "succeeded") break;
+        await delay(10);
+      }
+      if (current.kind !== "assistant.conversation-operation.found") throw new Error("Plan source missing");
+      const conversation = { sessionId: "conversational-plan-revise", operationId: current.operation.operationId };
+
+      const revised = await client.revisePlanProposal({
+        conversation,
+        expectedRevision: 1,
+        title: "Edited Conversation Plan",
+        summary: "Edited summary",
+        steps: [
+          { id: "step_a", title: "Audit inputs", detail: "Inspect boundaries" },
+          { id: "step_b", title: "Apply fix" },
+        ],
+        reason: "User edited steps",
+        idempotencyKey: "conversation-revise-1",
+      });
+      expect(revised).toMatchObject({
+        ok: true,
+        value: {
+          kind: "assistant.plan-proposal.found",
+          proposal: {
+            revision: 2,
+            state: "open",
+            title: "Edited Conversation Plan",
+            steps: [
+              { id: "step_a", title: "Audit inputs", detail: "Inspect boundaries" },
+              { id: "step_b", title: "Apply fix" },
+            ],
+          },
+        },
+      });
+
+      const afterRevise = await app.readTrackedConversationOperation();
+      expect(afterRevise.kind).toBe("assistant.conversation-operation.found");
+      if (afterRevise.kind === "assistant.conversation-operation.found") {
+        expect(afterRevise.operation.plan).toMatchObject({
+          ready: true,
+          content: {
+            title: "Edited Conversation Plan",
+            summary: "Edited summary",
+            steps: [
+              { id: "step_a", title: "Audit inputs", detail: "Inspect boundaries" },
+              { id: "step_b", title: "Apply fix" },
+            ],
+          },
+        });
+      }
+
+      const executed = await client.executePlanProposal({
+        conversation,
+        expectedRevision: 1,
+        idempotencyKey: "conversation-execute-after-revise",
+      });
+      expect(executed).toMatchObject({
+        ok: true,
+        value: {
+          kind: "assistant.plan-execution.submitted",
+          proposal: {
+            revision: 3,
+            state: "approved",
+            title: "Edited Conversation Plan",
+            steps: [
+              { id: "step_a", title: "Audit inputs", detail: "Inspect boundaries" },
+              { id: "step_b", title: "Apply fix" },
+            ],
+            execution: { turnId: expect.any(String) },
+          },
+        },
+      });
+    } finally { await adapter.dispose(); await app.dispose(); await storage.dispose(); }
+  });
+
+  it("rejects a completed conversational plan and blocks subsequent execution", async () => {
+    const storeDir = await createStoreDir();
+    const provider = await listenPlanProvider(true);
+    const storage = createStorageTestStore({ kind: "local-system-service", mode: "oneshot", storeDir, serviceBin });
+    await storage.createSession({ id: "conversational-plan-reject", title: "Plan Reject", kind: "agent" });
+    const app = await createShell({ storage: { kind: "local-system-service", storeDir }, artifacts: { explicitPath: serviceBin }, modelEndpoint: modelEndpoint(provider.baseUrl), secretResolver: secretResolver(), stateStore: createMemoryStateStore() });
+    const adapter = createSurfaceAdapter(app);
+    const client = createSurfaceClient(createInProcessSurfaceClientTransport(adapter));
+    try {
+      await app.selectSession({ sessionId: "conversational-plan-reject" });
+      const source = await client.submitConversationOperation({ text: "Investigate and plan", conversationMode: "plan" });
+      expect(source.ok).toBe(true);
+      let current = await app.readTrackedConversationOperation();
+      for (let count = 0; count < 100; count++) {
+        current = await app.readTrackedConversationOperation();
+        if (current.kind === "assistant.conversation-operation.found" && current.operation.state === "succeeded") break;
+        await delay(10);
+      }
+      if (current.kind !== "assistant.conversation-operation.found") throw new Error("Plan source missing");
+      const conversation = { sessionId: "conversational-plan-reject", operationId: current.operation.operationId };
+
+      const rejected = await client.decidePlanProposal({
+        conversation,
+        expectedRevision: 1,
+        decision: "reject",
+        reason: "Not the right direction",
+        idempotencyKey: "conversation-reject-1",
+      });
+      expect(rejected).toMatchObject({
+        ok: true,
+        value: {
+          kind: "assistant.plan-proposal.found",
+          proposal: {
+            revision: 2,
+            state: "rejected",
+          },
+        },
+      });
+
+      const afterReject = await app.readTrackedConversationOperation();
+      expect(afterReject.kind).toBe("assistant.conversation-operation.found");
+      if (afterReject.kind === "assistant.conversation-operation.found") {
+        expect(afterReject.operation.plan?.ready).toBe(false);
+      }
+
+      const executeAfterReject = await client.executePlanProposal({
+        conversation,
+        expectedRevision: 1,
+        idempotencyKey: "conversation-execute-after-reject",
+      });
+      expect(executeAfterReject.ok).toBe(false);
+    } finally { await adapter.dispose(); await app.dispose(); await storage.dispose(); }
+  });
+
   it("generates, reviews, executes, and retains only opaque Assistant identities", async () => {
     const storeDir = await createStoreDir()
     const provider = await listenPlanProvider()

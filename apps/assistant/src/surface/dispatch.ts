@@ -1,7 +1,7 @@
 import { parseComposerPredictionRequest } from "../composer-predictions.js";
 import { parseContextCompactionRequest, parseCompactContextRequest, parseCancelContextCompactionRequest } from "../context-compaction.js";
 import { record, requiredString, SurfaceValidationError } from "./input/common.js";
-import { parseReadProjects, parseLinkProject } from "../projects.js";
+import { parseReadGroupFolders, parseLinkGroupFolder } from "../group-folders.js";
 import {
   parseReadUsedMemoryRequest,
   parseReadMemoriesRequest,
@@ -31,6 +31,8 @@ import {
   parseSurfaceSideQueryReference,
   parseSurfaceStartSideQueryRequest,
   parseSurfaceHomeOptions,
+  parseSurfaceSearchSessionsRequest,
+  parseSurfaceReadUsageSummaryRequest,
   parseSurfaceJsonBody,
   parseSurfaceLayout,
   parseSurfaceMode,
@@ -47,6 +49,8 @@ import {
   parseSurfaceRenameSessionRequest,
   parseSurfaceArchiveSessionRequest,
   parseSurfaceRestoreSessionRequest,
+  parseSurfaceDeleteArchivedSessionRequest,
+  parseSurfaceForkSessionRequest,
   parseSurfaceStartPlanGenerationRequest,
   parseSurfacePlanGenerationReference,
   parseSurfaceSelectPlanProposalRequest,
@@ -63,6 +67,7 @@ import {
   parseSurfaceReadTeamConversationRequest,
   parseSurfaceSelectTeamConversationRequest,
   parseSurfaceCreateTeamConversationRequest,
+  parseSurfaceRenameTeamConversationRequest,
   parseSurfaceCloseTeamConversationRequest,
   parseSurfaceAddTeamParticipantRequest,
   parseSurfaceUpdateTeamParticipantRequest,
@@ -73,6 +78,8 @@ import {
   parseSurfaceSetPluginInstallStateRequest,
   parseSurfaceListSchedulesRequest,
   parseSurfaceReadScheduleRequest,
+  parseSurfaceListScheduleRunsRequest,
+  parseSurfaceRunScheduleNowRequest,
   parseSurfaceCreateScheduleRequest,
   parseSurfaceReplaceScheduleRequest,
   parseSurfaceSetScheduleEnabledRequest,
@@ -81,6 +88,7 @@ import {
   parseWorkspaceChangeDecision,
   parseWorkspaceChangeMutation,
   parseListWorkspaceFolders,
+  parseSearchWorkspaceFiles,
   parseConfigureWorkspacePermissions,
   parseGrantWorkspaceFolder,
   parseRegrantWorkspaceFolder,
@@ -114,12 +122,20 @@ export async function runSurfaceCommand(
       return app.readSettings();
     case "selectSession":
       return app.selectSession(parseSurfaceSessionSelector(request.input));
+    case "searchSessions":
+      return await app.searchSessions(parseSurfaceSearchSessionsRequest(request.input));
+    case "readUsageSummary":
+      return await app.readUsageSummary(parseSurfaceReadUsageSummaryRequest(request.input));
     case "renameSession":
       return await app.renameSession(parseSurfaceRenameSessionRequest(request.input));
     case "archiveSession":
       return await app.archiveSession(parseSurfaceArchiveSessionRequest(request.input));
+    case "deleteArchivedSession":
+      return await app.deleteArchivedSession(parseSurfaceDeleteArchivedSessionRequest(request.input));
     case "restoreSession":
       return await app.restoreSession(parseSurfaceRestoreSessionRequest(request.input));
+    case "forkSession":
+      return await app.forkSession(parseSurfaceForkSessionRequest(request.input));
     case "startNewConversation":
       expectSurfaceNoInput(request.input, "startNewConversation");
       return await app.startNewConversation();
@@ -167,6 +183,10 @@ export async function runSurfaceCommand(
       return await app.schedules.listDefinitions(parseSurfaceListSchedulesRequest(request.input));
     case "readSchedule":
       return await app.schedules.readDefinition(parseSurfaceReadScheduleRequest(request.input));
+    case "listScheduleRuns":
+      return await app.schedules.listRuns(parseSurfaceListScheduleRunsRequest(request.input));
+    case "runScheduleNow":
+      return await app.schedules.runNow(parseSurfaceRunScheduleNowRequest(request.input));
     case "createSchedule":
       return await app.schedules.createDefinition(parseSurfaceCreateScheduleRequest(request.input));
     case "replaceSchedule":
@@ -298,13 +318,13 @@ export async function runSurfaceCommand(
       return await app.teamConversations.selectConversation(
         parseSurfaceSelectTeamConversationRequest(request.input),
       );
-    case "readProjects":
-      return app.projects.read(parseReadProjects(request.input));
-    case "pickProject":
-      expectSurfaceNoInput(request.input, "pickProject");
-      return app.projects.pick();
-    case "linkProject":
-      return app.projects.link(parseLinkProject(request.input));
+    case "readGroupFolders":
+      return app.groupFolders.read(parseReadGroupFolders(request.input));
+    case "pickGroupFolder":
+      expectSurfaceNoInput(request.input, "pickGroupFolder");
+      return app.groupFolders.pick();
+    case "linkGroupFolder":
+      return app.groupFolders.link(parseLinkGroupFolder(request.input));
     case "readUsedMemory":
       return await app.memory.used(parseReadUsedMemoryRequest(request.input));
     case "readMemories":
@@ -323,6 +343,10 @@ export async function runSurfaceCommand(
     case "createTeamConversation":
       return await app.teamConversations.createConversation(
         parseSurfaceCreateTeamConversationRequest(request.input),
+      );
+    case "renameTeamConversation":
+      return await app.teamConversations.renameConversation(
+        parseSurfaceRenameTeamConversationRequest(request.input),
       );
     case "closeTeamConversation":
       return await app.teamConversations.closeConversation(
@@ -370,6 +394,10 @@ export async function runSurfaceCommand(
     case "readOperationDetail":
       if (app.operationDetails === undefined) throw new Error("operation details are unavailable");
       return await app.operationDetails.readDetail(parseOperationDetailRequest(request.input));
+    case "readChildTaskDetail":
+      return await app.readChildTaskDetail(parseReadChildTaskDetailInput(request.input));
+    case "cancelChildTask":
+      return await app.cancelChildTask(parseCancelChildTaskInput(request.input));
     case "readWorkspaceChange":
       if (app.workspaceReview === undefined) throw new Error("workspace review is unavailable");
       return await app.workspaceReview.readChange(parseWorkspaceChangeReference(request.input));
@@ -388,6 +416,10 @@ export async function runSurfaceCommand(
     case "listWorkspaceFolders":
       return await app.workspaceFolders.listWorkspaceFolders(
         parseListWorkspaceFolders(request.input),
+      );
+    case "searchWorkspaceFiles":
+      return await app.workspaceFolders.searchWorkspaceFiles(
+        parseSearchWorkspaceFiles(request.input),
       );
     case "configureWorkspacePermissions":
       return await app.workspaceFolders.configureWorkspacePermissions(
@@ -410,4 +442,54 @@ export async function runSurfaceCommand(
         parseRevokeWorkspaceFolder(request.input),
       );
   }
+}
+
+
+function parseReadChildTaskDetailInput(
+  input: unknown,
+): import("../conversation/tasks.js").ReadChildTaskDetailRequest {
+  if (input === null || typeof input !== "object" || Array.isArray(input)) {
+    throw new SurfaceValidationError("readChildTaskDetail input must be an object");
+  }
+  const record = input as Record<string, unknown>;
+  for (const key of Object.keys(record)) {
+    if (key !== "sessionId" && key !== "taskId") {
+      throw new SurfaceValidationError(`unexpected field in readChildTaskDetail: ${key}`);
+    }
+  }
+  if (typeof record.sessionId !== "string" || !record.sessionId.trim() || record.sessionId.length > 256) {
+    throw new SurfaceValidationError("readChildTaskDetail.sessionId must be a non-empty string");
+  }
+  if (typeof record.taskId !== "string" || !/^[a-f0-9]{1,128}$/iu.test(record.taskId)) {
+    throw new SurfaceValidationError("readChildTaskDetail.taskId must be a valid task id");
+  }
+  return { sessionId: record.sessionId.trim(), taskId: record.taskId };
+}
+
+function parseCancelChildTaskInput(
+  input: unknown,
+): import("../conversation/tasks.js").CancelChildTaskRequest {
+  if (input === null || typeof input !== "object" || Array.isArray(input)) {
+    throw new SurfaceValidationError("cancelChildTask input must be an object");
+  }
+  const record = input as Record<string, unknown>;
+  for (const key of Object.keys(record)) {
+    if (key !== "sessionId" && key !== "taskId" && key !== "reason") {
+      throw new SurfaceValidationError(`unexpected field in cancelChildTask: ${key}`);
+    }
+  }
+  if (typeof record.sessionId !== "string" || !record.sessionId.trim() || record.sessionId.length > 256) {
+    throw new SurfaceValidationError("cancelChildTask.sessionId must be a non-empty string");
+  }
+  if (typeof record.taskId !== "string" || !/^[a-f0-9]{1,128}$/iu.test(record.taskId)) {
+    throw new SurfaceValidationError("cancelChildTask.taskId must be a valid task id");
+  }
+  if (record.reason !== undefined && (typeof record.reason !== "string" || record.reason.length > 500)) {
+    throw new SurfaceValidationError("cancelChildTask.reason must be a string up to 500 chars");
+  }
+  return {
+    sessionId: record.sessionId.trim(),
+    taskId: record.taskId,
+    ...(record.reason === undefined ? {} : { reason: record.reason }),
+  };
 }

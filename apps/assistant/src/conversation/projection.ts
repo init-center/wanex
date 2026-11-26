@@ -27,6 +27,10 @@ export function projectConversationOperation(
 ): ConversationOperationFoundResult {
   const operation = source.operation;
   const terminal = terminalStates.has(operation.state);
+  // Continuing appends to canonical history; regenerating replaces the response.
+  // Completed effects prohibit replacement, not a new instruction to finish work.
+  const settled = terminal && operation.error?.code !== "conversation_operation_recovery_required" &&
+    (operation.recovery?.items.length ?? 0) === 0 && operation.recovery?.truncated !== true;
   const timelineParts = projectConversationTimelineParts(
     source.reference.sessionId,
     operation.transcript.rows,
@@ -155,8 +159,8 @@ export function projectConversationOperation(
           }),
       capabilities: {
         cancellable: cancellableStates.has(operation.state),
-        regeneratable: terminal && operation.restartBlocked !== true && !["output_limit", "invalid_tool_call", "provider_connection_lost"].includes(operation.error?.code ?? ""),
-        continuable: terminal && ["output_limit", "invalid_tool_call", "provider_connection_lost"].includes(operation.error?.code ?? ""),
+        regeneratable: settled && operation.restartBlocked !== true,
+        continuable: settled && operation.state !== "succeeded",
         steerable:
           operation.state === "running" &&
           operation.activeAttemptId !== undefined &&

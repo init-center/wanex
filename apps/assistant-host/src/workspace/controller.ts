@@ -1,5 +1,7 @@
+import { registerConversationFolder } from "../directories/catalog.js";
 import { createWorkspaceObservation, observedWorkspaceReview } from "./observations.js"
-import { projectSkillId } from "../skills/library.js";
+import { explicitSkillInstructions } from "../skills/explicit.js";
+import { folderSkillId } from "../skills/library.js";
 import { openChildWorkspace } from "./isolated-child.js"
 import { realpath, stat } from "node:fs/promises"
 import { isAbsolute, relative, resolve } from "node:path"
@@ -14,12 +16,12 @@ import {
   type ResolveSessionTurnAgentContextRequest,
   type ResolvedSessionTurnAgentContext,
 } from "@wanex/runtime/execution"
-import { SkillActivationTool, type PreparedAgentContext } from "@wanex/runtime/context"
+import { discoverSkillSnapshot, SkillActivationTool, type PreparedAgentContext } from "@wanex/runtime/context"
 import { ToolRegistry, type ToolPermissionPolicy } from "@wanex/runtime/tools"
 import type { RuntimeHostToolApprovalContinuation } from "@wanex/runtime/host"
 import { LocalToolPermissionPolicy } from "../provider/tool-permission.js"
 import { condition, contains, digest, authorityRoots, json, normalizeRoots, opaque, putChecked, selectedContext } from "./store.js"
-import { discoverRoot, generationCompiler, selectedSnapshots, withFileSystem } from "./context.js"
+import { discoveryFileSystem, discoverRoot, generationCompiler, selectedSnapshots, withFileSystem } from "./context.js"
 import { readOnlyPolicy, type WorkspaceControllerDependencies, type WorkspaceEnvironmentContext, type WorkspaceGeneration, type WorkspaceHostOptions, type WorkspaceHostPort } from "./model.js"
 import { workspaceTools, WORKSPACE_READ_IMPLEMENTATION } from "./tools.js"
 import { createWorkspaceReviewPort } from "./review.js"
@@ -35,7 +37,8 @@ import { createRetainedOperations } from "./retained-operations.js"
 const MAX_GENERATION_BYTES = 524_288
 
 export interface WorkspaceController {
-  selectedSkillProjects(sessionId: string): Promise<{ paths: readonly string[]; conditions: readonly import("@wanex/protocol").SessionTurnAdmissionCondition[] }>
+  readFolderSkills(paths?: readonly string[]): Promise<readonly { path: string; snapshot: import("@wanex/runtime/context").SkillSnapshot }[]>
+  selectedSkillFolders(sessionId: string): Promise<{ paths: readonly string[]; conditions: readonly import("@wanex/protocol").SessionTurnAdmissionCondition[] }>
   assertDetailRead(execution: ToolExecutionRecord): Promise<void>
   assertDetailReads(executions: readonly ToolExecutionRecord[]): Promise<ReadonlySet<string>>
   readonly port: WorkspaceHostPort
@@ -43,7 +46,7 @@ export interface WorkspaceController {
   readonly folders: WorkspaceFolderPort
   readonly toolPermissionPolicy: ToolPermissionPolicy
   readonly toolApprovalContinuation: RuntimeHostToolApprovalContinuation
-  resolve(request: ResolveSessionTurnAgentContextRequest, base?: PreparedAgentContext, admission?: { readonly allowFreshWorkspace: boolean; readonly isolatedWorkspace?: import("@wanex/protocol").AgentTaskWorkspaceBinding; readonly skillFilter?: (source: import("@wanex/runtime/context").SkillSource) => boolean; readonly skillConditions?: readonly import("@wanex/protocol").SessionTurnAdmissionCondition[] }): Promise<(ResolvedSessionTurnAgentContext & { readonly environmentContext: WorkspaceEnvironmentContext }) | undefined>
+  resolve(request: ResolveSessionTurnAgentContextRequest, base?: PreparedAgentContext, admission?: { readonly allowSelectedFolderSkill?: boolean; readonly selectedSkill?: import("@wanex/assistant/skills").ComposerSkillRef; readonly allowFreshWorkspace: boolean; readonly isolatedWorkspace?: import("@wanex/protocol").AgentTaskWorkspaceBinding; readonly skillFilter?: (source: import("@wanex/runtime/context").SkillSource) => boolean; readonly skillConditions?: readonly import("@wanex/protocol").SessionTurnAdmissionCondition[] }): Promise<(ResolvedSessionTurnAgentContext & { readonly environmentContext: WorkspaceEnvironmentContext; readonly skillInstructions?: string }) | undefined>
   reconcile(): Promise<void>
   close(): Promise<void>
 }
@@ -88,6 +91,7 @@ export async function createWorkspaceController(storage: CoreStore, options: Wor
   try {
     if (await storage.getConfigEntry(authorityKey) === null) {
       const roots = await normalizeRoots(options.initialRoots ?? [])
+      for (const root of roots) await registerConversationFolder(storage, root)
       const initialized = await storage.compareAndApplyConfigMutations({
         conditions: [{ key: authorityKey, expectedRevision: null }],
         puts: [{ key: authorityKey, value: json({ roots }) }], deletes: []
@@ -253,6 +257,7 @@ export async function createWorkspaceController(storage: CoreStore, options: Wor
     },
     assertDetailReads,
     folders: createWorkspaceFolderPort({
+      storage,
       accessStore,
       permissions,
       ...(taskDirectory === undefined ? {} : { isOwnedGrant: taskDirectory.ownsGrant }),
@@ -262,7 +267,30 @@ export async function createWorkspaceController(storage: CoreStore, options: Wor
     toolPermissionPolicy: accessCoordinator.policy,
     toolApprovalContinuation: accessCoordinator.continuation,
     reconcile: async () => await track(() => accessCoordinator.reconcile()),
-    async selectedSkillProjects(sessionId) {
+    async readFolderSkills(paths) {
+      return track(async () => {
+        const current = await authority();
+        const grants = (await accessStore.listGrants({ state: "active" })).filter(grant => grant.requestId === undefined && !taskDirectory?.ownsGrant(grant) && grant.effects.includes("read") && (grant.expiresAt === undefined || grant.expiresAt > Date.now()));
+        const roots = [...authorityRoots(current), ...grants.map(grant => grant.root)].filter(root => !paths || paths.includes(root.path));
+        const seen = new Set<string>();
+        return withFileSystem(environment, roots, async fs => {
+          const found = [];
+          for (const root of roots) {
+            if (seen.has(root.path)) continue;
+            seen.add(root.path);
+            const snapshot = await discoverSkillSnapshot({ cwd: root.path, projectRoot: root.path, trust: { projectSkills: "trusted" }, fs: discoveryFileSystem(fs) });
+            if (!snapshot.complete) throw new Error("Folder Skills are unavailable");
+            found.push({ path: root.path, snapshot });
+          }
+          active();
+          if (digest((await authority()).value) !== digest(current.value)) throw new Error("Folder authority changed");
+          const latest = await accessStore.listGrants({ state: "active" });
+          if (grants.some(grant => !latest.some(next => next.id === grant.id && digest(next) === digest(grant) && (next.expiresAt === undefined || next.expiresAt > Date.now())))) throw new Error("Folder grant changed");
+          return found;
+        });
+      });
+    },
+    async selectedSkillFolders(sessionId) {
       return track(async () => {
         const current = await authority(), key = contextKey(opaque(sessionId));
         const selected = await storage.getConfigEntry(key), selection = selectedContext(selected?.value ?? null);
@@ -304,7 +332,7 @@ export async function createWorkspaceController(storage: CoreStore, options: Wor
             const entries = []
             for (const root of contextRoots) {
               const entry = await discoverRoot(root, fs, selection.cwd !== undefined && contains(root.path, selection.cwd) ? selection.cwd : root.path);
-              entries.push({ ...entry, skills: { ...entry.skills, sources: entry.skills.sources.map(source => ({ ...source, id: projectSkillId(source.directory) })).filter(source => admission?.skillFilter?.(source) !== false) } });
+              entries.push({ ...entry, skills: { ...entry.skills, sources: entry.skills.sources.map(source => ({ ...source, id: folderSkillId(source.directory) })).filter(source => admission?.skillFilter?.(source) !== false) } });
             }
             return entries
           })
@@ -341,6 +369,7 @@ export async function createWorkspaceController(storage: CoreStore, options: Wor
           ...(observation === undefined ? {} : { observeRoot: observation.ensure }),
           generation,
           generationKey: key,
+          includeFileTool: name => bound === undefined || hasWorkspaceTool(bound, name),
           environment,
           serviceBin: dependencies.serviceBin,
           workspaceStore: dependencies.workspaceStore,
@@ -394,6 +423,17 @@ export async function createWorkspaceController(storage: CoreStore, options: Wor
             workspaceId: `${key}:${root.id}`,
             rootIdentity: { hostId, generationKey: key, rootId: root.id, device: root.device, inode: root.inode },
           }))
+        const selection = admission?.selectedSkill;
+        let skillInstructions: string | undefined;
+        if (selection) {
+          const folder = generation.roots.find(entry => generation.selection.rootIds.includes(entry.root.id) &&
+            entry.skills.sources.some(source => source.id === selection.id));
+          if (folder && admission?.allowSelectedFolderSkill === false) throw new Error("The selected skill requires folder read access");
+          skillInstructions = folder
+            ? await withFileSystem(environment, [folder.root], fs => explicitSkillInstructions(selection, folder.skills.sources, discoveryFileSystem(fs)))
+            : await explicitSkillInstructions(selection, globalSkills.sources);
+          await assertAuthority(generation);
+        }
         const isolated = admission?.isolatedWorkspace === undefined || request.phase !== "execution" ? undefined :
           await openChildWorkspace({ coreStore: storage, generation, generationKey: key, environment, serviceBin: dependencies.serviceBin,
             workspaceStore: dependencies.workspaceStore, taskProfilePolicy: dependencies.taskProfilePolicy,
@@ -402,6 +442,7 @@ export async function createWorkspaceController(storage: CoreStore, options: Wor
         return {
           ...(isolated !== undefined ? { executionResource: isolated.executionResource } : observation === undefined ? {} : { executionResource: observation }),
           workspaceRoots: admission?.isolatedWorkspace === undefined ? workspaceRoots : workspaceRoots.filter(root => root.workspaceId === admission.isolatedWorkspace!.workspaceId),
+          ...(skillInstructions === undefined ? {} : { skillInstructions }),
           environmentContext: {
             ...(admission?.isolatedWorkspace === undefined ? {} : { isolation: "git_worktree" as const }),
             hostId: generation.hostId,
@@ -489,4 +530,9 @@ function generationKey(binding: SessionTurnExecutionBinding, prefix: string): st
   const references = binding.admissionConditions?.filter((item) => item.key.startsWith(`${prefix}generation.`)) ?? []
   if (references.length !== 1) throw new Error("workspace binding has no unique generation reference")
   return references[0]!.key
+}
+
+function hasWorkspaceTool(binding: SessionTurnExecutionBinding, name: string): boolean {
+  const snapshot = binding.toolSnapshot as { tools?: readonly { descriptor?: { name?: string } }[] } | undefined
+  return snapshot?.tools?.some(tool => tool.descriptor?.name === name) === true
 }

@@ -1,4 +1,6 @@
+import { parseComposerSkill } from "../skills.js";
 import { parseAssistantId } from "../assistants.js";
+import { normalizeTeamMentions } from "./mentions.js";
 import type { StateCoordinator } from "../state/assistant.js";
 import { copyState } from "../state/assistant.js";
 import type {
@@ -25,6 +27,9 @@ const MAX_PAGE_LIMIT = 100;
 const MAX_TEAM_TITLE_LENGTH = 200;
 const MAX_TEAM_MESSAGE_LENGTH = 32_000;
 const MAX_TEAM_IDEMPOTENCY_KEY_BYTES = 256;
+/** Matches the System Service bound on typed Team message targets. */
+const MAX_TEAM_TARGETS = 64;
+const MAX_TEAM_ATTACHMENTS = 16;
 
 export interface TeamConversationService {
   readonly commands: TeamConversationCommands;
@@ -119,16 +124,48 @@ export function createTeamConversationService(options: {
       await selectTeam(options.state, conversation.conversationId);
       return conversation;
     },
+    async renameConversation(request) {
+      const port = requiredPort(options.port);
+      if (port.renameConversation === undefined) {
+        throw new Error("Renaming group conversations is not supported");
+      }
+      const conversationId = requiredId(request.conversationId, "conversationId");
+      const title = optionalBoundedText(request.title, "title", MAX_TEAM_TITLE_LENGTH);
+      if (title === undefined || /\p{Cc}/u.test(title)) {
+        throw new Error("title must be a valid non-empty string");
+      }
+      return await port.renameConversation({ conversationId, title });
+    },
     async closeConversation(request) {
       const port = requiredPort(options.port);
       const conversationId = requiredId(request.conversationId, "conversationId");
       const conversation = await port.closeConversation({ conversationId });
-      if (
-        options.state.state.selection?.kind === "team" &&
-        options.state.state.selection.conversationId === conversationId
-      ) {
-        await clearTeamSelection(options.state);
-      }
+      await options.state.mutate(async (current) => {
+        const isSelected =
+          current.selection?.kind === "team" &&
+          current.selection.conversationId === conversationId;
+        const pinnedGroups = current.preferences.pinnedGroups;
+        const isPinned = pinnedGroups?.includes(conversationId) === true;
+        const draftKey = `team:${conversationId}`;
+        const hasDrafts = current.conversationAttachmentDrafts[draftKey] !== undefined;
+        if (!isSelected && !isPinned && !hasDrafts) return { value: undefined };
+        const next = copyState(current);
+        if (isSelected) {
+          delete next.selection;
+          delete next.selectedPlanProposalId;
+          next.mode = "chat";
+        }
+        if (isPinned && pinnedGroups !== undefined) {
+          next.preferences = {
+            ...next.preferences,
+            pinnedGroups: pinnedGroups.filter((id) => id !== conversationId),
+          };
+        }
+        if (hasDrafts) {
+          delete next.conversationAttachmentDrafts[draftKey];
+        }
+        return { value: undefined, next };
+      });
       return conversation;
     },
     async addParticipant(request) {
@@ -154,7 +191,40 @@ export function createTeamConversationService(options: {
     },
     async submitRound(request) {
       const port = requiredPort(options.port);
-      return await port.submitRound(normalizeRoundRequest(request));
+      if (request.continueDeliveryId !== undefined) {
+        return await port.submitRound(normalizeRoundRequest(request));
+      }
+      const conversationId = requiredId(request.conversationId, "conversationId");
+      const draftKey = `team:${conversationId}`;
+      const stagedIds = (options.state.state.conversationAttachmentDrafts[draftKey] ?? []).map(
+        (item) => item.resourceId,
+      );
+      const attachmentResourceIds =
+        request.attachmentResourceIds !== undefined
+          ? request.attachmentResourceIds
+          : stagedIds.length > 0
+            ? stagedIds
+            : undefined;
+      const normalized = normalizeRoundRequest({
+        ...request,
+        conversationId,
+        ...(attachmentResourceIds === undefined ? {} : { attachmentResourceIds }),
+      });
+      const receipt = await port.submitRound(normalized);
+      if (attachmentResourceIds && attachmentResourceIds.length > 0) {
+        const consumed = new Set(attachmentResourceIds);
+        await options.state.mutate(async (current) => {
+          const existing = current.conversationAttachmentDrafts[draftKey];
+          if (existing === undefined) return { value: undefined };
+          const remaining = existing.filter((item) => !consumed.has(item.resourceId));
+          if (remaining.length === existing.length) return { value: undefined };
+          const next = copyState(current);
+          if (remaining.length === 0) delete next.conversationAttachmentDrafts[draftKey];
+          else next.conversationAttachmentDrafts[draftKey] = remaining;
+          return { value: undefined, next };
+        });
+      }
+      return receipt;
     },
   };
 
@@ -235,16 +305,6 @@ async function selectTeam(state: StateCoordinator, conversationId: string): Prom
   });
 }
 
-async function clearTeamSelection(state: StateCoordinator): Promise<void> {
-  await state.mutate(async (current) => {
-    const next = copyState(current);
-    delete next.selection;
-    delete next.selectedPlanProposalId;
-    next.mode = "chat";
-    return { value: undefined, next };
-  });
-}
-
 function normalizeCreateRequest(
   request: CreateTeamConversationRequest,
 ): CreateTeamConversationRequest {
@@ -304,18 +364,73 @@ function normalizeCoordinatorRequest(
 }
 
 function normalizeRoundRequest(request: SubmitTeamRoundRequest): SubmitTeamRoundRequest {
-  const text = requiredId(request.text, "text");
+  if (request.continueDeliveryId !== undefined) {
+    return {
+      conversationId: requiredId(request.conversationId, "conversationId"),
+      continueDeliveryId: requiredId(request.continueDeliveryId, "continueDeliveryId"),
+    };
+  }
+  const attachmentResourceIds =
+    request.attachmentResourceIds === undefined
+      ? undefined
+      : normalizeAttachmentResourceIds(request.attachmentResourceIds);
+  const discussionStyle =
+    request.discussionStyle === undefined
+      ? undefined
+      : normalizeDiscussionStyle(request.discussionStyle);
+  const text = request.text;
+  if (typeof text !== "string") {
+    throw new Error("text must be a string");
+  }
+  if (text.trim().length === 0 && (attachmentResourceIds === undefined || attachmentResourceIds.length === 0)) {
+    throw new Error("text must be a non-empty string");
+  }
   if (text.length > MAX_TEAM_MESSAGE_LENGTH) {
     throw new Error(`text must contain at most ${MAX_TEAM_MESSAGE_LENGTH} characters`);
   }
   return {
-    ...(request.targetParticipantId === undefined
+    ...(request.skill ? { skill: { ...parseComposerSkill(request.skill), participantId: requiredId(request.skill.participantId, "skill.participantId") } } : {}),
+    ...(request.mentions === undefined ? {} : { mentions: normalizeTeamMentions(text, request.mentions) }),
+    ...(request.targetParticipantIds === undefined
       ? {}
-      : { targetParticipantId: requiredId(request.targetParticipantId, "targetParticipantId") }),
+      : { targetParticipantIds: normalizeTargetIds(request.targetParticipantIds) }),
+    ...(attachmentResourceIds === undefined ? {} : { attachmentResourceIds }),
+    ...(discussionStyle === undefined ? {} : { discussionStyle }),
     conversationId: requiredId(request.conversationId, "conversationId"),
     text,
     idempotencyKey: boundedIdempotencyKey(request.idempotencyKey),
   };
+}
+
+function normalizeAttachmentResourceIds(values: readonly string[]): readonly string[] {
+  if (!Array.isArray(values) || values.length === 0 || values.length > MAX_TEAM_ATTACHMENTS) {
+    throw new Error(`attachmentResourceIds must contain 1 to ${MAX_TEAM_ATTACHMENTS} items`);
+  }
+  const ids = values.map((value) => requiredId(value, "attachmentResourceIds"));
+  if (new Set(ids).size !== ids.length) {
+    throw new Error("attachmentResourceIds must not repeat a resource");
+  }
+  return ids;
+}
+
+function normalizeDiscussionStyle(
+  value: string,
+): "auto" | "sequential" | "independent" {
+  if (value === "auto" || value === "sequential" || value === "independent") {
+    return value;
+  }
+  throw new Error(`unsupported discussionStyle: ${value}`);
+}
+
+function normalizeTargetIds(values: readonly string[]): readonly string[] {
+  if (!Array.isArray(values) || values.length === 0 || values.length > MAX_TEAM_TARGETS) {
+    throw new Error(`targetParticipantIds must contain 1 to ${MAX_TEAM_TARGETS} members`);
+  }
+  const ids = values.map((value) => requiredId(value, "targetParticipantIds"));
+  if (new Set(ids).size !== ids.length) {
+    throw new Error("targetParticipantIds must not repeat a member");
+  }
+  return ids;
 }
 
 function optionalNullableId(value: string | null, field: string): string | null {

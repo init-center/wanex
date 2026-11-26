@@ -144,7 +144,7 @@ export function ComposerModelPicker({
           </span>
           <ChevronDown size={14} aria-hidden="true" />
         </Combobox.Trigger>
-        <Combobox.Portal container={container} keepMounted hidden={!open || !available}>
+        <Combobox.Portal container={container} keepMounted hidden={!open || !available} inert={!open || !available || undefined}>
           <Combobox.Positioner
             className={styles.positioner}
             side="top"

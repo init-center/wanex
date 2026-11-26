@@ -1,4 +1,6 @@
 import { mkdtemp, readFile, rm } from "node:fs/promises"
+import { existsSync } from "node:fs"
+import { spawnSync } from "node:child_process"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterEach, describe, expect, it } from "vite-plus/test"
@@ -9,6 +11,7 @@ import {
   installedTuiTeamJourneySteps,
   installedTuiFinalRemovalJourneySteps,
   installedTuiPtyJourneyIds,
+  installedTuiCompletedReplyWait,
   parseTuiProofArgs,
   writeInstalledTuiProofReceipt
 } from "./prove-tui-distribution.mjs"
@@ -51,9 +54,7 @@ describe("installed TUI proof receipt", () => {
       "send -- \"\\r\"",
       "expect -exact $secondary_prompt",
       "send -- \"\\r\"",
-      "expect -exact \"Agent added\"",
-      "expect -exact \"Group details\"",
-      "expect -exact \"Installed reviewer | Active\""
+      'await_observed [list "Agent added" "Group details" "Installed reviewer | Active"]'
     ])
   })
 
@@ -79,23 +80,23 @@ describe("installed TUI proof receipt", () => {
     expect(provider).toContain('expect -exact "Credential rotated."')
     expect(provider).toContain('expect -exact "Model ID updated."')
     expect(provider).toContain(
-      'expect -exact "Provider removed. Active model: "'
+      'expect -exact "Provider removed. Select a model."'
     )
-    expect(provider).toContain('expect -exact $fallback_reply')
+    expect(provider).toContain('await_completed_reply $fallback_reply')
     expect(provider.at(-1)).toBe("exit [lindex $status 3]")
 
     const team = installedTuiTeamJourneySteps()
     expect(team[0]).toBe('expect -exact "Ready | installed-assistant-tui-model"')
-    expect(team).toContain('expect -exact "Group created"')
+    expect(team).toContain('await_observed [list "Group created" $team_title]')
     expect(team).toContain('expect -exact "Choose group members"')
-    expect(team).toContain('expect -exact "Coordinator replied"')
-    expect(team).toContain('expect -exact $fallback_prompt')
+    expect(team).toContain('await_observed [list "Coordinator replied" $team_reply]')
+    expect(team).toContain('await_observed [list "Conversation selected" $fallback_prompt]')
     expect(team.at(-1)).toBe("exit [lindex $status 3]")
 
     const removal = installedTuiFinalRemovalJourneySteps()
     expect(removal[0]).toBe('expect -exact "Ready | installed-assistant-tui-model"')
     expect(removal).toContain(
-      'expect -exact "No configured conversation Provider remains."'
+      'expect -exact "Provider removed. Select a model."'
     )
     expect(removal).toContain('expect -exact "Select a model provider"')
     expect(removal.at(-1)).toBe("exit [lindex $status 3]")
@@ -151,5 +152,43 @@ describe("installed TUI proof receipt", () => {
     await expect(readFile(outputPath, "utf8")).resolves.toBe(
       `${JSON.stringify(receipt, null, 2)}\n`
     )
+  })
+})
+
+describe.runIf(existsSync("/usr/bin/expect"))("actual completed-reply Expect matching", () => {
+  function observe(output, command, accepted) {
+    const result = spawnSync("/usr/bin/expect", [], {
+      input: [
+        "set timeout 1",
+        "log_user 0",
+        installedTuiCompletedReplyWait(),
+        `spawn -noecho /usr/bin/printf %s {${output}}`,
+        `if {[catch {${command}} problem]} { puts stderr $problem; exit 1 }`,
+        'puts "ACCEPTED"'
+      ].join("\n"),
+      encoding: "utf8",
+      timeout: 5_000
+    })
+    expect(result.error).toBeUndefined()
+    expect(result.status).toBe(accepted ? 0 : 1)
+    expect(result.stdout.includes("ACCEPTED")).toBe(accepted)
+    if (!accepted) expect(result.stderr).toContain("without required content")
+  }
+  it.each([
+    ["Wanex | completed\nEXACT_REPLY\nSend | F7 regenerate | Enter submit", true],
+    ["EXACT_REPLY\nWanex | completed\nSend | F7 regenerate | Enter submit", true],
+    ["Wanex | completed\nWRONG_REPLY\nSend | F7 regenerate | Enter submit", false],
+    ["Wanex | completed\nEXACT_REPLY", false],
+    ["Send | F7 regenerate | Enter submit\nWanex | completed\nEXACT_REPLY", false],
+    ["EXACT_REPLY", false]
+  ])("requires both body and terminal status in %j", (output, accepted) => {
+    observe(output, "await_completed_reply EXACT_REPLY", accepted)
+  })
+  it.each([
+    ["Installed coordination\nGroup created", true],
+    ["Group created\nInstalled coordination", true],
+    ["Installed coordination", false]
+  ])("requires group identity and creation status in %j", (output, accepted) => {
+    observe(output, 'await_observed [list "Group created" "Installed coordination"]', accepted)
   })
 })

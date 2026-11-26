@@ -198,9 +198,12 @@ export interface SessionRecord {
   readonly createdAt: number
   readonly updatedAt: number
   readonly archivedAt?: number
+  readonly forkedFromSessionId?: SessionId
 }
 
 export interface CreateSessionRequest {
+  /** Explicit provenance; omitted titles are provisional, supplied titles are user-owned. */
+  readonly titleSource?: "fallback" | "user"
   readonly id?: SessionId
   readonly title?: string
   readonly kind?: SessionKind
@@ -218,10 +221,62 @@ export interface ListSessionsRequest {
   readonly limit?: number
 }
 
+export type SessionSearchRole = "user" | "assistant"
+
+export type SessionSearchSourceKind = "desktop" | "channel"
+
+export interface SearchSessionsRequest {
+  readonly query: string
+  readonly includeArchived?: boolean
+  readonly archivedOnly?: boolean
+  readonly limit?: number
+  readonly role?: SessionSearchRole
+  readonly sinceMs?: number
+  readonly untilMs?: number
+  /** Filter by assistant ID, or `"default"` to match conversations using the default assistant. */
+  readonly assistantId?: string
+  readonly sourceKind?: SessionSearchSourceKind
+  readonly channelId?: string
+}
+
+export interface SessionSearchHit {
+  readonly sessionId: SessionId
+  readonly title: string
+  readonly status: SessionStatus
+  readonly revision: number
+  readonly updatedAt: number
+  readonly matchedIn: "title" | "message" | "both"
+  readonly snippet?: string
+  readonly messageId?: MessageId
+  readonly messageRole?: SessionSearchRole
+  readonly messageSequence?: number
+  readonly messageCreatedAt?: number
+  readonly assistantId?: string
+  readonly sourceKind?: SessionSearchSourceKind
+  readonly channelId?: string
+  readonly matchCount?: number
+}
+
 export interface RenameSessionRequest {
   readonly sessionId: SessionId
   readonly title: string
   readonly expectedRevision: number
+}
+
+/** A durable, one-shot claim for a fresh conversation's provisional title. */
+export interface ClaimSessionTitleRequest {
+  readonly sessionId: SessionId
+  readonly inputId: SessionInputId
+  readonly turnId: SessionTurnId
+  readonly operationId: string
+  readonly fallbackTitle: string
+}
+
+export interface FinishSessionTitleRequest {
+  readonly sessionId: SessionId
+  readonly operationId: string
+  /** Omit on failure; the provisional title is retained and the attempt is consumed. */
+  readonly title?: string
 }
 
 export interface ArchiveSessionRequest {
@@ -229,9 +284,49 @@ export interface ArchiveSessionRequest {
   readonly expectedRevision: number
 }
 
+export interface DeleteArchivedSessionRequest {
+  readonly sessionId: SessionId
+  readonly expectedRevision: number
+}
+
 export interface RestoreSessionRequest {
   readonly sessionId: SessionId
   readonly expectedRevision: number
+}
+
+export interface SessionForkProvenance {
+  readonly sourceSessionId: SessionId
+  readonly sourceSessionTitle?: string
+  readonly sourceSessionStatus?: SessionStatus
+  readonly sourceDeleted: boolean
+  readonly sourceMessageId: MessageId
+  readonly sourceSequence: number
+  readonly forkedMessageCount: number
+  readonly forkedAt: number
+  readonly siblings?: readonly SessionForkChildSummary[]
+}
+
+export interface SessionForkChildSummary {
+  readonly sessionId: SessionId
+  readonly title?: string
+  readonly status: SessionStatus
+  readonly sourceMessageId: MessageId
+  readonly sourceSequence: number
+  readonly createdAt: number
+}
+
+export interface ForkSessionRequest {
+  readonly sourceSessionId: SessionId
+  readonly throughMessageId?: MessageId
+  readonly idempotencyKey: string
+  readonly title?: string
+}
+
+export interface ForkSessionReceipt {
+  readonly session: SessionRecord
+  readonly fork: SessionForkProvenance
+  readonly copiedMessageCount: number
+  readonly repeated: boolean
 }
 
 export interface AdmitSessionInputRequest {
@@ -273,6 +368,8 @@ export interface SessionHistorySnapshot {
   readonly headMessageId?: string
   readonly latestTurnId?: string
   readonly revisions: readonly SessionHistoryRevision[]
+  readonly fork?: SessionForkProvenance
+  readonly childForks?: readonly SessionForkChildSummary[]
 }
 
 export interface SubmitSessionTurnRequest {

@@ -43,9 +43,13 @@
         "get-session",
         "get-session-turn",
         "list-sessions",
+        "search-sessions",
+        "read-usage-summary",
         "rename-session",
         "archive-session",
         "restore-session",
+        "delete-archived-session",
+        "fork-session",
         "admit-session-input",
         "submit-session-turn",
         "start-session-turn-attempt",
@@ -69,7 +73,9 @@
         "read-session-history",
         "append-session-message",
         "read-session-accounting",
-        "checkpoint-session-accounting"
+        "checkpoint-session-accounting",
+        "claim-session-title",
+        "finish-session-title"
       ]
     },
     "context": {

@@ -99,6 +99,7 @@ export interface ConversationAssistantPort {
     readonly reasoningOptionId?: string | null;
     readonly overrides?: ConversationAssistantSelection["overrides"];
     readonly contextRef?: string;
+    readonly sourceSkill?: import("./skills.js").ComposerSkillRef;
   }>;
   read(request: {
     readonly sessionId?: string;

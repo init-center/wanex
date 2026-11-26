@@ -46,7 +46,9 @@ describe("conversation progress feedback", () => {
 
   it.each([{ canRegenerate: false }, { canRegenerate: true, queuedMessages: [{ id: "queued" }] }])("does not invent successful retry authority: %j", async overrides => {
     await act(async () => root.render(<MessageActions rowId="answer" conversation={{ ...running(), state: "succeeded", ...overrides } as ConversationViewModel} dispatch={async () => true} />));
-    expect(container.querySelector('[data-ui-action="regenerate-conversation"]')).toBeNull();
+    const button = container.querySelector<HTMLButtonElement>('[data-ui-action="regenerate-conversation"]');
+    if (overrides.canRegenerate) expect(button?.disabled).toBe(true);
+    else expect(button).toBeNull();
   });
   it.each(["en", "zh-CN"] as const)("localizes request rejection in feedback and unfinished-reply cards in %s", async locale => {
     const conversation: ConversationViewModel = { ...running(), state: "failed", operation: {
@@ -116,4 +118,33 @@ describe("conversation progress feedback", () => {
     expect(container.textContent).toContain("Stopping");
     expect(vi.getTimerCount()).toBe(0);
   });
+});
+
+
+it.each(["en", "zh-CN"] as const)("localizes semantic provider failure categories in both surfaces in %s", async locale => {
+  const cases = [
+    ["provider_timeout", "did not respond in time", "响应超时"],
+    ["provider_network", "Could not connect", "无法连接"],
+    ["provider_server", "returned an error", "暂时出错"],
+    ["provider_rate_limit", "rate limiting", "过于频繁"],
+    ["provider_access_denied", "access was denied", "拒绝访问"],
+    ["provider_not_found", "was not found", "未找到模型"],
+    ["provider_protocol", "invalid response", "无效响应"],
+    ["provider_conflict", "cannot process", "无法处理"],
+  ] as const;
+  for (const [code, en, zh] of cases) {
+    const conversation: ConversationViewModel = { ...running(), state: "failed", operation: {
+      kind: "assistant.conversation-operation", sessionId: "session-one", operationId: "op-one", state: "failed", createdAt: 1, updatedAt: 2,
+      transcript: { rows: [], totalRows: 0, truncated: false },
+      capabilities: { terminal: true, cancellable: false, regeneratable: false, continuable: false, steerable: false },
+      error: { code, category: "runtime", message: "DO_NOT_RENDER_SERVER_COPY" },
+    } };
+    await act(async () => root.render(<AppLanguageProvider locale={locale}>
+      <ConversationFeedback conversation={conversation} dispatch={async () => true} />
+      <MessageActions rowId="partial" conversation={conversation} dispatch={async () => true} />
+    </AppLanguageProvider>));
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain(locale === "en" ? en : zh);
+    expect(container.querySelector('[data-ui-incomplete-reply]')?.textContent).toContain(locale === "en" ? en : zh);
+    expect(container.textContent).not.toContain("DO_NOT_RENDER_SERVER_COPY");
+  }
 });

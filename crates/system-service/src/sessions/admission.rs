@@ -94,26 +94,13 @@ pub(crate) fn submit_session_turn_tx(
 
     if let Some(source_id) = &request.regenerates_turn_id {
         let source = get_turn_tx(tx, source_id)?;
-        let successor: bool = tx.query_row(
-            "SELECT EXISTS(SELECT 1 FROM session_turn WHERE session_id=? AND created_at>?)",
-            params![request.session_id, source.created_at],
-            |row| row.get(0),
-        )?;
-        if source.session_id != request.session_id
-            || successor
-            || !matches!(
-                source.state.as_str(),
-                "succeeded" | "failed" | "cancelled" | "interrupted"
-            )
-        {
+        if source.session_id != request.session_id {
             return Err(SystemServiceError::Conflict(
-                "regeneration target is no longer the latest terminal turn".into(),
+                "regeneration target belongs to another session".into(),
             ));
         }
-        if super::regeneration::has_blocking_effects_tx(tx, &source)? {
-            return Err(SystemServiceError::Conflict(
-                "regeneration cannot replay a turn with possible side effects".into(),
-            ));
+        if let Some(reason) = super::regeneration::regeneration_blocker_tx(tx, &source)? {
+            return Err(SystemServiceError::Conflict(reason.into()));
         }
     }
     crate::session_admission::require_admission_conditions_tx(tx, &request.execution_binding)?;

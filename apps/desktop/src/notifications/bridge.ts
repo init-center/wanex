@@ -1,4 +1,8 @@
-export const NOTIFICATION_IPC = { show: "wanex.desktop.notifications.show", activate: "wanex.desktop.notifications.activate" } as const;
+export const NOTIFICATION_IPC = {
+  show: "wanex.desktop.notifications.show",
+  activate: "wanex.desktop.notifications.activate",
+  badge: "wanex.desktop.notifications.badge",
+} as const;
 export interface AttentionTarget {
   readonly key: string;
   readonly generation: number;
@@ -9,6 +13,11 @@ export interface AttentionNotification {
   readonly id: string;
   readonly state: "completed" | "approval" | "failed" | "review";
   readonly target: AttentionTarget;
+  readonly title?: string;
+  readonly scheduled?: boolean;
+}
+export function isAttentionBadgeCount(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 && value <= 999;
 }
 export function isAttentionTarget(value: unknown): value is AttentionTarget {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
@@ -18,5 +27,10 @@ export function isAttentionTarget(value: unknown): value is AttentionTarget {
 export function isAttentionNotification(value: unknown): value is AttentionNotification {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
   const v = value as Record<string, unknown>;
-  return Object.keys(v).length === 3 && typeof v.id === "string" && v.id.length > 0 && v.id.length <= 256 && ["completed", "approval", "failed", "review"].includes(String(v.state)) && isAttentionTarget(v.target);
+  const keys = Object.keys(v);
+  if (keys.length < 3 || keys.length > 5) return false;
+  if (!keys.every((key) => key === "id" || key === "state" || key === "target" || key === "title" || key === "scheduled")) return false;
+  if (v.title !== undefined && (typeof v.title !== "string" || v.title.length === 0 || v.title.length > 120 || /[\u0000-\u001f\u007f]/u.test(v.title))) return false;
+  if (v.scheduled !== undefined && typeof v.scheduled !== "boolean") return false;
+  return typeof v.id === "string" && v.id.length > 0 && v.id.length <= 256 && ["completed", "approval", "failed", "review"].includes(String(v.state)) && isAttentionTarget(v.target);
 }

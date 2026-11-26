@@ -41,6 +41,7 @@ pub struct SessionTurnQueueSnapshot {
     pub items: Vec<SessionTurnQueueItem>,
     pub current: Option<SessionTurnRecord>,
     pub lookup: Option<SessionTurnQueueItem>,
+    pub lookup_regeneratable: Option<bool>,
     pub receipt: Option<Value>,
 }
 
@@ -118,11 +119,19 @@ impl SystemService {
         } else {
             None
         };
+        let lookup_regeneratable = lookup
+            .as_ref()
+            .map(|item| {
+                crate::sessions::regeneration_blocker_tx(&tx, &item.turn)
+                    .map(|reason| reason.is_none())
+            })
+            .transpose()?;
         tx.commit()?;
         Ok(SessionTurnQueueSnapshot {
             items,
             current,
             lookup,
+            lookup_regeneratable,
             receipt,
         })
     }

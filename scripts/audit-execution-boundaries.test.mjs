@@ -19,6 +19,14 @@ describe("execution boundary policy", () => {
       {
         path: "packages/runtime/src/secrets/providers.ts",
         text: "const source = process.env"
+      },
+      {
+        path: "apps/desktop/src/quick-ask/capture.ts",
+        text: 'import { execFile } from "node:child_process"'
+      },
+      {
+        path: "apps/desktop/src/workbench/explorer.ts",
+        text: 'import { execFile } from "node:child_process"'
       }
     ])).toEqual([])
   })

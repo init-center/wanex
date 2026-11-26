@@ -1,64 +1,84 @@
-/* Per-object actions from the approved Lunar prototype. Semantic data attributes
-   also reach icons inside menu wrappers; keyboard focus gets the same feedback. */
+/* Lunar control feedback uses the same input gate in toolbars, settings and menus. */
 @media (prefers-reduced-motion: no-preference) {
-svg[data-ui-icon] { transform-box: fill-box; transform-origin: center; }
-svg[data-ui-icon] > * { transform-box: fill-box; transform-origin: center; }
-:is(a, button, [role="button"], [role="menuitem"], [role="menuitemradio"], label):is(:hover, :focus-visible):not(:disabled):not([data-disabled]) svg[data-ui-icon="Plus"], :is(a, button):is(:hover, :focus-visible):not(:disabled):not([data-disabled]) svg[data-ui-icon="X"] { animation: ic-quarter var(--dur-icon-turn) var(--spring-bouncy); }
+  svg[data-ui-icon], svg[data-ui-icon] > * { transform-box: fill-box; transform-origin: center; }
+  svg[data-ui-icon="Trash2"] > [data-ui-trash-lid] { transform-box: view-box; transform-origin: 5px 6px; }
+  svg[data-ui-icon="CalendarClock"] > :first-child { transform-box: view-box; transform-origin: 16px 16px; }
+
+  /* Restrict mouse feedback to hover-capable devices; keyboard works on touch devices too. */
+  @media (hover: none) {
+    :is(a, button, [role="button"], [role="menuitem"], [role="menuitemradio"], label):hover:not(:focus-visible) {
+      --lunar-icon-motion: none;
+    }
+  }
+  :is([data-motion="reduce"], :disabled, [data-disabled], [aria-disabled="true"]) { --lunar-icon-motion: none; }
+
+  :is(a, button, [role="button"], [role="menuitem"], [role="menuitemradio"], label):is(:hover, :focus-visible) {
+    & :is([data-ui-icon="Plus"], [data-ui-icon="X"]) { animation: var(--lunar-icon-motion, ic-quarter var(--dur-icon-turn) var(--spring-bouncy)); }
+    & :is([data-ui-icon="RotateCcw"], [data-ui-icon="Undo2"]) { animation: var(--lunar-icon-motion, ic-spin-back var(--dur-icon-spin) var(--spring-gentle)); }
+    & [data-ui-icon="RefreshCw"] { animation: var(--lunar-icon-motion, ic-spin var(--dur-icon-spin) var(--spring-gentle)); }
+    & [data-ui-icon="Search"] { animation: var(--lunar-icon-motion, ic-orbit var(--dur-icon-orbit) var(--ease-in-out)); }
+    & [data-ui-icon="FilePen"] > :last-child,
+    & [data-ui-icon="FilePenLine"] > :first-child,
+    & [data-ui-icon="Pencil"],
+    & [data-ui-icon="ShieldPencil"] > :nth-child(n + 2) { animation: var(--lunar-icon-motion, ic-write var(--dur-icon-turn) var(--ease-in-out)); }
+    & [data-ui-icon="Ellipsis"] > * { animation: var(--lunar-icon-motion, ic-hop var(--dur-icon-hop) var(--spring-gentle) var(--dot-delay)); }
+    & [data-ui-slider-rail="lower"] { animation: var(--lunar-icon-motion, ic-slide-r var(--dur-slow) var(--ease-in-out)); }
+    & [data-ui-slider-rail="upper"] { animation: var(--lunar-icon-motion, ic-slide-l var(--dur-slow) var(--ease-in-out)); }
+    & [data-ui-icon="Sliders"] { animation: var(--lunar-icon-motion, ic-nudge-x var(--dur-icon-hop) var(--spring-bouncy)); }
+    & [data-ui-trash-lid] { animation: var(--lunar-icon-motion, ic-lid var(--dur-slow) var(--ease-in-out)); }
+    & [data-ui-icon="Eye"],
+    & [data-ui-icon="ShieldEye"] > :nth-child(n + 2) { animation: var(--lunar-icon-motion, ic-blink var(--dur-icon-hop) var(--ease-in-out)); }
+    & [data-ui-icon="Copy"] > :first-child { animation: var(--lunar-icon-motion, ic-lift var(--dur-slow) var(--ease-in-out)); }
+    & :is([data-ui-icon="FolderOpen"], [data-ui-icon="Folder"], [data-ui-icon="Archive"], [data-ui-icon="PackagePlus"]) { animation: var(--lunar-icon-motion, ic-bob var(--dur-icon-hop) var(--spring-bouncy)); }
+    & [data-ui-icon="Target"] > :nth-child(2) { animation: var(--lunar-icon-motion, ic-ring var(--dur-icon-orbit) var(--ease-out)); }
+    & [data-ui-icon="Target"] > :nth-child(3) { animation: var(--lunar-icon-motion, ic-ring var(--dur-icon-orbit) var(--ease-out) var(--delay-icon-ring)); }
+    & [data-ui-icon="ArrowUp"] { animation: var(--lunar-icon-motion, ic-rise var(--dur-slow) var(--ease-in-out)); }
+    & [data-ui-icon="ExternalLink"] { animation: var(--lunar-icon-motion, ic-outbound var(--dur-slow) var(--ease-in-out)); }
+    & [data-ui-icon="ArrowLeft"] { animation: var(--lunar-icon-motion, ic-back var(--dur-slow) var(--ease-in-out)); }
+    & :is([data-ui-icon="ArrowDown"], [data-ui-icon="Download"]) { animation: var(--lunar-icon-motion, ic-drop var(--dur-slow) var(--ease-in-out)); }
+    & :is([data-ui-icon="Palette"], [data-ui-icon="Puzzle"], [data-ui-icon="Pin"], [data-ui-icon="Plug"], [data-ui-icon="Paperclip"]) { animation: var(--lunar-icon-motion, ic-tilt var(--dur-icon-turn) var(--ease-in-out)); }
+    & [data-ui-icon="ModelChip"] { animation: var(--lunar-icon-motion, ic-pulse var(--dur-icon-tilt) var(--spring-bouncy)); }
+    & [data-ui-icon="Memory"] { --icon-pulse-scale: 0.92; animation: var(--lunar-icon-motion, ic-pulse var(--dur-slow) var(--ease-in-out)); }
+    & [data-ui-icon="BookOpen"] { animation: var(--lunar-icon-motion, ic-page var(--dur-icon-spin) var(--ease-in-out)); }
+    & [data-ui-icon="CalendarClock"] > :first-child { animation: var(--lunar-icon-motion, ic-hand var(--dur-icon-hop) var(--ease-in-out)); }
+    & [data-ui-icon="Devices"] > :last-child { animation: var(--lunar-icon-motion, ic-rise var(--dur-slow) var(--ease-in-out)); }
+    & :is([data-ui-icon="ListChecks"], [data-ui-icon="Command"], [data-ui-icon="Coordination"], [data-ui-icon="Database"], [data-ui-icon="Laptop"], [data-ui-icon="Terminal"], [data-ui-icon="Globe2"], [data-ui-icon="Code2"], [data-ui-icon="Server"], [data-ui-icon="MessageSquare"]) { animation: var(--lunar-icon-motion, ic-pulse-up var(--dur-icon-hop) var(--ease-in-out)); }
+    & [data-ui-icon="Assistant"] > :nth-child(2) { animation: var(--lunar-icon-motion, ic-blink var(--dur-layout) var(--ease-in-out) 2); }
+    & [data-ui-icon="Assistant"] { animation: var(--lunar-icon-motion, ic-nod var(--dur-icon-orbit) var(--spring-bouncy)); }
+    & [data-ui-icon="ShieldAlert"] > :nth-child(n + 2) { animation: var(--lunar-icon-motion, ic-alarm var(--dur-slow) var(--ease-in-out)); }
+  }
+
+  [data-ui-icon="Ellipsis"] > :nth-child(1) { --dot-delay: 0ms; }
+  [data-ui-icon="Ellipsis"] > :nth-child(2) { --dot-delay: var(--delay-icon-dot); }
+  [data-ui-icon="Ellipsis"] > :nth-child(3) { --dot-delay: calc(2 * var(--delay-icon-dot)); }
+}
+
 @keyframes ic-quarter { from { rotate: 0deg; } to { rotate: 90deg; } }
-:is(a, button, [role="button"], [role="menuitem"], [role="menuitemradio"]):is(:hover, :focus-visible):not(:disabled):not([data-disabled]) :is(svg[data-ui-icon="RotateCcw"], svg[data-ui-icon="Undo2"]) { animation: ic-spin-back var(--dur-icon-spin) var(--spring-gentle); }
-:is(a, button, [role="button"], [role="menuitem"], [role="menuitemradio"]):is(:hover, :focus-visible):not(:disabled):not([data-disabled]) :is(svg[data-ui-icon="RefreshCw"], svg[data-ui-icon="RotateCw"]) { animation: ic-spin var(--dur-icon-spin) var(--spring-gentle); }
 @keyframes ic-spin { to { rotate: 360deg; } }
 @keyframes ic-spin-back { to { rotate: -360deg; } }
-:is(a, button, [role="button"], [role="menuitem"], [role="menuitemradio"]):is(:hover, :focus-visible):not(:disabled):not([data-disabled]) svg[data-ui-icon="Search"] { animation: ic-orbit var(--dur-icon-orbit) var(--ease-in-out); }
 @keyframes ic-orbit { 25% { translate: -1.5px -1px; } 50% { translate: 1px -1.5px; } 75% { translate: 1.5px 1px; } }
-:is(a, button, [role="button"], [role="menuitem"], [role="menuitemradio"]):is(:hover, :focus-visible):not(:disabled):not([data-disabled]) :is(svg[data-ui-icon="SquarePen"], svg[data-ui-icon="Pencil"], svg[data-ui-icon="FilePen"]) > :last-child { animation: ic-write var(--dur-icon-write) var(--ease-in-out); }
-@keyframes ic-write { 20% { translate: -1.5px 1.5px; } 45% { translate: 1px -1px; } 70% { translate: -1px 1px; } }
-:is(a, button, [role="button"], [role="menuitem"], [role="menuitemradio"]):is(:hover, :focus-visible):not(:disabled):not([data-disabled]) > svg[data-ui-icon="Ellipsis"] > * { animation: ic-hop var(--dur-icon-hop) var(--spring-gentle) var(--dot-delay, 0ms); }
-svg[data-ui-icon="Ellipsis"] > :nth-child(1) { --dot-delay: 0ms; } svg[data-ui-icon="Ellipsis"] > :nth-child(2) { --dot-delay: var(--delay-icon-dot); } svg[data-ui-icon="Ellipsis"] > :nth-child(3) { --dot-delay: calc(2 * var(--delay-icon-dot)); }
+@keyframes ic-write { 25% { translate: -0.65px 0.65px; } 55% { translate: 0.5px -0.5px; } 75% { translate: -0.5px 0.5px; } }
 @keyframes ic-hop { 40% { translate: 0 -3px; } }
-:is(a, button, [role="button"], [role="menuitem"], [role="menuitemradio"]):is(:hover, :focus-visible):not(:disabled):not([data-disabled]) svg[data-ui-icon="Settings2"] > :nth-child(3) { animation: ic-slide-r var(--dur-icon-slide) var(--spring-bouncy); }
-:is(a, button, [role="button"], [role="menuitem"], [role="menuitemradio"]):is(:hover, :focus-visible):not(:disabled):not([data-disabled]) svg[data-ui-icon="Settings2"] > :nth-child(4) { animation: ic-slide-l var(--dur-icon-slide) var(--spring-bouncy); }
-@keyframes ic-slide-r { 50% { translate: 5px 0; } } @keyframes ic-slide-l { 50% { translate: -5px 0; } }
-:is(a, button, [role="button"], [role="menuitem"], [role="menuitemradio"]):is(:hover, :focus-visible):not(:disabled):not([data-disabled]) svg[data-ui-icon="Sliders"] { animation: ic-nudge-x var(--dur-icon-hop) var(--spring-bouncy); }
+@keyframes ic-slide-r { 45% { translate: 1.75px 0; } }
+@keyframes ic-slide-l { 45% { translate: -1.75px 0; } }
 @keyframes ic-nudge-x { 40% { scale: 1.12 1; } }
-:is(a, button, [role="button"], [role="menuitem"], [role="menuitemradio"]):is(:hover, :focus-visible):not(:disabled):not([data-disabled]) svg[data-ui-icon="Trash2"] > :nth-child(n + 4) { animation: ic-lid var(--dur-icon-spin) var(--spring-bouncy); transform-box: view-box; transform-origin: 4px 6px; }
-@keyframes ic-lid { 40% { rotate: -16deg; translate: 0 -1.5px; } }
-:is(a, button, [role="button"], [role="menuitem"], [role="menuitemradio"]):is(:hover, :focus-visible):not(:disabled):not([data-disabled]) svg[data-ui-icon="Eye"] { animation: ic-blink var(--dur-icon-hop) var(--ease-in-out); }
+/* The offset keeps the handle and its rounded stroke within the viewBox. */
+@keyframes ic-lid { 40% { rotate: -9deg; translate: 0 0.9px; } }
 @keyframes ic-blink { 45%, 55% { scale: 1 0.15; } }
-:is(a, button, [role="button"], [role="menuitem"], [role="menuitemradio"]):is(:hover, :focus-visible):not(:disabled):not([data-disabled]) svg[data-ui-icon="Copy"] > :first-child { animation: ic-lift var(--dur-icon-turn) var(--spring-bouncy); }
-@keyframes ic-lift { 50% { translate: 1.5px 1.5px; } }
-:is(a, button, [role="button"], [role="menuitem"], [role="menuitemradio"]):is(:hover, :focus-visible):not(:disabled):not([data-disabled]) :is(svg[data-ui-icon="FolderOpen"], svg[data-ui-icon="Folder"], svg[data-ui-icon="FolderPlus"], svg[data-ui-icon="Archive"], svg[data-ui-icon="PackagePlus"]) { animation: ic-bob var(--dur-icon-hop) var(--spring-bouncy); }
+@keyframes ic-lift { 45% { translate: 0.75px 0.75px; } }
 @keyframes ic-bob { 40% { translate: 0 -2px; scale: 1.06; } }
-:is(a, button, [role="button"], [role="menuitem"], [role="menuitemradio"]):is(:hover, :focus-visible):not(:disabled):not([data-disabled]) svg[data-ui-icon="Target"] > :nth-child(2) { animation: ic-ring var(--dur-icon-orbit) var(--ease-out); }
-:is(a, button, [role="button"], [role="menuitem"], [role="menuitemradio"]):is(:hover, :focus-visible):not(:disabled):not([data-disabled]) svg[data-ui-icon="Target"] > :nth-child(3) { animation: ic-ring var(--dur-icon-orbit) var(--ease-out) var(--delay-icon-ring); }
 @keyframes ic-ring { 0% { scale: 0.4; opacity: 0; } 60% { opacity: 1; } }
-:is(a, button, [role="button"], [role="menuitem"], [role="menuitemradio"]):is(:hover, :focus-visible):not(:disabled):not([data-disabled]) :is(svg[data-ui-icon="ArrowUp"], svg[data-ui-icon="ExternalLink"]) { animation: ic-launch var(--dur-icon-hop) var(--ease-in-out); }
-@keyframes ic-launch { 45% { translate: 0 -120%; opacity: 0; } 46% { translate: 0 120%; opacity: 0; } }
-:is(a, button, [role="button"], [role="menuitem"], [role="menuitemradio"]):is(:hover, :focus-visible):not(:disabled):not([data-disabled]) svg[data-ui-icon="ArrowLeft"] { animation: ic-back var(--dur-icon-turn) var(--spring-bouncy); }
-@keyframes ic-back { 40% { translate: -3px 0; } }
-:is(a, button, [role="button"], [role="menuitem"], [role="menuitemradio"]):is(:hover, :focus-visible):not(:disabled):not([data-disabled]) :is(svg[data-ui-icon="ArrowDown"], svg[data-ui-icon="Download"]) { animation: ic-drop var(--dur-icon-hop) var(--spring-bouncy); }
-@keyframes ic-drop { 40% { translate: 0 3px; } }
-:is(a, button, [role="button"], [role="menuitem"], [role="menuitemradio"]):is(:hover, :focus-visible):not(:disabled):not([data-disabled]) svg[data-ui-icon="Palette"] { animation: ic-tilt var(--dur-icon-tilt) var(--spring-bouncy); }
-:is(a, button, [role="button"], [role="menuitem"], [role="menuitemradio"]):is(:hover, :focus-visible):not(:disabled):not([data-disabled]) :is(svg[data-ui-icon="Puzzle"], svg[data-ui-icon="Pin"], svg[data-ui-icon="Plug"], svg[data-ui-icon="Paperclip"], svg[data-ui-icon="Zap"]) { animation: ic-tilt var(--dur-icon-tilt) var(--spring-bouncy); }
-@keyframes ic-tilt { 30% { rotate: -16deg; } 65% { rotate: 10deg; } }
-:is(a, button, [role="button"], [role="menuitem"], [role="menuitemradio"]):is(:hover, :focus-visible):not(:disabled):not([data-disabled]) svg[data-ui-icon="ModelChip"] { animation: ic-pulse var(--dur-icon-tilt) var(--spring-bouncy); }
-@keyframes ic-pulse { 40% { scale: 0.86; } }
-:is(a, button, [role="button"], [role="menuitem"], [role="menuitemradio"]):is(:hover, :focus-visible):not(:disabled):not([data-disabled]) svg[data-ui-icon="BookOpen"] { animation: ic-page var(--dur-icon-spin) var(--ease-in-out); }
+@keyframes ic-rise { 45% { translate: 0 -1.5px; } }
+@keyframes ic-outbound { 45% { translate: 1px -1px; } }
+@keyframes ic-back { 45% { translate: -1.75px 0; } }
+@keyframes ic-drop { 45% { translate: 0 1.5px; } }
+@keyframes ic-tilt { 35% { rotate: -8deg; } 65% { rotate: 5deg; } }
+@keyframes ic-pulse { 40% { scale: var(--icon-pulse-scale, 0.86); } }
 @keyframes ic-page { 40% { scale: 0.8 1; } }
-:is(a, button, [role="button"], [role="menuitem"], [role="menuitemradio"]):is(:hover, :focus-visible):not(:disabled):not([data-disabled]) svg[data-ui-icon="CalendarClock"] > :nth-child(1) { animation: ic-hand var(--dur-icon-hand) var(--ease-in-out); transform-box: view-box; transform-origin: 16px 16px; }
 @keyframes ic-hand { to { rotate: 360deg; } }
-:is(a, button, [role="button"], [role="menuitem"], [role="menuitemradio"]):is(:hover, :focus-visible):not(:disabled):not([data-disabled]) svg[data-ui-icon="Devices"] > :last-child { animation: ic-hop var(--dur-icon-hop) var(--spring-gentle); }
-:is(a, button, [role="button"], [role="menuitem"], [role="menuitemradio"]):is(:hover, :focus-visible):not(:disabled):not([data-disabled]) :is(svg[data-ui-icon="ListChecks"], svg[data-ui-icon="ListTodo"], svg[data-ui-icon="Command"], svg[data-ui-icon="Layers"], svg[data-ui-icon="Coordination"], svg[data-ui-icon="Database"], svg[data-ui-icon="Laptop"], svg[data-ui-icon="Terminal"], svg[data-ui-icon="Globe2"], svg[data-ui-icon="Code2"], svg[data-ui-icon="Server"], svg[data-ui-icon="GitBranch"], svg[data-ui-icon="MessageSquare"], svg[data-ui-icon="Languages"], svg[data-ui-icon="Keyboard"], svg[data-ui-icon="Bell"]) { animation: ic-pulse-up var(--dur-icon-hop) var(--spring-bouncy); }
-@keyframes ic-pulse-up { 40% { scale: 1.14; } }
-/* the assistant face blinks; the shields answer with their own symbol */
-:is(a, button, [role="button"], [role="menuitem"], [role="menuitemradio"]):is(:hover, :focus-visible):not(:disabled):not([data-disabled]) svg[data-ui-icon="Assistant"] > :nth-child(2) { animation: ic-blink var(--dur-layout) var(--ease-in-out) 2; }
-:is(a, button, [role="button"], [role="menuitem"], [role="menuitemradio"]):is(:hover, :focus-visible):not(:disabled):not([data-disabled]) svg[data-ui-icon="Assistant"] { animation: ic-nod var(--dur-icon-orbit) var(--spring-bouncy); }
+@keyframes ic-pulse-up { 40% { scale: 1.07; } }
 @keyframes ic-nod { 30% { rotate: -8deg; translate: 0 -1px; } 60% { rotate: 6deg; } }
-:is(a, button, [role="button"], [role="menuitem"], [role="menuitemradio"]):is(:hover, :focus-visible):not(:disabled):not([data-disabled]) svg[data-ui-icon="ShieldEye"] > :nth-child(n + 2) { animation: ic-blink var(--dur-icon-hop) var(--ease-in-out); }
-:is(a, button, [role="button"], [role="menuitem"], [role="menuitemradio"]):is(:hover, :focus-visible):not(:disabled):not([data-disabled]) svg[data-ui-icon="ShieldPencil"] > :nth-child(n + 2) { animation: ic-write var(--dur-icon-write) var(--ease-in-out); }
-:is(a, button, [role="button"], [role="menuitem"], [role="menuitemradio"]):is(:hover, :focus-visible):not(:disabled):not([data-disabled]) svg[data-ui-icon="ShieldAlert"] > :nth-child(n + 2) { animation: ic-alarm var(--dur-icon-slide) var(--ease-in-out); }
-@keyframes ic-alarm { 20%, 60% { translate: -1px 0; } 40%, 80% { translate: 1px 0; } }
-}
+@keyframes ic-alarm { 25%, 65% { translate: -0.55px 0; } 45%, 80% { translate: 0.55px 0; } }
 
 /* The filled rail previews the opposite state without changing the control's bounds. */
 svg[data-ui-icon="PanelRight"] { scale: -1 1; }

@@ -23,9 +23,9 @@ describe("Desktop bilingual native presentation", () => {
       title: "添加本地扩展", buttonLabel: "审查扩展", properties: ["openDirectory", "dontAddToRecent"],
     });
     chinese.restorePreference("en");
-    expect(chinese.directoryDialog("folder").title).toBe("Add folder to conversation");
+    expect(chinese.directoryDialog("folder").title).toBe("Choose a folder");
     chinese.restorePreference("system");
-    expect(chinese.directoryDialog("folder").buttonLabel).toBe("添加文件夹");
+    expect(chinese.directoryDialog("folder").buttonLabel).toBe("选择文件夹");
     chinese.setDisplayLocale("en");
     chinese.restorePreference(undefined);
     expect(chinese.state.locale).toBe("zh-CN");
@@ -43,6 +43,36 @@ describe("Desktop bilingual native presentation", () => {
     expect(english.find(({ role }) => role === "copy")?.label).toBe("Copy");
     for (const entry of chinese) if (entry.type !== "separator") expect(entry.label).toBeTruthy();
     expect(chinese.filter(({ role }) => role === "quit")).toHaveLength(1);
+  });
+
+  it("exposes New Conversation, Settings, and Keyboard Shortcuts actions with localized labels and callbacks", () => {
+    const owner = createDesktopNativeLocalization(["en-US"]);
+    const onNewConversation = vi.fn();
+    const onOpenSettings = vi.fn();
+    const onOpenShortcuts = vi.fn();
+    const actions = { onNewConversation, onOpenSettings, onOpenShortcuts };
+    const darwin = flatten(owner.menuTemplate("darwin", actions));
+    expect(darwin.find((entry) => entry.label === "Settings…")?.accelerator).toBe("CmdOrControl+,");
+    expect(darwin.find((entry) => entry.label === "New Conversation")?.accelerator).toBe("CmdOrControl+N");
+    expect(darwin.find((entry) => entry.label === "Keyboard Shortcuts")?.accelerator).toBe("CmdOrControl+/");
+    (darwin.find((entry) => entry.label === "New Conversation")?.click as (() => void) | undefined)?.();
+    (darwin.find((entry) => entry.label === "Settings…")?.click as (() => void) | undefined)?.();
+    (darwin.find((entry) => entry.label === "Keyboard Shortcuts")?.click as (() => void) | undefined)?.();
+    expect(onNewConversation).toHaveBeenCalledOnce();
+    expect(onOpenSettings).toHaveBeenCalledOnce();
+    expect(onOpenShortcuts).toHaveBeenCalledOnce();
+
+    owner.setDisplayLocale("zh-CN");
+    const winZh = flatten(owner.menuTemplate("win32", actions));
+    expect(winZh.find((entry) => entry.label === "设置…")?.accelerator).toBe("CmdOrControl+,");
+    expect(winZh.find((entry) => entry.label === "新建对话")?.accelerator).toBe("CmdOrControl+N");
+    expect(winZh.find((entry) => entry.label === "快捷键")?.accelerator).toBe("CmdOrControl+/");
+    expect(owner.crashText()).toEqual({
+      title: desktopZhCN.crashTitle,
+      message: desktopZhCN.crashMessage,
+      reload: desktopZhCN.crashReload,
+      quit: desktopZhCN.crashQuit,
+    });
   });
 
   it("strictly validates display-only main-frame IPC and removes its handlers", async () => {

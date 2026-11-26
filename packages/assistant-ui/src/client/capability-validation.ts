@@ -1,4 +1,4 @@
-import type { SkillLibraryReadModel, SkillSummary, SkillDetail, SkillImportPreview, SkillMutationResult } from "@wanex/assistant/skills";
+import type { ComposerSkill, SkillLibraryReadModel, SkillSummary, SkillDetail, SkillImportPreview, SkillMutationResult } from "@wanex/assistant/skills";
 import type { McpCatalog, McpContentPreview, McpServerDetail, McpServerList } from "./contracts.js";
 const record = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === "object" && !Array.isArray(v);
 const text = (v: unknown, max: number): v is string => typeof v === "string" && v.length <= max && !v.includes("\0");
@@ -7,13 +7,16 @@ const revision = (v: unknown) => Number.isSafeInteger(v) && (v as number) >= 1;
 const strings = (v: unknown, count: number, length: number): v is string[] => Array.isArray(v) && v.length <= count && v.every(item => text(item, length));
 const only = (v: Record<string, unknown>, keys: string[]) => Object.keys(v).every(key => keys.includes(key));
 function validSkill(v: unknown): v is SkillSummary {
-  return record(v) && only(v, ["id", "name", "description", "scope", "projectId", "path", "enabled", "revision", "instructions", "files"]) && text(v.id, 128) && text(v.name, 64) && text(v.description, 8192) && text(v.path, 8192) && typeof v.enabled === "boolean" && revision(v.revision) && (v.scope === "personal" && v.projectId === undefined || v.scope === "project" && text(v.projectId, 128));
+  return record(v) && only(v, ["id", "name", "description", "scope", "folderId", "path", "enabled", "revision", "instructions", "files"]) && text(v.id, 128) && text(v.name, 64) && text(v.description, 8192) && text(v.path, 8192) && typeof v.enabled === "boolean" && revision(v.revision) && ((v.scope === "personal" || v.scope === "shared" || v.scope === "builtin") && v.folderId === undefined || v.scope === "folder" && text(v.folderId, 128));
 }
-export function validSkillResult(operation: string, v: unknown): v is SkillLibraryReadModel | SkillDetail | SkillImportPreview | SkillMutationResult {
+export function validSkillResult(operation: string, v: unknown): v is { readonly skills: readonly ComposerSkill[] } | SkillLibraryReadModel | SkillDetail | SkillImportPreview | SkillMutationResult {
   if (!record(v)) return false;
   if (["import", "setEnabled", "remove"].includes(operation)) return only(v, ["kind"]) && (v.kind === "skill.saved" || v.kind === "skill.conflict");
-  if (operation === "list") return only(v, ["skills", "projects"]) && Array.isArray(v.skills) && v.skills.length <= 768 && v.skills.every(validSkill) && Array.isArray(v.projects) && v.projects.length <= 1000 && v.projects.every(p => record(p) && only(p, ["id", "name", "path"]) && text(p.id, 128) && text(p.name, 4096) && text(p.path, 4096));
-  if (operation === "detail") return validSkill(v) && text(v.instructions, 65536) && strings(v.files, 128, 512);
+  if (operation === "composer") return Array.isArray(v.skills) && v.skills.length <= 768 && v.skills.every(s =>
+    record(s) && typeof s.id === "string" && /^skill_[0-9a-f]{64}$/u.test(s.id) && typeof s.hash === "string" && /^[0-9a-f]{64}$/u.test(s.hash) &&
+    text(s.name, 64) && text(s.description, 8192) && optionalText(s.source, 4096));
+  if (operation === "list") return only(v, ["skills", "folders", "retainedImports"]) && (v.retainedImports === undefined || Array.isArray(v.retainedImports) && v.retainedImports.length <= 512 && v.retainedImports.every(item => record(item) && only(item, ["name", "folderId", "path"]) && text(item.name, 64) && text(item.folderId, 128) && text(item.path, 8192))) && Array.isArray(v.skills) && v.skills.length <= 768 && v.skills.every(validSkill) && Array.isArray(v.folders) && v.folders.length <= 1000 && v.folders.every(p => record(p) && only(p, ["id", "name", "path"]) && text(p.id, 128) && text(p.name, 4096) && text(p.path, 4096));
+  if (operation === "detail") return validSkill(v) && text(v.instructions, 65536) && strings(v.files, v.scope === "shared" ? 1024 : 128, 512);
   return operation === "preview" && only(v, ["token", "name", "description", "instructions", "files", "byteLength"]) && text(v.token, 128) && text(v.name, 64) && text(v.description, 8192) && text(v.instructions, 65536) && strings(v.files, 128, 512) && Number.isSafeInteger(v.byteLength) && (v.byteLength as number) >= 0 && (v.byteLength as number) <= 2 * 1024 * 1024;
 }
 export function validMcpDetail(v: unknown): v is McpServerDetail {

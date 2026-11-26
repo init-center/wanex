@@ -42,6 +42,8 @@ import type {
   ScheduleDefinitionReadResult,
   ScheduleListReadModel,
   ScheduleMutationResult,
+  ScheduleRunHistoryReadResult,
+  ScheduleRunNowResult,
 } from "@wanex/assistant"
 import type {
   CancelLocalPluginReviewResult,
@@ -125,6 +127,7 @@ export interface ViewModel {
   readonly selection?: ShellStatus["state"]["selection"]
   readonly selectedSessionTitle?: string
   readonly motion?: string
+  readonly textSize?: string
   readonly palette?: string
   readonly theme: string
   readonly density: string
@@ -188,6 +191,7 @@ export type ScheduleSettingsState = "ready" | "unavailable" | "failed"
 export interface ScheduleSettingsViewModel {
   readonly state: ScheduleSettingsState
   readonly schedules: ScheduleListReadModel["schedules"]
+  readonly nextCursor?: string
   readonly availability?: ScheduleListReadModel["availability"]
   readonly message?: string
 }
@@ -270,6 +274,7 @@ export interface RendererSettingsViewModel {
   readonly layout: string
   readonly mode: string
   readonly motion?: string
+  readonly textSize?: string
   readonly palette?: string
   readonly theme: string
   readonly density: string
@@ -332,6 +337,7 @@ export interface RecentSessionRow {
   readonly updatedAt: number
   readonly selected: boolean
   readonly archived: boolean
+  readonly forkedFromSessionId?: string
 }
 
 export type WorkbenchSourceResult = OpenWorkbenchResult
@@ -543,12 +549,15 @@ export interface PluginManagementActionOutput {
 
 export type ActionOutput =
   | { readonly kind: "web.context-compaction"; readonly result: import("@wanex/assistant").ContextCompactionResult }
+  | { readonly kind: "web.team-round"; readonly result: import("@wanex/assistant/surface").TeamRoundReceipt }
   | {readonly kind:"web.team-execution";readonly result:import("@wanex/assistant").ReadTrackedConversationOperationResult}
-  | {readonly kind:"web.projects";readonly result:import("@wanex/assistant/projects").ProjectPage|import("@wanex/assistant/projects").PickProjectResult|import("@wanex/assistant/projects").LinkProjectResult}
+  | {readonly kind:"web.group-folders";readonly result:import("@wanex/assistant/group-folders").GroupFolderPage|import("@wanex/assistant/group-folders").PickGroupFolderResult|import("@wanex/assistant/group-folders").LinkGroupFolderResult}
   | {readonly kind: "web.memory"; readonly result: import("@wanex/assistant/memories").MemoryPage | import("@wanex/assistant/memories").MemoryMutationResult | import("@wanex/assistant/memories").UsedMemory}
   | { readonly kind: "web.assistant-library"; readonly result: import("@wanex/assistant").AssistantLibrary | import("@wanex/assistant").SaveAssistantResult }
   | { readonly kind: "web.replaced-history"; readonly result: Extract<ConversationHistorySourceResult, { readonly kind: "assistant.session-transcript.found" }> }
   | { readonly kind: "web.operation-detail"; readonly result: import("@wanex/assistant").OperationDetailReadModel }
+  | { readonly kind: "web.child-task-detail"; readonly result: import("@wanex/assistant").ReadChildTaskDetailResult }
+  | { readonly kind: "web.child-task-cancel"; readonly result: import("@wanex/assistant").CancelChildTaskResult }
   | PluginManagementActionOutput
   | ScheduleActionOutput
   | WorkspaceChangeActionOutput
@@ -568,6 +577,9 @@ export interface WorkspaceChangeActionOutput {
 
 export type ScheduleActionType =
   | "read-schedule"
+  | "list-schedule-runs"
+  | "run-schedule-now"
+  | "load-more-schedules"
   | "create-schedule"
   | "replace-schedule"
   | "set-schedule-enabled"
@@ -576,7 +588,12 @@ export type ScheduleActionType =
 export interface ScheduleActionOutput {
   readonly kind: "web.schedule-action"
   readonly action: ScheduleActionType
-  readonly result: ScheduleDefinitionReadResult | ScheduleMutationResult
+  readonly result:
+    | ScheduleDefinitionReadResult
+    | ScheduleRunHistoryReadResult
+    | ScheduleRunNowResult
+    | ScheduleListReadModel
+    | ScheduleMutationResult
 }
 
 export type ActionSuccessResult = Extract<

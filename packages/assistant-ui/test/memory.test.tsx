@@ -1,11 +1,12 @@
-import { disclosureOpen, setDisclosureOpen } from "./support/disclosure.js";
+import { MemoryRefreshContext, memoryScopeKey } from "../src/ui/shared/memory-refresh.js";
+import { setDisclosureOpen } from "./support/disclosure.js";
 // @vitest-environment happy-dom
-import { act, useState, useRef } from "react";
+import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 import type { Action, ActionResult, Snapshot } from "../src/application/model.js";
 import type { MemoryRecord } from "@wanex/assistant/memories";
-import { MemoryPanel, MemoryDialog } from "../src/ui/settings/memory.js";
+import { MemoryPanel } from "../src/ui/settings/memory.js";
 import { UsedMemoryDisclosure } from "../src/ui/settings/used-memory.js";
 import { AppLanguageProvider } from "../src/i18n/provider.js";
 import type { SettingsNavigationGuard } from "../src/ui/settings/assistants.js";
@@ -90,46 +91,19 @@ it("keeps a conflicting memory draft, requires reviewing the saved version, and 
   });
 });
 
-it("does not silently truncate a message being saved and retains the exact source reference", async () => {
-  const calls: Action[] = [];
-  const dispatch = async (action: Action): Promise<ActionResult> => {
-    calls.push(action);
-    return {
-      ok: true,
-      action: action.type,
-      snapshot,
-      output: {
-        kind: "web.memory",
-        result: { kind: "assistant.memory-page", scope, records: [], history: [] },
-      },
-    } as ActionResult;
+it("shows the original decision and its supporting message in a grounded memory", async () => {
+  const grounded = {
+    ...record,
+    supportingSource: { messageId: "support", revision: 1, excerpt: "The proposed format.", truncated: false },
   };
-  await act(async () =>
-    root.render(
-      <AppLanguageProvider locale="en">
-        <MemoryPanel
-          scope={scope}
-          dispatch={dispatch}
-          sourceMessageId="source-long"
-          initialText={"x".repeat(2500)}
-        />
-      </AppLanguageProvider>,
-    ),
-  );
-  expect((document.querySelector("[data-ui-memory-editor] textarea") as HTMLTextAreaElement).value.length).toBe(2500);
-  expect((document.querySelector('[data-ui-memory-editor] button[type="submit"]') as HTMLButtonElement).disabled).toBe(
-    true,
-  );
-  await edit("Selected durable fact");
-  await act(async () =>
-    document
-      .querySelector("[data-ui-memory-editor]")!
-      .dispatchEvent(new SubmitEvent("submit", { bubbles: true, cancelable: true })),
-  );
-  expect(calls.at(-1)).toMatchObject({
-    type: "save-memory",
-    input: { scope, sourceMessageId: "source-long", text: "Selected durable fact", state: "saved" },
-  });
+  const dispatch = async (action: Action) => memoryResult(action, memoryPage([grounded]));
+  await act(async () => root.render(
+    <AppLanguageProvider locale="en"><MemoryPanel scope={scope} dispatch={dispatch}/></AppLanguageProvider>,
+  ));
+  await act(async () => document.querySelector<HTMLButtonElement>('[data-ui-memory-more]')!.click());
+  await click("button", "Source");
+  expect(document.body.textContent).toContain("The proposed format.");
+  expect(document.body.textContent).toContain("The original evidence.");
 });
 
 it("discards a delayed memory disclosure response after switching connection", async () => {
@@ -206,44 +180,26 @@ async function edit(value: string) {
   });
 }
 
-it("closes and reopens controlled memory dialogs and restores their invoking control", async () => {
-  const dispatch = async (action: Action): Promise<ActionResult> => ({
-    ok: true,
-    action: action.type,
-    snapshot,
-    output: {
-      kind: "web.memory",
-      result: { kind: "assistant.memory-page", scope, records: [], history: [] },
-    },
-  });
-  function Harness() {
-    const [open, setOpen] = useState(false);
-    const trigger = useRef<HTMLButtonElement>(null);
-    return (
-      <AppLanguageProvider locale="en">
-        <button ref={trigger} onClick={() => setOpen(true)}>
-          Open group memory
-        </button>
-        <MemoryDialog
-          open={open}
-          scope={scope}
-          dispatch={dispatch}
-          returnFocus={trigger}
-          onClose={() => setOpen(false)}
-        />
-      </AppLanguageProvider>
-    );
-  }
-  await act(async () => root.render(<Harness />));
-  for (let index = 0; index < 2; index++) {
-    await click("button", "Open group memory");
-    expect(document.querySelector("[data-ui-memory-scope]")).not.toBeNull();
-    await act(async () =>
-      document.querySelector<HTMLButtonElement>('button[aria-label="Close memory"]')!.click(),
-    );
-    expect(document.querySelector("[data-ui-memory-scope]")).toBeNull();
-    expect(document.activeElement?.textContent).toBe("Open group memory");
-  }
+it("refreshes the open collection after a chat memory mutation and retains the add draft", async () => {
+  let visible: readonly MemoryRecord[] = [];
+  const dispatch = vi.fn(async (action: Action) => memoryResult(action, memoryPage(visible)));
+  const node = (refresh: Readonly<Record<string, number>>) => (
+    <AppLanguageProvider locale="en">
+      <MemoryRefreshContext.Provider value={{ revisions: refresh }}>
+        <MemoryPanel scope={scope} dispatch={dispatch}/>
+      </MemoryRefreshContext.Provider>
+    </AppLanguageProvider>
+  );
+  await act(async () => root.render(node({})));
+  await fillAdd("Unfinished draft");
+  visible = [record];
+  await act(async () => root.render(node({ [memoryScopeKey(scope)]: 1 })));
+  expect(document.body.textContent).toContain("Original fact");
+  expect(document.querySelector<HTMLTextAreaElement>('[data-ui-memory-add] textarea')?.value).toBe("Unfinished draft");
+  visible = [{ ...record, revision: 2, state: "forgotten" }];
+  await act(async () => root.render(node({ [memoryScopeKey(scope)]: 2 })));
+  expect(document.querySelector('[data-ui-memory-exiting]')).not.toBeNull();
+  expect(dispatch).toHaveBeenCalledTimes(3);
 });
 
 const memoryResult = (action: Action, result: unknown): ActionResult => ({
@@ -335,7 +291,7 @@ it("discards a closed history result and rejects a history from a different scop
 });
 
 it("keeps a late previous scope read from replacing the new scope", async () => {
-  const nextScope = { kind: "project" as const, id: "project_new" };
+  const nextScope = { kind: "folder" as const, id: "project_new" };
   let release!: (value: ActionResult) => void;
   const dispatch = async (action: Action): Promise<ActionResult> => {
     if (action.type === "read-memories" && action.input.scope.id === scope.id)
@@ -348,7 +304,7 @@ it("keeps a late previous scope read from replacing the new scope", async () => 
   await act(async () => release(memoryResult({ type: "read-memories", input: { scope } }, memoryPage([{ ...record, text: "Stale private scope" }]))));
   expect(document.body.textContent).toContain("Current project knowledge");
   expect(document.body.textContent).not.toContain("Stale private scope");
-  expect(document.querySelector('[data-ui-memory-scope]')?.getAttribute('data-ui-memory-scope')).toBe("project");
+  expect(document.querySelector('[data-ui-memory-scope]')?.getAttribute('data-ui-memory-scope')).toBe("folder");
 });
 
 it("requires explicit comparison before replacing a changed memory, preserving edited suggestions", async () => {

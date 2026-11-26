@@ -20,14 +20,16 @@ export function isProcessTerminal(state: string): boolean {
   return ["succeeded", "failed", "rejected", "cancelled", "interrupted", "recovery_required"].includes(state);
 }
 
-export function ProcessSummary({ state, termination, createdAt, finishedAt, hasDetails, hasAnswer, preserveReading = false, activityLabel, activityKind = "model", children }: {
+export function ProcessSummary({ state, termination, createdAt, finishedAt, hasDetails, hasAnswer, stepCount = 0, preserveReading = false, compactTerminal = false, activityLabel, activityKind = "model", children }: {
   readonly state: string;
   readonly termination?: string | undefined;
   readonly createdAt?: number;
   readonly finishedAt?: number;
   readonly hasDetails: boolean;
   readonly hasAnswer: boolean;
+  readonly stepCount?: number;
   readonly preserveReading?: boolean;
+  readonly compactTerminal?: boolean;
   readonly activityLabel?: string;
   readonly activityKind?: "model" | "tools" | "waiting" | "reconnecting";
   readonly children: ReactNode | ((visible: boolean, readerOwned: boolean, presented: boolean) => ReactNode);
@@ -40,7 +42,7 @@ export function ProcessSummary({ state, termination, createdAt, finishedAt, hasD
   const active = ["running", "queued", "waiting", "cancel_requested"].includes(state);
   const wasActive = useRef(active);
   const attention = state === "failed" || state === "rejected" || state === "cancelled" || state === "interrupted" || state === "recovery_required";
-  const defaultOpen = active || (!hasAnswer && (attention || state === "succeeded"));
+  const defaultOpen = active || (!compactTerminal && !hasAnswer && (attention || state === "succeeded"));
   // Only a response seen running can acquire reading ownership from the timeline.
   // Loading older completed responses must not expand them all when the reader scrolls.
   const protectingReader = preserveReading && wasActive.current;
@@ -77,7 +79,8 @@ export function ProcessSummary({ state, termination, createdAt, finishedAt, hasD
   const status = termination === "output_limit" || state === "failed" || state === "rejected" ? t("responseFailed") : state === "cancelled" || state === "interrupted" ? t("stopped") : state === "recovery_required" ? t("recoveryRequired") : undefined;
   const title = state === "succeeded" ? t("completed") : terminal ? status ?? t("responseDetails")
     : activityLabel ?? t(active ? "working" : "responseDetails");
-  const label = terminal && duration ? `${title} · ${duration}` : title;
+  const steps = stepCount > 0 ? t("processSteps", { count: stepCount }) : undefined;
+  const label = [compactTerminal ? steps ?? t("responseDetails") : title, !compactTerminal && terminal ? duration : undefined, compactTerminal ? undefined : steps].filter(Boolean).join(" · ");
   const heading = <>
     <span className={activityStyles["process-leading"]} aria-hidden="true" {...(active ? { "data-ui-process-indicator": activityKind } : { "data-ui-process-terminal": true })}>
       <span className={activityStyles["process-symbol"]}>{active ? activityKind === "reconnecting" ? <WifiOff size={14} /> : <StatusGlyph state={activityKind === "waiting" ? "waiting" : "working"} /> : <StatusGlyph state={state === "succeeded" ? "done" : state === "failed" || state === "rejected" || state === "recovery_required" ? "failed" : state === "cancelled" || state === "interrupted" ? "stopped" : "pending"} />}</span>
@@ -86,14 +89,16 @@ export function ProcessSummary({ state, termination, createdAt, finishedAt, hasD
     <span className={activityStyles["process-label"]}>
       <span data-ui-process-title {...(active ? {role: "status"} : {})} className={state === "running" && (activityKind === "model" || activityKind === "tools") ? activityStyles["activity-shimmer"] : undefined}>{title}</span>
       {terminal && duration ? <><span className={activityStyles["process-separator"]}> · </span><span data-ui-process-duration>{duration}</span></> : null}
+      {steps ? <><span className={activityStyles["process-separator"]}> · </span><span data-ui-process-steps>{steps}</span></> : null}
       <ProcessElapsed active={active} {...(createdAt === undefined ? {} : {createdAt})} {...(finishedAt === undefined ? {} : {finishedAt})} />
     </span>
   </>;
+  if (compactTerminal && !hasDetails) return null;
   // The outer owner persists through settlement; inner tools retain reader state.
   return <DisclosureRoot open={open} onOpenChange={() => setReaderOpen(previous => !(previous ?? (defaultOpen || protectingReader)))} className={activityStyles["process-summary"]} data-ui-process-summary>
     {hasDetails ? <DisclosureTrigger type="button" aria-label={label} aria-controls={contentId}
       data-ui-live={active} className={activityStyles["process-toggle"]}>
-      {heading}
+      {compactTerminal ? <><ChevronDown className={activityStyles["process-disclosure"]} size={14} aria-hidden="true" /><span>{label}</span></> : heading}
     </DisclosureTrigger> : (active || terminal || duration !== undefined) ? <div className={activityStyles["process-toggle"]}>{heading}</div> : null}
     <DisclosurePanel id={contentId} ref={content} inert={!open}
       onPointerDownCapture={rememberReading} onTouchStartCapture={rememberReading} onFocusCapture={rememberReading}

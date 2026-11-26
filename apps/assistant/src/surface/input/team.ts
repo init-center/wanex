@@ -1,11 +1,15 @@
+import { parseComposerSkill } from "../../skills.js";
 import { normalizeMember, normalizeMembers } from "../../team/service.js";
+import { normalizeTeamMentions } from "../../team/mentions.js";
 import type {
   AddTeamParticipantRequest,
   CloseTeamConversationRequest,
   CreateTeamConversationRequest,
   ListTeamConversationsRequest,
+  RenameTeamConversationRequest,
   SetTeamCoordinatorRequest,
   SubmitTeamRoundRequest,
+  TeamDiscussionStylePreference,
   UpdateTeamParticipantRequest,
 } from "../../team/port.js";
 import {
@@ -74,6 +78,18 @@ export function parseSurfaceCreateTeamConversationRequest(
   };
 }
 
+export function parseSurfaceRenameTeamConversationRequest(
+  input: unknown,
+): RenameTeamConversationRequest {
+  const context = "renameTeamConversation input";
+  const record = parseRecord(input, context);
+  assertFields(record, ["conversationId", "title"], context);
+  return {
+    conversationId: parseString(record.conversationId, `${context}.conversationId`),
+    title: parseString(record.title, `${context}.title`),
+  };
+}
+
 export function parseSurfaceCloseTeamConversationRequest(
   input: unknown,
 ): CloseTeamConversationRequest {
@@ -139,17 +155,95 @@ export function parseSurfaceSetTeamCoordinatorRequest(input: unknown): SetTeamCo
 export function parseSurfaceSubmitTeamRoundRequest(input: unknown): SubmitTeamRoundRequest {
   const context = "submitTeamRound input";
   const record = parseRecord(input, context);
+  if (record.continueDeliveryId !== undefined) {
+    assertFields(record, ["conversationId", "continueDeliveryId"], context);
+    return {
+      conversationId: parseString(record.conversationId, `${context}.conversationId`),
+      continueDeliveryId: parseString(record.continueDeliveryId, `${context}.continueDeliveryId`),
+    };
+  }
   assertFields(
     record,
-    ["conversationId", "text", "idempotencyKey", "targetParticipantId"],
+    [
+      "conversationId",
+      "text",
+      "idempotencyKey",
+      "targetParticipantIds",
+      "mentions",
+      "skill",
+      "attachmentResourceIds",
+      "discussionStyle",
+    ],
     context,
   );
+  const attachmentResourceIds =
+    record.attachmentResourceIds === undefined
+      ? undefined
+      : parseAttachmentResourceIds(
+          record.attachmentResourceIds,
+          `${context}.attachmentResourceIds`,
+        );
+  const discussionStyle =
+    record.discussionStyle === undefined
+      ? undefined
+      : parseDiscussionStyle(record.discussionStyle, `${context}.discussionStyle`);
+  if (typeof record.text !== "string") {
+    throw new SurfaceValidationError(`${context}.text must be a string`);
+  }
+  const text = record.text;
+  if (text.trim().length === 0 && (attachmentResourceIds === undefined || attachmentResourceIds.length === 0)) {
+    throw new SurfaceValidationError(`${context}.text must be a non-empty string`);
+  }
+  let mentions;
+  try { mentions = record.mentions === undefined ? undefined : normalizeTeamMentions(text, record.mentions); }
+  catch { throw new SurfaceValidationError(`${context}.mentions is invalid`); }
   return {
-    ...optionalStringField(record, "targetParticipantId", context),
+    ...(record.skill === undefined ? {} : { skill: { ...parseComposerSkill(record.skill),
+      participantId: parseString(parseRecord(record.skill, "skill").participantId, "skill.participantId") } }),
+    ...(mentions === undefined ? {} : { mentions }),
+    ...(record.targetParticipantIds === undefined
+      ? {}
+      : {
+          targetParticipantIds: parseTargetIds(
+            record.targetParticipantIds,
+            `${context}.targetParticipantIds`,
+          ),
+        }),
+    ...(attachmentResourceIds === undefined ? {} : { attachmentResourceIds }),
+    ...(discussionStyle === undefined ? {} : { discussionStyle }),
     conversationId: parseString(record.conversationId, `${context}.conversationId`),
-    text: parseString(record.text, `${context}.text`),
+    text,
     idempotencyKey: parseString(record.idempotencyKey, `${context}.idempotencyKey`),
   };
+}
+
+function parseAttachmentResourceIds(value: unknown, context: string): readonly string[] {
+  if (!Array.isArray(value) || value.length === 0 || value.length > 16) {
+    throw new SurfaceValidationError(`${context} must contain 1 to 16 attachments`);
+  }
+  const ids = value.map((item, index) => parseString(item, `${context}[${index}]`));
+  if (new Set(ids).size !== ids.length) {
+    throw new SurfaceValidationError(`${context} must not repeat an attachment`);
+  }
+  return ids;
+}
+
+function parseDiscussionStyle(value: unknown, context: string): TeamDiscussionStylePreference {
+  if (value === "auto" || value === "sequential" || value === "independent") {
+    return value;
+  }
+  throw new SurfaceValidationError(`${context} is not supported`);
+}
+
+function parseTargetIds(value: unknown, context: string): readonly string[] {
+  if (!Array.isArray(value) || value.length === 0 || value.length > 64) {
+    throw new SurfaceValidationError(`${context} must contain 1 to 64 members`);
+  }
+  const ids = value.map((item, index) => parseString(item, `${context}[${index}]`));
+  if (new Set(ids).size !== ids.length) {
+    throw new SurfaceValidationError(`${context} must not repeat a member`);
+  }
+  return ids;
 }
 
 function parseNullableString(value: unknown, context: string): string | null {

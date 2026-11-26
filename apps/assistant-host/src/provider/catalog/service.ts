@@ -151,9 +151,9 @@ async function refreshCatalog(options: {
   return {
     kind: "assistant-host.model-catalog.refreshed",
     revision: catalog.revision,
-    providerCount: LOCAL_CATALOG_PROVIDER_IDS.length,
+    providerCount: Object.keys(catalog.providers).length,
     modelCount: LOCAL_CATALOG_PROVIDER_IDS.reduce(
-      (total, providerId) => total + Object.keys(catalog.providers[providerId]).length,
+      (total, providerId) => total + Object.keys(catalog.providers[providerId] ?? {}).length,
       0
     )
   }

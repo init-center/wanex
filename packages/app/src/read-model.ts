@@ -1,4 +1,5 @@
-import { conversationTermination, conversationTurnState } from "./conversation-termination.js";
+import { projectWanexAppConversationOperationError } from "./conversation-operation-error.js";
+import { conversationTurnState } from "./conversation-termination.js";
 import type {
   MessagePart,
   SessionRecord,
@@ -91,6 +92,9 @@ export function projectWanexAppSessionRow(
     ...(session.archivedAt === undefined
       ? {}
       : { archivedAt: session.archivedAt }),
+    ...(session.forkedFromSessionId === undefined
+      ? {}
+      : { forkedFromSessionId: session.forkedFromSessionId }),
   };
 }
 
@@ -241,6 +245,7 @@ function projectSessionMessageTranscriptRow(
       ? turns.get(message.turnId)?.regeneratesTurnId
       : undefined;
   const turn = message.turnId === undefined ? undefined : turns.get(message.turnId);
+  const failure = turn !== undefined && conversationTurnState(turn) === "failed" ? projectWanexAppConversationOperationError(turn) : undefined;
   const modelId = turn?.executionBinding?.digest === message.executionBindingDigest
     ? turn?.executionBinding?.modelEndpoint.model.id : undefined;
   return {
@@ -256,7 +261,7 @@ function projectSessionMessageTranscriptRow(
     ...(turn === undefined ? {} : { process: {
       key: turn.id, state: conversationTurnState(turn), createdAt: turn.createdAt,
       ...(modelId === undefined ? {} : { modelId }),
-      ...(conversationTermination(turn) === undefined ? {} : { termination: conversationTermination(turn)! }),
+      ...(failure === undefined ? {} : { termination: failure.code, errorMessage: failure.message }),
       ...(turn.finishedAt === undefined ? {} : { finishedAt: turn.finishedAt }),
     } }),
     createdAt: message.role === "user" && turn !== undefined && turn.primaryInputId === message.inputId ? turn.createdAt : message.createdAt,
@@ -570,7 +575,29 @@ function rowKindOrder(kind: WanexAppSessionTranscriptRow["kind"]): number {
 }
 
 function deliveredResourceLabel(result: Extract<MessagePart, { type: "tool_result" }>, toolName: string | undefined, resource: { readonly resourceId: string; readonly sha256: string }): { readonly label?: string } {
-  if (toolName !== "workspace_present_files" || result.isError) return {};
+  if (result.isError) return {};
+  if (toolName === "render_ui_card" || toolName === "create_html_artifact") {
+    for (const content of result.content) {
+      if (content.type !== "json" || !content.value || typeof content.value !== "object" || Array.isArray(content.value)) continue;
+      const card = (content.value as { readonly card?: import("@wanex/protocol").JsonValue }).card;
+      if (!card || typeof card !== "object" || Array.isArray(card)) continue;
+      const item = card as { readonly [key: string]: import("@wanex/protocol").JsonValue };
+      if (item.resourceId !== resource.resourceId || item.sha256 !== resource.sha256 || typeof item.title !== "string") continue;
+      const label = item.title.replace(/[\p{Cc}\p{Cf}]/gu, " ").slice(0, 160).trim();
+      if (label) return { label };
+    }
+    return {};
+  }
+  for (const content of result.content) {
+    if (content.type !== "json" || !content.value || typeof content.value !== "object" || Array.isArray(content.value)) continue;
+    const mcpApp = (content.value as { readonly mcpApp?: import("@wanex/protocol").JsonValue }).mcpApp;
+    if (!mcpApp || typeof mcpApp !== "object" || Array.isArray(mcpApp)) continue;
+    const item = mcpApp as { readonly [key: string]: import("@wanex/protocol").JsonValue };
+    if (item.resourceId !== resource.resourceId || item.sha256 !== resource.sha256 || typeof item.title !== "string") continue;
+    const label = item.title.replace(/[\p{Cc}\p{Cf}]/gu, " ").slice(0, 160).trim();
+    if (label) return { label };
+  }
+  if (toolName !== "workspace_present_files") return {};
   for (const content of result.content) {
     if (content.type !== "json" || !content.value || typeof content.value !== "object" || Array.isArray(content.value)) continue;
     const files = (content.value as { readonly files?: import("@wanex/protocol").JsonValue }).files;

@@ -73,10 +73,11 @@ export function createTuiTrustedProviderHost(options: {
     },
     async requestInitialReplacement(endpoints) {
       const active = endpoints.endpoints.find((endpoint) => endpoint.active)
-      if (
-        active !== undefined &&
+      const hasConfiguredSelection = active !== undefined &&
         (active.protocol.id === "fake" || active.credentialConfigured)
-      ) {
+      const canSelectSavedModel = active === undefined &&
+        endpoints.endpoints.some(endpoint => endpoint.credentialConfigured)
+      if (hasConfiguredSelection || canSelectSavedModel) {
         return undefined
       }
 
@@ -239,7 +240,7 @@ async function removeProvider(
   const result = await coordinator.remove({ connectionId: group.connectionId })
   reader.write(
     result.activeEndpointId === undefined
-      ? reader.localization.t("host_providerRemovedNoConfiguredConversationProviderRemains", { ns: "terminalLine" })
+      ? reader.localization.t("host_providerRemovedSelectModel", { ns: "terminalLine" })
       : reader.localization.t("host_providerRemovedActiveModel", { ns: "terminalLine", activeEndpointId: safeText(result.activeEndpointId) })
   )
 }

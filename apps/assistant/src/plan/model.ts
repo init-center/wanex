@@ -64,6 +64,7 @@ export interface ListPlanProposalsRequest {
 }
 
 export interface RevisePlanProposalRequest {
+  readonly conversation?: { readonly sessionId: string; readonly operationId: string }
   readonly proposalId?: string
   readonly expectedRevision: number
   readonly title: string
@@ -75,6 +76,7 @@ export interface RevisePlanProposalRequest {
 }
 
 export interface DecidePlanProposalRequest {
+  readonly conversation?: { readonly sessionId: string; readonly operationId: string }
   readonly proposalId?: string
   readonly expectedRevision: number
   readonly decision: "approve" | "reject" | "withdraw"

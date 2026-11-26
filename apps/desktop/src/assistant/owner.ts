@@ -33,6 +33,9 @@ export interface DesktopAssistantLocationOwner {
   disconnectServer(generation: number): Promise<void>;
   readSnapshot(generation: number): Promise<Snapshot>;
   readConversation?(request: import("@wanex/assistant-ui").ConversationReadRequest & { readonly generation: number }): Promise<import("@wanex/assistant-ui").ConversationReadResult>;
+  searchConversations?(request: import("@wanex/assistant-ui").ConversationSearchRequest & { readonly generation: number }): Promise<import("@wanex/assistant-ui").ConversationSearchResult>;
+  readUsageSummary?(request: import("@wanex/assistant-ui").UsageSummaryRequest & { readonly generation: number }): Promise<import("@wanex/assistant-ui").UsageSummaryResult>;
+  searchWorkspaceFiles?(request: import("@wanex/assistant-ui").WorkspaceFileSearchRequest & { readonly generation: number }): Promise<import("@wanex/assistant-ui").WorkspaceFileSearchResult>;
   dispatchAction(request: {
     readonly generation: number;
     readonly action: unknown;
@@ -112,6 +115,57 @@ export function createDesktopAssistantLocationOwner(
       const parsed = parseRequest({ kind: "web.request", operation: "readConversation", input: { sessionId: request.sessionId } });
       if (!parsed.ok || parsed.request.operation !== "readConversation" || selected.controller.readConversation === undefined) throw new Error("Conversation read is invalid");
       const result = await selected.controller.readConversation(parsed.request.input);
+      requireSameActive(selected);
+      return result;
+    },
+    async searchConversations(request: import("@wanex/assistant-ui").ConversationSearchRequest & { readonly generation: number }) {
+      const selected = requireActive(request.generation);
+      const parsed = parseRequest({
+        kind: "web.request",
+        operation: "searchConversations",
+        input: {
+          query: request.query,
+          ...(request.includeArchived === undefined ? {} : { includeArchived: request.includeArchived }),
+          ...(request.limit === undefined ? {} : { limit: request.limit }),
+        },
+      });
+      if (!parsed.ok || parsed.request.operation !== "searchConversations") throw new Error("Conversation search is invalid");
+      if (selected.controller.searchConversations === undefined) return { kind: "web.conversation-search" as const, hits: [] };
+      const result = await selected.controller.searchConversations(parsed.request.input);
+      requireSameActive(selected);
+      return result;
+    },
+    async readUsageSummary(request: import("@wanex/assistant-ui").UsageSummaryRequest & { readonly generation: number }) {
+      const selected = requireActive(request.generation);
+      const parsed = parseRequest({
+        kind: "web.request",
+        operation: "readUsageSummary",
+        input: {
+          ...(request.sinceMs === undefined ? {} : { sinceMs: request.sinceMs }),
+          ...(request.untilMs === undefined ? {} : { untilMs: request.untilMs }),
+        },
+      });
+      if (!parsed.ok || parsed.request.operation !== "readUsageSummary" || selected.controller.readUsageSummary === undefined) throw new Error("Usage summary is invalid");
+      const result = await selected.controller.readUsageSummary(parsed.request.input);
+      requireSameActive(selected);
+      return result;
+    },
+    async searchWorkspaceFiles(request: import("@wanex/assistant-ui").WorkspaceFileSearchRequest & { readonly generation: number }) {
+      const selected = requireActive(request.generation);
+      const parsed = parseRequest({
+        kind: "web.request",
+        operation: "searchWorkspaceFiles",
+        input: {
+          query: request.query,
+          ...(request.sessionId === undefined ? {} : { sessionId: request.sessionId }),
+          ...(request.limit === undefined ? {} : { limit: request.limit }),
+        },
+      });
+      if (!parsed.ok || parsed.request.operation !== "searchWorkspaceFiles") throw new Error("Workspace file search is invalid");
+      if (selected.controller.searchWorkspaceFiles === undefined) {
+        return { kind: "web.workspace-file-search" as const, query: request.query, hits: [], truncated: false };
+      }
+      const result = await selected.controller.searchWorkspaceFiles(parsed.request.input);
       requireSameActive(selected);
       return result;
     },

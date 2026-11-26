@@ -1,10 +1,11 @@
 #!/usr/bin/env node
 import { fileURLToPath } from "node:url"
 import { dirname } from "node:path"
+import { availableParallelism, totalmem } from "node:os"
 import { runProcessStep } from "./process-step.mjs"
 
 const rootDir = dirname(dirname(fileURLToPath(import.meta.url)))
-const defaultWorkspaceConcurrency = 2
+const defaultConcurrency = resolveTestConcurrency()
 
 if (import.meta.main) {
   await runWorkspaceTests({
@@ -15,11 +16,15 @@ if (import.meta.main) {
 }
 
 export function createWorkspaceTestSteps(options = {}) {
+  const workerBudget = options.workerBudget ?? defaultConcurrency.workerBudget
   const workspaceConcurrency = options.workspaceConcurrency ??
-    defaultWorkspaceConcurrency
+    Math.min(4, workerBudget)
+  assertPositiveInteger(workerBudget, "test worker budget")
   assertPositiveInteger(workspaceConcurrency, "workspace test concurrency")
   const vitestArgs = options.vitestArgs ?? []
-  const parallelVitestArgs = withDefaultPackageWorkerLimit(vitestArgs)
+  const singlePackageVitestArgs = withDefaultPackageWorkerLimit(vitestArgs, workerBudget)
+  const parallelVitestArgs = withDefaultPackageWorkerLimit(vitestArgs,
+    Math.max(1, Math.floor(workerBudget / workspaceConcurrency)))
   return [
     {
       name: "System service binary",
@@ -35,7 +40,7 @@ export function createWorkspaceTestSteps(options = {}) {
         "@wanex/runtime",
         "--no-cache",
         "test",
-        ...vitestArgs
+        ...singlePackageVitestArgs
       ],
       env: {
         WANEX_SKIP_SYSTEM_SERVICE_BUILD: "1"
@@ -50,7 +55,7 @@ export function createWorkspaceTestSteps(options = {}) {
         "@wanex/assistant-host",
         "--no-cache",
         "test",
-        ...parallelVitestArgs
+        ...singlePackageVitestArgs
       ],
       env: {
         WANEX_SKIP_SYSTEM_SERVICE_BUILD: "1"
@@ -109,20 +114,33 @@ export async function runWorkspaceTests(options = {}) {
 }
 
 export function parseWorkspaceTestConcurrency(value) {
-  if (value === undefined || value === "") return defaultWorkspaceConcurrency
+  if (value === undefined || value === "") return defaultConcurrency.workspaceConcurrency
   if (!/^[1-9]\d*$/.test(value)) {
     throw new Error("WANEX_TEST_CONCURRENCY must be a positive integer")
   }
-  return Number.parseInt(value, 10)
+  const concurrency = Number(value)
+  if (!Number.isSafeInteger(concurrency)) throw new Error("WANEX_TEST_CONCURRENCY must be a positive integer")
+  return concurrency
 }
 
-function withDefaultPackageWorkerLimit(vitestArgs) {
+/** One nested-parallelism budget; keep capacity available for the user's other work. */
+export function resolveTestConcurrency(options = {}) {
+  const parallelism = options.parallelism ?? availableParallelism()
+  const memoryBytes = options.memoryBytes ?? totalmem()
+  assertPositiveInteger(parallelism, "available CPU parallelism")
+  assertPositiveInteger(memoryBytes, "available memory budget")
+  const workerBudget = Math.max(1, Math.min(8, Math.floor(parallelism / 2),
+    Math.floor(memoryBytes / (2 * 1024 ** 3))))
+  return { workerBudget, workspaceConcurrency: Math.min(4, workerBudget) }
+}
+
+function withDefaultPackageWorkerLimit(vitestArgs, workers) {
   if (vitestArgs.some((arg) =>
     arg === "--maxWorkers" || arg.startsWith("--maxWorkers=")
   )) {
     return [...vitestArgs]
   }
-  return ["--maxWorkers=1", ...vitestArgs]
+  return [`--maxWorkers=${workers}`, ...vitestArgs]
 }
 
 function assertPositiveInteger(value, name) {

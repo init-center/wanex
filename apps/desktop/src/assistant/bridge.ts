@@ -19,13 +19,23 @@ export const DESKTOP_ASSISTANT_IPC = Object.freeze({
   disconnectServer: "wanex.desktop.assistant.disconnect-server",
   readSnapshot: "wanex.desktop.assistant.read-snapshot",
   readConversation: "wanex.desktop.assistant.read-conversation",
+  searchConversations: "wanex.desktop.assistant.search-conversations",
+  readUsageSummary: "wanex.desktop.assistant.read-usage-summary",
+  searchWorkspaceFiles: "wanex.desktop.assistant.search-workspace-files",
   dispatchAction: "wanex.desktop.assistant.dispatch-action",
   uploadAttachment: "wanex.desktop.assistant.upload-attachment",
   prepareResourceDelivery: "wanex.desktop.assistant.prepare-resource-delivery",
   releaseResourceDelivery: "wanex.desktop.assistant.release-resource-delivery",
   openExternalUrl: "wanex.desktop.assistant.open-external-url",
   event: "wanex.desktop.assistant.event",
+  summon: "wanex.desktop.assistant.summon",
 });
+
+export type DesktopSummonMode = "focus" | "new" | "settings" | "shortcuts";
+
+export function isDesktopSummonMode(value: unknown): value is DesktopSummonMode {
+  return value === "focus" || value === "new" || value === "settings" || value === "shortcuts";
+}
 
 export interface DesktopAssistantServerLocation {
   readonly kind: "server";
@@ -54,13 +64,18 @@ export interface DesktopAssistantEvent {
 
 export interface DesktopAssistantRendererBridge {
   notifyAttention?(value: import("../notifications/bridge.js").AttentionNotification): Promise<boolean>;
+  setAttentionBadge?(count: number): Promise<void>;
   subscribeAttentionActivation?(listener: (target: import("../notifications/bridge.js").AttentionTarget) => void): () => void;
+  subscribeSummon?(listener: (mode: DesktopSummonMode) => void): () => void;
   readNavigation(): Promise<DesktopNavigationState>;
   writeNavigation(state: DesktopNavigationState): Promise<void>;
   connectServer(request: { readonly profileId: string }): Promise<DesktopAssistantConnection>;
   disconnectServer(generation: number): Promise<void>;
   readSnapshot(generation: number): Promise<Snapshot>;
   readConversation?(request: import("@wanex/assistant-ui").ConversationReadRequest & { readonly generation: number }): Promise<import("@wanex/assistant-ui").ConversationReadResult>;
+  searchConversations?(request: import("@wanex/assistant-ui").ConversationSearchRequest & { readonly generation: number }): Promise<import("@wanex/assistant-ui").ConversationSearchResult>;
+  readUsageSummary?(request: import("@wanex/assistant-ui").UsageSummaryRequest & { readonly generation: number }): Promise<import("@wanex/assistant-ui").UsageSummaryResult>;
+  searchWorkspaceFiles?(request: import("@wanex/assistant-ui").WorkspaceFileSearchRequest & { readonly generation: number }): Promise<import("@wanex/assistant-ui").WorkspaceFileSearchResult>;
   dispatchAction(request: {
     readonly generation: number;
     readonly action: Action;
@@ -173,6 +188,25 @@ export function isDesktopLoopbackPreviewUrl(value: unknown): value is string {
       url.username.length === 0 &&
       url.password.length === 0 &&
       url.hash.length === 0;
+  } catch {
+    return false;
+  }
+}
+
+export function isDesktopAllowedExternalUrl(value: unknown): value is string {
+  if (isDesktopLoopbackPreviewUrl(value)) return true;
+  if (
+    typeof value !== "string" ||
+    value.length === 0 ||
+    Buffer.byteLength(value, "utf8") > 2048 ||
+    /[\u0000-\u001f\u007f]/u.test(value)
+  ) return false;
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" &&
+      url.hostname.length > 0 &&
+      url.username.length === 0 &&
+      url.password.length === 0;
   } catch {
     return false;
   }

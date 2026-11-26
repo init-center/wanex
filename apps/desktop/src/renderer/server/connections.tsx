@@ -10,7 +10,9 @@ import {
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Menu, MenuContent, MenuItem, MenuTrigger, SettingsConfirmation, SettingsHeading, useListLayoutMotion } from "@wanex/assistant-ui/client";
 import type { DesktopServerProfile } from "../../server/profile.js";
+import type { DesktopMobileAccessRendererBridge } from "../../mobile/bridge.js";
 import type { ServerProfileClient } from "./client.js";
+import { MobileAccessSection } from "./mobile-access.js";
 import { ServerProfileForm } from "./profile-form.js";
 import { desktopDisplayError, useDesktopTranslation, type DesktopDisplayError } from "../i18n.js";
 
@@ -22,6 +24,7 @@ interface SectionLifetime {
 
 export function ConnectionsSection({
   client,
+  mobileAccessClient,
   profiles,
   loading,
   loadError,
@@ -29,6 +32,7 @@ export function ConnectionsSection({
   onPendingChange,
 }: {
   readonly client: ServerProfileClient;
+  readonly mobileAccessClient?: DesktopMobileAccessRendererBridge;
   readonly profiles: readonly DesktopServerProfile[];
   readonly loading: boolean;
   readonly loadError: string | undefined;
@@ -237,6 +241,9 @@ export function ConnectionsSection({
             ))}
           </ul>
           {loading ? <p className="muted-copy" role="status">{t("loadingConnections")}</p> : null}
+          {mobileAccessClient === undefined ? null : (
+            <MobileAccessSection client={mobileAccessClient} />
+          )}
           {!removePending || selected === undefined ? null : <SettingsConfirmation
             qa="connection-remove" title={t("removeServerConfirmation", { name: selected.name })}
             description={t("removeServerDescription")} confirmLabel={t("removeServer")} cancelLabel={t("cancel")}

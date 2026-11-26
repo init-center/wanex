@@ -1,14 +1,12 @@
-import { Cron } from "croner"
+import { validateScheduleExpression, latestOccurrenceAtOrBefore, nextOccurrenceAfter } from "@wanex/assistant/schedule/occurrence"
+import { isCalendarWeekTrigger } from "@wanex/assistant/schedule"
 import type {
   ScheduleDefinition,
   ScheduleDefinitionSpec,
   ScheduleTrigger,
 } from "@wanex/assistant/schedule"
 
-export const DEFAULT_SCHEDULE_MISFIRE_GRACE_MS = 5_000
-
-const CRON_MODE = "5-or-6-parts" as const
-const MAX_DATE_MS = 8_640_000_000_000_000
+export const DEFAULT_SCHEDULE_MISFIRE_GRACE_MS = 60_000
 
 export type LocalScheduleDueOccurrence =
   | {
@@ -34,8 +32,8 @@ export function validateLocalScheduleDefinitionSpec(
 }
 
 export function validateLocalScheduleTrigger(trigger: ScheduleTrigger): void {
-  if (trigger.kind !== "cron") return
-  createCron(trigger).nextRun(new Date(0))
+  if (trigger.kind === "calendarWeek" && !isCalendarWeekTrigger(trigger)) throw new Error("Invalid calendar week schedule")
+  if (trigger.kind === "cron") validateScheduleExpression(trigger)
 }
 
 export function planLocalScheduleRecurrence(request: {
@@ -55,7 +53,11 @@ export function planLocalScheduleRecurrence(request: {
     latest !== null && occurrenceIsActive(request.definition, latest)
       ? latest
       : null
-  const next = nextOccurrenceAfter(request.definition.trigger, now)
+  const next = nextOccurrenceAfter(
+    request.definition.trigger,
+    now,
+    request.definition.endsAt,
+  )
   const due =
     eligibleLatest === null
       ? undefined
@@ -66,48 +68,13 @@ export function planLocalScheduleRecurrence(request: {
   }
 }
 
-export function latestOccurrenceAtOrBefore(
-  trigger: ScheduleTrigger,
-  at: number
-): number | null {
-  const reference = nonNegativeSafeInteger(at, "Schedule occurrence reference")
-  if (trigger.kind === "once") return trigger.at <= reference ? trigger.at : null
-  if (trigger.kind === "interval") {
-    if (reference < trigger.anchorAt) return null
-    const steps = Math.floor(
-      (reference - trigger.anchorAt) / trigger.intervalMs
-    )
-    return safeOccurrence(trigger.anchorAt, steps, trigger.intervalMs)
-  }
-
-  const cron = createCron(trigger)
-  const nextSecondBoundary =
-    Math.floor(reference / 1_000) * 1_000 + 1_000
-  if (nextSecondBoundary > MAX_DATE_MS) return null
-  return cron.previousRuns(1, new Date(nextSecondBoundary))[0]?.getTime() ?? null
-}
-
-export function nextOccurrenceAfter(
-  trigger: ScheduleTrigger,
-  after: number
-): number | null {
-  const reference = nonNegativeSafeInteger(after, "Schedule occurrence reference")
-  if (trigger.kind === "once") return trigger.at > reference ? trigger.at : null
-  if (trigger.kind === "interval") {
-    if (reference < trigger.anchorAt) return trigger.anchorAt
-    const steps = Math.floor(
-      (reference - trigger.anchorAt) / trigger.intervalMs
-    ) + 1
-    return safeOccurrence(trigger.anchorAt, steps, trigger.intervalMs)
-  }
-  if (reference > MAX_DATE_MS) return null
-  return createCron(trigger).nextRun(new Date(reference))?.getTime() ?? null
-}
-
 function occurrenceIsActive(
   definition: ScheduleDefinition,
   occurrenceAt: number
 ): boolean {
+  if (definition.endsAt !== undefined && occurrenceAt > definition.endsAt) {
+    return false
+  }
   return definition.trigger.kind === "once" || occurrenceAt >= definition.updatedAt
 }
 
@@ -124,23 +91,6 @@ function dueOccurrence(
   return definition.misfirePolicy === "fire_once"
     ? { kind: "dispatch", occurrenceAt, timing: "misfire" }
     : { kind: "skip", occurrenceAt, reason: "misfire" }
-}
-
-function createCron(trigger: Extract<ScheduleTrigger, { kind: "cron" }>): Cron {
-  return new Cron(trigger.expression, {
-    timezone: trigger.timeZone,
-    paused: true,
-    mode: CRON_MODE,
-  })
-}
-
-function safeOccurrence(
-  anchorAt: number,
-  steps: number,
-  intervalMs: number
-): number | null {
-  const value = anchorAt + steps * intervalMs
-  return Number.isSafeInteger(value) ? value : null
 }
 
 function nonNegativeSafeInteger(value: number, label: string): number {

@@ -38,6 +38,19 @@ const options = parseLocalCliOptions({
   env: process.env
 })
 const app = await startAssistantWebApp({
+  ...(process.env.WANEX_TAVILY_API_KEY ? { tavilyApiKey: process.env.WANEX_TAVILY_API_KEY } : {}),
+  ...(process.env.WANEX_TRANSCRIPTION_MODEL ? { defaultTranscriptionModelId: process.env.WANEX_TRANSCRIPTION_MODEL } : {}),
+  ...(process.env.WANEX_MEMORY_EMBEDDINGS_URL ? { memoryEmbedding: {
+    url: process.env.WANEX_MEMORY_EMBEDDINGS_URL,
+    model: process.env.WANEX_MEMORY_EMBEDDINGS_MODEL ?? "Qwen3-Embedding-0.6B",
+    ...(process.env.WANEX_MEMORY_RERANK_URL ? { rerankUrl: process.env.WANEX_MEMORY_RERANK_URL } : {}),
+  } } : {}),
+  weatherProxyEnvironment: {
+    HTTPS_PROXY: process.env.HTTPS_PROXY,
+    https_proxy: process.env.https_proxy,
+    NO_PROXY: process.env.NO_PROXY,
+    no_proxy: process.env.no_proxy
+  },
   browserAssets: { clientScript: CLIENT_SCRIPT, stylesheet: STYLESHEET, diagramScript: DIAGRAM_SCRIPT },
   storage: options.storage,
   serviceBin: options.serviceBin,

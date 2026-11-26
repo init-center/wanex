@@ -5,9 +5,11 @@ import type { SurfaceClient } from "@wanex/assistant/surface";
 import type { LocalAttachmentUploadPort } from "../resources/attachment.js";
 import type { ResourceDeliveryPort } from "../resources/delivery.js";
 import type { LocalMcpSettingsPort } from "../mcp/settings/model.js";
+import type { LocalAudioTranscriptionPort } from "../provider/audio-transcription.js";
+import type { LocalAudioSpeechPort } from "../provider/audio-speech.js";
+import type { LocalChannelPort } from "../channels/model.js";
 import type {
   LocalCapabilitySetupCommands,
-  LocalMediaProviderCommands,
   LocalModelCatalogCommands,
   LocalProviderCommands,
 } from "../model.js";
@@ -33,7 +35,6 @@ export interface WebNodeRequestHandlerOptions {
   /** Present only for the trusted local Assistant composition. */
   readonly providers?: LocalProviderCommands;
   /** Separate trusted media-provider management; never merged into chat setup. */
-  readonly mediaProviders?: LocalMediaProviderCommands;
   /** Fixed-source metadata refresh, owned by the trusted local Host. */
   readonly modelCatalog?: LocalModelCatalogCommands;
   /** Present only for trusted local capability setup and linked continuation. */
@@ -41,12 +42,18 @@ export interface WebNodeRequestHandlerOptions {
   /** Constrained MCP settings commands owned by the trusted local Host. */
   readonly skillLibrary?: SkillLibraryPort;
   readonly mcpSettings?: LocalMcpSettingsPort;
+  readonly audioTranscription?: LocalAudioTranscriptionPort;
+  readonly audioSpeech?: LocalAudioSpeechPort;
+  readonly channels?: LocalChannelPort;
   /** Fixed generated browser assets supplied by a trusted composition owner. */
   readonly browserAssets: WebBrowserAssets;
   readonly windowChrome?: WebWindowChrome;
   readonly requestPath?: string;
   readonly maxBodyBytes?: number;
   readonly attachmentPath?: string;
+  readonly audioTranscriptionPath?: string;
+  readonly audioSpeechPath?: string;
+  readonly channelSettingsPath?: string;
   readonly resourceDeliveryPreparePath?: string;
   readonly resourceDeliveryPath?: string;
   readonly eventStreamPath?: string;

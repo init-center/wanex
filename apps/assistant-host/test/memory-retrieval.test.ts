@@ -1,6 +1,6 @@
 import { expect, it } from "vite-plus/test";
 import type { MemoryRecord } from "@wanex/assistant/memories";
-import { relevantMemories } from "../src/assistants/memory-retrieval.js";
+import { memoryQueryWithContext, relevantMemories } from "../src/assistants/memory-retrieval.js";
 
 const record = (id: string, text: string, updatedAt: number): MemoryRecord => ({
   id, text, updatedAt, revision: 1, scope: { kind: "group", id: "g" }, state: "saved",
@@ -27,4 +27,22 @@ it("uses discriminative terms and deterministic ties within a bounded query", ()
   const records = [record("b", "PostgreSQL database", 2), record("a", "PostgreSQL database", 2), record("c", "Generic database", 3)];
   expect(relevantMemories(records, "PostgreSQL database").map(item => item.id)).toEqual(["a", "b", "c"]);
   expect(relevantMemories(records, "x".repeat(9000) + " PostgreSQL")).toEqual([]);
+});
+
+it("does not recall a food preference for a computer with the same Chinese name", () => {
+  expect(relevantMemories([record("juice", "我喜欢苹果汁", 1)], "苹果电脑怎么截图")).toEqual([]);
+});
+
+it("keeps confirmed general preferences available for queries without matching words", () => {
+  const language = { ...record("language", "默认用中文回答", 1), applicability: "general" as const };
+  expect(relevantMemories([language], "解释这段 Rust 代码")).toEqual([language]);
+  expect(relevantMemories([record("legacy", language.text, 1)], "解释这段 Rust 代码")).toEqual([]);
+});
+
+
+it("uses the bounded topic of a short follow-up without adding it to a new request", () => {
+  const weather = record("weather", "天气报告列出降雨概率", 1);
+  const previous = "查深圳天气，带上降雨概率";
+  expect(relevantMemories([weather], memoryQueryWithContext("那明天呢？", previous))).toEqual([weather]);
+  expect(relevantMemories([weather], memoryQueryWithContext("解释一下 Rust 生命周期", previous))).toEqual([]);
 });

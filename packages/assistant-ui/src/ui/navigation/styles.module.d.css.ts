@@ -6,12 +6,16 @@ declare const styles: {
   readonly "group-add": string;
   readonly "group-disclosure": string;
   readonly "group-heading": string;
+  readonly "group-item": string;
   readonly "group-list": string;
   readonly "group-live-dot": string;
   readonly "group-location": string;
   readonly "group-mode": string;
+  readonly "group-pin-icon": string;
   readonly "group-row": string;
   readonly "group-section": string;
+  readonly "group-title-text": string;
+  readonly "group-title-wrap": string;
   readonly "is-selected": string;
   readonly "mobile-nav-button": string;
   readonly "nav-action": string;

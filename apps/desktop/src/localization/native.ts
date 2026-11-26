@@ -15,11 +15,11 @@ export function createDesktopNativeLocalization(clientLanguages: readonly string
     setDisplayLocale(locale: AppLocale): void {
       void instance.changeLanguage(locale);
     },
-    directoryDialog(kind: "extension" | "folder" | "project"): OpenDialogOptions {
+    directoryDialog(kind: "extension" | "folder"): OpenDialogOptions {
       const t = instance.getFixedT(null, "desktop");
       return {
-        title: t(kind === "extension" ? "extensionTitle" : kind==="project"?"projectTitle":"folderTitle"),
-        buttonLabel: t(kind === "extension" ? "extensionButton" : kind==="project"?"projectButton":"folderButton"),
+        title: t(kind === "extension" ? "extensionTitle" : "folderTitle"),
+        buttonLabel: t(kind === "extension" ? "extensionButton" : "folderButton"),
         properties: ["openDirectory", "dontAddToRecent"],
       };
     },
@@ -40,19 +40,75 @@ export function createDesktopNativeLocalization(clientLanguages: readonly string
         },
       };
     },
-    menuTemplate(platform: NodeJS.Platform): MenuItemConstructorOptions[] {
+    trayText() {
+      const t = instance.getFixedT(null, "desktop");
+      return {
+        tooltip: t("trayTooltip"),
+        quickAsk: t("trayQuickAsk"),
+        screenshotAsk: t("trayScreenshotAsk"),
+        newChat: t("trayNewChat"),
+        show: t("trayShow"),
+        hide: t("trayHide"),
+        quit: t("trayQuit"),
+      };
+    },
+    crashText() {
+      const t = instance.getFixedT(null, "desktop");
+      return {
+        title: t("crashTitle"),
+        message: t("crashMessage"),
+        reload: t("crashReload"),
+        quit: t("crashQuit"),
+      };
+    },
+    menuTemplate(
+      platform: NodeJS.Platform,
+      actions?: {
+        readonly onNewConversation?: () => void;
+        readonly onQuickAsk?: () => void;
+        readonly onScreenshotAsk?: () => void;
+        readonly onOpenSettings?: () => void;
+        readonly onOpenShortcuts?: () => void;
+      },
+    ): MenuItemConstructorOptions[] {
       const t = instance.getFixedT(null, "desktop");
       const item = (role: NonNullable<MenuItemConstructorOptions["role"]>, key: keyof typeof desktopResources.en.desktop): MenuItemConstructorOptions => ({ role, label: t(key) });
       const separator: MenuItemConstructorOptions = { type: "separator" };
       const mac = platform === "darwin";
+      const settingsItem: MenuItemConstructorOptions = {
+        label: t("menuSettings"),
+        accelerator: "CmdOrControl+,",
+        click: () => { actions?.onOpenSettings?.(); },
+      };
+      const newChatItem: MenuItemConstructorOptions = {
+        label: t("menuNewConversation"),
+        accelerator: "CmdOrControl+N",
+        click: () => { actions?.onNewConversation?.(); },
+      };
+      const quickAskItem: MenuItemConstructorOptions = {
+        label: t("menuQuickAsk"),
+        accelerator: "Alt+Shift+Space",
+        click: () => { actions?.onQuickAsk?.(); },
+      };
+      const screenshotAskItem: MenuItemConstructorOptions = {
+        label: t("menuScreenshotAsk"),
+        accelerator: "CmdOrControl+Shift+X",
+        click: () => { actions?.onScreenshotAsk?.(); },
+      };
+      const shortcutsItem: MenuItemConstructorOptions = {
+        label: t("menuShortcuts"),
+        accelerator: "CmdOrControl+/",
+        click: () => { actions?.onOpenShortcuts?.(); },
+      };
       return [
         ...(mac ? [{ role: "appMenu" as const, label: t("menuApp"), submenu: [
           item("about", "menuAbout"), separator,
+          settingsItem, separator,
           { role: "services" as const, label: t("menuServices"), submenu: [] }, separator,
           item("hide", "menuHide"), item("hideOthers", "menuHideOthers"), item("unhide", "menuShowAll"), separator,
           item("quit", "menuQuit"),
         ] }] : []),
-        { role: "fileMenu", label: t("menuFile"), submenu: [item("close", "menuClose"), ...(mac ? [] : [separator, item("quit", "menuQuit")])] },
+        { role: "fileMenu", label: t("menuFile"), submenu: [newChatItem, quickAskItem, screenshotAskItem, ...(!mac ? [settingsItem] : []), separator, item("close", "menuClose"), ...(mac ? [] : [separator, item("quit", "menuQuit")])] },
         { role: "editMenu", label: t("menuEdit"), submenu: [
           item("undo", "menuUndo"), item("redo", "menuRedo"), separator,
           item("cut", "menuCut"), item("copy", "menuCopy"), item("paste", "menuPaste"),
@@ -68,7 +124,7 @@ export function createDesktopNativeLocalization(clientLanguages: readonly string
         { role: "windowMenu", label: t("menuWindow"), submenu: [item("minimize", "menuMinimize"), item("zoom", "menuZoom"),
           ...(mac ? [separator, item("front", "menuFront")] : [item("close", "menuClose")]),
         ] },
-        { role: "help", label: t("menuHelp"), submenu: [] },
+        { role: "help", label: t("menuHelp"), submenu: [shortcutsItem] },
       ];
     },
   };

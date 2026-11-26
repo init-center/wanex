@@ -21,6 +21,7 @@ declare const styles: {
   readonly "workspace-change-spacer": string;
   readonly "workspace-change-status": string;
   readonly "workspace-change-title": string;
+  readonly "workspace-file-open": string;
   readonly "workspace-review-error": string;
   readonly "workspace-review-loading": string;
 };

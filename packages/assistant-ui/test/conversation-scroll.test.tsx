@@ -2,7 +2,13 @@
 import { act, useCallback, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
-import { useConversationScrollOwnership, type ConversationScrollOwnership } from "../src/ui/conversation/scroll.js";
+import {
+  ConversationScrollMemoryProvider,
+  createConversationScrollMemory,
+  useConversationScrollOwnership,
+  type ConversationScrollMemory,
+  type ConversationScrollOwnership,
+} from "../src/ui/conversation/scroll.js";
 
 let root: Root;
 let host: HTMLDivElement;
@@ -23,8 +29,46 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root.unmount()); host.remove(); vi.unstubAllGlobals(); vi.restoreAllMocks();
 });
-function Fixture({ revision = "1", session = "session", children }: { revision?: string; session?: string; children?: ReactNode }) {
-  ownership = useConversationScrollOwnership({ sessionKey: session, canonicalRevision: revision });
+function Fixture({
+  revision = "1",
+  session = "session",
+  persistPosition = true,
+  memory,
+  children,
+}: {
+  revision?: string;
+  session?: string;
+  persistPosition?: boolean;
+  memory?: ConversationScrollMemory;
+  children?: ReactNode;
+}) {
+  const inner = (
+    <InnerFixture revision={revision} session={session} persistPosition={persistPosition}>
+      {children}
+    </InnerFixture>
+  );
+  return memory === undefined ? (
+    inner
+  ) : (
+    <ConversationScrollMemoryProvider value={memory}>{inner}</ConversationScrollMemoryProvider>
+  );
+}
+function InnerFixture({
+  revision = "1",
+  session = "session",
+  persistPosition = true,
+  children,
+}: {
+  revision?: string;
+  session?: string;
+  persistPosition?: boolean;
+  children?: ReactNode;
+}) {
+  ownership = useConversationScrollOwnership({
+    sessionKey: session,
+    canonicalRevision: revision,
+    persistPosition,
+  });
   const bind = useCallback((node: HTMLDivElement | null) => {
     ownership.viewportRef.current = node;
     if (node === null) return;
@@ -39,7 +83,24 @@ function Fixture({ revision = "1", session = "session", children }: { revision?:
     <div ref={ownership.contentRef}>{children}</div>
   </div><div data-ui-scrollbar><span data-thumb /></div></div>;
 }
-const render = async (revision = "1", session = "session", children?: ReactNode) => act(async () => root.render(<Fixture revision={revision} session={session}>{children}</Fixture>));
+const render = async (
+  revision = "1",
+  session = "session",
+  children?: ReactNode,
+  options?: { persistPosition?: boolean; memory?: ConversationScrollMemory },
+) =>
+  act(async () =>
+    root.render(
+      <Fixture
+        revision={revision}
+        session={session}
+        {...(options?.persistPosition === undefined ? {} : { persistPosition: options.persistPosition })}
+        {...(options?.memory === undefined ? {} : { memory: options.memory })}
+      >
+        {children}
+      </Fixture>,
+    ),
+  );
 const wheel = (deltaY: number, target: Element = viewport, extra: WheelEventInit = {}) => {
   const event = new WheelEvent("wheel", { bubbles: true, deltaY, ...extra });
   // happy-dom's WheelEvent omits modifier properties supplied to its constructor.
@@ -215,5 +276,102 @@ describe("reader-owned conversation scrolling", () => {
     await act(async () => root.unmount());
     expect(remove.mock.calls.some(([name]) => name === "wheel")).toBe(true);
     root = createRoot(host);
+  });
+  it("restores a detached reading position when switching sessions and returning", async () => {
+    await render("1", "session:a");
+    expect(geometry.top).toBe(600);
+    await act(async () => { wheel(-1); });
+    geometry.top = 240;
+    await act(async () => scroll());
+    expect(ownership.showJumpToLatest).toBe(true);
+
+    // Switch to an unvisited short session (lands at its bottom without corrupting session:a)
+    geometry.height = 400;
+    geometry.top = 0;
+    await render("1", "session:b");
+    expect(geometry.top).toBe(0);
+    expect(ownership.showJumpToLatest).toBe(false);
+
+    // Switch back to session:a: exact reading offset and detached state are restored
+    geometry.height = 1000;
+    await render("1", "session:a");
+    expect(geometry.top).toBe(240);
+    expect(ownership.showJumpToLatest).toBe(true);
+
+    // Subsequent content growth keeps the restored reading position instead of jumping to bottom
+    geometry.height = 1300;
+    await render("2", "session:a");
+    expect(geometry.top).toBe(240);
+    expect(ownership.showJumpToLatest).toBe(true);
+  });
+  it("keeps follow-latest sessions pinned to the new bottom after returning", async () => {
+    await render("1", "session:a");
+    expect(geometry.top).toBe(600);
+
+    await render("1", "session:b");
+    expect(geometry.top).toBe(600);
+
+    geometry.height = 1400;
+    await render("2", "session:a");
+    expect(geometry.top).toBe(1000);
+    expect(ownership.showJumpToLatest).toBe(false);
+  });
+  it("preserves scroll position across timeline unmount/remount via ConversationScrollMemoryProvider", async () => {
+    const memory = createConversationScrollMemory();
+    await render("1", "session:a", undefined, { memory });
+    await act(async () => { wheel(-1); });
+    geometry.top = 180;
+    await act(async () => scroll());
+
+    // Unmount timeline (e.g. switching from 1:1 session to Group timeline or Settings)
+    await act(async () => root.render(<ConversationScrollMemoryProvider value={memory}><div /></ConversationScrollMemoryProvider>));
+
+    // Remount back to session:a
+    geometry.top = 0;
+    await render("1", "session:a", undefined, { memory });
+    expect(geometry.top).toBe(180);
+    expect(ownership.showJumpToLatest).toBe(true);
+  });
+  it("completes deferred scroll restoration once async content or virtualization expands height and yields to user input", async () => {
+    const memory = createConversationScrollMemory();
+    geometry.height = 2400;
+    await render("1", "session:long", undefined, { memory });
+    await act(async () => { wheel(-1); });
+    geometry.top = 1200;
+    await act(async () => scroll());
+
+    // Simulate remount where initial virtualized/unloaded scrollHeight is temporarily smaller than saved top
+    await act(async () => root.render(<ConversationScrollMemoryProvider value={memory}><div /></ConversationScrollMemoryProvider>));
+    geometry.height = 400;
+    geometry.top = 0;
+    await render("1", "session:long", undefined, { memory });
+    expect(geometry.top).toBe(0);
+
+    // VirtualTimeline / images expand scrollHeight and ResizeObserver fires -> restores 1200
+    geometry.height = 2400;
+    await act(async () => resize?.([], {} as ResizeObserver));
+    expect(geometry.top).toBe(1200);
+    expect(ownership.showJumpToLatest).toBe(true);
+
+    // Verify user input immediately cancels any pending restore
+    await act(async () => root.render(<ConversationScrollMemoryProvider value={memory}><div /></ConversationScrollMemoryProvider>));
+    geometry.height = 800;
+    geometry.top = 0;
+    await render("1", "session:long", undefined, { memory });
+    expect(geometry.top).toBe(400);
+    await act(async () => { wheel(-1); });
+    geometry.top = 200;
+    await act(async () => scroll());
+    geometry.height = 2400;
+    await act(async () => resize?.([], {} as ResizeObserver));
+    expect(geometry.top).toBe(200);
+  });
+  it("does not persist ephemeral non-session keys when persistPosition is false", async () => {
+    const memory = createConversationScrollMemory();
+    await render("1", "new-conversation", undefined, { persistPosition: false, memory });
+    await act(async () => { wheel(-1); });
+    geometry.top = 150;
+    await act(async () => scroll());
+    expect(memory.get("new-conversation")).toBeUndefined();
   });
 });

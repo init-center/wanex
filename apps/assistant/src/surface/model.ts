@@ -9,6 +9,7 @@ import type {
   ConversationEvent,
   ExecuteCommandResult,
   ExecutionReferenceReadResult,
+  ForkSessionResult,
   CommandCatalogReadModel,
   CommandInvocationPreview,
   HomeReadModel,
@@ -82,13 +83,19 @@ export const SURFACE_COMMANDS = {
   requestComposerPrediction: "requestComposerPrediction",
   cancelComposerPrediction: "cancelComposerPrediction",
   readOperationDetail: "readOperationDetail",
+  readChildTaskDetail: "readChildTaskDetail",
+  cancelChildTask: "cancelChildTask",
   status: "status",
   readHome: "readHome",
   readSettings: "readSettings",
   selectSession: "selectSession",
+  searchSessions: "searchSessions",
+  readUsageSummary: "readUsageSummary",
   renameSession: "renameSession",
   archiveSession: "archiveSession",
   restoreSession: "restoreSession",
+  deleteArchivedSession: "deleteArchivedSession",
+  forkSession: "forkSession",
   startNewConversation: "startNewConversation",
   setLayout: "setLayout",
   setMode: "setMode",
@@ -104,6 +111,8 @@ export const SURFACE_COMMANDS = {
   readExecutionReference: "readExecutionReference",
   listSchedules: "listSchedules",
   readSchedule: "readSchedule",
+  listScheduleRuns: "listScheduleRuns",
+  runScheduleNow: "runScheduleNow",
   createSchedule: "createSchedule",
   replaceSchedule: "replaceSchedule",
   setScheduleEnabled: "setScheduleEnabled",
@@ -149,9 +158,9 @@ export const SURFACE_COMMANDS = {
   selectTeamConversation: "selectTeamConversation",
   listAssistants: "listAssistants",
   readMemories: "readMemories",
-  readProjects: "readProjects",
-  pickProject: "pickProject",
-  linkProject: "linkProject",
+  readGroupFolders: "readGroupFolders",
+  pickGroupFolder: "pickGroupFolder",
+  linkGroupFolder: "linkGroupFolder",
   readUsedMemory: "readUsedMemory",
   saveMemory: "saveMemory",
   decideMemory: "decideMemory",
@@ -159,6 +168,7 @@ export const SURFACE_COMMANDS = {
 
   saveAssistant: "saveAssistant",
   createTeamConversation: "createTeamConversation",
+  renameTeamConversation: "renameTeamConversation",
   closeTeamConversation: "closeTeamConversation",
   addTeamParticipant: "addTeamParticipant",
   updateTeamParticipant: "updateTeamParticipant",
@@ -177,6 +187,7 @@ export const SURFACE_COMMANDS = {
   undoWorkspaceChange: "undoWorkspaceChange",
   reapplyWorkspaceChange: "reapplyWorkspaceChange",
   listWorkspaceFolders: "listWorkspaceFolders",
+  searchWorkspaceFiles: "searchWorkspaceFiles",
   configureWorkspacePermissions: "configureWorkspacePermissions",
   grantWorkspaceFolder: "grantWorkspaceFolder",
   regrantWorkspaceFolder: "regrantWorkspaceFolder",
@@ -229,6 +240,7 @@ export type SurfaceCommandInputKind =
   | "session-selector"
   | "session-rename"
   | "session-lifecycle"
+  | "session-fork"
   | "new-conversation"
   | "layout-selector"
   | "mode-selector"
@@ -241,6 +253,8 @@ export type SurfaceCommandInputKind =
   | "execution-reference"
   | "schedule-list"
   | "schedule-read"
+  | "schedule-runs"
+  | "schedule-run-now"
   | "schedule-create"
   | "schedule-replace"
   | "schedule-enabled"
@@ -248,6 +262,8 @@ export type SurfaceCommandInputKind =
   | "json-body"
   | "workbench-open"
   | "conversation-transcript-read"
+  | "session-search"
+  | "usage-summary-read"
   | "conversation-attachment-prepare"
   | "conversation-attachment-read"
   | "conversation-attachment-remove"
@@ -271,17 +287,20 @@ export type SurfaceCommandInputKind =
   | "goal-cancel"
   | "conversation-read"
   | "conversation-cancel"
+  | "child-task-read"
+  | "child-task-cancel"
   | "conversation-regenerate"
   | "conversation-user-input"
   | "conversation-approval-resolve"
   | "conversation-recovery-resolve"
-  | "knowledge-project"
+  | "conversation-folder"
   | "assistant-memory"
   | "assistant-save"
   | "team-conversation-list"
   | "team-conversation-read"
   | "team-conversation-selector"
   | "team-conversation-create"
+  | "team-conversation-rename"
   | "team-conversation-close"
   | "team-participant-add"
   | "team-participant-update"
@@ -294,6 +313,7 @@ export type SurfaceCommandInputKind =
   | "workspace-review-reference"
   | "workspace-review-decision"
   | "workspace-folder-list"
+  | "workspace-file-search"
   | "workspace-permissions"
   | "workspace-folder-grant"
   | "workspace-folder-regrant"
@@ -328,6 +348,7 @@ export type SurfaceCommandValue =
   | { readonly kind: "assistant.composer-prediction.canceled" }
   | ShellStatus
   | HomeReadModel
+  | ForkSessionResult
   | SettingsReadModel
   | ModelEndpointListReadModel
   | ModelEndpointReadModel

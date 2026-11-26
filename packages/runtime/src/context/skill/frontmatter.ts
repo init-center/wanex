@@ -1,3 +1,4 @@
+import type { JsonValue } from "@wanex/protocol"
 import { parse } from "yaml"
 import type { ParseSkillMarkdownOptions, ParsedSkillMarkdown } from "./types.js"
 
@@ -107,26 +108,26 @@ function optionalAllowedTools(
 function optionalMetadata(
   raw: Readonly<Record<string, unknown>>,
   path: string
-): { readonly metadata?: Readonly<Record<string, string>> } {
+): { readonly metadata?: Readonly<Record<string, JsonValue>> } {
   const value = raw.metadata
-  if (value === undefined || value === null) {
-    return {}
+  if (value === undefined || value === null) return {}
+  let remaining = 2048
+  const ancestors = new Set<object>()
+  const valid = (item: unknown, depth: number): item is JsonValue => {
+    if (--remaining < 0 || depth > 16) return false
+    if (item === null || typeof item === "string" || typeof item === "boolean") return true
+    if (typeof item === "number") return Number.isFinite(item)
+    if (typeof item !== "object" || ancestors.has(item)) return false
+    ancestors.add(item)
+    const result = (Array.isArray(item) || isRecord(item)) && Object.values(item).every(child => valid(child, depth + 1))
+    ancestors.delete(item)
+    return result
   }
-  if (!isRecord(value)) {
-    throw new SkillFrontmatterError(
-      `Skill ${path} frontmatter metadata must be a string-to-string mapping.`
-    )
+  if (!isRecord(value) || !valid(value, 0)) {
+    throw new SkillFrontmatterError(`Skill ${path} frontmatter metadata must be a bounded JSON mapping.`)
   }
-  const metadata: Record<string, string> = {}
-  for (const [key, metadataValue] of Object.entries(value)) {
-    if (typeof metadataValue !== "string") {
-      throw new SkillFrontmatterError(
-        `Skill ${path} frontmatter metadata must be a string-to-string mapping.`
-      )
-    }
-    metadata[key] = metadataValue
-  }
-  return Object.keys(metadata).length === 0 ? {} : { metadata }
+  // Annotation only. Nested dependency declarations never become tool authority.
+  return Object.keys(value).length === 0 ? {} : { metadata: JSON.parse(JSON.stringify(value)) as Record<string, JsonValue> }
 }
 
 function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {

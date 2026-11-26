@@ -21,8 +21,8 @@ afterEach(async () => {
   }
 })
 
-describe("independent media provider management", () => {
-  it("keeps media profiles out of the conversation provider route", async () => {
+describe("unified media provider management", () => {
+  it("includes media connections in unified settings without making them conversation endpoints", async () => {
     const storeDir = await mkdtemp(join(tmpdir(), "wanex-media-provider-route-"))
     tempDirs.push(storeDir)
     const app = await startAssistantWebApp({
@@ -39,57 +39,25 @@ describe("independent media provider management", () => {
       "x-wanex-host-session": token
     }
 
-    const saved = await fetch(`${app.url}/wanex/assistant/media-providers`, {
-      method: "POST",
-      headers,
-      body: JSON.stringify({
-        presetId: "gemini-image",
-        modelId: "gemini-2.5-flash-image",
-        credential: "test-gemini-key"
-      })
-    })
-    const savedBody = await saved.json() as {
-      readonly providers: { readonly providers: readonly {
-        readonly connectionId: string
-        readonly endpoints: readonly { readonly id: string; readonly protocol: { readonly id: string } }[]
-      }[] }
-      readonly imageGeneration: { readonly status: string }
+    const retired = await fetch(`${app.url}/wanex/assistant/media-providers`, { method: "POST", headers, body: JSON.stringify({ presetId: "gemini-image", modelId: "gemini-2.5-flash-image", credential: "test-gemini-key" }) })
+    expect(retired.status).toBe(404)
+    const send = async (body: unknown) => {
+      const response = await fetch(`${app.url}/wanex/assistant/providers`, { method: "POST", headers, body: JSON.stringify(body) })
+      expect(response.status).toBe(200)
+      return response.json()
     }
-    expect(savedBody, JSON.stringify(savedBody)).toMatchObject({ ok: true })
-    expect(saved.status).toBe(200)
-    expect(savedBody.providers.providers).toHaveLength(1)
-    expect(savedBody.providers.providers[0]?.endpoints[0]?.protocol.id).toBe("gemini-image")
-    expect(savedBody.providers.providers[0]?.endpoints[0]).toMatchObject({
-      model: { generationOptions: [{ name: "aspect_ratio", type: "string", enum: expect.arrayContaining(["1:1", "16:9"]) }] }
-    })
-    expect(savedBody.imageGeneration.status).toBe("ready")
-
-    await expect(app.providers.listProviders()).resolves.toMatchObject({ providers: [] })
-    await expect(app.mediaProviders.listProviders()).resolves.toMatchObject({
-      providers: [{ endpoints: [{ protocol: { id: "gemini-image" } }] }]
-    })
-
-    const endpointId = savedBody.providers.providers[0]?.endpoints[0]?.id
-    const selected = await fetch(`${app.url}/wanex/assistant/media-providers`, {
-      method: "PUT",
-      headers,
-      body: JSON.stringify({ modelEndpointId: endpointId })
-    })
-    expect(selected.status).toBe(200)
-    expect(await selected.json()).toMatchObject({
-      kind: "web.media-provider-route-response",
-      imageGeneration: { status: "ready", selectedEndpoint: { id: endpointId } }
-    })
-
-    const removed = await fetch(`${app.url}/wanex/assistant/media-providers`, {
-      method: "DELETE",
-      headers,
-      body: JSON.stringify({
-        connectionId: savedBody.providers.providers[0]?.connectionId
-      })
-    })
+    await send({ action: "connect", connectionId: "media", presetId: "openai-compatible", baseUrl: "http://127.0.0.1:1/v1", credential: "test-image-key" })
+    let inventory = await app.providers.readModelInventory!("media")
+    await send({ action: "add-model", connectionId: "media", expectedModelsDigest: inventory.modelsDigest, modelId: "image-only", operation: "image.generate", imageProtocol: "openai-images" })
+    inventory = await app.providers.readModelInventory!("media")
+    const endpointId = inventory.models[0]!.endpointId
+    const selected = await send({ action: "select-purpose", purpose: "image-generation", endpointId, expectedEndpointId: null })
+    expect(selected).toMatchObject({ providers: { purposes: { "image-generation": endpointId }, providers: [{ connectionId: "media", endpoints: [{ protocol: { id: "openai-images" }, model: { operations: ["image.generate"] } }] }] } })
+    expect(await app.modelEndpoints.readActiveModelEndpoint()).toBeNull()
+    const removed = await fetch(`${app.url}/wanex/assistant/providers`, { method: "DELETE", headers, body: JSON.stringify({ connectionId: "media" }) })
     expect(removed.status).toBe(200)
-    await expect(app.mediaProviders.listProviders()).resolves.toMatchObject({ providers: [] })
+    expect((await app.providers.listProviders()).providers).toEqual([])
+
   })
 })
 

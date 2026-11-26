@@ -1,0 +1,15 @@
+.onboarding { width: 100%; max-width: var(--size-content); padding: var(--s-2); border-radius: var(--r-lg); background: var(--tray); }
+.card { display: flex; align-items: center; justify-content: space-between; gap: var(--s-4); padding: var(--s-4) var(--s-5); border-radius: var(--r-md); background: var(--card); }
+.lead { display: flex; align-items: flex-start; gap: var(--s-3); min-width: 0; }
+.mark { flex: none; width: 36px; height: 36px; display: grid; place-items: center; border-radius: var(--r-full); background: var(--well); color: var(--text); }
+.copy { display: flex; flex-direction: column; gap: var(--s-1); min-width: 0; }
+.copy strong { color: var(--text); font-size: var(--fs-body); line-height: var(--lh-body); font-weight: var(--fw-semibold); }
+.copy p { margin: 0; color: var(--text-2); font-size: var(--fs-small); line-height: var(--lh-small); }
+.tags { display: flex; flex-wrap: wrap; gap: var(--s-1); margin-top: var(--s-1); }
+.tag { display: inline-flex; align-items: center; padding: 2px var(--s-2); border-radius: var(--r-full); background: var(--well); color: var(--text-2); font-size: var(--fs-caption); line-height: var(--lh-caption); }
+.action { flex: none; }
+
+@media (max-width: 560px) {
+  .card { flex-direction: column; align-items: stretch; padding: var(--s-4); }
+  .action { width: 100%; justify-content: center; }
+}

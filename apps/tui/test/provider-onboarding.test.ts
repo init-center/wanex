@@ -81,6 +81,8 @@ describe("TUI trusted Provider onboarding", () => {
       stdout: "",
       stderr: ""
     })
+    expect(provider.titleRequests.length).toBeLessThanOrEqual(1)
+    for (const request of provider.titleRequests) expect(request.authorization).toBe(`Bearer ${credential}`)
     const output = await terminal.text()
     expect(output).toContain(assistantText)
     expect(output).not.toContain(credential)
@@ -229,27 +231,31 @@ async function listenProvider(assistantText: string): Promise<{
     readonly authorization: string
     readonly body: unknown
   }>
+  readonly titleRequests: Array<{ readonly authorization: string; readonly body: unknown }>
 }> {
   const requests: Array<{
     readonly authorization: string
     readonly body: unknown
   }> = []
+  const titleRequests: typeof requests = []
   const server = createServer(async (request, response) => {
     const chunks: Buffer[] = []
     for await (const chunk of request) {
       chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk))
     }
-    requests.push({
-      authorization: request.headers.authorization ?? "",
-      body: JSON.parse(Buffer.concat(chunks).toString("utf8")) as unknown
-    })
+    const body: unknown = JSON.parse(Buffer.concat(chunks).toString("utf8"))
+    const isTitle = JSON.stringify(body).includes("Name the user's conversation from their request.")
+    const observed = { authorization: request.headers.authorization ?? "", body }
+    // Auxiliary naming must not consume a scripted main-conversation reply.
+    if (isTitle) titleRequests.push(observed)
+    else requests.push(observed)
     response.writeHead(200, {
       "content-type": "text/event-stream; charset=utf-8",
       "cache-control": "no-cache"
     })
     response.end([
       `data: ${JSON.stringify({
-        choices: [{ delta: { content: assistantText }, finish_reason: null }]
+        choices: [{ delta: { content: isTitle ? JSON.stringify({ title: "TUI conversation" }) : assistantText }, finish_reason: null }]
       })}\n\n`,
       `data: ${JSON.stringify({
         choices: [{ delta: {}, finish_reason: "stop" }]
@@ -268,7 +274,8 @@ async function listenProvider(assistantText: string): Promise<{
   }
   return {
     baseUrl: `http://127.0.0.1:${address.port}/v1`,
-    requests
+    requests,
+    titleRequests
   }
 }
 

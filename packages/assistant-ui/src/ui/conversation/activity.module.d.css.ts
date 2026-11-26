@@ -15,6 +15,7 @@ declare const styles: {
   readonly "operation-output-meta": string;
   readonly "operation-output-title": string;
   readonly "operation-preview": string;
+  readonly "operation-terminal": string;
   readonly "process-arrow": string;
   readonly "process-content": string;
   readonly "process-disclosure": string;

@@ -1,3 +1,4 @@
+import type { JsonValue } from "@wanex/protocol"
 import type {
   CompileContextInput,
   CompiledContext,
@@ -44,7 +45,7 @@ export interface ParsedSkillMarkdown {
   readonly description: string
   readonly body: string
   readonly allowedTools?: readonly string[]
-  readonly metadata?: Readonly<Record<string, string>>
+  readonly metadata?: Readonly<Record<string, JsonValue>>
 }
 
 export interface SkillSource {
@@ -59,7 +60,7 @@ export interface SkillSource {
   readonly hash: string
   readonly bodyHash: string
   readonly allowedTools?: readonly string[]
-  readonly metadata?: Readonly<Record<string, string>>
+  readonly metadata?: Readonly<Record<string, JsonValue>>
   readonly mtimeMs?: number
 }
 
@@ -71,7 +72,7 @@ export interface SkillSourceProvenance {
   readonly hash: string
   readonly bodyHash: string
   readonly allowedTools?: readonly string[]
-  readonly metadata?: Readonly<Record<string, string>>
+  readonly metadata?: Readonly<Record<string, JsonValue>>
 }
 
 export type SkillDiagnosticSeverity = "info" | "warning" | "error"

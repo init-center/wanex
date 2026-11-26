@@ -83,3 +83,36 @@ it("reveals only a newly delivered image after observed generation, never histor
   await render(images.slice(0, 2), false);
   expect(host.querySelector('[data-ui-image-reveal="true"]')).toBeNull();
 });
+
+it("caches natural image dimensions and reserves single-image aspect ratio across remounts", async () => {
+  const owner = client();
+  const single = images.slice(0, 1);
+  await act(async () => root.render(<ResourceImageGallery client={owner} images={single} sessionId="session-dim"/>));
+  const img = host.querySelector<HTMLImageElement>("[data-ui-preview-image]")!;
+  Object.defineProperty(img, "naturalWidth", { value: 1200, configurable: true });
+  Object.defineProperty(img, "naturalHeight", { value: 800, configurable: true });
+  await loaded();
+
+  // Unmount and remount while delivery is still pending -> cached aspect-ratio is reserved on frame 1!
+  await act(async () => root.render(null));
+  let resolveSecond!: (value: PreparedResourceDelivery) => void;
+  owner.prepareResourceDelivery.mockImplementationOnce(
+    () => new Promise<PreparedResourceDelivery>((resolve) => { resolveSecond = resolve; }),
+  );
+  await act(async () => root.render(<ResourceImageGallery client={owner} images={single} sessionId="session-dim"/>));
+  const tile = host.querySelector<HTMLElement>('[data-ui-resource-preview="image-0"] > div')!;
+  expect(tile.style.aspectRatio).toBe("1200 / 800");
+  resolveSecond({
+    kind: "web.resource-delivery",
+    resourceId: "image-0",
+    sha256: "0".repeat(64),
+    sessionId: "session-dim",
+    purpose: "preview",
+    resourceKind: "image",
+    mediaType: "image/png",
+    sizeBytes: 10,
+    url: "/bytes/image-0-second",
+    expiresAt: Date.now() + 60_000,
+  });
+  await act(async () => Promise.resolve());
+});

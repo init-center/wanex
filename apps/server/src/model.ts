@@ -37,6 +37,9 @@ export interface StartWanexServerOptions {
   readonly credentialStore?: SecretStorePort
   readonly secretResolver?: SecretResolverPort
   readonly trustedProviderHost?: StartAssistantHostOptions["trustedProviderHost"]
+  readonly weatherProxyEnvironment?: StartAssistantHostOptions["weatherProxyEnvironment"]
+  readonly tavilyApiKey?: string
+  readonly memoryEmbedding?: StartAssistantHostOptions["memoryEmbedding"]
   readonly authentication: WanexServerAuthentication
   readonly tls: WanexServerTlsCredentials
   readonly remoteLimits?: Partial<RemoteHostRequestLimits>

@@ -1,8 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ArrowLeft, ArrowRight, Plus, RefreshCw, Square } from "@wanex/assistant-ui/icons";
+import { ArrowLeft, ArrowRight, Check, Plus, RefreshCw, Square, Trash2 } from "@wanex/assistant-ui/icons";
 import { useAppTranslation, type AppProps } from "@wanex/assistant-ui/client";
 import type { BrowserState, WorkbenchBridge } from "../../workbench/bridge.js";
 import "./styles.css";
+import { FilesView } from "./files.js";
 import { TerminalView } from "./terminal.js";
 
 type Input = Parameters<NonNullable<AppProps["workspaceTools"]>["render"]>[0];
@@ -13,20 +14,38 @@ export function readWorkbenchTools(): AppProps["workspaceTools"] {
 function WorkbenchView(props: Input & { readonly bridge: WorkbenchBridge }) {
   const { id, kind, bridge } = props;
   useEffect(() => () => { void bridge.request({ type: "close", id }).catch(() => {}); }, [id, bridge]);
-  return kind === "browser" ? <BrowserView {...props}/> : <TerminalView {...props}/>;
+  return kind === "browser" ? <BrowserView {...props}/> : kind === "files" ? <FilesView {...props}/> : <TerminalView {...props}/>;
 }
-function BrowserView({ id, bridge, visible, onTitle, onAdopt }: Input & { readonly bridge: WorkbenchBridge }) {
+function BrowserView({ id, bridge, visible, onTitle, onAdopt, initialUrl, onOpenBrowserTab }: Input & { readonly bridge: WorkbenchBridge }) {
   const { t } = useAppTranslation("workbench");
   const editingAddress = useRef(false);
   const viewport = useRef<HTMLDivElement>(null), title = useRef(onTitle); title.current = onTitle;
-  const [state, setState] = useState<BrowserState>(), [address, setAddress] = useState("");
+  const openTab = useRef(onOpenBrowserTab); openTab.current = onOpenBrowserTab;
+  const initialUrlRef = useRef(initialUrl);
+  const clearedTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const [state, setState] = useState<BrowserState>(), [address, setAddress] = useState(initialUrl ?? "");
   const [failed, setFailed] = useState(false), [adopting, setAdopting] = useState(false);
+  const [clearingData, setClearingData] = useState(false), [clearedNotice, setClearedNotice] = useState(false);
   useEffect(() => {
     let live = true;
     const update = (next: BrowserState) => { if (!live) return; setState(next); title.current(next.title || next.url); if (next.url && !editingAddress.current) setAddress(next.url); };
-    const unsubscribe = bridge.subscribe(event => { if (event.id === id && event.kind === "browser") update(event.state); });
-    void bridge.request({ type: "browser-create", id }).then(value => { if (value && typeof value === "object") update(value as BrowserState); }).catch(() => { if (live) setFailed(true); });
-    return () => { live = false; unsubscribe(); };
+    const unsubscribe = bridge.subscribe(event => {
+      if (event.id !== id) return;
+      if (event.kind === "browser") update(event.state);
+      else if (event.kind === "browser-open-tab") {
+        if (openTab.current) openTab.current(event.url);
+        else void bridge.request({ type: "browser-navigate", id, url: event.url }).catch(() => { if (live) setFailed(true); });
+      }
+    });
+    void bridge.request({ type: "browser-create", id }).then(value => {
+      if (value && typeof value === "object") update(value as BrowserState);
+      if (live && initialUrlRef.current) {
+        const target = initialUrlRef.current;
+        initialUrlRef.current = undefined;
+        void bridge.request({ type: "browser-navigate", id, url: target }).catch(() => { if (live) setFailed(true); });
+      }
+    }).catch(() => { if (live) setFailed(true); });
+    return () => { live = false; unsubscribe(); if (clearedTimer.current !== undefined) clearTimeout(clearedTimer.current); };
   }, [bridge, id]);
   useLayoutEffect(() => {
     const node = viewport.current; if (!node || !state) return;
@@ -72,6 +91,14 @@ function BrowserView({ id, bridge, visible, onTitle, onAdopt }: Input & { readon
       <button type="button" aria-label={t("forward")} disabled={!state?.forward} onClick={() => action("forward")}><ArrowRight size={16}/></button>
       <button type="button" aria-label={t(state?.loading ? "stop" : "reload")} onClick={() => action(state?.loading ? "stop" : "reload")} disabled={!state?.url}>{state?.loading ? <Square size={14}/> : <RefreshCw size={16}/>}</button>
       <form onSubmit={event => { event.preventDefault(); void navigate(); }}><input type="text" value={address} onChange={event => setAddress(event.target.value)} onFocus={() => { editingAddress.current = true; }} onBlur={() => { editingAddress.current = false; }} aria-label={t("address")} maxLength={4096} spellCheck={false} autoComplete="off" placeholder="https://"/></form>
+      <button type="button" data-ui-browser-clear-data aria-label={clearedNotice ? t("browserDataCleared") : t("clearBrowserData")} title={clearedNotice ? t("browserDataCleared") : t("clearBrowserData")} disabled={clearingData || !state} onClick={() => {
+        setClearingData(true);
+        void bridge.request({ type: "browser-clear-data", id }).then(() => {
+          setClearedNotice(true);
+          if (clearedTimer.current !== undefined) clearTimeout(clearedTimer.current);
+          clearedTimer.current = setTimeout(() => setClearedNotice(false), 2000);
+        }).catch(() => setFailed(true)).finally(() => setClearingData(false));
+      }}>{clearedNotice ? <Check size={15}/> : <Trash2 size={15}/>}</button>
       <button type="button" className="workbench-adopt" aria-label={t("addToChat")} title={t("addToChat")} disabled={adopting || !state?.url || state.loading || state.failed} onClick={() => {
         setAdopting(true);
         void bridge.request({ type: "browser-extract", id }).then(value => { const v = value as { title: string; url: string; text: string }; if (!v || typeof v.title !== "string" || typeof v.url !== "string" || typeof v.text !== "string" || v.title.length > 200 || v.url.length > 4096 || v.text.length > 24000) throw new Error("Invalid page text"); onAdopt(`${v.title}\n${v.url}\n\n${v.text}`); }).catch(() => setFailed(true)).finally(() => setAdopting(false));

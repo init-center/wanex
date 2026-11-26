@@ -838,6 +838,7 @@ fn cli_runs_durable_turn_flow() {
         dir.path().to_str().unwrap(),
         json!({
             "command": "create-session",
+            "title_source": null,
             "id": "ses_cli_phase2",
             "title": "CLI Phase 2",
             "kind": "chat",
@@ -994,6 +995,7 @@ fn cli_serve_process_handles_multiple_requests() {
         &mut reader,
         json!({
             "command": "create-session",
+            "title_source": null,
             "id": "ses_serve",
             "title": "Serve",
             "kind": "agent",

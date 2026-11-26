@@ -1,6 +1,6 @@
 import { presentWorkspaceFiles, readDeliveredFile } from "./present-files.js"
 import { modelChangeSet, modelChangeOperation } from "./change-evidence.js"
-import { basename, dirname, isAbsolute, relative, resolve } from "node:path"
+import { basename, dirname, isAbsolute, relative, resolve, sep } from "node:path"
 import { WorkspaceReadImageTool } from "@wanex/workspace/tools/image"
 import { WorkspaceReadTextTool } from "@wanex/workspace/tools/read"
 import {
@@ -18,6 +18,8 @@ import { contains } from "./store.js"
 import type { WorkspaceGeneration } from "./model.js"
 import { requiredWorkspaceString, workspaceInput } from "./input.js"
 import { workspaceActivity } from "./activity.js"
+import { searchDirectory, searchWorkspace, WORKSPACE_FIND, WORKSPACE_SEARCH, workspaceSearchImplementations, type WorkspaceSearchTool } from "./search.js"
+import { readWorkspaceDocument, WORKSPACE_DOCUMENT, WORKSPACE_DOCUMENT_IMPLEMENTATION } from "./document.js"
 import {
   WORKSPACE_ACCESS_IMPLEMENTATION,
   WORKSPACE_ACCESS_TOOL,
@@ -45,6 +47,7 @@ export function workspaceTools(options: {
   readonly commandPrograms?: readonly string[]
   readonly assertAuthority: () => Promise<void>
   readonly mutationTools?: readonly ToolDefinition[]
+  readonly includeFileTool?: (name: WorkspaceSearchTool | typeof WORKSPACE_DOCUMENT) => boolean
   readonly isOwnedGrant?: (grant: WorkspaceAccessGrantRecord) => boolean
 }): ToolRegistry {
   const { generation, generationKey, environment, assertAuthority } = options
@@ -215,6 +218,52 @@ export function workspaceTools(options: {
       }, extraRoot === undefined ? [] : [extraRoot])
     }
   } satisfies ToolDefinition)
+  for (const name of [WORKSPACE_FIND, WORKSPACE_SEARCH] as const) {
+    if (options.includeFileTool?.(name) === false) continue
+    const content = name === WORKSPACE_SEARCH
+    registry.register({
+      ...common,
+      name,
+      executionTarget: "workspace",
+      description: (content
+        ? "Search literal text across UTF-8 files and return root-relative paths, line numbers and previews. Optional pattern filters filenames."
+        : "Find files by a glob such as **/*.ts and return root-relative paths.") +
+        " Searches one authorized folder. Pass rootId, grantId or use the selected working directory. Skips hidden files, node_modules and symlinks. No command permissions required.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          path: { type: "string", minLength: 1, maxLength: 4096, description: "Relative subdirectory, default '.'" },
+          rootId: { type: "string", minLength: 1, maxLength: 128 },
+          grantId: { type: "string", minLength: 1, maxLength: 128 },
+          pattern: { type: "string", minLength: 1, maxLength: 160 },
+          limit: { type: "integer", minimum: 1, maximum: 60 },
+          ...(content ? { query: { type: "string", minLength: 1, maxLength: 160 }, caseSensitive: { type: "boolean" } } : {}),
+        },
+        required: [content ? "query" : "pattern"],
+        additionalProperties: false,
+      },
+      runtimeBinding: createToolRuntimeBinding({ implementationId: workspaceSearchImplementations[name], implementationRevision: "1", configuration: { generationKey } }),
+      async invoke(invocation) {
+        const input = workspaceInput(invocation.input)
+        const grantId = input.grantId === undefined ? undefined : requiredWorkspaceString(input, "grantId")
+        const grant = grantId === undefined ? undefined : await options.accessCoordinator.requireGrant(invocation, grantId, ["read"])
+        const result = await run(invocation, async fs => {
+          const { canonical, entry } = await resolveTarget({ ...input, path: searchDirectory(input) }, fs, grant)
+          const pathPrefix = relative(entry.path, canonical).split(sep).join("/")
+          if (pathPrefix.split("/").some(part => part.startsWith(".") || part === "node_modules"))
+            throw new Error("Search target is outside visible project files")
+          return await withFileSystem(environment, [entry], scoped => searchWorkspace({
+            fs: scoped, directory: canonical, rootId: entry.id, pathPrefix, name, input, signal: invocation.signal,
+          }))
+        }, grant === undefined ? [] : [grant])
+        if (grantId !== undefined) await options.accessCoordinator.requireGrant(invocation, grantId, ["read"])
+        return {
+          outcome: "succeeded", toolCallId: invocation.toolCallId,
+          content: jsonToolResultContent({ ...result, ...(grantId === undefined ? {} : { grantId }) }),
+        }
+      },
+    })
+  }
   registry.register({
     ...common,
     name: "workspace_read_text",
@@ -281,6 +330,36 @@ export function workspaceTools(options: {
       }, extraRoot === undefined ? [] : [extraRoot])
     }
   } satisfies ToolDefinition)
+  if (options.includeFileTool?.(WORKSPACE_DOCUMENT) !== false) registry.register({
+    ...common,
+    name: WORKSPACE_DOCUMENT,
+    executionTarget: "workspace",
+    description: "Read text from a PDF, DOCX or XLSX in an authorized folder. Defaults to the first 12 pages, paragraphs or rows. For Excel optionally select a sheet. Returns locators and next position when more content is available. Use for Office and PDF files instead of the plain text reader.",
+    inputSchema: {
+      type: "object", required: ["path"], additionalProperties: false,
+      properties: {
+        path: { type: "string", minLength: 1, maxLength: 4096 },
+        rootId: { type: "string", minLength: 1, maxLength: 128 },
+        grantId: { type: "string", minLength: 1, maxLength: 128 },
+        start: { type: "integer", minimum: 1, maximum: 1_048_576 },
+        count: { type: "integer", minimum: 1, maximum: 30 },
+        sheet: { type: "string", minLength: 1, maxLength: 100 },
+      },
+    },
+    runtimeBinding: createToolRuntimeBinding({ implementationId: WORKSPACE_DOCUMENT_IMPLEMENTATION, implementationRevision: "1", configuration: { generationKey } }),
+    async invoke(invocation) {
+      const input = workspaceInput(invocation.input)
+      const grantId = input.grantId === undefined ? undefined : requiredWorkspaceString(input, "grantId")
+      const dynamic = grantId === undefined ? undefined : await options.accessCoordinator.requireGrant(invocation, grantId, ["read"])
+      const extraRoot = dynamic ?? await absoluteReadRoot(invocation, input)
+      const result = await run(invocation, async fs => {
+        const { canonical } = await resolveTarget(input, fs, extraRoot)
+        return await readWorkspaceDocument(fs, canonical, input, invocation.signal)
+      }, extraRoot === undefined ? [] : [extraRoot])
+      if (grantId !== undefined) await options.accessCoordinator.requireGrant(invocation, grantId, ["read"])
+      return { outcome: "succeeded", toolCallId: invocation.toolCallId, content: jsonToolResultContent(result) }
+    },
+  })
   if (exactCommandPolicy !== undefined) registry.register(createCommandTool(exactCommandPolicy))
   for (const tool of options.mutationTools ?? []) registry.register(tool)
   registry.register(createReviewTool({ generation, generationKey, workspaceStore: options.workspaceStore }))

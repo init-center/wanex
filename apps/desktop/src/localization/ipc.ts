@@ -12,18 +12,28 @@ export function installDesktopLocalizationIpc(options: {
     removeHandler(channel: string): void;
   };
   readonly getWindow: () => LocalizationWindow | undefined;
+  readonly isReadAuthorized?: (event: { sender: unknown; senderFrame?: unknown }) => boolean;
   readonly readState: () => DesktopLocalizationState;
   readonly setDisplayLocale: (locale: AppLocale) => void;
 }): () => void {
-  function assertOwner(event: { sender: unknown; senderFrame?: unknown }): void {
+  function isMainOwner(event: { sender: unknown; senderFrame?: unknown }): boolean {
     const owner = options.getWindow();
-    if (owner === undefined || owner.isDestroyed() || event.sender !== owner.webContents ||
-        event.senderFrame !== owner.webContents.mainFrame) {
+    return (
+      owner !== undefined &&
+      !owner.isDestroyed() &&
+      event.sender === owner.webContents &&
+      event.senderFrame === owner.webContents.mainFrame
+    );
+  }
+  function assertOwner(event: { sender: unknown; senderFrame?: unknown }): void {
+    if (!isMainOwner(event)) {
       throw new Error("Localization request did not originate from the active Desktop main frame");
     }
   }
   options.ipcMain.handle(DESKTOP_LOCALIZATION_IPC.readState, async (event, value) => {
-    assertOwner(event);
+    if (!isMainOwner(event) && !options.isReadAuthorized?.(event)) {
+      throw new Error("Localization request did not originate from the active Desktop main frame");
+    }
     if (value !== undefined) throw new Error("Localization state request is invalid");
     return options.readState();
   });

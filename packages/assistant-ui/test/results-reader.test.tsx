@@ -6,6 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 import type { WorkspaceChangeSummary } from "@wanex/assistant";
 import type { Snapshot } from "../src/application/model.js";
 import type { Client } from "../src/client/contracts.js";
+import { PopoutCardContext } from "../src/ui/cards/card-context.js";
 import { ResultsReader } from "../src/ui/resources/reader.js";
 import { changedResultFiles, retainOpenResultHistory, type ResultEntry } from "../src/ui/resources/results.js";
 
@@ -179,4 +180,61 @@ it("returns to the same result identity when a new file reorders the list during
   await act(async () => refresh());
   await act(async () => document.querySelector<HTMLButtonElement>('[data-ui-action="all-results"]')!.click());
   expect(document.activeElement).toBe(document.querySelector('[data-ui-result-entry="original"]'));
+});
+
+it("renders docked interactive cards framelessly inside the workbench pane with a pop-out header action", async () => {
+  const htmlEntry: ResultEntry = {
+    key: "card-1",
+    sessionId: "ses_dock",
+    resource: {
+      kind: "artifact",
+      resourceId: "res_dock_1",
+      sha256: "b".repeat(64),
+      sizeBytes: 128,
+      mediaType: "text/html",
+      label: "Docked Lab",
+    },
+  };
+  const openCardPopout = vi.fn();
+  const client = {
+    dispatchAction: vi.fn(),
+    prepareResourceDelivery: vi.fn(() => new Promise(() => {})),
+    releaseResourceDelivery: vi.fn(async () => {}),
+  } as unknown as Client;
+
+  await act(async () =>
+    root.render(
+      <PopoutCardContext.Provider value={{ openCardPopout }}>
+        <ResultsReader
+          entries={[htmlEntry]}
+          selectedKey="card-1"
+          select={vi.fn()}
+          close={vi.fn()}
+          narrow={false}
+          embedded
+          client={client}
+          onSnapshot={vi.fn()}
+          onError={vi.fn()}
+        />
+      </PopoutCardContext.Provider>,
+    ),
+  );
+
+  expect(document.querySelector('[data-ui-result-card="html-artifact"]')).toBeTruthy();
+  expect(document.querySelector('[data-ui-card-frame][data-detached="true"]')).toBeTruthy();
+  expect(document.querySelector("[data-ui-card-floating-actions]")).toBeNull();
+
+  const popoutBtn = document.querySelector<HTMLButtonElement>('[data-ui-action="popout-result"]');
+  expect(popoutBtn).toBeTruthy();
+  await act(async () => {
+    popoutBtn!.click();
+  });
+  expect(openCardPopout).toHaveBeenCalledWith(
+    expect.objectContaining({
+      protocol: "html-artifact",
+      sessionId: "ses_dock",
+      resourceId: "res_dock_1",
+      title: "Docked Lab",
+    }),
+  );
 });

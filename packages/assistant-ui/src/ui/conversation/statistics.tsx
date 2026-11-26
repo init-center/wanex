@@ -17,16 +17,19 @@ import type { Client } from "../../client/contracts.js";
 type Statistics = NonNullable<Snapshot["conversation"]["operation"]>["statistics"];
 type ContextUsage = NonNullable<NonNullable<Statistics>["contextUsage"]>;
 
-export function ConversationStatistics({ statistics, client, sessionId, busy, onSnapshot, reserveSpace = false }: {
+interface StatisticsProps {
   readonly statistics: Statistics | undefined;
   readonly client?: Client | undefined; readonly sessionId?: string | undefined; readonly busy?: boolean | undefined;
   readonly onSnapshot?: ((snapshot: Snapshot) => void) | undefined;
   readonly reserveSpace?: boolean | undefined;
-}): ReactNode {
+}
+export function ConversationStatistics(props: StatisticsProps): ReactNode {
+  const compaction = useContextCompaction({ ...props, enabled: (props.statistics?.providerInvocations ?? 0) > 0 });
+  return <ConversationStatisticsView {...props} compaction={compaction}/>;
+}
+export function ConversationStatisticsView({ statistics, reserveSpace = false, compaction }: StatisticsProps & { compaction: ReturnType<typeof useContextCompaction> }): ReactNode {
   const { t, i18n } = useAppTranslation("statistics");
   const container = usePortalContainer();
-  const hasStatistics = statistics !== undefined && statistics.providerInvocations > 0;
-  const compaction = useContextCompaction({ client, sessionId, enabled: hasStatistics, busy, onSnapshot });
   if (statistics === undefined || statistics.providerInvocations === 0)
     return reserveSpace ? <div className={styles.slot} data-ui-statistics-slot /> : null;
   const number = new Intl.NumberFormat(i18n.language, { maximumFractionDigits: 1 });
@@ -120,7 +123,7 @@ export function ConversationStatistics({ statistics, client, sessionId, busy, on
                 <span className={styles.contextShare}>{number.format(context.inputTokens > 0 ? tokens / context.inputTokens * 100 : 0)}%</span>
               </div>)}
             </div>
-            <ContextCompactionControl controller={compaction} client={client} sessionId={sessionId} busy={busy} onSnapshot={onSnapshot}>{null}</ContextCompactionControl>
+            <ContextCompactionControl controller={compaction}>{null}</ContextCompactionControl>
           </Popover.Popup>
         </Popover.Positioner>
       </Popover.Portal>

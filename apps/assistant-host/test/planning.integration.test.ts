@@ -1,3 +1,4 @@
+import { handleSessionTitleRequest } from "./support/session-title.js";
 import { createServer } from "node:http";
 import { mkdtemp, rm, readFile, writeFile, mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -28,6 +29,7 @@ it.each(["general", "assistant", "revoked"] as const)(
       const chunks: Buffer[] = [];
       for await (const chunk of req) chunks.push(Buffer.from(chunk));
       const body = JSON.parse(Buffer.concat(chunks).toString());
+      if (handleSessionTitleRequest(body, res)) return;
       bodies.push(body);
       const latestUser = body.messages.findLast(
         (message: { role: string }) => message.role === "user",

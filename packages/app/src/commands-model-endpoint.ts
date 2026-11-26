@@ -1,3 +1,6 @@
+import { readWanexAppModelPurposes, setWanexAppModelPurpose } from "./model-purposes.js";
+import { readProviderModelConfigurations } from "./provider-models.js";
+import { readProviderConnectionCatalog } from "./provider-connections.js";
 import {
   readWanexAppActiveModelEndpoint,
   readWanexAppModelEndpoint,
@@ -18,6 +21,24 @@ export function createWanexAppModelEndpointCommands(
   context: WanexAppCommandContext,
 ): WanexAppModelEndpointCommands {
   return {
+    async readModelPurposes() { context.assertActive(); return readWanexAppModelPurposes(context.runtime.storage); },
+    async setModelPurpose(request) {
+      context.assertActive();
+      const result = await setWanexAppModelPurpose({ storage: context.runtime.storage, ...request, isModelEndpointExecutable: context.isModelEndpointExecutable });
+      if (request.purpose === "default") { context.setActiveModelEndpointId(result.default); context.goalCoordinator.signalActiveGoals(); }
+      return result;
+    },
+    async readProviderModels(request) {
+      context.assertActive();
+      const inventory = await readProviderModelConfigurations(context.runtime.storage, request.connectionId);
+      return { models: inventory.models ?? [], digest: inventory.digest };
+    },
+    async listProviderConnections() {
+      context.assertActive();
+      return (await readProviderConnectionCatalog(context.runtime.storage)).connections.map(({ secretRef, ...connection }) => ({
+        ...connection, credentialConfigured: secretRef !== undefined
+      }));
+    },
     async readActiveModelEndpoint() {
       context.assertActive();
       const endpoint = await readWanexAppActiveModelEndpoint(
@@ -57,6 +78,9 @@ export function createWanexAppModelEndpointCommands(
       const endpoints = await replaceWanexAppConnectedModelEndpoints({
         storage: context.runtime.storage,
         connection: request.connection,
+        ...(request.modelConfigurations === undefined ? {} : { modelConfigurations: request.modelConfigurations }),
+        ...(request.expectedConnectionDigest === undefined ? {} : { expectedConnectionDigest: request.expectedConnectionDigest }),
+        ...(request.expectedModelConfigurationDigest === undefined ? {} : { expectedModelConfigurationDigest: request.expectedModelConfigurationDigest }),
         ...(request.expectedPreviousEndpoints === undefined ? {} : { expectedPreviousEndpoints: request.expectedPreviousEndpoints }),
         ...(request.reasoningTemplates === undefined ? {} : { reasoningTemplates: request.reasoningTemplates }),
         endpoints: request.endpoints,
@@ -79,6 +103,9 @@ export function createWanexAppModelEndpointCommands(
       const result = await removeWanexAppModelEndpointConnection({
         storage: context.runtime.storage,
         connectionId: request.connectionId,
+        ...(request.expectedConnectionDigest === undefined ? {} : { expectedConnectionDigest: request.expectedConnectionDigest }),
+        ...(request.expectedModelConfigurationDigest === undefined ? {} : { expectedModelConfigurationDigest: request.expectedModelConfigurationDigest }),
+        ...(request.expectedPreviousEndpoints === undefined ? {} : { expectedPreviousEndpoints: request.expectedPreviousEndpoints }),
       });
       context.setActiveModelEndpointId(result.activeEndpointId);
       context.goalCoordinator.signalActiveGoals();

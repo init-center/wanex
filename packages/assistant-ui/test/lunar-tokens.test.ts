@@ -32,3 +32,28 @@ it("keeps component colour, type, radius and motion values in the shared token o
   }
   expect(violations).toEqual([]);
 });
+
+it("forbids platform-native select and OS date/time/color pickers across UI and desktop renderer", async () => {
+  const roots = [
+    fileURLToPath(new URL("../src/ui/", import.meta.url)),
+    fileURLToPath(new URL("../../../apps/desktop/src/renderer/", import.meta.url)),
+  ];
+  const forbidden = /<select\b|type=["'](?:datetime-local|date|time|month|week|color)["']/gu;
+  const violations: string[] = [];
+  async function scan(directory: string, base: string): Promise<void> {
+    for (const entry of await readdir(directory, { withFileTypes: true })) {
+      const path = join(directory, entry.name);
+      if (entry.isDirectory()) {
+        await scan(path, base);
+        continue;
+      }
+      if (!entry.name.endsWith(".tsx")) continue;
+      const content = await readFile(path, "utf8");
+      for (const match of content.matchAll(forbidden)) {
+        violations.push(`${relative(base, path)}: ${match[0]}`);
+      }
+    }
+  }
+  for (const dir of roots) await scan(dir, dir);
+  expect(violations).toEqual([]);
+});

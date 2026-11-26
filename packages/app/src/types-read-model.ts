@@ -52,6 +52,7 @@ export interface WanexAppRecentSessionRow {
   readonly createdAt: number;
   readonly updatedAt: number;
   readonly archivedAt?: number;
+  readonly forkedFromSessionId?: SessionId;
 }
 
 export interface WanexAppReadSessionInputProvenanceRequest {
@@ -116,7 +117,7 @@ export interface WanexAppSessionTranscriptRow {
   readonly presentation?: "plan_execution" | "goal_continuation";
   readonly editSource?: { readonly inputId: string; readonly turnId: string; readonly jobId: string; readonly sourceMessageId: string };
   readonly superseded?: boolean;
-  readonly process?: { readonly modelId?: string; readonly termination?: string; readonly key: string; readonly state: string; readonly createdAt: number; readonly finishedAt?: number };
+  readonly process?: { readonly modelId?: string; readonly errorMessage?: string; readonly termination?: string; readonly key: string; readonly state: string; readonly createdAt: number; readonly finishedAt?: number };
   readonly id: string;
   readonly kind: WanexAppSessionTranscriptRowKind;
   readonly recordId: string;

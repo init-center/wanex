@@ -1,3 +1,4 @@
+import { handleSessionTitleRequest } from "./support/session-title.js";
 import { browserAssets } from "./support/browser-assets.js"
 import { createServer, request as httpRequest } from "node:http"
 import { execFile } from "node:child_process"
@@ -24,6 +25,7 @@ import { createIsolatedChangeTools } from "../src/workspace/isolated-changes/too
 import { createWorkspaceController } from "../src/workspace/controller.js"
 import { resolveAssistantContext } from "../src/context/resolve.js"
 import { agentTaskPolicy } from "../src/agent-tasks/context.js"
+import { publicQueryPolicy, publicQueryTools } from "../src/public-query/tools.js"
 import { LocalToolPermissionPolicy } from "../src/provider/tool-permission.js"
 
 const serviceBin = join(import.meta.dirname, `../../../target/debug/wanex-system-service${process.platform === "win32" ? ".exe" : ""}`)
@@ -38,6 +40,53 @@ afterEach(async () => {
 })
 
 describe("Assistant Host durable workspace", () => {
+  it("finds files and matching lines without a command or wider folder access", async () => {
+    const { started, first, second, outside, provider } = await setup()
+    await mkdir(join(first, "src"))
+    await writeFile(join(first, "src", "settings.ts"), "first\nconst retryLimit = 3\nlast\n")
+    await writeFile(join(second, "settings.ts"), "const retryLimit = 9\n")
+    await writeFile(join(first, ".env"), "retryLimit=secret")
+    await writeFile(join(outside, "secret.txt"), "retryLimit=outside-secret")
+    const turn = await submit(started, "workspace-search", `CALLS:${JSON.stringify([
+      { name: "workspace_find_files", input: { rootId: "first", pattern: "**/*.ts" } },
+      { name: "workspace_search_text", input: { rootId: "first", query: "retryLimit" } },
+    ])}`)
+    const calls = await started.runtime.storage.listToolExecutions({ turnId: turn.id })
+    expect(calls.map(call => call.state)).toEqual(["succeeded", "succeeded"])
+    expect(calls[0]?.content?.[0]).toMatchObject({ type: "json", value: {
+      rootId: "first", matches: [{ path: "src/settings.ts" }], truncated: false,
+    } })
+    expect(calls[1]?.content?.[0]).toMatchObject({ type: "json", value: {
+      rootId: "first", matches: [{ path: "src/settings.ts", line: 2, preview: "const retryLimit = 3" }], truncated: false,
+    } })
+    expect(JSON.stringify(calls[1]?.content)).not.toContain("secret")
+    expect(JSON.stringify(provider.requests[0])).not.toContain("workspace_exec")
+  })
+
+  it("reads PDF, Word and Excel through a text-only model with source locations", async () => {
+    const { started, first } = await setup()
+    const files = ["reference.pdf", "report.docx", "metrics.xlsx"]
+    for (const file of files) await writeFile(join(first, file),
+      await readFile(new URL("./fixtures/documents/" + file, import.meta.url)))
+    await writeFile(join(first, "broken.docx"), "not a document")
+    const turn = await submit(started, "read-documents", `CALLS:${JSON.stringify(
+      [...files, "broken.docx", "escape.txt"].map(path => ({
+        name: "workspace_read_document", input: { rootId: "first", path },
+      })),
+    )}`)
+    const calls = await started.runtime.storage.listToolExecutions({ turnId: turn.id })
+    expect(calls.map(call => call.state)).toEqual(["succeeded", "succeeded", "succeeded", "failed", "failed"])
+    expect(calls[0]?.content?.[0]).toMatchObject({ type: "json", value: { format: "pdf",
+      sections: [{ page: 1, text: "Page one source" }],
+    } })
+    expect(calls[1]?.content?.[0]).toMatchObject({ type: "json", value: { format: "docx",
+      sections: [{ paragraph: 1, heading: true, text: "Release notes" }, { paragraph: 2, text: "Retry window: 20 seconds." }],
+    } })
+    expect(calls[2]?.content?.[0]).toMatchObject({ type: "json", value: { format: "xlsx", sheet: "Results",
+      sections: [{ row: 2, cells: [{ ref: "A2", value: "深圳" }, { ref: "C2", value: "19" }] }],
+    } })
+  })
+
   it.runIf(process.platform === "darwin")("file delivery: command-created Markdown is presented, observed and immutable after restart", async () => {
     const { started, first, storeDir, workspace, provider } = await setup({ writable: true, executionEnvironment: "macos-seatbelt", commandPrograms: ["node"] })
     const turn = await submit(started, "delivery", `CALLS:${JSON.stringify([
@@ -1115,7 +1164,13 @@ describe("Assistant Host durable workspace", () => {
     expect(await started.runtime.storage.listToolExecutions({ turnId: turn.id })).toEqual([])
     expect(await started.workspace!.port.readAuthority()).toEqual(authority)
     expect(started.workspace!.toolPermissionPolicy.snapshot()).toMatchObject({ implementationId: "wanex.assistant.workspace.access-policy" })
-    expect(turn.executionBinding.permissionSnapshot).toEqual(agentTaskPolicy(started.workspace!.toolPermissionPolicy).snapshot())
+    const publicQueries = publicQueryTools({
+      sourceTexts: async () => [],
+      include: name => name === "web_fetch" || name === "weather_forecast"
+    })
+    expect(turn.executionBinding.permissionSnapshot).toEqual(
+      agentTaskPolicy(publicQueryPolicy(started.workspace!.toolPermissionPolicy, publicQueries)).snapshot()
+    )
     const publicMessages = await started.runtime.storage.listSessionMessages({ sessionId: turn.sessionId })
     expect(publicMessages.map(({ role }) => role)).toEqual(["user", "assistant"])
     expect(JSON.stringify(publicMessages)).not.toContain("# Trusted execution environment")
@@ -2037,6 +2092,43 @@ describe("Assistant Host durable workspace", () => {
     }
   })
 
+  it("composes read-only public query and card tools for scheduled turns without granting file or schedule-mutation authority", async () => {
+    const { started } = await setup()
+    const tick = await started.shell.trustedExecution.submitScheduledTick({
+      scheduleId: "sched_shenzhen_weather",
+      tickId: "tick_1",
+      sessionId: "ses_schedule_weather",
+      text: "用 weather_forecast 查询深圳今天的天气",
+      nonOverlap: true,
+    })
+    expect(tick.status).toBe("submitted")
+    if (tick.status !== "submitted") return
+
+    const turn = await started.runtime.storage.getSessionTurn(tick.receipt.turnId)
+    expect(turn).not.toBeNull()
+    const snapshotJson = JSON.stringify(turn!.executionBinding.toolSnapshot)
+    expect(snapshotJson).toContain('"name":"weather_forecast"')
+    expect(snapshotJson).toContain('"name":"web_fetch"')
+    expect(snapshotJson).toContain('"name":"render_ui_card"')
+    expect(snapshotJson).toContain('"name":"create_html_artifact"')
+    expect(snapshotJson).not.toContain("workspace_read_text")
+    expect(snapshotJson).not.toContain("workspace_apply_changeset")
+    expect(snapshotJson).not.toContain("workspace_exec")
+    expect(snapshotJson).not.toContain("manage_schedule")
+    expect(snapshotJson).not.toContain("list_schedules")
+    expect(snapshotJson).not.toContain("request_user_input")
+    expect(turn!.executionBinding.executionEnvironment).toBeUndefined()
+
+    // Public query policy must match the exact weather_forecast + web_fetch policy digest so scheduled runs never stall on interactive approval
+    const expectedQueries = publicQueryTools({
+      sourceTexts: async () => [],
+      include: name => name === "web_fetch" || name === "weather_forecast",
+    })
+    expect(turn!.executionBinding.permissionSnapshot).toEqual(
+      publicQueryPolicy(started.workspace!.toolPermissionPolicy, expectedQueries).snapshot(),
+    )
+  })
+
   it("rejects an explicit environment that conflicts with Host-resolved authority", async () => {
     const { started } = await setup()
     await submit(started, "ses_environment", "hello")
@@ -2266,6 +2358,7 @@ async function providerFixture() {
     const chunks = []
     for await (const chunk of request) chunks.push(Buffer.from(chunk))
     const body = JSON.parse(Buffer.concat(chunks).toString("utf8"))
+    if (handleSessionTitleRequest(body, response)) return;
     requests.push(body)
     const messages = body.messages as { role: string; content: string }[]
     const index = messages.map((message) => message.role).lastIndexOf("user")

@@ -291,7 +291,7 @@ export function parseRequiredNonNegativeIntegerField(
 
 export function parseSurfaceSessionStateRequest(
   input: unknown,
-  command: "archiveSession" | "restoreSession",
+  command: "archiveSession" | "restoreSession" | "deleteArchivedSession",
 ): ArchiveSessionRequest | RestoreSessionRequest {
   const context = `${command} input`;
   const record = parseRecord(input, context);
@@ -344,7 +344,50 @@ export function optionalPresentationPreferences(record: Record<string, unknown>)
   if (showReasoning !== undefined && typeof showReasoning !== "boolean") throw new SurfaceValidationError("Invalid reasoning display preference");
   const motion = record.motion;
   if (motion !== undefined && motion !== "full" && motion !== "reduce") throw new SurfaceValidationError("Invalid motion preference");
+  const textSize = record.textSize;
+  if (textSize !== undefined && textSize !== "small" && textSize !== "default" && textSize !== "large") throw new SurfaceValidationError("Invalid text size preference");
+  const sidebarCollapsed = record.sidebarCollapsed;
+  if (sidebarCollapsed !== undefined && typeof sidebarCollapsed !== "boolean") throw new SurfaceValidationError("Invalid sidebar collapsed preference");
+  const workbenchPanelWidth = record.workbenchPanelWidth;
+  if (
+    workbenchPanelWidth !== undefined &&
+    workbenchPanelWidth !== null &&
+    (typeof workbenchPanelWidth !== "number" ||
+      !Number.isInteger(workbenchPanelWidth) ||
+      workbenchPanelWidth < 320 ||
+      workbenchPanelWidth > 820)
+  ) {
+    throw new SurfaceValidationError("Invalid workbench panel width preference");
+  }
+  const rawMonthlyBudgetUsd = record.monthlyBudgetUsd;
+  let monthlyBudgetUsd: number | null | undefined = undefined;
+  if (rawMonthlyBudgetUsd !== undefined) {
+    if (rawMonthlyBudgetUsd === null) {
+      monthlyBudgetUsd = null;
+    } else if (
+      typeof rawMonthlyBudgetUsd === "number" &&
+      Number.isFinite(rawMonthlyBudgetUsd) &&
+      rawMonthlyBudgetUsd > 0 &&
+      rawMonthlyBudgetUsd <= 100_000
+    ) {
+      monthlyBudgetUsd = Math.round(rawMonthlyBudgetUsd * 100) / 100;
+    } else {
+      throw new SurfaceValidationError("Invalid monthly budget preference");
+    }
+  }
   const pins = record.pinnedSessions;
   if (pins !== undefined && (!Array.isArray(pins) || pins.length > 256 || pins.some(id => typeof id !== "string" || id.length === 0 || Buffer.byteLength(id, "utf8") > 256) || new Set(pins).size !== pins.length)) throw new SurfaceValidationError("Invalid pinned sessions");
-  return { ...(sendKey === undefined ? {} : { sendKey }), ...(showReasoning === undefined ? {} : { showReasoning }), ...(motion === undefined ? {} : { motion }), ...(pins === undefined ? {} : { pinnedSessions: [...pins] as string[] }) };
+  const pinnedGroups = record.pinnedGroups;
+  if (pinnedGroups !== undefined && (!Array.isArray(pinnedGroups) || pinnedGroups.length > 256 || pinnedGroups.some(id => typeof id !== "string" || id.length === 0 || Buffer.byteLength(id, "utf8") > 256) || new Set(pinnedGroups).size !== pinnedGroups.length)) throw new SurfaceValidationError("Invalid pinned groups");
+  return {
+    ...(sendKey === undefined ? {} : { sendKey }),
+    ...(showReasoning === undefined ? {} : { showReasoning }),
+    ...(motion === undefined ? {} : { motion }),
+    ...(textSize === undefined ? {} : { textSize }),
+    ...(sidebarCollapsed === undefined ? {} : { sidebarCollapsed }),
+    ...(workbenchPanelWidth === undefined ? {} : { workbenchPanelWidth }),
+    ...(monthlyBudgetUsd === undefined ? {} : { monthlyBudgetUsd }),
+    ...(pins === undefined ? {} : { pinnedSessions: [...pins] as string[] }),
+    ...(pinnedGroups === undefined ? {} : { pinnedGroups: [...pinnedGroups] as string[] }),
+  };
 }

@@ -106,17 +106,70 @@ fn response_retry_blocks_started_side_effects_even_when_idempotent_or_failed() {
         "missing_binding",
         "empty_binding",
         "remote_hint",
+        "remote_read",
+        "observation",
+        "metered",
+        "unchanged",
+        "changed",
+        "before_dispatch",
+        "during_dispatch",
+        "missing_children",
+        "historical_web_fetch",
+        "historical_weather",
     ] {
         for failed in [false, true] {
             let mut descriptor = json!({"name":"operation","risk":"mutating","idempotent":true,
                 "effectScope":"authorization","concurrency":"exclusive","resultMode":"immediate"});
             let runtime_binding = json!({"implementationId":"test.authorization","implementationRevision":"2",
                 "configurationDigest":"original"});
-            let snapshot = json!({"tools":[{"descriptor":descriptor.clone(),"runtimeBinding":runtime_binding.clone()}]});
+            let mut snapshot = json!({"tools":[{"descriptor":descriptor.clone(),"runtimeBinding":runtime_binding.clone()}]});
             descriptor["runtimeBinding"] = runtime_binding;
             match risk {
-                "read_only" | "mutating" | "external" => {
+                "read_only"
+                | "observation"
+                | "metered"
+                | "remote_read"
+                | "historical_web_fetch"
+                | "historical_weather" => {
+                    let (name, owner) = match risk {
+                        "historical_web_fetch" => ("web_fetch", "wanex.assistant-host.web-fetch"),
+                        "historical_weather" => {
+                            ("weather_forecast", "wanex.assistant-host.weather-forecast")
+                        }
+                        "remote_read" => ("operation", "wanex.mcp.client:remote:operation"),
+                        _ => ("operation", "test.observer"),
+                    };
+                    let mut declared = json!({"name":name,"risk":if matches!(risk,"read_only" | "remote_read") {"read_only"} else {"external"},
+                        "resultMode":"immediate","concurrency":"parallel_safe","idempotent":true});
+                    if matches!(risk, "observation" | "metered") {
+                        declared["userEffect"] = json!(risk);
+                    }
+                    let binding = json!({"implementationId":owner,"implementationRevision":"1"});
+                    snapshot = json!({"tools":[{"descriptor":declared,"runtimeBinding":binding}]});
+                    descriptor = declared;
+                    descriptor["runtimeBinding"] = binding;
+                }
+                "mutating" | "external" => {
                     descriptor = json!({"name":"operation","risk":risk,"idempotent":true})
+                }
+                "unchanged" | "changed" => {
+                    let receipt = json!({"ok":risk == "unchanged"});
+                    descriptor["unchangedResult"] = receipt;
+                    descriptor.as_object_mut().unwrap().remove("effectScope");
+                    let mut declared = descriptor.clone();
+                    let binding = declared
+                        .as_object_mut()
+                        .unwrap()
+                        .remove("runtimeBinding")
+                        .unwrap();
+                    snapshot = json!({"tools":[{"descriptor":declared,"runtimeBinding":binding}]});
+                }
+                "missing_children" => {
+                    descriptor = json!({"name":"agent_delegate","risk":"external","resultMode":"deferred","idempotent":true,"concurrency":"exclusive"});
+                    let binding = json!({"implementationId":"wanex.runtime.agent-delegate","implementationRevision":"4"});
+                    snapshot =
+                        json!({"tools":[{"descriptor":descriptor,"runtimeBinding":binding}]});
+                    descriptor["runtimeBinding"] = binding;
                 }
                 "legacy" => {
                     descriptor.as_object_mut().unwrap().remove("effectScope");
@@ -149,13 +202,22 @@ fn response_retry_blocks_started_side_effects_even_when_idempotent_or_failed() {
                 } else {
                     Some(snapshot)
                 });
+            let name = if risk == "missing_children" {
+                "agent_delegate"
+            } else if risk == "historical_web_fetch" {
+                "web_fetch"
+            } else if risk == "historical_weather" {
+                "weather_forecast"
+            } else {
+                "operation"
+            };
             let invocation =
                 begin_test_provider_invocation(&service, &parent, &started, &job, "worker");
             let source = service.finish_provider_invocation(&wanex_system_service::FinishProviderInvocation {
                 session_id:"queue".into(),turn_id:"parent".into(),attempt_id:started.attempt.id.clone(),
                 input_id:parent.admission.input_id.clone(),job_id:job.id.clone(),worker_id:"worker".into(),
                 lease_token:job.lease_token.clone().unwrap(),invocation_id:invocation.id,outcome:"succeeded".into(),
-                assistant_message:Some(json!([{"type":"tool_call","id":"part","toolCallId":"call","toolName":"operation","input":{}}])),
+                assistant_message:Some(json!([{"type":"tool_call","id":"part","toolCallId":"call","toolName":name,"input":{}}])),
                 provider_state:None,provider_request_id:None,error:None,
             }).unwrap().unwrap().assistant_message.unwrap();
             let execution = service
@@ -170,7 +232,7 @@ fn response_retry_blocks_started_side_effects_even_when_idempotent_or_failed() {
                     lease_token: job.lease_token.clone().unwrap(),
                     principal_id: "user".into(),
                     tool_call_id: "call".into(),
-                    tool_name: "operation".into(),
+                    tool_name: name.into(),
                     input: json!({}),
                     descriptor,
                     permission: json!({"status":"allow","reason":"test"}),
@@ -179,6 +241,7 @@ fn response_retry_blocks_started_side_effects_even_when_idempotent_or_failed() {
                     idempotency_key: "tool".into(),
                 })
                 .unwrap();
+            let cancelled = matches!(risk, "before_dispatch" | "during_dispatch");
             let (content, digest) = tool_json_content(json!({"ok":!failed}));
             service
                 .finish_tool_execution(&wanex_system_service::FinishToolExecution {
@@ -191,20 +254,43 @@ fn response_retry_blocks_started_side_effects_even_when_idempotent_or_failed() {
                     lease_token: job.lease_token.clone().unwrap(),
                     execution_id: execution.execution.id,
                     invocation_attempt_id: execution.invocation_attempt.unwrap().id,
-                    state: if failed { "failed" } else { "succeeded" }.into(),
-                    content: Some(content),
-                    content_digest: Some(digest),
-                    is_error: Some(failed),
+                    state: if cancelled {
+                        "cancelled"
+                    } else if failed {
+                        "failed"
+                    } else {
+                        "succeeded"
+                    }
+                    .into(),
+                    content: (!cancelled).then_some(content),
+                    content_digest: (!cancelled).then_some(digest),
+                    is_error: (!cancelled).then_some(failed),
                     result_presentation: None,
-                    error: None,
+                    error: cancelled.then(|| json!({"reason":"aborted","phase":risk})),
                 })
                 .unwrap()
                 .unwrap();
             cancel_parent(&service, &parent, &started, &job);
             // Reopening must use admitted evidence, not today's tool registry.
             let service = SystemService::open(_dir.path()).unwrap();
+            let visible = service
+                .read_session_turn_queue(&ReadSessionTurnQueue {
+                    session_id: "queue".into(),
+                    lookup_turn_id: Some("parent".into()),
+                    request_id: None,
+                })
+                .unwrap()
+                .lookup_regeneratable;
             let result = service.submit_session_turn(&retry_request("retry"));
-            let allowed = risk == "read_only" || (risk == "authorization" && !failed);
+            let allowed = matches!(
+                risk,
+                "read_only"
+                    | "observation"
+                    | "historical_web_fetch"
+                    | "historical_weather"
+                    | "before_dispatch"
+            ) || (matches!(risk, "authorization" | "unchanged") && !failed);
+            assert_eq!(visible, Some(allowed), "{risk} projection, failed={failed}");
             assert_eq!(result.is_ok(), allowed, "{risk}, failed={failed}");
             assert_eq!(
                 service.get_session_turn("retry").unwrap().is_some(),

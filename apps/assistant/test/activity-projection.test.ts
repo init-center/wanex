@@ -38,3 +38,44 @@ it.each([
   // A current operation must not change a different turn's historical status.
   expect(projectConversationTimelineParts("session", [row], { turnId: "another-turn", state: "failed" })[0]?.[0]).not.toMatchObject({ state: "not_continued" });
 });
+
+it.each([
+  ["running", "waiting"],
+  ["cancel_requested", "waiting"],
+  ["failed", "not_continued"],
+  ["interrupted", "not_continued"],
+  ["succeeded", "not_continued"],
+  ["cancelled", "cancelled"],
+] as const)("projects a tool call without a receipt in a %s turn as %s", (state, expected) => {
+  const call = (toolCallId: string) => ({
+    partId: toolCallId, type: "tool_call" as const, visibility: "default" as const,
+    toolName: "workspace_apply_changeset", toolCallId,
+  });
+  const rows = [
+    { id: "old", turnId: "older-turn", parts: [call("new")] },
+    { id: "current", turnId: "turn", parts: [call("completed"), call("new")] },
+    { id: "receipt", turnId: "turn", parts: [
+      { partId: "result", type: "tool_result" as const, visibility: "default" as const,
+        toolCallId: "completed", isError: false },
+    ] },
+  ];
+  const projected = projectConversationTimelineParts("session", rows, { turnId: "turn", state });
+  expect(projected[0]).toMatchObject([{ state: "waiting" }]);
+  expect(projected[1]).toMatchObject([{ state: "succeeded" }, { state: expected }]);
+  expect(projected[2]).toEqual([]);
+  const history = rows.map(row => row.turnId === "turn" ? { ...row, process: { state } } : row);
+  expect(projectConversationTimelineParts("session", history)).toEqual(projected);
+});
+
+it.each([
+  ["running", "running"],
+  ["cancel_requested", "running"],
+  ["failed", "needs_attention"],
+  ["cancelled", "needs_attention"],
+] as const)("projects a recorded running tool with a %s owner as %s", (state, expected) => {
+  const rows = [{ id: "row", turnId: "turn", process: { state }, parts: [{
+    partId: "call", type: "tool_call" as const, visibility: "default" as const,
+    toolName: "workspace_apply_changeset", toolCallId: "call", executionState: "running" as const,
+  }] }];
+  expect(projectConversationTimelineParts("session", rows)[0]).toMatchObject([{ state: expected }]);
+});

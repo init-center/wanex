@@ -48,6 +48,21 @@ describe("Web Team application contract", () => {
     })
   })
 
+  it("localizes invalid group responses by code and preserves unknown failure details", () => {
+    const page = teamPage("team_selected", [])
+    for (const code of ["invalid_transport_response", "command_error"] as const) {
+      const team = projectTeamView({
+        list: listEnvelope(page),
+        read: { ...envelope(undefined), ok: false, error: { code, category: "runtime", message: "Diagnostic details" } },
+        selectedConversationId: "team_selected"
+      })
+      expect(team.state).toBe("failed")
+      expect(team.conversationId).toBe("team_selected")
+      expect(team.message).toBe("Diagnostic details")
+      expect(team.messageCode).toBe(code === "invalid_transport_response" ? "invalidResponse" : undefined)
+    }
+  })
+
   it("prepends stable earlier pages without duplicates or stale selection writes", () => {
     const previousPage = teamPage("team_merge", [
       message("message_middle", 20),
@@ -80,6 +95,12 @@ describe("Web Team application contract", () => {
       "message_latest"
     ])
     expect(merged.page).not.toHaveProperty("nextCursor")
+    const refreshed = projectTeamView({
+      list: listEnvelope(currentPage), read: readEnvelope(currentPage),
+      selectedConversationId: "team_merge", previous: merged,
+    })
+    expect(refreshed.page?.messages.map(item => item.messageId)).toEqual(merged.page?.messages.map(item => item.messageId))
+    expect(refreshed.page).not.toHaveProperty("nextCursor")
 
     expect(mergeEarlierTeamPage({
       current: readyTeam(teamPage("team_other", [])),

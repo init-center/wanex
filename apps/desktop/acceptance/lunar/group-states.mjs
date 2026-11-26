@@ -96,7 +96,7 @@ try {
   if(await page.locator('[data-ui-close-workbench]').isVisible()) await page.locator('[data-ui-close-workbench]').click();
   await ref.locator('#d-group').evaluate(n=>n.close());await settle(ref);await open(page,zh);await expect(dialog.locator('input[type="checkbox"]')).toHaveCount(3);await settle(page);await ref.locator('#d-group').evaluate(n=>n.showModal());await settle(ref);
   await dialog.locator('[data-ui-team-create-header] button').click();await ref.locator('#d-group').evaluate(n=>n.close());await motion(dialog,ref.locator('#d-group'),prefix+'-close');await expect(dialog).toBeHidden();
-  assert.equal(await page.evaluate(()=>window.__lunarActions.filter(a=>!['read-context-compaction','read-projects','list-assistants','create-team-conversation'].includes(a.type)).length),0,'no inference, replay or unrelated action');
+  assert.equal(await page.evaluate(()=>window.__lunarActions.filter(a=>!['read-context-compaction','read-group-folders','list-assistants','create-team-conversation'].includes(a.type)).length),0,'no inference, replay or unrelated action');
   evidence.csp.push(...await page.evaluate(()=>window._csp));evidence.configurations.push(cfg);await context.close();
  }
  assert.deepEqual(evidence.errors,[]);assert.deepEqual(evidence.external,[]);assert.deepEqual(evidence.csp,[]);await writeFile(join(out,'group-states.json'),JSON.stringify(evidence,null,2));console.log(JSON.stringify({passed:true,configurations:evidence.configurations.length,comparisons:evidence.comparisons.length,motion:evidence.motion.length,screenshots:evidence.screenshots.length}));

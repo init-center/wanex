@@ -543,6 +543,7 @@ interface CreateSessionRequest {
     readonly scope?: SessionScope;
     // (undocumented)
     readonly title?: string;
+    readonly titleSource?: "fallback" | "user";
 }
 
 // @public
@@ -1066,6 +1067,22 @@ interface ImageNormalizationResourceProvenanceCause {
     readonly normalizationKey: string;
     // (undocumented)
     readonly policy: string;
+}
+
+// @public
+interface ImageQuestionResourceProvenanceCause {
+    // (undocumented)
+    readonly descriptionKey: string;
+    // (undocumented)
+    readonly endpointDigest: string;
+    // (undocumented)
+    readonly kind: "image_question";
+    // (undocumented)
+    readonly promptVersion: string;
+    // (undocumented)
+    readonly questionDigest: string;
+    // (undocumented)
+    readonly scopeKey: string;
 }
 
 // @public (undocumented)
@@ -2422,7 +2439,7 @@ interface ResourceMessagePart extends MessagePartBase, ResourceInputEvidence {
 type ResourceOrigin = "user_upload" | "model_output" | "tool_output" | "provider_file" | "remote_url" | "system";
 
 // @public (undocumented)
-type ResourceProvenanceCause = ProviderOutputResourceProvenanceCause | ToolExecutionResourceProvenanceCause | MediaGenerationResourceProvenanceCause | ImageDescriptionResourceProvenanceCause | ImageNormalizationResourceProvenanceCause;
+type ResourceProvenanceCause = ProviderOutputResourceProvenanceCause | ToolExecutionResourceProvenanceCause | MediaGenerationResourceProvenanceCause | ImageDescriptionResourceProvenanceCause | ImageQuestionResourceProvenanceCause | ImageNormalizationResourceProvenanceCause;
 
 // @public (undocumented)
 type ResourceProvenanceId = string;
@@ -2661,6 +2678,44 @@ interface SessionAttemptRecord {
 type SessionAttemptState = "running" | "suspended" | "succeeded" | "failed" | "cancelled" | "interrupted" | "recovery_required";
 
 // @public (undocumented)
+interface SessionForkChildSummary {
+    // (undocumented)
+    readonly createdAt: number;
+    // (undocumented)
+    readonly sessionId: SessionId;
+    // (undocumented)
+    readonly sourceMessageId: MessageId;
+    // (undocumented)
+    readonly sourceSequence: number;
+    // (undocumented)
+    readonly status: SessionStatus;
+    // (undocumented)
+    readonly title?: string;
+}
+
+// @public (undocumented)
+interface SessionForkProvenance {
+    // (undocumented)
+    readonly forkedAt: number;
+    // (undocumented)
+    readonly forkedMessageCount: number;
+    // (undocumented)
+    readonly siblings?: readonly SessionForkChildSummary[];
+    // (undocumented)
+    readonly sourceDeleted: boolean;
+    // (undocumented)
+    readonly sourceMessageId: MessageId;
+    // (undocumented)
+    readonly sourceSequence: number;
+    // (undocumented)
+    readonly sourceSessionId: SessionId;
+    // (undocumented)
+    readonly sourceSessionStatus?: SessionStatus;
+    // (undocumented)
+    readonly sourceSessionTitle?: string;
+}
+
+// @public (undocumented)
 interface SessionHistoryRevision {
     // (undocumented)
     readonly fromSequence: number;
@@ -2688,6 +2743,10 @@ interface SessionHistoryRevisionRequest {
 
 // @public (undocumented)
 interface SessionHistorySnapshot {
+    // (undocumented)
+    readonly childForks?: readonly SessionForkChildSummary[];
+    // (undocumented)
+    readonly fork?: SessionForkProvenance;
     // (undocumented)
     readonly headMessageId?: string;
     // (undocumented)
@@ -2804,6 +2863,8 @@ interface SessionRecord {
     readonly archivedAt?: number;
     // (undocumented)
     readonly createdAt: number;
+    // (undocumented)
+    readonly forkedFromSessionId?: SessionId;
     // (undocumented)
     readonly id: SessionId;
     // (undocumented)

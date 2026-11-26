@@ -3,11 +3,12 @@ use crate::generated::storage_rpc::SessionsStorageRpcCommand;
 use serde_json::Value;
 use wanex_system_service::{
     AdmitSessionInput, AppendSessionMessage, ApplySessionTurnControl, BeginProviderInvocation,
-    FinishProviderInvocation, InterruptSessionTurn, ListProviderInvocations, ListSessionAttempts,
-    ListSessionTurnControls, ListSessionTurns, ListSessions, MarkProviderInvocationOutput,
-    RenameSession, RequestSessionTurnCancel, SessionScope, SessionStateTransition,
-    SessionTurnPageCursor, SettleSessionTurn, StartSessionTurnAttempt, SteerSessionTurn,
-    SubmitSessionTurn, SystemService, SystemServiceError,
+    FinishProviderInvocation, ForkSession, InterruptSessionTurn, ListProviderInvocations,
+    ListSessionAttempts, ListSessionTurnControls, ListSessionTurns, ListSessions,
+    MarkProviderInvocationOutput, ReadUsageSummary, RenameSession, RequestSessionTurnCancel,
+    SearchSessions, SessionScope, SessionStateTransition, SessionTurnPageCursor, SettleSessionTurn,
+    StartSessionTurnAttempt, SteerSessionTurn, SubmitSessionTurn, SystemService,
+    SystemServiceError,
 };
 
 pub(super) fn handle_sessions_request(
@@ -40,13 +41,15 @@ pub(super) fn handle_sessions_request(
             .map_err(Into::into)
         }
         SessionsStorageRpcCommand::CreateSessionCommand(command) => {
+            let title_source = command.title_source.map(|value| value.to_string());
             let kind = command.kind.0.map(|value| value.to_string());
             let scope: Option<SessionScope> = project_wire(command.scope)?;
-            serde_json::to_value(service.create_session(
+            serde_json::to_value(service.create_session_with_title_source(
                 command.id.0.as_deref(),
                 command.title.0.as_deref(),
                 kind.as_deref(),
                 scope.as_ref(),
+                title_source.as_deref(),
             )?)
             .map_err(Into::into)
         }
@@ -57,6 +60,34 @@ pub(super) fn handle_sessions_request(
             let request: ListSessions = project_wire(command.request)?;
             serde_json::to_value(service.list_sessions(&request)?).map_err(Into::into)
         }
+        SessionsStorageRpcCommand::SearchSessionsCommand(command) => {
+            let request: SearchSessions = project_wire(command.request)?;
+            serde_json::to_value(service.search_sessions(&request)?).map_err(Into::into)
+        }
+        SessionsStorageRpcCommand::ReadUsageSummaryCommand(command) => {
+            let request: ReadUsageSummary = project_wire(command.request)?;
+            serde_json::to_value(service.read_usage_summary(&request)?).map_err(Into::into)
+        }
+        SessionsStorageRpcCommand::ClaimSessionTitleCommand(command) => {
+            let request = command.request;
+            serde_json::to_value(service.claim_session_title(
+                &request.session_id,
+                &request.input_id,
+                &request.turn_id,
+                request.operation_id.as_str(),
+                request.fallback_title.as_str(),
+            )?)
+            .map_err(Into::into)
+        }
+        SessionsStorageRpcCommand::FinishSessionTitleCommand(command) => {
+            let request = command.request;
+            serde_json::to_value(service.finish_session_title(
+                &request.session_id,
+                request.operation_id.as_str(),
+                request.title.0.as_deref(),
+            )?)
+            .map_err(Into::into)
+        }
         SessionsStorageRpcCommand::RenameSessionCommand(command) => {
             let request: RenameSession = project_wire(command.request)?;
             serde_json::to_value(service.rename_session(&request)?).map_err(Into::into)
@@ -64,6 +95,15 @@ pub(super) fn handle_sessions_request(
         SessionsStorageRpcCommand::ArchiveSessionCommand(command) => {
             let request: SessionStateTransition = project_wire(command.request)?;
             serde_json::to_value(service.archive_session(&request)?).map_err(Into::into)
+        }
+        SessionsStorageRpcCommand::DeleteArchivedSessionCommand(command) => {
+            let request: SessionStateTransition = project_wire(command.request)?;
+            service.delete_archived_session(&request)?;
+            Ok(serde_json::Value::Null)
+        }
+        SessionsStorageRpcCommand::ForkSessionCommand(command) => {
+            let request: ForkSession = project_wire(command.request)?;
+            serde_json::to_value(service.fork_session(&request)?).map_err(Into::into)
         }
         SessionsStorageRpcCommand::RestoreSessionCommand(command) => {
             let request: SessionStateTransition = project_wire(command.request)?;

@@ -36,7 +36,7 @@
     "react-dom": "^19.2.8"
   },
   "devDependencies": {
-    "@electron/asar": "^4.3.0",
+    "@electron/asar": "^4.3.4",
     "@electron/get": "^5.1.0",
     "@electron/packager": "^20.3.0",
     "@playwright/test": "^1.64.0",

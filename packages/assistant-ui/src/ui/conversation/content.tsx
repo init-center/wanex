@@ -40,6 +40,6 @@ export function MessageCopyAction({ rowId, text, successMessage }: {
   );
 }
 
-export function CapturedCode({ text, label }: { readonly text: string; readonly label: string }): ReactNode {
-  return <pre className={cx(conversationStyles["code-block"], activityStyles["operation-code"])}><code>{text}</code><ContentCopyButton kind="code" label={label} getText={() => text} qaValue="operation" /></pre>;
+export function CapturedCode({ text, label, copyText = text }: { readonly text: string; readonly label: string; readonly copyText?: string }): ReactNode {
+  return <pre className={cx(conversationStyles["code-block"], activityStyles["operation-code"])}><code>{text}</code><ContentCopyButton kind="code" label={label} getText={() => copyText} qaValue="operation" /></pre>;
 }

@@ -11,7 +11,7 @@ import type {
 
 export const DEFAULT_PROJECT_SKILL_DIRS = [
   ".agents/skills",
-  ".wanex/skills"
+  ".claude/skills"
 ] as const
 
 const DEFAULT_TRUST: SkillTrustPolicy = {

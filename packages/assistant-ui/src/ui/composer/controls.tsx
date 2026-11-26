@@ -9,11 +9,12 @@ import {
   Paperclip,
   Plus,
   ListChecks,
+  ScanEye,
   Target,
   MessageCircleQuestion,
   X,
 } from "../icons/index.js";
-import { useRef, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import type { Snapshot } from "../../application/model.js";
 import type { Client } from "../../client/contracts.js";
 import { FilePaper } from "../resources/presentation.js";
@@ -25,6 +26,7 @@ import { requestKey } from "../shared/request-key.js";
 import { IconButton } from "../shared/icon-button.js";
 import type { ControlsTranslator } from "../../i18n/controls.js";
 import { useAttachmentMotion } from "./use-attachment-motion.js";
+import { useScreenCapture } from "./capture-context.js";
 
 export { ComposerReasoningPicker, ComposerReasoningNotice } from "./reasoning-picker.js";
 export { ComposerModelPicker } from "./model-picker.js";
@@ -54,7 +56,12 @@ export function AttachmentTray({
 }): ReactNode {
   const { t } = useAppTranslation("controls");
   const attachments = snapshot.view.conversationAttachments;
-  const { rows, root, focusOwner } = useAttachmentMotion(attachments, snapshot.conversation.sessionId, client);
+  const sessionId = snapshot.conversation?.sessionId;
+  const scopeKey =
+    snapshot.view.selection?.kind === "team"
+      ? `team:${snapshot.view.selection.conversationId}`
+      : sessionId;
+  const { rows, root, focusOwner } = useAttachmentMotion(attachments, scopeKey, client);
   const describedBy = imagesDescribedByLabel(snapshot.view, t);
   if (rows.length === 0) return null;
   return (
@@ -76,9 +83,7 @@ export function AttachmentTray({
               resourceId={attachment.resourceId}
               sha256={attachment.sha256}
               label={attachment.label ?? t("imageAttachment")}
-              {...(snapshot.conversation.sessionId === undefined
-                ? {}
-                : { sessionId: snapshot.conversation.sessionId })}
+              {...(sessionId === undefined ? {} : { sessionId })}
             />
           ) : (
             <FilePaper resource={attachment}/>
@@ -100,9 +105,7 @@ export function AttachmentTray({
               type: "remove-conversation-attachment",
               input: {
                 resourceId: attachment.resourceId,
-                ...(snapshot.conversation.sessionId === undefined
-                  ? {}
-                  : { sessionId: snapshot.conversation.sessionId }),
+                ...(sessionId === undefined ? {} : { sessionId }),
               },
             }); }}
           >
@@ -122,6 +125,7 @@ export function ComposerAddMenu({
   snapshot,
   busy,
   folderBusy,
+  addFolder,
   uploadFiles,
   togglePlan,
   planning,
@@ -134,6 +138,7 @@ export function ComposerAddMenu({
   readonly snapshot: Snapshot;
   readonly busy: boolean;
   readonly folderBusy: boolean;
+  readonly addFolder: () => void;
   readonly uploadFiles: (files: readonly File[]) => Promise<void>;
   readonly togglePlan: () => void;
   readonly planning: boolean;
@@ -144,6 +149,8 @@ export function ComposerAddMenu({
   readonly dispatch: DispatchAction;
 }): ReactNode {
   const { t } = useAppTranslation("controls");
+  const screenCapture = useScreenCapture();
+  const [capturingScreen, setCapturingScreen] = useState(false);
   const state = snapshot.view;
   const describedBy = imagesDescribedByLabel(state, t);
   const fileInput = useRef<HTMLInputElement | null>(null);
@@ -158,13 +165,6 @@ export function ComposerAddMenu({
   const canAddFolder = folders.available && folders.canPick;
   const hasFolderSection = canAddFolder || (folders.available && folders.recent.length > 0);
   const commandsReady = state.commandPalette.state === "ready" && state.commandPalette.rows.length > 0;
-
-  function grant(): void {
-    void dispatch({
-      type: "grant-workspace-folder",
-      input: { ...session, access: "read_write", idempotencyKey: requestKey("folder-add") },
-    });
-  }
 
   return (
     <>
@@ -211,6 +211,30 @@ export function ComposerAddMenu({
             data-ui-action="add-attachment"
             onSelect={() => fileInput.current?.click()}
           />
+          {screenCapture === undefined ? null : (
+            <MenuItem
+              icon={<ScanEye size={16} />}
+              title={t("captureScreen")}
+              description={attachmentDescription ?? t("captureScreenDescription")}
+              disabled={!canAttach || capturingScreen}
+              data-ui-action="capture-screen"
+              onSelect={() => {
+                if (capturingScreen || !canAttach) return;
+                setCapturingScreen(true);
+                void screenCapture
+                  .captureScreenRegion()
+                  .then((result) => {
+                    if (result.kind === "captured") {
+                      return uploadFiles([result.file]);
+                    }
+                    return undefined;
+                  })
+                  .finally(() => {
+                    setCapturingScreen(false);
+                  });
+              }}
+            />
+          )}
           {hasFolderSection ? (
             <>
               {canAddFolder ? (
@@ -220,7 +244,7 @@ export function ComposerAddMenu({
                   description={t("folderScope")}
                   disabled={folderBusy}
                   data-ui-action="grant-workspace-folder"
-                  onSelect={grant}
+                  onSelect={addFolder}
                 />
               ) : null}
               {folders.recent.length === 0 ? null : (
@@ -245,14 +269,12 @@ export function ComposerAddMenu({
             </>
           ) : null}
           <MenuSeparator />
-          <MenuItem
+          {commandsReady ? <MenuItem
             icon={<Command size={16} />}
             title={t("commands")}
-            {...(commandsReady ? {} : { description: t("noCommands") })}
-            disabled={!commandsReady}
             data-ui-action="open-commands"
             onSelect={() => { panelOwnsFocus.current = true; openCommands(trigger.current); }}
-          />
+          /> : null}
           <MenuItem icon={<ListChecks size={16} />} title={t("planMode")} trailing={planning ? <Check size={14} /> : undefined} data-ui-action="toggle-plan-mode" disabled={modeBusy} onSelect={() => { panelOwnsFocus.current = true; togglePlan(); }} />
           <MenuItem icon={<Target size={16} />} title={t("setGoal")} data-ui-action="open-goal" disabled={modeBusy} onSelect={() => { panelOwnsFocus.current = true; openGoal(); }} />
           {snapshot.conversation.sessionId === undefined ? null : <MenuItem icon={<MessageCircleQuestion size={16} />} title={t("temporaryQuestion")} data-ui-action="open-aside" onSelect={() => { panelOwnsFocus.current = true; openAside(); }} />}

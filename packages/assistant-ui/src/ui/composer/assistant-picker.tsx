@@ -167,7 +167,7 @@ export function ComposerAssistantPicker({
             <span>{selected?.name ?? t("generalAssistant")}</span>
             <ChevronDown size={14} aria-hidden="true" />
           </Popover.Trigger>
-          <Popover.Portal container={container} keepMounted hidden={!open || busy}>
+          <Popover.Portal container={container} keepMounted hidden={!open || busy} inert={!open || busy || undefined}>
             <Popover.Positioner
               className={popup.positioner}
               positionMethod="fixed"

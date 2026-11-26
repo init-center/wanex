@@ -249,6 +249,21 @@ pub(super) fn validate_route_message(request: &RouteTeamMessage) -> Result<()> {
         }
         _ => {}
     }
+    if let Some(style) = request
+        .metadata
+        .as_ref()
+        .and_then(|value| value.get("discussionStyle"))
+    {
+        if request.mode != "peer"
+            || request.outcome != "deliver"
+            || request.deliveries.len() < 2
+            || !matches!(style.as_str(), Some("sequential" | "ordered"))
+        {
+            return Err(SystemServiceError::Invariant(
+                "Invalid Team discussion ordering".to_string(),
+            ));
+        }
+    }
     let mut participants = HashSet::new();
     let mut ids = HashSet::new();
     for delivery in &request.deliveries {
@@ -418,6 +433,11 @@ pub(super) fn validate_existing_route(
             )));
         }
     }
+    let ordered = request
+        .metadata
+        .as_ref()
+        .and_then(|value| value["discussionStyle"].as_str());
+    let mut predecessor = None;
     for requested in &request.deliveries {
         let existing = deliveries.iter().find(|delivery| {
             delivery.target_participant_id == requested.target_participant_id
@@ -457,11 +477,19 @@ pub(super) fn validate_existing_route(
             || dispatch_job.payload["teamDiscussionRoundId"] != existing.discussion_round_id
             || dispatch_job.payload["targetParticipantId"] != existing.target_participant_id
             || dispatch_job.payload["targetSessionId"] != existing.target_session_id
+            || dispatch_job.payload["previousTeamDeliveryId"].as_str() != predecessor
+            || dispatch_job.payload["requiresPreviousReply"]
+                .as_bool()
+                .unwrap_or(false)
+                != (ordered == Some("ordered"))
         {
             return Err(SystemServiceError::Invariant(format!(
                 "team routing decision has a mismatched dispatch job: {}",
                 decision.id
             )));
+        }
+        if ordered.is_some() {
+            predecessor = Some(existing.id.as_str());
         }
     }
     Ok(())

@@ -96,6 +96,67 @@ or Tool outcomes. Once an interrupted result is frozen for the parent, generic
 Tool reconciliation cannot resume the child. Explicit abandonment may close its
 evidence without rewriting that result or prematurely committing a shared grant.
 
+## Public queries
+
+Workspace Hosts expose two built-in read tools to eligible interactive turns.
+`web_fetch` opens a public URL supplied in that turn's durable user input and
+returns bounded HTML text, plain text or JSON with the source URL. Direct
+connections use validated public addresses, including on redirects. There is no
+browser session to load JavaScript or authenticate. `weather_forecast` contacts
+Open-Meteo's fixed geocoding and forecast endpoints. It reports locations and
+forecast values in the city's local calendar and preserves unknown values.
+One call can cover a single day, the remaining Saturday/Sunday of the local
+weekend, or one to seven consecutive dates. Resolve relative dates against the
+forecast response's local calendar. A partially covered span returns the
+available days and identifies the missing dates. Both the parent and delegated
+tasks can use the same contract. Earlier admitted turns retain the day-only
+declaration. Ambiguous city names stay unresolved unless a second lookup of a Chinese
+municipal name identifies one exact city-level match.
+
+The executable startup roots can provide HTTPS proxy settings for the fixed
+weather endpoints. The Host never adds those settings to a tool declaration,
+an execution binding, or a response. User-supplied URLs use the dedicated direct
+transport. Public fetch needs no extraction service key. The integrated weather
+route uses Open-Meteo's noncommercial service.
+
+The parent can declare required query tools per delegated task. A child can
+receive only the requested built-in queries that the parent already has in its
+frozen tool snapshot. Host filtering and native admission both verify exact
+tool identities. This grant confers no command execution or general network
+capability. Child completion still records whether the execution settled,
+while the result and Lunar row separately show whether the tool found data,
+timed out, or returned a partial or unavailable result.
+
+Trusted Desktop, Web CLI and Server startup can opt into Tavily web search
+with `WANEX_TAVILY_API_KEY`. This enables a metered basic query tool for the
+primary assistant, with at most five results and a bounded deadline. The Host
+keeps the credential out of tool declarations, snapshots and results. Fetch can
+consume a URL from a successful first-party search in the same input and turn,
+including a delegated read using the parent's evidence. It still verifies the
+public destination and redirects. A missing key leaves normal link reading
+and weather available.
+
+## File discovery and document reading
+
+The Workspace Host offers glob-based file discovery and literal text search.
+Each call selects one previously authorized folder, using its root or grant
+identifier or the current working directory. Results contain root-relative
+paths, line numbers and previews. The scanner skips hidden files, dependency
+trees and symlinks and caps directory traversal, scanned bytes and result size.
+It uses the borrowed Workspace filesystem instead of a shell command or index.
+
+The document reader uses the same authority and a bounded stable file copy.
+It reads PDF text by page, DOCX text by paragraph with heading markers, and
+XLSX values by sheet, row and cell. Format parsing is lazy on the Host. Office
+reads consume only selected archive entries and never follow external
+relationships or evaluate spreadsheet formulas. Image-only PDFs have no
+extractable text. Conversation attachment admission continues to use its
+native model modality contract.
+
+Read-only children use the same admitted tools. Isolated workspace children
+resolve the paths against their own worktree. Previously admitted turns
+reconstruct only the declarations they already carry.
+
 ## Isolated child proposals
 
 Children retain the inherited model, instructions and permission ancestry. Access

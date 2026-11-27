@@ -63,33 +63,38 @@ export async function runWanexDesktopTeamProof(
     setControlValue(editor.input, name)
     await waitForDom(() => !editor.save.disabled ? true : undefined, 5_000, "assistant_save_ready")
     editor.save.click()
-    await waitForDom(() => document.querySelector('#assistant-tab-memory') ?? undefined, 5_000, "assistant_saved")
-    const back = document.querySelector<HTMLButtonElement>('[data-ui-assistant-settings]>button')
-    if (!back) throw new Error("Assistant list action missing")
-    back.click()
+    await waitForDom(() =>
+      document.querySelector('input[name="assistantName"]') === null &&
+      document.querySelector('[data-ui-assistant-settings]')?.getAttribute("aria-busy") !== "true" &&
+      document.querySelector('[data-ui-assistant-list]')?.textContent?.includes(name) === true
+        ? true
+        : undefined
+    , 5_000, "assistant_saved")
   }
   document.querySelector<HTMLButtonElement>('[data-ui-action="close-settings"]')?.click()
   const newGroup = await waitForDom(() => ready.surface.querySelector<HTMLButtonElement>('button[aria-label="New group"]') ?? undefined, 5_000, "group_action")
   newGroup.click()
   const groupForm = await waitForDom(() => {
     const dialog = document.querySelector('[data-ui-team-create-dialog]')
-    const input = dialog?.querySelector('form>label input')
+    const input = dialog?.querySelector('form label input[data-ui-field]')
     const form = input?.closest("form")
     const create = form?.querySelector('button[type="submit"]')
     const members = [...(dialog?.querySelectorAll<HTMLInputElement>('input[type="checkbox"]') ?? [])]
-    return input instanceof HTMLInputElement && form instanceof HTMLFormElement && create instanceof HTMLButtonElement && members.length === 2
+    return input instanceof HTMLInputElement && form instanceof HTMLFormElement && create instanceof HTMLButtonElement && members.length >= 2
       ? {dialog: dialog!, create, form, input, members} : undefined
   }, 5_000, "group_form")
-  const discussion = [...groupForm.dialog.querySelectorAll<HTMLButtonElement>('button[aria-pressed]')].find(button => button.textContent === "Discussion")
-  const discussionModeDefault = discussion?.getAttribute("aria-pressed") === "true"
+  const coordinated = [...groupForm.dialog.querySelectorAll<HTMLButtonElement>('[data-ui-team-mode] button[aria-pressed]')].find(button => button.textContent === "Coordinated")
+  const discussion = [...groupForm.dialog.querySelectorAll<HTMLButtonElement>('[data-ui-team-mode] button[aria-pressed]')].find(button => button.textContent === "Discussion")
+  const coordinatedModeDefault =
+    coordinated?.getAttribute("aria-pressed") === "true" &&
+    discussion?.getAttribute("aria-pressed") === "false"
   setControlValue(groupForm.input, expected.groupTitle)
   const expectedLead = groupForm.members.find(member => member.closest("label")?.textContent?.includes(expected.agentSessionTitle))
-  if (!expectedLead) throw new Error("Expected coordinator choice missing")
-  for (const member of [expectedLead, ...groupForm.members.filter(member => member !== expectedLead)]) member.click()
-  groupForm.dialog.querySelector<HTMLElement>('[data-ui-disclosure-trigger]')?.click()
-  const coordinated = [...groupForm.dialog.querySelectorAll<HTMLButtonElement>('button[aria-pressed]')].find(button => button.textContent === "Coordinated")
+  const reviewer = groupForm.members.find(member => member.closest("label")?.textContent?.includes("Independent reviewer"))
+  if (!expectedLead || !reviewer) throw new Error("Expected team member choices missing")
+  for (const member of [expectedLead, reviewer]) member.click()
   if (!coordinated) throw new Error("Coordinated mode missing")
-  coordinated.click()
+  if (coordinated.getAttribute("aria-pressed") !== "true") coordinated.click()
   await waitForDom(() => !groupForm.create.disabled ? true : undefined, 5_000, "group_create_ready")
   groupForm.create.click()
 
@@ -288,7 +293,7 @@ export async function runWanexDesktopTeamProof(
     groupCreated: true,
     groupSelected: true,
     groupTitleVisible,
-    discussionModeDefault,
+    coordinatedModeDefault,
     initialMembersReady,
     initialCoordinatorAssigned,
     coordinatorAssigned,

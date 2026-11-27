@@ -110,9 +110,11 @@ export async function runWanexDesktopProviderImageGenerationProof(
     const resource = resources.length === 1 ? resources[0] : undefined
     const sha256 = resource?.getAttribute("data-ui-resource-sha256") ?? ""
     const sizeBytes = Number(resource?.getAttribute("data-ui-resource-size"))
-    const preview = resource?.querySelector(
-      '[data-ui-resource-preview][data-ui-preview-state="ready"] img'
-    )
+    const preview = resource?.matches('[data-ui-resource-preview][data-ui-preview-state="ready"]')
+      ? resource.querySelector("img")
+      : resource?.querySelector(
+          '[data-ui-resource-preview][data-ui-preview-state="ready"] img'
+        )
     const userVisible =
       addedUserRows.length === 1 &&
       addedUserRows[0]?.textContent?.includes(expected.imageGenerationText) === true
@@ -193,8 +195,10 @@ export async function runWanexDesktopProviderImageGenerationProof(
     const resources = generatedImageResources()
     if (resources.length === 0) return "generated_resource_missing"
     if (resources.length !== 1) return "duplicate_generated_resources"
-    const previewState = resources[0]?.querySelector(
-      "[data-ui-resource-preview]"
+    const previewState = (
+      resources[0]?.matches("[data-ui-resource-preview]")
+        ? resources[0]
+        : resources[0]?.querySelector("[data-ui-resource-preview]")
     )?.getAttribute("data-ui-preview-state")
     if (previewState !== "ready") {
       return `generated_preview_${previewState ?? "missing"}`

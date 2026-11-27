@@ -86,21 +86,36 @@ export async function waitForDesktopInteractive(
       }
       const settings = shell.querySelector("[data-ui-settings-panel]")
       if (settings !== null) {
+        const providerSettings = settings.querySelector("[data-ui-provider-settings]")
+        if (
+          settings.querySelector("[data-ui-provider-loading]") !== null ||
+          providerSettings?.getAttribute("aria-busy") === "true"
+        ) {
+          return false
+        }
         const form = settings.querySelector("[data-ui-provider-form]")
         if (form === null) {
-          return settings.querySelector("[data-ui-provider-loading]") === null &&
-            settings.querySelector("[data-ui-provider-details]") !== null &&
-            usable(settings.querySelector('[data-ui-action="add-provider"]')) &&
-            (usable(settings.querySelector("[data-ui-provider-edit]")) ||
-              usable(settings.querySelector("[data-ui-provider-select][aria-current]")))
+          return usable(settings.querySelector('[data-ui-action="add-provider"]')) &&
+            (settings.querySelector("[data-ui-provider-list]") !== null ||
+              settings.querySelector("[data-ui-provider-details]") !== null)
         }
-        return settings.querySelector("[data-ui-provider-loading]") === null &&
-          form?.getAttribute("data-ui-provider-saving") === "false" &&
-          (usable(form?.querySelector('[data-ui-select="conversationModelId"]') ?? null) ||
-            usable(form?.querySelector('[data-ui-model-picker="conversationModelId"] [data-ui-action="enter-model-id"]') ?? null) ||
-            usable(form?.querySelector('input[name="conversationModelId"]') ?? null)) &&
-          usable(form?.querySelector('input[name="credential"]') ?? null) &&
-          visible(form?.querySelector('button[type="submit"]') ?? null)
+        if (form.getAttribute("data-ui-provider-saving") === "true") return false
+        const kind = form.getAttribute("data-ui-provider-form")
+        if (kind === "connect") {
+          const baseUrl = form.querySelector('input[name="baseUrl"]')
+          return (baseUrl === null || usable(baseUrl)) &&
+            usable(form.querySelector('input[name="credential"]')) &&
+            visible(form.querySelector('button[type="submit"]'))
+        }
+        if (kind === "add") {
+          return usable(form.querySelector('input[name="modelId"]')) &&
+            visible(form.querySelector('button[type="submit"]'))
+        }
+        if (kind === "model") {
+          return usable(form.querySelector('input[name="displayName"]')) &&
+            visible(form.querySelector('button[type="submit"]'))
+        }
+        return false
       }
       const teamComposer = shell.querySelector('[data-ui-team-main] [data-ui-team-composer]')
       if (teamComposer !== null) {

@@ -13,7 +13,7 @@ beforeEach(() => {
   document.body.innerHTML = `<main data-ui-assistant-shell>
     <button data-ui-action="open-settings">Settings</button>
     <div data-ui-provider-state="ready"></div>
-    <button type="button" data-ui-model-selector data-ui-active-endpoint="primary">primary</button>
+    <button type="button" data-ui-model-selector data-ui-active-endpoint="endpoint-primary">primary</button>
     <section data-ui-conversation-timeline data-ui-conversation-state="running"
       data-ui-session-id="session-1" data-ui-operation-id="operation-1">
       <article data-ui-conversation-row="user-1" data-ui-role="user">First</article>
@@ -52,39 +52,77 @@ function start() {
     fallbackResponse: response
   })
   const opened = vi.fn(() => {
-    element("main").insertAdjacentHTML("beforeend", `<section data-ui-settings-panel><button data-ui-settings-nav="models">Models</button><div data-ui-provider-settings></div>
+    element("main").insertAdjacentHTML("beforeend", `<section data-ui-settings-panel>
+      <button data-ui-settings-nav="models">Models</button>
       <button data-ui-action="close-settings">Close</button>
-      <ul><li data-ui-provider="primary" data-ui-conversation-model-id="primary">
-        <button data-ui-provider-select="primary" aria-current="true">Primary</button></li>
-      <li data-ui-provider="selected" data-ui-conversation-model-id="selected">
-        <button data-ui-provider-select="selected">Selected</button></li></ul>
+      <section data-ui-provider-settings aria-busy="false">
+        <button type="button" data-ui-select="model-purpose-default" aria-expanded="false">selected</button>
+        <div data-ui-provider-list>
+          <div data-ui-provider="primary">
+            <button type="button" data-ui-provider-select="primary">Primary</button>
+            <button type="button" data-ui-provider-menu="primary">More</button>
+            <div data-ui-provider-details="primary" inert>
+              <div data-ui-provider-model="primary" data-ui-endpoint-id="endpoint-primary"></div>
+            </div>
+          </div>
+          <div data-ui-provider="selected">
+            <button type="button" data-ui-provider-select="selected">Selected</button>
+            <button type="button" data-ui-provider-menu="selected">More</button>
+            <div data-ui-provider-details="selected" inert>
+              <div data-ui-provider-model="selected" data-ui-endpoint-id="endpoint-selected"></div>
+            </div>
+          </div>
+        </div>
+      </section>
     </section>`)
-    function details(connectionId: string): void {
-      document.querySelector('[data-ui-provider-details]')?.remove()
-      element('[data-ui-settings-panel]').insertAdjacentHTML("beforeend", `<div data-ui-provider-details="${connectionId}">
-        <header><button data-ui-provider-edit="${connectionId}">Edit</button>
-        <button data-ui-provider-remove="${connectionId}">Remove</button></header></div>`)
-      element('[data-ui-provider-remove]').addEventListener("click", () => {
-        expect(connectionId).toBe("selected")
-        expect(element('[data-ui-provider-select="selected"]').getAttribute("aria-current")).toBe("true")
-        expect(document.querySelector('[data-ui-provider-form]')).toBeNull()
-        element('[data-ui-provider-details]').insertAdjacentHTML(
-          "beforeend", '<button data-ui-provider-remove-confirm="selected">Remove</button>'
-        )
-        element('[data-ui-provider-remove-confirm]').addEventListener("click", () => {
+
+    for (const select of document.querySelectorAll<HTMLButtonElement>("[data-ui-provider-select]")) {
+      select.addEventListener("click", () => {
+        const id = select.getAttribute("data-ui-provider-select")!
+        const details = element(`[data-ui-provider-details="${id}"]`)
+        if (details.hasAttribute("inert")) details.removeAttribute("inert")
+        else details.setAttribute("inert", "")
+      })
+    }
+
+    element('[data-ui-provider-menu="selected"]').addEventListener("click", () => {
+      const menu = document.createElement("div")
+      menu.innerHTML = '<button type="button" data-ui-provider-remove="selected">Disconnect</button>'
+      menu.querySelector("button")!.addEventListener("click", () => {
+        menu.remove()
+        const confirm = document.createElement("button")
+        confirm.type = "button"
+        confirm.setAttribute("data-ui-settings-confirm-action", "provider-remove")
+        confirm.addEventListener("click", () => {
+          confirm.remove()
           element('[data-ui-provider="selected"]').remove()
-          details("primary")
+          // Removing the active provider must clear the default purpose (no silent failover).
+          element('[data-ui-provider-state]').setAttribute("data-ui-provider-state", "blocked")
+          const purpose = element('[data-ui-select="model-purpose-default"]')
+          purpose.setAttribute("data-placeholder", "")
+          purpose.textContent = "Not configured"
         })
+        element("[data-ui-settings-panel]").append(confirm)
       })
-    }
-    for (const button of document.querySelectorAll<HTMLButtonElement>('[data-ui-provider-select]')) {
-      button.addEventListener("click", () => {
-        document.querySelector('[data-ui-provider-select][aria-current]')?.removeAttribute("aria-current")
-        button.setAttribute("aria-current", "true")
-        details(button.getAttribute("data-ui-provider-select")!)
+      element("[data-ui-settings-panel]").append(menu)
+    })
+
+    const purpose = element<HTMLButtonElement>('[data-ui-select="model-purpose-default"]')
+    purpose.addEventListener("click", () => {
+      purpose.setAttribute("aria-expanded", "true")
+      const option = document.createElement("div")
+      option.setAttribute("data-ui-select-option", "endpoint-primary")
+      option.textContent = "primary"
+      option.addEventListener("click", () => {
+        option.remove()
+        purpose.setAttribute("aria-expanded", "false")
+        purpose.removeAttribute("data-placeholder")
+        purpose.textContent = "primary"
+        element('[data-ui-provider-state]').setAttribute("data-ui-provider-state", "ready")
       })
-    }
-    details("primary")
+      element("[data-ui-settings-panel]").append(option)
+    })
+
     element('[data-ui-action="close-settings"]').addEventListener("click", () => {
       element('[data-ui-settings-panel]').remove()
     })
@@ -130,7 +168,7 @@ async function admit() {
   element<HTMLTextAreaElement>("textarea").disabled = false
   await vi.advanceTimersByTimeAsync(50)
   expect(state.submitted).not.toHaveBeenCalled()
-  await vi.advanceTimersByTimeAsync(250)
+  await vi.advanceTimersByTimeAsync(600)
   expect(state.submitted).toHaveBeenCalledOnce()
   return state
 }

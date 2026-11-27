@@ -1437,7 +1437,7 @@ function teamRuntimeReceipt() {
       groupCreated: true,
       groupSelected: true,
       groupTitleVisible: true,
-      discussionModeDefault: true,
+      coordinatedModeDefault: true,
       initialMembersReady: true,
       initialCoordinatorAssigned: true,
       coordinatorAssigned: true,

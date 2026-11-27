@@ -58,7 +58,7 @@ export function installedTuiPtyJourneyIds() {
 /** A terminal frame can paint its heading, status and body in either byte order. */
 export function installedTuiCompletedReplyWait() {
   return [
-    'proc await_observed {needles {ready_after ""} {ready ""}} {',
+    'proc await_observed {needles {ready_after ""} {ready ""} {working ""}} {',
     '  set observed ""',
     "  expect {",
     "    -re {(?s).+} {",
@@ -66,14 +66,23 @@ export function installedTuiCompletedReplyWait() {
     '      if {[string length $observed] > 1048576} { error "terminal observation exceeded limit" }',
     "      set missing 0",
     "      foreach needle $needles { if {[string first $needle $observed] < 0} { set missing 1; break } }",
-    '      if {!$missing && $ready_after ne "" && [string first $ready $observed [string first $ready_after $observed]] < 0} { set missing 1 }',
+    '      if {!$missing && $ready ne ""} {',
+    '        set ready_pos [string last $ready $observed]',
+    '        set working_pos [expr {$working ne "" ? [string last $working $observed] : -1}]',
+    '        set after_pos [expr {$ready_after ne "" ? [string first $ready_after $observed] : -1}]',
+    '        if {$ready_pos < 0 || $ready_pos < $working_pos} {',
+    "          set missing 1",
+    '        } elseif {$working_pos < 0 && $after_pos >= 0 && $ready_pos < $after_pos} {',
+    "          set missing 1",
+    "        }",
+    "      }",
     "      if {$missing} { exp_continue -continue_timer }",
     "    }",
     '    timeout { error "terminal observation missing required content" }',
     '    eof { error "terminal observation ended without required content" }',
     "  }",
     "}",
-    'proc await_completed_reply {reply} { await_observed [list $reply "Wanex | completed"] $reply "Send | F7 regenerate | Enter submit" }'
+    'proc await_completed_reply {reply} { await_observed [list $reply "Wanex | completed"] $reply "Send | F7 regenerate | Enter submit" "Working |" }'
   ].join("\n")
 }
 

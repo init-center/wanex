@@ -177,6 +177,8 @@ describe.runIf(existsSync("/usr/bin/expect"))("actual completed-reply Expect mat
   it.each([
     ["Wanex | completed\nEXACT_REPLY\nSend | F7 regenerate | Enter submit", true],
     ["EXACT_REPLY\nWanex | completed\nSend | F7 regenerate | Enter submit", true],
+    ["Working | Ctrl+G guide\nSend | F7 regenerate | Enter submit\nWanex | completed\nEXACT_REPLY", true],
+    ["Send | F7 regenerate | Enter submit\nWorking | Ctrl+G guide\nWanex | completed\nEXACT_REPLY", false],
     ["Wanex | completed\nWRONG_REPLY\nSend | F7 regenerate | Enter submit", false],
     ["Wanex | completed\nEXACT_REPLY", false],
     ["Send | F7 regenerate | Enter submit\nWanex | completed\nEXACT_REPLY", false],

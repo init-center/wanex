@@ -6,14 +6,36 @@ import { runProcessStep } from "./process-step.mjs"
 const workspaceRoot = dirname(dirname(fileURLToPath(import.meta.url)))
 
 if (import.meta.main) {
-  await runDistributionPreflight()
-  console.log("\nwanex distribution preflight passed")
+  const options = parseDistributionPreflightArgs(process.argv.slice(2))
+  await runDistributionPreflight(options)
+  const desktopHost = process.platform === "darwin" || process.platform === "win32"
+  console.log(
+    desktopHost && !options.interactive
+      ? "\nwanex distribution preflight passed (background mode; pass -- --interactive on a dedicated desktop session for native/performance proofs and host distribution audit)"
+      : "\nwanex distribution preflight passed"
+  )
 }
 
-export function createDistributionPreflightSteps() {
-  const targetId = `${process.platform}-${process.arch}`
-  const desktopHost = process.platform === "darwin" || process.platform === "win32"
-  const tuiProof = process.platform === "linux"
+export function parseDistributionPreflightArgs(args) {
+  let interactive = false
+  for (const arg of args) {
+    if (arg === "--") continue
+    if (arg === "--interactive") {
+      interactive = true
+      continue
+    }
+    throw new Error(`unknown distribution preflight argument: ${String(arg)}`)
+  }
+  return { interactive }
+}
+
+export function createDistributionPreflightSteps(options = {}) {
+  const platform = options.platform ?? process.platform
+  const arch = options.arch ?? process.arch
+  const interactive = options.interactive === true
+  const targetId = `${platform}-${arch}`
+  const desktopHost = platform === "darwin" || platform === "win32"
+  const tuiProof = platform === "linux"
     ? {
         name: "Installed TUI distribution proof",
         command: "node",
@@ -129,6 +151,20 @@ export function createDistributionPreflightSteps() {
         args: ["proof:desktop"]
       }
     )
+    if (interactive) {
+      steps.push(
+        {
+          name: "Installed Desktop native interaction proof",
+          command: "pnpm",
+          args: ["proof:desktop", "--", "--suite", "native", "--interactive"]
+        },
+        {
+          name: "Installed Desktop performance proof",
+          command: "pnpm",
+          args: ["proof:desktop", "--", "--suite", "performance", "--interactive"]
+        }
+      )
+    }
   }
   steps.push({
     name: "Native Runtime proof",
@@ -136,7 +172,7 @@ export function createDistributionPreflightSteps() {
     args: ["proof:native-runtime", "--", "--artifact-dir", "target/distribution/native"]
   })
   steps.push(tuiProof)
-  if (desktopHost) {
+  if (desktopHost && interactive) {
     steps.push({
       name: "Desktop distribution receipt",
       command: "pnpm",
@@ -159,27 +195,29 @@ export function createDistributionPreflightSteps() {
       "--maxWorkers=1"
     ]
   })
-  const auditArgs = ["audit:host-distribution", "--", "--target", targetId]
-  if (desktopHost) {
-    auditArgs.push(
-      "--tui-receipt",
-      "target/distribution/tui/installed-proof.json",
-      "--desktop-distribution-receipt",
-      "target/distribution/desktop/desktop-distribution-receipt.json"
-    )
-  } else {
-    auditArgs.push("--tui-receipt", "target/distribution/tui/installed-proof.json")
+  if (!desktopHost || interactive) {
+    const auditArgs = ["audit:host-distribution", "--", "--target", targetId]
+    if (desktopHost) {
+      auditArgs.push(
+        "--tui-receipt",
+        "target/distribution/tui/installed-proof.json",
+        "--desktop-distribution-receipt",
+        "target/distribution/desktop/desktop-distribution-receipt.json"
+      )
+    } else {
+      auditArgs.push("--tui-receipt", "target/distribution/tui/installed-proof.json")
+    }
+    steps.push({
+      name: "Host distribution audit",
+      command: "pnpm",
+      args: auditArgs
+    })
   }
-  steps.push({
-    name: "Host distribution audit",
-    command: "pnpm",
-    args: auditArgs
-  })
   return steps
 }
 
 export async function runDistributionPreflight(options = {}) {
-  const steps = createDistributionPreflightSteps()
+  const steps = createDistributionPreflightSteps(options)
   for (const step of steps) {
     await runProcessStep(step, {
       cwd: options.cwd ?? workspaceRoot,

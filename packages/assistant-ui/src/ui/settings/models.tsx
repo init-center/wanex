@@ -117,7 +117,7 @@ export function ModelsSection({ client, onSnapshot, navigationGuard, openVoiceRe
               <MenuContent label={providerName(provider, t)} side="bottom" align="end">
                 <MenuItem title={t("changeCredential")} disabled={!mutable || !provider.inventory} onSelect={() => setEditor({ kind: "credential", provider })}/>
                 <MenuItem title={t("refreshProviderModels")} icon={<RefreshCw size={16}/>} disabled={!mutable || !provider.inventory} onSelect={() => { void state.configure({ action: "refresh-models", connectionId: provider.connectionId, expectedModelsDigest: provider.inventory!.modelsDigest }); }}/>
-                <MenuItem title={t("disconnectProvider")} tone="danger" disabled={state.busy || !client.removeProvider} onSelect={() => { confirmationReturn.current = section.current?.querySelector(`[data-ui-provider-menu="${CSS.escape(provider.connectionId)}"]`) ?? null; setRemoving(provider); }}/>
+                <MenuItem title={t("disconnectProvider")} tone="danger" data-ui-provider-remove={provider.connectionId} disabled={state.busy || !client.removeProvider} onSelect={() => { confirmationReturn.current = section.current?.querySelector(`[data-ui-provider-menu="${CSS.escape(provider.connectionId)}"]`) ?? null; setRemoving(provider); }}/>
               </MenuContent>
             </Menu>
           </div>
@@ -150,7 +150,7 @@ export function ModelsSection({ client, onSnapshot, navigationGuard, openVoiceRe
 function ModelRow({ model, disabled, onEdit, onToggle }: { readonly model: ProviderModelConfiguration; readonly disabled: boolean; readonly onEdit: () => void; readonly onToggle: (enabled: boolean) => void }) {
   const { t } = useAppTranslation("settings");
   const flags = modelFlags(model), name = modelName(model);
-  return <div className={styles.modelRow} data-ui-provider-model={model.catalogModel.id}>
+  return <div className={styles.modelRow} data-ui-provider-model={model.catalogModel.id} data-ui-endpoint-id={model.endpointId}>
     <button type="button" className={styles.modelName} title={name} aria-label={t("configureName", { name })} onClick={onEdit} disabled={disabled}>{name}</button>
     {model.catalogModel.catalog.source === "custom" ? <button type="button" className={styles.link} onClick={onEdit} disabled={disabled}>{t("configureModel")}</button> : null}
     <span className={styles.tags}>{flags.vision ? <span className={styles.tag}>{t("modelVision")}</span> : null}{flags.reasoning ? <span className={styles.tag}>{t("modelReasoning")}</span> : null}{flags.tools ? <span className={styles.tag}>{t("modelTools")}</span> : null}{flags.images ? <span className={styles.tag}>{t("modelImageGeneration")}</span> : null}</span>

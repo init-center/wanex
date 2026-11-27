@@ -45,83 +45,36 @@ function createWanexDesktopProviderLifecycleProof(
   return {
     async configure() {
       await openProviderSettings()
-      await submitProviderForm({
+      const primary = await connectProvider({
         baseUrl: expected.primaryBaseUrl,
-        modelId: expected.primaryModelId,
-        active: true,
-        credential: expected.credential
+        credential: expected.credential,
+        discoveredModelId: expected.primaryModelId,
+        expectedProviderCount: 1
       })
+      await enableModel(primary.connectionId, expected.primaryModelId)
       await waitFor(() =>
         document.querySelectorAll("[data-ui-provider]").length === 1 &&
-        document.querySelector('[data-ui-provider-state="ready"]') !== null
+        document.querySelector('[data-ui-provider-state="ready"]') !== null &&
+        !providerSettingsBusy()
       )
 
       await openProviderSettings()
-      await submitProviderForm({
+      const selected = await connectProvider({
         baseUrl: expected.selectedBaseUrl,
-        modelId: expected.selectedDraftModelId,
-        active: false,
-        credential: expected.credential
+        credential: expected.credential,
+        discoveredModelId: expected.selectedDraftModelId,
+        expectedProviderCount: 2
       })
+      const selectedEndpointId = await addModelWithoutCredential(
+        selected.connectionId,
+        expected.selectedModelId
+      )
       await waitFor(() =>
-        document.querySelectorAll("[data-ui-provider]").length === 2
+        document.querySelectorAll("[data-ui-provider]").length === 2 &&
+        document.querySelector("[data-ui-provider-form]") === null &&
+        document.querySelector('[data-ui-provider-state="ready"]') !== null &&
+        !providerSettingsBusy()
       )
-      await openProviderSettings()
-      const selectedProvider = await waitFor(() =>
-        [...document.querySelectorAll("[data-ui-provider]")].find((provider) =>
-          provider.getAttribute("data-ui-conversation-model-id") === expected.selectedDraftModelId
-        )
-      )
-      await selectProvider(selectedProvider)
-      const edit = await waitFor(() => {
-        const candidate = document.querySelector(
-          `[data-ui-provider-edit="${selectedProvider.getAttribute("data-ui-provider")}"]`
-        )
-        return candidate instanceof HTMLButtonElement && !candidate.disabled
-          ? candidate
-          : undefined
-      })
-      edit.click()
-      const form = await waitFor(() => {
-        const candidate = document.querySelector("[data-ui-provider-form]")
-        const credential = candidate instanceof HTMLFormElement
-          ? candidate.elements.namedItem("credential")
-          : undefined
-        return editableProviderForm(candidate) &&
-          credential instanceof HTMLInputElement &&
-          !credential.required &&
-          credential.value === ""
-          ? candidate
-          : undefined
-      })
-      const credential = form.elements.namedItem("credential")
-      if (!(credential instanceof HTMLInputElement)) {
-        throw new Error("Provider edit did not make credential optional")
-      }
-      await enterConversationModelId(form, expected.selectedModelId)
-      await submitProviderFormElement(form)
-      await waitFor(() =>
-        document.querySelector(
-          `[data-ui-provider][data-ui-conversation-model-id="${expected.selectedModelId}"]`
-        ) !== null
-      )
-      const edited = await waitFor(() => {
-        const candidate = document.querySelector(
-          `[data-ui-provider][data-ui-conversation-model-id="${expected.selectedModelId}"]`
-        )
-        const remove = document.querySelector(`[data-ui-provider-remove="${candidate?.getAttribute("data-ui-provider")}"]`)
-        return candidate !== null &&
-          document.querySelector("[data-ui-provider-form]") === null &&
-          remove instanceof HTMLButtonElement &&
-          !remove.disabled
-          ? candidate
-          : undefined
-      })
-      const selectedEndpointId =
-        edited?.getAttribute("data-ui-conversation-endpoint-id") ?? ""
-      if (selectedEndpointId.length === 0) {
-        throw new Error("edited proof Provider connection ID is missing")
-      }
       return {
         providerConfigured: true,
         providerEditedWithoutCredential: true,
@@ -134,33 +87,50 @@ function createWanexDesktopProviderLifecycleProof(
       const sessionId = previous.timeline.getAttribute("data-ui-session-id")
       const operationId = previous.timeline.getAttribute("data-ui-operation-id")
       await openProviderSettings()
-      const selected = await waitFor(() => document.querySelector(
-        `[data-ui-provider][data-ui-conversation-model-id="${expected.selectedModelId}"]`
-      ) ?? undefined)
-      await selectProvider(selected)
-      const remove = await waitFor(() => {
-        const candidate = document.querySelector(`[data-ui-provider-remove="${selected.getAttribute("data-ui-provider")}"]`)
+      const selected = await findModelLocation(expected.selectedModelId)
+      const primary = await findModelLocation(expected.primaryModelId)
+      const menuTrigger = await waitFor(() => {
+        const candidate = document.querySelector(
+          `[data-ui-provider-menu="${selected.connectionId}"]`
+        )
+        return candidate instanceof HTMLButtonElement &&
+          candidate.getAttribute("aria-disabled") !== "true" &&
+          !candidate.disabled
+          ? candidate
+          : undefined
+      })
+      menuTrigger.click()
+      const removeAction = await waitFor(() => {
+        const candidate = document.querySelector(
+          `[data-ui-provider-remove="${selected.connectionId}"]`
+        )
         return candidate instanceof HTMLButtonElement && !candidate.disabled
           ? candidate
           : undefined
       })
-      const connectionId = remove.getAttribute("data-ui-provider-remove") ?? ""
-      remove.click()
+      removeAction.click()
       const confirmRemove = await waitFor(() => {
         const candidate = document.querySelector(
-          `[data-ui-provider-remove-confirm="${connectionId}"]`
+          '[data-ui-settings-confirm-action="provider-remove"]'
         )
         return candidate instanceof HTMLButtonElement && !candidate.disabled
           ? candidate
           : undefined
       })
       confirmRemove.click()
+      // Removing the active provider must not silently fail over to another model.
       await waitFor(() =>
         document.querySelector(
-          `[data-ui-provider="${connectionId}"]`
+          `[data-ui-provider="${selected.connectionId}"]`
         ) === null &&
         document.querySelectorAll("[data-ui-provider]").length === 1 &&
-        document.querySelector('[data-ui-provider-state="ready"]') !== null
+        document.querySelector('[data-ui-provider-state="blocked"]') !== null &&
+        !providerSettingsBusy()
+      )
+      await selectModelPurpose("default", primary.endpointId)
+      await waitFor(() =>
+        document.querySelector('[data-ui-provider-state="ready"]') !== null &&
+        !providerSettingsBusy()
       )
       const closeSettings = document.querySelector(
         '[data-ui-settings-panel] [data-ui-action="close-settings"]'
@@ -274,108 +244,241 @@ function createWanexDesktopProviderLifecycleProof(
     })
   }
 
-  async function submitProviderForm(request: {
+  function providerSettingsBusy(): boolean {
+    return document.querySelector("[data-ui-provider-settings]")
+      ?.getAttribute("aria-busy") === "true"
+  }
+
+  async function connectProvider(request: {
     readonly baseUrl: string
-    readonly modelId: string
-    readonly active: boolean
     readonly credential: string
-  }): Promise<void> {
-    if (document.querySelector("[data-ui-provider-form]") === null) {
+    readonly discoveredModelId: string
+    readonly expectedProviderCount: number
+  }): Promise<{ readonly connectionId: string }> {
+    const existingIds = new Set(
+      [...document.querySelectorAll("[data-ui-provider]")]
+        .map((node) => node.getAttribute("data-ui-provider") ?? "")
+    )
+    if (document.querySelector('[data-ui-provider-form="connect"]') === null) {
       const add = await waitFor(() => {
         const candidate = document.querySelector('[data-ui-action="add-provider"]')
-        return candidate instanceof HTMLButtonElement && !candidate.disabled ? candidate : undefined
+        return candidate instanceof HTMLButtonElement && !candidate.disabled
+          ? candidate
+          : undefined
       })
       add.click()
     }
-    const initialForm = await waitFor(() => {
-      const candidate = document.querySelector("[data-ui-provider-form]")
-      return editableProviderForm(candidate) ? candidate : undefined
-    })
-    const preset = initialForm.querySelector('[data-ui-select="presetId"]')
-    if (!(preset instanceof HTMLButtonElement)) throw new Error("Provider preset control is missing")
-    preset.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }))
-    const option = await waitFor(() => {
-      const candidate = document.querySelector('[role="option"][data-ui-select-option="openai-compatible"]')
-      return candidate instanceof HTMLElement ? candidate : undefined
-    })
-    option.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }))
     const form = await waitFor(() => {
-      const current = document.querySelector("[data-ui-provider-form]")
-      const currentPreset = current?.querySelector('[data-ui-select="presetId"]')
-      return editableProviderForm(current) && current !== initialForm &&
-        currentPreset instanceof HTMLButtonElement && !currentPreset.disabled &&
-        currentPreset.getAttribute("aria-expanded") === "false" ? current : undefined
+      const candidate = document.querySelector('[data-ui-provider-form="connect"]')
+      return candidate instanceof HTMLFormElement && candidate.isConnected
+        ? candidate
+        : undefined
     })
-    await setProviderField(form, "baseUrl", request.baseUrl)
-    await enterConversationModelId(form, request.modelId)
-    await setProviderField(form, "credential", request.credential)
-    const active = form.elements.namedItem("makeConversationActive")
-    if (active instanceof HTMLInputElement) active.checked = request.active
-    await submitProviderFormElement(form)
+    const preset = await waitFor(() => {
+      const candidate = form.querySelector('[data-ui-provider-preset="openai-compatible"]')
+      return candidate instanceof HTMLButtonElement && !candidate.disabled
+        ? candidate
+        : undefined
+    })
+    if (preset.getAttribute("aria-checked") !== "true") {
+      preset.click()
+    }
     await waitFor(() => {
-      const saved = [...document.querySelectorAll("[data-ui-provider]")].find(provider =>
-        provider.getAttribute("data-ui-conversation-model-id") === request.modelId)
-      return document.querySelector("[data-ui-provider-form]") === null && saved !== undefined &&
-        document.querySelector(`[data-ui-provider-details="${saved.getAttribute("data-ui-provider")}"]`) !== null
+      const baseUrl = form.querySelector('input[name="baseUrl"]')
+      return preset.getAttribute("aria-checked") === "true" &&
+        baseUrl instanceof HTMLInputElement && !baseUrl.disabled
+        ? baseUrl
+        : undefined
+    })
+    // Changing baseUrl clears credential in Lunar's connect form, so set baseUrl first.
+    await setProviderField(form, "baseUrl", request.baseUrl)
+    await setProviderField(form, "credential", request.credential)
+    await submitProviderFormElement(form)
+    const connectionId = await waitFor(() => {
+      if (document.querySelector("[data-ui-provider-form]") !== null) return undefined
+      if (document.querySelectorAll("[data-ui-provider]").length !== request.expectedProviderCount) {
+        return undefined
+      }
+      if (providerSettingsBusy()) return undefined
+      const added = [...document.querySelectorAll("[data-ui-provider]")].find((node) => {
+        const id = node.getAttribute("data-ui-provider")
+        return id !== null && id.length > 0 && !existingIds.has(id)
+      })
+      const id = added?.getAttribute("data-ui-provider")
+      if (!id) return undefined
+      const details = document.querySelector(`[data-ui-provider-details="${id}"]`)
+      const modelRow = details?.querySelector(`[data-ui-provider-model="${request.discoveredModelId}"]`)
+      return details instanceof HTMLElement &&
+        !details.hasAttribute("inert") &&
+        modelRow instanceof HTMLElement
+        ? id
+        : undefined
+    })
+    return { connectionId }
+  }
+
+  async function enableModel(connectionId: string, modelId: string): Promise<string> {
+    await expandProvider(connectionId)
+    const row = await waitFor(() => {
+      const details = document.querySelector(`[data-ui-provider-details="${connectionId}"]`)
+      const candidate = details?.querySelector(`[data-ui-provider-model="${modelId}"]`)
+      return details instanceof HTMLElement &&
+        !details.hasAttribute("inert") &&
+        candidate instanceof HTMLElement
+        ? candidate
+        : undefined
+    })
+    const toggle = row.querySelector('input[type="checkbox"][role="switch"]')
+    if (!(toggle instanceof HTMLInputElement) || toggle.disabled) {
+      throw new Error(`Provider model switch is unavailable: ${modelId}`)
+    }
+    if (!toggle.checked) {
+      toggle.click()
+    }
+    return await waitFor(() => {
+      if (providerSettingsBusy()) return undefined
+      const currentRow = document.querySelector(
+        `[data-ui-provider-details="${connectionId}"] [data-ui-provider-model="${modelId}"]`
+      )
+      const currentToggle = currentRow?.querySelector('input[type="checkbox"][role="switch"]')
+      const endpointId = currentRow?.getAttribute("data-ui-endpoint-id") ?? ""
+      return currentToggle instanceof HTMLInputElement &&
+        currentToggle.checked &&
+        endpointId.length > 0
+        ? endpointId
+        : undefined
     })
   }
 
-  async function selectProvider(provider: Element): Promise<void> {
-    const connectionId = provider.getAttribute("data-ui-provider")
-    const select = await waitFor(() => {
-      const candidate = document.querySelector(`[data-ui-provider-select="${connectionId}"]`)
-      return candidate instanceof HTMLButtonElement && !candidate.disabled ? candidate : undefined
+  async function addModelWithoutCredential(
+    connectionId: string,
+    modelId: string
+  ): Promise<string> {
+    await expandProvider(connectionId)
+    const addModel = await waitFor(() => {
+      const candidate = document.querySelector(`[data-ui-add-model="${connectionId}"]`)
+      return candidate instanceof HTMLButtonElement && !candidate.disabled
+        ? candidate
+        : undefined
     })
-    select.click()
-    await waitFor(() => document.querySelector(`[data-ui-provider-details="${connectionId}"]`) !== null &&
-      document.querySelector("[data-ui-provider-form]") === null)
+    addModel.click()
+    const form = await waitFor(() => {
+      const candidate = document.querySelector('[data-ui-provider-form="add"]')
+      const input = candidate?.querySelector('input[name="modelId"]')
+      return candidate instanceof HTMLFormElement &&
+        input instanceof HTMLInputElement && !input.disabled
+        ? candidate
+        : undefined
+    })
+    if (form.querySelector('input[name="credential"]') !== null) {
+      throw new Error("Add-model flow unexpectedly requested a credential")
+    }
+    await setProviderField(form, "modelId", modelId)
+    await submitProviderFormElement(form)
+    return await waitFor(() => {
+      if (document.querySelector("[data-ui-provider-form]") !== null || providerSettingsBusy()) {
+        return undefined
+      }
+      const row = document.querySelector(
+        `[data-ui-provider-details="${connectionId}"] [data-ui-provider-model="${modelId}"]`
+      )
+      const toggle = row?.querySelector('input[type="checkbox"][role="switch"]')
+      const endpointId = row?.getAttribute("data-ui-endpoint-id") ?? ""
+      return row instanceof HTMLElement &&
+        toggle instanceof HTMLInputElement &&
+        toggle.checked &&
+        endpointId.length > 0
+        ? endpointId
+        : undefined
+    })
+  }
+
+  async function expandProvider(connectionId: string): Promise<void> {
+    const details = document.querySelector(`[data-ui-provider-details="${connectionId}"]`)
+    if (details instanceof HTMLElement && !details.hasAttribute("inert")) return
+    const trigger = await waitFor(() => {
+      const candidate = document.querySelector(`[data-ui-provider-select="${connectionId}"]`)
+      return candidate instanceof HTMLButtonElement && !candidate.disabled
+        ? candidate
+        : undefined
+    })
+    trigger.click()
+    await waitFor(() => {
+      const current = document.querySelector(`[data-ui-provider-details="${connectionId}"]`)
+      return current instanceof HTMLElement && !current.hasAttribute("inert")
+        ? true
+        : undefined
+    })
+  }
+
+  async function findModelLocation(modelId: string): Promise<{
+    readonly connectionId: string
+    readonly endpointId: string
+  }> {
+    const providers = [...document.querySelectorAll("[data-ui-provider]")]
+    for (const provider of providers) {
+      const connectionId = provider.getAttribute("data-ui-provider")
+      if (!connectionId) continue
+      await expandProvider(connectionId)
+      const row = document.querySelector(
+        `[data-ui-provider-details="${connectionId}"] [data-ui-provider-model="${modelId}"]`
+      )
+      const endpointId = row?.getAttribute("data-ui-endpoint-id") ?? ""
+      if (row instanceof HTMLElement && endpointId.length > 0) {
+        return { connectionId, endpointId }
+      }
+    }
+    throw new Error(`Configured proof model is missing: ${modelId}`)
+  }
+
+  async function selectModelPurpose(purpose: string, endpointId: string): Promise<void> {
+    const trigger = await waitFor(() => {
+      const candidate = document.querySelector(`[data-ui-select="model-purpose-${purpose}"]`)
+      return candidate instanceof HTMLButtonElement && !candidate.disabled
+        ? candidate
+        : undefined
+    })
+    trigger.click()
+    const option = await waitFor(() =>
+      [...document.querySelectorAll(`[data-ui-select-option="${endpointId}"]`)].find(
+        (candidate) =>
+          candidate instanceof HTMLElement &&
+          candidate.closest("[hidden], [inert]") === null
+      ) as HTMLElement | undefined
+    )
+    option.click()
+    await waitFor(() =>
+      !providerSettingsBusy() &&
+      trigger.getAttribute("aria-expanded") !== "true" &&
+      (endpointId === ""
+        ? trigger.hasAttribute("data-placeholder")
+        : !trigger.hasAttribute("data-placeholder"))
+    )
   }
 
   async function openProviderSettings(): Promise<void> {
     if (document.querySelector("[data-ui-settings-panel]") === null) {
-    const trigger = await waitFor(() => {
-      const candidate = document.querySelector(
-        '[data-ui-action="open-settings"]'
+      const trigger = await waitFor(() => {
+        const candidate = document.querySelector(
+          '[data-ui-action="open-settings"]'
+        )
+        return candidate instanceof HTMLButtonElement ? candidate : undefined
+      })
+      trigger.click()
+      await waitFor(() =>
+        document.querySelector("[data-ui-settings-panel]") !== null
       )
-      return candidate instanceof HTMLButtonElement ? candidate : undefined
-    })
-    trigger.click()
-    await waitFor(() =>
-      document.querySelector("[data-ui-settings-panel]") !== null
-    )
     }
     const models = await waitFor(() => {
       const candidate = document.querySelector('[data-ui-settings-nav="models"]')
       return candidate instanceof HTMLButtonElement && !candidate.disabled ? candidate : undefined
     })
     models.click()
-    await waitFor(() => document.querySelector('[data-ui-provider-settings]') !== null)
-  }
-
-  async function enterConversationModelId(form: HTMLFormElement, value: string): Promise<void> {
-    const manual = form.querySelector(
-      '[data-ui-model-picker="conversationModelId"] [data-ui-action="enter-model-id"]'
+    await waitFor(() =>
+      document.querySelector("[data-ui-provider-settings]") !== null &&
+      document.querySelector("[data-ui-provider-loading]") === null &&
+      !providerSettingsBusy()
     )
-    if (!(manual instanceof HTMLButtonElement) || manual.disabled) {
-      throw new Error("Provider proof manual model action is unavailable")
-    }
-    manual.click()
-    await waitFor(() => {
-      const input = form.querySelector('input[name="conversationModelId"]')
-      return input instanceof HTMLInputElement && !input.disabled ? input : undefined
-    })
-    await setProviderField(form, "conversationModelId", value)
-  }
-
-  function editableProviderForm(candidate: Element | null): candidate is HTMLFormElement {
-    if (!(candidate instanceof HTMLFormElement) || !candidate.isConnected ||
-        candidate.getAttribute("data-ui-provider-saving") !== "false") return false
-    const credential = candidate.querySelector('input[name="credential"]')
-    const controls = candidate.querySelectorAll(
-      '[data-ui-select="conversationModelId"], [data-ui-model-picker="conversationModelId"] [data-ui-action="enter-model-id"], input[name="conversationModelId"]'
-    )
-    return credential instanceof HTMLInputElement && !credential.disabled &&
-      [...controls].some(control => control instanceof HTMLElement && !control.matches(':disabled, input[type="hidden"]'))
   }
 
   async function setProviderField(
@@ -415,7 +518,9 @@ function createWanexDesktopProviderLifecycleProof(
   async function submitProviderFormElement(form: HTMLFormElement): Promise<void> {
     await waitFor(() => {
       const button = form.querySelector('button[type="submit"]')
-      return editableProviderForm(form) && button instanceof HTMLButtonElement && !button.disabled
+      return form.isConnected &&
+        !providerSettingsBusy() &&
+        button instanceof HTMLButtonElement && !button.disabled
     })
     const event = new Event("submit", { bubbles: true, cancelable: true })
     form.dispatchEvent(event)

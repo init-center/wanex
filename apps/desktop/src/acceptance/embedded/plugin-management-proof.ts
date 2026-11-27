@@ -161,23 +161,20 @@ export async function runWanexDesktopPluginInstallProof(
       `[data-ui-extension="${expected.pluginId}@${expected.v2Version}"]`,
     );
     const retry = row?.querySelector("[data-ui-extension-retry]");
-    const diagnostic = row?.querySelector("[role=status]")?.textContent ?? "";
-    const error = replaceSettings.querySelector("[data-ui-extension-error]")
-      ?.textContent ?? "";
+    const diagnostic = row?.querySelector("[data-ui-extension-diagnostic]")?.textContent ?? "";
     const status = replaceSettings.querySelector("[data-ui-extension-status]")
       ?.textContent ?? "";
     return row instanceof HTMLElement &&
-        row.querySelector('em[data-state="attention_required"]') !== null &&
+        row.querySelector("[data-ui-extension-diagnostic]") !== null &&
         retry instanceof HTMLButtonElement &&
         !retry.disabled &&
         diagnostic.includes("Plugin command catalog refresh failed") &&
-        error.includes("Plugin command catalog refresh failed") &&
         status.includes("loading needs attention")
       ? { row, retry }
       : undefined;
   }, 15_000, "v2_attention");
   const attentionVisible = attention.row.querySelector(
-    'em[data-state="attention_required"]',
+    "[data-ui-extension-diagnostic]",
   ) !== null;
   const attentionDiagnosticVisible = attention.row.textContent?.includes(
     "Plugin command catalog refresh failed",
@@ -191,13 +188,17 @@ export async function runWanexDesktopPluginInstallProof(
     const status = replaceSettings.querySelector("[data-ui-extension-status]")
       ?.textContent ?? "";
     return row instanceof HTMLElement &&
-        row.querySelector('em[data-state="loaded"]') !== null &&
+        row.getAttribute("data-ui-extension-state") === "installed" &&
+        row.querySelector("[data-ui-extension-diagnostic]") === null &&
         row.querySelector("[data-ui-extension-retry]") === null &&
         status.includes("catalog refreshed")
       ? row
       : undefined;
   }, 15_000, "v2_retry");
-  const retryRecovered = v2Row.querySelector('em[data-state="loaded"]') !== null;
+  const retryRecovered =
+    v2Row.getAttribute("data-ui-extension-state") === "installed" &&
+    v2Row.querySelector("[data-ui-extension-diagnostic]") === null &&
+    v2Row.querySelector("[data-ui-extension-retry]") === null;
   const replacedV1 = await waitForExtensionState(
     replaceSettings,
     expected.pluginId,
@@ -495,11 +496,26 @@ export async function runWanexDesktopPluginInstallProof(
     commandId: string,
     stage: string,
   ): Promise<boolean> {
-    const opener = await openAddMenuItem(
-      surface.querySelector('[data-ui-action="open-add-menu"]'),
-      "open-commands",
-    );
-    if (opener.hasAttribute("data-disabled")) {
+    const trigger = surface.querySelector('[data-ui-action="open-add-menu"]');
+    if (!(trigger instanceof HTMLElement)) {
+      throw new Error("composer Add menu is unavailable");
+    }
+    trigger.click();
+    const menu = await waitForDom(() => {
+      const candidate = document.querySelector("[data-ui-add-menu]");
+      return candidate instanceof HTMLElement ? candidate : undefined;
+    }, 5_000, `${stage}_menu`);
+    const opener = menu.querySelector('[data-ui-action="open-commands"]');
+    if (opener === null) {
+      trigger.click();
+      await waitForDom(
+        () => document.querySelector("[data-ui-add-menu]") === null ? true : undefined,
+        5_000,
+        `${stage}_menu_close`,
+      );
+      return true;
+    }
+    if (!(opener instanceof HTMLElement) || opener.hasAttribute("data-disabled")) {
       throw new Error("Plugin proof command opener is unavailable");
     }
     opener.click();
@@ -513,6 +529,11 @@ export async function runWanexDesktopPluginInstallProof(
       throw new Error("Plugin proof command close control is unavailable");
     }
     close.click();
+    await waitForDom(
+      () => surface.querySelector("[data-ui-command-palette]") === null ? true : undefined,
+      5_000,
+      `${stage}_close`,
+    );
     return absent;
   }
 
@@ -622,9 +643,12 @@ export async function runWanexDesktopPluginRestoreProof(
   settings = await openSettings();
   const v2Removed = await removeVersion(expected.v2Version, "remove_v2");
   const v1Removed = await removeVersion(expected.v1Version, "remove_v1");
-  const canonicalRemovedStateVisible = rows().filter((row) =>
-    state(row) === "removed"
-  ).length === 2;
+  const remainingRows = rows();
+  const canonicalRemovedStateVisible =
+    (remainingRows.length === 0 &&
+      settings.querySelector("[data-ui-extension-empty]") !== null) ||
+    (remainingRows.length === 2 &&
+      remainingRows.every((row) => state(row) === "removed"));
   closeSettings();
   const commandAbsentAfterRemoval = await commandAbsent("removed_command_absent");
   const settledAt = performance.now();
@@ -732,7 +756,24 @@ export async function runWanexDesktopPluginRestoreProof(
 
   async function removeVersion(version: string, stage: string): Promise<boolean> {
     const candidate = row(version);
-    const remove = candidate?.querySelector("[data-ui-extension-remove]");
+    if (candidate === undefined) {
+      throw new Error(`Plugin restore row is unavailable for ${version}`);
+    }
+    let remove = candidate.querySelector("[data-ui-extension-remove]");
+    if (remove === null) {
+      const menuTrigger = candidate.querySelector("[data-ui-extension-menu]");
+      if (!(menuTrigger instanceof HTMLButtonElement) || menuTrigger.disabled) {
+        throw new Error(`Plugin restore menu control is unavailable for ${version}`);
+      }
+      menuTrigger.click();
+      remove = await waitForDom(() => {
+        const button = surface.candidate.querySelector("[data-ui-extension-remove]") ??
+          document.querySelector("[data-ui-extension-remove]");
+        return button instanceof HTMLButtonElement && !button.disabled
+          ? button
+          : undefined;
+      }, 5_000, `${stage}_menu_remove`);
+    }
     if (!(remove instanceof HTMLButtonElement) || remove.disabled) {
       throw new Error(`Plugin restore remove control is unavailable for ${version}`);
     }
@@ -744,7 +785,12 @@ export async function runWanexDesktopPluginRestoreProof(
         : undefined;
     }, 5_000, `${stage}_confirm`);
     confirm.click();
-    const removed = await waitForState(version, "removed", stage);
+    await waitForDom(() => {
+      const current = row(version);
+      return current === undefined || state(current) === "removed"
+        ? true
+        : undefined;
+    }, 15_000, stage);
     await waitForDom(
       () => surface.candidate.querySelector("[data-ui-extension-remove-dialog]") === null
         ? true
@@ -752,8 +798,10 @@ export async function runWanexDesktopPluginRestoreProof(
       5_000,
       `${stage}_dialog_close`,
     );
-    return state(removed) === "removed" &&
-      removed.querySelector("[data-ui-extension-remove]") === null;
+    const current = row(version);
+    return current === undefined ||
+      (state(current) === "removed" &&
+        current.querySelector("[data-ui-extension-remove]") === null);
   }
 
   async function openAddMenuItem(trigger: Element | null, action: string): Promise<HTMLElement> {
@@ -826,11 +874,26 @@ export async function runWanexDesktopPluginRestoreProof(
   }
 
   async function commandAbsent(stage: string): Promise<boolean> {
-    const opener = await openAddMenuItem(
-      surface.candidate.querySelector('[data-ui-action="open-add-menu"]'),
-      "open-commands",
-    );
-    if (opener.hasAttribute("data-disabled")) {
+    const trigger = surface.candidate.querySelector('[data-ui-action="open-add-menu"]');
+    if (!(trigger instanceof HTMLElement)) {
+      throw new Error("composer Add menu is unavailable");
+    }
+    trigger.click();
+    const menu = await waitForDom(() => {
+      const candidate = document.querySelector("[data-ui-add-menu]");
+      return candidate instanceof HTMLElement ? candidate : undefined;
+    }, 5_000, `${stage}_menu`);
+    const opener = menu.querySelector('[data-ui-action="open-commands"]');
+    if (opener === null) {
+      trigger.click();
+      await waitForDom(
+        () => document.querySelector("[data-ui-add-menu]") === null ? true : undefined,
+        5_000,
+        `${stage}_menu_close`,
+      );
+      return true;
+    }
+    if (!(opener instanceof HTMLElement) || opener.hasAttribute("data-disabled")) {
       throw new Error("Plugin restore command opener is unavailable");
     }
     opener.click();
@@ -846,6 +909,11 @@ export async function runWanexDesktopPluginRestoreProof(
       throw new Error("Plugin restore command close control is unavailable");
     }
     close.click();
+    await waitForDom(
+      () => surface.candidate.querySelector("[data-ui-command-palette]") === null ? true : undefined,
+      5_000,
+      `${stage}_close`,
+    );
     return absent;
   }
 

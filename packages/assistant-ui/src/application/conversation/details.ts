@@ -36,6 +36,16 @@ export function enrichConversation(current: ConversationViewModel, detail: Conve
   };
 }
 
+/** Keep previously enriched presentation while a fresh detail read is still pending for the same revision. */
+export function retainPendingConversationDetails(
+  previous: ConversationViewModel,
+  candidate: ConversationViewModel,
+): ConversationViewModel {
+  if (!candidate.detailsPending || previous.detailsPending) return candidate;
+  const enriched = enrichConversation(candidate, previous);
+  return enriched === candidate ? candidate : { ...enriched, detailsPending: true };
+}
+
 function enrichStatistics(current: NonNullable<ConversationViewModel["operation"]>, source: NonNullable<ConversationViewModel["operation"]>) {
   if (current.statisticsRevision !== undefined &&
       (source.statisticsRevision === undefined || source.statisticsRevision < current.statisticsRevision)) return current;

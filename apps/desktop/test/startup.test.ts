@@ -7,11 +7,19 @@ import {
   waitForDesktopInteractive,
 } from "../src/renderer/startup.js"
 
-const onboarding = `<main data-ui-assistant-shell><section data-ui-settings-panel>
-  <form data-ui-provider-form data-ui-provider-saving="false"><input name="conversationModelId"><input name="credential">
-  <button type="submit">Connect</button></form></section></main>`
-const selectableOnboarding = onboarding.replace('<input name="conversationModelId">',
-  '<div data-ui-model-picker="conversationModelId"><button type="button" data-ui-select="conversationModelId">Choose model</button><button type="button" data-ui-action="enter-model-id">Enter model ID</button></div>')
+const connectOnboarding = `<main data-ui-assistant-shell><section data-ui-settings-panel>
+  <section data-ui-provider-settings aria-busy="false">
+    <form data-ui-provider-form="connect"><input name="credential"><button type="submit">Connect</button></form>
+  </section></section></main>`
+const compatibleConnectOnboarding = `<main data-ui-assistant-shell><section data-ui-settings-panel>
+  <section data-ui-provider-settings aria-busy="false">
+    <form data-ui-provider-form="connect"><input name="baseUrl" type="url"><input name="credential"><button type="submit">Connect</button></form>
+  </section></section></main>`
+const modelsListSettings = `<main data-ui-assistant-shell><section data-ui-settings-panel>
+  <section data-ui-provider-settings aria-busy="false">
+    <button type="button" data-ui-action="add-provider">Connect provider</button>
+    <div data-ui-provider-list></div>
+  </section></section></main>`
 const conversation = `<main data-ui-assistant-shell><form data-ui-composer>
   <textarea name="text"></textarea><button type="submit" disabled>Send</button></form>
   <button type="button" data-ui-model-selector data-ui-active-endpoint="model">Model</button></main>`
@@ -47,10 +55,17 @@ afterEach(() => {
 })
 
 describe("Desktop first interactive boundary", () => {
-  it.each([onboarding, selectableOnboarding, conversation, firstRun, groupConversation])("waits for a usable surface and paint without submitting a form", async (html) => {
+  it.each([
+    connectOnboarding,
+    compatibleConnectOnboarding,
+    modelsListSettings,
+    conversation,
+    firstRun,
+    groupConversation,
+  ])("waits for a usable surface and paint without submitting a form", async (html) => {
     document.body.innerHTML = html
     const submit = vi.fn()
-    document.querySelector("form")!.addEventListener("submit", submit)
+    document.querySelector("form")?.addEventListener("submit", submit)
     const settled = vi.fn()
     const result = waitForDesktopInteractive()
     void result.then(settled)
@@ -86,53 +101,45 @@ describe("Desktop first interactive boundary", () => {
     await expect(waitForDesktopInteractive(50)).rejects.toThrow("interactive onboarding form or composer")
   })
 
-  it("accepts an empty catalog only when the explicit manual path is usable", async () => {
-    document.body.innerHTML = selectableOnboarding
-    document.querySelector<HTMLButtonElement>('[data-ui-select="conversationModelId"]')!.disabled = true
-    const manual = document.querySelector<HTMLButtonElement>('[data-ui-action="enter-model-id"]')!
-    const clicked = vi.fn()
-    manual.addEventListener("click", clicked)
-    await expect(waitForDesktopInteractive()).resolves.toHaveProperty("total")
-    expect(clicked).not.toHaveBeenCalled()
-    expect(document.querySelector('input[name="conversationModelId"]')).toBeNull()
-  })
-
-  it("accepts an editable picker before a model makes submit valid", async () => {
-    document.body.innerHTML = selectableOnboarding
+  it("accepts an editable connect form even before submit becomes enabled", async () => {
+    document.body.innerHTML = compatibleConnectOnboarding
     document.querySelector<HTMLButtonElement>('button[type="submit"]')!.disabled = true
     await expect(waitForDesktopInteractive()).resolves.toHaveProperty("total")
     expect(document.querySelector<HTMLButtonElement>('button[type="submit"]')!.disabled).toBe(true)
   })
 
-  it.each(["true", undefined])("does not accept a provider form with saving state %s", async (saving) => {
-    document.body.innerHTML = selectableOnboarding
-    const form = document.querySelector("form")!
-    if (saving === undefined) form.removeAttribute("data-ui-provider-saving")
-    else form.setAttribute("data-ui-provider-saving", saving)
+  it("does not accept a provider settings section while aria-busy or saving", async () => {
+    document.body.innerHTML = connectOnboarding
+    document.querySelector("[data-ui-provider-settings]")!.setAttribute("aria-busy", "true")
+    await expect(waitForDesktopInteractive(50)).rejects.toThrow("interactive onboarding form or composer")
+
+    document.body.innerHTML = connectOnboarding
+    document.querySelector("form")!.setAttribute("data-ui-provider-saving", "true")
     await expect(waitForDesktopInteractive(50)).rejects.toThrow("interactive onboarding form or composer")
   })
 
-  it.each(["disabled", "hidden", "inert", "missing"])("rejects an unusable %s model picker", async (state) => {
-    document.body.innerHTML = selectableOnboarding
-    const picker = document.querySelector<HTMLElement>('[data-ui-model-picker]')!
-    if (state === "disabled") for (const button of picker.querySelectorAll("button")) button.disabled = true
-    if (state === "hidden") picker.hidden = true
-    if (state === "inert") picker.setAttribute("inert", "")
-    if (state === "missing") picker.remove()
+  it.each(["disabled", "hidden", "inert"])("rejects an unusable %s baseUrl field in openai-compatible connect form", async (state) => {
+    document.body.innerHTML = compatibleConnectOnboarding
+    const baseUrl = document.querySelector<HTMLInputElement>('input[name="baseUrl"]')!
+    if (state === "disabled") baseUrl.disabled = true
+    if (state === "hidden") baseUrl.hidden = true
+    if (state === "inert") baseUrl.setAttribute("inert", "")
     await expect(waitForDesktopInteractive(50)).rejects.toThrow("interactive onboarding form or composer")
   })
 
-  it("does not treat a hidden Select form value as an interactive model field", async () => {
-    document.body.innerHTML = onboarding.replace('<input name="conversationModelId">',
-      '<input type="hidden" name="conversationModelId" value="saved-model">')
+  it("does not treat a hidden credential input as interactive", async () => {
+    document.body.innerHTML = connectOnboarding.replace(
+      '<input name="credential">',
+      '<input type="hidden" name="credential" value="saved">',
+    )
     await expect(waitForDesktopInteractive(50)).rejects.toThrow("interactive onboarding form or composer")
   })
 
   it("observes loading completion instead of treating a form skeleton as ready", async () => {
-    document.body.innerHTML = onboarding
+    document.body.innerHTML = connectOnboarding
     const loading = document.createElement("p")
     loading.setAttribute("data-ui-provider-loading", "")
-    document.querySelector("section")!.append(loading)
+    document.querySelector("[data-ui-settings-panel]")!.append(loading)
     const settled = vi.fn()
     const result = waitForDesktopInteractive().then(settled)
     expect(settled).not.toHaveBeenCalled()
@@ -141,13 +148,13 @@ describe("Desktop first interactive boundary", () => {
     expect(settled).toHaveBeenCalledOnce()
   })
 
-  it.each(["disabled", "hidden", "inert", "error", "missing"])('rejects a %s surface with a bounded failure', async (state) => {
-    document.body.innerHTML = onboarding
+  it.each(["disabled", "hidden", "inert", "error", "missing"])("rejects a %s surface with a bounded failure", async (state) => {
+    document.body.innerHTML = connectOnboarding
     const input = document.querySelector("input")!
     if (state === "disabled") input.disabled = true
     if (state === "hidden") input.hidden = true
     if (state === "inert") input.parentElement!.setAttribute("inert", "")
-    if (state === "error") document.querySelector("section")!.insertAdjacentHTML("beforeend", '<p role="alert">Failed</p>')
+    if (state === "error") document.querySelector("[data-ui-settings-panel]")!.insertAdjacentHTML("beforeend", '<p role="alert">Failed</p>')
     if (state === "missing") input.remove()
     const result = expect(waitForDesktopInteractive(50)).rejects.toThrow("interactive onboarding form or composer")
     await result
@@ -212,7 +219,7 @@ describe("Desktop first interactive boundary", () => {
 
   it("rejects incomplete startup evidence instead of fabricating a duration", async () => {
     performance.clearMarks()
-    document.body.innerHTML = onboarding
+    document.body.innerHTML = connectOnboarding
     await expect(waitForDesktopInteractive(50)).rejects.toThrow(
       "Desktop Renderer startup mark is missing",
     )
@@ -225,7 +232,7 @@ describe("Desktop first interactive boundary", () => {
     performance.mark("wanex.desktop.renderer.snapshot-request", { startTime: 40 })
     performance.mark("wanex.desktop.renderer.snapshot-response", { startTime: 30 })
     performance.mark("wanex.desktop.renderer.assistant-surface", { startTime: 50 })
-    document.body.innerHTML = onboarding
+    document.body.innerHTML = connectOnboarding
     await expect(waitForDesktopInteractive()).rejects.toThrow(
       "Desktop Renderer startup marks are out of order",
     )

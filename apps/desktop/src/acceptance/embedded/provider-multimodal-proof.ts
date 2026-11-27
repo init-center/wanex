@@ -85,7 +85,11 @@ export async function runWanexDesktopProviderMultimodalProof(
     )
     const message = currentSurface?.querySelector('[role="alert"]')
       ?.textContent ?? ""
-    return message.includes("does not support document attachment input")
+    return (
+      (message.includes("Attachment upload failed") ||
+        message.includes("does not support document attachment input")) &&
+      currentSurface?.querySelectorAll("[data-ui-attachment]").length === 0
+    )
       ? true
       : undefined
   }, 10_000, "unsupported_rejection")
@@ -141,9 +145,11 @@ export async function runWanexDesktopProviderMultimodalProof(
         `[data-ui-resource="${secondResourceId}"]`
       ))
       .find((candidate): candidate is Element => candidate instanceof Element)
-    const preview = resource?.querySelector(
-      '[data-ui-resource-preview][data-ui-preview-state="ready"] img'
-    )
+    const preview = resource?.matches('[data-ui-resource-preview][data-ui-preview-state="ready"]')
+      ? resource.querySelector("img")
+      : resource?.querySelector(
+          '[data-ui-resource-preview][data-ui-preview-state="ready"] img'
+        )
     return resource instanceof HTMLElement && preview instanceof HTMLImageElement
       ? { resource, preview }
       : undefined

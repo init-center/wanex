@@ -89,70 +89,63 @@ export async function runWanexDesktopProviderRelaunchProof(
 
   async function configureProvider(): Promise<WanexDesktopProviderRelaunchProofResult> {
     await openProviderSettings()
-    if (document.querySelector('[data-ui-provider-form]') === null) {
-      const add = await waitFor(() => {
-        const candidate = document.querySelector('[data-ui-action="add-provider"]')
-        return candidate instanceof HTMLButtonElement && !candidate.disabled ? candidate : undefined
-      })
-      add.click()
-    }
-    const initialForm = await waitFor(() => {
-      const candidate = document.querySelector("[data-ui-provider-form]")
-      return editableProviderForm(candidate) ? candidate : undefined
-    })
     const initialConfiguredProviderCount = configuredProviderCount()
     if (initialConfiguredProviderCount !== 0) {
       return result({ initialConfiguredProviderCount })
     }
     const providerBaseUrl = required(expected.providerBaseUrl, "Provider base URL")
     const credentialValue = required(expected.credential, "Provider credential")
-    const preset = initialForm.querySelector('[data-ui-select="presetId"]')
-    if (!(preset instanceof HTMLButtonElement)) throw new Error("Provider preset control is missing")
-    preset.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }))
-    const option = await waitFor(() => {
-      const candidate = document.querySelector('[role="option"][data-ui-select-option="openai-compatible"]')
-      return candidate instanceof HTMLElement ? candidate : undefined
+    const primaryConnectionId = await connectProvider({
+      baseUrl: `${providerBaseUrl}/relaunch`,
+      credential: credentialValue,
+      discoveredModelId: expected.modelId,
+      expectedProviderCount: 1,
+      stagePrefix: "primary_provider"
     })
-    option.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }))
-    const form = await waitFor(() => {
-      const current = document.querySelector("[data-ui-provider-form]")
-      const currentPreset = current?.querySelector('[data-ui-select="presetId"]')
-      return editableProviderForm(current) && current !== initialForm &&
-        currentPreset instanceof HTMLButtonElement && !currentPreset.disabled &&
-        currentPreset.getAttribute("aria-expanded") === "false" ? current : undefined
-    })
-    await setField(form, "baseUrl", `${providerBaseUrl}/relaunch`)
-    await enterConversationModelId(form, expected.modelId)
-    await setField(form, "imageGenerationModelId", expected.imageGenerationModelId)
-    await setField(form, "credential", credentialValue)
-    const imageGenerationInput = form.elements.namedItem("imageGenerationAcceptsImages")
-    if (!(imageGenerationInput instanceof HTMLInputElement) || imageGenerationInput.disabled) {
-      throw new Error("Provider relaunch reference-image capability control is unavailable")
-    }
-    imageGenerationInput.checked = true
-    const imageInput = form.elements.namedItem("conversationInputImage")
-    if (!(imageInput instanceof HTMLInputElement) || imageInput.disabled) {
-      throw new Error("Provider relaunch image capability control is unavailable")
-    }
-    imageInput.checked = true
-    const toolCalling = form.elements.namedItem("conversationToolCalling")
-    if (!(toolCalling instanceof HTMLInputElement) || toolCalling.disabled) {
-      throw new Error("Provider relaunch Tool-calling control is unavailable")
-    }
-    toolCalling.checked = true
-    const active = form.elements.namedItem("makeConversationActive")
-    if (active instanceof HTMLInputElement) active.checked = true
-    await submit(form)
+    await enableModel(primaryConnectionId, expected.modelId, "primary_model_enable")
+    await waitFor(() =>
+      configuredProviderCount() === 1 &&
+      providerReady() &&
+      !providerSettingsBusy()
+        ? true
+        : undefined
+    , 10_000, "primary_provider_ready")
+    await configureModelCapabilities(
+      primaryConnectionId,
+      expected.modelId,
+      { vision: true, toolCalling: true },
+      "primary_model_capabilities"
+    )
+    const imageEndpointId = await addImageGenerationModel(
+      primaryConnectionId,
+      expected.imageGenerationModelId
+    )
+    await configureModelCapabilities(
+      primaryConnectionId,
+      expected.imageGenerationModelId,
+      { vision: true },
+      "image_model_capabilities"
+    )
+    await selectModelPurpose("image-generation", imageEndpointId, expected.imageGenerationModelId, "image_purpose")
     await waitFor(() =>
       configuredProviderCount() === 1 &&
       providerReady() &&
       providerModelVisible() &&
       imageGenerationModelVisible() &&
       document.querySelector("[data-ui-provider-form]") === null &&
-      providerStatus() === "Provider saved"
-    )
+      !providerSettingsBusy()
+        ? true
+        : undefined
+    , 10_000, "primary_provider_configured")
     await addReaderProvider(providerBaseUrl, credentialValue)
     const appearanceConfigured = await configureAppearance()
+    const closeSettings = document.querySelector('[data-ui-settings-panel] [data-ui-action="close-settings"]')
+    if (!(closeSettings instanceof HTMLButtonElement)) {
+      throw new Error("Provider settings close action is unavailable after configuration")
+    }
+    closeSettings.click()
+    await waitFor(() => document.querySelector("[data-ui-settings-panel]") === null ? true : undefined,
+      10_000, "settings_close_after_configure")
     const conversation = await submitConversation({
       source: expected.initialText,
       expectedResponse: expected.response,
@@ -202,21 +195,30 @@ export async function runWanexDesktopProviderRelaunchProof(
         ?.getAttribute("data-ui-provider-count")
       return count === null || count === undefined ? undefined : Number(count)
     }, 10_000, "provider_list")
+    let credentialCleanupPending = false
     while (configuredProviderCount() > 0) {
       const previousCount = configuredProviderCount()
-      const select = document.querySelector("[data-ui-provider-select]")
-      if (!(select instanceof HTMLButtonElement)) {
+      const provider = document.querySelector("[data-ui-provider]")
+      const connectionId = provider?.getAttribute("data-ui-provider") ?? ""
+      if (connectionId.length === 0) {
         return result({ initialConfiguredProviderCount })
       }
-      const connectionId = select.getAttribute("data-ui-provider-select")
-      select.click()
+      const menuTrigger = await waitFor(() => {
+        const candidate = document.querySelector(`[data-ui-provider-menu="${connectionId}"]`)
+        return candidate instanceof HTMLButtonElement &&
+          candidate.getAttribute("aria-disabled") !== "true" &&
+          !candidate.disabled
+          ? candidate
+          : undefined
+      }, 10_000, "provider_removal_menu", providerRemovalDiagnostic)
+      menuTrigger.click()
       const remove = await waitFor(() => {
         const candidate = document.querySelector(`[data-ui-provider-remove="${connectionId}"]`)
         return candidate instanceof HTMLButtonElement && !candidate.disabled ? candidate : undefined
       }, 10_000, "provider_removal_action", providerRemovalDiagnostic)
       remove.click()
       const confirmRemove = await waitFor(() => {
-        const candidate = document.querySelector(`[data-ui-provider-remove-confirm="${connectionId}"]`)
+        const candidate = document.querySelector('[data-ui-settings-confirm-action="provider-remove"]')
         return candidate instanceof HTMLButtonElement && !candidate.disabled
           ? candidate
           : undefined
@@ -224,8 +226,20 @@ export async function runWanexDesktopProviderRelaunchProof(
       confirmRemove.click()
       await waitFor(() =>
         configuredProviderCount() === previousCount - 1 &&
-        providerStatus().startsWith("Provider removed")
+        document.querySelector(`[data-ui-provider="${connectionId}"]`) === null &&
+        !providerSettingsBusy()
+          ? true
+          : undefined
       , 10_000, "provider_removal", providerRemovalDiagnostic)
+      if (providerStatus().includes("retry")) {
+        credentialCleanupPending = true
+      }
+    }
+    const closeSettings = document.querySelector('[data-ui-settings-panel] [data-ui-action="close-settings"]')
+    if (closeSettings instanceof HTMLButtonElement) {
+      closeSettings.click()
+      await waitFor(() => document.querySelector("[data-ui-settings-panel]") === null ? true : undefined,
+        10_000, "cleanup_close_settings")
     }
     const blocked = await waitFor(
       () => chatBlocked() ? true : undefined,
@@ -233,7 +247,6 @@ export async function runWanexDesktopProviderRelaunchProof(
       "chat_blocked",
       chatBlockedDiagnostic
     )
-    const credentialCleanupPending = providerStatus().includes("retry")
     const cleanupCompleted =
       blocked && !credentialCleanupPending && serverProfilesRemoved
     const redaction = redactionEvidence()
@@ -356,40 +369,50 @@ export async function runWanexDesktopProviderRelaunchProof(
     return document.querySelector('[data-ui-provider-state="ready"]') !== null
   }
 
+  function providerSettingsBusy(): boolean {
+    return document.querySelector("[data-ui-provider-settings]")
+      ?.getAttribute("aria-busy") === "true"
+  }
+
   function providerModelVisible(): boolean {
     return document.querySelector("[data-ui-model-selector]")
       ?.textContent?.startsWith(expected.modelId) === true ||
       document.querySelector(
-        `[data-ui-provider][data-ui-conversation-model-id="${expected.modelId}"]`
+        `[data-ui-provider-model="${expected.modelId}"]`
       ) !== null
   }
 
   function imageGenerationModelVisible(): boolean {
     return document.querySelector(
-      `[data-ui-provider][data-ui-image-generation-model-id="${expected.imageGenerationModelId}"]`
+      `[data-ui-provider-model="${expected.imageGenerationModelId}"]`
     ) !== null
   }
 
   async function openProviderSettings(): Promise<void> {
     if (document.querySelector("[data-ui-settings-panel]") === null) {
-    const trigger = await waitFor(() => {
-      const candidate = document.querySelector(
-        '[data-ui-action="open-settings"]'
-      )
-      return candidate instanceof HTMLButtonElement ? candidate : undefined
-    }, 10_000, "settings_trigger")
-    trigger.click()
-    await waitFor(() =>
-      document.querySelector("[data-ui-settings-panel]") ?? undefined
-    , 10_000, "settings_panel")
+      const trigger = await waitFor(() => {
+        const candidate = document.querySelector(
+          '[data-ui-action="open-settings"]'
+        )
+        return candidate instanceof HTMLButtonElement ? candidate : undefined
+      }, 10_000, "settings_trigger")
+      trigger.click()
+      await waitFor(() =>
+        document.querySelector("[data-ui-settings-panel]") ?? undefined
+      , 10_000, "settings_panel")
     }
     const models = await waitFor(() => {
       const candidate = document.querySelector('[data-ui-settings-nav="models"]')
       return candidate instanceof HTMLButtonElement && !candidate.disabled ? candidate : undefined
     }, 10_000, "model_settings_navigation")
     models.click()
-    await waitFor(() => document.querySelector('[data-ui-provider-settings]') ?? undefined,
-      10_000, "model_settings_panel")
+    await waitFor(() =>
+      document.querySelector("[data-ui-provider-settings]") !== null &&
+      document.querySelector("[data-ui-provider-loading]") === null &&
+      !providerSettingsBusy()
+        ? true
+        : undefined
+    , 10_000, "model_settings_panel")
   }
 
   function providerStatus(): string {
@@ -684,30 +707,277 @@ export async function runWanexDesktopProviderRelaunchProof(
     return row.getAttribute("data-ui-conversation-row") ?? ""
   }
 
-  async function enterConversationModelId(form: HTMLFormElement, value: string): Promise<void> {
-    const manual = form.querySelector(
-      '[data-ui-model-picker="conversationModelId"] [data-ui-action="enter-model-id"]'
+  async function connectProvider(request: {
+    readonly baseUrl: string
+    readonly credential: string
+    readonly discoveredModelId: string
+    readonly expectedProviderCount: number
+    readonly stagePrefix: string
+  }): Promise<string> {
+    const existingIds = new Set(
+      [...document.querySelectorAll("[data-ui-provider]")]
+        .map((node) => node.getAttribute("data-ui-provider") ?? "")
     )
-    if (!(manual instanceof HTMLButtonElement) || manual.disabled) {
-      throw new Error("Provider relaunch proof manual model action is unavailable")
+    if (document.querySelector('[data-ui-provider-form="connect"]') === null) {
+      const add = await waitFor(() => {
+        const candidate = document.querySelector('[data-ui-action="add-provider"]')
+        return candidate instanceof HTMLButtonElement && !candidate.disabled
+          ? candidate
+          : undefined
+      }, 10_000, `${request.stagePrefix}_add`)
+      add.click()
     }
-    manual.click()
+    const form = await waitFor(() => {
+      const candidate = document.querySelector('[data-ui-provider-form="connect"]')
+      return candidate instanceof HTMLFormElement && candidate.isConnected
+        ? candidate
+        : undefined
+    }, 10_000, `${request.stagePrefix}_form`)
+    const preset = await waitFor(() => {
+      const candidate = form.querySelector('[data-ui-provider-preset="openai-compatible"]')
+      return candidate instanceof HTMLButtonElement && !candidate.disabled
+        ? candidate
+        : undefined
+    }, 10_000, `${request.stagePrefix}_preset`)
+    if (preset.getAttribute("aria-checked") !== "true") {
+      preset.click()
+    }
     await waitFor(() => {
-      const input = form.querySelector('input[name="conversationModelId"]')
-      return input instanceof HTMLInputElement && !input.disabled ? input : undefined
-    })
-    await setField(form, "conversationModelId", value)
+      const baseUrl = form.querySelector('input[name="baseUrl"]')
+      return preset.getAttribute("aria-checked") === "true" &&
+        baseUrl instanceof HTMLInputElement && !baseUrl.disabled
+        ? baseUrl
+        : undefined
+    }, 10_000, `${request.stagePrefix}_base_url`)
+    // Changing baseUrl clears credential in Lunar's connect form, so set baseUrl first.
+    await setField(form, "baseUrl", request.baseUrl)
+    await setField(form, "credential", request.credential)
+    await submit(form, `${request.stagePrefix}_submit`)
+    return await waitFor(() => {
+      if (document.querySelector("[data-ui-provider-form]") !== null || providerSettingsBusy()) {
+        return undefined
+      }
+      if (configuredProviderCount() !== request.expectedProviderCount) return undefined
+      const added = [...document.querySelectorAll("[data-ui-provider]")].find((node) => {
+        const id = node.getAttribute("data-ui-provider")
+        return id !== null && id.length > 0 && !existingIds.has(id)
+      })
+      const id = added?.getAttribute("data-ui-provider")
+      if (!id) return undefined
+      const details = document.querySelector(`[data-ui-provider-details="${id}"]`)
+      const modelRow = details?.querySelector(`[data-ui-provider-model="${request.discoveredModelId}"]`)
+      return details instanceof HTMLElement &&
+        !details.hasAttribute("inert") &&
+        modelRow instanceof HTMLElement
+        ? id
+        : undefined
+    }, 10_000, `${request.stagePrefix}_saved`)
   }
 
-  function editableProviderForm(candidate: Element | null): candidate is HTMLFormElement {
-    if (!(candidate instanceof HTMLFormElement) || !candidate.isConnected ||
-        candidate.getAttribute("data-ui-provider-saving") !== "false") return false
-    const credential = candidate.querySelector('input[name="credential"]')
-    const controls = candidate.querySelectorAll(
-      '[data-ui-select="conversationModelId"], [data-ui-model-picker="conversationModelId"] [data-ui-action="enter-model-id"], input[name="conversationModelId"]'
-    )
-    return credential instanceof HTMLInputElement && !credential.disabled &&
-      [...controls].some(control => control instanceof HTMLElement && !control.matches(':disabled, input[type="hidden"]'))
+  async function expandProvider(connectionId: string, stage: string): Promise<void> {
+    const details = document.querySelector(`[data-ui-provider-details="${connectionId}"]`)
+    if (details instanceof HTMLElement && !details.hasAttribute("inert")) return
+    const trigger = await waitFor(() => {
+      const candidate = document.querySelector(`[data-ui-provider-select="${connectionId}"]`)
+      return candidate instanceof HTMLButtonElement && !candidate.disabled
+        ? candidate
+        : undefined
+    }, 10_000, `${stage}_expand_trigger`)
+    trigger.click()
+    await waitFor(() => {
+      const current = document.querySelector(`[data-ui-provider-details="${connectionId}"]`)
+      return current instanceof HTMLElement && !current.hasAttribute("inert")
+        ? true
+        : undefined
+    }, 10_000, `${stage}_expanded`)
+  }
+
+  async function enableModel(
+    connectionId: string,
+    modelId: string,
+    stage: string
+  ): Promise<string> {
+    await expandProvider(connectionId, stage)
+    const row = await waitFor(() => {
+      const details = document.querySelector(`[data-ui-provider-details="${connectionId}"]`)
+      const candidate = details?.querySelector(`[data-ui-provider-model="${modelId}"]`)
+      return details instanceof HTMLElement &&
+        !details.hasAttribute("inert") &&
+        candidate instanceof HTMLElement
+        ? candidate
+        : undefined
+    }, 10_000, `${stage}_row`)
+    const toggle = row.querySelector('input[type="checkbox"][role="switch"]')
+    if (!(toggle instanceof HTMLInputElement) || toggle.disabled) {
+      throw new Error(`Provider relaunch proof model switch is unavailable: ${modelId}`)
+    }
+    if (!toggle.checked) {
+      toggle.click()
+    }
+    return await waitFor(() => {
+      if (providerSettingsBusy()) return undefined
+      const currentRow = document.querySelector(
+        `[data-ui-provider-details="${connectionId}"] [data-ui-provider-model="${modelId}"]`
+      )
+      const currentToggle = currentRow?.querySelector('input[type="checkbox"][role="switch"]')
+      const endpointId = currentRow?.getAttribute("data-ui-endpoint-id") ?? ""
+      return currentToggle instanceof HTMLInputElement &&
+        currentToggle.checked &&
+        endpointId.length > 0
+        ? endpointId
+        : undefined
+    }, 10_000, `${stage}_checked`)
+  }
+
+  async function configureModelCapabilities(
+    connectionId: string,
+    modelId: string,
+    desired: { readonly vision?: boolean; readonly toolCalling?: boolean },
+    stage: string
+  ): Promise<void> {
+    await expandProvider(connectionId, stage)
+    const editButton = await waitFor(() => {
+      const details = document.querySelector(`[data-ui-provider-details="${connectionId}"]`)
+      const row = details?.querySelector(`[data-ui-provider-model="${modelId}"]`)
+      const button = row?.querySelector("button")
+      return details instanceof HTMLElement &&
+        !details.hasAttribute("inert") &&
+        button instanceof HTMLButtonElement &&
+        !button.disabled
+        ? button
+        : undefined
+    }, 10_000, `${stage}_open`)
+    editButton.click()
+    const form = await waitFor(() => {
+      const candidate = document.querySelector('[data-ui-provider-form="model"]')
+      return candidate instanceof HTMLFormElement && candidate.isConnected
+        ? candidate
+        : undefined
+    }, 10_000, `${stage}_form`)
+    let changed = false
+    if (desired.vision !== undefined) {
+      const vision = form.elements.namedItem("vision")
+      if (!(vision instanceof HTMLInputElement) || vision.disabled) {
+        throw new Error(`Provider relaunch proof vision switch is unavailable: ${modelId}`)
+      }
+      if (vision.checked !== desired.vision) {
+        vision.click()
+        changed = true
+      }
+    }
+    if (desired.toolCalling !== undefined) {
+      const tools = form.elements.namedItem("toolCalling")
+      if (!(tools instanceof HTMLInputElement) || tools.disabled) {
+        throw new Error(`Provider relaunch proof toolCalling switch is unavailable: ${modelId}`)
+      }
+      if (tools.checked !== desired.toolCalling) {
+        tools.click()
+        changed = true
+      }
+    }
+    if (!changed) {
+      const cancel = [...form.querySelectorAll("button[type='button']")]
+        .find((button) => button.textContent?.trim() === "Cancel")
+      if (cancel instanceof HTMLButtonElement) cancel.click()
+      await waitFor(() => document.querySelector("[data-ui-provider-form]") === null ? true : undefined,
+        10_000, `${stage}_noop_close`)
+      return
+    }
+    await submit(form, `${stage}_submit`)
+    await waitFor(() =>
+      document.querySelector("[data-ui-provider-form]") === null &&
+      !providerSettingsBusy()
+        ? true
+        : undefined
+    , 10_000, `${stage}_saved`)
+  }
+
+  async function addImageGenerationModel(
+    connectionId: string,
+    modelId: string
+  ): Promise<string> {
+    await expandProvider(connectionId, "image_model_add")
+    const addButton = await waitFor(() => {
+      const candidate = document.querySelector(`[data-ui-add-model="${connectionId}"]`)
+      return candidate instanceof HTMLButtonElement && !candidate.disabled
+        ? candidate
+        : undefined
+    }, 10_000, "image_model_add_trigger")
+    addButton.click()
+    const form = await waitFor(() => {
+      const candidate = document.querySelector('[data-ui-provider-form="add"]')
+      const input = candidate?.querySelector('input[name="modelId"]')
+      return candidate instanceof HTMLFormElement &&
+        input instanceof HTMLInputElement && !input.disabled
+        ? candidate
+        : undefined
+    }, 10_000, "image_model_add_form")
+    const operationTrigger = await waitFor(() => {
+      const candidate = form.querySelector('[data-ui-select="modelOperation"]')
+      return candidate instanceof HTMLButtonElement && !candidate.disabled
+        ? candidate
+        : undefined
+    }, 10_000, "image_model_operation_trigger")
+    operationTrigger.click()
+    const imageOption = await waitFor(() =>
+      [...document.querySelectorAll('[data-ui-select-option="image.generate"]')].find(
+        (candidate) =>
+          candidate instanceof HTMLElement &&
+          candidate.closest("[hidden], [inert]") === null
+      ) as HTMLElement | undefined
+    , 10_000, "image_model_operation_option")
+    imageOption.click()
+    await waitFor(() =>
+      operationTrigger.getAttribute("aria-expanded") !== "true" ? true : undefined
+    , 10_000, "image_model_operation_selected")
+    await setField(form, "modelId", modelId)
+    await submit(form, "image_model_submit")
+    return await waitFor(() => {
+      if (document.querySelector("[data-ui-provider-form]") !== null || providerSettingsBusy()) {
+        return undefined
+      }
+      const row = document.querySelector(
+        `[data-ui-provider-details="${connectionId}"] [data-ui-provider-model="${modelId}"]`
+      )
+      const toggle = row?.querySelector('input[type="checkbox"][role="switch"]')
+      const endpointId = row?.getAttribute("data-ui-endpoint-id") ?? ""
+      return row instanceof HTMLElement &&
+        toggle instanceof HTMLInputElement &&
+        toggle.checked &&
+        endpointId.length > 0
+        ? endpointId
+        : undefined
+    }, 10_000, "image_model_saved")
+  }
+
+  async function selectModelPurpose(
+    purpose: string,
+    endpointId: string,
+    expectedLabelFragment: string,
+    stage: string
+  ): Promise<void> {
+    const trigger = await waitFor(() => {
+      const candidate = document.querySelector(`[data-ui-select="model-purpose-${purpose}"]`)
+      return candidate instanceof HTMLButtonElement && !candidate.disabled
+        ? candidate
+        : undefined
+    }, 10_000, `${stage}_trigger`)
+    trigger.click()
+    const option = await waitFor(() =>
+      [...document.querySelectorAll(`[data-ui-select-option="${endpointId}"]`)].find(
+        (candidate) =>
+          candidate instanceof HTMLElement &&
+          candidate.closest("[hidden], [inert]") === null
+      ) as HTMLElement | undefined
+    , 10_000, `${stage}_option`)
+    option.click()
+    await waitFor(() =>
+      !providerSettingsBusy() &&
+      trigger.getAttribute("aria-expanded") !== "true" &&
+      trigger.textContent?.includes(expectedLabelFragment) === true
+        ? true
+        : undefined
+    , 10_000, `${stage}_selected`)
   }
 
   async function setField(form: HTMLFormElement, name: string, value: string): Promise<void> {
@@ -729,56 +999,25 @@ export async function runWanexDesktopProviderRelaunchProof(
     providerBaseUrl: string,
     credentialValue: string
   ): Promise<void> {
-    await waitFor(() => document.querySelector("[data-ui-provider-form]") === null
-      ? true : undefined, 10_000, "primary_provider_details")
-    const add = await waitFor(() => {
-      const candidate = document.querySelector('[data-ui-action="add-provider"]')
-      return candidate instanceof HTMLButtonElement && !candidate.disabled ? candidate : undefined
-    }, 10_000, "reader_provider_add")
-    add.click()
-    const initialForm = await waitFor(() => {
-      const candidate = document.querySelector("[data-ui-provider-form]")
-      return editableProviderForm(candidate) ? candidate : undefined
-    }, 10_000, "reader_provider_form")
-    const preset = initialForm.querySelector('[data-ui-select="presetId"]')
-    if (!(preset instanceof HTMLButtonElement)) {
-      throw new Error("Provider relaunch reader preset control is missing")
-    }
-    preset.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }))
-    const option = await waitFor(() =>
-      [...document.querySelectorAll('[role="option"][data-ui-select-option]')]
-        .find((candidate) => candidate.getAttribute("data-ui-select-option") === "openai-compatible") as HTMLElement | undefined
-    , 5_000, "reader_provider_preset")
-    option.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }))
-    const form = await waitFor(() => {
-      const current = document.querySelector("[data-ui-provider-form]")
-      const currentPreset = current?.querySelector('[data-ui-select="presetId"]')
-      return editableProviderForm(current) && current !== initialForm &&
-        currentPreset instanceof HTMLButtonElement && !currentPreset.disabled &&
-        currentPreset.getAttribute("aria-expanded") === "false" ? current : undefined
-    }, 5_000, "reader_provider_preset_closed")
-    await setField(form, "baseUrl", `${providerBaseUrl}/vision`)
-    await enterConversationModelId(form, expected.visionModelId)
-    await setField(form, "credential", credentialValue)
-    const imageInput = form.elements.namedItem("conversationInputImage")
-    if (!(imageInput instanceof HTMLInputElement)) {
-      throw new Error("Provider relaunch reader image capability control is missing")
-    }
-    imageInput.checked = true
-    const toolCalling = form.elements.namedItem("conversationToolCalling")
-    if (toolCalling instanceof HTMLInputElement) toolCalling.checked = false
-    const active = form.elements.namedItem("makeConversationActive")
-    if (!(active instanceof HTMLInputElement)) {
-      throw new Error("Provider relaunch reader active control is missing")
-    }
-    active.checked = false
-    await submit(form)
+    const readerConnectionId = await connectProvider({
+      baseUrl: `${providerBaseUrl}/vision`,
+      credential: credentialValue,
+      discoveredModelId: expected.visionModelId,
+      expectedProviderCount: 2,
+      stagePrefix: "reader_provider"
+    })
+    await enableModel(readerConnectionId, expected.visionModelId, "reader_model_enable")
+    await configureModelCapabilities(
+      readerConnectionId,
+      expected.visionModelId,
+      { vision: true, toolCalling: false },
+      "reader_model_capabilities"
+    )
     await waitFor(() =>
       configuredProviderCount() === 2 &&
       document.querySelector("[data-ui-provider-form]") === null &&
-      [...document.querySelectorAll("[data-ui-provider]")].some((candidate) =>
-        candidate.getAttribute("data-ui-conversation-model-id") === expected.visionModelId
-      )
+      document.querySelector(`[data-ui-provider-model="${expected.visionModelId}"]`) !== null &&
+      !providerSettingsBusy()
         ? true
         : undefined
     , 10_000, "reader_provider_saved")
@@ -815,11 +1054,15 @@ export async function runWanexDesktopProviderRelaunchProof(
     control.dispatchEvent(new Event("change", { bubbles: true }))
   }
 
-  async function submit(form: HTMLFormElement): Promise<void> {
+  async function submit(form: HTMLFormElement, stage = "provider_submit"): Promise<void> {
     await waitFor(() => {
       const button = form.querySelector('button[type="submit"]')
-      return editableProviderForm(form) && button instanceof HTMLButtonElement && !button.disabled
-    })
+      return form.isConnected &&
+        !providerSettingsBusy() &&
+        button instanceof HTMLButtonElement && !button.disabled
+          ? true
+          : undefined
+    }, 10_000, stage)
     const event = new Event("submit", { bubbles: true, cancelable: true })
     form.dispatchEvent(event)
     if (!event.defaultPrevented) {

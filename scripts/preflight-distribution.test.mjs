@@ -1,12 +1,24 @@
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test"
-import { createDistributionPreflightSteps, runDistributionPreflight } from "./preflight-distribution.mjs"
+import {
+  createDistributionPreflightSteps,
+  parseDistributionPreflightArgs,
+  runDistributionPreflight
+} from "./preflight-distribution.mjs"
 import { runProcessStep } from "./process-step.mjs"
 
 vi.mock("./process-step.mjs", () => ({ runProcessStep: vi.fn() }))
 beforeEach(() => vi.mocked(runProcessStep).mockReset())
 
 describe("distribution preflight", () => {
-  it("keeps the serial, complete distribution checks explicit", () => {
+  it("parses explicit interactive opt-in and rejects unknown flags", () => {
+    expect(parseDistributionPreflightArgs([])).toEqual({ interactive: false })
+    expect(parseDistributionPreflightArgs(["--", "--interactive"])).toEqual({ interactive: true })
+    expect(() => parseDistributionPreflightArgs(["--unknown"])).toThrow(
+      "unknown distribution preflight argument: --unknown"
+    )
+  })
+
+  it("keeps default local preflight background-safe and explicit", () => {
     const steps = createDistributionPreflightSteps()
 
     const indexOfArg = (arg) => steps.findIndex((step) => step.args.includes(arg))
@@ -17,6 +29,7 @@ describe("distribution preflight", () => {
     expect(indexOfArg("apps/desktop/scripts/preflight.mjs")).toBeGreaterThan(-1)
     expect(indexOfArg("test/distribution.test.mjs")).toBeGreaterThan(-1)
     expect(steps.every((step) => !step.args.includes("verify"))).toBe(true)
+    expect(steps.every((step) => !step.args.includes("--interactive"))).toBe(true)
     const serverProof = steps.findIndex((step) => step.name === "Server distribution proof")
     const nativeProof = steps.findIndex((step) => step.name === "Native Runtime proof")
     const tuiProof = steps.findIndex((step) => step.name === "Installed TUI distribution proof")
@@ -26,16 +39,65 @@ describe("distribution preflight", () => {
     if (process.platform === "darwin" || process.platform === "win32") {
       const electron = steps.findIndex((step) => step.name === "Electron artifact preparation")
       const desktop = steps.findIndex((step) => step.name === "Installed Desktop proof")
-      const receipt = steps.findIndex((step) => step.name === "Desktop distribution receipt")
       expect(electron).toBeGreaterThan(-1)
       expect(desktop).toBeGreaterThan(electron)
       expect(nativeProof).toBeGreaterThan(desktop)
-      expect(receipt).toBeGreaterThan(tuiProof)
+      expect(steps.find((step) => step.name === "Desktop distribution receipt")).toBeUndefined()
+      expect(steps.find((step) => step.name === "Host distribution audit")).toBeUndefined()
+    } else {
+      expect(steps.findIndex((step) => step.name === "Host distribution audit")).toBeGreaterThan(tuiProof)
     }
     expect(steps.find((step) => step.name === "Server distribution proof")).toEqual({
       name: "Server distribution proof",
       command: "pnpm",
       args: ["proof:server-distribution", "--", "--target", `${process.platform}-${process.arch}`]
+    })
+  })
+
+  it("includes native, performance, receipt, and host audit steps in interactive mode on Desktop hosts", () => {
+    const steps = createDistributionPreflightSteps({
+      interactive: true,
+      platform: "darwin",
+      arch: "arm64"
+    })
+    const electron = steps.findIndex((step) => step.name === "Electron artifact preparation")
+    const desktop = steps.findIndex((step) => step.name === "Installed Desktop proof")
+    const desktopNative = steps.findIndex((step) => step.name === "Installed Desktop native interaction proof")
+    const desktopPerf = steps.findIndex((step) => step.name === "Installed Desktop performance proof")
+    const nativeProof = steps.findIndex((step) => step.name === "Native Runtime proof")
+    const tuiProof = steps.findIndex((step) => step.name === "Installed TUI distribution proof")
+    const receipt = steps.findIndex((step) => step.name === "Desktop distribution receipt")
+    const audit = steps.findIndex((step) => step.name === "Host distribution audit")
+    expect(electron).toBeGreaterThan(-1)
+    expect(desktop).toBeGreaterThan(electron)
+    expect(desktopNative).toBe(desktop + 1)
+    expect(desktopPerf).toBe(desktopNative + 1)
+    expect(nativeProof).toBeGreaterThan(desktopPerf)
+    expect(tuiProof).toBeGreaterThan(nativeProof)
+    expect(receipt).toBeGreaterThan(tuiProof)
+    expect(audit).toBeGreaterThan(receipt)
+    expect(steps[desktopNative].args).toEqual(["proof:desktop", "--", "--suite", "native", "--interactive"])
+    expect(steps[desktopPerf].args).toEqual(["proof:desktop", "--", "--suite", "performance", "--interactive"])
+  })
+
+  it("keeps Linux preflight headless while still running host distribution audit", () => {
+    const steps = createDistributionPreflightSteps({
+      interactive: false,
+      platform: "linux",
+      arch: "x64"
+    })
+    expect(steps.find((step) => step.name === "Installed Desktop proof")).toBeUndefined()
+    expect(steps.find((step) => step.name === "Host distribution audit")).toEqual({
+      name: "Host distribution audit",
+      command: "pnpm",
+      args: [
+        "audit:host-distribution",
+        "--",
+        "--target",
+        "linux-x64",
+        "--tui-receipt",
+        "target/distribution/tui/installed-proof.json"
+      ]
     })
   })
 

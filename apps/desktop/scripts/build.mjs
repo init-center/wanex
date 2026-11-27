@@ -43,6 +43,7 @@ export const nativeArtifactDir = join(
 )
 export const credentialArtifactDir = join(distributionRoot, "credentials")
 export const rendererBuildDir = join(distributionRoot, "renderer")
+export const DESKTOP_ASAR_IGNORE = /^\/terminal(?:\/|$)/
 const execFileAsync = promisify(execFile)
 if (import.meta.main) {
   const options = parseArgs(process.argv.slice(2))
@@ -89,7 +90,7 @@ export async function packageDesktop() {
     platform: process.platform,
     arch: process.arch,
     asar: true,
-    ignore: /^\/terminal(?:\/|$)/,
+    ignore: DESKTOP_ASAR_IGNORE,
     prune: true,
     overwrite: true,
     quiet: true,

@@ -79,9 +79,11 @@ export async function runWanexDesktopProviderMediaRoutingProof(
       return !existingResourceIds.has(id)
     })
     const candidate = candidates.at(-1)
-    const preview = candidate?.querySelector(
-      '[data-ui-resource-preview][data-ui-preview-state="ready"] img'
-    )
+    const preview = candidate?.matches('[data-ui-resource-preview][data-ui-preview-state="ready"]')
+      ? candidate.querySelector("img")
+      : candidate?.querySelector(
+          '[data-ui-resource-preview][data-ui-preview-state="ready"] img'
+        )
     return candidate instanceof HTMLElement && preview instanceof HTMLImageElement
       ? { candidate, preview }
       : undefined
@@ -128,27 +130,24 @@ export async function runWanexDesktopProviderMediaRoutingProof(
   })
 
   async function editPrimaryProvider(): Promise<void> {
-    const row = await context.waitFor(() =>
-      [...document.querySelectorAll("[data-ui-provider]")].find((candidate) =>
-        candidate.getAttribute("data-ui-conversation-model-id") === expected.modelId
-      ) as HTMLElement | undefined
-    , 10_000, "primary_provider")
-    const edit = await selectProviderForEdit(row, "primary_provider_edit")
+    const primary = await findModelRow(expected.modelId, "primary_provider")
+    const edit = primary.row.querySelector("button")
+    if (!(edit instanceof HTMLButtonElement) || edit.disabled) {
+      throw new Error("Media routing proof primary model edit action is unavailable")
+    }
     const previousForm = document.querySelector("[data-ui-provider-form]")
     edit.click()
-    const form = await providerForm("primary_provider_form", previousForm)
-    const imageInput = form.elements.namedItem("conversationInputImage")
-    if (!(imageInput instanceof HTMLInputElement)) {
+    const form = await modelCapabilitiesForm("primary_provider_form", previousForm)
+    const vision = form.elements.namedItem("vision")
+    if (!(vision instanceof HTMLInputElement) || vision.disabled) {
       throw new Error("Media routing proof image capability control is unavailable")
     }
-    if (imageInput.checked) imageInput.click()
-    const active = form.elements.namedItem("makeConversationActive")
-    if (active instanceof HTMLInputElement) active.checked = true
+    if (vision.checked) vision.click()
     await submit(form)
     await context.waitFor(() =>
       document.querySelectorAll("[data-ui-provider]").length === 2 &&
       document.querySelector("[data-ui-provider-form]") === null &&
-      document.querySelector("[data-ui-provider-status]")?.textContent?.trim() === "Provider saved"
+      !providerSettingsBusy()
         ? true
         : undefined
     , 10_000, "primary_provider_saved")
@@ -168,82 +167,63 @@ export async function runWanexDesktopProviderMediaRoutingProof(
   }
 
   async function readerEndpoint(): Promise<string> {
-    const row = await context.waitFor(() =>
-      [...document.querySelectorAll("[data-ui-provider]")].find((candidate) =>
-        candidate.getAttribute("data-ui-conversation-model-id") === expected.visionModelId
-      ) as HTMLElement | undefined
-    , 10_000, "reader_provider_saved")
-    const endpointId = row.getAttribute("data-ui-conversation-endpoint-id") ?? ""
-    if (endpointId.length === 0) throw new Error("Reader endpoint id is missing")
-    return endpointId
+    const reader = await findModelRow(expected.visionModelId, "reader_provider_saved")
+    return reader.endpointId
   }
 
   async function restoreProviderRouting(): Promise<void> {
     await context.openProviderSettings()
-    const row = await context.waitFor(() =>
-      [...document.querySelectorAll("[data-ui-provider]")].find((candidate) =>
-        candidate.getAttribute("data-ui-conversation-model-id") === expected.modelId
-      ) as HTMLElement | undefined
-    , 10_000, "restore_primary_provider")
-    const edit = await selectProviderForEdit(row, "restore_primary_provider_edit")
+    const primary = await findModelRow(expected.modelId, "restore_primary_provider")
+    const edit = primary.row.querySelector("button")
+    if (!(edit instanceof HTMLButtonElement) || edit.disabled) {
+      throw new Error("Media routing proof primary model restore edit action is unavailable")
+    }
     const previousForm = document.querySelector("[data-ui-provider-form]")
     edit.click()
-    const form = await providerForm("restore_primary_provider_form", previousForm)
-    const imageGenerationInput = form.elements.namedItem("imageGenerationAcceptsImages")
-    if (!(imageGenerationInput instanceof HTMLInputElement)) {
-      throw new Error("Media routing proof image generation reference control is unavailable")
-    }
-    if (!imageGenerationInput.checked) imageGenerationInput.click()
-    const imageInput = form.elements.namedItem("conversationInputImage")
-    if (!(imageInput instanceof HTMLInputElement)) {
+    const form = await modelCapabilitiesForm("restore_primary_provider_form", previousForm)
+    const vision = form.elements.namedItem("vision")
+    if (!(vision instanceof HTMLInputElement) || vision.disabled) {
       throw new Error("Media routing proof primary image capability restore is unavailable")
     }
-    if (!imageInput.checked) imageInput.click()
+    if (!vision.checked) vision.click()
     await submit(form)
     await context.waitFor(() =>
       document.querySelector("[data-ui-provider-form]") === null &&
-      document.querySelector("[data-ui-provider-status]")?.textContent?.trim() === "Provider saved"
+      !providerSettingsBusy()
         ? true
         : undefined
     , 10_000, "restore_primary_provider_saved")
-    const setting = await context.waitFor(() =>
-      document.querySelector("[data-ui-image-understanding-settings]") ?? undefined
-    , 10_000, "restore_image_understanding_setting")
-    const trigger = setting.querySelector('[data-ui-select="imageUnderstandingEndpointId"]')
-    if (!(trigger instanceof HTMLButtonElement)) {
-      throw new Error("Media routing proof image understanding restore selector is unavailable")
-    }
-    trigger.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }))
-    const option = await context.waitFor(() =>
-      [...document.querySelectorAll('[role="option"][data-ui-select-option]')]
-        .find((candidate) => candidate.getAttribute("data-ui-select-option") === "off") as HTMLElement | undefined
-    , 5_000, "restore_image_understanding_option")
-    option.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }))
-    await context.waitFor(() => trigger.getAttribute("aria-expanded") === "false" ? true : undefined, 5_000, "restore_image_understanding_selected")
+    await chooseImageUnderstandingEndpoint("")
     const close = document.querySelector('[data-ui-action="close-settings"]')
     if (!(close instanceof HTMLButtonElement)) throw new Error("Media routing proof restore close action is unavailable")
     close.click()
+    await context.waitFor(() =>
+      document.querySelector("[data-ui-settings-panel]") === null ? true : undefined
+    , 10_000, "restore_close_settings")
   }
 
   async function chooseImageUnderstandingEndpoint(endpointId: string): Promise<void> {
-    const setting = await context.waitFor(() =>
-      document.querySelector("[data-ui-image-understanding-settings]") ?? undefined
-    , 10_000, "image_understanding_setting")
-    const trigger = setting.querySelector('[data-ui-select="imageUnderstandingEndpointId"]')
-    if (!(trigger instanceof HTMLButtonElement)) {
-      throw new Error("Image understanding selector is unavailable")
-    }
-    trigger.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }))
+    const trigger = await context.waitFor(() => {
+      const candidate = document.querySelector('[data-ui-select="model-purpose-vision"]')
+      return candidate instanceof HTMLButtonElement && !candidate.disabled
+        ? candidate
+        : undefined
+    }, 10_000, "image_understanding_setting")
+    trigger.click()
     const option = await context.waitFor(() =>
-      [...document.querySelectorAll('[role="option"][data-ui-select-option]')]
-        .find((candidate) => candidate.getAttribute("data-ui-select-option") === endpointId) as HTMLElement | undefined
+      [...document.querySelectorAll(`[data-ui-select-option="${endpointId}"]`)].find(
+        (candidate) =>
+          candidate instanceof HTMLElement &&
+          candidate.closest("[hidden], [inert]") === null
+      ) as HTMLElement | undefined
     , 5_000, "image_understanding_option")
-    option.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }))
+    option.click()
     await context.waitFor(() =>
-      trigger.getAttribute("aria-expanded") === "false" &&
-      (endpointId === "off"
-        ? trigger.textContent?.includes("Off")
-        : trigger.textContent?.includes(expected.visionModelId))
+      !providerSettingsBusy() &&
+      trigger.getAttribute("aria-expanded") !== "true" &&
+      (endpointId === ""
+        ? trigger.hasAttribute("data-placeholder")
+        : trigger.textContent?.includes(expected.visionModelId) === true)
         ? true
         : undefined
     , 10_000, "image_understanding_selected")
@@ -320,40 +300,68 @@ export async function runWanexDesktopProviderMediaRoutingProof(
     }, 20_000, "image_reference_settlement")
   }
 
-  async function selectProviderForEdit(row: Element, stage: string): Promise<HTMLButtonElement> {
-    const select = row.querySelector("[data-ui-provider-select]")
-    if (!(select instanceof HTMLButtonElement) || select.disabled) {
-      throw new Error("Media routing proof provider selection action is unavailable")
-    }
-    const connectionId = row.getAttribute("data-ui-provider")
-    select.click()
-    return context.waitFor(() => {
-      const edit = document.querySelector(`[data-ui-provider-edit="${connectionId}"]`)
-      return document.querySelector("[data-ui-provider-form]") === null &&
-        edit instanceof HTMLButtonElement && !edit.disabled ? edit : undefined
-    }, 10_000, stage)
+  function providerSettingsBusy(): boolean {
+    return document.querySelector("[data-ui-provider-settings]")
+      ?.getAttribute("aria-busy") === "true"
   }
 
-  async function providerForm(stage: string, previousForm: Element | null): Promise<HTMLFormElement> {
-    const form = await context.waitFor(() => {
-      const form = document.querySelector("[data-ui-provider-form]")
-      const credential = form?.querySelector('input[name="credential"]')
-      const model = form?.querySelector('[data-ui-model-picker="conversationModelId"] [data-ui-action="enter-model-id"]')
-      return form instanceof HTMLFormElement && form !== previousForm &&
-        form.getAttribute("data-ui-provider-saving") === "false" &&
-        credential instanceof HTMLInputElement && !credential.disabled &&
-        model instanceof HTMLButtonElement && !model.disabled ? form : undefined
+  async function expandProvider(connectionId: string, stage: string): Promise<void> {
+    const details = document.querySelector(`[data-ui-provider-details="${connectionId}"]`)
+    if (details instanceof HTMLElement && !details.hasAttribute("inert")) return
+    const select = document.querySelector(`[data-ui-provider-select="${connectionId}"]`)
+    if (!(select instanceof HTMLButtonElement) || select.disabled) {
+      throw new Error(`Media routing proof provider selection action is unavailable: ${connectionId}`)
+    }
+    select.click()
+    await context.waitFor(() => {
+      const current = document.querySelector(`[data-ui-provider-details="${connectionId}"]`)
+      return current instanceof HTMLElement && !current.hasAttribute("inert") ? true : undefined
+    }, 10_000, `${stage}_expand`)
+  }
+
+  async function findModelRow(modelId: string, stage: string): Promise<{
+    readonly connectionId: string
+    readonly endpointId: string
+    readonly row: HTMLElement
+  }> {
+    const providers = await context.waitFor(() => {
+      const list = [...document.querySelectorAll("[data-ui-provider]")]
+      return list.length > 0 ? list : undefined
     }, 10_000, stage)
-    const advanced = form.querySelector("[data-ui-provider-advanced]")
-    const summary = advanced?.querySelector("[data-ui-disclosure-trigger]")
-    if (advanced instanceof HTMLElement && !advanced.hasAttribute("data-open") && summary instanceof HTMLElement) summary.click()
-    return form
+    for (const provider of providers) {
+      const connectionId = provider.getAttribute("data-ui-provider")
+      if (!connectionId) continue
+      await expandProvider(connectionId, stage)
+      const row = document.querySelector(
+        `[data-ui-provider-details="${connectionId}"] [data-ui-provider-model="${modelId}"]`
+      )
+      const endpointId = row?.getAttribute("data-ui-endpoint-id") ?? ""
+      if (row instanceof HTMLElement && endpointId.length > 0) {
+        return { connectionId, endpointId, row }
+      }
+    }
+    throw new Error(`Media routing proof model is missing: ${modelId}`)
+  }
+
+  async function modelCapabilitiesForm(stage: string, previousForm: Element | null): Promise<HTMLFormElement> {
+    return await context.waitFor(() => {
+      const form = document.querySelector('[data-ui-provider-form="model"]')
+      const vision = form?.querySelector('input[name="vision"]')
+      return form instanceof HTMLFormElement && form !== previousForm &&
+        !providerSettingsBusy() &&
+        vision instanceof HTMLInputElement && !vision.disabled
+        ? form
+        : undefined
+    }, 10_000, stage)
   }
 
   async function submit(form: HTMLFormElement): Promise<void> {
     await context.waitFor(() => {
       const button = form.querySelector('button[type="submit"]')
-      return form.isConnected && button instanceof HTMLButtonElement && !button.disabled ? true : undefined
+      return form.isConnected && !providerSettingsBusy() &&
+        button instanceof HTMLButtonElement && !button.disabled
+        ? true
+        : undefined
     }, 10_000, "media_provider_ready_to_save")
     const event = new Event("submit", { bubbles: true, cancelable: true })
     form.dispatchEvent(event)

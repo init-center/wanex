@@ -12,65 +12,58 @@ afterEach(async () => {
   document.body.replaceChildren();
 });
 
-describe("installed command acceptance readiness", () => {
-  it("waits for enabled Execute and Done controls without replaying an action", async () => {
+describe("installed Lunar command palette acceptance", () => {
+  it("verifies empty Add menu, global search palette conversation/shortcuts, and clean dismissal", async () => {
     const fixture = startProof();
-    await vi.advanceTimersByTimeAsync(50);
-    const execute = required<HTMLButtonElement>('[data-ui-command-preview] button');
-    await vi.advanceTimersByTimeAsync(50);
-    expect(execute.disabled).toBe(true);
-    expect(fixture.executeClick).not.toHaveBeenCalled();
-    expect(fixture.executions).toBe(0);
-
-    execute.disabled = false;
-    await vi.advanceTimersByTimeAsync(50);
-    const done = required<HTMLButtonElement>('[data-ui-command-execution] button');
-    await vi.advanceTimersByTimeAsync(50);
-    expect(done.disabled).toBe(true);
-    expect(fixture.doneClick).not.toHaveBeenCalled();
-    expect(fixture.closures).toBe(0);
-
-    done.disabled = false;
-    await vi.advanceTimersByTimeAsync(50);
+    await vi.advanceTimersByTimeAsync(250);
     expect(await fixture.result).toMatchObject({
       ok: true,
-      canonicalCommandPreviewed: true,
-      canonicalCommandExecuted: true,
-      commandCompletionVisible: true,
+      sessionNavigationTruth: true,
+      commandPaletteContextual: true,
+      commandPaletteListsConversation: true,
+      commandPaletteListsShortcuts: true,
+      builtinDiagnosticCommandsHidden: true,
     });
-    expect(fixture.executeClick).toHaveBeenCalledTimes(1);
-    expect(fixture.doneClick).toHaveBeenCalledTimes(1);
-    expect(fixture.executions).toBe(1);
     expect(fixture.closures).toBe(1);
   });
 
-  it("fails at preview readiness when Execute never becomes enabled", async () => {
-    const fixture = startProof();
-    await vi.advanceTimersByTimeAsync(20_100);
-    expect(await fixture.result).toMatchObject({ ok: false, failureStage: "command_preview" });
-    expect(fixture.executions).toBe(0);
-    expect(fixture.closures).toBe(0);
+  it("fails when hidden builtin diagnostic command leaks into the palette", async () => {
+    const fixture = startProof({ leakBuiltinStatus: true });
+    await vi.advanceTimersByTimeAsync(250);
+    expect(await fixture.result).toMatchObject({
+      ok: false,
+      commandPaletteContextual: true,
+      builtinDiagnosticCommandsHidden: false,
+    });
   });
 
-  it("fails at result readiness when Done never becomes enabled", async () => {
-    const fixture = startProof(true);
+  it("fails at command_close when the palette close control never becomes enabled", async () => {
+    const fixture = startProof({ closeDisabled: true });
     await vi.advanceTimersByTimeAsync(20_100);
-    expect(await fixture.result).toMatchObject({ ok: false, failureStage: "command_execution" });
-    expect(fixture.executions).toBe(1);
+    expect(await fixture.result).toMatchObject({
+      ok: false,
+      failureStage: "command_close",
+    });
     expect(fixture.closures).toBe(0);
   });
 });
 
 // Controlled DOM deliberately isolates the real acceptance driver from React,
 // Provider and layout timing; the installed journey separately proves integration.
-function startProof(executeInitiallyEnabled = false) {
+function startProof(options: {
+  readonly leakBuiltinStatus?: boolean;
+  readonly closeDisabled?: boolean;
+} = {}) {
   vi.useFakeTimers();
   vi.stubGlobal("fetch", vi.fn(async () => ({ status: 404 })));
   document.body.innerHTML = `
     <main data-ui-assistant-shell>
       <section data-ui-settings-panel><button data-ui-action="close-settings">Close</button></section>
       <span data-ui-provider-state="ready"></span>
-      <nav data-ui-session-drawer aria-label="Conversation navigation"><div data-ui-session-list></div></nav>
+      <nav data-ui-session-drawer aria-label="Conversation navigation">
+        <button type="button" data-ui-session-search>Search</button>
+        <div data-ui-session-list></div>
+      </nav>
       <section data-ui-conversation-main aria-label="Conversation">
         <span data-ui-selected-session-title></span>
         <div data-ui-composer-dock><form data-ui-composer data-ui-composer-mode="submit">
@@ -82,10 +75,7 @@ function startProof(executeInitiallyEnabled = false) {
         </form></div>
       </section>
     </main>`;
-  let executions = 0;
   let closures = 0;
-  let executeClick: ReturnType<typeof vi.spyOn> | undefined;
-  let doneClick: ReturnType<typeof vi.spyOn> | undefined;
   required('[data-ui-action="close-settings"]').addEventListener("click", () => {
     required('[data-ui-settings-panel]').remove();
   });
@@ -105,7 +95,8 @@ function startProof(executeInitiallyEnabled = false) {
     required('[data-ui-selected-session-title]').textContent = expected.heading;
     required('[data-ui-session-list]').innerHTML = `
       <button data-ui-session-select="session" aria-current="true">
-        <span data-ui-session-title>${expected.heading}</span><small>active</small>
+        <span data-ui-session-title>${expected.heading}</span>
+        <time data-ui-session-when>Just now</time>
       </button>`;
     const timeline = document.createElement("div");
     timeline.setAttribute("role", "log");
@@ -121,32 +112,31 @@ function startProof(executeInitiallyEnabled = false) {
     required('[data-ui-conversation-main]').prepend(timeline);
   });
   required('[data-ui-action="open-add-menu"]').addEventListener("click", () => {
+    const existing = document.querySelector("[data-ui-add-menu]");
+    if (existing !== null) {
+      existing.remove();
+      return;
+    }
     const menu = document.createElement("div");
     menu.dataset.uiAddMenu = "";
-    menu.innerHTML = '<button data-ui-action="open-commands">Commands</button>';
-    menu.firstElementChild?.addEventListener("click", () => {
-      menu.remove();
-      const palette = document.createElement("section");
-      palette.dataset.uiCommandPalette = "";
-      palette.setAttribute("role", "dialog");
-      palette.setAttribute("aria-label", "Commands");
-      palette.innerHTML = '<button data-ui-command="assistant.status">Status</button>';
-      palette.firstElementChild?.addEventListener("click", () => {
-        palette.innerHTML = `<div data-ui-command-preview="runnable"><button ${executeInitiallyEnabled ? "" : "disabled"}>Execute</button></div>`;
-        executeClick = vi.spyOn(required<HTMLButtonElement>('[data-ui-command-preview] button'), "click");
-        palette.querySelector("button")?.addEventListener("click", () => {
-          executions += 1;
-          palette.innerHTML = '<div data-ui-command-execution="completed">Command completed<button disabled>Done</button></div>';
-          doneClick = vi.spyOn(required<HTMLButtonElement>('[data-ui-command-execution] button'), "click");
-          palette.querySelector("button")?.addEventListener("click", () => {
-            closures += 1;
-            palette.remove();
-          });
-        });
-      });
-      required('[data-ui-assistant-shell]').append(palette);
-    });
+    menu.innerHTML = '<button data-ui-action="attach-file">Attach</button>';
     document.body.append(menu);
+  });
+  required("[data-ui-session-search]").addEventListener("click", () => {
+    const palette = document.createElement("section");
+    palette.dataset.uiCommandPalette = "";
+    palette.setAttribute("role", "dialog");
+    palette.setAttribute("aria-label", "Commands");
+    palette.innerHTML = `
+      <button type="button" aria-label="Close commands" ${options.closeDisabled ? "disabled" : ""}>Close</button>
+      <button type="button" data-ui-search-result="session:session">${expected.heading}</button>
+      <button type="button" data-ui-search-result="shortcut:new">New conversation</button>
+      ${options.leakBuiltinStatus ? '<button type="button" data-ui-command="assistant.status">Status</button>' : ""}`;
+    palette.querySelector('button[aria-label="Close commands"]')?.addEventListener("click", () => {
+      closures += 1;
+      palette.remove();
+    });
+    required('[data-ui-assistant-shell]').append(palette);
   });
 
   const result = runWanexDesktopRendererProof(expected, () => ({
@@ -169,10 +159,7 @@ function startProof(executeInitiallyEnabled = false) {
   }), layoutFactory);
   return {
     result,
-    get executions() { return executions; },
     get closures() { return closures; },
-    get executeClick() { return executeClick; },
-    get doneClick() { return doneClick; },
   };
 }
 

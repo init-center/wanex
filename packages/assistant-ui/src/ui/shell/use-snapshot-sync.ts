@@ -8,6 +8,7 @@ import type { Snapshot, ConversationViewModel } from "../../application/model.js
 import type { Client, ClientEvent } from "../../client/contracts.js";
 import { snapshotCoversInvalidation } from "../../client/event-position.js";
 import { useConversationDetails } from "./use-conversation-details.js";
+import { retainPendingConversationDetails } from "../../application/conversation/details.js";
 import { preserveExpandedConversationHistory } from "../../application/conversation/projection.js";
 import { appendAssistantPart, checkpointAssistantStream, reconnectAssistantStream, mergeAssistantStreams, shouldDiscardAssistantStream,
   type AssistantStream } from "../../application/conversation/stream.js";
@@ -342,7 +343,10 @@ function preserveTransientAssistantContent(current: Snapshot | undefined, candid
   return mapConversations(candidate, next => {
     const previous = [current.conversation, ...(current.team.work ?? []).map(item => item.conversation)].find(item => item.sessionId === next.sessionId);
     if (previous === undefined) return next;
-    const conversation = preserveExpandedConversationHistory(previous, next);
+    const conversation = retainPendingConversationDetails(
+      previous,
+      preserveExpandedConversationHistory(previous, next),
+    );
     if (shouldDiscardAssistantStream(conversation.state, conversation.operation?.error?.code)) return withoutConversationStream(conversation);
     const transient = previous.transientAssistant;
     if (transient === undefined || candidate.eventStreamId !== current.eventStreamId || conversation.operationId !== previous.operationId ||

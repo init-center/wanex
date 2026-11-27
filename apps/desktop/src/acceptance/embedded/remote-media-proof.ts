@@ -314,9 +314,11 @@ export async function runWanexDesktopRemoteMediaProof(
       const uploadedResource = uploadedRow?.querySelector(
         '[data-ui-resource][data-ui-resource-kind="image"]',
       );
-      const uploadedPreview = uploadedResource?.querySelector(
-        '[data-ui-resource-preview][data-ui-preview-state="ready"] img',
-      );
+      const uploadedPreview = uploadedResource?.matches('[data-ui-resource-preview][data-ui-preview-state="ready"]')
+        ? uploadedResource.querySelector("img")
+        : uploadedResource?.querySelector(
+            '[data-ui-resource-preview][data-ui-preview-state="ready"] img',
+          );
       const uploadedResourceId = uploadedResource?.getAttribute("data-ui-resource") ?? "";
       const generatedResources = [...shell.querySelectorAll(
         '[data-ui-resource][data-ui-resource-kind="image"]',
@@ -326,9 +328,11 @@ export async function runWanexDesktopRemoteMediaProof(
       const generatedResource = generatedResources.length === 1
         ? generatedResources[0]
         : undefined;
-      const generatedPreview = generatedResource?.querySelector(
-        '[data-ui-resource-preview][data-ui-preview-state="ready"] img',
-      );
+      const generatedPreview = generatedResource?.matches('[data-ui-resource-preview][data-ui-preview-state="ready"]')
+        ? generatedResource.querySelector("img")
+        : generatedResource?.querySelector(
+            '[data-ui-resource-preview][data-ui-preview-state="ready"] img',
+          );
       if (
         sessionId.length === 0 ||
         !assistantRows.some((row) => row.textContent?.includes(expected.multimodalResponse)) ||
@@ -456,9 +460,11 @@ export async function runWanexDesktopRemoteMediaProof(
       .find((candidate): candidate is HTMLElement =>
         candidate instanceof HTMLElement
       );
-    const preview = resource?.querySelector(
-      '[data-ui-resource-preview][data-ui-preview-state="ready"] img',
-    );
+    const preview = resource?.matches('[data-ui-resource-preview][data-ui-preview-state="ready"]')
+      ? resource.querySelector("img")
+      : resource?.querySelector(
+          '[data-ui-resource-preview][data-ui-preview-state="ready"] img',
+        );
     return resource !== undefined &&
       preview instanceof HTMLImageElement &&
       localCapabilityUrl(preview.src)
@@ -492,9 +498,11 @@ export async function runWanexDesktopRemoteMediaProof(
       )
     );
     const resource = resources.length === 1 ? resources[0] : undefined;
-    const preview = resource?.querySelector(
-      '[data-ui-resource-preview][data-ui-preview-state="ready"] img',
-    );
+    const preview = resource?.matches('[data-ui-resource-preview][data-ui-preview-state="ready"]')
+      ? resource.querySelector("img")
+      : resource?.querySelector(
+          '[data-ui-resource-preview][data-ui-preview-state="ready"] img',
+        );
     const sha256 = resource?.getAttribute("data-ui-resource-sha256") ?? "";
     const sizeBytes = Number(resource?.getAttribute("data-ui-resource-size"));
     return tool !== null &&

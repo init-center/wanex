@@ -794,9 +794,10 @@ function assertRuntimeReceipt(runtime) {
     runtime.renderer?.soleAssistantRenderer !== true ||
     runtime.renderer?.unknownRouteRejected !== true ||
     runtime.renderer?.canonicalTranscriptIntegrity !== true ||
-    runtime.renderer?.canonicalCommandPreviewed !== true ||
-    runtime.renderer?.canonicalCommandExecuted !== true ||
-    runtime.renderer?.commandCompletionVisible !== true ||
+    runtime.renderer?.commandPaletteContextual !== true ||
+    runtime.renderer?.commandPaletteListsConversation !== true ||
+    runtime.renderer?.commandPaletteListsShortcuts !== true ||
+    runtime.renderer?.builtinDiagnosticCommandsHidden !== true ||
     runtime.renderer?.internalExecutionIdentitiesHidden !== true ||
     runtime.renderer?.sessionId?.length === 0 ||
     runtime.screenshots?.normal?.nonBlank !== true ||
@@ -1198,32 +1199,37 @@ function assertCancelRegenerateFixtureRequests(requests) {
 }
 
 function assertImageUnderstandingFixtureRequests(requests) {
-  const [reader, described, editTool, editMedia, editFinal] = requests;
+  const [reader1, described, reader2, editTool, editMedia, reader3, editFinal] = requests;
   const retained = JSON.stringify(requests);
+  const validReader = (reader) =>
+    reader?.authorized === true &&
+    reader.path.endsWith("/vision/chat/completions") &&
+    reader.model === WANEX_DESKTOP_PROOF_IMAGE_UNDERSTANDING_MODEL_ID &&
+    reader.mediaRoutingPhase === "reader" &&
+    reader.imageInputCount === 1 &&
+    reader.imageBytes === 68;
   if (
-    requests.length !== 5 ||
-    reader?.authorized !== true ||
-    !reader.path.endsWith("/vision/chat/completions") ||
-    reader.model !== WANEX_DESKTOP_PROOF_IMAGE_UNDERSTANDING_MODEL_ID ||
-    reader.mediaRoutingPhase !== "reader" ||
-    reader.imageInputCount !== 1 ||
-    reader.imageBytes !== 68 ||
+    requests.length !== 7 ||
+    !validReader(reader1) ||
     described?.authorized !== true ||
     !described.path.endsWith("/relaunch/chat/completions") ||
     described.model !== WANEX_DESKTOP_PROOF_RELAUNCH_MODEL_ID ||
     described.mediaRoutingPhase !== "primary_description" ||
     described.imageInputCount !== 0 ||
     described.imageBytes !== 0 ||
+    !validReader(reader2) ||
     editTool?.authorized !== true ||
     !editTool.path.endsWith("/relaunch/chat/completions") ||
     editTool.model !== WANEX_DESKTOP_PROOF_RELAUNCH_MODEL_ID ||
     editTool.mediaRoutingPhase !== "image_reference_tool_call" ||
     editTool.imageInputCount !== 0 ||
+    editTool.imageBytes !== 0 ||
     editMedia?.authorized !== true ||
     !editMedia.path.endsWith("/relaunch/images/edits") ||
     editMedia.mediaRoutingPhase !== "image_reference_media" ||
     editMedia.inputImageCount !== 1 ||
     editMedia.inputImageBytes <= 0 ||
+    !validReader(reader3) ||
     editFinal?.authorized !== true ||
     !editFinal.path.endsWith("/relaunch/chat/completions") ||
     editFinal.model !== WANEX_DESKTOP_PROOF_RELAUNCH_MODEL_ID ||
@@ -1819,10 +1825,10 @@ export function assertRelaunchJourneyRuntimeReceipt(
       "automaticTerminalRefresh",
       "contextAutoOpened",
       "contextVisible",
+      "coordinatedModeDefault",
       "coordinatorAssigned",
       "coordinatorMemberGuards",
       "deliveryReplied",
-      "discussionModeDefault",
       "existingAgentSessionAvailable",
       "groupCreated",
       "groupSelected",
@@ -1868,7 +1874,7 @@ export function assertRelaunchJourneyRuntimeReceipt(
       renderer.groupCreated !== true ||
       renderer.groupSelected !== true ||
       renderer.groupTitleVisible !== true ||
-      renderer.discussionModeDefault !== true ||
+      renderer.coordinatedModeDefault !== true ||
       renderer.initialMembersReady !== true ||
       renderer.initialCoordinatorAssigned !== true ||
       renderer.coordinatorAssigned !== true ||

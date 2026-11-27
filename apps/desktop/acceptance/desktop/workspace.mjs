@@ -30,15 +30,11 @@ export async function exerciseWorkspace({ application, page, directory, sessionI
   const permission = page.locator('[data-ui-permission-selector]')
   const assertFolders = async count => {
     await permission.click()
-    await page.locator('[data-ui-action="manage-workspace-folders"]').click()
     await expect(page.locator('[data-ui-permission-folders-menu]')).toBeVisible()
     await expect(folders).toHaveCount(count)
     for (const name of workspaceFolderNames.slice(0, count)) {
       await expect(folders.filter({ hasText: name })).toHaveAttribute('data-ui-workspace-folder', 'read_write')
     }
-    // Escape returns from folder management, then closes the permission popover.
-    await page.keyboard.press('Escape')
-    await expect(page.locator('[data-ui-permission-folders-menu]')).toHaveCount(0)
     await page.keyboard.press('Escape')
     await expect(page.locator('[data-ui-permission-menu]')).toHaveCount(0)
   }

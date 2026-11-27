@@ -1,5 +1,5 @@
 import { expect, it } from "vite-plus/test";
-import { enrichConversation } from "../src/application/conversation/details.js";
+import { enrichConversation, retainPendingConversationDetails } from "../src/application/conversation/details.js";
 import type { ConversationViewModel, ConversationHistoryRow } from "../src/application/model.js";
 const row = (text: string, extra = {}) => ({ id: "row", role: "assistant", parts: [{ type: "text", text }], ...extra }) as unknown as ConversationHistoryRow;
 const conversation = (extra = {}) => ({ sessionId: "s", history: { revision: "revision" }, historyRows: [row("canonical")], detailsPending: true, ...extra }) as unknown as ConversationViewModel;
@@ -32,4 +32,23 @@ it("does not replace a newer statistics watermark and clears a verified empty su
   expect(empty.operation?.statistics).toBeUndefined();
   expect(empty.operation?.statisticsPending).toBe(false);
   expect(empty.operation?.statisticsRevision).toBe(21);
+});
+
+it("retains loaded workspace change presentation while a same-revision refresh is still pending", () => {
+  const workspaceChanges = [{ changeRef: "chg_1", status: "applied" }];
+  const loaded = conversation({
+    detailsPending: false,
+    historyRows: [row("canonical", { workspaceChanges })],
+  });
+  const pending = conversation({ detailsPending: true });
+  const retained = retainPendingConversationDetails(loaded, pending);
+  expect(retained.detailsPending).toBe(true);
+  expect(retained.historyRows[0]?.workspaceChanges).toEqual(workspaceChanges);
+  const changedRevision = conversation({
+    detailsPending: true,
+    history: { revision: "next-revision" },
+  });
+  expect(retainPendingConversationDetails(loaded, changedRevision)).toBe(changedRevision);
+  const otherSession = conversation({ detailsPending: true, sessionId: "other" });
+  expect(retainPendingConversationDetails(loaded, otherSession)).toBe(otherSession);
 });

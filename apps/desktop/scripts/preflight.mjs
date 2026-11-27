@@ -1,8 +1,14 @@
 #!/usr/bin/env node
 import { createPackage, listPackage } from "@electron/asar"
-import { mkdir, mkdtemp, readFile, rm, stat } from "node:fs/promises"
-import { join } from "node:path"
-import { buildDesktop, normalizeAsarEntry, stagingDir, workspaceRoot } from "./build.mjs"
+import { cp, mkdir, mkdtemp, readFile, rm, stat } from "node:fs/promises"
+import { join, relative } from "node:path"
+import {
+  buildDesktop,
+  DESKTOP_ASAR_IGNORE,
+  normalizeAsarEntry,
+  stagingDir,
+  workspaceRoot
+} from "./build.mjs"
 
 if (import.meta.main) {
   console.log(JSON.stringify(await preflightDesktopBundle(), null, 2))
@@ -14,8 +20,17 @@ export async function preflightDesktopBundle() {
   await mkdir(targetRoot, { recursive: true })
   const root = await mkdtemp(join(targetRoot, "desktop-asar-preflight-"))
   try {
+    // Mirror packageDesktop()'s exact ASAR exclusion (terminal/ ships as an unpacked extraResource).
+    const asarInputDir = join(root, "asar-input")
+    await cp(stagingDir, asarInputDir, {
+      recursive: true,
+      filter: (sourcePath) => {
+        const rel = relative(stagingDir, sourcePath).replaceAll("\\", "/")
+        return rel === "" || !DESKTOP_ASAR_IGNORE.test(`/${rel}`)
+      }
+    })
     const path = join(root, "app.asar")
-    await createPackage(stagingDir, path)
+    await createPackage(asarInputDir, path)
     const bytes = (await stat(path)).size
     const entries = listPackage(path, { isPack: false }).map(normalizeAsarEntry).sort()
     const budget = JSON.parse(await readFile(join(workspaceRoot,

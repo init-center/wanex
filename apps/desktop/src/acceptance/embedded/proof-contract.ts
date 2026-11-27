@@ -235,9 +235,9 @@ export interface WanexDesktopRendererProofResult {
   readonly workflowsContextual: boolean;
   readonly composerControlsComplete: boolean;
   readonly commandPaletteContextual: boolean;
-  readonly canonicalCommandPreviewed: boolean;
-  readonly canonicalCommandExecuted: boolean;
-  readonly commandCompletionVisible: boolean;
+  readonly commandPaletteListsConversation: boolean;
+  readonly commandPaletteListsShortcuts: boolean;
+  readonly builtinDiagnosticCommandsHidden: boolean;
   readonly internalExecutionIdentitiesHidden: boolean;
   readonly developerControlsAbsent: boolean;
   readonly timingsMs: {
@@ -399,7 +399,7 @@ export interface WanexDesktopTeamProofResult {
   readonly groupCreated: boolean;
   readonly groupSelected: boolean;
   readonly groupTitleVisible: boolean;
-  readonly discussionModeDefault: boolean;
+  readonly coordinatedModeDefault: boolean;
   readonly initialMembersReady: boolean;
   readonly initialCoordinatorAssigned: boolean;
   readonly coordinatorAssigned: boolean;

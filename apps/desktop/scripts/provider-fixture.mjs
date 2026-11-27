@@ -43,6 +43,7 @@ import {
   WANEX_DESKTOP_PROOF_REMOTE_ASSISTANT_MESSAGE,
   WANEX_DESKTOP_PROOF_REMOTE_ASSISTANT_PARTIAL_RESPONSE,
   WANEX_DESKTOP_PROOF_REMOTE_MULTIMODAL_RESPONSE,
+  WANEX_DESKTOP_PROOF_SELECTED_DRAFT_MODEL_ID,
   WANEX_DESKTOP_PROOF_SELECTED_MODEL_ID,
   WANEX_DESKTOP_PROOF_SIDE_QUERY_ANSWER,
   WANEX_DESKTOP_PROOF_SIDE_QUERY_PARENT_FINAL_DELTA,
@@ -82,6 +83,31 @@ export async function listenDesktopProofProvider(options) {
   const server = createServer(async (request, response) => {
     try {
       const path = request.url ?? ""
+      const pathname = path.split("?")[0]
+      if (request.method === "GET" && pathname.endsWith("/models")) {
+        const authorized =
+          request.headers.authorization === `Bearer ${options.credential}`
+        if (!authorized) {
+          response.writeHead(401, { "content-type": "application/json" })
+          response.end(JSON.stringify({ error: { message: "unauthorized" } }))
+          return
+        }
+        const discoveredModelId = pathname.endsWith("/primary/models")
+          ? WANEX_DESKTOP_PROOF_INITIAL_MODEL_ID
+          : pathname.endsWith("/selected/models")
+            ? WANEX_DESKTOP_PROOF_SELECTED_DRAFT_MODEL_ID
+            : pathname.endsWith("/relaunch/models")
+              ? WANEX_DESKTOP_PROOF_RELAUNCH_MODEL_ID
+              : pathname.endsWith("/vision/models")
+                ? WANEX_DESKTOP_PROOF_IMAGE_UNDERSTANDING_MODEL_ID
+                : WANEX_DESKTOP_PROOF_REMOTE_ASSISTANT_MODEL_ID
+        response.writeHead(200, { "content-type": "application/json" })
+        response.end(JSON.stringify({
+          object: "list",
+          data: [{ id: discoveredModelId, object: "model" }]
+        }))
+        return
+      }
       const rawBody = await readRequestBody(request)
       if (path.endsWith("/images/edits")) {
         await handleImageReferenceRequest(request, response, path, rawBody)
@@ -94,6 +120,16 @@ export async function listenDesktopProofProvider(options) {
           : "unknown-model"
       const authorized =
         request.headers.authorization === `Bearer ${options.credential}`
+      const auxiliaryReply = readAuxiliaryBackgroundReply(body)
+      if (auxiliaryReply !== undefined) {
+        if (!authorized) {
+          response.writeHead(401, { "content-type": "application/json" })
+          response.end(JSON.stringify({ error: { message: "unauthorized" } }))
+          return
+        }
+        writeTextEventStream(response, auxiliaryReply)
+        return
+      }
       if (path.endsWith("/images/generations")) {
         if (
           model !== WANEX_DESKTOP_PROOF_IMAGE_GENERATION_MODEL_ID ||
@@ -614,6 +650,24 @@ function providerModelClass(model) {
   return "other"
 }
 
+function readAuxiliaryBackgroundReply(body) {
+  if (!Array.isArray(body?.messages)) return undefined
+  const systemText = body.messages
+    .filter((message) => message?.role === "system")
+    .map((message) => messageText(message))
+    .join("\n")
+  if (systemText.includes("Name the user's conversation from their request.")) {
+    return JSON.stringify({ title: "" })
+  }
+  if (systemText.includes("Predict at most one short message this user would naturally type next")) {
+    return JSON.stringify({ suggestion: null })
+  }
+  if (systemText.includes("Classify how the user wants this group message answered.")) {
+    return JSON.stringify({ style: "sequential" })
+  }
+  return undefined
+}
+
 function readImageGenerationPhase(body) {
   if (!Array.isArray(body?.messages)) return undefined
   if (!messageText(latestConversationUser(body)).includes(WANEX_DESKTOP_PROOF_IMAGE_GENERATION_TEXT)) {
@@ -639,7 +693,8 @@ function readMediaRoutingPhase(body) {
   const latestUser = latestConversationUser(body)
   const text = messageText(latestUser)
   if (body.model === WANEX_DESKTOP_PROOF_IMAGE_UNDERSTANDING_MODEL_ID &&
-      text.includes("Describe this image for an assistant that cannot see it.")) {
+      (text.includes("Describe this image for an assistant that cannot see it.") ||
+        text.includes("Answer the user's question using these images, in their supplied order."))) {
     return "reader"
   }
   if (body.model !== WANEX_DESKTOP_PROOF_RELAUNCH_MODEL_ID) return undefined

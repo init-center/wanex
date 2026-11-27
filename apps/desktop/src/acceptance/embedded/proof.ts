@@ -229,66 +229,49 @@ export async function runWanexDesktopRendererProof(
     const settledAt = performance.now()
 
     failureStage = "command_menu"
-    const commandOpener = await openAddMenuItem(
-      settled.surface.querySelector('[data-ui-action="open-add-menu"]'),
-      "open-commands"
-    )
-    if (commandOpener.hasAttribute("data-disabled")) {
-      throw new Error("Assistant command opener is unavailable")
+    const addMenuTrigger = settled.surface.querySelector('[data-ui-action="open-add-menu"]')
+    if (!(addMenuTrigger instanceof HTMLButtonElement) || addMenuTrigger.disabled) {
+      throw new Error("Assistant Add menu trigger is unavailable")
     }
+    addMenuTrigger.click()
+    const addMenu = await waitFor(() => {
+      const menu = document.querySelector("[data-ui-add-menu]")
+      return menu instanceof HTMLElement ? menu : undefined
+    }, "command_menu")
+    // Without installed extensions, hidden builtin diagnostic commands must not expose open-commands.
+    const hiddenExtensionsOpenerAbsent =
+      addMenu.querySelector('[data-ui-action="open-commands"]') === null
+    addMenuTrigger.click()
+    await waitFor(() =>
+      document.querySelector("[data-ui-add-menu]") === null ? true : undefined
+    , "command_menu_close")
+
     failureStage = "command_palette"
-    commandOpener.click()
+    const searchTrigger = settled.surface.querySelector("[data-ui-session-search]")
+    if (!(searchTrigger instanceof HTMLButtonElement) || searchTrigger.disabled) {
+      throw new Error("Assistant search palette trigger is unavailable")
+    }
+    searchTrigger.click()
     const commandPalette = await waitFor(() => {
       const palette = settled.surface.querySelector("[data-ui-command-palette]")
       return palette instanceof HTMLElement ? palette : undefined
     }, "command_palette")
-    failureStage = "command_selection"
-    const statusCommand = commandPalette.querySelector(
-      '[data-ui-command="assistant.status"]'
-    )
-    if (!(statusCommand instanceof HTMLButtonElement)) {
-      throw new Error("Canonical status command is missing")
-    }
-    failureStage = "command_preview"
-    statusCommand.click()
-    const commandPreview = await waitFor(() => {
-      const preview = settled.surface.querySelector(
-        '[data-ui-command-preview="runnable"]'
-      )
-      const execute = preview === null
-        ? null
-        : [...preview.querySelectorAll("button")].find((button) =>
-            button.textContent?.trim() === "Execute"
-          )
-      return preview instanceof HTMLElement &&
-        execute instanceof HTMLButtonElement &&
-        !execute.disabled
-        ? { execute, preview }
-        : undefined
-    }, "command_preview")
-    failureStage = "command_execution"
-    commandPreview.execute.click()
-    const commandExecution = await waitFor(() => {
-      const execution = settled.surface.querySelector(
-        '[data-ui-command-execution="completed"]'
-      )
-      const done = execution === null
-        ? null
-        : [...execution.querySelectorAll("button")].find((button) =>
-            button.textContent?.trim() === "Done"
-          )
-      const completionVisible = execution?.textContent?.includes(
-        "Command completed"
-      ) === true
-      return execution instanceof HTMLElement &&
-        done instanceof HTMLButtonElement &&
-        !done.disabled &&
-        completionVisible
-        ? { done, execution }
-        : undefined
-    }, "command_execution")
+    const commandPaletteContextual =
+      commandPalette.getAttribute("role") === "dialog" &&
+      commandPalette.getAttribute("aria-label") === "Commands"
+    const commandPaletteListsConversation = [...commandPalette.querySelectorAll('[data-ui-search-result^="session:"]')]
+      .some((item) => item.textContent?.includes(expected.heading) === true)
+    const commandPaletteListsShortcuts =
+      commandPalette.querySelector('[data-ui-search-result^="shortcut:"]') !== null
+    const builtinDiagnosticCommandsHidden =
+      hiddenExtensionsOpenerAbsent &&
+      commandPalette.querySelector('[data-ui-command="assistant.status"]') === null
     failureStage = "command_close"
-    commandExecution.done.click()
+    const closeCommands = commandPalette.querySelector('button[aria-label="Close commands"]')
+    if (!(closeCommands instanceof HTMLButtonElement) || closeCommands.disabled) {
+      throw new Error("Assistant command palette close control is unavailable")
+    }
+    closeCommands.click()
     await waitFor(() =>
       settled.surface.querySelector("[data-ui-command-palette]") === null
         ? true
@@ -329,8 +312,8 @@ export async function runWanexDesktopRendererProof(
       !settled.listedSessionTitle.includes(expected.code)
     const sessionNavigationTruth =
       settled.session.getAttribute("aria-current") === "true" &&
-      settled.session.querySelector("[data-ui-session-title]") !== null &&
-      settled.session.querySelector("small")?.textContent?.trim() === "active"
+      settled.session.querySelector("[data-ui-session-title]")?.textContent?.trim() === expected.heading &&
+      settled.session.querySelector("[data-ui-session-when]") !== null
     const canonicalTranscriptIntegrity =
       settled.users.length === 1 &&
       settled.assistants.length === 1 &&
@@ -361,15 +344,6 @@ export async function runWanexDesktopRendererProof(
       workflowTrigger instanceof HTMLButtonElement &&
       composer.querySelector('textarea[aria-label="Message"]') !== null &&
       composer.querySelector('button[aria-label="Send message"]') !== null
-    const commandPaletteContextual =
-      commandPalette.getAttribute("role") === "dialog" &&
-      commandPalette.getAttribute("aria-label") === "Commands"
-    const canonicalCommandPreviewed =
-      commandPreview.preview.getAttribute("data-ui-command-preview") === "runnable"
-    const canonicalCommandExecuted =
-      commandExecution.execution.getAttribute("data-ui-command-execution") === "completed"
-    const commandCompletionVisible =
-      commandExecution.execution.textContent?.includes("Command completed") === true
     const internalExecutionIdentitiesHidden = [
       "data-turn-id",
       "data-job-id",
@@ -424,9 +398,10 @@ export async function runWanexDesktopRendererProof(
         unknownRouteRejected &&
         conversationIdentityIntegrity &&
         canonicalTranscriptIntegrity &&
-        canonicalCommandPreviewed &&
-        canonicalCommandExecuted &&
-        commandCompletionVisible &&
+        commandPaletteContextual &&
+        commandPaletteListsConversation &&
+        commandPaletteListsShortcuts &&
+        builtinDiagnosticCommandsHidden &&
         internalExecutionIdentitiesHidden &&
         selectedModelResponseVisible,
       sessionId: settled.sessionId,
@@ -467,9 +442,9 @@ export async function runWanexDesktopRendererProof(
       workflowsContextual,
       composerControlsComplete,
       commandPaletteContextual,
-      canonicalCommandPreviewed,
-      canonicalCommandExecuted,
-      commandCompletionVisible,
+      commandPaletteListsConversation,
+      commandPaletteListsShortcuts,
+      builtinDiagnosticCommandsHidden,
       internalExecutionIdentitiesHidden,
       developerControlsAbsent,
       timingsMs: {
@@ -505,19 +480,6 @@ export async function runWanexDesktopRendererProof(
     }
     if (!(item instanceof HTMLElement)) throw new Error("selected Provider endpoint is not available")
     item.click()
-  }
-
-  async function openAddMenuItem(trigger: Element | null, action: string): Promise<HTMLElement> {
-    // Attachments, folders, commands and workflows share one Add menu.
-    if (!(trigger instanceof HTMLElement)) throw new Error("composer Add menu is unavailable")
-    trigger.click()
-    const deadline = performance.now() + 5_000
-    while (performance.now() < deadline) {
-      const item = document.querySelector(`[data-ui-add-menu] [data-ui-action="${action}"]`)
-      if (item instanceof HTMLElement) return item
-      await new Promise((resolve) => setTimeout(resolve, 25))
-    }
-    throw new Error(`composer Add menu item unavailable: ${action}`)
   }
 
   function setControlValue(
@@ -662,9 +624,9 @@ export async function runWanexDesktopRendererProof(
       workflowsContextual: false,
       composerControlsComplete: false,
       commandPaletteContextual: false,
-      canonicalCommandPreviewed: false,
-      canonicalCommandExecuted: false,
-      commandCompletionVisible: false,
+      commandPaletteListsConversation: false,
+      commandPaletteListsShortcuts: false,
+      builtinDiagnosticCommandsHidden: false,
       internalExecutionIdentitiesHidden: false,
       developerControlsAbsent: false,
       timingsMs: {

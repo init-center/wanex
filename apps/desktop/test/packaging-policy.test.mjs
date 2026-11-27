@@ -1269,17 +1269,27 @@ describe("Desktop packaging policy", () => {
       "utf8",
     );
     expect(workflow).toContain("pull_request:\n");
-    expect(workflow).toContain("push:\n    branches: [main]");
+    expect(workflow).toContain("push:\n    branches: [main]\n    tags: ['v*']");
+    expect(workflow).toContain("schedule:\n    - cron: '0 2 * * *'");
     expect(workflow).not.toContain("paths:");
-    expect(workflow.match(/pnpm verify/g)).toHaveLength(1);
-    const verifyBlock = workflow.slice(
-      workflow.indexOf("  verify:"),
+    expect(workflow.match(/pnpm verify -- --suite source/g)).toHaveLength(1);
+    expect(workflow.match(/pnpm verify -- --suite artifacts/g)).toHaveLength(1);
+    const verifySourceBlock = workflow.slice(
+      workflow.indexOf("  verify-source:"),
+      workflow.indexOf("  verify-artifacts:"),
+    );
+    const verifyArtifactsBlock = workflow.slice(
+      workflow.indexOf("  verify-artifacts:"),
       workflow.indexOf("  packed-core-node24:"),
     );
-    expect(verifyBlock).toContain("runs-on: ubuntu-24.04");
-    expect(verifyBlock).not.toContain("matrix.target");
-    expect(workflow).toContain("needs: verify");
-    expect(workflow).toContain("type: choice\n        default: all\n        options:\n          - all\n          - linux-windows");
+    expect(verifySourceBlock).toContain("runs-on: ubuntu-24.04");
+    expect(verifySourceBlock).not.toContain("matrix.target");
+    expect(verifyArtifactsBlock).toContain("runs-on: ubuntu-24.04");
+    expect(verifyArtifactsBlock).not.toContain("matrix.target");
+    expect(workflow).toContain("needs: [verify-source, verify-artifacts]");
+    expect(workflow).toContain(
+      "type: choice\n        default: all\n        options:\n          - all\n          - linux-windows\n          - none",
+    );
     expect(workflow).toContain("fromJSON(github.event_name == 'workflow_dispatch' && inputs.targets == 'linux-windows'");
     const matrices = [...workflow.matchAll(/'([\[]\{"os":.*?\])'/g)]
       .map((match) => JSON.parse(match[1]));
@@ -1296,6 +1306,10 @@ describe("Desktop packaging policy", () => {
       ],
     ]);
     const distributionBlock = workflow.slice(workflow.indexOf("  distribution:"));
+    expect(distributionBlock).toContain("startsWith(github.ref, 'refs/tags/v')");
+    expect(distributionBlock).toContain("github.event_name == 'schedule'");
+    expect(distributionBlock).toContain("inputs.targets != 'none'");
+    expect(distributionBlock).toContain("uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0");
     const windowsCommands = [
       "cargo build -p wanex-system-service --locked",
       "cargo test -p wanex-system-service --locked",
@@ -1308,20 +1322,25 @@ describe("Desktop packaging policy", () => {
     expect(commandOrder).toEqual([...commandOrder].sort((a, b) => a - b));
     expect(commandOrder.at(-1)).toBeLessThan(distributionBlock.indexOf("run: pnpm stage:native"));
     expect(distributionBlock).toContain("timeout-minutes: 60");
-    expect(verifyBlock).toContain("timeout-minutes: 90");
-    expect(verifyBlock).toContain("run: cargo build -p wanex-system-service\n");
-    expect(verifyBlock.indexOf("run: cargo build -p wanex-system-service\n"))
-      .toBeLessThan(verifyBlock.indexOf("run: node ./scripts/run-linux-keyring-session.mjs pnpm verify"));
+    expect(verifySourceBlock).toContain("timeout-minutes: 45");
+    expect(verifyArtifactsBlock).toContain("timeout-minutes: 45");
+    expect(verifySourceBlock).toContain("uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0");
+    expect(verifySourceBlock).toContain("uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9");
+    expect(verifySourceBlock).toContain("run: cargo build -p wanex-system-service\n");
+    expect(verifySourceBlock.indexOf("run: cargo build -p wanex-system-service\n"))
+      .toBeLessThan(verifySourceBlock.indexOf("run: node ./scripts/run-linux-keyring-session.mjs pnpm verify -- --suite source"));
     const sourceGateOrder = [
       "run: pnpm install --frozen-lockfile",
       "run: pnpm security:js",
       "run: cargo install cargo-audit --version 0.22.2 --locked",
       "run: pnpm security:rust",
       "run: cargo build -p wanex-system-service\n",
-      "run: node ./scripts/run-linux-keyring-session.mjs pnpm verify",
-    ].map((command) => verifyBlock.indexOf(command));
+      "run: node ./scripts/run-linux-keyring-session.mjs pnpm verify -- --suite source",
+    ].map((command) => verifySourceBlock.indexOf(command));
     expect(sourceGateOrder.every((index) => index >= 0)).toBe(true);
     expect(sourceGateOrder).toEqual([...sourceGateOrder].sort((a, b) => a - b));
+    expect(verifyArtifactsBlock.indexOf("run: cargo build -p wanex-system-service\n"))
+      .toBeLessThan(verifyArtifactsBlock.indexOf("run: node ./scripts/run-linux-keyring-session.mjs pnpm verify -- --suite artifacts"));
     expect(workflow).toContain("run: pnpm proof:desktop");
     expect(workflow).toContain("run: pnpm proof:desktop -- --suite native --interactive");
     expect(workflow).toContain("run: pnpm proof:desktop -- --suite performance --interactive");

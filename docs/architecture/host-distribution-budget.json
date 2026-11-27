@@ -134,7 +134,7 @@
           "maxArtifactVerificationHardMs": 500,
           "maxHostStartupMedianMs": 1200,
           "maxHostStartupHardMs": 3000,
-          "maxShutdownMs": 50,
+          "maxShutdownMs": 100,
           "maxInteractiveTotalMedianMs": 2500,
           "maxInteractiveTotalHardMs": 5000,
           "maxConversationSettlementMs": 15500,

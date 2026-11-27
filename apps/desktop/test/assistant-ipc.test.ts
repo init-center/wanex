@@ -103,6 +103,12 @@ describe("Desktop Assistant IPC", () => {
       {},
       { profileId: "office" },
     )).rejects.toThrow("active Desktop window");
+    await expect(ipcMain.invokeWithFrame(
+      DESKTOP_ASSISTANT_IPC.connectServer,
+      window.webContents,
+      { id: "subframe" },
+      { profileId: "office" },
+    )).rejects.toThrow("active Desktop window");
     await expect(ipcMain.invoke(
       DESKTOP_ASSISTANT_IPC.connectServer,
       window.webContents,
@@ -322,21 +328,34 @@ function actionResult(current: Snapshot): ActionResult {
 }
 
 class TestIpcMain {
-  readonly handlers = new Map<string, (event: { sender: unknown }, value?: unknown) => Promise<unknown>>();
-  handle(channel: string, listener: (event: { sender: unknown }, value?: unknown) => Promise<unknown>): void {
+  readonly handlers = new Map<string, (event: { sender: unknown; senderFrame?: unknown }, value?: unknown) => Promise<unknown>>();
+  handle(channel: string, listener: (event: { sender: unknown; senderFrame?: unknown }, value?: unknown) => Promise<unknown>): void {
     this.handlers.set(channel, listener);
   }
   removeHandler(channel: string): void { this.handlers.delete(channel); }
   async invoke(channel: string, sender: unknown, value?: unknown): Promise<unknown> {
+    const senderFrame =
+      typeof sender === "object" && sender !== null && "mainFrame" in sender
+        ? (sender as { readonly mainFrame?: unknown }).mainFrame
+        : undefined;
+    return await this.invokeWithFrame(channel, sender, senderFrame, value);
+  }
+  async invokeWithFrame(
+    channel: string,
+    sender: unknown,
+    senderFrame: unknown,
+    value?: unknown,
+  ): Promise<unknown> {
     const handler = this.handlers.get(channel);
     if (handler === undefined) throw new Error("handler missing");
-    return await handler({ sender }, value);
+    return await handler({ sender, senderFrame }, value);
   }
 }
 
 class TestWindow {
   readonly sent: { channel: string; value: DesktopAssistantEvent }[] = [];
   readonly webContents = {
+    mainFrame: { id: "main-frame" },
     send: (channel: string, value: DesktopAssistantEvent) => {
       this.sent.push({ channel, value });
     },

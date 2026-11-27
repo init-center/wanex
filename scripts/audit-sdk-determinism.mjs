@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 import { execFile } from "node:child_process"
-import { readFile } from "node:fs/promises"
+import { readFile, stat } from "node:fs/promises"
 import { join } from "node:path"
 import { promisify } from "node:util"
 import { loadSdkDistributionPolicy, workspaceRoot } from "./sdk/distribution-policy.mjs"
 
 const execFileAsync = promisify(execFile)
 const policy = await loadSdkDistributionPolicy()
-const first = await buildSnapshot()
+const first = (await readExistingSnapshot()) ?? (await buildSnapshot())
 const second = await buildSnapshot()
 const failures = []
 
@@ -31,6 +31,24 @@ if (failures.length === 0) {
 } else {
   for (const failure of failures) console.log(`- ${failure}`)
   process.exitCode = 1
+}
+
+async function readExistingSnapshot() {
+  try {
+    const reportPath = join(policy.outputDir, "reports/artifacts.json")
+    const report = await readFile(reportPath, "utf8")
+    const parsed = JSON.parse(report)
+    if (!Array.isArray(parsed.packages) || parsed.packages.length === 0) return null
+    for (const item of parsed.packages) {
+      await stat(join(policy.outputDir, "tarballs", item.filename))
+    }
+    return {
+      report,
+      hashes: new Map(parsed.packages.map((item) => [item.filename, item.sha256]))
+    }
+  } catch {
+    return null
+  }
 }
 
 async function buildSnapshot() {

@@ -1,7 +1,6 @@
-import {
-  isDesktopServerProfile,
-  type DesktopServerProfile,
-  type SaveDesktopServerProfileInput,
+import type {
+  DesktopServerProfile,
+  SaveDesktopServerProfileInput,
 } from "./profile.js";
 
 export const DESKTOP_SERVER_IPC = Object.freeze({
@@ -14,10 +13,4 @@ export interface DesktopServerRendererBridge {
   listProfiles(): Promise<readonly DesktopServerProfile[]>;
   saveProfile(input: SaveDesktopServerProfileInput): Promise<DesktopServerProfile>;
   removeProfile(profileId: string): Promise<void>;
-}
-
-export function isDesktopServerProfileList(
-  value: unknown,
-): value is readonly DesktopServerProfile[] {
-  return Array.isArray(value) && value.every(isDesktopServerProfile);
 }

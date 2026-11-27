@@ -211,7 +211,7 @@ describe("verify", () => {
     expect(indexOf("Package governance audit")).toBeLessThan(
       indexOf("TypeScript package tests")
     )
-    expect(indexOf("Distribution graph audit")).toBeLessThan(
+    expect(indexOf("Distribution footprint audit")).toBeLessThan(
       indexOf("TypeScript package tests")
     )
     expect(indexOf("Package packlist audit")).toBeLessThan(

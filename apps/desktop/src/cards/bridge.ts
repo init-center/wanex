@@ -80,16 +80,6 @@ export function isDesktopCardPopoutTarget(value: unknown): value is DesktopCardP
   return true;
 }
 
-export function isDesktopCardPopoutState(value: unknown): value is DesktopCardPopoutState {
-  if (!isPlainObject(value)) return false;
-  return (
-    typeof value.windowId === "string" &&
-    SAFE_ID_RE.test(value.windowId) &&
-    typeof value.alwaysOnTop === "boolean" &&
-    isDesktopCardPopoutTarget(value.target)
-  );
-}
-
 export function isDesktopCardWindowId(value: unknown): value is string {
   return typeof value === "string" && SAFE_ID_RE.test(value);
 }

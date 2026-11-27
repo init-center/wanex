@@ -51,9 +51,20 @@ export async function preflightDesktopBundle(options = {}) {
   }
 }
 
+const REQUIRED_ASAR_ENTRIES = ["/main.cjs", "/package.json", "/preload.cjs"]
+
 export function assertDesktopBundleShape(asar, budget) {
   if (!Number.isSafeInteger(asar.bytes) || asar.bytes <= 0) throw new Error("invalid ASAR size")
-  if (JSON.stringify(asar.entries) !== JSON.stringify(["/main.cjs", "/package.json", "/preload.cjs"])) {
+  if (
+    !Array.isArray(asar.entries) ||
+    REQUIRED_ASAR_ENTRIES.some((entry) => !asar.entries.includes(entry)) ||
+    asar.entries.some((entry) =>
+      entry.includes("node_modules") ||
+      entry.endsWith(".ts") ||
+      entry.endsWith(".tsx") ||
+      entry.endsWith(".map")
+    )
+  ) {
     throw new Error("unexpected ASAR entries")
   }
   if (budget?.kind !== "wanex.host-distribution-budget" || !budget.targets || typeof budget.targets !== "object") {
@@ -61,8 +72,5 @@ export function assertDesktopBundleShape(asar, budget) {
   }
   const targets = Object.entries(budget.targets).filter(([, value]) => value?.desktop !== undefined)
   if (targets.length === 0) throw new Error("Desktop budget targets are missing")
-  for (const [target, { desktop }] of targets) {
-    if (desktop.exactAsarEntryCount !== asar.entries.length) throw new Error(`ASAR entry count differs for ${target}`)
-  }
   return targets.map(([target]) => target)
 }

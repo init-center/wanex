@@ -1,3 +1,4 @@
+import { assertOwnedMainFrame, type IpcSenderEvent } from "../ipc-guard.js";
 import {
   NOTIFICATION_IPC,
   isAttentionBadgeCount,
@@ -34,11 +35,9 @@ export function installAttentionNotifications(options: {
   const byTarget = new Map<string, NativeNotification>();
   const seen = new Set<string>();
   let disposed = false;
-  const requireOwnedMainFrame = (event: { sender: unknown; senderFrame?: unknown }) => {
+  const requireOwnedMainFrame = (event: IpcSenderEvent) => {
     const window = options.getWindow();
-    if (!window || window.isDestroyed() || event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame) {
-      throw new Error("Notification requires the owned main frame");
-    }
+    assertOwnedMainFrame(window, event, "Notification requires the owned main frame");
     return window;
   };
   options.ipcMain.handle(NOTIFICATION_IPC.show, async (event, value) => {

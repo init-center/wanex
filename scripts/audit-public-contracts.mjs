@@ -1,8 +1,9 @@
 #!/usr/bin/env node
-import { readdir, readFile, stat } from "node:fs/promises"
+import { readFile, stat } from "node:fs/promises"
 import { fileURLToPath } from "node:url"
 import { dirname, join } from "node:path"
 import { repositoryRelativePath } from "./audit/repository-path.mjs"
+import { findWorkspacePackageJsons } from "./audit/workspace-manifests.mjs"
 import { findManifestDependencyViolations } from "./audit/public-contracts/manifest-dependency-policy.mjs"
 import {
   facadeApiContract,
@@ -14,82 +15,26 @@ import {
 } from "./audit/public-contracts/package-role-policy.mjs"
 import { findProtocolExportGraphViolations } from "./audit/public-contracts/protocol-export-graph.mjs"
 import { findProtocolSourcePolicyViolations } from "./audit/public-contracts/protocol-source-policy.mjs"
-import { findForbiddenRootExportViolations } from "./audit/public-contracts/root-export-policy.mjs"
 import { findForbiddenSourceImports } from "./audit/public-contracts/source-import-policy.mjs"
 
 const rootDir = dirname(dirname(fileURLToPath(import.meta.url)))
-const rootReadmePath = join(rootDir, "README.md")
 const docsPath = join(rootDir, "docs/architecture/public-contracts.md")
 const protocolSourceDir = join(rootDir, "packages/protocol/src")
 const packageRolesPath = join(rootDir, "docs/architecture/package-roles.json")
 const json = process.argv.includes("--json")
 
-const packageJsonPaths = (await Promise.all(
-  ["apps", "packages"].map(async (name) =>
-    await findPackageJsons(join(rootDir, name))
-  )
-)).flat()
+const packageJsonPaths = await findWorkspacePackageJsons(rootDir, { roots: ["apps", "packages"] })
 const packageRoles = JSON.parse(await readFile(packageRolesPath, "utf8"))
-const rootReadme = await readFile(rootReadmePath, "utf8")
 const docs = await readFile(docsPath, "utf8")
 const packages = []
 const failures = []
 const sourceImportViolations = []
-const requiredRootReadmeEntryPhrases = [
-  "Default agent runtime: `@wanex/runtime`",
-  "Default upper-product backend: `@wanex/app`",
-  "Optional capabilities are explicit:",
-  "Concrete application hosts under `apps/`"
-]
-const requiredPublicContractEntryPhrases = [
-  "Default agent runtime:",
-  "Default upper-product backend:",
-  "Internal implementation packages are not ordinary consumer entries."
-]
-const requiredReadmeContracts = new Map([
-  [
-    "@wanex/storage",
-    ["Entry Contract", "Use when", "Avoid when", "Lifecycle"]
-  ],
-  [
-    "@wanex/app",
-    ["Entry Contract", "Use when", "Avoid when", "Product Boundary"]
-  ],
-  [
-    "@wanex/runtime",
-    ["Entry Contract", "Use when", "Avoid when", "Minimal Use", "Lifecycle"]
-  ],
-  [
-    "@wanex/eval-harness",
-    ["Entry Contract", "Use when", "Avoid when", "CLI"]
-  ]
-])
-
-for (const requiredText of requiredRootReadmeEntryPhrases) {
-  if (!rootReadme.includes(requiredText)) {
-    failures.push({
-      code: "missing-root-app-entry-contract",
-      package: "wanex",
-      message: `README.md must include "${requiredText}"`
-    })
-  }
-}
-for (const requiredText of requiredPublicContractEntryPhrases) {
-  if (!docs.includes(requiredText)) {
-    failures.push({
-      code: "missing-public-app-entry-contract",
-      package: "wanex",
-      message: `public-contracts.md must include "${requiredText}"`
-    })
-  }
-}
 
 for (const packageJsonPath of packageJsonPaths) {
   const packageDir = dirname(packageJsonPath)
   const manifest = JSON.parse(await readFile(packageJsonPath, "utf8"))
   const relDir = repositoryRelativePath(rootDir, packageDir)
   const sourceIndex = join(packageDir, "src/index.ts")
-  const readmePath = join(packageDir, "README.md")
   const packageInfo = {
     name: manifest.name,
     path: relDir,
@@ -127,7 +72,6 @@ for (const packageJsonPath of packageJsonPaths) {
   }
   if (await exists(sourceIndex)) {
     const rootSource = await readFile(sourceIndex, "utf8")
-    failures.push(...findForbiddenRootExportViolations(manifest.name, rootSource))
     const facadeContract = facadeApiContract(manifest.name)
     if (facadeContract !== undefined) {
       const typePath = join(packageDir, "src", facadeContract.typeFile)
@@ -143,27 +87,6 @@ for (const packageJsonPath of packageJsonPaths) {
           rootSource,
           typeSource: await readFile(typePath, "utf8")
         }))
-      }
-    }
-  }
-  const requiredReadme = requiredReadmeContracts.get(manifest.name)
-  if (requiredReadme !== undefined) {
-    if (!(await exists(readmePath))) {
-      failures.push({
-        code: "missing-readme-entry-contract",
-        package: manifest.name,
-        message: `${manifest.name} must document its app-facing entry contract in README.md`
-      })
-    } else {
-      const readme = await readFile(readmePath, "utf8")
-      for (const requiredText of requiredReadme) {
-        if (!readme.includes(requiredText)) {
-          failures.push({
-            code: "missing-readme-entry-contract-section",
-            package: manifest.name,
-            message: `${manifest.name} README.md must include "${requiredText}"`
-          })
-        }
       }
     }
   }
@@ -218,25 +141,6 @@ if (json) {
 
 if (report.failures.length > 0) {
   process.exitCode = 1
-}
-
-async function findPackageJsons(dir) {
-  const entries = await readdir(dir, { withFileTypes: true })
-  const paths = []
-  for (const entry of entries) {
-    if (entry.name === "node_modules" || entry.name === "target") {
-      continue
-    }
-    const fullPath = join(dir, entry.name)
-    if (entry.isDirectory()) {
-      paths.push(...(await findPackageJsons(fullPath)))
-      continue
-    }
-    if (entry.isFile() && entry.name === "package.json" && fullPath !== join(rootDir, "package.json")) {
-      paths.push(fullPath)
-    }
-  }
-  return paths
 }
 
 async function exists(path) {

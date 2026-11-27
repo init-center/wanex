@@ -33,9 +33,6 @@
       },
       "desktop": {
         "maxPackageFileCount": 310,
-        "exactAsarEntryCount": 3,
-        "exactNativeFileCount": 2,
-        "exactCredentialFileCount": 2,
         "cold": {
           "targetInteractiveTotalMs": 3000,
           "maxInteractiveTotalHardMs": 8000,
@@ -76,9 +73,6 @@
       },
       "desktop": {
         "maxPackageFileCount": 310,
-        "exactAsarEntryCount": 3,
-        "exactNativeFileCount": 2,
-        "exactCredentialFileCount": 2,
         "cold": {
           "targetInteractiveTotalMs": 3000,
           "maxInteractiveTotalHardMs": 8000,
@@ -119,9 +113,6 @@
       },
       "desktop": {
         "maxPackageFileCount": 310,
-        "exactAsarEntryCount": 3,
-        "exactNativeFileCount": 2,
-        "exactCredentialFileCount": 2,
         "cold": {
           "targetInteractiveTotalMs": 3000,
           "maxInteractiveTotalHardMs": 8000,

@@ -486,9 +486,6 @@ function nativeBudget() {
 function desktopBudget() {
   return {
     maxPackageFileCount: 100,
-    exactAsarEntryCount: 3,
-    exactNativeFileCount: 2,
-    exactCredentialFileCount: 2,
     cold: {
       targetInteractiveTotalMs: 100,
       maxInteractiveTotalHardMs: 200,

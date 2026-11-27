@@ -1,4 +1,5 @@
 import { installWorkbenchIpc } from "./workbench/ipc.js";
+import { isOwnedMainFrameWebContents } from "./ipc-guard.js";
 import { formatWanexDesktopError } from "./errors.js";
 import { runPackagedAcceptance } from "./acceptance/packaged.js";
 import { resolveDesktopAcceptancePolicy } from "./acceptance/environment.js";
@@ -539,10 +540,7 @@ async function start(): Promise<void> {
   removeLocalizationIpc = installDesktopLocalizationIpc({
     ipcMain,
     getWindow: () => window,
-    isReadAuthorized: (event) => {
-      const qaContents = quickAsk?.getWebContents() as { readonly mainFrame?: unknown } | undefined;
-      return qaContents !== undefined && event.sender === qaContents && event.senderFrame === qaContents.mainFrame;
-    },
+    isReadAuthorized: (event) => isOwnedMainFrameWebContents(quickAsk?.getWebContents(), event),
     readState: () => requiredNativeLocalization().state,
     setDisplayLocale: (locale) => {
       const localization = requiredNativeLocalization();

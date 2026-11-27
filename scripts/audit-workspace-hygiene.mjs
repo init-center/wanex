@@ -5,6 +5,7 @@ import { findExecutableEntryFailures } from "./audit/workspace-hygiene/executabl
 import { findGeneratedArtifactFailures } from "./audit/workspace-hygiene/generated-artifact-policy.mjs"
 import { findPackageBuildScriptFailures } from "./audit/workspace-hygiene/package-build-script-policy.mjs"
 import { findTypeScriptConfigFailures } from "./audit/workspace-hygiene/typescript-config-policy.mjs"
+import { formatBytes } from "./audit/workspace-manifests.mjs"
 
 const rootDir = dirname(dirname(fileURLToPath(import.meta.url)))
 const json = process.argv.includes("--json")
@@ -48,19 +49,4 @@ function printTextReport(report) {
       `- [${failure.code}] ${failure.path}: ${failure.message} (${formatBytes(failure.bytes)})`
     )
   }
-}
-
-function formatBytes(bytes) {
-  if (bytes < 1024) {
-    return `${bytes} B`
-  }
-  const units = ["KiB", "MiB", "GiB"]
-  let value = bytes / 1024
-  for (const unit of units) {
-    if (value < 1024) {
-      return `${value.toFixed(1)} ${unit}`
-    }
-    value /= 1024
-  }
-  return `${value.toFixed(1)} TiB`
 }

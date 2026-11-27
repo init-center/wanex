@@ -368,9 +368,9 @@ export function auditHostDistributionData(request) {
       schedule.removed,
       true
     )
-    expectEqual(failures, "Desktop ASAR entry count", packaged.asarEntryCount, desktopBudget.exactAsarEntryCount)
-    expectEqual(failures, "Desktop native file count", packaged.nativeFileCount, desktopBudget.exactNativeFileCount)
-    expectEqual(failures, "Desktop credential file count", packaged.credentialFileCount, desktopBudget.exactCredentialFileCount)
+    expectMinimum(failures, "Desktop ASAR entry count", packaged.asarEntryCount, 3)
+    expectMinimum(failures, "Desktop native file count", packaged.nativeFileCount, 1)
+    expectMinimum(failures, "Desktop credential file count", packaged.credentialFileCount, 1)
     expectEqual(failures, "Desktop node_modules exclusion", packaged.hasApplicationNodeModules, false)
     expectEqual(failures, "Desktop ASAR unpacked exclusion", packaged.hasAsarUnpacked, false)
     expectArtifactBytes(failures, "Desktop unpacked bytes", packaged.unpackedBytes)

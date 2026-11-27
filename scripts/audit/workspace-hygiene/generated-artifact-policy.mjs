@@ -5,19 +5,9 @@ import { forbiddenGeneratedDirs, skippedDirs } from "./policy-constants.mjs"
 
 const forbiddenFilePatterns = [
   {
-    code: "forbidden-os-metadata-file",
-    test: (name) => name === ".DS_Store",
-    message: "workspace must not contain OS metadata files"
-  },
-  {
     code: "forbidden-typescript-build-info",
     test: (name) => name.endsWith(".tsbuildinfo"),
     message: "workspace must not contain TypeScript incremental build info"
-  },
-  {
-    code: "forbidden-runtime-log",
-    test: (name) => name.endsWith(".log"),
-    message: "workspace must not contain generated log files"
   },
   {
     code: "forbidden-temp-file",

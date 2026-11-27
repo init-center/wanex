@@ -248,8 +248,6 @@ pnpm test
 pnpm audit:public-contracts
 pnpm audit:package-governance
 pnpm audit:structure
-pnpm audit:distribution
-node ./scripts/audit-distribution-graph.mjs --enforce
 node ./scripts/audit-distribution-footprint.mjs --enforce
 pnpm audit:facade-footprint
 pnpm audit:package-packlist

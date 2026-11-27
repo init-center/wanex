@@ -6,7 +6,6 @@ import {
   QUICK_ASK_MAX_HEIGHT,
   QUICK_ASK_MIN_HEIGHT,
   clampQuickAskHeight,
-  isDesktopScreenCaptureResult,
   resolveQuickAskBounds,
 } from "../src/quick-ask/bridge.js";
 import {
@@ -100,7 +99,6 @@ describe("Phase 2068: native region screenshot capture", () => {
       mkdtemp,
     });
     expect(result.kind).toBe("permission_denied");
-    expect(isDesktopScreenCaptureResult(result)).toBe(true);
     expect(execFile).not.toHaveBeenCalled();
     expect(mkdtemp).not.toHaveBeenCalled();
   });

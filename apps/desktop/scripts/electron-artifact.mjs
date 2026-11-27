@@ -95,17 +95,11 @@ export async function prepareElectronArtifact(options = {}) {
     checksums: { [fileName]: checksum },
     downloadOptions: { signal: AbortSignal.timeout(600_000) }
   })
-  await validateElectronArtifact({
-    filePath: downloadedPath,
-    root: dirname(downloadedPath),
-    expectedName: fileName,
-    expectedChecksum: checksum
-  })
   const temporaryPath = join(electronZipDir, `.${fileName}.${process.pid}.tmp`)
   await rm(temporaryPath, { force: true })
   await copyFile(downloadedPath, temporaryPath)
   try {
-    await validateElectronArtifact({
+    const verified = await validateElectronArtifact({
       filePath: temporaryPath,
       root: electronZipDir,
       expectedName: basename(temporaryPath),
@@ -120,18 +114,18 @@ export async function prepareElectronArtifact(options = {}) {
       await rm(outputPath, { force: true })
       await rename(temporaryPath, outputPath)
     }
+    return await writeElectronArtifactReceipt({
+      version,
+      platform,
+      arch,
+      fileName,
+      bytes: verified.bytes,
+      checksum
+    })
   } catch (error) {
     await rm(temporaryPath, { force: true })
     throw error
   }
-  return await writeElectronArtifactReceipt({
-    version,
-    platform,
-    arch,
-    fileName,
-    bytes: (await stat(outputPath)).size,
-    checksum
-  })
 }
 
 async function writeElectronArtifactReceipt({

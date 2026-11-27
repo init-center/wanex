@@ -3,6 +3,7 @@ import type {
   Action,
   Controller,
   ActionResult,
+  ConversationSearchRequest,
   DispatchActionResponse,
   ReconcileEventsOptions,
   Request,
@@ -12,6 +13,8 @@ import type {
   ApplicationResponse,
   Snapshot,
   SnapshotResponse,
+  UsageSummaryRequest,
+  WorkspaceFileSearchRequest,
 } from "./model.js"
 
 const MAX_RECONCILE_LIMIT = 100
@@ -144,152 +147,33 @@ export function parseRequest(
       return ok({ kind: "web.request", operation: operation.value, ...optionalRequestId(requestId.value), input: { sessionId } });
     }
     case "searchConversations": {
-      const input = readRecord(record.value.input, "input");
-      if (!input.ok) return withRequestContext(requestId.value, operation.value, input.error);
-      const allowedKeys = [
-        "query",
-        "includeArchived",
-        "archivedOnly",
-        "limit",
-        "role",
-        "sinceMs",
-        "untilMs",
-        "assistantId",
-        "sourceKind",
-        "channelId",
-      ];
-      if (Object.keys(input.value).some(key => !allowedKeys.includes(key))) {
-        return withRequestContext(requestId.value, operation.value, { code: "invalid_request", field: "input", message: "Invalid conversation search" });
-      }
-      if (typeof input.value.query !== "string") {
-        return withRequestContext(requestId.value, operation.value, { code: "invalid_request", field: "input.query", message: "Invalid conversation search query" });
-      }
-      const query = input.value.query.trim();
-      if ([...query].length > 200) {
-        return withRequestContext(requestId.value, operation.value, { code: "invalid_request", field: "input.query", message: "Invalid conversation search query" });
-      }
-      const includeArchived = input.value.includeArchived;
-      if (includeArchived !== undefined && typeof includeArchived !== "boolean") {
-        return withRequestContext(requestId.value, operation.value, { code: "invalid_request", field: "input.includeArchived", message: "includeArchived must be boolean" });
-      }
-      const archivedOnly = input.value.archivedOnly;
-      if (archivedOnly !== undefined && typeof archivedOnly !== "boolean") {
-        return withRequestContext(requestId.value, operation.value, { code: "invalid_request", field: "input.archivedOnly", message: "archivedOnly must be boolean" });
-      }
-      const limit = input.value.limit;
-      if (limit !== undefined && (typeof limit !== "number" || !Number.isSafeInteger(limit) || limit < 1 || limit > 50)) {
-        return withRequestContext(requestId.value, operation.value, { code: "invalid_request", field: "input.limit", message: "limit must be between 1 and 50" });
-      }
-      const role = input.value.role;
-      if (role !== undefined && role !== "user" && role !== "assistant") {
-        return withRequestContext(requestId.value, operation.value, { code: "invalid_request", field: "input.role", message: "role must be 'user' or 'assistant'" });
-      }
-      const sinceMs = input.value.sinceMs;
-      if (sinceMs !== undefined && (typeof sinceMs !== "number" || !Number.isSafeInteger(sinceMs))) {
-        return withRequestContext(requestId.value, operation.value, { code: "invalid_request", field: "input.sinceMs", message: "sinceMs must be an integer" });
-      }
-      const untilMs = input.value.untilMs;
-      if (untilMs !== undefined && (typeof untilMs !== "number" || !Number.isSafeInteger(untilMs))) {
-        return withRequestContext(requestId.value, operation.value, { code: "invalid_request", field: "input.untilMs", message: "untilMs must be an integer" });
-      }
-      if (sinceMs !== undefined && untilMs !== undefined && sinceMs > untilMs) {
-        return withRequestContext(requestId.value, operation.value, { code: "invalid_request", field: "input.sinceMs", message: "sinceMs must not exceed untilMs" });
-      }
-      const assistantId = typeof input.value.assistantId === "string" ? input.value.assistantId.trim() : undefined;
-      if (input.value.assistantId !== undefined && (typeof input.value.assistantId !== "string" || assistantId!.length === 0 || [...assistantId!].length > 200)) {
-        return withRequestContext(requestId.value, operation.value, { code: "invalid_request", field: "input.assistantId", message: "assistantId must be a non-empty string" });
-      }
-      const sourceKind = input.value.sourceKind;
-      if (sourceKind !== undefined && sourceKind !== "desktop" && sourceKind !== "channel") {
-        return withRequestContext(requestId.value, operation.value, { code: "invalid_request", field: "input.sourceKind", message: "sourceKind must be 'desktop' or 'channel'" });
-      }
-      const channelId = typeof input.value.channelId === "string" ? input.value.channelId.trim() : undefined;
-      if (input.value.channelId !== undefined && (typeof input.value.channelId !== "string" || channelId!.length === 0 || [...channelId!].length > 200)) {
-        return withRequestContext(requestId.value, operation.value, { code: "invalid_request", field: "input.channelId", message: "channelId must be a non-empty string" });
-      }
-      const hasFilters =
-        archivedOnly === true ||
-        role !== undefined ||
-        sinceMs !== undefined ||
-        untilMs !== undefined ||
-        assistantId !== undefined ||
-        sourceKind !== undefined ||
-        channelId !== undefined;
-      if (query.length === 0 && !hasFilters) {
-        return withRequestContext(requestId.value, operation.value, { code: "invalid_request", field: "input.query", message: "Invalid conversation search query" });
-      }
+      const parsedSearch = parseConversationSearchInput(record.value.input);
+      if (!parsedSearch.ok) return withRequestContext(requestId.value, operation.value, parsedSearch.error);
       return ok({
         kind: "web.request",
         operation: operation.value,
         ...optionalRequestId(requestId.value),
-        input: {
-          query,
-          ...(includeArchived === undefined ? {} : { includeArchived }),
-          ...(archivedOnly === undefined ? {} : { archivedOnly }),
-          ...(limit === undefined ? {} : { limit }),
-          ...(role === undefined ? {} : { role }),
-          ...(sinceMs === undefined ? {} : { sinceMs }),
-          ...(untilMs === undefined ? {} : { untilMs }),
-          ...(assistantId === undefined ? {} : { assistantId }),
-          ...(sourceKind === undefined ? {} : { sourceKind }),
-          ...(channelId === undefined ? {} : { channelId }),
-        },
+        input: parsedSearch.value,
       });
     }
     case "readUsageSummary": {
-      if (record.value.input === undefined) {
-        return ok({ kind: "web.request", operation: operation.value, ...optionalRequestId(requestId.value) });
-      }
-      const input = readRecord(record.value.input, "input");
-      if (!input.ok) return withRequestContext(requestId.value, operation.value, input.error);
-      if (Object.keys(input.value).some(key => !["sinceMs", "untilMs"].includes(key))) {
-        return withRequestContext(requestId.value, operation.value, { code: "invalid_request", field: "input", message: "Invalid usage summary request" });
-      }
-      const sinceMs = input.value.sinceMs;
-      if (sinceMs !== undefined && (typeof sinceMs !== "number" || !Number.isSafeInteger(sinceMs))) {
-        return withRequestContext(requestId.value, operation.value, { code: "invalid_request", field: "input.sinceMs", message: "sinceMs must be an integer" });
-      }
-      const untilMs = input.value.untilMs;
-      if (untilMs !== undefined && (typeof untilMs !== "number" || !Number.isSafeInteger(untilMs))) {
-        return withRequestContext(requestId.value, operation.value, { code: "invalid_request", field: "input.untilMs", message: "untilMs must be an integer" });
-      }
+      const parsedUsage = parseUsageSummaryInput(record.value.input);
+      if (!parsedUsage.ok) return withRequestContext(requestId.value, operation.value, parsedUsage.error);
       return ok({
         kind: "web.request",
         operation: operation.value,
         ...optionalRequestId(requestId.value),
-        input: {
-          ...(sinceMs === undefined ? {} : { sinceMs }),
-          ...(untilMs === undefined ? {} : { untilMs }),
-        },
+        ...(parsedUsage.value === undefined ? {} : { input: parsedUsage.value }),
       });
     }
     case "searchWorkspaceFiles": {
-      const input = readRecord(record.value.input, "input");
-      if (!input.ok) return withRequestContext(requestId.value, operation.value, input.error);
-      if (Object.keys(input.value).some(key => !["sessionId", "query", "limit"].includes(key))) {
-        return withRequestContext(requestId.value, operation.value, { code: "invalid_request", field: "input", message: "Invalid workspace file search request" });
-      }
-      const query = input.value.query;
-      if (typeof query !== "string" || query.length > 256 || query.includes("\0")) {
-        return withRequestContext(requestId.value, operation.value, { code: "invalid_request", field: "input.query", message: "query must be a string up to 256 characters" });
-      }
-      const sessionId = input.value.sessionId;
-      if (sessionId !== undefined && (typeof sessionId !== "string" || sessionId.trim().length === 0)) {
-        return withRequestContext(requestId.value, operation.value, { code: "invalid_request", field: "input.sessionId", message: "sessionId must be a non-empty string" });
-      }
-      const limit = input.value.limit;
-      if (limit !== undefined && (typeof limit !== "number" || !Number.isSafeInteger(limit) || limit < 1 || limit > 50)) {
-        return withRequestContext(requestId.value, operation.value, { code: "invalid_request", field: "input.limit", message: "limit must be between 1 and 50" });
-      }
+      const parsedFiles = parseWorkspaceFileSearchInput(record.value.input);
+      if (!parsedFiles.ok) return withRequestContext(requestId.value, operation.value, parsedFiles.error);
       return ok({
         kind: "web.request",
         operation: operation.value,
         ...optionalRequestId(requestId.value),
-        input: {
-          query,
-          ...(sessionId === undefined ? {} : { sessionId }),
-          ...(limit === undefined ? {} : { limit }),
-        },
+        input: parsedFiles.value,
       });
     }
     case "snapshot":
@@ -364,6 +248,152 @@ export function parseRequest(
         message: `unknown web application request operation: ${operation.value}`
       })
   }
+}
+
+type InputParseResult<T> =
+  | { readonly ok: true; readonly value: T }
+  | { readonly ok: false; readonly error: RequestError }
+
+const CONVERSATION_SEARCH_KEYS = new Set([
+  "query",
+  "includeArchived",
+  "archivedOnly",
+  "limit",
+  "role",
+  "sinceMs",
+  "untilMs",
+  "assistantId",
+  "sourceKind",
+  "channelId",
+])
+
+export function parseConversationSearchInput(
+  raw: unknown
+): InputParseResult<ConversationSearchRequest> {
+  const input = readRecord(raw, "input")
+  if (!input.ok) return input
+  if (Object.keys(input.value).some(key => !CONVERSATION_SEARCH_KEYS.has(key))) {
+    return fail({ code: "invalid_request", field: "input", message: "Conversation search request is invalid" })
+  }
+  if (typeof input.value.query !== "string") {
+    return fail({ code: "invalid_request", field: "input.query", message: "Conversation search query is invalid" })
+  }
+  const query = input.value.query.trim()
+  if ([...query].length > 200) {
+    return fail({ code: "invalid_request", field: "input.query", message: "Conversation search query is invalid" })
+  }
+  const includeArchived = input.value.includeArchived
+  if (includeArchived !== undefined && typeof includeArchived !== "boolean") {
+    return fail({ code: "invalid_request", field: "input.includeArchived", message: "Conversation search includeArchived is invalid" })
+  }
+  const archivedOnly = input.value.archivedOnly
+  if (archivedOnly !== undefined && typeof archivedOnly !== "boolean") {
+    return fail({ code: "invalid_request", field: "input.archivedOnly", message: "Conversation search archivedOnly is invalid" })
+  }
+  const limit = input.value.limit
+  if (limit !== undefined && (typeof limit !== "number" || !Number.isSafeInteger(limit) || limit < 1 || limit > 50)) {
+    return fail({ code: "invalid_request", field: "input.limit", message: "Conversation search limit is invalid" })
+  }
+  const role = input.value.role
+  if (role !== undefined && role !== "user" && role !== "assistant") {
+    return fail({ code: "invalid_request", field: "input.role", message: "Conversation search role is invalid" })
+  }
+  const sinceMs = input.value.sinceMs
+  if (sinceMs !== undefined && (typeof sinceMs !== "number" || !Number.isSafeInteger(sinceMs))) {
+    return fail({ code: "invalid_request", field: "input.sinceMs", message: "Conversation search sinceMs is invalid" })
+  }
+  const untilMs = input.value.untilMs
+  if (untilMs !== undefined && (typeof untilMs !== "number" || !Number.isSafeInteger(untilMs))) {
+    return fail({ code: "invalid_request", field: "input.untilMs", message: "Conversation search untilMs is invalid" })
+  }
+  if (sinceMs !== undefined && untilMs !== undefined && sinceMs > untilMs) {
+    return fail({ code: "invalid_request", field: "input.sinceMs", message: "Conversation search time range is invalid" })
+  }
+  const assistantId = typeof input.value.assistantId === "string" ? input.value.assistantId.trim() : undefined
+  if (input.value.assistantId !== undefined && (typeof input.value.assistantId !== "string" || assistantId!.length === 0 || [...assistantId!].length > 200)) {
+    return fail({ code: "invalid_request", field: "input.assistantId", message: "Conversation search assistantId is invalid" })
+  }
+  const sourceKind = input.value.sourceKind
+  if (sourceKind !== undefined && sourceKind !== "desktop" && sourceKind !== "channel") {
+    return fail({ code: "invalid_request", field: "input.sourceKind", message: "Conversation search sourceKind is invalid" })
+  }
+  const channelId = typeof input.value.channelId === "string" ? input.value.channelId.trim() : undefined
+  if (input.value.channelId !== undefined && (typeof input.value.channelId !== "string" || channelId!.length === 0 || [...channelId!].length > 200)) {
+    return fail({ code: "invalid_request", field: "input.channelId", message: "Conversation search channelId is invalid" })
+  }
+  const hasFilters =
+    archivedOnly === true ||
+    role !== undefined ||
+    sinceMs !== undefined ||
+    untilMs !== undefined ||
+    assistantId !== undefined ||
+    sourceKind !== undefined ||
+    channelId !== undefined
+  if (query.length === 0 && !hasFilters) {
+    return fail({ code: "invalid_request", field: "input.query", message: "Conversation search query is invalid" })
+  }
+  return value({
+    query,
+    ...(includeArchived === undefined ? {} : { includeArchived }),
+    ...(archivedOnly === undefined ? {} : { archivedOnly }),
+    ...(limit === undefined ? {} : { limit }),
+    ...(role === undefined ? {} : { role }),
+    ...(sinceMs === undefined ? {} : { sinceMs }),
+    ...(untilMs === undefined ? {} : { untilMs }),
+    ...(assistantId === undefined ? {} : { assistantId }),
+    ...(sourceKind === undefined ? {} : { sourceKind }),
+    ...(channelId === undefined ? {} : { channelId }),
+  })
+}
+
+export function parseUsageSummaryInput(
+  raw: unknown
+): InputParseResult<UsageSummaryRequest | undefined> {
+  if (raw === undefined) return value(undefined)
+  const input = readRecord(raw, "input")
+  if (!input.ok) return input
+  if (Object.keys(input.value).some(key => key !== "sinceMs" && key !== "untilMs")) {
+    return fail({ code: "invalid_request", field: "input", message: "Usage summary request is invalid" })
+  }
+  const sinceMs = input.value.sinceMs
+  if (sinceMs !== undefined && (typeof sinceMs !== "number" || !Number.isSafeInteger(sinceMs))) {
+    return fail({ code: "invalid_request", field: "input.sinceMs", message: "Usage summary sinceMs is invalid" })
+  }
+  const untilMs = input.value.untilMs
+  if (untilMs !== undefined && (typeof untilMs !== "number" || !Number.isSafeInteger(untilMs))) {
+    return fail({ code: "invalid_request", field: "input.untilMs", message: "Usage summary untilMs is invalid" })
+  }
+  return value({
+    ...(sinceMs === undefined ? {} : { sinceMs }),
+    ...(untilMs === undefined ? {} : { untilMs }),
+  })
+}
+
+export function parseWorkspaceFileSearchInput(
+  raw: unknown
+): InputParseResult<WorkspaceFileSearchRequest> {
+  const input = readRecord(raw, "input")
+  if (!input.ok) return input
+  if (Object.keys(input.value).some(key => key !== "sessionId" && key !== "query" && key !== "limit")) {
+    return fail({ code: "invalid_request", field: "input", message: "Workspace file search request is invalid" })
+  }
+  const query = input.value.query
+  if (typeof query !== "string" || query.length > 256 || query.includes("\0")) {
+    return fail({ code: "invalid_request", field: "input.query", message: "Workspace file search query is invalid" })
+  }
+  const sessionId = input.value.sessionId
+  if (sessionId !== undefined && (typeof sessionId !== "string" || sessionId.trim().length === 0)) {
+    return fail({ code: "invalid_request", field: "input.sessionId", message: "Workspace file search sessionId is invalid" })
+  }
+  const limit = input.value.limit
+  if (limit !== undefined && (typeof limit !== "number" || !Number.isSafeInteger(limit) || limit < 1 || limit > 50)) {
+    return fail({ code: "invalid_request", field: "input.limit", message: "Workspace file search limit is invalid" })
+  }
+  return value({
+    query,
+    ...(sessionId === undefined ? {} : { sessionId }),
+    ...(limit === undefined ? {} : { limit }),
+  })
 }
 
 function snapshotResponse(request: {

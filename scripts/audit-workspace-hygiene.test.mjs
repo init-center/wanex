@@ -22,10 +22,12 @@ describe("audit-workspace-hygiene", () => {
     expect(result.report.failures).toEqual([])
   })
 
-  it("rejects generated directories and OS metadata files", async () => {
+  it("rejects generated directories, temp/build-info artifacts, and emitting build scripts while tolerating OS metadata", async () => {
     await mkdir(join(fixtureDir, "dist"), { recursive: true })
     await writeFile(join(fixtureDir, "dist/index.js"), "export {}\n", "utf8")
     await writeFile(join(fixtureDir, ".DS_Store"), "fixture\n", "utf8")
+    await writeFile(join(fixtureDir, "debug.log"), "fixture\n", "utf8")
+    await writeFile(join(fixtureDir, "tsconfig.tsbuildinfo"), "{}\n", "utf8")
     await writeFile(
       join(fixtureDir, "package.json"),
       JSON.stringify(
@@ -48,9 +50,11 @@ describe("audit-workspace-hygiene", () => {
       expect.arrayContaining([
         "forbidden-emitting-tsc-build-script",
         "forbidden-generated-directory",
-        "forbidden-os-metadata-file"
+        "forbidden-typescript-build-info"
       ])
     )
+    expect(failureCodes(result.report)).not.toContain("forbidden-os-metadata-file")
+    expect(failureCodes(result.report)).not.toContain("forbidden-runtime-log")
   })
 
   it("rejects TypeScript configs that imply package-local emit", async () => {

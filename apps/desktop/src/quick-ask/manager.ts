@@ -1,4 +1,9 @@
 import {
+  isOwnedMainFrame,
+  isOwnedMainFrameWebContents,
+  type IpcSenderEvent,
+} from "../ipc-guard.js";
+import {
   DESKTOP_QUICK_ASK_IPC,
   clampQuickAskHeight,
   type DesktopQuickAskPendingPayload,
@@ -28,7 +33,7 @@ export interface DesktopQuickAskWindowHandle {
 export interface DesktopQuickAskIpcMain {
   handle(
     channel: string,
-    listener: (event: { readonly sender: unknown }, ...args: unknown[]) => Promise<unknown>,
+    listener: (event: IpcSenderEvent, ...args: unknown[]) => Promise<unknown>,
   ): void;
   removeHandler(channel: string): void;
 }
@@ -245,62 +250,56 @@ export function installDesktopQuickAskIpc(options: {
   readonly getMainWindow: () => { readonly webContents: unknown; isDestroyed(): boolean } | undefined;
   readonly openScreenPermissionSettings: () => Promise<void>;
 }): () => void {
-  function isMainSender(sender: unknown): boolean {
-    const main = options.getMainWindow();
-    return main !== undefined && !main.isDestroyed() && main.webContents === sender;
+  function isQuickAskSender(event: IpcSenderEvent): boolean {
+    return isOwnedMainFrameWebContents(options.manager.getWebContents(), event);
   }
 
-  function isQuickAskSender(sender: unknown): boolean {
-    const quickAskContents = options.manager.getWebContents();
-    return quickAskContents !== undefined && quickAskContents === sender;
-  }
-
-  function assertAuthorized(sender: unknown): void {
-    if (!isMainSender(sender) && !isQuickAskSender(sender)) {
+  function assertAuthorized(event: IpcSenderEvent): void {
+    if (!isOwnedMainFrame(options.getMainWindow(), event) && !isQuickAskSender(event)) {
       throw new Error("Unauthorized Quick Ask IPC sender");
     }
   }
 
-  function assertQuickAskOnly(sender: unknown): void {
-    if (!isQuickAskSender(sender)) {
+  function assertQuickAskOnly(event: IpcSenderEvent): void {
+    if (!isQuickAskSender(event)) {
       throw new Error("Unauthorized Quick Ask window IPC sender");
     }
   }
 
   options.ipcMain.handle(DESKTOP_QUICK_ASK_IPC.captureRegion, async (event) => {
-    assertAuthorized(event.sender);
+    assertAuthorized(event);
     return await options.manager.captureRegion();
   });
 
   options.ipcMain.handle(DESKTOP_QUICK_ASK_IPC.openScreenPermissionSettings, async (event) => {
-    assertAuthorized(event.sender);
+    assertAuthorized(event);
     await options.openScreenPermissionSettings();
   });
 
   options.ipcMain.handle(DESKTOP_QUICK_ASK_IPC.toggle, async (event) => {
-    assertAuthorized(event.sender);
+    assertAuthorized(event);
     await options.manager.toggle();
   });
 
   options.ipcMain.handle(DESKTOP_QUICK_ASK_IPC.hide, async (event) => {
-    assertQuickAskOnly(event.sender);
+    assertQuickAskOnly(event);
     options.manager.hide();
   });
 
   options.ipcMain.handle(DESKTOP_QUICK_ASK_IPC.resize, async (event, height) => {
-    assertQuickAskOnly(event.sender);
+    assertQuickAskOnly(event);
     if (typeof height !== "number") return false;
     return options.manager.resize(height, event.sender);
   });
 
   options.ipcMain.handle(DESKTOP_QUICK_ASK_IPC.openInMainWindow, async (event, sessionId) => {
-    assertQuickAskOnly(event.sender);
+    assertQuickAskOnly(event);
     const value = typeof sessionId === "string" ? sessionId : undefined;
     return options.manager.openInMainWindow(value, event.sender);
   });
 
   options.ipcMain.handle(DESKTOP_QUICK_ASK_IPC.consumePendingCapture, async (event) => {
-    assertQuickAskOnly(event.sender);
+    assertQuickAskOnly(event);
     return options.manager.consumePendingCapture(event.sender);
   });
 

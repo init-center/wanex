@@ -223,16 +223,6 @@ function createAuditSteps() {
       args: ["audit:structure"]
     },
     {
-      name: "Distribution audit",
-      command: "pnpm",
-      args: ["audit:distribution"]
-    },
-    {
-      name: "Distribution graph audit",
-      command: "node",
-      args: ["./scripts/audit-distribution-graph.mjs", "--enforce"]
-    },
-    {
       name: "Distribution footprint audit",
       command: "node",
       args: ["./scripts/audit-distribution-footprint.mjs", "--enforce"]

@@ -1,8 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import {
-  DESKTOP_SERVER_IPC,
-  isDesktopServerProfileList,
-} from "../src/server/bridge.js";
+import { DESKTOP_SERVER_IPC } from "../src/server/bridge.js";
 import type { DesktopServerConnectionManager } from "../src/server/connection-manager.js";
 import { installDesktopServerIpc } from "../src/server/ipc.js";
 import type {
@@ -29,7 +26,6 @@ describe("Desktop server profile IPC", () => {
     );
 
     expect(value).toEqual([profile]);
-    expect(isDesktopServerProfileList(value)).toBe(true);
     expect(JSON.stringify(value)).not.toContain("credentialRef");
     expect(JSON.stringify(value)).not.toContain("server-secret");
     remove();
@@ -104,6 +100,9 @@ describe("Desktop server profile IPC", () => {
 
     await expect(
       ipcMain.invoke(DESKTOP_SERVER_IPC.listProfiles, {}),
+    ).rejects.toThrow("active Desktop window");
+    await expect(
+      ipcMain.invokeWithFrame(DESKTOP_SERVER_IPC.listProfiles, window.webContents, { id: "subframe" }),
     ).rejects.toThrow("active Desktop window");
     await expect(
       ipcMain.invoke(DESKTOP_SERVER_IPC.saveProfile, window.webContents, {
@@ -226,13 +225,13 @@ function testConnections(
 class TestIpcMain {
   readonly handlers = new Map<
     string,
-    (event: { readonly sender: unknown }, value?: unknown) => Promise<unknown>
+    (event: { readonly sender: unknown; readonly senderFrame?: unknown }, value?: unknown) => Promise<unknown>
   >();
 
   handle(
     channel: string,
     listener: (
-      event: { readonly sender: unknown },
+      event: { readonly sender: unknown; readonly senderFrame?: unknown },
       value?: unknown,
     ) => Promise<unknown>,
   ): void {
@@ -244,14 +243,27 @@ class TestIpcMain {
   }
 
   async invoke(channel: string, sender: unknown, value?: unknown): Promise<unknown> {
+    const senderFrame =
+      typeof sender === "object" && sender !== null && "mainFrame" in sender
+        ? (sender as { readonly mainFrame?: unknown }).mainFrame
+        : undefined;
+    return await this.invokeWithFrame(channel, sender, senderFrame, value);
+  }
+
+  async invokeWithFrame(
+    channel: string,
+    sender: unknown,
+    senderFrame: unknown,
+    value?: unknown,
+  ): Promise<unknown> {
     const handler = this.handlers.get(channel);
     if (handler === undefined) throw new Error(`missing handler: ${channel}`);
-    return await handler({ sender }, value);
+    return await handler({ sender, senderFrame }, value);
   }
 }
 
 class TestWindow {
-  readonly webContents = {};
+  readonly webContents = { mainFrame: { id: "main-frame" } };
 
   isDestroyed(): boolean {
     return false;

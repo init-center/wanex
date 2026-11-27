@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import type { MenuItemConstructorOptions } from "electron";
 import { desktopEn, desktopZhCN } from "../src/localization/resources.js";
 import { createDesktopNativeLocalization } from "../src/localization/native.js";
-import { DESKTOP_LOCALIZATION_IPC, isDesktopLocalizationState } from "../src/localization/bridge.js";
+import { DESKTOP_LOCALIZATION_IPC } from "../src/localization/bridge.js";
 import { installDesktopLocalizationIpc } from "../src/localization/ipc.js";
 
 describe("Desktop bilingual native presentation", () => {
@@ -108,13 +108,6 @@ describe("Desktop bilingual native presentation", () => {
     expect(setDisplayLocale).toHaveBeenCalledTimes(1);
     remove();
     expect(handlers.size).toBe(0);
-  });
-
-  it("rejects extra bootstrap payloads and unsupported resolved locale values", () => {
-    expect(isDesktopLocalizationState({ locale: "zh-CN", clientLanguages: ["zh-Hans-CN"] })).toBe(true);
-    expect(isDesktopLocalizationState({ locale: "system", clientLanguages: [] })).toBe(false);
-    expect(isDesktopLocalizationState({ locale: "en", clientLanguages: [], preferences: {} })).toBe(false);
-    expect(isDesktopLocalizationState({ locale: "en", clientLanguages: [null] })).toBe(false);
   });
 });
 

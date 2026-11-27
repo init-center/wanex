@@ -3,6 +3,7 @@ import { readdir, readFile, stat } from "node:fs/promises"
 import { fileURLToPath } from "node:url"
 import { dirname, join } from "node:path"
 import { repositoryRelativePath } from "./audit/repository-path.mjs"
+import { findWorkspacePackageJsons, formatBytes } from "./audit/workspace-manifests.mjs"
 import { buildDistributionPackageMetrics } from "./audit/distribution-footprint/package-metrics.mjs"
 import { forbiddenCapabilityPackages } from "./audit/distribution-footprint/capability-policy.mjs"
 
@@ -83,7 +84,7 @@ if (enforce && failures.length > 0) {
 
 async function readWorkspaceManifests(root) {
   const manifests = new Map()
-  for (const packageJsonPath of await findPackageJsons(root)) {
+  for (const packageJsonPath of await findWorkspacePackageJsons(root)) {
     const manifest = JSON.parse(await readFile(packageJsonPath, "utf8"))
     if (typeof manifest.name !== "string" || !manifest.name.startsWith("@wanex/")) {
       continue
@@ -101,25 +102,6 @@ async function readWorkspaceManifests(root) {
     })
   }
   return manifests
-}
-
-async function findPackageJsons(dir) {
-  const entries = await readdir(dir, { withFileTypes: true })
-  const paths = []
-  for (const entry of entries) {
-    if (entry.name === "node_modules" || entry.name === "target") {
-      continue
-    }
-    const fullPath = join(dir, entry.name)
-    if (entry.isDirectory()) {
-      paths.push(...(await findPackageJsons(fullPath)))
-      continue
-    }
-    if (entry.isFile() && entry.name === "package.json" && fullPath !== join(rootDir, "package.json")) {
-      paths.push(fullPath)
-    }
-  }
-  return paths
 }
 
 function buildWorkspaceGraph(manifests) {
@@ -418,14 +400,4 @@ function printTextReport(report) {
       )
     }
   }
-}
-
-function formatBytes(bytes) {
-  if (bytes < 1024) {
-    return `${bytes} B`
-  }
-  if (bytes < 1024 * 1024) {
-    return `${(bytes / 1024).toFixed(1)} KiB`
-  }
-  return `${(bytes / 1024 / 1024).toFixed(2)} MiB`
 }

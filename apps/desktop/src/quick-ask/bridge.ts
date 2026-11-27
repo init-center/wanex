@@ -111,31 +111,3 @@ export function clampQuickAskHeight(height: number): number {
   if (!Number.isFinite(height)) return QUICK_ASK_MIN_HEIGHT;
   return Math.max(QUICK_ASK_MIN_HEIGHT, Math.min(QUICK_ASK_MAX_HEIGHT, Math.ceil(height)));
 }
-
-export function isDesktopQuickAskPendingPayload(
-  value: unknown,
-): value is DesktopQuickAskPendingPayload {
-  if (typeof value !== "object" || value === null) return false;
-  const candidate = value as Record<string, unknown>;
-  if (candidate.kind === "captured") {
-    return (
-      candidate.bytes instanceof Uint8Array &&
-      candidate.bytes.byteLength > 0 &&
-      candidate.mediaType === "image/png" &&
-      typeof candidate.filename === "string" &&
-      candidate.filename.length > 0
-    );
-  }
-  if (candidate.kind === "permission_denied" || candidate.kind === "failed") {
-    return typeof candidate.message === "string" && candidate.message.length > 0;
-  }
-  return false;
-}
-
-export function isDesktopScreenCaptureResult(
-  value: unknown,
-): value is DesktopScreenCaptureResult {
-  if (typeof value !== "object" || value === null) return false;
-  if ((value as Record<string, unknown>).kind === "cancelled") return true;
-  return isDesktopQuickAskPendingPayload(value);
-}

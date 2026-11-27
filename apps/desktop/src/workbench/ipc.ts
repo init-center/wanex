@@ -1,6 +1,7 @@
 import { app, dialog, ipcMain, shell, type BrowserWindow } from "electron";
 import { createRequire } from "node:module";
 import { join } from "node:path";
+import { isOwnedMainFrame } from "../ipc-guard.js";
 import { createWorkbenchOwner } from "./owner.js";
 import { WORKBENCH_IPC } from "./bridge.js";
 
@@ -35,7 +36,15 @@ export function installWorkbenchIpc(window: BrowserWindow, appOrigin: string, op
   contents.on("did-start-navigation", navigate);
   contents.on("render-process-gone", gone);
   ipcMain.handle(WORKBENCH_IPC.request, async (event, value: unknown) => {
-    if (disposed || window.isDestroyed() || contents.isDestroyed() || event.sender !== contents || event.senderFrame !== contents.mainFrame || new URL(event.senderFrame.url).origin !== appOrigin) throw new Error("Tool request is not from the active app frame");
+    if (
+      disposed ||
+      contents.isDestroyed() ||
+      !isOwnedMainFrame(window, event) ||
+      event.senderFrame === null ||
+      new URL(event.senderFrame.url).origin !== appOrigin
+    ) {
+      throw new Error("Tool request is not from the active app frame");
+    }
     return await owner.request(value);
   });
   return dispose;

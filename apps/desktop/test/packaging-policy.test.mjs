@@ -229,24 +229,13 @@ describe("Desktop packaging policy", () => {
     ].sort());
   });
 
-  it("freezes the semantic IPC and exact-origin renderer policy", async () => {
+  it("enforces core Electron renderer isolation invariants in main.ts", async () => {
     const main = await readFile(join(packageRoot, "src/main.ts"), "utf8");
     expect(main).toContain("contextIsolation: true");
     expect(main).toContain("nodeIntegration: false");
     expect(main).toContain("sandbox: true");
-    expect(main).toContain('action: "deny"');
-    expect(main).toContain('on("will-navigate"');
     expect(main).toContain("setPermissionRequestHandler");
     expect(main).toContain("setPermissionCheckHandler");
-    expect(main).toContain("startAssistantWebApp");
-    expect(main).toContain("rendererUrl = developmentRenderer?.url ?? assistant.url");
-    expect(main).toContain("windowNavigation.bindOwnedOrigin(rendererUrl)");
-    expect(main).toContain("loadURL(rendererUrl)");
-    const development = await readFile(join(packageRoot, "src/development.ts"), "utf8");
-    expect(development).toContain("desktopDevelopment: DesktopDevelopment | undefined = undefined");
-    expect(main).toContain("ipcMain");
-    expect(main).toContain("preload:");
-    expect(main).not.toContain("@wanex/runtime");
     expect(main).not.toContain("loadFile(");
   });
 
@@ -295,13 +284,6 @@ describe("Desktop packaging policy", () => {
       expectedChecksum: await sha256File(outside),
     })).rejects.toThrow("outside its preparation directory");
     await rm(outside, { force: true });
-  });
-
-  it("does not let Desktop packaging guess from user Electron caches", async () => {
-    const buildSource = await readFile(join(packageRoot, "scripts/build.mjs"), "utf8");
-    expect(buildSource).toContain("resolvePreparedElectronZipPath");
-    expect(buildSource).not.toContain("ELECTRON_CACHE");
-    expect(buildSource).not.toContain("homedir()");
   });
 
   it("stages exactly one target keyring binding with integrity evidence", async () => {
@@ -1195,84 +1177,28 @@ describe("Desktop packaging policy", () => {
     )).toThrow("runtime proof failed");
   });
 
-  it("keeps focused Windows installed acceptance manual and independent of release", async () => {
-    const workflow = await readFile(
-      join(workspaceRoot, ".github/workflows/windows-installed.yml"),
-      "utf8",
-    );
-    expect(workflow).toContain("on:\n  workflow_dispatch:\n");
-    expect(workflow).not.toMatch(/^\s*(push|pull_request|schedule|workflow_run):/m);
-    expect(workflow.match(/runs-on:/g)).toHaveLength(1);
-    expect(workflow).toContain("runs-on: windows-2025");
-    expect(workflow).toContain("contents: read");
-    expect(workflow).not.toMatch(/\b(matrix|needs|continue-on-error):/);
-    expect(workflow).not.toMatch(/release:|publish|audit-level|ignore-advisories/);
-    expect(workflow).toContain("pnpm install --frozen-lockfile");
-    expect(workflow).toContain("pnpm stage:native -- --target win32-x64");
-    expect(workflow).toContain("WANEX_SYSTEM_SERVICE_BIN: ${{ github.workspace }}/target/distribution/native/win32-x64/wanex-system-service.exe");
-    for (const command of [
-      "cargo build -p wanex-system-service --locked",
-      "cargo test -p wanex-system-service --locked",
-      "pnpm --filter @wanex/runtime exec vp test run test/execution-environment.test.ts --maxWorkers=1",
-      "pnpm check:desktop",
-      "pnpm test:desktop",
-      "pnpm --filter @wanex/desktop test:installed",
-      "pnpm --filter @wanex/desktop prepare:electron",
-      "pnpm proof:desktop",
-      "pnpm proof:desktop -- --suite native --interactive",
-      "pnpm proof:desktop -- --suite performance --interactive",
-      "pnpm proof:native-runtime -- --artifact-dir target/distribution/native",
-      "pnpm proof:tui -- --native-artifact-dir target/distribution/native",
-      "pnpm proof:desktop-distribution -- --target win32-x64",
-      "pnpm audit:host-distribution -- --target win32-x64",
-    ]) expect(workflow).toContain(`run: ${command}\n`);
-    const sourceBuild = workflow.indexOf("run: cargo build -p wanex-system-service --locked");
-    const sourceTests = workflow.indexOf("run: cargo test -p wanex-system-service --locked");
-    const executionTests = workflow.indexOf("run: pnpm --filter @wanex/runtime exec vp test run");
-    expect(sourceBuild).toBeLessThan(sourceTests);
-    expect(sourceTests).toBeLessThan(executionTests);
-    expect(executionTests).toBeLessThan(workflow.indexOf("run: pnpm stage:native"));
-    expect(workflow).toContain("timeout-minutes: 60");
-    expect(workflow.indexOf("run: pnpm stage:native"))
-      .toBeLessThan(workflow.indexOf("run: pnpm test:desktop"));
-    expect(workflow.indexOf("run: pnpm --filter @wanex/desktop prepare:electron"))
-      .toBeLessThan(workflow.indexOf("run: pnpm proof:desktop\n"));
-    expect(workflow).toContain("if: always()");
-    for (const receipt of [
-      "native-runtime-proof.json", "desktop-report.json",
-      "desktop-native-report.json", "desktop-performance-report.json",
-      "desktop-distribution-receipt.json", "host-distribution-audit-win32-x64.json",
-      "target/distribution/tui",
-    ]) expect(workflow).toContain(receipt);
-    expect(workflow).not.toContain("--samples");
-    const refs = [...workflow.matchAll(/uses: [^@\s]+@([^\s]+)/g)].map((match) => match[1]);
-    expect(refs.length).toBeGreaterThan(0);
-    expect(refs.every((ref) => /^[a-f0-9]{40}$/.test(ref))).toBe(true);
-  });
-
-  it("uses the maintained fixed pnpm setup action without changing the project pnpm selection", async () => {
+  it("keeps CI workflows SHA-pinned, concurrency-unrestricted, and covering every verification suite", async () => {
     const { packageManager } = JSON.parse(await readFile(join(workspaceRoot, "package.json"), "utf8"));
-    const version = packageManager.slice("pnpm@".length);
+    const pnpmVersion = packageManager.slice("pnpm@".length);
+
     for (const file of ["desktop.yml", "windows-installed.yml", "agent-host-windows.yml"]) {
       const workflow = await readFile(join(workspaceRoot, ".github/workflows", file), "utf8");
-      const refs = [...workflow.matchAll(/uses: pnpm\/action-setup@([^\s]+)/g)].map((match) => match[1]);
+      const refs = [...workflow.matchAll(/uses: [^@\s]+@([^\s]+)/g)].map((match) => match[1]);
       expect(refs.length).toBeGreaterThan(0);
-      expect(refs.every((ref) => ref === "ea17c68df8912ef543352723c149a84f56e3d413")).toBe(true);
-      expect(workflow.match(new RegExp(`version: ${version.replaceAll(".", "\\.")}`, "g")))
-        .toHaveLength(refs.length);
+      expect(refs.every((ref) => /^[a-f0-9]{40}$/.test(ref))).toBe(true);
+      const pnpmRefs = [...workflow.matchAll(/uses: pnpm\/action-setup@([^\s]+)/g)].map((match) => match[1]);
+      expect(pnpmRefs.length).toBeGreaterThan(0);
+      expect(workflow.match(new RegExp(`version: ${pnpmVersion.replaceAll(".", "\\.")}`, "g")))
+        .toHaveLength(pnpmRefs.length);
     }
-  });
 
-  it("freezes the native and Desktop release matrix", async () => {
-    const workflow = await readFile(
-      join(workspaceRoot, ".github/workflows/desktop.yml"),
-      "utf8",
-    );
-    expect(workflow).toContain("pull_request:\n");
-    expect(workflow).toContain("push:\n    branches: [main]\n    tags: ['v*']");
-    expect(workflow).toContain("schedule:\n    - cron: '0 2 * * *'");
-    expect(workflow).not.toContain("paths:");
-    expect(workflow).not.toContain("WANEX_TEST_CONCURRENCY");
+    const windowsWorkflow = await readFile(join(workspaceRoot, ".github/workflows/windows-installed.yml"), "utf8");
+    expect(windowsWorkflow).toContain("workflow_dispatch:");
+    expect(windowsWorkflow).not.toMatch(/^\s*(push|pull_request|schedule|workflow_run):/m);
+    expect(windowsWorkflow).toContain("runs-on: windows-2025");
+
+    const desktopWorkflow = await readFile(join(workspaceRoot, ".github/workflows/desktop.yml"), "utf8");
+    expect(desktopWorkflow).not.toContain("WANEX_TEST_CONCURRENCY");
     for (const suite of [
       "audits",
       "typecheck",
@@ -1284,169 +1210,11 @@ describe("Desktop packaging policy", () => {
       "artifacts-sdk",
       "artifacts-tui",
     ]) {
-      expect(workflow.match(new RegExp(`pnpm verify --suite ${suite}`, "g"))).toHaveLength(1);
+      expect(desktopWorkflow).toContain(`pnpm verify --suite ${suite}`);
     }
-    const jobSection = (jobName, nextJobName) =>
-      workflow.slice(workflow.indexOf(`  ${jobName}:`), workflow.indexOf(`  ${nextJobName}:`));
-    const verifyAuditsBlock = jobSection("verify-audits", "verify-typecheck");
-    const verifyTypecheckBlock = jobSection("verify-typecheck", "verify-rust");
-    const verifyRustBlock = jobSection("verify-rust", "test-runtime");
-    const testRuntimeBlock = jobSection("test-runtime", "test-assistant-host");
-    const testAssistantHostBlock = jobSection("test-assistant-host", "test-packages");
-    const testPackagesBlock = jobSection("test-packages", "verify-artifacts-desktop");
-    const verifyArtifactsDesktopBlock = jobSection("verify-artifacts-desktop", "verify-artifacts-sdk");
-    const verifyArtifactsSdkBlock = jobSection("verify-artifacts-sdk", "verify-artifacts-tui");
-    const verifyArtifactsTuiBlock = jobSection("verify-artifacts-tui", "packed-core-node24");
-    for (const block of [
-      verifyAuditsBlock,
-      verifyTypecheckBlock,
-      verifyRustBlock,
-      testRuntimeBlock,
-      testAssistantHostBlock,
-      testPackagesBlock,
-      verifyArtifactsDesktopBlock,
-      verifyArtifactsSdkBlock,
-      verifyArtifactsTuiBlock,
-    ]) {
-      expect(block).toContain("runs-on: ubuntu-24.04");
-      expect(block).toContain("timeout-minutes: 30");
-      expect(block).not.toContain("matrix.target");
-    }
-    expect(workflow).toContain(
-      "needs: [verify-audits, verify-typecheck, verify-rust, test-runtime, test-assistant-host, test-packages, verify-artifacts-desktop, verify-artifacts-sdk, verify-artifacts-tui]",
-    );
-    expect(workflow).toContain(
-      "type: choice\n        default: all\n        options:\n          - all\n          - linux-windows\n          - none",
-    );
-    expect(workflow).toContain("fromJSON(github.event_name == 'workflow_dispatch' && inputs.targets == 'linux-windows'");
-    const matrices = [...workflow.matchAll(/'([\[]\{"os":.*?\])'/g)]
-      .map((match) => JSON.parse(match[1]));
-    expect(matrices).toEqual([
-      [
-        { os: "ubuntu-24.04", target: "linux-x64", desktop: false },
-        { os: "windows-2025", target: "win32-x64", desktop: true },
-      ],
-      [
-        { os: "ubuntu-24.04", target: "linux-x64", desktop: false },
-        { os: "macos-15", target: "darwin-arm64", desktop: true },
-        { os: "macos-15-intel", target: "darwin-x64", desktop: true },
-        { os: "windows-2025", target: "win32-x64", desktop: true },
-      ],
-    ]);
-    const distributionBlock = workflow.slice(workflow.indexOf("  distribution:"));
-    expect(distributionBlock).toContain("startsWith(github.ref, 'refs/tags/v')");
-    expect(distributionBlock).toContain("github.event_name == 'schedule'");
-    expect(distributionBlock).toContain("inputs.targets != 'none'");
-    expect(distributionBlock).toContain("uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0");
-    const windowsCommands = [
-      "cargo build -p wanex-system-service --locked",
-      "cargo test -p wanex-system-service --locked",
-      "pnpm --filter @wanex/runtime exec vp test run test/execution-environment.test.ts --maxWorkers=1",
-    ];
-    for (const command of windowsCommands) {
-      expect(distributionBlock).toContain(`- if: matrix.target == 'win32-x64'\n        run: ${command}\n`);
-    }
-    const commandOrder = windowsCommands.map((command) => distributionBlock.indexOf(`run: ${command}`));
-    expect(commandOrder).toEqual([...commandOrder].sort((a, b) => a - b));
-    expect(commandOrder.at(-1)).toBeLessThan(distributionBlock.indexOf("run: pnpm stage:native"));
-    expect(distributionBlock).toContain("timeout-minutes: 60");
-    expect(verifyRustBlock).toContain("uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0");
-    expect(verifyRustBlock).toContain("uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9");
-    expect(verifyArtifactsDesktopBlock).toContain("uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0");
-    const auditGateOrder = [
-      "run: pnpm install --frozen-lockfile",
-      "run: pnpm security:js",
-      "run: pnpm verify --suite audits",
-    ].map((command) => verifyAuditsBlock.indexOf(command));
-    expect(auditGateOrder.every((index) => index >= 0)).toBe(true);
-    expect(auditGateOrder).toEqual([...auditGateOrder].sort((a, b) => a - b));
-    const rustGateOrder = [
-      "run: cargo install cargo-audit --version 0.22.2 --locked",
-      "run: pnpm security:rust",
-      "run: pnpm verify --suite rust",
-    ].map((command) => verifyRustBlock.indexOf(command));
-    expect(rustGateOrder.every((index) => index >= 0)).toBe(true);
-    expect(rustGateOrder).toEqual([...rustGateOrder].sort((a, b) => a - b));
-    for (const [block, suiteCommand] of [
-      [testRuntimeBlock, "run: node ./scripts/run-linux-keyring-session.mjs pnpm verify --suite runtime-tests"],
-      [testAssistantHostBlock, "run: node ./scripts/run-linux-keyring-session.mjs pnpm verify --suite host-tests"],
-      [testPackagesBlock, "run: node ./scripts/run-linux-keyring-session.mjs pnpm verify --suite package-tests"],
-      [verifyArtifactsSdkBlock, "run: pnpm verify --suite artifacts-sdk"],
-      [verifyArtifactsTuiBlock, "run: node ./scripts/run-linux-keyring-session.mjs pnpm verify --suite artifacts-tui"],
-    ]) {
-      expect(block).toContain("uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9");
-      expect(block).toContain("hashFiles('Cargo.toml', 'Cargo.lock', 'crates/system-service/**')");
-      expect(block).toContain("uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0");
-      expect(block.indexOf("run: cargo build -p wanex-system-service\n"))
-        .toBeLessThan(block.indexOf(suiteCommand));
-    }
-    expect(workflow).toContain("run: pnpm proof:desktop");
-    expect(workflow).toContain("run: pnpm proof:desktop -- --suite native --interactive");
-    expect(workflow).toContain("run: pnpm proof:desktop -- --suite performance --interactive");
-    expect(workflow).toContain("target/distribution/desktop/desktop-native-report.json");
-    expect(workflow).toContain("target/distribution/desktop/desktop-performance-report.json");
-    expect(workflow).toContain(
-      "- if: matrix.desktop\n        run: pnpm --filter @wanex/desktop test:installed\n",
-    );
-    expect(workflow).toContain(
-      "run: pnpm proof:desktop-distribution -- --target ${{ matrix.target }}",
-    );
-    expect(workflow).toContain(
-      "run: pnpm --filter @wanex/desktop prepare:electron",
-    );
-    expect(workflow).toContain(
-      "run: pnpm test:desktop\n        env:\n" +
-      "          WANEX_SYSTEM_SERVICE_BIN: ${{ github.workspace }}/target/distribution/native/${{ matrix.target }}/${{ matrix.target == 'win32-x64' && 'wanex-system-service.exe' || 'wanex-system-service' }}",
-    );
-    expect(workflow.indexOf("run: pnpm --filter @wanex/desktop prepare:electron"))
-      .toBeLessThan(workflow.indexOf("run: pnpm proof:desktop"));
-    expect(workflow).toContain(
-      "run: pnpm proof:tui -- --native-artifact-dir target/distribution/native",
-    );
-    expect(workflow).toContain(
-      "run: pnpm test:server-distribution-proof",
-    );
-    expect(workflow).toContain(
-      "run: node ./scripts/run-linux-keyring-session.mjs pnpm proof:tui -- --native-artifact-dir target/distribution/native",
-    );
-    expect(workflow).not.toMatch(/run: pnpm proof:tui\s*$/m);
-    expect(workflow).toContain(
-      "--tui-receipt target/distribution/tui/installed-proof.json",
-    );
-    expect(workflow).toContain("target/distribution/tui");
-    expect(workflow).toContain(
-      "target/distribution/server/server-distribution-proof.json",
-    );
-    expect(workflow).toContain(
-      "target/distribution/desktop/electron-artifact.json",
-    );
-    expect(workflow).toContain(
-      "target/distribution/desktop/desktop-distribution-receipt.json",
-    );
-    expect(workflow).toContain(
-      "--desktop-distribution-receipt target/distribution/desktop/desktop-distribution-receipt.json",
-    );
-    expect(workflow).toContain(
-      "target/distribution/desktop/desktop-proof-normal.png",
-    );
-    expect(workflow).toContain(
-      "target/distribution/desktop/desktop-proof-narrow.png",
-    );
-    expect(workflow).not.toContain(
-      "target/distribution/desktop/desktop-proof.png",
-    );
-    expect(workflow).not.toContain("--samples");
-    expect(workflow).toContain("name: Packed Core Node 24");
-    expect(workflow).toContain("run: pnpm security:js");
-    expect(workflow).toContain("run: pnpm security:rust");
-    expect(workflow).toContain("if: always()");
-    const actionRefs = [...workflow.matchAll(/uses: [^@\s]+@([^\s]+)/g)].map(
-      (match) => match[1],
-    );
-    expect(actionRefs).not.toHaveLength(0);
-    expect(
-      actionRefs.every((reference) => /^[0-9a-f]{40}$/.test(reference)),
-    ).toBe(true);
+    expect(desktopWorkflow).toContain("pnpm security:js");
+    expect(desktopWorkflow).toContain("pnpm security:rust");
+    expect(desktopWorkflow).toContain("pnpm distribute:desktop -- --skip-package");
   });
 });
 

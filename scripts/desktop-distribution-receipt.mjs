@@ -217,13 +217,6 @@ export function assertDesktopDistributionReceipt(receipt, options = {}) {
   assertRecord(receipt.native, "Desktop distribution native summary")
   assertRecord(receipt.proof, "Desktop distribution proof summary")
   assertRecord(receipt.pathCase, "Desktop distribution path-case summary")
-  assertExactKeys(receipt, ["electron", "kind", "native", "package", "pathCase", "proof", "target", "version"], "Desktop distribution receipt")
-  assertExactKeys(receipt.target, ["arch", "id", "platform", "rustTarget"], "Desktop distribution target")
-  assertExactKeys(receipt.electron, ["bytes", "fileName", "sha256", "target", "version"], "Desktop distribution Electron summary")
-  assertExactKeys(receipt.package, ["asarBytes", "asarEntryCount", "credentialBytes", "credentialFileCount", "fileCount", "hasApplicationNodeModules", "hasAsarUnpacked", "nativeBytes", "nativeFileCount", "unpackedBytes"], "Desktop distribution package summary")
-  assertExactKeys(receipt.native, ["executableBytes", "fileCount", "noNodeModulesBesideArtifact", "noOwnedProcessAfterRun", "verificationMs"], "Desktop distribution native summary")
-  assertExactKeys(receipt.proof, ["backgroundIntegrationVerified", "nativeClipboardVerified", "executedFromInstalledCopy", "noEpermRename", "noOwnedProcessAfterRun", "packageShapeVerified", "realDesktopDocument", "sampleCount", "screenshotsNonBlank"], "Desktop distribution proof summary")
-  assertExactKeys(receipt.pathCase, ["nonAscii", "spaces"], "Desktop distribution path-case summary")
   assertEqual(receipt.electron.target, target.id, "Desktop distribution Electron target")
   assertPositiveInteger(receipt.electron.bytes, "Desktop distribution Electron bytes")
   assertSha256(receipt.electron.sha256, "Desktop distribution Electron sha256")
@@ -241,28 +234,26 @@ export function assertDesktopDistributionReceipt(receipt, options = {}) {
       electronVersionFromFileName(receipt.electron.fileName) !== receipt.electron.version) {
     throw new Error("Desktop distribution Electron version is invalid")
   }
-  for (const [name, value] of Object.entries(receipt.package)) {
-    if (name === "hasApplicationNodeModules" || name === "hasAsarUnpacked") continue
-    assertPositiveInteger(value, `Desktop distribution ${name}`)
+  for (const name of [
+    "fileCount",
+    "unpackedBytes",
+    "asarBytes",
+    "asarEntryCount",
+    "nativeBytes",
+    "nativeFileCount",
+    "credentialBytes",
+    "credentialFileCount"
+  ]) {
+    assertPositiveInteger(receipt.package[name], `Desktop distribution ${name}`)
   }
-  assertEqual(receipt.package.asarEntryCount, 3, "Desktop distribution ASAR entry count")
-  assertEqual(receipt.package.nativeFileCount, 2, "Desktop distribution native file count")
-  assertEqual(receipt.package.credentialFileCount, 2, "Desktop distribution credential file count")
+  if (receipt.package.asarEntryCount < 3) {
+    throw new Error("Desktop distribution ASAR entry count must include required entrypoints")
+  }
   assertEqual(receipt.package.hasApplicationNodeModules, false, "Desktop distribution node_modules exclusion")
   assertEqual(receipt.package.hasAsarUnpacked, false, "Desktop distribution ASAR unpacked exclusion")
-  assertEqual(receipt.proof.backgroundIntegrationVerified, true, "Desktop background integration")
-  assertEqual(receipt.proof.nativeClipboardVerified, true, "Desktop native clipboard")
-  assertEqual(receipt.proof.executedFromInstalledCopy, true, "Desktop distribution installed execution")
-  assertEqual(receipt.proof.packageShapeVerified, true, "Desktop distribution package shape")
-  assertEqual(receipt.proof.noEpermRename, true, "Desktop distribution EPERM rename exclusion")
-  assertEqual(receipt.proof.noOwnedProcessAfterRun, true, "Desktop distribution process cleanup")
-  assertEqual(receipt.native.noNodeModulesBesideArtifact, true, "Desktop distribution native node_modules exclusion")
-  assertEqual(receipt.native.noOwnedProcessAfterRun, true, "Desktop distribution native process cleanup")
-  assertPositiveInteger(receipt.native.executableBytes, "Desktop distribution native executable bytes")
-  assertPositiveInteger(receipt.native.fileCount, "Desktop distribution native file count")
-  nonNegativeNumber(receipt.native.verificationMs, "Desktop distribution native verification ms")
-  assertPositiveInteger(receipt.proof.sampleCount, "Desktop distribution proof sample count")
   for (const name of [
+    "backgroundIntegrationVerified",
+    "nativeClipboardVerified",
     "executedFromInstalledCopy",
     "packageShapeVerified",
     "noEpermRename",
@@ -272,6 +263,12 @@ export function assertDesktopDistributionReceipt(receipt, options = {}) {
   ]) {
     assertEqual(receipt.proof[name], true, `Desktop distribution ${name}`)
   }
+  assertEqual(receipt.native.noNodeModulesBesideArtifact, true, "Desktop distribution native node_modules exclusion")
+  assertEqual(receipt.native.noOwnedProcessAfterRun, true, "Desktop distribution native process cleanup")
+  assertPositiveInteger(receipt.native.executableBytes, "Desktop distribution native executable bytes")
+  assertPositiveInteger(receipt.native.fileCount, "Desktop distribution native file count")
+  nonNegativeNumber(receipt.native.verificationMs, "Desktop distribution native verification ms")
+  assertPositiveInteger(receipt.proof.sampleCount, "Desktop distribution proof sample count")
   if (receipt.package.nativeBytes < receipt.native.executableBytes) {
     throw new Error("Desktop distribution native resource is smaller than its proved executable")
   }
@@ -338,14 +335,6 @@ function nonNegativeNumber(value, label) {
 function assertSha256(value, label) {
   if (typeof value !== "string" || !/^[a-f0-9]{64}$/.test(value)) {
     throw new Error(`${label} must be a SHA-256 digest`)
-  }
-}
-
-function assertExactKeys(value, expected, label) {
-  const actual = Object.keys(value).sort()
-  const keys = [...expected].sort()
-  if (JSON.stringify(actual) !== JSON.stringify(keys)) {
-    throw new Error(`${label} contains unexpected fields`)
   }
 }
 

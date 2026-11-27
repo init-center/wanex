@@ -1,4 +1,4 @@
-import { validTabId, type WorkbenchBounds } from "./policy.js";
+import type { WorkbenchBounds } from "./policy.js";
 export type {
   WorkspaceContentMatch,
   WorkspaceContentSearchResult,
@@ -46,13 +46,4 @@ export type WorkbenchRequest =
 export interface WorkbenchBridge {
   request(value: WorkbenchRequest): Promise<unknown>;
   subscribe(listener: (event: WorkbenchEvent) => void): () => void;
-}
-export function isWorkbenchEvent(value: unknown): value is WorkbenchEvent {
-  if (!value || typeof value !== "object") return false;
-  const v = value as WorkbenchEvent;
-  if (!validTabId(v.id)) return false;
-  if (v.kind === "output") return Number.isSafeInteger(v.sequence) && v.sequence > 0 && typeof v.data === "string" && v.data.length <= 65536;
-  if (v.kind === "exit") return Number.isSafeInteger(v.code);
-  if (v.kind === "browser-open-tab") return typeof v.url === "string" && v.url.length > 0 && v.url.length <= 4096;
-  return v.kind === "browser" && !!v.state && typeof v.state.url === "string" && v.state.url.length <= 4096 && typeof v.state.title === "string" && v.state.title.length <= 200 && typeof v.state.loading === "boolean" && typeof v.state.back === "boolean" && typeof v.state.forward === "boolean";
 }

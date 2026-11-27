@@ -33,10 +33,6 @@ export const DESKTOP_ASSISTANT_IPC = Object.freeze({
 
 export type DesktopSummonMode = "focus" | "new" | "settings" | "shortcuts";
 
-export function isDesktopSummonMode(value: unknown): value is DesktopSummonMode {
-  return value === "focus" || value === "new" || value === "settings" || value === "shortcuts";
-}
-
 export interface DesktopAssistantServerLocation {
   readonly kind: "server";
   readonly profileId: string;
@@ -159,21 +155,6 @@ export function createDesktopAssistantEventRelay(
   }
 }
 
-export function isDesktopAssistantConnection(
-  value: unknown,
-): value is DesktopAssistantConnection {
-  if (!isRecord(value) || !validGeneration(value.generation)) return false;
-  return isServerLocation(value.location) && isSnapshot(value.snapshot);
-}
-
-export function isDesktopAssistantEvent(
-  value: unknown,
-): value is DesktopAssistantEvent {
-  return isRecord(value) &&
-    validGeneration(value.generation) &&
-    isClientEvent(value.event);
-}
-
 export function isDesktopLoopbackPreviewUrl(value: unknown): value is string {
   if (
     typeof value !== "string" ||
@@ -213,34 +194,6 @@ export function isDesktopAllowedExternalUrl(value: unknown): value is string {
   }
 }
 
-export function isDesktopAssistantActionResult(
-  value: unknown,
-): value is ActionResult {
-  return isRecord(value) &&
-    typeof value.ok === "boolean" &&
-    typeof value.action === "string" &&
-    isSnapshot(value.snapshot);
-}
-
-export function isDesktopAssistantAttachmentUploadResult(
-  value: unknown,
-): value is AttachmentUploadResult {
-  if (
-    !isRecord(value) ||
-    value.kind !== "web.attachment-uploaded" ||
-    !isAttachment(value.attachment) ||
-    !isRecord(value.attachments) ||
-    value.attachments.kind !== "assistant.conversation-attachments" ||
-    !Array.isArray(value.attachments.attachments) ||
-    !value.attachments.attachments.every(isAttachment) ||
-    !isSnapshot(value.snapshot)
-  ) return false;
-  const attachment = value.attachment;
-  return value.attachments.attachments.some(
-    (candidate) => candidate.resourceId === attachment.resourceId,
-  );
-}
-
 export function isDesktopAssistantAttachmentUploadRequest(
   value: unknown,
 ): value is AttachmentUploadRequest & { readonly generation: number } {
@@ -273,115 +226,6 @@ export function isDesktopAssistantAttachmentUploadRequest(
   return true;
 }
 
-export function isDesktopAssistantSnapshot(value: unknown): value is Snapshot {
-  return isSnapshot(value);
-}
-
-export function isDesktopPreparedResourceDelivery(
-  value: unknown,
-): value is PreparedResourceDelivery {
-  if (!isRecord(value)) return false;
-  const sizeBytes = value.sizeBytes;
-  const expiresAt = value.expiresAt;
-  const keys = Object.keys(value).sort();
-  const required = [
-    "expiresAt",
-    "kind",
-    "mediaType",
-    "purpose",
-    "resourceId",
-    "resourceKind",
-    "sha256",
-    "sizeBytes",
-    "url",
-  ];
-  if (value.sessionId !== undefined) required.push("sessionId");
-  if (keys.length !== required.length ||
-      keys.some((key, index) => key !== required.sort()[index])) return false;
-  if (
-    value.kind !== "web.resource-delivery" ||
-    typeof value.url !== "string" ||
-    !isLocalResourceCapabilityUrl(value.url) ||
-    typeof value.resourceId !== "string" ||
-    value.resourceId.length === 0 ||
-    typeof value.sha256 !== "string" ||
-    !/^[a-f0-9]{64}$/u.test(value.sha256) ||
-    (value.resourceKind !== "image" &&
-      value.resourceKind !== "audio" &&
-      value.resourceKind !== "video" &&
-      value.resourceKind !== "document" &&
-      value.resourceKind !== "artifact" &&
-      value.resourceKind !== "file" &&
-      value.resourceKind !== "log" &&
-      value.resourceKind !== "patch") ||
-    typeof value.mediaType !== "string" ||
-    value.mediaType.length === 0 ||
-    (value.purpose !== "preview" && value.purpose !== "media") ||
-    typeof sizeBytes !== "number" ||
-    !Number.isSafeInteger(sizeBytes) ||
-    sizeBytes <= 0 ||
-    typeof expiresAt !== "number" ||
-    !Number.isSafeInteger(expiresAt) ||
-    expiresAt <= 0 ||
-    (value.sessionId !== undefined &&
-      (typeof value.sessionId !== "string" || value.sessionId.length === 0))
-  ) return false;
-  return true;
-}
-
-function isServerLocation(value: unknown): value is DesktopAssistantServerLocation {
-  return isRecord(value) &&
-    value.kind === "server" &&
-    typeof value.profileId === "string" &&
-    value.profileId.length > 0 &&
-    typeof value.name === "string" &&
-    value.name.length > 0;
-}
-
-function isSnapshot(value: unknown): value is Snapshot {
-  return isRecord(value) &&
-    value.kind === "web.snapshot" &&
-    typeof value.generatedAt === "number" &&
-    Number.isSafeInteger(value.eventCursor) &&
-    isRecord(value.view);
-}
-
-function isClientEvent(value: unknown): value is ClientEvent {
-  if (!isRecord(value)) return false;
-  if (value.kind === "stream-state") {
-    return Object.keys(value).length === 2 &&
-      (value.state === "connecting" ||
-        value.state === "open" ||
-        value.state === "reconnecting" ||
-        value.state === "unavailable");
-  }
-  if (value.kind === "snapshot-invalidated") {
-    return optionalString(value.operationId) && optionalString(value.sessionId) &&
-      (value.position === undefined || (isRecord(value.position) && typeof value.position.streamId === "string" && value.position.streamId.length > 0 && Number.isSafeInteger(value.position.sequence) && Number(value.position.sequence) >= 0)) &&
-      (value.cause === undefined || ["execution_settled", "execution_suspended", "execution_progress", "queue_changed"].includes(String(value.cause))) && optionalString(value.completedInvocationId) && optionalString(value.conversationId) &&
-      (value.attention === undefined || (isRecord(value.attention) && Number.isSafeInteger(value.attention.at) && Number(value.attention.at) >= 0 && typeof value.attention.id === "string" && value.attention.id.length > 0 && value.attention.id.length <= 256 && ["completed", "approval", "failed", "review"].includes(String(value.attention.state))));
-  }
-  return value.kind === "assistant-part-delta" &&
-    (value.position === undefined || (isRecord(value.position) && typeof value.position.streamId === "string" && value.position.streamId.length > 0 && value.position.sequence === value.sequence)) &&
-    typeof value.operationId === "string" &&
-    value.operationId.length > 0 &&
-    typeof value.sessionId === "string" &&
-    value.sessionId.length > 0 &&
-    typeof value.attemptId === "string" && value.attemptId.length > 0 &&
-    typeof value.invocationId === "string" && value.invocationId.length > 0 &&
-    typeof value.partId === "string" && value.partId.length > 0 &&
-    (value.partType === "text" || value.partType === "reasoning") &&
-    typeof value.at === "number" && Number.isFinite(value.at) &&
-    typeof value.text === "string" &&
-    (typeof value.sequence === "number" &&
-        Number.isSafeInteger(value.sequence) &&
-        value.sequence >= 0);
-}
-
-function optionalString(value: unknown): boolean {
-  return value === undefined || (typeof value === "string" && value.length > 0);
-}
-
 function optionalBoundedText(value: unknown, max: number): boolean {
   return value === undefined ||
     (typeof value === "string" &&
@@ -390,40 +234,10 @@ function optionalBoundedText(value: unknown, max: number): boolean {
       !/[\u0000-\u001f\u007f]/u.test(value));
 }
 
-function isAttachment(value: unknown): value is AttachmentUploadResult["attachment"] {
-  return isRecord(value) &&
-    value.kind === "assistant.attachment" &&
-    typeof value.resourceId === "string" &&
-    value.resourceId.length > 0 &&
-    typeof value.sha256 === "string" &&
-    /^[a-f0-9]{64}$/u.test(value.sha256) &&
-    typeof value.sizeBytes === "number" &&
-    Number.isSafeInteger(value.sizeBytes) &&
-    value.sizeBytes > 0 &&
-    value.state === "available";
-}
-
 function validGeneration(value: unknown): value is number {
   return Number.isSafeInteger(value) && (value as number) >= 0;
 }
 
 function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function isLocalResourceCapabilityUrl(value: string): boolean {
-  if (value.length === 0 || value.length > 2_048) return false;
-  try {
-    const url = new URL(value);
-    return url.protocol === "wanex-resource:" &&
-      url.hostname === "delivery" &&
-      url.port.length === 0 &&
-      url.username.length === 0 &&
-      url.password.length === 0 &&
-      url.search.length === 0 &&
-      url.hash.length === 0 &&
-      /^\/wrc_[A-Za-z0-9_-]{43}$/u.test(url.pathname);
-  } catch {
-    return false;
-  }
 }

@@ -1,16 +1,21 @@
 import type { LocalMobileAccessPort } from "@wanex/assistant-host";
+import { assertOwnedMainFrame, type IpcSenderEvent } from "../ipc-guard.js";
 import { DESKTOP_MOBILE_IPC } from "./bridge.js";
+
+const MOBILE_OWNER_ERROR =
+  "Mobile access request did not originate from the active Desktop window";
 
 export interface DesktopMobileIpcMain {
   handle(
     channel: string,
-    listener: (event: { readonly sender: unknown }, value?: unknown) => Promise<unknown>,
+    listener: (event: IpcSenderEvent, value?: unknown) => Promise<unknown>,
   ): void;
   removeHandler(channel: string): void;
 }
 
 export interface DesktopMobileIpcWindow {
   readonly webContents: {
+    readonly mainFrame?: unknown;
     send?(channel: string, value: unknown): void;
   };
   isDestroyed(): boolean;
@@ -32,12 +37,12 @@ export function installDesktopMobileAccessIpc(options: {
   });
 
   options.ipcMain.handle(DESKTOP_MOBILE_IPC.readState, async (event) => {
-    assertActiveRenderer(options.getWindow(), event.sender);
+    assertOwnedMainFrame(options.getWindow(), event, MOBILE_OWNER_ERROR);
     return await options.mobileAccess.readState();
   });
 
   options.ipcMain.handle(DESKTOP_MOBILE_IPC.setEnabled, async (event, value) => {
-    assertActiveRenderer(options.getWindow(), event.sender);
+    assertOwnedMainFrame(options.getWindow(), event, MOBILE_OWNER_ERROR);
     if (typeof value !== "boolean") {
       throw new Error("Mobile access enabled flag must be a boolean");
     }
@@ -45,7 +50,7 @@ export function installDesktopMobileAccessIpc(options: {
   });
 
   options.ipcMain.handle(DESKTOP_MOBILE_IPC.createPairing, async (event, value) => {
-    assertActiveRenderer(options.getWindow(), event.sender);
+    assertOwnedMainFrame(options.getWindow(), event, MOBILE_OWNER_ERROR);
     if (value !== undefined && value !== null && typeof value !== "string") {
       throw new Error("Mobile access host address must be a string");
     }
@@ -56,7 +61,7 @@ export function installDesktopMobileAccessIpc(options: {
   });
 
   options.ipcMain.handle(DESKTOP_MOBILE_IPC.revokeDevice, async (event, value) => {
-    assertActiveRenderer(options.getWindow(), event.sender);
+    assertOwnedMainFrame(options.getWindow(), event, MOBILE_OWNER_ERROR);
     if (typeof value !== "string" || value.trim().length === 0 || value.length > 128) {
       throw new Error("Mobile device ID is invalid");
     }
@@ -70,13 +75,4 @@ export function installDesktopMobileAccessIpc(options: {
     options.ipcMain.removeHandler(DESKTOP_MOBILE_IPC.createPairing);
     options.ipcMain.removeHandler(DESKTOP_MOBILE_IPC.revokeDevice);
   };
-}
-
-function assertActiveRenderer(
-  owner: DesktopMobileIpcWindow | undefined,
-  sender: unknown,
-): asserts owner is DesktopMobileIpcWindow {
-  if (owner === undefined || owner.isDestroyed() || sender !== owner.webContents) {
-    throw new Error("Mobile access request did not originate from the active Desktop window");
-  }
 }

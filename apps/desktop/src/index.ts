@@ -15,7 +15,6 @@ export {
 export { createWanexDesktopNavigationPolicy } from "./window-policy.js"
 export {
   DESKTOP_SERVER_IPC,
-  isDesktopServerProfileList,
   type DesktopServerRendererBridge,
 } from "./server/bridge.js"
 export {

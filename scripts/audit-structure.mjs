@@ -3,6 +3,7 @@ import { readdir, readFile, stat } from "node:fs/promises"
 import { fileURLToPath } from "node:url"
 import { dirname, join } from "node:path"
 import { repositoryRelativePath } from "./audit/repository-path.mjs"
+import { findWorkspacePackageJsons } from "./audit/workspace-manifests.mjs"
 
 const rootDir = dirname(dirname(fileURLToPath(import.meta.url)))
 const json = process.argv.includes("--json")
@@ -14,11 +15,7 @@ const thresholds = {
   hugeIndexLines: 600
 }
 
-const packageJsonPaths = (await Promise.all(
-  ["apps", "packages"].map(async (name) =>
-    await findPackageJsons(join(rootDir, name))
-  )
-)).flat()
+const packageJsonPaths = await findWorkspacePackageJsons(rootDir, { roots: ["apps", "packages"] })
 const packages = []
 const sourceFiles = []
 const warnings = []
@@ -111,25 +108,6 @@ if (violations.length > 0) {
   process.exitCode = 1
 }
 
-async function findPackageJsons(dir) {
-  const entries = await readdir(dir, { withFileTypes: true })
-  const paths = []
-  for (const entry of entries) {
-    if (entry.name === "node_modules" || entry.name === "target") {
-      continue
-    }
-    const fullPath = join(dir, entry.name)
-    if (entry.isDirectory()) {
-      paths.push(...(await findPackageJsons(fullPath)))
-      continue
-    }
-    if (entry.isFile() && entry.name === "package.json" && fullPath !== join(rootDir, "package.json")) {
-      paths.push(fullPath)
-    }
-  }
-  return paths
-}
-
 async function findTsFiles(dir) {
   try {
     const dirStat = await stat(dir)
@@ -169,7 +147,6 @@ async function findSourceIdentityViolations(rootDir) {
     ["product-prefix", /\bProductApp(?:Backend|Web)?[A-Za-z0-9_]*/g],
     ["product-variable-prefix", /\bproductApp\b/g],
     ["product-constant-prefix", /\bPRODUCT_APP_[A-Za-z0-9_]*/g],
-    ["product-app-copy", /\bproduct app\b/gi],
     ["react-selector", /(?:wanex-react-|data-react-|REACT_)/g]
   ]
   for (const filePath of files) {

@@ -1,8 +1,8 @@
+import { assertOwnedMainFrame, type IpcSenderEvent } from "../ipc-guard.js";
 import { DESKTOP_SERVER_IPC } from "./bridge.js";
 import type { DesktopServerConnectionManager } from "./connection-manager.js";
 import type { DesktopServerProfileCatalog } from "./profile-catalog.js";
 import {
-  isDesktopServerProfile,
   isDesktopServerProfileId,
   normalizeServerCredential,
   normalizeServerProfileId,
@@ -10,6 +10,9 @@ import {
   normalizeServerUrl,
   type SaveDesktopServerProfileInput,
 } from "./profile.js";
+
+const SERVER_OWNER_ERROR =
+  "Server profile request did not originate from the active Desktop window";
 
 export interface DesktopServerIpcMain {
   handle(
@@ -22,9 +25,7 @@ export interface DesktopServerIpcMain {
   removeHandler(channel: string): void;
 }
 
-export interface DesktopServerIpcEvent {
-  readonly sender: unknown;
-}
+export type DesktopServerIpcEvent = IpcSenderEvent;
 
 export interface DesktopServerIpcWindow {
   readonly webContents: unknown;
@@ -42,7 +43,7 @@ export function installDesktopServerIpc(
   options: InstallDesktopServerIpcOptions,
 ): () => void {
   options.ipcMain.handle(DESKTOP_SERVER_IPC.listProfiles, async (event) => {
-    assertActiveRenderer(options.getWindow(), event.sender);
+    assertOwnedMainFrame(options.getWindow(), event, SERVER_OWNER_ERROR);
     try {
       return await options.profiles.list();
     } catch {
@@ -50,14 +51,11 @@ export function installDesktopServerIpc(
     }
   });
   options.ipcMain.handle(DESKTOP_SERVER_IPC.saveProfile, async (event, value) => {
-    assertActiveRenderer(options.getWindow(), event.sender);
+    assertOwnedMainFrame(options.getWindow(), event, SERVER_OWNER_ERROR);
     const input = requireSaveProfileInput(value);
     let profile;
     try {
       profile = await options.profiles.save(input);
-      if (!isDesktopServerProfile(profile)) {
-        throw new Error("Server profile is invalid");
-      }
     } catch {
       throw new Error("Server profile could not be saved");
     }
@@ -65,7 +63,7 @@ export function installDesktopServerIpc(
     return profile;
   });
   options.ipcMain.handle(DESKTOP_SERVER_IPC.removeProfile, async (event, value) => {
-    assertActiveRenderer(options.getWindow(), event.sender);
+    assertOwnedMainFrame(options.getWindow(), event, SERVER_OWNER_ERROR);
     const profileId = requireProfileId(value);
     try {
       await options.profiles.remove(profileId);
@@ -123,19 +121,4 @@ function requireProfileId(value: unknown): string {
     throw new Error("Server profile ID is invalid");
   }
   return value;
-}
-
-function assertActiveRenderer(
-  owner: DesktopServerIpcWindow | undefined,
-  sender: unknown,
-): asserts owner is DesktopServerIpcWindow {
-  if (
-    owner === undefined ||
-    owner.isDestroyed() ||
-    sender !== owner.webContents
-  ) {
-    throw new Error(
-      "Server profile request did not originate from the active Desktop window",
-    );
-  }
 }

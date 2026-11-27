@@ -1,5 +1,10 @@
 import { randomUUID } from "node:crypto";
 import {
+  assertOwnedMainFrame,
+  isOwnedMainFrameWebContents,
+  type IpcSenderEvent,
+} from "../ipc-guard.js";
+import {
   DESKTOP_CARDS_IPC,
   MAX_DESKTOP_CARD_POPOUTS,
   isDesktopCardPopoutTarget,
@@ -25,7 +30,7 @@ export interface DesktopCardPopoutWindowHandle {
 export interface DesktopCardIpcMain {
   handle(
     channel: string,
-    listener: (event: { readonly sender: unknown }, ...args: unknown[]) => Promise<unknown>,
+    listener: (event: IpcSenderEvent, ...args: unknown[]) => Promise<unknown>,
   ): void;
   removeHandler(channel: string): void;
 }
@@ -207,15 +212,8 @@ export function installDesktopCardsIpc(options: {
   readonly manager: DesktopCardPopoutManager;
   readonly getMainWindow: () => { readonly webContents: unknown; isDestroyed(): boolean } | undefined;
 }): () => void {
-  function assertMainSender(sender: unknown): void {
-    const main = options.getMainWindow();
-    if (!main || main.isDestroyed() || main.webContents !== sender) {
-      throw new Error("Unauthorized detached card IPC sender");
-    }
-  }
-
   options.ipcMain.handle(DESKTOP_CARDS_IPC.open, async (event, target) => {
-    assertMainSender(event.sender);
+    assertOwnedMainFrame(options.getMainWindow(), event, "Unauthorized detached card IPC sender");
     if (!isDesktopCardPopoutTarget(target)) {
       throw new Error("Invalid detached card target");
     }
@@ -223,10 +221,12 @@ export function installDesktopCardsIpc(options: {
   });
 
   options.ipcMain.handle(DESKTOP_CARDS_IPC.read, async (event, windowId) => {
+    if (!isOwnedMainFrameWebContents(event.sender, event)) return null;
     return options.manager.read(String(windowId ?? ""), event.sender);
   });
 
   options.ipcMain.handle(DESKTOP_CARDS_IPC.setAlwaysOnTop, async (event, windowId, pinned) => {
+    if (!isOwnedMainFrameWebContents(event.sender, event)) return null;
     return options.manager.setAlwaysOnTop(
       String(windowId ?? ""),
       pinned === true,
@@ -235,19 +235,22 @@ export function installDesktopCardsIpc(options: {
   });
 
   options.ipcMain.handle(DESKTOP_CARDS_IPC.isPointerInside, async (event, windowId) => {
+    if (!isOwnedMainFrameWebContents(event.sender, event)) return false;
     return options.manager.isPointerInside(String(windowId ?? ""), event.sender);
   });
 
   options.ipcMain.handle(DESKTOP_CARDS_IPC.returnToApp, async (event, windowId) => {
+    if (!isOwnedMainFrameWebContents(event.sender, event)) return;
     options.manager.returnToApp(String(windowId ?? ""), event.sender);
   });
 
   options.ipcMain.handle(DESKTOP_CARDS_IPC.close, async (event, windowId) => {
+    if (!isOwnedMainFrameWebContents(event.sender, event)) return;
     options.manager.close(String(windowId ?? ""), event.sender);
   });
 
   options.ipcMain.handle(DESKTOP_CARDS_IPC.closeForSession, async (event, sessionId) => {
-    assertMainSender(event.sender);
+    assertOwnedMainFrame(options.getMainWindow(), event, "Unauthorized detached card IPC sender");
     if (typeof sessionId !== "string" || sessionId.trim().length === 0) return;
     options.manager.closeForSession(sessionId.trim());
   });

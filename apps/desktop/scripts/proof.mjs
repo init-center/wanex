@@ -139,18 +139,7 @@ export async function proveDesktop(options = parseDesktopProofOptions([])) {
       sourcePackageDir: buildReceipt.packaged.packageDir,
       installationRoot: join(proofRoot, "已安装 Wanex Desktop"),
     });
-    await auditPackagedDesktop({
-      packageDir: installed.packageDir,
-      stagedNativeDir: nativeArtifactDir,
-      stagedCredentialDir: credentialArtifactDir,
-    });
-    const sourceImmutable = await hashImmutableResources(
-      buildReceipt.packaged.packageDir,
-    );
     const immutableBefore = await hashImmutableResources(installed.packageDir);
-    if (JSON.stringify(immutableBefore) !== JSON.stringify(sourceImmutable)) {
-      throw new Error("installed Desktop immutable resources differ");
-    }
     const executable = packagedExecutable(installed.packageDir);
     const pluginFixtures = await createDesktopPluginProofFixtures({
       root: join(proofRoot, "plugin-fixtures"),

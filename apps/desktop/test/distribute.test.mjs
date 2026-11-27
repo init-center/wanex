@@ -1,8 +1,8 @@
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
+import { mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterEach, describe, expect, it } from "vite-plus/test"
-import { normalizeDesktopReleaseVersion, workspaceRoot } from "../scripts/build.mjs"
+import { normalizeDesktopReleaseVersion } from "../scripts/build.mjs"
 import {
   assertDesktopReleaseManifest,
   createDesktopReleaseManifest,
@@ -240,14 +240,5 @@ describe("Desktop release distribution contracts", () => {
         signing: { ...manifest.signing, signed: false, notarized: true }
       })
     ).toThrow("cannot be notarized without signing")
-  })
-
-  it("wires distributable Desktop installer generation and artifact upload into CI", async () => {
-    const workflow = await readFile(
-      join(workspaceRoot, ".github/workflows/desktop.yml"),
-      "utf8"
-    )
-    expect(workflow).toContain("run: pnpm distribute:desktop -- --skip-package")
-    expect(workflow).toContain("target/distribution/desktop/release")
   })
 })

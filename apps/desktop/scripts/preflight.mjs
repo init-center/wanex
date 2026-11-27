@@ -14,8 +14,17 @@ if (import.meta.main) {
   console.log(JSON.stringify(await preflightDesktopBundle(), null, 2))
 }
 
-export async function preflightDesktopBundle() {
-  const staging = await buildDesktop()
+export async function preflightDesktopBundle(options = {}) {
+  const stageTarget =
+    options.platform !== undefined || options.arch !== undefined
+      ? {
+          ...(options.platform === undefined ? {} : { platform: options.platform }),
+          ...(options.arch === undefined ? {} : { arch: options.arch })
+        }
+      : process.platform === "darwin" || process.platform === "win32"
+        ? {}
+        : { platform: "darwin", arch: "arm64" }
+  const staging = await buildDesktop(stageTarget)
   const targetRoot = join(workspaceRoot, "target")
   await mkdir(targetRoot, { recursive: true })
   const root = await mkdtemp(join(targetRoot, "desktop-asar-preflight-"))

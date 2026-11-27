@@ -55,6 +55,10 @@ import {
 } from "../scripts/electron-artifact.mjs";
 
 const tempDirs = [];
+const desktopStageTarget =
+  process.platform === "darwin" || process.platform === "win32"
+    ? {}
+    : { platform: "darwin", arch: "arm64" };
 
 it("requires external installed-chat evidence without weakening window security", () => {
   const runtime = {
@@ -172,8 +176,8 @@ describe("Desktop packaging policy", () => {
   });
 
   it("builds one dependency-free application bundle with a private preload", async () => {
-    const built = await buildDesktop();
-    const terminal = await verifyTerminalArtifact(join(stagingDir, "terminal"));
+    const built = await buildDesktop(desktopStageTarget);
+    const terminal = await verifyTerminalArtifact(join(stagingDir, "terminal"), desktopStageTarget);
     expect(built).toEqual({
       kind: "wanex.desktop.staging-receipt",
       fileCount: terminal.files.length + 4,
@@ -320,25 +324,25 @@ describe("Desktop packaging policy", () => {
   });
 
   it("rejects staging dependencies and unexpected files", async () => {
-    await buildDesktop();
+    await buildDesktop(desktopStageTarget);
     const root = await copyToTemp(stagingDir, "wanex-desktop-stage-");
     const manifestPath = join(root, "package.json");
     const manifest = JSON.parse(await readFile(manifestPath, "utf8"));
     manifest.dependencies = { bad: "1.0.0" };
     await writeFile(manifestPath, JSON.stringify(manifest), "utf8");
-    await expect(auditDesktopStaging(root)).rejects.toThrow(
+    await expect(auditDesktopStaging(root, desktopStageTarget)).rejects.toThrow(
       "must not declare dependencies",
     );
     delete manifest.dependencies;
     await writeFile(manifestPath, JSON.stringify(manifest), "utf8");
     await writeFile(join(root, "unexpected.cjs"), "module.exports = {}\n", "utf8");
-    await expect(auditDesktopStaging(root)).rejects.toThrow(
+    await expect(auditDesktopStaging(root, desktopStageTarget)).rejects.toThrow(
       "unexpected files",
     );
   });
 
   it("audits one ASAR and both exact external native resources", async () => {
-    await buildDesktop();
+    await buildDesktop(desktopStageTarget);
     const root = await temporaryDirectory("wanex-desktop-package-");
     const stagedNativeDir = await createNativeFixture();
     const stagedCredentialDir = await createCredentialFixture();
@@ -359,6 +363,7 @@ describe("Desktop packaging policy", () => {
         packageDir: root,
         stagedNativeDir,
         stagedCredentialDir,
+        ...desktopStageTarget,
       }),
     ).resolves.toMatchObject({
       hasApplicationNodeModules: false,
@@ -377,6 +382,7 @@ describe("Desktop packaging policy", () => {
         packageDir: root,
         stagedNativeDir,
         stagedCredentialDir,
+        ...desktopStageTarget,
       }),
     ).rejects.toThrow("credential resource differs");
   }, 15_000);

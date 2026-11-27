@@ -1,4 +1,4 @@
-import type { SessionTurnExecutionBinding } from "@wanex/protocol"
+import { canonicalJson, type SessionTurnExecutionBinding } from "@wanex/protocol"
 import type {
   ResolveSessionTurnAgentContextRequest,
   ResolvedSessionTurnAgentContext,
@@ -415,7 +415,7 @@ class LocalMcpGenerationControllerImpl
 function generationEvidence(composition: LocalMcpComposition): ReadonlySet<string> {
   return new Set(
     (composition.tools?.snapshot().tools ?? [])
-      .map((tool) => stableJson(tool))
+      .map((tool) => canonicalJson(tool))
   )
 }
 
@@ -429,7 +429,7 @@ function bindingContainsGeneration(
   const mcpEvidence = new Set(
     snapshot.tools
       .filter(isMcpToolEvidence)
-      .map((tool) => stableJson(tool))
+      .map((tool) => canonicalJson(tool))
   )
   return mcpEvidence.size > 0 &&
     [...mcpEvidence].every((tool) => generation.evidence.has(tool))
@@ -457,15 +457,4 @@ function resultTurnKey(signal: RuntimeHostSessionTurnLifecycleSignal): string {
 
 function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
   return value !== null && typeof value === "object" && !Array.isArray(value)
-}
-
-function stableJson(value: unknown): string {
-  if (value === null || typeof value !== "object") {
-    return JSON.stringify(value) ?? "null"
-  }
-  if (Array.isArray(value)) return `[${value.map(stableJson).join(",")}]`
-  return `{${Object.entries(value as Record<string, unknown>)
-    .sort(([left], [right]) => left.localeCompare(right))
-    .map(([key, item]) => `${JSON.stringify(key)}:${stableJson(item)}`)
-    .join(",")}}`
 }

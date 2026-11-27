@@ -1,22 +1,14 @@
 import type {
-  ScheduleDefinitionReadResult,
   ScheduleDefinitionSummary,
-  ScheduleListReadModel,
-  ScheduleMutationResult,
-  ScheduleRunHistoryReadResult,
-  ScheduleRunNowResult,
-  ScheduleSkipNextResult,
   ScheduleStatus,
   ScheduleTrigger,
 } from "@wanex/assistant"
 import type {
-  Action,
   ScheduleActionOutput,
-  ScheduleActionType,
   ScheduleSettingsViewModel,
   Snapshot,
 } from "../model.js"
-import type { SurfaceEnvelopeLike } from "../actions/model.js"
+import type { DispatchedAction } from "../actions/dispatch.js"
 
 export function projectScheduleSettings(
   result: Snapshot["scheduleList"],
@@ -106,109 +98,28 @@ export function formatDuration(intervalMs: number): string {
 }
 
 export function projectScheduleActionOutput(
-  action: Action,
-  result: SurfaceEnvelopeLike,
+  dispatched: DispatchedAction,
 ): ScheduleActionOutput | undefined {
-  if (!isScheduleAction(action) || !result.ok || !isRecord(result.value)) {
-    return undefined
-  }
-  if (action.type === "read-schedule") {
-    if (![
-      "assistant.schedule.found",
-      "assistant.schedule.missing",
-      "assistant.schedule.unavailable",
-    ].includes(String(result.value.kind))) {
+  if (!dispatched.envelope.ok) return undefined
+  switch (dispatched.action) {
+    case "read-schedule":
+      return { kind: "web.schedule-action", action: dispatched.action, result: dispatched.envelope.value }
+    case "list-schedule-runs":
+      return { kind: "web.schedule-action", action: dispatched.action, result: dispatched.envelope.value }
+    case "run-schedule-now":
+      return { kind: "web.schedule-action", action: dispatched.action, result: dispatched.envelope.value }
+    case "skip-schedule-next":
+      return { kind: "web.schedule-action", action: dispatched.action, result: dispatched.envelope.value }
+    case "load-more-schedules":
+      return { kind: "web.schedule-action", action: dispatched.action, result: dispatched.envelope.value }
+    case "create-schedule":
+    case "replace-schedule":
+    case "set-schedule-enabled":
+    case "remove-schedule":
+      return { kind: "web.schedule-action", action: dispatched.action, result: dispatched.envelope.value }
+    default:
       return undefined
-    }
-    return {
-      kind: "web.schedule-action",
-      action: action.type,
-      result: result.value as ScheduleDefinitionReadResult,
-    }
   }
-  if (action.type === "list-schedule-runs") {
-    if (![
-      "assistant.schedule.runs",
-      "assistant.schedule.missing",
-      "assistant.schedule.unavailable",
-    ].includes(String(result.value.kind))) {
-      return undefined
-    }
-    return {
-      kind: "web.schedule-action",
-      action: action.type,
-      result: result.value as ScheduleRunHistoryReadResult,
-    }
-  }
-  if (action.type === "run-schedule-now") {
-    if (![
-      "assistant.schedule.triggered",
-      "assistant.schedule.skipped",
-      "assistant.schedule.conflict",
-      "assistant.schedule.rejected",
-    ].includes(String(result.value.kind))) {
-      return undefined
-    }
-    return {
-      kind: "web.schedule-action",
-      action: action.type,
-      result: result.value as unknown as ScheduleRunNowResult,
-    }
-  }
-  if (action.type === "skip-schedule-next") {
-    if (![
-      "assistant.schedule.next-skipped",
-      "assistant.schedule.conflict",
-      "assistant.schedule.rejected",
-    ].includes(String(result.value.kind))) {
-      return undefined
-    }
-    return {
-      kind: "web.schedule-action",
-      action: action.type,
-      result: result.value as unknown as ScheduleSkipNextResult,
-    }
-  }
-  if (action.type === "load-more-schedules") {
-    if (String(result.value.kind) !== "assistant.schedule-list") {
-      return undefined
-    }
-    return {
-      kind: "web.schedule-action",
-      action: action.type,
-      result: result.value as unknown as ScheduleListReadModel,
-    }
-  }
-  if (![
-    "assistant.schedule.applied",
-    "assistant.schedule.conflict",
-    "assistant.schedule.rejected",
-  ].includes(String(result.value.kind))) {
-    return undefined
-  }
-  return {
-    kind: "web.schedule-action",
-    action: action.type,
-    result: result.value as unknown as ScheduleMutationResult,
-  }
-}
-
-export function isScheduleAction(
-  action: Action,
-): action is Extract<Action, { readonly type: ScheduleActionType }> {
-  return action.type === "read-schedule" ||
-    action.type === "list-schedule-runs" ||
-    action.type === "run-schedule-now" ||
-    action.type === "skip-schedule-next" ||
-    action.type === "load-more-schedules" ||
-    action.type === "create-schedule" ||
-    action.type === "replace-schedule" ||
-    action.type === "set-schedule-enabled" ||
-    action.type === "remove-schedule"
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
 }
 
 function formatSkipReason(reason: string | undefined): string {

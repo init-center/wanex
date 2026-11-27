@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto"
+import { canonicalJson } from "@wanex/protocol"
 import type { ConfigEntryRecord, CoreStore } from "@wanex/storage"
 import { decodeLocalMcpServerEntry } from "./codec.js"
 import { LOCAL_MCP_SERVER_PREFIX } from "./identity.js"
@@ -53,21 +54,12 @@ export async function loadLocalMcpServerDefinitions(
 
 function definitionFingerprint(entries: readonly ConfigEntryRecord[]): string {
   return createHash("sha256")
-    .update(stableJson(entries.map((entry) => ({
+    .update(canonicalJson(entries.map((entry) => ({
       key: entry.key,
       revision: entry.revision,
       value: entry.value,
     }))))
     .digest("hex")
-}
-
-function stableJson(value: unknown): string {
-  if (value === null || typeof value !== "object") return JSON.stringify(value)
-  if (Array.isArray(value)) return `[${value.map(stableJson).join(",")}]`
-  return `{${Object.entries(value as Record<string, unknown>)
-    .sort(([left], [right]) => left.localeCompare(right))
-    .map(([key, item]) => `${JSON.stringify(key)}:${stableJson(item)}`)
-    .join(",")}}`
 }
 
 function invalidStatus(

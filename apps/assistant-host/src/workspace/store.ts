@@ -1,20 +1,12 @@
 import { createHash } from "node:crypto"
 import { realpath, stat } from "node:fs/promises"
 import { isAbsolute, relative, sep } from "node:path"
-import type { JsonValue, SessionTurnAdmissionCondition } from "@wanex/protocol"
+import { canonicalJson, type JsonValue, type SessionTurnAdmissionCondition } from "@wanex/protocol"
 import type { CoreStore, ConfigEntryRecord } from "@wanex/storage"
 import type { RootIdentity, WorkspaceContext, WorkspaceFileEffect, WorkspaceRoot } from "./model.js"
 
 export function digest(value: unknown): string {
-  return createHash("sha256").update(canonical(value)).digest("hex")
-}
-
-function canonical(value: unknown): string {
-  if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`
-  if (value !== null && typeof value === "object") {
-    return `{${Object.entries(value).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([key, item]) => `${JSON.stringify(key)}:${canonical(item)}`).join(",")}}`
-  }
-  return JSON.stringify(value)
+  return createHash("sha256").update(canonicalJson(value)).digest("hex")
 }
 
 export function json(value: unknown): JsonValue {

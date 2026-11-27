@@ -20,53 +20,37 @@ import type {
   CreateSurfaceOptions,
   CommandExecutionViewModel,
   CommandPreviewViewModel,
-  ConversationSourceResult,
   ConversationViewModel,
   ExecutionActivityViewModel,
-  PlanSourceResult,
   PlanViewModel,
   SideQueryViewModel,
-  WorkbenchSourceResult,
   WorkbenchViewModel
 } from "../model.js"
-import type { SurfaceEnvelopeLike } from "./model.js"
-import {
-  isConversationSourceResult,
-  isSuccessfulCommandExecutionEnvelope,
-  isSuccessfulCommandPreviewEnvelope,
-  isSuccessfulConversationEnvelope,
-  isSuccessfulConversationHistoryEnvelope,
-  isSuccessfulSideQueryEnvelope,
-  isSuccessfulWorkbenchEnvelope,
-  isRecord
-} from "./guards.js"
+import type { DispatchedAction } from "./dispatch.js"
+import { conversationSourceFromDispatched } from "./guards.js"
 
 export async function nextExecutionActivityAfterAction(request: {
   readonly client: CreateSurfaceOptions["client"]
   readonly previous: ExecutionActivityViewModel
-  readonly action: Action
-  readonly actionResult: SurfaceEnvelopeLike
+  readonly dispatched: DispatchedAction
   readonly updatedAt: number
 }): Promise<ExecutionActivityViewModel> {
-  if (
-    request.action.type === "refresh-execution" &&
-    request.actionResult.ok &&
-    isExecutionReferenceResult(request.actionResult.value)
-  ) {
+  const { dispatched } = request
+  if (dispatched.action === "refresh-execution" && dispatched.envelope.ok) {
     return projectExecutionActivityFromResult(
-      request.actionResult.value,
+      dispatched.envelope.value,
       request.updatedAt
     )
   }
   if (
-    request.action.type !== "execute-command" ||
-    !isSuccessfulCommandExecutionEnvelope(request.actionResult) ||
-    request.actionResult.value.kind === "rejected"
+    dispatched.action !== "execute-command" ||
+    !dispatched.envelope.ok ||
+    dispatched.envelope.value.kind === "rejected"
   ) {
     return request.previous
   }
   const reference = firstJobReference(
-    request.actionResult.value.summary.references
+    dispatched.envelope.value.summary.references
   )
   if (reference === undefined) {
     return request.previous
@@ -87,32 +71,14 @@ export async function nextExecutionActivityAfterAction(request: {
   )
 }
 
-function isExecutionReferenceResult(
-  value: unknown
-): value is Parameters<typeof projectExecutionActivityFromResult>[0] {
-  return (
-    isRecord(value) &&
-    (value.kind === "found" ||
-      value.kind === "missing" ||
-      value.kind === "unsupported") &&
-    isRecord(value.reference) &&
-    typeof value.reference.kind === "string" &&
-    typeof value.reference.id === "string"
-  )
-}
-
 export function nextCommandExecutionAfterAction(request: {
   readonly previous: CommandExecutionViewModel
-  readonly action: Action
-  readonly actionResult: SurfaceEnvelopeLike
+  readonly dispatched: DispatchedAction
   readonly updatedAt: number
 }): CommandExecutionViewModel {
-  if (
-    request.action.type === "execute-command" &&
-    isSuccessfulCommandExecutionEnvelope(request.actionResult)
-  ) {
+  if (request.dispatched.action === "execute-command" && request.dispatched.envelope.ok) {
     return projectCommandExecutionFromResult(
-      request.actionResult.value,
+      request.dispatched.envelope.value,
       request.updatedAt
     )
   }
@@ -122,35 +88,29 @@ export function nextCommandExecutionAfterAction(request: {
 export function nextWorkbenchAfterAction(request: {
   readonly previous: WorkbenchViewModel
   readonly action: Action
-  readonly actionResult: SurfaceEnvelopeLike
+  readonly dispatched: DispatchedAction
 }): WorkbenchViewModel {
-  if (isSuccessfulWorkbenchEnvelope(request.actionResult)) {
-    return projectWorkbenchFromResult(request.actionResult.value)
+  const { dispatched } = request
+  if (!dispatched.envelope.ok) return request.previous
+  if (dispatched.action === "open-workbench") {
+    return projectWorkbenchFromResult(dispatched.envelope.value)
   }
-  if (request.action.type === "select-session" && request.actionResult.ok) {
+  if (request.action.type === "select-session") {
     return idleWorkbench(request.action.sessionId)
   }
   if (
-    request.action.type === "fork-session" &&
-    request.actionResult.ok &&
-    isRecord(request.actionResult.value) &&
-    request.actionResult.value.kind === "assistant.session.forked" &&
-    isRecord(request.actionResult.value.session) &&
-    typeof request.actionResult.value.session.sessionId === "string"
+    dispatched.action === "fork-session" &&
+    dispatched.envelope.value.kind === "assistant.session.forked"
   ) {
-    return idleWorkbench(request.actionResult.value.session.sessionId)
+    return idleWorkbench(dispatched.envelope.value.session.sessionId)
   }
   if (
     request.action.type === "archive-session" &&
-    request.actionResult.ok &&
     request.previous.sessionId === request.action.input.sessionId
   ) {
     return idleWorkbench(undefined)
   }
-  if (
-    request.action.type === "start-new-conversation" &&
-    request.actionResult.ok
-  ) {
+  if (dispatched.action === "start-new-conversation") {
     return idleWorkbench(undefined)
   }
   return request.previous
@@ -159,59 +119,42 @@ export function nextWorkbenchAfterAction(request: {
 export function nextConversationAfterAction(request: {
   readonly previous: ConversationViewModel
   readonly action: Action
-  readonly actionResult: SurfaceEnvelopeLike
+  readonly dispatched: DispatchedAction
 }): ConversationViewModel {
-  if (
-    request.action.type === "load-earlier-history" &&
-    isSuccessfulConversationHistoryEnvelope(request.actionResult)
-  ) {
-    return prependConversationHistory(
-      request.previous,
-      request.actionResult.value
-    )
+  const { dispatched } = request
+  if (!dispatched.envelope.ok) return request.previous
+  if (dispatched.action === "load-earlier-history") {
+    return prependConversationHistory(request.previous, dispatched.envelope.value)
   }
   if (
-    request.action.type === "execute-plan-proposal" &&
-    request.actionResult.ok &&
-    isRecord(request.actionResult.value) &&
-    request.actionResult.value.kind === "assistant.plan-execution.submitted" &&
-    isConversationSourceResult(request.actionResult.value.operation)
+    dispatched.action === "execute-plan-proposal" &&
+    dispatched.envelope.value.kind === "assistant.plan-execution.submitted"
   ) {
     return projectConversationFromResult(
-      request.actionResult.value.operation,
+      dispatched.envelope.value.operation,
       request.previous
     )
   }
-  if (isSuccessfulConversationEnvelope(request.actionResult)) {
-    return projectConversationFromResult(
-      request.actionResult.value,
-      request.previous
-    )
+  const conversationSource = conversationSourceFromDispatched(dispatched)
+  if (conversationSource !== undefined) {
+    return projectConversationFromResult(conversationSource, request.previous)
   }
-  if (request.action.type === "select-session" && request.actionResult.ok) {
+  if (request.action.type === "select-session") {
     return idleConversation(request.action.sessionId)
   }
   if (
-    request.action.type === "fork-session" &&
-    request.actionResult.ok &&
-    isRecord(request.actionResult.value) &&
-    request.actionResult.value.kind === "assistant.session.forked" &&
-    isRecord(request.actionResult.value.session) &&
-    typeof request.actionResult.value.session.sessionId === "string"
+    dispatched.action === "fork-session" &&
+    dispatched.envelope.value.kind === "assistant.session.forked"
   ) {
-    return idleConversation(request.actionResult.value.session.sessionId)
+    return idleConversation(dispatched.envelope.value.session.sessionId)
   }
   if (
     request.action.type === "archive-session" &&
-    request.actionResult.ok &&
     request.previous.sessionId === request.action.input.sessionId
   ) {
     return idleConversation(undefined)
   }
-  if (
-    request.action.type === "start-new-conversation" &&
-    request.actionResult.ok
-  ) {
+  if (dispatched.action === "start-new-conversation") {
     return idleConversation(undefined)
   }
   return request.previous
@@ -219,52 +162,46 @@ export function nextConversationAfterAction(request: {
 
 export function nextPlanAfterAction(request: {
   readonly previous: PlanViewModel
-  readonly actionResult: SurfaceEnvelopeLike
+  readonly dispatched: DispatchedAction
 }): PlanViewModel {
-  return request.actionResult.ok && isPlanSourceResult(request.actionResult.value)
-    ? projectPlanFromResult(request.actionResult.value, request.previous)
-    : request.previous
-}
-
-function isPlanSourceResult(value: unknown): value is PlanSourceResult {
-  return (
-    isRecord(value) &&
-    (value.kind === "assistant.plan-generation" ||
-      value.kind === "assistant.plan-generation.found" ||
-      value.kind === "assistant.plan-generation.missing" ||
-      value.kind === "assistant.plan-proposal.found" ||
-      value.kind === "assistant.plan-proposal.missing" ||
-      value.kind === "assistant.plan-proposal.no-selection" ||
-      value.kind === "assistant.plan-execution.submitted")
-  )
+  const { dispatched } = request
+  if (!dispatched.envelope.ok) return request.previous
+  switch (dispatched.action) {
+    case "start-plan-generation":
+    case "cancel-plan-generation":
+    case "revise-plan-proposal":
+    case "decide-plan-proposal":
+    case "execute-plan-proposal":
+      return projectPlanFromResult(dispatched.envelope.value, request.previous)
+    default:
+      return request.previous
+  }
 }
 
 export function nextSideQueryAfterAction(request: {
   readonly previous: SideQueryViewModel
-  readonly action: Action
-  readonly actionResult: SurfaceEnvelopeLike
+  readonly dispatched: DispatchedAction
 }): SideQueryViewModel {
-  if (isSuccessfulSideQueryEnvelope(request.actionResult)) {
-    return projectSideQueryFromResult(
-      request.actionResult.value,
-      request.previous
-    )
+  const { dispatched } = request
+  if (!dispatched.envelope.ok) return request.previous
+  switch (dispatched.action) {
+    case "start-side-query":
+    case "cancel-side-query":
+    case "dismiss-side-query":
+      return projectSideQueryFromResult(dispatched.envelope.value, request.previous)
+    default:
+      return request.previous
   }
-  return request.previous
 }
 
 export function nextCommandPreviewAfterAction(request: {
   readonly previous: CommandPreviewViewModel
-  readonly action: Action
-  readonly actionResult: SurfaceEnvelopeLike
+  readonly dispatched: DispatchedAction
   readonly updatedAt: number
 }): CommandPreviewViewModel {
-  if (
-    request.action.type === "preview-command" &&
-    isSuccessfulCommandPreviewEnvelope(request.actionResult)
-  ) {
+  if (request.dispatched.action === "preview-command" && request.dispatched.envelope.ok) {
     return projectCommandPreviewFromResult({
-      preview: request.actionResult.value,
+      preview: request.dispatched.envelope.value,
       updatedAt: request.updatedAt
     })
   }

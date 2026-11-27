@@ -262,7 +262,7 @@ function clipWellFormed(
   input: string,
   maxChars: number
 ): { readonly text: string; readonly truncated: boolean } {
-  const safe = replaceLoneSurrogates(input)
+  const safe = input.toWellFormed()
   if (safe.length <= maxChars) {
     return { text: safe, truncated: false }
   }
@@ -275,27 +275,6 @@ function clipWellFormed(
     end -= 1
   }
   return { text: safe.slice(0, end), truncated: true }
-}
-
-function replaceLoneSurrogates(input: string): string {
-  let out = ""
-  for (let index = 0; index < input.length; index += 1) {
-    const code = input.charCodeAt(index)
-    if (code >= 0xd800 && code <= 0xdbff) {
-      const next = index + 1 < input.length ? input.charCodeAt(index + 1) : 0
-      if (next >= 0xdc00 && next <= 0xdfff) {
-        out += input.slice(index, index + 2)
-        index += 1
-      } else {
-        out += "\uFFFD"
-      }
-    } else if (code >= 0xdc00 && code <= 0xdfff) {
-      out += "\uFFFD"
-    } else {
-      out += input[index]!
-    }
-  }
-  return out
 }
 
 function sanitizeLabel(label: string): string {

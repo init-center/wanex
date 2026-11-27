@@ -1,13 +1,16 @@
-import type {
-  JsonValue,
-  MessagePart,
-  ResourceMessagePart,
-  ResourceInputEvidence,
-  TextMessagePart,
-  ToolCallMessagePart,
-  ToolResultContentPart,
-  ToolResultResourceContentPart
+import {
+  canonicalJson,
+  type JsonValue,
+  type MessagePart,
+  type ResourceMessagePart,
+  type ResourceInputEvidence,
+  type TextMessagePart,
+  type ToolCallMessagePart,
+  type ToolResultContentPart,
+  type ToolResultResourceContentPart
 } from "@wanex/protocol"
+
+export { canonicalJson }
 import type {
   PreparedProviderResourcePart,
   PreparedProviderToolResultResourcePart
@@ -81,17 +84,6 @@ export function toolResultResourceDescriptor(
  */
 export function resourceLabel(part: { readonly resourceId: string; readonly kind: string; readonly originalResource?: ResourceInputEvidence }): string {
   return `[${part.kind} ${part.originalResource?.resourceId ?? part.resourceId}]`
-}
-
-export function canonicalJson(value: unknown): string {
-  if (value === null || typeof value !== "object") return JSON.stringify(value)
-  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`
-  return `{${Object.keys(value as Record<string, unknown>)
-    .sort()
-    .map((key) =>
-      `${JSON.stringify(key)}:${canonicalJson((value as Record<string, unknown>)[key])}`
-    )
-    .join(",")}}`
 }
 
 export function toolCallsToOpenAI(

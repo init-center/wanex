@@ -1,38 +1,17 @@
 import type {
   ConnectorCredentialState,
   ConnectorRegistrationState,
-  ConnectorSessionState
-} from "@wanex/protocol"
-import { expectString } from "./codec-common.js"
+  ConnectorSessionState,
+} from "@wanex/protocol";
+import { expectOneOf } from "./codec-common.js";
 
-export function expectConnectorRegistrationState(
-  value: unknown
-): ConnectorRegistrationState {
-  const state = expectString(value, "connector_registration.state")
-  if (state !== "active" && state !== "disabled") {
-    throw new Error(`invalid connector registration state: ${state}`)
-  }
-  return state
-}
+export const expectConnectorRegistrationState = (value: unknown): ConnectorRegistrationState =>
+  expectOneOf(value, "connector_registration.state", "connector registration state", ["active", "disabled"]);
 
-export function expectConnectorCredentialState(value: unknown): ConnectorCredentialState {
-  const state = expectString(value, "connector_credential.state")
-  if (state !== "active" && state !== "revoked") {
-    throw new Error(`invalid connector credential state: ${state}`)
-  }
-  return state
-}
+export const expectConnectorCredentialState = (value: unknown): ConnectorCredentialState =>
+  expectOneOf(value, "connector_credential.state", "connector credential state", ["active", "revoked"]);
 
-export function expectConnectorSessionState(value: unknown): ConnectorSessionState {
-  const state = expectString(value, "connector_session.state")
-  if (
-    state !== "connecting" &&
-    state !== "connected" &&
-    state !== "disconnected" &&
-    state !== "expired" &&
-    state !== "failed"
-  ) {
-    throw new Error(`invalid connector session state: ${state}`)
-  }
-  return state
-}
+export const expectConnectorSessionState = (value: unknown): ConnectorSessionState =>
+  expectOneOf(value, "connector_session.state", "connector session state", [
+    "connecting", "connected", "disconnected", "expired", "failed",
+  ]);

@@ -6,7 +6,7 @@ import {
   createToolRuntimeBinding,
   type ToolPermissionPolicy,
 } from "@wanex/runtime/tools";
-import type { SessionTurnExecutionBinding } from "@wanex/protocol";
+import { canonicalJson, type SessionTurnExecutionBinding } from "@wanex/protocol";
 import { isPublicQuery } from "../public-query/tools.js";
 
 function record(value: unknown): value is Record<string, import("@wanex/protocol").JsonValue> {
@@ -85,7 +85,7 @@ export async function childTaskContext(
       payload?.session_id !== request.sessionId ||
       payload.input_id !== request.inputId ||
       payload.access !== access ||
-      (access === "isolated_workspace" && canonical(payload.workspace) !== canonical(rawWorkspace)) ||
+      (access === "isolated_workspace" && canonicalJson(payload.workspace) !== canonicalJson(rawWorkspace)) ||
       payload.turn_id !== request.turnId
     )
       throw new Error("Child task does not match its durable plan");
@@ -114,15 +114,6 @@ export function hasDelegate(binding: SessionTurnExecutionBinding | undefined): b
     (item) => record(item) && record(item.descriptor) && item.descriptor.name === "agent_delegate",
   );
 }
-function canonical(value: unknown): string {
-  if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
-  if (value !== null && typeof value === "object")
-    return `{${Object.keys(value)
-      .sort()
-      .map((key) => `${JSON.stringify(key)}:${canonical((value as Record<string, unknown>)[key])}`)
-      .join(",")}}`;
-  return JSON.stringify(value);
-}
 export function childTaskTools(
   tools: ToolRegistry | undefined,
   binding: SessionTurnExecutionBinding,
@@ -130,7 +121,7 @@ export function childTaskTools(
   includeQuery: (name: string) => boolean,
 ) {
   const result = new ToolRegistry();
-  const admitted = new Set(declaredTools(binding).map(canonical));
+  const admitted = new Set(declaredTools(binding).map(canonicalJson));
   for (const descriptor of tools?.list() ?? []) {
     const tool = tools!.get(descriptor.name)!;
     const publicRead = isPublicQuery(tool) && includeQuery(descriptor.name);
@@ -143,7 +134,7 @@ export function childTaskTools(
       continue;
     const candidate = new ToolRegistry();
     candidate.register(tool);
-    if (admitted.has(canonical(candidate.snapshot().tools[0]))) result.register(tool);
+    if (admitted.has(canonicalJson(candidate.snapshot().tools[0]))) result.register(tool);
   }
   if (access === "isolated" && !result.list().some((d) => d.effectScope === "isolated"))
     throw new Error("Isolated child capability is unavailable in the admitted parent");

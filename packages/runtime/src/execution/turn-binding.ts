@@ -1,13 +1,14 @@
 import { createHash } from "node:crypto"
-import type {
-  JsonValue,
-  ApplicationScopeBinding,
-  ExecutionEnvironmentBinding,
-  ModelEndpoint,
-  ResourceInputEvidence,
-  SessionTurnContextEvidence,
-  SessionTurnExecutionBinding,
-  SessionTurnRecoveryBinding
+import {
+  canonicalJson,
+  type JsonValue,
+  type ApplicationScopeBinding,
+  type ExecutionEnvironmentBinding,
+  type ModelEndpoint,
+  type ResourceInputEvidence,
+  type SessionTurnContextEvidence,
+  type SessionTurnExecutionBinding,
+  type SessionTurnRecoveryBinding
 } from "@wanex/protocol"
 import type { CoreStore } from "@wanex/storage"
 import type { PreparedAgentContext } from "../context/agent/index.js"
@@ -225,14 +226,14 @@ export function assertAgentContextMatchesBinding(
   assertTurnExecutionBindingValid(binding)
   const evidence = contextBindingEvidence(context)
   if (
-    stableJson(evidence.contextEvidence ?? null) !==
-      stableJson(binding.contextEvidence ?? null) ||
-    stableJson(evidence.toolSnapshot ?? null) !==
-      stableJson(binding.toolSnapshot ?? null) ||
-    stableJson(context?.capabilityRoutes ?? []) !==
-      stableJson(binding.capabilityRoutes) ||
-    stableJson(evidence.permissionSnapshot ?? null) !==
-      stableJson(binding.permissionSnapshot ?? null)
+    canonicalJson(evidence.contextEvidence ?? null) !==
+      canonicalJson(binding.contextEvidence ?? null) ||
+    canonicalJson(evidence.toolSnapshot ?? null) !==
+      canonicalJson(binding.toolSnapshot ?? null) ||
+    canonicalJson(context?.capabilityRoutes ?? []) !==
+      canonicalJson(binding.capabilityRoutes) ||
+    canonicalJson(evidence.permissionSnapshot ?? null) !==
+      canonicalJson(binding.permissionSnapshot ?? null)
   ) {
     throw new Error("resolved agent context does not match the admitted turn binding")
   }
@@ -304,7 +305,7 @@ function contextBindingEvidence(context: PreparedAgentContext | undefined): {
         })
   }
   return {
-    ...(stableJson(contextEvidence) === '{"revision":1}'
+    ...(contextEvidence.instructions === undefined && contextEvidence.skills === undefined
       ? {}
       : { contextEvidence }),
     ...(context.tools === undefined
@@ -348,23 +349,5 @@ function assertContextEvidence(
 }
 
 function digestJson(value: unknown): string {
-  return createHash("sha256").update(stableJson(value)).digest("hex")
-}
-
-function stableJson(value: unknown): string {
-  return JSON.stringify(sortJson(value))
-}
-
-function sortJson(value: unknown): unknown {
-  if (Array.isArray(value)) {
-    return value.map(sortJson)
-  }
-  if (value !== null && typeof value === "object") {
-    return Object.fromEntries(
-      Object.entries(value as Record<string, unknown>)
-        .sort(([left], [right]) => left.localeCompare(right))
-        .map(([key, item]) => [key, sortJson(item)])
-    )
-  }
-  return value
+  return createHash("sha256").update(canonicalJson(value)).digest("hex")
 }

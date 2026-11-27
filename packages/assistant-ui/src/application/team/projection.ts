@@ -217,7 +217,7 @@ function retainEarlierTeamHistory(previous: TeamConversationPageReadModel | unde
 export function mergeEarlierTeamPage(request: {
   readonly current: TeamViewModel;
   readonly previous: TeamViewModel;
-  readonly result: unknown;
+  readonly result: ReadTeamConversationResult;
   readonly requestedConversationId: string;
 }): TeamViewModel {
   if (
@@ -225,7 +225,7 @@ export function mergeEarlierTeamPage(request: {
     request.previous.state !== "ready" ||
     request.current.conversationId !== request.requestedConversationId ||
     request.previous.conversationId !== request.requestedConversationId ||
-    !isFoundTeamResult(request.result) ||
+    request.result.kind !== "assistant.team-conversation.found" ||
     request.result.page.conversation.conversationId !== request.requestedConversationId
   ) {
     return request.current;
@@ -272,20 +272,6 @@ function mergeRows<T extends { readonly createdAt: number }>(
   if (preserveOrder) return [...rows.values()];
   return [...rows.values()].sort(
     (left, right) => left.createdAt - right.createdAt || id(left).localeCompare(id(right)),
-  );
-}
-
-function isFoundTeamResult(
-  value: unknown,
-): value is Extract<
-  ReadTeamConversationResult,
-  { readonly kind: "assistant.team-conversation.found" }
-> {
-  return (
-    typeof value === "object" &&
-    value !== null &&
-    (value as { readonly kind?: unknown }).kind === "assistant.team-conversation.found" &&
-    typeof (value as { readonly page?: unknown }).page === "object"
   );
 }
 

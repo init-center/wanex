@@ -78,24 +78,6 @@ function rgbToConcreteColor(raw: string): string | undefined {
   return undefined;
 }
 
-function resolveShellColor(shell: HTMLElement, varName: string, fallback: string): string {
-  if (typeof document === "undefined" || typeof getComputedStyle !== "function") return fallback;
-  const probe = document.createElement("span");
-  probe.style.position = "absolute";
-  probe.style.visibility = "hidden";
-  probe.style.pointerEvents = "none";
-  probe.style.color = `var(${varName})`;
-  shell.appendChild(probe);
-  try {
-    const computed = getComputedStyle(probe).color;
-    return rgbToConcreteColor(computed) ?? fallback;
-  } catch {
-    return fallback;
-  } finally {
-    probe.remove();
-  }
-}
-
 export function readLunarSandboxTheme(): SandboxThemeTokens {
   const appearance = readActiveShellAppearance();
   const base = appearance.resolvedTheme === "dark" ? FALLBACK_DARK : FALLBACK_LIGHT;
@@ -103,14 +85,60 @@ export function readLunarSandboxTheme(): SandboxThemeTokens {
     return base;
   }
   const shell = findAppearanceHost();
+  const computed = getComputedStyle(shell);
+  const direct = (varName: string): string | undefined =>
+    rgbToConcreteColor(computed.getPropertyValue(varName));
+
+  const entries: readonly (readonly [keyof Omit<SandboxThemeTokens, "theme">, string, string])[] = [
+    ["bg", "--sheet", base.bg],
+    ["surface", "--tray", base.surface],
+    ["text", "--text", base.text],
+    ["textMuted", "--text-2", base.textMuted],
+    ["accent", "--accent", base.accent],
+    ["line", "--line-strong", base.line],
+  ];
+
+  const resolved: Record<keyof Omit<SandboxThemeTokens, "theme">, string> = {
+    bg: base.bg,
+    surface: base.surface,
+    text: base.text,
+    textMuted: base.textMuted,
+    accent: base.accent,
+    line: base.line,
+  };
+  const unresolved: (readonly [keyof Omit<SandboxThemeTokens, "theme">, string, string])[] = [];
+  for (const entry of entries) {
+    const concrete = direct(entry[1]);
+    if (concrete !== undefined) {
+      resolved[entry[0]] = concrete;
+    } else {
+      unresolved.push(entry);
+    }
+  }
+
+  // Only mount a single hidden probe when tokens use CSS functions (e.g. light-dark/color-mix).
+  if (unresolved.length > 0) {
+    const probe = document.createElement("span");
+    probe.style.position = "absolute";
+    probe.style.visibility = "hidden";
+    probe.style.pointerEvents = "none";
+    shell.appendChild(probe);
+    try {
+      for (const [key, varName, fallback] of unresolved) {
+        probe.style.color = "";
+        probe.style.color = `var(${varName})`;
+        resolved[key] = rgbToConcreteColor(getComputedStyle(probe).color) ?? fallback;
+      }
+    } catch {
+      // Keep fallback colors if style resolution fails.
+    } finally {
+      probe.remove();
+    }
+  }
+
   return {
     theme: appearance.resolvedTheme,
-    bg: resolveShellColor(shell, "--sheet", base.bg),
-    surface: resolveShellColor(shell, "--tray", base.surface),
-    text: resolveShellColor(shell, "--text", base.text),
-    textMuted: resolveShellColor(shell, "--text-2", base.textMuted),
-    accent: resolveShellColor(shell, "--accent", base.accent),
-    line: resolveShellColor(shell, "--line-strong", base.line),
+    ...resolved,
   };
 }
 

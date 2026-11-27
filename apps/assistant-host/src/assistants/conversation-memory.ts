@@ -1,22 +1,13 @@
 import type { LocalMemoryRanker } from "./local-memory-ranker.js";
 import { createHash } from "node:crypto";
 import type { CoreStore } from "@wanex/storage";
-import type { SessionInputOrigin } from "@wanex/protocol";
+import { canonicalJson, type SessionInputOrigin } from "@wanex/protocol";
 import { isMemoryRecord, type MemoryRecord } from "@wanex/assistant/memories";
 import { conversationMemoryScopes, recallAssistantMemories, readCurrentMemory } from "./memory.js";
 import { memoryQuery } from "./memory-retrieval.js";
 
 const PREFIX = "assistant.conversation-memory.";
-function canonical(value: unknown): string {
-  if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
-  if (value !== null && typeof value === "object")
-    return `{${Object.keys(value)
-      .sort()
-      .map((key) => `${JSON.stringify(key)}:${canonical((value as Record<string, unknown>)[key])}`)
-      .join(",")}}`;
-  return JSON.stringify(value);
-}
-const hash = (value: unknown) => createHash("sha256").update(canonical(value)).digest("hex");
+const hash = (value: unknown) => createHash("sha256").update(canonicalJson(value)).digest("hex");
 
 export function allowsPersonalMemoryContext(origin?: SessionInputOrigin) {
   return origin?.kind === "interactive" && origin.metadata?.conversationMode !== "plan";

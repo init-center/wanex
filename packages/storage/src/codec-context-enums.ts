@@ -1,15 +1,7 @@
-import type { ContextEpochState } from "@wanex/protocol"
-import { expectString } from "./codec-common.js"
+import type { ContextEpochState } from "@wanex/protocol";
+import { expectOneOf } from "./codec-common.js";
 
-export function expectContextEpochState(value: unknown): ContextEpochState {
-  const state = expectString(value, "context_epoch.state")
-  if (
-    state !== "building" &&
-    state !== "active" &&
-    state !== "superseded" &&
-    state !== "failed"
-  ) {
-    throw new Error(`invalid context epoch state: ${state}`)
-  }
-  return state
-}
+export const expectContextEpochState = (value: unknown): ContextEpochState =>
+  expectOneOf(value, "context_epoch.state", "context epoch state", [
+    "building", "active", "superseded", "failed",
+  ]);

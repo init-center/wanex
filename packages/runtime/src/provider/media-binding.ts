@@ -8,7 +8,7 @@ import type {
   ModelEndpointExecutionBinding,
   ResourceInputEvidence
 } from "@wanex/protocol"
-import { validateModelOptionValues } from "@wanex/protocol"
+import { canonicalJson, validateModelOptionValues } from "@wanex/protocol"
 import { resourceInputModality } from "../resources/input.js"
 import {
   modelEndpointDigest,
@@ -169,21 +169,7 @@ function assertMediaOperationOutput(
 }
 
 function digestJson(value: unknown): string {
-  return createHash("sha256").update(stableJson(value)).digest("hex")
-}
-
-function stableJson(value: unknown): string {
-  if (value === null || typeof value !== "object") return JSON.stringify(value)
-  if (Array.isArray(value)) return `[${value.map(stableJson).join(",")}]`
-  return `{${Object.keys(value as Record<string, unknown>)
-    .sort()
-    .map(
-      (key) =>
-        `${JSON.stringify(key)}:${stableJson(
-          (value as Record<string, unknown>)[key]
-        )}`
-    )
-    .join(",")}}`
+  return createHash("sha256").update(canonicalJson(value)).digest("hex")
 }
 
 function requiredProtocolId(value: string): string {

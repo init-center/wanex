@@ -1,4 +1,5 @@
 export * from "./budget.js"
+export * from "./canonical-json.js"
 export * from "./application-scope.js"
 export * from "./agent-host.js"
 export * from "./channel.js"

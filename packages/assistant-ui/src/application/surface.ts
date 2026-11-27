@@ -1,9 +1,4 @@
-import {isSurfaceCommandValue} from "@wanex/assistant/surface";
 import { readConversation } from "./conversation/reader.js";
-import { isContextCompactionResult } from "@wanex/assistant/surface";
-import {isGroupFolderResult} from "@wanex/assistant/group-folders";
-import { isUsedMemory, isMemoryPage, isMemoryMutation } from "@wanex/assistant/memories";
-import { isAssistantLibrary, isSaveAssistantResult } from "@wanex/assistant/assistants";
 import { idleCommandPreview } from "./commands/preview/projection.js"
 import { idleCommandExecution } from "./commands/execution/projection.js"
 import {
@@ -15,7 +10,8 @@ import {
   idleOperationStatus,
   isFailedActionResult,
   runSurfaceAction,
-  withActionDiagnostic
+  withActionDiagnostic,
+  type DispatchedAction
 } from "./actions.js"
 import {
   buildViewModel,
@@ -77,14 +73,8 @@ import {
   pluginManagementRejectionMessage,
   projectPluginManagementActionOutput
 } from "./plugins/projection.js"
-import {
-  isScheduleAction,
-  projectScheduleActionOutput
-} from "./schedule/projection.js"
-import {
-  isWorkspaceChangeAction,
-  projectWorkspaceChangeActionOutput
-} from "./workspace-change/projection.js"
+import { projectScheduleActionOutput } from "./schedule/projection.js"
+import { projectWorkspaceChangeActionOutput } from "./workspace-change/projection.js"
 
 export async function createSurface(
   options: CreateSurfaceOptions
@@ -717,45 +707,20 @@ async function dispatchAction(request: {
       plan: request.plan,
       workbench: request.workbench
     })
-    const pluginOutput = isPluginManagementAction(request.action)
-      ? projectPluginManagementActionOutput(
-          request.action.type,
-          transition.actionResult
-        )
-      : undefined
-    const scheduleOutput = isScheduleAction(request.action)
-      ? projectScheduleActionOutput(request.action, transition.actionResult)
-      : undefined
-    const workspaceChangeOutput = isWorkspaceChangeAction(request.action)
-      ? projectWorkspaceChangeActionOutput(request.action, transition.actionResult)
-      : undefined
-    const detailOutput = request.action.type === "read-operation-detail" && transition.actionResult.ok && isOperationDetailReadModel(transition.actionResult.value)
-      ? { kind: "web.operation-detail" as const, result: transition.actionResult.value } : undefined
-    const childTaskDetailOutput = request.action.type === "read-child-task-detail" && transition.actionResult.ok && isSurfaceCommandValue(transition.actionResult.value, "readChildTaskDetail")
-      ? { kind: "web.child-task-detail" as const, result: transition.actionResult.value as import("@wanex/assistant").ReadChildTaskDetailResult } : undefined
-    const childTaskCancelOutput = request.action.type === "cancel-child-task" && transition.actionResult.ok && isSurfaceCommandValue(transition.actionResult.value, "cancelChildTask")
-      ? { kind: "web.child-task-cancel" as const, result: transition.actionResult.value as import("@wanex/assistant").CancelChildTaskResult } : undefined
-    const historyOutput = request.action.type === "read-replaced-history" && transition.actionResult.ok && typeof transition.actionResult.value === "object" && transition.actionResult.value !== null && "kind" in transition.actionResult.value && transition.actionResult.value.kind === "assistant.session-transcript.found"
-      ? { kind: "web.replaced-history" as const, result: transition.actionResult.value as Extract<import("@wanex/assistant").SessionTranscriptReadResult, { readonly kind: "assistant.session-transcript.found" }> } : undefined
-    const assistantOutput = (request.action.type === "list-assistants" || request.action.type === "save-assistant") && transition.actionResult.ok && (isAssistantLibrary(transition.actionResult.value) || isSaveAssistantResult(transition.actionResult.value))
-      ? { kind: "web.assistant-library" as const, result: transition.actionResult.value } : undefined
-    const memoryOutput = ["read-used-memory", "read-memories", "save-memory", "decide-memory", "configure-memory"].includes(request.action.type) && transition.actionResult.ok && (isMemoryPage(transition.actionResult.value) || isMemoryMutation(transition.actionResult.value) || isUsedMemory(transition.actionResult.value)) ? {kind: "web.memory" as const, result: transition.actionResult.value} : undefined
-    const projectOutput=["read-group-folders","pick-group-folder","link-group-folder"].includes(request.action.type) && transition.actionResult.ok && isGroupFolderResult(transition.actionResult.value)?{kind:"web.group-folders" as const,result:transition.actionResult.value}:undefined
-    const executionOutput=request.action.type==="read-team-execution" && transition.actionResult.ok && isSurfaceCommandValue(transition.actionResult.value,"readTrackedConversationOperation")?{kind:"web.team-execution" as const,result:transition.actionResult.value as import("@wanex/assistant").ReadTrackedConversationOperationResult}:undefined
-    const compactionOutput = (request.action.type === "read-context-compaction" || request.action.type === "compact-context" || request.action.type === "cancel-context-compaction") && transition.actionResult.ok && isContextCompactionResult(transition.actionResult.value)
-      ? { kind: "web.context-compaction" as const, result: transition.actionResult.value } : undefined
-    const teamRoundOutput = request.action.type === "submit-team-round" &&
-      transition.actionResult.ok && isSurfaceCommandValue(transition.actionResult.value, "submitTeamRound")
-      ? { kind: "web.team-round" as const, result: transition.actionResult.value as import("@wanex/assistant/surface").TeamRoundReceipt }
-      : undefined
-    const output = teamRoundOutput ?? compactionOutput ?? executionOutput ?? projectOutput ?? memoryOutput ?? assistantOutput ?? pluginOutput ?? scheduleOutput ?? workspaceChangeOutput ?? detailOutput ?? childTaskDetailOutput ?? childTaskCancelOutput ?? historyOutput
-    if (request.action.type === "read-context-compaction" || request.action.type === "compact-context" || request.action.type === "cancel-context-compaction") {
-      return transition.actionResult.ok && compactionOutput !== undefined
-        ? { ok: true, action: request.action.type, snapshot: request.previousSnapshot, output: compactionOutput }
+    const { dispatched } = transition
+    const pluginOutput = projectPluginManagementActionOutput(dispatched)
+    const output = pluginOutput ?? projectTypedActionOutput(dispatched)
+    if (
+      request.action.type === "read-context-compaction" ||
+      request.action.type === "compact-context" ||
+      request.action.type === "cancel-context-compaction"
+    ) {
+      return dispatched.envelope.ok && output !== undefined
+        ? { ok: true, action: request.action.type, snapshot: request.previousSnapshot, output }
         : { ok: false, action: request.action.type, snapshot: request.previousSnapshot, message: "Context compaction is unavailable" }
     }
     if (request.action.type === "read-team-execution" || request.action.type === "read-group-folders" || request.action.type === "pick-group-folder" || request.action.type === "link-group-folder" || request.action.type === "read-used-memory" || request.action.type === "read-memories" || request.action.type === "list-assistants" || request.action.type === "read-operation-detail" || request.action.type === "read-child-task-detail" || request.action.type === "read-replaced-history" || request.action.type === "read-workspace-change") {
-      if (isFailedActionResult(transition.actionResult)) return { ok: false, action: request.action.type, snapshot: request.previousSnapshot, message: transition.actionResult.error.message };
+      if (isFailedActionResult(dispatched.envelope)) return { ok: false, action: request.action.type, snapshot: request.previousSnapshot, message: dispatched.envelope.error.message };
       return {
         ok: true,
         action: request.action.type,
@@ -803,13 +768,14 @@ async function dispatchAction(request: {
     }
     const refreshEvidence = snapshotRefresh === undefined ? {} : { snapshotRefresh }
     if (
-      request.action.type === "load-earlier-team-history" &&
-      transition.actionResult.ok
+      dispatched.action === "load-earlier-team-history" &&
+      dispatched.envelope.ok &&
+      request.action.type === "load-earlier-team-history"
     ) {
       const team = mergeEarlierTeamPage({
         current: snapshot.team,
         previous: request.team,
-        result: transition.actionResult.value,
+        result: dispatched.envelope.value,
         requestedConversationId: request.action.input.conversationId
       })
       const merged = { ...snapshot, team }
@@ -818,15 +784,15 @@ async function dispatchAction(request: {
         view: buildViewModel(merged, request.options)
       }
     }
-    if (isFailedActionResult(transition.actionResult)) {
+    if (isFailedActionResult(dispatched.envelope)) {
       return {
         ok: false,
         action: request.action.type,
-        message: transition.actionResult.error.message,
+        message: dispatched.envelope.error.message,
         ...refreshEvidence,
         snapshot: withActionDiagnostic(
           snapshot,
-          transition.actionResult.error.message
+          dispatched.envelope.error.message
         )
       }
     }
@@ -894,23 +860,49 @@ async function dispatchAction(request: {
   }
 }
 
-function isPluginManagementAction(
-  action: Action
-): action is Action & {
-  readonly type:
-    | "read-plugin-management"
-    | "request-local-plugin-review"
-    | "approve-local-plugin-review"
-    | "cancel-local-plugin-review"
-    | "set-plugin-install-state"
-    | "retry-plugin-refresh"
-} {
-  return action.type === "read-plugin-management" ||
-    action.type === "request-local-plugin-review" ||
-    action.type === "approve-local-plugin-review" ||
-    action.type === "cancel-local-plugin-review" ||
-    action.type === "set-plugin-install-state" ||
-    action.type === "retry-plugin-refresh"
+function projectTypedActionOutput(
+  dispatched: DispatchedAction
+): ActionResult["output"] {
+  const scheduleOutput = projectScheduleActionOutput(dispatched)
+  if (scheduleOutput !== undefined) return scheduleOutput
+  const workspaceChangeOutput = projectWorkspaceChangeActionOutput(dispatched)
+  if (workspaceChangeOutput !== undefined) return workspaceChangeOutput
+  if (!dispatched.envelope.ok) return undefined
+  switch (dispatched.action) {
+    case "read-operation-detail":
+      return { kind: "web.operation-detail", result: dispatched.envelope.value }
+    case "read-child-task-detail":
+      return { kind: "web.child-task-detail", result: dispatched.envelope.value }
+    case "cancel-child-task":
+      return { kind: "web.child-task-cancel", result: dispatched.envelope.value }
+    case "read-replaced-history":
+      return dispatched.envelope.value.kind === "assistant.session-transcript.found"
+        ? { kind: "web.replaced-history", result: dispatched.envelope.value }
+        : undefined
+    case "list-assistants":
+    case "save-assistant":
+      return { kind: "web.assistant-library", result: dispatched.envelope.value }
+    case "read-used-memory":
+    case "read-memories":
+    case "save-memory":
+    case "decide-memory":
+    case "configure-memory":
+      return { kind: "web.memory", result: dispatched.envelope.value }
+    case "read-group-folders":
+    case "pick-group-folder":
+    case "link-group-folder":
+      return { kind: "web.group-folders", result: dispatched.envelope.value }
+    case "read-team-execution":
+      return { kind: "web.team-execution", result: dispatched.envelope.value }
+    case "read-context-compaction":
+    case "compact-context":
+    case "cancel-context-compaction":
+      return { kind: "web.context-compaction", result: dispatched.envelope.value }
+    case "submit-team-round":
+      return { kind: "web.team-round", result: dispatched.envelope.value }
+    default:
+      return undefined
+  }
 }
 
 function nextEventPosition(request: {
@@ -936,4 +928,3 @@ function discardTransientAssistantContent(
   const { transientAssistant: _discarded, ...canonical } = conversation
   return canonical
 }
-import { isOperationDetailReadModel } from "@wanex/assistant/surface"

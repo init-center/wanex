@@ -1,55 +1,31 @@
 import type {
   PluginCapability,
   PluginInstallState,
-  PluginManifestState
-} from "@wanex/protocol"
-import { expectArray, expectString } from "./codec-common.js"
+  PluginManifestState,
+} from "@wanex/protocol";
+import { expectArray, expectOneOf } from "./codec-common.js";
 
-export function expectPluginManifestState(value: unknown): PluginManifestState {
-  const state = expectString(value, "plugin_manifest.state")
-  if (state !== "registered" && state !== "disabled") {
-    throw new Error(`invalid plugin manifest state: ${state}`)
-  }
-  return state
-}
+export const expectPluginManifestState = (value: unknown): PluginManifestState =>
+  expectOneOf(value, "plugin_manifest.state", "plugin manifest state", ["registered", "disabled"]);
 
-export function expectPluginInstallState(value: unknown): PluginInstallState {
-  const state = expectString(value, "plugin_install.state")
-  if (state !== "installed" && state !== "disabled" && state !== "removed") {
-    throw new Error(`invalid plugin install state: ${state}`)
-  }
-  return state
-}
+export const expectPluginInstallState = (value: unknown): PluginInstallState =>
+  expectOneOf(value, "plugin_install.state", "plugin install state", ["installed", "disabled", "removed"]);
 
-export function expectPluginCapability(value: unknown): PluginCapability {
-  const capability = expectString(value, "plugin capability")
-  if (
-    capability !== "resource.read" &&
-    capability !== "resource.write" &&
-    capability !== "workspace.change.propose" &&
-    capability !== "delegation.graph.read" &&
-    capability !== "delegation.graph.write" &&
-    capability !== "team.conversation.read" &&
-    capability !== "team.conversation.write" &&
-    capability !== "channel.connect" &&
-    capability !== "channel.receive" &&
-    capability !== "channel.deliver" &&
-    capability !== "config.read" &&
-    capability !== "config.write" &&
-    capability !== "network.fetch"
-  ) {
-    throw new Error(`invalid plugin capability: ${capability}`)
-  }
-  return capability
-}
+export const expectPluginCapability = (value: unknown): PluginCapability =>
+  expectOneOf(value, "plugin capability", "plugin capability", [
+    "resource.read", "resource.write", "workspace.change.propose",
+    "delegation.graph.read", "delegation.graph.write",
+    "team.conversation.read", "team.conversation.write",
+    "channel.connect", "channel.receive", "channel.deliver",
+    "config.read", "config.write", "network.fetch",
+  ]);
 
 export function expectPluginCapabilities(value: unknown): readonly PluginCapability[] {
-  const capabilities = expectArray(value, "plugin_manifest.capabilities")
-  return capabilities.map((capability, index) => {
+  return expectArray(value, "plugin_manifest.capabilities").map((capability, index) => {
     try {
-      return expectPluginCapability(capability)
+      return expectPluginCapability(capability);
     } catch (error) {
-      throw new Error(`plugin capability ${index}: ${(error as Error).message}`)
+      throw new Error(`plugin capability ${index}: ${(error as Error).message}`);
     }
-  })
+  });
 }

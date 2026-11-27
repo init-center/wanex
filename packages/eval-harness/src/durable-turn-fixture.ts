@@ -1,9 +1,11 @@
-import type {
-  MessagePart,
-  ModelEndpoint,
-  SessionTurnExecutionBinding,
-  StartSessionTurnAttemptReceipt,
-  SubmitSessionTurnReceipt
+import { createHash } from "node:crypto"
+import {
+  canonicalJson,
+  type MessagePart,
+  type ModelEndpoint,
+  type SessionTurnExecutionBinding,
+  type StartSessionTurnAttemptReceipt,
+  type SubmitSessionTurnReceipt
 } from "@wanex/protocol"
 import type { WanexSessionCore } from "@wanex/runtime/sessions"
 import {
@@ -140,22 +142,5 @@ function createEvalTurnBinding(
 }
 
 function digestJson(value: unknown): string {
-  return createHash("sha256").update(stableJson(value)).digest("hex")
+  return createHash("sha256").update(canonicalJson(value)).digest("hex")
 }
-
-function stableJson(value: unknown): string {
-  return JSON.stringify(sortJson(value))
-}
-
-function sortJson(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(sortJson)
-  if (value !== null && typeof value === "object") {
-    return Object.fromEntries(
-      Object.entries(value as Record<string, unknown>)
-        .sort(([left], [right]) => left.localeCompare(right))
-        .map(([key, item]) => [key, sortJson(item)])
-    )
-  }
-  return value
-}
-import { createHash } from "node:crypto"

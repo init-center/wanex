@@ -1,4 +1,4 @@
-import { validateModelReasoningSelection } from "@wanex/protocol"
+import { canonicalJson, validateModelReasoningSelection } from "@wanex/protocol"
 import { createHash } from "node:crypto"
 import type {
   JsonValue,
@@ -61,7 +61,7 @@ function serializeNormalizedModelEndpoint(normalized: ModelEndpoint): JsonValue 
 
 function digestNormalizedModelEndpoint(normalized: ModelEndpoint): string {
   return createHash("sha256")
-    .update(stableJson(serializeNormalizedModelEndpoint(normalized)))
+    .update(canonicalJson(serializeNormalizedModelEndpoint(normalized)))
     .digest("hex")
 }
 
@@ -113,7 +113,7 @@ export function providerConnectionToJson(connection: ProviderConnection): JsonVa
 }
 
 export function providerConnectionDigest(connection: ProviderConnection): string {
-  return createHash("sha256").update(stableJson(providerConnectionToJson(connection))).digest("hex")
+  return createHash("sha256").update(canonicalJson(providerConnectionToJson(connection))).digest("hex")
 }
 
 export function modelEndpointDigest(endpoint: ModelEndpoint): string {
@@ -369,16 +369,4 @@ function requireNonEmpty(value: string, label: string): string {
     throw new Error(`${label} must not be empty`)
   }
   return value.trim()
-}
-
-function stableJson(value: unknown): string {
-  if (value === null || typeof value !== "object") return JSON.stringify(value)
-  if (Array.isArray(value)) return `[${value.map(stableJson).join(",")}]`
-  return `{${Object.keys(value as Record<string, unknown>)
-    .sort()
-    .map(
-      (key) =>
-        `${JSON.stringify(key)}:${stableJson((value as Record<string, unknown>)[key])}`
-    )
-    .join(",")}}`
 }

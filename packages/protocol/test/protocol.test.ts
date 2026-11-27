@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vite-plus/test"
 import {
+  canonicalJson,
   isAgentHostClientMessage,
   isAgentHostMessage,
   isAgentHostServerMessage,
@@ -856,5 +857,13 @@ describe("@wanex/protocol", () => {
     expect(submission.delivery.connectorId).toBe("connector.telegram")
     expect(acknowledgement.delivery.state).toBe("sent")
     expect(projection.projection.targetKind).toBe("session.turn")
+  })
+
+  it("canonicalizes JSON deterministically in UTF-16 key order", () => {
+    expect(
+      canonicalJson({ b: 1, A: 2, a: 3, skipped: undefined, list: [1, undefined, { z: true, y: null }] })
+    ).toBe('{"A":2,"a":3,"b":1,"list":[1,null,{"y":null,"z":true}]}')
+    expect(() => canonicalJson(Number.NaN)).toThrow("finite")
+    expect(() => canonicalJson(Number.POSITIVE_INFINITY)).toThrow("finite")
   })
 })

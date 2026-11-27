@@ -4,10 +4,10 @@ import {
   type LocalSystemServiceStorageConfig,
   type StorageHandle
 } from "./factory.js"
-import type {
-  JsonValue,
-  ModelEndpoint,
-  SessionTurnExecutionBinding
+import {
+  canonicalJson,
+  type ModelEndpoint,
+  type SessionTurnExecutionBinding
 } from "@wanex/protocol"
 import { createChannelStore, type ChannelStore } from "./channel.js"
 import { createConnectorStore, type ConnectorStore } from "./connector.js"
@@ -98,21 +98,5 @@ export function createTestTurnExecutionBinding(
 }
 
 function digestJson(value: unknown): string {
-  return createHash("sha256").update(stableJson(value)).digest("hex")
-}
-
-function stableJson(value: unknown): string {
-  return JSON.stringify(sortJson(value))
-}
-
-function sortJson(value: unknown): JsonValue {
-  if (Array.isArray(value)) return value.map(sortJson)
-  if (value !== null && typeof value === "object") {
-    return Object.fromEntries(
-      Object.entries(value as Record<string, unknown>)
-        .sort(([left], [right]) => left.localeCompare(right))
-        .map(([key, item]) => [key, sortJson(item)])
-    )
-  }
-  return value as JsonValue
+  return createHash("sha256").update(canonicalJson(value)).digest("hex")
 }

@@ -184,24 +184,6 @@ function parseSuccess(value: unknown): AttachmentDraft | undefined {
 
 function parseAttachment(value: unknown): AttachmentDraft | undefined {
   if (!isRecord(value)) return undefined;
-  const allowed = [
-    "kind",
-    "resourceId",
-    "resourceKind",
-    "previewKind",
-    "state",
-    "sizeBytes",
-    "sha256",
-    "label",
-    "mediaType",
-    "width",
-    "height",
-    "durationMs",
-    "addedAt",
-  ];
-  if (!exactKeys(value, allowed, ["label", "mediaType", "width", "height", "durationMs"])) {
-    return undefined;
-  }
   if (
     value.kind !== "assistant.attachment" ||
     !boundedText(value.resourceId, 512) ||
@@ -220,7 +202,22 @@ function parseAttachment(value: unknown): AttachmentDraft | undefined {
   ) {
     return undefined;
   }
-  return value as unknown as AttachmentDraft;
+  // Project only canonical fields so future server additions stay forward-compatible without leaking unknown properties.
+  return {
+    kind: "assistant.attachment",
+    resourceId: value.resourceId,
+    resourceKind: value.resourceKind as AttachmentDraft["resourceKind"],
+    previewKind: value.previewKind as AttachmentDraft["previewKind"],
+    state: "available",
+    sizeBytes: value.sizeBytes,
+    sha256: value.sha256,
+    addedAt: value.addedAt,
+    ...(value.label === undefined ? {} : { label: value.label }),
+    ...(value.mediaType === undefined ? {} : { mediaType: value.mediaType }),
+    ...(value.width === undefined ? {} : { width: value.width }),
+    ...(value.height === undefined ? {} : { height: value.height }),
+    ...(value.durationMs === undefined ? {} : { durationMs: value.durationMs }),
+  };
 }
 
 function serverFailure(payload: unknown, status: number): Error {
@@ -261,7 +258,7 @@ function boundedText(value: unknown, max: number): value is string {
     !/[\u0000-\u001f\u007f]/u.test(value);
 }
 
-function optionalBoundedText(value: unknown, max: number): boolean {
+function optionalBoundedText(value: unknown, max: number): value is string | undefined {
   return value === undefined || boundedText(value, max);
 }
 
@@ -270,7 +267,7 @@ function positiveInteger(value: unknown, max: number): value is number {
     (value as number) <= max;
 }
 
-function optionalNonNegativeInteger(value: unknown): boolean {
+function optionalNonNegativeInteger(value: unknown): value is number | undefined {
   return value === undefined ||
     (Number.isSafeInteger(value) && (value as number) >= 0);
 }

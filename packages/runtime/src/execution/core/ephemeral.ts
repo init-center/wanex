@@ -6,11 +6,12 @@ import {
   type ProviderAccountingStore,
   type ProviderAdapter
 } from "../../provider/index.js"
-import type {
-  EphemeralQueryRequest,
-  EphemeralQueryResult,
-  ModelEndpoint,
-  RuntimeAbortSignal
+import {
+  canonicalJson,
+  type EphemeralQueryRequest,
+  type EphemeralQueryResult,
+  type ModelEndpoint,
+  type RuntimeAbortSignal
 } from "@wanex/protocol"
 import type { WanexSessionCore } from "../../sessions/index.js"
 import { runCancellable, throwIfAborted } from "./cancellable.js"
@@ -204,22 +205,7 @@ function assertProviderMatchesEndpoint(
 }
 
 function digestJson(value: unknown): string {
-  return createHash("sha256").update(stableJson(value)).digest("hex")
-}
-
-function stableJson(value: unknown): string {
-  if (Array.isArray(value)) {
-    return `[${value.map(stableJson).join(",")}]`
-  }
-  if (value !== null && typeof value === "object") {
-    const entries = Object.entries(value as Record<string, unknown>).sort(
-      ([left], [right]) => left.localeCompare(right)
-    )
-    return `{${entries
-      .map(([key, item]) => `${JSON.stringify(key)}:${stableJson(item)}`)
-      .join(",")}}`
-  }
-  return JSON.stringify(value)
+  return createHash("sha256").update(canonicalJson(value)).digest("hex")
 }
 
 function validateEphemeralQueryRequest(

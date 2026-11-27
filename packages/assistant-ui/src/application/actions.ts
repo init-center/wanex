@@ -1,4 +1,4 @@
-import { dispatchAction } from "./actions/dispatch.js"
+import { dispatchTypedAction, type DispatchedAction } from "./actions/dispatch.js"
 import { operationStatusAfterAction } from "./actions/status.js"
 import {
   nextCommandExecutionAfterAction,
@@ -22,8 +22,8 @@ import type {
   SideQueryViewModel,
   WorkbenchViewModel
 } from "./model.js"
-import type { SurfaceEnvelopeLike } from "./actions/model.js"
 
+export type { DispatchedAction } from "./actions/dispatch.js"
 export type { SurfaceEnvelopeLike } from "./actions/model.js"
 export {
   failedOperationStatus,
@@ -32,7 +32,7 @@ export {
 } from "./actions/status.js"
 
 export interface SurfaceActionTransition {
-  readonly actionResult: SurfaceEnvelopeLike
+  readonly dispatched: DispatchedAction
   readonly operationStatus: OperationStatusViewModel
   readonly commandPreview: CommandPreviewViewModel
   readonly commandExecution: CommandExecutionViewModel
@@ -64,55 +64,50 @@ export async function runSurfaceAction(request: {
   readonly plan: PlanViewModel
   readonly workbench: WorkbenchViewModel
 }): Promise<SurfaceActionTransition> {
-  const actionResult = await dispatchAction(
+  const dispatched = await dispatchTypedAction(
     request.options,
     request.action,
     request.actionOptions
   )
   const operationStatus = operationStatusAfterAction({
-    action: request.action,
-    actionResult,
+    dispatched,
     now: request.now
   })
   const executionActivity = await nextExecutionActivityAfterAction({
     client: request.options.client,
     previous: request.executionActivity,
-    action: request.action,
-    actionResult,
+    dispatched,
     updatedAt: operationStatus.updatedAt ?? request.now()
   })
   return {
-    actionResult,
+    dispatched,
     operationStatus,
     conversation: nextConversationAfterAction({
       previous: request.conversation,
       action: request.action,
-      actionResult
+      dispatched
     }),
     sideQuery: nextSideQueryAfterAction({
       previous: request.sideQuery,
-      action: request.action,
-      actionResult
+      dispatched
     }),
     plan: nextPlanAfterAction({
       previous: request.plan,
-      actionResult
+      dispatched
     }),
     workbench: nextWorkbenchAfterAction({
       previous: request.workbench,
       action: request.action,
-      actionResult
+      dispatched
     }),
     commandPreview: nextCommandPreviewAfterAction({
       previous: request.commandPreview,
-      action: request.action,
-      actionResult,
+      dispatched,
       updatedAt: operationStatus.updatedAt ?? request.now()
     }),
     commandExecution: nextCommandExecutionAfterAction({
       previous: request.commandExecution,
-      action: request.action,
-      actionResult,
+      dispatched,
       updatedAt: operationStatus.updatedAt ?? request.now()
     }),
     executionActivity

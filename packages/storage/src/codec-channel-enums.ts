@@ -3,67 +3,27 @@ import type {
   ChannelDeliveryState,
   ChannelInboundEventState,
   ChannelProjectionRecord,
-  ChannelProjectionTargetKind
-} from "@wanex/protocol"
-import { expectString } from "./codec-common.js"
+  ChannelProjectionTargetKind,
+} from "@wanex/protocol";
+import { expectOneOf } from "./codec-common.js";
 
-export function expectChannelBindingState(value: unknown): ChannelBindingState {
-  const state = expectString(value, "channel_binding.state")
-  if (state !== "active" && state !== "revoked") {
-    throw new Error(`invalid channel binding state: ${state}`)
-  }
-  return state
-}
+export const expectChannelBindingState = (value: unknown): ChannelBindingState =>
+  expectOneOf(value, "channel_binding.state", "channel binding state", ["active", "revoked"]);
 
-export function expectChannelInboundEventState(
-  value: unknown
-): ChannelInboundEventState {
-  const state = expectString(value, "channel_inbound_event.state")
-  if (
-    state !== "received" &&
-    state !== "projected" &&
-    state !== "ignored" &&
-    state !== "failed"
-  ) {
-    throw new Error(`invalid channel inbound event state: ${state}`)
-  }
-  return state
-}
+export const expectChannelInboundEventState = (value: unknown): ChannelInboundEventState =>
+  expectOneOf(value, "channel_inbound_event.state", "channel inbound event state", [
+    "received", "projected", "ignored", "failed",
+  ]);
 
-export function expectChannelDeliveryState(value: unknown): ChannelDeliveryState {
-  const state = expectString(value, "channel_delivery.state")
-  if (
-    state !== "pending" &&
-    state !== "sent" &&
-    state !== "failed" &&
-    state !== "cancelled"
-  ) {
-    throw new Error(`invalid channel delivery state: ${state}`)
-  }
-  return state
-}
+export const expectChannelDeliveryState = (value: unknown): ChannelDeliveryState =>
+  expectOneOf(value, "channel_delivery.state", "channel delivery state", [
+    "pending", "sent", "failed", "cancelled",
+  ]);
 
-export function expectChannelProjectionTargetKind(
-  value: unknown
-): ChannelProjectionTargetKind {
-  const kind = expectString(value, "channel_projection.target_kind")
-  if (
-    kind !== "session.turn" &&
-    kind !== "team.message" &&
-    kind !== "workspace.task" &&
-    kind !== "ignored"
-  ) {
-    throw new Error(`invalid channel projection target kind: ${kind}`)
-  }
-  return kind
-}
+export const expectChannelProjectionTargetKind = (value: unknown): ChannelProjectionTargetKind =>
+  expectOneOf(value, "channel_projection.target_kind", "channel projection target kind", [
+    "session.turn", "team.message", "workspace.task", "ignored",
+  ]);
 
-export function expectChannelProjectionState(
-  value: unknown
-): ChannelProjectionRecord["state"] {
-  const state = expectString(value, "channel_projection.state")
-  if (state !== "projected" && state !== "ignored") {
-    throw new Error(`invalid channel projection state: ${state}`)
-  }
-  return state
-}
+export const expectChannelProjectionState = (value: unknown): ChannelProjectionRecord["state"] =>
+  expectOneOf(value, "channel_projection.state", "channel projection state", ["projected", "ignored"]);

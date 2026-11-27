@@ -13,7 +13,7 @@ export function validateChangeSet(changeSet: ChangeSetIntent): void {
   const paths = new Set<string>()
   for (const change of changeSet.changes) {
     for (const text of [change.baseText, change.targetText, ...(change.edits ?? []).flatMap(edit => [edit.oldText, edit.newText])]) {
-      if (text !== undefined && (text.includes("\0") || Buffer.from(text, "utf8").toString("utf8") !== text)) throw new WorkspaceEditInputError("invalid_input", change.path, "Text must be valid Unicode without NUL bytes")
+      if (text !== undefined && (text.includes("\0") || !text.isWellFormed())) throw new WorkspaceEditInputError("invalid_input", change.path, "Text must be valid Unicode without NUL bytes")
     }
     try {
       if (normalizeWorkspaceRelativePath(change.path) !== change.path) throw new Error("noncanonical path")

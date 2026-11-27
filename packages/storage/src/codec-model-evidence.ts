@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto"
 import {
+  canonicalJson,
   normalizeModelDescriptor,
   validateModelReasoningSelection,
   MODEL_OPERATIONS,
@@ -188,7 +189,7 @@ export function expectSha256(value: JsonValue | undefined, label: string): strin
 }
 
 export function digestJson(value: unknown): string {
-  return createHash("sha256").update(stableJson(value)).digest("hex")
+  return createHash("sha256").update(canonicalJson(value)).digest("hex")
 }
 
 export function requireExactKeys(
@@ -219,7 +220,7 @@ export function requireAllowedKeys(
 }
 function readModelDescriptor(value: JsonValue | undefined, label: string): ModelDescriptor {
   const model = normalizeModelDescriptor(value)
-  if (stableJson(model) !== stableJson(value)) {
+  if (canonicalJson(model) !== canonicalJson(value)) {
     throw new Error(`${label} must use canonical model descriptor values and order`)
   }
   return model
@@ -313,16 +314,4 @@ function optionalNonEmptyString(
     throw new Error(`${label} must not be empty`)
   }
   return result
-}
-
-function stableJson(value: unknown): string {
-  if (value === null || typeof value !== "object") return JSON.stringify(value)
-  if (Array.isArray(value)) return `[${value.map(stableJson).join(",")}]`
-  return `{${Object.keys(value as Record<string, unknown>)
-    .sort()
-    .map(
-      (key) =>
-        `${JSON.stringify(key)}:${stableJson((value as Record<string, unknown>)[key])}`
-    )
-    .join(",")}}`
 }

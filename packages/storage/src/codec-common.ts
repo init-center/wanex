@@ -42,6 +42,29 @@ export function isRecord(value: unknown): value is Record<string, JsonValue> {
   return typeof value === "object" && value !== null && !Array.isArray(value)
 }
 
+export function expectRecord(
+  value: unknown,
+  label: string
+): Record<string, JsonValue> {
+  if (!isRecord(value)) {
+    throw new Error(`${label} must be an object`)
+  }
+  return value
+}
+
+export function expectOneOf<T extends string>(
+  value: unknown,
+  field: string,
+  label: string,
+  allowed: readonly T[]
+): T {
+  const string = expectString(value, field)
+  if (!allowed.includes(string as T)) {
+    throw new Error(`invalid ${label}: ${string}`)
+  }
+  return string as T
+}
+
 export function assertArray(
   value: unknown,
   name: string

@@ -4,7 +4,7 @@ import {
   ListToolsRequestSchema
 } from "@modelcontextprotocol/sdk/types.js"
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js"
-import type { JsonValue, ToolResultContentPart } from "@wanex/protocol"
+import { canonicalJson, type JsonValue, type ToolResultContentPart } from "@wanex/protocol"
 import type { WanexMcpRuntimeServerOptions } from "./types.js"
 
 export const WANEX_MCP_SERVER = "wanex-mcp-server" as const
@@ -118,17 +118,6 @@ function mcpContentBlock(part: ToolResultContentPart) {
       sha256: part.sha256
     })
   }
-}
-
-function canonicalJson(value: unknown): string {
-  if (value === null || typeof value !== "object") return JSON.stringify(value)
-  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`
-  return `{${Object.keys(value as Record<string, unknown>)
-    .sort()
-    .map((key) =>
-      `${JSON.stringify(key)}:${canonicalJson((value as Record<string, unknown>)[key])}`
-    )
-    .join(",")}}`
 }
 
 function jsonClone<T>(value: T): T {

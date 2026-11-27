@@ -1,19 +1,13 @@
+import type { CommandInvocationPreview } from "@wanex/assistant/surface"
 import type {
   Action,
   OperationStatusViewModel,
   Snapshot,
   WorkbenchSourceResult
 } from "../model.js"
+import type { DispatchedAction } from "./dispatch.js"
 import type { SurfaceEnvelopeLike } from "./model.js"
-import {
-  conversationResult,
-  isSuccessfulCommandExecutionEnvelope,
-  isSuccessfulCommandPreviewEnvelope,
-  isSuccessfulConversationEnvelope,
-  isSuccessfulWorkbenchEnvelope,
-  isRecord,
-  type CommandPreviewLike
-} from "./guards.js"
+import { conversationResult, conversationSourceFromDispatched } from "./guards.js"
 
 export function failedOperationStatus(request: {
   readonly action: Action["type"]
@@ -63,113 +57,117 @@ export function withActionDiagnostic(
 }
 
 export function operationStatusAfterAction(request: {
-  readonly action: Action
-  readonly actionResult: SurfaceEnvelopeLike
+  readonly dispatched: DispatchedAction
   readonly now: () => number
 }): OperationStatusViewModel {
   const updatedAt = request.now()
-  if (isFailedActionResult(request.actionResult)) {
+  const { dispatched } = request
+  if (!dispatched.envelope.ok) {
     return failedOperationStatus({
-      action: request.action.type,
-      message: request.actionResult.error.message,
+      action: dispatched.action,
+      message: dispatched.envelope.error.message,
       updatedAt
     })
   }
-  if (
-    isPluginManagementAction(request.action.type) &&
-    request.actionResult.ok &&
-    isRecord(request.actionResult.value) &&
-    request.actionResult.value.kind === "plugin.management.rejected" &&
-    typeof request.actionResult.value.message === "string"
-  ) {
-    return blockedOperationStatus({
-      action: request.action.type,
-      message: request.actionResult.value.message,
-      updatedAt
-    })
-  }
-  if (
-    isScheduleAction(request.action.type) &&
-    request.actionResult.ok &&
-    isRecord(request.actionResult.value) &&
-    (request.actionResult.value.kind === "assistant.schedule.conflict" ||
-      request.actionResult.value.kind === "assistant.schedule.rejected") &&
-    typeof request.actionResult.value.message === "string"
-  ) {
-    return blockedOperationStatus({
-      action: request.action.type,
-      message: request.actionResult.value.message,
-      updatedAt
-    })
-  }
-  if (isSuccessfulWorkbenchEnvelope(request.actionResult)) {
-    return workbenchOperationStatus({
-      action: request.action.type,
-      result: request.actionResult.value,
-      updatedAt
-    })
-  }
-  if (isSuccessfulConversationEnvelope(request.actionResult)) {
-    const value = request.actionResult.value
-    if (value.kind === "assistant.conversation-queue.mutated" && value.status !== "applied") {
-      return blockedOperationStatus({action:request.action.type,updatedAt,message:`Queued message could not be changed: ${value.status.replaceAll("_"," ")}`})
-    }
-    if (value.kind === "assistant.conversation-operation.cancel" && value.status === "target_changed") {
-      return blockedOperationStatus({action:request.action.type,updatedAt,message:"The response has changed; stop was not applied to the next response"})
-    }
-    const result = conversationResult(request.actionResult.value)
-    if (result.kind === "assistant.conversation-operation.rejected") {
-      return blockedOperationStatus({
-        action: request.action.type,
-        message: result.message,
-        updatedAt
-      })
-    }
-    return succeededOperationStatus(request.action.type, updatedAt)
-  }
-  if (isSuccessfulCommandPreviewEnvelope(request.actionResult)) {
-    return commandPreviewOperationStatus({
-      action: request.action.type,
-      preview: request.actionResult.value,
-      updatedAt
-    })
-  }
-  if (isSuccessfulCommandExecutionEnvelope(request.actionResult)) {
-    return request.actionResult.value.kind === "rejected"
-      ? blockedOperationStatus({
-          action: request.action.type,
-          message: request.actionResult.value.message,
+  switch (dispatched.action) {
+    case "read-plugin-management":
+    case "request-local-plugin-review":
+    case "approve-local-plugin-review":
+    case "cancel-local-plugin-review":
+    case "set-plugin-install-state":
+    case "retry-plugin-refresh": {
+      const value = dispatched.envelope.value
+      if (value.kind === "plugin.management.rejected") {
+        return blockedOperationStatus({
+          action: dispatched.action,
+          message: value.message,
           updatedAt
         })
-      : succeededOperationStatus(request.action.type, updatedAt)
+      }
+      return succeededOperationStatus(dispatched.action, updatedAt)
+    }
+    case "read-schedule":
+    case "list-schedule-runs":
+    case "run-schedule-now":
+    case "skip-schedule-next":
+    case "load-more-schedules":
+    case "create-schedule":
+    case "replace-schedule":
+    case "set-schedule-enabled":
+    case "remove-schedule": {
+      const value = dispatched.envelope.value
+      if (
+        value.kind === "assistant.schedule.conflict" ||
+        value.kind === "assistant.schedule.rejected"
+      ) {
+        return blockedOperationStatus({
+          action: dispatched.action,
+          message: value.message,
+          updatedAt
+        })
+      }
+      return succeededOperationStatus(dispatched.action, updatedAt)
+    }
+    case "open-workbench":
+      return workbenchOperationStatus({
+        action: dispatched.action,
+        result: dispatched.envelope.value,
+        updatedAt
+      })
+    case "preview-command":
+      return commandPreviewOperationStatus({
+        action: dispatched.action,
+        preview: dispatched.envelope.value,
+        updatedAt
+      })
+    case "execute-command":
+      return dispatched.envelope.value.kind === "rejected"
+        ? blockedOperationStatus({
+            action: dispatched.action,
+            message: dispatched.envelope.value.message,
+            updatedAt
+          })
+        : succeededOperationStatus(dispatched.action, updatedAt)
+    default: {
+      const conversationSource = conversationSourceFromDispatched(dispatched)
+      if (conversationSource !== undefined) {
+        if (
+          conversationSource.kind === "assistant.conversation-queue.mutated" &&
+          conversationSource.status !== "applied"
+        ) {
+          return blockedOperationStatus({
+            action: dispatched.action,
+            updatedAt,
+            message: `Queued message could not be changed: ${conversationSource.status.replaceAll("_", " ")}`
+          })
+        }
+        if (
+          conversationSource.kind === "assistant.conversation-operation.cancel" &&
+          conversationSource.status === "target_changed"
+        ) {
+          return blockedOperationStatus({
+            action: dispatched.action,
+            updatedAt,
+            message: "The response has changed; stop was not applied to the next response"
+          })
+        }
+        const result = conversationResult(conversationSource)
+        if (result.kind === "assistant.conversation-operation.rejected") {
+          return blockedOperationStatus({
+            action: dispatched.action,
+            message: result.message,
+            updatedAt
+          })
+        }
+      }
+      return succeededOperationStatus(dispatched.action, updatedAt)
+    }
   }
-  return succeededOperationStatus(request.action.type, updatedAt)
-}
-
-function isPluginManagementAction(type: Action["type"]): boolean {
-  return type === "read-plugin-management" ||
-    type === "request-local-plugin-review" ||
-    type === "approve-local-plugin-review" ||
-    type === "cancel-local-plugin-review" ||
-    type === "set-plugin-install-state" ||
-    type === "retry-plugin-refresh"
-}
-
-function isScheduleAction(type: Action["type"]): boolean {
-  return type === "read-schedule" ||
-    type === "list-schedule-runs" ||
-    type === "run-schedule-now" ||
-    type === "skip-schedule-next" ||
-    type === "load-more-schedules" ||
-    type === "create-schedule" ||
-    type === "replace-schedule" ||
-    type === "set-schedule-enabled" ||
-    type === "remove-schedule"
 }
 
 function commandPreviewOperationStatus(request: {
   readonly action: Action["type"]
-  readonly preview: CommandPreviewLike
+  readonly preview: CommandInvocationPreview
   readonly updatedAt: number
 }): OperationStatusViewModel {
   if (request.preview.kind === "rejected") {

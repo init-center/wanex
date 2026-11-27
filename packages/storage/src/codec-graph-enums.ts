@@ -2,59 +2,26 @@ import type {
   DelegationDependencyKind,
   DelegationGraphState,
   DelegationNodeKind,
-  DelegationNodeState
-} from "@wanex/protocol"
-import { expectString } from "./codec-common.js"
+  DelegationNodeState,
+} from "@wanex/protocol";
+import { expectOneOf } from "./codec-common.js";
 
-export function expectDelegationGraphState(value: unknown): DelegationGraphState {
-  const state = expectString(value, "delegation_graph.state")
-  if (
-    state !== "open" &&
-    state !== "running" &&
-    state !== "succeeded" &&
-    state !== "failed" &&
-    state !== "cancelled"
-  ) {
-    throw new Error(`invalid delegation graph state: ${state}`)
-  }
-  return state
-}
+export const expectDelegationGraphState = (value: unknown): DelegationGraphState =>
+  expectOneOf(value, "delegation_graph.state", "delegation graph state", [
+    "open", "running", "succeeded", "failed", "cancelled",
+  ]);
 
-export function expectDelegationNodeKind(value: unknown): DelegationNodeKind {
-  const kind = expectString(value, "delegation_graph_node.kind")
-  if (
-    kind !== "agent_task" &&
-    kind !== "workspace_task" &&
-    kind !== "tool_task" &&
-    kind !== "aggregation"
-  ) {
-    throw new Error(`invalid delegation node kind: ${kind}`)
-  }
-  return kind
-}
+export const expectDelegationNodeKind = (value: unknown): DelegationNodeKind =>
+  expectOneOf(value, "delegation_graph_node.kind", "delegation node kind", [
+    "agent_task", "workspace_task", "tool_task", "aggregation",
+  ]);
 
-export function expectDelegationNodeState(value: unknown): DelegationNodeState {
-  const state = expectString(value, "delegation_graph_node.state")
-  if (
-    state !== "pending" &&
-    state !== "ready" &&
-    state !== "running" &&
-    state !== "succeeded" &&
-    state !== "failed" &&
-    state !== "cancelled" &&
-    state !== "skipped"
-  ) {
-    throw new Error(`invalid delegation node state: ${state}`)
-  }
-  return state
-}
+export const expectDelegationNodeState = (value: unknown): DelegationNodeState =>
+  expectOneOf(value, "delegation_graph_node.state", "delegation node state", [
+    "pending", "ready", "running", "succeeded", "failed", "cancelled", "skipped",
+  ]);
 
-export function expectDelegationDependencyKind(
-  value: unknown
-): DelegationDependencyKind {
-  const kind = expectString(value, "delegation_graph_dependency.kind")
-  if (kind !== "after_success" && kind !== "after_terminal") {
-    throw new Error(`invalid delegation dependency kind: ${kind}`)
-  }
-  return kind
-}
+export const expectDelegationDependencyKind = (value: unknown): DelegationDependencyKind =>
+  expectOneOf(value, "delegation_graph_dependency.kind", "delegation dependency kind", [
+    "after_success", "after_terminal",
+  ]);

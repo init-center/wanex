@@ -4,10 +4,9 @@ import type { ResolveSessionTurnAgentContextRequest } from "@wanex/runtime/execu
 import type { AssistantSkillSelection } from "@wanex/assistant/skills";
 import type { SkillLibrary } from "./library.js";
 import type { SkillSnapshot } from "@wanex/runtime/context";
-import type { JsonValue, SessionTurnAdmissionCondition, SessionTurnExecutionBinding } from "@wanex/protocol";
+import { canonicalJson, type JsonValue, type SessionTurnAdmissionCondition, type SessionTurnExecutionBinding } from "@wanex/protocol";
 const PREFIX = "assistant.skills.generation.";
-const canonical = (v: unknown): string => Array.isArray(v) ? `[${v.map(canonical).join(",")}]` : v !== null && typeof v === "object" ? `{${Object.entries(v).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([k, item]) => `${JSON.stringify(k)}:${canonical(item)}`).join(",")}}` : JSON.stringify(v);
-const digest = (v: unknown) => createHash("sha256").update(canonical(v)).digest("hex");
+const digest = (v: unknown) => createHash("sha256").update(canonicalJson(v)).digest("hex");
 /** Only admission reads current preferences. Recovery/inheritance uses exact content-addressed evidence. */
 export async function resolveSkillLibraryContext(storage: CoreStore, library: SkillLibrary | undefined, phase: ResolveSessionTurnAgentContextRequest["phase"], binding: SessionTurnExecutionBinding | undefined, selection?: AssistantSkillSelection, workspace?: { paths: readonly string[]; conditions: readonly SessionTurnAdmissionCondition[] }) {
   const bound = binding?.admissionConditions?.filter(c => c.key.startsWith(PREFIX));

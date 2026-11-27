@@ -1,8 +1,9 @@
 import { createHash } from "node:crypto"
-import type {
-  JsonValue,
-  ToolResultContentPart,
-  ToolResultMessagePart
+import {
+  canonicalJson,
+  type JsonValue,
+  type ToolResultContentPart,
+  type ToolResultMessagePart
 } from "@wanex/protocol"
 
 const MAX_PARTS = 64
@@ -48,7 +49,7 @@ export function normalizeToolResultContent(
     }
     if (part.type === "json") {
       const value = cloneJson(part.value)
-      const size = Buffer.byteLength(stableJson(value))
+      const size = Buffer.byteLength(canonicalJson(value))
       if (size > MAX_PART_BYTES) {
         throw new Error(`tool result JSON part exceeds ${MAX_PART_BYTES} bytes`)
       }
@@ -78,7 +79,7 @@ export function normalizeToolResultContent(
 export function toolResultContentDigest(
   content: readonly ToolResultContentPart[]
 ): string {
-  return createHash("sha256").update(stableJson(content)).digest("hex")
+  return createHash("sha256").update(canonicalJson(content)).digest("hex")
 }
 
 function validateResourcePart(
@@ -97,13 +98,4 @@ function validateResourcePart(
 
 function cloneJson(value: JsonValue): JsonValue {
   return JSON.parse(JSON.stringify(value)) as JsonValue
-}
-
-function stableJson(value: unknown): string {
-  if (value === null || typeof value !== "object") return JSON.stringify(value)
-  if (Array.isArray(value)) return `[${value.map(stableJson).join(",")}]`
-  return `{${Object.keys(value as Record<string, unknown>)
-    .sort()
-    .map((key) => `${JSON.stringify(key)}:${stableJson((value as Record<string, unknown>)[key])}`)
-    .join(",")}}`
 }

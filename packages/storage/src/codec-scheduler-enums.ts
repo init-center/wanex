@@ -1,77 +1,32 @@
 import type {
   SchedulerJobKind,
   SchedulerJobRecord,
-  SchedulerJobState
-} from "@wanex/protocol"
-import {
-  expectString,
-  isRecord,
-  optionalNumber,
-  withOptionalFields
-} from "./codec-common.js"
+  SchedulerJobState,
+} from "@wanex/protocol";
+import { expectOneOf, expectRecord, optionalNumber, withOptionalFields } from "./codec-common.js";
 
-export function expectRetryPolicy(
-  value: unknown,
-  name: string
-): SchedulerJobRecord["retryPolicy"] {
-  if (!isRecord(value)) {
-    throw new Error(`${name} must be an object`)
-  }
-  const strategy = expectString(value.strategy, `${name}.strategy`)
-  if (
-    strategy !== "none" &&
-    strategy !== "fixed" &&
-    strategy !== "exponential"
-  ) {
-    throw new Error(`invalid retry strategy: ${strategy}`)
-  }
+export function expectRetryPolicy(value: unknown, name: string): SchedulerJobRecord["retryPolicy"] {
+  const record = expectRecord(value, name);
+  const strategy = expectOneOf(record.strategy, `${name}.strategy`, "retry strategy", [
+    "none", "fixed", "exponential",
+  ]);
   return withOptionalFields(
     { strategy },
     {
-      initialDelayMs: optionalNumber(
-        value.initial_delay_ms,
-        `${name}.initial_delay_ms`
-      ),
-      maxDelayMs: optionalNumber(value.max_delay_ms, `${name}.max_delay_ms`)
-    }
-  )
+      initialDelayMs: optionalNumber(record.initial_delay_ms, `${name}.initial_delay_ms`),
+      maxDelayMs: optionalNumber(record.max_delay_ms, `${name}.max_delay_ms`),
+    },
+  );
 }
 
-export function expectSchedulerJobKind(value: unknown): SchedulerJobKind {
-  const kind = expectString(value, "job.kind")
-  if (
-    kind !== "session.turn" &&
-    kind !== "workspace.task" &&
-    kind !== "team.delivery" &&
-    kind !== "team.delivery.outcome" &&
-    kind !== "plugin.action" &&
-    kind !== "channel.delivery" &&
-    kind !== "gateway.delivery" &&
-    kind !== "memory.compaction" &&
-    kind !== "resource.cleanup" &&
-    kind !== "budget.grant_expire" &&
-    kind !== "provider.retry" &&
-    kind !== "config.sync" &&
-    kind !== "media.generate"
-  ) {
-    throw new Error(`invalid scheduler job kind: ${kind}`)
-  }
-  return kind
-}
+export const expectSchedulerJobKind = (value: unknown): SchedulerJobKind =>
+  expectOneOf(value, "job.kind", "scheduler job kind", [
+    "session.turn", "workspace.task", "team.delivery", "team.delivery.outcome",
+    "plugin.action", "channel.delivery", "gateway.delivery", "memory.compaction",
+    "resource.cleanup", "budget.grant_expire", "provider.retry", "config.sync", "media.generate",
+  ]);
 
-export function expectSchedulerJobState(value: unknown): SchedulerJobState {
-  const state = expectString(value, "job.state")
-  if (
-    state !== "pending" &&
-    state !== "ready" &&
-    state !== "running" &&
-    state !== "waiting" &&
-    state !== "succeeded" &&
-    state !== "retry_scheduled" &&
-    state !== "failed" &&
-    state !== "cancelled"
-  ) {
-    throw new Error(`invalid scheduler job state: ${state}`)
-  }
-  return state
-}
+export const expectSchedulerJobState = (value: unknown): SchedulerJobState =>
+  expectOneOf(value, "job.state", "scheduler job state", [
+    "pending", "ready", "running", "waiting", "succeeded", "retry_scheduled", "failed", "cancelled",
+  ]);

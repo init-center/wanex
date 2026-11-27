@@ -16,12 +16,13 @@ import {
   type A2uiTableNode,
   type A2uiTabsNode,
 } from "@wanex/assistant/ui-cards";
-import type { Client, PreparedResourceDelivery } from "../../client/contracts.js";
+import type { Client } from "../../client/contracts.js";
 import { useAppTranslation } from "../../i18n/provider.js";
 import { Check } from "../icons/index.js";
 import { Select as LunarSelect } from "../primitives/select.js";
 import { Switch as LunarSwitch } from "../primitives/switch.js";
 import type { ResourcePresentation } from "../resources/card.js";
+import { fetchVerifiedResourceText } from "../resources/fetch-verified.js";
 import { resourceResultKey, useOpenResult } from "../resources/results.js";
 import { A2uiChart } from "./a2ui-chart.js";
 import {
@@ -88,85 +89,23 @@ export function A2uiCard({
       return;
     }
     const abort = new AbortController();
-    let delivery: PreparedResourceDelivery | undefined;
-    const release = () => {
-      if (delivery) {
-        void client.releaseResourceDelivery?.(delivery).catch(() => {});
-        delivery = undefined;
-      }
-    };
     setLoadState({});
     setActionFeedback(undefined);
     void (async () => {
       try {
-        if (!client.prepareResourceDelivery) {
-          throw new Error("Resource delivery unavailable");
-        }
-        if (resource.sizeBytes <= 0 || resource.sizeBytes > A2UI_MAX_BYTES) {
-          throw new Error("A2UI card size out of bounds");
-        }
-        delivery = await client.prepareResourceDelivery({
+        const { text, sizeBytes } = await fetchVerifiedResourceText({
+          client,
           resourceId: resource.resourceId,
           sha256: resource.sha256,
-          purpose: "preview",
-          ...(sessionId === undefined ? {} : { sessionId }),
-        });
-        if (abort.signal.aborted) return;
-        if (
-          delivery.resourceId !== resource.resourceId ||
-          delivery.sha256 !== resource.sha256 ||
-          delivery.sessionId !== sessionId ||
-          delivery.purpose !== "preview" ||
-          delivery.sizeBytes !== resource.sizeBytes ||
-          delivery.mediaType !== resource.mediaType ||
-          delivery.resourceKind !== resource.kind
-        ) {
-          throw new Error("Card resource evidence mismatch");
-        }
-        const response = await fetch(delivery.url, {
+          sizeBytes: resource.sizeBytes,
+          maxBytes: A2UI_MAX_BYTES,
+          resourceKind: resource.kind,
+          mediaType: resource.mediaType,
+          sessionId,
           signal: abort.signal,
-          cache: "no-store",
-          redirect: "error",
         });
-        if (!response.ok || !response.body) {
-          throw new Error("Card payload unavailable");
-        }
-        const reader = response.body.getReader();
-        const chunks: Uint8Array[] = [];
-        let size = 0;
-        try {
-          while (true) {
-            const next = await reader.read();
-            if (next.done) break;
-            size += next.value.byteLength;
-            if (size > resource.sizeBytes || size > A2UI_MAX_BYTES) {
-              throw new Error("Card payload exceeds declared size");
-            }
-            chunks.push(next.value);
-          }
-        } finally {
-          await reader.cancel().catch(() => {});
-          reader.releaseLock();
-        }
-        if (size !== resource.sizeBytes) {
-          throw new Error("Card payload incomplete");
-        }
-        const bytes = new Uint8Array(size);
-        let offset = 0;
-        for (const chunk of chunks) {
-          bytes.set(chunk, offset);
-          offset += chunk.byteLength;
-        }
-        const digest = Array.from(
-          new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)),
-          (b) => b.toString(16).padStart(2, "0"),
-        ).join("");
-        if (digest !== resource.sha256) {
-          throw new Error("Card digest mismatch");
-        }
-        const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
         const doc = parseA2uiCardDocument(text);
-        setCachedCardPayload(client, payloadKey, doc, size);
+        setCachedCardPayload(client, payloadKey, doc, sizeBytes);
         if (!abort.signal.aborted) {
           setDataModel(
             getCachedCardState<Record<string, JsonValue>>(client, stateKey) ?? doc.dataModel,
@@ -177,13 +116,10 @@ export function A2uiCard({
         if (!abort.signal.aborted) {
           setLoadState({ owner, error: t("cardLoadFailed") });
         }
-      } finally {
-        release();
       }
     })();
     return () => {
       abort.abort();
-      release();
     };
   }, [
     client,

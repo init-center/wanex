@@ -36,11 +36,17 @@ export function WorkspaceChangeGroupCard({ group, ...props }: Props) {
 }
 export function WorkspaceChangeGroupDetails({ group, ...props }: Props) {
   const { t } = useAppTranslation("changes");
+  const [openHistory, setOpenHistory] = useState<{ readonly groupRef: string; readonly open: boolean }>();
+  const historyOpen = openHistory?.groupRef === group.groupRef && openHistory.open;
   const observed = group.changes.filter(change => change.changeKind === "observed");
   const transactions = group.changes.filter(change => change.changeKind !== "observed");
   return <div className={styles["change-group-details"]}>
     {observed.map(change => <WorkspaceChangeCard key={change.changeRef} {...props} change={change} initiallyExpanded />)}
-    {observed.length && transactions.length ? <Disclosure className={styles["change-history"]}>
+    {observed.length && transactions.length ? <Disclosure
+      className={styles["change-history"]}
+      open={historyOpen}
+      onOpenChange={(open) => setOpenHistory({ groupRef: group.groupRef, open })}
+    >
       <DisclosureTrigger>{t("history")}</DisclosureTrigger>
       {[...transactions].reverse().map(change => <WorkspaceChangeCard key={change.changeRef} {...props} change={change} />)}
     </Disclosure> : observed.length ? null : [...transactions].reverse().map(change => <WorkspaceChangeCard key={change.changeRef} {...props} change={change} initiallyExpanded={transactions.length === 1} />)}

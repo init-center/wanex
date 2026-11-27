@@ -183,6 +183,7 @@ describe("workbench workspace explorer & git reader", () => {
       GIT_COMMITTER_EMAIL: "test@example.com",
     };
     await execFileAsync("git", ["init", "-b", "main"], { cwd: repo, env: gitEnv });
+    await execFileAsync("git", ["config", "core.autocrlf", "false"], { cwd: repo, env: gitEnv });
     await writeFile(join(repo, "a.ts"), "export const a = 1;\n", "utf8");
     await writeFile(join(repo, "b.ts"), "export const b = 2;\n", "utf8");
 

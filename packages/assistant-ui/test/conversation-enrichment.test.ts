@@ -44,6 +44,10 @@ it("retains loaded workspace change presentation while a same-revision refresh i
   const retained = retainPendingConversationDetails(loaded, pending);
   expect(retained.detailsPending).toBe(true);
   expect(retained.historyRows[0]?.workspaceChanges).toEqual(workspaceChanges);
+  const secondPending = conversation({ detailsPending: true });
+  const retainedAgain = retainPendingConversationDetails(retained, secondPending);
+  expect(retainedAgain.detailsPending).toBe(true);
+  expect(retainedAgain.historyRows[0]?.workspaceChanges).toEqual(workspaceChanges);
   const changedRevision = conversation({
     detailsPending: true,
     history: { revision: "next-revision" },

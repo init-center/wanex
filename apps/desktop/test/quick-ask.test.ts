@@ -1,3 +1,4 @@
+import { join } from "node:path";
 import { describe, expect, it, vi } from "vite-plus/test";
 import {
   DESKTOP_QUICK_ASK_IPC,
@@ -166,7 +167,7 @@ describe("Phase 2068: native region screenshot capture", () => {
     expect(execFile).toHaveBeenCalledExactlyOnceWith(MACOS_SCREEN_CAPTURE_BIN, [
       "-i",
       "-x",
-      "/tmp/wanex-capture-ok/capture.png",
+      join("/tmp/wanex-capture-ok", "capture.png"),
     ]);
     expect(result.kind).toBe("captured");
     if (result.kind === "captured") {

@@ -85,3 +85,28 @@ it("uses observed net files as primary review and retains transactions only in h
   expect(dispatchAction.mock.calls.every(([action]) => action.type === "read-workspace-change" && action.input.changeRef === "observed")).toBe(true);
   expect(groupFilePaths({ ...group, changes: [{ ...observed, totalFileCount: 0, files: [] }, create] })).toEqual([]);
 });
+
+it("keeps Edit history open across Undo/Reapply when observed net diff disappears and returns", async () => {
+  const observed: WorkspaceChangeSummary = { ...create, changeKind: "observed", status: "observed", changeRef: "observed", actions: [], totalFileCount: 1, files: [{ path: "weather.py", kind: "create" }] };
+  const undone: WorkspaceChangeSummary = { ...create, status: "undone", actions: ["reapply"] };
+  const appliedGroup = groupWorkspaceChanges([row("one", [create, observed])])[0]!;
+  const undoneGroup = groupWorkspaceChanges([row("one", [undone])])[0]!;
+  const otherGroup = { ...appliedGroup, groupRef: "other-turn-root" };
+  const dispatchAction = vi.fn(async action => ({ ok: true, action: action.type, snapshot: {} as Snapshot, value: { ...observed, files: observed.files } }));
+  const client = { dispatchAction } as unknown as Client;
+
+  await act(async () => root.render(<WorkspaceChangeGroupDetails group={appliedGroup} sessionId="session" client={client} onSnapshot={vi.fn()} onError={vi.fn()} />));
+  expect(disclosureOpen(document.querySelector("[data-ui-disclosure]")!)).toBe(false);
+  await act(async () => { await setDisclosureOpen(document.querySelector("[data-ui-disclosure]")!, true); });
+  expect(disclosureOpen(document.querySelector("[data-ui-disclosure]")!)).toBe(true);
+
+  await act(async () => root.render(<WorkspaceChangeGroupDetails group={undoneGroup} sessionId="session" client={client} onSnapshot={vi.fn()} onError={vi.fn()} />));
+  expect(document.querySelector("[data-ui-disclosure]")).toBeNull();
+  expect(document.querySelector('[data-ui-workspace-change="direct"]')?.textContent).toContain("Reapply");
+
+  await act(async () => root.render(<WorkspaceChangeGroupDetails group={appliedGroup} sessionId="session" client={client} onSnapshot={vi.fn()} onError={vi.fn()} />));
+  expect(disclosureOpen(document.querySelector("[data-ui-disclosure]")!)).toBe(true);
+
+  await act(async () => root.render(<WorkspaceChangeGroupDetails group={otherGroup} sessionId="session" client={client} onSnapshot={vi.fn()} onError={vi.fn()} />));
+  expect(disclosureOpen(document.querySelector("[data-ui-disclosure]")!)).toBe(false);
+});

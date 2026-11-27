@@ -41,7 +41,7 @@ export function retainPendingConversationDetails(
   previous: ConversationViewModel,
   candidate: ConversationViewModel,
 ): ConversationViewModel {
-  if (!candidate.detailsPending || previous.detailsPending) return candidate;
+  if (!candidate.detailsPending) return candidate;
   const enriched = enrichConversation(candidate, previous);
   return enriched === candidate ? candidate : { ...enriched, detailsPending: true };
 }

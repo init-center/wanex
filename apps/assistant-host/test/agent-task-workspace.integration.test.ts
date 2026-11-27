@@ -12,17 +12,21 @@ import { createAssistantHostHandle } from "../src/application/assistant.js";
 import { startWorkspaceAssistantHostInternal } from "../src/application/workspace.js";
 
 it.each([
-  "success",
   "delivery",
-  "team",
-  "team_conflict",
-  "conflict",
-  "held",
-  "verify_failure",
-  "cancel",
-  "unsafe_collection",
-  "escape",
-  "revoked",
+  ...(process.platform === "darwin"
+    ? ([
+        "success",
+        "team",
+        "team_conflict",
+        "conflict",
+        "held",
+        "verify_failure",
+        "cancel",
+        "unsafe_collection",
+        "escape",
+        "revoked",
+      ] as const)
+    : []),
 ] as const)(
   "persistent child workspaces retain iterative state and real review: %s",
   async (mode) => {
@@ -190,7 +194,7 @@ it.each([
       serviceBin: join(import.meta.dirname, "../../../target/debug/wanex-system-service"),
       workspace: {
         hostId: "proposals",
-        executionEnvironment: "macos-seatbelt" as const,
+        ...(process.platform === "darwin" ? { executionEnvironment: "macos-seatbelt" as const } : {}),
         commandPrograms: ["node"],
         initialRoots: [
           { id: "project", path: project, effects: ["read", "write", "create", "remove"] as const },

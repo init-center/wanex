@@ -749,6 +749,7 @@ describe("Assistant Host durable workspace", () => {
       }
     });
     await initializeRepository(first);
+    await writeFile(join(first, ".gitignore"), "escape.txt\n.env.local\n");
     await mkdir(join(first, ".wanex"), { recursive: true });
     await writeFile(join(first, ".env.local"), "LOCAL_ONLY");
     await writeFile(join(first, ".wanex/task-profile.json"), JSON.stringify({

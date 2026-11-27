@@ -4,6 +4,10 @@ import { cp, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises"
 import { join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { promisify } from "node:util"
+import {
+  resolveCpuMemoryConcurrency,
+  runWithConcurrency
+} from "./concurrency.mjs"
 import { buildNode } from "./toolchain/node-build.mjs"
 import {
   artifactBareImportIsExternal,
@@ -59,49 +63,66 @@ if (options.worker) {
   }
   await mkdir(stagingRoot, { recursive: true })
 
+  const batches = []
   for (const packageInfo of selected) {
-    await buildPackage({ packageInfo, policy, stagingRoot })
+    const stagingDir = join(stagingRoot, encodedPackageName(packageInfo.name))
+    await rm(stagingDir, { recursive: true, force: true })
+    await mkdir(join(stagingDir, "dist"), { recursive: true })
+    for (
+      let offset = 0;
+      offset < packageInfo.entries.length;
+      offset += MAX_ENTRIES_PER_WORKER
+    ) {
+      const count = Math.min(
+        MAX_ENTRIES_PER_WORKER,
+        packageInfo.entries.length - offset
+      )
+      batches.push({ packageInfo, offset, count })
+    }
   }
 
-  console.log(`SDK staging built: ${selected.length} packages`)
-}
-
-async function buildPackage(request) {
-  const stagingDir = join(
-    request.stagingRoot,
-    encodedPackageName(request.packageInfo.name)
-  )
-  await rm(stagingDir, { recursive: true, force: true })
-  await mkdir(join(stagingDir, "dist"), { recursive: true })
-  for (
-    let offset = 0;
-    offset < request.packageInfo.entries.length;
-    offset += MAX_ENTRIES_PER_WORKER
-  ) {
-    const count = Math.min(
-      MAX_ENTRIES_PER_WORKER,
-      request.packageInfo.entries.length - offset
-    )
-    const result = await execFileAsync(
+  const concurrency = resolveCpuMemoryConcurrency({
+    bytesPerWorker: Math.floor(1.5 * 1024 ** 3)
+  })
+  const outputs = await runWithConcurrency(batches, concurrency, async (batch) =>
+    await execFileAsync(
       process.execPath,
       [
         scriptPath,
         "--worker",
         "--package",
-        request.packageInfo.name,
+        batch.packageInfo.name,
         "--entry-start",
-        String(offset),
+        String(batch.offset),
         "--entry-count",
-        String(count)
+        String(batch.count)
       ],
       {
         cwd: workspaceRoot,
         maxBuffer: 30 * 1024 * 1024
       }
     )
+  )
+  for (const result of outputs) {
     if (result.stdout) process.stdout.write(result.stdout)
     if (result.stderr) process.stderr.write(result.stderr)
   }
+
+  await runWithConcurrency(selected, concurrency, async (packageInfo) => {
+    await finalizePackage({ packageInfo, stagingRoot })
+  })
+  for (const packageInfo of selected) {
+    console.log(`${packageInfo.name}: ${packageInfo.entries.length} entries`)
+  }
+
+  console.log(`SDK staging built: ${selected.length} packages`)
+}
+
+async function finalizePackage(request) {
+  const stagingDir = join(
+    request.stagingRoot,
+    encodedPackageName(request.packageInfo.name)
+  )
   const manifest = createStagingManifest(request.packageInfo)
   await writeFile(
     join(stagingDir, "package.json"),
@@ -113,7 +134,6 @@ async function buildPackage(request) {
     join(stagingDir, "README.md")
   )
   await assertNoInternalProtocol(stagingDir)
-  console.log(`${request.packageInfo.name}: ${request.packageInfo.entries.length} entries`)
 }
 
 async function buildEntries(request) {

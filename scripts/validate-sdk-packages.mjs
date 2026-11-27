@@ -3,6 +3,10 @@ import { execFile } from "node:child_process"
 import { readFile } from "node:fs/promises"
 import { join } from "node:path"
 import { promisify } from "node:util"
+import {
+  resolveCpuMemoryConcurrency,
+  runWithConcurrency
+} from "./concurrency.mjs"
 import { resolvePackageBinary } from "./process-step.mjs"
 import { loadSdkDistributionPolicy, workspaceRoot } from "./sdk/distribution-policy.mjs"
 
@@ -12,46 +16,46 @@ const report = JSON.parse(await readFile(
   join(policy.outputDir, "reports/artifacts.json"),
   "utf8"
 ))
-const failures = []
-
-for (const artifact of report.packages) {
+const publintBin = resolvePackageBinary("publint", "publint")
+const attwBin = resolvePackageBinary("@arethetypeswrong/cli", "attw")
+const tasks = report.packages.flatMap((artifact) => {
   const tarball = join(policy.outputDir, "tarballs", artifact.filename)
-  for (const validation of [
+  return [
     {
+      package: artifact.name,
       name: "publint",
       command: process.execPath,
-      args: [
-        resolvePackageBinary("publint", "publint"),
-        "run",
-        tarball,
-        "--strict"
-      ]
+      args: [publintBin, "run", tarball, "--strict"]
     },
     {
+      package: artifact.name,
       name: "attw",
       command: process.execPath,
-      args: [
-        resolvePackageBinary("@arethetypeswrong/cli", "attw"),
-        tarball,
-        "--profile",
-        "esm-only",
-        "--quiet"
-      ]
+      args: [attwBin, tarball, "--profile", "esm-only", "--quiet"]
     }
-  ]) {
-    try {
-      await execFileAsync(validation.command, validation.args, {
-        cwd: workspaceRoot,
-        maxBuffer: 10 * 1024 * 1024
-      })
-    } catch (error) {
-      failures.push({
-        package: artifact.name,
-        validator: validation.name,
-        message: error.stderr || error.stdout || error.message
-      })
+  ]
+})
+
+const concurrency = resolveCpuMemoryConcurrency({
+  bytesPerWorker: 512 * 1024 ** 2
+})
+const results = await runWithConcurrency(tasks, concurrency, async (validation) => {
+  try {
+    await execFileAsync(validation.command, validation.args, {
+      cwd: workspaceRoot,
+      maxBuffer: 10 * 1024 * 1024
+    })
+    return null
+  } catch (error) {
+    return {
+      package: validation.package,
+      validator: validation.name,
+      message: error.stderr || error.stdout || error.message
     }
   }
+})
+const failures = results.filter((item) => item !== null)
+for (const artifact of report.packages) {
   console.log(`${artifact.name}: publint + attw`)
 }
 

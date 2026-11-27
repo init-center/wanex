@@ -25,6 +25,10 @@ import {
 } from "./external-consumers/native-package-proof.mjs"
 import { runExternalFixture } from "./external-consumers/fixture-runner.mjs"
 import { withExternalFixtureRoot } from "./external-consumers/runner.mjs"
+import {
+  resolveCpuMemoryConcurrency,
+  runWithConcurrency
+} from "./concurrency.mjs"
 
 const args = parseArgs(process.argv.slice(2))
 const policy = await loadSdkDistributionPolicy()
@@ -73,11 +77,13 @@ const registry = await startReadOnlyNpmRegistry({ packages: registryPackages })
 let receipts
 
 try {
-  receipts = await withExternalFixtureRoot(workspaceRoot, async (externalRoot) => {
-    const completed = []
-    for (const fixture of fixtures) {
+  const concurrency = resolveCpuMemoryConcurrency({
+    bytesPerWorker: 1024 ** 3
+  })
+  receipts = await withExternalFixtureRoot(workspaceRoot, async (externalRoot) =>
+    await runWithConcurrency(fixtures, concurrency, async (fixture) => {
       process.stdout.write(`\n==> External consumer: ${fixture.id}\n`)
-      completed.push(await runExternalFixture({
+      return await runExternalFixture({
         fixture,
         externalRoot,
         registry,
@@ -85,10 +91,9 @@ try {
         serviceBin: packagedServiceBin,
         nativeReport,
         workspaceRoot
-      }))
-    }
-    return completed
-  })
+      })
+    })
+  )
 } finally {
   await registry.close()
 }

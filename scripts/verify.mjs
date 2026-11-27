@@ -1,9 +1,20 @@
 #!/usr/bin/env node
 import { fileURLToPath } from "node:url"
-import { dirname, join } from "node:path"
+import { dirname } from "node:path"
 import { runProcessStep } from "./process-step.mjs"
 
 const rootDir = dirname(dirname(fileURLToPath(import.meta.url)))
+const VALID_SUITES = new Set([
+  "all",
+  "source",
+  "artifacts",
+  "static",
+  "rust",
+  "runtime-tests",
+  "host-tests",
+  "package-tests"
+])
+
 if (import.meta.main) {
   const suite = parseVerifyArgs(process.argv.slice(2))
   await runVerify(suite)
@@ -15,18 +26,62 @@ if (import.meta.main) {
 export function parseVerifyArgs(args) {
   if (args.length === 0) return "all"
   if (args.length === 2 && args[0] === "--suite") return requireSuite(args[1])
-  throw new Error(`invalid verify arguments: ${args.join(" ")}; use --suite source|artifacts|all`)
+  throw new Error(
+    `invalid verify arguments: ${args.join(" ")}; use --suite source|artifacts|static|rust|runtime-tests|host-tests|package-tests|all`
+  )
 }
 
 export function createVerifySteps(suite = "all") {
   requireSuite(suite)
+  if (suite === "all") return [...createSourceSteps(), ...createArtifactSteps()]
+  if (suite === "source") return createSourceSteps()
+  if (suite === "artifacts") return createArtifactSteps()
+  if (suite === "static") return createStaticSteps()
+  if (suite === "rust") return createRustSteps()
+  if (suite === "runtime-tests") {
+    return [
+      {
+        name: "Runtime package tests",
+        command: "node",
+        args: ["./scripts/test.mjs", "--shard", "runtime"]
+      }
+    ]
+  }
+  if (suite === "host-tests") {
+    return [
+      {
+        name: "Assistant Host package tests",
+        command: "node",
+        args: ["./scripts/test.mjs", "--shard", "assistant-host"]
+      }
+    ]
+  }
   return [
-    ...(suite === "artifacts" ? [] : createSourceSteps()),
-    ...(suite === "source" ? [] : createArtifactSteps())
+    {
+      name: "Remaining package tests",
+      command: "node",
+      args: ["./scripts/test.mjs", "--shard", "packages"]
+    },
+    ...createPostPackageTestScriptSteps(),
+    createEvalSmokeStep()
   ]
 }
 
 function createSourceSteps() {
+  return [
+    ...createStaticSteps(),
+    {
+      name: "TypeScript package tests",
+      command: "pnpm",
+      args: ["test"]
+    },
+    ...createPostPackageTestScriptSteps(),
+    ...createRustSteps(),
+    createEvalSmokeStep()
+  ]
+}
+
+function createStaticSteps() {
   return [
     {
       name: "Toolchain doctor",
@@ -182,12 +237,12 @@ function createSourceSteps() {
       name: "TypeScript package checks",
       command: "pnpm",
       args: ["check"]
-    },
-    {
-      name: "TypeScript package tests",
-      command: "pnpm",
-      args: ["test"]
-    },
+    }
+  ]
+}
+
+function createPostPackageTestScriptSteps() {
+  return [
     {
       name: "Native artifact staging tests",
       command: "pnpm",
@@ -217,7 +272,12 @@ function createSourceSteps() {
       name: "TUI demo script tests",
       command: "pnpm",
       args: ["test:tui-script"]
-    },
+    }
+  ]
+}
+
+function createRustSteps() {
+  return [
     {
       name: "Rust formatting",
       command: "cargo",
@@ -232,13 +292,16 @@ function createSourceSteps() {
       name: "Rust clippy",
       command: "cargo",
       args: ["clippy", "--all-targets", "--", "-D", "warnings"]
-    },
-    {
-      name: "Eval harness CLI smoke",
-      command: "node",
-      args: ["./scripts/run-eval-harness.mjs"]
     }
   ]
+}
+
+function createEvalSmokeStep() {
+  return {
+    name: "Eval harness CLI smoke",
+    command: "node",
+    args: ["./scripts/run-eval-harness.mjs"]
+  }
 }
 
 function createArtifactSteps() {
@@ -272,7 +335,7 @@ function createArtifactSteps() {
 }
 
 function requireSuite(suite) {
-  if (suite !== "all" && suite !== "source" && suite !== "artifacts") {
+  if (!VALID_SUITES.has(suite)) {
     throw new Error(`unknown verify suite: ${String(suite)}`)
   }
   return suite

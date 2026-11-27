@@ -1272,21 +1272,40 @@ describe("Desktop packaging policy", () => {
     expect(workflow).toContain("push:\n    branches: [main]\n    tags: ['v*']");
     expect(workflow).toContain("schedule:\n    - cron: '0 2 * * *'");
     expect(workflow).not.toContain("paths:");
-    expect(workflow.match(/pnpm verify --suite source/g)).toHaveLength(1);
-    expect(workflow.match(/pnpm verify --suite artifacts/g)).toHaveLength(1);
-    const verifySourceBlock = workflow.slice(
-      workflow.indexOf("  verify-source:"),
-      workflow.indexOf("  verify-artifacts:"),
+    expect(workflow).not.toContain("WANEX_TEST_CONCURRENCY");
+    for (const suite of [
+      "static",
+      "rust",
+      "runtime-tests",
+      "host-tests",
+      "package-tests",
+      "artifacts",
+    ]) {
+      expect(workflow.match(new RegExp(`pnpm verify --suite ${suite}`, "g"))).toHaveLength(1);
+    }
+    const jobSection = (jobName, nextJobName) =>
+      workflow.slice(workflow.indexOf(`  ${jobName}:`), workflow.indexOf(`  ${nextJobName}:`));
+    const verifyStaticBlock = jobSection("verify-static", "verify-rust");
+    const verifyRustBlock = jobSection("verify-rust", "test-runtime");
+    const testRuntimeBlock = jobSection("test-runtime", "test-assistant-host");
+    const testAssistantHostBlock = jobSection("test-assistant-host", "test-packages");
+    const testPackagesBlock = jobSection("test-packages", "verify-artifacts");
+    const verifyArtifactsBlock = jobSection("verify-artifacts", "packed-core-node24");
+    for (const block of [
+      verifyStaticBlock,
+      verifyRustBlock,
+      testRuntimeBlock,
+      testAssistantHostBlock,
+      testPackagesBlock,
+      verifyArtifactsBlock,
+    ]) {
+      expect(block).toContain("runs-on: ubuntu-24.04");
+      expect(block).toContain("timeout-minutes: 30");
+      expect(block).not.toContain("matrix.target");
+    }
+    expect(workflow).toContain(
+      "needs: [verify-static, verify-rust, test-runtime, test-assistant-host, test-packages, verify-artifacts]",
     );
-    const verifyArtifactsBlock = workflow.slice(
-      workflow.indexOf("  verify-artifacts:"),
-      workflow.indexOf("  packed-core-node24:"),
-    );
-    expect(verifySourceBlock).toContain("runs-on: ubuntu-24.04");
-    expect(verifySourceBlock).not.toContain("matrix.target");
-    expect(verifyArtifactsBlock).toContain("runs-on: ubuntu-24.04");
-    expect(verifyArtifactsBlock).not.toContain("matrix.target");
-    expect(workflow).toContain("needs: [verify-source, verify-artifacts]");
     expect(workflow).toContain(
       "type: choice\n        default: all\n        options:\n          - all\n          - linux-windows\n          - none",
     );
@@ -1322,25 +1341,32 @@ describe("Desktop packaging policy", () => {
     expect(commandOrder).toEqual([...commandOrder].sort((a, b) => a - b));
     expect(commandOrder.at(-1)).toBeLessThan(distributionBlock.indexOf("run: pnpm stage:native"));
     expect(distributionBlock).toContain("timeout-minutes: 60");
-    expect(verifySourceBlock).toContain("timeout-minutes: 45");
-    expect(verifyArtifactsBlock).toContain("timeout-minutes: 45");
-    expect(verifySourceBlock).toContain("uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0");
-    expect(verifySourceBlock).toContain("uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9");
-    expect(verifySourceBlock).toContain("run: cargo build -p wanex-system-service\n");
-    expect(verifySourceBlock.indexOf("run: cargo build -p wanex-system-service\n"))
-      .toBeLessThan(verifySourceBlock.indexOf("run: node ./scripts/run-linux-keyring-session.mjs pnpm verify --suite source"));
-    const sourceGateOrder = [
+    expect(verifyRustBlock).toContain("uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0");
+    expect(verifyRustBlock).toContain("uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9");
+    const staticGateOrder = [
       "run: pnpm install --frozen-lockfile",
       "run: pnpm security:js",
+      "run: pnpm verify --suite static",
+    ].map((command) => verifyStaticBlock.indexOf(command));
+    expect(staticGateOrder.every((index) => index >= 0)).toBe(true);
+    expect(staticGateOrder).toEqual([...staticGateOrder].sort((a, b) => a - b));
+    const rustGateOrder = [
       "run: cargo install cargo-audit --version 0.22.2 --locked",
       "run: pnpm security:rust",
-      "run: cargo build -p wanex-system-service\n",
-      "run: node ./scripts/run-linux-keyring-session.mjs pnpm verify --suite source",
-    ].map((command) => verifySourceBlock.indexOf(command));
-    expect(sourceGateOrder.every((index) => index >= 0)).toBe(true);
-    expect(sourceGateOrder).toEqual([...sourceGateOrder].sort((a, b) => a - b));
-    expect(verifyArtifactsBlock.indexOf("run: cargo build -p wanex-system-service\n"))
-      .toBeLessThan(verifyArtifactsBlock.indexOf("run: node ./scripts/run-linux-keyring-session.mjs pnpm verify --suite artifacts"));
+      "run: pnpm verify --suite rust",
+    ].map((command) => verifyRustBlock.indexOf(command));
+    expect(rustGateOrder.every((index) => index >= 0)).toBe(true);
+    expect(rustGateOrder).toEqual([...rustGateOrder].sort((a, b) => a - b));
+    for (const [block, suite] of [
+      [testRuntimeBlock, "runtime-tests"],
+      [testAssistantHostBlock, "host-tests"],
+      [testPackagesBlock, "package-tests"],
+      [verifyArtifactsBlock, "artifacts"],
+    ]) {
+      expect(block).toContain("uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0");
+      expect(block.indexOf("run: cargo build -p wanex-system-service\n"))
+        .toBeLessThan(block.indexOf(`run: node ./scripts/run-linux-keyring-session.mjs pnpm verify --suite ${suite}`));
+    }
     expect(workflow).toContain("run: pnpm proof:desktop");
     expect(workflow).toContain("run: pnpm proof:desktop -- --suite native --interactive");
     expect(workflow).toContain("run: pnpm proof:desktop -- --suite performance --interactive");

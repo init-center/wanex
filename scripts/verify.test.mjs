@@ -8,7 +8,16 @@ beforeEach(() => vi.resetAllMocks())
 describe("verify", () => {
   it("defaults to the full gate and accepts only explicit suite selection", () => {
     expect(parseVerifyArgs([])).toBe("all")
-    for (const suite of ["source", "artifacts", "all"]) {
+    for (const suite of [
+      "source",
+      "artifacts",
+      "static",
+      "rust",
+      "runtime-tests",
+      "host-tests",
+      "package-tests",
+      "all"
+    ]) {
       expect(parseVerifyArgs(["--suite", suite])).toBe(suite)
     }
     for (const args of [["--profile", "cool"], ["--unknown"], ["--suite"], ["--suite", "source", "--skip"]]) {
@@ -16,6 +25,40 @@ describe("verify", () => {
     }
     expect(() => parseVerifyArgs(["--suite", "fast"])).toThrow("unknown verify suite")
     expect(() => createVerifySteps("fast")).toThrow("unknown verify suite")
+  })
+
+  it("partitions the source gate across disjoint sharded suites without omissions or duplicates", () => {
+    const source = createVerifySteps("source")
+    const shards = [
+      ...createVerifySteps("static"),
+      ...createVerifySteps("rust"),
+      ...createVerifySteps("runtime-tests"),
+      ...createVerifySteps("host-tests"),
+      ...createVerifySteps("package-tests")
+    ]
+    expect(new Set(shards.map((step) => step.name)).size).toBe(shards.length)
+
+    const testShardSteps = shards.filter((step) =>
+      step.command === "node" && step.args[0] === "./scripts/test.mjs"
+    )
+    expect(testShardSteps.map((step) => step.args)).toEqual([
+      ["./scripts/test.mjs", "--shard", "runtime"],
+      ["./scripts/test.mjs", "--shard", "assistant-host"],
+      ["./scripts/test.mjs", "--shard", "packages"]
+    ])
+
+    const nonTestShardSteps = shards.filter((step) =>
+      !(step.command === "node" && step.args[0] === "./scripts/test.mjs")
+    )
+    const sourceWithoutPackageTests = source.filter(
+      (step) => step.name !== "TypeScript package tests"
+    )
+    expect(nonTestShardSteps.map((step) => step.name).sort()).toEqual(
+      sourceWithoutPackageTests.map((step) => step.name).sort()
+    )
+    for (const expectedStep of sourceWithoutPackageTests) {
+      expect(stepByName(nonTestShardSteps, expectedStep.name)).toEqual(expectedStep)
+    }
   })
 
   it("retains every source and artifact step once in the default complete gate", () => {

@@ -1272,8 +1272,8 @@ describe("Desktop packaging policy", () => {
     expect(workflow).toContain("push:\n    branches: [main]\n    tags: ['v*']");
     expect(workflow).toContain("schedule:\n    - cron: '0 2 * * *'");
     expect(workflow).not.toContain("paths:");
-    expect(workflow.match(/pnpm verify -- --suite source/g)).toHaveLength(1);
-    expect(workflow.match(/pnpm verify -- --suite artifacts/g)).toHaveLength(1);
+    expect(workflow.match(/pnpm verify --suite source/g)).toHaveLength(1);
+    expect(workflow.match(/pnpm verify --suite artifacts/g)).toHaveLength(1);
     const verifySourceBlock = workflow.slice(
       workflow.indexOf("  verify-source:"),
       workflow.indexOf("  verify-artifacts:"),
@@ -1328,19 +1328,19 @@ describe("Desktop packaging policy", () => {
     expect(verifySourceBlock).toContain("uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9");
     expect(verifySourceBlock).toContain("run: cargo build -p wanex-system-service\n");
     expect(verifySourceBlock.indexOf("run: cargo build -p wanex-system-service\n"))
-      .toBeLessThan(verifySourceBlock.indexOf("run: node ./scripts/run-linux-keyring-session.mjs pnpm verify -- --suite source"));
+      .toBeLessThan(verifySourceBlock.indexOf("run: node ./scripts/run-linux-keyring-session.mjs pnpm verify --suite source"));
     const sourceGateOrder = [
       "run: pnpm install --frozen-lockfile",
       "run: pnpm security:js",
       "run: cargo install cargo-audit --version 0.22.2 --locked",
       "run: pnpm security:rust",
       "run: cargo build -p wanex-system-service\n",
-      "run: node ./scripts/run-linux-keyring-session.mjs pnpm verify -- --suite source",
+      "run: node ./scripts/run-linux-keyring-session.mjs pnpm verify --suite source",
     ].map((command) => verifySourceBlock.indexOf(command));
     expect(sourceGateOrder.every((index) => index >= 0)).toBe(true);
     expect(sourceGateOrder).toEqual([...sourceGateOrder].sort((a, b) => a - b));
     expect(verifyArtifactsBlock.indexOf("run: cargo build -p wanex-system-service\n"))
-      .toBeLessThan(verifyArtifactsBlock.indexOf("run: node ./scripts/run-linux-keyring-session.mjs pnpm verify -- --suite artifacts"));
+      .toBeLessThan(verifyArtifactsBlock.indexOf("run: node ./scripts/run-linux-keyring-session.mjs pnpm verify --suite artifacts"));
     expect(workflow).toContain("run: pnpm proof:desktop");
     expect(workflow).toContain("run: pnpm proof:desktop -- --suite native --interactive");
     expect(workflow).toContain("run: pnpm proof:desktop -- --suite performance --interactive");

@@ -60,7 +60,7 @@ jobs:
         run: cargo install cargo-audit --version 0.22.2 --locked
       - run: pnpm security:rust
       - run: cargo build -p wanex-system-service
-      - run: node ./scripts/run-linux-keyring-session.mjs pnpm verify -- --suite source
+      - run: node ./scripts/run-linux-keyring-session.mjs pnpm verify --suite source
         env:
           WANEX_TEST_CONCURRENCY: 2
 
@@ -87,7 +87,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: sudo apt-get update && sudo apt-get install --yes expect gnome-keyring dbus dbus-x11
       - run: cargo build -p wanex-system-service
-      - run: node ./scripts/run-linux-keyring-session.mjs pnpm verify -- --suite artifacts
+      - run: node ./scripts/run-linux-keyring-session.mjs pnpm verify --suite artifacts
 
   packed-core-node24:
     name: Packed Core Node 24

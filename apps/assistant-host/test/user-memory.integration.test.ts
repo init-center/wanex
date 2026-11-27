@@ -99,9 +99,9 @@ it("attributes pending user memory to exact input and injects only after confirm
     expect(system(await submit("large-note", hiking))).toContain(personal);
     await host.shell.memory.save({ scope, id: "mem_oversized", expectedRevision: 1, text: "", state: "forgotten" });
     expect(system(await submit("forgotten-note", hiking))).toContain(personal);
-    for (const index of [1, 2, 3]) await save(`mem_extra_${index}`, `Unrelated note ${index}`);
+    for (const index of [1, 2, 3]) await save(`mem_z_extra_${index}`, `Unrelated note ${index}`);
     expect(system(await submit("five-memories", hiking))).toContain(personal);
-    for (let index = 4; index <= 100; index++) await save(`mem_extra_${index}`, `Unrelated note ${index}`);
+    for (let index = 4; index <= 100; index++) await save(`mem_z_extra_${index}`, `Unrelated note ${index}`);
     await save("mem_release", "改用增量发布，避免每次都重新下载整个安装包。");
     await save("mem_tool", "taskCenter_create_task_context 负责创建任务上下文。");
     await save("mem_lexical_decoy", "taskCenter create task context describes a broad family of actions.");

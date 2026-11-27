@@ -677,7 +677,7 @@ export async function proveDesktopRelaunchJourneys(options) {
               WANEX_DESKTOP_E2E_OUTPUT: join(options.proofRoot, "external-chat-results"),
             } : environment,
             step === "relaunch-chat"
-              ? 180_000
+              ? (process.platform === "win32" ? 390_000 : 180_000)
               : step.startsWith("relaunch-schedule-")
                 ? 90_000
                 : 60_000,

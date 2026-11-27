@@ -1,6 +1,9 @@
 #!/usr/bin/env node
-import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises"
-import { dirname, join, resolve } from "node:path"
+import { execFile } from "node:child_process"
+import { cp, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises"
+import { join, resolve } from "node:path"
+import { fileURLToPath } from "node:url"
+import { promisify } from "node:util"
 import { buildNode } from "./toolchain/node-build.mjs"
 import {
   artifactBareImportIsExternal,
@@ -11,6 +14,13 @@ import {
   workspaceRoot
 } from "./sdk/distribution-policy.mjs"
 import { extractModuleSpecifiers } from "./sdk/artifact-policy.mjs"
+
+const execFileAsync = promisify(execFile)
+const scriptPath = fileURLToPath(import.meta.url)
+// rolldown-plugin-dts retains TypeScript program state across build() calls in
+// one process; isolate entries into small worker batches so CI stays well below
+// Node's default 2 GB heap limit.
+const MAX_ENTRIES_PER_WORKER = 4
 
 const options = parseArgs(process.argv.slice(2))
 const policy = await loadSdkDistributionPolicy()
@@ -26,16 +36,35 @@ if (selected.length !== (options.packages.length === 0
 }
 
 const stagingRoot = join(policy.outputDir, "staging")
-if (options.clean) {
-  await rm(stagingRoot, { recursive: true, force: true })
-}
-await mkdir(stagingRoot, { recursive: true })
+if (options.worker) {
+  if (selected.length !== 1) {
+    throw new Error("--worker requires exactly one --package")
+  }
+  const packageInfo = selected[0]
+  const start = options.entryStart ?? 0
+  const count = options.entryCount ?? packageInfo.entries.length - start
+  if (start < 0 || count <= 0 || start + count > packageInfo.entries.length) {
+    throw new Error(`invalid worker entry slice for ${packageInfo.name}: ${start}+${count}`)
+  }
+  const stagingDir = join(stagingRoot, encodedPackageName(packageInfo.name))
+  await buildEntries({
+    packageInfo,
+    policy,
+    stagingDir,
+    entries: packageInfo.entries.slice(start, start + count)
+  })
+} else {
+  if (options.clean) {
+    await rm(stagingRoot, { recursive: true, force: true })
+  }
+  await mkdir(stagingRoot, { recursive: true })
 
-for (const packageInfo of selected) {
-  await buildPackage({ packageInfo, policy, stagingRoot })
-}
+  for (const packageInfo of selected) {
+    await buildPackage({ packageInfo, policy, stagingRoot })
+  }
 
-console.log(`SDK staging built: ${selected.length} packages`)
+  console.log(`SDK staging built: ${selected.length} packages`)
+}
 
 async function buildPackage(request) {
   const stagingDir = join(
@@ -44,18 +73,34 @@ async function buildPackage(request) {
   )
   await rm(stagingDir, { recursive: true, force: true })
   await mkdir(join(stagingDir, "dist"), { recursive: true })
-  for (const entry of request.packageInfo.entries) {
-    await buildNode({
-      cwd: workspaceRoot,
-      entry: { [entry.artifactPath]: resolve(request.packageInfo.packageDir, entry.sourceTarget) },
-      outDir: join(stagingDir, "dist"),
-      platform: request.packageInfo.platform,
-      target: request.packageInfo.platform === "node" ? "node24" : "es2022",
-      external: (id) => artifactBareImportIsExternal(id, request.policy),
-      tsconfig: join(request.packageInfo.packageDir, "tsconfig.json"),
-      deps: { neverBundle: true, alwaysBundle: ["@wanex/protocol"], dts: { alwaysBundle: ["@wanex/protocol"] } },
-      dts: { generator: "tsc", compilerOptions: { rootDir: workspaceRoot, noEmit: false, stripInternal: true, skipLibCheck: true, paths: { "@wanex/protocol": [join(workspaceRoot, "packages/protocol/src/index.ts")] } } },
-    })
+  for (
+    let offset = 0;
+    offset < request.packageInfo.entries.length;
+    offset += MAX_ENTRIES_PER_WORKER
+  ) {
+    const count = Math.min(
+      MAX_ENTRIES_PER_WORKER,
+      request.packageInfo.entries.length - offset
+    )
+    const result = await execFileAsync(
+      process.execPath,
+      [
+        scriptPath,
+        "--worker",
+        "--package",
+        request.packageInfo.name,
+        "--entry-start",
+        String(offset),
+        "--entry-count",
+        String(count)
+      ],
+      {
+        cwd: workspaceRoot,
+        maxBuffer: 30 * 1024 * 1024
+      }
+    )
+    if (result.stdout) process.stdout.write(result.stdout)
+    if (result.stderr) process.stderr.write(result.stderr)
   }
   const manifest = createStagingManifest(request.packageInfo)
   await writeFile(
@@ -71,10 +116,27 @@ async function buildPackage(request) {
   console.log(`${request.packageInfo.name}: ${request.packageInfo.entries.length} entries`)
 }
 
+async function buildEntries(request) {
+  for (const entry of request.entries) {
+    await buildNode({
+      cwd: workspaceRoot,
+      entry: { [entry.artifactPath]: resolve(request.packageInfo.packageDir, entry.sourceTarget) },
+      outDir: join(request.stagingDir, "dist"),
+      platform: request.packageInfo.platform,
+      target: request.packageInfo.platform === "node" ? "node24" : "es2022",
+      external: (id) => artifactBareImportIsExternal(id, request.policy),
+      tsconfig: join(request.packageInfo.packageDir, "tsconfig.json"),
+      deps: { neverBundle: true, alwaysBundle: ["@wanex/protocol"], dts: { alwaysBundle: ["@wanex/protocol"] } },
+      dts: { generator: "tsc", compilerOptions: { rootDir: workspaceRoot, noEmit: false, stripInternal: true, skipLibCheck: true, paths: { "@wanex/protocol": [join(workspaceRoot, "packages/protocol/src/index.ts")] } } },
+    })
+  }
+}
+
 async function assertNoInternalProtocol(stagingDir) {
-  const files = await import("node:fs/promises").then(({ readdir }) =>
-    readdir(join(stagingDir, "dist"), { recursive: true, withFileTypes: true })
-  )
+  const files = await readdir(join(stagingDir, "dist"), {
+    recursive: true,
+    withFileTypes: true
+  })
   for (const file of files) {
     if (!file.isFile() || (!file.name.endsWith(".js") && !file.name.endsWith(".d.ts"))) {
       continue
@@ -103,6 +165,9 @@ async function assertNoInternalProtocol(stagingDir) {
 function parseArgs(args) {
   const packages = []
   let clean = true
+  let worker = false
+  let entryStart
+  let entryCount
   for (let index = 0; index < args.length; index += 1) {
     const arg = args[index]
     if (arg === "--") continue
@@ -117,7 +182,32 @@ function parseArgs(args) {
       clean = false
       continue
     }
+    if (arg === "--worker") {
+      worker = true
+      continue
+    }
+    if (arg === "--entry-start") {
+      entryStart = parseNonNegativeInt(args[index + 1], "--entry-start")
+      index += 1
+      continue
+    }
+    if (arg === "--entry-count") {
+      entryCount = parseNonNegativeInt(args[index + 1], "--entry-count")
+      index += 1
+      continue
+    }
     throw new Error(`unknown build-sdk argument: ${String(arg)}`)
   }
-  return { clean, packages: [...new Set(packages)] }
+  return { clean, worker, entryStart, entryCount, packages: [...new Set(packages)] }
+}
+
+function parseNonNegativeInt(value, flag) {
+  if (value === undefined || !/^[0-9]+$/.test(value)) {
+    throw new Error(`${flag} requires a non-negative integer`)
+  }
+  const parsed = Number(value)
+  if (!Number.isSafeInteger(parsed)) {
+    throw new Error(`${flag} exceeds safe integer bounds`)
+  }
+  return parsed
 }

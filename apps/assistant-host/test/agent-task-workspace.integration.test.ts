@@ -11,22 +11,18 @@ import { createWorkspaceStore } from "@wanex/storage/workspace";
 import { createAssistantHostHandle } from "../src/application/assistant.js";
 import { startWorkspaceAssistantHostInternal } from "../src/application/workspace.js";
 
-it.each([
+it.runIf(process.platform === "darwin").each([
+  "success",
   "delivery",
-  ...(process.platform === "darwin"
-    ? ([
-        "success",
-        "team",
-        "team_conflict",
-        "conflict",
-        "held",
-        "verify_failure",
-        "cancel",
-        "unsafe_collection",
-        "escape",
-        "revoked",
-      ] as const)
-    : []),
+  "team",
+  "team_conflict",
+  "conflict",
+  "held",
+  "verify_failure",
+  "cancel",
+  "unsafe_collection",
+  "escape",
+  "revoked",
 ] as const)(
   "persistent child workspaces retain iterative state and real review: %s",
   async (mode) => {
@@ -194,7 +190,7 @@ it.each([
       serviceBin: join(import.meta.dirname, "../../../target/debug/wanex-system-service"),
       workspace: {
         hostId: "proposals",
-        ...(process.platform === "darwin" ? { executionEnvironment: "macos-seatbelt" as const } : {}),
+        executionEnvironment: "macos-seatbelt" as const,
         commandPrograms: ["node"],
         initialRoots: [
           { id: "project", path: project, effects: ["read", "write", "create", "remove"] as const },

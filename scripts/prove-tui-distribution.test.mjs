@@ -60,7 +60,6 @@ describe("installed TUI proof receipt", () => {
 
   it("uses an unambiguous Escape and draft echo to prove Team composer readiness", () => {
     expect(installedTuiTeamComposerReadySteps()).toEqual([
-      "expect -re {(?:Send|One coordinated response|Active agents may respond) \\|[^\\r\\n]*Enter send}",
       "send -- \"\\033\\\[27u\"",
       "send -- \"$team_prompt\"",
       "expect -exact $team_prompt",
@@ -192,5 +191,12 @@ describe.runIf(existsSync("/usr/bin/expect"))("actual completed-reply Expect mat
     ["Installed coordination", false]
   ])("requires group identity and creation status in %j", (output, accepted) => {
     observe(output, 'await_observed [list "Group created" "Installed coordination"]', accepted)
+  })
+  it.each([
+    ["Coordinator updated\nGroup details\nUp/Down choose | Enter confirm | Esc cancel", true],
+    ["Working | busy\nCoordinator updated\nGroup details\nUp/Down choose | Enter confirm | Esc cancel", false],
+    ["Working | busy\nCoordinator updated\nGroup details\nUp/Down choose | Enter confirm | Esc cancel\nSend | Enter send", true]
+  ])("waits for Enter send after Coordinator updated only if Working painted in %j", (output, accepted) => {
+    observe(output, 'await_observed [list "Coordinator updated" "Group details" "Up/Down choose | Enter confirm | Esc cancel"] "" "Enter send" "Working |"', accepted)
   })
 })

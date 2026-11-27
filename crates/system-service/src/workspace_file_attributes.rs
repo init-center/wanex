@@ -99,7 +99,134 @@ pub(crate) fn validate(path: &Path, metadata: &fs::Metadata) -> Result<()> {
         #[cfg(target_os = "macos")]
         reject_macos_acl(&path)?;
     }
-    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStrExt;
+        use std::os::windows::fs::MetadataExt;
+        use windows_sys::Win32::Foundation::{CloseHandle, ERROR_HANDLE_EOF, INVALID_HANDLE_VALUE};
+        use windows_sys::Win32::Storage::FileSystem::{
+            CreateFileW, FindClose, FindFirstStreamW, FindNextStreamW, FindStreamInfoStandard,
+            GetFileInformationByHandle, BY_HANDLE_FILE_INFORMATION, FILE_ATTRIBUTE_DEVICE,
+            FILE_ATTRIBUTE_ENCRYPTED, FILE_ATTRIBUTE_READONLY, FILE_ATTRIBUTE_REPARSE_POINT,
+            FILE_ATTRIBUTE_SYSTEM, FILE_FLAG_OPEN_REPARSE_POINT, FILE_READ_ATTRIBUTES,
+            FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
+            WIN32_FIND_STREAM_DATA,
+        };
+
+        const UNSUPPORTED_ATTRIBUTES: u32 = FILE_ATTRIBUTE_READONLY
+            | FILE_ATTRIBUTE_SYSTEM
+            | FILE_ATTRIBUTE_DEVICE
+            | FILE_ATTRIBUTE_REPARSE_POINT
+            | FILE_ATTRIBUTE_ENCRYPTED;
+
+        if metadata.file_attributes() & UNSUPPORTED_ATTRIBUTES != 0 {
+            return Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                "workspace text editing does not support read-only, system, encrypted, device or reparse-point files",
+            )
+            .into());
+        }
+
+        let wide_path: Vec<u16> = path
+            .as_os_str()
+            .encode_wide()
+            .chain(std::iter::once(0))
+            .collect();
+
+        let handle = unsafe {
+            CreateFileW(
+                wide_path.as_ptr(),
+                FILE_READ_ATTRIBUTES,
+                FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                std::ptr::null(),
+                OPEN_EXISTING,
+                FILE_FLAG_OPEN_REPARSE_POINT,
+                std::ptr::null_mut(),
+            )
+        };
+        if handle == INVALID_HANDLE_VALUE {
+            return Err(io::Error::last_os_error().into());
+        }
+
+        let mut info = std::mem::MaybeUninit::<BY_HANDLE_FILE_INFORMATION>::zeroed();
+        let ok = unsafe { GetFileInformationByHandle(handle, info.as_mut_ptr()) };
+        let info_error = if ok == 0 {
+            Some(io::Error::last_os_error())
+        } else {
+            None
+        };
+        unsafe {
+            CloseHandle(handle);
+        }
+        if let Some(error) = info_error {
+            return Err(error.into());
+        }
+        let info = unsafe { info.assume_init() };
+        if info.nNumberOfLinks != 1 {
+            return Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                "workspace text editing does not support hard links",
+            )
+            .into());
+        }
+        if info.dwFileAttributes & UNSUPPORTED_ATTRIBUTES != 0 {
+            return Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                "workspace text editing does not support read-only, system, encrypted, device or reparse-point files",
+            )
+            .into());
+        }
+
+        let mut stream_data = WIN32_FIND_STREAM_DATA::default();
+        let find_handle = unsafe {
+            FindFirstStreamW(
+                wide_path.as_ptr(),
+                FindStreamInfoStandard,
+                std::ptr::from_mut(&mut stream_data).cast(),
+                0,
+            )
+        };
+        if find_handle == INVALID_HANDLE_VALUE {
+            let error = io::Error::last_os_error();
+            if error.raw_os_error().map(|code| code as u32) != Some(ERROR_HANDLE_EOF) {
+                return Err(error.into());
+            }
+        } else {
+            let mut stream_result: Result<()> = Ok(());
+            loop {
+                let len = stream_data
+                    .cStreamName
+                    .iter()
+                    .position(|&unit| unit == 0)
+                    .unwrap_or(stream_data.cStreamName.len());
+                let name = String::from_utf16_lossy(&stream_data.cStreamName[..len]);
+                if !name.eq_ignore_ascii_case("::$DATA") {
+                    stream_result = Err(io::Error::new(
+                        io::ErrorKind::Unsupported,
+                        "workspace text editing does not support alternate data streams",
+                    )
+                    .into());
+                    break;
+                }
+                stream_data = WIN32_FIND_STREAM_DATA::default();
+                let next = unsafe {
+                    FindNextStreamW(find_handle, std::ptr::from_mut(&mut stream_data).cast())
+                };
+                if next == 0 {
+                    let error = io::Error::last_os_error();
+                    if error.raw_os_error().map(|code| code as u32) != Some(ERROR_HANDLE_EOF) {
+                        stream_result = Err(error.into());
+                    }
+                    break;
+                }
+            }
+            unsafe {
+                FindClose(find_handle);
+            }
+            stream_result?;
+        }
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
     {
         let _ = (path, metadata);
         return Err(io::Error::other(

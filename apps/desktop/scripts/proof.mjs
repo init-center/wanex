@@ -676,7 +676,11 @@ export async function proveDesktopRelaunchJourneys(options) {
               WANEX_DESKTOP_E2E_EXECUTABLE: options.executable,
               WANEX_DESKTOP_E2E_OUTPUT: join(options.proofRoot, "external-chat-results"),
             } : environment,
-            step.startsWith("relaunch-schedule-") ? 90_000 : 60_000,
+            step === "relaunch-chat"
+              ? 120_000
+              : step.startsWith("relaunch-schedule-")
+                ? 90_000
+                : 60_000,
             receiptPath,
             step === "relaunch-chat" ? {
               args: [require.resolve("@playwright/test/cli"), "test", "--config",

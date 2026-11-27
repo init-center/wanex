@@ -104,12 +104,17 @@ export function normalizeWorkspaceRelativePath(path: string): string {
     throw workspacePathEscape(path)
   }
 
-  const segments = portable.split("/")
-  if (
-    segments.some(
-      (segment) => segment.length === 0 || segment === "." || segment === ".."
-    )
-  ) {
+  const segments: string[] = []
+  for (const segment of portable.split("/")) {
+    if (segment === "..") {
+      throw workspacePathEscape(path)
+    }
+    if (segment.length === 0 || segment === ".") {
+      continue
+    }
+    segments.push(segment)
+  }
+  if (segments.length === 0) {
     throw workspacePathEscape(path)
   }
   return segments.join("/")

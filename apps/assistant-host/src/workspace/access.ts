@@ -236,11 +236,30 @@ export function createWorkspaceAccessStore(coreStore: CoreStore, options: { read
   }
 
   async function listRequests(input: ListWorkspaceAccessRequestsInput = {}): Promise<WorkspaceAccessRequestRecord[]> {
-    const entries = await coreStore.listConfigEntries({ prefix: requestPrefix, limit: boundedLimit(input.limit) })
-    return (await Promise.all(entries.map((entry) => readRequestByEntry(entry)))).filter((request) =>
-      (input.sessionId === undefined || request.sessionId === opaque(input.sessionId)) &&
-      (input.state === undefined || request.state === input.state)
-    )
+    const limit = boundedLimit(input.limit)
+    const sessionId = input.sessionId === undefined ? undefined : opaque(input.sessionId)
+    const results: WorkspaceAccessRequestRecord[] = []
+    let afterKey: string | undefined
+    while (results.length < limit) {
+      const entries = await coreStore.listConfigEntries({
+        prefix: requestPrefix,
+        limit: MAX_LIST,
+        ...(afterKey === undefined ? {} : { afterKey })
+      })
+      const parsed = await Promise.all(entries.map((entry) => readRequestByEntry(entry)))
+      for (const request of parsed) {
+        if (
+          (sessionId === undefined || request.sessionId === sessionId) &&
+          (input.state === undefined || request.state === input.state)
+        ) {
+          results.push(request)
+          if (results.length >= limit) break
+        }
+      }
+      if (entries.length < MAX_LIST) break
+      afterKey = entries.at(-1)!.key
+    }
+    return results
   }
 
   async function decideRequest(input: DecideWorkspaceAccessRequestInput): Promise<{
@@ -309,7 +328,12 @@ export function createWorkspaceAccessStore(coreStore: CoreStore, options: { read
     const savedRequest = result.entries.find((entry) => entry.key === key)
     if (savedRequest === undefined) throw new Error("workspace access request decision returned no request")
     const request = await readRequestByEntry(savedRequest, key)
-    return { request, ...(grantId === undefined ? {} : { grant: await requireGrant(grantId) }) }
+    if (grantId === undefined) return { request }
+    if (reused !== undefined) return { request, grant: reused }
+    const savedGrantKey = grantKey(grantId)
+    const savedGrant = result.entries.find((entry) => entry.key === savedGrantKey)
+    const grant = savedGrant !== undefined ? await readGrantByEntry(savedGrant, savedGrantKey) : await requireGrant(grantId)
+    return { request, grant }
   }
 
   async function createUserGrant(input: CreateWorkspaceUserGrantInput): Promise<WorkspaceAccessGrantRecord> {
@@ -348,11 +372,30 @@ export function createWorkspaceAccessStore(coreStore: CoreStore, options: { read
   }
 
   async function listGrants(input: ListWorkspaceAccessGrantsInput = {}): Promise<WorkspaceAccessGrantRecord[]> {
-    const entries = await coreStore.listConfigEntries({ prefix: grantPrefix, limit: boundedLimit(input.limit) })
-    return (await Promise.all(entries.map((entry) => readGrantByEntry(entry)))).filter((grant) =>
-      (input.sessionId === undefined || grant.sessionId === opaque(input.sessionId)) &&
-      (input.state === undefined || grant.state === input.state)
-    )
+    const limit = boundedLimit(input.limit)
+    const sessionId = input.sessionId === undefined ? undefined : opaque(input.sessionId)
+    const results: WorkspaceAccessGrantRecord[] = []
+    let afterKey: string | undefined
+    while (results.length < limit) {
+      const entries = await coreStore.listConfigEntries({
+        prefix: grantPrefix,
+        limit: MAX_LIST,
+        ...(afterKey === undefined ? {} : { afterKey })
+      })
+      const parsed = await Promise.all(entries.map((entry) => readGrantByEntry(entry)))
+      for (const grant of parsed) {
+        if (
+          (sessionId === undefined || grant.sessionId === sessionId) &&
+          (input.state === undefined || grant.state === input.state)
+        ) {
+          results.push(grant)
+          if (results.length >= limit) break
+        }
+      }
+      if (entries.length < MAX_LIST) break
+      afterKey = entries.at(-1)!.key
+    }
+    return results
   }
 
   async function revokeGrant(input: RevokeWorkspaceAccessGrantInput): Promise<WorkspaceAccessGrantRecord> {

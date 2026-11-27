@@ -2,15 +2,8 @@ import type { JsonValue } from "@wanex/protocol"
 import type { JsonValue as StorageRpcJsonValue } from "./generated/storage-rpc.js"
 
 export function toRpcJsonValue(value: JsonValue): StorageRpcJsonValue {
-  if (Array.isArray(value)) {
-    return value.map(toRpcJsonValue)
-  }
-  if (typeof value === "object" && value !== null) {
-    return Object.fromEntries(
-      Object.entries(value).map(([key, item]) => [key, toRpcJsonValue(item)])
-    )
-  }
-  return value
+  // All storage transports serialize requests with JSON.stringify without mutating them.
+  return value as StorageRpcJsonValue
 }
 
 export function toRpcJsonValueFromUnknown(value: unknown): StorageRpcJsonValue {

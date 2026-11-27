@@ -108,7 +108,7 @@ export function normalizeExecutionPolicy(
       if (readOnlyPaths !== undefined && (readOnlyPaths.length > 64 || readOnlyPaths.some(path => !path || path.length > 4096 || path.includes("\\") || path.split("/").some(part => !part || part === "." || part === ".." || /[\u0000-\u001f\u007f]/u.test(part))))) throw new Error("invalid execution read-only relative paths")
       return { id: root.id, effects, ...(readOnlyPaths === undefined ? {} : { readOnlyPaths }) }
     })
-    .sort((left, right) => left.id.localeCompare(right.id))
+    .sort((left, right) => (left.id < right.id ? -1 : left.id > right.id ? 1 : 0))
   if (new Set(roots.map((root) => root.id)).size !== roots.length) {
     throw new Error("execution filesystem root id is duplicated")
   }

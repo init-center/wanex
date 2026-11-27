@@ -176,6 +176,41 @@ describe("Assistant Host storage-backed state store", () => {
     ).rejects.toThrow("application persisted ui.layout is not supported")
   })
 
+  it("tolerates unknown future state and UI fields while still rejecting removed parallel selection fields", async () => {
+    const storage = await createStorage()
+    await storage.putConfig(STATE_CONFIG_KEY, {
+      futureTopLevel: { version: 2 },
+      ui: {
+        futureUiField: "ignored",
+        layout: "single",
+        mode: "chat",
+        preferences: {
+          theme: "system",
+          density: "comfortable",
+          futurePref: true
+        }
+      },
+      trackedConversationOperations: {},
+      conversationAttachmentDrafts: {}
+    })
+
+    await expect(createStorageStateStore({ storage }).load()).resolves.toEqual({
+      found: true,
+      state: {
+        ui: {
+          layout: "single",
+          mode: "chat",
+          preferences: {
+            theme: "system",
+            density: "comfortable"
+          }
+        },
+        trackedConversationOperations: {},
+        conversationAttachmentDrafts: {}
+      }
+    })
+  })
+
   it("rejects the removed selectedSessionId persisted field", async () => {
     const storage = await createStorage()
     await storage.putConfig(STATE_CONFIG_KEY, {

@@ -117,7 +117,9 @@ export function createSkillLibrary(options: { readonly storage: CoreStore; reado
       if (!p.directory.startsWith(directory + "/") || basename(dirname(p.directory)) !== p.digest || basename(p.directory) !== p.name) throw new Error("Skill artifact identity changed");
       const artifactFiles = await readPackage(p.directory);
       if (hash(JSON.stringify(artifactFiles.map(f => [f.path, hash(f.bytes.toString("base64"))]))) !== p.digest) throw new Error("Skill artifact content changed");
-      const content = await safeRead(join(p.directory, "SKILL.md"));
+      const skillFile = artifactFiles.find(f => f.path === "SKILL.md");
+      if (!skillFile) throw new Error("Skill artifact SKILL.md is missing");
+      const content = new TextDecoder("utf-8", { fatal: true }).decode(skillFile.bytes);
       const parsed = parseSkillMarkdown({ content, path: join(p.directory, "SKILL.md"), directoryName: p.name });
       sources.push({ id: p.id, scope: "global", name: p.name, description: parsed.description, path: join(p.directory, "SKILL.md"), directory: p.directory, order: sources.length, byteLength: Buffer.byteLength(content), hash: hash(content), bodyHash: hash(parsed.body) });
     }
@@ -200,12 +202,16 @@ export function createSkillLibrary(options: { readonly storage: CoreStore; reado
       const files = (await readPackage(dirname(row.path), row.scope === "shared" ? SHARED_PACKAGE_LIMITS : undefined)).map(f => f.path);
       const source = inventory.sources.find(source => source.id === row.id);
       if (source !== undefined && hash(instructions) !== source.hash) throw new Error("Folder Skill changed while reading");
-      // Folder discovery rechecks the current grants. Never publish bytes read
-      // under an authorization that was revoked while the detail was loading.
-      const latest = await index();
-      const latestInventory = await readInventory(latest.value);
-      const next = listing(latest.value, latestInventory, request).skills.find(s => s.id === row.id);
-      if (closed || JSON.stringify(next) !== JSON.stringify(row) || source !== undefined && latestInventory.sources.find(s => s.id === row.id)?.hash !== source.hash) throw new Error("Skill changed while reading");
+      if (row.scope === "folder") {
+        // Recheck only the target folder grant so bytes read under revoked folder authorization are never published.
+        const targetFolder = inventory.folders.find(folder => folder.id === row.folderId);
+        const latest = await index();
+        const latestFolder = await folderInventory(latest.value, targetFolder ? [targetFolder.path] : undefined);
+        const next = latestFolder.skills.find(s => s.id === row.id && s.folderId === row.folderId);
+        if (closed || JSON.stringify(next) !== JSON.stringify(row) || source !== undefined && latestFolder.sources.find(s => s.id === row.id)?.hash !== source.hash) throw new Error("Skill changed while reading");
+      } else if (closed) {
+        throw new Error("Skill changed while reading");
+      }
       return { ...row, instructions, files };
     },
     async preview(request) {

@@ -199,6 +199,22 @@ describe("Assistant Host model catalog", () => {
     )).toThrow("revision does not match")
   })
 
+  it("accepts providers with more than 512 models such as OpenRouter without aborting catalog projection", () => {
+    const largeOpenRouterModels = Object.fromEntries(
+      Array.from({ length: 600 }, (_, index) => {
+        const id = `vendor/model-${String(index).padStart(4, "0")}`
+        return [id, model(id, { context: 32_000 })]
+      })
+    )
+    const payload = {
+      ...modelsDevPayload(),
+      openrouter: { id: "openrouter", models: largeOpenRouterModels }
+    }
+    const projected = projectModelsDevCatalog(payload, "provider")
+    expect(Object.keys(projected.providers.openrouter ?? {})).toHaveLength(600)
+    expect(Object.keys(parseLocalModelCatalog(modelCatalogToJson(projected)).providers.openrouter ?? {})).toHaveLength(600)
+  })
+
   it("refreshes through the fixed URL and restores validated cache after restart", async () => {
     const storeDir = await createTempDir("wanex-model-catalog-")
     const calls: string[] = []

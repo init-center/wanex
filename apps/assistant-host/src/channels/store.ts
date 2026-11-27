@@ -156,6 +156,7 @@ export class LocalChannelStore {
       });
       if (result.kind === "applied") return;
     }
+    throw new Error("Could not persist channel route due to concurrent updates.");
   }
 
   async deleteRoute(channelId: string, peerId: string): Promise<void> {
@@ -179,6 +180,7 @@ export class LocalChannelStore {
       });
       if (result.kind === "applied") return;
     }
+    throw new Error("Could not delete channel route due to concurrent updates.");
   }
 
   async setPeerAssistant(
@@ -209,6 +211,7 @@ export class LocalChannelStore {
       });
       if (result.kind === "applied") return;
     }
+    throw new Error("Could not persist peer assistant route due to concurrent updates.");
   }
 
   async deleteRoutesForChannel(channelId: string): Promise<void> {
@@ -234,6 +237,7 @@ export class LocalChannelStore {
       });
       if (result.kind === "applied") return;
     }
+    throw new Error("Could not delete channel routes due to concurrent updates.");
   }
 
   async readCursor(channelId: string): Promise<StoredChannelCursor | undefined> {
@@ -267,6 +271,7 @@ export class LocalChannelStore {
       });
       if (result.kind === "applied") return;
     }
+    throw new Error("Could not persist channel cursor due to concurrent updates.");
   }
 
   async readSchedulePushes(): Promise<StoredSchedulePushState> {
@@ -354,6 +359,7 @@ export class LocalChannelStore {
       });
       if (result.kind === "applied") return;
     }
+    throw new Error("Could not delete schedule push bindings due to concurrent updates.");
   }
 
   async recordScheduleTurnDelivery(request: {
@@ -404,6 +410,7 @@ export class LocalChannelStore {
       });
       if (result.kind === "applied") return;
     }
+    throw new Error("Could not record schedule turn delivery due to concurrent updates.");
   }
 }
 

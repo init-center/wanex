@@ -32,6 +32,7 @@ import {
 } from "../src/schedule/identity.js";
 import { createWebNodeRequestHandler } from "../src/web-host/index.js";
 import { createLocalMobileAccessPort } from "../src/web-host/mobile-access.js";
+import { LocalChannelStore } from "../src/channels/store.js";
 
 function createMockConfigStorage() {
   const entries = new Map<string, { value: JsonValue; revision: number }>();
@@ -1569,5 +1570,39 @@ describe("Phase 2071-C: Schedule proactive push to connected IM channels", () =>
     } finally {
       await manager.close();
     }
+  });
+
+  it("throws explicit conflict errors when channel store CAS retries are exhausted", async () => {
+    const seeded = new Map<string, { value: JsonValue; revision: number }>([
+      [CHANNELS_ROUTES_KEY, { value: { "ch_1:peer_1": { sessionId: "ses_1", updatedAt: 1 } }, revision: 1 }],
+      [CHANNELS_CURSORS_KEY, { value: { ch_1: { telegramOffset: 10, updatedAt: 1 } }, revision: 1 }],
+      [
+        CHANNELS_SCHEDULE_PUSHES_KEY,
+        {
+          value: {
+            bindings: { sched_1: { scheduleId: "sched_1", channelId: "ch_1", updatedAt: 1 } },
+            deliveredTurnIds: [],
+          },
+          revision: 1,
+        },
+      ],
+    ]);
+    const conflictingStorage = {
+      getConfigEntry: vi.fn(async (key: string) => {
+        const found = seeded.get(key);
+        return found === undefined ? null : { key, value: found.value, revision: found.revision, updatedAt: 1 };
+      }),
+      compareAndApplyConfigMutations: vi.fn(async () => ({ kind: "conflict" as const, conflicts: [] })),
+    };
+    const store = new LocalChannelStore(conflictingStorage);
+    await expect(store.saveRoute("ch_1", "peer_2", "ses_2")).rejects.toThrow("concurrent updates");
+    await expect(store.deleteRoute("ch_1", "peer_1")).rejects.toThrow("concurrent updates");
+    await expect(store.setPeerAssistant("ch_1", "peer_1", "asst_1")).rejects.toThrow("concurrent updates");
+    await expect(store.deleteRoutesForChannel("ch_1")).rejects.toThrow("concurrent updates");
+    await expect(store.updateCursor("ch_1", () => ({ telegramOffset: 11, updatedAt: 2 }))).rejects.toThrow("concurrent updates");
+    await expect(store.deleteSchedulePushesForChannel("ch_1")).rejects.toThrow("concurrent updates");
+    await expect(
+      store.recordScheduleTurnDelivery({ scheduleId: "sched_1", turnId: "turn_1", at: 2, status: "sent" }),
+    ).rejects.toThrow("concurrent updates");
   });
 });

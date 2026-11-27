@@ -122,10 +122,10 @@ export interface WorkspaceChangeMutationResult {
 }
 
 export const WORKSPACE_CHANGE_LIMITS = Object.freeze({
-  summaryFiles: 16,
-  changesPerCall: 8,
-  toolCallsPerPage: 64,
-  conflicts: 32
+  summaryFiles: 128,
+  changesPerCall: 16,
+  toolCallsPerPage: 256,
+  conflicts: 64
 })
 
 export function projectWorkspaceChangeConflicts(

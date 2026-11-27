@@ -5,13 +5,14 @@ import type {
   ConversationHistoryRow,
   ConversationOperationReadModel,
 } from "./model.js";
-import type {
-  WorkspaceChangeSummary,
-  WorkspaceChangeToolCall,
-  WorkspaceReviewPort,
+import {
+  WORKSPACE_CHANGE_LIMITS,
+  type WorkspaceChangeSummary,
+  type WorkspaceChangeToolCall,
+  type WorkspaceReviewPort,
 } from "../workspace-review.js";
 
-const MAX_TOOL_CALLS_PER_PAGE = 64;
+const MAX_TOOL_CALLS_PER_PAGE = WORKSPACE_CHANGE_LIMITS.toolCallsPerPage;
 
 /**
  * Attach change summaries to the already projected conversation rows.

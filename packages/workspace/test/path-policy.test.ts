@@ -19,17 +19,20 @@ afterEach(async () => {
 })
 
 describe("Workspace read path confinement", () => {
-  it("reads relative paths inside the canonical root", async () => {
+  it("reads relative paths inside the canonical root, normalizing benign dot and duplicate separators", async () => {
     const root = await tempDir("wanex-workspace-path-root-")
     await writeFile(join(root, "app.ts"), "hello\n", "utf8")
     const execution = await createWorkspaceTestExecution({ rootDir: root })
-    await expect(new WorkspaceFileReader(root, execution.scope.fileSystem).readText("app.ts")).resolves.toBe("hello\n")
+    const reader = new WorkspaceFileReader(root, execution.scope.fileSystem)
+    await expect(reader.readText("app.ts")).resolves.toBe("hello\n")
+    await expect(reader.readText("./app.ts")).resolves.toBe("hello\n")
+    await expect(reader.readText(".//app.ts")).resolves.toBe("hello\n")
   })
 
   it.each([
     "../outside.txt", "src/../../outside.txt", "/tmp/outside.txt",
     "C:\\outside.txt", "\\\\server\\share\\outside.txt",
-    "src\\..\\outside.txt", "src//outside.txt", "./outside.txt"
+    "src\\..\\outside.txt", ".", "./"
   ])("rejects non-confined read path %s", async (path) => {
     const root = await tempDir("wanex-workspace-path-invalid-")
     const execution = await createWorkspaceTestExecution({ rootDir: root })

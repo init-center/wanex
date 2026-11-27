@@ -17,11 +17,11 @@ import { readConcurrently } from "../read-model-concurrency.js"
 import { readToolExecutionCalls } from "../tool-execution-reads.js"
 import type { WorkspacePreviewManager } from "./previews/manager.js"
 
-const MAX_FILES = 16
-const MAX_TOOL_CALLS = 64
-const MAX_CHANGES_PER_CALL = 8
+const MAX_FILES = 128
+const MAX_TOOL_CALLS = 256
+const MAX_CHANGES_PER_CALL = 16
 const MAX_PREVIEW_BYTES = 256 * 1024
-const MAX_CONFLICTS = 32
+const MAX_CONFLICTS = 64
 const DIRECT_TOOL = "workspace_apply_changeset"
 const PROPOSAL_TOOLS = new Set(["workspace_prepare_isolated_changes", "workspace_propose_changes", "agent_delegate"])
 
@@ -192,9 +192,7 @@ async function resolvePayload(ref: ChangeRefPayload, execution: NonNullable<Awai
   const operations = await options.workspaceStore.listWorkspaceChangeOperations({ changeSetId: ref.changeSetId })
   const { generationKey, rootId } = workspaceIdentity(changeSet.workspaceId)
   const generation = await options.loadGeneration(generationKey)
-  let authorityValid = true
-  try { await options.assertGeneration(generation) } catch { authorityValid = false }
-  const root = authorityValid ? await resolveRoot(execution, generation, rootId, options) : undefined
+  const root = await resolveRoot(execution, generation, rootId, options)
   let mutationAllowed = root !== undefined
   try { await options.assertMutation?.(execution) } catch { mutationAllowed = false }
   if (ref.changeKind === "direct") return { ref, execution, changeSet, operations, generation, mutationAllowed, ...(root === undefined ? {} : { root }) }

@@ -12,8 +12,6 @@ import type {
 import type { CoreStore } from "@wanex/storage"
 import type { PreparedAgentContext } from "../context/agent/index.js"
 import {
-  modelEndpointToJson,
-  modelEndpointDigest,
   modelEndpointExecutionBinding,
   modelEndpointFromExecutionBinding,
   normalizeModelCapabilityRouteExecutionBindings,
@@ -94,7 +92,7 @@ export async function providerForTurnBinding(
     readonly secretResolver?: SecretResolverPort
   }
 ): Promise<ProviderAdapter> {
-  assertTurnExecutionBindingValid(binding)
+  const endpoint = validateTurnExecutionBinding(binding)
   const direct = options.directProvider
   if (
     direct !== undefined &&
@@ -104,29 +102,24 @@ export async function providerForTurnBinding(
   ) {
     return direct
   }
-  const endpoint = modelEndpointFromBinding(binding)
-  if (modelEndpointDigest(endpoint) !== binding.modelEndpoint.endpointDigest) {
-    throw new Error("turn model endpoint binding digest is invalid")
-  }
-  normalizeModelCapabilityRouteExecutionBindings(binding.capabilityRoutes)
-  if (binding.completion.maxOutputTokens !== undefined) {
-    assertPositiveInteger(binding.completion.maxOutputTokens, "turn completion maxOutputTokens")
-    assertCompletionFitsModel(endpoint, binding.completion.maxOutputTokens)
-  }
   return await providerFromModelEndpoint(endpoint, options.secretResolver)
 }
 
 export function assertTurnExecutionBindingValid(
   binding: SessionTurnExecutionBinding
 ): void {
+  validateTurnExecutionBinding(binding)
+}
+
+function validateTurnExecutionBinding(
+  binding: SessionTurnExecutionBinding
+): ModelEndpoint {
   const { digest, ...unsignedBinding } = binding
   if (digestJson(unsignedBinding) !== digest) {
     throw new Error("turn execution binding digest is invalid")
   }
   const endpoint = modelEndpointFromBinding(binding)
-  if (modelEndpointDigest(endpoint) !== binding.modelEndpoint.endpointDigest) {
-    throw new Error("turn model endpoint binding digest is invalid")
-  }
+  normalizeModelCapabilityRouteExecutionBindings(binding.capabilityRoutes)
   if (binding.completion.maxOutputTokens !== undefined) {
     assertPositiveInteger(binding.completion.maxOutputTokens, "turn completion maxOutputTokens")
     assertCompletionFitsModel(endpoint, binding.completion.maxOutputTokens)
@@ -150,6 +143,7 @@ export function assertTurnExecutionBindingValid(
   if (binding.applicationScope !== undefined) {
     assertApplicationScopeBindingValid(binding.applicationScope)
   }
+  return endpoint
 }
 
 function normalizeWorkspaceRoots(roots: NonNullable<SessionTurnExecutionBinding["workspaceRoots"]>) {

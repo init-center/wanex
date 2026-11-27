@@ -1,6 +1,6 @@
 import type { CoreStore } from "@wanex/storage";
 import type { ToolExecutionRecord } from "@wanex/protocol";
-import { isOperationDetailReadModel, parseOperationDetailRequest, type OperationDetailPort, type OperationDetailBlock, type WorkspaceReviewPort } from "@wanex/assistant";
+import { parseOperationDetailRequest, type OperationDetailPort, type OperationDetailBlock, type WorkspaceReviewPort } from "@wanex/assistant";
 import { digest } from "./workspace/store.js";
 import { bounded, projectCapturedDetail, record } from "./operation-detail-projection.js";
 import { projectOperationDetailMessages } from "./operation-presentation.js";
@@ -24,17 +24,15 @@ export function createOperationDetailPort(options: {
         const binding = record(descriptor.runtimeBinding);
         const implementation = typeof binding.implementationId === "string" ? binding.implementationId : "";
         const fileEvidence = implementation.startsWith("wanex.assistant.workspace.") || implementation.startsWith("wanex.workspace.tool.");
-        const check = async () => {
-          if (fileEvidence) {
-            if (options.assertWorkspaceRead === undefined) throw unavailable();
-            await options.assertWorkspaceRead(execution);
-          }
-        };
-        await check();
+        if (fileEvidence) {
+          if (options.assertWorkspaceRead === undefined) throw unavailable();
+          await options.assertWorkspaceRead(execution);
+        }
         const blocks: OperationDetailBlock[] = projectCapturedDetail(execution, implementation);
         if (["workspace_apply_changeset", "workspace_prepare_isolated_changes"].includes(execution.toolName) && options.workspaceReview !== undefined) {
           const entries = await options.workspaceReview.listChanges({ sessionId: request.sessionId, toolCalls: [{ key: "source", turnId: execution.turnId, sourceMessageId: execution.sourceMessageId, toolCallId: execution.toolCallId, toolName: execution.toolName }] });
           const changes = entries.flatMap(entry => entry.changes).filter(change => change.changeKind !== "observed");
+          let blocksBytes = Buffer.byteLength(JSON.stringify(blocks));
           for (const change of changes.slice(0, 4)) {
             if (!change.available) throw unavailable();
             const detail = await options.workspaceReview.readChange({ sessionId: request.sessionId, changeRef: change.changeRef });
@@ -46,23 +44,22 @@ export function createOperationDetailPort(options: {
                 const text = preview.text === undefined ? undefined : bounded(preview.text, 8192);
                 return [[side, { ...(text === undefined ? {} : { text }), truncated: preview.truncated || text !== preview.text }]];
               })) }));
-            let block: Extract<OperationDetailBlock, { type: "changes" }> = { type: "changes", change: { status: detail.status, totalFileCount: detail.totalFileCount, files: [] } };
+            const acceptedFiles: Extract<OperationDetailBlock, { type: "changes" }>["change"]["files"][number][] = [];
+            const baseBlockBytes = Buffer.byteLength(JSON.stringify({ type: "changes", change: { status: detail.status, totalFileCount: detail.totalFileCount, files: [] } }));
+            let nextBlockBytes = baseBlockBytes + (blocks.length > 0 ? 1 : 0);
             for (const file of files) {
-              const candidate = { ...block, change: { ...block.change, files: [...block.change.files, file] } };
-              if (Buffer.byteLength(JSON.stringify([...blocks, candidate])) > 240_000) break;
-              block = candidate;
+              const entryBytes = Buffer.byteLength(JSON.stringify(file)) + (acceptedFiles.length > 0 ? 1 : 0);
+              if (blocksBytes + nextBlockBytes + entryBytes > 240_000) break;
+              acceptedFiles.push(file);
+              nextBlockBytes += entryBytes;
             }
-            blocks.push(block);
+            blocks.push({ type: "changes", change: { status: detail.status, totalFileCount: detail.totalFileCount, files: acceptedFiles } });
+            blocksBytes += nextBlockBytes;
           }
           if (changes.length > 4) blocks.push({ type: "notice", code: "additional_change_groups" });
         }
-        await check();
-        const current = await options.storage.getToolExecutionByCall(ref);
-        if (current === null || current.updatedAt !== execution.updatedAt || current.state !== execution.state || current.contentDigest !== execution.contentDigest || digest(current.activity ?? null) !== digest(execution.activity ?? null)) throw new Error("Operation evidence changed. Reopen the detail.");
         const blockMessages = projectOperationDetailMessages(blocks, implementation, execution.input);
-        const result = { kind: "assistant.operation-detail" as const, detailRef: request.detailRef, revision: `${execution.updatedAt}:${digest([execution.state, execution.contentDigest ?? null, execution.activity ?? null])}`, blocks, ...(blockMessages.length === 0 ? {} : { blockMessages }) };
-        if (!isOperationDetailReadModel(result)) throw unavailable();
-        return result;
+        return { kind: "assistant.operation-detail" as const, detailRef: request.detailRef, revision: `${execution.updatedAt}:${digest([execution.state, execution.contentDigest ?? null, execution.activity ?? null])}`, blocks, ...(blockMessages.length === 0 ? {} : { blockMessages }) };
       } catch {
         // Native paths, grant identities and raw tool errors stay in the Host.
         throw unavailable();

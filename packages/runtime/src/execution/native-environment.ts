@@ -5,7 +5,6 @@ import {
 import { NativeExecutionFileSystem } from "./native-filesystem.js";
 import { reviewedNativeLaunchEnvironment } from "./native-launch-environment.js";
 import { createExecutionEnvironmentBinding } from "./environment-binding.js";
-import { normalizeExecutionPolicy } from "./policy.js";
 import { NativeExecutionProcess } from "./native-process.js";
 import type {
   BindExecutionScopeRequest,
@@ -105,7 +104,7 @@ export class NativeExecutionEnvironment implements ExecutionEnvironment {
     return createExecutionEnvironmentBinding({
       descriptor: this.descriptor,
       capabilities: this.capabilities,
-      policy: normalizeExecutionPolicy(request.policy),
+      policy: request.policy,
     });
   }
 

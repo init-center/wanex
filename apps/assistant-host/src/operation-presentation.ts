@@ -82,7 +82,7 @@ export function createOperationPresentationPort(options: {
       if (!identity(request.sessionId) || request.tools.length > 64) return entries;
       const seen = new Set<string>();
       const turns = new Map<string, ReturnType<CoreStore["getSessionTurn"]>>();
-      const candidates: { tool: typeof request.tools[number]; ref: NonNullable<ReturnType<typeof decode>>; execution: ToolExecutionRecord; fingerprint: string; owner: typeof owners[string] }[] = [];
+      const candidates: { tool: typeof request.tools[number]; execution: ToolExecutionRecord; owner: typeof owners[string] }[] = [];
       const tools = [];
       for (const tool of request.tools) {
         if (tool.detailRef === undefined || seen.has(tool.detailRef)) continue;
@@ -112,7 +112,6 @@ export function createOperationPresentationPort(options: {
             return;
           }
           if (!matches(execution, ref)) return;
-          const fingerprint = digest(execution);
           let pendingTurn = turns.get(execution.turnId);
           if (pendingTurn === undefined) { pendingTurn = options.storage.getSessionTurn(execution.turnId); turns.set(execution.turnId, pendingTurn); }
           const turn = await pendingTurn;
@@ -121,47 +120,26 @@ export function createOperationPresentationPort(options: {
           const owner = typeof implementation === "string" ? owners[implementation] : undefined;
           if (owner === undefined || owner.name !== execution.toolName) return;
           if (tool.presentation !== undefined && digest(tool.presentation) !== digest(capturedPresentation(execution))) return;
-          return { tool, ref, execution, fingerprint, owner };
+          return { tool, execution, owner };
         } catch {
           // Display enrichment is optional. Never expose native errors or retry a tool.
         }
       });
       for (const candidate of captured) if (candidate !== undefined) candidates.push(candidate);
-      const check = async (items: typeof candidates): Promise<ReadonlySet<string>> => {
-        const workspace = items.filter(item => item.owner.workspace).map(item => item.execution);
-        const allowed = new Set(items.filter(item => !item.owner.workspace).map(item => item.execution.id));
+      const workspace = candidates.filter(item => item.owner.workspace).map(item => item.execution);
+      const readable = new Set(candidates.filter(item => !item.owner.workspace).map(item => item.execution.id));
+      if (workspace.length > 0) {
         if (options.assertWorkspaceReads !== undefined) {
-          try { for (const id of await options.assertWorkspaceReads(workspace)) allowed.add(id); } catch {}
+          try { for (const id of await options.assertWorkspaceReads(workspace)) readable.add(id); } catch {}
         } else if (options.assertWorkspaceRead !== undefined) {
-          for (const execution of workspace) try { await options.assertWorkspaceRead(execution); allowed.add(execution.id); } catch {}
+          for (const execution of workspace) try { await options.assertWorkspaceRead(execution); readable.add(execution.id); } catch {}
         }
-        return allowed;
-      };
-      const readableBefore = await check(candidates);
-      const currentCandidates: (typeof candidates[number] & { readonly current: ToolExecutionRecord })[] = [];
-      const currentTurns = new Map<string, ReturnType<CoreStore["getSessionTurn"]>>();
-      const currentExecutions = await readToolExecutionCalls(options.storage, candidates.map(item => item.ref));
-      const checked = await readConcurrently(candidates.map((item, index) => ({ item, current: currentExecutions[index] ?? null })), async ({ item, current }) => {
-        try {
-          if (current === null || !matches(current, item.ref) || digest(current) !== item.fingerprint) return;
-          if (["approved", "approval_required", "waiting", "retry_ready"].includes(current.state)) {
-            let pendingTurn = currentTurns.get(current.turnId);
-            if (pendingTurn === undefined) { pendingTurn = options.storage.getSessionTurn(current.turnId); currentTurns.set(current.turnId, pendingTurn); }
-            const turn = await pendingTurn;
-            if (turn === null || turn.sessionId !== request.sessionId || projectConversationToolExecutionState(current.state, turn.state) !== item.tool.state) return;
-          }
-          return { ...item, current };
-        } catch {}
-      });
-      for (const candidate of checked) if (candidate !== undefined) currentCandidates.push(candidate);
-      // Each pass owns a fresh authorization scope, fenced around captured evidence.
-      const readableAfter = await check(currentCandidates.filter(item => readableBefore.has(item.execution.id)));
-      for (const { tool, execution, owner, fingerprint, current } of currentCandidates) {
-        if (digest(execution) !== fingerprint || digest(current) !== fingerprint) continue;
-        const readable = readableBefore.has(execution.id) && readableAfter.has(execution.id);
-        const presentation = readable ? project(execution, owner.summary, owner.detailBody === true)
+      }
+      for (const { tool, execution, owner } of candidates) {
+        const authorized = readable.has(execution.id);
+        const presentation = authorized ? project(execution, owner.summary, owner.detailBody === true)
           : { summary: simple(owner.summary), details: [], ...(owner.detailBody ? { detailBody: "operation" as const } : {}) };
-        const review = readable ? reviewMessages(execution, owner.summary) : undefined;
+        const review = authorized ? reviewMessages(execution, owner.summary) : undefined;
         entries.push({ detailRef: tool.detailRef!, presentation, ...(review === undefined ? {} : { review }) });
       }
       return entries;

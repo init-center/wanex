@@ -40,11 +40,15 @@ export function projectCapturedDetail(execution: ToolExecutionRecord, implementa
   } else if (implementation === "wanex.workspace.tool.exec") {
     const input = record(execution.input);
     const stdout = record(data.stdout), stderr = record(data.stderr);
-    const captured = [stdout.text, stderr.text].filter((text): text is string => typeof text === "string" && text.length > 0).join("\n");
-    const redacted = redact(captured), output = bounded(redacted);
+    const redactedStdout = typeof stdout.text === "string" ? redact(stdout.text) : undefined;
+    const redactedStderr = typeof stderr.text === "string" ? redact(stderr.text) : undefined;
+    const redacted = [redactedStdout, redactedStderr].filter((text): text is string => text !== undefined && text.length > 0).join("\n");
+    const output = bounded(redacted);
+    const boundedStdout = redactedStdout === undefined ? undefined : bounded(redactedStdout, 16_384);
+    const boundedStderr = redactedStderr === undefined ? undefined : bounded(redactedStderr, 16_384);
     const args = Array.isArray(input.args) ? input.args.filter((arg): arg is string => typeof arg === "string") : [];
-    blocks.push({ type: "command", command: commandPreview(typeof input.program === "string" ? input.program : "Command", args), cwd: typeof input.cwd === "string" && !/^([/\\]|[A-Za-z]:)/.test(input.cwd) ? label(input.cwd) : "Workspace", output, truncated: stdout.truncated === true || stderr.truncated === true || output !== redacted || [stdout.text, stderr.text].some(value => typeof value === "string" && Buffer.byteLength(redact(value)) > 16_384),
-      ...(typeof stdout.text === "string" ? { stdout: bounded(redact(stdout.text), 16_384) } : {}), ...(typeof stderr.text === "string" ? { stderr: bounded(redact(stderr.text), 16_384) } : {}),
+    blocks.push({ type: "command", command: commandPreview(typeof input.program === "string" ? input.program : "Command", args), cwd: typeof input.cwd === "string" && !/^([/\\]|[A-Za-z]:)/.test(input.cwd) ? label(input.cwd) : "Workspace", output, truncated: stdout.truncated === true || stderr.truncated === true || output !== redacted || boundedStdout !== redactedStdout || boundedStderr !== redactedStderr,
+      ...(boundedStdout !== undefined ? { stdout: boundedStdout } : {}), ...(boundedStderr !== undefined ? { stderr: boundedStderr } : {}),
       ...(typeof data.exitCode === "number" ? { exitCode: data.exitCode } : {}), ...(typeof data.durationMs === "number" ? { durationMs: data.durationMs } : {}) });
   } else if (implementation === "wanex.assistant.workspace.prepare-isolated-changes") {
     const preview = record(data.preview);
@@ -64,6 +68,8 @@ export function projectCapturedDetail(execution: ToolExecutionRecord, implementa
         const snippets: Extract<OperationDetailBlock, { type: "text_edits" }>["files"][number][] = [];
         const totalSnippets = changes.reduce<number>((total, raw) => { const edits = record(raw).edits; return total + (Array.isArray(edits) ? edits.length : 0); }, 0);
         const files: Extract<OperationDetailBlock, { type: "change_plan" }>["files"][number][] = [];
+        let snippetsBytes = 2; // "[]"
+        let planBytes = Buffer.byteLength(JSON.stringify(blocks)) + (blocks.length > 0 ? 1 : 0) + Buffer.byteLength(JSON.stringify({ type: "change_plan", files: [], totalFileCount: changes.length }));
         for (const raw of changes.slice(0, 16)) {
           const change = record(raw);
           if (typeof change.path !== "string" || change.path.length === 0 || /^([/\\]|[A-Za-z]:)/.test(change.path) || change.path.split(/[\\/]/).includes("..") || /[\p{Cc}]/u.test(change.path) || !["create", "update", "delete"].includes(String(change.kind))) continue;
@@ -73,8 +79,10 @@ export function projectCapturedDetail(execution: ToolExecutionRecord, implementa
               if (snippets.length >= 8 || typeof edit.oldText !== "string" || typeof edit.newText !== "string") continue;
               const before = bounded(edit.oldText, 4096), after = bounded(edit.newText, 4096);
               const snippet = { path: bounded(change.path, 4096), kind: "update" as const, before: { text: before, truncated: before !== edit.oldText }, after: { text: after, truncated: after !== edit.newText } };
-              if (Buffer.byteLength(JSON.stringify([...snippets, snippet])) > 60_000) break;
+              const snippetSize = Buffer.byteLength(JSON.stringify(snippet)) + (snippets.length > 0 ? 1 : 0);
+              if (snippetsBytes + snippetSize > 60_000) break;
               snippets.push(snippet);
+              snippetsBytes += snippetSize;
             }
             continue;
           }
@@ -85,8 +93,10 @@ export function projectCapturedDetail(execution: ToolExecutionRecord, implementa
               const text = bounded(value, 4096);
               return [[side, { text, truncated: text !== value }]];
             })) };
-          if (Buffer.byteLength(JSON.stringify([...blocks, { type: "change_plan", files: [...files, file], totalFileCount: changes.length }])) > 120_000) break;
+          const fileSize = Buffer.byteLength(JSON.stringify(file)) + (files.length > 0 ? 1 : 0);
+          if (planBytes + fileSize > 120_000) break;
           files.push(file);
+          planBytes += fileSize;
         }
         if (snippets.length > 0) blocks.push({ type: "text_edits", files: snippets, totalFileCount: totalSnippets });
         if (files.length > 0) blocks.push({ type: "change_plan", files, totalFileCount: changes.length });
@@ -149,15 +159,23 @@ export function projectCapturedDetail(execution: ToolExecutionRecord, implementa
   return blocks;
 }
 export function record(value: unknown): Record<string, unknown> { return value !== null && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {}; }
-export function bounded(value: string, maximum: number = OPERATION_DETAIL_LIMITS.textBytes): string { return new TextDecoder().decode(Buffer.from(value.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, "\ufffd")).subarray(0, maximum), { stream: true }); }
+export function bounded(value: string, maximum: number = OPERATION_DETAIL_LIMITS.textBytes): string {
+  // At most `maximum` UTF-16 code units can fit within `maximum` UTF-8 bytes; slice before cleaning/encoding.
+  const clipped = value.length > maximum + 2 ? value.slice(0, maximum + 2) : value;
+  const cleaned = clipped.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, "\ufffd");
+  const bytes = Buffer.from(cleaned, "utf8");
+  return bytes.byteLength <= maximum ? cleaned : new TextDecoder().decode(bytes.subarray(0, maximum), { stream: true });
+}
 function label(value: unknown): string { return typeof value === "string" ? bounded(value.replace(/[\p{Cc}]/gu, " "), 1000) || "Unnamed" : "Unnamed"; }
-function redact(value: string): string { return value.replace(/(\bauthorization\s*[:=]\s*)(?:(?:bearer|basic)\s+)?[^\s,;]+/gi, "$1[redacted]").replace(/(\b(?:api[_-]?key|access[_-]?token|password|secret)\s*[:=]\s*)([^\s,;]+)/gi, "$1[redacted]").replace(/(https?:\/\/)[^\s/@]+:[^\s/@]+@/gi, "$1[redacted]@"); }
+function redact(value: string): string { return value.replace(/(\bauthorization\s*[:=]\s*)(?:(?:bearer|basic)\s+)?[^\s,;"]+/gi, "$1[redacted]").replace(/(\b(?:api[_-]?key|access[_-]?token|password|secret)\s*[:=]\s*)([^\s,;"]+)/gi, "$1[redacted]").replace(/(https?:\/\/)[^\s/@]+:[^\s/@]+@/gi, "$1[redacted]@"); }
+const SECRET_VALUE_FLAG = /^--?(?:(?:access|auth|bearer|refresh|id|session|api|client|oauth|csrf|private|signing|webhook|bot|user|github|gitlab|npm|pat)[-_]?)?(?:token|password|passwd|secret(?:[-_]?key)?|api[-_]?key|apikey|authorization)$/i;
+const SECRET_ASSIGN_FLAG = /^--?(?:[a-z0-9]+[-_])*(?:token|password|passwd|secret(?:[-_]?key)?|api[-_]?key|apikey|authorization)=/i;
 export function commandPreview(program: string, args: readonly string[]): string {
   let hidden = false;
   const words = args.map(arg => {
     if (hidden) { hidden = false; return "[redacted]"; }
-    if (/^--?(?:.*(?:token|password|secret|api[-_]?key)|authorization)$/i.test(arg)) { hidden = true; return arg; }
-    if (/^--?.*(?:token|password|secret|api[-_]?key|authorization)=/i.test(arg)) return arg.slice(0, arg.indexOf("=")) + "=[redacted]";
+    if (SECRET_VALUE_FLAG.test(arg)) { hidden = true; return arg; }
+    if (SECRET_ASSIGN_FLAG.test(arg)) return arg.slice(0, arg.indexOf("=")) + "=[redacted]";
     return redact(arg);
   });
   const command = redact([program, ...words.map(word => /^[A-Za-z0-9_./:=+-]+$/.test(word) ? word : JSON.stringify(word))].join(" ")).replace(/[\p{Cc}]/gu, " ");

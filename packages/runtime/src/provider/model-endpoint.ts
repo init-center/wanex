@@ -32,7 +32,10 @@ export function modelEndpointConfigKey(endpointId: string): string {
 }
 
 export function modelEndpointToJson(endpoint: ModelEndpoint): JsonValue {
-  const normalized = normalizeModelEndpoint(endpoint)
+  return serializeNormalizedModelEndpoint(normalizeModelEndpoint(endpoint))
+}
+
+function serializeNormalizedModelEndpoint(normalized: ModelEndpoint): JsonValue {
   return {
     id: normalized.id,
     ...(normalized.reasoningOptionId === undefined ? {} : { reasoningOptionId: normalized.reasoningOptionId }),
@@ -54,6 +57,12 @@ export function modelEndpointToJson(endpoint: ModelEndpoint): JsonValue {
     },
     model: modelDescriptorToJson(normalized.model)
   }
+}
+
+function digestNormalizedModelEndpoint(normalized: ModelEndpoint): string {
+  return createHash("sha256")
+    .update(stableJson(serializeNormalizedModelEndpoint(normalized)))
+    .digest("hex")
 }
 
 export function modelEndpointFromJson(value: JsonValue): ModelEndpoint {
@@ -108,9 +117,7 @@ export function providerConnectionDigest(connection: ProviderConnection): string
 }
 
 export function modelEndpointDigest(endpoint: ModelEndpoint): string {
-  return createHash("sha256")
-    .update(stableJson(modelEndpointToJson(endpoint)))
-    .digest("hex")
+  return digestNormalizedModelEndpoint(normalizeModelEndpoint(endpoint))
 }
 
 export function modelEndpointExecutionBinding(
@@ -120,7 +127,7 @@ export function modelEndpointExecutionBinding(
   return {
     endpointId: normalized.id,
     ...(normalized.reasoningOptionId === undefined ? {} : { reasoningOptionId: normalized.reasoningOptionId }),
-    endpointDigest: modelEndpointDigest(normalized),
+    endpointDigest: digestNormalizedModelEndpoint(normalized),
     connection: normalized.connection,
     protocol: normalized.protocol,
     model: normalized.model
@@ -137,7 +144,7 @@ export function modelEndpointFromExecutionBinding(
     protocol: binding.protocol,
     model: binding.model
   })
-  if (modelEndpointDigest(endpoint) !== binding.endpointDigest) {
+  if (digestNormalizedModelEndpoint(endpoint) !== binding.endpointDigest) {
     throw new Error("model endpoint execution binding digest is invalid")
   }
   return endpoint
@@ -229,10 +236,10 @@ export async function writeModelEndpoint(
   storage: CoreStore,
   endpoint: ModelEndpoint
 ): Promise<void> {
-  const normalized = modelEndpointFromJson(modelEndpointToJson(endpoint))
+  const normalized = normalizeModelEndpoint(endpoint)
   await storage.putConfig(
     modelEndpointConfigKey(normalized.id),
-    modelEndpointToJson(normalized)
+    serializeNormalizedModelEndpoint(normalized)
   )
 }
 

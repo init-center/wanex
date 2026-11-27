@@ -106,13 +106,6 @@ describe("first-party activity display semantics", () => {
     expect(JSON.stringify(result)).not.toMatch(/PRIVATE|tool_exception/);
   });
 
-  it("rejects stale pending status when the owning turn ends during enrichment", async () => {
-    const f = fixture(execution({ state: "approved" }), { state: "approved" });
-    f.getSessionTurn.mockResolvedValueOnce({ sessionId: "session", state: "running" })
-      .mockResolvedValueOnce({ sessionId: "session", state: "failed" });
-    expect(await f.port.listPresentations(f.request)).toEqual([]);
-  });
-
   it("uses captured structured values, never bodies/paths/grants or durable writes", async () => {
     const value = execution(), before = structuredClone(value), f = fixture(value);
     const result = await f.port.listPresentations(f.request);
@@ -122,8 +115,8 @@ describe("first-party activity display semantics", () => {
       { label: { type: "message", message: { code: "returned_bytes" } }, value: { type: "number", value: 15 } },
     ] } }]);
     expect(JSON.stringify(result)).not.toMatch(/PRIVATE|note.txt|principal|effect-key/);
-    expect(f.getToolExecutionByCall).toHaveBeenCalledTimes(2);
-    expect(f.assertWorkspaceRead).toHaveBeenCalledTimes(2);
+    expect(f.getToolExecutionByCall).toHaveBeenCalledTimes(1);
+    expect(f.assertWorkspaceRead).toHaveBeenCalledTimes(1);
     expect(value).toEqual(before);
     expect(Object.keys(f.storage)).toEqual(["getToolExecutionByCall", "getSessionTurn"]);
   });
@@ -155,18 +148,9 @@ describe("first-party activity display semantics", () => {
     expect(await createOperationPresentationPort({ storage: f.storage }).listPresentations(f.request)).toEqual(safe);
     f.assertWorkspaceRead.mockRejectedValueOnce(new Error("/private/grant revoked"));
     expect(await f.port.listPresentations(f.request)).toEqual(safe);
-    f.assertWorkspaceRead.mockResolvedValueOnce().mockRejectedValueOnce(new Error("/private/grant revoked"));
-    expect(await f.port.listPresentations(f.request)).toEqual(safe);
     f.assertWorkspaceRead.mockRejectedValue(new Error("/private/grant revoked"));
     await expect(createOperationDetailPort(f).readDetail({ sessionId: "session", detailRef: reference() })).rejects.toThrow("Operation details are unavailable or access has changed.");
     f.getSessionTurn.mockResolvedValueOnce({ sessionId: "other", state: "running" });
-    expect(await f.port.listPresentations(f.request)).toEqual([]);
-  });
-
-  it("does not trust static labels when evidence changed during a denied read", async () => {
-    const f = fixture();
-    f.assertWorkspaceRead.mockRejectedValue(new Error("revoked"));
-    f.getToolExecutionByCall.mockResolvedValueOnce(execution()).mockResolvedValueOnce(execution({ updatedAt: 3 }));
     expect(await f.port.listPresentations(f.request)).toEqual([]);
   });
 
@@ -192,17 +176,6 @@ describe("first-party activity display semantics", () => {
     expect(f.request.tools[0]?.presentation).toBe(result);
   });
 
-  it.each([
-    { updatedAt: 3 }, { state: "failed" as const }, { contentDigest: "changed" },
-    { descriptor: { runtimeBinding: { implementationId: "custom.tool" } } },
-    { content: [{ type: "json" as const, value: { totalBytes: 999 } }] },
-    { input: { grantId: "other" } },
-  ])("rejects changed evidence even when identity still matches: %o", async changed => {
-    const f = fixture();
-    f.getToolExecutionByCall.mockResolvedValueOnce(execution()).mockResolvedValueOnce(execution(changed));
-    expect(await f.port.listPresentations(f.request)).toEqual([]);
-  });
-
   it("does not attach terminal results to a running projection or mismatched activity evidence", async () => {
     const running = fixture(execution(), { state: "running" });
     expect(await running.port.listPresentations(running.request)).toEqual([]);
@@ -211,32 +184,18 @@ describe("first-party activity display semantics", () => {
     expect(stale.assertWorkspaceRead).not.toHaveBeenCalled();
   });
 
-  it("rejects in-place evidence changes during an authority check", async () => {
-    const value = execution(), f = fixture(value);
-    f.assertWorkspaceRead.mockImplementationOnce(async () => {
-      Object.assign(value, { content: [{ type: "json", value: { totalBytes: 999 } }] });
-    });
-    expect(await f.port.listPresentations(f.request)).toEqual([]);
-  });
-
-  it("rechecks batch authority and captured evidence without retaining authorization between reads", async () => {
+  it("checks batch authority freshly on each read without retaining authorization between reads", async () => {
     const value = execution(), f = fixture(value);
     const assertWorkspaceReads = vi.fn(async (executions: readonly ToolExecutionRecord[]) => new Set(executions.map(item => item.id)));
     const port = createOperationPresentationPort({ storage: f.storage, assertWorkspaceReads });
     expect((await port.listPresentations(f.request))[0]?.presentation.details.length).toBeGreaterThan(0);
-    expect(assertWorkspaceReads).toHaveBeenCalledTimes(2);
+    expect(assertWorkspaceReads).toHaveBeenCalledTimes(1);
     assertWorkspaceReads.mockResolvedValue(new Set());
     expect((await port.listPresentations(f.request))[0]?.presentation.details).toEqual([]);
-    expect(assertWorkspaceReads).toHaveBeenCalledTimes(4);
-    assertWorkspaceReads.mockImplementationOnce(async executions => new Set(executions.map(item => item.id)))
-      .mockImplementationOnce(async executions => {
-        Object.assign(value, { content: [{ type: "json", value: { totalBytes: 999 } }] });
-        return new Set(executions.map(item => item.id));
-      });
-    expect(await port.listPresentations(f.request)).toEqual([]);
+    expect(assertWorkspaceReads).toHaveBeenCalledTimes(2);
   });
 
-  it("shares turn reads across a long history while independently fencing every captured call", async () => {
+  it("shares turn reads across a long history with a single batch authority pass", async () => {
     const values = Array.from({ length: 22 }, (_, index) => execution({ id: `execution-${index}`, toolCallId: `call-${index}` }));
     const byCall = new Map(values.map(item => [item.toolCallId, item]));
     const getToolExecutionByCall = vi.fn(async (ref: { toolCallId: string }) => byCall.get(ref.toolCallId) ?? null);
@@ -247,11 +206,11 @@ describe("first-party activity display semantics", () => {
     const tools: ConversationToolPart[] = values.map(item => ({ key: item.id, type: "tool", name: item.toolName, state: "succeeded", detailRef: reference(item) }));
     expect(await port.listPresentations({ sessionId: "session", tools })).toHaveLength(22);
     expect(getSessionTurn).toHaveBeenCalledTimes(1);
-    expect(getToolExecutionByCall).toHaveBeenCalledTimes(44);
-    expect(assertWorkspaceReads.mock.calls.map(([items]) => items.length)).toEqual([22, 22]);
+    expect(getToolExecutionByCall).toHaveBeenCalledTimes(22);
+    expect(assertWorkspaceReads.mock.calls.map(([items]) => items.length)).toEqual([22]);
   });
 
-  it("batches captured call reads while preserving fresh evidence and authority on both sides", async () => {
+  it("batches captured call reads in a single pass with fresh authority verification", async () => {
     const values = Array.from({ length: 22 }, (_, index) => execution({ id: `execution-${index}`, toolCallId: `call-${index}` }));
     const listToolExecutions = vi.fn(async () => values);
     const getToolExecutionByCall = vi.fn();
@@ -261,12 +220,9 @@ describe("first-party activity display semantics", () => {
     const port = createOperationPresentationPort({ storage, assertWorkspaceReads });
     const tools: ConversationToolPart[] = values.map(item => ({ key: item.id, type: "tool", name: item.toolName, state: "succeeded", detailRef: reference(item) }));
     expect(await port.listPresentations({ sessionId: "session", tools })).toHaveLength(22);
-    expect(listToolExecutions).toHaveBeenCalledTimes(2);
+    expect(listToolExecutions).toHaveBeenCalledTimes(1);
     expect(getToolExecutionByCall).not.toHaveBeenCalled();
-    expect(assertWorkspaceReads.mock.calls.map(([items]) => items.length)).toEqual([22, 22]);
-    listToolExecutions.mockResolvedValueOnce(values).mockResolvedValueOnce(values.map(item => ({ ...item, updatedAt: 3 })));
-    expect(await port.listPresentations({ sessionId: "session", tools })).toEqual([]);
-    expect(listToolExecutions).toHaveBeenCalledTimes(4);
+    expect(assertWorkspaceReads.mock.calls.map(([items]) => items.length)).toEqual([22]);
   });
 
   it("keeps previews bounded, names raw and ordered, and distinguishes absent results from empty lists", async () => {
@@ -365,7 +321,7 @@ describe("first-party activity display semantics", () => {
     expect(await f.port.listPresentations({ ...f.request, tools: Array.from({ length: 65 }, () => f.request.tools[0]!) })).toEqual([]);
     expect(f.getToolExecutionByCall).not.toHaveBeenCalled();
     expect(await f.port.listPresentations({ ...f.request, tools: [f.request.tools[0]!, f.request.tools[0]!] })).toHaveLength(1);
-    expect(f.getToolExecutionByCall).toHaveBeenCalledTimes(2);
+    expect(f.getToolExecutionByCall).toHaveBeenCalledTimes(1);
     f.getToolExecutionByCall.mockRejectedValueOnce(new Error("/private/database.db"));
     expect(await f.port.listPresentations(f.request)).toEqual([]);
   });

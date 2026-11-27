@@ -88,7 +88,7 @@ function loopbackPreviewUrl(value: unknown): value is string {
   } catch { return false; }
 }
 function validChange(value: unknown): boolean {
-  if (!record(value) || !keys(value, ["status", "files", "totalFileCount"]) || !["applied", "undone", "conflicted", "proposed", "approved", "rejected", "failed", "needs_attention"].includes(String(value.status)) || !Number.isSafeInteger(value.totalFileCount) || (value.totalFileCount as number) < 0 || !Array.isArray(value.files) || value.files.length > 16 || (value.totalFileCount as number) < value.files.length) return false;
+  if (!record(value) || !keys(value, ["status", "files", "totalFileCount"]) || !["applied", "undone", "conflicted", "proposed", "approved", "rejected", "failed", "needs_attention"].includes(String(value.status)) || !Number.isSafeInteger(value.totalFileCount) || (value.totalFileCount as number) < 0 || !Array.isArray(value.files) || value.files.length > 128 || (value.totalFileCount as number) < value.files.length) return false;
   return value.files.every(file => record(file) && keys(file, ["path", "kind", "before", "after"]) && text(file.path, 4096) && ["create", "update", "delete"].includes(String(file.kind)) && [file.before, file.after].every(preview => preview === undefined || record(preview) && keys(preview, ["text", "truncated"]) && typeof preview.truncated === "boolean" && (preview.text === undefined || body(preview.text))));
 }
 function keys(value: Record<string, unknown>, allowed: readonly string[]): boolean { return Object.keys(value).every(key => allowed.includes(key)); }

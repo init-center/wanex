@@ -87,7 +87,6 @@ export function workspaceTools(options: {
     if (input.rootId !== undefined || input.grantId !== undefined) return undefined
     const path = requiredWorkspaceString(input, "path")
     if (!isAbsolute(path)) return undefined
-    await assertAuthority()
     const canonical = await withFileSystem(environment, generation.roots.map(entry => entry.root), fs => fs.canonicalize(path)).catch(() => undefined)
     if (canonical !== undefined && generation.roots.some(({ root }) => contains(root.path, canonical))) return undefined
     const root = await options.accessCoordinator.readRootForPath(invocation, path)
@@ -188,16 +187,23 @@ export function workspaceTools(options: {
     } } }, required: ["files"], additionalProperties: false },
     runtimeBinding: createToolRuntimeBinding({ implementationId: "wanex.assistant.workspace.present-files", implementationRevision: "1", configuration: { generationKey } }),
     async invoke(invocation) {
-      const grantChecks: (() => Promise<unknown>)[] = []
+      if (invocation.signal?.aborted) throw new Error("workspace operation cancelled")
+      await assertAuthority()
+      const grantIds = new Set<string>()
       return await presentWorkspaceFiles(invocation, async target => {
+        if (invocation.signal?.aborted) throw new Error("workspace operation cancelled")
         const dynamicRoot = target.grantId === undefined ? undefined : await options.accessCoordinator.requireGrant(invocation, requiredWorkspaceString(target, "grantId"), ["read"])
-        if (typeof target.grantId === "string") { const grantId = target.grantId; grantChecks.push(() => options.accessCoordinator.requireGrant(invocation, grantId, ["read"])) }
+        if (typeof target.grantId === "string") grantIds.add(target.grantId)
         const extraRoot = dynamicRoot ?? await absoluteReadRoot(invocation, target)
-        return await run(invocation, async fs => {
+        const roots = extraRoot === undefined ? generation.roots.map((entry) => entry.root) : [...generation.roots.map((entry) => entry.root), extraRoot]
+        return await withFileSystem(environment, roots, async fs => {
           const { canonical } = await resolveTarget(target, fs, extraRoot)
           return { canonical, file: await readDeliveredFile(fs, canonical, target.expectedSha256) }
-        }, extraRoot === undefined ? [] : [extraRoot])
-      }, async () => { await assertAuthority(); for (const check of grantChecks) await check() })
+        })
+      }, async () => {
+        await assertAuthority()
+        for (const grantId of grantIds) await options.accessCoordinator.requireGrant(invocation, grantId, ["read"])
+      })
     }
   } satisfies ToolDefinition)
   registry.register({
@@ -256,7 +262,6 @@ export function workspaceTools(options: {
             fs: scoped, directory: canonical, rootId: entry.id, pathPrefix, name, input, signal: invocation.signal,
           }))
         }, grant === undefined ? [] : [grant])
-        if (grantId !== undefined) await options.accessCoordinator.requireGrant(invocation, grantId, ["read"])
         return {
           outcome: "succeeded", toolCallId: invocation.toolCallId,
           content: jsonToolResultContent({ ...result, ...(grantId === undefined ? {} : { grantId }) }),
@@ -356,7 +361,6 @@ export function workspaceTools(options: {
         const { canonical } = await resolveTarget(input, fs, extraRoot)
         return await readWorkspaceDocument(fs, canonical, input, invocation.signal)
       }, extraRoot === undefined ? [] : [extraRoot])
-      if (grantId !== undefined) await options.accessCoordinator.requireGrant(invocation, grantId, ["read"])
       return { outcome: "succeeded", toolCallId: invocation.toolCallId, content: jsonToolResultContent(result) }
     },
   })

@@ -134,16 +134,19 @@ function persistedStateFromJson(
   if (!isRecord(value)) {
     throw new Error("application persisted state must be an object")
   }
-  assertOnlyKeys(value,["ui","trackedConversationOperations","conversationAttachmentDrafts"],"state")
   if (!isRecord(value.ui)) {
     throw new Error("application persisted state.ui must be an object")
   }
   const ui = value.ui
-  assertOnlyKeys(
-    ui,
-    ["selection", "selectedPlanProposalId", "layout", "mode", "preferences"],
-    "ui"
+  // Explicitly reject removed parallel selection identifiers while ignoring harmless future UI fields.
+  const forbiddenSelectionFields = ["selectedSessionId", "selectedGroupId"].filter((key) =>
+    Object.hasOwn(ui, key)
   )
+  if (forbiddenSelectionFields.length > 0) {
+    throw new Error(
+      `application persisted ui contains unsupported fields: ${forbiddenSelectionFields.join(", ")}`
+    )
+  }
   const selection = persistedSelectionFromJson(ui.selection)
   const selectedPlanProposalId = optionalNonEmptyString(
     ui.selectedPlanProposalId,

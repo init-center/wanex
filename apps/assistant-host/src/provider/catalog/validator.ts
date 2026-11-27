@@ -19,7 +19,7 @@ import {
   type LocalModelCatalogEntry
 } from "./types.js"
 
-const MAX_MODELS_PER_PROVIDER = 512
+const MAX_MODELS_PER_PROVIDER = 4096
 const MAX_MODEL_ID_BYTES = 256
 const SOURCE_MODALITIES = ["text", "image", "audio", "video", "pdf"] as const
 const INPUT_MODALITIES: readonly ModelInputModality[] = [

@@ -320,6 +320,28 @@ describe("Assistant Host workspace access store", () => {
       ["read"]
     )).rejects.toThrow("does not belong")
   })
+
+  it("paginates past 200 historical grants when filtering by sessionId", async () => {
+    const { access, root } = await createFixture()
+    for (let index = 0; index < 210; index += 1) {
+      await access.createUserGrant({
+        sessionId: `ses_history_${index}`,
+        actorId: "actor_user",
+        root,
+        idempotencyKey: `hist_${index}`,
+        now: 100 + index
+      })
+    }
+    const target = await access.createUserGrant({
+      sessionId: "ses_target_after_200",
+      actorId: "actor_user",
+      root,
+      idempotencyKey: "target_grant",
+      now: 500
+    })
+    const listed = await access.listGrants({ sessionId: "ses_target_after_200", state: "active" })
+    expect(listed.map((item) => item.id)).toEqual([target.id])
+  })
 })
 
 async function createFixture(): Promise<{

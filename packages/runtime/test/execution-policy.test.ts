@@ -4,8 +4,44 @@ import type {
   ExecutionPolicySnapshot,
 } from "@wanex/protocol"
 import { normalizeExecutionPolicy, assertExecutionPolicySupported } from "../src/execution/policy.js"
+import {
+  assertExecutionEnvironmentBindingValid,
+  createExecutionEnvironmentBinding,
+} from "../src/execution/environment-binding.js"
 
 describe("execution policy capability matching", () => {
+  it("sorts filesystem root ids in UTF-16 codepoint order matching environment binding validation", () => {
+    const base = policy()
+    const normalized = normalizeExecutionPolicy({
+      ...base,
+      filesystem: {
+        ...base.filesystem,
+        roots: [
+          { id: "root-a", effects: ["read"] },
+          { id: "root-B", effects: ["read"] },
+          { id: "root_1", effects: ["read"] },
+        ],
+      },
+    })
+    expect(normalized.filesystem.roots.map((root) => root.id)).toEqual([
+      "root-B",
+      "root-a",
+      "root_1",
+    ])
+    const binding = createExecutionEnvironmentBinding({
+      descriptor: {
+        revision: 1,
+        environmentId: "env-utf16",
+        providerId: "wanex.execution.native",
+        providerRevision: "1",
+        kind: "native",
+      },
+      capabilities: capabilities({ effects: ["create", "read", "remove", "write"] }),
+      policy: normalized,
+    })
+    expect(() => assertExecutionEnvironmentBindingValid(binding)).not.toThrow()
+  })
+
   it("normalizes bounded relative read-only paths and rejects escapes", () => {
     const withPaths = (paths: readonly string[]) => {
       const base = policy();

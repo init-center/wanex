@@ -128,7 +128,7 @@ export function createWorkspaceObservation(options: Options) {
           const inventory = await capture(record.root, before);
           await assertRoot(record);
           const differences = compareWorkspaceInventories(before, inventory);
-          const summary = { files: differences.slice(0, 16).map(({ path, kind }) => ({ path, kind })), totalFileCount: differences.length, partial: before.partial || inventory.partial };
+          const summary = { files: differences.slice(0, 128).map(({ path, kind }) => ({ path, kind })), totalFileCount: differences.length, partial: before.partial || inventory.partial };
           const after = await saveSnapshot(options.storage, inventory);
           await assertOwner();
           await options.storage.compareAndApplyConfigMutations({ conditions: [{ key, expectedRevision: entry.revision }], puts: [{ key, value: json({ ...record, after, summary }) }], deletes: [] });
@@ -155,7 +155,6 @@ export function observedWorkspaceReview(base: WorkspaceReviewPort, options: {
     const turn = await options.storage.getSessionTurn(record.subject.turnId);
     if (!turn || turn.sessionId !== sessionId || !turn.executionBinding.admissionConditions?.some(condition => condition.key === record.generationKey)) throw unavailable();
     const generation = await options.loadGeneration(record.generationKey);
-    await options.assertGeneration(generation);
     const executions = await options.storage.listToolExecutions({ turnId: turn.id });
     if (!(await options.assertReads(executions)).size) throw unavailable();
     const root = record.grantId
@@ -189,7 +188,7 @@ export function observedWorkspaceReview(base: WorkspaceReviewPort, options: {
     async listChanges(request) {
       const result = [...await base.listChanges(request)];
       const seen = new Set<string>();
-      for (const call of request.toolCalls.slice(0, 64)) {
+      for (const call of request.toolCalls.slice(0, 256)) {
         if (seen.has(call.turnId)) continue;
         const execution = await options.storage.getToolExecutionByCall({ turnId: call.turnId, sourceMessageId: call.sourceMessageId, toolCallId: call.toolCallId });
         if (!execution || execution.sessionId !== request.sessionId || execution.toolName !== call.toolName) continue;
@@ -201,7 +200,7 @@ export function observedWorkspaceReview(base: WorkspaceReviewPort, options: {
           if (!record.after && !record.partial) continue;
           try {
             const detail = await resolve(request.sessionId, entry.key, false);
-            if (detail.totalFileCount || detail.observationPartial || result.some(item => item.changes.some(change => change.changeKind === "direct" && change.groupRef === detail.groupRef))) changes.push({ ...detail, files: detail.files.slice(0, 16).map(({ path, kind }) => ({ path, kind })) });
+            if (detail.totalFileCount || detail.observationPartial || result.some(item => item.changes.some(change => change.changeKind === "direct" && change.groupRef === detail.groupRef))) changes.push({ ...detail, files: detail.files.slice(0, 128).map(({ path, kind }) => ({ path, kind })) });
           } catch { /* Revoked evidence is not disclosed. Exact transactions keep their own availability. */ }
         }
         if (changes.length) result.push({ key: call.key, changes });

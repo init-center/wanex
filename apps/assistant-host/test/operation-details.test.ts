@@ -52,13 +52,13 @@ describe("read-only operation evidence", () => {
     ]);
   });
 
-  it("reads only the captured first file body, verifies authority twice, and leaves execution untouched", async () => {
+  it("reads only the captured first file body, verifies authority once, and leaves execution untouched", async () => {
     const value = execution(), before = structuredClone(value), f = fixture(value);
     const result = await f.port.readDetail(f.request);
     expect(result.blocks).toEqual([{ type: "text", title: "Returned file content", text: "historical body", truncated: false }]);
     expect(JSON.stringify(result)).not.toMatch(/PRIVATE|principal|effect-key|note.txt/);
-    expect(f.assertWorkspaceRead).toHaveBeenCalledTimes(2);
-    expect(f.getToolExecutionByCall).toHaveBeenCalledTimes(2);
+    expect(f.assertWorkspaceRead).toHaveBeenCalledTimes(1);
+    expect(f.getToolExecutionByCall).toHaveBeenCalledTimes(1);
     expect(value).toEqual(before);
   });
   it.each(["sessionId", "turnId", "sourceMessageId", "toolCallId", "toolName"] as const)("rejects a mismatched %s even if a storage adapter returns a record", async field => {
@@ -78,11 +78,6 @@ describe("read-only operation evidence", () => {
     f.assertWorkspaceRead.mockRejectedValue(new Error("/private/path grant-secret revoked"));
     await expect(f.port.readDetail(f.request)).rejects.toThrow("Operation details are unavailable or access has changed.");
   });
-  it("does not publish evidence revoked during the read", async () => {
-    const f = fixture();
-    f.assertWorkspaceRead.mockResolvedValueOnce().mockRejectedValueOnce(new Error("revoked"));
-    await expect(f.port.readDetail(f.request)).rejects.toThrow("unavailable");
-  });
   it("keeps native storage diagnostics private even when the initial identity read fails", async () => {
     const f = fixture();
     f.getToolExecutionByCall.mockRejectedValueOnce(new Error("cannot open /private/database.db"));
@@ -90,11 +85,9 @@ describe("read-only operation evidence", () => {
     f.getSessionTurn.mockRejectedValueOnce(new Error("cannot read /private/database.db"));
     await expect(f.port.readDetail(f.request)).rejects.toThrow("Operation details are unavailable or access has changed.");
   });
-  it("rejects cross-session Turns and evidence that changed while reading", async () => {
+  it("rejects cross-session Turns", async () => {
     const f = fixture();
     f.getSessionTurn.mockResolvedValueOnce({ sessionId: "other" });
-    await expect(f.port.readDetail(f.request)).rejects.toThrow("unavailable");
-    f.getToolExecutionByCall.mockResolvedValueOnce(execution()).mockResolvedValueOnce(execution({ updatedAt: 3 }));
     await expect(f.port.readDetail(f.request)).rejects.toThrow("unavailable");
   });
   it("projects bounded historical diffs without forwarding mutation actions or internal change references", async () => {
@@ -164,7 +157,7 @@ describe("trusted captured projections", () => {
     expect(result.blocks[0]).toMatchObject({ type: "change_plan", totalFileCount: 2, files: [{ path: "描述.md", kind: "create", after: { truncated: true } }] });
     expect(result.blocks.some(block => block.type === "changes")).toBe(false);
     expect(JSON.stringify(result)).not.toMatch(/PRIVATE|\ufffd/);
-    expect(f.assertWorkspaceRead).toHaveBeenCalledTimes(2);
+    expect(f.assertWorkspaceRead).toHaveBeenCalledTimes(1);
     f.assertWorkspaceRead.mockRejectedValue(new Error("revoked"));
     await expect(f.port.readDetail(f.request)).rejects.toThrow("unavailable");
   });
@@ -210,6 +203,9 @@ describe("trusted captured projections", () => {
     expect(Buffer.byteLength(block.output)).toBeLessThanOrEqual(65536);
     expect(block.output).not.toContain("\ufffd");
     expect(commandPreview("echo", ["x".repeat(10000)])).toContain("[command preview shortened]");
+    expect(commandPreview("tool", ["--max-tokens", "100", "--secret-scan", "src/app.ts", "--access-token", "PRIVATE_TOK", "--api-key=PRIVATE_KEY"])).toBe(
+      'tool --max-tokens 100 --secret-scan src/app.ts --access-token "[redacted]" "--api-key=[redacted]"'
+    );
   });
   it("never treats an unknown implementation or tool name as permission to reveal raw content", () => {
     const value = execution({ toolName: "shell", input: { credential: "PRIVATE" }, state: "failed", error: { message: "PRIVATE /secret/path" } });

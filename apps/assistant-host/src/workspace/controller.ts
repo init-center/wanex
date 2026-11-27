@@ -204,7 +204,7 @@ export async function createWorkspaceController(storage: CoreStore, options: Wor
     return await track(async () => {
       const turns = new Map<string, Promise<WorkspaceGeneration>>()
       const grants = new Map<string, Promise<RootIdentityForRead>>()
-      const admitted = new Map<string, WorkspaceGeneration>()
+      const admitted = new Set<string>()
       for (const execution of executions) {
         try {
           const turnKey = JSON.stringify([execution.sessionId, execution.turnId])
@@ -223,7 +223,7 @@ export async function createWorkspaceController(storage: CoreStore, options: Wor
             })()
             turns.set(turnKey, pending)
           }
-          const generation = await pending
+          await pending
           const input = execution.input !== null && typeof execution.input === "object" && !Array.isArray(execution.input) ? execution.input : {}
           const inputs = "files" in input && Array.isArray(input.files) ? input.files : "changes" in input && Array.isArray(input.changes) ? input.changes : [input]
           for (const item of inputs) {
@@ -236,14 +236,10 @@ export async function createWorkspaceController(storage: CoreStore, options: Wor
             }
             await grant
           }
-          admitted.set(execution.id, generation)
+          admitted.add(execution.id)
         } catch { /* A denied entry must not hide other authorized entries. */ }
       }
-      const valid = new Map<WorkspaceGeneration, boolean>()
-      for (const generation of new Set(admitted.values())) {
-        try { await assertAuthority(generation); valid.set(generation, true) } catch { valid.set(generation, false) }
-      }
-      return new Set([...admitted].filter(([, generation]) => valid.get(generation)).map(([id]) => id))
+      return admitted
     })
   }
   const review = observedWorkspaceReview(transactionReview, { storage, loadGeneration: load, assertGeneration: assertAuthority, assertReads: assertDetailReads,

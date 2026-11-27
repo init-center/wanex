@@ -118,9 +118,16 @@ export async function runWanexDesktopProviderImageGenerationProof(
     const userVisible =
       addedUserRows.length === 1 &&
       addedUserRows[0]?.textContent?.includes(expected.imageGenerationText) === true
-    const responseVisible = assistantRows.some((row) =>
+    const responseRow = assistantRows.find((row) =>
       row.textContent?.includes(expected.imageGenerationResponse)
     )
+    const responseVisible = responseRow !== undefined
+    if (tools.length === 0 && responseRow !== undefined) {
+      const toggle = responseRow
+        .closest("[data-ui-assistant-response]")
+        ?.querySelector('[data-ui-process-summary] > button[aria-expanded="false"]')
+      if (toggle instanceof HTMLButtonElement) toggle.click()
+    }
     const resourceEvidenceValid =
       /^[a-f0-9]{64}$/.test(sha256) &&
       Number.isSafeInteger(sizeBytes) &&

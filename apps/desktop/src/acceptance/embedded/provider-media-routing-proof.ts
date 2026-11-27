@@ -69,6 +69,11 @@ export async function runWanexDesktopProviderMediaRoutingProof(
     const candidate = document.querySelector(
       '[data-ui-tool="image_generate"][data-ui-tool-state="succeeded"]'
     )
+    if (candidate === null) {
+      const latest = [...document.querySelectorAll("[data-ui-assistant-response]")].at(-1)
+      const toggle = latest?.querySelector('[data-ui-process-summary] > button[aria-expanded="false"]')
+      if (toggle instanceof HTMLButtonElement) toggle.click()
+    }
     return candidate instanceof HTMLElement ? candidate : undefined
   }, 20_000, "image_reference_tool")
   const output = await context.waitFor(() => {

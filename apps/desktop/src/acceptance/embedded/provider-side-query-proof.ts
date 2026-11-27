@@ -39,12 +39,14 @@ export async function runWanexDesktopProviderSideQueryAdmissionProof(
     const candidate = document.querySelector(
       '[data-ui-assistant-shell]'
     )
+    const timeline = candidate?.querySelector("[data-ui-conversation-timeline]")
     const composer = candidate?.querySelector(
       '[data-ui-composer][data-ui-composer-mode="submit"]'
     )
     const textarea = composer?.querySelector('textarea[name="text"]')
     const button = composer?.querySelector('button[type="submit"]')
     return candidate instanceof Element &&
+      timeline?.getAttribute("data-ui-details-pending") !== "true" &&
       textarea instanceof HTMLTextAreaElement &&
       button instanceof HTMLButtonElement &&
       !textarea.disabled &&
@@ -322,7 +324,7 @@ export async function runWanexDesktopProviderSideQueryAdmissionProof(
       `question_${String(sideQuery?.querySelector("[data-ui-side-query-question]")?.textContent?.includes(expected.question) === true)}`,
       `answer_${String(sideQuery?.querySelector("[data-ui-side-query-answer]")?.textContent?.includes(expected.answer) === true)}`,
       `dismiss_${String(dismiss instanceof HTMLButtonElement && !dismiss.disabled)}`,
-      `rows_${String(transcriptMatchesParentOnly())}`,
+      `rows_${String(transcriptMatchesParentOnly())}_u${addedRows(initialUserRowIds, "user").length}_a${addedRows(initialAssistantRowIds, "assistant").length}`,
       `session_${String(selectedSessionId() === sessionId)}`
     ].join("_")
   }

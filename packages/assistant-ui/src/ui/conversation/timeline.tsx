@@ -852,6 +852,7 @@ export function ConversationTimeline({
         } : {})}
         data-ui-conversation-embedded={embedded ? "true" : undefined}
         data-ui-conversation-state={conversation.state}
+        data-ui-details-pending={conversation.detailsPending ? "true" : "false"}
         data-ui-history-expanded={conversation.historyExpanded ? "true" : "false"}
         onScroll={handleScroll}
         {...(conversation.sessionId === undefined

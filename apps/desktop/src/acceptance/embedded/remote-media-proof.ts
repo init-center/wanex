@@ -499,11 +499,18 @@ export async function runWanexDesktopRemoteMediaProof(
     const tool = shell.querySelector(
       '[data-ui-tool="image_generate"][data-ui-tool-state="succeeded"]',
     );
-    const finalResponseVisible = [...shell.querySelectorAll(
+    const finalResponseRow = [...shell.querySelectorAll(
       '[data-ui-conversation-row][data-ui-role="assistant"]',
-    )].some((candidate) =>
+    )].find((candidate) =>
       candidate.textContent?.includes(expected.generationResponse)
     );
+    const finalResponseVisible = finalResponseRow !== undefined;
+    if (tool === null && finalResponseRow !== undefined) {
+      const toggle = finalResponseRow
+        .closest("[data-ui-assistant-response]")
+        ?.querySelector('[data-ui-process-summary] > button[aria-expanded="false"]');
+      if (toggle instanceof HTMLButtonElement) toggle.click();
+    }
     const resources = [...shell.querySelectorAll(
       '[data-ui-resource][data-ui-resource-kind="image"]',
     )].filter((candidate) =>

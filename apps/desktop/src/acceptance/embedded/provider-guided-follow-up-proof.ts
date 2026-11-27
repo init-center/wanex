@@ -39,6 +39,7 @@ export async function runWanexDesktopProviderGuidedFollowUpAdmissionProof(
     const candidate = document.querySelector(
       '[data-ui-assistant-shell]'
     )
+    const timeline = candidate?.querySelector("[data-ui-conversation-timeline]")
     const composer = candidate?.querySelector(
       '[data-ui-composer][data-ui-composer-mode="submit"]'
     )
@@ -46,6 +47,7 @@ export async function runWanexDesktopProviderGuidedFollowUpAdmissionProof(
     const button = composer?.querySelector('button[type="submit"]')
     const sessionId = selectedSessionId()
     return candidate instanceof Element &&
+      timeline?.getAttribute("data-ui-details-pending") !== "true" &&
       composer instanceof HTMLFormElement &&
       textarea instanceof HTMLTextAreaElement &&
       button instanceof HTMLButtonElement &&

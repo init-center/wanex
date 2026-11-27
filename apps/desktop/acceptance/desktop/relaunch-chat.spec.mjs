@@ -103,20 +103,23 @@ test('installed Desktop restores its conversation and sends a follow-up', async 
     await expect(page.locator(`[data-ui-conversation-row=${JSON.stringify(newUsers[0])}]`)).toContainText(followUp, settlementTimeout())
     await expect(page.locator(`[data-ui-conversation-row=${JSON.stringify(newAssistants[0])}]`)).toContainText(response, settlementTimeout())
     await expect(selected).toHaveAttribute('data-ui-session-select', sessionId, settlementTimeout())
-    const workspace = await exerciseWorkspace({ application, page, directory: dirname(receiptPath), sessionId })
-    const html = await page.content()
-    expect(html).not.toContain('desktop-private-image-signature')
-    await expect(preview).toBeVisible()
-    expect(html).not.toContain('secretRef')
-    expect(html).not.toContain('wanex-desktop-proof-')
-    expect(html).not.toContain(userDataDir)
-    expect(html).not.toContain('wanex-system-service')
-    for (const password of await page.locator('input[type="password"]').all()) {
-      await expect(password).toHaveValue('')
-    }
-    expect(await page.evaluate(() => ({ require: typeof window.require,
-      electron: typeof window.electron, storage: typeof window.storageClient })))
-      .toEqual({ require: 'undefined', electron: 'undefined', storage: 'undefined' })
+    const workspace = await test.step('exercise workspace folders, edits, undo/reapply, and conflicts', async () =>
+      await exerciseWorkspace({ application, page, directory: dirname(receiptPath), sessionId }))
+    await test.step('verify privacy and isolation invariants', async () => {
+      const html = await page.content()
+      expect(html).not.toContain('desktop-private-image-signature')
+      await expect(preview).toBeVisible()
+      expect(html).not.toContain('secretRef')
+      expect(html).not.toContain('wanex-desktop-proof-')
+      expect(html).not.toContain(userDataDir)
+      expect(html).not.toContain('wanex-system-service')
+      for (const password of await page.locator('input[type="password"]').all()) {
+        await expect(password).toHaveValue('')
+      }
+      expect(await page.evaluate(() => ({ require: typeof window.require,
+        electron: typeof window.electron, storage: typeof window.storageClient })))
+        .toEqual({ require: 'undefined', electron: 'undefined', storage: 'undefined' })
+    })
     runtime = {
       kind: 'wanex.desktop.runtime-receipt', ok: true, proofStep: 'relaunch-chat',
       driver: 'playwright-cdp', security,
@@ -131,12 +134,14 @@ test('installed Desktop restores its conversation and sends a follow-up', async 
         ...clipboardEvidence, nativeWindowVerified,
         ...workspace,
       },
-      acceptance: await assertAcceptanceIsolation(application),
+      acceptance: await test.step('assert acceptance isolation', async () => await assertAcceptanceIsolation(application)),
       privacy: { exposesStorePath: false, exposesServiceBinaryPath: false,
         exposesSecrets: false, exposesRawStorageClient: false, exposesElectronApi: false },
     }
   } finally {
-    try { await browser?.close() } finally { await application.close() }
+    await test.step('close CDP browser and Desktop application', async () => {
+      try { await browser?.close() } finally { await application.close() }
+    })
   }
   expect(child.exitCode).toBe(0)
   await writeFile(receiptPath, JSON.stringify(runtime, null, 2))

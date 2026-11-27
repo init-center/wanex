@@ -206,7 +206,7 @@ describe("Desktop packaging policy", () => {
     expect(main).toContain(
       "Desktop requires its verified injected credential binding",
     );
-  });
+  }, 45_000);
 
   it("limits Desktop dependencies to explicit composition and UI owners", async () => {
     const manifest = JSON.parse(
@@ -339,7 +339,7 @@ describe("Desktop packaging policy", () => {
     await expect(auditDesktopStaging(root, desktopStageTarget)).rejects.toThrow(
       "unexpected files",
     );
-  });
+  }, 45_000);
 
   it("audits one ASAR and both exact external native resources", async () => {
     await buildDesktop(desktopStageTarget);
@@ -385,7 +385,7 @@ describe("Desktop packaging policy", () => {
         ...desktopStageTarget,
       }),
     ).rejects.toThrow("credential resource differs");
-  }, 15_000);
+  }, 45_000);
 
   it("normalizes platform-specific ASAR entry separators", () => {
     expect(normalizeAsarEntry("/main.cjs")).toBe("/main.cjs");

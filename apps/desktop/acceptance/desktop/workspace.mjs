@@ -29,6 +29,8 @@ export async function exerciseWorkspace({ application, page, directory, sessionI
   const folders = page.locator('[data-ui-workspace-folder]')
   const permission = page.locator('[data-ui-permission-selector]')
   const assertFolders = async count => {
+    await expect(page.locator('[data-ui-add-menu]')).toHaveCount(0)
+    await expect(permission).toBeEnabled()
     await permission.click()
     await expect(page.locator('[data-ui-permission-folders-menu]')).toBeVisible()
     await expect(folders).toHaveCount(count)

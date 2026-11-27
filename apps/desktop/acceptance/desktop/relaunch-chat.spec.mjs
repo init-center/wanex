@@ -191,8 +191,10 @@ async function exerciseClipboard({ application, page, users, assistants }) {
       await button.click()
       await expect(button).toHaveAttribute('data-ui-copy-state', 'succeeded')
       lastCopied = expected
-      if (native) expect(await application.evaluate(({ clipboard }, text) => clipboard.readText() === text, expected)).toBe(true)
-      else expect(await page.evaluate(() => window.__wanexAcceptanceClipboard.at(-1))).toBe(expected)
+      if (native) {
+        const actual = await application.evaluate(({ clipboard }) => clipboard.readText())
+        expect(process.platform === 'win32' ? actual.replace(/\r\n/g, '\n') : actual).toBe(expected)
+      } else expect(await page.evaluate(() => window.__wanexAcceptanceClipboard.at(-1))).toBe(expected)
     }
     expect(await page.evaluate(async () => {
       try { await navigator.clipboard.readText(); return false } catch { return true }
@@ -201,7 +203,8 @@ async function exerciseClipboard({ application, page, users, assistants }) {
   } finally {
     if (native) await application.evaluate(({ clipboard, nativeImage }, { saved, lastCopied }) => {
       // Do not overwrite a new clipboard value copied by the user during the test.
-      if (lastCopied === undefined || clipboard.readText() !== lastCopied) return
+      const current = process.platform === 'win32' ? clipboard.readText().replace(/\r\n/g, '\n') : clipboard.readText()
+      if (lastCopied === undefined || current !== lastCopied) return
       clipboard.write({ text: saved.text, html: saved.html, rtf: saved.rtf,
         image: nativeImage.createFromDataURL(saved.image),
         ...(saved.bookmark.title ? { bookmark: saved.bookmark.title } : {}),

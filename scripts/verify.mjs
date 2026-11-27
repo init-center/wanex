@@ -9,10 +9,15 @@ const VALID_SUITES = new Set([
   "source",
   "artifacts",
   "static",
+  "audits",
+  "typecheck",
   "rust",
   "runtime-tests",
   "host-tests",
-  "package-tests"
+  "package-tests",
+  "artifacts-desktop",
+  "artifacts-sdk",
+  "artifacts-tui"
 ])
 
 if (import.meta.main) {
@@ -27,7 +32,7 @@ export function parseVerifyArgs(args) {
   if (args.length === 0) return "all"
   if (args.length === 2 && args[0] === "--suite") return requireSuite(args[1])
   throw new Error(
-    `invalid verify arguments: ${args.join(" ")}; use --suite source|artifacts|static|rust|runtime-tests|host-tests|package-tests|all`
+    `invalid verify arguments: ${args.join(" ")}; use --suite ${[...VALID_SUITES].join("|")}`
   )
 }
 
@@ -37,7 +42,12 @@ export function createVerifySteps(suite = "all") {
   if (suite === "source") return createSourceSteps()
   if (suite === "artifacts") return createArtifactSteps()
   if (suite === "static") return createStaticSteps()
+  if (suite === "audits") return createAuditSteps()
+  if (suite === "typecheck") return [createTypecheckStep()]
   if (suite === "rust") return createRustSteps()
+  if (suite === "artifacts-desktop") return createArtifactDesktopSteps()
+  if (suite === "artifacts-sdk") return createArtifactSdkSteps()
+  if (suite === "artifacts-tui") return createArtifactTuiSteps()
   if (suite === "runtime-tests") {
     return [
       {
@@ -82,6 +92,10 @@ function createSourceSteps() {
 }
 
 function createStaticSteps() {
+  return [...createAuditSteps(), createTypecheckStep()]
+}
+
+function createAuditSteps() {
   return [
     {
       name: "Toolchain doctor",
@@ -232,13 +246,16 @@ function createStaticSteps() {
       name: "Package packlist audit",
       command: "pnpm",
       args: ["audit:package-packlist"]
-    },
-    {
-      name: "TypeScript package checks",
-      command: "pnpm",
-      args: ["check"]
     }
   ]
+}
+
+function createTypecheckStep() {
+  return {
+    name: "TypeScript package checks",
+    command: "pnpm",
+    args: ["check"]
+  }
 }
 
 function createPostPackageTestScriptSteps() {
@@ -306,11 +323,38 @@ function createEvalSmokeStep() {
 
 function createArtifactSteps() {
   return [
+    ...createArtifactDesktopSteps(),
+    {
+      name: "Compiled SDK release proof",
+      command: "pnpm",
+      args: ["release:sdk"]
+    },
+    {
+      name: "Packed SDK runtime consumer proofs",
+      command: "pnpm",
+      args: ["proof:sdk-consumers"]
+    },
+    ...createArtifactTuiSteps(),
+    {
+      name: "Compiled SDK determinism audit",
+      command: "pnpm",
+      args: ["audit:sdk-determinism"]
+    }
+  ]
+}
+
+function createArtifactDesktopSteps() {
+  return [
     {
       name: "Desktop packaged Server workspace acceptance",
       command: "pnpm",
       args: ["--filter", "@wanex/desktop", "test:installed"]
-    },
+    }
+  ]
+}
+
+function createArtifactSdkSteps() {
+  return [
     {
       name: "Compiled SDK release proof",
       command: "pnpm",
@@ -322,14 +366,19 @@ function createArtifactSteps() {
       args: ["proof:sdk-consumers"]
     },
     {
-      name: "Installed TUI proof",
-      command: "pnpm",
-      args: ["proof:tui"]
-    },
-    {
       name: "Compiled SDK determinism audit",
       command: "pnpm",
       args: ["audit:sdk-determinism"]
+    }
+  ]
+}
+
+function createArtifactTuiSteps() {
+  return [
+    {
+      name: "Installed TUI proof",
+      command: "pnpm",
+      args: ["proof:tui"]
     }
   ]
 }

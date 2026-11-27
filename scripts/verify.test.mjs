@@ -12,10 +12,15 @@ describe("verify", () => {
       "source",
       "artifacts",
       "static",
+      "audits",
+      "typecheck",
       "rust",
       "runtime-tests",
       "host-tests",
       "package-tests",
+      "artifacts-desktop",
+      "artifacts-sdk",
+      "artifacts-tui",
       "all"
     ]) {
       expect(parseVerifyArgs(["--suite", suite])).toBe(suite)
@@ -27,10 +32,16 @@ describe("verify", () => {
     expect(() => createVerifySteps("fast")).toThrow("unknown verify suite")
   })
 
-  it("partitions the source gate across disjoint sharded suites without omissions or duplicates", () => {
+  it("partitions the source and artifact gates across disjoint sharded suites without omissions or duplicates", () => {
+    expect(createVerifySteps("static")).toEqual([
+      ...createVerifySteps("audits"),
+      ...createVerifySteps("typecheck")
+    ])
+
     const source = createVerifySteps("source")
     const shards = [
-      ...createVerifySteps("static"),
+      ...createVerifySteps("audits"),
+      ...createVerifySteps("typecheck"),
       ...createVerifySteps("rust"),
       ...createVerifySteps("runtime-tests"),
       ...createVerifySteps("host-tests"),
@@ -58,6 +69,20 @@ describe("verify", () => {
     )
     for (const expectedStep of sourceWithoutPackageTests) {
       expect(stepByName(nonTestShardSteps, expectedStep.name)).toEqual(expectedStep)
+    }
+
+    const artifacts = createVerifySteps("artifacts")
+    const artifactShards = [
+      ...createVerifySteps("artifacts-desktop"),
+      ...createVerifySteps("artifacts-sdk"),
+      ...createVerifySteps("artifacts-tui")
+    ]
+    expect(new Set(artifactShards.map((step) => step.name)).size).toBe(artifactShards.length)
+    expect(artifactShards.map((step) => step.name).sort()).toEqual(
+      artifacts.map((step) => step.name).sort()
+    )
+    for (const expectedStep of artifacts) {
+      expect(stepByName(artifactShards, expectedStep.name)).toEqual(expectedStep)
     }
   })
 

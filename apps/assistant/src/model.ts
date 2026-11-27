@@ -299,6 +299,8 @@ export interface ProviderReadinessReadModel {
   readonly activeEndpoint?: ModelEndpointReadModel;
   /** Set when another endpoint reads images for a text-only active model. */
   readonly imagesDescribed?: true;
+  /** Set when the Host extracts text from attached documents for non-native models. */
+  readonly documentsExtracted?: true;
 }
 
 export interface SettingsReadModel {

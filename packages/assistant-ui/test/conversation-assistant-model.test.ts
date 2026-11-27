@@ -108,3 +108,30 @@ it("shows explicit model and reasoning overrides, null default and missing-model
   expect(unavailable.view.conversationCanSubmit).toBe(false);
   expect(unavailable.view.providerRunGate.canRun).toBe(false);
 });
+
+it("enables document attachments across text-only models when documentsExtracted is true", () => {
+  const base = snapshot();
+  const withDocs = {
+    ...base,
+    home: {
+      ok: true,
+      value: {
+        providerReadiness: {
+          activeEndpointId: "general",
+          canRun: true,
+          documentsExtracted: true,
+        },
+      },
+    },
+  } as unknown as Snapshot;
+  const projected = assistantComposerSnapshot(withDocs, {
+    assistant,
+    overrides: { modelEndpointId: "general" },
+  });
+  expect(projected.view.conversationAttachmentCanUpload).toBe(true);
+  expect(projected.view.conversationAttachmentAccept).toContain(".pdf");
+  expect(projected.view.conversationAttachmentAccept).toContain(".docx");
+  expect(projected.view.conversationAttachmentAccept).toContain(".md");
+  expect(projected.view.conversationAttachmentAccept).not.toContain("video/*");
+  expect(projected.view.conversationAttachmentAccept).not.toContain("image/*");
+});

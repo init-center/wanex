@@ -135,7 +135,10 @@ function projectProviderReadiness(
     canRun: readiness.canRun,
     attentionRequired: readiness.attentionRequired,
     requiresCredential: readiness.requiresCredential,
-    credentialConfigured: readiness.credentialConfigured
+    credentialConfigured: readiness.credentialConfigured,
+    ...(readiness.documentsExtracted === true
+      ? { documentsExtracted: true as const }
+      : {})
   }
 }
 
@@ -208,40 +211,60 @@ export function projectAttachmentInput(settings: SettingsViewModel): {
   if (seesImages || imagesDescribed) accepted.push("image/*")
   if (active.model.inputModalities.includes("audio")) accepted.push("audio/*")
   if (active.model.inputModalities.includes("video")) accepted.push("video/*")
-  if (active.model.inputModalities.includes("document")) {
+  if (
+    active.model.inputModalities.includes("document") ||
+    settings.profile.readiness.documentsExtracted === true
+  ) {
     accepted.push(
       ".pdf",
       ".txt",
       ".md",
+      ".markdown",
       ".csv",
+      ".tsv",
       ".json",
-      ".doc",
+      ".yaml",
+      ".yml",
+      ".xml",
       ".docx",
-      ".xls",
       ".xlsx",
-      ".ppt",
-      ".pptx"
+      ".ts",
+      ".tsx",
+      ".js",
+      ".jsx",
+      ".py",
+      ".rs",
+      ".go",
+      ".java",
+      ".html",
+      ".css",
+      ".sql",
+      ".sh",
+      ".log"
     )
   }
+  const hasVisionFallback = settings.profile.endpoints.some((endpoint) =>
+    endpoint.model.operations.includes("conversation") &&
+    endpoint.model.inputModalities.includes("image")
+  )
+  const needsImageDescriptionSetup =
+    !seesImages && !imagesDescribed && hasVisionFallback
   return accepted.length === 0
     ? {
         canUpload: false,
         accept: "",
-        message: settings.profile.endpoints.some((endpoint) =>
-          endpoint.model.operations.includes("conversation") &&
-          endpoint.model.inputModalities.includes("image")
-        )
+        message: hasVisionFallback
           ? "This model reads text only. To attach images, choose a model to describe them in Settings → Models"
           : "The active provider accepts text input only",
-        messageCode: settings.profile.endpoints.some((endpoint) =>
-          endpoint.model.operations.includes("conversation") && endpoint.model.inputModalities.includes("image")
-        ) ? "imageDescriptionSetup" : "textOnly"
+        messageCode: hasVisionFallback ? "imageDescriptionSetup" : "textOnly"
       }
     : {
         canUpload: true,
         accept: accepted.join(","),
-        message: "Attachments ready",
-        messageCode: "ready",
+        message: needsImageDescriptionSetup
+          ? "Documents are supported. To attach images, choose a model to describe them in Settings → Models"
+          : "Attachments ready",
+        messageCode: needsImageDescriptionSetup ? "imageDescriptionSetup" : "ready",
         ...(imagesDescribed
           ? {
               imagesDescribedBy:

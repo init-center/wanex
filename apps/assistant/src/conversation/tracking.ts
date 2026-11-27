@@ -168,10 +168,15 @@ export async function readSubmittedOperation(
   };
 }
 
-export async function readProviderReadiness(backend: { readonly commands: Pick<BackendShell["commands"], "listModelEndpoints"> }, modelEndpointId?: string) {
+export async function readProviderReadiness(
+  backend: { readonly commands: Pick<BackendShell["commands"], "listModelEndpoints"> },
+  modelEndpointId?: string,
+  options?: { readonly documentsExtracted?: boolean },
+) {
   const endpoints = await backend.commands.listModelEndpoints();
   return projectProviderReadiness(
     modelEndpointId === undefined ? endpoints : { ...endpoints, activeEndpointId: modelEndpointId },
+    options,
   );
 }
 

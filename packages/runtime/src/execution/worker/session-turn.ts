@@ -128,6 +128,9 @@ export function createSessionTurnHandler(options: SessionTurnHandlerOptions): Wo
       const runner = new WanexAgentRunner({
         executionCompletion: completion,
         ...(describeImages === undefined ? {} : { describeImages }),
+        ...(options.documentExtractor === undefined
+          ? {}
+          : { documentExtractor: options.documentExtractor }),
         session: options.session,
         provider,
         ...(agentContext?.tools === undefined ? {} : { tools: agentContext.tools }),

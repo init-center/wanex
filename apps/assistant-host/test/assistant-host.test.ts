@@ -1011,9 +1011,10 @@ idempotencyKey: "web-team-add-participant",
       error: { code: "unsupported_attachment" }
     })
     expect(app.controller.snapshot().view).toMatchObject({
-      conversationAttachmentCanUpload: false,
-      conversationAttachmentAccept: ""
+      conversationAttachmentCanUpload: true,
+      conversationAttachmentAccept: expect.stringContaining(".pdf")
     })
+    expect(app.controller.snapshot().view.conversationAttachmentAccept).not.toContain("image/*")
 
     await app.close()
     apps.pop()
@@ -1053,7 +1054,7 @@ idempotencyKey: "web-team-add-participant",
     })).resolves.toMatchObject({ imageUnderstandingEndpointId: "vision" })
     expect((await app.controller.refresh()).view).toMatchObject({
       conversationAttachmentCanUpload: true,
-      conversationAttachmentAccept: "image/*",
+      conversationAttachmentAccept: expect.stringContaining("image/*"),
       conversationImagesDescribedBy: "vision-model"
     })
     const response = await fetch(`${app.url}/wanex/assistant/attachment`, {
@@ -1068,13 +1069,14 @@ idempotencyKey: "web-team-add-participant",
     })
     expect(response.status).toBe(201)
 
-    // Turning it off restores the text-only behaviour.
+    // Turning it off restores the text-only image behaviour while retaining universal document attachments.
     await app.shell.modelEndpoints.setImageUnderstandingEndpoint({ endpointId: null })
     const view = (await app.controller.refresh()).view
     expect(view).toMatchObject({
-      conversationAttachmentAccept: "",
+      conversationAttachmentAccept: expect.stringContaining(".pdf"),
       conversationAttachmentMessage: expect.stringContaining("Settings → Models")
     })
+    expect(view.conversationAttachmentAccept).not.toContain("image/*")
     expect(view.conversationImagesDescribedBy).toBeUndefined()
   })
 

@@ -1,4 +1,5 @@
 import type { ImageDescriber } from "../../resources/image-description.js"
+import type { DocumentExtractor } from "../../resources/document-extraction.js"
 import type { ContextCompiler } from "../../context/memory/index.js"
 import type { ContextCapacityCompactor } from "../../context/capacity/index.js"
 import type {
@@ -29,6 +30,8 @@ export interface WanexAgentRunnerOptions {
   readonly compactContext?: ContextCapacityCompactor
   /** Describes images the conversation model cannot see, from the frozen image-understanding route. */
   readonly describeImages?: ImageDescriber
+  /** Projects non-native attached document resources into bounded text during replay. */
+  readonly documentExtractor?: DocumentExtractor
   readonly timeoutMs?: number
   readonly observeProviderEvent?: ProviderEventObserver
   readonly observeExecutionStage?: AgentRuntimeExecutionStageObserver

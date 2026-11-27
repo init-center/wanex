@@ -127,6 +127,7 @@ export interface StartAssistantWebAppOptions {
    */
   readonly credentialStore?: SecretStorePort;
   readonly pluginComposition?: LocalPluginCompositionPort;
+  readonly documentExtractor?: import("@wanex/runtime/resources").DocumentExtractor;
   readonly initialState?: InitialState;
   readonly web?: AssistantWebHostOptions;
 }
@@ -212,6 +213,7 @@ export interface StartAssistantHostOptions {
   readonly credentialStore?: SecretStorePort;
   readonly trustedProviderHost?: ShellOptions["trustedProviderHost"];
   readonly pluginComposition?: LocalPluginCompositionPort;
+  readonly documentExtractor?: import("@wanex/runtime/resources").DocumentExtractor;
   readonly initialState?: InitialState;
 }
 

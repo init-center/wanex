@@ -14,6 +14,7 @@ import type { WanexWorker } from "../../jobs/index.js"
 import type { TurnControlEventObserver } from "./turn-control-observer.js"
 import type { AgentRuntimeExecutionStageObserver } from "../stage.js"
 import type { ExecutionCompletionResource } from "../completion-resource.js"
+import type { DocumentExtractor } from "../../resources/document-extraction.js"
 
 export interface SessionTurnJobPayload {
   readonly sessionId: string
@@ -83,6 +84,7 @@ export interface SessionTurnHandlerOptions {
   readonly storage: CoreStore
   readonly directProvider?: ProviderAdapter
   readonly secretResolver?: SecretResolverPort
+  readonly documentExtractor?: DocumentExtractor
   readonly agentContext?: PreparedAgentContext
   readonly resolveAgentContext?: SessionTurnAgentContextResolver
   readonly toolMaxConcurrency?: number

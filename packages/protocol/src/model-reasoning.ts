@@ -35,8 +35,15 @@ export function normalizeModelReasoning(value: unknown): ModelReasoning {
 export function validateModelReasoningSelection(model: { readonly reasoning?: ModelReasoning }, protocol: string, selection?: string): void {
   const capability = model.reasoning
   if (capability !== undefined && capability.kind !== "disabled") {
-    const expected = capability.kind.startsWith("anthropic-") ? "anthropic-messages" : capability.kind.startsWith("gemini-") ? "gemini-generate-content" : "openai-chat-completions"
-    if (protocol !== expected) throw new Error("reasoning capability does not match provider protocol")
+    const allowed =
+      capability.kind === "openai-effort"
+        ? protocol === "openai-chat-completions" || protocol === "openai-responses"
+        : capability.kind === "deepseek-effort"
+          ? protocol === "openai-chat-completions"
+          : capability.kind.startsWith("anthropic-")
+            ? protocol === "anthropic-messages"
+            : protocol === "gemini-generate-content"
+    if (!allowed) throw new Error("reasoning capability does not match provider protocol")
   }
   if (selection !== undefined && !capability?.options.some(option => option.id === selection)) throw new Error("reasoning option is not supported by this model")
 }

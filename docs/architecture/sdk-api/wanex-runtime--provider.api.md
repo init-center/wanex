@@ -768,6 +768,45 @@ export interface OpenAICompatibleAdapterOptions {
 }
 
 // @public (undocumented)
+export class OpenAIResponsesAdapter implements ProviderAdapter {
+    constructor(options: OpenAIResponsesAdapterOptions);
+    // (undocumented)
+    buildReplayMessages(messages: readonly PreparedProviderReplayMessage[]): JsonValue[];
+    // (undocumented)
+    readonly defaultMaxOutputTokens: number | undefined;
+    // (undocumented)
+    readonly model: ModelDescriptor;
+    // (undocumented)
+    readonly outputModalities: readonly ["text"];
+    // (undocumented)
+    readonly protocol: {
+        readonly id: "openai-responses";
+    };
+    // (undocumented)
+    readonly providerId: string;
+    // (undocumented)
+    protected readonly reasoningReplay: "optional" | "required" | "forbidden";
+    // (undocumented)
+    stream(request: ProviderRequest): AsyncIterable<ProviderEvent>;
+}
+
+// @public (undocumented)
+export interface OpenAIResponsesAdapterOptions {
+    // (undocumented)
+    readonly apiKey: string;
+    // (undocumented)
+    readonly baseUrl: string;
+    // (undocumented)
+    readonly fetch?: ProviderFetch;
+    // (undocumented)
+    readonly model: ModelDescriptor;
+    // (undocumented)
+    readonly providerId: string;
+    // (undocumented)
+    readonly reasoningOptionId?: string;
+}
+
+// @public (undocumented)
 export function parseProviderCallEvent(event: Pick<RuntimeEvent, "type" | "scope" | "payload">): {
     sequence: number;
     record: ProviderCallRecord;

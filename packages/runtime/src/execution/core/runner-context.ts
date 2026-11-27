@@ -29,6 +29,10 @@ import { buildSessionReplayMessages } from "./session-replay.js"
 import { runToolBatch } from "./tool-execution.js"
 import { prepareProviderReplayResources } from "../../resources/input.js"
 import {
+  createDocumentProjector,
+  type DocumentProjector
+} from "../../resources/document-extraction.js"
+import {
   ContextCapacityError,
   estimateContextCapacity,
   type ContextCapacityCompactor
@@ -61,6 +65,8 @@ export class AgentRunnerExecutionContext {
   private readonly contextCompiler: WanexAgentRunnerOptions["contextCompiler"]
   private readonly compactContext: ContextCapacityCompactor | undefined
   private readonly describeImages: WanexAgentRunnerOptions["describeImages"]
+  private readonly documentExtractor: WanexAgentRunnerOptions["documentExtractor"]
+  private readonly documentProjector: DocumentProjector | undefined
   readonly executionCompletion: ExecutionCompletionOwner
 
   constructor(options: WanexAgentRunnerOptions) {
@@ -70,6 +76,17 @@ export class AgentRunnerExecutionContext {
     this.contextCompiler = options.contextCompiler
     this.compactContext = options.compactContext
     this.describeImages = options.describeImages
+    this.documentExtractor = options.documentExtractor
+    this.documentProjector = options.documentExtractor === undefined
+      ? undefined
+      : createDocumentProjector({
+          storage: options.session,
+          provider: {
+            protocol: options.provider.protocol,
+            inputModalities: options.provider.model.inputModalities
+          },
+          extractor: options.documentExtractor
+        })
     this.executionCompletion = options.executionCompletion ?? new ExecutionCompletionOwner()
     this.timeoutMs = options.timeoutMs
     this.toolPermissionPolicy = options.toolPermissionPolicy
@@ -120,11 +137,22 @@ export class AgentRunnerExecutionContext {
         inputModalities: this.provider.model.inputModalities
       },
       messages,
-      { describedImages: this.describeImages !== undefined }
+      {
+        describedImages: this.describeImages !== undefined,
+        ...(this.documentExtractor === undefined
+          ? {}
+          : {
+              extractableDocument: (resource) =>
+                this.documentExtractor!.supports(resource)
+            })
+      }
     )
-    return this.describeImages === undefined
+    const projectedDocuments = this.documentProjector === undefined
       ? prepared
-      : await this.describeImages.describe(prepared)
+      : await this.documentProjector.project(prepared)
+    return this.describeImages === undefined
+      ? projectedDocuments
+      : await this.describeImages.describe(projectedDocuments)
   }
 
   async drainTurnControls(

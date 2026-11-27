@@ -14,6 +14,7 @@ import { AnthropicAdapter } from "./adapters/anthropic.js"
 import { GeminiAdapter } from "./adapters/gemini.js"
 import { FakeProviderAdapter } from "./adapters/fake.js"
 import { OpenAICompatibleAdapter } from "./adapters/openai-compatible.js"
+import { OpenAIResponsesAdapter } from "./adapters/openai-responses.js"
 import { assertConversationModelSupported, normalizeModelDescriptor } from "./model-descriptor.js"
 import type { ProviderAdapter } from "./types.js"
 
@@ -170,6 +171,14 @@ export async function providerFromModelEndpoint(
         return new GeminiAdapter({ providerId: normalized.connection.providerId, model: normalized.model, baseUrl, apiKey, ...(normalized.reasoningOptionId === undefined ? {} : { reasoningOptionId: normalized.reasoningOptionId }) })
       case "openai-chat-completions":
         return new OpenAICompatibleAdapter({
+          providerId: normalized.connection.providerId,
+          model: normalized.model,
+          baseUrl,
+          apiKey,
+          ...(normalized.reasoningOptionId === undefined ? {} : { reasoningOptionId: normalized.reasoningOptionId })
+        })
+      case "openai-responses":
+        return new OpenAIResponsesAdapter({
           providerId: normalized.connection.providerId,
           model: normalized.model,
           baseUrl,

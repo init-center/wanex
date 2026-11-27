@@ -81,6 +81,7 @@ import { resolveLocalModelEndpoints, seedLocalModelEndpoints } from "../provider
 import { composeLocalSecretStore } from "../provider/secrets.js";
 import { createStorageStateStore } from "../state/storage.js";
 import { createLocalAttachmentUploadPort } from "../resources/attachment.js";
+import { createUtf8DocumentExtractor } from "@wanex/runtime/resources";
 import { createOperationDetailPort } from "../operation-details.js";
 import { createOperationPresentationPort } from "../operation-presentation.js";
 import {
@@ -209,6 +210,7 @@ export async function startAssistantHostInternal(
     readFolderSkills: paths => workspace?.readFolderSkills(paths) ?? Promise.resolve([]),
     directory: resolve(options.storage.kind === "store-dir" ? options.storage.storeDir : resolveLocalStore(options.storage).storeDir, "skill-packages"),
   });
+  const documentExtractor = options.documentExtractor ?? createUtf8DocumentExtractor();
   const teamStorage = createTeamStore(runtime.transport);
   const planStorage = createPlanStore(runtime.transport);
   const delegationStorage = createDelegationStore(runtime.transport);
@@ -714,6 +716,7 @@ export async function startAssistantHostInternal(
         }
       },
       stateStore: createStorageStateStore({ storage: runtime.storage }),
+      documentExtractor,
       groupFolders: createStoredGroupFolders(
         runtime.storage,
         teamStorage,
@@ -792,7 +795,7 @@ export async function startAssistantHostInternal(
     });
     teamHost.start();
     surface = createSurfaceAdapter(shell);
-    const attachments = createLocalAttachmentUploadPort(shell);
+    const attachments = createLocalAttachmentUploadPort(shell, { documentExtractor });
     resourceDeliveries = createResourceDeliveryPort(shell.trustedResources, {
       authorizer: createResourceDeliveryAuthorizer(shell),
     });

@@ -951,6 +951,26 @@ type DelegationNodeKind = "agent_task" | "workspace_task" | "tool_task" | "aggre
 type DelegationNodeState = "pending" | "ready" | "running" | "succeeded" | "failed" | "cancelled" | "skipped";
 
 // @public (undocumented)
+interface DocumentExtractionRequest {
+    // (undocumented)
+    readonly bytes: Uint8Array;
+    // (undocumented)
+    readonly label?: string;
+    // (undocumented)
+    readonly resource: ResourceInputEvidence;
+    // (undocumented)
+    readonly signal?: RuntimeAbortSignal;
+}
+
+// @public (undocumented)
+interface DocumentExtractor {
+    // (undocumented)
+    extract(request: DocumentExtractionRequest): Promise<ExtractedDocumentText>;
+    // (undocumented)
+    supports(resource: Pick<ResourceRecord, "kind" | "mediaType"> | ResourceInputEvidence): boolean;
+}
+
+// @public (undocumented)
 interface EnqueueJobRequest {
     // (undocumented)
     readonly budgetGrantId?: string;
@@ -1392,6 +1412,18 @@ export interface ExecutionTerminalSize {
 
 // @public (undocumented)
 export type ExecutionTerminationReason = "exited" | "signaled" | "timed_out" | "cancelled" | "pipe_eof";
+
+// @public (undocumented)
+interface ExtractedDocumentText {
+    // (undocumented)
+    readonly format: string;
+    // (undocumented)
+    readonly summary?: string;
+    // (undocumented)
+    readonly text: string;
+    // (undocumented)
+    readonly truncated?: boolean;
+}
 
 // @public (undocumented)
 interface FailJobRequest {
@@ -3808,6 +3840,8 @@ export interface SessionTurnHandlerOptions {
     readonly agentContext?: PreparedAgentContext;
     // (undocumented)
     readonly directProvider?: ProviderAdapter;
+    // (undocumented)
+    readonly documentExtractor?: DocumentExtractor;
     // (undocumented)
     readonly observeExecutionStage?: AgentRuntimeExecutionStageObserver;
     // (undocumented)

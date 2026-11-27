@@ -136,6 +136,8 @@ jobs:
       - run: pnpm proof:server-distribution -- --target ${{ matrix.target }}
       - if: matrix.desktop
         run: pnpm proof:desktop-distribution -- --target ${{ matrix.target }}
+      - if: matrix.desktop
+        run: pnpm distribute:desktop -- --skip-package
       - run: pnpm audit:host-distribution -- --target ${{ matrix.target }} --tui-receipt target/distribution/tui/installed-proof.json --desktop-distribution-receipt target/distribution/desktop/desktop-distribution-receipt.json
       - run: pnpm release:sdk
       - run: pnpm release:native -- --target ${{ matrix.target }}
@@ -157,6 +159,7 @@ jobs:
             target/distribution/desktop/desktop-native-report.json
             target/distribution/desktop/desktop-performance-report.json
             target/distribution/desktop/desktop-distribution-receipt.json
+            target/distribution/desktop/release
             target/distribution/desktop/desktop-proof-normal.png
             target/distribution/desktop/desktop-proof-narrow.png
             target/distribution/desktop/desktop-native-*.png

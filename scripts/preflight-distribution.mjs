@@ -187,6 +187,7 @@ export function createDistributionPreflightSteps(options = {}) {
       "vp", "test",
       "run",
       "apps/desktop/test/packaging-policy.test.mjs",
+      "apps/desktop/test/distribute.test.mjs",
       "apps/desktop/test/bundle-preflight.test.mjs",
       "apps/desktop/test/startup.test.ts",
       "scripts/desktop-distribution-receipt.test.mjs",

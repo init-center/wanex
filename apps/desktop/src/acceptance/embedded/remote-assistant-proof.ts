@@ -330,7 +330,9 @@ export async function runWanexDesktopRemoteAssistantAdmissionProof(
   }, 20_000, "remote streamed partial response");
   const attachment = remoteShell.querySelector("[data-ui-attachment-input]");
   const attachmentUploadAvailable =
-    attachment instanceof HTMLInputElement && attachment.accept === "image/*";
+    attachment instanceof HTMLInputElement &&
+    attachment.accept.includes("image/*") &&
+    !attachment.accept.includes("video/*");
   const localControl = await locationControl(true);
   await select(localControl, "local");
   const restoredLocalShell = await waitFor(() => {

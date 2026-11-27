@@ -6,6 +6,7 @@ import { createDelegationStore } from "@wanex/storage/delegation"
 import { createWorkspaceController } from "../workspace/controller.js"
 import { createIsolatedChangeTools } from "../workspace/isolated-changes/tools.js"
 import { createWorkspaceMutationTools } from "../workspace/mutation-tools.js"
+import { createHostDocumentExtractor } from "../resources/document-extractor.js"
 import {
   createAssistantHostHandle,
   startAssistantHostInternal,
@@ -27,6 +28,7 @@ export async function startWorkspaceAssistantHostInternal(
   }
   return await startAssistantHostInternal({
     ...options,
+    documentExtractor: options.documentExtractor ?? createHostDocumentExtractor(),
     workspace: {
       ...defaultWorkspaceDirectories(options),
       ...options.workspace,

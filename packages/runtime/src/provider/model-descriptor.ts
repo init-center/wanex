@@ -165,6 +165,8 @@ function supportedModalitiesForProtocol(protocolId: string): {
       return { input: INPUT_ORDER, output: ["text"] }
     case "openai-chat-completions":
       return { input: ["text", "image"], output: ["text"] }
+    case "openai-responses":
+      return { input: ["text", "image", "document"], output: ["text"] }
     case "anthropic-messages":
       return { input: ["text", "image", "document"], output: ["text"] }
     case "gemini-generate-content":

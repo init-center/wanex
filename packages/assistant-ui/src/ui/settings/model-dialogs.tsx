@@ -158,7 +158,7 @@ export function ModelSettingsDialog({ editor, busy, failed, failureCode, save, c
     void save(command, acknowledge);
   }
   const title = editor.kind === "connect" ? t("connectProvider") : editor.kind === "credential" ? t("changeCredential") : editor.kind === "add" ? t("addModel") : modelName(editor.model);
-  const kinds = model?.protocol.id === "anthropic-messages" ? ["anthropic-budget", "anthropic-effort"] : model?.protocol.id === "gemini-generate-content" ? ["gemini-level", "gemini-budget"] : ["openai-effort", "deepseek-effort"];
+  const kinds = model?.protocol.id === "anthropic-messages" ? ["anthropic-budget", "anthropic-effort"] : model?.protocol.id === "gemini-generate-content" ? ["gemini-level", "gemini-budget"] : model?.protocol.id === "openai-responses" ? ["openai-effort"] : ["openai-effort", "deepseek-effort"];
   const supportsTest = Boolean(onTestConnection) && (editor.kind === "connect" || editor.kind === "credential");
   const canTest =
     supportsTest &&

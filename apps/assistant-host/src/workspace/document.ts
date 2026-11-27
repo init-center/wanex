@@ -34,7 +34,7 @@ export async function readWorkspaceDocument(
   }
 }
 
-async function readPdf(bytes: Uint8Array, range: DocumentRange, signal?: RuntimeAbortSignal) {
+export async function readPdf(bytes: Uint8Array, range: DocumentRange, signal?: RuntimeAbortSignal) {
   const { getDocument } = await import("unpdf/pdfjs");
   if (signal?.aborted) throw new Error("Document read cancelled");
   const loading = getDocument({

@@ -12,6 +12,7 @@ import { AppExtensionSourceKind } from '@wanex/extension';
 import { AppExtensionSourceScope } from '@wanex/extension';
 import { AppExtensionTrustLevel } from '@wanex/extension';
 import { BootstrapWanexStorageOptions } from '@wanex/runtime/bootstrap';
+import { DocumentExtractor } from '@wanex/runtime/resources';
 import { ExecutionCompletionResource } from '@wanex/runtime/execution';
 import { MediaGenerationCapability } from '@wanex/runtime/media-generation';
 import { ModelEndpointSummary } from '@wanex/runtime/provider';
@@ -3568,6 +3569,8 @@ export interface WanexAppNormalizedWorkflowEnvelope {
 export interface WanexAppOptions extends BootstrapWanexStorageOptions {
     // (undocumented)
     readonly agentContextProfile?: AgentContextProfile;
+    // (undocumented)
+    readonly documentExtractor?: DocumentExtractor;
     // (undocumented)
     readonly extensions?: WanexAppExtensionOptions;
     // (undocumented)

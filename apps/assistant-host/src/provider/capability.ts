@@ -92,7 +92,8 @@ export async function configureLocalImageGenerationCapability(
     );
   }
   if (
-    active.protocol.id !== "openai-chat-completions" ||
+    (active.protocol.id !== "openai-chat-completions" &&
+      active.protocol.id !== "openai-responses") ||
     (active.connection.providerId !== "openai" &&
       active.connection.providerId !== "openai-compatible")
   ) {

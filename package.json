@@ -20,6 +20,7 @@
     "test:native-runtime-proof": "vp test run ./scripts/proof-native-runtime.test.ts",
     "test:server-distribution": "vp test run ./scripts/build-server-distribution.test.mjs --no-file-parallelism",
     "build:desktop": "pnpm --filter @wanex/desktop build",
+    "distribute:desktop": "pnpm --filter @wanex/desktop distribute",
     "check:desktop": "pnpm --filter @wanex/desktop check",
     "test:desktop": "pnpm --filter @wanex/desktop test",
     "proof:desktop": "pnpm --filter @wanex/desktop proof",

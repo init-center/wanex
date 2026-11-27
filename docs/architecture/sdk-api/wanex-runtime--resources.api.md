@@ -48,6 +48,58 @@ export interface ContextResourceSummary {
 }
 
 // @public (undocumented)
+export function createDocumentProjector(options: {
+    readonly storage: Pick<CoreStore, "getResource">;
+    readonly provider: {
+        readonly protocol: ProviderProtocolDescriptor;
+        readonly inputModalities: readonly ModelInputModality[];
+    };
+    readonly extractor: DocumentExtractor;
+    readonly maxTotalChars?: number;
+}): DocumentProjector;
+
+// @public (undocumented)
+export function createUtf8DocumentExtractor(options?: {
+    readonly maxBytes?: number;
+    readonly maxChars?: number;
+}): DocumentExtractor;
+
+// @public (undocumented)
+export const DEFAULT_DOCUMENT_MAX_CHARS = 32000;
+
+// @public (undocumented)
+export const DEFAULT_TURN_EXTRACTED_DOCUMENT_MAX_CHARS = 64000;
+
+// @public (undocumented)
+export const DEFAULT_UTF8_DOCUMENT_MAX_BYTES: number;
+
+// @public (undocumented)
+export interface DocumentExtractionRequest {
+    // (undocumented)
+    readonly bytes: Uint8Array;
+    // (undocumented)
+    readonly label?: string;
+    // (undocumented)
+    readonly resource: ResourceInputEvidence;
+    // (undocumented)
+    readonly signal?: RuntimeAbortSignal;
+}
+
+// @public (undocumented)
+export interface DocumentExtractor {
+    // (undocumented)
+    extract(request: DocumentExtractionRequest): Promise<ExtractedDocumentText>;
+    // (undocumented)
+    supports(resource: Pick<ResourceRecord, "kind" | "mediaType"> | ResourceInputEvidence): boolean;
+}
+
+// @public (undocumented)
+export interface DocumentProjector {
+    // (undocumented)
+    project(messages: readonly PreparedProviderReplayMessage[], signal?: RuntimeAbortSignal): Promise<PreparedProviderReplayMessage[]>;
+}
+
+// @public (undocumented)
 interface EnvironmentArtifactScope {
     // (undocumented)
     readonly binding: {
@@ -93,6 +145,18 @@ interface EnvironmentFileExportRequest {
 }
 
 // @public (undocumented)
+export interface ExtractedDocumentText {
+    // (undocumented)
+    readonly format: string;
+    // (undocumented)
+    readonly summary?: string;
+    // (undocumented)
+    readonly text: string;
+    // (undocumented)
+    readonly truncated?: boolean;
+}
+
+// @public (undocumented)
 interface IngestResourceRequest {
     // (undocumented)
     readonly content: Uint8Array;
@@ -121,6 +185,12 @@ interface IngestResourceRequest {
     // (undocumented)
     readonly width?: number;
 }
+
+// @public (undocumented)
+export function isExtractableTextMediaType(mediaType: string | undefined): boolean;
+
+// @public (undocumented)
+export function isOfficeDocumentMediaType(mediaType: string | undefined): boolean;
 
 // @public (undocumented)
 type JsonPrimitive = string | number | boolean | null;
@@ -261,6 +331,9 @@ interface ModelReasoning {
 }
 
 // @public (undocumented)
+export function normalizeMediaType(mediaType: string | undefined): string | undefined;
+
+// @public (undocumented)
 interface PreparedProviderReplayMessage {
     // (undocumented)
     readonly content: readonly PreparedProviderReplayPart[];
@@ -312,6 +385,7 @@ export function prepareProviderReplayResources(storage: Pick<CoreStore, "getReso
     readonly modelId?: string;
 }, messages: readonly ProviderReplayMessage[], options?: {
     readonly describedImages?: boolean;
+    readonly extractableDocument?: (resource: Pick<ResourceRecord, "kind" | "mediaType"> | ResourceInputEvidence) => boolean;
 }): Promise<PreparedProviderReplayMessage[]>;
 
 // @public (undocumented)
@@ -646,10 +720,34 @@ export interface ResourceUiDescriptor {
 }
 
 // @public (undocumented)
+type RuntimeAbortListener = () => void;
+
+// @public (undocumented)
+interface RuntimeAbortSignal {
+    // (undocumented)
+    readonly aborted: boolean;
+    // (undocumented)
+    addEventListener(type: "abort", listener: RuntimeAbortListener, options?: boolean | {
+        readonly capture?: boolean;
+        readonly once?: boolean;
+    }): void;
+    // (undocumented)
+    removeEventListener(type: "abort", listener: RuntimeAbortListener, options?: boolean | {
+        readonly capture?: boolean;
+    }): void;
+}
+
+// @public (undocumented)
 export function sha256Bytes(bytes: Uint8Array): string;
 
 // @public (undocumented)
 export function stableResourceLogicalPath(kind: ResourceKind, bytes: Uint8Array, mediaType?: string): string;
+
+// @public (undocumented)
+export function supportsNativeProviderDocument(provider: {
+    readonly protocol: ProviderProtocolDescriptor;
+    readonly inputModalities: readonly ModelInputModality[];
+}, resource: Pick<ResourceInputEvidence, "kind" | "mediaType">): boolean;
 
 // @public (undocumented)
 interface TextMessagePart extends MessagePartBase {
@@ -716,6 +814,8 @@ interface ToolResultTextContentPart {
 interface UserMessageAdmissionOptions {
     // (undocumented)
     readonly describedImages?: boolean;
+    // (undocumented)
+    readonly extractableDocument?: (resource: Pick<ResourceRecord, "kind" | "mediaType"> | ResourceInputEvidence) => boolean;
 }
 
 // @public (undocumented)

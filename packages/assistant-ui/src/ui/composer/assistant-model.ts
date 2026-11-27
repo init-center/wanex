@@ -71,6 +71,9 @@ export function assistantComposerSnapshot(snapshot: Snapshot, draft: AssistantDr
     endpoints.imageUnderstandingEndpointId !== undefined
       ? { imagesDescribed: true as const }
       : {}),
+    ...(snapshot.home.value.providerReadiness.documentsExtracted === true
+      ? { documentsExtracted: true as const }
+      : {}),
   };
   const projected = {
     ...snapshot,

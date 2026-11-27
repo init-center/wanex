@@ -132,6 +132,9 @@ export class WanexRuntimeHost {
       ...(options.secretResolver === undefined
         ? {}
         : { secretResolver: options.secretResolver }),
+      ...(options.documentExtractor === undefined
+        ? {}
+        : { documentExtractor: options.documentExtractor }),
       ...(options.provider === undefined ? {} : { provider: options.provider }),
       ...(options.tools === undefined ? {} : { tools: options.tools }),
       ...(options.toolPermissionPolicy === undefined

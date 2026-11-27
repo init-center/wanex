@@ -9,7 +9,8 @@ import type {
 } from "../model.js"
 
 export function projectProviderReadiness(
-  endpointList: BackendModelEndpointListReadModel
+  endpointList: BackendModelEndpointListReadModel,
+  options?: { readonly documentsExtracted?: boolean }
 ): ProviderReadinessReadModel {
   const activeEndpoint = endpointList.endpoints.find(
     (endpoint) => endpoint.id === endpointList.activeEndpointId
@@ -61,6 +62,9 @@ export function projectProviderReadiness(
     ...(endpointList.imageUnderstandingEndpointId !== undefined &&
     !activeEndpoint.model.inputModalities.includes("image")
       ? { imagesDescribed: true as const }
+      : {}),
+    ...(options?.documentsExtracted === true
+      ? { documentsExtracted: true as const }
       : {})
   }
 }

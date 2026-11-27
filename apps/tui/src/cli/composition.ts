@@ -23,6 +23,7 @@ import {
 const supportedProviderProtocols = new Set([
   "fake",
   "openai-chat-completions",
+  "openai-responses",
   "anthropic-messages"
 ])
 

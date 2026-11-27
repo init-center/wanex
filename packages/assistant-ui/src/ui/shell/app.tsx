@@ -68,6 +68,7 @@ import {
 import { CommandPalette } from "../commands/palette.js";
 import type { Shortcut } from "../commands/catalog.js";
 import { ComposerCommandList, slashToken, matchingComposerCommands, navigateComposerCommands, useComposerCommands, type ComposerCommand } from "../composer/commands.js";
+import { McpPromptArgumentsDialog, useMcpComposerCommands } from "../composer/mcp-prompts.js";
 import { ComposerFileMentionList, applyAtFileMention, atFileToken, navigateComposerFileMentions, useComposerFileMentions } from "../composer/file-mentions.js";
 import { requestKey } from "../shared/request-key.js";
 import { useSkillCommands, SkillChip } from "../composer/skills.js";
@@ -745,6 +746,29 @@ function AppView({
       if (node) { node.focus(); requestAnimationFrame(() => { if (node === document.activeElement) node.setSelectionRange(token.start, token.start); }); }
       setCaret(token.start);
     });
+  const mcpComposer = useMcpComposerCommands({
+    mcpSettings: client.mcpSettings,
+    active: ordinary && slash.visible && !!token && !composing && !goalMode && !editingPlan,
+    tokenRange: token ? { start: token.start, end: token.end } : undefined,
+    onInsertText: (inserted, range) => {
+      const start = range ? Math.min(range.start, draft.length) : draft.length;
+      const end = range ? Math.min(Math.max(range.end, start), draft.length) : draft.length;
+      const nextText = `${draft.slice(0, start)}${inserted}${draft.slice(end)}`;
+      const nextCaret = start + inserted.length;
+      draftRevision.current += 1;
+      setDraft(nextText);
+      slash.dismiss();
+      const node = composerRef.current;
+      if (node) {
+        node.focus();
+        requestAnimationFrame(() => {
+          if (node === document.activeElement) node.setSelectionRange(nextCaret, nextCaret);
+        });
+      }
+      setCaret(nextCaret);
+    },
+    onError: (message) => setError(message),
+  });
   const compaction = useContextCompaction({ client: navigationPending ? undefined : client,
     sessionId: snapshot?.conversation.sessionId, enabled: ordinary && (snapshot?.conversation.operation?.statistics?.providerInvocations ?? 0) > 0,
     busy: navigationPending || !snapshot?.conversation.canSubmit || snapshot?.conversation.state === "recovery_required",
@@ -1545,9 +1569,13 @@ function AppView({
   }
   const slashMatches = slash.visible && !composing && !showSettings && !showCommands && !asideOpen && !goalMode &&
       !editingPlan && composerMode === "submit"
-    && token && conversationCommands.length
-    ? matchingComposerCommands(token.token, [...(token.token === draft && !draftSkill ? actionCommands : []), ...ordinarySkills.commands]) : [];
-  const slashBlocksSend = slashMatches.length > 0 || !!(slash.visible && token && ordinarySkills.loading);
+    && token && (conversationCommands.length > 0 || mcpComposer.commands.length > 0)
+    ? matchingComposerCommands(token.token, [
+        ...(token.token === draft && !draftSkill ? actionCommands : []),
+        ...ordinarySkills.commands,
+        ...mcpComposer.commands,
+      ]) : [];
+  const slashBlocksSend = slashMatches.length > 0 || !!(slash.visible && token && (ordinarySkills.loading || mcpComposer.loading));
   const skillModeMismatch = !!draftSkill && (goalMode || composerMode !== "submit");
   const slashIndex = Math.min(slash.activeIndex, Math.max(0, slashMatches.length - 1));
 
@@ -1843,6 +1871,14 @@ function AppView({
             />
             <ComposerCommandList anchor={composerRef} commands={slashMatches} state={slash}
               index={slashIndex} select={applyComposerCommand} />
+            <McpPromptArgumentsDialog
+              pending={mcpComposer.pendingPrompt}
+              busy={mcpComposer.busy}
+              error={mcpComposer.dialogError}
+              returnFocus={() => composerRef.current}
+              onClose={mcpComposer.closePromptDialog}
+              onSubmit={mcpComposer.submitPromptArguments}
+            />
             <ComposerFileMentionList
               anchor={composerRef}
               hits={fileMentions.hits}

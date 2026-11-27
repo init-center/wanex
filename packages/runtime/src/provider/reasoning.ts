@@ -8,7 +8,10 @@ export function reasoningRequestFields(model: ModelDescriptor, protocol: string,
   const value = capability.options.find(option => option.id === selection)!.value
   switch (capability.kind) {
     case "disabled": throw new Error("reasoning selection is disabled")
-    case "openai-effort": return { reasoning_effort: value }
+    case "openai-effort":
+      return protocol === "openai-responses"
+        ? { reasoning: { effort: value, summary: "auto" } }
+        : { reasoning_effort: value }
     case "deepseek-effort": return value === "none" ? { thinking: { type: "disabled" } } : { thinking: { type: "enabled" }, reasoning_effort: value }
     case "anthropic-effort": return { thinking: { type: "adaptive" }, output_config: { effort: value } }
     case "anthropic-budget":

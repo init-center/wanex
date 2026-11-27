@@ -34,6 +34,7 @@ export function toolResultResourceDelivery(
       return image || pdf ? "native" : "descriptor"
     }
     case "openai-chat-completions":
+    case "openai-responses":
       return image ? "follow_up_user_message" : "descriptor"
     default:
       return "descriptor"

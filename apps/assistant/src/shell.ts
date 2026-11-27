@@ -125,6 +125,7 @@ const availableDensities = ["comfortable", "compact"] as const;
 
 export async function createShell(options: ShellOptions): Promise<Shell> {
   const conversationAssistants = options.conversationAssistants;
+  const documentsExtracted = options.documentExtractor !== undefined;
   const stateStore = options.stateStore ?? createNoopStateStore();
   const loadedState = await stateStore.load();
   const backend = await createBackendShell(options);
@@ -300,7 +301,13 @@ export async function createShell(options: ShellOptions): Promise<Shell> {
       };
     },
     async readHome(options) {
-      const home = await readHome(backend, stateCoordinator, teams.commands, options);
+      const home = await readHome(
+        backend,
+        stateCoordinator,
+        teams.commands,
+        options,
+        documentsExtracted,
+      );
       return {
         ...home,
         ...(conversationAssistants === undefined || home.state.selection?.kind === "team"
@@ -582,6 +589,7 @@ export async function createShell(options: ShellOptions): Promise<Shell> {
         ...(options.conversationAssistants === undefined
           ? {}
           : { assistants: options.conversationAssistants }),
+        ...(documentsExtracted ? { documentsExtracted: true } : {}),
         backend,
         state: stateCoordinator,
         input: request,
@@ -598,6 +606,7 @@ export async function createShell(options: ShellOptions): Promise<Shell> {
           backend,
           state: stateCoordinator,
           input: request,
+          ...(documentsExtracted ? { documentsExtracted: true } : {}),
           ...(conversationAssistants === undefined ? {} : { assistants: conversationAssistants }),
         }),
       );
@@ -809,6 +818,7 @@ async function readHome(
   state: StateCoordinator,
   teams: TeamConversationCommands,
   options?: HomeOptions,
+  documentsExtracted = false,
 ): Promise<HomeReadModel> {
   await reconcileConversationSelection({ backend, state, teams });
   const [assistant, modelEndpoints] = await Promise.all([
@@ -819,7 +829,10 @@ async function readHome(
     kind: "assistant.home",
     state: stateSnapshot(state.state),
     assistant,
-    providerReadiness: projectProviderReadiness(modelEndpoints),
+    providerReadiness: projectProviderReadiness(
+      modelEndpoints,
+      documentsExtracted ? { documentsExtracted: true } : undefined,
+    ),
     integration: BACKEND_INTEGRATION_CONTRACT,
     rendererBoundary: BACKEND_INTEGRATION_CONTRACT.rendererBoundary,
     commandPort: {

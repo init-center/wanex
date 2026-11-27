@@ -37,6 +37,21 @@ export type {
 export { sha256Bytes, stableResourceLogicalPath } from "./path.js"
 export { providerOutputToIngestRequest } from "./provider-output.js"
 export {
+  DEFAULT_DOCUMENT_MAX_CHARS,
+  DEFAULT_TURN_EXTRACTED_DOCUMENT_MAX_CHARS,
+  DEFAULT_UTF8_DOCUMENT_MAX_BYTES,
+  createDocumentProjector,
+  createUtf8DocumentExtractor,
+  isExtractableTextMediaType,
+  isOfficeDocumentMediaType,
+  normalizeMediaType,
+  supportsNativeProviderDocument,
+  type DocumentExtractionRequest,
+  type DocumentExtractor,
+  type DocumentProjector,
+  type ExtractedDocumentText
+} from "./document-extraction.js"
+export {
   admitUserMessage,
   canonicalizeUserMessageInput,
   assertTurnResourcesMatchBinding,

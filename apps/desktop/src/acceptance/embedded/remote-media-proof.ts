@@ -408,7 +408,8 @@ export async function runWanexDesktopRemoteMediaProof(
     const candidate = shell.querySelector("[data-ui-attachment-input]");
     return candidate instanceof HTMLInputElement &&
       !candidate.disabled &&
-      candidate.accept === "image/*"
+      candidate.accept.includes("image/*") &&
+      !candidate.accept.includes("video/*")
       ? candidate
       : undefined;
   }, 10_000, "attachment picker");
@@ -419,9 +420,9 @@ export async function runWanexDesktopRemoteMediaProof(
     "attachment composer",
   );
   setInput(composer, expected.unsupportedDraft);
-  // The picker is intentionally image-only for this provider. Unsupported
-  // document input must be rejected before a server upload is attempted.
-  const unsupportedAttachmentRejected = !input.accept.includes("application/pdf");
+  // The picker intentionally excludes video for this provider. Unsupported
+  // video input must be rejected before a server upload is attempted.
+  const unsupportedAttachmentRejected = !input.accept.includes("video/*");
   const unsupportedDraftPreserved =
     activeComposer(shell)?.textarea.value === expected.unsupportedDraft;
 

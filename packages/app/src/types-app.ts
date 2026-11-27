@@ -19,6 +19,7 @@ import type {
   SecretResolverPort,
   SecretStorePort
 } from "@wanex/runtime/secrets"
+import type { DocumentExtractor } from "@wanex/runtime/resources"
 import type { WanexAppExtensionOptions, WanexAppExtensionStatus } from "./types-extension.js"
 import type {
   WanexAppAgentCommands
@@ -101,6 +102,7 @@ export interface WanexAppOptions extends BootstrapWanexStorageOptions {
   readonly extensions?: WanexAppExtensionOptions
   readonly workerCount?: number
   readonly secretResolver?: SecretResolverPort
+  readonly documentExtractor?: DocumentExtractor
   readonly trustedProviderHost?: WanexAppTrustedProviderHostOptions
   readonly mediaGeneration?: MediaGenerationCapability
 }

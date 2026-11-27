@@ -17,6 +17,10 @@ import { runCancellable, throwIfAborted } from "./cancellable.js"
 import { isToolCall } from "./replay.js"
 import { buildSessionReplayMessages } from "./session-replay.js"
 import { prepareProviderReplayResources } from "../../resources/input.js"
+import {
+  createDocumentProjector,
+  type DocumentExtractor
+} from "../../resources/document-extraction.js"
 import { modelEndpointDigest } from "../../provider/index.js"
 import type { ImageDescriber } from "../../resources/image-description.js"
 
@@ -28,6 +32,8 @@ export interface EphemeralSideQueryRuntimeOptions {
   readonly contextCompiler?: ContextCompiler
   /** A route frozen by the caller for models that cannot read images. */
   readonly describeImages?: ImageDescriber
+  /** Projects non-native attached document resources into bounded text during replay. */
+  readonly documentExtractor?: DocumentExtractor
   readonly timeoutMs?: number
 }
 
@@ -77,11 +83,29 @@ export async function runEphemeralSideQuery(
         content: request.question
       }
     ],
-    { describedImages: options.describeImages !== undefined }
+    {
+      describedImages: options.describeImages !== undefined,
+      ...(options.documentExtractor === undefined
+        ? {}
+        : {
+            extractableDocument: (resource) =>
+              options.documentExtractor!.supports(resource)
+          })
+    }
   )
-  const preparedMessages = options.describeImages === undefined
+  const projectedDocuments = options.documentExtractor === undefined
     ? prepared
-    : await options.describeImages.describe(prepared, request.signal)
+    : await createDocumentProjector({
+        storage: options.session,
+        provider: {
+          protocol: options.provider.protocol,
+          inputModalities: options.provider.model.inputModalities
+        },
+        extractor: options.documentExtractor
+      }).project(prepared, request.signal)
+  const preparedMessages = options.describeImages === undefined
+    ? projectedDocuments
+    : await options.describeImages.describe(projectedDocuments, request.signal)
 
   const providerRequest = {
     messages: preparedMessages,

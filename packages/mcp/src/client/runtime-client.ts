@@ -133,9 +133,90 @@ export class WanexMcpRuntimeClient {
     throw new Error("MCP directory page limit exceeded");
   }
 
+  async discoverResourceTools(): Promise<ToolDefinition[]> {
+    const client = this.requireClient()
+    if (!client.getServerCapabilities()?.resources) return []
+    const resources = await this.pages(async (cursor) => {
+      const page = await client.request(
+        {
+          method: "resources/list",
+          ...(cursor === undefined ? {} : { params: { cursor } })
+        },
+        this.requestOptions(undefined)
+      )
+      return { items: page.resources, nextCursor: page.nextCursor }
+    })
+    if (resources.length === 0) return []
+    const prefix = this.options.namePrefix === undefined ? "" : `${this.options.namePrefix}__`
+    const listName = `${prefix}mcp_list_resources`
+    const readName = `${prefix}mcp_read_resource`
+    const listTool: ToolDefinition = {
+      name: listName,
+      description: `List readable MCP resources exposed by ${this.options.id}.`,
+      inputSchema: {
+        type: "object",
+        properties: {},
+        additionalProperties: false
+      } as ToolInputSchema,
+      risk: "read_only",
+      idempotent: true,
+      concurrency: "parallel_safe",
+      resultMode: "immediate",
+      annotations: {
+        title: "List MCP resources",
+        readOnlyHint: true,
+        idempotentHint: true
+      },
+      runtimeBinding: createToolRuntimeBinding({
+        implementationId: `wanex.mcp.client:${this.options.id}:mcp_list_resources`,
+        implementationRevision: this.options.capabilityRevision,
+        configuration: mcpToolConfiguration(this.options)
+      }),
+      invoke: async (invocation) => await this.invokeListResources(invocation)
+    }
+    const readTool: ToolDefinition = {
+      name: readName,
+      description: `Read a catalogued MCP resource URI from ${this.options.id}.`,
+      inputSchema: {
+        type: "object",
+        properties: {
+          uri: {
+            type: "string",
+            minLength: 1,
+            maxLength: 4096,
+            description: "Exact resource URI returned by mcp_list_resources."
+          }
+        },
+        required: ["uri"],
+        additionalProperties: false
+      } as ToolInputSchema,
+      risk: "read_only",
+      idempotent: true,
+      concurrency: "parallel_safe",
+      resultMode: "immediate",
+      annotations: {
+        title: "Read MCP resource",
+        readOnlyHint: true,
+        idempotentHint: true
+      },
+      runtimeBinding: createToolRuntimeBinding({
+        implementationId: `wanex.mcp.client:${this.options.id}:mcp_read_resource`,
+        implementationRevision: this.options.capabilityRevision,
+        configuration: mcpToolConfiguration(this.options)
+      }),
+      invoke: async (invocation) => await this.invokeReadResource(invocation)
+    }
+    return [listTool, readTool]
+  }
+
   async createRegistry(): Promise<ToolRegistry> {
     const registry = new ToolRegistry()
     for (const tool of await this.discoverTools()) registry.register(tool)
+    for (const resourceTool of await this.discoverResourceTools()) {
+      if (registry.get(resourceTool.name) === undefined) {
+        registry.register(resourceTool)
+      }
+    }
     return registry
   }
 
@@ -157,6 +238,121 @@ export class WanexMcpRuntimeClient {
       this.disposed = true
       await this.stopNow()
     })
+  }
+
+  private async invokeListResources(
+    invocation: ToolInvocation
+  ): Promise<ToolExecutionResult> {
+    const signal = bridgeAbortSignal(invocation.signal)
+    try {
+      const client = this.requireClient()
+      const resources = await this.pages(async (cursor) => {
+        const page = await client.request(
+          {
+            method: "resources/list",
+            ...(cursor === undefined ? {} : { params: { cursor } })
+          },
+          this.requestOptions(signal.signal)
+        )
+        return { items: page.resources, nextCursor: page.nextCursor }
+      })
+      const entries = resources.map((r) => ({
+        name: bounded(r.name, 256),
+        uri: bounded(r.uri, 4096),
+        ...(r.description === undefined ? {} : { description: bounded(r.description, 2048) }),
+        ...(r.mimeType === undefined ? {} : { mimeType: bounded(r.mimeType, 256) })
+      }))
+      const payload: JsonValue = { resources: entries }
+      return {
+        outcome: "succeeded",
+        toolCallId: invocation.toolCallId,
+        content: [
+          { type: "text", text: JSON.stringify(payload) },
+          { type: "json", value: payload }
+        ]
+      }
+    } catch (error) {
+      return {
+        outcome: "failed",
+        toolCallId: invocation.toolCallId,
+        content: [
+          {
+            type: "text",
+            text: error instanceof Error ? error.message : "Failed to list MCP resources"
+          }
+        ]
+      }
+    } finally {
+      signal.dispose()
+    }
+  }
+
+  private async invokeReadResource(
+    invocation: ToolInvocation
+  ): Promise<ToolExecutionResult> {
+    const signal = bridgeAbortSignal(invocation.signal)
+    try {
+      const args = asArguments(invocation.input)
+      const uri = typeof args.uri === "string" ? args.uri : ""
+      if (uri.length === 0 || uri.length > 4096 || uri.includes("\0")) {
+        return {
+          outcome: "failed",
+          toolCallId: invocation.toolCallId,
+          content: [{ type: "text", text: "MCP resource URI is invalid" }]
+        }
+      }
+      const client = this.requireClient()
+      const resources = await this.pages(async (cursor) => {
+        const page = await client.request(
+          {
+            method: "resources/list",
+            ...(cursor === undefined ? {} : { params: { cursor } })
+          },
+          this.requestOptions(signal.signal)
+        )
+        return { items: page.resources, nextCursor: page.nextCursor }
+      })
+      if (!resources.some((r) => r.uri === uri)) {
+        return {
+          outcome: "failed",
+          toolCallId: invocation.toolCallId,
+          content: [{ type: "text", text: "Resource is not in the current server catalog" }]
+        }
+      }
+      const result = await client.readResource(
+        { uri },
+        this.requestOptions(signal.signal)
+      )
+      const parts = result.contents.flatMap((item) =>
+        "text" in item && typeof item.text === "string" ? [item.text] : []
+      )
+      const rawText = parts.join("\n\n")
+      const maxChars = 65_536
+      const truncated = rawText.length > maxChars
+      const text = rawText.slice(0, maxChars)
+      const payload: JsonValue = { uri, text, truncated }
+      return {
+        outcome: "succeeded",
+        toolCallId: invocation.toolCallId,
+        content: [
+          { type: "text", text: text.length > 0 ? text : JSON.stringify(payload) },
+          { type: "json", value: payload }
+        ]
+      }
+    } catch (error) {
+      return {
+        outcome: "failed",
+        toolCallId: invocation.toolCallId,
+        content: [
+          {
+            type: "text",
+            text: error instanceof Error ? error.message : "Failed to read MCP resource"
+          }
+        ]
+      }
+    } finally {
+      signal.dispose()
+    }
   }
 
   private adaptTool(remote: RemoteTool): ToolDefinition {

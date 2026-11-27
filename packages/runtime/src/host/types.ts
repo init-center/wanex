@@ -23,6 +23,7 @@ import type {
   RuntimeHostMemoryRunOnceResult
 } from "./memory-compaction.js"
 import type { SecretResolverPort } from "../secrets/index.js"
+import type { DocumentExtractor } from "../resources/document-extraction.js"
 import type { SessionTurnAgentContextResolver } from "../execution/worker/index.js"
 import type {
   MediaGenerationCapability,
@@ -58,6 +59,7 @@ export interface WanexRuntimeHostBehaviorOptions {
   readonly memoryCompaction?: RuntimeHostMemoryCompactionOptions
   readonly modelEndpointId?: string
   readonly secretResolver?: SecretResolverPort
+  readonly documentExtractor?: DocumentExtractor
   readonly provider?: ProviderAdapter
   readonly tools?: ToolRegistry
   readonly toolPermissionPolicy?: ToolPermissionPolicy

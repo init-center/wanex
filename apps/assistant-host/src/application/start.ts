@@ -27,6 +27,7 @@ import { createLocalCapabilitySetupCommands } from "../provider/capability.js"
 import { createLocalAudioTranscriptionPort } from "../provider/audio-transcription.js"
 import { createLocalAudioSpeechPort } from "../provider/audio-speech.js"
 import { createLocalModelCatalogService } from "../provider/catalog/index.js"
+import { createHostDocumentExtractor } from "../resources/document-extractor.js"
 import {
   closeStartedAssistantHost,
   startAssistantHostInternal,
@@ -38,9 +39,13 @@ import { preservePrimaryError } from "./errors.js"
 export async function startAssistantWebApp(
   options: StartAssistantWebAppOptions,
 ): Promise<AssistantWebApp> {
-  const assistant = options.workspace === undefined
-    ? await startAssistantHostInternal(options)
-    : await startWorkspaceAssistantHostInternal(options)
+  const hostOptions = {
+    ...options,
+    documentExtractor: options.documentExtractor ?? createHostDocumentExtractor(),
+  }
+  const assistant = hostOptions.workspace === undefined
+    ? await startAssistantHostInternal(hostOptions)
+    : await startWorkspaceAssistantHostInternal(hostOptions)
   let controller: Controller | undefined
   let host: WebNodeHostServer | undefined
   let mobileAccess: LocalMobileAccessPort | undefined

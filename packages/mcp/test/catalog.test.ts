@@ -29,8 +29,45 @@ it("reads only advertised protocol catalogs, validates preview identities and re
     await expect(client.previewResource("file:///private/secret")).rejects.toThrow("not in");
     await expect(client.previewPrompt("review", {})).rejects.toThrow("Invalid prompt arguments");
     expect(await client.previewPrompt("review", { topic: "changes" })).toEqual({ text: "Review changes", truncated: false });
+    const registry = await client.createRegistry();
+    expect(registry.list().map(tool => tool.name).sort()).toEqual(["lookup", "mcp_list_resources", "mcp_read_resource"]);
+    const invokeBase = (toolName: string, toolCallId: string) => ({
+      sessionId: "ses_1",
+      turnId: "turn_1",
+      attemptId: "att_1",
+      inputId: "inp_1",
+      principalId: "principal_1",
+      toolName,
+      toolCallId,
+      idempotencyKey: `idem_${toolCallId}`,
+      resources: {
+        publish: async () => { throw new Error("unused"); },
+        reference: async () => { throw new Error("unused"); },
+      },
+    });
+    const listed = await registry.get("mcp_list_resources")!.invoke({
+      ...invokeBase("mcp_list_resources", "call_list"),
+      input: {},
+    });
+    expect(listed.outcome).toBe("succeeded");
+    if (listed.outcome === "succeeded") {
+      expect(JSON.stringify(listed.content)).toContain("memo://notes");
+    }
+    const readOk = await registry.get("mcp_read_resource")!.invoke({
+      ...invokeBase("mcp_read_resource", "call_read"),
+      input: { uri: "memo://notes" },
+    });
+    expect(readOk.outcome).toBe("succeeded");
+    if (readOk.outcome === "succeeded") {
+      expect(JSON.stringify(readOk.content)).toContain("Safe preview");
+    }
+    const readBlocked = await registry.get("mcp_read_resource")!.invoke({
+      ...invokeBase("mcp_read_resource", "call_blocked"),
+      input: { uri: "file:///private/secret" },
+    });
+    expect(readBlocked.outcome).toBe("failed");
     expect(methods).not.toContain("tools/call");
-    expect(methods.filter(m => m === "resources/read")).toHaveLength(1);
+    expect(methods.filter(m => m === "resources/read")).toHaveLength(2);
     repeated = true;
     await expect(client.readCatalog()).rejects.toThrow("repeated its cursor");
     await expect(client.discoverTools()).rejects.toThrow("repeated its cursor");

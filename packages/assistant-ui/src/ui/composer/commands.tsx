@@ -8,7 +8,7 @@ import commandStyles from "../commands/styles.module.css";
 import styles from "./styles.module.css";
 
 export interface ComposerCommand extends Shortcut {
-  readonly section?: "skills";
+  readonly section?: "skills" | "prompts" | "resources";
   readonly label?: string;
   readonly slash: string;
   readonly description: string;
@@ -38,16 +38,17 @@ export function useComposerCommands(draftKey: string) {
 /** Only a whitespace-delimited token at the caret opens the menu. Paths remain ordinary text. */
 export function slashToken(text: string, caret: number) {
   const before = text.slice(0, caret);
-  const match = /(?:^|\s)(\/[\p{L}\p{N}_-]*)$/u.exec(before);
+  const match = /(?:^|\s)(\/[\p{L}\p{N}_:.-]*)$/u.exec(before);
   if (!match || (text[caret] && !/\s/u.test(text[caret]!))) return undefined;
   return { start: caret - match[1]!.length, end: caret, token: match[1]! };
 }
 
 export function matchingComposerCommands(draft: string, commands: readonly ComposerCommand[]) {
-  if (!/^\/[\p{L}\p{N}_-]*$/u.test(draft)) return [];
+  if (!/^\/[\p{L}\p{N}_:.-]*$/u.test(draft)) return [];
   const query = draft.slice(1).toLocaleLowerCase();
-  return commands.filter(command => command.slash.slice(1).startsWith(query) ||
-    command.title.toLocaleLowerCase().includes(query));
+  return commands.filter(command => command.slash.slice(1).toLocaleLowerCase().startsWith(query) ||
+    command.title.toLocaleLowerCase().includes(query) ||
+    (query.length > 0 && command.description.toLocaleLowerCase().includes(query)));
 }
 
 export function navigateComposerCommands(
@@ -90,8 +91,7 @@ export function ComposerCommandList({ anchor, commands, state, index, select }: 
     if (commands.length) document.getElementById(`${state.listId}-${index}`)?.scrollIntoView?.({ block: "nearest" });
   }, [index, commands.length, state.listId]);
   if (commands.length === 0) return null;
-  // Both composers supply actions first. Keep their flat indices for keyboard navigation.
-  const skillStart = commands.findIndex(command => command.section === "skills");
+  type SectionKey = "commands" | "skills" | "prompts" | "resources";
   const options = commands.map((command, at) => (
     <button key={command.id} type="button" id={`${state.listId}-${at}`} tabIndex={-1} role="option"
       aria-selected={at === index}
@@ -100,9 +100,16 @@ export function ComposerCommandList({ anchor, commands, state, index, select }: 
       {command.icon}<span>{command.label ?? command.slash}</span><small>{command.description}</small>
     </button>
   ));
-  function section(key: "commands" | "skills", rows: typeof options) {
+  const groups: { key: SectionKey; rows: typeof options }[] = [];
+  for (let at = 0; at < commands.length; at += 1) {
+    const key: SectionKey = commands[at]!.section ?? "commands";
+    const last = groups.at(-1);
+    if (last?.key === key) last.rows.push(options[at]!);
+    else groups.push({ key, rows: [options[at]!] });
+  }
+  function section(key: SectionKey, rows: typeof options) {
     const caption = `${state.listId}-${key}`;
-    return <div role="group" aria-labelledby={caption}>
+    return <div key={key} role="group" aria-labelledby={caption}>
       <div id={caption} className={commandStyles["command-group"]}>{t(key)}</div>
       {rows}
     </div>;
@@ -115,10 +122,9 @@ export function ComposerCommandList({ anchor, commands, state, index, select }: 
             collisionPadding={12} className={styles["slash-positioner"]}>
             <Popover.Popup role="presentation" initialFocus={false} finalFocus={false} className={styles["slash-popup"]}>
               <div id={state.listId} role="listbox" aria-label={t("conversationCommands")} data-ui-composer-commands>
-                {skillStart > 0 ? <>
-                  {section("commands", options.slice(0, skillStart))}
-                  {section("skills", options.slice(skillStart))}
-                </> : options}
+                {groups.length > 1
+                  ? groups.map(group => section(group.key, group.rows))
+                  : options}
               </div>
             </Popover.Popup>
           </Popover.Positioner>

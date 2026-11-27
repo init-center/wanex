@@ -226,6 +226,7 @@ export interface ProviderReadinessViewModel {
   readonly attentionRequired: boolean
   readonly requiresCredential: boolean
   readonly credentialConfigured: boolean
+  readonly documentsExtracted?: true
 }
 
 export interface ProviderRunGateViewModel {

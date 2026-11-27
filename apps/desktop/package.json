@@ -17,6 +17,7 @@
     "test:installed": "node ./scripts/test-installed.mjs",
     "build": "node ./scripts/build.mjs",
     "package": "node ./scripts/build.mjs --package",
+    "distribute": "node ./scripts/distribute.mjs",
     "proof": "vpx ./scripts/proof.mjs",
     "prepare:electron": "node ./scripts/electron-artifact.mjs"
   },

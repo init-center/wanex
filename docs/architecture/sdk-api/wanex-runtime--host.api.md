@@ -1206,6 +1206,26 @@ interface DoctorReport {
 }
 
 // @public (undocumented)
+interface DocumentExtractionRequest {
+    // (undocumented)
+    readonly bytes: Uint8Array;
+    // (undocumented)
+    readonly label?: string;
+    // (undocumented)
+    readonly resource: ResourceInputEvidence;
+    // (undocumented)
+    readonly signal?: RuntimeAbortSignal;
+}
+
+// @public (undocumented)
+interface DocumentExtractor {
+    // (undocumented)
+    extract(request: DocumentExtractionRequest): Promise<ExtractedDocumentText>;
+    // (undocumented)
+    supports(resource: Pick<ResourceRecord, "kind" | "mediaType"> | ResourceInputEvidence): boolean;
+}
+
+// @public (undocumented)
 interface EnqueueJobRequest {
     // (undocumented)
     readonly budgetGrantId?: string;
@@ -1451,6 +1471,18 @@ interface ExecutionProcessPolicy {
     readonly managed: boolean;
     // (undocumented)
     readonly oneShot: boolean;
+}
+
+// @public (undocumented)
+interface ExtractedDocumentText {
+    // (undocumented)
+    readonly format: string;
+    // (undocumented)
+    readonly summary?: string;
+    // (undocumented)
+    readonly text: string;
+    // (undocumented)
+    readonly truncated?: boolean;
 }
 
 // @public (undocumented)
@@ -6000,6 +6032,8 @@ export interface WanexAgentRuntimeOptions {
     // (undocumented)
     readonly contextCompiler?: ContextCompiler;
     // (undocumented)
+    readonly documentExtractor?: DocumentExtractor;
+    // (undocumented)
     readonly fakeResponseText?: string;
     // (undocumented)
     readonly heartbeatIntervalMs?: number;
@@ -6202,6 +6236,8 @@ export interface WanexRuntimeHostBehaviorOptions {
     readonly agentQueue?: string;
     // (undocumented)
     readonly contextCompiler?: ContextCompiler;
+    // (undocumented)
+    readonly documentExtractor?: DocumentExtractor;
     // (undocumented)
     readonly errorIntervalMs?: number;
     // (undocumented)

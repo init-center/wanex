@@ -45,13 +45,17 @@ pub(super) fn validate_model_reasoning(
         };
     }
     let kind = binding_string(capability, "kind")?;
-    let expected = match kind {
-        "openai-effort" | "deepseek-effort" => "openai-chat-completions",
-        "anthropic-effort" | "anthropic-budget" => "anthropic-messages",
-        "gemini-level" | "gemini-budget" => "gemini-generate-content",
+    let protocol_id = binding_string(protocol, "id")?;
+    let protocol_matches = match kind {
+        "openai-effort" => {
+            protocol_id == "openai-chat-completions" || protocol_id == "openai-responses"
+        }
+        "deepseek-effort" => protocol_id == "openai-chat-completions",
+        "anthropic-effort" | "anthropic-budget" => protocol_id == "anthropic-messages",
+        "gemini-level" | "gemini-budget" => protocol_id == "gemini-generate-content",
         _ => return Err(fail()),
     };
-    if binding_string(protocol, "id")? != expected
+    if !protocol_matches
         || !model
             .get("features")
             .and_then(|v| v.as_array())
@@ -121,6 +125,12 @@ mod tests {
         assert!(validate_model_reasoning(
             model.as_object().unwrap(),
             protocol.as_object().unwrap(),
+            Some(&json!("high"))
+        )
+        .is_ok());
+        assert!(validate_model_reasoning(
+            model.as_object().unwrap(),
+            json!({"id":"openai-responses"}).as_object().unwrap(),
             Some(&json!("high"))
         )
         .is_ok());

@@ -79,6 +79,7 @@ export class WanexAgentRuntime {
   private readonly defaultModelEndpointId: string | undefined
   private readonly directProvider: ProviderAdapter | undefined
   private readonly secretResolver: WanexAgentRuntimeOptions["secretResolver"]
+  private readonly documentExtractor: WanexAgentRuntimeOptions["documentExtractor"]
   private readonly contextCompiler: ContextCompiler | undefined
   private readonly timeoutMs: number | undefined
   private readonly staticAgentContext: PreparedAgentContext | undefined
@@ -115,6 +116,7 @@ export class WanexAgentRuntime {
     this.defaultModelEndpointId = options.modelEndpointId
     this.directProvider = directProvider
     this.secretResolver = options.secretResolver
+    this.documentExtractor = options.documentExtractor
     this.contextCompiler =
       options.agentContext?.contextCompiler ??
       options.contextCompiler ??
@@ -138,6 +140,9 @@ export class WanexAgentRuntime {
       ...(options.secretResolver === undefined
         ? {}
         : { secretResolver: options.secretResolver }),
+      ...(options.documentExtractor === undefined
+        ? {}
+        : { documentExtractor: options.documentExtractor }),
       ...(this.staticAgentContext === undefined
         ? {}
         : { agentContext: this.staticAgentContext }),
@@ -189,6 +194,9 @@ export class WanexAgentRuntime {
         provider,
         modelEndpoint,
         ...(describeImages === undefined ? {} : { describeImages }),
+        ...(this.documentExtractor === undefined
+          ? {}
+          : { documentExtractor: this.documentExtractor }),
         ...(this.contextCompiler === undefined
           ? {}
           : { contextCompiler: this.contextCompiler }),
@@ -248,7 +256,15 @@ export class WanexAgentRuntime {
       this.storage,
       modelEndpoint,
       request.content,
-      { describedImages: true }
+      {
+        describedImages: true,
+        ...(this.documentExtractor === undefined
+          ? {}
+          : {
+              extractableDocument: (resource) =>
+                this.documentExtractor!.supports(resource)
+            })
+      }
     )
     const session = existingSession ?? await this.session.create({
       id: request.sessionId ?? `ses_${randomUUID()}`,
@@ -374,7 +390,15 @@ export class WanexAgentRuntime {
       this.storage,
       modelEndpoint,
       request.content,
-      { describedImages: true }
+      {
+        describedImages: true,
+        ...(this.documentExtractor === undefined
+          ? {}
+          : {
+              extractableDocument: (resource) =>
+                this.documentExtractor!.supports(resource)
+            })
+      }
     )
     const resolved = await this.resolveAgentContext?.({
         sessionId: request.sessionId,

@@ -34,6 +34,9 @@ export function createRuntimeHostAgentWorkers(
       ...(request.secretResolver === undefined
         ? {}
         : { secretResolver: request.secretResolver }),
+      ...(request.documentExtractor === undefined
+        ? {}
+        : { documentExtractor: request.documentExtractor }),
       ...(request.provider === undefined ? {} : { provider: request.provider }),
       ...(request.tools === undefined ? {} : { tools: request.tools }),
       ...(request.toolPermissionPolicy === undefined

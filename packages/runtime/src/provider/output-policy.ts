@@ -9,7 +9,7 @@ export function automaticOutputLimit(options: {
 }): number | undefined {
   const url = new URL(options.baseUrl)
   if (options.protocol === "gemini-generate-content" ||
-    (options.protocol === "openai-chat-completions" && url.protocol === "https:" &&
+    ((options.protocol === "openai-chat-completions" || options.protocol === "openai-responses") && url.protocol === "https:" &&
       (url.hostname === "api.openai.com" || url.hostname === "api.deepseek.com"))) return undefined
   const model = options.model
   const reasoning = model.reasoning

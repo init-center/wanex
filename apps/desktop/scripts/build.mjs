@@ -28,6 +28,7 @@ import {
   electronZipDir,
   resolvePreparedElectronZipPath
 } from "./electron-artifact.mjs"
+import { resolveDesktopSigningConfig } from "./signing.mjs"
 
 export const packageRoot = dirname(dirname(fileURLToPath(import.meta.url)))
 export const workspaceRoot = dirname(dirname(packageRoot))
@@ -53,7 +54,18 @@ if (import.meta.main) {
   process.stdout.write(`${JSON.stringify(receipt, null, 2)}\n`)
 }
 
-export async function buildDesktop() {
+export function normalizeDesktopReleaseVersion(value = "0.0.0") {
+  if (
+    typeof value !== "string" ||
+    !/^[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?$/.test(value)
+  ) {
+    throw new Error(`invalid Desktop release version: ${String(value)}`)
+  }
+  return value
+}
+
+export async function buildDesktop(options = {}) {
+  const appVersion = normalizeDesktopReleaseVersion(options.appVersion ?? "0.0.0")
   await rm(stagingDir, { recursive: true, force: true })
   await mkdir(stagingDir, { recursive: true })
   const rendererAssets = await bundleDesktopRenderer()
@@ -64,7 +76,7 @@ export async function buildDesktop() {
     await writeFile(join(stagingDir, "package.json"), `${JSON.stringify({
       name: "wanex-desktop",
       assistantName: "Wanex",
-      version: "0.0.0",
+      version: appVersion,
       private: true,
       author: "Wanex Project",
       main: "main.cjs"
@@ -75,8 +87,12 @@ export async function buildDesktop() {
   }
 }
 
-export async function packageDesktop() {
-  const staging = await buildDesktop()
+export async function packageDesktop(options = {}) {
+  const appVersion = normalizeDesktopReleaseVersion(options.appVersion ?? "0.0.0")
+  const signing = resolveDesktopSigningConfig(options.env ?? process.env, {
+    platform: process.platform
+  })
+  const staging = await buildDesktop({ appVersion })
   await prepareDesktopNativeArtifact()
   await assertNativeArtifactDirectory(nativeArtifactDir)
   const credential = await stageDesktopCredentialArtifact()
@@ -85,8 +101,9 @@ export async function packageDesktop() {
   const outputPaths = await packager({
     dir: stagingDir,
     name: "Wanex",
-    appVersion: "0.0.0",
-    buildVersion: "0.0.0",
+    appVersion,
+    buildVersion: appVersion,
+    ...(signing.appBundleId === undefined ? {} : { appBundleId: signing.appBundleId }),
     platform: process.platform,
     arch: process.arch,
     asar: true,
@@ -98,7 +115,7 @@ export async function packageDesktop() {
     extraResource: [nativeArtifactDir, credentialArtifactDir, join(stagingDir, "terminal")],
     electronVersion,
     electronZipDir,
-    osxSign: false
+    ...signing.packagerOptions
   })
   if (outputPaths.length !== 1) {
     throw new Error(
@@ -111,7 +128,7 @@ export async function packageDesktop() {
     stagedTerminalDir: join(stagingDir, "terminal"),
     stagedCredentialDir: credentialArtifactDir
   })
-  return { staging, credential, packaged }
+  return { staging, credential, packaged, signing: signing.summary }
 }
 
 export function createDesktopNativeArtifactStagePlan(options = {}) {

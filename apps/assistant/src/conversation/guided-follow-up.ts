@@ -27,6 +27,7 @@ export async function queueGuidedFollowUp(request: {
   readonly backend: BackendShell;
   readonly state: StateCoordinator;
   readonly input: QueueGuidedFollowUpRequest;
+  readonly documentsExtracted?: boolean;
 }): Promise<QueueGuidedFollowUpResult> {
   return request.state.mutate<QueueGuidedFollowUpResult>(async (state) => {
     const sessionId = resolveSessionId(state, request.input.sessionId);
@@ -110,7 +111,11 @@ export async function queueGuidedFollowUp(request: {
       sessionId,
       request.input.text,
     );
-    const readiness = await readProviderReadiness(request.backend, assistant.model.modelEndpointId);
+    const readiness = await readProviderReadiness(
+      request.backend,
+      assistant.model.modelEndpointId,
+      request.documentsExtracted === true ? { documentsExtracted: true } : undefined,
+    );
     if (!readiness.canRun)
       return {
         value: rejected(

@@ -65,7 +65,8 @@ export async function runWanexDesktopProviderMultimodalProof(
       input.disabled ||
       !(textarea instanceof HTMLTextAreaElement) ||
       textarea.disabled ||
-      input.accept !== "image/*"
+      !input.accept.includes("image/*") ||
+      input.accept.includes("video/*")
     ) {
       return undefined
     }
@@ -75,9 +76,9 @@ export async function runWanexDesktopProviderMultimodalProof(
   context.setControlValue(state.textarea, expected.unsupportedDraft)
   selectAttachment(
     state.input,
-    Uint8Array.from([37, 80, 68, 70]),
-    "application/pdf",
-    "unsupported-proof.pdf"
+    Uint8Array.from([0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70]),
+    "video/mp4",
+    "unsupported-proof.mp4"
   )
   const unsupportedAttachmentRejected = await context.waitFor(() => {
     const currentSurface = document.querySelector(
@@ -87,7 +88,7 @@ export async function runWanexDesktopProviderMultimodalProof(
       ?.textContent ?? ""
     return (
       (message.includes("Attachment upload failed") ||
-        message.includes("does not support document attachment input")) &&
+        message.includes("does not support video attachment input")) &&
       currentSurface?.querySelectorAll("[data-ui-attachment]").length === 0
     )
       ? true

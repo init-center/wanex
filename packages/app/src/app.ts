@@ -61,6 +61,9 @@ export async function createWanexApp(
   let releaseTrustedProviderHost: (() => void) | undefined
   const host = runtime.app.createRuntimeHost({
     workerCount: options.workerCount ?? 1,
+    ...(options.documentExtractor === undefined
+      ? {}
+      : { documentExtractor: options.documentExtractor }),
     ...(options.toolApprovalContinuation === undefined
       ? {}
       : { toolApprovalContinuation: options.toolApprovalContinuation }),

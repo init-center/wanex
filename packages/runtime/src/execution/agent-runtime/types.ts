@@ -36,6 +36,7 @@ import type {
 } from "../worker/types.js"
 import type { TurnControlEventObserver } from "../worker/turn-control-observer.js"
 import type { AgentRuntimeExecutionStageObserver } from "../stage.js"
+import type { DocumentExtractor } from "../../resources/document-extraction.js"
 
 export interface WanexAgentRuntimeOptions {
   readonly storage: CoreStore
@@ -52,6 +53,7 @@ export interface WanexAgentRuntimeOptions {
   readonly agentContext?: PreparedAgentContext
   readonly modelEndpointId?: string
   readonly secretResolver?: SecretResolverPort
+  readonly documentExtractor?: DocumentExtractor
   readonly provider?: ProviderAdapter
   readonly fakeResponseText?: string
   readonly observeProviderEvent?: ProviderEventObserver

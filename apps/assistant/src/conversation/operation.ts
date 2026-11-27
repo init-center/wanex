@@ -59,6 +59,7 @@ export async function submitConversationOperation(request: {
   readonly backend: BackendShell;
   readonly state: StateCoordinator;
   readonly input: SubmitConversationOperationRequest;
+  readonly documentsExtracted?: boolean;
 }): Promise<SubmitConversationOperationResult> {
   return await request.state.mutate<SubmitConversationOperationResult>(async (state) => {
     const createNewSession =
@@ -300,7 +301,11 @@ export async function submitConversationOperation(request: {
             request.input.modelEndpointId !== selected?.modelEndpointId
           ? undefined
           : selected?.reasoningOptionId);
-    const readiness = await readProviderReadiness(request.backend, modelEndpointId);
+    const readiness = await readProviderReadiness(
+      request.backend,
+      modelEndpointId,
+      request.documentsExtracted === true ? { documentsExtracted: true } : undefined,
+    );
     if (!readiness.canRun) {
       return {
         value: rejected("provider_not_ready", providerNotReadyError(readiness).message, sessionId),
@@ -835,6 +840,7 @@ export function unsupportedAttachment(
 ): string | undefined {
   const supported = new Set<string>(readiness.activeEndpoint?.model.inputModalities ?? []);
   if (readiness.imagesDescribed === true) supported.add("image");
+  if (readiness.documentsExtracted === true) supported.add("document");
   return attachments.map(attachmentModality).find((modality) => !supported.has(modality));
 }
 

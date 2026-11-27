@@ -31,6 +31,10 @@ import {
   normalizeToolResultContent,
   toolResultContentDigest
 } from "../tools/parts.js"
+import {
+  isExtractableTextMediaType,
+  isOfficeDocumentMediaType
+} from "./document-extraction.js"
 
 const RESOURCE_CHUNK_BYTES = 256 * 1024
 const MAX_RESOURCE_BYTES = 25 * 1024 * 1024
@@ -87,9 +91,14 @@ export async function canonicalizeUserMessageInput(
  * `describedImages` admits images for a model without image input; the caller
  * must then prove with assertImagesReachModel that the Turn binding carries an
  * image-understanding route that will describe them.
+ * `extractableDocument` admits document resources whose text can be projected
+ * locally at provider replay time for models without native document support.
  */
 export interface UserMessageAdmissionOptions {
   readonly describedImages?: boolean
+  readonly extractableDocument?: (
+    resource: Pick<ResourceRecord, "kind" | "mediaType"> | ResourceInputEvidence
+  ) => boolean
 }
 
 export async function admitUserMessage(
@@ -110,7 +119,8 @@ export async function admitUserMessage(
       resource,
       evidence,
       totalResourceBytes,
-      options.describedImages === true
+      options.describedImages === true,
+      options.extractableDocument
     )
   }
   assertResourceCount(endpoint, admitted.resources.length)
@@ -156,7 +166,8 @@ export async function validateCanonicalUserMessage(
       resource,
       evidence,
       totalResourceBytes,
-      options.describedImages === true
+      options.describedImages === true,
+      options.extractableDocument
     )
     resources.push(evidence)
   }
@@ -220,7 +231,12 @@ export async function prepareProviderReplayResources(
     readonly modelId?: string
   },
   messages: readonly ProviderReplayMessage[],
-  options: { readonly describedImages?: boolean } = {}
+  options: {
+    readonly describedImages?: boolean
+    readonly extractableDocument?: (
+      resource: Pick<ResourceRecord, "kind" | "mediaType"> | ResourceInputEvidence
+    ) => boolean
+  } = {}
 ): Promise<PreparedProviderReplayMessage[]> {
   let totalResourceBytes = 0
   const preparedMessages: PreparedProviderReplayMessage[] = []
@@ -247,8 +263,13 @@ export async function prepareProviderReplayResources(
           throw new Error("provider resource input is only valid in user messages")
         }
         // An image this model cannot see is kept (with verified bytes) for the
-        // image describer, which replaces it before the provider sees it.
-        if (!(options.describedImages === true && resourceInputModality(part) === "image")) {
+        // image describer, and an extractable document is kept for the document
+        // projector, which replaces it before the provider sees it.
+        const modality = resourceInputModality(part)
+        const allowFallback =
+          (options.describedImages === true && modality === "image") ||
+          (modality === "document" && options.extractableDocument?.(part) === true)
+        if (!allowFallback) {
           assertProviderSupportsResource(provider.inputModalities, part)
         }
         totalResourceBytes = addReplayResourceBytes(totalResourceBytes, part)
@@ -436,7 +457,11 @@ export function resourceInputModality(
   if (mediaType?.startsWith("image/")) return "image"
   if (mediaType?.startsWith("audio/")) return "audio"
   if (mediaType?.startsWith("video/")) return "video"
-  if (mediaType === "application/pdf" || mediaType?.startsWith("text/")) {
+  if (
+    mediaType === "application/pdf" ||
+    isExtractableTextMediaType(mediaType) ||
+    isOfficeDocumentMediaType(mediaType)
+  ) {
     return "document"
   }
   throw new Error(
@@ -476,13 +501,17 @@ function validateResourceForEndpoint(
   resource: ResourceRecord,
   evidence: ResourceInputEvidence,
   totalResourceBytes: number,
-  describedImages: boolean
+  describedImages: boolean,
+  extractableDocument?: (
+    resource: Pick<ResourceRecord, "kind" | "mediaType"> | ResourceInputEvidence
+  ) => boolean
 ): number {
   assertResourceMatchesEvidence(resource, evidence)
   const modality = resourceInputModality(resource)
   if (
     !endpoint.model.inputModalities.includes(modality) &&
-    !(describedImages && modality === "image")
+    !(describedImages && modality === "image") &&
+    !(modality === "document" && extractableDocument?.(resource) === true)
   ) {
     throw new Error(
       `model endpoint ${endpoint.id} does not support ${modality} input for resource ${resource.id}`

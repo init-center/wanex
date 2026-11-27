@@ -77,9 +77,11 @@ export async function exerciseWorkspace({ application, page, directory, sessionI
   const closeResults = async () => {
     if (await reader.count()) await page.locator('[data-ui-workbench] [data-ui-close-workbench]').click()
     await expect(reader).toHaveCount(0)
+    await expect(page.locator('[data-ui-workbench]')).toBeHidden()
   }
   const openChanges = async (name, hasConflict = false) => {
     await closeResults()
+    await expect(page.locator('[data-ui-permission-menu]')).toHaveCount(0)
     // Each root has its own grouped entry. Choose the exact folder in Results.
     await page.locator('[data-ui-workspace-change-group] > button').first().click()
     await expect(reader).toBeVisible()

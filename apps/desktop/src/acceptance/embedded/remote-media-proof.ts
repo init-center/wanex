@@ -112,6 +112,18 @@ export async function runWanexDesktopRemoteMediaProof(
     }
   }
 
+  function hasNoRemoteEvidence(html: string, allowLocalDeliveryTokens: boolean): boolean {
+    const sanitized = allowLocalDeliveryTokens
+      ? html.replaceAll(/\/wanex\/assistant\/resource-delivery\?token=wrd_[A-Za-z0-9_-]{43}/gu, "")
+      : html;
+    return (
+      !sanitized.includes("wrd_") &&
+      !sanitized.includes("x-wanex-resource-grant") &&
+      !sanitized.includes("/v1/assistant/resource") &&
+      !sanitized.includes("/v1/assistant/attachment")
+    );
+  }
+
   function setInput(control: HTMLTextAreaElement, value: string): void {
     Object.getOwnPropertyDescriptor(
       HTMLTextAreaElement.prototype,
@@ -350,6 +362,7 @@ export async function runWanexDesktopRemoteMediaProof(
         generatedCapabilityUrl: generatedPreview.src,
       };
     }, 30_000, "remote media restore");
+    const remoteHtml = document.documentElement.innerHTML;
     const attachmentDraftEmpty =
       shell.querySelectorAll("[data-ui-attachment]").length === 0;
     const localLocation = await waitFor(() => {
@@ -366,12 +379,12 @@ export async function runWanexDesktopRemoteMediaProof(
     15_000, "restore capability retirement");
     const connection = await assistantBridge.connectServer({ profileId: expected.profileId });
     await assistantBridge.disconnectServer(connection.generation);
-    const html = document.documentElement.innerHTML;
+    const localHtml = document.documentElement.innerHTML;
     const remoteEvidenceHidden =
-      !html.includes("wrd_") &&
-      !html.includes("x-wanex-resource-grant") &&
-      !html.includes("/v1/assistant/resource") &&
-      !html.includes("/v1/assistant/attachment");
+      hasNoRemoteEvidence(remoteHtml, false) &&
+      hasNoRemoteEvidence(localHtml, true) &&
+      !localHtml.includes(restored.uploadedCapabilityUrl) &&
+      !localHtml.includes(restored.generatedCapabilityUrl);
     // Subsequent installed journeys intentionally create local conversations. Reset
     // their fixture preference through Main, independently of which history is open.
     const navigation = await assistantBridge.readNavigation();
@@ -517,6 +530,7 @@ export async function runWanexDesktopRemoteMediaProof(
       ? { preview }
       : undefined;
   }, 30_000, "generated remote image");
+  const remoteHtml = document.documentElement.innerHTML;
   const settledAt = performance.now();
 
   const stale = await assistantBridge.connectServer({ profileId: expected.profileId });
@@ -560,6 +574,7 @@ export async function runWanexDesktopRemoteMediaProof(
   }, 20_000, "remote reactivation");
   const staleUploadAbsent =
     reactivated.querySelectorAll("[data-ui-attachment]").length === 0;
+  const reactivatedHtml = document.documentElement.innerHTML;
   const localAgain = await waitFor(() => {
     const control = (document.querySelector('[aria-label="Chat execution location"]') ?? document.querySelector('[data-ui-action="new-conversation"]'));
     return control instanceof HTMLButtonElement && !control.disabled
@@ -572,12 +587,14 @@ export async function runWanexDesktopRemoteMediaProof(
       ? true
       : undefined,
   15_000, "final local retirement");
-  const html = document.documentElement.innerHTML;
+  const localHtml = document.documentElement.innerHTML;
   const remoteEvidenceHidden =
-    !html.includes("wrd_") &&
-    !html.includes("x-wanex-resource-grant") &&
-    !html.includes("/v1/assistant/resource") &&
-    !html.includes("/v1/assistant/attachment");
+    hasNoRemoteEvidence(remoteHtml, false) &&
+    hasNoRemoteEvidence(reactivatedHtml, false) &&
+    hasNoRemoteEvidence(localHtml, true) &&
+    !localHtml.includes(attachment.preview.src) &&
+    !localHtml.includes(uploadedResource.preview.src) &&
+    !localHtml.includes(generatedResource.preview.src);
   const completedAt = performance.now();
   return {
     step: expected.step,

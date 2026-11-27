@@ -14,6 +14,8 @@ import {
 } from '../../src/acceptance/embedded/proof-contract.ts'
 
 test('installed Desktop restores its conversation and sends a follow-up', async () => {
+  const startedAt = Date.now()
+  const mark = phase => process.stderr.write(`[relaunch-chat +${Date.now() - startedAt}ms] ${phase}\n`)
   const required = key => {
     const value = process.env[key]
     if (!value) throw new Error(`${key} is required`)
@@ -24,12 +26,16 @@ test('installed Desktop restores its conversation and sends a follow-up', async 
   const profileId = required('WANEX_DESKTOP_PROOF_PROFILE_ID')
   const directImage = JSON.parse(await readFile(join(dirname(receiptPath), 'direct-image-fixture.json'), 'utf8'))
 
+  mark('launch:start')
   const application = await launchInstalledDesktop({ executablePath: required("WANEX_DESKTOP_E2E_EXECUTABLE"), userDataDir, profileId, env: process.env })
   const child = application.process()
+  child.once('exit', (code, signal) => mark(`child:exit code=${code} signal=${signal}`))
   let browser
   let runtime
   try {
+    mark('connect:start')
     const connected = await connectDesktopPage(application, userDataDir)
+    mark('connect:done')
     browser = connected.browser
     const page = connected.page
     page.setDefaultTimeout(10000)
@@ -103,8 +109,10 @@ test('installed Desktop restores its conversation and sends a follow-up', async 
     await expect(page.locator(`[data-ui-conversation-row=${JSON.stringify(newUsers[0])}]`)).toContainText(followUp, settlementTimeout())
     await expect(page.locator(`[data-ui-conversation-row=${JSON.stringify(newAssistants[0])}]`)).toContainText(response, settlementTimeout())
     await expect(selected).toHaveAttribute('data-ui-session-select', sessionId, settlementTimeout())
+    mark('workspace:start')
     const workspace = await test.step('exercise workspace folders, edits, undo/reapply, and conflicts', async () =>
-      await exerciseWorkspace({ application, page, directory: dirname(receiptPath), sessionId }))
+      await exerciseWorkspace({ application, page, directory: dirname(receiptPath), sessionId, mark }))
+    mark('privacy:start')
     await test.step('verify privacy and isolation invariants', async () => {
       const html = await page.content()
       expect(html).not.toContain('desktop-private-image-signature')
@@ -120,6 +128,7 @@ test('installed Desktop restores its conversation and sends a follow-up', async 
         electron: typeof window.electron, storage: typeof window.storageClient })))
         .toEqual({ require: 'undefined', electron: 'undefined', storage: 'undefined' })
     })
+    mark('isolation:start')
     runtime = {
       kind: 'wanex.desktop.runtime-receipt', ok: true, proofStep: 'relaunch-chat',
       driver: 'playwright-cdp', security,
@@ -138,13 +147,24 @@ test('installed Desktop restores its conversation and sends a follow-up', async 
       privacy: { exposesStorePath: false, exposesServiceBinaryPath: false,
         exposesSecrets: false, exposesRawStorageClient: false, exposesElectronApi: false },
     }
+    mark('isolation:done')
   } finally {
     await test.step('close CDP browser and Desktop application', async () => {
-      try { await browser?.close() } finally { await application.close() }
+      try {
+        mark('close:browser:start')
+        await browser?.close()
+        mark('close:browser:done')
+      } finally {
+        mark('close:application:start')
+        await application.close()
+        mark('close:application:done')
+      }
     })
   }
+  mark('write-receipt:start')
   expect(child.exitCode).toBe(0)
   await writeFile(receiptPath, JSON.stringify(runtime, null, 2))
+  mark('done')
 })
 
 async function exerciseClipboard({ application, page, users, assistants }) {

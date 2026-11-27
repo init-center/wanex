@@ -5,7 +5,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { workspacePrompt, workspaceResponse, workspaceLongLine, workspaceFolderNames, defaultWorkspacePrompt, defaultWorkspaceResponse } from '../../scripts/workspace-fixture.mjs'
 
-export async function exerciseWorkspace({ application, page, directory, sessionId }) {
+export async function exerciseWorkspace({ application, page, directory, sessionId, mark = () => {} }) {
   const roots = workspaceFolderNames.map(name => join(directory, name))
   const files = roots.map(root => join(root, 'note.txt'))
   const execFileAsync = promisify(execFile)
@@ -72,6 +72,7 @@ export async function exerciseWorkspace({ application, page, directory, sessionI
   await page.getByRole('textbox', { name: 'Message', exact: true }).fill(workspacePrompt)
   await page.locator('[data-ui-composer] button[type="submit"]').click()
   await expect(page.locator('[data-ui-conversation-row][data-ui-role="assistant"]').filter({ hasText: workspaceResponse })).toHaveCount(1)
+  mark('ws:apply-reply:done')
   const reader = page.locator('[data-ui-results-reader]')
   const closeResults = async () => {
     if (await reader.count()) await page.locator('[data-ui-workbench] [data-ui-close-workbench]').click()
@@ -164,7 +165,9 @@ export async function exerciseWorkspace({ application, page, directory, sessionI
     }
     await expect(reply.locator('[data-ui-message-actions]')).toHaveCount(1)
   }
+  mark('ws:activity-1:start')
   await assertActivity(['applied', 'applied'])
+  mark('ws:read-only:start')
   await assertFiles(['after-0\n', 'after-1\n'])
   const expected = ['after-0\n', 'after-1\n']
   await expect(permission).toHaveAttribute('data-ui-permission-selector', 'workspace_edit')
@@ -176,7 +179,9 @@ export async function exerciseWorkspace({ application, page, directory, sessionI
     await expect(reader.getByRole('button', { name: 'Undo', exact: true })).toHaveCount(0)
   }
   await assertFiles(['after-0\n', 'after-1\n'])
+  mark('ws:reload-1:start')
   await page.reload()
+  mark('ws:full-access:start')
   await expect(permission).toHaveAttribute('data-ui-permission-selector', 'read_only')
   await permission.click()
   await page.getByRole('menuitemradio', { name: 'Full access', exact: true }).click()
@@ -188,13 +193,16 @@ export async function exerciseWorkspace({ application, page, directory, sessionI
   await page.locator('[data-ui-confirm-dialog="full-access"]').getByRole('checkbox').check()
   await page.locator('[data-ui-confirm-action="full-access"]').click()
   await expect(permission).toHaveAttribute('data-ui-permission-selector', 'full_access')
+  mark('ws:reload-2:start')
   await page.reload()
+  mark('ws:undo-reapply:start')
   await expect(permission).toHaveAttribute('data-ui-permission-selector', 'full_access')
   await assertFiles(['after-0\n', 'after-1\n'])
   await permission.click()
   await page.getByRole('menuitemradio', { name: 'Edit workspace', exact: true }).click()
   await expect(permission).toHaveAttribute('data-ui-permission-selector', 'workspace_edit')
   for (const [index, name] of workspaceFolderNames.entries()) {
+    mark(`ws:undo-reapply-${index}:open`)
     await openChanges(name)
     const card = reader.locator('[data-ui-workspace-change="direct"]')
     await expect(card).toHaveCount(1)
@@ -213,23 +221,28 @@ export async function exerciseWorkspace({ application, page, directory, sessionI
     expected[index] = `after-${index}\n`
     await assertFiles(expected)
   }
+  mark('ws:conflict:start')
   await writeFile(files[0], 'external-user-change\n')
   await openChanges(workspaceFolderNames[0])
   await reader.getByRole('button', { name: 'Undo', exact: true }).click()
   await expect(reader.locator('[data-ui-workspace-conflicts]')).toContainText('note.txt')
   await assertFiles(['external-user-change\n', 'after-1\n'])
+  mark('ws:reload-3:start')
   await page.reload()
+  mark('ws:after-reload-3:start')
   await expect(page.locator('[data-ui-session-select][aria-current="true"]')).toHaveAttribute('data-ui-session-select', sessionId)
   await expect(page.locator('[data-ui-conversation-row][data-ui-role="user"]').filter({ hasText: workspacePrompt })).toHaveCount(1)
-  await openChanges(workspaceFolderNames[0], true)
   await assertFolders(2)
+  await openChanges(workspaceFolderNames[0], true)
   await expect(reader.locator('[data-ui-workspace-change="direct"]')).toContainText('Conflict')
   await openChanges(workspaceFolderNames[1], true)
   // The remaining settled transaction retains its own mutation authority.
   await expect(reader.locator('[data-ui-workspace-change="direct"]')).toHaveCount(1)
   await expect(reader.getByRole('button', { name: 'Undo', exact: true })).toBeEnabled()
+  mark('ws:activity-2:start')
   await assertActivity(['conflicted', 'applied'])
   await assertFiles(['external-user-change\n', 'after-1\n'])
+  mark('ws:done')
   return { defaultWorkspaceVerified: true, workspaceFoldersGranted: true, workspaceFilesApplied: true, workspaceDiffReviewed: true,
     workspaceUndoReapplyVerified: true, workspaceConflictProtected: true, workspaceHistoryRestored: true }
 }

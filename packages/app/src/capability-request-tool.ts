@@ -24,11 +24,11 @@ export function createWanexAppCapabilityRequestTool(options: {
     requirement: ModelCapabilityRequirement
   ): Promise<WanexAppModelCapabilityReadinessReadModel>
 }): ToolDefinition {
-  const requirements = [...options.requirements].sort((left, right) =>
-    modelCapabilityRequirementKey(left).localeCompare(
-      modelCapabilityRequirementKey(right)
-    )
-  )
+  const requirements = [...options.requirements].sort((left, right) => {
+    const leftKey = modelCapabilityRequirementKey(left)
+    const rightKey = modelCapabilityRequirementKey(right)
+    return leftKey < rightKey ? -1 : leftKey > rightKey ? 1 : 0
+  })
   if (requirements.length > MAX_CAPABILITY_REQUEST_REQUIREMENTS) {
     throw new Error("capability request exceeds 64 requirements")
   }

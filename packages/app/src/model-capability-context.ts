@@ -145,6 +145,6 @@ function uniqueRequirements(
     throw new Error("agent context exceeds 64 model capability requirements")
   }
   return [...unique.entries()]
-    .sort(([left], [right]) => left.localeCompare(right))
+    .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
     .map(([, requirement]) => requirement)
 }

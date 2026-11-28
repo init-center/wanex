@@ -20,7 +20,17 @@ const VALID_PLATFORMS: ReadonlySet<string> = new Set([
 export const CHANNELS_RECORDS_KEY = "assistant.channels.records.v1";
 export const CHANNELS_ROUTES_KEY = "assistant.channels.routes.v1";
 export const CHANNELS_CURSORS_KEY = "assistant.channels.cursors.v1";
+export const CHANNELS_ROUTES_KEY_PREFIX = "assistant.channels.routes.v2.";
+export const CHANNELS_CURSORS_KEY_PREFIX = "assistant.channels.cursors.v2.";
 export const CHANNELS_SCHEDULE_PUSHES_KEY = "assistant.channels.schedule-pushes.v1";
+
+export function channelRoutesConfigKey(channelId: string): string {
+  return `${CHANNELS_ROUTES_KEY_PREFIX}${channelId}`;
+}
+
+export function channelCursorConfigKey(channelId: string): string {
+  return `${CHANNELS_CURSORS_KEY_PREFIX}${channelId}`;
+}
 
 const MAX_CAS_RETRIES = 6;
 const MAX_STORED_CHANNELS = 32;
@@ -121,9 +131,15 @@ export class LocalChannelStore {
   }
 
   async readRouteRecord(channelId: string, peerId: string): Promise<StoredChannelRoute | undefined> {
-    const entry = await this.#storage.getConfigEntry(CHANNELS_ROUTES_KEY);
-    if (entry === null) return undefined;
-    const routes = parseStoredRoutes(entry.value);
+    const perChannelKey = channelRoutesConfigKey(channelId);
+    const entry = await this.#storage.getConfigEntry(perChannelKey);
+    if (entry !== null) {
+      const routes = parseStoredRoutes(entry.value);
+      return routes[peerId] ?? routes[routeKey(channelId, peerId)];
+    }
+    const legacy = await this.#storage.getConfigEntry(CHANNELS_ROUTES_KEY);
+    if (legacy === null) return undefined;
+    const routes = parseStoredRoutes(legacy.value);
     return routes[routeKey(channelId, peerId)];
   }
 
@@ -133,54 +149,31 @@ export class LocalChannelStore {
   }
 
   async saveRoute(channelId: string, peerId: string, sessionId: string, now = Date.now()): Promise<void> {
-    const key = routeKey(channelId, peerId);
-    for (let attempt = 0; attempt < MAX_CAS_RETRIES; attempt += 1) {
-      const entry = await this.#storage.getConfigEntry(CHANNELS_ROUTES_KEY);
-      const current = entry === null ? {} : parseStoredRoutes(entry.value);
-      const existing = current[key];
-      const next: Record<string, StoredChannelRoute> = {
+    await this.#mutateChannelRoutes(channelId, (current) => {
+      const existing = current[peerId];
+      return pruneRoutes({
         ...current,
-        [key]: {
+        [peerId]: {
           sessionId,
           ...(existing?.assistantId === undefined ? {} : { assistantId: existing.assistantId }),
           updatedAt: now,
         },
-      };
-      const pruned = pruneRoutes(next);
-      const result = await this.#storage.compareAndApplyConfigMutations({
-        conditions: [
-          { key: CHANNELS_ROUTES_KEY, expectedRevision: entry === null ? null : entry.revision },
-        ],
-        puts: [{ key: CHANNELS_ROUTES_KEY, value: serializeRoutes(pruned) }],
-        deletes: [],
       });
-      if (result.kind === "applied") return;
-    }
-    throw new Error("Could not persist channel route due to concurrent updates.");
+    }, "Could not persist channel route due to concurrent updates.");
   }
 
   async deleteRoute(channelId: string, peerId: string): Promise<void> {
-    const key = routeKey(channelId, peerId);
-    for (let attempt = 0; attempt < MAX_CAS_RETRIES; attempt += 1) {
-      const entry = await this.#storage.getConfigEntry(CHANNELS_ROUTES_KEY);
-      if (entry === null) return;
-      const current = parseStoredRoutes(entry.value);
-      const existing = current[key];
-      if (!existing || existing.sessionId === undefined) return;
+    await this.#mutateChannelRoutes(channelId, (current) => {
+      const existing = current[peerId];
+      if (!existing || existing.sessionId === undefined) return undefined;
       const next = { ...current };
       if (existing.assistantId !== undefined) {
-        next[key] = { assistantId: existing.assistantId, updatedAt: Date.now() };
+        next[peerId] = { assistantId: existing.assistantId, updatedAt: Date.now() };
       } else {
-        delete next[key];
+        delete next[peerId];
       }
-      const result = await this.#storage.compareAndApplyConfigMutations({
-        conditions: [{ key: CHANNELS_ROUTES_KEY, expectedRevision: entry.revision }],
-        puts: [{ key: CHANNELS_ROUTES_KEY, value: serializeRoutes(next) }],
-        deletes: [],
-      });
-      if (result.kind === "applied") return;
-    }
-    throw new Error("Could not delete channel route due to concurrent updates.");
+      return next;
+    }, "Could not delete channel route due to concurrent updates.");
   }
 
   async setPeerAssistant(
@@ -189,32 +182,31 @@ export class LocalChannelStore {
     assistantId: string | undefined,
     now = Date.now(),
   ): Promise<void> {
-    const key = routeKey(channelId, peerId);
-    for (let attempt = 0; attempt < MAX_CAS_RETRIES; attempt += 1) {
-      const entry = await this.#storage.getConfigEntry(CHANNELS_ROUTES_KEY);
-      const current = entry === null ? {} : parseStoredRoutes(entry.value);
+    await this.#mutateChannelRoutes(channelId, (current) => {
       const next = { ...current };
       if (assistantId === undefined) {
-        if (!(key in next)) return;
-        delete next[key];
+        if (!(peerId in next)) return undefined;
+        delete next[peerId];
       } else {
         // Switching assistant starts a fresh session route so the new assistant identity takes effect cleanly.
-        next[key] = { assistantId, updatedAt: now };
+        next[peerId] = { assistantId, updatedAt: now };
       }
-      const pruned = pruneRoutes(next);
-      const result = await this.#storage.compareAndApplyConfigMutations({
-        conditions: [
-          { key: CHANNELS_ROUTES_KEY, expectedRevision: entry === null ? null : entry.revision },
-        ],
-        puts: [{ key: CHANNELS_ROUTES_KEY, value: serializeRoutes(pruned) }],
-        deletes: [],
-      });
-      if (result.kind === "applied") return;
-    }
-    throw new Error("Could not persist peer assistant route due to concurrent updates.");
+      return pruneRoutes(next);
+    }, "Could not persist peer assistant route due to concurrent updates.");
   }
 
   async deleteRoutesForChannel(channelId: string): Promise<void> {
+    const perChannelKey = channelRoutesConfigKey(channelId);
+    for (let attempt = 0; attempt < MAX_CAS_RETRIES; attempt += 1) {
+      const entry = await this.#storage.getConfigEntry(perChannelKey);
+      if (entry === null) break;
+      const result = await this.#storage.compareAndApplyConfigMutations({
+        conditions: [{ key: perChannelKey, expectedRevision: entry.revision }],
+        puts: [],
+        deletes: [perChannelKey],
+      });
+      if (result.kind === "applied") break;
+    }
     const prefix = `${channelId}:`;
     for (let attempt = 0; attempt < MAX_CAS_RETRIES; attempt += 1) {
       const entry = await this.#storage.getConfigEntry(CHANNELS_ROUTES_KEY);
@@ -240,10 +232,52 @@ export class LocalChannelStore {
     throw new Error("Could not delete channel routes due to concurrent updates.");
   }
 
+  async #mutateChannelRoutes(
+    channelId: string,
+    updater: (current: Record<string, StoredChannelRoute>) => Record<string, StoredChannelRoute> | undefined,
+    conflictMessage: string,
+  ): Promise<void> {
+    const perChannelKey = channelRoutesConfigKey(channelId);
+    const legacyPrefix = `${channelId}:`;
+    for (let attempt = 0; attempt < MAX_CAS_RETRIES; attempt += 1) {
+      const entry = await this.#storage.getConfigEntry(perChannelKey);
+      let current: Record<string, StoredChannelRoute>;
+      if (entry !== null) {
+        current = parseStoredRoutes(entry.value);
+      } else {
+        const legacy = await this.#storage.getConfigEntry(CHANNELS_ROUTES_KEY);
+        current = {};
+        if (legacy !== null) {
+          for (const [k, v] of Object.entries(parseStoredRoutes(legacy.value))) {
+            if (k.startsWith(legacyPrefix)) {
+              current[k.slice(legacyPrefix.length)] = v;
+            }
+          }
+        }
+      }
+      const next = updater(current);
+      if (next === undefined) return;
+      const result = await this.#storage.compareAndApplyConfigMutations({
+        conditions: [
+          { key: perChannelKey, expectedRevision: entry === null ? null : entry.revision },
+        ],
+        puts: [{ key: perChannelKey, value: serializeRoutes(next) }],
+        deletes: [],
+      });
+      if (result.kind === "applied") return;
+    }
+    throw new Error(conflictMessage);
+  }
+
   async readCursor(channelId: string): Promise<StoredChannelCursor | undefined> {
-    const entry = await this.#storage.getConfigEntry(CHANNELS_CURSORS_KEY);
-    if (entry === null) return undefined;
-    const map = parseStoredCursors(entry.value);
+    const perChannelKey = channelCursorConfigKey(channelId);
+    const entry = await this.#storage.getConfigEntry(perChannelKey);
+    if (entry !== null) {
+      return parseSingleCursor(entry.value);
+    }
+    const legacy = await this.#storage.getConfigEntry(CHANNELS_CURSORS_KEY);
+    if (legacy === null) return undefined;
+    const map = parseStoredCursors(legacy.value);
     return map[channelId];
   }
 
@@ -251,25 +285,35 @@ export class LocalChannelStore {
     channelId: string,
     updater: (current: StoredChannelCursor | undefined) => StoredChannelCursor | undefined,
   ): Promise<void> {
+    const perChannelKey = channelCursorConfigKey(channelId);
     for (let attempt = 0; attempt < MAX_CAS_RETRIES; attempt += 1) {
-      const entry = await this.#storage.getConfigEntry(CHANNELS_CURSORS_KEY);
-      const current = entry === null ? {} : parseStoredCursors(entry.value);
-      const nextVal = updater(current[channelId]);
-      const nextMap: Record<string, StoredChannelCursor> = { ...current };
-      if (nextVal === undefined) {
-        if (!(channelId in nextMap)) return;
-        delete nextMap[channelId];
-      } else {
-        nextMap[channelId] = pruneCursor(nextVal);
+      const entry = await this.#storage.getConfigEntry(perChannelKey);
+      let current = entry === null ? undefined : parseSingleCursor(entry.value);
+      if (entry === null) {
+        const legacy = await this.#storage.getConfigEntry(CHANNELS_CURSORS_KEY);
+        if (legacy !== null) {
+          current = parseStoredCursors(legacy.value)[channelId];
+        }
       }
-      const result = await this.#storage.compareAndApplyConfigMutations({
-        conditions: [
-          { key: CHANNELS_CURSORS_KEY, expectedRevision: entry === null ? null : entry.revision },
-        ],
-        puts: [{ key: CHANNELS_CURSORS_KEY, value: serializeCursors(nextMap) }],
-        deletes: [],
-      });
-      if (result.kind === "applied") return;
+      const nextVal = updater(current);
+      if (nextVal === undefined) {
+        if (entry === null) return;
+        const result = await this.#storage.compareAndApplyConfigMutations({
+          conditions: [{ key: perChannelKey, expectedRevision: entry.revision }],
+          puts: [],
+          deletes: [perChannelKey],
+        });
+        if (result.kind === "applied") return;
+      } else {
+        const result = await this.#storage.compareAndApplyConfigMutations({
+          conditions: [
+            { key: perChannelKey, expectedRevision: entry === null ? null : entry.revision },
+          ],
+          puts: [{ key: perChannelKey, value: serializeSingleCursor(pruneCursor(nextVal)) }],
+          deletes: [],
+        });
+        if (result.kind === "applied") return;
+      }
     }
     throw new Error("Could not persist channel cursor due to concurrent updates.");
   }
@@ -281,7 +325,9 @@ export class LocalChannelStore {
 
   async listSchedulePushBindings(): Promise<readonly ScheduleChannelPushBinding[]> {
     const state = await this.readSchedulePushes();
-    return Object.values(state.bindings).sort((a, b) => a.scheduleId.localeCompare(b.scheduleId));
+    return Object.values(state.bindings).sort((a, b) =>
+      a.scheduleId < b.scheduleId ? -1 : a.scheduleId > b.scheduleId ? 1 : 0,
+    );
   }
 
   async setSchedulePushBinding(
@@ -550,32 +596,37 @@ function serializeRoutes(routes: Record<string, StoredChannelRoute>): JsonValue 
   return out;
 }
 
+function parseSingleCursor(raw: unknown): StoredChannelCursor | undefined {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return undefined;
+  const rec = raw as Record<string, unknown>;
+  const tokens: Record<string, string> = {};
+  if (
+    typeof rec.wechatContextTokens === "object" &&
+    rec.wechatContextTokens !== null &&
+    !Array.isArray(rec.wechatContextTokens)
+  ) {
+    for (const [peer, token] of Object.entries(rec.wechatContextTokens)) {
+      if (typeof token === "string" && token.length > 0) {
+        tokens[peer] = token;
+      }
+    }
+  }
+  return {
+    ...(typeof rec.wechatBuf === "string" ? { wechatBuf: rec.wechatBuf } : {}),
+    ...(typeof rec.telegramOffset === "number" && Number.isSafeInteger(rec.telegramOffset)
+      ? { telegramOffset: rec.telegramOffset }
+      : {}),
+    ...(Object.keys(tokens).length > 0 ? { wechatContextTokens: tokens } : {}),
+    updatedAt: typeof rec.updatedAt === "number" ? rec.updatedAt : 0,
+  };
+}
+
 function parseStoredCursors(value: JsonValue): Record<string, StoredChannelCursor> {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return {};
   const out: Record<string, StoredChannelCursor> = {};
   for (const [channelId, raw] of Object.entries(value)) {
-    if (typeof raw !== "object" || raw === null || Array.isArray(raw)) continue;
-    const rec = raw as Record<string, unknown>;
-    const tokens: Record<string, string> = {};
-    if (
-      typeof rec.wechatContextTokens === "object" &&
-      rec.wechatContextTokens !== null &&
-      !Array.isArray(rec.wechatContextTokens)
-    ) {
-      for (const [peer, token] of Object.entries(rec.wechatContextTokens)) {
-        if (typeof token === "string" && token.length > 0) {
-          tokens[peer] = token;
-        }
-      }
-    }
-    out[channelId] = {
-      ...(typeof rec.wechatBuf === "string" ? { wechatBuf: rec.wechatBuf } : {}),
-      ...(typeof rec.telegramOffset === "number" && Number.isSafeInteger(rec.telegramOffset)
-        ? { telegramOffset: rec.telegramOffset }
-        : {}),
-      ...(Object.keys(tokens).length > 0 ? { wechatContextTokens: tokens } : {}),
-      updatedAt: typeof rec.updatedAt === "number" ? rec.updatedAt : 0,
-    };
+    const parsed = parseSingleCursor(raw);
+    if (parsed !== undefined) out[channelId] = parsed;
   }
   return out;
 }
@@ -591,19 +642,15 @@ function pruneCursor(cursor: StoredChannelCursor): StoredChannelCursor {
   };
 }
 
-function serializeCursors(cursors: Record<string, StoredChannelCursor>): JsonValue {
-  const out: Record<string, JsonValue> = {};
-  for (const [channelId, cur] of Object.entries(cursors)) {
-    out[channelId] = {
-      ...(cur.wechatBuf === undefined ? {} : { wechatBuf: cur.wechatBuf }),
-      ...(cur.telegramOffset === undefined ? {} : { telegramOffset: cur.telegramOffset }),
-      ...(cur.wechatContextTokens === undefined
-        ? {}
-        : { wechatContextTokens: { ...cur.wechatContextTokens } }),
-      updatedAt: cur.updatedAt,
-    };
-  }
-  return out;
+function serializeSingleCursor(cur: StoredChannelCursor): JsonValue {
+  return {
+    ...(cur.wechatBuf === undefined ? {} : { wechatBuf: cur.wechatBuf }),
+    ...(cur.telegramOffset === undefined ? {} : { telegramOffset: cur.telegramOffset }),
+    ...(cur.wechatContextTokens === undefined
+      ? {}
+      : { wechatContextTokens: { ...cur.wechatContextTokens } }),
+    updatedAt: cur.updatedAt,
+  };
 }
 
 function parseSchedulePushes(value: JsonValue): StoredSchedulePushState {

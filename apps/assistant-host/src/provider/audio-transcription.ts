@@ -3,6 +3,13 @@ import type { Shell } from "@wanex/assistant"
 import type { JsonValue, ModelEndpoint, ProviderConnection } from "@wanex/protocol"
 import type { SecretResolverPort, SecretStorePort } from "@wanex/runtime/secrets"
 import type { CoreStore } from "@wanex/storage"
+import {
+  extractProviderErrorDetail,
+  isLoopbackHost,
+  normalizeAudioIdentifier as normalizeModelId,
+  normalizeHttpBaseUrl,
+  urlOrigin,
+} from "./audio-http.js"
 
 export const MAX_AUDIO_TRANSCRIPTION_BYTES = 25 * 1024 * 1024
 export const DEFAULT_OPENAI_BASE_URL = "https://api.openai.com/v1"
@@ -130,46 +137,6 @@ interface ResolvedTranscriptionTarget {
 
 function baseMediaType(value: string): string {
   return value.split(";", 1)[0]?.trim().toLowerCase() ?? ""
-}
-
-function isLoopbackHost(hostname: string): boolean {
-  const lower = hostname.toLowerCase()
-  if (lower === "localhost" || lower === "::1" || lower === "[::1]") return true
-  const parts = lower.split(".")
-  return (
-    parts.length === 4 &&
-    parts[0] === "127" &&
-    parts.every((part) => /^\d{1,3}$/.test(part) && Number(part) <= 255)
-  )
-}
-
-function normalizeHttpBaseUrl(raw: string | undefined, fallback?: string): string | undefined {
-  const candidate = (raw ?? fallback ?? "").trim()
-  if (candidate.length === 0 || candidate.length > 2_048) return undefined
-  let parsed: URL
-  try {
-    parsed = new URL(candidate)
-  } catch {
-    return undefined
-  }
-  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return undefined
-  if (parsed.username.length > 0 || parsed.password.length > 0) return undefined
-  return candidate.replace(/\/+$/, "")
-}
-
-function urlOrigin(raw: string | undefined): string | undefined {
-  if (!raw) return undefined
-  try {
-    return new URL(raw).origin
-  } catch {
-    return undefined
-  }
-}
-
-function normalizeModelId(raw: string | undefined): string | undefined {
-  const value = raw?.trim()
-  if (!value || value.length > 200 || /[\x00-\x1f\x7f]/.test(value)) return undefined
-  return value
 }
 
 function parseStoredConfig(value: JsonValue | undefined): StoredVoiceTranscriptionConfig {
@@ -436,20 +403,6 @@ function buildGeminiGenerateUrl(baseUrl: string, modelId: string): string {
     return `${trimmed}/models/${encodeURIComponent(normalizedModel)}:generateContent`
   }
   return `${trimmed}/v1beta/models/${encodeURIComponent(normalizedModel)}:generateContent`
-}
-
-async function extractProviderErrorDetail(response: Response): Promise<string> {
-  let detail = `status ${response.status}`
-  try {
-    const raw = await response.text()
-    const parsed = JSON.parse(raw) as { error?: { message?: unknown } }
-    if (typeof parsed?.error?.message === "string" && parsed.error.message.trim().length > 0) {
-      detail = parsed.error.message.trim().slice(0, 240)
-    }
-  } catch {
-    // Keep HTTP status fallback.
-  }
-  return detail
 }
 
 export function createLocalAudioTranscriptionPort(options: {

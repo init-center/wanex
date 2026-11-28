@@ -65,11 +65,11 @@ export function normalizeModelCapabilityRouteExecutionBindings(
     }
     keys.add(key)
   }
-  return normalized.sort((left, right) =>
-    modelCapabilityRequirementKey(left.requirement).localeCompare(
-      modelCapabilityRequirementKey(right.requirement)
-    )
-  )
+  return normalized.sort((left, right) => {
+    const leftKey = modelCapabilityRequirementKey(left.requirement)
+    const rightKey = modelCapabilityRequirementKey(right.requirement)
+    return leftKey < rightKey ? -1 : leftKey > rightKey ? 1 : 0
+  })
 }
 
 /**

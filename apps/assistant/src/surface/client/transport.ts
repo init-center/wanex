@@ -26,7 +26,7 @@ export function isPrevalidatedSurfaceTransport(transport: SurfaceClientTransport
 export function createInProcessSurfaceClientTransport(
   surface: SurfaceAdapter,
 ): SurfaceClientTransport {
-  return {
+  return markPrevalidatedSurfaceTransport({
     descriptor() {
       return surface.descriptor();
     },
@@ -39,7 +39,7 @@ export function createInProcessSurfaceClientTransport(
     subscribeSurfaceEvents(listener) {
       return surface.subscribeSurfaceEvents(listener);
     },
-  };
+  });
 }
 
 export async function dispatchTyped<T>(request: {

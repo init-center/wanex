@@ -4,62 +4,40 @@ import type { Snapshot } from "../../application/model.js";
 import type {
   ChannelAccountView,
   ChannelDmPolicy,
-  ChannelPlatform,
   ChannelQrStartResult,
   ChannelSettingsClient,
   ChannelTestResult,
   FeishuDomain,
 } from "../../client/contracts.js";
 import { useAppTranslation } from "../../i18n/provider.js";
-import {
-  Check,
-  CheckCircle2,
-  Copy,
-  Ellipsis,
-  ExternalLink,
-  LoaderCircle,
-  Maximize2,
-  RefreshCw,
-} from "../icons/index.js";
-import { EditorDialog } from "../primitives/editor-dialog.js";
-import { MagicTreeQr, type MagicTreeQrLabels } from "../primitives/magic-tree-qr.js";
+import { Ellipsis } from "../icons/index.js";
+import type { MagicTreeQrLabels } from "../primitives/magic-tree-qr.js";
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "../primitives/menu.js";
-import { Segmented } from "../primitives/segmented.js";
-import { Select } from "../primitives/select.js";
-import buttons from "../primitives/styles.module.css";
 import { Switch } from "../primitives/switch.js";
 import { StatusToast } from "../primitives/toast.js";
 import type { DispatchActionResult } from "../shared/action.js";
 import sharedStyles from "../shared/styles.module.css";
 import { ChannelMark } from "./channel-mark.js";
+import {
+  AVAILABLE_PLATFORMS,
+  channelPlatformLabel,
+  channelStatusLabel,
+  DEFAULT_ASSISTANT_VALUE,
+  WECHAT_POLL_INTERVAL_MS,
+  type GuidedPlatform,
+} from "./channels-config.js";
+import {
+  ChannelEditDialog,
+  ChannelZoomQrDialog,
+  GuidedChannelConnectDialog,
+  WechatQrConnectDialog,
+  type GuidedDialogState,
+  type WechatQrStatus,
+} from "./channels-dialogs.js";
 import { SettingsConfirmation } from "./confirmation.js";
 import { SettingsHeading } from "./heading.js";
 import styles from "./channels.module.css";
 import settings from "./styles.module.css";
-
-const AVAILABLE_PLATFORMS: readonly ChannelPlatform[] = [
-  "wechat",
-  "wecom",
-  "feishu",
-  "dingtalk",
-  "qq",
-  "telegram",
-];
-const BOTFATHER_URL = "https://t.me/BotFather";
-const FEISHU_CONSOLE_URL = "https://open.feishu.cn/app";
-const LARK_CONSOLE_URL = "https://open.larksuite.com/app";
-const WECOM_CONSOLE_URL = "https://work.weixin.qq.com/wework_admin/frame#apps";
-const DINGTALK_CONSOLE_URL = "https://open-dev.dingtalk.com";
-const QQ_BOT_QR_URL = "https://q.qq.com/qqbot/openclaw/login.html";
-
-const WECHAT_POLL_INTERVAL_MS = 1_800;
-const DEFAULT_ASSISTANT_VALUE = "__global_default__";
-
-type GuidedPlatform = Exclude<ChannelPlatform, "wechat">;
-
-function formatPairCode(code: string): string {
-  return code.length === 6 ? `${code.slice(0, 3)} ${code.slice(3)}` : code;
-}
 
 export function ChannelsSection({
   channels: channelClient,
@@ -83,17 +61,12 @@ export function ChannelsSection({
   // WeChat native QR onboarding dialog state.
   const [wechatDialog, setWechatDialog] = useState<{ readonly reauthChannelId?: string }>();
   const [wechatQr, setWechatQr] = useState<ChannelQrStartResult>();
-  const [wechatStatus, setWechatStatus] = useState<
-    "loading" | "wait" | "scanned" | "confirmed" | "expired" | "failed"
-  >("loading");
+  const [wechatStatus, setWechatStatus] = useState<WechatQrStatus>("loading");
   const [wechatError, setWechatError] = useState<string>();
   const wechatOnboardingRef = useRef<string | undefined>(undefined);
 
   // Unified guided 2-step dialog for Telegram / Feishu / WeCom / DingTalk / QQ.
-  const [guidedDialog, setGuidedDialog] = useState<
-    | { readonly step: "credentials"; readonly platform: GuidedPlatform }
-    | { readonly step: "pair"; readonly channel: ChannelAccountView }
-  >();
+  const [guidedDialog, setGuidedDialog] = useState<GuidedDialogState>();
   const [feishuDomain, setFeishuDomain] = useState<FeishuDomain>("feishu");
   const [credPrimary, setCredPrimary] = useState("");
   const [credSecret, setCredSecret] = useState("");
@@ -567,41 +540,10 @@ export function ChannelsSection({
     }
   };
 
-  const platformLabel = (platform: ChannelPlatform): string => {
-    switch (platform) {
-      case "wechat":
-        return t("channelPlatformWechat");
-      case "wecom":
-        return t("channelPlatformWecom");
-      case "feishu":
-        return t("channelPlatformFeishu");
-      case "dingtalk":
-        return t("channelPlatformDingtalk");
-      case "qq":
-        return t("channelPlatformQq");
-      case "telegram":
-        return t("channelPlatformTelegram");
-    }
-  };
-
-  const statusLabel = (channel: ChannelAccountView): string => {
-    switch (channel.state) {
-      case "online":
-        return t("channelStateOnline");
-      case "connecting":
-        return t("channelStateConnecting");
-      case "reconnecting":
-        return t("channelStateReconnecting");
-      case "pairing_owner":
-        return t("channelStatePairingOwner");
-      case "paused":
-        return t("channelStatePaused");
-      case "error":
-        return channel.errorCode === "session_expired" || channel.errorCode === "auth_invalid"
-          ? t("channelStateReauth")
-          : t("channelStateError");
-    }
-  };
+  const tKey = useCallback((key: string) => t(key as never), [t]);
+  const platformLabel = (platform: ChannelAccountView["platform"]): string =>
+    channelPlatformLabel(platform, tKey);
+  const statusLabel = (channel: ChannelAccountView): string => channelStatusLabel(channel, tKey);
 
   const channelMeta = (channel: ChannelAccountView): string => {
     const parts: string[] = [];
@@ -635,77 +577,6 @@ export function ChannelsSection({
     ],
     [assistants, t],
   );
-
-  const guidedSpec = (platform: GuidedPlatform) => {
-    switch (platform) {
-      case "telegram":
-        return {
-          portalUrl: BOTFATHER_URL,
-          portalAction: t("channelOpenBotFather"),
-          guideTitle: t("channelTelegramStep1Title"),
-          guideHint: t("channelTelegramStep1Hint"),
-          primaryLabel: t("channelTelegramTokenLabel"),
-          primaryPlaceholder: "123456789:AAH...",
-          primarySecret: true,
-          secretLabel: undefined,
-          secretPlaceholder: undefined,
-        };
-      case "feishu":
-        return {
-          portalUrl: feishuDomain === "lark" ? LARK_CONSOLE_URL : FEISHU_CONSOLE_URL,
-          portalAction:
-            feishuDomain === "lark" ? t("channelOpenLarkConsole") : t("channelOpenFeishuConsole"),
-          guideTitle: t("channelFeishuStep1Title"),
-          guideHint: t("channelFeishuStep1Hint"),
-          primaryLabel: "App ID",
-          primaryPlaceholder: "cli_...",
-          primarySecret: false,
-          secretLabel: "App Secret",
-          secretPlaceholder: t("channelSecretPlaceholder"),
-        };
-      case "wecom":
-        return {
-          portalUrl: WECOM_CONSOLE_URL,
-          portalAction: t("channelOpenWecomConsole"),
-          guideTitle: t("channelWecomStep1Title"),
-          guideHint: t("channelWecomStep1Hint"),
-          primaryLabel: "Bot ID",
-          primaryPlaceholder: "aib_...",
-          primarySecret: false,
-          secretLabel: "Secret",
-          secretPlaceholder: t("channelSecretPlaceholder"),
-        };
-      case "dingtalk":
-        return {
-          portalUrl: DINGTALK_CONSOLE_URL,
-          portalAction: t("channelOpenDingtalkConsole"),
-          guideTitle: t("channelDingtalkStep1Title"),
-          guideHint: t("channelDingtalkStep1Hint"),
-          primaryLabel: "Client ID",
-          primaryPlaceholder: "ding...",
-          primarySecret: false,
-          secretLabel: "Client Secret",
-          secretPlaceholder: t("channelSecretPlaceholder"),
-        };
-      case "qq":
-        return {
-          portalUrl: QQ_BOT_QR_URL,
-          portalAction: t("channelOpenQqPortal"),
-          guideTitle: t("channelQqStep1Title"),
-          guideHint: t("channelQqStep1Hint"),
-          primaryLabel: "App ID",
-          primaryPlaceholder: "102...",
-          primarySecret: false,
-          secretLabel: "App Secret",
-          secretPlaceholder: t("channelSecretPlaceholder"),
-        };
-    }
-  };
-
-  const guidedPlatformForTitle: ChannelPlatform | undefined =
-    guidedDialog?.step === "credentials"
-      ? guidedDialog.platform
-      : guidedDialog?.channel.platform;
 
   return (
     <section
@@ -847,572 +718,88 @@ export function ChannelsSection({
         </div>
       </div>
 
-      {/* WeChat native QR connect dialog */}
       {wechatDialog !== undefined ? (
-        <EditorDialog
-          title={t("channelConnectTitle", { name: t("channelPlatformWechat") })}
-          closeLabel={t("channelCloseAction")}
-          busy={false}
+        <WechatQrConnectDialog
+          {...(wechatDialog.reauthChannelId === undefined
+            ? {}
+            : { reauthChannelId: wechatDialog.reauthChannelId })}
+          {...(wechatQr === undefined ? {} : { qr: wechatQr })}
+          status={wechatStatus}
+          {...(wechatError === undefined ? {} : { error: wechatError })}
+          qrLabels={qrLabels}
+          onRefresh={(reauthChannelId) => void beginWechatQr(reauthChannelId)}
           onClose={closeWechatDialog}
-        >
-          <div className={styles.dialogBody} data-ui-wechat-qr-dialog>
-            <div className={styles.qrCenter}>
-              {wechatStatus === "loading" || wechatStatus === "confirmed" || !wechatQr?.qrText ? (
-                <div className={styles.qrFrame} data-theme="light">
-                  {wechatStatus === "loading" ? (
-                    <LoaderCircle size={24} className={styles.spin} aria-hidden="true" />
-                  ) : wechatStatus === "confirmed" ? (
-                    <CheckCircle2 size={44} aria-hidden="true" />
-                  ) : wechatQr?.qrImageUrl ? (
-                    <img src={wechatQr.qrImageUrl} alt={t("channelWechatQrAlt")} />
-                  ) : null}
-
-                  {wechatStatus === "expired" || wechatStatus === "failed" ? (
-                    <div className={styles.qrOverlay}>
-                      <button
-                        type="button"
-                        className={buttons.button}
-                        data-variant="primary"
-                        data-size="sm"
-                        data-ui-wechat-qr-refresh
-                        onClick={() => void beginWechatQr(wechatDialog.reauthChannelId)}
-                      >
-                        <RefreshCw size={14} aria-hidden="true" />
-                        {t("channelRefreshQr")}
-                      </button>
-                    </div>
-                  ) : null}
-                </div>
-              ) : (
-                <div className={styles.qrHeroWrap}>
-                  <MagicTreeQr
-                    text={wechatQr.qrText}
-                    label={t("channelWechatQrAlt")}
-                    size={244}
-                    labels={qrLabels}
-                  />
-                  {wechatStatus === "expired" || wechatStatus === "failed" ? (
-                    <div className={styles.qrOverlay}>
-                      <button
-                        type="button"
-                        className={buttons.button}
-                        data-variant="primary"
-                        data-size="sm"
-                        data-ui-wechat-qr-refresh
-                        onClick={() => void beginWechatQr(wechatDialog.reauthChannelId)}
-                      >
-                        <RefreshCw size={14} aria-hidden="true" />
-                        {t("channelRefreshQr")}
-                      </button>
-                    </div>
-                  ) : null}
-                </div>
-              )}
-
-              <div
-                className={styles.qrStatus}
-                role="status"
-                data-tone={
-                  wechatStatus === "confirmed"
-                    ? "ok"
-                    : wechatStatus === "scanned"
-                      ? "accent"
-                      : wechatStatus === "failed" || wechatStatus === "expired"
-                        ? "bad"
-                        : undefined
-                }
-                data-ui-wechat-qr-status={wechatStatus}
-              >
-                {wechatStatus === "loading"
-                  ? t("channelQrLoading")
-                  : wechatStatus === "wait"
-                    ? t("channelWechatScanPrompt")
-                    : wechatStatus === "scanned"
-                      ? t("channelWechatConfirmPhone")
-                      : wechatStatus === "confirmed"
-                        ? t("channelWechatConnectedReady")
-                        : wechatStatus === "expired"
-                          ? t("channelQrExpired")
-                          : (wechatError ?? t("channelQrFailed"))}
-              </div>
-            </div>
-
-            <div className={styles.actions}>
-              <button
-                type="button"
-                className={buttons.button}
-                data-variant={wechatStatus === "confirmed" ? "primary" : "quiet"}
-                onClick={closeWechatDialog}
-              >
-                {wechatStatus === "confirmed" ? t("channelDoneAction") : controlsT("cancel")}
-              </button>
-            </div>
-          </div>
-        </EditorDialog>
+        />
       ) : null}
 
-      {/* Guided 2-step connect & owner-pairing dialog for Feishu / WeCom / DingTalk / QQ / Telegram */}
-      {guidedDialog !== undefined && guidedPlatformForTitle !== undefined ? (
-        <EditorDialog
-          title={t("channelConnectTitle", { name: platformLabel(guidedPlatformForTitle) })}
-          closeLabel={t("channelCloseAction")}
-          busy={guidedSubmitting}
+      {guidedDialog !== undefined ? (
+        <GuidedChannelConnectDialog
+          dialog={guidedDialog}
+          feishuDomain={feishuDomain}
+          credPrimary={credPrimary}
+          credSecret={credSecret}
+          submitting={guidedSubmitting}
+          {...(guidedError === undefined ? {} : { error: guidedError })}
+          copiedCode={copiedCode}
+          qrLabels={qrLabels}
+          onFeishuDomainChange={setFeishuDomain}
+          onCredPrimaryChange={(value) => {
+            setCredPrimary(value);
+            setGuidedError(undefined);
+          }}
+          onCredSecretChange={(value) => {
+            setCredSecret(value);
+            setGuidedError(undefined);
+          }}
+          onSubmit={(event) => void handleGuidedSubmit(event)}
+          onRefreshOwnerPair={() => void handleRefreshOwnerPair()}
+          onCopyPairCode={copyPairCode}
+          onOpenExternal={openExternal}
+          onZoomQr={setZoomQr}
           onClose={() => {
             setZoomQr(undefined);
             setGuidedDialog(undefined);
             setGuidedError(undefined);
           }}
-        >
-          {guidedDialog.step === "credentials" ? (() => {
-            const spec = guidedSpec(guidedDialog.platform);
-            const isTelegram = guidedDialog.platform === "telegram";
-            const canSubmit = isTelegram
-              ? credPrimary.trim().length > 0
-              : credPrimary.trim().length > 0 && credSecret.trim().length > 0;
-            return (
-              <form
-                className={styles.dialogBody}
-                data-ui-channel-connect-platform={guidedDialog.platform}
-                data-ui-telegram-step={isTelegram ? "token" : undefined}
-                onSubmit={(event) => void handleGuidedSubmit(event)}
-              >
-                <div className={styles.guideStrip}>
-                  <div className={styles.guideQr} data-ui-guide-qr="">
-                    <MagicTreeQr
-                      text={spec.portalUrl}
-                      label={spec.portalAction}
-                      size={136}
-                      showControls={false}
-                      labels={qrLabels}
-                    />
-                  </div>
-                  <div className={styles.guideCopy}>
-                    <strong>{spec.guideTitle}</strong>
-                    <small>{spec.guideHint}</small>
-                    <div className={styles.guideActions}>
-                      <button
-                        type="button"
-                        className={styles.guidePortalLink}
-                        onClick={() => openExternal(spec.portalUrl)}
-                      >
-                        <ExternalLink size={14} aria-hidden="true" />
-                        {spec.portalAction}
-                      </button>
-                      <button
-                        type="button"
-                        className={styles.guideZoomLink}
-                        data-ui-guide-qr-zoom=""
-                        onClick={() => setZoomQr({ title: spec.guideTitle, text: spec.portalUrl })}
-                      >
-                        <Maximize2 size={13} aria-hidden="true" />
-                        {t("channelQrZoomLabel")}
-                      </button>
-                    </div>
-                  </div>
-                </div>
-
-                {guidedDialog.platform === "feishu" ? (
-                  <Segmented
-                    label={t("channelFeishuRegionLabel")}
-                    value={feishuDomain}
-                    options={[
-                      { value: "feishu", label: t("channelPlatformFeishu") },
-                      { value: "lark", label: "Lark" },
-                    ]}
-                    onChange={(value) => {
-                      if (value === "feishu" || value === "lark") setFeishuDomain(value);
-                    }}
-                  />
-                ) : null}
-
-                {spec.secretLabel === undefined ? (
-                  <label className={styles.field}>
-                    <span>{spec.primaryLabel}</span>
-                    <input
-                      type={spec.primarySecret ? "password" : "text"}
-                      autoComplete="off"
-                      spellCheck={false}
-                      placeholder={spec.primaryPlaceholder}
-                      value={credPrimary}
-                      disabled={guidedSubmitting}
-                      data-ui-channel-primary-input
-                      data-ui-telegram-token-input={isTelegram ? "" : undefined}
-                      onChange={(event) => {
-                        setCredPrimary(event.target.value);
-                        setGuidedError(undefined);
-                      }}
-                    />
-                  </label>
-                ) : (
-                  <div className={styles.fieldPair}>
-                    <label className={styles.field}>
-                      <span>{spec.primaryLabel}</span>
-                      <input
-                        type="text"
-                        autoComplete="off"
-                        spellCheck={false}
-                        placeholder={spec.primaryPlaceholder}
-                        value={credPrimary}
-                        disabled={guidedSubmitting}
-                        data-ui-channel-primary-input
-                        onChange={(event) => {
-                          setCredPrimary(event.target.value);
-                          setGuidedError(undefined);
-                        }}
-                      />
-                    </label>
-                    <label className={styles.field}>
-                      <span>{spec.secretLabel}</span>
-                      <input
-                        type="password"
-                        autoComplete="off"
-                        spellCheck={false}
-                        placeholder={spec.secretPlaceholder}
-                        value={credSecret}
-                        disabled={guidedSubmitting}
-                        data-ui-channel-secret-input
-                        onChange={(event) => {
-                          setCredSecret(event.target.value);
-                          setGuidedError(undefined);
-                        }}
-                      />
-                    </label>
-                  </div>
-                )}
-
-                {guidedError ? (
-                  <p className={styles.error} role="alert">
-                    {guidedError}
-                  </p>
-                ) : null}
-
-                <div className={styles.actions}>
-                  <button
-                    type="button"
-                    className={buttons.button}
-                    data-variant="quiet"
-                    disabled={guidedSubmitting}
-                    onClick={() => setGuidedDialog(undefined)}
-                  >
-                    {controlsT("cancel")}
-                  </button>
-                  <button
-                    type="submit"
-                    className={buttons.button}
-                    data-variant="primary"
-                    disabled={guidedSubmitting || !canSubmit}
-                    data-ui-channel-connect-submit
-                    data-ui-telegram-submit={isTelegram ? "" : undefined}
-                  >
-                    {guidedSubmitting ? t("connecting") : t("channelContinueAction")}
-                  </button>
-                </div>
-              </form>
-            );
-          })() : (
-            <div
-              className={styles.dialogBody}
-              data-ui-channel-pair-step={guidedDialog.channel.platform}
-              data-ui-telegram-step={
-                guidedDialog.channel.platform === "telegram" ? "pair" : undefined
-              }
-            >
-              <div className={styles.qrCenter}>
-                {guidedDialog.channel.ownerBound ? (
-                  <div className={styles.qrFrame} data-theme="light">
-                    <CheckCircle2 size={44} aria-hidden="true" />
-                  </div>
-                ) : guidedDialog.channel.ownerPairing?.pairUrl ? (
-                  <MagicTreeQr
-                    text={guidedDialog.channel.ownerPairing.pairUrl}
-                    label={t("channelTelegramPairQrAlt")}
-                    size={244}
-                    labels={qrLabels}
-                  />
-                ) : guidedDialog.channel.ownerPairing ? (
-                  <div className={styles.pairCodeHero}>
-                    <code data-ui-channel-pair-code>
-                      {formatPairCode(guidedDialog.channel.ownerPairing.pairCode)}
-                    </code>
-                    <button
-                      type="button"
-                      className={buttons.button}
-                      data-variant="quiet"
-                      data-size="sm"
-                      onClick={() => copyPairCode(guidedDialog.channel.ownerPairing!.pairCode)}
-                    >
-                      {copiedCode ? (
-                        <Check size={14} aria-hidden="true" />
-                      ) : (
-                        <Copy size={14} aria-hidden="true" />
-                      )}
-                      {copiedCode ? t("channelCodeCopied") : t("copyText")}
-                    </button>
-                  </div>
-                ) : (
-                  <button
-                    type="button"
-                    className={buttons.button}
-                    data-variant="primary"
-                    data-size="sm"
-                    onClick={() => void handleRefreshOwnerPair()}
-                  >
-                    <RefreshCw size={14} aria-hidden="true" />
-                    {t("channelRefreshQr")}
-                  </button>
-                )}
-
-                <div
-                  className={styles.qrStatus}
-                  role="status"
-                  data-tone={guidedDialog.channel.ownerBound ? "ok" : undefined}
-                  data-ui-channel-pair-status={
-                    guidedDialog.channel.ownerBound ? "bound" : "waiting"
-                  }
-                  data-ui-telegram-pair-status={
-                    guidedDialog.channel.platform === "telegram"
-                      ? guidedDialog.channel.ownerBound
-                        ? "bound"
-                        : "waiting"
-                      : undefined
-                  }
-                >
-                  {guidedDialog.channel.ownerBound
-                    ? t("channelTelegramBoundReady", {
-                        owner: guidedDialog.channel.ownerLabel ?? "",
-                      })
-                    : guidedDialog.channel.ownerPairing?.pairUrl
-                      ? t("channelTelegramScanBindPrompt")
-                      : t("channelCodeBindPrompt", {
-                          platform: platformLabel(guidedDialog.channel.platform),
-                        })}
-                </div>
-
-                {!guidedDialog.channel.ownerBound &&
-                guidedDialog.channel.ownerPairing?.pairUrl ? (
-                  <>
-                    <div className={styles.pairCodeBadge}>
-                      <span>{t("channelPairCodeFallback")}</span>
-                      <code data-ui-telegram-pair-code>
-                        {formatPairCode(guidedDialog.channel.ownerPairing.pairCode)}
-                      </code>
-                    </div>
-                    <button
-                      type="button"
-                      className={buttons.button}
-                      data-variant="quiet"
-                      data-size="sm"
-                      onClick={() =>
-                        openExternal(guidedDialog.channel.ownerPairing!.pairUrl!)
-                      }
-                    >
-                      <ExternalLink size={14} aria-hidden="true" />
-                      {t("channelOpenInTelegram")}
-                    </button>
-                  </>
-                ) : null}
-              </div>
-
-              {guidedError ? (
-                <p className={styles.error} role="alert">
-                  {guidedError}
-                </p>
-              ) : null}
-
-              <div className={styles.actions}>
-                {!guidedDialog.channel.ownerBound ? (
-                  <div className={styles.actionsLeft}>
-                    <button
-                      type="button"
-                      className={buttons.button}
-                      data-variant="quiet"
-                      data-size="sm"
-                      onClick={() => void handleRefreshOwnerPair()}
-                    >
-                      <RefreshCw size={14} aria-hidden="true" />
-                      {guidedDialog.channel.ownerPairing?.pairUrl
-                        ? t("channelRefreshQr")
-                        : t("channelRefreshCode")}
-                    </button>
-                  </div>
-                ) : null}
-                <button
-                  type="button"
-                  className={buttons.button}
-                  data-variant={guidedDialog.channel.ownerBound ? "primary" : "quiet"}
-                  onClick={() => setGuidedDialog(undefined)}
-                >
-                  {guidedDialog.channel.ownerBound
-                    ? t("channelDoneAction")
-                    : t("channelCloseAction")}
-                </button>
-              </div>
-            </div>
-          )}
-        </EditorDialog>
+        />
       ) : null}
 
-      {/* Channel settings dialog */}
       {editing !== undefined ? (
-        <EditorDialog
-          title={t("configureName", { name: editing.label })}
-          closeLabel={t("channelCloseAction")}
-          busy={editSaving}
+        <ChannelEditDialog
+          editing={editing}
+          assistants={assistants}
+          assistantOptions={assistantOptions}
+          label={editLabel}
+          assistantId={editAssistantId}
+          dmPolicy={editDmPolicy}
+          allowedPeers={editAllowedPeers}
+          allowGroups={editAllowGroups}
+          saving={editSaving}
+          {...(editError === undefined ? {} : { error: editError })}
+          testPending={testPending}
+          {...(testFeedback === undefined ? {} : { testFeedback })}
+          onLabelChange={setEditLabel}
+          onAssistantIdChange={setEditAssistantId}
+          onDmPolicyChange={setEditDmPolicy}
+          onAllowedPeersChange={setEditAllowedPeers}
+          onAllowGroupsChange={setEditAllowGroups}
+          onSendTest={() => void handleSendTest(editing, true)}
+          onSubmit={(event) => void handleEditSubmit(event)}
           onClose={() => {
             setEditing(undefined);
             setEditError(undefined);
             setTestFeedback(undefined);
           }}
-        >
-          <form
-            className={styles.dialogBody}
-            data-ui-channel-edit-form
-            onSubmit={(event) => void handleEditSubmit(event)}
-          >
-            <label className={styles.field}>
-              <span>{t("channelNameLabel")}</span>
-              <input
-                type="text"
-                value={editLabel}
-                disabled={editSaving}
-                onChange={(event) => setEditLabel(event.target.value)}
-              />
-            </label>
-
-            {assistants.length > 0 || editing.assistantId ? (
-              <label className={styles.field}>
-                <span>{t("channelDefaultAssistant")}</span>
-                <Select
-                  name="channel-assistant"
-                  label={t("channelDefaultAssistant")}
-                  value={editAssistantId}
-                  disabled={editSaving}
-                  options={assistantOptions}
-                  onValueChange={setEditAssistantId}
-                />
-              </label>
-            ) : null}
-
-            <div className={styles.field}>
-              <span>{t("channelAccessPolicy")}</span>
-              <Segmented
-                label={t("channelAccessPolicy")}
-                value={editDmPolicy}
-                options={[
-                  { value: "owner_only", label: t("channelAccessOwnerOnly") },
-                  { value: "allowlist", label: t("channelAccessAllowlist") },
-                ]}
-                onChange={(value) => {
-                  if (value === "owner_only" || value === "allowlist") {
-                    setEditDmPolicy(value);
-                  }
-                }}
-              />
-            </div>
-
-            {editDmPolicy === "allowlist" ? (
-              <label className={styles.field}>
-                <span>{t("channelAllowedPeersLabel")}</span>
-                <textarea
-                  value={editAllowedPeers}
-                  disabled={editSaving}
-                  placeholder={t("channelAllowedPeersPlaceholder")}
-                  onChange={(event) => setEditAllowedPeers(event.target.value)}
-                />
-              </label>
-            ) : null}
-
-            {editing.platform !== "wechat" ? (
-              <div className={styles.toggleRow}>
-                <div className={styles.toggleCopy}>
-                  <strong>{t("channelAllowGroups")}</strong>
-                  <small>{t("channelAllowGroupsHint")}</small>
-                </div>
-                <Switch
-                  checked={editAllowGroups}
-                  disabled={editSaving}
-                  aria-label={t("channelAllowGroups")}
-                  onChange={(event) => setEditAllowGroups(event.currentTarget.checked)}
-                />
-              </div>
-            ) : null}
-
-            {editError ? (
-              <p className={styles.error} role="alert">
-                {editError}
-              </p>
-            ) : null}
-            {testFeedback ? (
-              <p
-                className={testFeedback.delivered ? styles.feedbackOk : styles.feedbackInfo}
-                role="status"
-              >
-                {testFeedback.message}
-              </p>
-            ) : null}
-
-            <div className={styles.actions}>
-              <div className={styles.actionsLeft}>
-                <button
-                  type="button"
-                  className={buttons.button}
-                  data-variant="quiet"
-                  disabled={testPending || editSaving}
-                  data-ui-channel-edit-test
-                  onClick={() => void handleSendTest(editing, true)}
-                >
-                  {testPending ? t("connecting") : t("channelSendTest")}
-                </button>
-              </div>
-              <button
-                type="button"
-                className={buttons.button}
-                data-variant="quiet"
-                disabled={editSaving}
-                onClick={() => setEditing(undefined)}
-              >
-                {controlsT("cancel")}
-              </button>
-              <button
-                type="submit"
-                className={buttons.button}
-                data-variant="primary"
-                disabled={editSaving}
-                data-ui-channel-edit-save
-              >
-                {editSaving ? t("voiceSaving") : t("saveModelChanges")}
-              </button>
-            </div>
-          </form>
-        </EditorDialog>
+        />
       ) : null}
 
       {zoomQr !== undefined ? (
-        <EditorDialog
+        <ChannelZoomQrDialog
           title={zoomQr.title}
-          closeLabel={t("channelCloseAction")}
-          busy={false}
+          text={zoomQr.text}
+          qrLabels={qrLabels}
           onClose={() => setZoomQr(undefined)}
-        >
-          <div className={styles.zoomBody} data-ui-qr-zoom-dialog="">
-            <MagicTreeQr
-              text={zoomQr.text}
-              label={zoomQr.title}
-              size={272}
-              labels={qrLabels}
-            />
-            <div className={styles.actions}>
-              <button
-                type="button"
-                className={buttons.button}
-                data-variant="quiet"
-                onClick={() => setZoomQr(undefined)}
-              >
-                {t("channelCloseAction")}
-              </button>
-            </div>
-          </div>
-        </EditorDialog>
+        />
       ) : null}
 
       {disconnecting ? (

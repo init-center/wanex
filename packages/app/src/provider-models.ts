@@ -14,7 +14,7 @@ export function providerModelsKey(connectionId: string): string {
 
 export function normalizeProviderModelConfigurations(models: readonly WanexAppProviderModelConfiguration[]): readonly WanexAppProviderModelConfiguration[] {
   if (!Array.isArray(models) || models.length > PROVIDER_MODEL_LIMIT) throw new Error("provider model inventory must contain at most 512 models")
-  const result = models.map(normalizeConfiguration).sort((a, b) => a.endpointId.localeCompare(b.endpointId))
+  const result = models.map(normalizeConfiguration).sort((a, b) => (a.endpointId < b.endpointId ? -1 : a.endpointId > b.endpointId ? 1 : 0))
   if (new Set(result.map(model => model.endpointId)).size !== result.length ||
       new Set(result.map(model => JSON.stringify([model.protocol.id, model.protocol.version, model.catalogModel.id]))).size !== result.length) {
     throw new Error("provider model inventory identities must be unique")

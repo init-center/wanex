@@ -24,9 +24,7 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from "react";
-import type {
-  Action,
-} from "../../application/model.js";
+import type { Action } from "../../application/model.js";
 import { cx } from "../cx.js";
 import type { DispatchAction } from "../shared/action.js";
 
@@ -71,13 +69,9 @@ export function SessionRow({
     renameInputRef.current?.select();
   }, [editing, session.label]);
 
-
   async function submitRename(): Promise<void> {
     const normalizedTitle = title.trim();
-    if (
-      normalizedTitle.length === 0 ||
-      pendingActionTypes.has("rename-session")
-    ) return;
+    if (normalizedTitle.length === 0 || pendingActionTypes.has("rename-session")) return;
     if (normalizedTitle === session.label) {
       finishRename?.();
       return;
@@ -127,20 +121,34 @@ export function SessionRow({
     ? pendingActionTypes.has("restore-session")
     : pendingActionTypes.has("archive-session");
   const renameBusy = pendingActionTypes.has("rename-session");
-  const marker = session.activity === "approval" ? "approval" : session.activity ?? session.attention;
+  const marker =
+    session.activity === "approval" ? "approval" : (session.activity ?? session.attention);
   const when = sessionDateLabel(session.updatedAt, i18n.language, t("recency.yesterday"));
   const trailing = session.activity ? t(`attention.${session.activity}`) : when;
   const date = when === undefined ? undefined : new Date(session.updatedAt);
-  const trailingTime = trailing === undefined ? null : <time className={navigationStyles["session-when"]} data-ui-session-when
-    dateTime={date?.toISOString()} title={date?.toLocaleString(i18n.language)}>{trailing}</time>;
+  const trailingTime =
+    trailing === undefined ? null : (
+      <time
+        className={navigationStyles["session-when"]}
+        data-ui-session-when
+        dateTime={date?.toISOString()}
+        title={date?.toLocaleString(i18n.language)}
+      >
+        {trailing}
+      </time>
+    );
 
   const isScheduled = session.sessionId.startsWith("ses_schedule_");
   const isBranched = session.forkedFromSessionId !== undefined;
   const forkBusy = pendingActionTypes.has("fork-session");
   return (
-    <li hidden={hidden}
+    <li
+      hidden={hidden}
       ref={rowRef}
-      className={cx(navigationStyles["session-row"], session.selected && navigationStyles["is-selected"])}
+      className={cx(
+        navigationStyles["session-row"],
+        session.selected && navigationStyles["is-selected"],
+      )}
       data-ui-session-state={marker}
       data-ui-session={session.sessionId}
       data-ui-session-reference={session.navigation?.key}
@@ -185,10 +193,47 @@ export function SessionRow({
       ) : (
         <>
           {session.archived ? (
-            <div className={cx(navigationStyles["session-primary"], navigationStyles["session-primary-static"])}>
-              <span data-ui-session-state={marker ?? (isScheduled ? "scheduled" : isBranched ? "branch" : "")} data-ui-session-branch={isBranched ? "true" : undefined} data-ui-attention={marker === session.attention ? session.attention : undefined} role={marker ? "img" : undefined} aria-label={marker ? t(`attention.${marker}`) : undefined} title={marker ? t(`attention.${marker}`) : undefined}>{marker ? <MoonMark size={10} state={marker === "running" ? "working" : marker === "completed" ? "done" : marker === "failed" ? "failed" : "waiting"} /> : isScheduled ? <CalendarClock size={12} aria-hidden="true" /> : isBranched ? <GitBranch size={12} aria-hidden="true" /> : null}</span>
+            <div
+              className={cx(
+                navigationStyles["session-primary"],
+                navigationStyles["session-primary-static"],
+              )}
+            >
+              <span
+                data-ui-session-state={
+                  marker ?? (isScheduled ? "scheduled" : isBranched ? "branch" : "")
+                }
+                data-ui-session-branch={isBranched ? "true" : undefined}
+                data-ui-attention={marker === session.attention ? session.attention : undefined}
+                role={marker ? "img" : undefined}
+                aria-label={marker ? t(`attention.${marker}`) : undefined}
+                title={marker ? t(`attention.${marker}`) : undefined}
+              >
+                {marker ? (
+                  <MoonMark
+                    size={10}
+                    state={
+                      marker === "running"
+                        ? "working"
+                        : marker === "completed"
+                          ? "done"
+                          : marker === "failed"
+                            ? "failed"
+                            : "waiting"
+                    }
+                  />
+                ) : isScheduled ? (
+                  <CalendarClock size={12} aria-hidden="true" />
+                ) : isBranched ? (
+                  <GitBranch size={12} aria-hidden="true" />
+                ) : null}
+              </span>
               <span data-ui-session-title>{session.label}</span>
-              {session.navigation?.locationLabel ? <small data-ui-session-location title={session.navigation.locationLabel}>{session.navigation.locationLabel}</small> : null}
+              {session.navigation?.locationLabel ? (
+                <small data-ui-session-location title={session.navigation.locationLabel}>
+                  {session.navigation.locationLabel}
+                </small>
+              ) : null}
               {trailingTime}
             </div>
           ) : (
@@ -199,34 +244,122 @@ export function SessionRow({
               aria-current={session.selected ? "true" : undefined}
               onClick={onSelect}
             >
-              <span data-ui-session-state={marker ?? (isScheduled ? "scheduled" : isBranched ? "branch" : "")} data-ui-session-branch={isBranched ? "true" : undefined} data-ui-attention={marker === session.attention ? session.attention : undefined} role={marker ? "img" : undefined} aria-label={marker ? t(`attention.${marker}`) : undefined} title={marker ? t(`attention.${marker}`) : undefined}>{marker ? <MoonMark size={10} state={marker === "running" ? "working" : marker === "completed" ? "done" : marker === "failed" ? "failed" : "waiting"} /> : isScheduled ? <CalendarClock size={12} aria-hidden="true" /> : isBranched ? <GitBranch size={12} aria-hidden="true" /> : null}</span>
+              <span
+                data-ui-session-state={
+                  marker ?? (isScheduled ? "scheduled" : isBranched ? "branch" : "")
+                }
+                data-ui-session-branch={isBranched ? "true" : undefined}
+                data-ui-attention={marker === session.attention ? session.attention : undefined}
+                role={marker ? "img" : undefined}
+                aria-label={marker ? t(`attention.${marker}`) : undefined}
+                title={marker ? t(`attention.${marker}`) : undefined}
+              >
+                {marker ? (
+                  <MoonMark
+                    size={10}
+                    state={
+                      marker === "running"
+                        ? "working"
+                        : marker === "completed"
+                          ? "done"
+                          : marker === "failed"
+                            ? "failed"
+                            : "waiting"
+                    }
+                  />
+                ) : isScheduled ? (
+                  <CalendarClock size={12} aria-hidden="true" />
+                ) : isBranched ? (
+                  <GitBranch size={12} aria-hidden="true" />
+                ) : null}
+              </span>
               <span data-ui-session-title>{session.label}</span>
-              {session.navigation?.locationLabel ? <small data-ui-session-location title={session.navigation.locationLabel}>{session.navigation.locationLabel}</small> : null}
+              {session.navigation?.locationLabel ? (
+                <small data-ui-session-location title={session.navigation.locationLabel}>
+                  {session.navigation.locationLabel}
+                </small>
+              ) : null}
               {trailingTime}
             </button>
           )}
           <Menu open={menuOpen} onOpenChange={setMenuOpen} modal={false}>
             <MenuTrigger>
-              <button type="button" className={navigationStyles["session-menu-trigger"]}
-                data-ui-session-menu-trigger={session.sessionId} aria-label={t("sessionActions", { name: session.label })}
-                disabled={actionBusy || renameBusy || session.navigation?.unavailable}>
-                <Ellipsis size={15}/>
+              <button
+                type="button"
+                className={navigationStyles["session-menu-trigger"]}
+                data-ui-session-menu-trigger={session.sessionId}
+                aria-label={t("sessionActions", { name: session.label })}
+                disabled={actionBusy || renameBusy || session.navigation?.unavailable}
+              >
+                <Ellipsis size={15} />
               </button>
             </MenuTrigger>
-            <MenuContent label={t("sessionActions", { name: session.label })} side="bottom" align="start"
-              data-ui-session-menu={session.sessionId}>
-              {session.archived ? <MenuItem title={t("restore")} icon={<RotateCcw size={14}/>} disabled={actionBusy} onSelect={() => {
-                setMenuOpen(false); void dispatch({ type: "restore-session", input: { sessionId: session.sessionId, expectedRevision: session.revision } });
-              }}/> : <>
-                <MenuItem title={t("rename")} icon={<Pencil size={16}/>} disabled={renameBusy} onSelect={() => {
-                  setMenuOpen(false); beginRename?.();
-                }}/>
-                {onPin ? <MenuItem title={t(session.pinned ? "unpin" : "pin")} icon={<Pin size={16}/>} disabled={pendingActionTypes.has("update-preferences")} onSelect={() => { setMenuOpen(false); onPin(); }}/> : null}
-                {onFork ? <MenuItem title={t("branch")} icon={<GitBranch size={16}/>} disabled={forkBusy} onSelect={() => { setMenuOpen(false); onFork(); }}/> : null}
-                <MenuItem title={t("archive")} icon={<Archive size={16}/>} disabled={actionBusy} onSelect={() => {
-                  setMenuOpen(false); void dispatch({ type: "archive-session", input: { sessionId: session.sessionId, expectedRevision: session.revision } });
-                }}/>
-              </>}
+            <MenuContent
+              label={t("sessionActions", { name: session.label })}
+              side="bottom"
+              align="start"
+              data-ui-session-menu={session.sessionId}
+            >
+              {session.archived ? (
+                <MenuItem
+                  title={t("restore")}
+                  icon={<RotateCcw size={14} />}
+                  disabled={actionBusy}
+                  onSelect={() => {
+                    setMenuOpen(false);
+                    void dispatch({
+                      type: "restore-session",
+                      input: { sessionId: session.sessionId, expectedRevision: session.revision },
+                    });
+                  }}
+                />
+              ) : (
+                <>
+                  <MenuItem
+                    title={t("rename")}
+                    icon={<Pencil size={16} />}
+                    disabled={renameBusy}
+                    onSelect={() => {
+                      setMenuOpen(false);
+                      beginRename?.();
+                    }}
+                  />
+                  {onPin ? (
+                    <MenuItem
+                      title={t(session.pinned ? "unpin" : "pin")}
+                      icon={<Pin size={16} />}
+                      disabled={pendingActionTypes.has("update-preferences")}
+                      onSelect={() => {
+                        setMenuOpen(false);
+                        onPin();
+                      }}
+                    />
+                  ) : null}
+                  {onFork ? (
+                    <MenuItem
+                      title={t("branch")}
+                      icon={<GitBranch size={16} />}
+                      disabled={forkBusy}
+                      onSelect={() => {
+                        setMenuOpen(false);
+                        onFork();
+                      }}
+                    />
+                  ) : null}
+                  <MenuItem
+                    title={t("archive")}
+                    icon={<Archive size={16} />}
+                    disabled={actionBusy}
+                    onSelect={() => {
+                      setMenuOpen(false);
+                      void dispatch({
+                        type: "archive-session",
+                        input: { sessionId: session.sessionId, expectedRevision: session.revision },
+                      });
+                    }}
+                  />
+                </>
+              )}
             </MenuContent>
           </Menu>
         </>

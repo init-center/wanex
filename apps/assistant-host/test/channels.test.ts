@@ -10,6 +10,10 @@ import type { JsonValue } from "@wanex/protocol";
 import type { SecretResolverPort, SecretStorePort } from "@wanex/runtime/secrets";
 import { describe, expect, it, vi } from "vite-plus/test";
 import {
+  channelCursorConfigKey,
+  channelRoutesConfigKey,
+} from "../src/channels/store.js";
+import {
   CHANNELS_CURSORS_KEY,
   CHANNELS_RECORDS_KEY,
   CHANNELS_ROUTES_KEY,
@@ -474,9 +478,10 @@ describe("Phase 2071-A: WeChat iLink native QR & message bridge", () => {
       expect(msgPayload.message_state).toBe(2);
       expect(JSON.stringify(msgPayload.item_list)).toContain("Reply(sess-1): 你好 Wanex");
 
-      // Cursor & route persisted in SQLite
-      expect(JSON.stringify(entries.get(CHANNELS_CURSORS_KEY)?.value)).toContain("cursor-1");
-      expect(JSON.stringify(entries.get(CHANNELS_ROUTES_KEY)?.value)).toContain("sess-1");
+      // Cursor & route persisted in SQLite under per-channel v2 keys
+      const channelId = confirmed.channel!.channelId;
+      expect(JSON.stringify(entries.get(channelCursorConfigKey(channelId))?.value)).toContain("cursor-1");
+      expect(JSON.stringify(entries.get(channelRoutesConfigKey(channelId))?.value)).toContain("sess-1");
 
       // Wait for errcode -14 session expiry transition
       await waitFor(async () => {

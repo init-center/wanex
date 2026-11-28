@@ -33,7 +33,7 @@ export async function discoverSkillsInDirectory(options: {
     return entries
   }
   let order = options.order
-  for (const entry of [...(entries.entries ?? [])].sort((left, right) => left.name.localeCompare(right.name))) {
+  for (const entry of [...(entries.entries ?? [])].sort((left, right) => (left.name < right.name ? -1 : left.name > right.name ? 1 : 0))) {
     if (!entry.isDirectory || entry.name.startsWith(".")) {
       continue
     }

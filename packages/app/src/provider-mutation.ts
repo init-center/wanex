@@ -576,7 +576,7 @@ function endpointEvidence(
   return endpoints.map((endpoint) => ({
     id: endpoint.id,
     digest: modelEndpointDigest(endpoint)
-  })).sort((left, right) => left.id.localeCompare(right.id))
+  })).sort((left, right) => (left.id < right.id ? -1 : left.id > right.id ? 1 : 0))
 }
 
 async function readCommittedEndpointModels(

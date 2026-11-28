@@ -15,7 +15,6 @@ import {
   type SurfaceClientTransport,
 } from "@wanex/assistant/surface";
 import type {
-  AgentHostClient,
   AgentHostClientTransport,
   AgentHostFeature,
   AgentHostHandshakeResponse,
@@ -25,7 +24,8 @@ import type {
 import {
   AgentHostClientError,
   createAgentHostClient,
-} from "@wanex/protocol";
+  type AgentHostClient,
+} from "@wanex/runtime/host";
 import type {
   PreparedResourceDelivery,
   ResourceDeliveryAuthorizationRequest,

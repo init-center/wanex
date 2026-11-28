@@ -119,24 +119,56 @@ export function createTuiFullScreen(
   let goal: TuiGoal | undefined
   let sideQuery: TuiSideQuery | undefined
   let conversationControl: TuiConversationControlManager | undefined
-  let navigation: TuiNavigation
+  let navigation: TuiNavigation | undefined
   let teamCreation: TuiTeamCreation | undefined
   let teamDetails: TuiTeamDetails | undefined
+
+  interface ManagedOverlay {
+    isOpen(): boolean
+    close(): void
+  }
+
+  function managedOverlays(): readonly (ManagedOverlay | undefined)[] {
+    return [
+      conversationControl,
+      navigation,
+      teamCreation,
+      teamDetails,
+      commandPalette,
+      attachmentManager,
+      plan,
+      goal,
+      sideQuery
+    ]
+  }
+
+  function isAnyOverlayOpen(except?: ManagedOverlay): boolean {
+    return managedOverlays().some(
+      (overlay) => overlay !== undefined && overlay !== except && overlay.isOpen()
+    )
+  }
+
+  function closeAllOverlays(except?: ManagedOverlay): void {
+    for (const overlay of managedOverlays()) {
+      if (overlay !== undefined && overlay !== except) overlay.close()
+    }
+  }
+
+  function canOpenOverlay(
+    self: () => ManagedOverlay | undefined,
+    extra: () => boolean = () => true
+  ): boolean {
+    return !state.stopped && !state.busy && extra() && !isAnyOverlayOpen(self())
+  }
+
+  const isSessionSelection = () => currentSelection()?.kind !== "team"
+  const isTeamSelection = () => currentSelection()?.kind === "team"
+
   teamCreation = createTuiTeamCreation({
     tui,
     selectTheme: selectListTheme,
     client: options.client,
-    canOpen: () =>
-      !state.stopped &&
-      !state.busy &&
-      conversationControl?.isOpen() !== true &&
-      !navigation.isOpen() &&
-      teamDetails?.isOpen() !== true &&
-      commandPalette?.isOpen() !== true &&
-      attachmentManager?.isOpen() !== true &&
-      plan?.isOpen() !== true &&
-      goal?.isOpen() !== true &&
-      sideQuery?.isOpen() !== true,
+    canOpen: () => canOpenOverlay(() => teamCreation),
     perform,
     refreshCanonical,
     accepted(message) {
@@ -153,18 +185,7 @@ export function createTuiFullScreen(
     tui,
     theme: selectListTheme,
     client: options.client,
-    canOpen: () =>
-      !state.stopped &&
-      !state.busy &&
-      currentSelection()?.kind === "team" &&
-      teamCreation?.isOpen() !== true &&
-      conversationControl?.isOpen() !== true &&
-      !navigation.isOpen() &&
-      commandPalette?.isOpen() !== true &&
-      attachmentManager?.isOpen() !== true &&
-      plan?.isOpen() !== true &&
-      goal?.isOpen() !== true &&
-      sideQuery?.isOpen() !== true,
+    canOpen: () => canOpenOverlay(() => teamDetails, isTeamSelection),
     page: () => state.team,
     conversationId: () => teamConversationIdFromSelection(currentSelection()),
     perform,
@@ -183,17 +204,7 @@ export function createTuiFullScreen(
     tui,
     theme: selectListTheme,
     client: options.client,
-    canOpen: () =>
-      !state.stopped &&
-      !state.busy &&
-      conversationControl?.isOpen() !== true &&
-      teamCreation?.isOpen() !== true &&
-      teamDetails?.isOpen() !== true &&
-      commandPalette?.isOpen() !== true &&
-      attachmentManager?.isOpen() !== true &&
-      plan?.isOpen() !== true &&
-      goal?.isOpen() !== true &&
-      sideQuery?.isOpen() !== true,
+    canOpen: () => canOpenOverlay(() => navigation),
     home: () => state.home,
     perform,
     refreshCanonical,
@@ -211,15 +222,7 @@ export function createTuiFullScreen(
     tui,
     theme: selectListTheme,
     client: options.client,
-    canOpen: () =>
-      !state.stopped &&
-      !state.busy &&
-      conversationControl?.isOpen() !== true &&
-      !navigation.isOpen() &&
-      attachmentManager?.isOpen() !== true &&
-      plan?.isOpen() !== true &&
-      goal?.isOpen() !== true &&
-      sideQuery?.isOpen() !== true,
+    canOpen: () => canOpenOverlay(() => commandPalette),
     perform,
     refreshCanonical,
     accepted(message) {
@@ -237,16 +240,7 @@ export function createTuiFullScreen(
     ...(options.attachmentHost === undefined
       ? {}
       : { host: options.attachmentHost }),
-    canOpen: () =>
-      !state.stopped &&
-      !state.busy &&
-      currentSelection()?.kind !== "team" &&
-      conversationControl?.isOpen() !== true &&
-      !navigation.isOpen() &&
-      commandPalette?.isOpen() !== true &&
-      plan?.isOpen() !== true &&
-      goal?.isOpen() !== true &&
-      sideQuery?.isOpen() !== true,
+    canOpen: () => canOpenOverlay(() => attachmentManager, isSessionSelection),
     sessionId: currentSessionId,
     attachments: () => state.attachments,
     perform,
@@ -265,16 +259,7 @@ export function createTuiFullScreen(
     editorTheme,
     theme: selectListTheme,
     client: options.client,
-    canOpen: () =>
-      !state.stopped &&
-      !state.busy &&
-      currentSelection()?.kind !== "team" &&
-      conversationControl?.isOpen() !== true &&
-      !navigation.isOpen() &&
-      commandPalette?.isOpen() !== true &&
-      attachmentManager?.isOpen() !== true &&
-      goal?.isOpen() !== true &&
-      sideQuery?.isOpen() !== true,
+    canOpen: () => canOpenOverlay(() => plan, isSessionSelection),
     sessionId: currentSessionId,
     perform,
     refreshCanonical,
@@ -297,16 +282,7 @@ export function createTuiFullScreen(
     editorTheme,
     selectTheme: selectListTheme,
     client: options.client,
-    canOpen: () =>
-      !state.stopped &&
-      !state.busy &&
-      currentSelection()?.kind !== "team" &&
-      conversationControl?.isOpen() !== true &&
-      !navigation.isOpen() &&
-      commandPalette?.isOpen() !== true &&
-      attachmentManager?.isOpen() !== true &&
-      plan?.isOpen() !== true &&
-      sideQuery?.isOpen() !== true,
+    canOpen: () => canOpenOverlay(() => goal, isSessionSelection),
     sessionId: currentSessionId,
     perform,
     refreshCanonical,
@@ -325,16 +301,7 @@ export function createTuiFullScreen(
     editorTheme,
     selectTheme: selectListTheme,
     client: options.client,
-    canOpen: () =>
-      !state.stopped &&
-      !state.busy &&
-      currentSelection()?.kind !== "team" &&
-      conversationControl?.isOpen() !== true &&
-      !navigation.isOpen() &&
-      commandPalette?.isOpen() !== true &&
-      attachmentManager?.isOpen() !== true &&
-      plan?.isOpen() !== true &&
-      goal?.isOpen() !== true,
+    canOpen: () => canOpenOverlay(() => sideQuery, isSessionSelection),
     sessionId: currentSessionId,
     perform,
     accepted(message) {
@@ -355,12 +322,7 @@ export function createTuiFullScreen(
     client: options.client,
     stopped: () => state.stopped,
     preempt() {
-      navigation.close()
-      commandPalette?.close()
-      attachmentManager?.close()
-      plan?.close()
-      goal?.close()
-      sideQuery?.close()
+      closeAllOverlays(conversationControl)
     },
     perform,
     adoptOperation,
@@ -515,15 +477,7 @@ export function createTuiFullScreen(
           unsubscribe = undefined
           inputUnsubscribe?.()
           inputUnsubscribe = undefined
-          navigation.close()
-          teamCreation?.close()
-          teamDetails?.close()
-          commandPalette?.close()
-          attachmentManager?.close()
-          plan?.close()
-          goal?.close()
-          sideQuery?.close()
-          conversationControl?.close()
+          closeAllOverlays()
           try {
             await terminal.drainInput(250, 25)
           } finally {
@@ -563,17 +517,7 @@ export function createTuiFullScreen(
       return { consume: true }
     }
     if (languageOverlay !== undefined) return undefined
-    if (
-      conversationControl?.isOpen() === true ||
-      navigation.isOpen() ||
-      teamCreation?.isOpen() === true ||
-      teamDetails?.isOpen() === true ||
-      commandPalette?.isOpen() === true ||
-      attachmentManager?.isOpen() === true ||
-      plan?.isOpen() === true ||
-      goal?.isOpen() === true ||
-      sideQuery?.isOpen() === true
-    ) {
+    if (isAnyOverlayOpen()) {
       return undefined
     }
     if (matchesKey(data, "ctrl+x")) {
@@ -605,7 +549,7 @@ export function createTuiFullScreen(
       return { consume: true }
     }
     if (matchesKey(data, "ctrl+o")) {
-      navigation.openSessionPicker()
+      navigation?.openSessionPicker()
       return { consume: true }
     }
     if (matchesKey(data, "ctrl+p")) {
@@ -613,7 +557,7 @@ export function createTuiFullScreen(
       return { consume: true }
     }
     if (matchesKey(data, "f2")) {
-      void navigation.openModelPicker()
+      void navigation?.openModelPicker()
       return { consume: true }
     }
     if (matchesKey(data, "f3")) {

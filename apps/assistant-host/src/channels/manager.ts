@@ -1,98 +1,57 @@
-import { randomBytes, randomInt, randomUUID, timingSafeEqual } from "node:crypto";
+import { randomBytes, randomInt, randomUUID } from "node:crypto";
 import type { SecretResolverPort, SecretStorePort } from "@wanex/runtime/secrets";
 import {
   DEFAULT_DINGTALK_API_BASE_URL,
   DingTalkAuthInvalidError,
-  downloadDingTalkFile,
   fetchDingTalkAccessToken,
   normalizeDingTalkBaseUrl,
   openDingTalkStreamConnection,
-  replyDingTalkSessionWebhook,
-  runDingTalkWsSession,
-  sendDingTalkMediaMessage,
-  sendDingTalkProactiveMessage,
-  type DingTalkInboundMessage,
 } from "./adapters/dingtalk.js";
 import {
   FeishuAuthInvalidError,
-  downloadFeishuMessageResource,
   fetchFeishuTenantAccessToken,
-  fetchFeishuWsEndpoint,
   resolveFeishuBaseUrl,
-  runFeishuWsSession,
-  sendFeishuMediaMessage,
-  sendFeishuTextMessage,
-  type FeishuInboundMessage,
 } from "./adapters/feishu.js";
 import {
   DEFAULT_QQ_API_BASE_URL,
   DEFAULT_QQ_AUTH_URL,
-  downloadQqAttachment,
   fetchQqAccessToken,
   fetchQqGatewayUrl,
   normalizeQqApiBaseUrl,
   QqAuthInvalidError,
-  runQqGatewaySession,
-  sendQqReplyMessage,
-  type QqInboundMessage,
 } from "./adapters/qq.js";
 import {
-  answerTelegramCallbackQuery,
   DEFAULT_TELEGRAM_API_BASE_URL,
-  downloadTelegramFile,
-  editTelegramMessage,
   normalizeTelegramBaseUrl,
-  pollTelegramUpdates,
-  sendTelegramChatAction,
-  sendTelegramMedia,
-  sendTelegramMessage,
-  setTelegramBotCommands,
   TelegramAuthInvalidError,
-  TelegramConflictError,
   verifyTelegramBotToken,
-  type TelegramCallbackQuery,
-  type TelegramInboundMessage,
 } from "./adapters/telegram.js";
 import {
-  DEFAULT_WECHAT_ILINK_BASE_URL,
-  downloadWechatCdnMedia,
   normalizeWechatBaseUrl,
   pollWechatQrStatus,
-  pollWechatUpdates,
-  sendWechatMediaMessage,
-  sendWechatTextMessage,
   startWechatQrLogin,
-  WechatSessionExpiredError,
 } from "./adapters/wechat-ilink.js";
 import {
-  DEFAULT_WECOM_AIBOT_WS_URL,
-  downloadWecomMedia,
-  encodeWecomStreamImage,
   normalizeWecomWsUrl,
-  runWecomWsSession,
   verifyWecomCredentials,
   WecomAuthInvalidError,
-  type WecomInboundMessage,
   type WecomLiveHandle,
-  type WecomStreamImageItem,
-  type WecomStreamResponder,
 } from "./adapters/wecom.js";
 import type { ChannelWebSocketFactory } from "./adapters/ws.js";
 import {
   ChannelTurnBridge,
-  formatApprovalPrompt,
-  formatUnsentAttachmentsNotice,
   type ChannelBridgeAudioPort,
   type ChannelBridgeShell,
 } from "./bridge.js";
-import type { ChannelInboundAttachment, ChannelOutboundAttachment } from "./media.js";
-import { decodeLocalScheduleOccurrenceEntry } from "../schedule/codec.js";
-import { isLocalScheduleId, localScheduleOccurrencePrefix } from "../schedule/identity.js";
+import {
+  deliverProactiveText,
+  findMatchedScheduleBinding,
+  readScheduledTurnReply,
+} from "./delivery.js";
 import {
   LocalChannelError,
   type ChannelAccountView,
   type ChannelConnectionState,
-  type ChannelErrorCode,
   type ChannelOwnerPairingView,
   type ChannelQrStartRequest,
   type ChannelQrStartResult,
@@ -107,16 +66,26 @@ import {
   type UpdateChannelRequest,
 } from "./model.js";
 import {
+  safeEqualText,
+  shortIdLabel,
+  type ActiveOwnerPairing,
+  type ChannelRuntimeContext,
+  type ChannelRuntimeState,
+} from "./runtime-context.js";
+import { runDingTalkLoop, runQqLoop } from "./runtime-dingtalk-qq.js";
+import { runFeishuLoop, runWecomLoop } from "./runtime-feishu-wecom.js";
+import { runTelegramLoop, runWechatLoop } from "./runtime-wechat-telegram.js";
+import {
   LocalChannelStore,
   type ChannelStoragePort,
   type StoredChannelRecord,
 } from "./store.js";
+import { ChannelTokenCache } from "./token-cache.js";
 
 const QR_ONBOARDING_TTL_MS = 5 * 60 * 1_000;
 const OWNER_PAIRING_TTL_MS = 10 * 60 * 1_000;
 const OWNER_PAIRING_MAX_CODE_ATTEMPTS = 5;
 const INITIAL_RETRY_MS = 1_500;
-const MAX_RETRY_MS = 30_000;
 const TOKEN_REFRESH_MARGIN_MS = 60_000;
 
 interface ActiveQrOnboarding {
@@ -127,27 +96,6 @@ interface ActiveQrOnboarding {
   readonly targetChannelId?: string;
   readonly expiresAt: number;
   status: "wait" | "scanned" | "confirmed" | "expired" | "failed";
-}
-
-interface ActiveOwnerPairing {
-  readonly token: string;
-  readonly code: string;
-  readonly pairUrl?: string;
-  readonly expiresAt: number;
-  remainingCodeAttempts: number;
-}
-
-interface ChannelRuntimeState {
-  state: ChannelConnectionState;
-  errorCode?: ChannelErrorCode | undefined;
-  errorMessage?: string | undefined;
-  abort?: AbortController | undefined;
-  loopPromise?: Promise<void> | undefined;
-}
-
-interface CachedAccessToken {
-  readonly token: string;
-  readonly expiresAt: number;
 }
 
 export interface CreateLocalChannelManagerOptions {
@@ -167,14 +115,6 @@ export interface CreateLocalChannelManagerOptions {
   readonly dingtalkOapiBaseUrl?: string;
   readonly turnWaitTimeoutMs?: number;
 }
-
-const TELEGRAM_BOT_COMMANDS = [
-  { command: "new", description: "开启新对话" },
-  { command: "stop", description: "停止当前回复或任务" },
-  { command: "status", description: "查看当前助手与频道状态" },
-  { command: "assistant", description: "查看或切换助手" },
-  { command: "help", description: "查看指令与功能说明" },
-] as const;
 
 export function createLocalChannelManager(
   options: CreateLocalChannelManagerOptions,
@@ -214,9 +154,9 @@ export function createLocalChannelManager(
     ownerPairingWaiters.clear();
   };
   const wecomLiveHandles = new Map<string, WecomLiveHandle>();
-  const feishuTokenCache = new Map<string, CachedAccessToken>();
-  const dingtalkTokenCache = new Map<string, CachedAccessToken>();
-  const qqTokenCache = new Map<string, CachedAccessToken>();
+  const feishuTokenCache = new ChannelTokenCache(now, TOKEN_REFRESH_MARGIN_MS);
+  const dingtalkTokenCache = new ChannelTokenCache(now, TOKEN_REFRESH_MARGIN_MS);
+  const qqTokenCache = new ChannelTokenCache(now, TOKEN_REFRESH_MARGIN_MS);
   const telegramCommandsSynced = new Set<string>();
   const inFlightScheduleTurns = new Set<string>();
   let closed = false;
@@ -348,23 +288,16 @@ export function createLocalChannelManager(
     creds: { readonly id: string; readonly secret: string },
     signal?: AbortSignal,
   ): Promise<string> {
-    const cached = feishuTokenCache.get(record.channelId);
-    if (cached && cached.expiresAt - TOKEN_REFRESH_MARGIN_MS > now()) {
-      return cached.token;
-    }
-    const baseUrl = resolveFeishuBaseUrl(record.domain, record.baseUrl);
-    const fetched = await fetchFeishuTenantAccessToken({
-      baseUrl,
-      appId: creds.id,
-      appSecret: creds.secret,
-      fetchImpl,
-      ...(signal === undefined ? {} : { signal }),
+    return await feishuTokenCache.getOrFetch(record.channelId, async () => {
+      const baseUrl = resolveFeishuBaseUrl(record.domain, record.baseUrl);
+      return await fetchFeishuTenantAccessToken({
+        baseUrl,
+        appId: creds.id,
+        appSecret: creds.secret,
+        fetchImpl,
+        ...(signal === undefined ? {} : { signal }),
+      });
     });
-    feishuTokenCache.set(record.channelId, {
-      token: fetched.token,
-      expiresAt: now() + fetched.expireSeconds * 1_000,
-    });
-    return fetched.token;
   }
 
   async function getDingTalkToken(
@@ -372,22 +305,16 @@ export function createLocalChannelManager(
     creds: { readonly id: string; readonly secret: string },
     signal?: AbortSignal,
   ): Promise<string> {
-    const cached = dingtalkTokenCache.get(record.channelId);
-    if (cached && cached.expiresAt - TOKEN_REFRESH_MARGIN_MS > now()) {
-      return cached.token;
-    }
-    const fetched = await fetchDingTalkAccessToken({
-      baseUrl: record.baseUrl ?? DEFAULT_DINGTALK_API_BASE_URL,
-      clientId: creds.id,
-      clientSecret: creds.secret,
-      fetchImpl,
-      ...(signal === undefined ? {} : { signal }),
+    return await dingtalkTokenCache.getOrFetch(record.channelId, async () => {
+      const fetched = await fetchDingTalkAccessToken({
+        baseUrl: record.baseUrl ?? DEFAULT_DINGTALK_API_BASE_URL,
+        clientId: creds.id,
+        clientSecret: creds.secret,
+        fetchImpl,
+        ...(signal === undefined ? {} : { signal }),
+      });
+      return { token: fetched.accessToken, expireSeconds: fetched.expireInSeconds };
     });
-    dingtalkTokenCache.set(record.channelId, {
-      token: fetched.accessToken,
-      expiresAt: now() + fetched.expireInSeconds * 1_000,
-    });
-    return fetched.accessToken;
   }
 
   async function getQqToken(
@@ -395,23 +322,52 @@ export function createLocalChannelManager(
     creds: { readonly id: string; readonly secret: string },
     signal?: AbortSignal,
   ): Promise<string> {
-    const cached = qqTokenCache.get(record.channelId);
-    if (cached && cached.expiresAt - TOKEN_REFRESH_MARGIN_MS > now()) {
-      return cached.token;
-    }
-    const fetched = await fetchQqAccessToken({
-      authUrl: record.authUrl ?? DEFAULT_QQ_AUTH_URL,
-      appId: creds.id,
-      clientSecret: creds.secret,
-      fetchImpl,
-      ...(signal === undefined ? {} : { signal }),
+    return await qqTokenCache.getOrFetch(record.channelId, async () => {
+      const fetched = await fetchQqAccessToken({
+        authUrl: record.authUrl ?? DEFAULT_QQ_AUTH_URL,
+        appId: creds.id,
+        clientSecret: creds.secret,
+        fetchImpl,
+        ...(signal === undefined ? {} : { signal }),
+      });
+      return { token: fetched.accessToken, expireSeconds: fetched.expiresInSeconds };
     });
-    qqTokenCache.set(record.channelId, {
-      token: fetched.accessToken,
-      expiresAt: now() + fetched.expiresInSeconds * 1_000,
-    });
-    return fetched.accessToken;
   }
+
+  const runtimeCtx: ChannelRuntimeContext = {
+    store,
+    storage: options.storage,
+    bridge,
+    fetchImpl,
+    ...(wsFactory === undefined ? {} : { wsFactory }),
+    now,
+    initialRetryMs,
+    telegramPollTimeoutSeconds,
+    ...(options.wechatCdnBaseUrl === undefined
+      ? {}
+      : { wechatCdnBaseUrl: options.wechatCdnBaseUrl }),
+    ...(options.wecomPingIntervalMs === undefined
+      ? {}
+      : { wecomPingIntervalMs: options.wecomPingIntervalMs }),
+    ...(options.dingtalkOapiBaseUrl === undefined
+      ? {}
+      : { dingtalkOapiBaseUrl: options.dingtalkOapiBaseUrl }),
+    ownerPairingByChannel,
+    wecomLiveHandles,
+    telegramCommandsSynced,
+    qqTokenCache,
+    isClosed: () => closed,
+    runtimeFor,
+    notifyOwnerPairingWaiters,
+    resolveRawSecret,
+    resolvePairSecret,
+    getFeishuToken,
+    getDingTalkToken,
+    getQqToken,
+    isPeerAuthorized,
+    touchLastActivity,
+    tryClaimOwnerByCode,
+  };
 
   async function stopWorker(channelId: string): Promise<void> {
     const rt = runtimeByChannel.get(channelId);
@@ -442,22 +398,22 @@ export function createLocalChannelManager(
     let loop: Promise<void>;
     switch (record.platform) {
       case "wechat":
-        loop = runWechatLoop(record.channelId, rt, abort.signal);
+        loop = runWechatLoop(runtimeCtx, record.channelId, rt, abort.signal);
         break;
       case "telegram":
-        loop = runTelegramLoop(record.channelId, rt, abort.signal);
+        loop = runTelegramLoop(runtimeCtx, record.channelId, rt, abort.signal);
         break;
       case "feishu":
-        loop = runFeishuLoop(record.channelId, rt, abort.signal);
+        loop = runFeishuLoop(runtimeCtx, record.channelId, rt, abort.signal);
         break;
       case "wecom":
-        loop = runWecomLoop(record.channelId, rt, abort.signal);
+        loop = runWecomLoop(runtimeCtx, record.channelId, rt, abort.signal);
         break;
       case "dingtalk":
-        loop = runDingTalkLoop(record.channelId, rt, abort.signal);
+        loop = runDingTalkLoop(runtimeCtx, record.channelId, rt, abort.signal);
         break;
       case "qq":
-        loop = runQqLoop(record.channelId, rt, abort.signal);
+        loop = runQqLoop(runtimeCtx, record.channelId, rt, abort.signal);
         break;
     }
 
@@ -551,1290 +507,6 @@ export function createLocalChannelManager(
     return true;
   }
 
-  // ── WeChat (iLink) Loop ────────────────────────────────────────────────────
-
-  async function runWechatLoop(
-    channelId: string,
-    rt: ChannelRuntimeState,
-    signal: AbortSignal,
-  ): Promise<void> {
-    let retryDelay = initialRetryMs;
-    while (!signal.aborted && !closed) {
-      const record = await store.getRecord(channelId);
-      if (!record || !record.enabled) {
-        rt.state = "paused";
-        return;
-      }
-      const token = await resolveRawSecret(record);
-      if (!token) {
-        rt.state = "error";
-        rt.errorCode = "auth_invalid";
-        rt.errorMessage = "WeChat credential is unavailable; scan the QR code again.";
-        return;
-      }
-      try {
-        const cursor = await store.readCursor(channelId);
-        const currentBuf = cursor?.wechatBuf ?? "";
-        const result = await pollWechatUpdates({
-          baseUrl: record.baseUrl ?? DEFAULT_WECHAT_ILINK_BASE_URL,
-          botToken: token,
-          getUpdatesBuf: currentBuf,
-          fetchImpl,
-          signal,
-        });
-        if (signal.aborted) return;
-
-        retryDelay = initialRetryMs;
-        rt.state = record.ownerUserId ? "online" : "pairing_owner";
-        rt.errorCode = undefined;
-        rt.errorMessage = undefined;
-
-        if (result.nextBuf !== currentBuf || result.messages.length > 0) {
-          await store.updateCursor(channelId, (prev) => {
-            const nextTokens: Record<string, string> = { ...(prev?.wechatContextTokens ?? {}) };
-            for (const msg of result.messages) {
-              nextTokens[msg.fromUserId] = msg.contextToken;
-            }
-            return {
-              ...prev,
-              wechatBuf: result.nextBuf,
-              ...(Object.keys(nextTokens).length > 0 ? { wechatContextTokens: nextTokens } : {}),
-              updatedAt: now(),
-            };
-          });
-        }
-
-        for (const msg of result.messages) {
-          if (signal.aborted) return;
-          const latestRecord = (await store.getRecord(channelId)) ?? record;
-          if (!isPeerAuthorized(latestRecord, msg.fromUserId)) continue;
-          await touchLastActivity(channelId);
-          const wechatBaseUrl = latestRecord.baseUrl ?? DEFAULT_WECHAT_ILINK_BASE_URL;
-          const inboundAttachments: ChannelInboundAttachment[] = (msg.attachments ?? []).map(
-            (att) => ({
-              kind: att.kind,
-              ...(att.filename === undefined ? {} : { filename: att.filename }),
-              ...(att.preTranscribedText === undefined
-                ? {}
-                : { preTranscribedText: att.preTranscribedText }),
-              ...(att.encryptQueryParam || att.fullUrl
-                ? {
-                    download: (dlSignal?: AbortSignal) =>
-                      downloadWechatCdnMedia({
-                        ...(options.wechatCdnBaseUrl === undefined
-                          ? {}
-                          : { cdnBaseUrl: options.wechatCdnBaseUrl }),
-                        ...(att.encryptQueryParam === undefined
-                          ? {}
-                          : { encryptQueryParam: att.encryptQueryParam }),
-                        ...(att.fullUrl === undefined ? {} : { fullUrl: att.fullUrl }),
-                        ...(att.aesKey === undefined ? {} : { aesKey: att.aesKey }),
-                        ...(att.filename === undefined ? {} : { filename: att.filename }),
-                        fallbackKind: att.kind,
-                        fetchImpl,
-                        signal: dlSignal ?? signal,
-                      }),
-                  }
-                : {}),
-            }),
-          );
-          void bridge.enqueueInbound({
-            channelId,
-            channelLabel: latestRecord.label,
-            platform: "wechat",
-            peerId: msg.fromUserId,
-            text: msg.text,
-            ...(inboundAttachments.length > 0 ? { attachments: inboundAttachments } : {}),
-            externalMessageId: msg.messageId,
-            ...(latestRecord.assistantId === undefined
-              ? {}
-              : { assistantId: latestRecord.assistantId }),
-            signal,
-            onApprovalRequired: async (approval) => {
-              await sendWechatTextMessage({
-                baseUrl: wechatBaseUrl,
-                botToken: token,
-                toUserId: msg.fromUserId,
-                contextToken: msg.contextToken,
-                text: `${formatApprovalPrompt(approval)}\n\n请在 Wanex 桌面端确认是否允许此操作。`,
-                fetchImpl,
-                signal,
-              });
-            },
-            onReply: async (replyText, outboundAttachments) => {
-              if (replyText.trim().length > 0) {
-                await sendWechatTextMessage({
-                  baseUrl: wechatBaseUrl,
-                  botToken: token,
-                  toUserId: msg.fromUserId,
-                  contextToken: msg.contextToken,
-                  text: replyText,
-                  fetchImpl,
-                  signal,
-                });
-              }
-              if (outboundAttachments && outboundAttachments.length > 0) {
-                const unsent: string[] = [];
-                for (const att of outboundAttachments) {
-                  try {
-                    await sendWechatMediaMessage({
-                      baseUrl: wechatBaseUrl,
-                      ...(options.wechatCdnBaseUrl === undefined
-                        ? {}
-                        : { cdnBaseUrl: options.wechatCdnBaseUrl }),
-                      botToken: token,
-                      toUserId: msg.fromUserId,
-                      contextToken: msg.contextToken,
-                      kind: att.kind,
-                      content: att.content,
-                      mediaType: att.mediaType,
-                      filename: att.filename,
-                      fetchImpl,
-                      signal,
-                    });
-                  } catch {
-                    unsent.push(att.filename);
-                  }
-                }
-                if (unsent.length > 0) {
-                  await sendWechatTextMessage({
-                    baseUrl: wechatBaseUrl,
-                    botToken: token,
-                    toUserId: msg.fromUserId,
-                    contextToken: msg.contextToken,
-                    text: formatUnsentAttachmentsNotice(unsent),
-                    fetchImpl,
-                    signal,
-                  }).catch(() => {});
-                }
-              }
-            },
-          });
-        }
-      } catch (error) {
-        if (signal.aborted) return;
-        if (error instanceof WechatSessionExpiredError) {
-          rt.state = "error";
-          rt.errorCode = "session_expired";
-          rt.errorMessage = error.message;
-          return;
-        }
-        rt.state = "reconnecting";
-        rt.errorCode = "network_error";
-        rt.errorMessage = error instanceof Error ? error.message : "WeChat connection interrupted.";
-        await sleepAbortable(retryDelay, signal);
-        retryDelay = Math.min(retryDelay * 2, MAX_RETRY_MS);
-      }
-    }
-  }
-
-  // ── Telegram Loop ──────────────────────────────────────────────────────────
-
-  async function runTelegramLoop(
-    channelId: string,
-    rt: ChannelRuntimeState,
-    signal: AbortSignal,
-  ): Promise<void> {
-    let retryDelay = initialRetryMs;
-    while (!signal.aborted && !closed) {
-      const record = await store.getRecord(channelId);
-      if (!record || !record.enabled) {
-        rt.state = "paused";
-        return;
-      }
-      const token = await resolveRawSecret(record);
-      if (!token) {
-        rt.state = "error";
-        rt.errorCode = "auth_invalid";
-        rt.errorMessage = "Telegram bot token is unavailable.";
-        return;
-      }
-      try {
-        if (!telegramCommandsSynced.has(channelId)) {
-          telegramCommandsSynced.add(channelId);
-          void setTelegramBotCommands({
-            baseUrl: record.baseUrl ?? DEFAULT_TELEGRAM_API_BASE_URL,
-            botToken: token,
-            commands: TELEGRAM_BOT_COMMANDS,
-            fetchImpl,
-            signal,
-          }).catch(() => {});
-        }
-        const cursor = await store.readCursor(channelId);
-        const result = await pollTelegramUpdates({
-          baseUrl: record.baseUrl ?? DEFAULT_TELEGRAM_API_BASE_URL,
-          botToken: token,
-          ...(cursor?.telegramOffset === undefined ? {} : { offset: cursor.telegramOffset }),
-          timeoutSeconds: telegramPollTimeoutSeconds,
-          fetchImpl,
-          signal,
-        });
-        if (signal.aborted) return;
-
-        retryDelay = initialRetryMs;
-        rt.state = record.ownerUserId ? "online" : "pairing_owner";
-        rt.errorCode = undefined;
-        rt.errorMessage = undefined;
-
-        if (result.nextOffset !== undefined) {
-          const nextOffset = result.nextOffset;
-          await store.updateCursor(channelId, (prev) => ({
-            ...prev,
-            telegramOffset: nextOffset,
-            updatedAt: now(),
-          }));
-        }
-
-        for (const event of result.events) {
-          if (signal.aborted) return;
-          if (event.kind === "callback_query") {
-            await handleTelegramCallback(channelId, token, event, signal);
-          } else {
-            await handleTelegramMessage(channelId, token, event, rt, signal);
-          }
-        }
-      } catch (error) {
-        if (signal.aborted) return;
-        if (error instanceof TelegramAuthInvalidError) {
-          rt.state = "error";
-          rt.errorCode = "auth_invalid";
-          rt.errorMessage = error.message;
-          return;
-        }
-        if (error instanceof TelegramConflictError) {
-          rt.state = "error";
-          rt.errorCode = "conflict";
-          rt.errorMessage = error.message;
-          return;
-        }
-        rt.state = "reconnecting";
-        rt.errorCode = "network_error";
-        rt.errorMessage =
-          error instanceof Error ? error.message : "Telegram connection interrupted.";
-        await sleepAbortable(retryDelay, signal);
-        retryDelay = Math.min(retryDelay * 2, MAX_RETRY_MS);
-      }
-    }
-  }
-
-  async function handleTelegramCallback(
-    channelId: string,
-    botToken: string,
-    query: TelegramCallbackQuery,
-    signal: AbortSignal,
-  ): Promise<void> {
-    const record = await store.getRecord(channelId);
-    if (!record || !isPeerAuthorized(record, query.fromUserId)) {
-      await answerTelegramCallbackQuery({
-        baseUrl: record?.baseUrl ?? DEFAULT_TELEGRAM_API_BASE_URL,
-        botToken,
-        callbackQueryId: query.callbackQueryId,
-        text: "无权执行此操作",
-        fetchImpl,
-        signal,
-      }).catch(() => {});
-      return;
-    }
-
-    const match = /^wanex_apr:(allow|deny):([A-Za-z0-9_-]{8,32})$/.exec(query.data);
-    if (!match) {
-      await answerTelegramCallbackQuery({
-        baseUrl: record.baseUrl ?? DEFAULT_TELEGRAM_API_BASE_URL,
-        botToken,
-        callbackQueryId: query.callbackQueryId,
-        fetchImpl,
-        signal,
-      }).catch(() => {});
-      return;
-    }
-
-    const decision = match[1] === "allow" ? "approve_once" : "deny";
-    const token = match[2]!;
-    const resolved = await bridge.resolveApprovalByToken({
-      token,
-      channelId,
-      decision,
-    });
-    await answerTelegramCallbackQuery({
-      baseUrl: record.baseUrl ?? DEFAULT_TELEGRAM_API_BASE_URL,
-      botToken,
-      callbackQueryId: query.callbackQueryId,
-      text: resolved.message,
-      fetchImpl,
-      signal,
-    }).catch(() => {});
-    if (query.messageId !== undefined && resolved.ok) {
-      await editTelegramMessage({
-        baseUrl: record.baseUrl ?? DEFAULT_TELEGRAM_API_BASE_URL,
-        botToken,
-        chatId: query.chatId,
-        messageId: query.messageId,
-        text: decision === "approve_once" ? "✓ 已允许该操作，正在继续执行…" : "✕ 已拒绝该操作。",
-        clearInlineKeyboard: true,
-        fetchImpl,
-        signal,
-      }).catch(() => {});
-    }
-  }
-
-  async function handleTelegramMessage(
-    channelId: string,
-    botToken: string,
-    msg: TelegramInboundMessage,
-    rt: ChannelRuntimeState,
-    signal: AbortSignal,
-  ): Promise<void> {
-    const record = await store.getRecord(channelId);
-    if (!record || !record.enabled) return;
-    const baseUrl = record.baseUrl ?? DEFAULT_TELEGRAM_API_BASE_URL;
-
-    if (!record.ownerUserId) {
-      if (msg.chatType !== "private") return;
-      const pairing = ownerPairingByChannel.get(channelId);
-      if (!pairing || pairing.expiresAt <= now()) {
-        ownerPairingByChannel.delete(channelId);
-        return;
-      }
-      const startMatch = /^\/start(?:\s+(\S+))?$/i.exec(msg.text);
-      const tokenCandidate = startMatch?.[1]?.trim();
-      const normalizedCode = msg.text.replace(/\s+/g, "");
-      let matched = false;
-      if (tokenCandidate && safeEqualText(tokenCandidate, pairing.token)) {
-        matched = true;
-      } else if (/^\d{6}$/.test(normalizedCode)) {
-        if (safeEqualText(normalizedCode, pairing.code)) {
-          matched = true;
-        } else {
-          pairing.remainingCodeAttempts -= 1;
-          if (pairing.remainingCodeAttempts <= 0) {
-            ownerPairingByChannel.delete(channelId);
-          }
-        }
-      }
-      if (!matched) return;
-
-      ownerPairingByChannel.delete(channelId);
-      const at = now();
-      await store.mutateRecords((records) =>
-        records.map((item) =>
-          item.channelId === channelId
-            ? {
-                ...item,
-                ownerUserId: msg.fromUserId,
-                ownerChatId: msg.chatId,
-                ownerLabel: msg.fromLabel,
-                updatedAt: at,
-                lastActivityAt: at,
-              }
-            : item,
-        ),
-      );
-      rt.state = "online";
-      rt.errorCode = undefined;
-      rt.errorMessage = undefined;
-      notifyOwnerPairingWaiters(channelId);
-      await sendTelegramMessage({
-        baseUrl,
-        botToken,
-        chatId: msg.chatId,
-        text: "绑定成功，现在可以直接在这里与 Wanex 对话。发送 /new 可开启新对话。",
-        fetchImpl,
-        signal,
-      }).catch(() => {});
-      return;
-    }
-
-    if (!isPeerAuthorized(record, msg.fromUserId)) return;
-
-    let promptText = msg.text;
-    const hasMedia = (msg.attachments?.length ?? 0) > 0;
-    if (msg.chatType !== "private") {
-      if (!record.allowGroups || !record.botUsername) return;
-      const mentionRegex = new RegExp(`@${escapeRegex(record.botUsername)}\\b`, "i");
-      if (!mentionRegex.test(promptText)) return;
-      promptText = promptText.replace(mentionRegex, "").trim();
-      if (promptText.length === 0 && !hasMedia) return;
-    } else if (!hasMedia && /^\/start(?:\s.*)?$/i.test(promptText)) {
-      await sendTelegramMessage({
-        baseUrl,
-        botToken,
-        chatId: msg.chatId,
-        text: "Wanex 已就绪，直接发送文字、图片、语音或文件即可开始对话。发送 /new 可开启新对话，发送 /help 查看全部指令。",
-        fetchImpl,
-        signal,
-      }).catch(() => {});
-      return;
-    }
-
-    await touchLastActivity(channelId);
-
-    const inboundAttachments: ChannelInboundAttachment[] = (msg.attachments ?? []).map((att) => ({
-      kind: att.kind,
-      ...(att.filename === undefined ? {} : { filename: att.filename }),
-      ...(att.mediaType === undefined ? {} : { mediaType: att.mediaType }),
-      ...(att.sizeBytes === undefined ? {} : { sizeBytes: att.sizeBytes }),
-      download: (dlSignal?: AbortSignal) =>
-        downloadTelegramFile({
-          baseUrl,
-          botToken,
-          fileId: att.fileId,
-          ...(att.filename === undefined ? {} : { filename: att.filename }),
-          ...(att.mediaType === undefined ? {} : { mediaType: att.mediaType }),
-          fallbackKind: att.kind,
-          fetchImpl,
-          signal: dlSignal ?? signal,
-        }),
-    }));
-
-    let streamMessageId: number | undefined;
-    let lastSentStreamText = "";
-
-    void bridge.enqueueInbound({
-      channelId,
-      channelLabel: record.label,
-      platform: "telegram",
-      peerId: msg.chatId,
-      text: promptText,
-      ...(inboundAttachments.length > 0 ? { attachments: inboundAttachments } : {}),
-      externalMessageId: String(msg.messageId || msg.updateId),
-      ...(record.assistantId === undefined ? {} : { assistantId: record.assistantId }),
-      signal,
-      onTyping: async () => {
-        await sendTelegramChatAction({
-          baseUrl,
-          botToken,
-          chatId: msg.chatId,
-          action: "typing",
-          fetchImpl,
-          signal,
-        }).catch(() => {});
-      },
-      onStreamText: async (text) => {
-        const preview = text.trim();
-        if (preview.length === 0 || preview === lastSentStreamText) return;
-        lastSentStreamText = preview;
-        if (streamMessageId === undefined) {
-          const sent = await sendTelegramMessage({
-            baseUrl,
-            botToken,
-            chatId: msg.chatId,
-            text: preview,
-            ...(msg.messageId ? { replyToMessageId: msg.messageId } : {}),
-            fetchImpl,
-            signal,
-          }).catch(() => undefined);
-          if (sent?.messageId !== undefined) streamMessageId = sent.messageId;
-        } else {
-          await editTelegramMessage({
-            baseUrl,
-            botToken,
-            chatId: msg.chatId,
-            messageId: streamMessageId,
-            text: preview,
-            fetchImpl,
-            signal,
-          }).catch(() => {});
-        }
-      },
-      onApprovalRequired: async (approval) => {
-        await sendTelegramMessage({
-          baseUrl,
-          botToken,
-          chatId: msg.chatId,
-          text: formatApprovalPrompt(approval),
-          inlineKeyboard: [
-            [
-              { text: "允许一次", callback_data: `wanex_apr:allow:${approval.token}` },
-              { text: "拒绝", callback_data: `wanex_apr:deny:${approval.token}` },
-            ],
-          ],
-          fetchImpl,
-          signal,
-        });
-      },
-      onReply: async (replyText, outboundAttachments) => {
-        if (replyText.trim().length > 0) {
-          if (streamMessageId !== undefined && replyText.length <= 4_000) {
-            if (replyText !== lastSentStreamText) {
-              await editTelegramMessage({
-                baseUrl,
-                botToken,
-                chatId: msg.chatId,
-                messageId: streamMessageId,
-                text: replyText,
-                fetchImpl,
-                signal,
-              }).catch(async () => {
-                await sendTelegramMessage({
-                  baseUrl,
-                  botToken,
-                  chatId: msg.chatId,
-                  text: replyText,
-                  fetchImpl,
-                  signal,
-                });
-              });
-            }
-          } else {
-            await sendTelegramMessage({
-              baseUrl,
-              botToken,
-              chatId: msg.chatId,
-              text: replyText,
-              ...(msg.messageId ? { replyToMessageId: msg.messageId } : {}),
-              fetchImpl,
-              signal,
-            });
-          }
-        }
-        if (outboundAttachments && outboundAttachments.length > 0) {
-          const unsent: string[] = [];
-          for (const att of outboundAttachments) {
-            await sendTelegramChatAction({
-              baseUrl,
-              botToken,
-              chatId: msg.chatId,
-              action: att.kind === "image" ? "upload_photo" : "upload_document",
-              fetchImpl,
-              signal,
-            }).catch(() => {});
-            try {
-              await sendTelegramMedia({
-                baseUrl,
-                botToken,
-                chatId: msg.chatId,
-                kind: att.kind,
-                content: att.content,
-                mediaType: att.mediaType,
-                filename: att.filename,
-                ...(msg.messageId ? { replyToMessageId: msg.messageId } : {}),
-                fetchImpl,
-                signal,
-              });
-            } catch {
-              unsent.push(att.filename);
-            }
-          }
-          if (unsent.length > 0) {
-            await sendTelegramMessage({
-              baseUrl,
-              botToken,
-              chatId: msg.chatId,
-              text: formatUnsentAttachmentsNotice(unsent),
-              fetchImpl,
-              signal,
-            }).catch(() => {});
-          }
-        }
-      },
-    });
-  }
-
-  // ── Feishu / Lark WebSocket Loop ───────────────────────────────────────────
-
-  async function runFeishuLoop(
-    channelId: string,
-    rt: ChannelRuntimeState,
-    signal: AbortSignal,
-  ): Promise<void> {
-    let retryDelay = initialRetryMs;
-    while (!signal.aborted && !closed) {
-      const record = await store.getRecord(channelId);
-      if (!record || !record.enabled) {
-        rt.state = "paused";
-        return;
-      }
-      const creds = await resolvePairSecret(record);
-      if (!creds) {
-        rt.state = "error";
-        rt.errorCode = "auth_invalid";
-        rt.errorMessage = "Feishu/Lark credentials are unavailable.";
-        return;
-      }
-      const baseUrl = resolveFeishuBaseUrl(record.domain, record.baseUrl);
-      try {
-        const endpoint = await fetchFeishuWsEndpoint({
-          baseUrl,
-          appId: creds.id,
-          appSecret: creds.secret,
-          fetchImpl,
-          signal,
-        });
-        await runFeishuWsSession({
-          url: endpoint.url,
-          serviceId: endpoint.serviceId,
-          pingIntervalSeconds: endpoint.pingIntervalSeconds,
-          signal,
-          ...(wsFactory === undefined ? {} : { wsFactory }),
-          onReady: () => {
-            retryDelay = initialRetryMs;
-            rt.state = record.ownerUserId ? "online" : "pairing_owner";
-            rt.errorCode = undefined;
-            rt.errorMessage = undefined;
-          },
-          onMessage: (msg) => {
-            void handleFeishuMessage(channelId, creds, baseUrl, msg, rt, signal);
-          },
-        });
-      } catch (error) {
-        if (signal.aborted) return;
-        if (error instanceof FeishuAuthInvalidError) {
-          rt.state = "error";
-          rt.errorCode = "auth_invalid";
-          rt.errorMessage = error.message;
-          return;
-        }
-        rt.state = "reconnecting";
-        rt.errorCode = "network_error";
-        rt.errorMessage = error instanceof Error ? error.message : "Feishu connection interrupted.";
-        await sleepAbortable(retryDelay, signal);
-        retryDelay = Math.min(retryDelay * 2, MAX_RETRY_MS);
-      }
-    }
-  }
-
-  async function handleFeishuMessage(
-    channelId: string,
-    creds: { readonly id: string; readonly secret: string },
-    baseUrl: string,
-    msg: FeishuInboundMessage,
-    rt: ChannelRuntimeState,
-    signal: AbortSignal,
-  ): Promise<void> {
-    const record = await store.getRecord(channelId);
-    if (!record || !record.enabled) return;
-
-    const replyViaFeishu = async (
-      text: string,
-      outboundAttachments?: readonly ChannelOutboundAttachment[],
-    ): Promise<void> => {
-      const token = await getFeishuToken(record, creds, signal);
-      if (text.trim().length > 0) {
-        await sendFeishuTextMessage({
-          baseUrl,
-          tenantAccessToken: token,
-          receiveIdType: "chat_id",
-          receiveId: msg.chatId,
-          text,
-          fetchImpl,
-          signal,
-        });
-      }
-      if (outboundAttachments && outboundAttachments.length > 0) {
-        const unsent: string[] = [];
-        for (const att of outboundAttachments) {
-          try {
-            await sendFeishuMediaMessage({
-              baseUrl,
-              tenantAccessToken: token,
-              receiveIdType: "chat_id",
-              receiveId: msg.chatId,
-              kind: att.kind,
-              content: att.content,
-              mediaType: att.mediaType,
-              filename: att.filename,
-              fetchImpl,
-              signal,
-            });
-          } catch {
-            unsent.push(att.filename);
-          }
-        }
-        if (unsent.length > 0) {
-          await sendFeishuTextMessage({
-            baseUrl,
-            tenantAccessToken: token,
-            receiveIdType: "chat_id",
-            receiveId: msg.chatId,
-            text: formatUnsentAttachmentsNotice(unsent),
-            fetchImpl,
-            signal,
-          }).catch(() => {});
-        }
-      }
-    };
-
-    if (!record.ownerUserId) {
-      if (msg.chatType !== "p2p") return;
-      const claimed = await tryClaimOwnerByCode({
-        channelId,
-        senderId: msg.senderOpenId,
-        chatId: msg.chatId,
-        senderLabel: shortIdLabel(msg.senderOpenId),
-        text: msg.text,
-        rt,
-      });
-      if (claimed) {
-        await replyViaFeishu(
-          "绑定成功，现在可以直接在这里与 Wanex 对话。发送 /new 可开启新对话，发送 /help 查看全部指令。",
-        ).catch(() => {});
-      }
-      return;
-    }
-
-    if (!isPeerAuthorized(record, msg.senderOpenId)) return;
-    if (msg.chatType === "group" && (!record.allowGroups || !msg.hasMentions)) return;
-
-    await touchLastActivity(channelId);
-    const inboundAttachments: ChannelInboundAttachment[] = (msg.attachments ?? []).map((att) => ({
-      kind: att.kind,
-      ...(att.filename === undefined ? {} : { filename: att.filename }),
-      download: async (dlSignal?: AbortSignal) => {
-        const token = await getFeishuToken(record, creds, dlSignal ?? signal);
-        return await downloadFeishuMessageResource({
-          baseUrl,
-          tenantAccessToken: token,
-          messageId: msg.messageId,
-          fileKey: att.fileKey,
-          resourceType: att.resourceType,
-          ...(att.filename === undefined ? {} : { filename: att.filename }),
-          fallbackKind: att.kind,
-          fetchImpl,
-          signal: dlSignal ?? signal,
-        });
-      },
-    }));
-    void bridge.enqueueInbound({
-      channelId,
-      channelLabel: record.label,
-      platform: "feishu",
-      peerId: msg.chatId,
-      text: msg.text,
-      ...(inboundAttachments.length > 0 ? { attachments: inboundAttachments } : {}),
-      externalMessageId: msg.messageId,
-      ...(record.assistantId === undefined ? {} : { assistantId: record.assistantId }),
-      signal,
-      onApprovalRequired: async (approval) => {
-        await replyViaFeishu(
-          `${formatApprovalPrompt(approval)}\n\n请在 Wanex 桌面端确认是否允许此操作。`,
-        );
-      },
-      onReply: replyViaFeishu,
-    });
-  }
-
-  // ── WeCom (AIBot) WebSocket Loop ───────────────────────────────────────────
-
-  async function runWecomLoop(
-    channelId: string,
-    rt: ChannelRuntimeState,
-    signal: AbortSignal,
-  ): Promise<void> {
-    let retryDelay = initialRetryMs;
-    while (!signal.aborted && !closed) {
-      const record = await store.getRecord(channelId);
-      if (!record || !record.enabled) {
-        rt.state = "paused";
-        return;
-      }
-      const creds = await resolvePairSecret(record);
-      if (!creds) {
-        rt.state = "error";
-        rt.errorCode = "auth_invalid";
-        rt.errorMessage = "WeCom Bot ID or Secret is unavailable.";
-        return;
-      }
-      try {
-        await runWecomWsSession({
-          wsUrl: record.baseUrl ?? DEFAULT_WECOM_AIBOT_WS_URL,
-          botId: creds.id,
-          secret: creds.secret,
-          signal,
-          ...(wsFactory === undefined ? {} : { wsFactory }),
-          ...(options.wecomPingIntervalMs === undefined
-            ? {}
-            : { pingIntervalMs: options.wecomPingIntervalMs }),
-          onReady: (handle) => {
-            retryDelay = initialRetryMs;
-            wecomLiveHandles.set(channelId, handle);
-            rt.state = record.ownerUserId ? "online" : "pairing_owner";
-            rt.errorCode = undefined;
-            rt.errorMessage = undefined;
-          },
-          onMessage: (msg, responder) => {
-            void handleWecomMessage(channelId, msg, responder, rt, signal);
-          },
-        });
-      } catch (error) {
-        wecomLiveHandles.delete(channelId);
-        if (signal.aborted) return;
-        if (error instanceof WecomAuthInvalidError) {
-          rt.state = "error";
-          rt.errorCode = "auth_invalid";
-          rt.errorMessage = error.message;
-          return;
-        }
-        rt.state = "reconnecting";
-        rt.errorCode = "network_error";
-        rt.errorMessage = error instanceof Error ? error.message : "WeCom connection interrupted.";
-        await sleepAbortable(retryDelay, signal);
-        retryDelay = Math.min(retryDelay * 2, MAX_RETRY_MS);
-      }
-    }
-  }
-
-  async function handleWecomMessage(
-    channelId: string,
-    msg: WecomInboundMessage,
-    responder: WecomStreamResponder,
-    rt: ChannelRuntimeState,
-    signal: AbortSignal,
-  ): Promise<void> {
-    const record = await store.getRecord(channelId);
-    if (!record || !record.enabled) return;
-
-    if (!record.ownerUserId) {
-      if (msg.chatType !== "single") return;
-      const claimed = await tryClaimOwnerByCode({
-        channelId,
-        senderId: msg.fromUserId,
-        chatId: msg.chatId,
-        senderLabel: msg.fromUserId,
-        text: msg.text,
-        rt,
-      });
-      if (claimed) {
-        responder.sendStream(
-          `stream_${randomUUID().slice(0, 12)}`,
-          "绑定成功，现在可以直接在这里与 Wanex 对话。发送 /new 可开启新对话。",
-          true,
-        );
-      }
-      return;
-    }
-
-    if (!isPeerAuthorized(record, msg.fromUserId)) return;
-    if (msg.chatType === "group" && !record.allowGroups) return;
-
-    await touchLastActivity(channelId);
-    const inboundAttachments: ChannelInboundAttachment[] = (msg.attachments ?? []).map((att) => ({
-      kind: att.kind,
-      ...(att.filename === undefined ? {} : { filename: att.filename }),
-      ...(att.preTranscribedText === undefined
-        ? {}
-        : { preTranscribedText: att.preTranscribedText }),
-      ...(att.url
-        ? {
-            download: (dlSignal?: AbortSignal) =>
-              downloadWecomMedia({
-                url: att.url!,
-                ...(att.aesKey === undefined ? {} : { aesKey: att.aesKey }),
-                ...(att.filename === undefined ? {} : { filename: att.filename }),
-                fallbackKind: att.kind,
-                fetchImpl,
-                signal: dlSignal ?? signal,
-              }),
-          }
-        : {}),
-    }));
-    const streamId = `stream_${randomUUID().slice(0, 12)}`;
-    void bridge.enqueueInbound({
-      channelId,
-      channelLabel: record.label,
-      platform: "wecom",
-      peerId: msg.chatId,
-      text: msg.text,
-      ...(inboundAttachments.length > 0 ? { attachments: inboundAttachments } : {}),
-      externalMessageId: msg.msgId,
-      ...(record.assistantId === undefined ? {} : { assistantId: record.assistantId }),
-      signal,
-      onStreamText: (text) => {
-        responder.sendStream(streamId, text, false);
-      },
-      onApprovalRequired: (approval) => {
-        responder.sendStream(
-          streamId,
-          `${formatApprovalPrompt(approval)}\n\n请在 Wanex 桌面端确认是否允许此操作。`,
-          false,
-        );
-      },
-      onReply: async (replyText, outboundAttachments) => {
-        const inlineImages: WecomStreamImageItem[] = [];
-        const unsent: string[] = [];
-        for (const att of outboundAttachments ?? []) {
-          if (att.kind === "image" && att.mediaType.startsWith("image/")) {
-            const encoded = encodeWecomStreamImage(att.content);
-            if (encoded) {
-              inlineImages.push(encoded);
-              continue;
-            }
-          }
-          unsent.push(att.filename);
-        }
-        const suffix = unsent.length > 0 ? formatUnsentAttachmentsNotice(unsent) : "";
-        const combined = [replyText.trim(), suffix].filter((p) => p.length > 0).join("\n\n");
-        responder.sendStream(
-          streamId,
-          combined,
-          true,
-          inlineImages.length > 0 ? inlineImages : undefined,
-        );
-      },
-    });
-  }
-
-  // ── DingTalk Stream Loop ───────────────────────────────────────────────────
-
-  async function runDingTalkLoop(
-    channelId: string,
-    rt: ChannelRuntimeState,
-    signal: AbortSignal,
-  ): Promise<void> {
-    let retryDelay = initialRetryMs;
-    while (!signal.aborted && !closed) {
-      const record = await store.getRecord(channelId);
-      if (!record || !record.enabled) {
-        rt.state = "paused";
-        return;
-      }
-      const creds = await resolvePairSecret(record);
-      if (!creds) {
-        rt.state = "error";
-        rt.errorCode = "auth_invalid";
-        rt.errorMessage = "DingTalk Client ID or Client Secret is unavailable.";
-        return;
-      }
-      try {
-        const conn = await openDingTalkStreamConnection({
-          baseUrl: record.baseUrl ?? DEFAULT_DINGTALK_API_BASE_URL,
-          clientId: creds.id,
-          clientSecret: creds.secret,
-          fetchImpl,
-          signal,
-        });
-        await runDingTalkWsSession({
-          endpoint: conn.endpoint,
-          ticket: conn.ticket,
-          signal,
-          ...(wsFactory === undefined ? {} : { wsFactory }),
-          onReady: () => {
-            retryDelay = initialRetryMs;
-            rt.state = record.ownerUserId ? "online" : "pairing_owner";
-            rt.errorCode = undefined;
-            rt.errorMessage = undefined;
-          },
-          onMessage: (msg) => {
-            void handleDingTalkMessage(channelId, creds, msg, rt, signal);
-          },
-        });
-      } catch (error) {
-        if (signal.aborted) return;
-        if (error instanceof DingTalkAuthInvalidError) {
-          rt.state = "error";
-          rt.errorCode = "auth_invalid";
-          rt.errorMessage = error.message;
-          return;
-        }
-        rt.state = "reconnecting";
-        rt.errorCode = "network_error";
-        rt.errorMessage =
-          error instanceof Error ? error.message : "DingTalk connection interrupted.";
-        await sleepAbortable(retryDelay, signal);
-        retryDelay = Math.min(retryDelay * 2, MAX_RETRY_MS);
-      }
-    }
-  }
-
-  async function handleDingTalkMessage(
-    channelId: string,
-    creds: { readonly id: string; readonly secret: string },
-    msg: DingTalkInboundMessage,
-    rt: ChannelRuntimeState,
-    signal: AbortSignal,
-  ): Promise<void> {
-    const record = await store.getRecord(channelId);
-    if (!record || !record.enabled) return;
-
-    if (!record.ownerUserId) {
-      if (msg.chatType !== "dm") return;
-      const claimed = await tryClaimOwnerByCode({
-        channelId,
-        senderId: msg.senderId,
-        chatId: msg.conversationId,
-        senderLabel: msg.senderLabel,
-        text: msg.text,
-        rt,
-        ...(msg.robotCode === undefined ? {} : { robotCode: msg.robotCode }),
-      });
-      if (claimed) {
-        await replyDingTalkSessionWebhook({
-          sessionWebhook: msg.sessionWebhook,
-          text: "绑定成功，现在可以直接在这里与 Wanex 对话。发送 /new 可开启新对话，发送 /help 查看全部指令。",
-          fetchImpl,
-          signal,
-        }).catch(() => {});
-      }
-      return;
-    }
-
-    if (!isPeerAuthorized(record, msg.senderId)) return;
-    if (msg.chatType === "group" && !record.allowGroups) return;
-
-    const effectiveRobotCode = msg.robotCode ?? record.robotCode;
-    if (msg.robotCode && record.robotCode !== msg.robotCode) {
-      const nextRobotCode = msg.robotCode;
-      await store.mutateRecords((records) =>
-        records.map((item) =>
-          item.channelId === channelId ? { ...item, robotCode: nextRobotCode } : item,
-        ),
-      );
-    }
-
-    await touchLastActivity(channelId);
-    const inboundAttachments: ChannelInboundAttachment[] = (msg.attachments ?? []).map((att) => ({
-      kind: att.kind,
-      ...(att.filename === undefined ? {} : { filename: att.filename }),
-      ...(att.preTranscribedText === undefined
-        ? {}
-        : { preTranscribedText: att.preTranscribedText }),
-      ...(att.downloadCode && effectiveRobotCode
-        ? {
-            download: async (dlSignal?: AbortSignal) => {
-              const accessToken = await getDingTalkToken(record, creds, dlSignal ?? signal);
-              return await downloadDingTalkFile({
-                baseUrl: record.baseUrl ?? DEFAULT_DINGTALK_API_BASE_URL,
-                accessToken,
-                downloadCode: att.downloadCode!,
-                robotCode: effectiveRobotCode,
-                ...(att.filename === undefined ? {} : { filename: att.filename }),
-                fallbackKind: att.kind,
-                fetchImpl,
-                signal: dlSignal ?? signal,
-              });
-            },
-          }
-        : {}),
-    }));
-    void bridge.enqueueInbound({
-      channelId,
-      channelLabel: record.label,
-      platform: "dingtalk",
-      peerId: msg.conversationId,
-      text: msg.text,
-      ...(inboundAttachments.length > 0 ? { attachments: inboundAttachments } : {}),
-      externalMessageId: msg.messageId,
-      ...(record.assistantId === undefined ? {} : { assistantId: record.assistantId }),
-      signal,
-      onApprovalRequired: async (approval) => {
-        await replyDingTalkSessionWebhook({
-          sessionWebhook: msg.sessionWebhook,
-          text: `${formatApprovalPrompt(approval)}\n\n请在 Wanex 桌面端确认是否允许此操作。`,
-          fetchImpl,
-          signal,
-        });
-      },
-      onReply: async (replyText, outboundAttachments) => {
-        if (replyText.trim().length > 0) {
-          await replyDingTalkSessionWebhook({
-            sessionWebhook: msg.sessionWebhook,
-            text: replyText,
-            fetchImpl,
-            signal,
-          });
-        }
-        if (outboundAttachments && outboundAttachments.length > 0) {
-          const unsent: string[] = [];
-          if (msg.chatType === "dm" && effectiveRobotCode) {
-            let accessToken: string | undefined;
-            try {
-              accessToken = await getDingTalkToken(record, creds, signal);
-            } catch {
-              accessToken = undefined;
-            }
-            for (const att of outboundAttachments) {
-              if (!accessToken) {
-                unsent.push(att.filename);
-                continue;
-              }
-              try {
-                await sendDingTalkMediaMessage({
-                  baseUrl: record.baseUrl ?? DEFAULT_DINGTALK_API_BASE_URL,
-                  ...(options.dingtalkOapiBaseUrl === undefined
-                    ? {}
-                    : { oapiBaseUrl: options.dingtalkOapiBaseUrl }),
-                  accessToken,
-                  robotCode: effectiveRobotCode,
-                  userId: msg.senderId,
-                  kind: att.kind,
-                  content: att.content,
-                  mediaType: att.mediaType,
-                  filename: att.filename,
-                  fetchImpl,
-                  signal,
-                });
-              } catch {
-                unsent.push(att.filename);
-              }
-            }
-          } else {
-            for (const att of outboundAttachments) unsent.push(att.filename);
-          }
-          if (unsent.length > 0) {
-            await replyDingTalkSessionWebhook({
-              sessionWebhook: msg.sessionWebhook,
-              text: formatUnsentAttachmentsNotice(unsent),
-              fetchImpl,
-              signal,
-            }).catch(() => {});
-          }
-        }
-      },
-    });
-  }
-
-  // ── QQ Official Bot Gateway Loop ───────────────────────────────────────────
-
-  async function runQqLoop(
-    channelId: string,
-    rt: ChannelRuntimeState,
-    signal: AbortSignal,
-  ): Promise<void> {
-    let retryDelay = initialRetryMs;
-    while (!signal.aborted && !closed) {
-      const record = await store.getRecord(channelId);
-      if (!record || !record.enabled) {
-        rt.state = "paused";
-        return;
-      }
-      const creds = await resolvePairSecret(record);
-      if (!creds) {
-        rt.state = "error";
-        rt.errorCode = "auth_invalid";
-        rt.errorMessage = "QQ Bot AppID or AppSecret is unavailable.";
-        return;
-      }
-      const apiBaseUrl = normalizeQqApiBaseUrl(record.baseUrl);
-      try {
-        const accessToken = await getQqToken(record, creds, signal);
-        const gatewayUrl = await fetchQqGatewayUrl({
-          apiBaseUrl,
-          accessToken,
-          fetchImpl,
-          signal,
-        });
-        await runQqGatewaySession({
-          gatewayUrl,
-          accessToken,
-          signal,
-          ...(wsFactory === undefined ? {} : { wsFactory }),
-          onReady: () => {
-            retryDelay = initialRetryMs;
-            rt.state = record.ownerUserId ? "online" : "pairing_owner";
-            rt.errorCode = undefined;
-            rt.errorMessage = undefined;
-          },
-          onMessage: (msg) => {
-            void handleQqMessage(channelId, creds, apiBaseUrl, msg, rt, signal);
-          },
-        });
-      } catch (error) {
-        if (signal.aborted) return;
-        if (error instanceof QqAuthInvalidError) {
-          qqTokenCache.delete(channelId);
-          rt.state = "error";
-          rt.errorCode = "auth_invalid";
-          rt.errorMessage = error.message;
-          return;
-        }
-        rt.state = "reconnecting";
-        rt.errorCode = "network_error";
-        rt.errorMessage = error instanceof Error ? error.message : "QQ connection interrupted.";
-        await sleepAbortable(retryDelay, signal);
-        retryDelay = Math.min(retryDelay * 2, MAX_RETRY_MS);
-      }
-    }
-  }
-
-  async function handleQqMessage(
-    channelId: string,
-    creds: { readonly id: string; readonly secret: string },
-    apiBaseUrl: string,
-    msg: QqInboundMessage,
-    rt: ChannelRuntimeState,
-    signal: AbortSignal,
-  ): Promise<void> {
-    const record = await store.getRecord(channelId);
-    if (!record || !record.enabled) return;
-
-    let msgSeq = 1;
-    const replyViaQq = async (text: string): Promise<void> => {
-      const token = await getQqToken(record, creds, signal);
-      msgSeq = await sendQqReplyMessage({
-        apiBaseUrl,
-        accessToken: token,
-        targetKind: msg.targetKind,
-        targetId: msg.targetId,
-        content: text,
-        msgId: msg.messageId,
-        msgSeqStart: msgSeq,
-        fetchImpl,
-        signal,
-      });
-    };
-
-    if (!record.ownerUserId) {
-      if (msg.targetKind !== "c2c") return;
-      const claimed = await tryClaimOwnerByCode({
-        channelId,
-        senderId: msg.senderOpenId,
-        chatId: msg.targetId,
-        senderLabel: shortIdLabel(msg.senderOpenId),
-        text: msg.text,
-        rt,
-      });
-      if (claimed) {
-        await replyViaQq(
-          "绑定成功，现在可以直接在这里与 Wanex 对话。发送 /new 可开启新对话。",
-        ).catch(() => {});
-      }
-      return;
-    }
-
-    if (!isPeerAuthorized(record, msg.senderOpenId)) return;
-    if (msg.targetKind === "group" && !record.allowGroups) return;
-
-    await touchLastActivity(channelId);
-    const inboundAttachments: ChannelInboundAttachment[] = (msg.attachments ?? []).map((att) => ({
-      kind: att.kind,
-      ...(att.filename === undefined ? {} : { filename: att.filename }),
-      ...(att.mediaType === undefined ? {} : { mediaType: att.mediaType }),
-      ...(att.sizeBytes === undefined ? {} : { sizeBytes: att.sizeBytes }),
-      download: (dlSignal?: AbortSignal) =>
-        downloadQqAttachment({
-          url: att.url,
-          ...(att.filename === undefined ? {} : { filename: att.filename }),
-          ...(att.mediaType === undefined ? {} : { mediaType: att.mediaType }),
-          fallbackKind: att.kind,
-          fetchImpl,
-          signal: dlSignal ?? signal,
-        }),
-    }));
-    void bridge.enqueueInbound({
-      channelId,
-      channelLabel: record.label,
-      platform: "qq",
-      peerId: `${msg.targetKind}:${msg.targetId}`,
-      text: msg.text,
-      ...(inboundAttachments.length > 0 ? { attachments: inboundAttachments } : {}),
-      externalMessageId: msg.messageId,
-      ...(record.assistantId === undefined ? {} : { assistantId: record.assistantId }),
-      signal,
-      onApprovalRequired: async (approval) => {
-        await replyViaQq(
-          `${formatApprovalPrompt(approval)}\n\n请在 Wanex 桌面端确认是否允许此操作。`,
-        );
-      },
-      onReply: async (replyText, outboundAttachments) => {
-        const unsent = (outboundAttachments ?? []).map((att) => att.filename);
-        const suffix = unsent.length > 0 ? formatUnsentAttachmentsNotice(unsent) : "";
-        const combined = [replyText.trim(), suffix].filter((p) => p.length > 0).join("\n\n");
-        if (combined.length > 0) {
-          await replyViaQq(combined);
-        }
-      },
-    });
-  }
-
   // ── Public LocalChannelPort API ────────────────────────────────────────────
 
   async function upsertPairChannelRecord(params: {
@@ -1905,265 +577,6 @@ export function createLocalChannelManager(
     }
     await restartWorker(saved);
     return toView(saved);
-  }
-
-  async function deliverProactiveText(
-    channelId: string,
-    text: string,
-    isTest = false,
-  ): Promise<ChannelTestResult> {
-    const record = await store.getRecord(channelId);
-    if (!record) {
-      throw new LocalChannelError(404, "channel_not_found", "Channel not found.");
-    }
-
-    if (record.platform === "telegram") {
-      const token = await resolveRawSecret(record);
-      if (!token) throw new LocalChannelError(400, "auth_invalid", "Saved channel credential is missing.");
-      const chatId = record.ownerChatId ?? record.ownerUserId;
-      if (!chatId) {
-        throw new LocalChannelError(
-          400,
-          "owner_not_bound",
-          "Scan the binding QR code in Telegram first to link your account.",
-        );
-      }
-      try {
-        await sendTelegramMessage({
-          baseUrl: record.baseUrl ?? DEFAULT_TELEGRAM_API_BASE_URL,
-          botToken: token,
-          chatId,
-          text,
-          fetchImpl,
-        });
-      } catch (error) {
-        throw new LocalChannelError(
-          502,
-          error instanceof TelegramAuthInvalidError ? "auth_invalid" : "network_error",
-          error instanceof Error ? error.message : "Could not send message.",
-        );
-      }
-      return {
-        ok: true,
-        delivered: true,
-        message: isTest ? "测试消息已发送到你的 Telegram。" : "已推送到你的 Telegram。",
-      };
-    }
-
-    if (record.platform === "wechat") {
-      const token = await resolveRawSecret(record);
-      if (!token) throw new LocalChannelError(400, "auth_invalid", "Saved channel credential is missing.");
-      const cursor = await store.readCursor(record.channelId);
-      const targetUserId = record.ownerUserId;
-      const contextToken =
-        targetUserId !== undefined ? cursor?.wechatContextTokens?.[targetUserId] : undefined;
-      if (!targetUserId || !contextToken) {
-        return {
-          ok: true,
-          delivered: false,
-          message: "请先在微信中向机器人发送一条任意消息，即可开始双向对话。",
-        };
-      }
-      try {
-        await sendWechatTextMessage({
-          baseUrl: record.baseUrl ?? DEFAULT_WECHAT_ILINK_BASE_URL,
-          botToken: token,
-          toUserId: targetUserId,
-          contextToken,
-          text,
-          fetchImpl,
-        });
-      } catch (error) {
-        if (error instanceof WechatSessionExpiredError) {
-          const rt = runtimeFor(record.channelId, record.enabled, true);
-          rt.state = "error";
-          rt.errorCode = "session_expired";
-          rt.errorMessage = error.message;
-          throw new LocalChannelError(400, "session_expired", error.message);
-        }
-        throw new LocalChannelError(
-          502,
-          "network_error",
-          error instanceof Error ? error.message : "Could not send WeChat message.",
-        );
-      }
-      return {
-        ok: true,
-        delivered: true,
-        message: isTest ? "测试消息已发送到你的微信。" : "已推送到你的微信。",
-      };
-    }
-
-    if (record.platform === "feishu") {
-      const creds = await resolvePairSecret(record);
-      if (!creds) throw new LocalChannelError(400, "auth_invalid", "Saved Feishu credentials are missing.");
-      const targetId = record.ownerChatId ?? record.ownerUserId;
-      if (!targetId) {
-        throw new LocalChannelError(400, "owner_not_bound", "请先向飞书机器人发送配对码完成绑定。");
-      }
-      try {
-        const token = await getFeishuToken(record, creds);
-        await sendFeishuTextMessage({
-          baseUrl: resolveFeishuBaseUrl(record.domain, record.baseUrl),
-          tenantAccessToken: token,
-          receiveIdType: record.ownerChatId ? "chat_id" : "open_id",
-          receiveId: targetId,
-          text,
-          fetchImpl,
-        });
-      } catch (error) {
-        throw new LocalChannelError(
-          502,
-          error instanceof FeishuAuthInvalidError ? "auth_invalid" : "network_error",
-          error instanceof Error ? error.message : "Could not send Feishu message.",
-        );
-      }
-      return {
-        ok: true,
-        delivered: true,
-        message: isTest ? "测试消息已发送到你的飞书。" : "已推送到你的飞书。",
-      };
-    }
-
-    if (record.platform === "wecom") {
-      const chatId = record.ownerChatId ?? record.ownerUserId;
-      if (!chatId) {
-        throw new LocalChannelError(400, "owner_not_bound", "请先向企业微信机器人发送配对码完成绑定。");
-      }
-      const live = wecomLiveHandles.get(record.channelId);
-      if (!live) {
-        throw new LocalChannelError(503, "network_error", "企业微信长连接尚未就绪，请稍后重试。");
-      }
-      live.sendProactiveMarkdown(chatId, text);
-      return {
-        ok: true,
-        delivered: true,
-        message: isTest ? "测试消息已发送到你的企业微信。" : "已推送到你的企业微信。",
-      };
-    }
-
-    if (record.platform === "dingtalk") {
-      const creds = await resolvePairSecret(record);
-      if (!creds) throw new LocalChannelError(400, "auth_invalid", "Saved DingTalk credentials are missing.");
-      if (!record.ownerUserId) {
-        throw new LocalChannelError(400, "owner_not_bound", "请先向钉钉机器人发送配对码完成绑定。");
-      }
-      if (!record.robotCode) {
-        return {
-          ok: true,
-          delivered: false,
-          message: "请直接在钉钉中向机器人发送任意消息测试双向对话。",
-        };
-      }
-      try {
-        await sendDingTalkProactiveMessage({
-          baseUrl: record.baseUrl ?? DEFAULT_DINGTALK_API_BASE_URL,
-          clientId: creds.id,
-          clientSecret: creds.secret,
-          robotCode: record.robotCode,
-          userId: record.ownerUserId,
-          text,
-          fetchImpl,
-        });
-      } catch (error) {
-        throw new LocalChannelError(
-          502,
-          error instanceof DingTalkAuthInvalidError ? "auth_invalid" : "network_error",
-          error instanceof Error ? error.message : "Could not send DingTalk message.",
-        );
-      }
-      return {
-        ok: true,
-        delivered: true,
-        message: isTest ? "测试消息已发送到你的钉钉。" : "已推送到你的钉钉。",
-      };
-    }
-
-    // QQ Official Bot relies primarily on passive msg_id replies.
-    return {
-      ok: true,
-      delivered: false,
-      message: "QQ 机器人采用被动回复机制，请直接在 QQ 中向机器人发送一条消息测试。",
-    };
-  }
-
-  async function findMatchedScheduleBinding(
-    bindings: readonly ScheduleChannelPushBinding[],
-    notice: ScheduleTurnTerminalNotice,
-  ): Promise<{ readonly scheduleId: string; readonly title?: string } | undefined> {
-    if (options.storage.listConfigEntries) {
-      for (const binding of bindings) {
-        if (!isLocalScheduleId(binding.scheduleId)) continue;
-        try {
-          const prefix = localScheduleOccurrencePrefix(binding.scheduleId);
-          let afterKey: string | undefined;
-          for (let page = 0; page < 20; page += 1) {
-            const entries = await options.storage.listConfigEntries({
-              prefix,
-              ...(afterKey === undefined ? {} : { afterKey }),
-              limit: 200,
-            });
-            for (const entry of entries) {
-              try {
-                const occ = decodeLocalScheduleOccurrenceEntry(entry);
-                if (occ.record.execution.turnId === notice.turnId) {
-                  return {
-                    scheduleId: binding.scheduleId,
-                    ...(occ.record.definition.title === undefined
-                      ? {}
-                      : { title: occ.record.definition.title }),
-                  };
-                }
-              } catch {
-                // Ignore malformed occurrence entries.
-              }
-            }
-            if (entries.length < 200) break;
-            afterKey = entries.at(-1)?.key;
-            if (afterKey === undefined) break;
-          }
-        } catch {
-          // Ignore storage read failure for a single schedule and continue scanning.
-        }
-      }
-    }
-    return undefined;
-  }
-
-  async function readScheduledTurnReply(sessionId: string, turnId: string): Promise<string> {
-    if (!options.storage.listSessionMessages) return "";
-    try {
-      const messages = await options.storage.listSessionMessages({
-        sessionId,
-        turnIds: [turnId],
-        limit: 20,
-      });
-      const assistantMessages = messages.filter(
-        (msg) => msg.role === "assistant" && msg.turnId === turnId,
-      );
-      const finalAnswers = assistantMessages.filter((msg) => msg.outputPhase === "final_answer");
-      const selected = finalAnswers.length > 0 ? finalAnswers : assistantMessages;
-      const chunks: string[] = [];
-      for (const msg of selected) {
-        const partTexts: string[] = [];
-        for (const part of msg.content) {
-          if (
-            part.type === "text" &&
-            part.visibility !== "internal" &&
-            part.visibility !== "provider_replay_only" &&
-            part.text.trim().length > 0
-          ) {
-            partTexts.push(part.text.trim());
-          }
-        }
-        if (partTexts.length > 0) {
-          chunks.push(partTexts.join("\n\n"));
-        }
-      }
-      return chunks.join("\n\n").trim();
-    } catch {
-      return "";
-    }
   }
 
   return {
@@ -2710,12 +1123,13 @@ export function createLocalChannelManager(
       if (text.length === 0) {
         throw new LocalChannelError(400, "invalid_configuration", "Message text cannot be empty.");
       }
-      return await deliverProactiveText(request.channelId, text);
+      return await deliverProactiveText(runtimeCtx, request.channelId, text);
     },
 
     async sendTestMessage(request: { readonly channelId: string }): Promise<ChannelTestResult> {
       assertNotClosed();
       return await deliverProactiveText(
+        runtimeCtx,
         request.channelId,
         "你好，这是来自 Wanex 的测试消息，频道连接正常。",
         true,
@@ -2754,7 +1168,7 @@ export function createLocalChannelManager(
         return;
       }
 
-      const matched = await findMatchedScheduleBinding(bindings, notice);
+      const matched = await findMatchedScheduleBinding(runtimeCtx, bindings, notice);
       if (!matched) return;
 
       inFlightScheduleTurns.add(notice.turnId);
@@ -2794,7 +1208,7 @@ export function createLocalChannelManager(
           return;
         }
 
-        const replyText = await readScheduledTurnReply(notice.sessionId, notice.turnId);
+        const replyText = await readScheduledTurnReply(runtimeCtx, notice.sessionId, notice.turnId);
         const title = matched.title?.trim();
         let messageText = "";
         if (replyText.length > 0) {
@@ -2821,7 +1235,7 @@ export function createLocalChannelManager(
         }
 
         try {
-          const delivered = await deliverProactiveText(binding.channelId, messageText);
+          const delivered = await deliverProactiveText(runtimeCtx, binding.channelId, messageText);
           await store.recordScheduleTurnDelivery({
             scheduleId: matched.scheduleId,
             turnId: notice.turnId,
@@ -2918,34 +1332,4 @@ function shortWechatOwnerLabel(ilinkUserId: string): string {
   const atIdx = ilinkUserId.indexOf("@");
   const core = atIdx > 0 ? ilinkUserId.slice(0, atIdx) : ilinkUserId;
   return shortIdLabel(core);
-}
-
-function shortIdLabel(raw: string): string {
-  return raw.length > 14 ? `${raw.slice(0, 6)}…${raw.slice(-4)}` : raw;
-}
-
-function safeEqualText(a: string, b: string): boolean {
-  const bufA = Buffer.from(a, "utf8");
-  const bufB = Buffer.from(b, "utf8");
-  if (bufA.byteLength !== bufB.byteLength) return false;
-  return timingSafeEqual(bufA, bufB);
-}
-
-function escapeRegex(text: string): string {
-  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
-function sleepAbortable(ms: number, signal: AbortSignal): Promise<void> {
-  if (signal.aborted) return Promise.resolve();
-  return new Promise<void>((resolve) => {
-    const timer = setTimeout(() => {
-      signal.removeEventListener("abort", onAbort);
-      resolve();
-    }, ms);
-    const onAbort = () => {
-      clearTimeout(timer);
-      resolve();
-    };
-    signal.addEventListener("abort", onAbort, { once: true });
-  });
 }

@@ -1,6 +1,7 @@
 export * from "./host.js"
 export * from "./diagnostics.js"
 export * from "./agent-host.js"
+export * from "./agent-host-client.js"
 export * from "./local-ipc.js"
 export * from "./remote-policy.js"
 export * from "./remote-http.js"

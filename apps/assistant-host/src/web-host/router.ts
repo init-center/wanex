@@ -164,38 +164,43 @@ export async function routeWebRequest(request: WebRequestContext): Promise<void>
     if (request.request.method === "GET" && tryServeBrowserAsset(path, request.browserAssets, request.response)) {
       return
     }
-    if (path === request.eventStreamPath) {
-      if (request.request.method !== "GET") {
-        methodNotAllowed(
-          request.response,
-          "assistant event stream endpoint requires GET"
-        )
-        return
-      }
-      requireHostSession(request)
-      const cursor = parseWebEventStreamCursor(
-        request.request.headers["last-event-id"]
-      )
-      if (!cursor.ok) {
-        sendJson(request.response, 400, {
-          ok: false,
-          error: {
-            code: "invalid_event_cursor",
-            message: cursor.message
-          }
-        })
-        return
-      }
-      const connection = createWebEventStream({
-        source: request.surfaceEvents,
+    if (
+      await tryRouteAssistantCoreEndpoints({
+        path,
+        controller: request.controller,
+        surfaceEvents: request.surfaceEvents,
+        attachments: request.attachments,
+        resourceDeliveries: request.resourceDeliveries,
+        ...(request.audioTranscription === undefined
+          ? {}
+          : { audioTranscription: request.audioTranscription }),
+        ...(request.audioSpeech === undefined ? {} : { audioSpeech: request.audioSpeech }),
+        requestPath: request.requestPath,
+        attachmentPath: request.attachmentPath,
+        resourceDeliveryPreparePath: request.resourceDeliveryPreparePath,
+        resourceDeliveryPath: request.resourceDeliveryPath,
+        resourceDeliveryAudience: request.resourceDeliveryAudience,
+        eventStreamPath: request.eventStreamPath,
+        ...(request.audioTranscriptionPath === undefined
+          ? {}
+          : { audioTranscriptionPath: request.audioTranscriptionPath }),
+        ...(request.audioSpeechPath === undefined
+          ? {}
+          : { audioSpeechPath: request.audioSpeechPath }),
+        maxBodyBytes: request.maxBodyBytes,
+        maxAttachmentBytes: request.maxAttachmentBytes,
+        hostSessionToken: request.hostSessionToken,
+        allowAudioConfigWrite: true,
+        registerStream: (connection) => {
+          request.activeStreams.add(connection)
+          void connection.closed.then(() => {
+            request.activeStreams.delete(connection)
+          })
+        },
         request: request.request,
         response: request.response,
-        ...(cursor.cursor === undefined ? {} : { cursor: cursor.cursor })
       })
-      request.activeStreams.add(connection)
-      void connection.closed.then(() => {
-        request.activeStreams.delete(connection)
-      })
+    ) {
       return
     }
     if (
@@ -334,164 +339,13 @@ export async function routeWebRequest(request: WebRequestContext): Promise<void>
       await handleCapabilitySetup(request)
       return
     }
-    if (path === request.attachmentPath) {
-      if (request.request.method !== "POST") {
-        methodNotAllowed(
-          request.response,
-          "assistant attachment endpoint requires POST"
-        )
-        return
+    sendJson(request.response, 404, {
+      ok: false,
+      error: {
+        code: "not_found",
+        message: "web application route was not found"
       }
-      requireHostSession(request)
-      await handleAttachmentUpload(request)
-      return
-    }
-    if (
-      request.audioTranscriptionPath !== undefined &&
-      path === request.audioTranscriptionPath
-    ) {
-      if (
-        request.request.method !== "GET" &&
-        request.request.method !== "PUT" &&
-        request.request.method !== "POST"
-      ) {
-        methodNotAllowed(
-          request.response,
-          "assistant audio transcription endpoint requires GET, PUT, or POST"
-        )
-        return
-      }
-      requireHostSession(request)
-      if (request.audioTranscription === undefined) {
-        throw new Error("audio transcription route is missing its port")
-      }
-      if (request.request.method === "GET") {
-        await handleAudioTranscriptionConfigRead({
-          audioTranscription: request.audioTranscription,
-          response: request.response,
-        })
-        return
-      }
-      if (request.request.method === "PUT") {
-        await handleAudioTranscriptionConfigSave({
-          audioTranscription: request.audioTranscription,
-          maxBodyBytes: request.maxBodyBytes,
-          request: request.request,
-          response: request.response,
-        })
-        return
-      }
-      await handleAudioTranscription({
-        audioTranscription: request.audioTranscription,
-        request: request.request,
-        response: request.response,
-      })
-      return
-    }
-    if (
-      request.audioSpeechPath !== undefined &&
-      path === request.audioSpeechPath
-    ) {
-      if (
-        request.request.method !== "GET" &&
-        request.request.method !== "PUT" &&
-        request.request.method !== "POST"
-      ) {
-        methodNotAllowed(
-          request.response,
-          "assistant audio speech endpoint requires GET, PUT, or POST"
-        )
-        return
-      }
-      requireHostSession(request)
-      if (request.audioSpeech === undefined) {
-        throw new Error("audio speech route is missing its port")
-      }
-      if (request.request.method === "GET") {
-        await handleAudioSpeechConfigRead({
-          audioSpeech: request.audioSpeech,
-          response: request.response,
-        })
-        return
-      }
-      if (request.request.method === "PUT") {
-        await handleAudioSpeechConfigSave({
-          audioSpeech: request.audioSpeech,
-          maxBodyBytes: request.maxBodyBytes,
-          request: request.request,
-          response: request.response,
-        })
-        return
-      }
-      await handleAudioSpeechSynthesize({
-        audioSpeech: request.audioSpeech,
-        maxBodyBytes: request.maxBodyBytes,
-        request: request.request,
-        response: request.response,
-      })
-      return
-    }
-    if (path === request.resourceDeliveryPreparePath) {
-      if (request.request.method !== "POST") {
-        methodNotAllowed(
-          request.response,
-          "assistant resource delivery prepare endpoint requires POST"
-        )
-        return
-      }
-      requireHostSession(request)
-      await handleResourceDeliveryPrepare({
-        deliveries: request.resourceDeliveries,
-        audience: request.resourceDeliveryAudience,
-        deliveryPath: request.resourceDeliveryPath,
-        maxBodyBytes: request.maxBodyBytes,
-        request: request.request,
-        response: request.response
-      })
-      return
-    }
-    if (path === request.resourceDeliveryPath) {
-      if (
-        request.request.method !== "GET" &&
-        request.request.method !== "HEAD" &&
-        request.request.method !== "DELETE"
-      ) {
-        methodNotAllowed(
-          request.response,
-          "assistant resource delivery endpoint requires GET, HEAD, or DELETE"
-        )
-        return
-      }
-      await handleResourceDelivery({
-        deliveries: request.resourceDeliveries,
-        expectedHostSessionToken: request.hostSessionToken,
-        request: request.request,
-        response: request.response
-      })
-      return
-    }
-    if (path === request.requestPath && request.request.method !== "POST") {
-      methodNotAllowed(
-        request.response,
-        "web application request endpoint requires POST"
-      )
-      return
-    }
-    if (path !== request.requestPath) {
-      sendJson(request.response, 404, {
-        ok: false,
-        error: {
-          code: "not_found",
-          message: "web application route was not found"
-        }
-      })
-      return
-    }
-
-    requireHostSession(request)
-    const body = await readJsonBody(request.request, request.maxBodyBytes)
-    const response = await handleRequest(request.controller, body)
-    sendJson(request.response, 200, response)
+    })
   } catch (error) {
     const normalized = normalizeHttpError(error)
     if (normalized.totalSizeBytes !== undefined) {
@@ -508,6 +362,280 @@ export async function routeWebRequest(request: WebRequestContext): Promise<void>
       }
     })
   }
+}
+
+export interface AssistantCoreRouteOptions {
+  readonly path: string
+  readonly controller: Controller
+  readonly surfaceEvents: WebNodeRequestHandlerOptions["surfaceEvents"]
+  readonly attachments: WebNodeRequestHandlerOptions["attachments"]
+  readonly resourceDeliveries: WebNodeRequestHandlerOptions["resourceDeliveries"]
+  readonly audioTranscription?: WebNodeRequestHandlerOptions["audioTranscription"]
+  readonly audioSpeech?: WebNodeRequestHandlerOptions["audioSpeech"]
+  readonly requestPath: string
+  readonly attachmentPath: string
+  readonly resourceDeliveryPreparePath: string
+  readonly resourceDeliveryPath: string
+  readonly resourceDeliveryAudience: string
+  readonly eventStreamPath: string
+  readonly audioTranscriptionPath?: string
+  readonly audioSpeechPath?: string
+  readonly maxBodyBytes: number
+  readonly maxAttachmentBytes: number
+  readonly hostSessionToken: string
+  readonly allowAudioConfigWrite: boolean
+  readonly registerStream: (connection: WebEventStreamConnection) => void
+  readonly request: IncomingMessage
+  readonly response: ServerResponse
+}
+
+/**
+ * Shared authenticated assistant endpoints composed by both the desktop/web host
+ * (`routeWebRequest`) and LAN mobile access (`mobile-access.ts`).
+ */
+export async function tryRouteAssistantCoreEndpoints(
+  options: AssistantCoreRouteOptions
+): Promise<boolean> {
+  const { path, request, response } = options
+  const requireSession = (): void => {
+    requireWebHostSessionToken({ request, expected: options.hostSessionToken })
+  }
+
+  if (path === options.eventStreamPath) {
+    if (request.method !== "GET") {
+      methodNotAllowed(response, "assistant event stream endpoint requires GET")
+      return true
+    }
+    requireSession()
+    const cursor = parseWebEventStreamCursor(request.headers["last-event-id"])
+    if (!cursor.ok) {
+      sendJson(response, 400, {
+        ok: false,
+        error: { code: "invalid_event_cursor", message: cursor.message },
+      })
+      return true
+    }
+    const connection = createWebEventStream({
+      source: options.surfaceEvents,
+      request,
+      response,
+      ...(cursor.cursor === undefined ? {} : { cursor: cursor.cursor }),
+    })
+    options.registerStream(connection)
+    return true
+  }
+
+  if (path === options.attachmentPath) {
+    if (request.method !== "POST") {
+      methodNotAllowed(response, "assistant attachment endpoint requires POST")
+      return true
+    }
+    requireSession()
+    await handleAttachmentUpload({
+      controller: options.controller,
+      attachments: options.attachments,
+      maxAttachmentBytes: options.maxAttachmentBytes,
+      request,
+      response,
+    })
+    return true
+  }
+
+  if (
+    options.audioTranscriptionPath !== undefined &&
+    path === options.audioTranscriptionPath
+  ) {
+    if (!options.allowAudioConfigWrite) {
+      if (options.audioTranscription === undefined) return false
+      if (request.method === "GET") {
+        requireSession()
+        await handleAudioTranscriptionConfigRead({
+          audioTranscription: options.audioTranscription,
+          response,
+        })
+        return true
+      }
+      if (request.method === "POST") {
+        requireSession()
+        await handleAudioTranscription({
+          audioTranscription: options.audioTranscription,
+          request,
+          response,
+        })
+        return true
+      }
+      sendJson(response, 403, {
+        ok: false,
+        error: {
+          code: "mobile_admin_forbidden",
+          message: "Voice input settings can only be changed on Desktop.",
+        },
+      })
+      return true
+    }
+    if (
+      request.method !== "GET" &&
+      request.method !== "PUT" &&
+      request.method !== "POST"
+    ) {
+      methodNotAllowed(
+        response,
+        "assistant audio transcription endpoint requires GET, PUT, or POST"
+      )
+      return true
+    }
+    requireSession()
+    if (options.audioTranscription === undefined) {
+      throw new Error("audio transcription route is missing its port")
+    }
+    if (request.method === "GET") {
+      await handleAudioTranscriptionConfigRead({
+        audioTranscription: options.audioTranscription,
+        response,
+      })
+      return true
+    }
+    if (request.method === "PUT") {
+      await handleAudioTranscriptionConfigSave({
+        audioTranscription: options.audioTranscription,
+        maxBodyBytes: options.maxBodyBytes,
+        request,
+        response,
+      })
+      return true
+    }
+    await handleAudioTranscription({
+      audioTranscription: options.audioTranscription,
+      request,
+      response,
+    })
+    return true
+  }
+
+  if (options.audioSpeechPath !== undefined && path === options.audioSpeechPath) {
+    if (!options.allowAudioConfigWrite) {
+      if (options.audioSpeech === undefined) return false
+      if (request.method === "GET") {
+        requireSession()
+        await handleAudioSpeechConfigRead({
+          audioSpeech: options.audioSpeech,
+          response,
+        })
+        return true
+      }
+      if (request.method === "POST") {
+        requireSession()
+        await handleAudioSpeechSynthesize({
+          audioSpeech: options.audioSpeech,
+          maxBodyBytes: options.maxBodyBytes,
+          request,
+          response,
+        })
+        return true
+      }
+      sendJson(response, 403, {
+        ok: false,
+        error: {
+          code: "mobile_admin_forbidden",
+          message: "Voice output settings can only be changed on Desktop.",
+        },
+      })
+      return true
+    }
+    if (
+      request.method !== "GET" &&
+      request.method !== "PUT" &&
+      request.method !== "POST"
+    ) {
+      methodNotAllowed(
+        response,
+        "assistant audio speech endpoint requires GET, PUT, or POST"
+      )
+      return true
+    }
+    requireSession()
+    if (options.audioSpeech === undefined) {
+      throw new Error("audio speech route is missing its port")
+    }
+    if (request.method === "GET") {
+      await handleAudioSpeechConfigRead({
+        audioSpeech: options.audioSpeech,
+        response,
+      })
+      return true
+    }
+    if (request.method === "PUT") {
+      await handleAudioSpeechConfigSave({
+        audioSpeech: options.audioSpeech,
+        maxBodyBytes: options.maxBodyBytes,
+        request,
+        response,
+      })
+      return true
+    }
+    await handleAudioSpeechSynthesize({
+      audioSpeech: options.audioSpeech,
+      maxBodyBytes: options.maxBodyBytes,
+      request,
+      response,
+    })
+    return true
+  }
+
+  if (path === options.resourceDeliveryPreparePath) {
+    if (request.method !== "POST") {
+      methodNotAllowed(
+        response,
+        "assistant resource delivery prepare endpoint requires POST"
+      )
+      return true
+    }
+    requireSession()
+    await handleResourceDeliveryPrepare({
+      deliveries: options.resourceDeliveries,
+      audience: options.resourceDeliveryAudience,
+      deliveryPath: options.resourceDeliveryPath,
+      maxBodyBytes: options.maxBodyBytes,
+      request,
+      response,
+    })
+    return true
+  }
+
+  if (path === options.resourceDeliveryPath) {
+    if (
+      request.method !== "GET" &&
+      request.method !== "HEAD" &&
+      request.method !== "DELETE"
+    ) {
+      methodNotAllowed(
+        response,
+        "assistant resource delivery endpoint requires GET, HEAD, or DELETE"
+      )
+      return true
+    }
+    await handleResourceDelivery({
+      deliveries: options.resourceDeliveries,
+      expectedHostSessionToken: options.hostSessionToken,
+      request,
+      response,
+    })
+    return true
+  }
+
+  if (path === options.requestPath) {
+    if (request.method !== "POST") {
+      methodNotAllowed(response, "web application request endpoint requires POST")
+      return true
+    }
+    requireSession()
+    const body = await readJsonBody(request, options.maxBodyBytes)
+    const result = await handleRequest(options.controller, body)
+    sendJson(response, 200, result)
+    return true
+  }
+
+  return false
 }
 
 function requireHostSession(request: WebRequestContext): void {

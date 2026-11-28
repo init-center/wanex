@@ -107,6 +107,32 @@ interface AgentHostCapabilitySnapshot {
 }
 
 // @public (undocumented)
+export interface AgentHostClient {
+    // (undocumented)
+    command(request: Omit<AgentHostCommandRequest, "kind" | "operationKind" | "requestId">): Promise<AgentHostOperationResponse>;
+    // (undocumented)
+    handshake(request: Omit<AgentHostHandshakeRequest, "kind">): Promise<AgentHostHandshakeResponse>;
+    // (undocumented)
+    read(request: Omit<AgentHostReadRequest, "kind" | "operationKind" | "requestId">): Promise<AgentHostOperationResponse>;
+    // (undocumented)
+    replay(request: Omit<AgentHostEventReplayRequest, "kind" | "requestId">): Promise<AgentHostEventReplayResponse>;
+    // (undocumented)
+    subscribe(listener: (event: AgentHostEvent) => void): () => void;
+}
+
+// @public (undocumented)
+export class AgentHostClientError extends Error {
+    constructor(code: AgentHostClientErrorCode, message: string, detail?: AgentHostError);
+    // (undocumented)
+    readonly code: AgentHostClientErrorCode;
+    // (undocumented)
+    readonly detail?: AgentHostError;
+}
+
+// @public (undocumented)
+export type AgentHostClientErrorCode = AgentHostErrorCode | "invalid_response";
+
+// @public (undocumented)
 type AgentHostClientMessage = AgentHostHandshakeRequest | AgentHostOperationRequest | AgentHostEventReplayRequest;
 
 // @public (undocumented)
@@ -875,6 +901,9 @@ interface ContextTokenEstimator {
     // (undocumented)
     estimatePartTokens(part: MessagePart): number;
 }
+
+// @public (undocumented)
+export function createAgentHostClient(transport: AgentHostClientTransport, createRequestId?: () => string): AgentHostClient;
 
 // @public (undocumented)
 export function createInProcessAgentHostEndpoint(options: InProcessAgentHostEndpointOptions): InProcessAgentHostEndpoint;

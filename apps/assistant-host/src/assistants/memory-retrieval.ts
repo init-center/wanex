@@ -59,7 +59,7 @@ export function relevantMemories(records: readonly MemoryRecord[], query: string
   let generalBytes = 0;
   const preferences = records.filter(record => record.applicability === "general")
     .sort((a, b) => priority[a.scope.kind] - priority[b.scope.kind] ||
-      b.updatedAt - a.updatedAt || a.id.localeCompare(b.id));
+      b.updatedAt - a.updatedAt || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   for (const record of preferences) {
     const kind = record.preferenceKind ?? generalMemoryPreference(record.text);
     const size = Buffer.byteLength(record.text);
@@ -89,8 +89,13 @@ export function relevantMemories(records: readonly MemoryRecord[], query: string
     const confident = exact || shortMatches > 1 || wanted.size === 1;
     return { record: document.record, score: confident ? score : 0 };
   }).filter(item => item.score > 0)
-    .sort((a, b) => b.score - a.score || b.record.updatedAt - a.record.updatedAt ||
-      JSON.stringify([a.record.scope.kind, a.record.scope.id, a.record.id]).localeCompare(JSON.stringify([b.record.scope.kind, b.record.scope.id, b.record.id])))
+    .sort((a, b) => {
+      const scoreDiff = b.score - a.score || b.record.updatedAt - a.record.updatedAt;
+      if (scoreDiff !== 0) return scoreDiff;
+      const ak = JSON.stringify([a.record.scope.kind, a.record.scope.id, a.record.id]);
+      const bk = JSON.stringify([b.record.scope.kind, b.record.scope.id, b.record.id]);
+      return ak < bk ? -1 : ak > bk ? 1 : 0;
+    })
     .map(item => item.record);
   return [...general.values(), ...topical];
 }

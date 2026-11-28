@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vite-plus/test"
-import {
-  createAgentHostClient,
-  type AgentHostClientMessage,
-  type AgentHostServerMessage,
-  type AgentHostEvent
+import type {
+  AgentHostClientMessage,
+  AgentHostServerMessage,
+  AgentHostEvent
 } from "@wanex/protocol"
 import {
+  createAgentHostClient,
   createRemoteAgentHostHttpClientTransport,
   REMOTE_AGENT_HOST_SSE_EVENT_NAME,
   REMOTE_AGENT_HOST_SSE_RESET_NAME,

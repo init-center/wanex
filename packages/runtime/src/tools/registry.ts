@@ -52,6 +52,7 @@ export interface BegunToolExecution {
 
 export class ToolRegistry {
   private readonly tools = new Map<string, ToolDefinition>()
+  private readonly executionDescriptors = new Map<string, JsonValue>()
   private readonly validators = new Map<string, Promise<InputValidator>>()
 
   register(tool: ToolDefinition): void {
@@ -61,6 +62,12 @@ export class ToolRegistry {
     }
     const registered = normalizeToolDefinition(tool)
     this.tools.set(registered.name, registered)
+    this.executionDescriptors.set(
+      registered.name,
+      deepFreeze(
+        jsonClone(executionDescriptor(projectDescriptor(registered), registered.runtimeBinding))
+      )
+    )
   }
 
   list(): ToolDescriptor[] {
@@ -139,11 +146,11 @@ export class ToolRegistry {
       toolCallId: request.call.toolCallId,
       toolName: request.call.toolName,
       input: request.call.input,
-      descriptor: jsonClone(
+      descriptor:
         tool === undefined
-          ? descriptor
-          : executionDescriptor(descriptor, tool.runtimeBinding)
-      ),
+          ? jsonClone(descriptor)
+          : (this.executionDescriptors.get(tool.name) ??
+            jsonClone(executionDescriptor(descriptor, tool.runtimeBinding))),
       permission: jsonClone(permission),
       ...(prepared.callPresentation === undefined
         ? {}
@@ -1022,7 +1029,8 @@ function projectDescriptor(tool: ToolDefinition): ToolDescriptor {
           requiredCapabilities: tool.requiredCapabilities
             .map(normalizeModelCapabilityRequirement)
             .sort((left, right) =>
-              modelCapabilityRequirementKey(left).localeCompare(
+              compareCanonicalStrings(
+                modelCapabilityRequirementKey(left),
                 modelCapabilityRequirementKey(right)
               )
             )
@@ -1054,22 +1062,39 @@ function rejectedOutcome(
   }
 }
 
+type AjvConstructor = new (options: {
+  readonly allErrors: boolean
+  readonly strict: boolean
+}) => { compile(schema: ToolInputSchema): InputValidator }
+
+let sharedAjvConstructor: Promise<AjvConstructor> | undefined
+let sharedAjvInstance: Promise<{ compile(schema: ToolInputSchema): InputValidator }> | undefined
+
+async function loadAjvConstructor(): Promise<AjvConstructor> {
+  sharedAjvConstructor ??= import("ajv").then((imported) => {
+    const candidate = imported.default as unknown
+    return (
+      typeof candidate === "object" &&
+      candidate !== null &&
+      "default" in candidate
+        ? candidate.default
+        : candidate
+    ) as AjvConstructor
+  })
+  return await sharedAjvConstructor
+}
+
 async function compileInputValidator(
   schema: ToolInputSchema
 ): Promise<InputValidator> {
-  const imported = await import("ajv")
-  const candidate = imported.default as unknown
-  const Ajv = (
-    typeof candidate === "object" &&
-    candidate !== null &&
-    "default" in candidate
-      ? candidate.default
-      : candidate
-  ) as new (options: {
-    readonly allErrors: boolean
-    readonly strict: boolean
-  }) => { compile(schema: ToolInputSchema): InputValidator }
-  const ajv = new Ajv({ allErrors: true, strict: true })
+  if ("$id" in schema && typeof (schema as Record<string, unknown>).$id === "string") {
+    const Ajv = await loadAjvConstructor()
+    return new Ajv({ allErrors: true, strict: true }).compile(schema) as InputValidator
+  }
+  sharedAjvInstance ??= loadAjvConstructor().then(
+    (Ajv) => new Ajv({ allErrors: true, strict: true })
+  )
+  const ajv = await sharedAjvInstance
   return ajv.compile(schema) as InputValidator
 }
 

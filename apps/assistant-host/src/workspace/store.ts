@@ -31,7 +31,7 @@ export async function normalizeRoots(input: readonly WorkspaceRoot[]): Promise<r
   if (!Array.isArray(input) || input.length > 16) throw new Error("workspace supports at most 16 authority roots")
   const roots: RootIdentity[] = []
   const ids = new Set<string>()
-  for (const root of [...input].sort((a, b) => a.id.localeCompare(b.id))) {
+  for (const root of [...input].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))) {
     opaque(root.id)
     if (ids.has(root.id)) throw new Error("workspace root IDs must be unique")
     ids.add(root.id)
@@ -52,7 +52,7 @@ export async function normalizeRoots(input: readonly WorkspaceRoot[]): Promise<r
     }
     roots.push({ id: root.id, path, effects, device: String(metadata.dev), inode: String(metadata.ino) })
   }
-  return roots.sort((a, b) => a.id.localeCompare(b.id))
+  return roots.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
 }
 
 export function authorityRoots(entry: ConfigEntryRecord): readonly RootIdentity[] {

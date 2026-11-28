@@ -38,7 +38,7 @@ export function providerConnectionCatalogJson(connections: readonly ProviderConn
       new Set(connections.map(connection => connection.id)).size !== connections.length) {
     throw new Error("provider connection catalog is full or has duplicate IDs")
   }
-  return { version: 1, connections: [...connections].sort((a, b) => a.id.localeCompare(b.id)).map(providerConnectionToJson) }
+  return { version: 1, connections: [...connections].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)).map(providerConnectionToJson) }
 }
 
 export async function readProviderConnection(storage: CoreStore, connectionId: string): Promise<ProviderConnection | null> {

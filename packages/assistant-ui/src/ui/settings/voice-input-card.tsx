@@ -6,22 +6,21 @@ import type {
   Client,
 } from "../../client/contracts.js";
 import { useAppTranslation } from "../../i18n/provider.js";
-import {
-  AudioLines,
-  CheckCircle2,
-  ChevronRight,
-  Laptop,
-  ProviderEndpoint,
-} from "../icons/index.js";
+import { AudioLines, CheckCircle2, ChevronRight } from "../icons/index.js";
 import { Disclosure, DisclosureTrigger } from "../primitives/disclosure.js";
 import { EditorDialog } from "../primitives/editor-dialog.js";
 import { Segmented } from "../primitives/segmented.js";
-import selectStyles from "../primitives/select.module.css";
 import buttons from "../primitives/styles.module.css";
 import { StatusToast } from "../primitives/toast.js";
-import { ProviderMark } from "./provider-mark.js";
-import settings from "./styles.module.css";
 import styles from "./model-settings.module.css";
+import {
+  detectPresetByOrigin,
+  renderVoicePresetMark,
+  sameOrigin,
+  shortModelLabel,
+  VoiceApiKeyField,
+  VoicePurposeRow,
+} from "./voice-card-shared.js";
 
 type VoicePresetId = "siliconflow" | "groq" | "openai" | "gemini" | "local" | "custom";
 
@@ -92,76 +91,14 @@ const VOICE_PRESETS: readonly VoicePreset[] = [
   },
 ];
 
-function urlOrigin(value?: string): string | undefined {
-  if (!value) return undefined;
-  try {
-    return new URL(value.trim()).origin;
-  } catch {
-    return undefined;
-  }
-}
-
-function sameOrigin(a?: string, b?: string): boolean {
-  const originA = urlOrigin(a);
-  const originB = urlOrigin(b);
-  return originA !== undefined && originA === originB;
-}
-
-function isLoopbackUrl(value?: string): boolean {
-  if (!value) return false;
-  try {
-    const parsed = new URL(value.trim());
-    return (
-      parsed.hostname === "127.0.0.1" ||
-      parsed.hostname === "localhost" ||
-      parsed.hostname === "::1" ||
-      parsed.hostname === "[::1]"
-    );
-  } catch {
-    return false;
-  }
-}
-
 function detectPresetId(
   protocol?: AudioTranscriptionProtocol,
   baseUrl?: string,
 ): VoicePresetId {
-  const trimmed = baseUrl?.trim() ?? "";
-  if (!trimmed) return "siliconflow";
-  if (isLoopbackUrl(trimmed)) return "local";
-  const origin = urlOrigin(trimmed);
-  for (const preset of VOICE_PRESETS) {
-    if (preset.id === "local" || preset.id === "custom") continue;
-    if (origin !== undefined && origin === urlOrigin(preset.baseUrl)) {
-      return preset.id;
-    }
-  }
-  if (protocol === "gemini" && trimmed.includes("googleapis.com")) return "gemini";
+  const detected = detectPresetByOrigin(VOICE_PRESETS, baseUrl);
+  if (detected !== "custom") return detected;
+  if (protocol === "gemini" && (baseUrl?.trim() ?? "").includes("googleapis.com")) return "gemini";
   return "custom";
-}
-
-function shortModelLabel(modelId?: string): string {
-  if (!modelId) return "";
-  const trimmed = modelId.trim();
-  const slash = trimmed.lastIndexOf("/");
-  return slash >= 0 && slash < trimmed.length - 1 ? trimmed.slice(slash + 1) : trimmed;
-}
-
-function renderPresetMark(id: VoicePresetId): ReactNode {
-  switch (id) {
-    case "siliconflow":
-      return <ProviderMark presetId="siliconcloud" size={17} />;
-    case "groq":
-      return <ProviderMark presetId="groq" size={17} />;
-    case "openai":
-      return <ProviderMark presetId="openai" size={17} />;
-    case "gemini":
-      return <ProviderMark presetId="google" size={17} />;
-    case "local":
-      return <Laptop size={16} aria-hidden="true" />;
-    case "custom":
-      return <ProviderEndpoint size={16} aria-hidden="true" />;
-  }
 }
 
 export function VoiceInputPurposeRow({
@@ -372,48 +309,23 @@ export function VoiceInputPurposeRow({
   }
 
   const apiKeyField = (optionalLocal: boolean) => (
-    <label>
-      <span className={styles.voiceLabelRow}>
-        <span>{t("apiKey")}</span>
-        {hasSavedKeyForOrigin ? (
-          <>
-            <span className={styles.voiceSavedTag}>{t("saved")}</span>
-            <button
-              type="button"
-              className={styles.voiceInlineLink}
-              data-ui-voice-clear-key
-              disabled={saving}
-              onClick={() => {
-                setCredential("");
-                setClearCredential(true);
-              }}
-            >
-              {t("voiceClearKey")}
-            </button>
-          </>
-        ) : null}
-      </span>
-      <input
-        name="voice-api-key"
-        type="password"
-        autoComplete="off"
-        spellCheck={false}
-        value={credential}
-        placeholder={
-          hasSavedKeyForOrigin
-            ? t("voiceApiKeySavedPlaceholder")
-            : optionalLocal || isLoopbackUrl(baseUrl)
-              ? t("optional")
-              : t("voiceApiKeyPlaceholder")
-        }
-        disabled={saving}
-        onChange={(event) => {
-          setCredential(event.currentTarget.value);
-          if (event.currentTarget.value.length > 0) setClearCredential(false);
-        }}
-      />
-      <small>{t("secureStorage")}</small>
-    </label>
+    <VoiceApiKeyField
+      name="voice-api-key"
+      clearAttr="data-ui-voice-clear-key"
+      value={credential}
+      baseUrl={baseUrl}
+      optionalLocal={optionalLocal}
+      hasSavedKeyForOrigin={hasSavedKeyForOrigin}
+      saving={saving}
+      onChange={(nextValue) => {
+        setCredential(nextValue);
+        if (nextValue.length > 0) setClearCredential(false);
+      }}
+      onClear={() => {
+        setCredential("");
+        setClearCredential(true);
+      }}
+    />
   );
 
   const protocolField = (
@@ -474,33 +386,18 @@ export function VoiceInputPurposeRow({
 
   return (
     <>
-      <div className={`${settings["settings-row"]} ${styles.purposeRow}`} data-ui-voice-row>
-        <span className={settings["settings-row-copy"]}>
-          <strong>{t("voiceInputTitle")}</strong>
-          <small>{t("voiceInputPurposeHint")}</small>
-        </span>
-        <button
-          type="button"
-          className={selectStyles.trigger}
-          aria-label={t("voiceInputTitle")}
-          title={readyTargetFull || triggerLabel}
-          data-variant="compact"
-          data-ui-select="voice-input"
-          data-ui-voice-trigger
-          data-ui-voice-readiness={readiness?.ready ? "ready" : "unready"}
-          data-placeholder={!loading && !readiness?.ready ? "" : undefined}
-          disabled={loading}
-          onClick={openDialog}
-        >
-          <span className={selectStyles.value}>
-            {!loading && readiness?.ready ? (
-              <span className={styles.voiceReadyDot} aria-hidden="true" />
-            ) : null}
-            <span>{triggerLabel}</span>
-          </span>
-          <ChevronRight className={selectStyles.icon} size={14} aria-hidden="true" />
-        </button>
-      </div>
+      <VoicePurposeRow
+        title={t("voiceInputTitle")}
+        hint={t("voiceInputPurposeHint")}
+        triggerLabel={triggerLabel}
+        triggerTitle={readyTargetFull || triggerLabel}
+        loading={loading}
+        ready={readiness?.ready === true}
+        selectId="voice-input"
+        rowVariant="input"
+        showPlaceholder={!loading && !readiness?.ready}
+        onOpen={openDialog}
+      />
 
       {open ? (
         <EditorDialog
@@ -611,7 +508,7 @@ export function VoiceInputPurposeRow({
                           onClick={() => applyPresetValues(preset.id)}
                         >
                           <span className={styles.voicePresetMark}>
-                            {renderPresetMark(preset.id)}
+                            {renderVoicePresetMark(preset.id)}
                           </span>
                           <strong>{t(preset.labelKey)}</strong>
                           {subtitle ? <small>{subtitle}</small> : null}

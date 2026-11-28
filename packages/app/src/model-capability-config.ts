@@ -41,7 +41,7 @@ export function wanexAppModelCapabilityRouteMapToJson(
   routes: WanexAppModelCapabilityRouteMap,
 ): JsonValue {
   return Object.fromEntries(
-    Object.entries(routes).sort(([left], [right]) => left.localeCompare(right)),
+    Object.entries(routes).sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0)),
   ) as JsonValue;
 }
 

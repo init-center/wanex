@@ -47,7 +47,7 @@ export async function listWanexAppModelCapabilityRoutes(
   const routes = await readWanexAppModelCapabilityRouteMap(storage)
   return {
     routes: Object.entries(routes)
-      .sort(([left], [right]) => left.localeCompare(right))
+      .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
       .map(([operation, modelEndpointId]) => ({
         operation: operation as WanexAppRoutableModelOperation,
         modelEndpointId
@@ -292,7 +292,7 @@ function compareEndpointRecommendation(
   return (
     sourceRank[left.model.catalog.source] -
       sourceRank[right.model.catalog.source] ||
-    left.id.localeCompare(right.id)
+    (left.id < right.id ? -1 : left.id > right.id ? 1 : 0)
   )
 }
 

@@ -18,7 +18,7 @@ import { createDesktopNavigationStore } from "./assistant/navigation-store.js";
 import { performance } from "node:perf_hooks";
 import { join, parse } from "node:path";
 import { homedir } from "node:os";
-import { readFile, realpath, writeFile } from "node:fs/promises";
+import { realpath } from "node:fs/promises";
 import {
   app,
   BrowserWindow,
@@ -44,22 +44,15 @@ import {
   type LocalStorageConfig,
   type AssistantWebApp,
 } from "@wanex/assistant-host";
-import { createWanexLocalKeychainSecretStoreFromBinding } from "@wanex/local-credential-store/binding";
 import { wanexLocalCredentialPolicy } from "@wanex/local-credential-store";
-import { resolveLocalSystemService } from "@wanex/assistant-host/system-service";
-import {
-  loadWanexDesktopCredentialBinding,
-  resolveWanexDesktopCredentialArtifact,
-  WANEX_DESKTOP_CREDENTIAL_ARTIFACT_FILE,
-} from "./credential-artifact.js";
 import {
   closeWanexDesktopOwnedResources,
   createWanexDesktopOwnedLifecycle,
   shouldShutdownAfterWindowAllClosed,
 } from "./lifecycle.js";
 import {
-  createWanexDesktopNavigationPolicy,
   allowsDesktopPermission,
+  createWanexDesktopNavigationPolicy,
   resolveWanexDesktopWindowChrome,
   type WanexDesktopNavigationPolicy,
   type WanexDesktopWindowChromePolicy,
@@ -114,21 +107,12 @@ import {
 } from "./workspace-task-profile-trust.js";
 import { DESKTOP_WORKSPACE_COMMAND_PROGRAMS } from "./workspace-command-profile.js";
 import { desktopDevelopment } from "./development.js";
-import { CARD_POPOUT_QUERY_PARAM } from "./cards/bridge.js";
 import {
   createDesktopCardPopoutManager,
   installDesktopCardsIpc,
   type DesktopCardPopoutManager,
 } from "./cards/manager.js";
-import {
-  DESKTOP_QUICK_ASK_IPC,
-  QUICK_ASK_DEFAULT_WIDTH,
-  QUICK_ASK_MIN_HEIGHT,
-  QUICK_ASK_QUERY_PARAM,
-  QUICK_ASK_SCREEN_MARGIN,
-  resolveQuickAskBounds,
-  type QuickAskCustomPosition,
-} from "./quick-ask/bridge.js";
+import { DESKTOP_QUICK_ASK_IPC } from "./quick-ask/bridge.js";
 import {
   MACOS_SCREEN_PERMISSION_URL,
   captureScreenRegion,
@@ -138,6 +122,20 @@ import {
   installDesktopQuickAskIpc,
   type DesktopQuickAskManager,
 } from "./quick-ask/manager.js";
+import {
+  createDesktopCredentialStore,
+  readProofAssistantDiagnostics,
+  removeProofProviders,
+  requiredProofValue,
+  resolveDesktopSystemService,
+  writeProofReceipt,
+} from "./main-bootstrap.js";
+import {
+  createCardPopoutWindowFactory,
+  createQuickAskWindowFactory,
+  openDesktopDirectoryDialog,
+  presentDesktopWindow,
+} from "./main-windows.js";
 
 const processStartedAt = performance.now();
 const proofEnv = readDesktopProofEnvironment(process.env);
@@ -263,8 +261,12 @@ if (!instanceLock.acquired) {
   installAppLifecycle();
   void start().catch(async (error: unknown) => {
     console.error(formatWanexDesktopError(error));
-    const assistantDiagnostics = await readProofAssistantDiagnostics();
+    const assistantDiagnostics = await readProofAssistantDiagnostics({
+      ...(proofStep === undefined ? {} : { proofStep }),
+      ...(assistant === undefined ? {} : { assistant }),
+    });
     await writeProofReceipt(
+      proofReceiptPath,
       createWanexDesktopProofFailureReceipt({
         error,
         failurePhase,
@@ -276,40 +278,11 @@ if (!instanceLock.acquired) {
   });
 }
 
-async function readProofAssistantDiagnostics(): Promise<unknown | undefined> {
-  const activeAssistant = assistant;
-  if (proofStep !== "lifecycle" || activeAssistant === undefined) {
-    return undefined;
-  }
-  const observed = activeAssistant.controller.snapshot();
-  let timeout: ReturnType<typeof setTimeout> | undefined;
-  let timedOut = false;
-  try {
-    const refreshed = await Promise.race([
-      activeAssistant.controller.refresh(),
-      new Promise<never>((_resolve, reject) => {
-        timeout = setTimeout(() => {
-          timedOut = true;
-          reject(new Error("Assistant diagnostics timed out"));
-        }, 2_000);
-      }),
-    ]);
-    return { refreshState: "succeeded", observed, refreshed };
-  } catch (error) {
-    desktopProofDiagnostic("read-assistant-diagnostics", error);
-    return {
-      refreshState: timedOut ? "timed_out" : "failed",
-      observed,
-    };
-  } finally {
-    if (timeout !== undefined) clearTimeout(timeout);
-  }
-}
-
 async function failProofBeforeStartup(error: Error): Promise<void> {
   console.error(formatWanexDesktopError(error));
   try {
     await writeProofReceipt(
+      proofReceiptPath,
       createWanexDesktopProofFailureReceipt({
         error,
         failurePhase: "single_instance_lock",
@@ -376,11 +349,23 @@ async function start(): Promise<void> {
   let artifactVerifiedAt = prerequisitesStartedAt;
   let credentialResolvedAt = prerequisitesStartedAt;
   const [service, credentialStore] = await Promise.all([
-    resolveDesktopSystemService().then((resolved) => {
+    resolveDesktopSystemService({
+      isPackaged: app.isPackaged,
+      resourcesPath: process.resourcesPath,
+      platform: process.platform,
+      env: process.env,
+    }).then((resolved) => {
       artifactVerifiedAt = performance.now();
       return resolved;
     }),
-    createDesktopCredentialStore(storage).then((resolved) => {
+    createDesktopCredentialStore({
+      storage,
+      isPackaged: app.isPackaged,
+      resourcesPath: process.resourcesPath,
+      ...(process.env.WANEX_DESKTOP_CREDENTIAL_DIR === undefined
+        ? {}
+        : { credentialDir: process.env.WANEX_DESKTOP_CREDENTIAL_DIR }),
+    }).then((resolved) => {
       credentialResolvedAt = performance.now();
       return resolved;
     }),
@@ -619,84 +604,11 @@ async function start(): Promise<void> {
         presentWindow(window, true);
       }
     },
-    async createWindow(windowId, target) {
-      if (rendererUrl === undefined) {
-        throw new Error("Desktop renderer is not ready for detached cards");
-      }
-      const ownedOrigin = new URL(rendererUrl).origin;
-      const popoutDark =
-        target.theme === "dark"
-          ? true
-          : target.theme === "light"
-            ? false
-            : nativeTheme.shouldUseDarkColors;
-      const popout = new BrowserWindow({
-        width: 560,
-        height: 640,
-        minWidth: 360,
-        minHeight: 360,
-        show: false,
-        frame: false,
-        hasShadow: true,
-        roundedCorners: true,
-        autoHideMenuBar: true,
-        title: target.title,
-        backgroundColor: popoutDark ? "#151619" : "#ffffff",
-        webPreferences: {
-          contextIsolation: true,
-          nodeIntegration: false,
-          sandbox: true,
-          preload: join(__dirname, "preload.cjs"),
-        },
-      });
-      popout.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
-      popout.webContents.on("will-navigate", (event, url) => {
-        const allowed =
-          windowNavigation?.allows(url) ??
-          (() => {
-            try {
-              return new URL(url).origin === ownedOrigin;
-            } catch {
-              return false;
-            }
-          })();
-        if (!allowed) event.preventDefault();
-      });
-      popout.webContents.on("will-attach-webview", (event) => event.preventDefault());
-      const popoutUrl = new URL(rendererUrl);
-      popoutUrl.searchParams.set(CARD_POPOUT_QUERY_PARAM, windowId);
-      return {
-        webContents: popout.webContents,
-        isDestroyed: () => popout.isDestroyed(),
-        isMinimized: () => popout.isMinimized(),
-        restore: () => popout.restore(),
-        show: () => popout.show(),
-        focus: () => popout.focus(),
-        close: () => popout.close(),
-        setAlwaysOnTop: (flag) => popout.setAlwaysOnTop(flag),
-        isPointerInside: () => {
-          if (popout.isDestroyed() || !popout.isVisible()) return false;
-          const point = screen.getCursorScreenPoint();
-          const bounds = popout.getBounds();
-          return (
-            point.x >= bounds.x &&
-            point.x < bounds.x + bounds.width &&
-            point.y >= bounds.y &&
-            point.y < bounds.y + bounds.height
-          );
-        },
-        onClosed: (listener) => {
-          popout.on("closed", listener);
-        },
-        load: async () => {
-          await popout.loadURL(popoutUrl.toString());
-          if (!popout.isDestroyed()) {
-            popout.show();
-            popout.focus();
-          }
-        },
-      };
-    },
+    createWindow: createCardPopoutWindowFactory({
+      preloadDir: __dirname,
+      getRendererUrl: () => rendererUrl,
+      getWindowNavigation: () => windowNavigation,
+    }),
   });
   removeCardsIpc = installDesktopCardsIpc({
     ipcMain,
@@ -733,123 +645,13 @@ async function start(): Promise<void> {
     onOpenInMainWindow: (sessionId) => {
       openSessionInMainWindow(sessionId);
     },
-    async createWindow() {
-      if (rendererUrl === undefined || windowNavigation === undefined) {
-        throw new Error("Desktop renderer is not ready for Quick Ask");
-      }
-      const qaWindow = new BrowserWindow({
-        width: QUICK_ASK_DEFAULT_WIDTH,
-        height: QUICK_ASK_MIN_HEIGHT,
-        resizable: false,
-        movable: true,
-        minimizable: false,
-        maximizable: false,
-        fullscreenable: false,
-        alwaysOnTop: true,
-        ...(process.platform === "darwin" ? {} : { skipTaskbar: true }),
-        show: false,
-        frame: false,
-        hasShadow: true,
-        roundedCorners: true,
-        autoHideMenuBar: true,
-        title: "Wanex Quick Ask",
-        backgroundColor: nativeTheme.shouldUseDarkColors ? "#151619" : "#ffffff",
-        webPreferences: {
-          contextIsolation: true,
-          nodeIntegration: false,
-          sandbox: true,
-          preload: join(__dirname, "preload.cjs"),
-        },
-      });
-      if (process.platform === "darwin") {
-        // Never transform process type on macOS — omitting skipTransformProcessType
-        // turns the entire Electron app into a UIElement, hiding the Dock icon and Menu Bar.
-        qaWindow.setVisibleOnAllWorkspaces(true, { skipTransformProcessType: true });
-      }
-      const nav = windowNavigation;
-      qaWindow.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
-      qaWindow.webContents.on("will-navigate", (event, url) => {
-        if (!nav.allows(url)) event.preventDefault();
-      });
-      qaWindow.webContents.on("will-attach-webview", (event) => event.preventDefault());
-      qaWindow.on("close", (event) => {
-        if (lifecycle.state === "open" && !qaWindow.isDestroyed()) {
-          event.preventDefault();
-          qaWindow.hide();
-        }
-      });
-      let customPosition: QuickAskCustomPosition | undefined;
-      let programmaticMove = false;
-      const applyBounds = (bounds: { x: number; y: number; width: number; height: number }) => {
-        programmaticMove = true;
-        try {
-          qaWindow.setBounds(bounds, false);
-        } finally {
-          programmaticMove = false;
-        }
-      };
-      qaWindow.on("moved", () => {
-        if (programmaticMove || qaWindow.isDestroyed()) return;
-        const bounds = qaWindow.getBounds();
-        const display = screen.getDisplayMatching(bounds);
-        customPosition = { displayId: display.id, x: bounds.x, y: bounds.y };
-      });
-      const positionOnActiveDisplay = () => {
-        if (qaWindow.isDestroyed()) return;
-        const mainFocused =
-          window !== undefined &&
-          !window.isDestroyed() &&
-          window.isVisible() &&
-          !window.isMinimized() &&
-          window.isFocused();
-        const anchorBounds = mainFocused ? window!.getBounds() : undefined;
-        const display =
-          anchorBounds !== undefined
-            ? screen.getDisplayMatching(anchorBounds)
-            : screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
-        const bounds = qaWindow.getBounds();
-        applyBounds(
-          resolveQuickAskBounds({
-            display: { id: display.id, ...display.workArea },
-            currentHeight: bounds.height,
-            ...(customPosition === undefined ? {} : { customPosition }),
-            ...(anchorBounds === undefined ? {} : { anchorBounds }),
-          }),
-        );
-      };
-      const quickAskUrl = new URL(rendererUrl);
-      quickAskUrl.searchParams.set(QUICK_ASK_QUERY_PARAM, "1");
-      return {
-        webContents: qaWindow.webContents,
-        isDestroyed: () => qaWindow.isDestroyed(),
-        isVisible: () => !qaWindow.isDestroyed() && qaWindow.isVisible(),
-        isFocused: () => !qaWindow.isDestroyed() && qaWindow.isFocused(),
-        show: () => qaWindow.show(),
-        focus: () => qaWindow.focus(),
-        hide: () => qaWindow.hide(),
-        destroy: () => qaWindow.destroy(),
-        setHeight: (height) => {
-          if (qaWindow.isDestroyed()) return;
-          const bounds = qaWindow.getBounds();
-          const workArea = screen.getDisplayMatching(bounds).workArea;
-          const nextHeight = Math.min(
-            height,
-            Math.max(QUICK_ASK_MIN_HEIGHT, workArea.height - QUICK_ASK_SCREEN_MARGIN * 2),
-          );
-          const maxY = workArea.y + workArea.height - nextHeight - QUICK_ASK_SCREEN_MARGIN;
-          const nextY = Math.max(workArea.y + QUICK_ASK_SCREEN_MARGIN, Math.min(bounds.y, maxY));
-          applyBounds({ x: bounds.x, y: nextY, width: bounds.width, height: nextHeight });
-        },
-        positionOnActiveDisplay,
-        onClosed: (listener) => {
-          qaWindow.on("closed", listener);
-        },
-        load: async () => {
-          positionOnActiveDisplay();
-          await qaWindow.loadURL(quickAskUrl.toString());
-        },
-      };
-    },
+    createWindow: createQuickAskWindowFactory({
+      preloadDir: __dirname,
+      getRendererUrl: () => rendererUrl,
+      getWindowNavigation: () => windowNavigation,
+      getMainWindow: () => window,
+      isLifecycleOpen: () => lifecycle.state === "open",
+    }),
   });
   removeQuickAskIpc = installDesktopQuickAskIpc({
     ipcMain,
@@ -868,7 +670,9 @@ async function start(): Promise<void> {
     await runPackagedAcceptance({
       activeWindow: window, processStartedAt, proofStep, proofProviderBaseUrl, proofProviderCredential,
       proofRemoteServerUrl, proofRemoteProfileId, proofRemoteProfileName, proofNormalScreenshotPath, proofNarrowScreenshotPath,
-      acceptance, lifecycle, removeProofProviders, writeProofReceipt,
+      acceptance, lifecycle,
+      removeProofProviders: () => removeProofProviders(assistant),
+      writeProofReceipt: (value) => writeProofReceipt(proofReceiptPath, value),
       setPhase: value => { failurePhase = value; }, finish: () => { exitAllowed = true; app.exit(0); },
       timings: {
       appReadyAt,
@@ -885,15 +689,6 @@ async function start(): Promise<void> {
   }
   presentWindow(window);
   if (developmentRenderer !== undefined) console.log(`Wanex desktop development: ${developmentRenderer.url}`);
-}
-
-function desktopProofDiagnostic(operation: string, error?: unknown): void {
-  if (error === undefined) {
-    console.error(`[wanex-desktop-proof] ${operation}`);
-    return;
-  }
-  const detail = error instanceof Error ? error.message : String(error);
-  console.error(`[wanex-desktop-proof] ${operation}: ${detail}`);
 }
 
 function workbenchIpcOptions() {
@@ -920,40 +715,11 @@ function workbenchIpcOptions() {
   };
 }
 
-function openSessionInMainWindow(sessionId?: string): void {
-  if (lifecycle.state !== "open") return;
-  if (window !== undefined && !window.isDestroyed()) {
-    presentWindow(window, true);
-    if (!window.webContents.isDestroyed()) {
-      window.webContents.send(DESKTOP_QUICK_ASK_IPC.openSessionEvent, sessionId ?? null);
-    }
-    trayController?.refreshMenu();
-    return;
-  }
-  if (rendererUrl === undefined) return;
-  const createdWindow = createAssistantWindow(
-    resolveWanexDesktopWindowChrome(process.platform),
-  );
-  window = createdWindow.window;
-  windowNavigation = createdWindow.navigation;
-  windowNavigation.bindOwnedOrigin(rendererUrl);
-  removeWorkbenchIpc?.();
-  removeWorkbenchIpc = installWorkbenchIpc(window, new URL(rendererUrl).origin, workbenchIpcOptions());
-  const targetWindow = window;
-  void targetWindow.loadURL(rendererUrl).then(() => {
-    if (lifecycle.state === "open" && window === targetWindow && !targetWindow.isDestroyed()) {
-      presentWindow(targetWindow, true);
-      if (!targetWindow.webContents.isDestroyed()) {
-        targetWindow.webContents.send(DESKTOP_QUICK_ASK_IPC.openSessionEvent, sessionId ?? null);
-      }
-      trayController?.refreshMenu();
-    }
-  }, (error: unknown) => {
-    if (lifecycle.state === "open" && window === targetWindow && !targetWindow.isDestroyed()) console.error(formatWanexDesktopError(error));
-  });
-}
-
-function summonAssistantWindow(toggleIfFocused: boolean, mode: DesktopSummonMode = "focus"): void {
+function presentAndDeliverToMainWindow(
+  channel: string,
+  payload: unknown,
+  toggleIfFocused = false,
+): void {
   if (lifecycle.state !== "open") return;
   if (window !== undefined && !window.isDestroyed()) {
     if (toggleIfFocused && window.isVisible() && window.isFocused()) {
@@ -963,32 +729,43 @@ function summonAssistantWindow(toggleIfFocused: boolean, mode: DesktopSummonMode
     }
     presentWindow(window, true);
     if (!window.webContents.isDestroyed()) {
-      window.webContents.send(DESKTOP_ASSISTANT_IPC.summon, mode);
+      window.webContents.send(channel, payload);
     }
     trayController?.refreshMenu();
     return;
   }
   if (rendererUrl === undefined) return;
-  const createdWindow = createAssistantWindow(
-    resolveWanexDesktopWindowChrome(process.platform),
-  );
+  const createdWindow = createAssistantWindow(resolveWanexDesktopWindowChrome(process.platform));
   window = createdWindow.window;
   windowNavigation = createdWindow.navigation;
   windowNavigation.bindOwnedOrigin(rendererUrl);
   removeWorkbenchIpc?.();
   removeWorkbenchIpc = installWorkbenchIpc(window, new URL(rendererUrl).origin, workbenchIpcOptions());
   const targetWindow = window;
-  void targetWindow.loadURL(rendererUrl).then(() => {
-    if (lifecycle.state === "open" && window === targetWindow && !targetWindow.isDestroyed()) {
-      presentWindow(targetWindow, true);
-      if (!targetWindow.webContents.isDestroyed()) {
-        targetWindow.webContents.send(DESKTOP_ASSISTANT_IPC.summon, mode);
+  void targetWindow.loadURL(rendererUrl).then(
+    () => {
+      if (lifecycle.state === "open" && window === targetWindow && !targetWindow.isDestroyed()) {
+        presentWindow(targetWindow, true);
+        if (!targetWindow.webContents.isDestroyed()) {
+          targetWindow.webContents.send(channel, payload);
+        }
+        trayController?.refreshMenu();
       }
-      trayController?.refreshMenu();
-    }
-  }, (error: unknown) => {
-    if (lifecycle.state === "open" && window === targetWindow && !targetWindow.isDestroyed()) console.error(formatWanexDesktopError(error));
-  });
+    },
+    (error: unknown) => {
+      if (lifecycle.state === "open" && window === targetWindow && !targetWindow.isDestroyed()) {
+        console.error(formatWanexDesktopError(error));
+      }
+    },
+  );
+}
+
+function openSessionInMainWindow(sessionId?: string): void {
+  presentAndDeliverToMainWindow(DESKTOP_QUICK_ASK_IPC.openSessionEvent, sessionId ?? null);
+}
+
+function summonAssistantWindow(toggleIfFocused: boolean, mode: DesktopSummonMode = "focus"): void {
+  presentAndDeliverToMainWindow(DESKTOP_ASSISTANT_IPC.summon, mode, toggleIfFocused);
 }
 
 function installAppLifecycle(): void {
@@ -1042,9 +819,7 @@ function createAssistantWindow(chrome: WanexDesktopWindowChromePolicy): {
     ...(acceptancePolicy?.mode === "background" ? { focusable: false, skipTaskbar: true } : {}),
     autoHideMenuBar: true,
     title: chrome.title,
-    ...(chrome.titleBarStyle === undefined
-      ? {}
-      : { titleBarStyle: chrome.titleBarStyle }),
+    ...(chrome.titleBarStyle === undefined ? {} : { titleBarStyle: chrome.titleBarStyle }),
     ...(chrome.trafficLightPosition === undefined
       ? {}
       : { trafficLightPosition: chrome.trafficLightPosition }),
@@ -1066,7 +841,13 @@ function createAssistantWindow(chrome: WanexDesktopWindowChromePolicy): {
     const captureBounds = (): DesktopWindowBounds => {
       const maximized = created.isMaximized();
       const raw = maximized ? created.getNormalBounds() : created.getBounds();
-      return { x: raw.x, y: raw.y, width: raw.width, height: raw.height, ...(maximized ? { maximized: true } : {}) };
+      return {
+        x: raw.x,
+        y: raw.y,
+        width: raw.width,
+        height: raw.height,
+        ...(maximized ? { maximized: true } : {}),
+      };
     };
     const scheduleSave = (): void => {
       if (created.isDestroyed() || created.isMinimized()) return;
@@ -1074,7 +855,9 @@ function createAssistantWindow(chrome: WanexDesktopWindowChromePolicy): {
       clearTimeout(saveTimer);
       saveTimer = setTimeout(() => {
         saveTimer = undefined;
-        if (savedWindowState !== undefined) void writeDesktopWindowState(app.getPath("userData"), savedWindowState);
+        if (savedWindowState !== undefined) {
+          void writeDesktopWindowState(app.getPath("userData"), savedWindowState);
+        }
       }, 300);
     };
     created.on("resize", scheduleSave);
@@ -1091,7 +874,9 @@ function createAssistantWindow(chrome: WanexDesktopWindowChromePolicy): {
     });
     const recentRecoveries: number[] = [];
     created.webContents.on("render-process-gone", (_event, details) => {
-      console.error(`[wanex-desktop] renderer process gone (${details.reason}, exitCode=${details.exitCode})`);
+      console.error(
+        `[wanex-desktop] renderer process gone (${details.reason}, exitCode=${details.exitCode})`,
+      );
       if (details.reason === "clean-exit" || created.isDestroyed() || rendererUrl === undefined) return;
       const now = Date.now();
       while (recentRecoveries.length > 0 && now - recentRecoveries[0]! > 60_000) recentRecoveries.shift();
@@ -1132,9 +917,7 @@ function createAssistantWindow(chrome: WanexDesktopWindowChromePolicy): {
   created.webContents.on("will-navigate", (event, url) => {
     if (!navigation.allows(url)) event.preventDefault();
   });
-  created.webContents.on("will-attach-webview", (event) =>
-    event.preventDefault(),
-  );
+  created.webContents.on("will-attach-webview", (event) => event.preventDefault());
   created.webContents.session.setPermissionRequestHandler(
     (contents, permission, callback, details) => {
       const mediaTypes =
@@ -1203,15 +986,11 @@ function createAssistantWindow(chrome: WanexDesktopWindowChromePolicy): {
 }
 
 function presentWindow(owner: BrowserWindow, focus = false): void {
-  if (acceptance !== undefined) { acceptance.present(owner, focus); return; }
-  if (owner.isMinimized()) owner.restore();
-  owner.show();
-  if (focus) owner.focus();
+  presentDesktopWindow(owner, acceptance, focus);
 }
 
 async function openDirectoryDialog(options: Electron.OpenDialogOptions, owner: BrowserWindow | undefined) {
-  if (acceptance !== undefined) return acceptance.openDialog(options);
-  return owner === undefined || owner.isDestroyed() ? dialog.showOpenDialog(options) : dialog.showOpenDialog(owner, options);
+  return await openDesktopDirectoryDialog(options, owner, acceptance);
 }
 
 /** Trusted native picker for folders the user adds to a conversation. */
@@ -1244,51 +1023,6 @@ function updateNativeMenu(): void {
   trayController?.refreshMenu(requiredNativeLocalization().trayText());
 }
 
-async function resolveDesktopSystemService() {
-  if (!app.isPackaged) {
-    return await resolveLocalSystemService({
-      kind: "installed",
-      env: process.env,
-    });
-  }
-  const nativeDir = join(process.resourcesPath, "native");
-  const manifest = JSON.parse(
-    await readFile(join(nativeDir, "runtime-artifacts.json"), "utf8"),
-  ) as unknown;
-  return await resolveLocalSystemService({
-    kind: "artifact",
-    manifest,
-    artifactDir: nativeDir,
-    checkExecutable: process.platform !== "win32",
-  });
-}
-
-async function createDesktopCredentialStore(storage: LocalStorageConfig) {
-  const artifactDir = app.isPackaged
-    ? join(process.resourcesPath, "credentials")
-    : process.env.WANEX_DESKTOP_CREDENTIAL_DIR;
-  if (artifactDir === undefined) {
-    throw new Error(
-      "desktop credential artifact is required outside packaged proof mode",
-    );
-  }
-  const manifest = JSON.parse(
-    await readFile(
-      join(artifactDir, WANEX_DESKTOP_CREDENTIAL_ARTIFACT_FILE),
-      "utf8",
-    ),
-  ) as unknown;
-  const artifact = await resolveWanexDesktopCredentialArtifact({
-    manifest,
-    artifactDir,
-  });
-  const binding = await loadWanexDesktopCredentialBinding({ artifact });
-  return createWanexLocalKeychainSecretStoreFromBinding({
-    namespace: localSecretNamespace(storage),
-    binding,
-  });
-}
-
 async function shutdown(code: number): Promise<void> {
   exitCode = code;
   try {
@@ -1300,33 +1034,4 @@ async function shutdown(code: number): Promise<void> {
     exitAllowed = true;
     app.exit(exitCode);
   }
-}
-
-async function removeProofProviders(): Promise<void> {
-  const activeAssistant = assistant;
-  if (activeAssistant === undefined) {
-    throw new Error("desktop proof Assistant is missing during cleanup");
-  }
-  const configured = await activeAssistant.providers.listProviders();
-  for (const provider of configured.providers) {
-    await activeAssistant.providers.removeProvider({
-      connectionId: provider.connectionId,
-    });
-  }
-}
-
-function requiredProofValue(value: string | undefined, label: string): string {
-  if (value === undefined || value.trim().length === 0) {
-    throw new Error(`desktop proof ${label} is required`);
-  }
-  return value;
-}
-
-async function writeProofReceipt(value: unknown): Promise<void> {
-  if (proofReceiptPath === undefined) return;
-  await writeFile(
-    proofReceiptPath,
-    `${JSON.stringify(value, null, 2)}\n`,
-    "utf8",
-  );
 }

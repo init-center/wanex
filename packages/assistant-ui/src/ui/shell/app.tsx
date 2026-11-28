@@ -6,16 +6,12 @@ import { useAppearanceTransition } from "./appearance-transition.js";
 import { UserInputCard } from "../composer/user-input.js";
 import { ApprovalPanel } from "../conversation/approval.js";
 import { ResultsReader, useResultsSelection } from "../resources/reader.js";
-import {
-  extractSubmittedCardKeys,
-  isHtmlArtifactResource,
-  isMcpAppMediaType,
-} from "@wanex/assistant/ui-cards";
+import { extractSubmittedCardKeys } from "@wanex/assistant/ui-cards";
 import { ResultReaderContext, conversationResults } from "../resources/results.js";
 import { CardInteractionContext } from "../cards/card-context.js";
 import { WorkspacePanel, type PanelPage } from "../workbench/panel.js";
 import { WorkbenchFileContext, type WorkbenchFileTarget } from "../workbench/open-file-context.js";
-import { PanelLeft, PanelRight } from "../icons/index.js";
+import { ArrowUp, PanelRight, Square, X } from "../icons/index.js";
 import { primaryModifierLabel } from "../navigation/shortcuts.js";
 import { useComposerPrediction } from "../composer/use-prediction.js";
 import { ComposerAssistantPicker } from "../composer/assistant-picker.js";
@@ -27,15 +23,7 @@ import shellStyles from "./styles.module.css";
 import navigationStyles from "../navigation/styles.module.css";
 import contextStyles from "../context/styles.module.css";
 import conversationStyles from "../conversation/styles.module.css";
-import { ListCollapse, RotateCcw, ArrowUp, Command, Download, FolderOpen, GitBranch, ListChecks, MessageCircleQuestion, Moon, Plus, Search, Settings2, Square, Target, X } from "../icons/index.js";
-import {
-  downloadConversationMarkdown,
-  formatConversationMarkdown,
-  formatTeamConversationMarkdown,
-} from "../conversation/export-markdown.js";
-import { ForkConversationDialog } from "../conversation/fork-dialog.js";
 import { ProviderOnboardingCard } from "../conversation/onboarding.js";
-import { StatusToast } from "../primitives/toast.js";
 import {
   Activity,
   useCallback,
@@ -52,13 +40,12 @@ import {
 } from "react";
 import { conversationModelEndpoints } from "../../application/conversation/endpoints.js";
 import type { Action, Snapshot } from "../../application/model.js";
-import type { AppProps, Client, ClientEvent, NavigationSession } from "../../client/contracts.js";
+import type { AppProps, ClientEvent, NavigationSession } from "../../client/contracts.js";
 import { ArchivedConversationPreviewDialog } from "../settings/archived-preview.js";
-import { SettingsPage, type SettingsSectionId } from "../settings/page.js";
+import type { SettingsSectionId } from "../settings/page.js";
 import { DockedSideQuery, ConversationActionPanel, type ConversationPanelKind } from "../conversation-actions/panel.js";
 import { PlanModeControl, GoalModeControl, GoalProgress } from "../conversation-actions/controls.js";
 import {
-  GoalConfigDialog,
   buildStartGoalOptions,
   countGoalConfigOptions,
   parseGoalConfigDraft,
@@ -66,7 +53,6 @@ import {
   type GoalConfigDraft,
 } from "../conversation-actions/goal-form.js";
 import { CommandPalette } from "../commands/palette.js";
-import type { Shortcut } from "../commands/catalog.js";
 import { ComposerCommandList, slashToken, matchingComposerCommands, navigateComposerCommands, useComposerCommands, type ComposerCommand } from "../composer/commands.js";
 import { McpPromptArgumentsDialog, useMcpComposerCommands } from "../composer/mcp-prompts.js";
 import { ComposerFileMentionList, applyAtFileMention, atFileToken, navigateComposerFileMentions, useComposerFileMentions } from "../composer/file-mentions.js";
@@ -76,7 +62,6 @@ import { useContextCompaction } from "../conversation/context-compaction-control
 import { ConversationStatisticsView } from "../conversation/statistics.js";
 import { useFocusBoundary } from "../shared/focus-boundary.js";
 import { installScrollReveal } from "../shared/scroll-reveal.js";
-import { captureReturnFocus } from "../shared/active-layer.js";
 import { AvailabilityNotice, InitialLoading, InitialUnavailable } from "../shared/availability.js";
 import {
   AttachmentTray,
@@ -104,7 +89,6 @@ import {
   createConversationScrollMemory,
 } from "../conversation/scroll.js";
 import { Sidebar } from "../navigation/sidebar.js";
-import { ShortcutsDialog } from "../navigation/shortcuts-dialog.js";
 import {
   createSessionHistory,
   recordSelectionHistory,
@@ -123,6 +107,27 @@ import { PortalContainerProvider } from "../primitives/portal.js";
 import { useSnapshotSync } from "./use-snapshot-sync.js";
 import { TransientStreamContext, useTransientAttemptId } from "./transient-stream-store.js";
 import {
+  reconcileWarmSandboxSessions,
+  type WarmSandboxSession,
+} from "./sandbox-pool.js";
+import {
+  activeElement,
+  browserLanguages,
+  createRequestId,
+  hasOpenSettingsLayer,
+  inFlightActionKey,
+  isTeamFailurePresented,
+  isWorkflowActionType,
+  languagePreference,
+  LAYERED_CONTROL,
+} from "./shell-helpers.js";
+import {
+  ShellOverlays,
+  type ForkToastState,
+  type PendingForkState,
+} from "./shell-overlays.js";
+import { buildShellCommands } from "./shell-shortcuts.js";
+import {
   useAttachmentUpload,
   attachmentUploadMessageText,
   type AttachmentUploadMessage,
@@ -132,7 +137,6 @@ import { resolveLocale } from "../../i18n/locale.js";
 import type {
   ForkSessionWorkspaceFoldersMode,
   LanguagePreference,
-  WorkspaceFolderReadModel,
 } from "@wanex/assistant";
 
 export function App(props: AppProps): ReactNode {
@@ -182,26 +186,6 @@ export function App(props: AppProps): ReactNode {
   );
 }
 
-function browserLanguages(): readonly string[] {
-  return typeof navigator === "undefined" ? [] : [...navigator.languages];
-}
-
-function languagePreference(snapshot: Snapshot | undefined): LanguagePreference | undefined {
-  return snapshot?.status.ok
-    ? snapshot.status.value?.state?.preferences?.language
-    : snapshot?.settings.ok
-      ? snapshot.settings.value?.renderer?.preferences?.language
-      : undefined;
-}
-
-function isTeamFailurePresented(snapshot: Snapshot, message: string | undefined): boolean {
-  const selection = snapshot.view.selection;
-  return message !== undefined && selection?.kind === "team" &&
-    snapshot.team.state === "failed" &&
-    snapshot.team.conversationId === selection.conversationId &&
-    snapshot.team.message === message;
-}
-
 function AppView({
   client,
   initialSnapshot,
@@ -246,19 +230,10 @@ function AppView({
   const predictionEventObserver = useRef<((event: ClientEvent) => void) | undefined>(undefined);
   const teamTimelineRef = useRef<TeamTimelineHandle>(null);
   const [exportToast, setExportToast] = useState<"conversation" | "reply">();
-  const [pendingFork, setPendingFork] = useState<{
-    readonly sessionId: string;
-    readonly cursor?: string;
-    readonly effectsPossible: boolean;
-    readonly folders: readonly WorkspaceFolderReadModel[];
-    readonly dispatchAction?: DispatchAction;
-  }>();
+  const [pendingFork, setPendingFork] = useState<PendingForkState>();
   const [forking, setForking] = useState(false);
   const [forkError, setForkError] = useState<string>();
-  const [forkToast, setForkToast] = useState<{
-    readonly sourceSessionId: string;
-    readonly variant: "created" | "edited";
-  }>();
+  const [forkToast, setForkToast] = useState<ForkToastState>();
   const [jumpTarget, setJumpTarget] = useState<{
     readonly sessionId: string;
     readonly sequence: number;
@@ -1618,61 +1593,6 @@ function AppView({
     !pendingActionTypes.has("fork-session") &&
     conversation.historyRows.some((row) => row.forkSource !== undefined);
   const pendingQuestion = conversation.operation?.userInputs?.find(item => item.state === "pending");
-  const conversationCommands: ComposerCommand[] = [];
-  if (!teamSelected && !pendingQuestion && !modeBusy && !uploading && !connectionUnavailable && draftEnabled &&
-      (conversation.operation?.approvals?.items.length ?? 0) === 0) {
-    conversationCommands.push(
-      { id: "plan", slash: "/plan", title: controlsT("planMode"), description: commandsT(planning ? "leavePlan" : "enterPlan"),
-        icon: <ListChecks size={16} />, select: () => void selectPlanMode(!planning) },
-      { id: "goal", slash: "/goal", title: goalInProgress ? commandsT("viewGoal") : controlsT("setGoal"),
-        description: commandsT(goalInProgress ? "viewGoal" : "writeGoal"), icon: <Target size={16} />, select: () => openGoal(true) },
-    );
-    if (conversation.sessionId !== undefined && state.sideQueryCanStart) conversationCommands.push(
-      { id: "aside", slash: "/aside", title: controlsT("temporaryQuestion"), description: commandsT("askAside"),
-        icon: <MessageCircleQuestion size={16} />, select: () => openConversationPanel("aside", true) },
-    );
-  }
-  const actionCommands = [...conversationCommands];
-  if (conversationCommands.length && conversation.sessionId) {
-    actionCommands.push({ id: "new", slash: "/new", title: controlsT("newConversation"), description: controlsT("newConversation"),
-      icon: <Plus size={16}/>, select: startNewConversation });
-    if (compaction.result?.sessionId === conversation.sessionId && compaction.result.canCompact && !compaction.working && !compaction.busy && !compaction.error)
-      actionCommands.push({ id: "compact", slash: "/compact", title: commandsT("compact"), description: commandsT("compact"),
-        icon: <ListCollapse size={16}/>, select: () => { void compaction.compact(); } });
-    if (canForkCurrentConversation)
-      actionCommands.push({
-        id: "fork",
-        slash: "/fork",
-        title: commandsT("forkConversation"),
-        description: commandsT("forkConversationDescription"),
-        icon: <GitBranch size={16} />,
-        select: () => {
-          if (conversation.sessionId !== undefined) {
-            requestFork({ sessionId: conversation.sessionId, effectsPossible: false });
-          }
-        },
-      });
-  }
-  const slashMatches = slash.visible && !composing && !showSettings && !showCommands && !asideOpen && !goalMode &&
-      !editingPlan && composerMode === "submit"
-    && token && (conversationCommands.length > 0 || mcpComposer.commands.length > 0)
-    ? matchingComposerCommands(token.token, [
-        ...(token.token === draft && !draftSkill ? actionCommands : []),
-        ...ordinarySkills.commands,
-        ...mcpComposer.commands,
-      ]) : [];
-  const slashBlocksSend = slashMatches.length > 0 || !!(slash.visible && token && (ordinarySkills.loading || mcpComposer.loading));
-  const skillModeMismatch = !!draftSkill && (goalMode || composerMode !== "submit");
-  const slashIndex = Math.min(slash.activeIndex, Math.max(0, slashMatches.length - 1));
-
-  function applyComposerCommand(command: ComposerCommand): void {
-    if (actionCommands.includes(command)) {
-      draftRevision.current++;
-      setDraft("");
-    }
-    command.select();
-  }
-
   const modifier = primaryModifierLabel();
   const toggleSidebar = () => {
     const next = !sidebarCollapsed;
@@ -1716,129 +1636,80 @@ function AppView({
     clearNavigationLayers();
     setShowShortcuts(true);
   };
-  const shortcuts: Shortcut[] = [
-    { id: "new", title: controlsT("newConversation"), icon: <Plus size={16} />, hotkey: `${modifier}N`, select: startNewConversation },
-    { id: "settings", title: controlsT("openSettings"), icon: <Settings2 size={16} />, hotkey: `${modifier},`, select: () => {
+  const { conversationCommands, actionCommands, shortcuts } = buildShellCommands({
+    snapshot,
+    teamSelected,
+    pendingQuestion: pendingQuestion !== undefined,
+    modeBusy,
+    uploading,
+    connectionUnavailable,
+    draftEnabled,
+    planning,
+    goalInProgress,
+    canForkCurrentConversation,
+    sidebarCollapsed,
+    workbenchOpen,
+    folderBusy,
+    navigationPending,
+    pendingActionTypes,
+    modifier,
+    compaction,
+    t: (key) => t(key as never),
+    controlsT: (key) => controlsT(key as never),
+    commandsT: (key) => commandsT(key as never),
+    workbenchT: (key) => workbenchT(key as never),
+    conversationT: (key) => conversationT(key as never),
+    selectPlanMode: (enabled) => void selectPlanMode(enabled),
+    openGoal,
+    openAside: () => openConversationPanel("aside", true),
+    startNewConversation,
+    requestForkCurrent: () => {
+      if (conversation.sessionId !== undefined) {
+        requestFork({ sessionId: conversation.sessionId, effectsPossible: false });
+      }
+    },
+    openSettingsFromPalette: () => {
       const opener = commandReturnFocusRef.current;
       commandReturnFocusRef.current = null;
       openSettingsPanel(opener);
-    } },
-    { id: "sidebar", title: controlsT(sidebarCollapsed ? "showSidebar" : "hideSidebar"), icon: <PanelLeft size={16} />, hotkey: `${modifier}B`, select: toggleSidebar },
-    { id: "workbench", title: workbenchT(workbenchOpen ? "closePanel" : "openPanel"), icon: <PanelRight size={16} />, hotkey: `${modifier}J`, select: toggleWorkbenchPanel },
-    ...((!teamSelected && conversation.historyRows.length > 0) ||
-    (teamSelected && (snapshot.team.page?.messages.length ?? 0) > 0)
-      ? [
-          {
-            id: "find-in-conversation",
-            title: commandsT("findInConversation"),
-            icon: <Search size={16} />,
-            hotkey: `${modifier}F`,
-            select: () => {
-              commandReturnFocusRef.current = null;
-              openConversationFind();
-            },
-          },
-        ]
-      : []),
-    ...(canForkCurrentConversation
-      ? [
-          {
-            id: "fork",
-            title: commandsT("forkConversation"),
-            icon: <GitBranch size={16} />,
-            select: () => {
-              if (conversation.sessionId !== undefined) {
-                requestFork({ sessionId: conversation.sessionId, effectsPossible: false });
-              }
-            },
-          },
-        ]
-      : []),
-    ...conversationCommands.map(command => ({
-      ...command,
-      select: () => {
-        commandReturnFocusRef.current = command.id === "aside" ? null : composerRef.current;
-        command.select();
-      },
-    })),
-  ];
-  if (!teamSelected && conversation.sessionId !== undefined && compaction.result?.sessionId === conversation.sessionId && compaction.result.canCompact && !compaction.working && !compaction.busy && !compaction.error) {
-    shortcuts.push({
-      id: "compact",
-      slash: "/compact",
-      title: commandsT("compact"),
-      icon: <ListCollapse size={16} />,
-      select: () => { void compaction.compact(); },
-    });
-  }
-  const hasExportableHistory =
-    !teamSelected &&
-    conversation.historyRows.some((row) => !row.superseded && row.role !== "tool");
-  const teamPage = teamSelected && snapshot.team.state === "ready" ? snapshot.team.page : undefined;
-  const hasExportableTeamHistory =
-    teamPage !== undefined &&
-    teamPage.messages.some((message) => message.continuesDeliveryId === undefined);
-  if (hasExportableHistory || hasExportableTeamHistory) {
-    shortcuts.push({
-      id: "export-markdown",
-      slash: "/export",
-      title: commandsT("exportConversation"),
-      icon: <Download size={16} />,
-      select: () => {
-        if (teamPage !== undefined) {
-          const title = teamPage.conversation.title;
-          const markdown = formatTeamConversationMarkdown({
-            title,
-            mode: teamPage.conversation.mode,
-            participants: teamPage.participants,
-            messages: teamPage.messages,
-            labels: {
-              untitled: t("groupConversation"),
-              modeLabel: controlsT(
-                teamPage.conversation.mode === "coordinated" ? "coordinated" : "discussion",
-              ),
-              user: controlsT("teamYou"),
-              assistant: conversationT("assistant"),
-              system: conversationT("system"),
-            },
-          });
-          downloadConversationMarkdown(title, markdown);
-          setExportToast("conversation");
-          return;
-        }
-        const activeRow = state.recentSessions.find((row) => row.sessionId === conversation.sessionId);
-        const title = activeRow?.label;
-        const markdown = formatConversationMarkdown({
-          title,
-          rows: conversation.historyRows,
-          labels: {
-            untitled: controlsT("newConversation"),
-            user: controlsT("teamYou"),
-            assistant: conversationT("assistant"),
-            system: conversationT("system"),
-          },
-        });
-        downloadConversationMarkdown(title, markdown);
-        setExportToast("conversation");
-      },
-    });
-  }
-  if (!pendingActionTypes.has("update-preferences")) shortcuts.push(
-    { id: "theme", title: controlsT("toggleTheme"), icon: <Moon size={16} />, select: toggleTheme },
-  );
-  shortcuts.push({
-    id: "keyboard-shortcuts",
-    title: controlsT("shortcuts.showShortcuts"),
-    icon: <Command size={16} />,
-    hotkey: `${modifier}/`,
-    select: () => {
+    },
+    toggleSidebar,
+    toggleWorkbenchPanel,
+    openFindFromPalette: () => {
+      commandReturnFocusRef.current = null;
+      openConversationFind();
+    },
+    onConversationCommandFromPalette: (command) => {
+      commandReturnFocusRef.current = command.id === "aside" ? null : composerRef.current;
+      command.select();
+    },
+    onExportedConversation: () => setExportToast("conversation"),
+    toggleTheme,
+    openShortcutsFromPalette: () => {
       commandReturnFocusRef.current = null;
       openShortcutsModal();
     },
+    addWorkspaceFolder,
   });
-  if (!teamSelected && state.workspaceFolders.available && state.workspaceFolders.canPick && !folderBusy && !uploading && !navigationPending && !connectionUnavailable) shortcuts.push(
-    { id: "folder", title: controlsT("addFolder"), icon: <FolderOpen size={16} />, select: addWorkspaceFolder },
-  );
+  const slashMatches = slash.visible && !composing && !showSettings && !showCommands && !asideOpen && !goalMode &&
+      !editingPlan && composerMode === "submit"
+    && token && (conversationCommands.length > 0 || mcpComposer.commands.length > 0)
+    ? matchingComposerCommands(token.token, [
+        ...(token.token === draft && !draftSkill ? actionCommands : []),
+        ...ordinarySkills.commands,
+        ...mcpComposer.commands,
+      ]) : [];
+  const slashBlocksSend = slashMatches.length > 0 || !!(slash.visible && token && (ordinarySkills.loading || mcpComposer.loading));
+  const skillModeMismatch = !!draftSkill && (goalMode || composerMode !== "submit");
+  const slashIndex = Math.min(slash.activeIndex, Math.max(0, slashMatches.length - 1));
+
+  function applyComposerCommand(command: ComposerCommand): void {
+    if (actionCommands.includes(command)) {
+      draftRevision.current++;
+      setDraft("");
+    }
+    command.select();
+  }
   const workflowScope = conversation.sessionId ?? "new";
   const changeWorkflowDraft = (field: string, value: string, expected?: string): void => {
     const previous = workflowDrafts.get(workflowScope);
@@ -2179,6 +2050,69 @@ function AppView({
     </div>
   );
 
+  const renderConversationTimeline = (
+    targetSnapshot: Snapshot,
+    targetSessionId: string | undefined,
+    active: boolean,
+  ): ReactNode => (
+    <ConversationTimeline
+      approvalsInComposer
+      snapshot={targetSnapshot}
+      dispatch={dispatch}
+      client={client}
+      onSnapshot={adoptArrivedSnapshot}
+      onError={setError}
+      onPlanImplemented={() => setPlanning(false)}
+      planActionsDisabled={
+        navigationPending ||
+        connectionUnavailable ||
+        !draftEnabled ||
+        !!currentAssistant?.archived ||
+        composerBusy ||
+        workflowBusy
+      }
+      onPlanEdit={() => {
+        const composer = composerRef.current;
+        if (!composer || composer.disabled) return;
+        void selectPlanMode(true, true);
+      }}
+      onQuote={(quoteMarkdown) => {
+        draftRevision.current += 1;
+        const current = drafts.get(draftKey)?.text ?? "";
+        setDraft(current.trim() ? `${current}\n\n${quoteMarkdown}\n\n` : `${quoteMarkdown}\n\n`);
+        composerRef.current?.focus();
+      }}
+      onFork={(request) => {
+        if (targetSessionId !== undefined) {
+          requestFork({ sessionId: targetSessionId, ...request });
+        }
+      }}
+      forkBusy={forking || pendingActionTypes.has("fork-session")}
+      onSelectSession={(selectedSessionId) => {
+        void dispatch({ type: "select-session", sessionId: selectedSessionId });
+      }}
+      onExportReply={() => setExportToast("reply")}
+      onBranchAndSubmit={branchAndSubmit}
+      {...(active && jumpTarget !== undefined ? { jumpTarget } : {})}
+      onJumpHandled={() => setJumpTarget(undefined)}
+      findOpen={active && findLayer.open}
+      findOpenNonce={findLayer.nonce}
+      onCloseFind={closeConversationFind}
+      {...(active &&
+      targetSessionId !== undefined &&
+      compaction.result?.sessionId === targetSessionId &&
+      compaction.result.canCompact &&
+      !compaction.working &&
+      !compaction.busy
+        ? {
+            onCompact: () => {
+              void compaction.compact();
+            },
+          }
+        : {})}
+    />
+  );
+
   return (
     <TransientStreamContext.Provider value={transientStreamStore}>
     <MemoryRefreshContext.Provider value={memoryRefresh}>
@@ -2394,100 +2328,17 @@ function AppView({
                   onCloseFind={closeConversationFind}
                 />
               ) : activeWarmSessionId !== undefined ? null : (
-                <ConversationTimeline
-                  approvalsInComposer
-                  snapshot={snapshot}
-                  dispatch={dispatch}
-                  client={client}
-                  onSnapshot={adoptArrivedSnapshot}
-                  onError={setError}
-                  onPlanImplemented={() => setPlanning(false)}
-                  planActionsDisabled={navigationPending || connectionUnavailable || !draftEnabled || !!currentAssistant?.archived || composerBusy || workflowBusy}
-                  onPlanEdit={() => {
-                    const composer = composerRef.current;
-                    if (!composer || composer.disabled) return;
-                    void selectPlanMode(true, true);
-                  }}
-                  onQuote={(quoteMarkdown) => {
-                    draftRevision.current += 1;
-                    const current = drafts.get(draftKey)?.text ?? "";
-                    setDraft(current.trim() ? `${current}\n\n${quoteMarkdown}\n\n` : `${quoteMarkdown}\n\n`);
-                    composerRef.current?.focus();
-                  }}
-                  onFork={(request) => {
-                    if (conversation.sessionId !== undefined) {
-                      requestFork({ sessionId: conversation.sessionId, ...request });
-                    }
-                  }}
-                  forkBusy={forking || pendingActionTypes.has("fork-session")}
-                  onSelectSession={(targetSessionId) => {
-                    void dispatch({ type: "select-session", sessionId: targetSessionId });
-                  }}
-                  onExportReply={() => setExportToast("reply")}
-                  onBranchAndSubmit={branchAndSubmit}
-                  {...(jumpTarget === undefined ? {} : { jumpTarget })}
-                  onJumpHandled={() => setJumpTarget(undefined)}
-                  findOpen={findLayer.open}
-                  findOpenNonce={findLayer.nonce}
-                  onCloseFind={closeConversationFind}
-                  {...(conversation.sessionId !== undefined &&
-                  compaction.result?.sessionId === conversation.sessionId &&
-                  compaction.result.canCompact &&
-                  !compaction.working &&
-                  !compaction.busy
-                    ? { onCompact: () => { void compaction.compact(); } }
-                    : {})}
-                />
+                renderConversationTimeline(snapshot, conversation.sessionId, true)
               )}
               {nextWarmSandboxSessions.map((warm) => {
                 const isActiveWarm = !teamSelected && conversation.sessionId === warm.sessionId;
-                const warmSnapshot = isActiveWarm ? snapshot : warm.snapshot;
                 return (
                   <Activity key={warm.sessionId} mode={isActiveWarm ? "visible" : "hidden"}>
-                    <ConversationTimeline
-                      approvalsInComposer
-                      snapshot={warmSnapshot}
-                      dispatch={dispatch}
-                      client={client}
-                      onSnapshot={adoptArrivedSnapshot}
-                      onError={setError}
-                      onPlanImplemented={() => setPlanning(false)}
-                      planActionsDisabled={navigationPending || connectionUnavailable || !draftEnabled || !!currentAssistant?.archived || composerBusy || workflowBusy}
-                      onPlanEdit={() => {
-                        const composer = composerRef.current;
-                        if (!composer || composer.disabled) return;
-                        void selectPlanMode(true, true);
-                      }}
-                      onQuote={(quoteMarkdown) => {
-                        draftRevision.current += 1;
-                        const current = drafts.get(draftKey)?.text ?? "";
-                        setDraft(current.trim() ? `${current}\n\n${quoteMarkdown}\n\n` : `${quoteMarkdown}\n\n`);
-                        composerRef.current?.focus();
-                      }}
-                      onFork={(request) => {
-                        if (warm.sessionId !== undefined) {
-                          requestFork({ sessionId: warm.sessionId, ...request });
-                        }
-                      }}
-                      forkBusy={forking || pendingActionTypes.has("fork-session")}
-                      onSelectSession={(targetSessionId) => {
-                        void dispatch({ type: "select-session", sessionId: targetSessionId });
-                      }}
-                      onExportReply={() => setExportToast("reply")}
-                      onBranchAndSubmit={branchAndSubmit}
-                      {...(isActiveWarm && jumpTarget !== undefined ? { jumpTarget } : {})}
-                      onJumpHandled={() => setJumpTarget(undefined)}
-                      findOpen={isActiveWarm && findLayer.open}
-                      findOpenNonce={findLayer.nonce}
-                      onCloseFind={closeConversationFind}
-                      {...(isActiveWarm &&
-                      compaction.result?.sessionId === warm.sessionId &&
-                      compaction.result.canCompact &&
-                      !compaction.working &&
-                      !compaction.busy
-                        ? { onCompact: () => { void compaction.compact(); } }
-                        : {})}
-                    />
+                    {renderConversationTimeline(
+                      isActiveWarm ? snapshot : warm.snapshot,
+                      warm.sessionId,
+                      isActiveWarm,
+                    )}
                   </Activity>
                 );
               })}
@@ -2613,171 +2464,144 @@ function AppView({
             ) : null}
             </WorkspacePanel>
           </div>
-          {showSettings ? (
-            <SettingsPage
-              pageRef={settingsPageRef}
-              closeRequestRef={settingsCloseRequest}
-              {...(sessionNavigation ? { sessionNavigation } : {})}
-              connectionSettings={connectionSettings}
-              {...(settingsSelectionRequest === undefined
-                ? {}
-                : { selectionRequest: settingsSelectionRequest })}
-              client={client}
-              snapshot={snapshot}
-              dispatch={dispatch}
-              dispatchResult={dispatchResult}
-              refreshError={snapshotError}
-              refreshing={snapshotRetrying}
-              retryRefresh={retrySnapshot}
-              selectedSection={settingsSection}
-              onSectionChange={setSettingsSection}
-              onSnapshot={adoptArrivedSnapshot}
-              onError={setError}
-              onClose={closeSettingsPanel}
-              onKeyDown={settingsFocusBoundary.handleKeyDown}
-              onUseDraft={(text) => {
-                if (teamSelected) {
-                  const key = `team:${snapshot.team.conversationId}`;
-                  const current = drafts.get(key);
-                  drafts.set(key, { ...(current?.skill ? { skill: current.skill } : {}), ...(current?.picks === undefined ? {} : { picks: current.picks }), text: current?.text.trim() ? `${current.text}\n\n${text}` : text });
-                  setTeamDraftRevision((currentRevision) => currentRevision + 1);
-                } else {
-                  draftRevision.current += 1;
-                  setDraft(draft.trim() ? `${draft}\n\n${text}` : text);
-                }
+          <ShellOverlays
+            client={client}
+            snapshot={snapshot}
+            dispatch={dispatch}
+            dispatchResult={dispatchResult}
+            {...(sessionNavigation ? { sessionNavigation } : {})}
+            {...(connectionSettings === undefined ? {} : { connectionSettings })}
+            showSettings={showSettings}
+            settingsPageRef={settingsPageRef}
+            settingsCloseRequest={settingsCloseRequest}
+            {...(settingsSelectionRequest === undefined ? {} : { settingsSelectionRequest })}
+            {...(settingsSection === undefined ? {} : { settingsSection })}
+            onSettingsSectionChange={setSettingsSection}
+            {...(snapshotError === undefined ? {} : { snapshotError })}
+            snapshotRetrying={snapshotRetrying}
+            retrySnapshot={retrySnapshot}
+            adoptArrivedSnapshot={adoptArrivedSnapshot}
+            onError={setError}
+            onCloseSettings={closeSettingsPanel}
+            onSettingsKeyDown={settingsFocusBoundary.handleKeyDown}
+            onUseDraft={(text) => {
+              if (teamSelected) {
+                const key = `team:${snapshot.team.conversationId}`;
+                const current = drafts.get(key);
+                drafts.set(key, {
+                  ...(current?.skill ? { skill: current.skill } : {}),
+                  ...(current?.picks === undefined ? {} : { picks: current.picks }),
+                  text: current?.text.trim() ? `${current.text}\n\n${text}` : text,
+                });
+                setTeamDraftRevision((currentRevision) => currentRevision + 1);
+              } else {
+                draftRevision.current += 1;
+                setDraft(draft.trim() ? `${draft}\n\n${text}` : text);
+              }
+              setShowSettings(false);
+              setTimeout(
+                () =>
+                  teamSelected
+                    ? document.querySelector<HTMLTextAreaElement>('[name="team-message"]')?.focus()
+                    : composerRef.current?.focus(),
+                0,
+              );
+            }}
+            onOpenSession={(targetSessionId) => {
+              void dispatchResult({ type: "select-session", sessionId: targetSessionId }).then(
+                (result) => {
+                  if (!result?.ok || !lifetime.active) return;
+                  setShowSettings(false);
+                },
+              );
+            }}
+            onStartConversation={(profile) => {
+              void dispatchResult({ type: "start-new-conversation" }).then((result) => {
+                if (!result?.ok || !lifetime.active) return;
+                setAssistantDrafts((current) =>
+                  new Map(current).set("__new__", { assistant: summarizeAssistant(profile) }),
+                );
                 setShowSettings(false);
-                setTimeout(() => teamSelected ? document.querySelector<HTMLTextAreaElement>('[name="team-message"]')?.focus() : composerRef.current?.focus(), 0);
-              }}
-              onOpenSession={(sessionId) => {
-                void dispatchResult({ type: "select-session", sessionId }).then((result) => {
-                  if (!result?.ok || !lifetime.active) return;
-                  setShowSettings(false);
-                });
-              }}
-              onStartConversation={(profile) => {
-                void dispatchResult({ type: "start-new-conversation" }).then((result) => {
-                  if (!result?.ok || !lifetime.active) return;
-                  setAssistantDrafts((current) =>
-                    new Map(current).set("__new__", { assistant: summarizeAssistant(profile) }),
-                  );
-                  setShowSettings(false);
-                });
-              }}
-            />
-          ) : null}
-          {showShortcuts ? (
-            <ShortcutsDialog
-              sendKey={rendererPreferences(snapshot)?.sendKey ?? "enter"}
-              onClose={() => setShowShortcuts(false)}
-            />
-          ) : null}
-          {goalConfigDialog ? (
-            <GoalConfigDialog
-              mode={goalConfigDialog}
-              initialObjective={draft.trim()}
-              initialDraft={goalConfigDraft}
-              busy={pendingActionTypes.has("start-goal")}
-              {...(goalConfigError === undefined ? {} : { error: goalConfigError })}
-              onSaveOptions={(nextDraft) => {
-                saveGoalConfigDraft(nextDraft);
-              }}
-              onStartGoal={(objective, nextDraft) => {
-                saveGoalConfigDraft(nextDraft);
-                setGoalConfigError(undefined);
-                const session =
-                  conversation.sessionId === undefined ? {} : { sessionId: conversation.sessionId };
-                const selection = {
-                  ...(snapshot.home.ok && snapshot.home.value?.conversationAssistant !== undefined
-                    ? { assistantId: currentAssistant?.id ?? null }
-                    : {}),
-                  ...(assistantDraft.overrides?.modelEndpointId === undefined
-                    ? {}
-                    : { modelEndpointId: assistantDraft.overrides.modelEndpointId }),
-                  ...(assistantDraft.overrides?.reasoningOptionId === undefined
-                    ? {}
-                    : { reasoningOptionId: assistantDraft.overrides.reasoningOptionId }),
-                };
-                void performAction(
-                  {
-                    type: "start-goal",
-                    input: {
-                      ...session,
-                      ...selection,
-                      objective,
-                      ...buildStartGoalOptions(nextDraft),
-                      idempotencyKey: createRequestId(),
-                    },
+              });
+            }}
+            showShortcuts={showShortcuts}
+            onCloseShortcuts={() => setShowShortcuts(false)}
+            {...(goalConfigDialog === undefined ? {} : { goalConfigDialog })}
+            goalDraft={goalConfigDraft}
+            initialGoalObjective={draft.trim()}
+            goalBusy={pendingActionTypes.has("start-goal")}
+            {...(goalConfigError === undefined ? {} : { goalConfigError })}
+            onSaveGoalOptions={saveGoalConfigDraft}
+            onStartGoal={(objective, nextDraft) => {
+              saveGoalConfigDraft(nextDraft);
+              setGoalConfigError(undefined);
+              const session =
+                conversation.sessionId === undefined ? {} : { sessionId: conversation.sessionId };
+              const selection = {
+                ...(snapshot.home.ok && snapshot.home.value?.conversationAssistant !== undefined
+                  ? { assistantId: currentAssistant?.id ?? null }
+                  : {}),
+                ...(assistantDraft.overrides?.modelEndpointId === undefined
+                  ? {}
+                  : { modelEndpointId: assistantDraft.overrides.modelEndpointId }),
+                ...(assistantDraft.overrides?.reasoningOptionId === undefined
+                  ? {}
+                  : { reasoningOptionId: assistantDraft.overrides.reasoningOptionId }),
+              };
+              void performAction(
+                {
+                  type: "start-goal",
+                  input: {
+                    ...session,
+                    ...selection,
+                    objective,
+                    ...buildStartGoalOptions(nextDraft),
+                    idempotencyKey: createRequestId(),
                   },
-                  undefined,
-                  true,
-                ).then((result) => {
-                  if (!lifetime.active) return;
-                  if (result?.ok) {
-                    setGoalConfigDialog(undefined);
-                    setGoalConfigError(undefined);
-                  } else {
-                    setGoalConfigError(result?.message ?? workflowT("goalActionFailed"));
-                  }
-                });
-              }}
-              onClose={() => {
-                if (!pendingActionTypes.has("start-goal")) {
+                },
+                undefined,
+                true,
+              ).then((result) => {
+                if (!lifetime.active) return;
+                if (result?.ok) {
                   setGoalConfigDialog(undefined);
                   setGoalConfigError(undefined);
+                } else {
+                  setGoalConfigError(result?.message ?? workflowT("goalActionFailed"));
                 }
-              }}
-            />
-          ) : null}
-          {pendingFork ? (
-            <ForkConversationDialog
-              folders={pendingFork.folders}
-              effectsPossible={pendingFork.effectsPossible}
-              busy={forking}
-              {...(forkError === undefined ? {} : { error: forkError })}
-              onConfirm={(mode) =>
-                void executeFork({
-                  sessionId: pendingFork.sessionId,
-                  ...(pendingFork.cursor === undefined ? {} : { cursor: pendingFork.cursor }),
-                  inheritWorkspaceFolders: mode,
-                  ...(pendingFork.dispatchAction === undefined
-                    ? {}
-                    : { dispatchAction: pendingFork.dispatchAction }),
-                })
+              });
+            }}
+            onCloseGoalConfig={() => {
+              if (!pendingActionTypes.has("start-goal")) {
+                setGoalConfigDialog(undefined);
+                setGoalConfigError(undefined);
               }
-              onClose={() => {
-                if (!forking) {
-                  setPendingFork(undefined);
-                  setForkError(undefined);
-                }
-              }}
-            />
-          ) : null}
-          {exportToast ? (
-            <StatusToast
-              message={conversationT(
-                exportToast === "reply" ? "replyExported" : "conversationExported",
-              )}
-              onDismiss={() => setExportToast(undefined)}
-              dataAttr="data-ui-export-status"
-            />
-          ) : forkToast ? (
-            <StatusToast
-              message={conversationT(
-                forkToast.variant === "edited" ? "branchEditedToast" : "branchCreatedToast",
-              )}
-              action={{
-                label: conversationT("branchBackToOriginal"),
-                dataAttr: "data-ui-fork-back-to-source",
-                onClick: () => {
-                  const target = forkToast.sourceSessionId;
-                  setForkToast(undefined);
-                  void dispatch({ type: "select-session", sessionId: target });
-                },
-              }}
-              onDismiss={() => setForkToast(undefined)}
-              dataAttr="data-ui-fork-status"
-            />
-          ) : null}
+            }}
+            {...(pendingFork === undefined ? {} : { pendingFork })}
+            forking={forking}
+            {...(forkError === undefined ? {} : { forkError })}
+            onConfirmFork={(mode) => {
+              if (!pendingFork) return;
+              void executeFork({
+                sessionId: pendingFork.sessionId,
+                ...(pendingFork.cursor === undefined ? {} : { cursor: pendingFork.cursor }),
+                inheritWorkspaceFolders: mode,
+                ...(pendingFork.dispatchAction === undefined
+                  ? {}
+                  : { dispatchAction: pendingFork.dispatchAction }),
+              });
+            }}
+            onCloseFork={() => {
+              if (!forking) {
+                setPendingFork(undefined);
+                setForkError(undefined);
+              }
+            }}
+            {...(exportToast === undefined ? {} : { exportToast })}
+            onDismissExportToast={() => setExportToast(undefined)}
+            {...(forkToast === undefined ? {} : { forkToast })}
+            onDismissForkToast={() => setForkToast(undefined)}
+          />
         </main>
       </CardInteractionContext.Provider>
       </ResultReaderContext.Provider>
@@ -2788,138 +2612,4 @@ function AppView({
     </MemoryRefreshContext.Provider>
     </TransientStreamContext.Provider>
   );
-}
-
-const MAX_WARM_SANDBOX_SESSIONS = 3;
-
-interface WarmSandboxSession {
-  readonly sessionId: string;
-  readonly snapshot: Snapshot;
-  readonly lastUsed: number;
-}
-
-function snapshotHasSandboxCard(snapshot: Snapshot): boolean {
-  return snapshot.conversation.historyRows.some((row) =>
-    row.parts.some(
-      (part) =>
-        part.type === "resource" &&
-        (isHtmlArtifactResource(part) || isMcpAppMediaType(part.mediaType)),
-    ),
-  );
-}
-
-/**
- * Keeps up to MAX_WARM_SANDBOX_SESSIONS recently visited sessions containing sandboxed
- * HTML Artifact or MCP App iframes in stable DOM insertion order so React 19.2 <Activity>
- * hides them in-place without moving or reloading live iframe contexts.
- */
-function reconcileWarmSandboxSessions({
-  current,
-  snapshot,
-  teamSelected,
-  nextSeq,
-}: {
-  readonly current: readonly WarmSandboxSession[];
-  readonly snapshot: Snapshot;
-  readonly teamSelected: boolean;
-  readonly nextSeq: () => number;
-}): readonly WarmSandboxSession[] {
-  const activeSessionId = !teamSelected ? snapshot.conversation.sessionId : undefined;
-  const recentIds =
-    snapshot.view.recentSessions.length > 0
-      ? new Set(snapshot.view.recentSessions.map((item) => item.sessionId))
-      : undefined;
-  let next = current;
-  let changed = false;
-
-  if (recentIds !== undefined) {
-    const pruned = next.filter(
-      (entry) => entry.sessionId === activeSessionId || recentIds.has(entry.sessionId),
-    );
-    if (pruned.length !== next.length) {
-      next = pruned;
-      changed = true;
-    }
-  }
-
-  if (activeSessionId !== undefined && snapshotHasSandboxCard(snapshot)) {
-    const existingIndex = next.findIndex((entry) => entry.sessionId === activeSessionId);
-    if (existingIndex >= 0) {
-      const existing = next[existingIndex]!;
-      if (existing.snapshot !== snapshot) {
-        const updated = [...next];
-        updated[existingIndex] = {
-          sessionId: activeSessionId,
-          snapshot,
-          lastUsed: nextSeq(),
-        };
-        return updated;
-      }
-      return changed ? next : current;
-    }
-    const appended = [...next];
-    while (appended.length >= MAX_WARM_SANDBOX_SESSIONS) {
-      let oldestIndex = 0;
-      for (let i = 1; i < appended.length; i += 1) {
-        if (appended[i]!.lastUsed < appended[oldestIndex]!.lastUsed) {
-          oldestIndex = i;
-        }
-      }
-      appended.splice(oldestIndex, 1);
-    }
-    appended.push({
-      sessionId: activeSessionId,
-      snapshot,
-      lastUsed: nextSeq(),
-    });
-    return appended;
-  }
-
-  return changed ? next : current;
-}
-
-const LAYERED_CONTROL = '[role="listbox"], [role="menu"], [role="dialog"], [role="alertdialog"]';
-
-function hasOpenSettingsLayer(root: ParentNode | null | undefined): boolean {
-  // Portaled editors remain the Escape owner even when disabling their focused
-  // submit button makes the browser briefly move focus to the document body.
-  return root?.querySelector('[data-ui-settings-subdialog], [data-ui-editor-dialog], [role="alertdialog"]') != null;
-}
-
-function isWorkflowActionType(type: Action["type"]): boolean {
-  return (
-    type === "start-side-query" ||
-    type === "cancel-side-query" ||
-    type === "dismiss-side-query" ||
-    type === "start-plan-generation" ||
-    type === "cancel-plan-generation" ||
-    type === "dismiss-plan-generation" ||
-    type === "revise-plan-proposal" ||
-    type === "decide-plan-proposal" ||
-    type === "execute-plan-proposal" ||
-    type === "start-goal" ||
-    type === "pause-goal" ||
-    type === "resume-goal" ||
-    type === "cancel-goal"
-  );
-}
-
-function inFlightActionKey(action: Action): string {
-  if (action.type === "read-group-folders") return `${action.type}:${action.input.conversationId}`;
-  if (action.type === "mutate-queued-message") return `${action.type}:${action.input.itemId}`;
-  return action.type === "resolve-conversation-approval"
-    ? `${action.type}:${action.input.approvalId}`
-    : action.type;
-}
-
-function createRequestId(): string {
-  const randomUuid = globalThis.crypto?.randomUUID;
-  if (randomUuid === undefined) {
-    throw new Error("The browser client requires crypto.randomUUID");
-  }
-  return randomUuid.call(globalThis.crypto);
-}
-
-function activeElement(): HTMLElement | null {
-  return captureReturnFocus();
 }

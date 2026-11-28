@@ -10,19 +10,13 @@ import {
   FileText,
   Folder,
   FolderOpen,
-  GitPullRequest,
-  Minus,
   Plus,
   RefreshCw,
-  RotateCcw,
   Search,
-  Sparkles,
-  X,
 } from "@wanex/assistant-ui/icons";
-import { FileDiffView, MarkdownCodeBlock, useAppTranslation, type AppProps } from "@wanex/assistant-ui/client";
+import { MarkdownCodeBlock, useAppTranslation, type AppProps } from "@wanex/assistant-ui/client";
 import type {
   WorkbenchBridge,
-  WorkspaceContentMatch,
   WorkspaceContentSearchResult,
   WorkspaceDirectoryEntry,
   WorkspaceDirectoryListing,
@@ -30,116 +24,34 @@ import type {
   WorkspaceFileSearchResult,
   WorkspaceGitCommitResult,
   WorkspaceGitDiff,
-  WorkspaceGitEntry,
   WorkspaceGitStatus,
 } from "../../workbench/bridge.js";
+import { FilesChangesView, type SelectedGitEntry } from "./files-changes-view.js";
+import {
+  ancestorDirectories,
+  formatAdoptedDiff,
+  formatAdoptedFile,
+  formatContentMatchMention,
+  formatGitActionPrompt,
+  formatLineRangeLabel,
+  formatLineRangeMention,
+  formatSize,
+  resolveLineRangeInText,
+  type CodeSelectionSnippet,
+} from "./files-model.js";
+
+export {
+  formatContentMatchMention,
+  formatGitActionPrompt,
+  formatLineRangeLabel,
+  formatLineRangeMention,
+  resolveLineRangeInText,
+  type CodeSelectionSnippet,
+};
 
 type Input = Parameters<NonNullable<AppProps["workspaceTools"]>["render"]>[0];
 type ExplorerMode = "files" | "changes";
 type SearchMode = "files" | "text";
-
-function formatSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
-
-function statusBadge(entry: WorkspaceGitEntry): string {
-  if (entry.untracked) return "?";
-  const code = (entry.indexStatus !== " " ? entry.indexStatus : entry.workTreeStatus).trim();
-  return code || "M";
-}
-
-function formatAdoptedFile(preview: WorkspaceFilePreview): string {
-  const fence = preview.content.includes("```") ? "~~~~" : "```";
-  const body = preview.content.slice(0, 20_000);
-  return `${preview.relativePath}\n${fence}${preview.language === "text" ? "" : preview.language}\n${body}\n${fence}`;
-}
-
-function formatAdoptedDiff(diff: WorkspaceGitDiff): string {
-  const fence = diff.diff.includes("```") ? "~~~~" : "```";
-  const body = diff.diff.slice(0, 20_000);
-  return `${diff.relativePath}${diff.staged ? " (staged)" : ""}\n${fence}diff\n${body}\n${fence}`;
-}
-
-export interface CodeSelectionSnippet {
-  readonly startLine: number;
-  readonly endLine: number;
-  readonly text: string;
-}
-
-export function formatLineRangeLabel(startLine: number, endLine: number): string {
-  return startLine === endLine ? `L${startLine}` : `L${startLine}-L${endLine}`;
-}
-
-export function resolveLineRangeInText(
-  content: string,
-  selectedText: string,
-  charOffset?: number,
-): CodeSelectionSnippet | undefined {
-  const trimmed = selectedText.replace(/\r\n/gu, "\n");
-  if (trimmed.trim().length === 0) return undefined;
-  const normalizedContent = content.replace(/\r\n/gu, "\n");
-  const startIndex =
-    charOffset !== undefined && charOffset >= 0 && charOffset <= normalizedContent.length
-      ? charOffset
-      : normalizedContent.indexOf(trimmed);
-  if (startIndex < 0) return undefined;
-  let startLine = 1;
-  for (let i = 0; i < startIndex; i += 1) {
-    if (normalizedContent[i] === "\n") startLine += 1;
-  }
-  const withoutTrailingNewline = trimmed.endsWith("\n") ? trimmed.slice(0, -1) : trimmed;
-  let lineBreaks = 0;
-  for (let i = 0; i < withoutTrailingNewline.length; i += 1) {
-    if (withoutTrailingNewline[i] === "\n") lineBreaks += 1;
-  }
-  return {
-    startLine,
-    endLine: startLine + lineBreaks,
-    text: withoutTrailingNewline,
-  };
-}
-
-export function formatLineRangeMention(
-  preview: Pick<WorkspaceFilePreview, "relativePath" | "language">,
-  snippet: CodeSelectionSnippet,
-): string {
-  const fence = snippet.text.includes("```") ? "~~~~" : "```";
-  const lang = preview.language === "text" ? "" : preview.language;
-  const ref = `@${preview.relativePath}#${formatLineRangeLabel(snippet.startLine, snippet.endLine)}`;
-  return `${ref}\n${fence}${lang}\n${snippet.text.slice(0, 12_000)}\n${fence}`;
-}
-
-function ancestorDirectories(relativePath: string): readonly string[] {
-  const parts = relativePath.split("/").filter(Boolean);
-  const dirs: string[] = [""];
-  for (let i = 0; i < parts.length - 1; i += 1) {
-    dirs.push(parts.slice(0, i + 1).join("/"));
-  }
-  return dirs;
-}
-
-export function formatGitActionPrompt(
-  prompt: string,
-  entries: readonly WorkspaceGitEntry[],
-  activeDiff?: WorkspaceGitDiff,
-): string {
-  const list = entries
-    .slice(0, 25)
-    .map((entry) => `- ${statusBadge(entry)} @${entry.path}`)
-    .join("\n");
-  const overflow = entries.length > 25 ? `\n- … (+${entries.length - 25} more)` : "";
-  const sections = [prompt];
-  if (list.length > 0) sections.push(`${list}${overflow}`);
-  if (activeDiff && !activeDiff.empty) sections.push(formatAdoptedDiff(activeDiff));
-  return sections.join("\n\n");
-}
-
-export function formatContentMatchMention(match: WorkspaceContentMatch): string {
-  const fence = match.preview.includes("```") ? "~~~~" : "```";
-  return `@${match.path}#L${match.line}\n${fence}\n${match.preview}\n${fence}`;
-}
 
 export function FilesView({
   id,
@@ -174,7 +86,7 @@ export function FilesView({
   const [loadingFile, setLoadingFile] = useState(false);
 
   const [gitStatus, setGitStatus] = useState<WorkspaceGitStatus>();
-  const [selectedGit, setSelectedGit] = useState<{ readonly path: string; readonly staged: boolean; readonly untracked: boolean }>();
+  const [selectedGit, setSelectedGit] = useState<SelectedGitEntry>();
   const [gitDiff, setGitDiff] = useState<WorkspaceGitDiff>();
   const [loadingDiff, setLoadingDiff] = useState(false);
   const [gitBusy, setGitBusy] = useState(false);
@@ -935,352 +847,27 @@ export function FilesView({
           </div>
         </div>
       ) : (
-        <div className="workbench-files-split">
-          <div className="workbench-files-sidebar">
-            {!gitStatus?.isGitRepo ? (
-              <p className="workbench-files-empty">{t("noGitRepo")}</p>
-            ) : (
-              <>
-                {gitStatus.branch ? (
-                  <div className="workbench-git-branch">
-                    <GitPullRequest size={13} aria-hidden="true" />
-                    <span>{gitStatus.branch}</span>
-                    {gitStatus.ahead > 0 ? <small>↑{gitStatus.ahead}</small> : null}
-                    {gitStatus.behind > 0 ? <small>↓{gitStatus.behind}</small> : null}
-                  </div>
-                ) : null}
-                {commitResult ? (
-                  <p className="workbench-git-notice" role="status" data-ui-git-commit-success>
-                    {t("commitSuccess", { hash: commitResult.hash })}
-                  </p>
-                ) : null}
-                {commitError ? (
-                  <p className="workbench-git-error" role="alert" data-ui-git-commit-error>
-                    {t("commitFailed", { message: commitError })}
-                  </p>
-                ) : null}
-                {stagedEntries.length > 0 ? (
-                  <form
-                    className="workbench-git-commit-box"
-                    onSubmit={(event) => {
-                      event.preventDefault();
-                      void submitCommit();
-                    }}
-                  >
-                    <textarea
-                      rows={2}
-                      value={commitMessage}
-                      onChange={(event) => setCommitMessage(event.target.value)}
-                      onKeyDown={(event) => {
-                        if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
-                          event.preventDefault();
-                          void submitCommit();
-                        }
-                      }}
-                      placeholder={t("commitPlaceholder")}
-                      aria-label={t("commitPlaceholder")}
-                      maxLength={4096}
-                      disabled={gitBusy}
-                      data-ui-git-commit-message
-                    />
-                    <button
-                      type="submit"
-                      className="workbench-git-commit-btn"
-                      data-ui-git-commit-submit
-                      disabled={gitBusy || commitMessage.trim().length === 0}
-                    >
-                      <Check size={13} aria-hidden="true" />
-                      <span>{gitBusy ? t("committing") : t("commitStaged")}</span>
-                    </button>
-                  </form>
-                ) : null}
-                {gitStatus.entries.length === 0 ? (
-                  <p className="workbench-files-empty">{t("cleanWorkingTree")}</p>
-                ) : (
-                  <>
-                    <div className="workbench-git-actions">
-                      <button
-                        type="button"
-                        className="workbench-git-action"
-                        data-ui-git-review
-                        onClick={() =>
-                          onAdopt(
-                            formatGitActionPrompt(
-                              t("reviewChangesPrompt"),
-                              gitStatus.entries,
-                              gitDiff,
-                            ),
-                          )
-                        }
-                      >
-                        <Sparkles size={12} aria-hidden="true" />
-                        <span>{t("reviewChanges")}</span>
-                      </button>
-                      <button
-                        type="button"
-                        className="workbench-git-action"
-                        data-ui-git-commit
-                        onClick={() =>
-                          onAdopt(
-                            formatGitActionPrompt(
-                              t("draftCommitPrompt"),
-                              gitStatus.entries,
-                              gitDiff,
-                            ),
-                          )
-                        }
-                      >
-                        <GitPullRequest size={12} aria-hidden="true" />
-                        <span>{t("draftCommit")}</span>
-                      </button>
-                    </div>
-                    {stagedEntries.length > 0 ? (
-                      <section className="workbench-git-group" data-ui-git-group="staged">
-                        <div className="workbench-git-group-head">
-                          <span>{t("stagedChanges", { count: stagedEntries.length })}</span>
-                          <button
-                            type="button"
-                            className="workbench-git-mini-btn"
-                            data-ui-git-unstage-all
-                            disabled={gitBusy}
-                            aria-label={t("unstageAll")}
-                            title={t("unstageAll")}
-                            onClick={() => void mutateGitStaging("files-git-unstage")}
-                          >
-                            <Minus size={12} aria-hidden="true" />
-                          </button>
-                        </div>
-                        {stagedEntries.map((entry) => {
-                          const active = selectedGit?.path === entry.path && selectedGit.staged;
-                          const badge = entry.indexStatus.trim() || "M";
-                          return (
-                            <div key={`staged:${entry.path}`} className="workbench-git-row">
-                              <button
-                                type="button"
-                                className="workbench-tree-row"
-                                data-active={active || undefined}
-                                data-ui-git-entry={entry.path}
-                                data-ui-git-staged="true"
-                                onClick={() =>
-                                  void loadDiff({
-                                    path: entry.path,
-                                    staged: true,
-                                    untracked: false,
-                                  })
-                                }
-                              >
-                                <span className="workbench-git-status" data-status={badge}>
-                                  {badge}
-                                </span>
-                                <span className="workbench-tree-name" title={entry.path}>
-                                  {entry.path}
-                                </span>
-                              </button>
-                              <button
-                                type="button"
-                                className="workbench-git-mini-btn"
-                                data-ui-git-unstage={entry.path}
-                                disabled={gitBusy}
-                                aria-label={t("unstageFile")}
-                                title={t("unstageFile")}
-                                onClick={() => void mutateGitStaging("files-git-unstage", [entry.path])}
-                              >
-                                <Minus size={12} aria-hidden="true" />
-                              </button>
-                            </div>
-                          );
-                        })}
-                      </section>
-                    ) : null}
-                    {unstagedEntries.length > 0 ? (
-                      <section className="workbench-git-group" data-ui-git-group="changes">
-                        <div className="workbench-git-group-head">
-                          <span>{t("unstagedChanges", { count: unstagedEntries.length })}</span>
-                          <button
-                            type="button"
-                            className="workbench-git-mini-btn"
-                            data-ui-git-stage-all
-                            disabled={gitBusy}
-                            aria-label={t("stageAll")}
-                            title={t("stageAll")}
-                            onClick={() => void mutateGitStaging("files-git-stage")}
-                          >
-                            <Plus size={12} aria-hidden="true" />
-                          </button>
-                        </div>
-                        {unstagedEntries.map((entry) => {
-                          const active = selectedGit?.path === entry.path && !selectedGit.staged;
-                          const badge = entry.untracked ? "?" : (entry.workTreeStatus.trim() || "M");
-                          const confirmingDiscard = pendingDiscardPath === entry.path;
-                          return (
-                            <div key={`changes:${entry.path}`} className="workbench-git-row">
-                              <button
-                                type="button"
-                                className="workbench-tree-row"
-                                data-active={active || undefined}
-                                data-ui-git-entry={entry.path}
-                                onClick={() =>
-                                  void loadDiff({
-                                    path: entry.path,
-                                    staged: false,
-                                    untracked: entry.untracked,
-                                  })
-                                }
-                              >
-                                <span className="workbench-git-status" data-status={badge}>
-                                  {badge}
-                                </span>
-                                <span className="workbench-tree-name" title={entry.path}>
-                                  {entry.path}
-                                </span>
-                              </button>
-                              {confirmingDiscard ? (
-                                <span className="workbench-git-discard-confirm">
-                                  <button
-                                    type="button"
-                                    className="workbench-git-discard-btn"
-                                    data-ui-git-discard-confirm={entry.path}
-                                    disabled={gitBusy}
-                                    onClick={() => void discardGitPath(entry.path)}
-                                  >
-                                    {t("confirmDiscardFile")}
-                                  </button>
-                                  <button
-                                    type="button"
-                                    className="workbench-git-mini-btn"
-                                    data-ui-git-discard-cancel={entry.path}
-                                    disabled={gitBusy}
-                                    aria-label={t("cancelDiscard")}
-                                    title={t("cancelDiscard")}
-                                    onClick={() => setPendingDiscardPath(undefined)}
-                                  >
-                                    <X size={12} aria-hidden="true" />
-                                  </button>
-                                </span>
-                              ) : (
-                                <>
-                                  {!entry.untracked ? (
-                                    <button
-                                      type="button"
-                                      className="workbench-git-mini-btn"
-                                      data-ui-git-discard={entry.path}
-                                      disabled={gitBusy}
-                                      aria-label={t("discardFile")}
-                                      title={t("discardFile")}
-                                      onClick={() => setPendingDiscardPath(entry.path)}
-                                    >
-                                      <RotateCcw size={12} aria-hidden="true" />
-                                    </button>
-                                  ) : null}
-                                  <button
-                                    type="button"
-                                    className="workbench-git-mini-btn"
-                                    data-ui-git-stage={entry.path}
-                                    disabled={gitBusy}
-                                    aria-label={t("stageFile")}
-                                    title={t("stageFile")}
-                                    onClick={() => void mutateGitStaging("files-git-stage", [entry.path])}
-                                  >
-                                    <Plus size={12} aria-hidden="true" />
-                                  </button>
-                                </>
-                              )}
-                            </div>
-                          );
-                        })}
-                      </section>
-                    ) : null}
-                  </>
-                )}
-              </>
-            )}
-          </div>
-          <div className="workbench-files-viewer">
-            {loadingDiff ? (
-              <p className="workbench-files-empty" role="status">…</p>
-            ) : !gitDiff ? (
-              <p className="workbench-files-empty">{t("selectFileHint")}</p>
-            ) : (
-              <>
-                <div className="workbench-files-meta">
-                  <span title={gitDiff.relativePath}>{gitDiff.relativePath}</span>
-                  <div className="workbench-files-actions">
-                    {selectedGit && !selectedGit.untracked ? (
-                      <div className="workbench-files-modes">
-                        <button
-                          type="button"
-                          aria-selected={!gitDiff.staged}
-                          onClick={() => void loadDiff({ ...selectedGit, staged: false })}
-                        >
-                          {t("unstaged")}
-                        </button>
-                        <button
-                          type="button"
-                          aria-selected={gitDiff.staged}
-                          onClick={() => void loadDiff({ ...selectedGit, staged: true })}
-                        >
-                          {t("staged")}
-                        </button>
-                      </div>
-                    ) : null}
-                    <button
-                      type="button"
-                      className="workbench-files-meta-btn"
-                      data-ui-files-mention
-                      aria-label={t("mentionInChat")}
-                      title={t("mentionInChat")}
-                      onClick={() => onAdopt(`@${gitDiff.relativePath} `)}
-                    >
-                      <AtSign size={13} aria-hidden="true" />
-                    </button>
-                    <button
-                      type="button"
-                      className="workbench-files-meta-btn"
-                      data-ui-files-reveal
-                      aria-label={t("revealInFinder")}
-                      title={t("revealInFinder")}
-                      onClick={() => revealPath(gitDiff.relativePath)}
-                    >
-                      <ExternalLink size={13} aria-hidden="true" />
-                    </button>
-                  </div>
-                </div>
-                {gitDiff.empty ? (
-                  <p className="workbench-files-empty">{t("diffEmpty")}</p>
-                ) : gitDiff.beforeText !== undefined || gitDiff.afterText !== undefined ? (
-                  <div className="workbench-git-diff-rich" data-ui-git-diff>
-                    <FileDiffView
-                      path={gitDiff.relativePath}
-                      allowWorkbenchOpen={false}
-                      before={{ text: gitDiff.beforeText ?? "", truncated: gitDiff.beforeTruncated === true }}
-                      after={{ text: gitDiff.afterText ?? "", truncated: gitDiff.afterTruncated === true }}
-                    />
-                  </div>
-                ) : (
-                  <pre className="workbench-git-diff" data-ui-git-diff>
-                    {gitDiff.diff.split(/\r?\n/u).map((line, index) => {
-                      const kind =
-                        line.startsWith("+++") || line.startsWith("---")
-                          ? "meta"
-                          : line.startsWith("@@")
-                            ? "hunk"
-                            : line.startsWith("+")
-                              ? "add"
-                              : line.startsWith("-")
-                                ? "del"
-                                : "ctx";
-                      return (
-                        <div key={index} className="workbench-git-diff-line" data-kind={kind}>
-                          {line || " "}
-                        </div>
-                      );
-                    })}
-                  </pre>
-                )}
-              </>
-            )}
-          </div>
-        </div>
+        <FilesChangesView
+          {...(gitStatus === undefined ? {} : { gitStatus })}
+          stagedEntries={stagedEntries}
+          unstagedEntries={unstagedEntries}
+          {...(selectedGit === undefined ? {} : { selectedGit })}
+          {...(gitDiff === undefined ? {} : { gitDiff })}
+          loadingDiff={loadingDiff}
+          gitBusy={gitBusy}
+          commitMessage={commitMessage}
+          {...(commitError === undefined ? {} : { commitError })}
+          {...(commitResult === undefined ? {} : { commitResult })}
+          {...(pendingDiscardPath === undefined ? {} : { pendingDiscardPath })}
+          onCommitMessageChange={setCommitMessage}
+          onSubmitCommit={() => void submitCommit()}
+          onMutateStaging={(action, paths) => void mutateGitStaging(action, paths)}
+          onSelectDiscardPath={setPendingDiscardPath}
+          onConfirmDiscard={(relativePath) => void discardGitPath(relativePath)}
+          onLoadDiff={(entry) => void loadDiff(entry)}
+          onAdopt={onAdopt}
+          onRevealPath={revealPath}
+        />
       )}
     </div>
   );

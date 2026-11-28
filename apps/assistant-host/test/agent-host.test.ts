@@ -8,10 +8,8 @@ import {
   type SurfaceEvent,
   type SurfaceEventPage,
 } from "@wanex/assistant";
-import {
-  createAgentHostClient,
-  type AgentHostEvent,
-} from "@wanex/protocol";
+import type { AgentHostEvent } from "@wanex/protocol";
+import { createAgentHostClient } from "@wanex/runtime/host";
 import {
   ASSISTANT_AGENT_HOST_OPERATIONS,
   createAssistantAgentHostClient,

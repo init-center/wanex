@@ -8,7 +8,7 @@ import {
 } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { networkInterfaces } from "node:os";
-import { handleRequest, type Controller } from "@wanex/assistant-ui";
+import type { Controller } from "@wanex/assistant-ui";
 import type { SurfaceClient } from "@wanex/assistant/surface";
 import type { JsonValue } from "@wanex/protocol";
 import type { CoreStore } from "@wanex/storage";
@@ -16,14 +16,8 @@ import type { LocalAudioTranscriptionPort } from "../provider/audio-transcriptio
 import type { LocalAudioSpeechPort } from "../provider/audio-speech.js";
 import type { LocalAttachmentUploadPort } from "../resources/attachment.js";
 import type { ResourceDeliveryPort } from "../resources/delivery.js";
-import {
-  renderDocument,
-} from "./browser-client.js";
-import {
-  createWebEventStream,
-  parseWebEventStreamCursor,
-  type WebEventStreamConnection,
-} from "./event-stream.js";
+import { renderDocument } from "./browser-client.js";
+import type { WebEventStreamConnection } from "./event-stream.js";
 import { normalizeHttpError } from "./http-error.js";
 import {
   PWA_APPLE_TOUCH_ICON_PATH,
@@ -31,23 +25,18 @@ import {
   PWA_MANIFEST_PATH,
 } from "./pwa-assets.js";
 import { readJsonBody } from "./request-body.js";
-import { handleResourceDelivery, handleResourceDeliveryPrepare } from "./resource-delivery.js";
 import {
   sendCss,
   sendHtml,
   sendJavascript,
   sendJson,
 } from "./response.js";
-import { handleAttachmentUpload, normalizeMaxAttachmentBytes } from "./routes/attachment.js";
+import { normalizeMaxAttachmentBytes } from "./routes/attachment.js";
 import {
-  handleAudioTranscription,
-  handleAudioTranscriptionConfigRead,
-} from "./routes/audio-transcription.js";
-import {
-  handleAudioSpeechConfigRead,
-  handleAudioSpeechSynthesize,
-} from "./routes/audio-speech.js";
-import { tryServeBrowserAsset, tryServePwaAsset } from "./router.js";
+  tryRouteAssistantCoreEndpoints,
+  tryServeBrowserAsset,
+  tryServePwaAsset,
+} from "./router.js";
 import { requireWebHostSessionToken, webHostSessionCookie } from "./session-token.js";
 import type { WebBrowserAssets } from "./types.js";
 
@@ -617,169 +606,45 @@ export function createLocalMobileAccessPort(
         return;
       }
 
-      if (path === EVENT_STREAM_PATH) {
-        if (request.method !== "GET") {
-          sendJson(response, 405, {
-            ok: false,
-            error: { code: "method_not_allowed", message: "Event stream requires GET." },
-          });
-          return;
-        }
-        requireWebHostSessionToken({ request, expected: deviceCsrfToken });
-        const cursor = parseWebEventStreamCursor(request.headers["last-event-id"]);
-        if (!cursor.ok) {
-          sendJson(response, 400, {
-            ok: false,
-            error: { code: "invalid_event_cursor", message: cursor.message },
-          });
-          return;
-        }
-        const connection = createWebEventStream({
-          source: options.surfaceEvents,
-          request,
-          response,
-          ...(cursor.cursor === undefined ? {} : { cursor: cursor.cursor }),
-        });
-        let deviceStreams = activeStreamsByDevice.get(device.deviceId);
-        if (!deviceStreams) {
-          deviceStreams = new Set();
-          activeStreamsByDevice.set(device.deviceId, deviceStreams);
-        }
-        deviceStreams.add(connection);
-        void connection.closed.then(() => {
-          deviceStreams?.delete(connection);
-          if (deviceStreams?.size === 0) activeStreamsByDevice.delete(device.deviceId);
-        });
-        return;
-      }
-
-      if (path === ATTACHMENT_PATH) {
-        if (request.method !== "POST") {
-          sendJson(response, 405, {
-            ok: false,
-            error: { code: "method_not_allowed", message: "Attachment upload requires POST." },
-          });
-          return;
-        }
-        requireWebHostSessionToken({ request, expected: deviceCsrfToken });
-        await handleAttachmentUpload({
+      if (
+        await tryRouteAssistantCoreEndpoints({
+          path,
           controller: options.controller,
+          surfaceEvents: options.surfaceEvents,
           attachments: options.attachments,
-          maxAttachmentBytes,
-          request,
-          response,
-        });
-        return;
-      }
-
-      if (path === AUDIO_TRANSCRIPTION_PATH && options.audioTranscription !== undefined) {
-        if (request.method === "GET") {
-          requireWebHostSessionToken({ request, expected: deviceCsrfToken });
-          await handleAudioTranscriptionConfigRead({
-            audioTranscription: options.audioTranscription,
-            response,
-          });
-          return;
-        }
-        if (request.method === "POST") {
-          requireWebHostSessionToken({ request, expected: deviceCsrfToken });
-          await handleAudioTranscription({
-            audioTranscription: options.audioTranscription,
-            request,
-            response,
-          });
-          return;
-        }
-        // Least privilege: mobile cannot mutate host STT credentials/endpoints via PUT.
-        sendJson(response, 403, {
-          ok: false,
-          error: {
-            code: "mobile_admin_forbidden",
-            message: "Voice input settings can only be changed on Desktop.",
-          },
-        });
-        return;
-      }
-
-      if (path === AUDIO_SPEECH_PATH && options.audioSpeech !== undefined) {
-        if (request.method === "GET") {
-          requireWebHostSessionToken({ request, expected: deviceCsrfToken });
-          await handleAudioSpeechConfigRead({
-            audioSpeech: options.audioSpeech,
-            response,
-          });
-          return;
-        }
-        if (request.method === "POST") {
-          requireWebHostSessionToken({ request, expected: deviceCsrfToken });
-          await handleAudioSpeechSynthesize({
-            audioSpeech: options.audioSpeech,
-            maxBodyBytes,
-            request,
-            response,
-          });
-          return;
-        }
-        // Least privilege: mobile cannot mutate host TTS credentials/endpoints via PUT.
-        sendJson(response, 403, {
-          ok: false,
-          error: {
-            code: "mobile_admin_forbidden",
-            message: "Voice output settings can only be changed on Desktop.",
-          },
-        });
-        return;
-      }
-
-      if (path === RESOURCE_DELIVERY_PREPARE_PATH) {
-        if (request.method !== "POST") {
-          sendJson(response, 405, {
-            ok: false,
-            error: { code: "method_not_allowed", message: "Resource delivery prepare requires POST." },
-          });
-          return;
-        }
-        requireWebHostSessionToken({ request, expected: deviceCsrfToken });
-        await handleResourceDeliveryPrepare({
-          deliveries: options.resourceDeliveries,
-          audience: resourceDeliveryAudience,
-          deliveryPath: RESOURCE_DELIVERY_PATH,
+          resourceDeliveries: options.resourceDeliveries,
+          ...(options.audioTranscription === undefined
+            ? {}
+            : { audioTranscription: options.audioTranscription }),
+          ...(options.audioSpeech === undefined ? {} : { audioSpeech: options.audioSpeech }),
+          requestPath: REQUEST_PATH,
+          attachmentPath: ATTACHMENT_PATH,
+          resourceDeliveryPreparePath: RESOURCE_DELIVERY_PREPARE_PATH,
+          resourceDeliveryPath: RESOURCE_DELIVERY_PATH,
+          resourceDeliveryAudience,
+          eventStreamPath: EVENT_STREAM_PATH,
+          audioTranscriptionPath: AUDIO_TRANSCRIPTION_PATH,
+          audioSpeechPath: AUDIO_SPEECH_PATH,
           maxBodyBytes,
+          maxAttachmentBytes,
+          hostSessionToken: deviceCsrfToken,
+          allowAudioConfigWrite: false,
+          registerStream: (connection) => {
+            let deviceStreams = activeStreamsByDevice.get(device.deviceId);
+            if (!deviceStreams) {
+              deviceStreams = new Set();
+              activeStreamsByDevice.set(device.deviceId, deviceStreams);
+            }
+            deviceStreams.add(connection);
+            void connection.closed.then(() => {
+              deviceStreams?.delete(connection);
+              if (deviceStreams?.size === 0) activeStreamsByDevice.delete(device.deviceId);
+            });
+          },
           request,
           response,
-        });
-        return;
-      }
-
-      if (path === RESOURCE_DELIVERY_PATH) {
-        if (request.method !== "GET" && request.method !== "HEAD" && request.method !== "DELETE") {
-          sendJson(response, 405, {
-            ok: false,
-            error: { code: "method_not_allowed", message: "Resource delivery requires GET, HEAD, or DELETE." },
-          });
-          return;
-        }
-        await handleResourceDelivery({
-          deliveries: options.resourceDeliveries,
-          expectedHostSessionToken: deviceCsrfToken,
-          request,
-          response,
-        });
-        return;
-      }
-
-      if (path === REQUEST_PATH) {
-        if (request.method !== "POST") {
-          sendJson(response, 405, {
-            ok: false,
-            error: { code: "method_not_allowed", message: "Web request endpoint requires POST." },
-          });
-          return;
-        }
-        requireWebHostSessionToken({ request, expected: deviceCsrfToken });
-        const body = await readJsonBody(request, maxBodyBytes);
-        const result = await handleRequest(options.controller, body);
-        sendJson(response, 200, result);
+        })
+      ) {
         return;
       }
 

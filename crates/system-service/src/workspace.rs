@@ -523,10 +523,10 @@ impl SystemService {
             ));
         }
         let conn = self.connect()?;
-        let mut stmt = conn.prepare(&format!(
+        let mut stmt = conn.prepare_cached(&format!(
             "{WORKSPACE_CHANGE_PROPOSAL_OPERATION_SELECT}
              WHERE proposal_id = ?
-             ORDER BY created_at ASC, id ASC"
+             ORDER BY created_at ASC, rowid ASC"
         ))?;
         let records = collect_proposal_operations(stmt.query_map(
             params![request.proposal_id],

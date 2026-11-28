@@ -73,13 +73,13 @@ const AUDIT_ARCH_CURRENT: u32 = 0xc000_003e;
 #[cfg(target_arch = "aarch64")]
 const AUDIT_ARCH_CURRENT: u32 = 0xc000_00b7;
 
-pub(super) struct PreparedLinuxSandbox {
+pub(in super::super) struct PreparedLinuxSandbox {
     ruleset_fd: RawFd,
     network_filter: Option<Vec<libc::sock_filter>>,
 }
 
 impl PreparedLinuxSandbox {
-    pub(super) fn prepare(spec: &SandboxSpec, terminal: bool) -> Result<Self> {
+    pub(in super::super) fn prepare(spec: &SandboxSpec, terminal: bool) -> Result<Self> {
         let abi = unsafe {
             libc::syscall(
                 SYS_LANDLOCK_CREATE_RULESET,
@@ -155,11 +155,11 @@ impl PreparedLinuxSandbox {
         Ok(guard)
     }
 
-    pub(super) fn ruleset_fd(&self) -> RawFd {
+    pub(in super::super) fn ruleset_fd(&self) -> RawFd {
         self.ruleset_fd
     }
 
-    pub(super) fn take_network_filter(&mut self) -> Option<Vec<libc::sock_filter>> {
+    pub(in super::super) fn take_network_filter(&mut self) -> Option<Vec<libc::sock_filter>> {
         self.network_filter.take()
     }
 }
@@ -177,7 +177,7 @@ impl Drop for PreparedLinuxSandbox {
 
 /// Applies prebuilt Landlock ruleset and optional Seccomp-BPF network filter inside `pre_exec`.
 /// Uses only async-signal-safe syscalls.
-pub(super) unsafe fn apply_in_child(
+pub(in super::super) unsafe fn apply_in_child(
     ruleset_fd: RawFd,
     network_filter: Option<&[libc::sock_filter]>,
 ) -> io::Result<()> {

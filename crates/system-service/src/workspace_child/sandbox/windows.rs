@@ -20,7 +20,7 @@ use windows_sys::Win32::Security::{
     SID_IDENTIFIER_AUTHORITY, TOKEN_ADJUST_DEFAULT, TOKEN_ASSIGN_PRIMARY, TOKEN_DEFAULT_DACL,
     TOKEN_DUPLICATE, TOKEN_GROUPS, TOKEN_MANDATORY_LABEL, TOKEN_QUERY, WRITE_RESTRICTED,
 };
-use windows_sys::Win32::Storage::FileSystem::FILE_DELETE_CHILD;
+use windows_sys::Win32::Storage::FileSystem::{FILE_ALL_ACCESS, FILE_DELETE_CHILD};
 use windows_sys::Win32::System::SystemServices::{
     SECURITY_MANDATORY_LOW_RID, SE_GROUP_INTEGRITY, SYSTEM_MANDATORY_LABEL_NO_WRITE_UP,
 };
@@ -134,14 +134,14 @@ impl Drop for OwnedHandle {
     }
 }
 
-pub(super) struct PreparedWindowsSandbox {
+pub(in super::super) struct PreparedWindowsSandbox {
     token: OwnedHandle,
     _keep_sids: Vec<OwnedAllocatedSid>,
     _logon_buf: Vec<u8>,
 }
 
 impl PreparedWindowsSandbox {
-    pub(super) fn prepare(
+    pub(in super::super) fn prepare(
         spec: &SandboxSpec,
         environment: &mut BTreeMap<String, String>,
     ) -> Result<Self> {
@@ -245,20 +245,26 @@ impl PreparedWindowsSandbox {
         let restricted = OwnedHandle(restricted_raw);
 
         // Downgrade integrity level to Low so ambient writes/deletes outside Low-labeled roots fail closed.
-        let label = TOKEN_MANDATORY_LABEL {
-            Label: SID_AND_ATTRIBUTES {
-                Sid: low_integrity.as_psid(),
-                Attributes: SE_GROUP_INTEGRITY as u32,
-            },
-        };
-        let label_size = std::mem::size_of::<TOKEN_MANDATORY_LABEL>() as u32
-            + unsafe { GetLengthSid(low_integrity.as_psid()) };
+        let sid_len = unsafe { GetLengthSid(low_integrity.as_psid()) } as usize;
+        let label_bytes = std::mem::size_of::<TOKEN_MANDATORY_LABEL>() + sid_len;
+        let mut label_buf = vec![0usize; label_bytes.div_ceil(std::mem::size_of::<usize>())];
+        unsafe {
+            label_buf
+                .as_mut_ptr()
+                .cast::<TOKEN_MANDATORY_LABEL>()
+                .write(TOKEN_MANDATORY_LABEL {
+                    Label: SID_AND_ATTRIBUTES {
+                        Sid: low_integrity.as_psid(),
+                        Attributes: SE_GROUP_INTEGRITY as u32,
+                    },
+                });
+        }
         if unsafe {
             SetTokenInformation(
                 restricted.0,
                 TokenIntegrityLevel,
-                std::ptr::from_ref(&label).cast(),
-                label_size,
+                label_buf.as_ptr().cast(),
+                label_bytes as u32,
             )
         } == 0
         {
@@ -278,7 +284,7 @@ impl PreparedWindowsSandbox {
         })
     }
 
-    pub(super) fn token_handle(&self) -> HANDLE {
+    pub(in super::super) fn token_handle(&self) -> HANDLE {
         self.token.0
     }
 }
@@ -357,11 +363,12 @@ fn apply_directory_write_grant(
     }
 
     let entries = [
-        // Deny ambient FILE_DELETE_CHILD to Everyone so one Low-integrity root cannot delete another root's files.
+        // Deny ambient FILE_DELETE_CHILD to Everyone on containers only so one Low-integrity root cannot
+        // delete another root's files without spreading bit 0x40 onto individual files.
         EXPLICIT_ACCESS_W {
             grfAccessPermissions: FILE_DELETE_CHILD,
             grfAccessMode: DENY_ACCESS,
-            grfInheritance: CONTAINER_INHERIT_ACE | OBJECT_INHERIT_ACE,
+            grfInheritance: CONTAINER_INHERIT_ACE,
             Trustee: TRUSTEE_W {
                 pMultipleTrustee: std::ptr::null_mut(),
                 MultipleTrusteeOperation: NO_MULTIPLE_TRUSTEE,
@@ -479,7 +486,7 @@ fn set_token_default_dacl(token: HANDLE, sid: PSID) -> io::Result<()> {
     }
     let current = unsafe { &*(buf.as_ptr().cast::<TOKEN_DEFAULT_DACL>()) };
     let entry = EXPLICIT_ACCESS_W {
-        grfAccessPermissions: CAPABILITY_DIR_ACCESS,
+        grfAccessPermissions: FILE_ALL_ACCESS,
         grfAccessMode: GRANT_ACCESS,
         grfInheritance: 0,
         Trustee: TRUSTEE_W {

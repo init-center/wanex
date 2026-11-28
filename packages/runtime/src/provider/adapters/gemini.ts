@@ -57,7 +57,7 @@ export class GeminiAdapter implements ProviderAdapter {
       })
     } catch (error) {
       yield providerErrorEvent({ providerId: this.providerId, modelId: this.model.id,
-        error: new Error("Gemini request could not be completed"), phase: "request",
+        error: new Error("Gemini request could not be completed", { cause: error }), phase: "request",
         ...(request.signal === undefined ? {} : { signalAborted: request.signal.aborted }) })
       return
     }
@@ -101,7 +101,6 @@ export class GeminiAdapter implements ProviderAdapter {
           for (const raw of content.parts) {
             observed = true
             const part = expectRecord(raw, "Gemini part")
-            if (Object.keys(part).some((key) => !["text", "inlineData", "functionCall", "thought", "thoughtSignature"].includes(key))) throw new Error("unsupported output part")
             if (part.thought !== undefined && typeof part.thought !== "boolean") throw new Error("invalid thought flag")
             if ([part.text, part.inlineData, part.functionCall].filter((value) => value !== undefined).length > 1) throw new Error("ambiguous output part")
             let partId: string

@@ -98,13 +98,9 @@ export class GeminiImageAdapter implements MediaGenerationAdapter {
         signal: request.signal,
         redirect: "error"
       })
-      try {
-        const bytes = await readBoundedResponse(response, this.#maxResponseBytes, request.signal, "Gemini image response")
-        if (!response.ok) return rejectedHttp(response, bytes, "Gemini image")
-        return { status: "completed", outputs: parseOutputs(bytes, prepared) }
-      } catch (error) {
-        return rejected("invalid_provider_response", error)
-      }
+      const bytes = await readBoundedResponse(response, this.#maxResponseBytes, request.signal, "Gemini image response")
+      if (!response.ok) return rejectedHttp(response, bytes, "Gemini image")
+      return { status: "completed", outputs: parseOutputs(bytes, prepared) }
     } finally {
       secret.dispose()
     }

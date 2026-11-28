@@ -202,13 +202,19 @@ export async function startAssistantHostInternal(
   const runtime = await bootstrapWanexStorage({
     storage: toBootstrapStorage(options.storage, options.serviceBin),
   });
+  const storageDir =
+    options.storage.kind === "injected"
+      ? options.storage.storeDir
+      : options.storage.kind === "store-dir"
+        ? options.storage.storeDir
+        : resolveLocalStore(options.storage).storeDir;
   let workspace: WorkspaceController | undefined;
-  const skillLibrary = options.storage.kind === "injected" ? undefined : createSkillLibrary({
+  const skillLibrary = storageDir === undefined ? undefined : createSkillLibrary({
     storage: runtime.storage,
     ...(options.userSkillsDirectory === undefined ? {} : { userSkillsDirectory: options.userSkillsDirectory }),
     selectedPaths: async sessionId => (await workspace?.selectedSkillFolders(sessionId))?.paths ?? [],
     readFolderSkills: paths => workspace?.readFolderSkills(paths) ?? Promise.resolve([]),
-    directory: resolve(options.storage.kind === "store-dir" ? options.storage.storeDir : resolveLocalStore(options.storage).storeDir, "skill-packages"),
+    directory: resolve(storageDir, "skill-packages"),
   });
   const documentExtractor = options.documentExtractor ?? createUtf8DocumentExtractor();
   const teamStorage = createTeamStore(runtime.transport);
@@ -335,9 +341,9 @@ export async function startAssistantHostInternal(
     mcpSettings = createLocalMcpSettings({
       storage: runtime.storage,
       management: mcpManagement,
-      ...(options.storage.kind === "injected" ? {} : {
+      ...(storageDir === undefined ? {} : {
         defaultWorkingDirectory: serverId => prepareMcpWorkingDirectory(
-          resolve(options.storage.kind === "store-dir" ? options.storage.storeDir : resolveLocalStore(options.storage as Exclude<typeof options.storage, { kind: "injected" }>).storeDir, "mcp-workdirs"), serverId),
+          resolve(storageDir, "mcp-workdirs"), serverId),
       }),
       controller: mcpController,
       oauth: mcpOAuth,

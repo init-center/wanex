@@ -24,7 +24,7 @@ import {
   textContent,
   toolCallsToOpenAI
 } from "../replay.js"
-import { parseServerSentEvents } from "../sse.js"
+import { DEFAULT_PROVIDER_STREAM_LIMITS, parseServerSentEvents } from "../sse.js"
 import type {
   ProviderAdapter,
   ProviderEvent,
@@ -245,7 +245,7 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
     let reasoning = ""
     let done = false
 
-    for await (const data of parseServerSentEvents(body)) {
+    for await (const data of parseServerSentEvents(body, DEFAULT_PROVIDER_STREAM_LIMITS)) {
       if (data === "[DONE]") {
         done = true
         break

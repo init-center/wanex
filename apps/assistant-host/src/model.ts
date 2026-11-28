@@ -64,6 +64,7 @@ export interface InjectedAssistantHostStorageConfig {
   readonly kind: "injected";
   readonly handle: Pick<StorageHandle, "core" | "transport">;
   readonly credentialNamespace: string;
+  readonly storeDir?: string;
 }
 
 export interface LocalStoreDirStorageConfig {

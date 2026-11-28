@@ -103,6 +103,7 @@ export class WanexConfigCore {
     request: PollConfigInvalidationsRequest = {}
   ): Promise<PollConfigInvalidationsResult> {
     const events = await this.events.query({
+      type: "config.updated",
       ...(request.cursor === undefined ? {} : { after: request.cursor }),
       limit: request.limit ?? DEFAULT_POLL_LIMIT
     })
@@ -130,6 +131,7 @@ export class WanexConfigCore {
 
     const stop = (): void => {
       stopped = true
+      options.signal?.removeEventListener("abort", stop)
       if (timer !== undefined) {
         clearTimeout(timer)
         timer = undefined

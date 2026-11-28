@@ -717,6 +717,12 @@ export function createTuiFullScreen(
       render()
       return
     }
+    if (
+      event.type === "assistant.surface.command_completed" ||
+      event.type === "assistant.surface.command_rejected"
+    ) {
+      return
+    }
     if (event.type === "assistant.surface.command-catalog.invalidated") {
       commandPalette?.invalidate()
       scheduleCanonicalRefresh()

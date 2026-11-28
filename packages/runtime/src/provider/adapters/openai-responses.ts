@@ -23,7 +23,7 @@ import {
   resourceLabel,
   textContent
 } from "../replay.js"
-import { parseServerSentEvents } from "../sse.js"
+import { DEFAULT_PROVIDER_STREAM_LIMITS, parseServerSentEvents } from "../sse.js"
 import type {
   PreparedProviderReplayMessage,
   PreparedProviderResourcePart,
@@ -171,7 +171,7 @@ export class OpenAIResponsesAdapter implements ProviderAdapter {
     let emittedToolCalls = false
 
     try {
-      for await (const data of parseServerSentEvents(response.body)) {
+      for await (const data of parseServerSentEvents(response.body, DEFAULT_PROVIDER_STREAM_LIMITS)) {
         if (data === "[DONE]") break
         if (data.trim().length === 0) continue
         const payload = expectRecord(JSON.parse(data), "responses SSE event")

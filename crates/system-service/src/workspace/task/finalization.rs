@@ -214,7 +214,10 @@ fn assert_finalization_replay(
     let changeset_id = run.changeset_id.as_deref().ok_or_else(|| {
         SystemServiceError::Invariant("proposed task is missing changeset linkage".to_string())
     })?;
-    if run.proposal_id.as_deref() != request.proposal_id.as_deref() {
+    let proposal_id = run.proposal_id.as_deref().ok_or_else(|| {
+        SystemServiceError::Invariant("proposed task is missing proposal linkage".to_string())
+    })?;
+    if request.proposal_id.as_deref() != Some(proposal_id) {
         return Err(SystemServiceError::Conflict(
             "workspace task proposal replay changed proposal id".to_string(),
         ));
@@ -227,8 +230,7 @@ fn assert_finalization_replay(
             "workspace task proposal replay changed changeset content".to_string(),
         ));
     }
-    let proposal = get_workspace_change_proposal_tx(tx, request.proposal_id.as_deref().unwrap())?
-        .ok_or_else(|| {
+    let proposal = get_workspace_change_proposal_tx(tx, proposal_id)?.ok_or_else(|| {
         SystemServiceError::Invariant("proposed task proposal linkage is missing".to_string())
     })?;
     let expected_title = request.title.as_ref().or(existing.title.as_ref());

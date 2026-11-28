@@ -173,59 +173,45 @@ describe("OpenAIImagesAdapter", () => {
     expect(fetchCount).toBe(0)
   })
 
-  it("returns definite rejection for HTTP and malformed successful responses", async () => {
-    const cases: readonly {
+  it("returns definite rejection for non-2xx HTTP and keeps post-POST malformed 200 responses ambiguous", async () => {
+    const httpResolver = new TrackingSecretResolver("test-key")
+    const httpAdapter = new OpenAIImagesAdapter({
+      secretResolver: httpResolver,
+      fetch: async () => new Response('{"error":"denied"}', {
+        status: 400,
+        statusText: "Bad Request"
+      })
+    })
+    await expect(httpAdapter.submit(adapterRequest())).resolves.toMatchObject({
+      status: "rejected",
+      error: { type: "provider_rejection" }
+    })
+    expect(httpResolver.secrets[0]?.disposed).toBe(true)
+
+    const ambiguousCases: readonly {
       readonly name: string
       readonly response: () => Response
-      readonly type: string
     }[] = [
-      {
-        name: "HTTP rejection",
-        response: () => new Response('{"error":"denied"}', {
-          status: 400,
-          statusText: "Bad Request"
-        }),
-        type: "provider_rejection"
-      },
-      {
-        name: "malformed JSON",
-        response: () => new Response("not-json", { status: 200 }),
-        type: "invalid_provider_response"
-      },
-      {
-        name: "empty output",
-        response: () => jsonResponse({ data: [] }),
-        type: "invalid_provider_response"
-      },
-      {
-        name: "bad base64",
-        response: () => jsonResponse({ data: [{ b64_json: "not base64" }] }),
-        type: "invalid_provider_response"
-      },
+      { name: "malformed JSON", response: () => new Response("not-json", { status: 200 }) },
+      { name: "empty output", response: () => jsonResponse({ data: [] }) },
+      { name: "bad base64", response: () => jsonResponse({ data: [{ b64_json: "not base64" }] }) },
       {
         name: "unsafe URL",
-        response: () => jsonResponse({
-          data: [{ url: "http://127.0.0.1/private.png" }]
-        }),
-        type: "invalid_provider_response"
+        response: () => jsonResponse({ data: [{ url: "http://127.0.0.1/private.png" }] })
       }
     ]
-    for (const scenario of cases) {
+    for (const scenario of ambiguousCases) {
       const resolver = new TrackingSecretResolver("test-key")
       const adapter = new OpenAIImagesAdapter({
         secretResolver: resolver,
         fetch: async () => scenario.response()
       })
-      const result = await adapter.submit(adapterRequest())
-      expect(result, scenario.name).toMatchObject({
-        status: "rejected",
-        error: { type: scenario.type }
-      })
+      await expect(adapter.submit(adapterRequest()), scenario.name).rejects.toThrow()
       expect(resolver.secrets[0]?.disposed, scenario.name).toBe(true)
     }
   })
 
-  it("bounds provider response bytes before parsing", async () => {
+  it("bounds provider response bytes before parsing and keeps oversized 200 responses ambiguous", async () => {
     const resolver = new TrackingSecretResolver("test-key")
     const adapter = new OpenAIImagesAdapter({
       secretResolver: resolver,
@@ -233,13 +219,7 @@ describe("OpenAIImagesAdapter", () => {
       fetch: async () => new Response("x".repeat(17))
     })
 
-    await expect(adapter.submit(adapterRequest())).resolves.toMatchObject({
-      status: "rejected",
-      error: {
-        type: "invalid_provider_response",
-        message: expect.stringContaining("exceeds 16 bytes")
-      }
-    })
+    await expect(adapter.submit(adapterRequest())).rejects.toThrow(/exceeds 16 bytes/)
     expect(resolver.secrets[0]?.disposed).toBe(true)
   })
 

@@ -533,8 +533,7 @@ async function projectSummary(
   };
 }
 
-async function readTeamTitles(storage: CoreStore): Promise<Readonly<Record<string, string>>> {
-  const raw = await storage.getConfig(TEAM_TITLES_CONFIG_KEY);
+function parseTeamTitlesValue(raw: unknown): Record<string, string> {
   if (raw === null || typeof raw !== "object" || Array.isArray(raw)) return {};
   const result: Record<string, string> = {};
   for (const [key, value] of Object.entries(raw)) {
@@ -545,16 +544,28 @@ async function readTeamTitles(storage: CoreStore): Promise<Readonly<Record<strin
   return result;
 }
 
+async function readTeamTitles(storage: CoreStore): Promise<Readonly<Record<string, string>>> {
+  return parseTeamTitlesValue(await storage.getConfig(TEAM_TITLES_CONFIG_KEY));
+}
+
 async function writeTeamTitle(
   storage: CoreStore,
   conversationId: string,
   title: string,
 ): Promise<void> {
-  const current = await readTeamTitles(storage);
-  await storage.putConfig(TEAM_TITLES_CONFIG_KEY, {
-    ...current,
-    [conversationId]: title,
-  });
+  for (let attempt = 0; attempt < 6; attempt += 1) {
+    const entry = await storage.getConfigEntry(TEAM_TITLES_CONFIG_KEY);
+    const current = entry === null ? {} : parseTeamTitlesValue(entry.value);
+    const result = await storage.compareAndApplyConfigMutations({
+      conditions: [
+        { key: TEAM_TITLES_CONFIG_KEY, expectedRevision: entry === null ? null : entry.revision },
+      ],
+      puts: [{ key: TEAM_TITLES_CONFIG_KEY, value: { ...current, [conversationId]: title } }],
+      deletes: [],
+    });
+    if (result.kind === "applied") return;
+  }
+  throw new Error("Could not update team conversation title due to concurrent updates.");
 }
 
 function previewMembers(

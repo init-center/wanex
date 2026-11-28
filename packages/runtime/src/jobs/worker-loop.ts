@@ -27,9 +27,11 @@ export function startWorkerLoop(
     1_000,
     "worker error interval"
   )
-  options.signal?.addEventListener("abort", () => controller.stop(), {
-    once: true
-  })
+  const onAbort = (): void => controller.stop()
+  if (options.signal !== undefined) {
+    options.signal.addEventListener("abort", onAbort, { once: true })
+    controller.attachCleanup(() => options.signal?.removeEventListener("abort", onAbort))
+  }
 
   const tick = (): void => {
     if (controller.stopped) {
@@ -67,6 +69,7 @@ class WorkerLoopController implements WorkerLoop {
   private timer: ReturnType<typeof setTimeout> | undefined
   private active: Promise<void> | undefined
   private tick: (() => void) | undefined
+  private cleanup: (() => void) | undefined
   private wakeRequested = false
   private isStopped = false
 
@@ -76,6 +79,10 @@ class WorkerLoopController implements WorkerLoop {
 
   attach(tick: () => void): void {
     this.tick = tick
+  }
+
+  attachCleanup(cleanup: () => void): void {
+    this.cleanup = cleanup
   }
 
   wake(): void {
@@ -101,6 +108,8 @@ class WorkerLoopController implements WorkerLoop {
       return
     }
     this.isStopped = true
+    this.cleanup?.()
+    this.cleanup = undefined
     if (this.timer !== undefined) {
       clearTimeout(this.timer)
       this.timer = undefined

@@ -141,11 +141,11 @@ export function ChannelsSection({
   const assistantsAvailable = snapshot.team?.availability?.state === "ready";
   useEffect(() => {
     if (!assistantsAvailable || assistantsLoaded.current || !dispatchRef.current) return;
-    assistantsLoaded.current = true;
     let active = true;
     void Promise.resolve(dispatchRef.current({ type: "list-assistants" }))
       .then((result) => {
         if (!active || !result?.ok) return;
+        assistantsLoaded.current = true;
         const output = result.output;
         if (
           output &&

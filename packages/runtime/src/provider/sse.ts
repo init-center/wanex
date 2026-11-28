@@ -5,6 +5,11 @@ export interface ProviderStreamLimits {
   readonly responseBytes: number
 }
 
+export const DEFAULT_PROVIDER_STREAM_LIMITS: ProviderStreamLimits = {
+  eventBytes: 8 * 1024 * 1024,
+  responseBytes: 64 * 1024 * 1024
+}
+
 export async function* parseServerSentEvents(
   body: ProviderStreamBody,
   limits?: ProviderStreamLimits

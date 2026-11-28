@@ -864,7 +864,13 @@ export function createRemoteAgentHostHttpHandler(
   }
 
   function signalDrainProgress(): void {
-    drainProgressResolver?.()
+    if (
+      state === "closed" ||
+      (metrics.getPendingHandshakes() === 0 &&
+        metrics.getStatus(state).inFlightRequests === 0)
+    ) {
+      drainProgressResolver?.()
+    }
   }
 
   function closeAllEventStreams(): void {

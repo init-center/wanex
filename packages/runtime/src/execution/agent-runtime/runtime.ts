@@ -85,6 +85,7 @@ export class WanexAgentRuntime {
   private readonly staticAgentContext: PreparedAgentContext | undefined
   private readonly resolveAgentContext: WanexAgentRuntimeOptions["resolveAgentContext"]
   private readonly recovery: WanexAgentRuntimeOptions["recovery"]
+  private readonly ownedTurnControlObserver: TurnControlEventObserver | undefined
 
   constructor(options: WanexAgentRuntimeOptions) {
     const leaseMs = options.leaseMs ?? DEFAULT_LEASE_MS
@@ -129,13 +130,17 @@ export class WanexAgentRuntime {
     this.recovery = options.recovery
     this.staticAgentContext = staticAgentContext(options, this.contextCompiler)
 
+    this.ownedTurnControlObserver =
+      options.turnControlObserver === undefined
+        ? new TurnControlEventObserver({ storage: options.storage })
+        : undefined
+
     registerSessionTurnHandler({
       worker: this.runtime.worker,
       session: this.session,
       storage: options.storage,
       turnControlObserver:
-        options.turnControlObserver ??
-        new TurnControlEventObserver({ storage: options.storage }),
+        options.turnControlObserver ?? this.ownedTurnControlObserver!,
       ...(directProvider === undefined ? {} : { directProvider }),
       ...(options.secretResolver === undefined
         ? {}
@@ -508,6 +513,7 @@ export class WanexAgentRuntime {
 
   async stop(): Promise<void> {
     await this.runtime.stop()
+    await this.ownedTurnControlObserver?.close()
   }
 
   private async resolveAdmissionModelEndpoint(

@@ -34,7 +34,8 @@ export function runJsonCommand(
     let child: ChildProcessWithoutNullStreams
     try {
       child = spawn(serviceBin, [...serviceArgsPrefix, "--store", storeDir], {
-        stdio: ["pipe", "pipe", "pipe"]
+        stdio: ["pipe", "pipe", "pipe"],
+        windowsHide: true
       })
     } catch (error) {
       reject(
@@ -75,6 +76,9 @@ export function runJsonCommand(
       }
     })
 
+    child.stdin.on("error", () => {
+      // Early child exit before stdin flush emits EPIPE; close/error handlers surface the failure.
+    })
     child.stdin.end(JSON.stringify(request))
   })
 }

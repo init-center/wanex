@@ -44,10 +44,14 @@ export function expectStringArray(value: JsonValue | undefined, label: string): 
 }
 
 export function expectPositiveNumber(value: JsonValue | undefined, label: string): number {
-  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) {
+  if (typeof value !== "number" || !Number.isFinite(value)) {
     throw new Error(`${label} must be a positive finite number`)
   }
-  return Math.trunc(value)
+  const truncated = Math.trunc(value)
+  if (truncated <= 0) {
+    throw new Error(`${label} must be a positive finite number`)
+  }
+  return truncated
 }
 
 export function expectPluginCapability(
@@ -134,22 +138,27 @@ export function expectJsonValue(value: unknown, label: string): JsonValue {
   return value
 }
 
-export function isJsonValue(value: unknown): value is JsonValue {
+export function isJsonValue(value: unknown, ancestors = new Set<object>()): value is JsonValue {
   if (
     value === null ||
     typeof value === "string" ||
     typeof value === "number" ||
     typeof value === "boolean"
   ) {
-    return Number.isFinite(value as number) || typeof value !== "number"
+    return typeof value !== "number" || Number.isFinite(value)
   }
-  if (Array.isArray(value)) {
-    return value.every(isJsonValue)
+  if (typeof value !== "object" || ancestors.has(value)) {
+    return false
   }
-  if (typeof value === "object") {
-    return Object.values(value).every(isJsonValue)
+  ancestors.add(value)
+  try {
+    if (Array.isArray(value)) {
+      return value.every((item) => isJsonValue(item, ancestors))
+    }
+    return Object.values(value).every((item) => isJsonValue(item, ancestors))
+  } finally {
+    ancestors.delete(value)
   }
-  return false
 }
 
 export function validateStringList(

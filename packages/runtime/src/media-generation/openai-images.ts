@@ -120,22 +120,21 @@ export class OpenAIImagesAdapter implements MediaGenerationAdapter {
           redirect: "error"
         }
       )
-      try {
-        const bytes = await readBoundedResponse(
-          response,
-          this.#maxResponseBytes,
-          request.signal,
-          "OpenAI Images response"
-        )
-        if (!response.ok) {
-          return rejectedHttp(response, bytes)
-        }
-        return {
-          status: "completed",
-          outputs: parseOutputs(bytes, prepared)
-        }
-      } catch (error) {
-        return rejected("invalid_provider_response", error)
+      // An interrupted/oversized/malformed body after POST may have already incurred
+      // a completed paid generation. Let the runtime record an ambiguous submission
+      // instead of claiming definite rejection.
+      const bytes = await readBoundedResponse(
+        response,
+        this.#maxResponseBytes,
+        request.signal,
+        "OpenAI Images response"
+      )
+      if (!response.ok) {
+        return rejectedHttp(response, bytes)
+      }
+      return {
+        status: "completed",
+        outputs: parseOutputs(bytes, prepared)
       }
     } finally {
       secret.dispose()

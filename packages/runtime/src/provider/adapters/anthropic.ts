@@ -25,7 +25,7 @@ import {
   textContent,
   toolResultResourceDescriptor
 } from "../replay.js"
-import { parseServerSentEvents } from "../sse.js"
+import { DEFAULT_PROVIDER_STREAM_LIMITS, parseServerSentEvents } from "../sse.js"
 import type {
   ProviderAdapter,
   ProviderEvent,
@@ -199,7 +199,7 @@ export class AnthropicAdapter implements ProviderAdapter {
     let finish: ProviderFinishEvent | undefined
     let stopped = false
 
-    for await (const data of parseServerSentEvents(body)) {
+    for await (const data of parseServerSentEvents(body, DEFAULT_PROVIDER_STREAM_LIMITS)) {
       const event = expectRecord(JSON.parse(data), "Anthropic stream event")
       const type = expectString(event.type, "Anthropic event type")
       if (type === "ping") {

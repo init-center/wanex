@@ -12,13 +12,19 @@ import type {
   WanexMcpServerStatus
 } from "./types.js"
 
+const MAX_MCP_HTTP_SESSIONS = 128
+const MCP_SESSION_IDLE_TTL_MS = 30 * 60_000
+
+interface TrackedMcpSession {
+  readonly server: Server
+  readonly transport: StreamableHTTPServerTransport
+  lastActiveAt: number
+}
+
 export class WanexMcpHttpServerHost {
   private readonly options: WanexMcpHttpServerHostOptions
   private httpServer: NodeHttpServer | undefined
-  private readonly sessions = new Map<string, {
-    readonly server: Server
-    readonly transport: StreamableHTTPServerTransport
-  }>()
+  private readonly sessions = new Map<string, TrackedMcpSession>()
   private started = false
   private disposed = false
   private boundUrl: string | undefined
@@ -48,11 +54,7 @@ export class WanexMcpHttpServerHost {
       }
       void this.handleRequest(request, response)
     })
-    try {
-      await listen(httpServer, this.options.port ?? 0, this.options.hostname ?? "127.0.0.1")
-    } catch (error) {
-      throw error
-    }
+    await listen(httpServer, this.options.port ?? 0, this.options.hostname ?? "127.0.0.1")
     const address = httpServer.address()
     if (address === null || typeof address === "string") {
       await closeHttpServer(httpServer)
@@ -82,10 +84,36 @@ export class WanexMcpHttpServerHost {
     this.disposed = true
   }
 
+  private evictStaleSessions(now: number): void {
+    for (const [id, session] of this.sessions) {
+      if (now - session.lastActiveAt > MCP_SESSION_IDLE_TTL_MS) {
+        this.sessions.delete(id)
+        void session.server.close().catch(() => undefined)
+      }
+    }
+    while (this.sessions.size >= MAX_MCP_HTTP_SESSIONS) {
+      let oldestId: string | undefined
+      let oldestAt = Number.POSITIVE_INFINITY
+      for (const [id, session] of this.sessions) {
+        if (session.lastActiveAt < oldestAt) {
+          oldestAt = session.lastActiveAt
+          oldestId = id
+        }
+      }
+      if (oldestId === undefined) break
+      const evicted = this.sessions.get(oldestId)
+      this.sessions.delete(oldestId)
+      if (evicted !== undefined) {
+        void evicted.server.close().catch(() => undefined)
+      }
+    }
+  }
+
   private async handleRequest(
     request: Parameters<StreamableHTTPServerTransport["handleRequest"]>[0],
     response: Parameters<StreamableHTTPServerTransport["handleRequest"]>[1]
   ): Promise<void> {
+    const now = Date.now()
     const sessionId = headerValue(request.headers["mcp-session-id"])
     if (sessionId !== undefined) {
       const session = this.sessions.get(sessionId)
@@ -93,6 +121,7 @@ export class WanexMcpHttpServerHost {
         writeProtocolError(response, 404, -32001, "Unknown MCP session.")
         return
       }
+      session.lastActiveAt = now
       try {
         await session.transport.handleRequest(request, response)
       } catch (error) {
@@ -105,10 +134,20 @@ export class WanexMcpHttpServerHost {
       return
     }
 
+    this.evictStaleSessions(now)
     const transport = new StreamableHTTPServerTransport({
       sessionIdGenerator: () => randomUUID(),
       enableJsonResponse: true
     } as StreamableHTTPServerTransportOptions)
+    let closedDuringInit = false
+    let trackedSessionId: string | undefined
+    transport.onclose = () => {
+      closedDuringInit = true
+      const id = trackedSessionId ?? transport.sessionId
+      if (id !== undefined) {
+        this.sessions.delete(id)
+      }
+    }
     let sdkServer: Server | undefined
     try {
       sdkServer = await connectWanexMcpSdkServer(
@@ -117,14 +156,16 @@ export class WanexMcpHttpServerHost {
       )
       await transport.handleRequest(request, response)
       const createdSessionId = transport.sessionId
-      if (createdSessionId === undefined) {
+      if (createdSessionId === undefined || closedDuringInit || !this.started) {
         await sdkServer.close()
         return
       }
-      this.sessions.set(createdSessionId, { server: sdkServer, transport })
-      transport.onclose = () => {
-        this.sessions.delete(createdSessionId)
-      }
+      trackedSessionId = createdSessionId
+      this.sessions.set(createdSessionId, {
+        server: sdkServer,
+        transport,
+        lastActiveAt: Date.now()
+      })
     } catch (error) {
       await sdkServer?.close().catch(() => undefined)
       await transport.close().catch(() => undefined)

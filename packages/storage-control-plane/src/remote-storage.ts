@@ -104,10 +104,38 @@ export function createRemoteStorageControlPlane<
         })
       }
 
-      const transport = await options.resolveStorageWireTransport(subject)
+      let transport: StorageWireTransport
+      try {
+        transport = await options.resolveStorageWireTransport(subject)
+      } catch (error) {
+        return jsonResponse(503, {
+          ok: false,
+          error: {
+            code: "storage_unavailable",
+            message: error instanceof Error ? error.message : "storage transport unavailable"
+          }
+        })
+      }
       // Independent HTTP clients share a downstream wire, not a request-ID namespace.
       const requestId = randomUUID()
-      const envelope = await transport.exchange({ ...parsed.request, request_id: requestId })
+      let envelope: unknown
+      try {
+        envelope = await transport.exchange({ ...parsed.request, request_id: requestId })
+      } catch (error) {
+        if (
+          error instanceof StorageTransportError &&
+          error.code === "storage_rpc_request_id_mismatch"
+        ) {
+          throw error
+        }
+        return jsonResponse(502, {
+          ok: false,
+          error: {
+            code: "storage_transport_failed",
+            message: error instanceof Error ? error.message : "downstream storage exchange failed"
+          }
+        })
+      }
       if (!isRecord(envelope) || envelope.request_id !== requestId) {
         throw new StorageTransportError("remote storage response ID mismatch", {
           code: "storage_rpc_request_id_mismatch"
@@ -124,11 +152,14 @@ export function parseBearerToken(
   headers: Readonly<Record<string, string | undefined>>
 ): string | undefined {
   const authorization = getHeader(headers, "authorization")
-  const prefix = "Bearer "
-  if (authorization === undefined || !authorization.startsWith(prefix)) {
+  if (authorization === undefined) {
     return undefined
   }
-  const token = authorization.slice(prefix.length)
+  const match = /^bearer\s+(.+)$/iu.exec(authorization.trim())
+  if (match === null) {
+    return undefined
+  }
+  const token = match[1]?.trim() ?? ""
   return token.length === 0 ? undefined : token
 }
 

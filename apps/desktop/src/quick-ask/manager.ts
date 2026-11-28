@@ -187,8 +187,8 @@ export function createDesktopQuickAskManager(options: {
       if (disposed || result.kind === "cancelled") {
         return result;
       }
-      pendingCapture = result;
       const alreadyLoaded = loaded && win !== undefined && !win.isDestroyed();
+      pendingCapture = alreadyLoaded ? null : result;
       await showWindow();
       if (alreadyLoaded && win !== undefined && !win.isDestroyed() && !win.webContents.isDestroyed()) {
         win.webContents.send(DESKTOP_QUICK_ASK_IPC.pendingCaptureEvent, result);

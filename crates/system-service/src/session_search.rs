@@ -916,15 +916,21 @@ fn extract_snippet(plain_text: &str, terms: &[String]) -> String {
     if chars.len() <= MAX_SNIPPET_CHARS {
         return normalized;
     }
-    let lower_chars: Vec<char> = chars.iter().flat_map(|c| c.to_lowercase()).collect();
+    let mut lower_chars: Vec<char> = Vec::with_capacity(chars.len());
+    let mut lower_to_orig: Vec<usize> = Vec::with_capacity(chars.len());
+    for (orig_idx, ch) in chars.iter().enumerate() {
+        for lower_ch in ch.to_lowercase() {
+            lower_chars.push(lower_ch);
+            lower_to_orig.push(orig_idx);
+        }
+    }
     let match_start = terms
         .iter()
         .filter_map(|term| {
             let needle: Vec<char> = term.chars().flat_map(|c| c.to_lowercase()).collect();
-            find_subslice(&lower_chars, &needle)
+            find_subslice(&lower_chars, &needle).and_then(|idx| lower_to_orig.get(idx).copied())
         })
         .min()
-        .map(|idx| idx.min(chars.len().saturating_sub(1)))
         .unwrap_or(0);
     let start = match_start.saturating_sub(SNIPPET_RADIUS_CHARS);
     let end = (start + MAX_SNIPPET_CHARS).min(chars.len());

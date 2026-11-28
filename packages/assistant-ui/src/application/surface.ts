@@ -76,6 +76,25 @@ import {
 import { projectScheduleActionOutput } from "./schedule/projection.js"
 import { projectWorkspaceChangeActionOutput } from "./workspace-change/projection.js"
 
+type NonSnapshotActionMode = "context-compaction" | "evidence" | "secondary"
+
+const NON_SNAPSHOT_ACTION_MODES: Readonly<Partial<Record<Action["type"], NonSnapshotActionMode>>> = {
+  "read-context-compaction": "context-compaction",
+  "compact-context": "context-compaction",
+  "cancel-context-compaction": "context-compaction",
+  "read-operation-detail": "evidence",
+  "read-child-task-detail": "evidence",
+  "read-replaced-history": "evidence",
+  "read-workspace-change": "evidence",
+  "read-team-execution": "secondary",
+  "read-group-folders": "secondary",
+  "pick-group-folder": "secondary",
+  "link-group-folder": "secondary",
+  "read-used-memory": "secondary",
+  "read-memories": "secondary",
+  "list-assistants": "secondary"
+}
+
 export async function createSurface(
   options: CreateSurfaceOptions
 ): Promise<Surface> {
@@ -176,9 +195,9 @@ export async function createSurface(
       })
     },
     dispatchAction(action, actionOptions) {
-      const retainsSnapshot = action.type === "read-operation-detail" || action.type === "read-child-task-detail" || action.type === "read-replaced-history" ||
-        action.type === "read-workspace-change" || action.type === "read-context-compaction" ||
-        action.type === "compact-context" || action.type === "cancel-context-compaction"
+      const nonSnapshotMode = NON_SNAPSHOT_ACTION_MODES[action.type]
+      const bypassesWriterQueue =
+        nonSnapshotMode === "context-compaction" || nonSnapshotMode === "evidence"
       const execute = async () => {
         const result = await dispatchAction({
           previousSnapshot: snapshot,
@@ -199,15 +218,12 @@ export async function createSurface(
           team: snapshot.team,
           workbench: snapshot.workbench
         })
-        if (!retainsSnapshot) snapshot = result.snapshot
-        return retainsSnapshot ? { ...result, snapshot } : result
+        if (!bypassesWriterQueue) snapshot = result.snapshot
+        return bypassesWriterQueue ? { ...result, snapshot } : result
       }
       // Evidence reads neither mutate the snapshot nor wait behind its writers.
-      if (action.type === "read-context-compaction" || action.type === "compact-context" || action.type === "cancel-context-compaction") return execute()
-      if (action.type === "read-replaced-history") return execute()
-      if (action.type === "read-workspace-change") return execute()
-      if (action.type === "read-child-task-detail") return execute()
-      if (action.type !== "read-operation-detail") return mutateSnapshot(execute)
+      if (!bypassesWriterQueue) return mutateSnapshot(execute)
+      if (action.type !== "read-operation-detail") return execute()
       if (actionOptions?.requestId !== undefined) return execute()
       const key = JSON.stringify([action.input.sessionId, action.input.detailRef])
       const pending = pendingDetails.get(key)
@@ -710,16 +726,13 @@ async function dispatchAction(request: {
     const { dispatched } = transition
     const pluginOutput = projectPluginManagementActionOutput(dispatched)
     const output = pluginOutput ?? projectTypedActionOutput(dispatched)
-    if (
-      request.action.type === "read-context-compaction" ||
-      request.action.type === "compact-context" ||
-      request.action.type === "cancel-context-compaction"
-    ) {
+    const nonSnapshotMode = NON_SNAPSHOT_ACTION_MODES[request.action.type]
+    if (nonSnapshotMode === "context-compaction") {
       return dispatched.envelope.ok && output !== undefined
         ? { ok: true, action: request.action.type, snapshot: request.previousSnapshot, output }
         : { ok: false, action: request.action.type, snapshot: request.previousSnapshot, message: "Context compaction is unavailable" }
     }
-    if (request.action.type === "read-team-execution" || request.action.type === "read-group-folders" || request.action.type === "pick-group-folder" || request.action.type === "link-group-folder" || request.action.type === "read-used-memory" || request.action.type === "read-memories" || request.action.type === "list-assistants" || request.action.type === "read-operation-detail" || request.action.type === "read-child-task-detail" || request.action.type === "read-replaced-history" || request.action.type === "read-workspace-change") {
+    if (nonSnapshotMode !== undefined) {
       if (isFailedActionResult(dispatched.envelope)) return { ok: false, action: request.action.type, snapshot: request.previousSnapshot, message: dispatched.envelope.error.message };
       return {
         ok: true,
@@ -825,7 +838,21 @@ async function dispatchAction(request: {
       snapshot
     }
   } catch (error) {
-    if (request.action.type === "read-team-execution" || request.action.type === "read-group-folders" || request.action.type === "pick-group-folder" || request.action.type === "link-group-folder" || request.action.type === "read-used-memory" || request.action.type === "read-memories" || request.action.type === "list-assistants" || request.action.type === "read-operation-detail" || request.action.type === "read-child-task-detail" || request.action.type === "read-replaced-history") return { ok: false, action: request.action.type, snapshot: request.previousSnapshot, message: "Operation details are unavailable or access has changed." };
+    const nonSnapshotMode = NON_SNAPSHOT_ACTION_MODES[request.action.type]
+    if (nonSnapshotMode === "context-compaction") {
+      return { ok: false, action: request.action.type, snapshot: request.previousSnapshot, message: "Context compaction is unavailable" }
+    }
+    if (nonSnapshotMode === "evidence") {
+      return { ok: false, action: request.action.type, snapshot: request.previousSnapshot, message: "Operation details are unavailable or access has changed." }
+    }
+    if (nonSnapshotMode === "secondary") {
+      return {
+        ok: false,
+        action: request.action.type,
+        snapshot: request.previousSnapshot,
+        message: error instanceof Error && error.message.length > 0 ? error.message : "Operation details are unavailable or access has changed."
+      }
+    }
     const snapshot = await readSnapshot({
       options: request.options,
       now: request.now,

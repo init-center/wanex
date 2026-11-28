@@ -115,7 +115,8 @@ export async function startWanexServerInternal(
           kind: "profile",
           rootDir: location.rootDir,
           profileId: location.profileId
-        })
+        }),
+        storeDir: location.storeDir
       },
       ...(serviceBin === undefined ? {} : { serviceBin }),
       ...(options.weatherProxyEnvironment === undefined ? {} : { weatherProxyEnvironment: options.weatherProxyEnvironment }),

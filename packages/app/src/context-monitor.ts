@@ -66,6 +66,9 @@ export class WanexAppAgentContextRefreshMonitor {
     try {
       this.#lastResult = await this.#manager.refresh()
       this.#refreshCount += 1
+    } catch {
+      // Transient filesystem/profile read errors must not crash the host process;
+      // the next scheduled tick retries cleanly.
     } finally {
       this.#active = undefined
       this.#schedule()

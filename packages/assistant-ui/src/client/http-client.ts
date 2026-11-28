@@ -1021,11 +1021,14 @@ function hostResponseError(
   response: Response,
   fallback: string,
 ): Error {
-  return new Error(payload.error?.message ?? `${fallback} with HTTP ${response.status}`);
+  return new Error(
+    payload.error?.message ?? payload.message ?? `${fallback} with HTTP ${response.status}`,
+  );
 }
 
 interface HostPayload {
   readonly ok?: boolean;
+  readonly message?: string;
   readonly error?: { readonly message?: string; readonly code?: string };
 }
 

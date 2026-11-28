@@ -15,7 +15,8 @@ export async function resolveSkillLibraryContext(storage: CoreStore, library: Sk
     const reference = bound[0]!, entry = await storage.getConfigEntry(reference.key);
     if (!entry || entry.revision !== 1 || reference.expectedRevision !== 1 || reference.expectedValueDigest !== digest(entry.value) || reference.key !== PREFIX + digest(entry.value)) throw new Error("Admitted Skill generation is missing or corrupt");
     const value = entry.value as unknown as { snapshot: SkillSnapshot; selectedIds: readonly string[] | null };
-    return { snapshot: value.snapshot, conditions: [reference], include: (source: import("@wanex/runtime/context").SkillSource) => (value.selectedIds === null || value.selectedIds.includes(source.id)) };
+    const indexCondition = phase === "inheritance" ? undefined : binding?.admissionConditions?.find(c => c.key === "assistant.skills.index");
+    return { snapshot: value.snapshot, conditions: indexCondition ? [indexCondition, reference] : [reference], include: (source: import("@wanex/runtime/context").SkillSource) => (value.selectedIds === null || value.selectedIds.includes(source.id)) };
   }
   if (binding || !library || phase !== "admission") return undefined;
   const current = await library.admission(selection);

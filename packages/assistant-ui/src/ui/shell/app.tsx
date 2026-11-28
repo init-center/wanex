@@ -2599,6 +2599,7 @@ function AppView({
                   const key = `team:${snapshot.team.conversationId}`;
                   const current = drafts.get(key);
                   drafts.set(key, { ...(current?.skill ? { skill: current.skill } : {}), ...(current?.picks === undefined ? {} : { picks: current.picks }), text: current?.text.trim() ? `${current.text}\n\n${text}` : text });
+                  setTeamDraftRevision((currentRevision) => currentRevision + 1);
                 } else {
                   draftRevision.current += 1;
                   setDraft(draft.trim() ? `${draft}\n\n${text}` : text);

@@ -56,6 +56,14 @@ export function projectWanexAppSessionInputProvenance(
   };
 }
 
+function hasOriginClientField(input: SessionInputRecord): boolean {
+  if ("client" in input) return true;
+  const origin = input.origin;
+  if (origin === undefined) return false;
+  if ("client" in origin) return true;
+  return origin.metadata !== undefined && "client" in origin.metadata;
+}
+
 export function projectWanexAppSessionInputProvenanceReadModel(
   sessionId: string,
   inputs: readonly SessionInputRecord[],
@@ -63,7 +71,7 @@ export function projectWanexAppSessionInputProvenanceReadModel(
   return {
     sessionId,
     rows: inputs.map(projectWanexAppSessionInputProvenance),
-    hasClientField: JSON.stringify(inputs).includes('"client"'),
+    hasClientField: inputs.some(hasOriginClientField),
   };
 }
 

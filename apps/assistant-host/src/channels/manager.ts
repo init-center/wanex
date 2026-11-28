@@ -2095,24 +2095,32 @@ export function createLocalChannelManager(
       for (const binding of bindings) {
         if (!isLocalScheduleId(binding.scheduleId)) continue;
         try {
-          const entries = await options.storage.listConfigEntries({
-            prefix: localScheduleOccurrencePrefix(binding.scheduleId),
-            limit: 30,
-          });
-          for (const entry of entries) {
-            try {
-              const occ = decodeLocalScheduleOccurrenceEntry(entry);
-              if (occ.record.execution.turnId === notice.turnId) {
-                return {
-                  scheduleId: binding.scheduleId,
-                  ...(occ.record.definition.title === undefined
-                    ? {}
-                    : { title: occ.record.definition.title }),
-                };
+          const prefix = localScheduleOccurrencePrefix(binding.scheduleId);
+          let afterKey: string | undefined;
+          for (let page = 0; page < 20; page += 1) {
+            const entries = await options.storage.listConfigEntries({
+              prefix,
+              ...(afterKey === undefined ? {} : { afterKey }),
+              limit: 200,
+            });
+            for (const entry of entries) {
+              try {
+                const occ = decodeLocalScheduleOccurrenceEntry(entry);
+                if (occ.record.execution.turnId === notice.turnId) {
+                  return {
+                    scheduleId: binding.scheduleId,
+                    ...(occ.record.definition.title === undefined
+                      ? {}
+                      : { title: occ.record.definition.title }),
+                  };
+                }
+              } catch {
+                // Ignore malformed occurrence entries.
               }
-            } catch {
-              // Ignore malformed occurrence entries.
             }
+            if (entries.length < 200) break;
+            afterKey = entries.at(-1)?.key;
+            if (afterKey === undefined) break;
           }
         } catch {
           // Ignore storage read failure for a single schedule and continue scanning.

@@ -6132,7 +6132,7 @@ type StorageRpcProtocolErrorCode = "unsupported_storage_rpc_version" | "invalid_
 type StorageRpcRequestId = string;
 
 // @public (undocumented)
-type StorageRpcServiceErrorCode = "sqlite" | "io" | "json" | "invalid_input" | "not_found" | "conflict" | "sha256_mismatch" | "budget_denied" | "invalid_job_request" | "invariant";
+type StorageRpcServiceErrorCode = "sqlite" | "sqlite_busy" | "io" | "json" | "invalid_input" | "not_found" | "conflict" | "sha256_mismatch" | "budget_denied" | "invalid_job_request" | "invariant";
 
 // @public (undocumented)
 interface StorageRpcSuccessEnvelope {

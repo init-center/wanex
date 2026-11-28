@@ -703,7 +703,7 @@ describe("@wanex/team/conversation", () => {
       await expect(runtime.createConversation({
         id: `team_removed_${mode}`,
         mode: mode as unknown as TeamConversationMode
-      })).rejects.toThrow(/did not match|invalid team conversation mode/)
+      })).rejects.toThrow(/unknown variant|invalid team conversation mode/)
     }
   })
 

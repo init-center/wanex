@@ -9032,7 +9032,7 @@ export interface SteerSessionTurnWire {
 }
 
 // @public (undocumented)
-export const STORAGE_RPC_SCHEMA_SHA256: "dd339d5d8496d5a336f3710181dbdbfac6667b4bfdd92e06842f0037568bcf44";
+export const STORAGE_RPC_SCHEMA_SHA256: "ce949c1ba2fb5db191e8ceda93311776874b0053945fdd0880ba7ebaee501cbb";
 
 // @public (undocumented)
 export interface StorageHandle {
@@ -9136,7 +9136,7 @@ export interface StorageRpcRequestEnvelope {
 export type StorageRpcRequestId = string;
 
 // @public (undocumented)
-export type StorageRpcServiceErrorCode = "sqlite" | "io" | "json" | "invalid_input" | "not_found" | "conflict" | "sha256_mismatch" | "budget_denied" | "invalid_job_request" | "invariant";
+export type StorageRpcServiceErrorCode = "sqlite" | "sqlite_busy" | "io" | "json" | "invalid_input" | "not_found" | "conflict" | "sha256_mismatch" | "budget_denied" | "invalid_job_request" | "invariant";
 
 // @public (undocumented)
 export interface StorageRpcSuccessEnvelope {

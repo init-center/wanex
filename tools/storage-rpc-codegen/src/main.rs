@@ -438,6 +438,27 @@ fn lookup_command(command: &str) -> Option<(StorageRpcDomain, u16)> {{
     }}
 }}
 
+fn format_lit(lit: Lit) -> String {{
+    match lit {{
+        Lit::Null => "null".to_string(),
+        Lit::Bool(b) => b.to_string(),
+        Lit::Int(i) => i.to_string(),
+        Lit::Str(s) => format!("`{{s}}`"),
+    }}
+}}
+
+fn format_enum_error(value: &Value, lits: &[Lit]) -> String {{
+    let expected = lits
+        .iter()
+        .map(|&lit| format_lit(lit))
+        .collect::<Vec<_>>()
+        .join(", ");
+    match value.as_str() {{
+        Some(s) => format!("unknown variant `{{s}}`, expected one of {{expected}}"),
+        None => format!("unknown variant, expected one of {{expected}}"),
+    }}
+}}
+
 fn type_matches(value: &Value, mask: u8) -> bool {{
     (mask & TYPE_NULL != 0 && value.is_null())
         || (mask & TYPE_BOOL != 0 && value.is_boolean())
@@ -497,7 +518,7 @@ fn validate_node(node_id: u16, value: &Value) -> Result<(), String> {{
             if lits.iter().any(|&lit| lit_matches(value, lit)) {{
                 Ok(())
             }} else {{
-                Err("value is not in allowed enum".to_string())
+                Err(format_enum_error(value, lits))
             }}
         }}
         Node::Prim {{

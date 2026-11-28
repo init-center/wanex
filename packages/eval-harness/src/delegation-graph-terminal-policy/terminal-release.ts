@@ -101,12 +101,21 @@ export async function runTerminalReleasePolicyFixture(
   assert(failedJob !== undefined, "failed source job should materialize")
   assert(cancelledJob !== undefined, "cancelled source job should materialize")
 
+  const cancelled = await context.storage.cancelJob({
+    jobId: cancelledJob.id,
+    reason: "planned cancellation"
+  })
+  assert(cancelled?.state === "cancelled", "source job should cancel terminally")
+
   const claimedFailed = await context.storage.claimJob({
     workerId: "eval_terminal_policy_workspace_worker",
     leaseMs: 60_000,
     kinds: ["workspace.task"]
   })
-  assert(claimedFailed !== null, "failed source job should be claimable")
+  assert(
+    claimedFailed?.id === failedJob.id,
+    "failed source job should be claimable"
+  )
   const failed = await context.storage.failJob({
     jobId: claimedFailed.id,
     workerId: "eval_terminal_policy_workspace_worker",
@@ -114,12 +123,6 @@ export async function runTerminalReleasePolicyFixture(
     error: { message: "planned failure" }
   })
   assert(failed?.state === "failed", "source job should fail terminally")
-
-  const cancelled = await context.storage.cancelJob({
-    jobId: cancelledJob.id,
-    reason: "planned cancellation"
-  })
-  assert(cancelled?.state === "cancelled", "source job should cancel terminally")
 
   const secondStep = await runtime.runGraphStep({
     graphId: graph.id,

@@ -562,9 +562,14 @@ fn find_working_bwrap(
             }
         }
     }
+    let mut seen = std::collections::HashSet::new();
     let mut last_error = "bwrap binary not found".to_string();
     for candidate in candidates {
         if !candidate.is_file() {
+            continue;
+        }
+        let canonical = std::fs::canonicalize(&candidate).unwrap_or_else(|_| candidate.clone());
+        if !seen.insert(canonical) {
             continue;
         }
         let mut cmd = std::process::Command::new(&candidate);

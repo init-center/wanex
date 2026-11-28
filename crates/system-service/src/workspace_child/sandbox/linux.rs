@@ -108,6 +108,7 @@ pub(in super::super) struct PreparedMountPlan {
 
 struct BwrapLaunch {
     bwrap_path: PathBuf,
+    writable_roots: Vec<PathBuf>,
     ro_paths: Vec<PathBuf>,
     inner_spec_json: String,
     terminal: bool,
@@ -191,42 +192,62 @@ impl PreparedLinuxSandbox {
 
         if spec.mode == "workspace_write" && !spec.read_only_subpaths.is_empty() {
             let plan = prepare_read_only_mounts(&spec.read_only_subpaths)?;
-            if !plan.mounts.is_empty() && !probe_direct_unshare_mounts(&plan) {
-                let ro_paths: Vec<PathBuf> =
-                    plan.mounts.iter().map(|m| m.raw_path.clone()).collect();
-                let Some(bwrap_path) = find_working_bwrap(&ro_paths) else {
+            if !plan.mounts.is_empty() {
+                if let Err(unshare_err) = probe_direct_unshare_mounts(&plan) {
+                    let ro_paths: Vec<PathBuf> =
+                        plan.mounts.iter().map(|m| m.raw_path.clone()).collect();
+                    let mut writable_roots: Vec<PathBuf> = Vec::new();
+                    for root in &spec.writable_roots {
+                        if let Ok(canonical) = std::fs::canonicalize(root) {
+                            writable_roots.push(canonical);
+                        }
+                    }
+                    if let Some(temp_dir) = spec.temp_dir.as_deref() {
+                        std::fs::create_dir_all(temp_dir)?;
+                        if let Ok(canonical) = std::fs::canonicalize(temp_dir) {
+                            writable_roots.push(canonical);
+                        }
+                    }
+                    let bwrap_path = match find_working_bwrap(&writable_roots, &ro_paths) {
+                        Ok(path) => path,
+                        Err(bwrap_err) => {
+                            unsafe {
+                                libc::close(ruleset_fd);
+                            }
+                            return Err(SystemServiceError::Io(io::Error::new(
+                                io::ErrorKind::PermissionDenied,
+                                format!(
+                                    "linux sandbox cannot enforce read_only_subpaths (direct unshare failed: {unshare_err}; bwrap probe failed: {bwrap_err})"
+                                ),
+                            )));
+                        }
+                    };
                     unsafe {
                         libc::close(ruleset_fd);
                     }
-                    return Err(SystemServiceError::Io(io::Error::new(
-                        io::ErrorKind::PermissionDenied,
-                        "linux sandbox cannot enforce read_only_subpaths: unprivileged mount namespaces are restricted and bubblewrap (/usr/bin/bwrap) is unavailable",
-                    )));
-                };
-                unsafe {
-                    libc::close(ruleset_fd);
+                    let inner_spec = SandboxSpec {
+                        mode: spec.mode.clone(),
+                        writable_roots: spec.writable_roots.clone(),
+                        read_only_subpaths: Vec::new(),
+                        network: spec.network.clone(),
+                        temp_dir: spec.temp_dir.clone(),
+                    };
+                    let inner_spec_json = serde_json::to_string(&inner_spec).map_err(|error| {
+                        SystemServiceError::Io(io::Error::new(io::ErrorKind::InvalidInput, error))
+                    })?;
+                    return Ok(Self {
+                        ruleset_fd: -1,
+                        network_filter: None,
+                        mount_plan: None,
+                        bwrap_launch: Some(BwrapLaunch {
+                            bwrap_path,
+                            writable_roots,
+                            ro_paths,
+                            inner_spec_json,
+                            terminal,
+                        }),
+                    });
                 }
-                let inner_spec = SandboxSpec {
-                    mode: spec.mode.clone(),
-                    writable_roots: spec.writable_roots.clone(),
-                    read_only_subpaths: Vec::new(),
-                    network: spec.network.clone(),
-                    temp_dir: spec.temp_dir.clone(),
-                };
-                let inner_spec_json = serde_json::to_string(&inner_spec).map_err(|error| {
-                    SystemServiceError::Io(io::Error::new(io::ErrorKind::InvalidInput, error))
-                })?;
-                return Ok(Self {
-                    ruleset_fd: -1,
-                    network_filter: None,
-                    mount_plan: None,
-                    bwrap_launch: Some(BwrapLaunch {
-                        bwrap_path,
-                        ro_paths,
-                        inner_spec_json,
-                        terminal,
-                    }),
-                });
             }
             let mount_plan = if plan.mounts.is_empty() {
                 None
@@ -321,11 +342,25 @@ impl PreparedLinuxSandbox {
         if let Some(bwrap) = self.bwrap_launch.as_ref() {
             let self_exe = std::env::current_exe()?;
             let mut command = std::process::Command::new(&bwrap.bwrap_path);
-            command.args(["--dev-bind", "/", "/"]);
+            command.args([
+                "--die-with-parent",
+                "--ro-bind",
+                "/",
+                "/",
+                "--dev",
+                "/dev",
+                "--bind-try",
+                "/dev/shm",
+                "/dev/shm",
+            ]);
+            for root in &bwrap.writable_roots {
+                command.arg("--bind").arg(root).arg(root);
+            }
             for path in &bwrap.ro_paths {
                 command.arg("--ro-bind").arg(path).arg(path);
             }
             command
+                .args(["--unshare-user", "--cap-drop", "ALL"])
                 .arg("--chdir")
                 .arg(cwd)
                 .arg("--")
@@ -476,15 +511,15 @@ fn prepare_read_only_mounts(subpaths: &[String]) -> Result<PreparedMountPlan> {
     })
 }
 
-fn probe_direct_unshare_mounts(plan: &PreparedMountPlan) -> bool {
+fn probe_direct_unshare_mounts(plan: &PreparedMountPlan) -> std::result::Result<(), String> {
     let pid = unsafe { libc::fork() };
     if pid < 0 {
-        return false;
+        return Err(format!("fork failed: {}", io::Error::last_os_error()));
     }
     if pid == 0 {
         let code = match unsafe { apply_read_only_mounts_in_child(plan) } {
             Ok(()) => 0,
-            Err(_) => 1,
+            Err(error) => error.raw_os_error().unwrap_or(1).clamp(1, 125),
         };
         unsafe { libc::_exit(code) };
     }
@@ -492,17 +527,32 @@ fn probe_direct_unshare_mounts(plan: &PreparedMountPlan) -> bool {
     loop {
         let waited = unsafe { libc::waitpid(pid, &mut status, 0) };
         if waited == pid {
-            return libc::WIFEXITED(status) && libc::WEXITSTATUS(status) == 0;
+            if libc::WIFEXITED(status) && libc::WEXITSTATUS(status) == 0 {
+                return Ok(());
+            }
+            if libc::WIFEXITED(status) {
+                let code = libc::WEXITSTATUS(status);
+                return Err(format!(
+                    "errno={code} ({})",
+                    io::Error::from_raw_os_error(code)
+                ));
+            }
+            return Err(format!("probe terminated abnormally (status={status})"));
         }
         if waited < 0 && io::Error::last_os_error().kind() == io::ErrorKind::Interrupted {
             continue;
         }
-        return false;
+        return Err(format!("waitpid failed: {}", io::Error::last_os_error()));
     }
 }
 
-fn find_working_bwrap(ro_paths: &[PathBuf]) -> Option<PathBuf> {
-    let first = ro_paths.first()?;
+fn find_working_bwrap(
+    writable_roots: &[PathBuf],
+    ro_paths: &[PathBuf],
+) -> std::result::Result<PathBuf, String> {
+    let Some(first) = ro_paths.first() else {
+        return Err("no read-only subpath to bind".to_string());
+    };
     let mut candidates = vec![PathBuf::from("/usr/bin/bwrap"), PathBuf::from("/bin/bwrap")];
     if let Some(path_var) = std::env::var_os("PATH") {
         for dir in std::env::split_paths(&path_var) {
@@ -512,26 +562,48 @@ fn find_working_bwrap(ro_paths: &[PathBuf]) -> Option<PathBuf> {
             }
         }
     }
+    let mut last_error = "bwrap binary not found".to_string();
     for candidate in candidates {
         if !candidate.is_file() {
             continue;
         }
-        let ok = std::process::Command::new(&candidate)
-            .args(["--dev-bind", "/", "/"])
-            .arg("--ro-bind")
+        let mut cmd = std::process::Command::new(&candidate);
+        cmd.args([
+            "--die-with-parent",
+            "--ro-bind",
+            "/",
+            "/",
+            "--dev",
+            "/dev",
+            "--bind-try",
+            "/dev/shm",
+            "/dev/shm",
+        ]);
+        for root in writable_roots {
+            cmd.arg("--bind").arg(root).arg(root);
+        }
+        cmd.arg("--ro-bind")
             .arg(first)
             .arg(first)
-            .args(["--", "/bin/true"])
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .status()
-            .is_ok_and(|status| status.success());
-        if ok {
-            return Some(candidate);
+            .args(["--unshare-user", "--cap-drop", "ALL", "--", "/bin/true"])
+            .stdin(std::process::Stdio::null());
+        match cmd.output() {
+            Ok(out) if out.status.success() => return Ok(candidate),
+            Ok(out) => {
+                let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
+                last_error = format!(
+                    "{} exited {:?}: {}",
+                    candidate.display(),
+                    out.status.code(),
+                    stderr
+                );
+            }
+            Err(error) => {
+                last_error = format!("{}: {error}", candidate.display());
+            }
         }
     }
-    None
+    Err(last_error)
 }
 
 unsafe fn write_proc_self_file(path: &[u8], data: &[u8]) -> io::Result<()> {

@@ -56,7 +56,7 @@ use std::sync::Mutex;
 
 pub use error::{Result, SystemServiceError};
 pub use models::*;
-pub use workspace_child::run_workspace_child_helper;
+pub use workspace_child::{run_workspace_child_helper, run_workspace_child_sandbox_exec_helper};
 pub use workspace_lock::run_workspace_lock_helper;
 pub use workspace_snapshot::{run_workspace_snapshot_helper, WorkspaceSnapshotRootIdentity};
 pub use workspace_transaction::{

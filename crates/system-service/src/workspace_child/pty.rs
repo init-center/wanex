@@ -67,16 +67,25 @@ pub(super) fn run_terminal_child(start: &StartFrame) -> Result<()> {
     };
 
     let (mut child, master_file) = {
-        let mut command = Command::new(&start.program);
-        command
-            .args(&start.args)
-            .current_dir(&start.cwd)
-            .env_clear()
-            .envs(&start.environment);
+        #[cfg(target_os = "linux")]
+        let mut command = if let Some(prepared) = linux_sandbox.as_ref() {
+            prepared.build_command(&start.program, &start.args, &start.cwd)?
+        } else {
+            let mut cmd = Command::new(&start.program);
+            cmd.args(&start.args).current_dir(&start.cwd);
+            cmd
+        };
+        #[cfg(not(target_os = "linux"))]
+        let mut command = {
+            let mut cmd = Command::new(&start.program);
+            cmd.args(&start.args).current_dir(&start.cwd);
+            cmd
+        };
+        command.env_clear().envs(&start.environment);
         #[cfg(target_os = "linux")]
         let sandbox_hook = linux_sandbox
             .as_mut()
-            .map(super::sandbox::linux::PreparedLinuxSandbox::take_child_hook);
+            .and_then(super::sandbox::linux::PreparedLinuxSandbox::take_child_hook);
         #[cfg(not(target_os = "linux"))]
         let sandbox_hook: Option<()> = None;
         let master = prepare_unix_terminal_command(&mut command, columns, rows, sandbox_hook)?;

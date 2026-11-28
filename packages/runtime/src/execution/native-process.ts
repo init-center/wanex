@@ -369,7 +369,7 @@ export class NativeExecutionProcess implements ExecutionProcess {
       );
     } catch (error) {
       if (isSafePreSpawnFailure(error)) throw error;
-      throw new ExecutionCleanupRequiredError();
+      throw new ExecutionCleanupRequiredError(error);
     }
     let requestedTermination: "timed_out" | "cancelled" | undefined;
     let timeout: NodeJS.Timeout | undefined;

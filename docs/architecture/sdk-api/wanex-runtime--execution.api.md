@@ -1063,7 +1063,7 @@ export interface ExecutionCapabilitySnapshot {
 
 // @public (undocumented)
 export class ExecutionCleanupRequiredError extends Error {
-    constructor();
+    constructor(cause?: unknown);
 }
 
 // @public (undocumented)

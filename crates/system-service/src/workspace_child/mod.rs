@@ -52,3 +52,22 @@ pub fn run_workspace_child_helper() -> Result<()> {
 
     runner::run_pipe_child(&start, stdin_bytes)
 }
+
+pub fn run_workspace_child_sandbox_exec_helper(
+    sandbox_json: &str,
+    terminal: bool,
+    program: &str,
+    args: &[String],
+) -> Result<()> {
+    #[cfg(target_os = "linux")]
+    {
+        sandbox::linux::exec_inner_sandbox(sandbox_json, terminal, program, args)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (sandbox_json, terminal, program, args);
+        Err(invalid_input(
+            "workspace child sandbox exec helper is only supported on Linux",
+        ))
+    }
+}

@@ -4,8 +4,9 @@ mod rpc;
 use std::env;
 use std::path::PathBuf;
 use wanex_system_service::{
-    run_workspace_child_helper, run_workspace_inspection_helper, run_workspace_lock_helper,
-    run_workspace_snapshot_helper, run_workspace_transaction_helper, SystemServiceError,
+    run_workspace_child_helper, run_workspace_child_sandbox_exec_helper,
+    run_workspace_inspection_helper, run_workspace_lock_helper, run_workspace_snapshot_helper,
+    run_workspace_transaction_helper, SystemServiceError,
 };
 
 fn main() {
@@ -88,6 +89,19 @@ fn main() {
                 std::process::exit(1);
             }
         }
+        CliArgs::WorkspaceChildSandboxExec {
+            sandbox_json,
+            terminal,
+            program,
+            args,
+        } => {
+            if let Err(error) =
+                run_workspace_child_sandbox_exec_helper(&sandbox_json, terminal, &program, &args)
+            {
+                eprintln!("workspace child sandbox exec failed: {error}");
+                std::process::exit(1);
+            }
+        }
     }
 }
 
@@ -115,6 +129,12 @@ enum CliArgs {
         root_identity: wanex_system_service::WorkspaceSnapshotRootIdentity,
     },
     WorkspaceChild,
+    WorkspaceChildSandboxExec {
+        sandbox_json: String,
+        terminal: bool,
+        program: String,
+        args: Vec<String>,
+    },
 }
 
 fn parse_args() -> Result<CliArgs, SystemServiceError> {
@@ -138,6 +158,10 @@ fn parse_args_from(args: impl IntoIterator<Item = String>) -> Result<CliArgs, Sy
     let mut snapshot_root_inode = None;
     let mut snapshot_base_revision: Option<String> = None;
     let mut workspace_child = false;
+    let mut workspace_child_sandbox_exec = false;
+    let mut sandbox_json: Option<String> = None;
+    let mut sandbox_terminal = false;
+    let mut exec_argv: Option<Vec<String>> = None;
     let mut serve = false;
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -182,6 +206,20 @@ fn parse_args_from(args: impl IntoIterator<Item = String>) -> Result<CliArgs, Sy
             }
             "--workspace-snapshot" => workspace_snapshot = true,
             "--workspace-child" => workspace_child = true,
+            "--workspace-child-sandbox-exec" => workspace_child_sandbox_exec = true,
+            "--sandbox-json" => {
+                let Some(json) = args.next() else {
+                    return Err(SystemServiceError::InvalidInput(
+                        "missing value for --sandbox-json".to_string(),
+                    ));
+                };
+                sandbox_json = Some(json);
+            }
+            "--terminal" => sandbox_terminal = true,
+            "--" if workspace_child_sandbox_exec => {
+                exec_argv = Some(args.collect());
+                break;
+            }
             "--worktree-parent" => {
                 let Some(path) = args.next() else {
                     return Err(SystemServiceError::InvalidLogicalPath(
@@ -216,6 +254,36 @@ fn parse_args_from(args: impl IntoIterator<Item = String>) -> Result<CliArgs, Sy
                 )));
             }
         }
+    }
+    if workspace_child_sandbox_exec {
+        if store_dir.is_some()
+            || workspace_lock.is_some()
+            || workspace_transaction
+            || workspace_snapshot
+            || workspace_child
+            || serve
+        {
+            return Err(SystemServiceError::InvalidInput(
+                "--workspace-child-sandbox-exec cannot be combined with other modes".to_string(),
+            ));
+        }
+        let Some(sandbox_json) = sandbox_json else {
+            return Err(SystemServiceError::InvalidInput(
+                "--workspace-child-sandbox-exec requires --sandbox-json".to_string(),
+            ));
+        };
+        let mut argv = exec_argv.unwrap_or_default().into_iter();
+        let Some(program) = argv.next() else {
+            return Err(SystemServiceError::InvalidInput(
+                "--workspace-child-sandbox-exec requires -- <program>".to_string(),
+            ));
+        };
+        return Ok(CliArgs::WorkspaceChildSandboxExec {
+            sandbox_json,
+            terminal: sandbox_terminal,
+            program,
+            args: argv.collect(),
+        });
     }
     if inspect_only && !workspace_transaction {
         return Err(SystemServiceError::InvalidInput(

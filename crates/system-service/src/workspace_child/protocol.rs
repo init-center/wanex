@@ -16,7 +16,7 @@ pub(super) const MAX_OUTPUT_BYTES: u64 = 50 * 1024 * 1024;
 pub(super) const OUTPUT_CHUNK_BYTES: usize = 16 * 1024;
 pub(super) const DEFAULT_GRACE_MS: u64 = 250;
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct SandboxSpec {
     pub(super) mode: String,

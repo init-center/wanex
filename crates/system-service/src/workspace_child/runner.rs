@@ -201,29 +201,37 @@ pub(super) fn run_pipe_child(start: &StartFrame, stdin_bytes: Vec<u8>) -> Result
         ));
     }
 
-    let mut command = Command::new(&start.program);
+    #[cfg(target_os = "linux")]
+    let (mut command, _linux_sandbox) = if let Some(spec) = start.sandbox.as_ref() {
+        use std::os::unix::process::CommandExt;
+        let mut prepared = super::sandbox::linux::PreparedLinuxSandbox::prepare(spec, false)?;
+        let mut cmd = prepared.build_command(&start.program, &start.args, &start.cwd)?;
+        if let Some(hook) = prepared.take_child_hook() {
+            unsafe {
+                cmd.pre_exec(move || super::sandbox::linux::apply_in_child(&hook));
+            }
+        }
+        (cmd, Some(prepared))
+    } else {
+        let mut cmd = Command::new(&start.program);
+        cmd.args(&start.args).current_dir(&start.cwd);
+        (cmd, None)
+    };
+
+    #[cfg(not(target_os = "linux"))]
+    let mut command = {
+        let mut cmd = Command::new(&start.program);
+        cmd.args(&start.args).current_dir(&start.cwd);
+        cmd
+    };
+
     command
-        .args(&start.args)
-        .current_dir(&start.cwd)
         .env_clear()
         .envs(&start.environment)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     configure_process_group(&mut command);
-
-    #[cfg(target_os = "linux")]
-    let _linux_sandbox = if let Some(spec) = start.sandbox.as_ref() {
-        use std::os::unix::process::CommandExt;
-        let mut prepared = super::sandbox::linux::PreparedLinuxSandbox::prepare(spec, false)?;
-        let hook = prepared.take_child_hook();
-        unsafe {
-            command.pre_exec(move || super::sandbox::linux::apply_in_child(&hook));
-        }
-        Some(prepared)
-    } else {
-        None
-    };
 
     let mut child = command.spawn().map_err(|error| {
         SystemServiceError::Io(io::Error::new(

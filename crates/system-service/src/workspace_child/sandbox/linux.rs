@@ -4,7 +4,7 @@ use std::ffi::CString;
 use std::io;
 use std::os::fd::RawFd;
 use std::os::unix::ffi::OsStrExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 // Universal Linux kernel syscall numbers (identical on x86_64 and aarch64).
 const SYS_IO_URING_SETUP: u32 = 425;
@@ -95,6 +95,7 @@ const X32_SYSCALL_BIT: u32 = 0x4000_0000;
 const AUDIT_ARCH_CURRENT: u32 = 0xc000_00b7;
 
 pub(in super::super) struct PreparedReadOnlyMount {
+    raw_path: PathBuf,
     path: CString,
     remount_flags: libc::c_ulong,
 }
@@ -103,6 +104,13 @@ pub(in super::super) struct PreparedMountPlan {
     uid_map: Vec<u8>,
     gid_map: Vec<u8>,
     mounts: Vec<PreparedReadOnlyMount>,
+}
+
+struct BwrapLaunch {
+    bwrap_path: PathBuf,
+    ro_paths: Vec<PathBuf>,
+    inner_spec_json: String,
+    terminal: bool,
 }
 
 pub(in super::super) struct LinuxChildSandboxHook {
@@ -115,6 +123,7 @@ pub(in super::super) struct PreparedLinuxSandbox {
     ruleset_fd: RawFd,
     network_filter: Option<Vec<libc::sock_filter>>,
     mount_plan: Option<PreparedMountPlan>,
+    bwrap_launch: Option<BwrapLaunch>,
 }
 
 impl PreparedLinuxSandbox {
@@ -180,12 +189,63 @@ impl PreparedLinuxSandbox {
             return Err(SystemServiceError::Io(io::Error::last_os_error()));
         }
 
-        let mount_plan = if spec.mode == "workspace_write" && !spec.read_only_subpaths.is_empty() {
-            Some(prepare_read_only_mounts(&spec.read_only_subpaths)?)
-        } else {
-            None
-        };
+        if spec.mode == "workspace_write" && !spec.read_only_subpaths.is_empty() {
+            let plan = prepare_read_only_mounts(&spec.read_only_subpaths)?;
+            if !plan.mounts.is_empty() && !probe_direct_unshare_mounts(&plan) {
+                let ro_paths: Vec<PathBuf> =
+                    plan.mounts.iter().map(|m| m.raw_path.clone()).collect();
+                let Some(bwrap_path) = find_working_bwrap(&ro_paths) else {
+                    unsafe {
+                        libc::close(ruleset_fd);
+                    }
+                    return Err(SystemServiceError::Io(io::Error::new(
+                        io::ErrorKind::PermissionDenied,
+                        "linux sandbox cannot enforce read_only_subpaths: unprivileged mount namespaces are restricted and bubblewrap (/usr/bin/bwrap) is unavailable",
+                    )));
+                };
+                unsafe {
+                    libc::close(ruleset_fd);
+                }
+                let inner_spec = SandboxSpec {
+                    mode: spec.mode.clone(),
+                    writable_roots: spec.writable_roots.clone(),
+                    read_only_subpaths: Vec::new(),
+                    network: spec.network.clone(),
+                    temp_dir: spec.temp_dir.clone(),
+                };
+                let inner_spec_json = serde_json::to_string(&inner_spec).map_err(|error| {
+                    SystemServiceError::Io(io::Error::new(io::ErrorKind::InvalidInput, error))
+                })?;
+                return Ok(Self {
+                    ruleset_fd: -1,
+                    network_filter: None,
+                    mount_plan: None,
+                    bwrap_launch: Some(BwrapLaunch {
+                        bwrap_path,
+                        ro_paths,
+                        inner_spec_json,
+                        terminal,
+                    }),
+                });
+            }
+            let mount_plan = if plan.mounts.is_empty() {
+                None
+            } else {
+                Some(plan)
+            };
+            return Self::finalize_direct(ruleset_fd, handled_fs, spec, terminal, mount_plan);
+        }
 
+        Self::finalize_direct(ruleset_fd, handled_fs, spec, terminal, None)
+    }
+
+    fn finalize_direct(
+        ruleset_fd: RawFd,
+        handled_fs: u64,
+        spec: &SandboxSpec,
+        terminal: bool,
+        mount_plan: Option<PreparedMountPlan>,
+    ) -> Result<Self> {
         let guard = Self {
             ruleset_fd,
             network_filter: if spec.network == "denied" {
@@ -194,6 +254,7 @@ impl PreparedLinuxSandbox {
                 None
             },
             mount_plan,
+            bwrap_launch: None,
         };
 
         // Always permit read-only access to the host filesystem (for system libraries, runtimes, and workspace reads).
@@ -251,13 +312,75 @@ impl PreparedLinuxSandbox {
         Ok(guard)
     }
 
-    pub(in super::super) fn take_child_hook(&mut self) -> LinuxChildSandboxHook {
-        LinuxChildSandboxHook {
+    pub(in super::super) fn build_command(
+        &self,
+        program: &str,
+        args: &[String],
+        cwd: &str,
+    ) -> Result<std::process::Command> {
+        if let Some(bwrap) = self.bwrap_launch.as_ref() {
+            let self_exe = std::env::current_exe()?;
+            let mut command = std::process::Command::new(&bwrap.bwrap_path);
+            command.args(["--dev-bind", "/", "/"]);
+            for path in &bwrap.ro_paths {
+                command.arg("--ro-bind").arg(path).arg(path);
+            }
+            command
+                .arg("--chdir")
+                .arg(cwd)
+                .arg("--")
+                .arg(&self_exe)
+                .arg("--workspace-child-sandbox-exec")
+                .arg("--sandbox-json")
+                .arg(&bwrap.inner_spec_json);
+            if bwrap.terminal {
+                command.arg("--terminal");
+            }
+            command.arg("--").arg(program).args(args);
+            command.current_dir(cwd);
+            Ok(command)
+        } else {
+            let mut command = std::process::Command::new(program);
+            command.args(args).current_dir(cwd);
+            Ok(command)
+        }
+    }
+
+    pub(in super::super) fn take_child_hook(&mut self) -> Option<LinuxChildSandboxHook> {
+        if self.bwrap_launch.is_some() {
+            return None;
+        }
+        Some(LinuxChildSandboxHook {
             ruleset_fd: self.ruleset_fd,
             network_filter: self.network_filter.take(),
             mount_plan: self.mount_plan.take(),
-        }
+        })
     }
+}
+
+pub(in super::super) fn exec_inner_sandbox(
+    sandbox_json: &str,
+    terminal: bool,
+    program: &str,
+    args: &[String],
+) -> Result<()> {
+    use std::os::unix::process::CommandExt;
+    let spec: SandboxSpec = serde_json::from_str(sandbox_json).map_err(|error| {
+        SystemServiceError::Io(io::Error::new(io::ErrorKind::InvalidInput, error))
+    })?;
+    if !spec.read_only_subpaths.is_empty() {
+        return Err(SystemServiceError::Io(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "inner sandbox exec requires read_only_subpaths to be mounted beforehand",
+        )));
+    }
+    let mut prepared = PreparedLinuxSandbox::prepare(&spec, terminal)?;
+    if let Some(hook) = prepared.take_child_hook() {
+        unsafe { apply_in_child(&hook) }?;
+    }
+    drop(prepared);
+    let err = std::process::Command::new(program).args(args).exec();
+    Err(SystemServiceError::Io(err))
 }
 
 impl Drop for PreparedLinuxSandbox {
@@ -318,8 +441,8 @@ fn prepare_read_only_mounts(subpaths: &[String]) -> Result<PreparedMountPlan> {
             return Err(SystemServiceError::Io(io::Error::last_os_error()));
         }
         // Preserve locked mount flags required by Linux do_remount inside user namespaces.
-        let mut remount_flags: libc::c_ulong =
-            libc::MS_BIND | libc::MS_REMOUNT | libc::MS_RDONLY | libc::MS_REC;
+        // Note: MS_REC is valid on the initial bind mount, not on MS_REMOUNT.
+        let mut remount_flags: libc::c_ulong = libc::MS_BIND | libc::MS_REMOUNT | libc::MS_RDONLY;
         if (vfs.f_flag & libc::ST_NOSUID) != 0 {
             remount_flags |= libc::MS_NOSUID;
         }
@@ -339,6 +462,7 @@ fn prepare_read_only_mounts(subpaths: &[String]) -> Result<PreparedMountPlan> {
             remount_flags |= libc::MS_RELATIME;
         }
         mounts.push(PreparedReadOnlyMount {
+            raw_path: canonical,
             path: cpath,
             remount_flags,
         });
@@ -350,6 +474,64 @@ fn prepare_read_only_mounts(subpaths: &[String]) -> Result<PreparedMountPlan> {
         gid_map: format!("{gid} {gid} 1\n").into_bytes(),
         mounts,
     })
+}
+
+fn probe_direct_unshare_mounts(plan: &PreparedMountPlan) -> bool {
+    let pid = unsafe { libc::fork() };
+    if pid < 0 {
+        return false;
+    }
+    if pid == 0 {
+        let code = match unsafe { apply_read_only_mounts_in_child(plan) } {
+            Ok(()) => 0,
+            Err(_) => 1,
+        };
+        unsafe { libc::_exit(code) };
+    }
+    let mut status: libc::c_int = 0;
+    loop {
+        let waited = unsafe { libc::waitpid(pid, &mut status, 0) };
+        if waited == pid {
+            return libc::WIFEXITED(status) && libc::WEXITSTATUS(status) == 0;
+        }
+        if waited < 0 && io::Error::last_os_error().kind() == io::ErrorKind::Interrupted {
+            continue;
+        }
+        return false;
+    }
+}
+
+fn find_working_bwrap(ro_paths: &[PathBuf]) -> Option<PathBuf> {
+    let first = ro_paths.first()?;
+    let mut candidates = vec![PathBuf::from("/usr/bin/bwrap"), PathBuf::from("/bin/bwrap")];
+    if let Some(path_var) = std::env::var_os("PATH") {
+        for dir in std::env::split_paths(&path_var) {
+            let candidate = dir.join("bwrap");
+            if !candidates.contains(&candidate) {
+                candidates.push(candidate);
+            }
+        }
+    }
+    for candidate in candidates {
+        if !candidate.is_file() {
+            continue;
+        }
+        let ok = std::process::Command::new(&candidate)
+            .args(["--dev-bind", "/", "/"])
+            .arg("--ro-bind")
+            .arg(first)
+            .arg(first)
+            .args(["--", "/bin/true"])
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()
+            .is_ok_and(|status| status.success());
+        if ok {
+            return Some(candidate);
+        }
+    }
+    None
 }
 
 unsafe fn write_proc_self_file(path: &[u8], data: &[u8]) -> io::Result<()> {

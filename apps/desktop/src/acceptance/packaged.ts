@@ -183,9 +183,15 @@ async function captureProofScreenshot(
   readonly bytes: number;
   readonly nonBlank: boolean;
 }> {
-  const screenshot = await activeWindow.webContents.capturePage(undefined, { stayHidden });
+  let screenshot = await activeWindow.webContents.capturePage(undefined, { stayHidden });
+  let bitmap = screenshot.toBitmap();
+  for (let attempt = 1; !hasVisiblePixelVariation(bitmap) && attempt < 5; attempt += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    await waitForRendererPaint(activeWindow);
+    screenshot = await activeWindow.webContents.capturePage(undefined, { stayHidden });
+    bitmap = screenshot.toBitmap();
+  }
   const png = screenshot.toPNG();
-  const bitmap = screenshot.toBitmap();
   const size = screenshot.getSize();
   const contentSize = activeWindow.getContentSize();
   const contentWidth = contentSize[0] ?? 0;

@@ -127,7 +127,7 @@ jobs:
           shared-key: verify-system-service
 
       - run: pnpm install --frozen-lockfile
-      - run: sudo apt-get update && sudo apt-get install --yes gnome-keyring dbus dbus-x11
+      - run: sudo apt-get update && sudo apt-get install --yes bubblewrap gnome-keyring dbus dbus-x11
       - if: steps.cache-system-service-bin.outputs.cache-hit != 'true'
         run: cargo build -p wanex-system-service
       - run: node ./scripts/run-linux-keyring-session.mjs pnpm verify --suite runtime-tests
@@ -162,7 +162,7 @@ jobs:
           shared-key: verify-system-service
 
       - run: pnpm install --frozen-lockfile
-      - run: sudo apt-get update && sudo apt-get install --yes gnome-keyring dbus dbus-x11
+      - run: sudo apt-get update && sudo apt-get install --yes bubblewrap gnome-keyring dbus dbus-x11
       - if: steps.cache-system-service-bin.outputs.cache-hit != 'true'
         run: cargo build -p wanex-system-service
       - run: node ./scripts/run-linux-keyring-session.mjs pnpm verify --suite host-tests
@@ -196,7 +196,7 @@ jobs:
           shared-key: verify-system-service
 
       - run: pnpm install --frozen-lockfile
-      - run: sudo apt-get update && sudo apt-get install --yes expect gnome-keyring dbus dbus-x11
+      - run: sudo apt-get update && sudo apt-get install --yes bubblewrap expect gnome-keyring dbus dbus-x11
       - if: steps.cache-system-service-bin.outputs.cache-hit != 'true'
         run: cargo build -p wanex-system-service
       - run: node ./scripts/run-linux-keyring-session.mjs pnpm verify --suite package-tests
@@ -286,7 +286,7 @@ jobs:
           shared-key: verify-system-service
 
       - run: pnpm install --frozen-lockfile
-      - run: sudo apt-get update && sudo apt-get install --yes expect gnome-keyring dbus dbus-x11
+      - run: sudo apt-get update && sudo apt-get install --yes bubblewrap expect gnome-keyring dbus dbus-x11
       - if: steps.cache-system-service-bin.outputs.cache-hit != 'true'
         run: cargo build -p wanex-system-service
       - run: node ./scripts/run-linux-keyring-session.mjs pnpm verify --suite artifacts-tui

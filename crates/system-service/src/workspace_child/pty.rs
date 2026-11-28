@@ -570,7 +570,11 @@ fn run_terminal_child_loop(
     output: &mut impl Write,
     start: &StartFrame,
 ) -> Result<()> {
-    let mut output_state = OutputState::new_streaming(start.stdout_limit_bytes)?;
+    let mut output_state = if start.stream_unbounded {
+        OutputState::new_unbounded_streaming(start.stdout_limit_bytes)?
+    } else {
+        OutputState::new_streaming(start.stdout_limit_bytes)?
+    };
     let mut output_closed = false;
     let mut tracker = TerminationTracker::new(start);
 

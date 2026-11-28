@@ -128,11 +128,34 @@ describe("Phase 2054: Batch deny, session rule buttons, and approval keyboard sh
         ),
       );
 
-      // Typing inside a textarea must NOT trigger approval shortcuts
+      // Typing inside a textarea, terminal, or menu must NOT trigger approval shortcuts
       await act(async () => {
         textarea.dispatchEvent(new KeyboardEvent("keydown", { key: "y", bubbles: true }));
       });
+      const terminal = document.createElement("div");
+      terminal.setAttribute("data-ui-terminal", "");
+      const terminalChild = document.createElement("div");
+      terminal.append(terminalChild);
+      document.body.append(terminal);
+      await act(async () => {
+        terminalChild.dispatchEvent(new KeyboardEvent("keydown", { key: "y", bubbles: true }));
+      });
+      terminal.remove();
+      // Shift+Y, repeated keys, and IME keyCode 229 must NOT trigger approval shortcuts
+      await act(async () => {
+        window.dispatchEvent(new KeyboardEvent("keydown", { key: "Y", shiftKey: true, bubbles: true }));
+        window.dispatchEvent(new KeyboardEvent("keydown", { key: "y", repeat: true, bubbles: true }));
+        window.dispatchEvent(new KeyboardEvent("keydown", { key: "y", keyCode: 229, bubbles: true }));
+      });
       expect(dispatch).not.toHaveBeenCalled();
+
+      // Rejected hotkey dispatch surfaces an alert instead of failing silently
+      dispatch.mockResolvedValueOnce(false);
+      await act(async () => {
+        window.dispatchEvent(new KeyboardEvent("keydown", { key: "y", bubbles: true }));
+      });
+      expect(host.querySelector('[role="alert"]')).toBeTruthy();
+      dispatch.mockClear();
 
       // Pressing Y on window approves once
       await act(async () => {

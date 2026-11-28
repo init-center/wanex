@@ -2,7 +2,8 @@ import { DIAGRAM_SCRIPT } from "@wanex/assistant-ui/generated/diagram-script"
 import { fileURLToPath } from "node:url"
 import { CLIENT_SCRIPT } from "@wanex/assistant-ui/generated/client-script"
 import { STYLESHEET } from "@wanex/assistant-ui/generated/stylesheet"
-import { resolve } from "node:path"
+import { homedir } from "node:os"
+import { join, resolve } from "node:path"
 import {
   parseLocalCliOptions
 } from "./options.js"
@@ -55,6 +56,7 @@ const app = await startAssistantWebApp({
   storage: options.storage,
   serviceBin: options.serviceBin,
   modelEndpoints: options.modelEndpoints,
+  userSkillsDirectory: options.userSkillsDirectory ?? join(homedir(), ".agents", "skills"),
   ...(options.workspace === undefined ? {} : { workspace: options.workspace }),
   secretResolver: new SecretResolver([new EnvSecretProvider(process.env)]),
   web: {

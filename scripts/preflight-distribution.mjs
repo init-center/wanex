@@ -8,7 +8,7 @@ const workspaceRoot = dirname(dirname(fileURLToPath(import.meta.url)))
 if (import.meta.main) {
   const options = parseDistributionPreflightArgs(process.argv.slice(2))
   await runDistributionPreflight(options)
-  const desktopHost = process.platform === "darwin" || process.platform === "win32"
+  const desktopHost = process.platform === "darwin" || process.platform === "win32" || process.platform === "linux"
   console.log(
     desktopHost && !options.interactive
       ? "\nwanex distribution preflight passed (background mode; pass -- --interactive on a dedicated desktop session for native/performance proofs and host distribution audit)"
@@ -34,7 +34,7 @@ export function createDistributionPreflightSteps(options = {}) {
   const arch = options.arch ?? process.arch
   const interactive = options.interactive === true
   const targetId = `${platform}-${arch}`
-  const desktopHost = platform === "darwin" || platform === "win32"
+  const desktopHost = platform === "darwin" || platform === "win32" || platform === "linux"
   const tuiProof = platform === "linux"
     ? {
         name: "Installed TUI distribution proof",

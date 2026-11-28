@@ -63,3 +63,5 @@
 @media (prefers-reduced-motion: reduce) {
   .arrow, .action { transition: none; }
 }
+:global([data-motion="reduce"]) .arrow,
+:global([data-motion="reduce"]) .action { transition: none; }

@@ -240,5 +240,30 @@ describe("Desktop release distribution contracts", () => {
         signing: { ...manifest.signing, signed: false, notarized: true }
       })
     ).toThrow("cannot be notarized without signing")
+
+    const linuxManifest = createDesktopReleaseManifest({
+      appVersion: "0.1.0",
+      target: { id: "linux-x64", platform: "linux", arch: "x64" },
+      signing: {
+        mode: "unsigned",
+        signed: false,
+        notarized: false,
+        notarizationStrategy: "none"
+      },
+      appAsarSha256: "a".repeat(64),
+      artifacts: [
+        { kind: "tar.gz", fileName: "Wanex-0.1.0-linux-x64.tar.gz", bytes: 4096, sha256: digest }
+      ]
+    })
+    expect(() => assertDesktopReleaseManifest(linuxManifest)).not.toThrow()
+    expect(() =>
+      assertDesktopReleaseManifest({
+        ...linuxManifest,
+        target: { id: "win32-arm64", platform: "win32", arch: "arm64" },
+        artifacts: [
+          { kind: "zip", fileName: "Wanex-0.1.0-win32-arm64.zip", bytes: 4096, sha256: digest }
+        ]
+      })
+    ).not.toThrow()
   })
 })

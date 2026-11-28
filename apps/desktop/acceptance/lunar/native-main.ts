@@ -33,7 +33,12 @@ const window = new BrowserWindow({ width: 1440, height: 960, show: false, focusa
   ...(chrome.trafficLightPosition ? { trafficLightPosition: chrome.trafficLightPosition } : {}),
   webPreferences: { preload: join(fixtureRoot, "preload.cjs"), sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true, backgroundThrottling: false } });
 window.on("show", () => effects.shown++); window.on("focus", () => effects.focused++);
-const dispose = installWorkbenchIpc(window, origin, { environment: process.env, canOpenNativeDialog: false, chooseDirectory: async () => join(fixtureRoot, "cwd") });
+const dispose = installWorkbenchIpc(window, origin, {
+  environment: process.env,
+  ...(process.env.WANEX_SYSTEM_SERVICE_BIN ? { serviceBin: process.env.WANEX_SYSTEM_SERVICE_BIN } : {}),
+  canOpenNativeDialog: false,
+  chooseDirectory: async () => join(fixtureRoot, "cwd"),
+});
 Object.assign(globalThis, { __lunarAcceptance: { window, effects, origin, dispose } });
 app.on("before-quit", () => { dispose(); server.close(); });
 await window.loadURL(origin);

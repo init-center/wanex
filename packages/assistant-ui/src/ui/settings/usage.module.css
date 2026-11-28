@@ -76,3 +76,5 @@
 @media (prefers-reduced-motion: reduce) {
   .usage-chart-stack, .usage-budget-fill { transition: none; }
 }
+:global([data-motion="reduce"]) .usage-chart-stack,
+:global([data-motion="reduce"]) .usage-budget-fill { transition: none; }

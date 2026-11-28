@@ -114,4 +114,27 @@ describe("native attention notification owner", () => {
     expect(f.setBadgeCount).toHaveBeenLastCalledWith(0);
     expect(f.setTrayStatus).toHaveBeenLastCalledWith({ running: 0, waiting: 0, unread: 0 });
   });
+
+  it("activates via onActivate fallback when the main window was closed to tray before clicking", async () => {
+    const handlers = new Map<string, (event: { sender: unknown; senderFrame?: unknown }, value?: unknown) => Promise<unknown>>();
+    const callbacks = new Map<string, () => void>();
+    const notification = { on: vi.fn((event: string, listener: () => void) => { callbacks.set(event, listener); }), show: vi.fn(), close: vi.fn() };
+    let destroyed = false;
+    const window = { webContents: { mainFrame: {}, send: vi.fn() }, isDestroyed: () => destroyed, isFocused: () => false, isMinimized: () => false, restore: vi.fn(), show: vi.fn(), focus: vi.fn() };
+    const onActivate = vi.fn();
+    const dispose = installAttentionNotifications({
+      ipcMain: { handle: (channel, listener) => { handlers.set(channel, listener); }, removeHandler: (channel) => { handlers.delete(channel); } },
+      getWindow: () => (destroyed ? undefined : window),
+      onActivate,
+      locale: () => "en",
+      supported: () => true,
+      create: () => notification,
+    });
+    await handlers.get(NOTIFICATION_IPC.show)!({ sender: window.webContents, senderFrame: window.webContents.mainFrame }, { id: "tray-click", state: "completed", target });
+    destroyed = true;
+    callbacks.get("click")!();
+    expect(onActivate).toHaveBeenCalledExactlyOnceWith(target);
+    expect(window.webContents.send).not.toHaveBeenCalled();
+    dispose();
+  });
 });

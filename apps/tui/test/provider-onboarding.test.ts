@@ -48,7 +48,7 @@ describe("TUI trusted Provider onboarding", () => {
     })
 
     await waitForText(terminal, "Wanex Provider Setup")
-    terminal.sendInput("4\r")
+    terminal.sendInput("5\r")
     await waitForText(terminal, "Model ID:")
     terminal.sendInput("onboarded-model\r")
     await waitForText(terminal, "Base URL:")
@@ -126,7 +126,7 @@ describe("TUI trusted Provider onboarding", () => {
     const collecting = collectTuiProviderSetup({ terminal })
 
     await waitForHistory(terminal, "Wanex Provider Setup")
-    terminal.sendInput("4\r")
+    terminal.sendInput("5\r")
     await waitForHistory(terminal, "Model ID:")
     terminal.sendInput("invalid-endpoint-model\r")
     await waitForHistory(terminal, "Base URL:")
@@ -134,7 +134,7 @@ describe("TUI trusted Provider onboarding", () => {
     await waitForHistory(terminal, "Please try again.")
     expect(terminal.outputHistory()).not.toContain("API key:")
 
-    terminal.sendInput("4\r")
+    terminal.sendInput("5\r")
     await waitForHistoryCount(terminal, "Model ID:", 2)
     const boundedModelId = "m".repeat(256)
     terminal.sendInput(`${boundedModelId}${"x".repeat(64)}\r`)

@@ -138,11 +138,25 @@ describe("SDK distribution policy", () => {
         rustTarget: "x86_64-apple-darwin"
       },
       {
+        targetId: "linux-arm64",
+        name: "@wanex/system-service-linux-arm64",
+        platform: "linux",
+        arch: "arm64",
+        rustTarget: "aarch64-unknown-linux-gnu"
+      },
+      {
         targetId: "linux-x64",
         name: "@wanex/system-service-linux-x64",
         platform: "linux",
         arch: "x64",
         rustTarget: "x86_64-unknown-linux-gnu"
+      },
+      {
+        targetId: "win32-arm64",
+        name: "@wanex/system-service-win32-arm64",
+        platform: "win32",
+        arch: "arm64",
+        rustTarget: "aarch64-pc-windows-msvc"
       },
       {
         targetId: "win32-x64",
@@ -189,7 +203,9 @@ describe("SDK distribution policy", () => {
       optionalDependencies: {
         "@wanex/system-service-darwin-arm64": "0.0.0",
         "@wanex/system-service-darwin-x64": "0.0.0",
+        "@wanex/system-service-linux-arm64": "0.0.0",
         "@wanex/system-service-linux-x64": "0.0.0",
+        "@wanex/system-service-win32-arm64": "0.0.0",
         "@wanex/system-service-win32-x64": "0.0.0"
       }
     })

@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import type { BrowserWindow } from "electron";
-import type { IPty } from "node-pty";
 
 const sharedSession = vi.hoisted(() => {
   const listeners = new Map<string, Set<(...args: unknown[]) => void>>();
@@ -83,7 +82,7 @@ describe("Wave 3 Desktop regressions", () => {
       appOrigin: "http://127.0.0.1:4100",
       chooseDirectory: async () => undefined,
       send: () => {},
-      spawn: vi.fn() as unknown as typeof import("node-pty").spawn,
+      spawnTerminal: vi.fn(),
       environment: {},
     });
     await owner1.request({ type: "browser-create", id: "tool_browser1" });
@@ -110,7 +109,7 @@ describe("Wave 3 Desktop regressions", () => {
       appOrigin: "http://127.0.0.1:4200",
       chooseDirectory: async () => undefined,
       send: () => {},
-      spawn: vi.fn(() => ({}) as IPty) as unknown as typeof import("node-pty").spawn,
+      spawnTerminal: vi.fn(),
       environment: {},
     });
     await owner2.request({ type: "browser-create", id: "tool_browser2" });

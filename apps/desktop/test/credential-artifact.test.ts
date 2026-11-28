@@ -4,6 +4,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterEach, describe, expect, it } from "vite-plus/test"
 import {
+  desktopTargetId,
   loadWanexDesktopCredentialBinding,
   parseWanexDesktopCredentialArtifactManifest,
   resolveWanexDesktopCredentialArtifact
@@ -64,6 +65,16 @@ describe("Desktop credential artifact", () => {
       platform: "darwin",
       arch: "arm64"
     })).rejects.toThrow(/size mismatch|checksum mismatch/)
+  })
+
+  it("accepts all six unified Desktop packaging targets", () => {
+    expect(desktopTargetId("darwin", "arm64")).toBe("darwin-arm64")
+    expect(desktopTargetId("darwin", "x64")).toBe("darwin-x64")
+    expect(desktopTargetId("win32", "x64")).toBe("win32-x64")
+    expect(desktopTargetId("win32", "arm64")).toBe("win32-arm64")
+    expect(desktopTargetId("linux", "x64")).toBe("linux-x64")
+    expect(desktopTargetId("linux", "arm64")).toBe("linux-arm64")
+    expect(() => desktopTargetId("freebsd" as NodeJS.Platform, "x64")).toThrow("unsupported desktop target")
   })
 })
 

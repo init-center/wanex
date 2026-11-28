@@ -96,8 +96,8 @@ export function installedTuiProviderJourneySteps(secondaryChoice) {
   }
   return [
     "expect -exact \"Wanex Provider Setup\"",
-    "expect -exact \"Provider \\[1-4\\]: \"",
-    "send -- \"4\\r\"",
+    "expect -exact \"Provider \\[1-5\\]: \"",
+    "send -- \"5\\r\"",
     "expect -exact \"Model ID: \"",
     "send -- \"installed-assistant-tui-model\\r\"",
     "expect -exact \"Base URL: \"",
@@ -110,8 +110,8 @@ export function installedTuiProviderJourneySteps(secondaryChoice) {
     "expect -exact \"Wanex Provider Management\"",
     "expect -exact \"Action \\[1-5\\]: \"",
     "send -- \"1\\r\"",
-    "expect -exact \"Provider \\[1-4\\]: \"",
-    "send -- \"4\\r\"",
+    "expect -exact \"Provider \\[1-5\\]: \"",
+    "send -- \"5\\r\"",
     "expect -exact \"Model ID: \"",
     "send -- \"installed-secondary-model\\r\"",
     "expect -exact \"Base URL: \"",

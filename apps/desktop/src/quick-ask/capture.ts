@@ -12,6 +12,13 @@ export const MACOS_SCREEN_CAPTURE_BIN = "/usr/sbin/screencapture";
 export const MACOS_SCREEN_PERMISSION_URL =
   "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture";
 
+export type RegionOverlayCaptureOutcome =
+  | Uint8Array
+  | null
+  | { readonly kind: "captured"; readonly bytes: Uint8Array }
+  | { readonly kind: "cancelled" }
+  | { readonly kind: "unavailable" };
+
 export interface CaptureScreenRegionOptions {
   readonly platform?: NodeJS.Platform;
   readonly getMediaAccessStatus?: (mediaType: "screen") => string;
@@ -22,7 +29,7 @@ export interface CaptureScreenRegionOptions {
   readonly mkdtemp?: (prefix: string) => Promise<string>;
   readonly readFile?: (path: string) => Promise<Buffer | Uint8Array>;
   readonly rm?: (path: string, options: { recursive: boolean; force: boolean }) => Promise<void>;
-  readonly captureRegionOverlay?: () => Promise<Uint8Array | null>;
+  readonly captureRegionOverlay?: () => Promise<RegionOverlayCaptureOutcome>;
   readonly captureFallback?: () => Promise<Uint8Array | null>;
   readonly maxBytes?: number;
   readonly now?: () => Date;
@@ -46,8 +53,8 @@ function isErrnoNotFound(error: unknown): boolean {
 
 /**
  * Captures a user-selected region (macOS native interactive `screencapture -i -x`)
- * or active screen fallback on other platforms, returning bounded PNG bytes.
- * Owned temp directories are always deleted in `finally`.
+ * or interactive per-display overlay (with explicit fallback when overlay is unavailable)
+ * on Windows/Linux, returning bounded PNG bytes. Owned temp directories are always deleted.
  */
 export async function captureScreenRegion(
   options: CaptureScreenRegionOptions = {},
@@ -57,8 +64,8 @@ export async function captureScreenRegion(
   const filename = formatScreenshotFilename((options.now ?? (() => new Date()))());
 
   if (platform === "darwin") {
-    const accessStatus = options.getMediaAccessStatus?.("screen");
-    if (accessStatus === "restricted") {
+    const initialAccessStatus = options.getMediaAccessStatus?.("screen");
+    if (initialAccessStatus === "restricted") {
       return {
         kind: "permission_denied",
         message: "Screen Recording permission is restricted by macOS policy.",
@@ -105,8 +112,11 @@ export async function captureScreenRegion(
         raw = await readFileImpl(targetPath);
       } catch (error) {
         if (isErrnoNotFound(error)) {
+          // Re-query macOS permission status after screencapture finishes so a first-run
+          // "not-determined" -> "denied" denial is reported accurately instead of "cancelled".
+          const postAccessStatus = options.getMediaAccessStatus?.("screen") ?? initialAccessStatus;
           const looksLikePermissionFailure =
-            accessStatus === "denied" &&
+            (postAccessStatus === "denied" || postAccessStatus === "restricted") &&
             (execFailed || /could not create image|not permitted|permission/i.test(execStderr));
           if (looksLikePermissionFailure) {
             return {
@@ -150,8 +160,7 @@ export async function captureScreenRegion(
     }
   }
 
-  const nonMacCapture = options.captureRegionOverlay ?? options.captureFallback;
-  if (nonMacCapture === undefined) {
+  if (options.captureRegionOverlay === undefined && options.captureFallback === undefined) {
     return {
       kind: "failed",
       message: "Screen capture is unavailable on this platform.",
@@ -159,7 +168,29 @@ export async function captureScreenRegion(
   }
 
   try {
-    const raw = await nonMacCapture();
+    let raw: Uint8Array | null = null;
+    if (options.captureRegionOverlay !== undefined) {
+      const outcome = await options.captureRegionOverlay();
+      if (outcome === null) {
+        return { kind: "cancelled" };
+      }
+      if (outcome instanceof Uint8Array) {
+        raw = outcome;
+      } else if (outcome.kind === "cancelled") {
+        return { kind: "cancelled" };
+      } else if (outcome.kind === "captured") {
+        raw = outcome.bytes;
+      } else {
+        // Explicit "unavailable": fall back to full-screen capture only when overlay could not start.
+        if (options.captureFallback === undefined) {
+          return { kind: "failed", message: "Interactive region capture is unavailable." };
+        }
+        raw = await options.captureFallback();
+      }
+    } else if (options.captureFallback !== undefined) {
+      raw = await options.captureFallback();
+    }
+
     if (raw === null || raw.byteLength === 0) {
       return { kind: "cancelled" };
     }

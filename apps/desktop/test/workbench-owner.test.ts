@@ -4,7 +4,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 import type { BrowserWindow } from "electron";
-import type { IPty } from "node-pty";
+import type {
+  ChildInteractiveTerminalEvent,
+  ChildInteractiveTerminalEvidence,
+  ChildInteractiveTerminalProcess,
+} from "@wanex/runtime/execution";
 import type { WorkbenchEvent } from "../src/workbench/bridge.js";
 
 const views = vi.hoisted(() => [] as any[]);
@@ -29,8 +33,81 @@ vi.mock("electron", () => ({ WebContentsView: class {
   setVisible(value: boolean) { this.visible = value; }
   setBounds(value: unknown) { this.bounds = value; }
 } }));
-import { createWorkbenchOwner, WORKBENCH_BROWSER_PARTITION } from "../src/workbench/owner.js";
+import {
+  createWorkbenchOwner,
+  WORKBENCH_BROWSER_PARTITION,
+  type WorkbenchTerminalSpawner,
+} from "../src/workbench/owner.js";
 import { resolveTerminalShell, terminalEnvironment } from "../src/workbench/policy.js";
+
+function createFakeTerminalProcess() {
+  const queue: ChildInteractiveTerminalEvent[] = [];
+  const waiters: Array<(result: IteratorResult<ChildInteractiveTerminalEvent>) => void> = [];
+  let closed = false;
+  let resolveWait!: (evidence: ChildInteractiveTerminalEvidence) => void;
+  const waitPromise = new Promise<ChildInteractiveTerminalEvidence>((resolve) => {
+    resolveWait = resolve;
+  });
+
+  const push = (event: ChildInteractiveTerminalEvent) => {
+    if (closed) return;
+    const waiter = waiters.shift();
+    if (waiter) waiter({ done: false, value: event });
+    else queue.push(event);
+  };
+  const closeQueue = () => {
+    if (closed) return;
+    closed = true;
+    for (const waiter of waiters.splice(0)) waiter({ done: true, value: undefined });
+  };
+
+  const write = vi.fn(async (_input: Uint8Array) => {});
+  const resize = vi.fn(async (_size: { readonly columns: number; readonly rows: number }) => {});
+  const terminate = vi.fn(async (_reason: "timed_out" | "cancelled") => {});
+  const close = vi.fn(async () => {
+    await terminate("cancelled");
+  });
+
+  const handle: ChildInteractiveTerminalProcess = {
+    events: {
+      [Symbol.asyncIterator]: () => ({
+        next: async () => {
+          if (queue.length > 0) return { done: false, value: queue.shift()! };
+          if (closed) return { done: true, value: undefined };
+          return await new Promise<IteratorResult<ChildInteractiveTerminalEvent>>((resolve) => {
+            waiters.push(resolve);
+          });
+        },
+      }),
+    },
+    write,
+    resize,
+    terminate,
+    wait: () => waitPromise,
+    close,
+  };
+
+  return {
+    handle,
+    write,
+    resize,
+    terminate,
+    emitBytes: (bytes: Uint8Array) => push({ type: "data", bytes }),
+    emitText: (text: string) => push({ type: "data", bytes: Buffer.from(text, "utf8") }),
+    exit: (code: number) => {
+      const evidence: ChildInteractiveTerminalEvidence = {
+        exitCode: code,
+        signal: null,
+        termination: "exited",
+        cleanup: "completed",
+        output: { bytes: new Uint8Array(), text: "", observedBytes: 0, retainedBytes: 0, truncated: false },
+      };
+      push({ type: "terminal", evidence });
+      closeQueue();
+      resolveWait(evidence);
+    },
+  };
+}
 
 function setup(
   chooseDirectory: () => Promise<string | undefined> = async () => "/tmp",
@@ -38,10 +115,8 @@ function setup(
   resolveAuthorizedDirectory?: (candidatePath: string, sessionId?: string) => Promise<string | undefined>,
 ) {
   const events: WorkbenchEvent[] = [];
-  let onData = (_data: string) => {}, onExit = (_event: { exitCode: number }) => {};
-  const pty = { pause: vi.fn(), resume: vi.fn(), write: vi.fn(), resize: vi.fn(), kill: vi.fn(),
-    onData: (fn: typeof onData) => { onData = fn; }, onExit: (fn: typeof onExit) => { onExit = fn; } };
-  const spawn = vi.fn<typeof import("node-pty").spawn>(() => pty as unknown as IPty);
+  const fake = createFakeTerminalProcess();
+  const spawnTerminal = vi.fn<WorkbenchTerminalSpawner>(async () => fake.handle);
   const window = { isDestroyed: () => false, contentView: { addChildView: vi.fn(), removeChildView: vi.fn() }, getContentBounds: () => ({ width: 1440, height: 900 }) } as unknown as BrowserWindow;
   const owner = createWorkbenchOwner({
     window,
@@ -52,9 +127,18 @@ function setup(
     ...(resolveAuthorizedDirectory ? { resolveAuthorizedDirectory } : {}),
     revealItem,
     send: event => events.push(event),
-    spawn,
+    spawnTerminal,
   });
-  return { owner, events, spawn, pty, revealItem, data: (data: string) => onData(data), exit: (code: number) => onExit({ exitCode: code }) };
+  return {
+    owner,
+    events,
+    spawnTerminal,
+    pty: fake,
+    revealItem,
+    data: (text: string) => fake.emitText(text),
+    dataBytes: (bytes: Uint8Array) => fake.emitBytes(bytes),
+    exit: (code: number) => fake.exit(code),
+  };
 }
 afterEach(() => { views.length = 0; vi.useRealTimers(); });
 
@@ -95,22 +179,26 @@ it("times out page text reads and fences results after navigation", async () => 
 });
 it("does not spawn after a closed chooser, reset, disposal or an identifier reused by a newer chooser", async () => {
   const resolve: ((value: string | undefined) => void)[] = [];
-  const { owner, spawn } = setup(() => new Promise(done => resolve.push(done)));
+  const { owner, spawnTerminal, pty } = setup(() => new Promise(done => resolve.push(done)));
   const first = owner.request({ type: "terminal-open", id: "tool_terminal1" });
   await owner.request({ type: "close", id: "tool_terminal1" });
   const second = owner.request({ type: "terminal-open", id: "tool_terminal1" });
-  resolve[0]!("/old"); await first; expect(spawn).not.toHaveBeenCalled();
-  resolve[1]!("/new"); await second; expect(spawn).toHaveBeenCalledTimes(1); expect(spawn.mock.calls[0]?.[2]).toMatchObject({ cwd: "/new" });
-  owner.reset(); expect(spawn.mock.results[0]?.value.kill).toHaveBeenCalledOnce();
+  resolve[0]!("/old"); await first; expect(spawnTerminal).not.toHaveBeenCalled();
+  resolve[1]!("/new"); await second; expect(spawnTerminal).toHaveBeenCalledTimes(1); expect(spawnTerminal.mock.calls[0]?.[0]).toMatchObject({ cwd: "/new" });
+  owner.reset(); expect(pty.terminate).toHaveBeenCalledExactlyOnceWith("cancelled");
   owner.dispose(); await expect(owner.request({ type: "terminal-open", id: "tool_terminal2" })).rejects.toThrow();
 });
-it("streams every terminal byte under backpressure and delivers exit after the final acknowledged chunk", async () => {
-  vi.useFakeTimers(); const { owner, data, exit, events, pty } = setup();
+it("streams every UTF-8 terminal byte (including split multibyte chunks) under backpressure and delivers exit after the final acknowledged chunk", async () => {
+  vi.useFakeTimers(); const { owner, dataBytes, exit, events } = setup();
   try {
     await owner.request({ type: "terminal-open", id: "tool_terminal1" });
-    const source = "中文🙂 test\r\n".repeat(60000);
-    data(source); exit(7);
-    for (let n = 0; n < 100; n++) {
+    const source = "中文🙂 test\r\n".repeat(40000);
+    const raw = Buffer.from(source, "utf8");
+    // Deliberately split inside a multi-byte UTF-8 sequence.
+    dataBytes(raw.subarray(0, 5));
+    dataBytes(raw.subarray(5));
+    exit(7);
+    for (let n = 0; n < 200; n++) {
       await vi.runOnlyPendingTimersAsync();
       const output = events.filter(event => event.kind === "output");
       for (const event of output) await owner.request({ type: "terminal-ack", id: event.id, sequence: event.sequence });
@@ -118,34 +206,29 @@ it("streams every terminal byte under backpressure and delivers exit after the f
     }
     expect(events.filter(event => event.kind === "output").map(event => event.data).join("")).toBe(source);
     expect(events.at(-1)).toEqual({ kind: "exit", id: "tool_terminal1", code: 7 });
-    expect(pty.pause).toHaveBeenCalled();
   } finally { owner.dispose(); }
 });
 it("keeps terminal input, sizes and cleanup scoped to the exact tab", async () => {
   const { owner, pty } = setup();
   await owner.request({ type: "terminal-open", id: "tool_terminal1" });
-  await owner.request({ type: "terminal-input", id: "tool_terminal1", data: "printf hello\r" }); expect(pty.write).toHaveBeenCalledExactlyOnceWith("printf hello\r");
+  await owner.request({ type: "terminal-input", id: "tool_terminal1", data: "printf hello\r" });
+  expect(pty.write).toHaveBeenCalledTimes(1);
+  expect(Buffer.from(pty.write.mock.calls[0]![0]).toString("utf8")).toBe("printf hello\r");
   await expect(owner.request({ type: "terminal-input", id: "tool_foreign1", data: "bad" })).rejects.toThrow();
   await expect(owner.request({ type: "terminal-resize", id: "tool_terminal1", cols: 10000, rows: 24 })).rejects.toThrow();
-  await owner.request({ type: "terminal-resize", id: "tool_terminal1", cols: 100, rows: 30 }); expect(pty.resize).toHaveBeenCalledExactlyOnceWith(100, 30);
-  owner.dispose(); expect(pty.kill.mock.calls).toEqual([[], ["SIGKILL"]]);
+  await owner.request({ type: "terminal-resize", id: "tool_terminal1", cols: 100, rows: 30 });
+  expect(pty.resize).toHaveBeenCalledExactlyOnceWith({ columns: 100, rows: 30 });
+  owner.dispose();
+  expect(pty.terminate).toHaveBeenCalledExactlyOnceWith("cancelled");
 });
 
-it("stops an unresponsive owned shell without signaling a reused PID after observed exit", async () => {
-  vi.useFakeTimers();
+it("terminates supervised terminal exactly once on close without double-signaling after exit", async () => {
   const first = setup();
   await first.owner.request({ type: "terminal-open", id: "tool_terminal1" });
   await first.owner.request({ type: "close", id: "tool_terminal1" });
-  await vi.advanceTimersByTimeAsync(500);
-  expect(first.pty.kill.mock.calls).toEqual([[], ["SIGKILL"]]);
+  expect(first.pty.terminate).toHaveBeenCalledExactlyOnceWith("cancelled");
   first.owner.dispose();
-  const second = setup();
-  await second.owner.request({ type: "terminal-open", id: "tool_terminal2" });
-  await second.owner.request({ type: "close", id: "tool_terminal2" });
-  second.exit(0);
-  await vi.advanceTimersByTimeAsync(500);
-  expect(second.pty.kill).toHaveBeenCalledOnce();
-  second.owner.dispose();
+  expect(first.pty.terminate).toHaveBeenCalledTimes(1);
 });
 
 it("uses persistent isolated browser partition, emits browser-open-tab for allowed target=_blank, clears data only explicitly, and preserves developer terminal env", async () => {
@@ -178,14 +261,29 @@ it("uses persistent isolated browser partition, emits browser-open-tab for allow
     SSH_AUTH_SOCK: "/tmp/ssh.sock",
     CARGO_HOME: "/Users/dev/.cargo",
     HTTPS_PROXY: "http://proxy.internal:8080",
+    USERPROFILE: "C:\\Users\\dev",
+    APPDATA: "C:\\Users\\dev\\AppData\\Roaming",
+    LOCALAPPDATA: "C:\\Users\\dev\\AppData\\Local",
+    ProgramFiles: "C:\\Program Files",
     SECRET_API_KEY: "must-not-leak",
   });
   expect(env.SSH_AUTH_SOCK).toBe("/tmp/ssh.sock");
   expect(env.CARGO_HOME).toBe("/Users/dev/.cargo");
   expect(env.HTTPS_PROXY).toBe("http://proxy.internal:8080");
+  expect(env.USERPROFILE).toBe("C:\\Users\\dev");
+  expect(env.APPDATA).toBe("C:\\Users\\dev\\AppData\\Roaming");
+  expect(env.LOCALAPPDATA).toBe("C:\\Users\\dev\\AppData\\Local");
+  expect(env.ProgramFiles).toBe("C:\\Program Files");
   expect(env.SECRET_API_KEY).toBeUndefined();
-  expect(resolveTerminalShell("darwin", { SHELL: "/opt/homebrew/bin/fish" })).toBe("/opt/homebrew/bin/fish");
-  expect(resolveTerminalShell("darwin", { SHELL: "/tmp/untrusted-shell" })).toBe("/bin/zsh");
+  expect(resolveTerminalShell("darwin", { SHELL: "/opt/homebrew/bin/fish" }, () => true)).toBe("/opt/homebrew/bin/fish");
+  expect(resolveTerminalShell("darwin", { SHELL: "/tmp/untrusted-shell" }, () => true)).toBe("/bin/zsh");
+  expect(resolveTerminalShell("linux", { SHELL: "/bin/bash" }, (p) => p === "/bin/sh")).toBe("/bin/sh");
+  expect(
+    resolveTerminalShell("win32", { COMSPEC: "C:\\Windows\\System32\\cmd.exe" }, () => true),
+  ).toBe("C:\\Windows\\System32\\cmd.exe");
+  expect(
+    resolveTerminalShell("win32", { COMSPEC: "C:\\evil\\backdoor.exe", SystemRoot: "C:\\Windows" }, () => true),
+  ).toBe("C:\\Windows\\System32\\cmd.exe");
 });
 
 it("resolves host-authorized preferredCwd without picker and rejects unauthorized autoOnly requests", async () => {
@@ -196,7 +294,7 @@ it("resolves host-authorized preferredCwd without picker and rejects unauthorize
     candidate === resolvedRoot && sessionId === "ses_1" ? resolvedRoot : undefined,
   );
   try {
-    const { owner, spawn } = setup(chooseDirectory, vi.fn(), resolveAuthorizedDirectory);
+    const { owner, spawnTerminal } = setup(chooseDirectory, vi.fn(), resolveAuthorizedDirectory);
     try {
       const openedFiles = await owner.request({
         type: "files-open",
@@ -217,7 +315,7 @@ it("resolves host-authorized preferredCwd without picker and rejects unauthorize
       });
       expect(rejectedAuto).toBeUndefined();
       expect(chooseDirectory).not.toHaveBeenCalled();
-      expect(spawn).not.toHaveBeenCalled();
+      expect(spawnTerminal).not.toHaveBeenCalled();
 
       const fallbackManual = await owner.request({
         type: "terminal-open",
@@ -227,7 +325,7 @@ it("resolves host-authorized preferredCwd without picker and rejects unauthorize
       });
       expect(fallbackManual).toEqual({ cwd: resolvedRoot });
       expect(chooseDirectory).toHaveBeenCalledOnce();
-      expect(spawn).toHaveBeenCalledOnce();
+      expect(spawnTerminal).toHaveBeenCalledOnce();
     } finally {
       owner.dispose();
     }

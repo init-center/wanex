@@ -180,6 +180,33 @@ describe("@wanex/tui", () => {
     ).rejects.toThrow("no TUI secret resolver for scheme: vault")
   })
 
+  it("supports gemini-generate-content env endpoints and OS user-data default storeDir", async () => {
+    const { resolveDefaultTuiStoreDir, resolveTuiCliModelEndpoint } = await import("../src/cli/composition.js")
+    const gemini = resolveTuiCliModelEndpoint({
+      WANEX_MODEL_ENDPOINT_ID: "google-gemini",
+      WANEX_PROVIDER_PROTOCOL: "gemini-generate-content",
+      WANEX_PROVIDER_ID: "google",
+      WANEX_PROVIDER_MODEL_ID: "gemini-2.5-pro",
+      WANEX_PROVIDER_BASE_URL: "https://generativelanguage.googleapis.com/v1beta",
+      WANEX_PROVIDER_SECRET_REF: "env://GEMINI_API_KEY"
+    })
+    expect(gemini?.protocol).toEqual({ id: "gemini-generate-content" })
+    expect(gemini?.connection.providerId).toBe("google")
+
+    expect(resolveDefaultTuiStoreDir({}, "darwin", "/Users/demo")).toBe(
+      join("/Users/demo", "Library", "Application Support", "Wanex", "tui")
+    )
+    expect(resolveDefaultTuiStoreDir({ LOCALAPPDATA: "C:\\Users\\demo\\AppData\\Local" }, "win32", "C:\\Users\\demo")).toBe(
+      join("C:\\Users\\demo\\AppData\\Local", "Wanex", "tui")
+    )
+    expect(resolveDefaultTuiStoreDir({ XDG_DATA_HOME: "/home/demo/.data" }, "linux", "/home/demo")).toBe(
+      join("/home/demo/.data", "wanex", "tui")
+    )
+    expect(resolveDefaultTuiStoreDir({}, "linux", "/home/demo")).toBe(
+      join("/home/demo", ".local", "share", "wanex", "tui")
+    )
+  })
+
   it("renders setup-required capability interactions as a read-only fallback", () => {
     const capabilityRequest = {
       kind: "assistant.capability-request" as const,

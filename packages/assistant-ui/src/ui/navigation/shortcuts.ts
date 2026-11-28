@@ -9,6 +9,21 @@ export function primaryModifierLabel(): string {
   return usesMeta() ? "⌘" : "Ctrl";
 }
 
+export function formatShortcut(
+  key: string,
+  options?: {
+    readonly shift?: boolean;
+    readonly mac?: boolean;
+  },
+): string {
+  const isMac = options?.mac ?? usesMeta();
+  const shift = options?.shift === true;
+  if (isMac) {
+    return `⌘${shift ? "⇧" : ""}${key}`;
+  }
+  return `Ctrl+${shift ? "Shift+" : ""}${key}`;
+}
+
 /** Scope navigation shortcuts to this app and leave dialogs and IME ownership intact. */
 export function useNavigationShortcuts({
   navigationRef,

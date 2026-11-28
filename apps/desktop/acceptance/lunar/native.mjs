@@ -6,14 +6,12 @@ import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
 import { buildNode } from "../../../../scripts/toolchain/node-build.mjs";
 import { buildTerminalFrame } from "../../scripts/terminal-frame.mjs";
-import { stageTerminalArtifact } from "../../scripts/terminal-artifact.mjs";
 import { resolveWorkspaceElectronExecutable } from "../../scripts/electron-runtime.mjs";
 const root = fileURLToPath(new URL("../../../../", import.meta.url));
 const out = resolve(root, process.argv[2] || "target/1921-lunar/native"); await mkdir(join(out, "cwd"), { recursive: true }); await mkdir(join(out, "home"), { recursive: true });
 for (const file of ["app.js", "app.css", "fixture.json", "assistants.json", "resources.json", "md.bytes", "html.bytes"]) await cp(join(resolve(root, process.argv[3] || join(out, "../browser")), file), join(out, file));
 await buildNode({ cwd: root, entry: { main: join(root, "apps/desktop/acceptance/lunar/native-main.ts") }, outDir: out, format: "cjs", target: "es2022", entryFileNames: "[name].cjs", external: ["electron"] });
 await cp(join(root, "target/distribution/desktop/staging-app/preload.cjs"), join(out, "preload.cjs"));
-await stageTerminalArtifact(join(out, "terminal"));
 await buildTerminalFrame(root, out);
 await writeFile(join(out, "package.json"), JSON.stringify({ name: "wanex-lunar-acceptance", main: "main.cjs", private: true }));
 const require = createRequire(new URL("../../package.json", import.meta.url)); const { _electron } = require("@playwright/test");
@@ -22,7 +20,8 @@ const fixture = createServer((req, res) => {
   res.end(`<!doctype html><html><head><title>${req.url === "/b" ? "Second page" : "Design reference"}</title></head><body><h1>Browser fixture</h1><p>Verified public page text.</p><a href="/b">Next page</a><script>document.body.dataset.node = typeof require; document.body.dataset.bridge = typeof wanexWorkbench;</script></body></html>`);
 });
 await new Promise(done => fixture.listen(0, "127.0.0.1", done)); const browserUrl = `http://127.0.0.1:${fixture.address().port}`;
-const env = { ...process.env, WANEX_LUNAR_FIXTURE: out, HOME: join(out, "home"), ZDOTDIR: join(out, "home") }; delete env.ELECTRON_RUN_AS_NODE;
+const serviceBin = process.env.WANEX_SYSTEM_SERVICE_BIN ?? join(root, `target/debug/wanex-system-service${process.platform === "win32" ? ".exe" : ""}`);
+const env = { ...process.env, WANEX_LUNAR_FIXTURE: out, WANEX_SYSTEM_SERVICE_BIN: serviceBin, HOME: join(out, "home"), ZDOTDIR: join(out, "home") }; delete env.ELECTRON_RUN_AS_NODE;
 const app = await _electron.launch({ executablePath: resolveWorkspaceElectronExecutable(), args: [out], env });
 let shellPid;
 try {

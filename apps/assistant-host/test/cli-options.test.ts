@@ -613,6 +613,54 @@ describe("@wanex/assistant-host CLI options", () => {
     ).toThrow("unsupported browser URL protocol: file:")
   })
 
+  it("parses workspace execution environment, command programs, and user skills directory options", () => {
+    const parsed = parseLocalCliOptions({
+      cwd: "/repo",
+      artifactRoot: "/repo",
+      args: [
+        "--workspace-execution-environment",
+        "platform-sandbox",
+        "--workspace-command-programs",
+        "git, node, pnpm",
+        "--user-skills-dir",
+        "./skills"
+      ],
+      env: {}
+    })
+    expect(parsed.workspace).toEqual({
+      hostId: "local-assistant",
+      executionEnvironment: "platform-sandbox",
+      commandPrograms: ["git", "node", "pnpm"]
+    })
+    expect(parsed.userSkillsDirectory).toBe(resolve("/repo/skills"))
+
+    const fromEnv = parseLocalCliOptions({
+      cwd: "/repo",
+      artifactRoot: "/repo",
+      args: [],
+      env: {
+        WANEX_ASSISTANT_HOST_WORKSPACE_EXECUTION_ENVIRONMENT: "native",
+        WANEX_ASSISTANT_HOST_WORKSPACE_COMMAND_PROGRAMS: "",
+        WANEX_USER_SKILLS_DIR: "./env-skills"
+      }
+    })
+    expect(fromEnv.workspace).toEqual({
+      hostId: "local-assistant",
+      executionEnvironment: "native",
+      commandPrograms: []
+    })
+    expect(fromEnv.userSkillsDirectory).toBe(resolve("/repo/env-skills"))
+
+    expect(() =>
+      parseLocalCliOptions({
+        cwd: "/repo",
+        artifactRoot: "/repo",
+        args: ["--workspace-execution-environment", "bogus"],
+        env: {}
+      })
+    ).toThrow("invalid workspace execution environment: bogus")
+  })
+
   it("opens the browser with a test spawn implementation", () => {
     const calls: unknown[] = []
     const result = openLocalBrowser({

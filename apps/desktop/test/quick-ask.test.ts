@@ -301,6 +301,110 @@ describe("Phase 2068: native region screenshot capture", () => {
     coordinator.dispose();
     expect(handlers.size).toBe(0);
   });
+
+  it("supports multi-monitor region capture, re-queries macOS screen permission after error, and never falls back after user cancel", async () => {
+    // 1. macOS re-queries permission status AFTER screencapture fails
+    let macStatus: "not-determined" | "denied" = "not-determined";
+    const macResult = await captureScreenRegion({
+      platform: "darwin",
+      getMediaAccessStatus: () => macStatus,
+      mkdtemp: async () => "/tmp/wanex-capture-requery",
+      execFile: async () => {
+        macStatus = "denied";
+        throw new Error("exit 1");
+      },
+      readFile: async () => {
+        throw Object.assign(new Error("ENOENT"), { code: "ENOENT" });
+      },
+      rm: async () => {},
+    });
+    expect(macResult.kind).toBe("permission_denied");
+
+    // 2. Cancelled interactive overlay MUST NOT fall back to full-screen capture; unavailable DOES fall back
+    const fallback = vi.fn(async () => PNG_MAGIC);
+    const cancelled = await captureScreenRegion({
+      platform: "win32",
+      captureRegionOverlay: async () => ({ kind: "cancelled" }),
+      captureFallback: fallback,
+    });
+    expect(cancelled).toEqual({ kind: "cancelled" });
+    expect(fallback).not.toHaveBeenCalled();
+
+    const fellBack = await captureScreenRegion({
+      platform: "linux",
+      captureRegionOverlay: async () => ({ kind: "unavailable" }),
+      captureFallback: fallback,
+    });
+    expect(fellBack.kind).toBe("captured");
+    expect(fallback).toHaveBeenCalledTimes(1);
+
+    // 3. Multi-monitor coordinator opens one overlay per display and atomically destroys all on selection
+    const handlers = new Map<string, (event: { sender: unknown }, ...args: unknown[]) => Promise<unknown>>();
+    const createdWindows: DesktopRegionCaptureWindowHandle[] = [];
+    const coordinator = createDesktopRegionCaptureCoordinator({
+      ipcMain: {
+        handle: (channel, listener) => {
+          handlers.set(channel, listener);
+        },
+        removeHandler: (channel) => {
+          handlers.delete(channel);
+        },
+      },
+      createOverlayWindow: (display) => {
+        let destroyed = false;
+        let onClose: (() => void) | undefined;
+        const win: DesktopRegionCaptureWindowHandle = {
+          webContents: { id: `overlay-${display.x}` },
+          isDestroyed: () => destroyed,
+          show: vi.fn(),
+          focus: vi.fn(),
+          destroy: vi.fn(() => {
+            destroyed = true;
+            onClose?.();
+          }),
+          onClosed: (listener) => {
+            onClose = listener;
+          },
+          load: vi.fn(async () => {}),
+        };
+        createdWindows.push(win);
+        return win;
+      },
+    });
+    const cropPrimary = vi.fn(() => PNG_MAGIC);
+    const cropSecondary = vi.fn(() => PNG_MAGIC);
+    const selectionPromise = coordinator.selectRegion({
+      displays: [
+        {
+          display: { x: 0, y: 0, width: 1920, height: 1080, scaleFactor: 1 },
+          frameBytes: PNG_MAGIC,
+          imageWidth: 1920,
+          imageHeight: 1080,
+          crop: cropPrimary,
+        },
+        {
+          display: { x: 1920, y: 0, width: 1280, height: 720, scaleFactor: 2 },
+          frameBytes: PNG_MAGIC,
+          imageWidth: 2560,
+          imageHeight: 1440,
+          crop: cropSecondary,
+        },
+      ],
+    });
+    await vi.waitFor(() => expect(createdWindows).toHaveLength(2));
+    expect(coordinator.ownsWebContents(createdWindows[0]!.webContents)).toBe(true);
+    expect(coordinator.ownsWebContents(createdWindows[1]!.webContents)).toBe(true);
+    await handlers.get(DESKTOP_REGION_CAPTURE_IPC.complete)!(
+      { sender: createdWindows[1]!.webContents },
+      { x: 10, y: 20, width: 100, height: 50 },
+    );
+    expect(await selectionPromise).toEqual(PNG_MAGIC);
+    expect(cropPrimary).not.toHaveBeenCalled();
+    expect(cropSecondary).toHaveBeenCalledExactlyOnceWith({ x: 20, y: 40, width: 200, height: 100 });
+    expect(createdWindows[0]!.destroy).toHaveBeenCalledTimes(1);
+    expect(createdWindows[1]!.destroy).toHaveBeenCalledTimes(1);
+    coordinator.dispose();
+  });
 });
 
 describe("Phase 2068: Spotlight Quick Ask window manager and IPC authorization", () => {
@@ -392,6 +496,20 @@ describe("Phase 2068: Spotlight Quick Ask window manager and IPC authorization",
         payload: capturePayload,
       },
     ]);
+
+    // Cancelling screenshot capture while Quick Ask was visible restores Quick Ask cleanly.
+    const fakeCancel = createFakeQuickAskWindow();
+    const cancelManager = createDesktopQuickAskManager({
+      createWindow: () => fakeCancel.handle,
+      captureScreenRegion: async () => ({ kind: "cancelled" }),
+      onOpenInMainWindow: vi.fn(),
+      hideDelayMs: 0,
+    });
+    await cancelManager.toggle();
+    expect(fakeCancel.handle.isVisible()).toBe(true);
+    expect(await cancelManager.openWithScreenshot()).toEqual({ kind: "cancelled" });
+    expect(fakeCancel.handle.isVisible()).toBe(true);
+    cancelManager.dispose();
 
     manager.dispose();
   });

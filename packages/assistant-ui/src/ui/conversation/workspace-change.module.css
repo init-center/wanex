@@ -35,7 +35,11 @@
 .workspace-review-error { margin: 0; display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; padding: 10px; color: var(--color-danger); background: var(--color-danger-soft); border-radius: var(--radius-control); font-size: var(--font-size-sm); }
 .workspace-review-error span { min-width: 0; flex: 1 1 160px; overflow-wrap: anywhere; }
 @keyframes review-spin { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { .workspace-review-loading svg { animation: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .workspace-review-loading svg, .workspace-change { animation: none; }
+}
+:global([data-motion="reduce"]) .workspace-review-loading svg,
+:global([data-motion="reduce"]) .workspace-change { animation: none; }
 .workspace-change-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding-top: 4px; }
 .workspace-change-spacer { flex: 1; }
 .workspace-change-actions svg[data-open="true"] { transform: rotate(180deg); }

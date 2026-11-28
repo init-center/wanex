@@ -89,3 +89,31 @@ it("admits one permission decision per confirmation and keeps transport failures
   expect(document.querySelector('[data-ui-confirm-dialog="full-access"] [role="alert"]')?.textContent).toContain("could not be enabled");
   expect(button('[data-ui-confirm-action="full-access"]').disabled).toBe(false);
 });
+
+it("describes unrestricted read-only command network access honestly on platforms without OS network isolation", async () => {
+  const dispatch = vi.fn(async () => true);
+  const windowsReadOnly = {
+    conversation: { sessionId: "session-win" },
+    view: {
+      workspaceFolders: {
+        available: true,
+        folders: [],
+        recent: [],
+        permissions: {
+          hostId: "host-win",
+          revision: 1,
+          preset: "read_only",
+          allowedPresets: ["read_only", "workspace_edit", "full_access"],
+          execution: {
+            commands: { available: true },
+            network: { approval: "selected_routes", commandAccess: "unrestricted" },
+          },
+        },
+      },
+    },
+  } as unknown as Snapshot;
+  await render(windowsReadOnly, dispatch);
+  await click("[data-ui-permission-selector]");
+  const readOnlyCopy = document.querySelector('[data-ui-permission-mode="read_only"] small')?.textContent ?? "";
+  expect(readOnlyCopy).toContain("still access the network");
+});

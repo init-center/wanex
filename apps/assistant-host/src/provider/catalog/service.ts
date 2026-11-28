@@ -60,7 +60,8 @@ export async function createLocalModelCatalogService(options: {
         providers: {
           openai: resolver.listConversationModelIds("openai"),
           anthropic: resolver.listConversationModelIds("anthropic"),
-          deepseek: resolver.listConversationModelIds("deepseek")
+          deepseek: resolver.listConversationModelIds("deepseek"),
+          google: resolver.listConversationModelIds("google")
         }
       }
     },

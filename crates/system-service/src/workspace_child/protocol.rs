@@ -46,6 +46,8 @@ pub(super) struct StartFrame {
     pub(super) stderr_limit_bytes: u64,
     pub(super) termination_grace_ms: Option<u64>,
     pub(super) terminal: Option<bool>,
+    #[serde(default)]
+    pub(super) stream_unbounded: bool,
     pub(super) terminal_columns: Option<u16>,
     pub(super) terminal_rows: Option<u16>,
     #[serde(default)]
@@ -159,20 +161,25 @@ pub(super) struct OutputState {
     limit: u64,
     streamed: u64,
     retain_buffered: bool,
+    stream_unbounded: bool,
     head: Vec<u8>,
     tail: VecDeque<u8>,
 }
 
 impl OutputState {
     pub(super) fn new(limit: u64) -> Result<Self> {
-        Self::with_retention(limit, true)
+        Self::with_retention(limit, true, false)
     }
 
     pub(super) fn new_streaming(limit: u64) -> Result<Self> {
-        Self::with_retention(limit, false)
+        Self::with_retention(limit, false, false)
     }
 
-    fn with_retention(limit: u64, retain_buffered: bool) -> Result<Self> {
+    pub(super) fn new_unbounded_streaming(limit: u64) -> Result<Self> {
+        Self::with_retention(limit, false, true)
+    }
+
+    fn with_retention(limit: u64, retain_buffered: bool, stream_unbounded: bool) -> Result<Self> {
         if limit > MAX_OUTPUT_BYTES {
             return Err(SystemServiceError::InvalidInput(
                 "workspace child output limit exceeds the hard maximum".to_string(),
@@ -183,6 +190,7 @@ impl OutputState {
             limit,
             streamed: 0,
             retain_buffered,
+            stream_unbounded,
             head: Vec::new(),
             tail: VecDeque::new(),
         })
@@ -190,10 +198,15 @@ impl OutputState {
 
     pub(super) fn append(&mut self, bytes: &[u8]) -> Vec<u8> {
         self.observed = self.observed.saturating_add(bytes.len() as u64);
-        let live_limit = self.limit.saturating_sub(self.streamed) as usize;
-        let live_size = live_limit.min(bytes.len());
-        let live = bytes[..live_size].to_vec();
-        self.streamed = self.streamed.saturating_add(live_size as u64);
+        let live = if self.stream_unbounded {
+            self.streamed = self.streamed.saturating_add(bytes.len() as u64);
+            bytes.to_vec()
+        } else {
+            let live_limit = self.limit.saturating_sub(self.streamed) as usize;
+            let live_size = live_limit.min(bytes.len());
+            self.streamed = self.streamed.saturating_add(live_size as u64);
+            bytes[..live_size].to_vec()
+        };
         if !self.retain_buffered {
             return live;
         }

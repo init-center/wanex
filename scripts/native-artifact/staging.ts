@@ -30,6 +30,12 @@ const targetById = new Map<string, Omit<RuntimeArtifactTarget, "systemService">>
     platform: "linux",
     arch: "x64"
   }],
+  ["linux-arm64", {
+    id: "linux-arm64",
+    rustTarget: "aarch64-unknown-linux-gnu",
+    platform: "linux",
+    arch: "arm64"
+  }],
   ["darwin-arm64", {
     id: "darwin-arm64",
     rustTarget: "aarch64-apple-darwin",
@@ -47,6 +53,12 @@ const targetById = new Map<string, Omit<RuntimeArtifactTarget, "systemService">>
     rustTarget: "x86_64-pc-windows-msvc",
     platform: "win32",
     arch: "x64"
+  }],
+  ["win32-arm64", {
+    id: "win32-arm64",
+    rustTarget: "aarch64-pc-windows-msvc",
+    platform: "win32",
+    arch: "arm64"
   }]
 ])
 

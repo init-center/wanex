@@ -30,6 +30,7 @@ export function installAttentionNotifications(options: {
   readonly create: (options: { title: string; body: string; silent: boolean }) => NativeNotification;
   readonly setBadgeCount?: (count: number) => void;
   readonly setTrayStatus?: (summary: TrayActivitySummary) => void;
+  readonly onActivate?: (target: AttentionTarget) => void;
 }): () => void {
   const active = new Set<NativeNotification>();
   const byTarget = new Map<string, NativeNotification>();
@@ -68,7 +69,14 @@ export function installAttentionNotifications(options: {
       byTarget.delete(targetKey);
       active.delete(notification);
       const current = options.getWindow();
-      if (current !== window || window.isDestroyed()) return;
+      if (current === undefined || current.isDestroyed()) {
+        options.onActivate?.(value.target);
+        return;
+      }
+      if (current !== window) {
+        options.onActivate?.(value.target);
+        return;
+      }
       if (window.isMinimized()) window.restore();
       window.show(); window.focus(); window.webContents.send(NOTIFICATION_IPC.activate, value.target);
     });

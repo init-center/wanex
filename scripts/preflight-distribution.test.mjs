@@ -36,7 +36,7 @@ describe("distribution preflight", () => {
     expect(serverProof).toBeGreaterThan(-1)
     expect(nativeProof).toBeGreaterThan(-1)
     expect(tuiProof).toBeGreaterThan(nativeProof)
-    if (process.platform === "darwin" || process.platform === "win32") {
+    if (process.platform === "darwin" || process.platform === "win32" || process.platform === "linux") {
       const electron = steps.findIndex((step) => step.name === "Electron artifact preparation")
       const desktop = steps.findIndex((step) => step.name === "Installed Desktop proof")
       expect(electron).toBeGreaterThan(-1)
@@ -80,14 +80,22 @@ describe("distribution preflight", () => {
     expect(steps[desktopPerf].args).toEqual(["proof:desktop", "--", "--suite", "performance", "--interactive"])
   })
 
-  it("keeps Linux preflight headless while still running host distribution audit", () => {
-    const steps = createDistributionPreflightSteps({
+  it("treats Linux as a full Desktop host across background and interactive preflight modes", () => {
+    const background = createDistributionPreflightSteps({
       interactive: false,
       platform: "linux",
       arch: "x64"
     })
-    expect(steps.find((step) => step.name === "Installed Desktop proof")).toBeUndefined()
-    expect(steps.find((step) => step.name === "Host distribution audit")).toEqual({
+    expect(background.find((step) => step.name === "Installed Desktop proof")).toBeDefined()
+    expect(background.find((step) => step.name === "Host distribution audit")).toBeUndefined()
+
+    const interactive = createDistributionPreflightSteps({
+      interactive: true,
+      platform: "linux",
+      arch: "x64"
+    })
+    expect(interactive.find((step) => step.name === "Desktop distribution receipt")).toBeDefined()
+    expect(interactive.find((step) => step.name === "Host distribution audit")).toEqual({
       name: "Host distribution audit",
       command: "pnpm",
       args: [
@@ -96,7 +104,9 @@ describe("distribution preflight", () => {
         "--target",
         "linux-x64",
         "--tui-receipt",
-        "target/distribution/tui/installed-proof.json"
+        "target/distribution/tui/installed-proof.json",
+        "--desktop-distribution-receipt",
+        "target/distribution/desktop/desktop-distribution-receipt.json"
       ]
     })
   })

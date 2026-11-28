@@ -1,27 +1,16 @@
-/**
- * Structured executables available to model commands outside full access.
- * Shells are intentionally absent: commands use program + argv, never a
- * model-composed shell string.
- */
-export const DESKTOP_WORKSPACE_COMMAND_PROGRAMS: ReadonlySet<string> = new Set([
-  "awk",
+const COMMON_WORKSPACE_COMMAND_PROGRAMS = [
   "bun",
   "cargo",
-  "cat",
   "cmake",
-  "curl",
   "composer",
+  "curl",
   "deno",
   "dotnet",
   "eslint",
-  "find",
   "git",
   "go",
   "gradle",
-  "grep",
-  "head",
   "java",
-  "ls",
   "make",
   "mvn",
   "ninja",
@@ -33,21 +22,71 @@ export const DESKTOP_WORKSPACE_COMMAND_PROGRAMS: ReadonlySet<string> = new Set([
   "pip3",
   "pnpm",
   "prettier",
-  "pwd",
   "python",
   "python3",
   "rg",
   "ruby",
   "rustc",
-  "sed",
-  "swift",
-  "tail",
-  "test",
   "tsc",
   "uv",
   "vitest",
+  "yarn",
+] as const;
+
+const POSIX_WORKSPACE_COMMAND_PROGRAMS = [
+  "awk",
+  "cat",
+  "find",
+  "grep",
+  "head",
+  "ls",
+  "pwd",
+  "sed",
+  "tail",
+  "test",
   "wc",
   "which",
+] as const;
+
+const DARWIN_ONLY_WORKSPACE_COMMAND_PROGRAMS = [
+  "swift",
   "xcodebuild",
-  "yarn",
-])
+] as const;
+
+const WINDOWS_ONLY_WORKSPACE_COMMAND_PROGRAMS = [
+  "findstr",
+  "msbuild",
+  "py",
+  "where",
+  "winget",
+] as const;
+
+/**
+ * Structured executables available to model commands outside full access for a
+ * given OS platform. Shells are intentionally absent: commands use program +
+ * argv, never a model-composed shell string.
+ */
+export function resolveDesktopWorkspaceCommandPrograms(
+  platform: NodeJS.Platform = process.platform,
+): ReadonlySet<string> {
+  if (platform === "win32") {
+    return new Set([
+      ...COMMON_WORKSPACE_COMMAND_PROGRAMS,
+      ...WINDOWS_ONLY_WORKSPACE_COMMAND_PROGRAMS,
+    ]);
+  }
+  if (platform === "darwin") {
+    return new Set([
+      ...COMMON_WORKSPACE_COMMAND_PROGRAMS,
+      ...POSIX_WORKSPACE_COMMAND_PROGRAMS,
+      ...DARWIN_ONLY_WORKSPACE_COMMAND_PROGRAMS,
+    ]);
+  }
+  return new Set([
+    ...COMMON_WORKSPACE_COMMAND_PROGRAMS,
+    ...POSIX_WORKSPACE_COMMAND_PROGRAMS,
+  ]);
+}
+
+export const DESKTOP_WORKSPACE_COMMAND_PROGRAMS: ReadonlySet<string> =
+  resolveDesktopWorkspaceCommandPrograms(process.platform);

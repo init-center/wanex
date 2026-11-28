@@ -203,7 +203,7 @@ describe("line terminal localization", () => {
     const wait = async (text: string) => {
       await vi.waitFor(() => expect(terminal.outputHistory()).toContain(text), { timeout: 5_000 })
     }
-    await wait("服务商 [1-4]")
+    await wait("服务商 [1-5]")
     terminal.sendInput("1\r")
     await wait("模型 ID：")
     terminal.sendInput("literal-model\r")

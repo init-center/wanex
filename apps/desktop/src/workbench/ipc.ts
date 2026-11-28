@@ -1,12 +1,50 @@
-import { app, dialog, ipcMain, shell, type BrowserWindow } from "electron";
-import { createRequire } from "node:module";
-import { join } from "node:path";
+import { randomBytes, randomUUID } from "node:crypto";
+import { dialog, ipcMain, shell, type BrowserWindow } from "electron";
+import { NativeChildSupervisor } from "@wanex/runtime/execution";
 import { isOwnedMainFrame } from "../ipc-guard.js";
-import { createWorkbenchOwner } from "./owner.js";
+import { createWorkbenchOwner, type WorkbenchTerminalSpawner } from "./owner.js";
 import { WORKBENCH_IPC } from "./bridge.js";
+
+const WORKBENCH_TERMINAL_CAPTURE_LIMIT_BYTES = 64 * 1024;
+const WORKBENCH_TERMINAL_TERMINATION_GRACE_MS = 500;
+
+export function createNativeWorkbenchTerminalSpawner(serviceBin: string): WorkbenchTerminalSpawner {
+  let supervisor: NativeChildSupervisor | undefined;
+  return async (request) => {
+    if (!serviceBin || serviceBin.trim().length === 0) {
+      throw new Error("System Service binary is unavailable for Workbench terminal");
+    }
+    supervisor ??= new NativeChildSupervisor({ serviceBin });
+    const attemptId = randomUUID();
+    return await supervisor.startTerminal({
+      claim: {
+        runId: "desktop-workbench",
+        attemptId,
+        claimToken: randomBytes(32).toString("hex"),
+      },
+      childId: request.id,
+      program: request.program,
+      args: request.args,
+      cwd: request.cwd,
+      environment: request.environment,
+      stdin: new Uint8Array(0),
+      inputMode: "open",
+      stdoutLimitBytes: WORKBENCH_TERMINAL_CAPTURE_LIMIT_BYTES,
+      stderrLimitBytes: 0,
+      terminationGraceMs: WORKBENCH_TERMINAL_TERMINATION_GRACE_MS,
+      terminal: {
+        columns: request.columns,
+        rows: request.rows,
+      },
+      streamUnbounded: true,
+    });
+  };
+}
 
 export function installWorkbenchIpc(window: BrowserWindow, appOrigin: string, options: {
   readonly environment: NodeJS.ProcessEnv;
+  readonly serviceBin?: string;
+  readonly spawnTerminal?: WorkbenchTerminalSpawner;
   readonly blockedOrigins?: readonly string[];
   readonly chooseDirectory?: () => Promise<string | undefined>;
   readonly resolveAuthorizedDirectory?: (candidatePath: string, sessionId?: string) => Promise<string | undefined>;
@@ -14,12 +52,17 @@ export function installWorkbenchIpc(window: BrowserWindow, appOrigin: string, op
 }) {
   const contents = window.webContents;
   let disposed = false;
-  // N-API files are staged outside ASAR; no runtime download or compilation.
-  const loadPty = () => createRequire(__filename)(join(app.isPackaged ? process.resourcesPath : app.getAppPath(), "terminal/lib/index.js")) as typeof import("node-pty");
-  const owner = createWorkbenchOwner({ window, appOrigin, environment: options.environment, blockedOrigins: options.blockedOrigins ?? [],
+  const spawnTerminal: WorkbenchTerminalSpawner =
+    options.spawnTerminal ??
+    createNativeWorkbenchTerminalSpawner(options.serviceBin ?? options.environment.WANEX_SYSTEM_SERVICE_BIN ?? "");
+  const owner = createWorkbenchOwner({
+    window,
+    appOrigin,
+    environment: options.environment,
+    blockedOrigins: options.blockedOrigins ?? [],
     ...(options.resolveAuthorizedDirectory ? { resolveAuthorizedDirectory: options.resolveAuthorizedDirectory } : {}),
     send: event => { if (!disposed && !contents.isDestroyed()) contents.send(WORKBENCH_IPC.event, event); },
-    spawn: (...args) => loadPty().spawn(...args),
+    spawnTerminal,
     chooseDirectory: options.chooseDirectory ?? (async () => {
       if (!options.canOpenNativeDialog) throw new Error("Native selection is unavailable in background acceptance");
       const result = await dialog.showOpenDialog(window, { properties: ["openDirectory"] });

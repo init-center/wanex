@@ -36,6 +36,19 @@ export interface DesktopRegionCaptureIpcMain {
   removeHandler(channel: string): void;
 }
 
+export interface DesktopRegionCaptureDisplayInput {
+  readonly display: DesktopRegionCaptureDisplayBounds;
+  readonly frameBytes: Uint8Array;
+  readonly imageWidth: number;
+  readonly imageHeight: number;
+  readonly crop: (rect: DesktopRegionCaptureRect) => Uint8Array;
+  readonly primary?: boolean;
+}
+
+export type DesktopRegionCaptureRequest =
+  | DesktopRegionCaptureDisplayInput
+  | { readonly displays: readonly DesktopRegionCaptureDisplayInput[] };
+
 export function normalizeRegionSelectionRect(
   value: unknown,
   displayWidth: number,
@@ -94,21 +107,25 @@ export function scaleRegionSelectionToImageRect(
 }
 
 export interface DesktopRegionCaptureCoordinator {
-  selectRegion(request: {
-    readonly display: DesktopRegionCaptureDisplayBounds;
-    readonly frameBytes: Uint8Array;
-    readonly imageWidth: number;
-    readonly imageHeight: number;
-    readonly crop: (rect: DesktopRegionCaptureRect) => Uint8Array;
-  }): Promise<Uint8Array | null>;
+  selectRegion(request: DesktopRegionCaptureRequest): Promise<Uint8Array | null>;
   getWebContents(): unknown | undefined;
+  ownsWebContents(candidate: unknown): boolean;
   dispose(): void;
 }
 
+interface OverlayEntry {
+  readonly frame: DesktopRegionCaptureFrame;
+  readonly imageWidth: number;
+  readonly imageHeight: number;
+  readonly crop: (rect: DesktopRegionCaptureRect) => Uint8Array;
+  readonly primary: boolean;
+  window: DesktopRegionCaptureWindowHandle | undefined;
+}
+
 /**
- * Owns the transient fullscreen region-selection overlay used on Windows/Linux
- * (giving interactive region-crop parity with macOS `screencapture -i -x`).
- * Injected IPC and window factories are borrowed; the overlay window is owned.
+ * Owns transient per-display fullscreen region-selection overlays used on Windows/Linux
+ * (giving multi-monitor interactive region-crop parity with macOS `screencapture -i -x`).
+ * Injected IPC and window factories are borrowed; every overlay window is owned.
  */
 export function createDesktopRegionCaptureCoordinator(options: {
   readonly ipcMain: DesktopRegionCaptureIpcMain;
@@ -119,11 +136,8 @@ export function createDesktopRegionCaptureCoordinator(options: {
   let disposed = false;
   let active:
     | {
-        readonly frame: DesktopRegionCaptureFrame;
-        readonly imageWidth: number;
-        readonly imageHeight: number;
-        readonly crop: (rect: DesktopRegionCaptureRect) => Uint8Array;
-        window: DesktopRegionCaptureWindowHandle | undefined;
+        readonly overlays: OverlayEntry[];
+        readonly byWebContents: Map<unknown, OverlayEntry>;
         settled: boolean;
         resolve: (result: Uint8Array | null) => void;
       }
@@ -134,41 +148,50 @@ export function createDesktopRegionCaptureCoordinator(options: {
     if (current === undefined || current.settled) return;
     current.settled = true;
     active = undefined;
-    const win = current.window;
-    current.window = undefined;
-    if (win !== undefined && !win.isDestroyed()) {
-      try {
-        win.destroy();
-      } catch {
-        // Best-effort teardown.
+    current.byWebContents.clear();
+    for (const overlay of current.overlays) {
+      const win = overlay.window;
+      overlay.window = undefined;
+      if (win !== undefined && !win.isDestroyed()) {
+        try {
+          win.destroy();
+        } catch {
+          // Best-effort teardown.
+        }
       }
     }
     current.resolve(result);
   }
 
-  function isOverlaySender(event: IpcSenderEvent): boolean {
-    const win = active?.window;
-    if (win === undefined || win.isDestroyed()) return false;
-    return isOwnedMainFrameWebContents(win.webContents, event);
+  function findOverlayForSender(event: IpcSenderEvent): OverlayEntry | undefined {
+    const current = active;
+    if (current === undefined || current.settled) return undefined;
+    const matched = current.byWebContents.get(event.sender);
+    if (matched === undefined || matched.window === undefined || matched.window.isDestroyed()) {
+      return undefined;
+    }
+    return isOwnedMainFrameWebContents(matched.window.webContents, event) ? matched : undefined;
   }
 
   options.ipcMain.handle(DESKTOP_REGION_CAPTURE_IPC.readFrame, async (event) => {
-    if (!isOverlaySender(event)) {
+    const matched = findOverlayForSender(event);
+    if (matched === undefined) {
       throw new Error("Unauthorized region capture IPC sender");
     }
-    return active?.frame ?? null;
+    return matched.frame;
   });
 
   options.ipcMain.handle(DESKTOP_REGION_CAPTURE_IPC.complete, async (event, rawSelection) => {
-    if (!isOverlaySender(event)) {
+    const matched = findOverlayForSender(event);
+    if (matched === undefined) {
       throw new Error("Unauthorized region capture IPC sender");
     }
     const current = active;
     if (current === undefined || current.settled) return;
     const normalized = normalizeRegionSelectionRect(
       rawSelection,
-      current.frame.width,
-      current.frame.height,
+      matched.frame.width,
+      matched.frame.height,
     );
     if (normalized === null) {
       settleActive(null);
@@ -176,13 +199,13 @@ export function createDesktopRegionCaptureCoordinator(options: {
     }
     const imageRect = scaleRegionSelectionToImageRect(
       normalized,
-      current.frame.width,
-      current.frame.height,
-      current.imageWidth,
-      current.imageHeight,
+      matched.frame.width,
+      matched.frame.height,
+      matched.imageWidth,
+      matched.imageHeight,
     );
     try {
-      const cropped = current.crop(imageRect);
+      const cropped = matched.crop(imageRect);
       settleActive(cropped.byteLength > 0 ? cropped : null);
     } catch {
       settleActive(null);
@@ -191,53 +214,81 @@ export function createDesktopRegionCaptureCoordinator(options: {
 
   return {
     async selectRegion(request) {
-      if (disposed || request.frameBytes.byteLength === 0) return null;
+      const inputs = ("displays" in request ? request.displays : [request]).filter(
+        (item) => item.frameBytes.byteLength > 0,
+      );
+      if (disposed || inputs.length === 0) return null;
       if (active !== undefined) {
         settleActive(null);
       }
       return await new Promise<Uint8Array | null>((resolve) => {
-        const entry = {
+        const overlays: OverlayEntry[] = inputs.map((item, index) => ({
           frame: {
-            bytes: request.frameBytes,
-            width: Math.max(1, Math.round(request.display.width)),
-            height: Math.max(1, Math.round(request.display.height)),
-            scaleFactor: request.display.scaleFactor > 0 ? request.display.scaleFactor : 1,
+            bytes: item.frameBytes,
+            width: Math.max(1, Math.round(item.display.width)),
+            height: Math.max(1, Math.round(item.display.height)),
+            scaleFactor: item.display.scaleFactor > 0 ? item.display.scaleFactor : 1,
           },
-          imageWidth: request.imageWidth,
-          imageHeight: request.imageHeight,
-          crop: request.crop,
-          window: undefined as DesktopRegionCaptureWindowHandle | undefined,
+          imageWidth: item.imageWidth,
+          imageHeight: item.imageHeight,
+          crop: item.crop,
+          primary: item.primary === true || (index === 0 && !inputs.some((entry) => entry.primary)),
+          window: undefined,
+        }));
+        const session = {
+          overlays,
+          byWebContents: new Map<unknown, OverlayEntry>(),
           settled: false,
           resolve,
         };
-        active = entry;
-        void Promise.resolve(options.createOverlayWindow(request.display))
-          .then(async (win) => {
-            if (disposed || entry.settled || active !== entry) {
+        active = session;
+
+        void Promise.all(
+          inputs.map(async (item, index) => {
+            const overlay = overlays[index]!;
+            const win = await options.createOverlayWindow(item.display);
+            if (disposed || session.settled || active !== session) {
               if (!win.isDestroyed()) win.destroy();
               return;
             }
-            entry.window = win;
+            overlay.window = win;
+            session.byWebContents.set(win.webContents, overlay);
             win.onClosed(() => {
-              if (active === entry) settleActive(null);
+              if (active === session) settleActive(null);
             });
             await win.load();
-            if (disposed || entry.settled || active !== entry || win.isDestroyed()) {
+            if (disposed || session.settled || active !== session || win.isDestroyed()) {
               if (!win.isDestroyed()) win.destroy();
               return;
             }
-            win.show();
-            win.focus();
+          }),
+        )
+          .then(() => {
+            if (disposed || session.settled || active !== session) return;
+            let focusTarget: DesktopRegionCaptureWindowHandle | undefined;
+            for (const overlay of session.overlays) {
+              if (overlay.window === undefined || overlay.window.isDestroyed()) continue;
+              overlay.window.show();
+              if (overlay.primary) focusTarget = overlay.window;
+            }
+            (focusTarget ?? session.overlays.find((o) => o.window && !o.window.isDestroyed())?.window)?.focus();
           })
           .catch(() => {
-            if (active === entry) settleActive(null);
+            if (active === session) settleActive(null);
           });
       });
     },
 
     getWebContents() {
-      const win = active?.window;
-      return win !== undefined && !win.isDestroyed() ? win.webContents : undefined;
+      const primary = active?.overlays.find((o) => o.primary && o.window && !o.window.isDestroyed())?.window
+        ?? active?.overlays.find((o) => o.window && !o.window.isDestroyed())?.window;
+      return primary !== undefined && !primary.isDestroyed() ? primary.webContents : undefined;
+    },
+
+    ownsWebContents(candidate) {
+      if (candidate === undefined || active === undefined || active.settled) return false;
+      const overlay = active.byWebContents.get(candidate);
+      return overlay?.window !== undefined && !overlay.window.isDestroyed();
     },
 
     dispose() {

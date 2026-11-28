@@ -2,6 +2,7 @@ import type { Action, Snapshot } from "../../application/model.js";
 import type { Shortcut } from "../commands/catalog.js";
 import type { ComposerCommand } from "../composer/commands.js";
 import type { useContextCompaction } from "../conversation/context-compaction-control.js";
+import { formatShortcut } from "../navigation/shortcuts.js";
 import {
   downloadConversationMarkdown,
   formatConversationMarkdown,
@@ -156,33 +157,35 @@ export function buildShellCommands(ctx: ShellCommandsContext): {
     }
   }
 
+  const isMac = ctx.modifier === "⌘";
+  const hotkey = (key: string) => formatShortcut(key, { mac: isMac });
   const shortcuts: Shortcut[] = [
     {
       id: "new",
       title: controlsT("newConversation"),
       icon: <Plus size={16} />,
-      hotkey: `${ctx.modifier}N`,
+      hotkey: hotkey("N"),
       select: ctx.startNewConversation,
     },
     {
       id: "settings",
       title: controlsT("openSettings"),
       icon: <Settings2 size={16} />,
-      hotkey: `${ctx.modifier},`,
+      hotkey: hotkey(","),
       select: ctx.openSettingsFromPalette,
     },
     {
       id: "sidebar",
       title: controlsT(ctx.sidebarCollapsed ? "showSidebar" : "hideSidebar"),
       icon: <PanelLeft size={16} />,
-      hotkey: `${ctx.modifier}B`,
+      hotkey: hotkey("B"),
       select: ctx.toggleSidebar,
     },
     {
       id: "workbench",
       title: workbenchT(ctx.workbenchOpen ? "closePanel" : "openPanel"),
       icon: <PanelRight size={16} />,
-      hotkey: `${ctx.modifier}J`,
+      hotkey: hotkey("J"),
       select: ctx.toggleWorkbenchPanel,
     },
     ...((!teamSelected && conversation.historyRows.length > 0) ||
@@ -192,7 +195,7 @@ export function buildShellCommands(ctx: ShellCommandsContext): {
             id: "find-in-conversation",
             title: commandsT("findInConversation"),
             icon: <Search size={16} />,
-            hotkey: `${ctx.modifier}F`,
+            hotkey: hotkey("F"),
             select: ctx.openFindFromPalette,
           },
         ]
@@ -295,7 +298,7 @@ export function buildShellCommands(ctx: ShellCommandsContext): {
     id: "keyboard-shortcuts",
     title: controlsT("shortcuts.showShortcuts"),
     icon: <Command size={16} />,
-    hotkey: `${ctx.modifier}/`,
+    hotkey: hotkey("/"),
     select: ctx.openShortcutsFromPalette,
   });
 

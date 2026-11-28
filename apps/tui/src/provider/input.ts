@@ -77,14 +77,16 @@ async function readValidatedProviderSetup(
 async function readProviderPreset(
   reader: TuiTrustedTerminalReader
 ): Promise<ProviderPresetId> {
+  const count = PROVIDER_PRESETS.length
+  const maxBytes = Math.max(1, String(count).length)
   while (true) {
     const value = await reader.readLine({
-      prompt: reader.localization.t("input_provider14", { ns: "terminalLine" }),
-      maxBytes: 1
+      prompt: reader.localization.t("input_provider14", { ns: "terminalLine", count }),
+      maxBytes
     })
     const preset = PROVIDER_PRESETS[Number(value) - 1]
     if (preset !== undefined) return preset.id
-    reader.write(reader.localization.t("input_chooseANumberFrom1To4", { ns: "terminalLine" }))
+    reader.write(reader.localization.t("input_chooseANumberFrom1To4", { ns: "terminalLine", count }))
   }
 }
 

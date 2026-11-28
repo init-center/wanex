@@ -147,7 +147,7 @@ export function MagicTreeQr({
     }
   }, [text]);
 
-  const [reducedMotion] = useState<boolean>(() => isReducedMotionActive());
+  const [reducedMotion, setReducedMotion] = useState<boolean>(() => isReducedMotionActive());
   const [classicMode, setClassicMode] = useState(false);
   const [backend, setBackend] = useState<"pending" | "webgpu" | "webgl2" | "svg">(() =>
     reducedMotion ? "svg" : "pending",
@@ -157,6 +157,45 @@ export function MagicTreeQr({
     reducedMotion ? "flat" : "tree",
   );
   const [flatBackdropVisible, setFlatBackdropVisible] = useState(() => reducedMotion);
+
+  useEffect(() => {
+    const syncReducedMotion = () => {
+      const next = isReducedMotionActive();
+      setReducedMotion((previous) => {
+        if (previous === next) return previous;
+        if (next) {
+          setBackend("svg");
+          setTargetMode("flat");
+          flatBackdropRef.current = true;
+          setFlatBackdropVisible(true);
+        } else {
+          setBackend("pending");
+        }
+        return next;
+      });
+    };
+    syncReducedMotion();
+    const media =
+      typeof window !== "undefined" && typeof window.matchMedia === "function"
+        ? window.matchMedia("(prefers-reduced-motion: reduce)")
+        : undefined;
+    media?.addEventListener?.("change", syncReducedMotion);
+    const observer =
+      typeof document !== "undefined" && typeof MutationObserver !== "undefined"
+        ? new MutationObserver(syncReducedMotion)
+        : undefined;
+    if (observer && document.documentElement) {
+      observer.observe(document.documentElement, {
+        attributes: true,
+        subtree: true,
+        attributeFilter: ["data-motion"],
+      });
+    }
+    return () => {
+      media?.removeEventListener?.("change", syncReducedMotion);
+      observer?.disconnect();
+    };
+  }, []);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const rendererRef = useRef<TreeQrRenderer | null>(null);

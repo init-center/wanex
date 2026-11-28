@@ -37,7 +37,9 @@ export const bundlePath = join(stagingDir, bundleRelativePath)
 const nativeSystemServicePackages = [
   "@wanex/system-service-darwin-arm64",
   "@wanex/system-service-darwin-x64",
+  "@wanex/system-service-linux-arm64",
   "@wanex/system-service-linux-x64",
+  "@wanex/system-service-win32-arm64",
   "@wanex/system-service-win32-x64"
 ]
 const expectedRootFiles = new Set([

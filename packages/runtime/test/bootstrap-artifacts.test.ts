@@ -272,12 +272,20 @@ describe("@wanex/runtime/bootstrap artifact resolution", () => {
       }]
     })
     await expect(resolveSystemServiceBinary({
+      platform: "freebsd",
+      arch: "x64",
+      env: {}
+    })).rejects.toMatchObject({
+      code: "runtime_artifact_target_missing",
+      message: expect.stringContaining("freebsd-x64")
+    })
+    await expect(resolveSystemServiceBinary({
       platform: "linux",
       arch: "arm64",
       env: {}
     })).rejects.toMatchObject({
-      code: "runtime_artifact_target_missing",
-      message: expect.stringContaining("linux-arm64")
+      code: "runtime_artifact_missing_system_service",
+      message: expect.stringContaining("@wanex/system-service-linux-arm64")
     })
   })
 })

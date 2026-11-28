@@ -196,11 +196,11 @@ metadata:
 
 | Variable | Meaning |
 | --- | --- |
-| `WANEX_STORE_DIR` | Local profile/store location. Defaults to `.wanex-tui`. |
+| `WANEX_STORE_DIR` | Local profile/store location. Defaults to the OS user-data directory (`~/Library/Application Support/Wanex/tui` on macOS, `%LOCALAPPDATA%\Wanex\tui` on Windows, `$XDG_DATA_HOME/wanex/tui` on Linux). |
 | `WANEX_SYSTEM_SERVICE_BIN` | Optional explicit development System Service binary. Installed distributions normally resolve their artifact automatically. |
 | `WANEX_MODEL_ENDPOINT_ID` | Opaque endpoint identity. |
 | `WANEX_PROVIDER_CONNECTION_ID` | Optional connection identity; defaults to the endpoint identity. |
-| `WANEX_PROVIDER_PROTOCOL` | `fake`, `openai-chat-completions`, or `anthropic-messages`. |
+| `WANEX_PROVIDER_PROTOCOL` | `fake`, `openai-chat-completions`, `openai-responses`, `anthropic-messages`, or `gemini-generate-content`. |
 | `WANEX_PROVIDER_PROTOCOL_VERSION` | Optional Provider protocol version evidence. |
 | `WANEX_PROVIDER_ID` | Provider identity, such as `openai-compatible` or `anthropic`. |
 | `WANEX_PROVIDER_BASE_URL` | Required for real Provider protocols. |

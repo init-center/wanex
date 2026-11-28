@@ -11,7 +11,7 @@ import {
   symlink,
   writeFile
 } from "node:fs/promises"
-import { basename, join, resolve } from "node:path"
+import { basename, dirname, join, resolve } from "node:path"
 import { promisify } from "node:util"
 import {
   desktopResourcesDir,
@@ -23,6 +23,7 @@ import {
   packagedExecutable
 } from "./build.mjs"
 import { resolveDesktopSigningConfig } from "./signing.mjs"
+import { DESKTOP_PACKAGING_TARGETS } from "./targets.mjs"
 
 const execFileAsync = promisify(execFile)
 export const defaultReleaseOutputDir = join(distributionRoot, "release")
@@ -104,13 +105,20 @@ export async function distributeDesktop(options = {}) {
           targetId,
           signing
         })
-      : await buildWindowsReleaseArtifacts({
-          packageDir,
-          outputDir,
-          appVersion,
-          targetId,
-          env
-        })
+      : platform === "win32"
+        ? await buildWindowsReleaseArtifacts({
+            packageDir,
+            outputDir,
+            appVersion,
+            targetId,
+            env
+          })
+        : await buildLinuxReleaseArtifacts({
+            packageDir,
+            outputDir,
+            appVersion,
+            targetId
+          })
 
   const manifest = createDesktopReleaseManifest({
     appVersion,
@@ -237,6 +245,23 @@ async function buildWindowsReleaseArtifacts({
   return [await describeArtifact("zip", zipPath)]
 }
 
+async function buildLinuxReleaseArtifacts({
+  packageDir,
+  outputDir,
+  appVersion,
+  targetId
+}) {
+  const tarFileName = `Wanex-${appVersion}-${targetId}.tar.gz`
+  const tarPath = join(outputDir, tarFileName)
+  await rm(tarPath, { force: true })
+  await execFileAsync(
+    "tar",
+    ["-czf", tarPath, "-C", dirname(packageDir), basename(packageDir)],
+    { maxBuffer: 20 * 1024 * 1024 }
+  )
+  return [await describeArtifact("tar.gz", tarPath)]
+}
+
 async function describeArtifact(kind, filePath) {
   const fileStat = await assertRegularFile(filePath, `${kind} release artifact`)
   const sha256 = await sha256FileStream(filePath)
@@ -340,7 +365,8 @@ export function assertDesktopReleaseManifest(manifest) {
   if (!Array.isArray(manifest.artifacts) || manifest.artifacts.length === 0) {
     throw new Error("Desktop release manifest must include artifacts")
   }
-  const expectedKinds = target.platform === "darwin" ? ["dmg", "zip"] : ["zip"]
+  const targetSpec = assertSupportedDistributeTarget(target.id)
+  const expectedKinds = [...targetSpec.archiveKinds].sort()
   const actualKinds = manifest.artifacts.map((item) => item.kind).sort()
   if (JSON.stringify(actualKinds) !== JSON.stringify(expectedKinds)) {
     throw new Error(
@@ -387,9 +413,11 @@ export async function sha256FileStream(filePath) {
 }
 
 function assertSupportedDistributeTarget(targetId) {
-  if (!["darwin-arm64", "darwin-x64", "win32-x64"].includes(targetId)) {
+  const target = DESKTOP_PACKAGING_TARGETS.get(targetId)
+  if (target === undefined) {
     throw new Error(`unsupported Desktop distribution target: ${targetId}`)
   }
+  return target
 }
 
 async function assertRegularFile(filePath, label) {

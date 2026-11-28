@@ -184,7 +184,14 @@ export function createDesktopQuickAskManager(options: {
         }
       }
       const result = await runCapture();
-      if (disposed || result.kind === "cancelled") {
+      if (disposed) {
+        return result;
+      }
+      if (result.kind === "cancelled") {
+        if (wasVisible && win !== undefined && !win.isDestroyed()) {
+          win.show();
+          win.focus();
+        }
         return result;
       }
       const alreadyLoaded = loaded && win !== undefined && !win.isDestroyed();

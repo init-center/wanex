@@ -14,6 +14,7 @@ import {
   runPackagedAcceptance,
 } from "./acceptance/main-bridge.js";
 import { installAttentionNotifications } from "./notifications/ipc.js";
+import { NOTIFICATION_IPC } from "./notifications/bridge.js";
 import { createDesktopNavigationStore } from "./assistant/navigation-store.js";
 import { performance } from "node:perf_hooks";
 import { join } from "node:path";
@@ -67,10 +68,9 @@ import {
   type DesktopWindowBounds,
 } from "./window-state.js";
 import {
-  createLunarTrayIconPng,
+  createLunarTrayIconRepresentations,
   createTaskbarBadgeOverlayPng,
   installDesktopTrayAndShortcut,
-  resolveLunarTrayIconColor,
   type DesktopTrayController,
 } from "./tray.js";
 import { DESKTOP_ASSISTANT_IPC, type DesktopSummonMode } from "./assistant/bridge.js";
@@ -108,7 +108,7 @@ import {
   createDesktopWorkspaceTaskProfilePolicy,
   formatWorkspaceTaskProfileTrustDetail,
 } from "./workspace-task-profile-trust.js";
-import { DESKTOP_WORKSPACE_COMMAND_PROGRAMS } from "./workspace-command-profile.js";
+import { resolveDesktopWorkspaceCommandPrograms } from "./workspace-command-profile.js";
 import { desktopDevelopment } from "./development.js";
 import {
   createDesktopCardPopoutManager,
@@ -181,6 +181,8 @@ protocol.registerSchemesAsPrivileged([
 ]);
 
 let assistant: AssistantWebApp | undefined;
+let resolvedServiceBin: string | undefined;
+let unreadBadgeCount = 0;
 let developmentRenderer: Awaited<ReturnType<NonNullable<typeof desktopDevelopment>["startRenderer"]>> | undefined;
 let rendererUrl: string | undefined;
 let serverConnections: DesktopServerConnectionManager | undefined;
@@ -253,6 +255,8 @@ const lifecycle = createWanexDesktopOwnedLifecycle(async () => {
     serverConnections = undefined;
     assistantLocations = undefined;
     assistant = undefined;
+    resolvedServiceBin = undefined;
+    unreadBadgeCount = 0;
     await closeWanexDesktopOwnedResources({
       detach,
       ...(ownedDevelopmentRenderer === undefined ? {} : { renderer: () => ownedDevelopmentRenderer.close() }),
@@ -318,11 +322,23 @@ async function start(): Promise<void> {
   ], proofReceiptPath !== undefined));
   updateNativeMenu();
   const createPlatformTrayIcon = () => {
-    const icon = nativeImage.createFromBuffer(
-      createLunarTrayIconPng(18, {
-        color: resolveLunarTrayIconColor(process.platform, nativeTheme.shouldUseDarkColors),
-      }),
+    const reps = createLunarTrayIconRepresentations(
+      process.platform,
+      nativeTheme.shouldUseDarkColors,
     );
+    const icon = nativeImage.createEmpty();
+    icon.addRepresentation({
+      scaleFactor: 1,
+      width: reps.size1x,
+      height: reps.size1x,
+      buffer: reps.x1,
+    });
+    icon.addRepresentation({
+      scaleFactor: 2,
+      width: reps.size1x * 2,
+      height: reps.size1x * 2,
+      buffer: reps.x2,
+    });
     if (process.platform === "darwin") icon.setTemplateImage(true);
     return icon;
   };
@@ -416,6 +432,7 @@ async function start(): Promise<void> {
     }),
   ]);
   const prerequisitesReadyAt = performance.now();
+  resolvedServiceBin = service.path;
   const proofSelection = createDesktopExtensionProofSelectionQueue({
     proofEnabled: proofReceiptPath !== undefined,
     serializedSelections: proofExtensionSelections,
@@ -491,7 +508,7 @@ async function start(): Promise<void> {
       selectDirectory: selectWorkspaceDirectory,
       fullAccessRoots: resolveDesktopFullAccessRoots(),
       executionEnvironment: "platform-sandbox" as const,
-      commandPrograms: [...DESKTOP_WORKSPACE_COMMAND_PROGRAMS],
+      commandPrograms: [...resolveDesktopWorkspaceCommandPrograms(process.platform)],
       taskProfilePolicy: createDesktopWorkspaceTaskProfilePolicy({
         filePath: join(
           app.getPath("userData"),
@@ -545,24 +562,13 @@ async function start(): Promise<void> {
     locale: () => requiredNativeLocalization().state.locale,
     supported: () => acceptance !== undefined || Notification.isSupported(),
     create: options => acceptance !== undefined ? acceptance.createNotification() : new Notification(options),
+    onActivate: (target) => {
+      presentAndDeliverToMainWindow(NOTIFICATION_IPC.activate, target);
+    },
     setBadgeCount: (count) => {
+      unreadBadgeCount = count;
       if (acceptance !== undefined) return;
-      try {
-        if (process.platform === "darwin") {
-          app.dock?.setBadge(count > 0 ? String(count) : "");
-        } else if (process.platform === "win32") {
-          if (window !== undefined && !window.isDestroyed()) {
-            window.setOverlayIcon(
-              count > 0 ? nativeImage.createFromBuffer(createTaskbarBadgeOverlayPng(count, 16)) : null,
-              count > 0 ? `${count} unread` : "",
-            );
-          }
-        } else {
-          app.setBadgeCount(count);
-        }
-      } catch {
-        // Badge APIs vary by desktop environment; ignore unsupported hosts.
-      }
+      applyDesktopBadgeCount(count);
     },
     setTrayStatus: (summary) => {
       if (acceptance !== undefined) return;
@@ -683,47 +689,83 @@ async function start(): Promise<void> {
       if (acceptance !== undefined || proofReceiptPath !== undefined) {
         return { kind: "cancelled" };
       }
-      const captureActiveDisplay = async () => {
-        const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
-        const scale = display.scaleFactor || 1;
+      const captureAllDisplays = async () => {
+        const displays = screen.getAllDisplays();
+        const activeDisplay = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+        if (displays.length === 0) return [];
+        const maxWidth = Math.max(
+          1,
+          ...displays.map((d) => Math.round(d.size.width * (d.scaleFactor || 1))),
+        );
+        const maxHeight = Math.max(
+          1,
+          ...displays.map((d) => Math.round(d.size.height * (d.scaleFactor || 1))),
+        );
         const sources = await desktopCapturer.getSources({
           types: ["screen"],
-          thumbnailSize: {
-            width: Math.max(1, Math.round(display.size.width * scale)),
-            height: Math.max(1, Math.round(display.size.height * scale)),
-          },
+          thumbnailSize: { width: maxWidth, height: maxHeight },
         });
-        const match =
-          sources.find((source) => source.display_id === String(display.id)) ?? sources[0];
-        if (match === undefined) return null;
-        return { display, thumbnail: match.thumbnail };
+        const matched: Array<{
+          readonly display: Electron.Display;
+          readonly thumbnail: Electron.NativeImage;
+          readonly primary: boolean;
+        }> = [];
+        for (const display of displays) {
+          const source =
+            sources.find((item) => item.display_id === String(display.id)) ??
+            (displays.length === 1 ? sources[0] : undefined);
+          if (source === undefined) continue;
+          const png = source.thumbnail.toPNG();
+          if (png.byteLength === 0) continue;
+          matched.push({
+            display,
+            thumbnail: source.thumbnail,
+            primary: display.id === activeDisplay.id,
+          });
+        }
+        if (matched.length === 0 && sources[0] !== undefined) {
+          const png = sources[0].thumbnail.toPNG();
+          if (png.byteLength > 0) {
+            matched.push({ display: activeDisplay, thumbnail: sources[0].thumbnail, primary: true });
+          }
+        }
+        return matched;
       };
       return await captureScreenRegion({
         getMediaAccessStatus: (mediaType) => systemPreferences.getMediaAccessStatus(mediaType),
         captureRegionOverlay: async () => {
-          const captured = await captureActiveDisplay();
-          if (captured === null || regionCapture === undefined) return null;
-          const png = captured.thumbnail.toPNG();
-          if (png.byteLength === 0) return null;
-          const imageSize = captured.thumbnail.getSize();
-          return await regionCapture.selectRegion({
-            display: {
-              x: captured.display.bounds.x,
-              y: captured.display.bounds.y,
-              width: captured.display.bounds.width,
-              height: captured.display.bounds.height,
-              scaleFactor: captured.display.scaleFactor || 1,
-            },
-            frameBytes: new Uint8Array(png),
-            imageWidth: imageSize.width,
-            imageHeight: imageSize.height,
-            crop: (rect) => new Uint8Array(captured.thumbnail.crop(rect).toPNG()),
+          const capturedDisplays = await captureAllDisplays();
+          if (capturedDisplays.length === 0 || regionCapture === undefined) {
+            return { kind: "unavailable" };
+          }
+          const selected = await regionCapture.selectRegion({
+            displays: capturedDisplays.map(({ display, thumbnail, primary }) => {
+              const png = thumbnail.toPNG();
+              const imageSize = thumbnail.getSize();
+              return {
+                display: {
+                  x: display.bounds.x,
+                  y: display.bounds.y,
+                  width: display.bounds.width,
+                  height: display.bounds.height,
+                  scaleFactor: display.scaleFactor || 1,
+                },
+                frameBytes: new Uint8Array(png),
+                imageWidth: imageSize.width,
+                imageHeight: imageSize.height,
+                crop: (rect) => new Uint8Array(thumbnail.crop(rect).toPNG()),
+                primary,
+              };
+            }),
           });
+          return selected === null ? { kind: "cancelled" } : { kind: "captured", bytes: selected };
         },
         captureFallback: async () => {
-          const captured = await captureActiveDisplay();
-          if (captured === null) return null;
-          const png = captured.thumbnail.toPNG();
+          const capturedDisplays = await captureAllDisplays();
+          const primary =
+            capturedDisplays.find((item) => item.primary) ?? capturedDisplays[0];
+          if (primary === undefined) return null;
+          const png = primary.thumbnail.toPNG();
           return png.byteLength > 0 ? new Uint8Array(png) : null;
         },
       });
@@ -780,6 +822,7 @@ async function start(): Promise<void> {
 function workbenchIpcOptions() {
   return {
     environment: { ...process.env },
+    ...(resolvedServiceBin === undefined ? {} : { serviceBin: resolvedServiceBin }),
     blockedOrigins: assistant ? [new URL(assistant.url).origin] : [],
     canOpenNativeDialog: acceptance === undefined,
     resolveAuthorizedDirectory: async (candidatePath: string, sessionId?: string): Promise<string | undefined> => {
@@ -825,7 +868,9 @@ function presentAndDeliverToMainWindow(
     resolveWanexDesktopWindowChrome(process.platform, nativeTheme.shouldUseDarkColors),
   );
   window = createdWindow.window;
-  sessionNavigation.bindOwnedOrigin(rendererUrl);
+  if (acceptance === undefined && unreadBadgeCount > 0 && process.platform === "win32") {
+    applyDesktopBadgeCount(unreadBadgeCount);
+  }
   removeWorkbenchIpc?.();
   removeWorkbenchIpc = installWorkbenchIpc(window, new URL(rendererUrl).origin, workbenchIpcOptions());
   const targetWindow = window;
@@ -889,14 +934,15 @@ function isOwnedDesktopWebContents(candidate: unknown): boolean {
     return true;
   }
   if (candidate === quickAsk?.getWebContents()) return true;
-  if (candidate === regionCapture?.getWebContents()) return true;
+  if (regionCapture?.ownsWebContents(candidate) === true) return true;
   return cardPopouts?.ownsWebContents(candidate) === true;
 }
 
 function isOwnedSecondaryMainFrame(event: IpcSenderEvent): boolean {
   return (
     isOwnedMainFrameWebContents(quickAsk?.getWebContents(), event) ||
-    isOwnedMainFrameWebContents(regionCapture?.getWebContents(), event) ||
+    (regionCapture?.ownsWebContents(event.sender) === true &&
+      isOwnedMainFrameWebContents(event.sender, event)) ||
     (cardPopouts?.ownsWebContents(event.sender) === true &&
       isOwnedMainFrameWebContents(event.sender, event))
   );
@@ -1040,17 +1086,30 @@ function createAssistantWindow(chrome: WanexDesktopWindowChromePolicy): {
           requestingUrl: details.requestingUrl,
           ...(mediaTypes === undefined ? {} : { mediaTypes }),
         });
-      if (allowed && permission === "media" && process.platform === "darwin" && acceptancePolicy === undefined) {
-        const status = systemPreferences.getMediaAccessStatus("microphone");
-        if (status === "not-determined") {
-          void systemPreferences.askForMediaAccess("microphone").then(
-            (granted) => callback(granted),
-            () => callback(false),
-          );
+      if (allowed && permission === "media" && acceptancePolicy === undefined) {
+        if (process.platform === "darwin") {
+          const status = systemPreferences.getMediaAccessStatus("microphone");
+          if (status === "not-determined") {
+            void systemPreferences.askForMediaAccess("microphone").then(
+              (granted) => callback(granted),
+              () => callback(false),
+            );
+            return;
+          }
+          callback(status === "granted");
           return;
         }
-        callback(status === "granted");
-        return;
+        if (process.platform === "win32") {
+          try {
+            const status = systemPreferences.getMediaAccessStatus("microphone");
+            if (status === "denied" || status === "restricted") {
+              callback(false);
+              return;
+            }
+          } catch {
+            // Fall through when the OS API is unavailable.
+          }
+        }
       }
       callback(allowed);
     },
@@ -1111,6 +1170,25 @@ function requiredNativeLocalization(): ReturnType<typeof createDesktopNativeLoca
   return nativeLocalization;
 }
 
+function applyDesktopBadgeCount(count: number): void {
+  try {
+    if (process.platform === "darwin") {
+      app.dock?.setBadge(count > 0 ? String(count) : "");
+    } else if (process.platform === "win32") {
+      if (window !== undefined && !window.isDestroyed()) {
+        window.setOverlayIcon(
+          count > 0 ? nativeImage.createFromBuffer(createTaskbarBadgeOverlayPng(count, 16)) : null,
+          count > 0 ? requiredNativeLocalization().badgeUnread(count) : "",
+        );
+      }
+    } else {
+      app.setBadgeCount(count);
+    }
+  } catch {
+    // Badge APIs vary by desktop environment; ignore unsupported hosts.
+  }
+}
+
 function updateNativeMenu(): void {
   Menu.setApplicationMenu(
     Menu.buildFromTemplate(
@@ -1132,6 +1210,9 @@ function updateNativeMenu(): void {
     ),
   );
   trayController?.refreshMenu(requiredNativeLocalization().trayText());
+  if (acceptance === undefined && unreadBadgeCount > 0 && process.platform === "win32") {
+    applyDesktopBadgeCount(unreadBadgeCount);
+  }
 }
 
 async function shutdown(code: number): Promise<void> {

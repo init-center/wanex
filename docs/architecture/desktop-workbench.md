@@ -44,12 +44,15 @@ with a three-second deadline and navigation fence. The result is appended to the
 latest draft only after an explicit user action, never sent to the model
 implicitly. No arbitrary renderer JavaScript is accepted by this port.
 
-Terminal creation requires an explicit directory selection. node-pty owns a real
-interactive shell, xterm.js owns parsing/rendering, and its iframe has an opaque
+Terminal creation requires an explicit directory selection. The packaged Rust
+`wanex-system-service` PTY (`NativeChildSupervisor.startTerminal`) owns a real
+interactive shell (POSIX PTY on macOS/Linux, ConPTY + Job Object on Windows),
+xterm.js owns parsing/rendering, and its iframe has an opaque
 origin, no network or app bridge. Only typed source-window messages cross that
 boundary. The parent CSP stays unchanged; xterm's dynamic positioning is permitted
 only inside the isolated terminal document. Input is bounded; ordered output uses
-an eight-chunk acknowledgement window and PTY backpressure. Exit is delivered
+an eight-chunk acknowledgement window and async stream backpressure with streaming
+UTF-8 decoding. Exit is delivered
 after all output acknowledgements. Resizing and reselecting a tab refit the PTY.
 The clear action queues xterm.clear after preceding writes; it never sends shell
 input or resets the output acknowledgement sequence. The opaque frame follows
@@ -57,17 +60,16 @@ the parent's resolved canvas/text/cursor/font in place, retaining its buffer.
 An explicit terminal open may retitle its own tab when hidden, but only the
 currently visible tab may receive focus after that asynchronous result.
 
-Shell environment forwarding is allowlisted and excludes provider credentials,
-proxy settings and Node injection flags. A user's normal shell startup files may
-configure their interactive environment. Closing sends hangup, then force-kills
-that exact owned shell after 500ms if exit has not been observed; exit observation
-cancels escalation. App disposal forces remaining owned shells before shutdown.
+Shell environment forwarding is allowlisted and excludes provider credentials
+and Node injection flags. A user's normal shell startup files may
+configure their interactive environment. Closing sends supervised termination
+to the child process group / Windows Job Object with a 500ms grace period before
+forced cleanup. App disposal forces remaining owned shells before shutdown.
 This is not a general supervisor for deliberately detached user daemons.
 
-The target-only node-pty N-API payload, helper executable and license are staged
-outside ASAR. The manifest verifies exact file hashes and executable permission;
-packaging verifies an exact copy. No runtime dependency download or compilation
-is needed. xterm/frame assets use the same Vite+ build in development and packages.
+Workbench terminals reuse the verified `wanex-system-service` native artifact;
+no separate `node-pty` N-API payload or `terminal/` extraResource is packaged.
+xterm/frame assets use the same Vite+ build in development and packages.
 
 Run `pnpm test:desktop` for owner/policy/artifact boundaries, and
 `node apps/desktop/acceptance/lunar/browser.mjs` followed by

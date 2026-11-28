@@ -11,6 +11,7 @@ export type StandardProviderPresetId =
   | "openai"
   | "anthropic"
   | "deepseek"
+  | "google"
 
 export type ProviderPresetId =
   | StandardProviderPresetId
@@ -48,6 +49,7 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
   { id: "openai", label: "OpenAI", customBaseUrl: false },
   { id: "anthropic", label: "Anthropic", customBaseUrl: false },
   { id: "deepseek", label: "DeepSeek", customBaseUrl: false },
+  { id: "google", label: "Google", customBaseUrl: false },
   {
     id: "openai-compatible",
     label: "Custom OpenAI-compatible",
@@ -90,6 +92,12 @@ export const STANDARD_PROVIDER_CONNECTIONS = {
     providerId: "deepseek",
     baseUrl: "https://api.deepseek.com/v1",
     protocol: { id: "openai-chat-completions" }
+  },
+  google: {
+    id: "google",
+    providerId: "google",
+    baseUrl: "https://generativelanguage.googleapis.com/v1beta",
+    protocol: { id: "gemini-generate-content" }
   }
 } as const
 

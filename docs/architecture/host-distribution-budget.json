@@ -13,6 +13,28 @@
         "maxWallTimeMedianMs": 2000,
         "maxWallTimeHardMs": 5000
       },
+      "desktop": {
+        "maxPackageFileCount": 310,
+        "cold": {
+          "targetInteractiveTotalMs": 3000,
+          "maxInteractiveTotalHardMs": 8000,
+          "maxConversationSettlementMs": 15500,
+          "maxJourneyPreparationMs": 12000,
+          "maxRendererPostSettlementMs": 5000
+        },
+        "warm": {
+          "maxArtifactVerificationMedianMs": 200,
+          "maxArtifactVerificationHardMs": 500,
+          "maxHostStartupMedianMs": 800,
+          "maxHostStartupHardMs": 3000,
+          "maxShutdownMs": 250,
+          "maxInteractiveTotalMedianMs": 2500,
+          "maxInteractiveTotalHardMs": 5000,
+          "maxConversationSettlementMs": 15500,
+          "maxJourneyPreparationMs": 5000,
+          "maxRendererPostSettlementMs": 5000
+        }
+      },
       "tui": {
         "maxStagingFileCount": 12,
         "maxTarballFileCount": 12,

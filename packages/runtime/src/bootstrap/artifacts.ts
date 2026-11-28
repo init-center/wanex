@@ -106,16 +106,20 @@ export interface RuntimeArtifactCandidate {
 
 const supportedTargets = new Map([
   ["linux-x64", "x86_64-unknown-linux-gnu"],
+  ["linux-arm64", "aarch64-unknown-linux-gnu"],
   ["darwin-arm64", "aarch64-apple-darwin"],
   ["darwin-x64", "x86_64-apple-darwin"],
-  ["win32-x64", "x86_64-pc-windows-msvc"]
+  ["win32-x64", "x86_64-pc-windows-msvc"],
+  ["win32-arm64", "aarch64-pc-windows-msvc"]
 ])
 
 const nativePackageByTarget = new Map([
   ["linux-x64", "@wanex/system-service-linux-x64"],
+  ["linux-arm64", "@wanex/system-service-linux-arm64"],
   ["darwin-arm64", "@wanex/system-service-darwin-arm64"],
   ["darwin-x64", "@wanex/system-service-darwin-x64"],
-  ["win32-x64", "@wanex/system-service-win32-x64"]
+  ["win32-x64", "@wanex/system-service-win32-x64"],
+  ["win32-arm64", "@wanex/system-service-win32-arm64"]
 ])
 
 export async function resolveSystemServiceBinary(

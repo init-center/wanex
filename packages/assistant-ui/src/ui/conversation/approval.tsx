@@ -30,10 +30,13 @@ function rememberRuleForItem(item: ConversationApprovalItem): ConversationApprov
 }
 
 function isEditableTarget(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) return false;
-  if (target.isContentEditable) return true;
-  const tag = target.tagName;
-  return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
+  if (!(target instanceof Element)) return false;
+  if (target instanceof HTMLElement && target.isContentEditable) return true;
+  return (
+    target.closest(
+      'input, textarea, select, [contenteditable="true"], [data-ui-terminal], [role="menu"], [role="listbox"]',
+    ) !== null
+  );
 }
 
 export function ApprovalPanel({
@@ -50,9 +53,12 @@ export function ApprovalPanel({
   const batchAllowable = items.filter((item) => item.availableDecisions.includes("approve_once"));
   const batchDeniable = items.filter((item) => item.availableDecisions.includes("deny"));
   const [batchAction, setBatchAction] = useState<"approve_once" | "deny" | undefined>(undefined);
+  const [hotkeyBusy, setHotkeyBusy] = useState(false);
   const [batchFailed, setBatchFailed] = useState(false);
   const batchBusy = batchAction !== undefined;
+  const panelBusy = batchBusy || hotkeyBusy;
   const batchSubmitting = useRef(false);
+  const hotkeySubmitting = useRef(false);
   const active = useRef(true);
   useLayoutEffect(() => {
     active.current = true;
@@ -63,7 +69,7 @@ export function ApprovalPanel({
 
   async function resolveBatch(decision: "approve_once" | "deny"): Promise<void> {
     const targets = decision === "approve_once" ? batchAllowable : batchDeniable;
-    if (batchSubmitting.current || targets.length < 2) return;
+    if (batchSubmitting.current || hotkeySubmitting.current || targets.length < 2) return;
     batchSubmitting.current = true;
     setBatchAction(decision);
     setBatchFailed(false);
@@ -101,21 +107,40 @@ export function ApprovalPanel({
     if (!allSucceeded) setBatchFailed(true);
   }
 
+  async function resolvePrimaryByHotkey(
+    input: Extract<Parameters<DispatchAction>[0], { readonly type: "resolve-conversation-approval" }>["input"],
+  ): Promise<void> {
+    if (batchSubmitting.current || hotkeySubmitting.current) return;
+    hotkeySubmitting.current = true;
+    setHotkeyBusy(true);
+    setBatchFailed(false);
+    let accepted = false;
+    try {
+      accepted = await dispatch({ type: "resolve-conversation-approval", input });
+    } catch {
+      accepted = false;
+    }
+    hotkeySubmitting.current = false;
+    if (!active.current) return;
+    setHotkeyBusy(false);
+    if (!accepted) setBatchFailed(true);
+  }
+
   const shortcutState = useRef({
     items,
     batchAllowable,
-    batchBusy,
+    panelBusy,
     sessionId: snapshot.conversation.sessionId,
-    dispatch,
     resolveBatch,
+    resolvePrimaryByHotkey,
   });
   shortcutState.current = {
     items,
     batchAllowable,
-    batchBusy,
+    panelBusy,
     sessionId: snapshot.conversation.sessionId,
-    dispatch,
     resolveBatch,
+    resolvePrimaryByHotkey,
   };
 
   useEffect(() => {
@@ -124,11 +149,14 @@ export function ApprovalPanel({
       const current = shortcutState.current;
       if (
         event.defaultPrevented ||
+        event.repeat ||
         event.isComposing ||
+        event.keyCode === 229 ||
         event.metaKey ||
         event.ctrlKey ||
         event.altKey ||
-        current.batchBusy ||
+        event.shiftKey ||
+        current.panelBusy ||
         current.items.length === 0 ||
         isEditableTarget(event.target) ||
         hasActiveBlockingLayer(document)
@@ -149,19 +177,16 @@ export function ApprovalPanel({
           const rule = rememberRuleForItem(first);
           if (directory || rule !== undefined) {
             event.preventDefault();
-            void current.dispatch({
-              type: "resolve-conversation-approval",
-              input: {
-                ...(current.sessionId === undefined ? {} : { sessionId: current.sessionId }),
-                approvalId: first.approvalId,
-                expectedApprovalRevision: first.approvalRevision,
-                decision: "approve_once",
-                ...(directory ? { workspaceScope: "session" as const } : {}),
-                ...(rule !== undefined ? { rememberRule: rule } : {}),
-                reason: directory
-                  ? "User allowed this directory for this conversation"
-                  : "User allowed this rule for this conversation",
-              },
+            void current.resolvePrimaryByHotkey({
+              ...(current.sessionId === undefined ? {} : { sessionId: current.sessionId }),
+              approvalId: first.approvalId,
+              expectedApprovalRevision: first.approvalRevision,
+              decision: "approve_once",
+              ...(directory ? { workspaceScope: "session" as const } : {}),
+              ...(rule !== undefined ? { rememberRule: rule } : {}),
+              reason: directory
+                ? "User allowed this directory for this conversation"
+                : "User allowed this rule for this conversation",
             });
           }
         }
@@ -170,19 +195,16 @@ export function ApprovalPanel({
       const decision: ConversationApprovalDecision = key === "y" ? "approve_once" : "deny";
       if (!first.availableDecisions.includes(decision)) return;
       event.preventDefault();
-      void current.dispatch({
-        type: "resolve-conversation-approval",
-        input: {
-          ...(current.sessionId === undefined ? {} : { sessionId: current.sessionId }),
-          approvalId: first.approvalId,
-          expectedApprovalRevision: first.approvalRevision,
-          decision,
-          ...(directory && decision === "approve_once" ? { workspaceScope: "turn" as const } : {}),
-          reason:
-            decision === "approve_once"
-              ? "User allowed this request once"
-              : "User denied this request",
-        },
+      void current.resolvePrimaryByHotkey({
+        ...(current.sessionId === undefined ? {} : { sessionId: current.sessionId }),
+        approvalId: first.approvalId,
+        expectedApprovalRevision: first.approvalRevision,
+        decision,
+        ...(directory && decision === "approve_once" ? { workspaceScope: "turn" as const } : {}),
+        reason:
+          decision === "approve_once"
+            ? "User allowed this request once"
+            : "User denied this request",
       });
     };
     window.addEventListener("keydown", onKeyDown);
@@ -190,7 +212,7 @@ export function ApprovalPanel({
   }, [items.length > 0]);
 
   return (
-    <section className={cx(dockStyles.card, approvalStyles.panel, !docked && approvalStyles.inline)} data-ui-approval aria-busy={batchBusy || undefined}>
+    <section className={cx(dockStyles.card, approvalStyles.panel, !docked && approvalStyles.inline)} data-ui-approval aria-busy={panelBusy || undefined}>
       <div className={dockStyles.heading}>
         <MoonMark state="waiting" size={14}/>
         <h2>{t("waitingApproval")}</h2>
@@ -202,7 +224,7 @@ export function ApprovalPanel({
                 className={approvalStyles["batch-button"]}
                 data-tone="danger"
                 data-ui-approval-batch="deny"
-                disabled={batchBusy}
+                disabled={panelBusy}
                 onClick={() => void resolveBatch("deny")}
               >
                 {batchAction === "deny" ? t("denyingAll") : t("denyAll", { count: batchDeniable.length })}
@@ -213,7 +235,7 @@ export function ApprovalPanel({
                 type="button"
                 className={approvalStyles["batch-button"]}
                 data-ui-approval-batch="approve_once"
-                disabled={batchBusy}
+                disabled={panelBusy}
                 onClick={() => void resolveBatch("approve_once")}
               >
                 {batchAction === "approve_once" ? t("allowingAll") : t("allowAllOnce", { count: batchAllowable.length })}
@@ -231,7 +253,7 @@ export function ApprovalPanel({
           isPrimaryShortcut={index === 0}
           hasBatchApprove={batchAllowable.length >= 2}
           dispatch={dispatch}
-          disabled={batchBusy}
+          disabled={panelBusy}
           {...(snapshot.conversation.sessionId === undefined
             ? {}
             : { sessionId: snapshot.conversation.sessionId })}

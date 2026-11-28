@@ -291,10 +291,10 @@ function isWorkspacePermissions(value: unknown): boolean {
         : "selected_routes") &&
     (value.execution.network.commandAccess === "denied" ||
       value.execution.network.commandAccess === "unrestricted") &&
-    value.execution.network.commandAccess ===
-      (value.execution.commands.available && value.preset !== "read_only"
-        ? "unrestricted"
-        : "denied") &&
+    (value.execution.commands.available
+      ? value.preset === "read_only" ||
+        value.execution.network.commandAccess === "unrestricted"
+      : value.execution.network.commandAccess === "denied") &&
     isRecord(value.execution.approval) &&
     value.execution.approval.reviewer === "user" &&
     (value.execution.approval.outOfScope === "ask" ||

@@ -401,6 +401,38 @@ describe("Phase 2074/2075: MagicTreeQr botanical geometry, 4-season palettes, ro
     expect(getContextSpy).not.toHaveBeenCalled();
   });
 
+  it("reacts to live runtime data-motion=reduce toggles by disposing GPU and switching to SVG", async () => {
+    const mockGl = createMockWebGl2();
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(((type: string) => {
+      if (type === "webgl2") return mockGl.gl;
+      return null;
+    }) as unknown as typeof HTMLCanvasElement.prototype.getContext);
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation(() => 1);
+    const cancelRaf = vi.spyOn(window, "cancelAnimationFrame").mockImplementation(() => {});
+
+    const host = document.createElement("div");
+    document.body.append(host);
+    root = createRoot(host);
+    await act(async () => {
+      root!.render(<MagicTreeQr text="https://weixin.qq.com/x/live-reduce" label="Live QR" />);
+    });
+    await act(async () => {
+      await flushGpuInit();
+    });
+    const el = host.querySelector("[data-ui-magic-tree-qr]")!;
+    expect(el.getAttribute("data-qr-backend")).toBe("webgl2");
+
+    await act(async () => {
+      document.documentElement.setAttribute("data-motion", "reduce");
+      await Promise.resolve();
+    });
+    expect(el.getAttribute("data-qr-backend")).toBe("svg");
+    expect(el.getAttribute("data-qr-mode")).toBe("flat");
+    expect(cancelRaf).toHaveBeenCalled();
+    expect(mockGl.deleteProgram).toHaveBeenCalledTimes(7);
+    document.documentElement.removeAttribute("data-motion");
+  });
+
   it("supports compact inline mode with showControls={false} while keeping canvas toggle active", async () => {
     const mockGl = createMockWebGl2();
     vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(((type: string) => {

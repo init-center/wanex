@@ -19,13 +19,17 @@ export const stagingRoot = join(distributionRoot, "staging")
 const nativeTargetPackages = new Map([
   ["darwin-arm64", "@napi-rs/keyring-darwin-arm64"],
   ["darwin-x64", "@napi-rs/keyring-darwin-x64"],
+  ["linux-arm64", "@napi-rs/keyring-linux-arm64-gnu"],
   ["linux-x64", "@napi-rs/keyring-linux-x64-gnu"],
+  ["win32-arm64", "@napi-rs/keyring-win32-arm64-msvc"],
   ["win32-x64", "@napi-rs/keyring-win32-x64-msvc"]
 ])
 const nativeTargetBindingFiles = new Map([
   ["darwin-arm64", "keyring.darwin-arm64.node"],
   ["darwin-x64", "keyring.darwin-x64.node"],
+  ["linux-arm64", "keyring.linux-arm64-gnu.node"],
   ["linux-x64", "keyring.linux-x64-gnu.node"],
+  ["win32-arm64", "keyring.win32-arm64-msvc.node"],
   ["win32-x64", "keyring.win32-x64-msvc.node"]
 ])
 const execFileAsync = promisify(execFile)

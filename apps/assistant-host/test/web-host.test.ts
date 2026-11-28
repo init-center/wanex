@@ -326,7 +326,8 @@ describe("@wanex/assistant-host Web host", () => {
       providers: {
         openai: ["gpt-before-refresh"],
         anthropic: ["claude-before-refresh"],
-        deepseek: ["deepseek-before-refresh"]
+        deepseek: ["deepseek-before-refresh"],
+        google: ["gemini-before-refresh"]
       }
     }
     const modelCatalog: LocalModelCatalogCommands = {
@@ -340,7 +341,8 @@ describe("@wanex/assistant-host Web host", () => {
           providers: {
             openai: ["gpt-after-refresh"],
             anthropic: ["claude-after-refresh"],
-            deepseek: ["deepseek-after-refresh"]
+            deepseek: ["deepseek-after-refresh"],
+            google: ["gemini-after-refresh"]
           }
         }
         return {

@@ -1,4 +1,5 @@
-import { resolve } from "node:path"
+import { homedir } from "node:os"
+import { join, resolve } from "node:path"
 import type { JsonValue } from "@wanex/protocol"
 import type { StartAssistantHostOptions } from "@wanex/assistant-host/application"
 import { modelEndpointFromJson } from "@wanex/runtime/provider"
@@ -24,7 +25,8 @@ const supportedProviderProtocols = new Set([
   "fake",
   "openai-chat-completions",
   "openai-responses",
-  "anthropic-messages"
+  "anthropic-messages",
+  "gemini-generate-content"
 ])
 
 export interface TuiCliComposition {
@@ -41,7 +43,7 @@ export function createTuiCliComposition(
     readonly localization?: import("../i18n/line.js").LineLocalization
   }
 ): TuiCliComposition {
-  const storeDir = resolve(env.WANEX_STORE_DIR ?? defaultStoreDir())
+  const storeDir = resolve(env.WANEX_STORE_DIR ?? resolveDefaultTuiStoreDir(env))
   const modelEndpoint = resolveTuiCliModelEndpoint(env)
   const namespace = wanexLocalCredentialNamespace(storeDir)
   const credentialStore = host?.credentialStore ??
@@ -284,6 +286,18 @@ function optionalValue(value: string | undefined): string | undefined {
     : normalized
 }
 
-function defaultStoreDir(): string {
-  return resolve(process.cwd(), ".wanex-tui")
+export function resolveDefaultTuiStoreDir(
+  env: TuiCliEnvironment,
+  platform: NodeJS.Platform = process.platform,
+  home: string = homedir()
+): string {
+  if (platform === "darwin") {
+    return join(home, "Library", "Application Support", "Wanex", "tui")
+  }
+  if (platform === "win32") {
+    const localAppData = optionalValue(env.LOCALAPPDATA)
+    return join(localAppData ?? join(home, "AppData", "Local"), "Wanex", "tui")
+  }
+  const xdgDataHome = optionalValue(env.XDG_DATA_HOME)
+  return join(xdgDataHome ?? join(home, ".local", "share"), "wanex", "tui")
 }

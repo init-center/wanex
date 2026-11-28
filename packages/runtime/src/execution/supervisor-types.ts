@@ -28,6 +28,8 @@ export interface ChildSupervisorStartRequest {
     readonly columns: number;
     readonly rows: number;
   };
+  /** When true on an interactive terminal, stream all live PTY output without capping at stdoutLimitBytes. */
+  readonly streamUnbounded?: boolean;
   readonly sandbox?: ChildSandboxSpec;
 }
 

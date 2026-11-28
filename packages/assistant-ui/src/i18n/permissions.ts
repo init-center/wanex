@@ -11,6 +11,8 @@ export const permissionsEn = {
   },
   presetDescriptionsWithCommands: {
     read_only: "Read files and run read-only commands without changing them",
+    read_only_unrestricted_network:
+      "Read files and run read-only commands without changing files; commands can still access the network on this platform",
     workspace_edit:
       "Edit added folders, run workspace commands with network access, and ask before accessing other folders",
     full_access:
@@ -37,6 +39,8 @@ export const permissionsZhCN = {
   },
   presetDescriptionsWithCommands: {
     read_only: "只能读取已添加的文件夹和运行只读命令，不能修改",
+    read_only_unrestricted_network:
+      "只能读取已添加的文件夹和运行只读命令，不能修改文件；当前平台上的命令仍可访问网络",
     workspace_edit: "可修改已添加文件夹，运行工作区内命令并访问网络；访问其他文件夹时询问",
     full_access: "无需进一步确认，即可读写文件、运行任意程序并访问网络",
   },

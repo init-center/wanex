@@ -554,6 +554,7 @@ export interface ChildSupervisorStartRequest {
     readonly stdin: Uint8Array;
     // (undocumented)
     readonly stdoutLimitBytes: number;
+    readonly streamUnbounded?: boolean;
     // (undocumented)
     readonly terminal?: {
         readonly columns: number;

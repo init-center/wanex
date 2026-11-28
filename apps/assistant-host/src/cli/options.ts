@@ -37,6 +37,10 @@ export interface LocalCliEnvironment {
   readonly WANEX_ASSISTANT_HOST_ACTIVE_MODEL_ENDPOINT_ID?: string
   readonly WANEX_ASSISTANT_HOST_WORKSPACE_HOST_ID?: string
   readonly WANEX_ASSISTANT_HOST_WORKSPACE_ROOTS_JSON?: string
+  readonly WANEX_ASSISTANT_HOST_WORKSPACE_EXECUTION_ENVIRONMENT?: string
+  readonly WANEX_ASSISTANT_HOST_WORKSPACE_COMMAND_PROGRAMS?: string
+  readonly WANEX_ASSISTANT_HOST_USER_SKILLS_DIR?: string
+  readonly WANEX_USER_SKILLS_DIR?: string
   readonly WANEX_STORE_DIR?: string
   readonly WANEX_SYSTEM_SERVICE_BIN?: string
   readonly WANEX_MODEL_ENDPOINT_ID?: string
@@ -65,6 +69,7 @@ export interface ParseLocalCliOptionsInput {
 
 export interface LocalCliOptions {
   readonly workspace?: WorkspaceHostOptions
+  readonly userSkillsDirectory?: string
   readonly open: boolean
   readonly smoke: boolean
   readonly setupProvider: boolean
@@ -83,6 +88,9 @@ const DEFAULT_LOCAL_WORKSPACE_HOST_ID = "local-assistant"
 const knownFlags = new Set([
   "workspace-host-id",
   "workspace-roots-json",
+  "workspace-execution-environment",
+  "workspace-command-programs",
+  "user-skills-dir",
   "open",
   "smoke",
   "setup-provider",
@@ -176,6 +184,28 @@ export function parseLocalCliOptions(
   const workspaceHostId = configuredWorkspaceHostId ?? DEFAULT_LOCAL_WORKSPACE_HOST_ID
   if (!/^[A-Za-z0-9_.:-]{1,128}$/u.test(workspaceHostId)) throw new Error("workspace-host-id is invalid")
   const initialRoots = rootsJson === undefined ? undefined : parseWorkspaceRoots(rootsJson, input.cwd)
+  const executionEnvironmentInput =
+    flags.get("workspace-execution-environment") ??
+    env.WANEX_ASSISTANT_HOST_WORKSPACE_EXECUTION_ENVIRONMENT
+  const executionEnvironment =
+    executionEnvironmentInput === undefined
+      ? undefined
+      : parseWorkspaceExecutionEnvironment(executionEnvironmentInput)
+  const commandProgramsInput =
+    flags.get("workspace-command-programs") ??
+    env.WANEX_ASSISTANT_HOST_WORKSPACE_COMMAND_PROGRAMS
+  const commandPrograms =
+    commandProgramsInput === undefined
+      ? undefined
+      : parseWorkspaceCommandPrograms(commandProgramsInput)
+  const userSkillsDirInput =
+    flags.get("user-skills-dir") ??
+    env.WANEX_ASSISTANT_HOST_USER_SKILLS_DIR ??
+    env.WANEX_USER_SKILLS_DIR
+  const userSkillsDirectory =
+    userSkillsDirInput === undefined || userSkillsDirInput.trim().length === 0
+      ? undefined
+      : resolvePath(input.cwd, userSkillsDirInput.trim())
 
   return {
     open,
@@ -187,8 +217,38 @@ export function parseLocalCliOptions(
     serviceBin,
     storage,
     modelEndpoints,
-    workspace: { hostId: workspaceHostId, ...(initialRoots === undefined ? {} : { initialRoots }) }
+    ...(userSkillsDirectory === undefined ? {} : { userSkillsDirectory }),
+    workspace: {
+      hostId: workspaceHostId,
+      ...(initialRoots === undefined ? {} : { initialRoots }),
+      ...(executionEnvironment === undefined ? {} : { executionEnvironment }),
+      ...(commandPrograms === undefined ? {} : { commandPrograms })
+    }
   }
+}
+
+function parseWorkspaceExecutionEnvironment(
+  value: string
+): NonNullable<WorkspaceHostOptions["executionEnvironment"]> {
+  const normalized = value.trim()
+  if (
+    normalized === "native" ||
+    normalized === "macos-seatbelt" ||
+    normalized === "platform-sandbox"
+  ) {
+    return normalized
+  }
+  throw new Error(`invalid workspace execution environment: ${value}`)
+}
+
+function parseWorkspaceCommandPrograms(value: string): readonly string[] {
+  const trimmed = value.trim()
+  if (trimmed.length === 0) return []
+  const programs = trimmed.split(",").map((entry) => entry.trim())
+  if (programs.some((entry) => entry.length === 0)) {
+    throw new Error("workspace-command-programs contains an empty entry")
+  }
+  return programs
 }
 
 function parseWorkspaceRoots(value: string, cwd: string): readonly WorkspaceRoot[] {

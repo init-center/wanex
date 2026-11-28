@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { shouldShutdownAfterWindowAllClosed } from "../src/lifecycle.js";
 import {
   createLunarTrayIconPng,
+  createLunarTrayIconRepresentations,
   createTaskbarBadgeOverlayPng,
   DEFAULT_QUICK_ASK_ACCELERATOR,
   DEFAULT_SCREENSHOT_ASK_ACCELERATOR,
@@ -37,6 +38,15 @@ describe("desktop tray and global summon shortcut", () => {
     expect(png.readUInt32BE(16)).toBe(18);
     expect(png.readUInt32BE(20)).toBe(18);
     expect(png.subarray(png.length - 8, png.length - 4).toString("ascii")).toBe("IEND");
+
+    const darwinReps = createLunarTrayIconRepresentations("darwin", false);
+    expect(darwinReps.size1x).toBe(18);
+    expect(darwinReps.x1.readUInt32BE(16)).toBe(18);
+    expect(darwinReps.x2.readUInt32BE(16)).toBe(36);
+    const winReps = createLunarTrayIconRepresentations("win32", true);
+    expect(winReps.size1x).toBe(16);
+    expect(winReps.x1.readUInt32BE(16)).toBe(16);
+    expect(winReps.x2.readUInt32BE(16)).toBe(32);
   });
 
   it("picks contrasting tray icon colors across platforms and generates valid Windows taskbar badge PNGs", () => {

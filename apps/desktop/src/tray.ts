@@ -5,6 +5,9 @@ import type { TrayActivitySummary } from "./notifications/bridge.js";
 export const DEFAULT_SUMMON_ACCELERATOR = "CommandOrControl+Shift+Space";
 export const DEFAULT_QUICK_ASK_ACCELERATOR = "Alt+Shift+Space";
 export const DEFAULT_SCREENSHOT_ASK_ACCELERATOR = "CommandOrControl+Shift+X";
+export const DEFAULT_NEW_CONVERSATION_ACCELERATOR = "CommandOrControl+N";
+export const DEFAULT_SETTINGS_ACCELERATOR = "CommandOrControl+,";
+export const DEFAULT_SHORTCUTS_ACCELERATOR = "CommandOrControl+/";
 
 export interface DesktopTrayLabels {
   readonly tooltip: string;
@@ -98,6 +101,23 @@ export function resolveLunarTrayIconColor(
 ): readonly [number, number, number] {
   if (platform === "darwin") return [0, 0, 0];
   return shouldUseDarkColors ? [245, 245, 244] : [24, 24, 27];
+}
+
+/**
+ * Generates @1x and @2x tray icon PNG buffers so macOS Retina and Windows/Linux
+ * HiDPI displays render crisp tray icons without upscaling blur.
+ */
+export function createLunarTrayIconRepresentations(
+  platform: NodeJS.Platform,
+  shouldUseDarkColors: boolean,
+): { readonly size1x: number; readonly x1: Buffer; readonly x2: Buffer } {
+  const color = resolveLunarTrayIconColor(platform, shouldUseDarkColors);
+  const size1x = platform === "darwin" ? 18 : 16;
+  return {
+    size1x,
+    x1: createLunarTrayIconPng(size1x, { color }),
+    x2: createLunarTrayIconPng(size1x * 2, { color }),
+  };
 }
 
 /**

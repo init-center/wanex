@@ -132,12 +132,21 @@ export function parseWanexDesktopCredentialArtifactManifest(
   return value as WanexDesktopCredentialArtifactManifest
 }
 
+const SUPPORTED_DESKTOP_TARGET_IDS = new Set([
+  "darwin-arm64",
+  "darwin-x64",
+  "win32-x64",
+  "win32-arm64",
+  "linux-x64",
+  "linux-arm64",
+])
+
 export function desktopTargetId(
   platform: NodeJS.Platform,
   arch: NodeJS.Architecture
 ): string {
   const id = `${platform}-${arch}`
-  if (!new Set(["darwin-arm64", "darwin-x64", "win32-x64"]).has(id)) {
+  if (!SUPPORTED_DESKTOP_TARGET_IDS.has(id)) {
     throw new Error(`unsupported desktop target: ${id}`)
   }
   return id

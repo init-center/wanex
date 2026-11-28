@@ -194,6 +194,8 @@ html[data-window-chrome="integrated-macos"] .sidebar button, html[data-window-ch
 @media (prefers-reduced-motion: reduce) {
   .sidebar, [data-ui-layout][data-ui-sidebar-open="true"] .sidebar { transition: none; }
 }
+:global([data-motion="reduce"]) .sidebar,
+:global([data-motion="reduce"]) [data-ui-layout][data-ui-sidebar-open="true"] .sidebar { transition: none; }
 @media (pointer: coarse) {
   .desktop-sidebar-toggle[data-ui-icon-button] { top: calc(var(--frame-gap) + var(--size-topbar) / 2 - 22px); }
   .topbar { padding-block: 2px; }

@@ -156,8 +156,18 @@ function Selector({
     !readOnly && permissions.execution.commands.available
       ? "presetDescriptionsWithCommands"
       : "presetDescriptions";
-  const description = (preset: WorkspacePermissionPreset): string =>
-    t(`${descriptionKey}.${preset}`);
+  const description = (preset: WorkspacePermissionPreset): string => {
+    if (
+      !readOnly &&
+      permissions.execution.commands.available &&
+      preset === "read_only" &&
+      permissions.preset === "read_only" &&
+      permissions.execution.network?.commandAccess === "unrestricted"
+    ) {
+      return t("presetDescriptionsWithCommands.read_only_unrestricted_network");
+    }
+    return t(`${descriptionKey}.${preset}`);
+  };
   return (
     <>
       <CSPProvider disableStyleElements>

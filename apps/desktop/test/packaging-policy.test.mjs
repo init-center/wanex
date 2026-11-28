@@ -1,4 +1,3 @@
-import { verifyTerminalArtifact } from "../scripts/terminal-artifact.mjs";
 import { formatWanexDesktopError } from "../src/errors.ts";
 import { createPackage } from "@electron/asar";
 import { chmod, cp, mkdir, mkdtemp, readFile, readdir, realpath, rm, stat, writeFile } from "node:fs/promises";
@@ -55,10 +54,6 @@ import {
 } from "../scripts/electron-artifact.mjs";
 
 const tempDirs = [];
-const desktopStageTarget =
-  process.platform === "darwin" || process.platform === "win32"
-    ? {}
-    : { platform: "darwin", arch: "arm64" };
 
 it("requires external installed-chat evidence without weakening window security", () => {
   const runtime = {
@@ -176,14 +171,13 @@ describe("Desktop packaging policy", () => {
   });
 
   it("builds one dependency-free application bundle with a private preload", async () => {
-    const built = await buildDesktop(desktopStageTarget);
-    const terminal = await verifyTerminalArtifact(join(stagingDir, "terminal"), desktopStageTarget);
+    const built = await buildDesktop();
     expect(built).toMatchObject({
       kind: "wanex.desktop.staging-receipt",
       bytes: expect.any(Number),
       hasNodeModules: false,
     });
-    expect(built.fileCount).toBeGreaterThanOrEqual(terminal.files.length + 9);
+    expect(built.fileCount).toBeGreaterThanOrEqual(8);
     const manifest = JSON.parse(
       await readFile(join(stagingDir, "package.json"), "utf8"),
     );
@@ -234,7 +228,6 @@ describe("Desktop packaging policy", () => {
       "@wanex/workspace",
       "@xterm/addon-fit",
       "@xterm/xterm",
-      "node-pty",
       "react",
       "react-dom",
     ].sort());
@@ -329,34 +322,31 @@ describe("Desktop packaging policy", () => {
   });
 
   it("rejects staging dependencies and unexpected files", async () => {
-    await buildDesktop(desktopStageTarget);
+    await buildDesktop();
     const root = await copyToTemp(stagingDir, "wanex-desktop-stage-");
     const manifestPath = join(root, "package.json");
     const manifest = JSON.parse(await readFile(manifestPath, "utf8"));
     manifest.dependencies = { bad: "1.0.0" };
     await writeFile(manifestPath, JSON.stringify(manifest), "utf8");
-    await expect(auditDesktopStaging(root, desktopStageTarget)).rejects.toThrow(
+    await expect(auditDesktopStaging(root)).rejects.toThrow(
       "must not declare dependencies",
     );
     delete manifest.dependencies;
     await writeFile(manifestPath, JSON.stringify(manifest), "utf8");
     await writeFile(join(root, "unexpected.cjs"), "module.exports = {}\n", "utf8");
-    await expect(auditDesktopStaging(root, desktopStageTarget)).rejects.toThrow(
+    await expect(auditDesktopStaging(root)).rejects.toThrow(
       "unexpected files",
     );
   }, 45_000);
 
   it("audits one ASAR and both exact external native resources", async () => {
-    await buildDesktop(desktopStageTarget);
+    await buildDesktop();
     const root = await temporaryDirectory("wanex-desktop-package-");
     const stagedNativeDir = await createNativeFixture();
     const stagedCredentialDir = await createCredentialFixture();
     const resources = desktopResourcesDir(root);
     await mkdir(resources, { recursive: true });
-    const asarInput = join(root, "asar-input"); await cp(stagingDir, asarInput, { recursive: true });
-    await rm(join(asarInput, "terminal"), { recursive: true });
-    await createPackage(asarInput, join(resources, "app.asar")); await rm(asarInput, { recursive: true });
-    await cp(join(stagingDir, "terminal"), join(resources, "terminal"), { recursive: true });
+    await createPackage(stagingDir, join(resources, "app.asar"));
     await Promise.all([
       cp(stagedNativeDir, join(resources, "native"), { recursive: true }),
       cp(stagedCredentialDir, join(resources, "credentials"), {
@@ -367,7 +357,6 @@ describe("Desktop packaging policy", () => {
       packageDir: root,
       stagedNativeDir,
       stagedCredentialDir,
-      ...desktopStageTarget,
     });
     expect(packaged).toMatchObject({
       hasApplicationNodeModules: false,
@@ -390,7 +379,6 @@ describe("Desktop packaging policy", () => {
         packageDir: root,
         stagedNativeDir,
         stagedCredentialDir,
-        ...desktopStageTarget,
       }),
     ).rejects.toThrow("credential resource differs");
   }, 45_000);

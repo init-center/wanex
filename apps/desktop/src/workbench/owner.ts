@@ -1,8 +1,15 @@
 import { realpath } from "node:fs/promises";
 import { basename } from "node:path";
 import { WebContentsView, type BrowserWindow } from "electron";
-import type { IPty } from "node-pty";
-import { browserAddress, resolveTerminalShell, terminalEnvironment, validBounds, validTabId } from "./policy.js";
+import type { ChildInteractiveTerminalProcess } from "@wanex/runtime/execution";
+import {
+  browserAddress,
+  resolveTerminalShell,
+  resolveTerminalShellArgs,
+  terminalEnvironment,
+  validBounds,
+  validTabId,
+} from "./policy.js";
 import type { BrowserState, WorkbenchEvent } from "./bridge.js";
 import {
   commitWorkspaceGitChanges,
@@ -20,14 +27,42 @@ import {
 
 export const WORKBENCH_BROWSER_PARTITION = "persist:wanex-workbench-browser";
 
+export interface WorkbenchTerminalSpawnRequest {
+  readonly id: string;
+  readonly program: string;
+  readonly args: readonly string[];
+  readonly cwd: string;
+  readonly environment: Readonly<Record<string, string>>;
+  readonly columns: number;
+  readonly rows: number;
+}
+
+export type WorkbenchTerminalSpawner = (
+  request: WorkbenchTerminalSpawnRequest,
+) => Promise<ChildInteractiveTerminalProcess>;
+
 interface SharedWorkbenchSessionPolicy {
   allowed: (url: string) => boolean;
 }
 
 const configuredWorkbenchSessions = new WeakMap<Electron.Session, SharedWorkbenchSessionPolicy>();
+const utf8Encoder = new TextEncoder();
 
 interface BrowserTab { readonly kind: "browser"; readonly view: WebContentsView; failed: boolean }
-interface TerminalTab { readonly kind: "terminal"; readonly process: IPty; readonly cwd: string; sequence: number; ack: number; pending: string; timer?: ReturnType<typeof setTimeout> | undefined; ended: boolean; exited: boolean; exitCode?: number; exitSent: boolean }
+interface TerminalTab {
+  readonly kind: "terminal";
+  readonly process: ChildInteractiveTerminalProcess;
+  readonly cwd: string;
+  sequence: number;
+  ack: number;
+  pending: string;
+  timer?: ReturnType<typeof setTimeout> | undefined;
+  resumePump?: (() => void) | undefined;
+  ended: boolean;
+  exited: boolean;
+  exitCode?: number;
+  exitSent: boolean;
+}
 interface FilesTab { readonly kind: "files"; readonly root: string }
 type Tab = BrowserTab | TerminalTab | FilesTab;
 
@@ -40,12 +75,11 @@ export function createWorkbenchOwner(options: {
   readonly chooseDirectory: () => Promise<string | undefined>;
   readonly resolveAuthorizedDirectory?: (candidatePath: string, sessionId?: string) => Promise<string | undefined>;
   readonly revealItem?: (absolutePath: string) => void;
-  readonly spawn: typeof import("node-pty").spawn;
+  readonly spawnTerminal: WorkbenchTerminalSpawner;
   readonly environment: NodeJS.ProcessEnv;
 }) {
   const tabs = new Map<string, Tab>();
   const opening = new Map<string, object>();
-  const closing = new Map<TerminalTab, ReturnType<typeof setTimeout>>();
   const attachedSessions = new Set<Electron.Session>();
   let epoch = 0, disposed = false;
   const emit = (event: WorkbenchEvent) => { if (!disposed && !options.window.isDestroyed()) options.send(event); };
@@ -72,6 +106,13 @@ export function createWorkbenchOwner(options: {
     const wc = tab.view.webContents;
     return { url: wc.getURL(), title: wc.getTitle().slice(0, 200), loading: wc.isLoading(), back: wc.navigationHistory.canGoBack(), forward: wc.navigationHistory.canGoForward(), ...(tab.failed ? { failed: true } : {}) };
   }
+  function wakeTerminalPump(tab: TerminalTab): void {
+    const resume = tab.resumePump;
+    if (resume !== undefined) {
+      tab.resumePump = undefined;
+      resume();
+    }
+  }
   function close(id: string) {
     opening.delete(id);
     const tab = tabs.get(id); tabs.delete(id);
@@ -82,13 +123,11 @@ export function createWorkbenchOwner(options: {
       }
     } else if (tab?.kind === "terminal") {
       clearTimeout(tab.timer);
+      tab.timer = undefined;
       if (!tab.ended) {
         tab.ended = true;
-        try { tab.process.kill(); } catch { /* Already exited. */ }
-        if (!tab.exited) closing.set(tab, setTimeout(() => {
-          closing.delete(tab);
-          if (!tab.exited) { try { tab.process.kill("SIGKILL"); } catch { /* Already exited. */ } }
-        }, 500));
+        wakeTerminalPump(tab);
+        void tab.process.terminate("cancelled").catch(() => { /* Already exited. */ });
       }
     }
   }
@@ -100,15 +139,74 @@ export function createWorkbenchOwner(options: {
     tab.timer = undefined;
     if (tabs.get(id) !== tab || tab.sequence - tab.ack >= 8) return;
     if (!tab.pending) {
-      if (tab.ended && !tab.exitSent && tab.ack === tab.sequence) { tab.exitSent = true; emit({ kind: "exit", id, code: tab.exitCode ?? 0 }); }
+      if (tab.ended && !tab.exitSent && tab.ack === tab.sequence) {
+        tab.exitSent = true;
+        emit({ kind: "exit", id, code: tab.exitCode ?? 0 });
+      }
       return;
     }
     let end = Math.min(32768, tab.pending.length);
     if (end < tab.pending.length && /[\uD800-\uDBFF]/u.test(tab.pending[end - 1]!)) end--;
     const data = tab.pending.slice(0, end); tab.pending = tab.pending.slice(end);
     emit({ kind: "output", id, data, sequence: ++tab.sequence });
-    if (!tab.ended && tab.sequence - tab.ack >= 8) tab.process.pause();
-    else if (tab.pending) tab.timer = setTimeout(() => flush(id, tab), 16);
+    if (tab.sequence - tab.ack < 8) {
+      if (tab.pending.length < 65536) wakeTerminalPump(tab);
+      if (tab.pending) tab.timer = setTimeout(() => flush(id, tab), 16);
+    }
+  }
+  function pumpTerminalEvents(id: string, tab: TerminalTab): void {
+    const decoder = new TextDecoder("utf-8", { fatal: false });
+    void tab.process.wait().catch(() => {});
+    void (async () => {
+      try {
+        for await (const event of tab.process.events) {
+          if (tabs.get(id) !== tab || disposed) break;
+          if (event.type === "data") {
+            const text = decoder.decode(event.bytes, { stream: true });
+            if (text.length > 0) {
+              tab.pending += text;
+              if (!tab.timer && tab.sequence - tab.ack < 8) {
+                tab.timer = setTimeout(() => flush(id, tab), 16);
+              }
+            }
+            while (
+              tabs.get(id) === tab &&
+              !tab.ended &&
+              !disposed &&
+              (tab.pending.length >= 65536 || tab.sequence - tab.ack >= 8)
+            ) {
+              await new Promise<void>((resolve) => {
+                tab.resumePump = resolve;
+              });
+            }
+          } else if (event.type === "terminal") {
+            const trailing = decoder.decode();
+            if (trailing.length > 0) tab.pending += trailing;
+            tab.exited = true;
+            if (tabs.get(id) === tab) {
+              tab.ended = true;
+              tab.exitCode = event.evidence.exitCode ?? 0;
+              clearTimeout(tab.timer);
+              flush(id, tab);
+            }
+            return;
+          }
+        }
+      } catch {
+        // Helper stream failed; treat as terminal exit below.
+      }
+      if (!tab.exited) {
+        const trailing = decoder.decode();
+        if (trailing.length > 0) tab.pending += trailing;
+        tab.exited = true;
+        if (tabs.get(id) === tab) {
+          tab.ended = true;
+          tab.exitCode = tab.exitCode ?? 1;
+          clearTimeout(tab.timer);
+          flush(id, tab);
+        }
+      }
+    })();
   }
   async function resolveDirectory(v: Record<string, unknown>): Promise<string | undefined> {
     const preferredCwd =
@@ -216,38 +314,54 @@ export function createWorkbenchOwner(options: {
         try {
           const cwd = await resolveDirectory(v);
           if (!cwd || disposed || captured !== epoch || opening.get(id) !== attempt) return undefined;
-          const windows = process.platform === "win32";
           const program = resolveTerminalShell(process.platform, options.environment);
-          const processHandle = options.spawn(program, windows ? [] : ["-l"], { name: "xterm-256color", cols: 80, rows: 24, cwd, env: terminalEnvironment(options.environment) });
-          const tab: TerminalTab = { kind: "terminal", process: processHandle, cwd, sequence: 0, ack: 0, pending: "", ended: false, exited: false, exitSent: false };
+          const args = resolveTerminalShellArgs(process.platform, program);
+          const processHandle = await options.spawnTerminal({
+            id,
+            program,
+            args,
+            cwd,
+            environment: terminalEnvironment(options.environment),
+            columns: 80,
+            rows: 24,
+          });
+          if (disposed || captured !== epoch || opening.get(id) !== attempt) {
+            void processHandle.terminate("cancelled").catch(() => {});
+            void processHandle.wait().catch(() => {});
+            return undefined;
+          }
+          const tab: TerminalTab = {
+            kind: "terminal",
+            process: processHandle,
+            cwd,
+            sequence: 0,
+            ack: 0,
+            pending: "",
+            ended: false,
+            exited: false,
+            exitSent: false,
+          };
           tabs.set(id, tab);
-          processHandle.onData(data => {
-            if (tabs.get(id) !== tab) return;
-            tab.pending += data;
-            if (tab.pending.length >= 65536) tab.process.pause();
-            if (!tab.timer && tab.sequence - tab.ack < 8) tab.timer = setTimeout(() => flush(id, tab), 16);
-          });
-          processHandle.onExit(event => {
-            tab.exited = true; clearTimeout(closing.get(tab)); closing.delete(tab);
-            if (tabs.get(id) === tab) { tab.ended = true; tab.exitCode = event.exitCode; clearTimeout(tab.timer); flush(id, tab); }
-          });
+          pumpTerminalEvents(id, tab);
           return { cwd };
         } finally { if (opening.get(id) === attempt) opening.delete(id); }
       }
       if (v.type === "terminal-input") {
         if (typeof v.data !== "string" || v.data.length > 32768) throw new Error("Invalid terminal input");
-        requireTerminal(id).process.write(v.data); return;
+        await requireTerminal(id).process.write(utf8Encoder.encode(v.data));
+        return;
       }
       if (v.type === "terminal-resize") {
         if (![v.cols, v.rows].every(n => typeof n === "number" && Number.isSafeInteger(n) && n >= 2 && n <= 500)) throw new Error("Invalid terminal size");
-        requireTerminal(id).process.resize(v.cols as number, v.rows as number); return;
+        await requireTerminal(id).process.resize({ columns: v.cols as number, rows: v.rows as number });
+        return;
       }
       if (v.type === "terminal-ack") {
         const tab = tabs.get(id);
         if (tab?.kind !== "terminal" || typeof v.sequence !== "number" || !Number.isSafeInteger(v.sequence) || v.sequence > tab.sequence || v.sequence <= tab.ack) return;
         tab.ack = v.sequence;
         if (tab.sequence - tab.ack < 8) {
-          if (!tab.ended && tab.pending.length < 65536) tab.process.resume();
+          if (!tab.ended && tab.pending.length < 65536) wakeTerminalPump(tab);
           if (!tab.timer) tab.timer = setTimeout(() => flush(id, tab), 0);
         }
         return;
@@ -350,8 +464,6 @@ export function createWorkbenchOwner(options: {
         if (policy?.allowed === allowed) policy.allowed = () => false;
       }
       attachedSessions.clear();
-      for (const [tab, timer] of closing) { clearTimeout(timer); if (!tab.exited) { try { tab.process.kill("SIGKILL"); } catch { /* Already exited. */ } } }
-      closing.clear();
     },
   };
 }

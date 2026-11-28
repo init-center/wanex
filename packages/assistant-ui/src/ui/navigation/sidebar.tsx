@@ -28,7 +28,7 @@ import { groupSidebarSessions } from "./recency.js";
 import type { DispatchAction, DispatchActionResult } from "../shared/action.js";
 import { GroupRow } from "./group-row.js";
 import { SessionRow } from "./session-row.js";
-import { useNavigationShortcuts, primaryModifierLabel } from "./shortcuts.js";
+import { useNavigationShortcuts, formatShortcut } from "./shortcuts.js";
 import { useSidebarLayout } from "./use-sidebar-layout.js";
 import { ThemeIcon } from "./theme-icon.js";
 
@@ -133,7 +133,8 @@ export function Sidebar({
     ...(navigateBack ? { navigateBack } : {}),
     ...(navigateForward ? { navigateForward } : {}),
   });
-  const modifier = primaryModifierLabel();
+  const newShortcut = formatShortcut("N");
+  const searchShortcut = formatShortcut("K");
   const canCreateDiscussion =
     snapshot.team.availability?.capabilities.canCreateDiscussion === true;
   const canCreateCoordinated =
@@ -217,10 +218,10 @@ export function Sidebar({
         data-ui-initial-focus
         onClick={startNew}
       >
-        <Plus size={18} aria-hidden="true" /> {t("newConversation")}<kbd>{modifier} N</kbd>
+        <Plus size={18} aria-hidden="true" /> {t("newConversation")}<kbd>{newShortcut}</kbd>
       </button>
       <button type="button" className={navigationStyles["nav-action"]} data-ui-session-search onClick={openSearch}>
-        <Search size={16} aria-hidden="true"/><span>{t("search")}</span><kbd>{modifier} K</kbd>
+        <Search size={16} aria-hidden="true"/><span>{t("search")}</span><kbd>{searchShortcut}</kbd>
       </button>
       <ul className={navigationStyles["session-library"]} data-ui-session-list aria-label={t("navigation")} ref={layout.libraryRef}>
         <li role="presentation" className={navigationStyles["sidebar-hover"]} ref={layout.highlightRef} aria-hidden="true" />

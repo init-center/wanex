@@ -1,6 +1,5 @@
 #!/usr/bin/env node
 import { buildTerminalFrame } from "./terminal-frame.mjs";
-import { stageTerminalArtifact } from "./terminal-artifact.mjs";
 import { spawn } from "node:child_process";
 import { watch } from "node:fs";
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
@@ -129,7 +128,6 @@ export async function buildDesktopDevelopment({ root, outDir, onInput = () => {}
   };
   const main = await buildNode({ cwd: root, entry: { main: join(root, "apps/desktop/src/main.ts") }, outDir, format: "cjs", target: "es2022", entryFileNames: "[name].cjs", external: ["electron"], environment: "development", plugins: [plugin, await createWanexSourceResolver()] });
   const preload = await buildNode({ cwd: root, entry: { preload: join(root, "apps/desktop/src/preload.ts") }, outDir, format: "cjs", target: "es2022", entryFileNames: "[name].cjs", external: ["electron"], environment: "development", plugins: [plugin] });
-  await stageTerminalArtifact(join(outDir, "terminal"));
   await writeFile(join(outDir, "package.json"), JSON.stringify({ name: "wanex-desktop-development", private: true, main: "main.cjs" }));
   return { modules: [...new Set([...main.modules, ...preload.modules, ...terminalModules])].filter(path => /^(?:apps|packages|scripts)\//.test(path) && !isAbsolute(path)) };
 }

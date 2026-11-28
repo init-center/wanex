@@ -240,7 +240,9 @@ function validateTopLevelPolicy(policy) {
   const expectedTargets = [
     "darwin-arm64",
     "darwin-x64",
+    "linux-arm64",
     "linux-x64",
+    "win32-arm64",
     "win32-x64"
   ]
   const actualTargets = Object.keys(policy.nativePackages).sort()
@@ -271,11 +273,23 @@ function validateNativePackagePolicy(targetId, configured) {
       arch: "x64",
       rustTarget: "x86_64-apple-darwin"
     },
+    "linux-arm64": {
+      name: "@wanex/system-service-linux-arm64",
+      platform: "linux",
+      arch: "arm64",
+      rustTarget: "aarch64-unknown-linux-gnu"
+    },
     "linux-x64": {
       name: "@wanex/system-service-linux-x64",
       platform: "linux",
       arch: "x64",
       rustTarget: "x86_64-unknown-linux-gnu"
+    },
+    "win32-arm64": {
+      name: "@wanex/system-service-win32-arm64",
+      platform: "win32",
+      arch: "arm64",
+      rustTarget: "aarch64-pc-windows-msvc"
     },
     "win32-x64": {
       name: "@wanex/system-service-win32-x64",

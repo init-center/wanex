@@ -52,9 +52,10 @@ describe("Desktop bilingual native presentation", () => {
     const onOpenShortcuts = vi.fn();
     const actions = { onNewConversation, onOpenSettings, onOpenShortcuts };
     const darwin = flatten(owner.menuTemplate("darwin", actions));
-    expect(darwin.find((entry) => entry.label === "Settings…")?.accelerator).toBe("CmdOrControl+,");
-    expect(darwin.find((entry) => entry.label === "New Conversation")?.accelerator).toBe("CmdOrControl+N");
-    expect(darwin.find((entry) => entry.label === "Keyboard Shortcuts")?.accelerator).toBe("CmdOrControl+/");
+    expect(darwin.find((entry) => entry.label === "Settings…")?.accelerator).toBe("CommandOrControl+,");
+    expect(darwin.find((entry) => entry.label === "New Conversation")?.accelerator).toBe("CommandOrControl+N");
+    expect(darwin.find((entry) => entry.label === "Keyboard Shortcuts")?.accelerator).toBe("CommandOrControl+/");
+    expect(darwin.some((entry) => entry.role === "zoom")).toBe(true);
     (darwin.find((entry) => entry.label === "New Conversation")?.click as (() => void) | undefined)?.();
     (darwin.find((entry) => entry.label === "Settings…")?.click as (() => void) | undefined)?.();
     (darwin.find((entry) => entry.label === "Keyboard Shortcuts")?.click as (() => void) | undefined)?.();
@@ -64,9 +65,12 @@ describe("Desktop bilingual native presentation", () => {
 
     owner.setDisplayLocale("zh-CN");
     const winZh = flatten(owner.menuTemplate("win32", actions));
-    expect(winZh.find((entry) => entry.label === "设置…")?.accelerator).toBe("CmdOrControl+,");
-    expect(winZh.find((entry) => entry.label === "新建对话")?.accelerator).toBe("CmdOrControl+N");
-    expect(winZh.find((entry) => entry.label === "快捷键")?.accelerator).toBe("CmdOrControl+/");
+    expect(winZh.find((entry) => entry.label === "设置…")?.accelerator).toBe("CommandOrControl+,");
+    expect(winZh.find((entry) => entry.label === "新建对话")?.accelerator).toBe("CommandOrControl+N");
+    expect(winZh.find((entry) => entry.label === "快捷键")?.accelerator).toBe("CommandOrControl+/");
+    expect(winZh.some((entry) => entry.role === "zoom")).toBe(false);
+    expect(winZh.some((entry) => entry.role === "about")).toBe(true);
+    expect(owner.badgeUnread(3)).toBe("3 条未读");
     expect(owner.crashText()).toEqual({
       title: desktopZhCN.crashTitle,
       message: desktopZhCN.crashMessage,

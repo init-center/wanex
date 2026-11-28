@@ -205,6 +205,7 @@ class NativeChildTerminalProcess implements ChildInteractiveTerminalProcess {
         stderr_limit_bytes: 0,
         termination_grace_ms: this.request.terminationGraceMs,
         terminal: true,
+        ...(this.request.streamUnbounded === true ? { stream_unbounded: true } : {}),
         terminal_columns: this.request.terminal?.columns,
         terminal_rows: this.request.terminal?.rows,
         ...(this.request.sandbox === undefined

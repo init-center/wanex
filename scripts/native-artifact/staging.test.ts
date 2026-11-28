@@ -101,7 +101,7 @@ describe("native artifact staging", () => {
     await writeFile(sourceBin, "fixture")
     await expect(stageNativeArtifact({
       workspaceRoot,
-      targetId: "linux-arm64",
+      targetId: "freebsd-x64",
       sourceBin,
       releaseVersion: "1.0.0",
       serviceVersion: "1.0.0",
@@ -122,8 +122,10 @@ describe("native artifact staging", () => {
     expect(nativeTargetId("darwin", "arm64")).toBe("darwin-arm64")
     expect(nativeTargetId("darwin", "x64")).toBe("darwin-x64")
     expect(nativeTargetId("win32", "x64")).toBe("win32-x64")
+    expect(nativeTargetId("win32", "arm64")).toBe("win32-arm64")
     expect(nativeTargetId("linux", "x64")).toBe("linux-x64")
-    expect(() => nativeTargetId("linux", "arm64")).toThrow("unsupported")
+    expect(nativeTargetId("linux", "arm64")).toBe("linux-arm64")
+    expect(() => nativeTargetId("freebsd", "x64")).toThrow("unsupported")
   })
 })
 

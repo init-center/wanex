@@ -1,6 +1,13 @@
 import type { MenuItemConstructorOptions, OpenDialogOptions } from "electron";
 import { createLocalization, resolveLocale, type AppLocale, type LanguagePreference } from "@wanex/assistant-ui/localization";
 import type { TrayActivitySummary } from "../notifications/bridge.js";
+import {
+  DEFAULT_NEW_CONVERSATION_ACCELERATOR,
+  DEFAULT_QUICK_ASK_ACCELERATOR,
+  DEFAULT_SCREENSHOT_ASK_ACCELERATOR,
+  DEFAULT_SETTINGS_ACCELERATOR,
+  DEFAULT_SHORTCUTS_ACCELERATOR,
+} from "../tray.js";
 import { desktopResources } from "./resources.js";
 
 export function createDesktopNativeLocalization(clientLanguages: readonly string[]) {
@@ -61,6 +68,10 @@ export function createDesktopNativeLocalization(clientLanguages: readonly string
         },
       };
     },
+    badgeUnread(count: number): string {
+      const t = instance.getFixedT(null, "desktop");
+      return count > 0 ? t("trayStatusUnread", { count }) : "";
+    },
     crashText() {
       const t = instance.getFixedT(null, "desktop");
       return {
@@ -86,27 +97,27 @@ export function createDesktopNativeLocalization(clientLanguages: readonly string
       const mac = platform === "darwin";
       const settingsItem: MenuItemConstructorOptions = {
         label: t("menuSettings"),
-        accelerator: "CmdOrControl+,",
+        accelerator: DEFAULT_SETTINGS_ACCELERATOR,
         click: () => { actions?.onOpenSettings?.(); },
       };
       const newChatItem: MenuItemConstructorOptions = {
         label: t("menuNewConversation"),
-        accelerator: "CmdOrControl+N",
+        accelerator: DEFAULT_NEW_CONVERSATION_ACCELERATOR,
         click: () => { actions?.onNewConversation?.(); },
       };
       const quickAskItem: MenuItemConstructorOptions = {
         label: t("menuQuickAsk"),
-        accelerator: "Alt+Shift+Space",
+        accelerator: DEFAULT_QUICK_ASK_ACCELERATOR,
         click: () => { actions?.onQuickAsk?.(); },
       };
       const screenshotAskItem: MenuItemConstructorOptions = {
         label: t("menuScreenshotAsk"),
-        accelerator: "CmdOrControl+Shift+X",
+        accelerator: DEFAULT_SCREENSHOT_ASK_ACCELERATOR,
         click: () => { actions?.onScreenshotAsk?.(); },
       };
       const shortcutsItem: MenuItemConstructorOptions = {
         label: t("menuShortcuts"),
-        accelerator: "CmdOrControl+/",
+        accelerator: DEFAULT_SHORTCUTS_ACCELERATOR,
         click: () => { actions?.onOpenShortcuts?.(); },
       };
       return [
@@ -130,10 +141,14 @@ export function createDesktopNativeLocalization(clientLanguages: readonly string
           item("resetZoom", "menuActualSize"), item("zoomIn", "menuZoomIn"), item("zoomOut", "menuZoomOut"), separator,
           item("togglefullscreen", "menuFullscreen"),
         ] },
-        { role: "windowMenu", label: t("menuWindow"), submenu: [item("minimize", "menuMinimize"), item("zoom", "menuZoom"),
-          ...(mac ? [separator, item("front", "menuFront")] : [item("close", "menuClose")]),
+        { role: "windowMenu", label: t("menuWindow"), submenu: [
+          item("minimize", "menuMinimize"),
+          ...(mac ? [item("zoom", "menuZoom"), separator, item("front", "menuFront")] : [item("close", "menuClose")]),
         ] },
-        { role: "help", label: t("menuHelp"), submenu: [shortcutsItem] },
+        { role: "help", label: t("menuHelp"), submenu: [
+          shortcutsItem,
+          ...(mac ? [] : [separator, item("about", "menuAbout")]),
+        ] },
       ];
     },
   };

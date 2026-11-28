@@ -108,15 +108,13 @@ fn hold_workspace_lock(
             Err(std::fs::TryLockError::Error(error)) => return Err(error.into()),
         }
     }
-    serde_json::to_writer(
+    crate::util::write_json_line(
         &mut output,
         &WorkspaceLockAcquired {
             protocol: 1,
             kind: "workspace_lock_acquired",
         },
     )?;
-    output.write_all(b"\n")?;
-    output.flush()?;
     match control.recv() {
         Ok(result) => Ok(result?),
         Err(_) => Err(io::Error::new(

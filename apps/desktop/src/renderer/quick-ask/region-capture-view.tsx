@@ -8,6 +8,7 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from "react";
 import type { AppLocale } from "@wanex/assistant-ui/localization";
+import { desktopMessagesFor } from "../../localization/resources.js";
 import type {
   DesktopRegionCaptureFrame,
   DesktopRegionCaptureRect,
@@ -93,10 +94,7 @@ export function RegionCaptureView(props: {
   }, [finish]);
 
   const selection = rectFromDrag(drag);
-  const hint =
-    locale === "zh-CN"
-      ? "拖动框选截屏区域 · Esc 或右键取消"
-      : "Drag to capture a region · Esc or right-click to cancel";
+  const hint = desktopMessagesFor(locale).regionCaptureHint;
 
   const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (event.button !== 0) {

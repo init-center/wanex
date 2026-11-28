@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useCallback, useState, type FormEvent, type ReactNode } from "react";
 import type {
   AudioSpeechConfigSnapshot,
   AudioSpeechMode,
   Client,
+  SaveAudioSpeechConfigRequest,
 } from "../../client/contracts.js";
 import { useAppTranslation } from "../../i18n/provider.js";
 import { CheckCircle2, ChevronRight, Volume2 } from "../icons/index.js";
@@ -15,6 +16,7 @@ import { Switch } from "../primitives/switch.js";
 import { StatusToast } from "../primitives/toast.js";
 import settings from "./styles.module.css";
 import styles from "./model-settings.module.css";
+import { useVoiceConfigDialog } from "./use-voice-config-dialog.js";
 import {
   detectPresetByOrigin,
   renderVoicePresetMark,
@@ -88,8 +90,6 @@ export function VoiceOutputPurposeRow({
 }): ReactNode {
   const { t } = useAppTranslation("settings");
   const speech = useSpeechPlayback();
-  const [snapshot, setSnapshot] = useState<AudioSpeechConfigSnapshot>();
-  const [open, setOpen] = useState(false);
   const [mode, setMode] = useState<AudioSpeechMode>("browser");
   const [selectedPreset, setSelectedPreset] = useState<SpeechPresetId>("siliconflow");
   const [baseUrl, setBaseUrl] = useState("");
@@ -100,10 +100,6 @@ export function VoiceOutputPurposeRow({
   const [credential, setCredential] = useState("");
   const [clearCredential, setClearCredential] = useState(false);
   const [advancedOpen, setAdvancedOpen] = useState(false);
-  const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string>();
-  const [savedToast, setSavedToast] = useState(false);
 
   const applyPresetValues = useCallback((presetId: SpeechPresetId) => {
     setSelectedPreset(presetId);
@@ -121,7 +117,6 @@ export function VoiceOutputPurposeRow({
     setCredential("");
     setClearCredential(false);
     setAdvancedOpen(false);
-    setError(undefined);
   }, []);
 
   const hydrateDraft = useCallback((next?: AudioSpeechConfigSnapshot) => {
@@ -147,36 +142,39 @@ export function VoiceOutputPurposeRow({
     setCredential("");
     setClearCredential(false);
     setAdvancedOpen(false);
-    setError(undefined);
   }, []);
 
-  useEffect(() => {
-    if (!client.readAudioSpeechConfig) {
-      setLoading(false);
-      return;
-    }
-    let active = true;
-    setLoading(true);
-    setOpen(false);
-    onOpenChange?.(false);
-    void client
-      .readAudioSpeechConfig()
-      .then((next) => {
-        if (!active) return;
-        setSnapshot(next);
-        hydrateDraft(next);
-        speech?.syncConfig(next);
-      })
-      .catch(() => {
-        if (active) setError(t("voiceOutputLoadFailed"));
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [client, hydrateDraft, onOpenChange, t]);
+  const dialog = useVoiceConfigDialog<
+    AudioSpeechConfigSnapshot,
+    SaveAudioSpeechConfigRequest
+  >({
+    ownerKey: client,
+    readConfig: client.readAudioSpeechConfig,
+    saveConfig: client.saveAudioSpeechConfig,
+    loadErrorMessage: t("voiceOutputLoadFailed"),
+    saveErrorMessage: t("voiceOutputSaveFailed"),
+    onHydrate: (next) => {
+      hydrateDraft(next);
+      setError(undefined);
+    },
+    onLoaded: (next) => speech?.syncConfig(next),
+    onSaved: (next) => speech?.syncConfig(next),
+    onBeforeClose: () => speech?.stop(),
+    ...(onOpenChange === undefined ? {} : { onOpenChange }),
+  });
+  const {
+    snapshot,
+    loading,
+    open,
+    saving,
+    error,
+    setError,
+    savedToast,
+    setSavedToast,
+    openDialog,
+    closeDialog,
+    submitConfig,
+  } = dialog;
 
   if (!client.readAudioSpeechConfig || !client.saveAudioSpeechConfig) {
     return null;
@@ -215,55 +213,27 @@ export function VoiceOutputPurposeRow({
   const isCloudPreset = selectedPreset === "siliconflow" || selectedPreset === "openai";
   const isLocalPreset = selectedPreset === "local";
 
-  function openDialog(): void {
-    hydrateDraft(snapshot);
-    setOpen(true);
-    onOpenChange?.(true);
-  }
-
-  function closeDialog(): void {
-    if (saving) return;
-    speech?.stop();
-    setOpen(false);
-    onOpenChange?.(false);
-  }
-
   async function handleSubmit(event: FormEvent): Promise<void> {
     event.preventDefault();
-    if (!client.saveAudioSpeechConfig || saving) return;
-    setSaving(true);
-    setError(undefined);
-    try {
-      const next = await client.saveAudioSpeechConfig(
-        mode === "custom"
-          ? {
-              mode: "custom",
-              baseUrl: baseUrl.trim(),
-              modelId: modelId.trim(),
-              ...(voice.trim().length > 0 ? { voice: voice.trim() } : {}),
-              speed,
-              autoSpeakAfterVoiceInput: autoSpeak,
-              ...(credential.trim().length > 0 ? { credential: credential.trim() } : {}),
-              ...(clearCredential ? { clearCredential: true } : {}),
-            }
-          : {
-              mode,
-              ...(mode === "auto" && voice.trim().length > 0 ? { voice: voice.trim() } : {}),
-              speed,
-              autoSpeakAfterVoiceInput: autoSpeak,
-            },
-      );
-      setSnapshot(next);
-      hydrateDraft(next);
-      speech?.syncConfig(next);
-      setOpen(false);
-      onOpenChange?.(false);
-      setSavedToast(true);
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : t("voiceOutputSaveFailed"));
-    } finally {
-      setSaving(false);
-    }
+    await submitConfig(
+      mode === "custom"
+        ? {
+            mode: "custom",
+            baseUrl: baseUrl.trim(),
+            modelId: modelId.trim(),
+            ...(voice.trim().length > 0 ? { voice: voice.trim() } : {}),
+            speed,
+            autoSpeakAfterVoiceInput: autoSpeak,
+            ...(credential.trim().length > 0 ? { credential: credential.trim() } : {}),
+            ...(clearCredential ? { clearCredential: true } : {}),
+          }
+        : {
+            mode,
+            ...(mode === "auto" && voice.trim().length > 0 ? { voice: voice.trim() } : {}),
+            speed,
+            autoSpeakAfterVoiceInput: autoSpeak,
+          },
+    );
   }
 
   const speedOptions = SPEECH_SPEED_STEPS.map((step) => ({

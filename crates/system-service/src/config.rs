@@ -105,60 +105,35 @@ impl SystemService {
                 row.get::<_, i64>(3)?,
             ))
         };
+        let lower_op = if after_key.is_some() { ">" } else { ">=" };
+        let lower_bound = after_key.unwrap_or(prefix);
         let raw_rows: Vec<(String, String, i64, i64)> =
-            match (prefix_upper_bound(prefix), after_key) {
-                (Some(upper), Some(after)) => {
-                    let mut stmt = conn.prepare_cached(
-                        "SELECT key, value_json, revision, updated_at
-                         FROM config_entry
-                         WHERE key > ? AND key < ?
-                         ORDER BY key
-                         LIMIT ?",
-                    )?;
-                    let rows = stmt
-                        .query_map(params![after, upper, limit], row_mapper)?
-                        .collect::<std::result::Result<Vec<_>, _>>()?;
-                    rows
-                }
-                (Some(upper), None) => {
-                    let mut stmt = conn.prepare_cached(
-                        "SELECT key, value_json, revision, updated_at
-                         FROM config_entry
-                         WHERE key >= ? AND key < ?
-                         ORDER BY key
-                         LIMIT ?",
-                    )?;
-                    let rows = stmt
-                        .query_map(params![prefix, upper, limit], row_mapper)?
-                        .collect::<std::result::Result<Vec<_>, _>>()?;
-                    rows
-                }
-                (None, Some(after)) => {
-                    let mut stmt = conn.prepare_cached(
-                        "SELECT key, value_json, revision, updated_at
-                         FROM config_entry
-                         WHERE key > ? AND substr(key, 1, length(?)) = ?
-                         ORDER BY key
-                         LIMIT ?",
-                    )?;
-                    let rows = stmt
-                        .query_map(params![after, prefix, prefix, limit], row_mapper)?
-                        .collect::<std::result::Result<Vec<_>, _>>()?;
-                    rows
-                }
-                (None, None) => {
-                    let mut stmt = conn.prepare_cached(
-                        "SELECT key, value_json, revision, updated_at
-                         FROM config_entry
-                         WHERE key >= ? AND substr(key, 1, length(?)) = ?
-                         ORDER BY key
-                         LIMIT ?",
-                    )?;
-                    let rows = stmt
-                        .query_map(params![prefix, prefix, prefix, limit], row_mapper)?
-                        .collect::<std::result::Result<Vec<_>, _>>()?;
-                    rows
-                }
+            if let Some(upper) = prefix_upper_bound(prefix) {
+                let sql = format!(
+                    "SELECT key, value_json, revision, updated_at
+                 FROM config_entry
+                 WHERE key {lower_op} ? AND key < ?
+                 ORDER BY key
+                 LIMIT ?"
+                );
+                let mut stmt = conn.prepare_cached(&sql)?;
+                let rows = stmt
+                    .query_map(params![lower_bound, upper, limit], row_mapper)?
+                    .collect::<std::result::Result<Vec<_>, _>>()?;
+                rows
+            } else {
+                let sql = format!(
+                    "SELECT key, value_json, revision, updated_at
+                 FROM config_entry
+                 WHERE key {lower_op} ? AND substr(key, 1, length(?)) = ?
+                 ORDER BY key
+                 LIMIT ?"
+                );
+                let mut stmt = conn.prepare_cached(&sql)?;
+                let rows = stmt
+                    .query_map(params![lower_bound, prefix, prefix, limit], row_mapper)?
+                    .collect::<std::result::Result<Vec<_>, _>>()?;
+                rows
             };
         raw_rows.into_iter().map(parse_config_entry).collect()
     }
@@ -172,7 +147,7 @@ impl SystemService {
         validate_conditional_config_mutations(conditions, puts, deletes)?;
         let now = crate::util::now_ms();
         let mut conn = self.connect()?;
-        let tx = crate::db::begin_immediate_write_transaction(&mut conn)?;
+        let tx = crate::db::begin_write_transaction(&mut conn)?;
         let mut conflicts = Vec::new();
         for condition in conditions {
             let current = read_config_entry(&tx, &condition.key)?;

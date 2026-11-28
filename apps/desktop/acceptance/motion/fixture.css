@@ -1,4 +1,4 @@
 .motion-fixture { width: min(600px, 100%); padding: 24px; display: grid; align-content: start; gap: 16px; overflow: auto; }
 .motion-fixture h1 { font-size: 24px; margin: 0; }
 .motion-fixture p { margin: 0; }
-.motion-fixture > button, .motion-fixture > div > button { min-height: 36px; background: var(--color-surface); color: var(--color-text); border: 1px solid var(--color-line); border-radius: 8px; }
+.motion-fixture > button, .motion-fixture > div > button { min-height: 36px; background: var(--card); color: var(--text); border: 1px solid var(--line); border-radius: 8px; }

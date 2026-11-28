@@ -15,8 +15,6 @@ export function motionTokens() {
   --motion-enter: 180ms;
   --motion-exit: 100ms;
   --motion-disclosure: 180ms;
-  --ease-out: cubic-bezier(0.2, 0.7, 0.2, 1);
-  --ease-in: cubic-bezier(0.4, 0, 1, 1);
 ${springs}
 }
 `;

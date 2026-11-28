@@ -67,7 +67,7 @@ impl SystemService {
         validate_execute_approved_plan(request)?;
         let now = crate::util::now_ms();
         let mut conn = self.connect()?;
-        let tx = crate::db::begin_immediate_write_transaction(&mut conn)?;
+        let tx = crate::db::begin_write_transaction(&mut conn)?;
         let proposal = get_plan_proposal_tx(&tx, &request.proposal_id)?.ok_or_else(|| {
             SystemServiceError::Invariant(format!(
                 "plan proposal does not exist: {}",

@@ -49,7 +49,7 @@ impl SystemService {
         let lease_expires_at = now + request.lease_ms;
         let lease_token = format!("joblease_{}", Uuid::now_v7());
         let mut conn = self.connect()?;
-        let tx = crate::db::begin_immediate_write_transaction(&mut conn)?;
+        let tx = crate::db::begin_write_transaction(&mut conn)?;
         reset_expired_leases_tx(&tx, now)?;
 
         let candidates = ready_candidates_tx(

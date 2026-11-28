@@ -9,6 +9,7 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from "react";
+import { desktopMessagesFor } from "../../localization/resources.js";
 import {
   AppLanguageProvider,
   ConversationRichText,
@@ -88,74 +89,49 @@ interface QuickAskCopy {
   readonly voiceFailed: string;
 }
 
+function isMacPlatform(): boolean {
+  if (typeof navigator === "undefined") return false;
+  const nav = navigator as Navigator & { readonly userAgentData?: { readonly platform?: string } };
+  const platform = nav.userAgentData?.platform ?? navigator.platform ?? navigator.userAgent;
+  return /mac/i.test(platform);
+}
+
 function copyFor(locale: AppLocale): QuickAskCopy {
-  if (locale === "zh-CN") {
-    return {
-      placeholder: "有什么想问的…",
-      placeholderWithAttachment: "针对这张截图提问，或直接按 Enter 分析…",
-      captureScreen: "区域截屏",
-      attachFile: "添加文件",
-      openInWanex: "在主窗口打开",
-      newQuestion: "新提问",
-      close: "关闭",
-      send: "发送",
-      stop: "停止",
-      copy: "复制",
-      copied: "已复制",
-      thinking: "正在思考…",
-      stopped: "已停止",
-      failed: "回复失败",
-      done: "已完成",
-      removeAttachment: "移除附件",
-      chooseModel: "选择模型",
-      openSystemSettings: "前往系统设置",
-      permissionDenied: "需要授予 macOS「屏幕录制」权限才能截屏。",
-      defaultImagePrompt: "请分析这张截图。",
-      attachmentTooLarge: "文件大小超过附件上限。",
-      attachmentUnavailable: "当前模型暂不支持附件上传。",
-      voiceInput: "语音输入",
-      voiceCancel: "取消录音",
-      voiceFinish: "结束并转写",
-      voiceTranscribing: "正在转写…",
-      voicePermissionDenied: "请在系统设置中允许麦克风权限",
-      voiceNoProvider: "尚未配置语音输入",
-      voiceConfigure: "前往配置",
-      voiceEmpty: "未识别到语音",
-      voiceFailed: "转写失败，请重试",
-    };
-  }
+  const m = desktopMessagesFor(locale);
   return {
-    placeholder: "Ask anything…",
-    placeholderWithAttachment: "Ask about this screenshot, or press Enter to analyze…",
-    captureScreen: "Capture screen",
-    attachFile: "Attach file",
-    openInWanex: "Open in Wanex",
-    newQuestion: "New question",
-    close: "Close",
-    send: "Send",
-    stop: "Stop",
-    copy: "Copy",
-    copied: "Copied",
-    thinking: "Thinking…",
-    stopped: "Stopped",
-    failed: "Response failed",
-    done: "Done",
-    removeAttachment: "Remove attachment",
-    chooseModel: "Choose model",
-    openSystemSettings: "System Settings",
-    permissionDenied: "Screen Recording permission is required to capture the screen.",
-    defaultImagePrompt: "Please analyze this screenshot.",
-    attachmentTooLarge: "File exceeds maximum attachment size.",
-    attachmentUnavailable: "The active model cannot accept attachments right now.",
-    voiceInput: "Voice input",
-    voiceCancel: "Cancel recording",
-    voiceFinish: "Finish and transcribe",
-    voiceTranscribing: "Transcribing…",
-    voicePermissionDenied: "Allow microphone access in System Settings.",
-    voiceNoProvider: "Voice input isn’t configured.",
-    voiceConfigure: "Set up",
-    voiceEmpty: "No speech detected.",
-    voiceFailed: "Transcription failed.",
+    placeholder: m.quickAskPlaceholder,
+    placeholderWithAttachment: m.quickAskPlaceholderWithAttachment,
+    captureScreen: m.quickAskCaptureScreen,
+    attachFile: m.quickAskAttachFile,
+    openInWanex: m.quickAskOpenInWanex,
+    newQuestion: m.quickAskNewQuestion,
+    close: m.quickAskClose,
+    send: m.quickAskSend,
+    stop: m.quickAskStop,
+    copy: m.quickAskCopy,
+    copied: m.quickAskCopied,
+    thinking: m.quickAskThinking,
+    stopped: m.quickAskStopped,
+    failed: m.quickAskFailed,
+    done: m.quickAskDone,
+    removeAttachment: m.quickAskRemoveAttachment,
+    chooseModel: m.quickAskChooseModel,
+    openSystemSettings: m.quickAskOpenSystemSettings,
+    permissionDenied: isMacPlatform()
+      ? m.quickAskPermissionDeniedMac
+      : m.quickAskPermissionDenied,
+    defaultImagePrompt: m.quickAskDefaultImagePrompt,
+    attachmentTooLarge: m.quickAskAttachmentTooLarge,
+    attachmentUnavailable: m.quickAskAttachmentUnavailable,
+    voiceInput: m.quickAskVoiceInput,
+    voiceCancel: m.quickAskVoiceCancel,
+    voiceFinish: m.quickAskVoiceFinish,
+    voiceTranscribing: m.quickAskVoiceTranscribing,
+    voicePermissionDenied: m.quickAskVoicePermissionDenied,
+    voiceNoProvider: m.quickAskVoiceNoProvider,
+    voiceConfigure: m.quickAskVoiceConfigure,
+    voiceEmpty: m.quickAskVoiceEmpty,
+    voiceFailed: m.quickAskVoiceFailed,
   };
 }
 

@@ -9,7 +9,7 @@ import type {
   ResourceInputEvidence
 } from "@wanex/protocol"
 import { canonicalJson, validateModelOptionValues } from "@wanex/protocol"
-import { resourceInputModality } from "../resources/input.js"
+import { resourceInputModality } from "../resources/modality.js"
 import {
   modelEndpointDigest,
   modelEndpointFromExecutionBinding

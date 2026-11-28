@@ -5,8 +5,17 @@ import { useSettingsOperation } from "./use-operation.js";
 export type SkillFailure = "import" | "change" | "conflict" | "detail";
 const address = (row: SkillSummary) => ({ id: row.id, ...(row.folderId ? { folderId: row.folderId } : {}) });
 
+function encodeBytesBase64(bytes: Uint8Array): string {
+  const CHUNK_SIZE = 0x8000;
+  const parts: string[] = [];
+  for (let offset = 0; offset < bytes.length; offset += CHUNK_SIZE) {
+    parts.push(String.fromCharCode(...bytes.subarray(offset, offset + CHUNK_SIZE)));
+  }
+  return btoa(parts.join(""));
+}
+
 function encodeUtf8Base64(text: string): string {
-  return btoa(Array.from(new TextEncoder().encode(text), byte => String.fromCharCode(byte)).join(""));
+  return encodeBytesBase64(new TextEncoder().encode(text));
 }
 
 /** Extract the editable Markdown body from a SKILL.md document with optional YAML frontmatter. */
@@ -68,8 +77,7 @@ export function useSkills(library: SkillLibraryPort) {
       const encoded = await Promise.all(source.map(async file => {
         const path = (file.webkitRelativePath ?? "").split("/").slice(1).join("/") || file.name;
         const bytes = new Uint8Array(await file.arrayBuffer());
-        let binary = ""; for (const byte of bytes) binary += String.fromCharCode(byte);
-        return { path, content: btoa(binary) };
+        return { path, content: encodeBytesBase64(bytes) };
       }));
       if (!live.current) throw new Error();
       return library.preview({ files: encoded });

@@ -32,7 +32,7 @@ fn write_immutable_resource_bytes(
         Ok(mut file) => {
             file.write_all(content)?;
             file.sync_all()?;
-            crate::util::sync_parent_dir(absolute_path)?;
+            crate::atomic_file::sync_parent(absolute_path)?;
             true
         }
         Err(error) if error.kind() == ErrorKind::AlreadyExists => {
@@ -133,7 +133,7 @@ impl SystemService {
         let prepared = crate::atomic_file::prepare_replacement(&absolute_path, content)?;
         let _path_lock = crate::atomic_file::acquire_path_write_lock(&lock_path)?;
         let mut conn = self.connect()?;
-        let tx = crate::db::begin_immediate_write_transaction(&mut conn)?;
+        let tx = crate::db::begin_write_transaction(&mut conn)?;
         let existing = get_resource_identity_conflict(&tx, &resource_id, logical_path)?;
         if existing.is_some_and(|resource| resource.id != resource_id) {
             return Err(SystemServiceError::Conflict(
@@ -260,7 +260,7 @@ impl SystemService {
         let absolute_path = self.root_dir.join("files").join(&logical_path);
         let created_file =
             write_immutable_resource_bytes(&absolute_path, &request.content, &sha256)?;
-        let tx = crate::db::begin_immediate_write_transaction(&mut conn)?;
+        let tx = crate::db::begin_write_transaction(&mut conn)?;
         if let Some(existing) = get_resource_identity_conflict(&tx, &resource_id, &logical_path)? {
             if !matches_existing(&existing) {
                 drop(tx);

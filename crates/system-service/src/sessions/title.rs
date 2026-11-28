@@ -99,7 +99,7 @@ impl SystemService {
         }
         let fallback_title = super::lifecycle::normalize_session_title(fallback_title)?;
         let mut conn = self.connect()?;
-        let tx = crate::db::begin_immediate_write_transaction(&mut conn)?;
+        let tx = crate::db::begin_write_transaction(&mut conn)?;
         let session = require_session_tx(&tx, session_id)?;
         let Some(mut state) = read(&tx, session_id)? else {
             return Ok(false);
@@ -171,7 +171,7 @@ impl SystemService {
             .map(super::lifecycle::normalize_session_title)
             .transpose()?;
         let mut conn = self.connect()?;
-        let tx = crate::db::begin_immediate_write_transaction(&mut conn)?;
+        let tx = crate::db::begin_write_transaction(&mut conn)?;
         let session = require_session_tx(&tx, session_id)?;
         let Some(mut state) = read(&tx, session_id)? else {
             return Ok(None);

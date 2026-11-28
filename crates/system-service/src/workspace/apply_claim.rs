@@ -38,7 +38,7 @@ impl SystemService {
             .map(serde_json::to_string)
             .transpose()?;
         let mut conn = self.connect()?;
-        let tx = crate::db::begin_immediate_write_transaction(&mut conn)?;
+        let tx = crate::db::begin_write_transaction(&mut conn)?;
         let proposal =
             get_workspace_change_proposal_tx(&tx, &request.proposal_id)?.ok_or_else(|| {
                 SystemServiceError::Invariant(format!(
@@ -161,7 +161,7 @@ impl SystemService {
             SystemServiceError::InvalidInput("workspace apply lease overflow".to_string())
         })?;
         let mut conn = self.connect()?;
-        let tx = crate::db::begin_immediate_write_transaction(&mut conn)?;
+        let tx = crate::db::begin_write_transaction(&mut conn)?;
         let proposal =
             get_workspace_change_proposal_tx(&tx, &request.proposal_id)?.ok_or_else(|| {
                 SystemServiceError::NotFound(format!(
@@ -239,7 +239,7 @@ impl SystemService {
             Some(now)
         };
         let mut conn = self.connect()?;
-        let tx = crate::db::begin_immediate_write_transaction(&mut conn)?;
+        let tx = crate::db::begin_write_transaction(&mut conn)?;
         let proposal =
             get_workspace_change_proposal_tx(&tx, &request.proposal_id)?.ok_or_else(|| {
                 SystemServiceError::NotFound(format!(
@@ -334,7 +334,7 @@ impl SystemService {
         }
         let now = crate::util::now_ms();
         let mut conn = self.connect()?;
-        let tx = crate::db::begin_immediate_write_transaction(&mut conn)?;
+        let tx = crate::db::begin_write_transaction(&mut conn)?;
         let proposal =
             get_workspace_change_proposal_tx(&tx, &request.proposal_id)?.ok_or_else(|| {
                 SystemServiceError::NotFound(format!(

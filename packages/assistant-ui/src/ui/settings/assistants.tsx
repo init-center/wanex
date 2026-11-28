@@ -271,7 +271,7 @@ export function AssistantsSection({
       setProfiles(current => current.some(item => item.id === result.assistant.id)
         ? current.map(item => item.id === result.assistant.id ? result.assistant : item)
         : [result.assistant, ...current]);
-      if (result.assistant.archived) {
+      if (result.assistant.archived || !onDone) {
         setDraft(undefined);
         setBaseline(undefined);
       } else {
@@ -284,7 +284,6 @@ export function AssistantsSection({
       setNotice("saved");
       setImportUndo(undefined);
       onDone?.(result.assistant);
-      if (!onDone) { setDraft(undefined); setBaseline(undefined); }
     } catch {
       if (live.current) {
         if (intent === "archive") setArchiveFailure({ kind: "failed" });

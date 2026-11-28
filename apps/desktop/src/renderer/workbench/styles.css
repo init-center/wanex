@@ -1,7 +1,7 @@
 .workbench-tool { min-width: 0; min-height: 0; flex: 1; display: flex; flex-direction: column; container-type: inline-size; }
 .workbench-browser-bar { display: flex; align-items: center; gap: 4px; height: 46px; padding: 0 10px; flex: none; border-bottom: 1px solid var(--line); }
-.workbench-browser-bar button, .workbench-terminal-bar button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; flex: none; min-width: 28px; min-height: 32px; padding: 0 6px; border: 0; border-radius: var(--r-full); color: var(--color-text-secondary); background: transparent; font-size: var(--fs-caption); }
-.workbench-browser-bar button:hover:not(:disabled), .workbench-terminal-bar button:hover:not(:disabled) { background: var(--color-control-hover); color: var(--color-text); }
+.workbench-browser-bar button, .workbench-terminal-bar button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; flex: none; min-width: 28px; min-height: 32px; padding: 0 6px; border: 0; border-radius: var(--r-full); color: var(--text-2); background: transparent; font-size: var(--fs-caption); }
+.workbench-browser-bar button:hover:not(:disabled), .workbench-terminal-bar button:hover:not(:disabled) { background: var(--hover); color: var(--text); }
 .workbench-browser-bar > button { width: 32px; height: 32px; min-width: 0; min-height: 0; padding: 0; color: var(--text-2); }
 .workbench-browser-bar button:disabled { opacity: .32; }
 .workbench-browser-bar form { flex: 1; min-width: 0; display: flex; margin-inline: 6px; }
@@ -14,7 +14,7 @@
 .workbench-browser-bar > .workbench-adopt:disabled { opacity: .45; }
 .workbench-browser-bar > .workbench-adopt:hover:not(:disabled) { background: color-mix(in srgb, var(--tray), var(--tint) 7%); }
 .workbench-browser-viewport { flex: 1; min-height: 0; background: var(--browser-canvas); }
-.workbench-error { margin: 0; padding: 10px 14px; color: var(--color-danger); background: var(--color-danger-soft); font-size: var(--fs-small); }
+.workbench-error { margin: 0; padding: 10px 14px; color: var(--bad); background: var(--bad-soft); font-size: var(--fs-small); }
 .workbench-terminal { background: var(--code-bg); color: var(--terminal-text); }
 .workbench-terminal-bar { flex: none; height: 40px; display: flex; align-items: center; gap: 8px; padding: 0 8px 0 14px; border-bottom: 1px solid var(--terminal-line); }
 .workbench-terminal-dots { display: flex; gap: 6px; flex: none; }
@@ -78,7 +78,7 @@
 .workbench-git-commit-btn:hover:not(:disabled) { background: var(--ink-hover); }
 .workbench-git-commit-btn:disabled { opacity: .45; cursor: default; }
 .workbench-git-notice { margin: 0 0 6px; padding: 6px 8px; border-radius: var(--r-sm); background: var(--ok-soft); color: var(--text); font-size: var(--fs-caption); }
-.workbench-git-error { margin: 0 0 6px; padding: 6px 8px; border-radius: var(--r-sm); background: var(--color-danger-soft); color: var(--color-danger); font-size: var(--fs-caption); }
+.workbench-git-error { margin: 0 0 6px; padding: 6px 8px; border-radius: var(--r-sm); background: var(--bad-soft); color: var(--bad); font-size: var(--fs-caption); }
 .workbench-git-group { display: flex; flex-direction: column; gap: 2px; margin-bottom: 8px; }
 .workbench-git-group-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 4px 6px; color: var(--text-3); font: var(--fw-medium) var(--fs-caption)/1 var(--font-ui); }
 .workbench-git-row { display: flex; align-items: center; gap: 2px; }
@@ -118,7 +118,7 @@
 .workbench-grep-hit-head > small { flex: none; color: var(--text-3); font-family: var(--font-mono); font-size: var(--fs-caption); }
 .workbench-grep-preview { width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-3); font: var(--fs-caption)/var(--lh-caption) var(--font-mono); }
 .workbench-git-discard-confirm { display: inline-flex; align-items: center; gap: 2px; flex: none; }
-.workbench-git-discard-btn { height: 22px; padding: 0 8px; border: 0; border-radius: var(--r-full); background: var(--color-danger-soft); color: var(--color-danger); font: var(--fw-medium) var(--fs-caption)/1 var(--font-ui); cursor: pointer; white-space: nowrap; }
+.workbench-git-discard-btn { height: 22px; padding: 0 8px; border: 0; border-radius: var(--r-full); background: var(--bad-soft); color: var(--bad); font: var(--fw-medium) var(--fs-caption)/1 var(--font-ui); cursor: pointer; white-space: nowrap; }
 .workbench-git-discard-btn:hover:not(:disabled) { background: var(--bad-soft); }
 .workbench-git-discard-btn:disabled { opacity: .45; cursor: default; }
 @container (max-width: 480px) {

@@ -756,6 +756,7 @@ export interface AppProps {
       readonly admissionKey?: string;
       readonly discussionStyle?: "auto" | "sequential" | "independent";
       readonly queued?: readonly QueuedTeamMessage[];
+      readonly attachmentResourceIds?: readonly string[];
     }
   >;
   readonly workflowDrafts?: Map<string, Readonly<Record<string, string>>>;

@@ -28,7 +28,7 @@ function computeSinceMs(range: UsageRange, nowMs: number): number | undefined {
   if (range === "all") return undefined;
   if (range === "today") {
     const now = new Date(nowMs);
-    return Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+    return new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
   }
   if (range === "7d") return nowMs - 7 * DAY_MS;
   return nowMs - 30 * DAY_MS;
@@ -36,7 +36,7 @@ function computeSinceMs(range: UsageRange, nowMs: number): number | undefined {
 
 function computeMonthStartMs(nowMs: number): number {
   const now = new Date(nowMs);
-  return Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1);
+  return new Date(now.getFullYear(), now.getMonth(), 1).getTime();
 }
 
 export function UsageSection({
@@ -49,6 +49,8 @@ export function UsageSection({
   readonly dispatch?: DispatchAction;
 }): ReactNode {
   const { t } = useAppTranslation("settings");
+  const tRef = useRef(t);
+  tRef.current = t;
   const { t: controlsT } = useAppTranslation("controls");
   const [range, setRange] = useState<UsageRange>("30d");
   const [summary, setSummary] = useState<UsageSummary | undefined>(undefined);
@@ -96,11 +98,11 @@ export function UsageSection({
         setLoading(false);
       } catch (err) {
         if (requestSeq.current !== id || controller.signal.aborted) return;
-        setError(err instanceof Error && err.message ? err.message : t("usageLoadFailed"));
+        setError(err instanceof Error && err.message ? err.message : tRef.current("usageLoadFailed"));
         setLoading(false);
       }
     },
-    [client, monthlyBudgetUsd, t],
+    [client, monthlyBudgetUsd],
   );
 
   useEffect(() => {
@@ -125,12 +127,15 @@ export function UsageSection({
     [summary],
   );
   const monthCostSummary = useMemo(
-    () => estimateSummaryCost(monthSummary?.byModel ?? summary?.byModel ?? []),
-    [monthSummary, summary],
+    () => (monthSummary === undefined ? undefined : estimateSummaryCost(monthSummary.byModel)),
+    [monthSummary],
   );
   const budgetEval = useMemo(
-    () => evaluateMonthlyBudget(monthCostSummary.totalUsd, monthlyBudgetUsd),
-    [monthCostSummary.totalUsd, monthlyBudgetUsd],
+    () =>
+      monthCostSummary === undefined
+        ? undefined
+        : evaluateMonthlyBudget(monthCostSummary.totalUsd, monthlyBudgetUsd),
+    [monthCostSummary, monthlyBudgetUsd],
   );
 
   async function saveBudget(event: FormEvent<HTMLFormElement>): Promise<void> {
@@ -150,7 +155,7 @@ export function UsageSection({
         input: { preferences: { monthlyBudgetUsd: rounded } },
       });
       if (ok) setEditingBudget(false);
-      else setBudgetError(t("usageBudgetInvalid"));
+      else setBudgetError(t("usageBudgetSaveFailed"));
     } finally {
       setSavingBudget(false);
     }
@@ -168,6 +173,8 @@ export function UsageSection({
       if (ok) {
         setEditingBudget(false);
         setBudgetInput("");
+      } else {
+        setBudgetError(t("usageBudgetSaveFailed"));
       }
     } finally {
       setSavingBudget(false);
@@ -240,7 +247,7 @@ export function UsageSection({
               <div className={styles["usage-budget-copy"]}>
                 <strong className={styles["usage-budget-title"]}>{t("usageBudgetTitle")}</strong>
                 <span className={styles["usage-budget-hint"]}>
-                  {budgetEval && monthlyBudgetUsd !== undefined
+                  {budgetEval && monthCostSummary !== undefined && monthlyBudgetUsd !== undefined
                     ? t("usageBudgetProgress", {
                         spent: formatUsd(monthCostSummary.totalUsd),
                         limit: formatUsd(monthlyBudgetUsd),
@@ -363,6 +370,11 @@ export function UsageSection({
                   </p>
                 ) : null}
               </div>
+            ) : null}
+            {!editingBudget && budgetError ? (
+              <p className={styles["usage-budget-error"]} role="alert">
+                {budgetError}
+              </p>
             ) : null}
           </div>
         </div>

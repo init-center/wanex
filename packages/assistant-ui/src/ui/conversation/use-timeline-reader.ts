@@ -35,8 +35,9 @@ export function useTimelineReader(items: readonly { readonly key: string }[], vi
       }
     };
     const keys = (event: KeyboardEvent) => {
-      if (event.key === "Escape") { setFindAll(false); return; }
-      if (!(event.metaKey || event.ctrlKey) || event.altKey) return;
+      if (event.defaultPrevented) return;
+      if (event.key === "Escape") { setFindAll(false); setSelectionAll(false); return; }
+      if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey) return;
       const target = event.target as Element;
       if (target?.closest("input, textarea, [contenteditable=true]")) return;
       if (event.key.toLowerCase() === "f") flushSync(() => setFindAll(true));

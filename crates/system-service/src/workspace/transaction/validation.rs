@@ -2,7 +2,6 @@ use crate::{
     BeginWorkspaceChangeTransaction, FinalizeWorkspaceChangeTransaction, Result,
     SystemServiceError, WorkspaceChangeTransactionFilePlan,
 };
-use sha2::{Digest, Sha256};
 use std::collections::HashSet;
 
 pub(super) fn validate_begin(request: &BeginWorkspaceChangeTransaction) -> Result<()> {
@@ -123,7 +122,7 @@ pub(super) fn validate_plan(files: &[WorkspaceChangeTransactionFilePlan]) -> Res
         }
     }
     let encoded = serde_json::to_vec(files)?;
-    Ok(sha256_bytes(&encoded))
+    Ok(crate::util::hex_sha256(&encoded))
 }
 
 pub(super) fn validate_finalize(request: &FinalizeWorkspaceChangeTransaction) -> Result<()> {
@@ -169,11 +168,7 @@ pub(super) fn validate_finalize(request: &FinalizeWorkspaceChangeTransaction) ->
 }
 
 pub(super) fn validate_sha256(value: &str, label: &str) -> Result<()> {
-    if value.len() != 64
-        || !value
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-    {
+    if !crate::util::is_sha256(value) {
         return Err(SystemServiceError::InvalidInput(format!(
             "{label} must be a lowercase SHA-256 digest"
         )));
@@ -186,7 +181,7 @@ fn validate_text_evidence(text: Option<&str>, sha256: Option<&str>, label: &str)
         (None, None) => Ok(()),
         (Some(text), Some(sha256)) => {
             validate_sha256(sha256, &format!("workspace transaction {label} hash"))?;
-            if sha256_bytes(text.as_bytes()) != sha256 {
+            if crate::util::hex_sha256(text.as_bytes()) != sha256 {
                 return Err(SystemServiceError::InvalidInput(format!(
                     "workspace transaction {label} text does not match hash"
                 )));
@@ -232,10 +227,4 @@ fn validate_lease(lease_ms: i64) -> Result<()> {
         ));
     }
     Ok(())
-}
-
-fn sha256_bytes(bytes: &[u8]) -> String {
-    let mut digest = Sha256::new();
-    digest.update(bytes);
-    format!("{:x}", digest.finalize())
 }

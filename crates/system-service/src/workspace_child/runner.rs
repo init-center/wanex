@@ -6,9 +6,9 @@ use super::protocol::{
 };
 use crate::{Result, SystemServiceError};
 use base64::Engine;
-use std::io::{self, Write};
+use std::io::{self, Read, Write};
 use std::process::{Child, Command, ExitStatus, Stdio};
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -188,6 +188,121 @@ impl TerminationTracker {
     }
 }
 
+pub(super) fn start_control_thread(events_tx: Sender<Event>) -> io::Result<()> {
+    thread::Builder::new()
+        .name("wanex-workspace-child-control".to_string())
+        .spawn(move || {
+            let stdin = io::stdin();
+            read_control(stdin.lock(), events_tx);
+        })?;
+    Ok(())
+}
+
+pub(super) fn write_ready_frame(output: &mut impl Write, start: &StartFrame) -> Result<()> {
+    write_json(
+        output,
+        &ReadyFrame {
+            protocol: PROTOCOL,
+            kind: "workspace_child_ready",
+            run_id: &start.run_id,
+            attempt_id: &start.attempt_id,
+            child_id: &start.child_id,
+            claim_token_sha256: &start.claim_token_sha256,
+        },
+    )
+}
+
+pub(super) fn decode_control_stdin(data_base64: &str) -> Option<Vec<u8>> {
+    base64::engine::general_purpose::STANDARD
+        .decode(data_base64)
+        .ok()
+        .filter(|bytes| bytes.len() <= MAX_STDIN_BYTES)
+}
+
+pub(super) fn handle_control_event(
+    tracker: &mut TerminationTracker,
+    start: &StartFrame,
+    control: ControlResult,
+    on_command: impl FnOnce(ControlCommand, &mut TerminationTracker),
+) {
+    match control {
+        ControlResult::Frame(frame) => {
+            if !control_matches(&frame, start) {
+                tracker.mark_ambiguous("control_identity_mismatch");
+                return;
+            }
+            match frame.command {
+                ControlCommand::Terminate { reason } => {
+                    if tracker.termination.is_none() {
+                        tracker.termination = Some(match reason {
+                            TerminateReason::TimedOut => TerminationRequest::TimedOut,
+                            TerminateReason::Cancelled => TerminationRequest::Cancelled,
+                        });
+                    }
+                }
+                other => on_command(other, tracker),
+            }
+        }
+        ControlResult::Eof => {
+            tracker
+                .termination
+                .get_or_insert(TerminationRequest::PipeEof);
+        }
+        ControlResult::Invalid => {
+            tracker.mark_ambiguous("control_frame_invalid");
+        }
+    }
+}
+
+fn run_supervised_pipe<R1, R2, W>(
+    child: &mut impl SupervisedChild,
+    mut child_stdin: Option<W>,
+    child_stdout: Option<R1>,
+    child_stderr: Option<R2>,
+    ownership: ChildOwnership,
+    start: &StartFrame,
+    stdin_bytes: Vec<u8>,
+) -> Result<()>
+where
+    R1: Read + Send + 'static,
+    R2: Read + Send + 'static,
+    W: Write + Send + 'static,
+{
+    let (events_tx, events_rx) = mpsc::channel();
+    spawn_output_reader(child_stdout, events_tx.clone(), false);
+    spawn_output_reader(child_stderr, events_tx.clone(), true);
+    start_control_thread(events_tx)?;
+
+    let stdout = io::stdout();
+    let mut output = stdout.lock();
+    write_ready_frame(&mut output, start)?;
+
+    // Pump initial stdin_bytes asynchronously after readers & ReadyFrame so large inputs
+    // never deadlock against stdout/stderr pipe buffers or abort before ReadyFrame on EPIPE.
+    if start.stdin_mode == "closed" {
+        if let Some(input) = child_stdin.take() {
+            spawn_initial_stdin_writer(input, stdin_bytes)?;
+        }
+    } else if !stdin_bytes.is_empty() {
+        if let Some(input) = child_stdin.as_mut() {
+            if let Err(error) = input.write_all(&stdin_bytes).and_then(|_| input.flush()) {
+                if error.kind() != io::ErrorKind::BrokenPipe {
+                    return Err(error.into());
+                }
+            }
+        }
+    }
+
+    run_child_loop(
+        child,
+        child_stdin,
+        ownership,
+        &events_rx,
+        &mut output,
+        start,
+    )
+}
+
 pub(super) fn run_pipe_child(start: &StartFrame, stdin_bytes: Vec<u8>) -> Result<()> {
     #[cfg(windows)]
     if let Some(spec) = start.sandbox.as_ref() {
@@ -242,57 +357,18 @@ pub(super) fn run_pipe_child(start: &StartFrame, stdin_bytes: Vec<u8>) -> Result
     #[cfg(target_os = "linux")]
     drop(_linux_sandbox);
     let ownership = ChildOwnership::claim(&mut child)?;
-    let mut child_stdin = child.stdin.take();
+    let child_stdin = child.stdin.take();
+    let child_stdout = child.stdout.take();
+    let child_stderr = child.stderr.take();
 
-    let (events_tx, events_rx) = mpsc::channel();
-    spawn_output_reader(child.stdout.take(), events_tx.clone(), false);
-    spawn_output_reader(child.stderr.take(), events_tx.clone(), true);
-    let control_tx = events_tx.clone();
-    thread::Builder::new()
-        .name("wanex-workspace-child-control".to_string())
-        .spawn(move || {
-            let stdin = io::stdin();
-            read_control(stdin.lock(), control_tx);
-        })?;
-    drop(events_tx);
-
-    let stdout = io::stdout();
-    let mut output = stdout.lock();
-    write_json(
-        &mut output,
-        &ReadyFrame {
-            protocol: PROTOCOL,
-            kind: "workspace_child_ready",
-            run_id: &start.run_id,
-            attempt_id: &start.attempt_id,
-            child_id: &start.child_id,
-            claim_token_sha256: &start.claim_token_sha256,
-        },
-    )?;
-
-    // Pump initial stdin_bytes asynchronously after readers & ReadyFrame so large inputs
-    // never deadlock against stdout/stderr pipe buffers or abort before ReadyFrame on EPIPE.
-    if start.stdin_mode == "closed" {
-        if let Some(input) = child_stdin.take() {
-            spawn_initial_stdin_writer(input, stdin_bytes)?;
-        }
-    } else if !stdin_bytes.is_empty() {
-        if let Some(input) = child_stdin.as_mut() {
-            if let Err(error) = input.write_all(&stdin_bytes).and_then(|_| input.flush()) {
-                if error.kind() != io::ErrorKind::BrokenPipe {
-                    return Err(error.into());
-                }
-            }
-        }
-    }
-
-    run_child_loop(
+    run_supervised_pipe(
         &mut child,
         child_stdin,
+        child_stdout,
+        child_stderr,
         ownership,
-        &events_rx,
-        &mut output,
         start,
+        stdin_bytes,
     )
 }
 
@@ -316,33 +392,29 @@ fn spawn_initial_stdin_writer<W: Write + Send + 'static>(
 fn create_inheritable_pipe(
     child_reads: bool,
 ) -> io::Result<(
-    windows_sys::Win32::Foundation::HANDLE,
-    windows_sys::Win32::Foundation::HANDLE,
+    super::win_command::OwnedHandle,
+    super::win_command::OwnedHandle,
 )> {
-    use windows_sys::Win32::Foundation::{
-        CloseHandle, SetHandleInformation, HANDLE, HANDLE_FLAG_INHERIT,
-    };
+    use super::win_command::OwnedHandle;
+    use windows_sys::Win32::Foundation::{SetHandleInformation, HANDLE, HANDLE_FLAG_INHERIT};
     use windows_sys::Win32::System::Pipes::CreatePipe;
 
-    let mut read_handle: HANDLE = std::ptr::null_mut();
-    let mut write_handle: HANDLE = std::ptr::null_mut();
-    if unsafe { CreatePipe(&mut read_handle, &mut write_handle, std::ptr::null(), 0) } == 0 {
+    let mut read_raw: HANDLE = std::ptr::null_mut();
+    let mut write_raw: HANDLE = std::ptr::null_mut();
+    if unsafe { CreatePipe(&mut read_raw, &mut write_raw, std::ptr::null(), 0) } == 0 {
         return Err(io::Error::last_os_error());
     }
+    let read_handle = OwnedHandle::new(read_raw);
+    let write_handle = OwnedHandle::new(write_raw);
     let inherit_target = if child_reads {
-        read_handle
+        read_handle.as_raw()
     } else {
-        write_handle
+        write_handle.as_raw()
     };
     if unsafe { SetHandleInformation(inherit_target, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT) }
         == 0
     {
-        let error = io::Error::last_os_error();
-        unsafe {
-            CloseHandle(read_handle);
-            CloseHandle(write_handle);
-        }
-        return Err(error);
+        return Err(io::Error::last_os_error());
     }
     Ok((read_handle, write_handle))
 }
@@ -359,7 +431,7 @@ fn run_sandboxed_windows_pipe_child(
         WindowsProcessHandle,
     };
     use std::os::windows::io::FromRawHandle;
-    use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, INVALID_HANDLE_VALUE};
+    use windows_sys::Win32::Foundation::HANDLE;
     use windows_sys::Win32::System::Threading::{
         CreateProcessAsUserW, DeleteProcThreadAttributeList, InitializeProcThreadAttributeList,
         UpdateProcThreadAttribute, CREATE_SUSPENDED, CREATE_UNICODE_ENVIRONMENT,
@@ -368,25 +440,6 @@ fn run_sandboxed_windows_pipe_child(
         STARTUPINFOEXW,
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::SW_HIDE;
-
-    struct HandleGuard(HANDLE);
-    impl HandleGuard {
-        fn into_raw(mut self) -> HANDLE {
-            let h = self.0;
-            self.0 = std::ptr::null_mut();
-            h
-        }
-    }
-    impl Drop for HandleGuard {
-        fn drop(&mut self) {
-            if !self.0.is_null() && self.0 != INVALID_HANDLE_VALUE {
-                unsafe {
-                    CloseHandle(self.0);
-                }
-                self.0 = std::ptr::null_mut();
-            }
-        }
-    }
 
     struct HandleListAttr {
         _buf: Vec<usize>,
@@ -405,16 +458,10 @@ fn run_sandboxed_windows_pipe_child(
     let sandbox = PreparedWindowsSandbox::prepare(spec, &mut env)?;
 
     let (stdin_r, stdin_w) = create_inheritable_pipe(true)?;
-    let stdin_r = HandleGuard(stdin_r);
-    let stdin_w = HandleGuard(stdin_w);
     let (stdout_r, stdout_w) = create_inheritable_pipe(false)?;
-    let stdout_r = HandleGuard(stdout_r);
-    let stdout_w = HandleGuard(stdout_w);
     let (stderr_r, stderr_w) = create_inheritable_pipe(false)?;
-    let stderr_r = HandleGuard(stderr_r);
-    let stderr_w = HandleGuard(stderr_w);
 
-    let mut inherited_handles = [stdin_r.0, stdout_w.0, stderr_w.0];
+    let mut inherited_handles = [stdin_r.as_raw(), stdout_w.as_raw(), stderr_w.as_raw()];
     let mut attr_bytes: usize = 0;
     unsafe {
         InitializeProcThreadAttributeList(std::ptr::null_mut(), 1, 0, &mut attr_bytes);
@@ -455,9 +502,9 @@ fn run_sandboxed_windows_pipe_child(
     startup.StartupInfo.cb = std::mem::size_of::<STARTUPINFOEXW>() as u32;
     startup.StartupInfo.dwFlags = STARTF_USESTDHANDLES | STARTF_USESHOWWINDOW;
     startup.StartupInfo.wShowWindow = SW_HIDE as u16;
-    startup.StartupInfo.hStdInput = stdin_r.0;
-    startup.StartupInfo.hStdOutput = stdout_w.0;
-    startup.StartupInfo.hStdError = stderr_w.0;
+    startup.StartupInfo.hStdInput = stdin_r.as_raw();
+    startup.StartupInfo.hStdOutput = stdout_w.as_raw();
+    startup.StartupInfo.hStdError = stderr_w.as_raw();
     startup.lpAttributeList = attr_guard.ptr;
 
     let mut proc_info: PROCESS_INFORMATION = unsafe { std::mem::zeroed() };
@@ -494,57 +541,18 @@ fn run_sandboxed_windows_pipe_child(
 
     let mut child = WindowsProcessHandle::new(proc_info.hProcess);
     let ownership = ChildOwnership::claim_windows_handles(proc_info.hProcess, proc_info.hThread)?;
-    let mut child_stdin = Some(unsafe { std::fs::File::from_raw_handle(stdin_w.into_raw() as _) });
-    let child_stdout = unsafe { std::fs::File::from_raw_handle(stdout_r.into_raw() as _) };
-    let child_stderr = unsafe { std::fs::File::from_raw_handle(stderr_r.into_raw() as _) };
+    let child_stdin = Some(unsafe { std::fs::File::from_raw_handle(stdin_w.into_raw() as _) });
+    let child_stdout = Some(unsafe { std::fs::File::from_raw_handle(stdout_r.into_raw() as _) });
+    let child_stderr = Some(unsafe { std::fs::File::from_raw_handle(stderr_r.into_raw() as _) });
 
-    let (events_tx, events_rx) = mpsc::channel();
-    spawn_output_reader(Some(child_stdout), events_tx.clone(), false);
-    spawn_output_reader(Some(child_stderr), events_tx.clone(), true);
-    let control_tx = events_tx.clone();
-    thread::Builder::new()
-        .name("wanex-workspace-child-control".to_string())
-        .spawn(move || {
-            let stdin = io::stdin();
-            read_control(stdin.lock(), control_tx);
-        })?;
-    drop(events_tx);
-
-    let stdout = io::stdout();
-    let mut output = stdout.lock();
-    write_json(
-        &mut output,
-        &ReadyFrame {
-            protocol: PROTOCOL,
-            kind: "workspace_child_ready",
-            run_id: &start.run_id,
-            attempt_id: &start.attempt_id,
-            child_id: &start.child_id,
-            claim_token_sha256: &start.claim_token_sha256,
-        },
-    )?;
-
-    if start.stdin_mode == "closed" {
-        if let Some(input) = child_stdin.take() {
-            spawn_initial_stdin_writer(input, stdin_bytes)?;
-        }
-    } else if !stdin_bytes.is_empty() {
-        if let Some(input) = child_stdin.as_mut() {
-            if let Err(error) = input.write_all(&stdin_bytes).and_then(|_| input.flush()) {
-                if error.kind() != io::ErrorKind::BrokenPipe {
-                    return Err(error.into());
-                }
-            }
-        }
-    }
-
-    let result = run_child_loop(
+    let result = run_supervised_pipe(
         &mut child,
         child_stdin,
+        child_stdout,
+        child_stderr,
         ownership,
-        &events_rx,
-        &mut output,
         start,
+        stdin_bytes,
     );
     drop(sandbox);
     result
@@ -627,51 +635,32 @@ pub(super) fn run_child_loop(
             }
             Ok(Event::StdoutClosed) => stdout_closed = true,
             Ok(Event::StderrClosed) => stderr_closed = true,
-            Ok(Event::Control(ControlResult::Frame(frame))) => {
-                if !control_matches(&frame, start) {
-                    tracker.mark_ambiguous("control_identity_mismatch");
-                    continue;
-                }
-                match frame.command {
-                    ControlCommand::Terminate { reason } => {
-                        if tracker.termination.is_none() {
-                            tracker.termination = Some(match reason {
-                                TerminateReason::TimedOut => TerminationRequest::TimedOut,
-                                TerminateReason::Cancelled => TerminationRequest::Cancelled,
-                            });
-                        }
-                    }
-                    ControlCommand::Stdin { data_base64 }
-                        if start.stdin_mode == "open" && child_stdin.is_some() =>
-                    {
-                        let decoded = base64::engine::general_purpose::STANDARD
-                            .decode(&data_base64)
-                            .ok();
-                        if let Some(bytes) = decoded.filter(|bytes| bytes.len() <= MAX_STDIN_BYTES)
+            Ok(Event::Control(control)) => {
+                handle_control_event(
+                    &mut tracker,
+                    start,
+                    control,
+                    |command, tracker| match command {
+                        ControlCommand::Stdin { data_base64 }
+                            if start.stdin_mode == "open" && child_stdin.is_some() =>
                         {
-                            if child_stdin.as_mut().is_some_and(|input| {
-                                input.write_all(&bytes).and_then(|_| input.flush()).is_ok()
-                            }) {
-                                continue;
+                            let written = decode_control_stdin(&data_base64).is_some_and(|bytes| {
+                                child_stdin.as_mut().is_some_and(|input| {
+                                    input.write_all(&bytes).and_then(|_| input.flush()).is_ok()
+                                })
+                            });
+                            if !written {
+                                tracker.mark_ambiguous("stdin_write_failed");
                             }
                         }
-                        tracker.mark_ambiguous("stdin_write_failed");
-                    }
-                    ControlCommand::StdinClose {}
-                        if start.stdin_mode == "open" && child_stdin.is_some() =>
-                    {
-                        drop(child_stdin.take());
-                    }
-                    _ => tracker.mark_ambiguous("control_command_invalid"),
-                }
-            }
-            Ok(Event::Control(ControlResult::Eof)) => {
-                tracker
-                    .termination
-                    .get_or_insert(TerminationRequest::PipeEof);
-            }
-            Ok(Event::Control(ControlResult::Invalid)) => {
-                tracker.mark_ambiguous("control_frame_invalid");
+                        ControlCommand::StdinClose {}
+                            if start.stdin_mode == "open" && child_stdin.is_some() =>
+                        {
+                            drop(child_stdin.take());
+                        }
+                        _ => tracker.mark_ambiguous("control_command_invalid"),
+                    },
+                );
             }
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => {

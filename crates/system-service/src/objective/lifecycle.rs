@@ -173,7 +173,7 @@ impl SystemService {
             .clone()
             .unwrap_or_else(|| format!("objective_{}", Uuid::now_v7()));
         let mut conn = self.connect()?;
-        let tx = crate::db::begin_immediate_write_transaction(&mut conn)?;
+        let tx = crate::db::begin_write_transaction(&mut conn)?;
 
         if let Some(existing) = find_objective_by_create_key_tx(&tx, &request.idempotency_key)? {
             let stored_digest: String = tx.query_row(
@@ -275,7 +275,7 @@ impl SystemService {
         let request_digest = digest_request(request)?;
         let now = crate::util::now_ms();
         let mut conn = self.connect()?;
-        let tx = crate::db::begin_immediate_write_transaction(&mut conn)?;
+        let tx = crate::db::begin_write_transaction(&mut conn)?;
         if let Some(existing) = find_state_command_tx(&tx, &request.idempotency_key)? {
             validate_state_command(&existing, &request.objective_id, command, &request_digest)?;
             let objective = get_objective_tx(&tx, &request.objective_id)?;

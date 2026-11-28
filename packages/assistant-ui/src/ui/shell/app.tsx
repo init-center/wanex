@@ -5,12 +5,12 @@ import { ReasoningVisibility, rendererPreferences, isSendKey } from "../shared/r
 import { useAppearanceTransition } from "./appearance-transition.js";
 import { UserInputCard } from "../composer/user-input.js";
 import { ApprovalPanel } from "../conversation/approval.js";
-import { ResultsReader, useResultsSelection } from "../resources/reader.js";
+import { ResultsReader } from "../resources/reader.js";
 import { extractSubmittedCardKeys } from "@wanex/assistant/ui-cards";
-import { ResultReaderContext, conversationResults } from "../resources/results.js";
+import { ResultReaderContext } from "../resources/results.js";
 import { CardInteractionContext } from "../cards/card-context.js";
-import { WorkspacePanel, type PanelPage } from "../workbench/panel.js";
-import { WorkbenchFileContext, type WorkbenchFileTarget } from "../workbench/open-file-context.js";
+import { WorkspacePanel } from "../workbench/panel.js";
+import { WorkbenchFileContext } from "../workbench/open-file-context.js";
 import { ArrowUp, PanelRight, Square, X } from "../icons/index.js";
 import { primaryModifierLabel } from "../navigation/shortcuts.js";
 import { useComposerPrediction } from "../composer/use-prediction.js";
@@ -70,9 +70,7 @@ import {
   ComposerReasoningNotice,
   ComposerAddMenu,
 } from "../composer/controls.js";
-import { useVoiceInput } from "../composer/use-voice-input.js";
-import { SpeechPlaybackProvider, useSpeechPlayback } from "../conversation/speech-playback.js";
-import { projectMessageClipboardText } from "../conversation/content.js";
+import { SpeechPlaybackProvider } from "../conversation/speech-playback.js";
 import { ComposerVoiceControl, ComposerVoiceNotice } from "../composer/voice-button.js";
 import { PermissionSelector } from "../composer/permissions.js";
 import { ConversationQueue } from "../composer/queue.js";
@@ -115,18 +113,16 @@ import {
   browserLanguages,
   createRequestId,
   hasOpenSettingsLayer,
-  inFlightActionKey,
   isTeamFailurePresented,
   isWorkflowActionType,
   languagePreference,
   LAYERED_CONTROL,
 } from "./shell-helpers.js";
-import {
-  ShellOverlays,
-  type ForkToastState,
-  type PendingForkState,
-} from "./shell-overlays.js";
+import { ShellOverlays } from "./shell-overlays.js";
 import { buildShellCommands } from "./shell-shortcuts.js";
+import { useShellActions } from "./use-shell-actions.js";
+import { useVoiceAndSpeech } from "./use-voice-and-speech.js";
+import { useWorkbenchState } from "./use-workbench-state.js";
 import {
   useAttachmentUpload,
   attachmentUploadMessageText,
@@ -134,10 +130,7 @@ import {
 } from "../composer/use-attachment-upload.js";
 import { AppLanguageProvider, useAppTranslation } from "../../i18n/provider.js";
 import { resolveLocale } from "../../i18n/locale.js";
-import type {
-  ForkSessionWorkspaceFoldersMode,
-  LanguagePreference,
-} from "@wanex/assistant";
+import type { LanguagePreference } from "@wanex/assistant";
 
 export function App(props: AppProps): ReactNode {
   const [view, setView] = useState({
@@ -218,22 +211,22 @@ function AppView({
   const { t: commandsT } = useAppTranslation("commands");
   const lifetime = useMemo(() => ({ active: false }), []);
   const scrollMemory = useMemo(() => createConversationScrollMemory(), []);
-  const warmSandboxSeqRef = useRef(0);
   const warmSandboxClientRef = useRef(client);
   const [warmSandboxSessions, setWarmSandboxSessions] = useState<readonly WarmSandboxSession[]>([]);
+  const focusTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useLayoutEffect(() => {
     lifetime.active = true;
     return () => {
       lifetime.active = false;
+      if (focusTimerRef.current !== undefined) {
+        clearTimeout(focusTimerRef.current);
+        focusTimerRef.current = undefined;
+      }
     };
   }, [lifetime]);
   const predictionEventObserver = useRef<((event: ClientEvent) => void) | undefined>(undefined);
   const teamTimelineRef = useRef<TeamTimelineHandle>(null);
   const [exportToast, setExportToast] = useState<"conversation" | "reply">();
-  const [pendingFork, setPendingFork] = useState<PendingForkState>();
-  const [forking, setForking] = useState(false);
-  const [forkError, setForkError] = useState<string>();
-  const [forkToast, setForkToast] = useState<ForkToastState>();
   const [jumpTarget, setJumpTarget] = useState<{
     readonly sessionId: string;
     readonly sequence: number;
@@ -261,16 +254,24 @@ function AppView({
   useLayoutEffect(() => {
     if (navigationSnapshot !== undefined) adoptArrivedSnapshot(navigationSnapshot);
   }, [navigationSnapshot, adoptArrivedSnapshot]);
-  const resultScope =
-    snapshot?.view.selection?.kind === "team"
-      ? `team:${snapshot.view.selection.conversationId}`
-      : (snapshot?.conversation.sessionId ?? "new");
-  const resultReader = useResultsSelection(resultScope);
-  const results = conversationResults(snapshot);
-  // An explicitly opened historical card carries already admitted evidence.
-  // Keep it within this selection scope; native read/mutation checks still apply.
-  if (resultReader.entry && !results.some((entry) => entry.key === resultReader.entry!.key))
-    results.unshift(resultReader.entry);
+  const workbench = useWorkbenchState({ snapshot, workspaceTools });
+  const {
+    open: workbenchOpen,
+    selectedPanel,
+    isGoalOpen,
+    isResultsOpen,
+    isMembersOpen,
+    results,
+    resultReader,
+    fileRequest: workbenchFileRequest,
+    openerRef: workbenchOpener,
+    selectPanel,
+    closeWorkbench,
+    closeGoalPanel,
+    toggleWorkbench: toggleWorkbenchPanel,
+    openResultReader,
+    openWorkbenchFile,
+  } = workbench;
   const { t: workbenchT } = useAppTranslation("workbench");
   const { t: workflowT } = useAppTranslation("workflows");
   const { t: conversationT } = useAppTranslation("conversation");
@@ -291,6 +292,7 @@ function AppView({
           readonly admissionKey?: string;
           readonly discussionStyle?: "auto" | "sequential" | "independent";
           readonly queued?: readonly import("../../client/contracts.js").QueuedTeamMessage[];
+          readonly attachmentResourceIds?: readonly string[];
         }
       >(),
   );
@@ -332,23 +334,8 @@ function AppView({
   };
   const draftRevision = useRef(0);
   const starterDraft = useRef<{ key: string; revision: number } | undefined>(undefined);
-  const queueAdmission = useRef<
-    | {
-        key: string;
-        requestId: string;
-        action: Extract<Action, { type: "queue-guided-follow-up" }>;
-      }
-    | undefined
-  >(undefined);
-  const retryAdmission = useRef<{ key: string; requestId: string } | undefined>(undefined);
-  const goalAdmission = useRef<{ key: string; action: Extract<Action, { type: "start-goal" }> } | undefined>(undefined);
   const draftSession = useRef<string | undefined>(undefined);
   draftSession.current = snapshot?.conversation.sessionId;
-  const inFlightActions = useRef(new Map<string, Action["type"]>());
-  const projectReads = useRef(new Map<string, ReturnType<DispatchActionResult>>());
-  const [pendingActionTypes, setPendingActionTypes] = useState<ReadonlySet<Action["type"]>>(
-    () => new Set(),
-  );
   const [error, setErrorText] = useState<string | undefined>();
   const [uploadError, setUploadError] = useState<AttachmentUploadMessage>();
   const setError = useCallback((message: string | undefined) => {
@@ -363,7 +350,6 @@ function AppView({
   }, []);
   const memoryRefresh = useMemo(() => ({ revisions: memoryRevisions, notify: notifyMemoryChange }),
     [memoryRevisions, notifyMemoryChange]);
-  const [showContext, setShowContext] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [settingsSection, setSettingsSection] = useState<SettingsSectionId>();
   const [settingsSelectionRequest, setSettingsSelectionRequest] = useState<{
@@ -382,11 +368,9 @@ function AppView({
   const [sidebarCollapsed, setSidebarCollapsed] = useState(
     () => initialPrefs?.sidebarCollapsed === true,
   );
-  const [actionPanel, setActionPanel] = useState<"goal">();
   const [goalConfigDialog, setGoalConfigDialog] = useState<"options" | "start">();
   const [goalConfigError, setGoalConfigError] = useState<string>();
   const [asideOpen, setAsideOpen] = useState(false);
-  const [showWorkbench, setShowWorkbench] = useState(false);
   const [panelWidth, setPanelWidth] = useState<number | undefined>(() =>
     typeof initialPrefs?.workbenchPanelWidth === "number"
       ? initialPrefs.workbenchPanelWidth
@@ -403,33 +387,15 @@ function AppView({
       if (typeof prefs.workbenchPanelWidth === "number") setPanelWidth(prefs.workbenchPanelWidth);
     }
   }, [snapshot]);
-  const [workbenchFileRequest, setWorkbenchFileRequest] = useState<WorkbenchFileTarget>();
-  const workbenchFileNonce = useRef(0);
-  const workbenchOpener = useRef<HTMLElement | null>(null);
-  const lastPanel = useRef<PanelPage | undefined>(undefined);
-  const [toolPage, setToolPage] = useState<`tool_${string}`>();
-  const workbenchOpen = showWorkbench || resultReader.open || actionPanel !== undefined || showContext;
-  const selectedPanel: PanelPage | undefined = toolPage ?? (resultReader.open ? "results" : actionPanel ?? (showContext ? "members" : undefined));
-  if (selectedPanel !== undefined) lastPanel.current = selectedPanel;
-  function closeWorkbench(): void { workbenchOpener.current = null; setShowWorkbench(false); setToolPage(undefined); resultReader.close(); setActionPanel(undefined); setShowContext(false); }
-  function selectPanel(page: PanelPage): void {
-    const group = snapshot?.view.selection?.kind === "team";
-    if ((page === "members" && !group) || (page === "goal" && group)) page = group ? "members" : "results";
-    setShowWorkbench(true); setToolPage(undefined); resultReader.close(); setActionPanel(undefined); setShowContext(false);
-    if (page === "results") resultReader.show(undefined);
-    else if (page === "goal") setActionPanel(page);
-    else if (page === "members") setShowContext(true);
-    else setToolPage(page);
-  }
   const actionReturnFocusRef = useRef<HTMLElement | null>(null);
   const actionCloseFocus = useRef<"menu" | "composer" | undefined>(undefined);
   useLayoutEffect(() => {
-    if (actionPanel !== undefined || asideOpen || actionCloseFocus.current === undefined) return;
+    if (isGoalOpen || asideOpen || actionCloseFocus.current === undefined) return;
     const target = actionCloseFocus.current;
     actionCloseFocus.current = undefined;
     if (target === "composer") composerRef.current?.focus();
     else shellElement?.querySelector<HTMLElement>('[data-ui-action="open-add-menu"]')?.focus();
-  }, [actionPanel, asideOpen, shellElement]);
+  }, [isGoalOpen, asideOpen, shellElement]);
   const [ownedWorkflowDrafts] = useState(() => new Map<string, Readonly<Record<string, string>>>());
   const workflowDrafts = suppliedWorkflowDrafts ?? ownedWorkflowDrafts;
   const [, renderWorkflowDrafts] = useState(0);
@@ -465,7 +431,7 @@ function AppView({
     renderWorkflowDrafts(value => value + 1);
     prediction.dismiss();
   };
-  useLayoutEffect(() => { setActionPanel(undefined); setAsideOpen(false); setGoalConfigDialog(undefined); setGoalConfigError(undefined); }, [snapshot?.conversation.sessionId]);
+  useLayoutEffect(() => { setAsideOpen(false); setGoalConfigDialog(undefined); setGoalConfigError(undefined); }, [snapshot?.conversation.sessionId]);
   useEffect(() => installScrollReveal(), []);
 
   const [commandLayer, setCommandLayer] = useState<{ open: boolean; source: "search" | "extensions" }>({
@@ -479,18 +445,23 @@ function AppView({
   const navHistoryRef = useRef<SessionHistoryState>(createSessionHistory());
   const navHistoryExpectedRef = useRef<string | undefined>(undefined);
   const showCommands = commandLayer.open;
-  const closeCommands = () => setCommandLayer(layer => layer.open ? { ...layer, open: false } : layer);
-  const openConversationFind = () => {
-    if (!findLayer.open) findReturnFocusRef.current = activeElement();
+  const closeCommands = useCallback(
+    () => setCommandLayer((layer) => (layer.open ? { ...layer, open: false } : layer)),
+    [],
+  );
+  const openConversationFind = useCallback(() => {
+    setFindLayer((layer) => {
+      if (!layer.open) findReturnFocusRef.current = activeElement();
+      return { open: true, nonce: layer.nonce + 1 };
+    });
     closeCommands();
-    setFindLayer((layer) => ({ open: true, nonce: layer.nonce + 1 }));
-  };
-  const closeConversationFind = () => {
+  }, [closeCommands]);
+  const closeConversationFind = useCallback(() => {
     setFindLayer((layer) => (layer.open ? { ...layer, open: false } : layer));
     const returnTarget = findReturnFocusRef.current;
     findReturnFocusRef.current = null;
     if (returnTarget && returnTarget.isConnected) returnTarget.focus();
-  };
+  }, []);
   useLayoutEffect(() => {
     setFindLayer((layer) => (layer.open ? { ...layer, open: false } : layer));
     findReturnFocusRef.current = null;
@@ -557,6 +528,61 @@ function AppView({
     onErrorMessage: setUploadError,
   });
 
+  const clearNavigationLayers = useCallback(() => {
+    setShowSessions(false);
+    closeGoalPanel();
+    closeCommands();
+  }, [closeGoalPanel, closeCommands]);
+
+  const predictionAdmissionRef = useRef<(nextSnapshot: Snapshot) => void>(() => {});
+  const shellActions = useShellActions({
+    client,
+    lifetime,
+    snapshot,
+    connectionUnavailable,
+    showSettings,
+    drafts,
+    draftKey,
+    draftSession,
+    draftRevision,
+    renderDraft,
+    assistantDrafts,
+    setAssistantDrafts,
+    workflowDrafts,
+    modeScope,
+    renderWorkflowDrafts,
+    beginSnapshotRequest,
+    adoptSnapshot,
+    reportRefreshFailure,
+    appearanceTransition,
+    onPredictionAdmission: (nextSnapshot) => predictionAdmissionRef.current(nextSnapshot),
+    notifyMemoryChange,
+    setError,
+    clearNavigationLayers,
+    t,
+    conversationT,
+    workflowT,
+  });
+  const {
+    pendingActionTypes,
+    queueAdmission,
+    goalAdmission,
+    pendingFork,
+    setPendingFork,
+    forking,
+    forkError,
+    setForkError,
+    forkToast,
+    setForkToast,
+    dispatch,
+    dispatchResult,
+    dispatchFolderEditor,
+    performAction,
+    executeFork,
+    branchAndSubmit,
+    requestFork,
+  } = shellActions;
+
   const [composing, setComposing] = useState(false);
   const prediction = useComposerPrediction({
     client,
@@ -573,13 +599,14 @@ function AppView({
       navigationPending === true ||
       showSettings ||
       showCommands ||
-      actionPanel !== undefined ||
+      isGoalOpen ||
       (snapshot?.view.conversationAttachments.length ?? 0) > 0 ||
       pendingActionTypes.has("submit-conversation") ||
       pendingActionTypes.has("edit-conversation") ||
       pendingActionTypes.has("set-active-model-endpoint"),
   });
 
+  predictionAdmissionRef.current = prediction.onAdmission;
   predictionEventObserver.current = prediction.onEvent;
 
   const theme = snapshot?.view.theme;
@@ -623,7 +650,7 @@ function AppView({
   }, [openShortcutsRequest, onShortcutsRequestHandled]);
 
   useEffect(() => {
-    if (!showSessions && !showSettings && !showContext) return;
+    if (!showSessions && !showSettings && !(workbenchOpen && narrowTeamContext)) return;
     function closeTopLayer(event: KeyboardEvent): void {
       if (event.key !== "Escape" || event.defaultPrevented) return;
       if (showSettings) {
@@ -638,20 +665,20 @@ function AppView({
         settingsCloseRequest.current?.();
         return;
       }
-      if (showContext && narrowTeamContext) {
+      if (workbenchOpen && narrowTeamContext) {
         if (
           event.target instanceof Element &&
           event.target.closest('[role="listbox"], [role="menu"], [role="alertdialog"]') !== null
         )
           return;
-        setShowContext(false);
+        closeWorkbench();
         return;
       }
       setShowSessions(false);
     }
     document.addEventListener("keydown", closeTopLayer);
     return () => document.removeEventListener("keydown", closeTopLayer);
-  }, [narrowTeamContext, showContext, showSessions, showSettings, connectionSettings?.canLeave]);
+  }, [narrowTeamContext, workbenchOpen, closeWorkbench, showSessions, showSettings, connectionSettings?.canLeave]);
 
   const sessionFocusBoundary = useFocusBoundary({
     active: showSessions,
@@ -686,6 +713,13 @@ function AppView({
   const endpoints = useMemo(
     () => (snapshot === undefined ? [] : conversationModelEndpoints(snapshot, false)),
     [snapshot],
+  );
+  const composerEndpoints = useMemo(
+    () =>
+      currentAssistant === null || composerSnapshot === undefined
+        ? endpoints
+        : conversationModelEndpoints(composerSnapshot, false),
+    [currentAssistant, composerSnapshot, endpoints],
   );
 
   const token = slashToken(draft, caret ?? draft.length);
@@ -750,61 +784,24 @@ function AppView({
     sessionId: snapshot?.conversation.sessionId, enabled: ordinary && (snapshot?.conversation.operation?.statistics?.providerInvocations ?? 0) > 0,
     busy: navigationPending || !snapshot?.conversation.canSubmit || snapshot?.conversation.state === "recovery_required",
     onSnapshot: adoptArrivedSnapshot });
-  const speech = useSpeechPlayback();
-  const voiceAuthoredDraftRef = useRef<string | undefined>(undefined);
-  const pendingAutoSpeakRef = useRef<{ readonly sessionId?: string; readonly previousRowId?: string } | undefined>(undefined);
-  const voiceLanguage =
-    typeof document === "undefined" ? undefined : document.documentElement.lang || undefined;
-  const voiceInput = useVoiceInput({
+  const { voiceInput, markVoiceSubmit } = useVoiceAndSpeech({
     client,
-    ...(voiceLanguage === undefined ? {} : { language: voiceLanguage }),
-    onTranscript: (text) => {
+    snapshot,
+    draftKey,
+    onAppendTranscript: (originDraftKey, text) => {
       draftRevision.current += 1;
-      voiceAuthoredDraftRef.current = draftKey;
-      setDraft(draft.trim().length > 0 ? `${draft.trimEnd()} ${text}` : text);
-      requestAnimationFrame(() => composerRef.current?.focus());
+      const existing = drafts.get(originDraftKey);
+      const nextText = existing?.text.trim() ? `${existing.text.trimEnd()} ${text}` : text;
+      drafts.set(originDraftKey, {
+        ...(existing ?? {}),
+        text: nextText,
+      });
+      renderDraft((value) => value + 1);
+      if (originDraftKey === draftKey) {
+        requestAnimationFrame(() => composerRef.current?.focus());
+      }
     },
   });
-  useEffect(() => {
-    if (voiceInput.state === "recording") {
-      speech?.stop();
-    }
-  }, [voiceInput.state, speech]);
-  const observedConversation = snapshot?.conversation;
-  useEffect(() => {
-    const pending = pendingAutoSpeakRef.current;
-    if (pending === undefined || !speech?.autoSpeakAfterVoiceInput || observedConversation === undefined) {
-      return;
-    }
-    if (pending.sessionId !== undefined && observedConversation.sessionId !== pending.sessionId) {
-      pendingAutoSpeakRef.current = undefined;
-      return;
-    }
-    if (["running", "queued", "waiting", "cancel_requested"].includes(observedConversation.state)) {
-      return;
-    }
-    const lastCompletedAssistant = [...observedConversation.historyRows]
-      .reverse()
-      .find(
-        (row) =>
-          row.role === "assistant" &&
-          (row.status === "completed" || row.status === "succeeded"),
-      );
-    if (lastCompletedAssistant === undefined || lastCompletedAssistant.id === pending.previousRowId) {
-      return;
-    }
-    const text = projectMessageClipboardText(lastCompletedAssistant);
-    pendingAutoSpeakRef.current = undefined;
-    if (text && text.trim().length > 0) {
-      speech.speak(lastCompletedAssistant.id, text);
-    }
-  }, [
-    observedConversation?.sessionId,
-    observedConversation?.state,
-    observedConversation?.historyRows,
-    speech,
-  ]);
-  const dispatchRef = useRef<DispatchAction | undefined>(undefined);
   const nextWarmSandboxSessions = useMemo(() => {
     const current = warmSandboxClientRef.current === client ? warmSandboxSessions : [];
     if (snapshot === undefined) {
@@ -812,13 +809,14 @@ function AppView({
         ? warmSandboxSessions
         : current;
     }
+    let seq = current.reduce((max, entry) => Math.max(max, entry.lastUsed), 0);
     const next = reconcileWarmSandboxSessions({
       current,
       snapshot,
       teamSelected: snapshot.view.selection?.kind === "team",
       nextSeq: () => {
-        warmSandboxSeqRef.current += 1;
-        return warmSandboxSeqRef.current;
+        seq += 1;
+        return seq;
       },
     });
     return next.length === 0 && warmSandboxSessions.length === 0 ? warmSandboxSessions : next;
@@ -829,33 +827,6 @@ function AppView({
       setWarmSandboxSessions(nextWarmSandboxSessions);
     }
   }, [client, nextWarmSandboxSessions, warmSandboxSessions]);
-  const openWorkbenchFile = useMemo(
-    () =>
-      workspaceTools === undefined
-        ? undefined
-        : (request: { readonly relativePath: string; readonly folderName?: string }) => {
-            workbenchFileNonce.current += 1;
-            setShowContext(false);
-            setActionPanel(undefined);
-            resultReader.close();
-            setShowWorkbench(true);
-            setWorkbenchFileRequest({
-              ...request,
-              nonce: workbenchFileNonce.current,
-            });
-          },
-    [workspaceTools, resultReader.close],
-  );
-  const openResultReader = useCallback(
-    (key: string | undefined, entry?: Parameters<typeof resultReader.show>[1]) => {
-      setShowContext(false);
-      setActionPanel(undefined);
-      setShowWorkbench(true);
-      setToolPage(undefined);
-      resultReader.show(key, entry);
-    },
-    [resultReader.show],
-  );
   const cardSessionId = snapshot?.conversation.sessionId;
   const cardTeamSelected = snapshot?.view.selection?.kind === "team";
   const cardConversationState = snapshot?.conversation.state;
@@ -883,7 +854,7 @@ function AppView({
       submittedCardKeys: cardSubmittedKeys,
       submitCardMessage: async (text: string, targetSessionId: string) => {
         if (cardTeamSelected || cardSessionId !== targetSessionId) return;
-        const ok = await dispatchRef.current?.({
+        const ok = await dispatch({
           type: "submit-conversation",
           input: {
             sessionId: targetSessionId,
@@ -895,8 +866,49 @@ function AppView({
         }
       },
     }),
-    [cardSessionId, cardTeamSelected, cardSubmitBusy, cardConversationState, cardSubmittedKeys],
+    [cardSessionId, cardTeamSelected, cardSubmitBusy, cardConversationState, cardSubmittedKeys, dispatch],
   );
+  const timelineRefs = useRef({
+    setPlanning,
+    selectPlanMode: undefined as ((enabled: boolean, editing?: boolean) => Promise<boolean>) | undefined,
+    drafts,
+    draftKey,
+    setDraft,
+    compactionCompact: compaction.compact,
+  });
+  timelineRefs.current.setPlanning = setPlanning;
+  timelineRefs.current.drafts = drafts;
+  timelineRefs.current.draftKey = draftKey;
+  timelineRefs.current.setDraft = setDraft;
+  timelineRefs.current.compactionCompact = compaction.compact;
+
+  const handleTimelinePlanImplemented = useCallback(() => {
+    timelineRefs.current.setPlanning(false);
+  }, []);
+  const handleTimelinePlanEdit = useCallback(() => {
+    const composer = composerRef.current;
+    if (!composer || composer.disabled) return;
+    void timelineRefs.current.selectPlanMode?.(true, true);
+  }, []);
+  const handleTimelineQuote = useCallback((quoteMarkdown: string) => {
+    draftRevision.current += 1;
+    const current = timelineRefs.current.drafts.get(timelineRefs.current.draftKey)?.text ?? "";
+    timelineRefs.current.setDraft(
+      current.trim() ? `${current}\n\n${quoteMarkdown}\n\n` : `${quoteMarkdown}\n\n`,
+    );
+    composerRef.current?.focus();
+  }, []);
+  const handleTimelineSelectSession = useCallback(
+    (selectedSessionId: string) => {
+      void dispatch({ type: "select-session", sessionId: selectedSessionId });
+    },
+    [dispatch],
+  );
+  const handleTimelineExportReply = useCallback(() => setExportToast("reply"), []);
+  const handleTimelineJumpHandled = useCallback(() => setJumpTarget(undefined), []);
+  const handleTimelineCompact = useCallback(() => {
+    void timelineRefs.current.compactionCompact();
+  }, []);
   const emptyTransientAttemptId = useTransientAttemptId(
     snapshot?.conversation,
     snapshot !== undefined &&
@@ -946,245 +958,50 @@ function AppView({
   const hasDraft = draft.trim().length > 0 || state.conversationAttachments.length > 0 || uploading;
   const showStop = conversation.canCancel && !hasDraft && !goalMode;
 
-  async function dispatch(action: Action, clearDraftRevision?: number): Promise<boolean> {
-    return (await dispatchResult(action, clearDraftRevision))?.ok === true;
+  const assistantSelectionPayload = () => ({
+    ...(snapshot.home.ok && snapshot.home.value?.conversationAssistant !== undefined
+      ? { assistantId: currentAssistant?.id ?? null }
+      : {}),
+    ...(assistantDraft.overrides?.modelEndpointId === undefined
+      ? {}
+      : { modelEndpointId: assistantDraft.overrides.modelEndpointId }),
+    ...(assistantDraft.overrides?.reasoningOptionId === undefined
+      ? {}
+      : { reasoningOptionId: assistantDraft.overrides.reasoningOptionId }),
+  });
+
+  function scheduleComposerFocus(targetIsTeam: boolean): void {
+    if (focusTimerRef.current !== undefined) clearTimeout(focusTimerRef.current);
+    focusTimerRef.current = setTimeout(() => {
+      focusTimerRef.current = undefined;
+      if (!lifetime.active) return;
+      if (targetIsTeam) {
+        shellElement?.querySelector<HTMLTextAreaElement>('[name="team-message"]')?.focus();
+      } else {
+        composerRef.current?.focus();
+      }
+    }, 0);
   }
-  dispatchRef.current = dispatch;
 
-  const dispatchResult: DispatchActionResult = (action, clearDraftRevision) => {
-    // Library editors and pickers own their safe error and retry presentation.
-    if (action.type === "list-assistants" || action.type === "read-memories") {
-      // A library observation must not replace transcript/reader state or enter
-      // the snapshot generation race. Its caller owns loading and errors.
-      if (!lifetime.active || connectionUnavailable) return Promise.resolve(undefined);
-      return client.dispatchAction(action).catch(() => undefined);
-    }
-    if (action.type === "resolve-conversation-approval" || action.type === "answer-conversation-question") {
-      const sessionId = action.input.sessionId ?? conversation.sessionId;
-      return performAction(action, clearDraftRevision, true).then(result => {
-        if (result?.ok !== false || !lifetime.active || draftSession.current !== sessionId) return result;
-        const current = result.snapshot.conversation;
-        const retained = current.sessionId === sessionId && (action.type === "resolve-conversation-approval"
-          ? current.operation?.approvals?.items.some(item => item.approvalId === action.input.approvalId && item.approvalRevision === action.input.expectedApprovalRevision)
-          : current.operation?.userInputs?.some(item => item.requestId === action.input.requestId && item.state === "pending"));
-        // A changed canonical request can retire the card that owned this error.
-        if (!retained) setError(conversationT(action.type === "resolve-conversation-approval" ? "approvalDecisionFailed" : "questionSendFailed"));
-        return result;
+  function adoptDraftText(text: string): void {
+    const teamConversationId = snapshot?.team.conversationId;
+    if (teamSelected && teamConversationId) {
+      const key = `team:${teamConversationId}`;
+      const current = drafts.get(key);
+      const { admissionKey: _staleAdmissionKey, ...preserved } = current ?? {};
+      drafts.set(key, {
+        ...preserved,
+        text: current?.text.trim() ? `${current.text}\n\n${text}` : text,
       });
+      setTeamDraftRevision((n) => n + 1);
+      scheduleComposerFocus(true);
+    } else {
+      draftRevision.current += 1;
+      const existing = drafts.get(draftKey)?.text ?? "";
+      setDraft(existing.trim() ? `${existing}\n\n${text}` : text);
+      scheduleComposerFocus(false);
     }
-    if (action.type === "start-side-query" || action.type === "cancel-side-query" || action.type === "dismiss-side-query") {
-      const sessionId = conversation.sessionId, query = snapshot.sideQuery;
-      return performAction(action, clearDraftRevision, true).then(result => {
-        if (result?.ok === false && lifetime.active && draftSession.current === sessionId &&
-          (result.snapshot.sideQuery.queryId !== query.queryId || result.snapshot.sideQuery.state !== query.state))
-          setError(workflowT("asideActionFailed"));
-        return result;
-      });
-    }
-    if (action.type === "save-assistant" || action.type === "save-memory" || action.type === "decide-memory" || action.type === "configure-memory" ||
-      action.type === "preview-command" || action.type === "execute-command" ||
-      action.type === "create-team-conversation" || action.type === "set-team-coordinator" || action.type === "update-team-participant" ||
-      action.type === "add-team-participant" || action.type === "close-team-conversation" ||
-      action.type === "link-group-folder" || action.type === "pick-group-folder" || action.type === "mutate-queued-message" ||
-      (action.type === "update-preferences" && showSettings))
-      return performAction(action, clearDraftRevision, true);
-    if (
-      (action.type === "execute-plan-proposal" ||
-        action.type === "revise-plan-proposal" ||
-        action.type === "decide-plan-proposal") &&
-      action.input.conversation !== undefined
-    ) {
-      const proposal = action.input.conversation;
-      const failureKey =
-        action.type === "revise-plan-proposal"
-          ? "planRevisionFailed"
-          : action.type === "decide-plan-proposal"
-            ? "planRejectionFailed"
-            : "planExecutionFailed";
-      // The card/dialog owns feedback unless the canonical response retires that proposal.
-      return performAction(action, clearDraftRevision, true).then(result => {
-        const conversation = result?.snapshot.conversation;
-        if (result?.ok === false && lifetime.active && draftSession.current === proposal.sessionId &&
-          !(conversation?.sessionId === proposal.sessionId && conversation.operationId === proposal.operationId && conversation.operation?.plan?.ready))
-          setError(workflowT(failureKey));
-        return result;
-      });
-    }
-    if (action.type !== "read-group-folders") return performAction(action, clearDraftRevision);
-    const id = action.input.conversationId;
-    const current = projectReads.current.get(id);
-    if (current) return current;
-    // Sibling readers share one in-flight result, never a retained project cache.
-    const pending = performAction(action, clearDraftRevision, true).finally(() => {
-      if (projectReads.current.get(id) === pending) projectReads.current.delete(id);
-    });
-    projectReads.current.set(id, pending);
-    return pending;
-  };
-  // The folder editor and full-access confirmation own feedback at the action.
-  const dispatchFolderEditor: DispatchAction = async (action) =>
-    (
-      await performAction(
-        action,
-        undefined,
-        action.type === "grant-workspace-folder" ||
-          action.type === "set-workspace-folder-access" ||
-          action.type === "revoke-workspace-folder" ||
-          (action.type === "configure-workspace-permissions" && action.input.confirmFullAccess === true),
-      )
-    )?.ok === true;
-
-  const performAction = async (
-    action: Action,
-    clearDraftRevision?: number,
-    inlineFailure = false,
-  ): ReturnType<DispatchActionResult> => {
-    if (!lifetime.active || connectionUnavailable) return undefined;
-    const appearanceOrigin = action.type === "update-preferences" && (action.input.preferences.theme || action.input.preferences.palette)
-      ? document.querySelector(`[data-ui-preference="${action.input.preferences.theme ? "theme" : "palette"}"][data-ui-preference-value="${action.input.preferences.theme ?? action.input.preferences.palette}"]`)?.getBoundingClientRect()
-        ?? (action.input.preferences.theme ? document.querySelector('[data-ui-action="toggle-theme"]')?.getBoundingClientRect() : undefined)
-      : undefined;
-    const actionKey = inFlightActionKey(action);
-    if (inFlightActions.current.has(actionKey)) return undefined;
-    inFlightActions.current.set(actionKey, action.type);
-    setPendingActionTypes(new Set(inFlightActions.current.values()));
-    const ownsFailure =
-      inlineFailure ||
-      (action.type === "regenerate-conversation" || action.type === "continue-conversation") ||
-      action.type === "edit-conversation";
-    const retryKey =
-      (action.type === "regenerate-conversation" || action.type === "continue-conversation") ? JSON.stringify([action.type, action.input]) : undefined;
-    if (retryKey !== undefined && retryAdmission.current?.key !== retryKey) {
-      retryAdmission.current = { key: retryKey, requestId: createRequestId() };
-    }
-    setError(undefined);
-    const requestGeneration = beginSnapshotRequest();
-    const submittedSession = draftSession.current;
-    const submittedDraft = drafts.get(draftKey);
-    const submittedDraftKey = draftKey;
-    const submittedAssistantDraft = assistantDrafts.get(draftKey);
-    const submittedModeDraft = workflowDrafts.get(modeScope);
-    const admissionKey =
-      action.type === "queue-guided-follow-up" && clearDraftRevision !== undefined
-        ? JSON.stringify([submittedSession, clearDraftRevision, action.input.text])
-        : undefined;
-    if (
-      admissionKey !== undefined &&
-      action.type === "queue-guided-follow-up" &&
-      queueAdmission.current?.key !== admissionKey
-    ) {
-      queueAdmission.current = { key: admissionKey, requestId: createRequestId(), action };
-    }
-    try {
-      let result;
-      try {
-        result = await client.dispatchAction(
-          admissionKey === undefined ? action : queueAdmission.current!.action,
-          {
-            requestId:
-              retryKey !== undefined
-                ? retryAdmission.current!.requestId
-                : admissionKey === undefined
-                  ? createRequestId()
-                  : queueAdmission.current!.requestId,
-          },
-        );
-      } catch (reason) {
-        if (!lifetime.active) return undefined;
-        const message = reason instanceof Error ? reason.message : t("requestFailed");
-        if (!ownsFailure) setError(message);
-        return { ok: false, action: action.type, message, snapshot };
-      }
-      // Clear only the submitted draft, even when navigation unmounted this view.
-      if (
-        result.ok &&
-        clearDraftRevision !== undefined &&
-        drafts.get(submittedDraftKey) === submittedDraft &&
-        draftRevision.current === clearDraftRevision
-      ) {
-        drafts.delete(submittedDraftKey);
-        if (lifetime.active) renderDraft((value) => value + 1);
-      }
-      if (!lifetime.active) return undefined;
-      if (retryKey !== undefined && retryAdmission.current?.key === retryKey)
-        retryAdmission.current = undefined;
-      if (
-        result.ok &&
-        draftSession.current === submittedSession &&
-        (action.type === "submit-conversation" ||
-          action.type === "edit-conversation" ||
-          (action.type === "regenerate-conversation" || action.type === "continue-conversation"))
-      )
-        prediction.onAdmission(result.snapshot);
-      if (result.ok && appearanceOrigin) {
-        const mode = result.snapshot.view.theme;
-        const dark = mode === "dark" || mode === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches;
-        await appearanceTransition(() => { if (lifetime.active) adoptSnapshot(result.snapshot, requestGeneration); }, appearanceOrigin, dark);
-      } else adoptSnapshot(result.snapshot, requestGeneration);
-      if (result.snapshotRefresh !== undefined) {
-        reportRefreshFailure(
-          t("refreshFailed", { message: result.snapshotRefresh.message }),
-          requestGeneration,
-        );
-      }
-      if (!result.ok) {
-        if (admissionKey !== undefined && queueAdmission.current?.key === admissionKey)
-          queueAdmission.current = undefined;
-        if (!ownsFailure && !isTeamFailurePresented(result.snapshot, result.message)) setError(result.message);
-        return result;
-      }
-      if ((action.type === "save-memory" || action.type === "decide-memory" || action.type === "configure-memory") &&
-          result.output?.kind === "web.memory") notifyMemoryChange(action.input.scope);
-      if (
-        action.type === "save-assistant" &&
-        result.output?.kind === "web.assistant-library" &&
-        result.output.result.kind === "assistant.saved"
-      ) {
-        const saved = summarizeAssistant(result.output.result.assistant);
-        setAssistantDrafts(
-          (current) =>
-            new Map(
-              [...current].map(([key, draft]) => [
-                key,
-                draft.assistant?.id === saved.id ? { ...draft, assistant: saved } : draft,
-              ]),
-            ),
-        );
-      }
-      if (action.type === "start-goal" && workflowDrafts.get(modeScope) === submittedModeDraft) {
-        const nextModeDraft: Record<string, string> = { ...submittedModeDraft, goalMode: "off" };
-        delete nextModeDraft.goalConfig;
-        workflowDrafts.set(modeScope, nextModeDraft);
-        goalAdmission.current = undefined;
-        renderWorkflowDrafts(value => value + 1);
-      }
-      if (action.type === "submit-conversation" || action.type === "edit-conversation" || action.type === "start-goal") {
-        setAssistantDrafts((current) => {
-          if (current.get(submittedDraftKey) !== submittedAssistantDraft) return current;
-          const next = new Map(current);
-          next.delete(submittedDraftKey);
-          return next;
-        });
-      }
-      if (action.type === "start-new-conversation") {
-        const nextDraft = { ...workflowDrafts.get("new") };
-        delete nextDraft.planMode;
-        delete nextDraft.goalMode;
-        workflowDrafts.set("new", nextDraft);
-        setAssistantDrafts((current) => {
-          const next = new Map(current);
-          next.delete("__new__");
-          return next;
-        });
-      }
-      if (admissionKey !== undefined && queueAdmission.current?.key === admissionKey)
-        queueAdmission.current = undefined;
-      return result;
-    } finally {
-      inFlightActions.current.delete(actionKey);
-      if (lifetime.active) setPendingActionTypes(new Set(inFlightActions.current.values()));
-    }
-  };
+  }
 
   function pasteAttachments(event: ClipboardEvent<HTMLElement>): void {
     const files = Array.from(event.clipboardData.files);
@@ -1286,11 +1103,7 @@ function AppView({
       return;
     const session =
       conversation.sessionId === undefined ? {} : { sessionId: conversation.sessionId };
-    const selection = {
-      ...(snapshot?.home.ok && snapshot.home.value?.conversationAssistant !== undefined ? { assistantId: currentAssistant?.id ?? null } : {}),
-      ...(assistantDraft.overrides?.modelEndpointId === undefined ? {} : { modelEndpointId: assistantDraft.overrides.modelEndpointId }),
-      ...(assistantDraft.overrides?.reasoningOptionId === undefined ? {} : { reasoningOptionId: assistantDraft.overrides.reasoningOptionId }),
-    };
+    const selection = assistantSelectionPayload();
     if (goalMode) {
       if (!text) return;
       const goalOptions = buildStartGoalOptions(goalConfigDraft);
@@ -1315,16 +1128,7 @@ function AppView({
       );
       return;
     }
-    if (voiceAuthoredDraftRef.current === draftKey) {
-      voiceAuthoredDraftRef.current = undefined;
-      const latestAssistant = [...conversation.historyRows]
-        .reverse()
-        .find((row) => row.role === "assistant");
-      pendingAutoSpeakRef.current = {
-        ...(conversation.sessionId === undefined ? {} : { sessionId: conversation.sessionId }),
-        ...(latestAssistant === undefined ? {} : { previousRowId: latestAssistant.id }),
-      };
-    }
+    markVoiceSubmit(conversation);
     void dispatch(
       {
         type: "submit-conversation",
@@ -1333,15 +1137,7 @@ function AppView({
           text,
           ...(draftSkill ? { skill: { id: draftSkill.id, hash: draftSkill.hash } } : {}),
           ...(planning ? { conversationMode: "plan" as const } : {}),
-          ...(snapshot?.home.ok && snapshot.home.value?.conversationAssistant !== undefined
-            ? { assistantId: currentAssistant?.id ?? null }
-            : {}),
-          ...(assistantDraft.overrides?.modelEndpointId === undefined
-            ? {}
-            : { modelEndpointId: assistantDraft.overrides?.modelEndpointId }),
-          ...(assistantDraft.overrides?.reasoningOptionId === undefined
-            ? {}
-            : { reasoningOptionId: assistantDraft.overrides?.reasoningOptionId }),
+          ...selection,
         },
       },
       submittedDraftRevision,
@@ -1356,8 +1152,8 @@ function AppView({
       return;
     }
     if (!workbenchOpen) workbenchOpener.current = actionReturnFocusRef.current;
-    setShowSessions(false); setShowContext(false); setShowSettings(false); closeCommands(); resultReader.close();
-    setShowWorkbench(true); setToolPage(undefined); setActionPanel(kind);
+    setShowSessions(false); setShowSettings(false); closeCommands();
+    selectPanel(kind);
   }
 
   async function selectQuickStart(card: EmptyStateSuggestion): Promise<void> {
@@ -1406,11 +1202,12 @@ function AppView({
     composerRef.current?.focus();
     return true;
   }
+  timelineRefs.current.selectPlanMode = selectPlanMode;
 
   function openSessionNavigation(): void {
     sessionReturnFocusRef.current = activeElement();
-    setShowContext(false);
-    setActionPanel(undefined);
+    if (workbenchOpen && narrowTeamContext) closeWorkbench();
+    else closeGoalPanel();
     closeCommands();
     setShowSessions(true);
   }
@@ -1437,8 +1234,6 @@ function AppView({
     }
     if (section !== undefined) setSettingsSection(section);
     setShowSessions(false);
-    setShowContext(false);
-    setActionPanel(undefined);
     closeCommands();
     setShowSettings(true);
   }
@@ -1452,12 +1247,6 @@ function AppView({
     commandReturnFocusRef.current = returnTarget ?? activeElement();
     setShowSessions(false);
     setCommandLayer({ open: true, source });
-  }
-
-  function clearNavigationLayers(): void {
-    closeSessionNavigation();
-    setActionPanel(undefined);
-    closeCommands();
   }
 
   function startNewConversation(): void {
@@ -1480,113 +1269,17 @@ function AppView({
       ...sessionInput, access: "read_write", idempotencyKey: requestKey("folder-add"),
     } });
   }
-  const stopResponse = () =>
+  const stopResponse = () => {
+    if (conversation.operationId === undefined) return;
     void dispatch({
       type: "cancel-conversation",
       input: {
         ...sessionInput,
-        operationId: conversation.operationId!,
+        operationId: conversation.operationId,
         reason: "user requested cancellation",
       },
     });
-  async function executeFork(request: {
-    readonly sessionId: string;
-    readonly cursor?: string;
-    readonly inheritWorkspaceFolders: ForkSessionWorkspaceFoldersMode;
-    readonly dispatchAction?: DispatchAction;
-  }): Promise<void> {
-    if (forking) return;
-    setForking(true);
-    setForkError(undefined);
-    try {
-      const action: Action = {
-        type: "fork-session",
-        input: {
-          sessionId: request.sessionId,
-          ...(request.cursor === undefined ? {} : { cursor: request.cursor }),
-          idempotencyKey: requestKey("fork"),
-          inheritWorkspaceFolders: request.inheritWorkspaceFolders,
-        },
-      };
-      const succeeded = request.dispatchAction
-        ? await request.dispatchAction(action)
-        : (await dispatchResult(action))?.ok === true;
-      if (!lifetime.active) return;
-      if (succeeded) {
-        setPendingFork(undefined);
-        setForkToast({ sourceSessionId: request.sessionId, variant: "created" });
-        clearNavigationLayers();
-      } else {
-        setForkError(conversationT("branchFailed"));
-      }
-    } catch {
-      if (lifetime.active) setForkError(conversationT("branchFailed"));
-    } finally {
-      if (lifetime.active) setForking(false);
-    }
-  }
-  async function branchAndSubmit(request: {
-    readonly cursor: string;
-    readonly text: string;
-  }): Promise<boolean> {
-    const sourceSessionId = conversation.sessionId;
-    if (forking || sourceSessionId === undefined) return false;
-    setForking(true);
-    try {
-      const forkResult = await dispatchResult({
-        type: "fork-session",
-        input: {
-          sessionId: sourceSessionId,
-          cursor: request.cursor,
-          idempotencyKey: requestKey("fork-edit"),
-          inheritWorkspaceFolders: "none",
-        },
-      });
-      if (!forkResult?.ok || !lifetime.active) return false;
-      const newSessionId = forkResult.snapshot.conversation.sessionId;
-      if (newSessionId === undefined || newSessionId === sourceSessionId) return false;
-      const submitResult = await dispatchResult({
-        type: "submit-conversation",
-        input: {
-          sessionId: newSessionId,
-          text: request.text,
-        },
-      });
-      if (!lifetime.active) return false;
-      if (submitResult?.ok) {
-        setForkToast({ sourceSessionId, variant: "edited" });
-        clearNavigationLayers();
-        return true;
-      }
-      return false;
-    } finally {
-      if (lifetime.active) setForking(false);
-    }
-  }
-  function requestFork(request: {
-    readonly sessionId: string;
-    readonly cursor?: string;
-    readonly effectsPossible: boolean;
-    readonly dispatchAction?: DispatchAction;
-  }): void {
-    const folders =
-      snapshot !== undefined &&
-      request.sessionId === conversation.sessionId &&
-      snapshot.view.workspaceFolders.available
-        ? snapshot.view.workspaceFolders.folders
-        : [];
-    if (request.effectsPossible || folders.length > 0) {
-      setForkError(undefined);
-      setPendingFork({ ...request, folders });
-      return;
-    }
-    void executeFork({
-      sessionId: request.sessionId,
-      ...(request.cursor === undefined ? {} : { cursor: request.cursor }),
-      inheritWorkspaceFolders: "none",
-      ...(request.dispatchAction === undefined ? {} : { dispatchAction: request.dispatchAction }),
-    });
-  }
+  };
   const canForkCurrentConversation =
     !teamSelected &&
     conversation.sessionId !== undefined &&
@@ -1615,10 +1308,6 @@ function AppView({
       undefined,
       true,
     );
-  };
-  const toggleWorkbenchPanel = () => {
-    if (workbenchOpen) closeWorkbench();
-    else selectPanel(lastPanel.current ?? (teamSelected ? "members" : "results"));
   };
   const navigateHistory = (direction: "back" | "forward"): void => {
     const step =
@@ -1657,11 +1346,11 @@ function AppView({
     pendingActionTypes,
     modifier,
     compaction,
-    t: (key) => t(key as never),
-    controlsT: (key) => controlsT(key as never),
-    commandsT: (key) => commandsT(key as never),
-    workbenchT: (key) => workbenchT(key as never),
-    conversationT: (key) => conversationT(key as never),
+    t,
+    controlsT,
+    commandsT,
+    workbenchT,
+    conversationT,
     selectPlanMode: (enabled) => void selectPlanMode(enabled),
     openGoal,
     openAside: () => openConversationPanel("aside", true),
@@ -1772,11 +1461,7 @@ function AppView({
           activity={`${conversation.operationId}:${conversation.operation?.state ?? ""}`} /> : null}
         <ComposerReasoningNotice
           snapshot={composerSnapshot!}
-          endpoints={
-            currentAssistant === null
-              ? endpoints
-              : conversationModelEndpoints(composerSnapshot!, false)
-          }
+          endpoints={composerEndpoints}
           busy={pendingActionTypes.has("set-active-model-endpoint")}
           dispatch={dispatch}
         />
@@ -1911,11 +1596,7 @@ function AppView({
               ) : null}
               <ComposerModelPicker
                 snapshot={composerSnapshot!}
-                endpoints={
-                  currentAssistant === null
-                    ? endpoints
-                    : conversationModelEndpoints(composerSnapshot!, false)
-                }
+                endpoints={composerEndpoints}
                 busy={
                   pendingActionTypes.has("set-active-model-endpoint") ||
                   uploading ||
@@ -1938,11 +1619,7 @@ function AppView({
               />
               <ComposerReasoningPicker
                 snapshot={composerSnapshot!}
-                endpoints={
-                  currentAssistant === null
-                    ? endpoints
-                    : conversationModelEndpoints(composerSnapshot!, false)
-                }
+                endpoints={composerEndpoints}
                 busy={
                   pendingActionTypes.has("set-active-model-endpoint") ||
                   uploading ||
@@ -2053,66 +1730,51 @@ function AppView({
     </div>
   );
 
+  const planActionsDisabled =
+    navigationPending ||
+    connectionUnavailable ||
+    !draftEnabled ||
+    !!currentAssistant?.archived ||
+    composerBusy ||
+    workflowBusy;
+  const forkBusy = forking || pendingActionTypes.has("fork-session");
+
   const renderConversationTimeline = (
     targetSnapshot: Snapshot,
     targetSessionId: string | undefined,
     active: boolean,
   ): ReactNode => (
-    <ConversationTimeline
-      approvalsInComposer
-      snapshot={targetSnapshot}
+    <TimelineSlot
+      targetSnapshot={targetSnapshot}
+      targetSessionId={targetSessionId}
+      active={active}
       dispatch={dispatch}
       client={client}
       onSnapshot={adoptArrivedSnapshot}
       onError={setError}
-      onPlanImplemented={() => setPlanning(false)}
-      planActionsDisabled={
-        navigationPending ||
-        connectionUnavailable ||
-        !draftEnabled ||
-        !!currentAssistant?.archived ||
-        composerBusy ||
-        workflowBusy
-      }
-      onPlanEdit={() => {
-        const composer = composerRef.current;
-        if (!composer || composer.disabled) return;
-        void selectPlanMode(true, true);
-      }}
-      onQuote={(quoteMarkdown) => {
-        draftRevision.current += 1;
-        const current = drafts.get(draftKey)?.text ?? "";
-        setDraft(current.trim() ? `${current}\n\n${quoteMarkdown}\n\n` : `${quoteMarkdown}\n\n`);
-        composerRef.current?.focus();
-      }}
-      onFork={(request) => {
-        if (targetSessionId !== undefined) {
-          requestFork({ sessionId: targetSessionId, ...request });
-        }
-      }}
-      forkBusy={forking || pendingActionTypes.has("fork-session")}
-      onSelectSession={(selectedSessionId) => {
-        void dispatch({ type: "select-session", sessionId: selectedSessionId });
-      }}
-      onExportReply={() => setExportToast("reply")}
+      onPlanImplemented={handleTimelinePlanImplemented}
+      planActionsDisabled={planActionsDisabled}
+      onPlanEdit={handleTimelinePlanEdit}
+      onQuote={handleTimelineQuote}
+      onRequestFork={requestFork}
+      forkBusy={forkBusy}
+      onSelectSession={handleTimelineSelectSession}
+      onExportReply={handleTimelineExportReply}
       onBranchAndSubmit={branchAndSubmit}
       {...(active && jumpTarget !== undefined ? { jumpTarget } : {})}
-      onJumpHandled={() => setJumpTarget(undefined)}
+      onJumpHandled={handleTimelineJumpHandled}
       findOpen={active && findLayer.open}
       findOpenNonce={findLayer.nonce}
       onCloseFind={closeConversationFind}
-      {...(active &&
-      targetSessionId !== undefined &&
-      compaction.result?.sessionId === targetSessionId &&
-      compaction.result.canCompact &&
-      !compaction.working &&
-      !compaction.busy
-        ? {
-            onCompact: () => {
-              void compaction.compact();
-            },
-          }
-        : {})}
+      canCompact={
+        active &&
+        targetSessionId !== undefined &&
+        compaction.result?.sessionId === targetSessionId &&
+        compaction.result.canCompact &&
+        !compaction.working &&
+        !compaction.busy
+      }
+      onCompact={handleTimelineCompact}
     />
   );
 
@@ -2214,7 +1876,7 @@ function AppView({
                     : conversationLocation}
                   <button type="button" className={sharedStyles["icon-button"]} data-ui-action={teamSelected ? "toggle-group-details" : "open-results"}
                     aria-label={workbenchT("panel")} title={workbenchT("panel")} aria-expanded={workbenchOpen}
-                    onClick={() => { if (workbenchOpen) closeWorkbench(); else selectPanel(lastPanel.current ?? (teamSelected ? "members" : "results")) }}>
+                    onClick={toggleWorkbenchPanel}>
                     <PanelRight size={17} aria-hidden="true"/>
                   </button>
                   {headerActions}
@@ -2233,7 +1895,7 @@ function AppView({
               <button
                 type="button"
                 className={contextStyles["context-panel-backdrop"]}
-                aria-label={controlsT("closeGroupDetails")}
+                aria-label={workbenchT("closePanel")}
                 onClick={closeWorkbench}
               />
             ) : null}
@@ -2270,7 +1932,7 @@ function AppView({
                 })
               }
               onGroupCreated={(mode) => {
-                if (mode === "coordinated") setShowContext(true);
+                if (mode === "coordinated") selectPanel("members");
               }}
               openSettings={() =>
                 openSettingsPanel(showSessions ? sessionReturnFocusRef.current : undefined)
@@ -2397,24 +2059,8 @@ function AppView({
                 ? { sessionId: snapshot.view.workspaceFolders.sessionId ?? conversation.sessionId }
                 : {})}
               hasResults={true} hasGoal={!teamSelected} hasMembers={teamSelected} narrow={narrowTeamContext}
-              onAdopt={text => {
-                if (teamSelected && snapshot.team.conversationId) {
-                  const key = `team:${snapshot.team.conversationId}`;
-                  const current = drafts.get(key);
-                  const { admissionKey: _staleAdmissionKey, ...preserved } = current ?? {};
-                  drafts.set(key, {
-                    ...preserved,
-                    text: current?.text.trim() ? `${current.text}\n\n${text}` : text,
-                  });
-                  setTeamDraftRevision((n) => n + 1);
-                  setTimeout(() => document.querySelector<HTMLTextAreaElement>('[name="team-message"]')?.focus(), 0);
-                } else {
-                  draftRevision.current += 1;
-                  setDraft(drafts.get(draftKey)?.text ? `${drafts.get(draftKey)!.text}\n\n${text}` : text);
-                  setTimeout(() => composerRef.current?.focus(), 0);
-                }
-              }}>
-            {resultReader.open ? (
+              onAdopt={adoptDraftText}>
+            {isResultsOpen ? (
               <ResultsReader
                 entries={results}
                 selectedKey={resultReader.selected}
@@ -2426,10 +2072,10 @@ function AppView({
                 onSnapshot={adoptArrivedSnapshot}
                 onError={setError}
               />
-            ) : actionPanel !== undefined ? (
+            ) : isGoalOpen ? (
               <ConversationActionPanel
-                key={`${conversation.sessionId ?? "new"}:${actionPanel}`}
-                kind={actionPanel}
+                key={`${conversation.sessionId ?? "new"}:goal`}
+                kind="goal"
                 onSetGoal={() => { setGoalMode(true); actionCloseFocus.current = "composer"; closeWorkbench(); }}
                 onConfigureGoal={() => { setGoalConfigError(undefined); setGoalConfigDialog("start"); }}
                 narrow={false}
@@ -2451,7 +2097,7 @@ function AppView({
                   closeWorkbench();
                 }}
               />
-            ) : showContext && teamSelected ? (
+            ) : isMembersOpen && teamSelected ? (
               <TeamContext
                 onOpenAssistants={() => openSettingsPanel(undefined, "assistants")}
                 dispatchResult={dispatchResult}
@@ -2488,27 +2134,8 @@ function AppView({
             onCloseSettings={closeSettingsPanel}
             onSettingsKeyDown={settingsFocusBoundary.handleKeyDown}
             onUseDraft={(text) => {
-              if (teamSelected) {
-                const key = `team:${snapshot.team.conversationId}`;
-                const current = drafts.get(key);
-                const { admissionKey: _staleAdmissionKey, ...preserved } = current ?? {};
-                drafts.set(key, {
-                  ...preserved,
-                  text: current?.text.trim() ? `${current.text}\n\n${text}` : text,
-                });
-                setTeamDraftRevision((currentRevision) => currentRevision + 1);
-              } else {
-                draftRevision.current += 1;
-                setDraft(draft.trim() ? `${draft}\n\n${text}` : text);
-              }
               setShowSettings(false);
-              setTimeout(
-                () =>
-                  teamSelected
-                    ? document.querySelector<HTMLTextAreaElement>('[name="team-message"]')?.focus()
-                    : composerRef.current?.focus(),
-                0,
-              );
+              adoptDraftText(text);
             }}
             onOpenSession={(targetSessionId) => {
               void dispatchResult({ type: "select-session", sessionId: targetSessionId }).then(
@@ -2540,23 +2167,12 @@ function AppView({
               setGoalConfigError(undefined);
               const session =
                 conversation.sessionId === undefined ? {} : { sessionId: conversation.sessionId };
-              const selection = {
-                ...(snapshot.home.ok && snapshot.home.value?.conversationAssistant !== undefined
-                  ? { assistantId: currentAssistant?.id ?? null }
-                  : {}),
-                ...(assistantDraft.overrides?.modelEndpointId === undefined
-                  ? {}
-                  : { modelEndpointId: assistantDraft.overrides.modelEndpointId }),
-                ...(assistantDraft.overrides?.reasoningOptionId === undefined
-                  ? {}
-                  : { reasoningOptionId: assistantDraft.overrides.reasoningOptionId }),
-              };
               void performAction(
                 {
                   type: "start-goal",
                   input: {
                     ...session,
-                    ...selection,
+                    ...assistantSelectionPayload(),
                     objective,
                     ...buildStartGoalOptions(nextDraft),
                     idempotencyKey: createRequestId(),
@@ -2614,5 +2230,107 @@ function AppView({
     </ConversationScrollMemoryProvider>
     </MemoryRefreshContext.Provider>
     </TransientStreamContext.Provider>
+  );
+}
+
+/**
+ * Memo-preserving adapter for ConversationTimeline that binds session-scoped `onFork`
+ * with `useCallback` so typing in the composer changes zero props on `React.memo(ConversationTimeline)`
+ * for both active and hidden `<Activity>` timelines.
+ */
+function TimelineSlot({
+  targetSnapshot,
+  targetSessionId,
+  active,
+  dispatch,
+  client,
+  onSnapshot,
+  onError,
+  onPlanImplemented,
+  planActionsDisabled,
+  onPlanEdit,
+  onQuote,
+  onRequestFork,
+  forkBusy,
+  onSelectSession,
+  onExportReply,
+  onBranchAndSubmit,
+  jumpTarget,
+  onJumpHandled,
+  findOpen,
+  findOpenNonce,
+  onCloseFind,
+  canCompact,
+  onCompact,
+}: {
+  readonly targetSnapshot: Snapshot;
+  readonly targetSessionId: string | undefined;
+  readonly active: boolean;
+  readonly dispatch: DispatchAction;
+  readonly client: AppProps["client"];
+  readonly onSnapshot: (snapshot: Snapshot) => void;
+  readonly onError: (message: string | undefined) => void;
+  readonly onPlanImplemented: () => void;
+  readonly planActionsDisabled: boolean;
+  readonly onPlanEdit: () => void;
+  readonly onQuote: (quoteMarkdown: string) => void;
+  readonly onRequestFork: (request: {
+    readonly sessionId: string;
+    readonly cursor?: string;
+    readonly effectsPossible: boolean;
+    readonly dispatchAction?: DispatchAction;
+  }) => void;
+  readonly forkBusy: boolean;
+  readonly onSelectSession: (sessionId: string) => void;
+  readonly onExportReply: () => void;
+  readonly onBranchAndSubmit: (request: {
+    readonly cursor: string;
+    readonly text: string;
+  }) => Promise<boolean>;
+  readonly jumpTarget?: {
+    readonly sessionId: string;
+    readonly sequence: number;
+    readonly nonce: number;
+    readonly query?: string;
+  };
+  readonly onJumpHandled: () => void;
+  readonly findOpen: boolean;
+  readonly findOpenNonce: number;
+  readonly onCloseFind: () => void;
+  readonly canCompact: boolean;
+  readonly onCompact: () => void;
+}): ReactNode {
+  const handleFork = useCallback(
+    (request: { readonly cursor?: string; readonly effectsPossible: boolean }) => {
+      if (targetSessionId !== undefined) {
+        onRequestFork({ sessionId: targetSessionId, ...request });
+      }
+    },
+    [targetSessionId, onRequestFork],
+  );
+  return (
+    <ConversationTimeline
+      approvalsInComposer
+      snapshot={targetSnapshot}
+      dispatch={dispatch}
+      client={client}
+      onSnapshot={onSnapshot}
+      onError={onError}
+      onPlanImplemented={onPlanImplemented}
+      planActionsDisabled={planActionsDisabled}
+      onPlanEdit={onPlanEdit}
+      onQuote={onQuote}
+      onFork={handleFork}
+      forkBusy={forkBusy}
+      onSelectSession={onSelectSession}
+      onExportReply={onExportReply}
+      onBranchAndSubmit={onBranchAndSubmit}
+      {...(active && jumpTarget !== undefined ? { jumpTarget } : {})}
+      onJumpHandled={onJumpHandled}
+      findOpen={findOpen}
+      findOpenNonce={findOpenNonce}
+      onCloseFind={onCloseFind}
+      {...(canCompact ? { onCompact } : {})}
+    />
   );
 }

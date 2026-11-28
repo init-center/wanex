@@ -5,8 +5,8 @@
 .menuItem:has(.menuDescription) { align-items: flex-start; padding-block: 8px; white-space: normal; }
 .menuItem:has(.menuDescription) .menuIcon { margin-top: 3px; }
 .menuItem:has(.menuDescription) .menuIndicator { margin-top: 7px; }
-.menuItem[data-tone="danger"] { color: var(--color-danger); }
-.menuItem[data-tone="danger"][data-highlighted] { background: var(--color-danger-soft); }
+.menuItem[data-tone="danger"] { color: var(--bad); }
+.menuItem[data-tone="danger"][data-highlighted] { background: var(--bad-soft); }
 .menuItem[data-tone="danger"] .menuIcon { color: inherit; }
 .menuIcon { width: 16px; flex: none; display: grid; place-items: center; color: var(--text-3); transition: color var(--dur-fast); }
 .menuItem[data-highlighted] .menuIcon { color: inherit; }
@@ -24,7 +24,7 @@
   overscroll-behavior: contain;
 }
 .menu[data-ui-add-menu] .menuItem {
-  border-radius: var(--radius-row);
+  border-radius: var(--r-md);
 }
 .menu[data-ui-add-menu] .menuIcon {
   width: 16px;
@@ -35,7 +35,7 @@
   line-height: var(--lh-body);
 }
 .menu[data-ui-add-menu] .menuDescription {
-  line-height: var(--line-height-caption);
+  line-height: var(--lh-caption);
 }
 .menu[data-ui-add-menu] .menuSeparator {
   height: 10px;
@@ -52,7 +52,7 @@
   position: fixed;
   inset: 0;
   z-index: 110;
-  background: var(--color-backdrop);
+  background: var(--backdrop);
   animation: fade-in var(--motion-enter) var(--ease-out);
 }
 .dialog {
@@ -97,7 +97,7 @@
 }
 .dialogDescription {
   margin: 0;
-  color: var(--color-text-secondary);
+  color: var(--text-2);
   font-size: var(--fs-body);
   line-height: var(--lh-body);
 }
@@ -111,7 +111,7 @@
   padding: 12px 14px;
   border-radius: var(--r-md);
   background: var(--warn-soft);
-  color: var(--color-text);
+  color: var(--text);
   font-size: var(--fs-small);
   line-height: var(--lh-small);
   cursor: pointer;
@@ -121,7 +121,7 @@
   height: 16px;
   flex: 0 0 auto;
   margin: 1px 0 0;
-  accent-color: var(--color-ink);
+  accent-color: var(--ink);
   cursor: pointer;
 }
 .dialogAcknowledgement input:disabled {
@@ -136,14 +136,14 @@
   display: grid;
   place-items: center;
   padding: 0;
-  color: var(--color-text-muted);
+  color: var(--text-3);
   background: transparent;
   border: 0;
   border-radius: var(--r-full);
 }
 .dialogClose:hover:not(:disabled) {
-  color: var(--color-text);
-  background: var(--color-control-hover);
+  color: var(--text);
+  background: var(--hover);
 }
 .dialogActions {
   display: flex;
@@ -163,11 +163,11 @@
   gap: 6px;
   flex: none;
   padding: 0 16px;
-  color: var(--color-text);
+  color: var(--text);
   background: var(--tray);
   border: 0;
-  border-radius: var(--radius-action);
-  font-size: var(--font-size-md);
+  border-radius: var(--r-full);
+  font-size: var(--fs-body);
   font-weight: var(--fw-medium);
   line-height: var(--lh-body);
   white-space: nowrap;
@@ -186,12 +186,12 @@
   transition-duration: var(--dur-fast), var(--dur-fast), var(--dur-press), var(--dur-fast);
 }
 .button[data-variant="primary"], .button[data-primary="true"] {
-  color: var(--color-on-ink);
-  background: var(--color-ink);
+  color: var(--on-ink);
+  background: var(--ink);
   border-color: transparent;
 }
 .button[data-variant="primary"]:hover:not(:disabled), .button[data-primary="true"]:hover:not(:disabled) {
-  background: var(--color-ink-hover);
+  background: var(--ink-hover);
 }
 .button[data-variant="danger"], .button[data-danger="true"] {
   color: var(--bad);

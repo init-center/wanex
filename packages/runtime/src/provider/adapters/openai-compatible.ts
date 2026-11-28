@@ -10,14 +10,13 @@ import type {
 import { assertConversationModelSupported } from "../model-descriptor.js"
 import {
   MissingRequiredProviderStateError,
-  providerErrorEvent,
-  providerStreamFailureEvent
+  providerErrorEvent
 } from "../errors.js"
 import {
   globalProviderFetch,
-  httpProviderError,
   type ProviderFetch
 } from "../http.js"
+import { streamProviderSse } from "../stream-sse.js"
 import {
   requirePreparedProviderResource,
   projectedToolResultText,
@@ -82,28 +81,18 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
   }
 
   async *stream(request: ProviderRequest): AsyncIterable<ProviderEvent> {
-    if (request.signal?.aborted === true) {
-      yield providerErrorEvent({
-        providerId: this.providerId,
-        modelId: this.model.id,
-        error: new Error("aborted"),
-        phase: "request",
-        signalAborted: true
-      })
-      return
-    }
-
     const maxOutputTokens = request.maxOutputTokens ?? this.defaultMaxOutputTokens
     const reasoning = reasoningRequestFields(this.model, this.protocol.id, (request.reasoning === undefined ? this.options.reasoningOptionId : request.reasoning.optionId), maxOutputTokens)
-    let response
-    try {
-      response = await this.fetchImpl(`${this.baseUrl}/chat/completions`, {
-        method: "POST",
-        headers: {
-          authorization: `Bearer ${this.apiKey}`,
-          "content-type": "application/json"
-        },
-        body: JSON.stringify({
+    yield* streamProviderSse({
+      providerId: this.providerId,
+      modelId: this.model.id,
+      url: `${this.baseUrl}/chat/completions`,
+      headers: {
+        authorization: `Bearer ${this.apiKey}`,
+        "content-type": "application/json"
+      },
+      body: () =>
+        JSON.stringify({
           ...reasoning,
           model: this.model.id,
           messages: this.buildReplayMessages(request.messages),
@@ -116,46 +105,11 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
               ? { max_completion_tokens: maxOutputTokens }
               : { max_tokens: maxOutputTokens })
         }),
-        ...(request.signal === undefined ? {} : { signal: request.signal })
-      })
-    } catch (error) {
-      yield providerErrorEvent({
-        providerId: this.providerId,
-        modelId: this.model.id,
-        error,
-        phase: "request",
-        ...(request.signal === undefined
-          ? {}
-          : { signalAborted: request.signal.aborted })
-      })
-      return
-    }
-
-    if (!response.ok) {
-      yield await httpProviderError({
-        response,
-        providerId: this.providerId,
-        modelId: this.model.id
-      })
-      return
-    }
-    if (response.body === null) {
-      yield this.protocolError("provider streaming response has no body")
-      return
-    }
-
-    try {
-      yield* this.translateSse(response.body)
-    } catch (error) {
-      yield providerStreamFailureEvent({
-        providerId: this.providerId,
-        modelId: this.model.id,
-        error,
-        ...(request.signal === undefined
-          ? {}
-          : { signalAborted: request.signal.aborted })
-      })
-    }
+      signal: request.signal,
+      fetchImpl: this.fetchImpl,
+      missingBodyMessage: "provider streaming response has no body",
+      translate: (body) => this.translateSse(body)
+    })
   }
 
   buildReplayMessages(

@@ -56,7 +56,7 @@ impl SystemService {
             .unwrap_or_else(|| format!("planp_{}", Uuid::now_v7()));
         let now = crate::util::now_ms();
         let mut conn = self.connect()?;
-        let tx = crate::db::begin_immediate_write_transaction(&mut conn)?;
+        let tx = crate::db::begin_write_transaction(&mut conn)?;
 
         if let Some(record) = tx
             .query_row(
@@ -166,7 +166,7 @@ impl SystemService {
             .unwrap_or_else(|| format!("planop_{}", Uuid::now_v7()));
         let now = crate::util::now_ms();
         let mut conn = self.connect()?;
-        let tx = crate::db::begin_immediate_write_transaction(&mut conn)?;
+        let tx = crate::db::begin_write_transaction(&mut conn)?;
 
         if let Some(existing) = get_plan_operation_by_idempotency_tx(&tx, &request.idempotency_key)?
         {

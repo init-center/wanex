@@ -204,140 +204,106 @@ export async function routeWebRequest(request: WebRequestContext): Promise<void>
     ) {
       return
     }
-    if (
-      request.providerManagementPath !== undefined &&
-      path === `${request.providerManagementPath}/local`
-    ) {
-      if (request.request.method !== "GET") {
-        methodNotAllowed(request.response, "assistant local provider discovery endpoint requires GET")
+    const adminRoutes: readonly {
+      readonly match: boolean
+      readonly methods: readonly string[]
+      readonly methodError: string
+      readonly handle: () => Promise<void>
+    }[] = [
+      {
+        match:
+          request.providerManagementPath !== undefined &&
+          path === `${request.providerManagementPath}/local`,
+        methods: ["GET"],
+        methodError: "assistant local provider discovery endpoint requires GET",
+        handle: () => handleLocalProviderDiscovery(request),
+      },
+      {
+        match:
+          request.providerManagementPath !== undefined &&
+          path === `${request.providerManagementPath}/models`,
+        methods: ["POST"],
+        methodError: "assistant provider model discovery endpoint requires POST",
+        handle: () => handleProviderModelDiscovery(request),
+      },
+      {
+        match:
+          request.providerManagementPath !== undefined &&
+          path === request.providerManagementPath,
+        methods: ["GET", "POST", "DELETE"],
+        methodError: "assistant provider management endpoint requires GET, POST, or DELETE",
+        handle: () => handleProviderManagement(request),
+      },
+      {
+        match: request.skillSettingsPath !== undefined && path === request.skillSettingsPath,
+        methods: ["POST"],
+        methodError: "Skill settings requires POST",
+        handle: () =>
+          handleSkillSettings({
+            ...(request.skillLibrary === undefined ? {} : { library: request.skillLibrary }),
+            request: request.request,
+            response: request.response,
+          }),
+      },
+      {
+        match: request.mcpSettingsPath !== undefined && path === request.mcpSettingsPath,
+        methods: ["GET", "POST"],
+        methodError: "MCP settings endpoint requires GET or POST",
+        handle: () =>
+          handleMcpSettings({
+            ...(request.mcpSettings === undefined ? {} : { settings: request.mcpSettings }),
+            maxBodyBytes: request.maxBodyBytes,
+            request: request.request,
+            response: request.response,
+          }),
+      },
+      {
+        match: request.channelSettingsPath !== undefined && path === request.channelSettingsPath,
+        methods: ["GET", "POST"],
+        methodError: "Channel settings endpoint requires GET or POST",
+        handle: () =>
+          handleChannelSettings({
+            ...(request.channels === undefined ? {} : { channels: request.channels }),
+            maxBodyBytes: request.maxBodyBytes,
+            request: request.request,
+            response: request.response,
+          }),
+      },
+      {
+        match:
+          request.modelCatalogRefreshPath !== undefined &&
+          path === request.modelCatalogRefreshPath,
+        methods: ["GET", "POST"],
+        methodError: "assistant model catalog endpoint requires GET or POST",
+        handle: async () => {
+          if (request.modelCatalog === undefined) {
+            throw new Error("model catalog refresh route is missing its commands")
+          }
+          await handleLocalModelCatalogRefresh({
+            controller: request.controller,
+            commands: request.modelCatalog,
+            maxBodyBytes: request.maxBodyBytes,
+            request: request.request,
+            response: request.response,
+          })
+        },
+      },
+      {
+        match: request.capabilitySetupPath !== undefined && path === request.capabilitySetupPath,
+        methods: ["POST"],
+        methodError: "assistant capability setup endpoint requires POST",
+        handle: () => handleCapabilitySetup(request),
+      },
+    ]
+
+    for (const route of adminRoutes) {
+      if (!route.match) continue
+      if (!route.methods.includes(request.request.method ?? "")) {
+        methodNotAllowed(request.response, route.methodError)
         return
       }
       requireHostSession(request)
-      await handleLocalProviderDiscovery(request)
-      return
-    }
-    if (
-      request.providerManagementPath !== undefined &&
-      path === `${request.providerManagementPath}/models`
-    ) {
-      if (request.request.method !== "POST") {
-        methodNotAllowed(request.response, "assistant provider model discovery endpoint requires POST")
-        return
-      }
-      requireHostSession(request)
-      await handleProviderModelDiscovery(request)
-      return
-    }
-    if (
-      request.providerManagementPath !== undefined &&
-      path === request.providerManagementPath
-    ) {
-      if (
-        request.request.method !== "GET" &&
-        request.request.method !== "POST" &&
-        request.request.method !== "DELETE"
-      ) {
-        methodNotAllowed(
-          request.response,
-          "assistant provider management endpoint requires GET, POST, or DELETE"
-        )
-        return
-      }
-      requireHostSession(request)
-      await handleProviderManagement(request)
-      return
-    }
-    if (request.skillSettingsPath !== undefined && path === request.skillSettingsPath) {
-      if (request.request.method !== "POST") { methodNotAllowed(request.response, "Skill settings requires POST"); return; }
-      requireHostSession(request);
-      await handleSkillSettings({ ...(request.skillLibrary === undefined ? {} : { library: request.skillLibrary }), request: request.request, response: request.response });
-      return;
-    }
-    if (
-      request.mcpSettingsPath !== undefined &&
-      path === request.mcpSettingsPath
-    ) {
-      if (
-        request.request.method !== "GET" &&
-        request.request.method !== "POST"
-      ) {
-        methodNotAllowed(
-          request.response,
-          "MCP settings endpoint requires GET or POST"
-        )
-        return
-      }
-      requireHostSession(request)
-      await handleMcpSettings({
-        ...(request.mcpSettings === undefined
-          ? {}
-          : { settings: request.mcpSettings }),
-        maxBodyBytes: request.maxBodyBytes,
-        request: request.request,
-        response: request.response,
-      })
-      return
-    }
-    if (
-      request.channelSettingsPath !== undefined &&
-      path === request.channelSettingsPath
-    ) {
-      if (
-        request.request.method !== "GET" &&
-        request.request.method !== "POST"
-      ) {
-        methodNotAllowed(
-          request.response,
-          "Channel settings endpoint requires GET or POST"
-        )
-        return
-      }
-      requireHostSession(request)
-      await handleChannelSettings({
-        ...(request.channels === undefined ? {} : { channels: request.channels }),
-        maxBodyBytes: request.maxBodyBytes,
-        request: request.request,
-        response: request.response,
-      })
-      return
-    }
-    if (
-      request.modelCatalogRefreshPath !== undefined &&
-      path === request.modelCatalogRefreshPath
-    ) {
-      if (request.request.method !== "POST" && request.request.method !== "GET") {
-        methodNotAllowed(
-          request.response,
-          "assistant model catalog endpoint requires GET or POST"
-        )
-        return
-      }
-      requireHostSession(request)
-      if (request.modelCatalog === undefined) {
-        throw new Error("model catalog refresh route is missing its commands")
-      }
-      await handleLocalModelCatalogRefresh({
-        controller: request.controller,
-        commands: request.modelCatalog,
-        maxBodyBytes: request.maxBodyBytes,
-        request: request.request,
-        response: request.response
-      })
-      return
-    }
-    if (
-      request.capabilitySetupPath !== undefined &&
-      path === request.capabilitySetupPath
-    ) {
-      if (request.request.method !== "POST") {
-        methodNotAllowed(
-          request.response,
-          "assistant capability setup endpoint requires POST"
-        )
-        return
-      }
-      requireHostSession(request)
-      await handleCapabilitySetup(request)
+      await route.handle()
       return
     }
     sendJson(request.response, 404, {
@@ -446,141 +412,54 @@ export async function tryRouteAssistantCoreEndpoints(
     options.audioTranscriptionPath !== undefined &&
     path === options.audioTranscriptionPath
   ) {
-    if (!options.allowAudioConfigWrite) {
-      if (options.audioTranscription === undefined) return false
-      if (request.method === "GET") {
-        requireSession()
-        await handleAudioTranscriptionConfigRead({
-          audioTranscription: options.audioTranscription,
-          response,
-        })
-        return true
-      }
-      if (request.method === "POST") {
-        requireSession()
-        await handleAudioTranscription({
-          audioTranscription: options.audioTranscription,
-          request,
-          response,
-        })
-        return true
-      }
-      sendJson(response, 403, {
-        ok: false,
-        error: {
-          code: "mobile_admin_forbidden",
-          message: "Voice input settings can only be changed on Desktop.",
-        },
-      })
-      return true
-    }
-    if (
-      request.method !== "GET" &&
-      request.method !== "PUT" &&
-      request.method !== "POST"
-    ) {
-      methodNotAllowed(
-        response,
-        "assistant audio transcription endpoint requires GET, PUT, or POST"
-      )
-      return true
-    }
-    requireSession()
-    if (options.audioTranscription === undefined) {
-      throw new Error("audio transcription route is missing its port")
-    }
-    if (request.method === "GET") {
-      await handleAudioTranscriptionConfigRead({
-        audioTranscription: options.audioTranscription,
-        response,
-      })
-      return true
-    }
-    if (request.method === "PUT") {
-      await handleAudioTranscriptionConfigSave({
-        audioTranscription: options.audioTranscription,
-        maxBodyBytes: options.maxBodyBytes,
-        request,
-        response,
-      })
-      return true
-    }
-    await handleAudioTranscription({
-      audioTranscription: options.audioTranscription,
+    return await routeAudioEndpoint({
       request,
       response,
-    })
-    return true
-  }
-
-  if (options.audioSpeechPath !== undefined && path === options.audioSpeechPath) {
-    if (!options.allowAudioConfigWrite) {
-      if (options.audioSpeech === undefined) return false
-      if (request.method === "GET") {
-        requireSession()
-        await handleAudioSpeechConfigRead({
-          audioSpeech: options.audioSpeech,
-          response,
-        })
-        return true
-      }
-      if (request.method === "POST") {
-        requireSession()
-        await handleAudioSpeechSynthesize({
-          audioSpeech: options.audioSpeech,
+      requireSession,
+      allowConfigWrite: options.allowAudioConfigWrite,
+      port: options.audioTranscription,
+      missingPortMessage: "audio transcription route is missing its port",
+      methodError: "assistant audio transcription endpoint requires GET, PUT, or POST",
+      mobileForbiddenMessage: "Voice input settings can only be changed on Desktop.",
+      onRead: (port) => handleAudioTranscriptionConfigRead({ audioTranscription: port, response }),
+      onSave: (port) =>
+        handleAudioTranscriptionConfigSave({
+          audioTranscription: port,
           maxBodyBytes: options.maxBodyBytes,
           request,
           response,
-        })
-        return true
-      }
-      sendJson(response, 403, {
-        ok: false,
-        error: {
-          code: "mobile_admin_forbidden",
-          message: "Voice output settings can only be changed on Desktop.",
-        },
-      })
-      return true
-    }
-    if (
-      request.method !== "GET" &&
-      request.method !== "PUT" &&
-      request.method !== "POST"
-    ) {
-      methodNotAllowed(
-        response,
-        "assistant audio speech endpoint requires GET, PUT, or POST"
-      )
-      return true
-    }
-    requireSession()
-    if (options.audioSpeech === undefined) {
-      throw new Error("audio speech route is missing its port")
-    }
-    if (request.method === "GET") {
-      await handleAudioSpeechConfigRead({
-        audioSpeech: options.audioSpeech,
-        response,
-      })
-      return true
-    }
-    if (request.method === "PUT") {
-      await handleAudioSpeechConfigSave({
-        audioSpeech: options.audioSpeech,
-        maxBodyBytes: options.maxBodyBytes,
-        request,
-        response,
-      })
-      return true
-    }
-    await handleAudioSpeechSynthesize({
-      audioSpeech: options.audioSpeech,
-      maxBodyBytes: options.maxBodyBytes,
+        }),
+      onPost: (port) =>
+        handleAudioTranscription({ audioTranscription: port, request, response }),
+    })
+  }
+
+  if (options.audioSpeechPath !== undefined && path === options.audioSpeechPath) {
+    return await routeAudioEndpoint({
       request,
       response,
+      requireSession,
+      allowConfigWrite: options.allowAudioConfigWrite,
+      port: options.audioSpeech,
+      missingPortMessage: "audio speech route is missing its port",
+      methodError: "assistant audio speech endpoint requires GET, PUT, or POST",
+      mobileForbiddenMessage: "Voice output settings can only be changed on Desktop.",
+      onRead: (port) => handleAudioSpeechConfigRead({ audioSpeech: port, response }),
+      onSave: (port) =>
+        handleAudioSpeechConfigSave({
+          audioSpeech: port,
+          maxBodyBytes: options.maxBodyBytes,
+          request,
+          response,
+        }),
+      onPost: (port) =>
+        handleAudioSpeechSynthesize({
+          audioSpeech: port,
+          maxBodyBytes: options.maxBodyBytes,
+          request,
+          response,
+        }),
     })
-    return true
   }
 
   if (path === options.resourceDeliveryPreparePath) {
@@ -743,4 +622,61 @@ function methodNotAllowed(response: ServerResponse, message: string): void {
     ok: false,
     error: { code: "method_not_allowed", message }
   })
+}
+
+async function routeAudioEndpoint<TPort>(options: {
+  readonly request: IncomingMessage
+  readonly response: ServerResponse
+  readonly requireSession: () => void
+  readonly allowConfigWrite: boolean
+  readonly port: TPort | undefined
+  readonly missingPortMessage: string
+  readonly methodError: string
+  readonly mobileForbiddenMessage: string
+  readonly onRead: (port: TPort) => Promise<void>
+  readonly onSave: (port: TPort) => Promise<void>
+  readonly onPost: (port: TPort) => Promise<void>
+}): Promise<boolean> {
+  const { request, response, port } = options
+  if (!options.allowConfigWrite) {
+    if (port === undefined) return false
+    if (request.method === "GET") {
+      options.requireSession()
+      await options.onRead(port)
+      return true
+    }
+    if (request.method === "POST") {
+      options.requireSession()
+      await options.onPost(port)
+      return true
+    }
+    sendJson(response, 403, {
+      ok: false,
+      error: {
+        code: "mobile_admin_forbidden",
+        message: options.mobileForbiddenMessage,
+      },
+    })
+    return true
+  }
+  if (
+    request.method !== "GET" &&
+    request.method !== "PUT" &&
+    request.method !== "POST"
+  ) {
+    methodNotAllowed(response, options.methodError)
+    return true
+  }
+  options.requireSession()
+  if (port === undefined) {
+    throw new Error(options.missingPortMessage)
+  }
+  if (request.method === "GET") {
+    await options.onRead(port)
+  } else if (request.method === "PUT") {
+    await options.onSave(port)
+  } else {
+    await options.onPost(port)
+  }
+  return true
 }

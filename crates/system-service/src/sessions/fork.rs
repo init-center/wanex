@@ -87,7 +87,7 @@ impl SystemService {
         if fork_initialized(&conn)? {
             return Ok(());
         }
-        let tx = crate::db::begin_immediate_write_transaction(&mut conn)?;
+        let tx = crate::db::begin_write_transaction(&mut conn)?;
         if !fork_initialized(&tx)? {
             tx.execute_batch(FORK_SCHEMA)?;
         }
@@ -104,7 +104,7 @@ impl SystemService {
             .transpose()?;
         let now = crate::util::now_ms();
         let mut conn = self.connect()?;
-        let tx = crate::db::begin_immediate_write_transaction(&mut conn)?;
+        let tx = crate::db::begin_write_transaction(&mut conn)?;
 
         if let Some((existing_session_id, existing_source_message_id, existing_count)) = tx
             .query_row(

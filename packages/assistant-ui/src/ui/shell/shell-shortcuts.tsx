@@ -1,4 +1,5 @@
 import type { Action, Snapshot } from "../../application/model.js";
+import type { useAppTranslation } from "../../i18n/provider.js";
 import type { Shortcut } from "../commands/catalog.js";
 import type { ComposerCommand } from "../composer/commands.js";
 import type { useContextCompaction } from "../conversation/context-compaction-control.js";
@@ -43,11 +44,11 @@ export interface ShellCommandsContext {
   readonly pendingActionTypes: ReadonlySet<Action["type"]>;
   readonly modifier: string;
   readonly compaction: ReturnType<typeof useContextCompaction>;
-  readonly t: (key: string) => string;
-  readonly controlsT: (key: string) => string;
-  readonly commandsT: (key: string) => string;
-  readonly workbenchT: (key: string) => string;
-  readonly conversationT: (key: string) => string;
+  readonly t: ReturnType<typeof useAppTranslation<"shell">>["t"];
+  readonly controlsT: ReturnType<typeof useAppTranslation<"controls">>["t"];
+  readonly commandsT: ReturnType<typeof useAppTranslation<"commands">>["t"];
+  readonly workbenchT: ReturnType<typeof useAppTranslation<"workbench">>["t"];
+  readonly conversationT: ReturnType<typeof useAppTranslation<"conversation">>["t"];
   readonly selectPlanMode: (enabled: boolean) => void;
   readonly openGoal: (fromComposer?: boolean) => void;
   readonly openAside: () => void;

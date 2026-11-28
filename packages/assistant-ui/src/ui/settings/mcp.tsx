@@ -83,6 +83,8 @@ function McpSectionContent({
   current.current = { dirty: editorDirty, busy };
   const activeAuth = useRef<string | undefined>(undefined);
   activeAuth.current = auth;
+  const selectedRef = useRef(selected);
+  selectedRef.current = selected;
   const back = useRef<HTMLButtonElement>(null);
   const add = useRef<HTMLButtonElement>(null),
     editorReturn = useRef<HTMLElement | null>(null),
@@ -122,12 +124,26 @@ function McpSectionContent({
   useEffect(() => {
     if (!auth || (!settings?.waitAuth && !settings?.authStatus)) return;
     let cancelled = false;
+    let pollTimer: ReturnType<typeof setTimeout> | undefined;
     const controller = new AbortController();
     const awaitOutcome = async () => {
       try {
-        const result = settings.waitAuth
+        let result = settings.waitAuth
           ? await settings.waitAuth({ state: auth }, { signal: controller.signal })
           : await settings.authStatus!({ state: auth });
+        while (
+          !cancelled &&
+          !controller.signal.aborted &&
+          result.status === "pending" &&
+          !settings.waitAuth &&
+          settings.authStatus
+        ) {
+          await new Promise<void>((resolve) => {
+            pollTimer = setTimeout(resolve, 1_500);
+          });
+          if (cancelled || controller.signal.aborted) return;
+          result = await settings.authStatus({ state: auth });
+        }
         if (cancelled || controller.signal.aborted || result.status === "pending") return;
         activeAuth.current = undefined;
         setAuth(undefined);
@@ -135,8 +151,11 @@ function McpSectionContent({
         if (result.status === "failed") setError("auth");
         else setAuthStatus(result.status);
         const latest = await load();
-        if (live.current && result.status === "complete" && selected) {
-          const row = latest?.servers.find((server) => server.serverId === selected.serverId);
+        const currentSelected = selectedRef.current;
+        if (live.current && result.status === "complete" && currentSelected) {
+          const row = latest?.servers.find(
+            (server) => server.serverId === currentSelected.serverId,
+          );
           if (row) await show(row);
           setAuthStatus("complete");
         }
@@ -150,6 +169,7 @@ function McpSectionContent({
     void awaitOutcome();
     return () => {
       cancelled = true;
+      if (pollTimer !== undefined) clearTimeout(pollTimer);
       controller.abort();
     };
   }, [auth, settings]);

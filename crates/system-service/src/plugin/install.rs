@@ -147,7 +147,7 @@ impl SystemService {
         validate_put_plugin_install(request)?;
         let now = crate::util::now_ms();
         let mut conn = self.connect()?;
-        let tx = crate::db::begin_immediate_write_transaction(&mut conn)?;
+        let tx = crate::db::begin_write_transaction(&mut conn)?;
         let record = put_plugin_install_tx(&tx, request, now)?;
         tx.commit()?;
         Ok(record)
@@ -168,7 +168,7 @@ impl SystemService {
         }
         let now = crate::util::now_ms();
         let mut conn = self.connect()?;
-        let tx = crate::db::begin_immediate_write_transaction(&mut conn)?;
+        let tx = crate::db::begin_write_transaction(&mut conn)?;
         let manifest = put_plugin_manifest_tx(&tx, &request.manifest, now)?;
         let install = put_plugin_install_tx(&tx, &request.install, now)?;
         tx.commit()?;
@@ -270,7 +270,7 @@ impl SystemService {
             _ => unreachable!("validated plugin install state"),
         };
         let mut conn = self.connect()?;
-        let tx = crate::db::begin_immediate_write_transaction(&mut conn)?;
+        let tx = crate::db::begin_write_transaction(&mut conn)?;
         let existing =
             get_install_by_plugin_tx(&tx, &request.plugin_id, Some(request.version.as_str()))?
                 .ok_or_else(|| {

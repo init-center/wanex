@@ -13,6 +13,9 @@ const MAX_HIGHLIGHT_RANGES = 400;
 const HIGHLIGHT_ALL = "wanex-find-match";
 const HIGHLIGHT_ACTIVE = "wanex-find-active";
 
+/** Tracks which mounted hook instance currently owns the global CSS.highlights entries. */
+let activeHighlightOwner: symbol | undefined;
+
 export function findConversationMatches(
   rows: readonly ConversationHistoryRow[],
   query: string,
@@ -82,13 +85,19 @@ export function useFindTextHighlights(
         ? "[data-ui-team-message-id]"
         : "[data-ui-conversation-row]";
 
+  const ownerRef = useRef<symbol | undefined>(undefined);
+  if (ownerRef.current === undefined) ownerRef.current = Symbol("wanex-find-highlights");
+
   useEffect(() => {
     const cssApi = (globalThis as { CSS?: { highlights?: Map<string, unknown> } }).CSS;
     const HighlightCtor = (globalThis as { Highlight?: new (...ranges: Range[]) => unknown }).Highlight;
     const highlights = cssApi?.highlights;
     if (!highlights || !HighlightCtor) return;
+    const owner = ownerRef.current!;
 
-    const clear = () => {
+    const clearOwned = () => {
+      if (activeHighlightOwner !== owner) return;
+      activeHighlightOwner = undefined;
       highlights.delete(HIGHLIGHT_ALL);
       highlights.delete(HIGHLIGHT_ACTIVE);
     };
@@ -96,16 +105,16 @@ export function useFindTextHighlights(
     const trimmed = query.trim();
     const root = containerRef.current;
     if (trimmed.length === 0 || root === null || (restrictToActiveRow && activeRowId === undefined)) {
-      clear();
-      return clear;
+      clearOwned();
+      return clearOwned;
     }
 
     const needles = (tokenize ? parseSearchTerms(trimmed) : [trimmed])
       .map((term) => term.toLowerCase())
       .filter((term) => term.length > 0);
     if (needles.length === 0) {
-      clear();
-      return clear;
+      clearOwned();
+      return clearOwned;
     }
 
     const allRanges: Range[] = [];
@@ -139,12 +148,13 @@ export function useFindTextHighlights(
       node = walker.nextNode();
     }
 
+    activeHighlightOwner = owner;
     if (allRanges.length > 0) highlights.set(HIGHLIGHT_ALL, new HighlightCtor(...allRanges));
     else highlights.delete(HIGHLIGHT_ALL);
     if (activeRanges.length > 0) highlights.set(HIGHLIGHT_ACTIVE, new HighlightCtor(...activeRanges));
     else highlights.delete(HIGHLIGHT_ACTIVE);
 
-    return clear;
+    return clearOwned;
   }, [containerRef, query, activeRowId, revision, tokenize, restrictToActiveRow, rowAttribute, rowSelector]);
 }
 
@@ -191,6 +201,14 @@ export function ConversationFindBar({
       role="search"
       aria-label={t("findInConversation")}
       data-ui-find-bar
+      onKeyDown={(event) => {
+        if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+        if (event.key === "Escape") {
+          event.preventDefault();
+          event.stopPropagation();
+          onClose();
+        }
+      }}
     >
       <Search size={14} className={styles["icon"]} aria-hidden="true" />
       <input
@@ -204,11 +222,6 @@ export function ConversationFindBar({
         onChange={(event) => onQueryChange(event.target.value)}
         onKeyDown={(event) => {
           if (event.nativeEvent.isComposing || event.keyCode === 229) return;
-          if (event.key === "Escape") {
-            event.preventDefault();
-            onClose();
-            return;
-          }
           if (event.key === "Enter") {
             event.preventDefault();
             if (matchCount === 0) return;

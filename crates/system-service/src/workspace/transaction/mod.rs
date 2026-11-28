@@ -44,7 +44,7 @@ impl SystemService {
             SystemServiceError::InvalidInput("workspace transaction lease overflow".to_string())
         })?;
         let mut conn = self.connect()?;
-        let tx = crate::db::begin_immediate_write_transaction(&mut conn)?;
+        let tx = crate::db::begin_write_transaction(&mut conn)?;
 
         if let Some(existing) =
             get_transaction_by_idempotency_key_tx(&tx, &request.idempotency_key)?
@@ -201,7 +201,7 @@ impl SystemService {
             SystemServiceError::InvalidInput("workspace transaction lease overflow".to_string())
         })?;
         let mut conn = self.connect()?;
-        let tx = crate::db::begin_immediate_write_transaction(&mut conn)?;
+        let tx = crate::db::begin_write_transaction(&mut conn)?;
         let transaction = require_transaction_tx(&tx, &request.transaction_id)?;
         if transaction_is_terminal(&transaction.state) {
             let snapshot = snapshot_tx(&tx, transaction)?;
@@ -291,7 +291,7 @@ impl SystemService {
             SystemServiceError::InvalidInput("workspace transaction lease overflow".to_string())
         })?;
         let mut conn = self.connect()?;
-        let tx = crate::db::begin_immediate_write_transaction(&mut conn)?;
+        let tx = crate::db::begin_write_transaction(&mut conn)?;
         require_transaction_tx(&tx, &request.transaction_id)?;
         let attempt = require_live_attempt_tx(
             &tx,
@@ -326,7 +326,7 @@ impl SystemService {
         let plan_digest = validate_plan(&request.files)?;
         let now = crate::util::now_ms();
         let mut conn = self.connect()?;
-        let tx = crate::db::begin_immediate_write_transaction(&mut conn)?;
+        let tx = crate::db::begin_write_transaction(&mut conn)?;
         let transaction = require_transaction_tx(&tx, &request.transaction_id)?;
         require_live_attempt_tx(
             &tx,
@@ -442,7 +442,7 @@ impl SystemService {
         }
         let now = crate::util::now_ms();
         let mut conn = self.connect()?;
-        let tx = crate::db::begin_immediate_write_transaction(&mut conn)?;
+        let tx = crate::db::begin_write_transaction(&mut conn)?;
         let transaction = require_transaction_tx(&tx, &request.transaction_id)?;
         if transaction.state != "committing" {
             return Err(SystemServiceError::Conflict(format!(
@@ -510,7 +510,7 @@ impl SystemService {
         }
         let now = crate::util::now_ms();
         let mut conn = self.connect()?;
-        let tx = crate::db::begin_immediate_write_transaction(&mut conn)?;
+        let tx = crate::db::begin_write_transaction(&mut conn)?;
         let transaction = require_transaction_tx(&tx, &request.transaction_id)?;
         if transaction_is_terminal(&transaction.state) {
             return Err(SystemServiceError::Conflict(
@@ -722,7 +722,7 @@ fn transition_transaction(
     validate_claim(transaction_id, attempt_id, None, claim_token, None)?;
     let now = crate::util::now_ms();
     let mut conn = service.connect()?;
-    let tx = crate::db::begin_immediate_write_transaction(&mut conn)?;
+    let tx = crate::db::begin_write_transaction(&mut conn)?;
     let transaction = require_transaction_tx(&tx, transaction_id)?;
     require_live_attempt_tx(&tx, transaction_id, attempt_id, claim_token, now)?;
     if transaction.state == transition.to_state {

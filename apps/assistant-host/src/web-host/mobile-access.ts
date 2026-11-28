@@ -348,9 +348,11 @@ export function createLocalMobileAccessPort(
     }
   }
 
-  async function startListener(preferredPort?: number): Promise<number> {
+  async function startListener(
+    preferredPort?: number,
+  ): Promise<{ readonly port: number; readonly fallbackEphemeral: boolean }> {
     if (server !== undefined && boundPort !== undefined) {
-      return boundPort;
+      return { port: boundPort, fallbackEphemeral: false };
     }
     const candidatePort = preferredPort ?? defaultPort;
     const nextServer = createServer((req, res) => {
@@ -377,8 +379,10 @@ export function createLocalMobileAccessPort(
       });
 
     try {
+      let fallbackEphemeral = candidatePort === 0;
       const actualPort = await tryListen(candidatePort).catch(async (err: NodeJS.ErrnoException) => {
         if (err.code === "EADDRINUSE" && candidatePort !== 0) {
+          fallbackEphemeral = true;
           return await tryListen(0);
         }
         throw err;
@@ -386,7 +390,7 @@ export function createLocalMobileAccessPort(
       server = nextServer;
       boundPort = actualPort;
       lastError = undefined;
-      return actualPort;
+      return { port: actualPort, fallbackEphemeral };
     } catch (error) {
       nextServer.close();
       lastError = error instanceof Error ? error.message : "Failed to start mobile listener.";
@@ -518,7 +522,7 @@ export function createLocalMobileAccessPort(
         return;
       }
       if (request.method === "GET" && path === PAIR_PAGE_PATH) {
-        sendHtml(response, renderPairPageHtml());
+        sendHtml(response, renderPairPageHtml(request.headers["accept-language"]));
         return;
       }
       if (path === PAIR_API_PATH) {
@@ -542,7 +546,7 @@ export function createLocalMobileAccessPort(
       const device = authenticateDeviceCookie(request);
       if (device === undefined) {
         if (request.method === "GET" && path === "/") {
-          sendHtml(response, renderPairPageHtml());
+          sendHtml(response, renderPairPageHtml(request.headers["accept-language"]));
           return;
         }
         sendJson(response, 401, {
@@ -687,8 +691,12 @@ export function createLocalMobileAccessPort(
       const { config } = await readStoredConfig();
       await readStoredDevices();
       if (enabled) {
-        const port = await startListener(config.port);
-        await writeStoredConfig({ enabled: true, port });
+        const started = await startListener(config.port);
+        const persistedPort = started.fallbackEphemeral ? config.port : started.port;
+        await writeStoredConfig({
+          enabled: true,
+          ...(persistedPort === undefined ? {} : { port: persistedPort }),
+        });
         const next = buildState(true);
         notifyListeners(next);
         return next;
@@ -849,10 +857,17 @@ function parseStoredDevices(value: JsonValue): readonly StoredMobileDevice[] {
   return devices.slice(0, MAX_PAIRED_DEVICES);
 }
 
-function renderPairPageHtml(): string {
+function renderPairPageHtml(acceptLanguage?: string): string {
+  const isZh = typeof acceptLanguage === "string" && /\bzh(?:[-_]|$)/i.test(acceptLanguage);
+  const lang = isZh ? "zh-CN" : "en";
+  const title = isZh ? "配对此设备" : "Pair this device";
+  const sub = isZh
+    ? "输入电脑端 Wanex 显示的 6 位配对码"
+    : "Enter the 6-digit code shown in Wanex on your computer";
+  const btn = isZh ? "配对设备" : "Pair device";
   return [
     "<!doctype html>",
-    '<html lang="zh-CN">',
+    `<html lang="${lang}">`,
     "<head>",
     '<meta charset="utf-8">',
     '<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">',
@@ -869,12 +884,12 @@ function renderPairPageHtml(): string {
     "<body>",
     '<main class="pair-shell">',
     `<img class="pair-logo" src="${PWA_ICON_SVG_PATH}" alt="Wanex" width="52" height="52">`,
-    '<h1 data-pair-title>配对此设备</h1>',
-    '<p class="pair-sub" data-pair-sub>输入电脑端 Wanex 显示的 6 位配对码</p>',
+    `<h1 data-pair-title>${title}</h1>`,
+    `<p class="pair-sub" data-pair-sub>${sub}</p>`,
     '<form class="pair-form" data-pair-form>',
     '<input class="pair-input" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="000 000" aria-label="Pairing code" required>',
     '<p class="pair-error" data-pair-error role="alert" hidden></p>',
-    '<button class="pair-btn" type="submit" data-pair-submit>配对设备</button>',
+    `<button class="pair-btn" type="submit" data-pair-submit>${btn}</button>`,
     "</form>",
     "</main>",
     `<script src="${PAIR_SCRIPT_PATH}" defer></script>`,

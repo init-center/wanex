@@ -1,6 +1,7 @@
 import type { LanguagePreference } from "@wanex/assistant";
 import type { Action, Snapshot } from "../../application/model.js";
 import { captureReturnFocus } from "../shared/active-layer.js";
+import { randomUuid } from "../shared/request-key.js";
 
 export const LAYERED_CONTROL =
   '[role="listbox"], [role="menu"], [role="dialog"], [role="alertdialog"]';
@@ -72,11 +73,7 @@ export function inFlightActionKey(action: Action): string {
 }
 
 export function createRequestId(): string {
-  const randomUuid = globalThis.crypto?.randomUUID;
-  if (randomUuid === undefined) {
-    throw new Error("The browser client requires crypto.randomUUID");
-  }
-  return randomUuid.call(globalThis.crypto);
+  return randomUuid();
 }
 
 export function activeElement(): HTMLElement | null {

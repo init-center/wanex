@@ -1,4 +1,9 @@
 import type { UsageSummary } from "../../application/model.js";
+import { formatCompactTokens as formatSharedCompactTokens } from "../shared/format-tokens.js";
+
+export function formatCompactTokens(tokens: number): string {
+  return formatSharedCompactTokens(tokens, "usage");
+}
 
 export type UsageModelBreakdown = UsageSummary["byModel"][number];
 
@@ -134,15 +139,6 @@ export function evaluateMonthlyBudget(
   const clampedPercent = Math.min(100, Math.max(0, rawPercent));
   const tone = rawPercent >= 100 ? "exceeded" : rawPercent >= 80 ? "warn" : "normal";
   return { percent, clampedPercent, tone };
-}
-
-export function formatCompactTokens(tokens: number): string {
-  if (!Number.isFinite(tokens) || tokens <= 0) return "0";
-  if (tokens >= 1_000_000_000) return `${(tokens / 1_000_000_000).toFixed(2)}B`;
-  if (tokens >= 1_000_000) return `${(tokens / 1_000_000).toFixed(2)}M`;
-  if (tokens >= 10_000) return `${(tokens / 1_000).toFixed(1)}K`;
-  if (tokens >= 1_000) return `${(tokens / 1_000).toFixed(2)}K`;
-  return Math.round(tokens).toLocaleString();
 }
 
 export function formatUsd(usd: number): string {

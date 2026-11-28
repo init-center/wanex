@@ -20,9 +20,9 @@ const saved: ProviderList = { ...empty, providers: [provider], purposes: { defau
 function result(providers: ProviderList = saved): ProviderConnectionMutationResult { return { kind: "web.provider-mutated" as const, providers, snapshot: {} as Snapshot }; }
 function client(overrides: Partial<Client> = {}): Client { return { readSnapshot: vi.fn(), dispatchAction: vi.fn(), listProviders: vi.fn(async () => saved), configureProviderConnection: vi.fn(async () => result()), removeProvider: vi.fn(async () => result(empty)), ...overrides }; }
 async function mount(owner: Client, locale: "en" | "zh-CN" = "en") {
-  const i18n = createAppI18n(locale), onSnapshot = vi.fn(), onError = vi.fn();
-  const render = async (next: Client) => act(async () => root.render(<I18nextProvider i18n={i18n}><ModelsSection client={next} onSnapshot={onSnapshot} onError={onError}/></I18nextProvider>));
-  await render(owner); return { render, onSnapshot, onError };
+  const i18n = createAppI18n(locale), onSnapshot = vi.fn();
+  const render = async (next: Client) => act(async () => root.render(<I18nextProvider i18n={i18n}><ModelsSection client={next} onSnapshot={onSnapshot}/></I18nextProvider>));
+  await render(owner); return { render, onSnapshot };
 }
 function el<T extends Element = HTMLElement>(selector: string): T { const node = document.querySelector(selector); if (!node) throw new Error(`Missing ${selector}`); return node as T; }
 async function click(selector: string) { await act(async () => el<HTMLButtonElement>(selector).click()); }
@@ -47,7 +47,7 @@ it("retains credentials on an unconfirmed failure, reads back and never replays 
   const mounted = await mount(owner); await click('[data-ui-action="add-provider"]'); await input("credential", "kept-secret"); await submit();
   expect(el<HTMLInputElement>('[name="credential"]').value).toBe("kept-secret"); expect(document.body.textContent).not.toContain("PRIVATE_SERVER");
   expect(el('[data-ui-provider-form] [role="alert"]').textContent).toContain("could not be confirmed");
-  expect(owner.configureProviderConnection).toHaveBeenCalledTimes(1); expect(owner.listProviders).toHaveBeenCalledTimes(2); expect(mounted.onSnapshot).not.toHaveBeenCalled(); expect(mounted.onError).not.toHaveBeenCalled();
+  expect(owner.configureProviderConnection).toHaveBeenCalledTimes(1); expect(owner.listProviders).toHaveBeenCalledTimes(2); expect(mounted.onSnapshot).not.toHaveBeenCalled();
 });
 it("sends a custom address only for a custom connection", async () => {
   const owner = client(); await mount(owner); await click('[data-ui-action="add-provider"]'); await click('[data-ui-provider-preset="openai-compatible"]');

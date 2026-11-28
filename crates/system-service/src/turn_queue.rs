@@ -177,7 +177,7 @@ impl SystemService {
         let request_digest = crate::util::digest_json(&serde_json::to_value(request)?);
         let event_id = queue_event_id(&request.session_id, &request.request_id);
         let mut conn = self.connect()?;
-        let tx = crate::db::begin_immediate_write_transaction(&mut conn)?;
+        let tx = crate::db::begin_write_transaction(&mut conn)?;
         let existing: Option<String> = tx
             .query_row(
                 "SELECT payload_json FROM event_log WHERE id=?",

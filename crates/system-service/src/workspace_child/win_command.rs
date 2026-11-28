@@ -73,25 +73,44 @@ pub(super) fn to_wide_null(value: &str) -> Vec<u16> {
 }
 
 #[cfg(windows)]
-pub(super) struct WindowsProcessHandle {
-    handle: windows_sys::Win32::Foundation::HANDLE,
-}
+pub(super) struct OwnedHandle(windows_sys::Win32::Foundation::HANDLE);
 
 #[cfg(windows)]
-impl WindowsProcessHandle {
+impl OwnedHandle {
     pub(super) fn new(handle: windows_sys::Win32::Foundation::HANDLE) -> Self {
-        Self { handle }
+        Self(handle)
+    }
+
+    pub(super) fn as_raw(&self) -> windows_sys::Win32::Foundation::HANDLE {
+        self.0
+    }
+
+    pub(super) fn into_raw(mut self) -> windows_sys::Win32::Foundation::HANDLE {
+        let handle = self.0;
+        self.0 = std::ptr::null_mut();
+        handle
     }
 }
 
 #[cfg(windows)]
-impl Drop for WindowsProcessHandle {
+impl Drop for OwnedHandle {
     fn drop(&mut self) {
-        if !self.handle.is_null() {
+        if !self.0.is_null() && self.0 != windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE {
             unsafe {
-                windows_sys::Win32::Foundation::CloseHandle(self.handle);
+                windows_sys::Win32::Foundation::CloseHandle(self.0);
             }
+            self.0 = std::ptr::null_mut();
         }
+    }
+}
+
+#[cfg(windows)]
+pub(super) struct WindowsProcessHandle(OwnedHandle);
+
+#[cfg(windows)]
+impl WindowsProcessHandle {
+    pub(super) fn new(handle: windows_sys::Win32::Foundation::HANDLE) -> Self {
+        Self(OwnedHandle::new(handle))
     }
 }
 
@@ -101,12 +120,12 @@ impl super::runner::SupervisedChild for WindowsProcessHandle {
         use windows_sys::Win32::Foundation::WAIT_OBJECT_0;
         use windows_sys::Win32::System::Threading::{GetExitCodeProcess, WaitForSingleObject};
 
-        let wait = unsafe { WaitForSingleObject(self.handle, 0) };
+        let wait = unsafe { WaitForSingleObject(self.0.as_raw(), 0) };
         if wait != WAIT_OBJECT_0 {
             return Ok(None);
         }
         let mut exit_code = 0u32;
-        if unsafe { GetExitCodeProcess(self.handle, &mut exit_code) } == 0 {
+        if unsafe { GetExitCodeProcess(self.0.as_raw(), &mut exit_code) } == 0 {
             return Err(std::io::Error::last_os_error());
         }
         Ok(Some(super::runner::ObservedExit::from_code(

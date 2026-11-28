@@ -22,7 +22,7 @@ impl SystemService {
         validate_finalization(request)?;
         let now = crate::util::now_ms();
         let mut conn = self.connect()?;
-        let tx = crate::db::begin_immediate_write_transaction(&mut conn)?;
+        let tx = crate::db::begin_write_transaction(&mut conn)?;
         let run = require_run_tx(&tx, &request.run_id)?;
         require_live_attempt_tx(
             &tx,

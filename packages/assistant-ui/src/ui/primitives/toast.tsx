@@ -1,4 +1,4 @@
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import { CircleCheck } from "../icons/index.js";
 import styles from "./toast.module.css";
 
@@ -22,11 +22,15 @@ export function StatusToast({
   readonly autoDismissMs?: number;
   readonly dataAttr?: string;
 }): ReactNode {
+  const onDismissRef = useRef(onDismiss);
+  onDismissRef.current = onDismiss;
+  const hasDismiss = onDismiss !== undefined;
+
   useEffect(() => {
-    if (!onDismiss || autoDismissMs <= 0) return;
-    const timer = window.setTimeout(onDismiss, autoDismissMs);
+    if (!hasDismiss || autoDismissMs <= 0) return;
+    const timer = window.setTimeout(() => onDismissRef.current?.(), autoDismissMs);
     return () => window.clearTimeout(timer);
-  }, [message, onDismiss, autoDismissMs]);
+  }, [message, hasDismiss, autoDismissMs]);
 
   const toastProps: Record<string, unknown> = { [dataAttr]: "" };
   const actionProps: Record<string, unknown> = action?.dataAttr ? { [action.dataAttr]: "" } : {};

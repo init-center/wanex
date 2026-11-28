@@ -731,171 +731,210 @@ function stdinBytes(stdin: ExecutionRequest["stdin"]): Buffer {
     : Buffer.from(stdin);
 }
 
-class SupervisedManagedExecutionProcess implements ManagedExecutionProcess {
-  readonly events: AsyncIterable<import("./types.js").ManagedExecutionEvent>;
-  #inputClosed = false;
-  #result: Promise<ExecutionResult> | undefined;
+abstract class SupervisedExecutionProcessBase<
+  TRequest extends {
+    readonly signal?: import("@wanex/protocol").RuntimeAbortSignal;
+    readonly timeoutMs?: number;
+  },
+  TRun extends {
+    write(input: Uint8Array): Promise<void>;
+    terminate(reason: "cancelled" | "timed_out"): Promise<void>;
+    wait(): Promise<TEvidence>;
+  },
+  TEvidence,
+  TResult,
+> {
   #timeout: NodeJS.Timeout | undefined;
   readonly #abort: () => void;
+  readonly #result: Promise<TResult>;
+  protected inputClosed = false;
 
   constructor(
-    private readonly options: {
-      readonly request: ManagedExecutionRequest;
-      readonly run: ChildManagedProcess;
-      readonly startedAt: number;
-      readonly maxStdinBytes: number;
-    },
+    protected readonly request: TRequest,
+    protected readonly run: TRun,
+    private readonly maxStdinBytes: number,
+    private readonly inputLabel: string,
+    toResult: (evidence: TEvidence) => TResult,
   ) {
-    this.events = mapChildEvents(
-      options.run.events,
-      options.request,
-      options.startedAt,
-    );
-    this.#result = options.run
+    this.#result = run
       .wait()
-      .then((evidence) =>
-        executionResult(options.request, evidence, options.startedAt),
-      )
+      .then(toResult)
       .finally(() => this.#release());
     this.#abort = () => {
       void this.terminate("cancelled").catch(() => {});
     };
-    options.request.signal?.addEventListener("abort", this.#abort, {
-      once: true,
-    });
-    if (options.request.timeoutMs !== undefined) {
+    request.signal?.addEventListener("abort", this.#abort, { once: true });
+    if (request.timeoutMs !== undefined) {
       this.#timeout = setTimeout(() => {
         void this.terminate("timed_out").catch(() => {});
-      }, options.request.timeoutMs);
+      }, request.timeoutMs);
     }
-    if (options.request.signal?.aborted === true)
+    if (request.signal?.aborted === true) {
       void this.terminate("cancelled").catch(() => {});
+    }
   }
 
   async write(input: string | Uint8Array): Promise<void> {
-    if (this.#inputClosed) throw new Error("managed process input is closed");
+    if (this.inputClosed) throw new Error(`${this.inputLabel} input is closed`);
     const bytes =
       typeof input === "string"
         ? Buffer.from(input, "utf8")
         : Buffer.from(input);
-    if (bytes.byteLength > this.options.maxStdinBytes) {
+    if (bytes.byteLength > this.maxStdinBytes) {
       throw new Error(
-        `managed process stdin exceeds limit: ${bytes.byteLength} > ${this.options.maxStdinBytes}`,
+        `${this.inputLabel} exceeds limit: ${bytes.byteLength} > ${this.maxStdinBytes}`,
       );
     }
-    await this.options.run.write(bytes);
-  }
-
-  async closeInput(): Promise<void> {
-    if (this.#inputClosed) return;
-    this.#inputClosed = true;
-    await this.options.run.closeInput();
+    await this.run.write(bytes);
   }
 
   async terminate(
     reason: "cancelled" | "timed_out" = "cancelled",
   ): Promise<void> {
-    await this.options.run.terminate(reason);
+    await this.run.terminate(reason);
   }
 
-  wait(): Promise<ExecutionResult> {
-    return this.#result as Promise<ExecutionResult>;
+  wait(): Promise<TResult> {
+    return this.#result;
   }
 
   #release(): void {
     if (this.#timeout !== undefined) clearTimeout(this.#timeout);
-    this.options.request.signal?.removeEventListener("abort", this.#abort);
+    this.request.signal?.removeEventListener("abort", this.#abort);
   }
 }
 
-class SupervisedExecutionTerminalProcess implements ExecutionTerminalProcess {
-  readonly events: AsyncIterable<ExecutionTerminalEvent>;
-  #result: Promise<ExecutionTerminalResult>;
-  #timeout: NodeJS.Timeout | undefined;
-  #inputClosed = false;
-  readonly #abort: () => void;
+class SupervisedManagedExecutionProcess
+  extends SupervisedExecutionProcessBase<
+    ManagedExecutionRequest,
+    ChildManagedProcess,
+    ChildTerminalEvidence,
+    ExecutionResult
+  >
+  implements ManagedExecutionProcess
+{
+  readonly events: AsyncIterable<import("./types.js").ManagedExecutionEvent>;
 
-  constructor(
-    private readonly options: {
-      readonly request: ExecutionTerminalRequest;
-      readonly run: ChildInteractiveTerminalProcess;
-      readonly startedAt: number;
-      readonly maxStdinBytes: number;
-    },
-  ) {
-    this.events = mapTerminalEvents(
-      options.run.events,
+  constructor(options: {
+    readonly request: ManagedExecutionRequest;
+    readonly run: ChildManagedProcess;
+    readonly startedAt: number;
+    readonly maxStdinBytes: number;
+  }) {
+    super(
       options.request,
-      options.startedAt,
+      options.run,
+      options.maxStdinBytes,
+      "managed process stdin",
+      (evidence) => executionResult(options.request, evidence, options.startedAt),
     );
-    this.#result = options.run
-      .wait()
-      .then((evidence) => terminalResult(options.request, evidence, options.startedAt))
-      .finally(() => this.#release());
-    this.#abort = () => {
-      void this.terminate("cancelled").catch(() => {});
-    };
-    options.request.signal?.addEventListener("abort", this.#abort, { once: true });
-    if (options.request.timeoutMs !== undefined) {
-      this.#timeout = setTimeout(() => {
-        void this.terminate("timed_out").catch(() => {});
-      }, options.request.timeoutMs);
-    }
-    if (options.request.signal?.aborted === true)
-      void this.terminate("cancelled").catch(() => {});
+    this.events = mapTerminalEventsStream(
+      options.run.events,
+      (evidence) => executionResult(options.request, evidence, options.startedAt),
+    );
   }
 
-  async write(input: string | Uint8Array): Promise<void> {
-    if (this.#inputClosed) throw new Error("terminal input is closed");
-    const bytes = typeof input === "string" ? Buffer.from(input, "utf8") : Buffer.from(input);
-    if (bytes.byteLength > this.options.maxStdinBytes) {
-      throw new Error(
-        `terminal input exceeds limit: ${bytes.byteLength} > ${this.options.maxStdinBytes}`,
-      );
-    }
-    await this.options.run.write(bytes);
+  async closeInput(): Promise<void> {
+    if (this.inputClosed) return;
+    this.inputClosed = true;
+    await this.run.closeInput();
+  }
+}
+
+class SupervisedExecutionTerminalProcess
+  extends SupervisedExecutionProcessBase<
+    ExecutionTerminalRequest,
+    ChildInteractiveTerminalProcess,
+    ChildInteractiveTerminalEvidence,
+    ExecutionTerminalResult
+  >
+  implements ExecutionTerminalProcess
+{
+  readonly events: AsyncIterable<ExecutionTerminalEvent>;
+
+  constructor(options: {
+    readonly request: ExecutionTerminalRequest;
+    readonly run: ChildInteractiveTerminalProcess;
+    readonly startedAt: number;
+    readonly maxStdinBytes: number;
+  }) {
+    super(
+      options.request,
+      options.run,
+      options.maxStdinBytes,
+      "terminal input",
+      (evidence) => terminalResult(options.request, evidence, options.startedAt),
+    );
+    this.events = mapTerminalEventsStream(
+      options.run.events,
+      (evidence) => terminalResult(options.request, evidence, options.startedAt),
+    );
   }
 
   async resize(size: import("./types.js").ExecutionTerminalSize): Promise<void> {
     validateTerminalSize(size);
-    await this.options.run.resize(size);
+    await this.run.resize(size);
   }
 
-  async terminate(reason: "cancelled" | "timed_out" = "cancelled"): Promise<void> {
-    this.#inputClosed = true;
-    await this.options.run.terminate(reason);
-  }
-
-  async wait(): Promise<ExecutionTerminalResult> {
-    return await this.#result;
+  override async terminate(
+    reason: "cancelled" | "timed_out" = "cancelled",
+  ): Promise<void> {
+    this.inputClosed = true;
+    await super.terminate(reason);
   }
 
   async close(): Promise<void> {
     await this.terminate("cancelled");
     await this.wait();
   }
-
-  #release(): void {
-    if (this.#timeout !== undefined) clearTimeout(this.#timeout);
-    this.options.request.signal?.removeEventListener("abort", this.#abort);
-  }
 }
 
-async function* mapTerminalEvents(
-  events: AsyncIterable<ChildInteractiveTerminalEvent>,
-  request: ExecutionTerminalRequest,
-  startedAt: number,
-): AsyncIterable<ExecutionTerminalEvent> {
+async function* mapTerminalEventsStream<
+  TNonTerminal extends { readonly type: string },
+  TEvidence,
+  TResult,
+>(
+  events: AsyncIterable<TNonTerminal | { readonly type: "terminal"; readonly evidence: TEvidence }>,
+  toResult: (evidence: TEvidence) => TResult,
+): AsyncIterable<TNonTerminal | { readonly type: "terminal"; readonly result: TResult }> {
   for await (const event of events) {
     if (event.type === "terminal") {
       yield {
         type: "terminal",
-        result: terminalResult(request, event.evidence, startedAt),
+        result: toResult((event as { readonly type: "terminal"; readonly evidence: TEvidence }).evidence),
       };
     } else {
-      yield event;
+      yield event as TNonTerminal;
     }
   }
+}
+
+function baseExecutionOutcome(
+  request: { readonly program: string; readonly args?: readonly string[]; readonly cwd: string },
+  evidence: {
+    readonly exitCode: number | null;
+    readonly signal: string | null;
+    readonly termination: ExecutionResult["termination"];
+    readonly cleanup: "completed" | "ambiguous";
+    readonly cleanupError?: string;
+  },
+  startedAt: number,
+) {
+  return {
+    program: request.program,
+    args: [...(request.args ?? [])],
+    cwd: request.cwd,
+    exitCode: evidence.exitCode,
+    signal: evidence.signal,
+    termination: evidence.termination,
+    cleanup: (evidence.cleanup === "completed" ? "completed" : "failed") as
+      | "completed"
+      | "failed",
+    ...(evidence.cleanup === "ambiguous"
+      ? { cleanupError: evidence.cleanupError ?? "process cleanup was ambiguous" }
+      : {}),
+    durationMs: Date.now() - startedAt,
+  };
 }
 
 function terminalResult(
@@ -904,36 +943,9 @@ function terminalResult(
   startedAt: number,
 ): ExecutionTerminalResult {
   return {
-    program: request.program,
-    args: [...(request.args ?? [])],
-    cwd: request.cwd,
-    exitCode: evidence.exitCode,
-    signal: evidence.signal,
-    termination: evidence.termination,
-    cleanup: evidence.cleanup === "completed" ? "completed" : "failed",
-    ...(evidence.cleanup === "ambiguous"
-      ? { cleanupError: evidence.cleanupError ?? "process cleanup was ambiguous" }
-      : {}),
-    durationMs: Date.now() - startedAt,
-        output: evidence.output,
+    ...baseExecutionOutcome(request, evidence, startedAt),
+    output: evidence.output,
   };
-}
-
-async function* mapChildEvents(
-  events: AsyncIterable<ChildProcessEvent>,
-  request: ManagedExecutionRequest,
-  startedAt: number,
-): AsyncIterable<import("./types.js").ManagedExecutionEvent> {
-  for await (const event of events) {
-    if (event.type === "terminal") {
-      yield {
-        type: "terminal",
-        result: executionResult(request, event.evidence, startedAt),
-      };
-    } else {
-      yield event;
-    }
-  }
 }
 
 function executionResult(
@@ -942,20 +954,7 @@ function executionResult(
   startedAt: number,
 ): ExecutionResult {
   return {
-    program: request.program,
-    args: [...(request.args ?? [])],
-    cwd: request.cwd,
-    exitCode: evidence.exitCode,
-    signal: evidence.signal,
-    termination: evidence.termination,
-    cleanup: evidence.cleanup === "completed" ? "completed" : "failed",
-    ...(evidence.cleanup === "ambiguous"
-      ? {
-          cleanupError:
-            evidence.cleanupError ?? "process cleanup was ambiguous",
-        }
-      : {}),
-    durationMs: Date.now() - startedAt,
+    ...baseExecutionOutcome(request, evidence, startedAt),
     stdout: evidence.stdout,
     stderr: evidence.stderr,
   };

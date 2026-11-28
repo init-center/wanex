@@ -21,7 +21,7 @@ impl SystemService {
         validate_finalize(request)?;
         let now = crate::util::now_ms();
         let mut conn = self.connect()?;
-        let tx = crate::db::begin_immediate_write_transaction(&mut conn)?;
+        let tx = crate::db::begin_write_transaction(&mut conn)?;
         let transaction = require_transaction_tx(&tx, &request.transaction_id)?;
 
         if transaction_is_terminal(&transaction.state)

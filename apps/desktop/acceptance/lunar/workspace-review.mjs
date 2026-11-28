@@ -120,7 +120,7 @@ try {
     await mutate(page, config, 'undo-workspace-change', label(config, '撤销', 'Undo'), { kind: 'assistant.workspace-change-mutation', outcome: 'conflicted', change: conflicted, conflicts: [{ path: 'gen_report.py', reason: 'undo_target_changed' }], totalConflictCount: 1 }, withChange(active, conflicted));
     await expect(card(page).getByRole('alert')).toContainText(label(config, '文件在此次修改后又发生了变化', 'The file changed after this edit'));
     const statusColor = await card(page).locator('header [data-tone]').evaluate(node => {
-      const probe = document.createElement('span'); probe.style.color = 'var(--color-danger)'; node.append(probe);
+      const probe = document.createElement('span'); probe.style.color = 'var(--bad)'; node.append(probe);
       const expected = getComputedStyle(probe).color; probe.remove();
       const style = getComputedStyle(node);
       return { tone: node.dataset.tone, color: style.color, expected,

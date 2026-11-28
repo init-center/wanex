@@ -17,7 +17,10 @@ import {
 import { ConversationRichText } from "./content.js";
 import { ContentCopyButton } from "./content-copy.js";
 import { OperationDetailContext } from "./operation-details.js";
+import { formatCompactTokens } from "../shared/format-tokens.js";
 import styles from "./child-tasks.module.css";
+
+export { formatCompactTokens };
 
 function toolGlyphState(state: ConversationTaskTool["state"]): "done" | "failed" | "pending" | "stopped" | "waiting" | "working" {
   if (state === "succeeded") return "done";
@@ -41,15 +44,6 @@ function formatDuration(createdAt?: number, endAt?: number): string | undefined 
   return remainder > 0 ? `${minutes}m ${remainder}s` : `${minutes}m`;
 }
 
-export function formatCompactTokens(tokens: number): string {
-  if (tokens < 1_000) return String(tokens);
-  if (tokens < 1_000_000) {
-    const k = tokens / 1_000;
-    return `${k >= 100 ? Math.round(k) : Number(k.toFixed(1))}k`;
-  }
-  return `${Number((tokens / 1_000_000).toFixed(2))}M`;
-}
-
 function useActiveClock(active: boolean): number {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -67,6 +61,13 @@ export function ChildTasks({ tasks }: { readonly tasks: readonly ConversationTas
   const [cancellingIds, setCancellingIds] = useState<ReadonlySet<string>>(() => new Set());
   const [cancelErrors, setCancelErrors] = useState<ReadonlySet<string>>(() => new Set());
   const [inspectedTaskId, setInspectedTaskId] = useState<string | undefined>(undefined);
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   const hasActive = tasks.some((task) => isTaskActive(task.state));
   const now = useActiveClock(hasActive);
@@ -116,14 +117,18 @@ export function ChildTasks({ tasks }: { readonly tasks: readonly ConversationTas
         input: { sessionId: context.sessionId, taskId },
       })
       .then((result) => {
+        if (!mountedRef.current) return;
+        if (result.snapshot) context.onSnapshot?.(result.snapshot);
         if (!result.ok) {
           setCancelErrors((prev) => new Set(prev).add(taskId));
         }
       })
       .catch(() => {
+        if (!mountedRef.current) return;
         setCancelErrors((prev) => new Set(prev).add(taskId));
       })
       .finally(() => {
+        if (!mountedRef.current) return;
         setCancellingIds((prev) => {
           if (!prev.has(taskId)) return prev;
           const next = new Set(prev);

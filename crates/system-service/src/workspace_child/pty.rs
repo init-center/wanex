@@ -1,15 +1,15 @@
 use super::ownership::ChildOwnership;
 use super::protocol::{
-    control_matches, invalid_input, read_control, spawn_output_reader, write_json, write_output,
-    ControlCommand, ControlResult, Event, InteractiveTerminalFrame, OutputState, ReadyFrame,
-    StartFrame, TerminateReason, TerminationRequest, MAX_STDIN_BYTES, PROTOCOL,
+    invalid_input, spawn_output_reader, write_json, write_output, ControlCommand, Event,
+    InteractiveTerminalFrame, OutputState, StartFrame, TerminationRequest, PROTOCOL,
 };
-use super::runner::{SupervisedChild, TerminationTracker};
+use super::runner::{
+    decode_control_stdin, handle_control_event, start_control_thread, write_ready_frame,
+    SupervisedChild, TerminationTracker,
+};
 use crate::Result;
-use base64::Engine;
-use std::io::{self, Write};
+use std::io::{self, Read, Write};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
-use std::thread;
 use std::time::Duration;
 
 #[cfg(any(unix, windows))]
@@ -17,6 +17,25 @@ trait TerminalMaster {
     fn write_input(&mut self, bytes: &[u8]) -> io::Result<()>;
     fn resize(&mut self, columns: u16, rows: u16) -> io::Result<()>;
     fn close_on_exit(&mut self);
+}
+
+#[cfg(any(unix, windows))]
+fn run_supervised_terminal<R: Read + Send + 'static>(
+    child: &mut impl SupervisedChild,
+    output_stream: R,
+    master: impl TerminalMaster,
+    ownership: ChildOwnership,
+    start: &StartFrame,
+) -> Result<()> {
+    let (events_tx, events_rx) = mpsc::channel();
+    spawn_output_reader(Some(output_stream), events_tx.clone(), false);
+    start_control_thread(events_tx)?;
+
+    let stdout = io::stdout();
+    let mut output = stdout.lock();
+    write_ready_frame(&mut output, start)?;
+
+    run_terminal_child_loop(child, master, ownership, &events_rx, &mut output, start)
 }
 
 #[cfg(unix)]
@@ -104,39 +123,12 @@ pub(super) fn run_terminal_child(start: &StartFrame) -> Result<()> {
     drop(child.stdout.take());
     drop(child.stderr.take());
 
-    let (events_tx, events_rx) = mpsc::channel();
     let reader = master_file.try_clone()?;
-    spawn_output_reader(Some(reader), events_tx.clone(), false);
-    let control_tx = events_tx.clone();
-    thread::Builder::new()
-        .name("wanex-workspace-child-control".to_string())
-        .spawn(move || {
-            let stdin = io::stdin();
-            read_control(stdin.lock(), control_tx);
-        })?;
-    drop(events_tx);
-
-    let stdout = io::stdout();
-    let mut output = stdout.lock();
-    write_json(
-        &mut output,
-        &ReadyFrame {
-            protocol: PROTOCOL,
-            kind: "workspace_child_ready",
-            run_id: &start.run_id,
-            attempt_id: &start.attempt_id,
-            child_id: &start.child_id,
-            claim_token_sha256: &start.claim_token_sha256,
-        },
-    )?;
-
-    let master = UnixTerminalMaster { file: master_file };
-    run_terminal_child_loop(
+    run_supervised_terminal(
         &mut child,
-        master,
+        reader,
+        UnixTerminalMaster { file: master_file },
         ownership,
-        &events_rx,
-        &mut output,
         start,
     )
 }
@@ -270,12 +262,12 @@ impl TerminalMaster for WindowsTerminalMaster {
 #[cfg(windows)]
 pub(super) fn run_terminal_child(start: &StartFrame) -> Result<()> {
     use super::win_command::{
-        format_windows_command_line, format_windows_environment_block, to_wide_null,
+        format_windows_command_line, format_windows_environment_block, to_wide_null, OwnedHandle,
         WindowsProcessHandle,
     };
     use crate::SystemServiceError;
     use std::os::windows::io::FromRawHandle;
-    use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, INVALID_HANDLE_VALUE};
+    use windows_sys::Win32::Foundation::HANDLE;
     use windows_sys::Win32::System::Console::{CreatePseudoConsole, COORD, HPCON};
     use windows_sys::Win32::System::Pipes::CreatePipe;
     use windows_sys::Win32::System::Threading::{
@@ -284,18 +276,6 @@ pub(super) fn run_terminal_child(start: &StartFrame) -> Result<()> {
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::SW_HIDE;
 
-    struct RawHandleGuard(HANDLE);
-    impl Drop for RawHandleGuard {
-        fn drop(&mut self) {
-            if !self.0.is_null() && self.0 != INVALID_HANDLE_VALUE {
-                unsafe {
-                    CloseHandle(self.0);
-                }
-                self.0 = std::ptr::null_mut();
-            }
-        }
-    }
-
     let columns = start
         .terminal_columns
         .ok_or_else(|| invalid_input("workspace child terminal columns are missing"))?;
@@ -303,22 +283,37 @@ pub(super) fn run_terminal_child(start: &StartFrame) -> Result<()> {
         .terminal_rows
         .ok_or_else(|| invalid_input("workspace child terminal rows are missing"))?;
 
-    let mut pty_in_read: HANDLE = std::ptr::null_mut();
-    let mut pty_in_write: HANDLE = std::ptr::null_mut();
-    if unsafe { CreatePipe(&mut pty_in_read, &mut pty_in_write, std::ptr::null(), 0) } == 0 {
+    let mut pty_in_read_raw: HANDLE = std::ptr::null_mut();
+    let mut pty_in_write_raw: HANDLE = std::ptr::null_mut();
+    if unsafe {
+        CreatePipe(
+            &mut pty_in_read_raw,
+            &mut pty_in_write_raw,
+            std::ptr::null(),
+            0,
+        )
+    } == 0
+    {
         return Err(SystemServiceError::Io(io::Error::last_os_error()));
     }
-    let pty_in_read_guard = RawHandleGuard(pty_in_read);
-    let mut pty_out_read: HANDLE = std::ptr::null_mut();
-    let mut pty_out_write: HANDLE = std::ptr::null_mut();
-    if unsafe { CreatePipe(&mut pty_out_read, &mut pty_out_write, std::ptr::null(), 0) } == 0 {
-        let error = io::Error::last_os_error();
-        unsafe {
-            CloseHandle(pty_in_write);
-        }
-        return Err(SystemServiceError::Io(error));
+    let pty_in_read = OwnedHandle::new(pty_in_read_raw);
+    let pty_in_write = OwnedHandle::new(pty_in_write_raw);
+
+    let mut pty_out_read_raw: HANDLE = std::ptr::null_mut();
+    let mut pty_out_write_raw: HANDLE = std::ptr::null_mut();
+    if unsafe {
+        CreatePipe(
+            &mut pty_out_read_raw,
+            &mut pty_out_write_raw,
+            std::ptr::null(),
+            0,
+        )
+    } == 0
+    {
+        return Err(SystemServiceError::Io(io::Error::last_os_error()));
     }
-    let pty_out_write_guard = RawHandleGuard(pty_out_write);
+    let pty_out_read = OwnedHandle::new(pty_out_read_raw);
+    let pty_out_write = OwnedHandle::new(pty_out_write_raw);
 
     let mut hpc: HPCON = 0;
     let hr = unsafe {
@@ -327,22 +322,18 @@ pub(super) fn run_terminal_child(start: &StartFrame) -> Result<()> {
                 X: columns as i16,
                 Y: rows as i16,
             },
-            pty_in_read_guard.0,
-            pty_out_write_guard.0,
+            pty_in_read.as_raw(),
+            pty_out_write.as_raw(),
             0,
             &mut hpc,
         )
     };
     if hr < 0 {
-        unsafe {
-            CloseHandle(pty_in_write);
-            CloseHandle(pty_out_read);
-        }
         return Err(SystemServiceError::Io(io::Error::from_raw_os_error(hr)));
     }
     let console = PseudoConsoleGuard { handle: hpc };
-    let input_file = unsafe { std::fs::File::from_raw_handle(pty_in_write as _) };
-    let output_file = unsafe { std::fs::File::from_raw_handle(pty_out_read as _) };
+    let input_file = unsafe { std::fs::File::from_raw_handle(pty_in_write.into_raw() as _) };
+    let output_file = unsafe { std::fs::File::from_raw_handle(pty_out_read.into_raw() as _) };
 
     let attr_list = ProcThreadAttributeListGuard::for_pseudoconsole(console.handle)?;
     let mut env = start.environment.clone();
@@ -409,8 +400,8 @@ pub(super) fn run_terminal_child(start: &StartFrame) -> Result<()> {
     drop(attr_list);
     // Close our copies of the ConPTY slave pipe ends once the child process is attached
     // so output_file observes EOF cleanly when the pseudoconsole closes.
-    drop(pty_in_read_guard);
-    drop(pty_out_write_guard);
+    drop(pty_in_read);
+    drop(pty_out_write);
     if let Some(error) = spawn_err {
         return Err(SystemServiceError::Io(io::Error::new(
             error.kind(),
@@ -420,44 +411,11 @@ pub(super) fn run_terminal_child(start: &StartFrame) -> Result<()> {
 
     let mut child = WindowsProcessHandle::new(proc_info.hProcess);
     let ownership = ChildOwnership::claim_windows_handles(proc_info.hProcess, proc_info.hThread)?;
-
-    let (events_tx, events_rx) = mpsc::channel();
-    spawn_output_reader(Some(output_file), events_tx.clone(), false);
-    let control_tx = events_tx.clone();
-    thread::Builder::new()
-        .name("wanex-workspace-child-control".to_string())
-        .spawn(move || {
-            let stdin = io::stdin();
-            read_control(stdin.lock(), control_tx);
-        })?;
-    drop(events_tx);
-
-    let stdout = io::stdout();
-    let mut output = stdout.lock();
-    write_json(
-        &mut output,
-        &ReadyFrame {
-            protocol: PROTOCOL,
-            kind: "workspace_child_ready",
-            run_id: &start.run_id,
-            attempt_id: &start.attempt_id,
-            child_id: &start.child_id,
-            claim_token_sha256: &start.claim_token_sha256,
-        },
-    )?;
-
     let master = WindowsTerminalMaster {
         input: Some(input_file),
         console: Some(console),
     };
-    let result = run_terminal_child_loop(
-        &mut child,
-        master,
-        ownership,
-        &events_rx,
-        &mut output,
-        start,
-    );
+    let result = run_supervised_terminal(&mut child, output_file, master, ownership, start);
     drop(windows_sandbox);
     result
 }
@@ -621,53 +579,32 @@ fn run_terminal_child_loop(
             Ok(Event::Stderr(_) | Event::StderrClosed) => {
                 tracker.mark_ambiguous("unexpected_terminal_stderr");
             }
-            Ok(Event::Control(ControlResult::Frame(frame))) => {
-                if !control_matches(&frame, start) {
-                    tracker.mark_ambiguous("control_identity_mismatch");
-                    continue;
-                }
-                match frame.command {
-                    ControlCommand::Terminate { reason } => {
-                        if tracker.termination.is_none() {
-                            tracker.termination = Some(match reason {
-                                TerminateReason::TimedOut => TerminationRequest::TimedOut,
-                                TerminateReason::Cancelled => TerminationRequest::Cancelled,
-                            });
-                        }
-                    }
-                    ControlCommand::Stdin { data_base64 } => {
-                        let decoded = base64::engine::general_purpose::STANDARD
-                            .decode(&data_base64)
-                            .ok();
-                        if let Some(bytes) = decoded.filter(|bytes| bytes.len() <= MAX_STDIN_BYTES)
-                        {
-                            if master.write_input(&bytes).is_ok() {
-                                continue;
+            Ok(Event::Control(control)) => {
+                handle_control_event(
+                    &mut tracker,
+                    start,
+                    control,
+                    |command, tracker| match command {
+                        ControlCommand::Stdin { data_base64 } => {
+                            let written = decode_control_stdin(&data_base64)
+                                .is_some_and(|bytes| master.write_input(&bytes).is_ok());
+                            if !written {
+                                tracker.mark_ambiguous("terminal_write_failed");
                             }
                         }
-                        tracker.mark_ambiguous("terminal_write_failed");
-                    }
-                    ControlCommand::Resize { columns, rows } => {
-                        if (1..=1_000).contains(&columns)
-                            && (1..=1_000).contains(&rows)
-                            && master.resize(columns, rows).is_ok()
-                        {
-                            continue;
+                        ControlCommand::Resize { columns, rows } => {
+                            let resized = (1..=1_000).contains(&columns)
+                                && (1..=1_000).contains(&rows)
+                                && master.resize(columns, rows).is_ok();
+                            if !resized {
+                                tracker.mark_ambiguous("terminal_resize_failed");
+                            }
                         }
-                        tracker.mark_ambiguous("terminal_resize_failed");
-                    }
-                    ControlCommand::StdinClose {} => {
-                        tracker.mark_ambiguous("control_command_invalid");
-                    }
-                }
-            }
-            Ok(Event::Control(ControlResult::Eof)) => {
-                tracker
-                    .termination
-                    .get_or_insert(TerminationRequest::PipeEof);
-            }
-            Ok(Event::Control(ControlResult::Invalid)) => {
-                tracker.mark_ambiguous("control_frame_invalid");
+                        ControlCommand::StdinClose {} | ControlCommand::Terminate { .. } => {
+                            tracker.mark_ambiguous("control_command_invalid");
+                        }
+                    },
+                );
             }
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => {

@@ -140,7 +140,7 @@ describe("@wanex/assistant-host Web host", () => {
         "text/css"
       )
       const stylesheet = await styleResponse.text()
-      expect(stylesheet).toContain("--color-canvas")
+      expect(stylesheet).toContain("--ground")
       expect(stylesheet).toContain("data-ui-copy-state")
       expect(stylesheet).not.toContain("storeDir")
       expect(stylesheet).not.toContain("serviceBin")

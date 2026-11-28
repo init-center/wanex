@@ -49,4 +49,4 @@
 }
 :global([data-motion="reduce"]) .diff-mode-toggle { transition: none; }
 
-.diff-truncation { display: block; flex-basis: 100%; font-family: var(--font-ui); font-size: var(--font-size-xs); }
+.diff-truncation { display: block; flex-basis: 100%; font-family: var(--font-ui); font-size: var(--fs-caption); }

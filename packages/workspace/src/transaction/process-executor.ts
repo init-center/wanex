@@ -52,8 +52,8 @@ class WorkspaceTransactionProcess implements WorkspaceTransactionExecutor {
   private readonly shutdownTimeoutMs: number
   private readonly processPromise: Promise<ManagedExecutionProcess>
   private process: ManagedExecutionProcess | undefined
-  private stdout: Buffer<ArrayBufferLike> = Buffer.alloc(0)
-  private stderr: Buffer<ArrayBufferLike> = Buffer.alloc(0)
+  private stdout = new BoundedChunkQueue(MAX_FRAME_BYTES + 1)
+  private stderr = new BoundedChunkQueue(MAX_STDERR_BYTES)
   private terminal: ExecutionResult | undefined
   private pumpFailure: unknown
   private closed = false
@@ -198,19 +198,11 @@ class WorkspaceTransactionProcess implements WorkspaceTransactionExecutor {
       for await (const event of process.events) {
         switch (event.type) {
           case "stdout":
-            this.stdout = appendBoundedBuffer(
-              this.stdout,
-              event.bytes,
-              MAX_FRAME_BYTES + 1
-            )
+            this.stdout.push(event.bytes)
             this.notifyProgress()
             break
           case "stderr":
-            this.stderr = appendBoundedBuffer(
-              this.stderr,
-              event.bytes,
-              MAX_STDERR_BYTES
-            )
+            this.stderr.push(event.bytes)
             break
           case "terminal":
             this.terminal = event.result
@@ -291,11 +283,8 @@ class WorkspaceTransactionProcess implements WorkspaceTransactionExecutor {
 
   private async readFrame(deadline = Number.POSITIVE_INFINITY): Promise<Record<string, unknown>> {
     while (true) {
-      const newline = this.stdout.indexOf(0x0a)
-      if (newline >= 0) {
-        let line = this.stdout.subarray(0, newline)
-        this.stdout = this.stdout.subarray(newline + 1)
-        if (line.at(-1) === 0x0d) line = line.subarray(0, line.length - 1)
+      const line = this.stdout.takeLine()
+      if (line !== undefined) {
         try {
           const value = JSON.parse(line.toString("utf8")) as unknown
           if (value !== null && typeof value === "object" && !Array.isArray(value)) {
@@ -312,7 +301,7 @@ class WorkspaceTransactionProcess implements WorkspaceTransactionExecutor {
           "workspace transaction helper returned invalid JSON"
         )
       }
-      if (this.stdout.length > MAX_FRAME_BYTES) {
+      if (this.stdout.byteLength > MAX_FRAME_BYTES) {
         throw this.failure(
           "invalid_protocol",
           "workspace transaction helper frame exceeded its limit"
@@ -407,7 +396,7 @@ class WorkspaceTransactionProcess implements WorkspaceTransactionExecutor {
     const status = this.terminal === undefined
       ? "running"
       : `exit=${String(this.terminal.exitCode)}`
-    const diagnostic = this.stderr.toString("utf8").trim()
+    const diagnostic = this.stderr.toUtf8().trim()
     return new WorkspaceTransactionHelperError(
       code,
       `${message}; ${status}${diagnostic.length === 0 ? "" : `; stderr=${diagnostic}`}`,
@@ -501,13 +490,57 @@ function positiveTimeout(value: number, name: string): number {
   return value
 }
 
-function appendBoundedBuffer(
-  current: Buffer<ArrayBufferLike>,
-  chunk: Uint8Array,
-  limit: number
-): Buffer<ArrayBufferLike> {
-  if (current.length >= limit) return current
-  return Buffer.concat([current, Buffer.from(chunk).subarray(0, limit - current.length)])
+class BoundedChunkQueue {
+  private readonly chunks: Buffer[] = []
+  private totalBytes = 0
+
+  constructor(private readonly limit: number) {}
+
+  get byteLength(): number {
+    return this.totalBytes
+  }
+
+  push(chunk: Uint8Array): void {
+    const remaining = this.limit - this.totalBytes
+    if (remaining <= 0 || chunk.byteLength === 0) return
+    const slice = Buffer.from(chunk).subarray(0, remaining)
+    this.chunks.push(slice)
+    this.totalBytes += slice.byteLength
+  }
+
+  takeLine(): Buffer | undefined {
+    let prefixBytes = 0
+    for (let index = 0; index < this.chunks.length; index += 1) {
+      const chunk = this.chunks[index]!
+      const newline = chunk.indexOf(0x0a)
+      if (newline >= 0) {
+        const lineChunks: Buffer[] = []
+        for (let i = 0; i < index; i += 1) lineChunks.push(this.chunks[i]!)
+        if (newline > 0) lineChunks.push(chunk.subarray(0, newline))
+        const remainder = chunk.subarray(newline + 1)
+        if (remainder.byteLength > 0) {
+          this.chunks.splice(0, index + 1, remainder)
+        } else {
+          this.chunks.splice(0, index + 1)
+        }
+        const consumed = prefixBytes + newline + 1
+        this.totalBytes -= consumed
+        let line =
+          lineChunks.length === 1
+            ? lineChunks[0]!
+            : Buffer.concat(lineChunks, prefixBytes + newline)
+        if (line.at(-1) === 0x0d) line = line.subarray(0, line.byteLength - 1)
+        return line
+      }
+      prefixBytes += chunk.byteLength
+    }
+    return undefined
+  }
+
+  toUtf8(): string {
+    if (this.totalBytes === 0) return ""
+    return Buffer.concat(this.chunks, this.totalBytes).toString("utf8")
+  }
 }
 
 function validAttributes(value: unknown): boolean {

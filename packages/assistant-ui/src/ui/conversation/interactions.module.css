@@ -1,25 +1,25 @@
 @keyframes arrive { from { opacity: 0; transform: translateY(6px); } }
 .card-heading { display: flex; align-items: center; }
 /* In-conversation cards share one calm surface; the left rule carries the tone. */
-.context-card, .capability-card { position: relative; margin: 14px 0 22px; padding: 16px 18px; overflow: hidden; background: var(--color-surface); border: 1px solid var(--color-line); border-radius: var(--radius-card); box-shadow: var(--shadow-control); }
+.context-card, .capability-card { position: relative; margin: 14px 0 22px; padding: 16px 18px; overflow: hidden; background: var(--card); border: 1px solid var(--line); border-radius: var(--r-lg); box-shadow: var(--shadow-control); }
 .card-heading { gap: 12px; margin-bottom: 10px; }
 .card-heading { justify-content: flex-start; align-items: flex-start; }
-.card-heading > .card-icon { width: 32px; height: 32px; flex: 0 0 auto; display: grid; place-items: center; color: var(--color-accent); background: var(--color-accent-soft); border-radius: var(--r-sm); }
-.card-heading > svg { flex: 0 0 auto; color: var(--color-accent); }
-.card-heading h2 { margin: 2px 0 0; color: var(--color-text); font-size: var(--font-size-lg); line-height: 22px; font-weight: 620; }
-.eyebrow { color: var(--color-text-muted); font-size: var(--font-size-2xs); font-weight: 650; letter-spacing: .08em; text-transform: uppercase; }
+.card-heading > .card-icon { width: 32px; height: 32px; flex: 0 0 auto; display: grid; place-items: center; color: var(--accent); background: var(--accent-soft); border-radius: var(--r-sm); }
+.card-heading > svg { flex: 0 0 auto; color: var(--accent); }
+.card-heading h2 { margin: 2px 0 0; color: var(--text); font-size: var(--fs-reading); line-height: 22px; font-weight: 620; }
+.eyebrow { color: var(--text-3); font-size: var(--fs-caption); font-weight: 650; letter-spacing: .08em; text-transform: uppercase; }
 
 .capability-card h2 { margin: 2px 0 0; }
-.capability-card ul { display: flex; flex-direction: column; gap: 7px; margin: 4px 0 14px; padding: 0; color: var(--color-text-secondary); list-style: none; font-size: var(--font-size-sm); line-height: 19px; }
+.capability-card ul { display: flex; flex-direction: column; gap: 7px; margin: 4px 0 14px; padding: 0; color: var(--text-2); list-style: none; font-size: var(--fs-small); line-height: 19px; }
 .capability-card li { display: flex; align-items: flex-start; gap: 9px; }
-.capability-status { width: 7px; height: 7px; flex: 0 0 auto; margin-top: 6px; border-radius: var(--r-full); background: var(--color-warning); }
-.capability-status[data-ui-capability-status="ready"] { background: var(--color-success); }
-.capability-status[data-ui-capability-status="unconfigured"], .capability-status[data-ui-capability-status="selection_required"] { background: var(--color-danger); }
+.capability-status { width: 7px; height: 7px; flex: 0 0 auto; margin-top: 6px; border-radius: var(--r-full); background: var(--warn); }
+.capability-status[data-ui-capability-status="ready"] { background: var(--ok); }
+.capability-status[data-ui-capability-status="unconfigured"], .capability-status[data-ui-capability-status="selection_required"] { background: var(--bad); }
 .capability-form { display: flex; align-items: flex-end; gap: 10px; }
-.capability-form label { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 6px; color: var(--color-text-secondary); font-size: var(--font-size-xs); font-weight: 560; }
-.capability-form input { min-height: 38px; padding: 0 12px; color: var(--color-text); background: var(--color-surface); border: 1px solid var(--color-line-strong); border-radius: var(--radius-control); }
-.capability-form button { min-height: 38px; display: inline-flex; align-items: center; gap: 6px; padding: 0 14px; color: var(--color-on-ink); background: var(--color-ink); border: 1px solid var(--color-ink); border-radius: var(--radius-action); font-size: var(--font-size-md); font-weight: 580; }
-.capability-form button:hover:not(:disabled) { background: var(--color-ink-hover); }
+.capability-form label { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 6px; color: var(--text-2); font-size: var(--fs-caption); font-weight: 560; }
+.capability-form input { min-height: 38px; padding: 0 12px; color: var(--text); background: var(--card); border: 1px solid var(--line-strong); border-radius: var(--r-md); }
+.capability-form button { min-height: 38px; display: inline-flex; align-items: center; gap: 6px; padding: 0 14px; color: var(--on-ink); background: var(--ink); border: 1px solid var(--ink); border-radius: var(--r-full); font-size: var(--fs-body); font-weight: 580; }
+.capability-form button:hover:not(:disabled) { background: var(--ink-hover); }
 .capability-form button:disabled { opacity: .45; }
 @media (max-width: 620px) {
   .context-card, .capability-card { margin-left: 0; }

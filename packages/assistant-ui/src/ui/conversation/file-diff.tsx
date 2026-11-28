@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import type { WorkspaceChangeReadModel } from "@wanex/assistant";
 import { useAppTranslation } from "../../i18n/provider.js";
 import {
@@ -93,6 +93,9 @@ export function FileDiffView({
   const stats = useMemo(() => countDiffStats(fullRows), [fullRows]);
   const [expanded, setExpanded] = useState<ReadonlySet<number>>(() => new Set());
   const [mode, setMode] = useState<"unified" | "split">("unified");
+  useEffect(() => {
+    setExpanded((current) => (current.size === 0 ? current : new Set()));
+  }, [path, before?.text, after?.text]);
   const rows = useMemo(() => collapseDiffRows(fullRows, expanded), [fullRows, expanded]);
   const splitRows = useMemo(
     () => (mode === "split" ? buildSplitDiffRows(rows) : []),
@@ -163,15 +166,16 @@ export function FileDiffView({
           ? rows.map((row, index) =>
               row.kind === "gap" ? (
                 <div key={`gap:${row.startIndex}`} className={styles["diff-gap"]} role="row">
-                  <button
-                    type="button"
-                    role="cell"
-                    className={styles["diff-gap-button"]}
-                    data-ui-diff-gap={row.startIndex}
-                    onClick={() => setExpanded((current) => new Set([...current, row.startIndex]))}
-                  >
-                    {t("unchangedLines", { count: row.hidden })}
-                  </button>
+                  <div role="cell" style={{ display: "contents" }}>
+                    <button
+                      type="button"
+                      className={styles["diff-gap-button"]}
+                      data-ui-diff-gap={row.startIndex}
+                      onClick={() => setExpanded((current) => new Set([...current, row.startIndex]))}
+                    >
+                      {t("unchangedLines", { count: row.hidden })}
+                    </button>
+                  </div>
                 </div>
               ) : (
                 <div
@@ -193,15 +197,16 @@ export function FileDiffView({
           : splitRows.map((row, index) =>
               row.kind === "gap" ? (
                 <div key={`gap:${row.startIndex}`} className={styles["diff-gap"]} role="row">
-                  <button
-                    type="button"
-                    role="cell"
-                    className={styles["diff-gap-button"]}
-                    data-ui-diff-gap={row.startIndex}
-                    onClick={() => setExpanded((current) => new Set([...current, row.startIndex]))}
-                  >
-                    {t("unchangedLines", { count: row.hidden })}
-                  </button>
+                  <div role="cell" style={{ display: "contents" }}>
+                    <button
+                      type="button"
+                      className={styles["diff-gap-button"]}
+                      data-ui-diff-gap={row.startIndex}
+                      onClick={() => setExpanded((current) => new Set([...current, row.startIndex]))}
+                    >
+                      {t("unchangedLines", { count: row.hidden })}
+                    </button>
+                  </div>
                 </div>
               ) : (
                 <div

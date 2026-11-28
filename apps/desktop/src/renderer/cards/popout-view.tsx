@@ -10,6 +10,7 @@ import {
 } from "@wanex/assistant-ui/client";
 import { CornerUpLeft, Pin, X } from "@wanex/assistant-ui/icons";
 import type { DesktopCardPopoutState, DesktopCardsRendererBridge } from "../../cards/bridge.js";
+import { desktopMessagesFor } from "../../localization/resources.js";
 
 export function CardPopoutView({
   windowId,
@@ -140,20 +141,11 @@ export function CardPopoutView({
     document.documentElement.dataset.palette = palette;
   }, [theme, palette]);
 
-  const returnLabel = locale === "zh-CN" ? "返回主窗口" : "Return to app";
-  const pinLabel =
-    locale === "zh-CN"
-      ? popoutState?.alwaysOnTop
-        ? "取消置顶"
-        : "窗口置顶"
-      : popoutState?.alwaysOnTop
-        ? "Unpin window"
-        : "Keep on top";
-  const closeLabel = locale === "zh-CN" ? "关闭窗口" : "Close window";
-  const emptyLabel =
-    locale === "zh-CN"
-      ? "卡片窗口不可用或已关闭。"
-      : "This detached card is no longer available.";
+  const messages = desktopMessagesFor(locale);
+  const returnLabel = messages.cardPopoutReturn;
+  const pinLabel = popoutState?.alwaysOnTop ? messages.cardPopoutUnpin : messages.cardPopoutPin;
+  const closeLabel = messages.cardPopoutClose;
+  const emptyLabel = messages.cardPopoutEmpty;
 
   async function togglePin(): Promise<void> {
     if (!popoutState) return;

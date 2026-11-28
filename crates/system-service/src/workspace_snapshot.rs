@@ -1,7 +1,7 @@
 use crate::{Result, SystemServiceError};
 use serde::Serialize;
-use sha2::{Digest, Sha256};
 use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
 use uuid::Uuid;
 
@@ -124,13 +124,13 @@ pub fn run_workspace_snapshot_helper(
             )
         })?;
         release_snapshot(&repository_root, &identity, git_bin, expected)?;
-        println!(
-            "{}",
-            serde_json::to_string(&ReleasedFrame {
+        crate::util::write_json_line(
+            &mut io::stdout().lock(),
+            &ReleasedFrame {
                 protocol: PROTOCOL,
                 kind: "workspace_snapshot_released",
-            })?
-        );
+            },
+        )?;
         return Ok(());
     }
 
@@ -141,7 +141,7 @@ pub fn run_workspace_snapshot_helper(
         git_bin,
         expected_base_revision,
     )?;
-    println!("{}", serde_json::to_string(&snapshot)?);
+    crate::util::write_json_line(&mut io::stdout().lock(), &snapshot)?;
     Ok(())
 }
 
@@ -154,7 +154,7 @@ struct RuntimeIdentity {
 }
 
 fn runtime_identity(worktree_parent: &Path, isolation_id: &str) -> RuntimeIdentity {
-    let hash = hex_digest(isolation_id.as_bytes());
+    let hash = crate::util::hex_sha256(isolation_id.as_bytes());
     let short_hash = hash[..32].to_string();
     let branch = format!("wanex/runtime/{short_hash}");
     RuntimeIdentity {
@@ -571,13 +571,6 @@ impl Drop for TemporaryDirectory {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.path);
     }
-}
-
-fn hex_digest(bytes: &[u8]) -> String {
-    Sha256::digest(bytes)
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect()
 }
 
 #[cfg(test)]

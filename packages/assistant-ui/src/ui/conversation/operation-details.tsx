@@ -14,19 +14,29 @@ import { operationNotices } from "./operation-notices.js";
 import { useAppTranslation } from "../../i18n/provider.js";
 import type { Snapshot } from "../../application/model.js";
 
-export const OperationDetailContext = createContext<{ readonly client: Client; readonly sessionId: string | undefined; readonly accessKey: string } | undefined>(undefined);
+export const OperationDetailContext = createContext<{ readonly client: Client; readonly sessionId: string | undefined; readonly accessKey: string; readonly onSnapshot?: (snapshot: Snapshot) => void } | undefined>(undefined);
 
 export function useOperationAccessKey(sessionId: string | undefined, folders: Snapshot["workspaceFolders"]): string {
   const value = folders.ok ? folders.value : undefined;
   const grants = new Map(value?.folders.map(folder => [folder.grantId, folder.access]));
   const permissions = JSON.stringify(value?.permissions ?? null);
   const available = value?.available === true;
-  const previous = useRef({ sessionId, grants, permissions, available, revision: 0 });
-  const prior = previous.current;
-  const changed = prior.sessionId !== sessionId || prior.available !== available || prior.permissions !== permissions ||
-    [...prior.grants].some(([id, access]) => grants.get(id) !== access);
-  previous.current = { sessionId, grants, permissions, available, revision: prior.revision + Number(changed) };
-  return String(previous.current.revision);
+  const [state, setState] = useState(() => ({ sessionId, grants, permissions, available, revision: 0 }));
+  const changed =
+    state.sessionId !== sessionId ||
+    state.available !== available ||
+    state.permissions !== permissions ||
+    [...state.grants].some(([id, access]) => grants.get(id) !== access);
+  const grantsChanged =
+    changed ||
+    state.grants.size !== grants.size ||
+    [...grants].some(([id, access]) => state.grants.get(id) !== access);
+  if (grantsChanged) {
+    const nextRevision = state.revision + Number(changed);
+    setState({ sessionId, grants, permissions, available, revision: nextRevision });
+    return String(nextRevision);
+  }
+  return String(state.revision);
 }
 
 export function OperationDetails({ tool, active, presented = active, prefetch = false }: { readonly tool: ConversationToolPart; readonly active: boolean; readonly presented?: boolean; readonly prefetch?: boolean }): ReactNode {

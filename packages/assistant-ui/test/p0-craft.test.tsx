@@ -277,7 +277,7 @@ describe("Phase 2028 P0 fixes", () => {
     await act(async () =>
       root.render(
         <AppLanguageProvider locale="en">
-          <ModelsSection client={remoteClient} onSnapshot={vi.fn()} onError={vi.fn()} />
+          <ModelsSection client={remoteClient} onSnapshot={vi.fn()} />
         </AppLanguageProvider>,
       ),
     );

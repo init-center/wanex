@@ -29,7 +29,6 @@ const purposeHints = { default: "defaultPurposeHint", vision: "visionPurposeHint
 
 export function ModelsSection({ client, onSnapshot, navigationGuard, openVoiceRequestId }: {
   readonly client: Client; readonly onSnapshot: (snapshot: Snapshot) => void;
-  readonly onError: (message: string | undefined) => void;
   readonly navigationGuard?: import("./assistants.js").SettingsNavigationGuard;
   readonly openVoiceRequestId?: number;
 }): ReactNode {

@@ -1,5 +1,6 @@
 import type { ScheduleDefinition, ScheduleDefinitionInput, ScheduleSessionPolicy, ScheduleTrigger } from "@wanex/assistant";
 import { validateScheduleExpression } from "@wanex/assistant/schedule/occurrence";
+import { randomUuid } from "../shared/request-key.js";
 import { SettingsDisplayError } from "./messages.js";
 import { cronSchedule } from "./schedule-format.js";
 
@@ -45,7 +46,7 @@ export function createForm(request: {
 }): ScheduleFormState {
   const now = Date.now() + 5 * 60_000
   return {
-    createIdempotencyKey: createRequestId(),
+    createIdempotencyKey: createScheduleRequestId(),
     title: "",
     prompt: "",
     frequency: "daily",
@@ -121,7 +122,7 @@ export function duplicateFormFromDefinition(
   );
   return {
     ...rest,
-    createIdempotencyKey: createRequestId(),
+    createIdempotencyKey: createScheduleRequestId(),
     title: copyTitle,
     enabled: true,
   };
@@ -252,11 +253,9 @@ function localTimeZone(): string {
 }
 
 export function createScheduleRequestId(): string {
-  return createRequestId();
-}
-
-function createRequestId(): string {
-  const randomUuid = globalThis.crypto?.randomUUID
-  if (randomUuid === undefined) throw new SettingsDisplayError({ key: "requiresCrypto" })
-  return randomUuid.call(globalThis.crypto)
+  try {
+    return randomUuid();
+  } catch {
+    throw new SettingsDisplayError({ key: "requiresCrypto" });
+  }
 }

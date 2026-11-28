@@ -54,7 +54,7 @@ impl SystemService {
         validate_runtime_ref(runtime_ref)?;
         let now = crate::util::now_ms();
         let mut conn = self.connect()?;
-        let tx = crate::db::begin_immediate_write_transaction(&mut conn)?;
+        let tx = crate::db::begin_write_transaction(&mut conn)?;
         let run = require_run_tx(&tx, &request.run_id)?;
         require_live_attempt_tx(
             &tx,
@@ -116,7 +116,7 @@ impl SystemService {
         let resources_json = serde_json::to_string(&request.resource_ids)?;
         let failure_json = optional_json(&request.failure)?;
         let mut conn = self.connect()?;
-        let tx = crate::db::begin_immediate_write_transaction(&mut conn)?;
+        let tx = crate::db::begin_write_transaction(&mut conn)?;
         let run = require_run_tx(&tx, &request.run_id)?;
         require_live_attempt_tx(
             &tx,
@@ -174,7 +174,7 @@ impl SystemService {
         validate_json_size(&request.failure, "workspace task failure")?;
         let now = crate::util::now_ms();
         let mut conn = self.connect()?;
-        let tx = crate::db::begin_immediate_write_transaction(&mut conn)?;
+        let tx = crate::db::begin_write_transaction(&mut conn)?;
         let run = require_run_tx(&tx, &request.run_id)?;
         if run.state == "released" {
             return Err(SystemServiceError::Conflict(

@@ -8,6 +8,8 @@ import { isSendKey, rendererPreferences } from "../shared/renderer-preferences.j
 import { AssistantAvatar } from "../assistant-avatar/index.js";
 import { teamModelIssue } from "../../application/team/model-readiness.js";
 import { ArrowUp, CircleStop, Paperclip, Pencil, X } from "../icons/index.js";
+import { Segmented } from "../primitives/segmented.js";
+import { requestKey } from "../shared/request-key.js";
 import teamStyles from "./styles.module.css";
 import composerStyles from "../composer/styles.module.css";
 import sharedStyles from "../shared/styles.module.css";
@@ -47,6 +49,7 @@ interface TeamDraft {
   readonly admissionKey?: string;
   readonly discussionStyle?: TeamDiscussionStyle;
   readonly queued?: readonly QueuedTeamMessage[];
+  readonly attachmentResourceIds?: readonly string[];
 }
 
 const MAX_SUGGESTIONS = 8;
@@ -259,7 +262,7 @@ export function TeamComposer({
     if (next === undefined || textareaRef.current === null) return;
     pendingCaret.current = undefined;
     textareaRef.current.setSelectionRange(next, next);
-  });
+  }, [draft, _draftRevision]);
   useLayoutEffect(() => {
     if (open)
       document.getElementById(`${listboxId}-${active}`)?.scrollIntoView?.({ block: "nearest" });
@@ -473,6 +476,9 @@ export function TeamComposer({
       ...(item.skill ? { skill: item.skill } : {}),
       ...(item.picks ? { picks: item.picks } : {}),
       ...(item.discussionStyle ? { discussionStyle: item.discussionStyle } : {}),
+      ...(item.attachmentResourceIds?.length
+        ? { attachmentResourceIds: item.attachmentResourceIds }
+        : {}),
       ...(remaining.length > 0 ? { queued: remaining } : {}),
     });
     if (pausedQueueHeadId === item.id) setPausedQueueHeadId(undefined);
@@ -483,12 +489,15 @@ export function TeamComposer({
     event?.preventDefault();
     const text = draft;
     if (conversationId === undefined || !canSubmitOrQueue || sendingRef.current) return;
-    const attachmentIds = stagedAttachments.map((item) => item.resourceId);
+    const stagedIds = stagedAttachments.map((item) => item.resourceId);
+    const attachmentIds = [
+      ...new Set([...(entry.attachmentResourceIds ?? []), ...stagedIds]),
+    ];
 
     // Queue follow-up when a round is currently running.
     if (availability.canQueue && !availability.canSubmit) {
       const queuedMessage: QueuedTeamMessage = {
-        id: entry.admissionKey ?? createIdempotencyKey(),
+        id: entry.admissionKey ?? requestKey("team-round"),
         text,
         ...(entry.skill ? { skill: entry.skill } : {}),
         ...(entry.picks ? { picks: entry.picks } : {}),
@@ -511,7 +520,7 @@ export function TeamComposer({
       });
       setPausedQueueHeadId(undefined);
       // Clear staged attachment drafts so the user can prepare distinct attachments for later items.
-      for (const resourceId of attachmentIds) {
+      for (const resourceId of stagedIds) {
         void dispatch({ type: "remove-conversation-attachment", input: { resourceId } });
       }
       return;
@@ -519,7 +528,7 @@ export function TeamComposer({
 
     const submitted: TeamDraft = {
       ...entry,
-      admissionKey: entry.admissionKey ?? createIdempotencyKey(),
+      admissionKey: entry.admissionKey ?? requestKey("team-round"),
     };
     setEntry(submitted);
     sendingRef.current = true;
@@ -831,26 +840,19 @@ export function TeamComposer({
               </>
             ) : null}
             {showDiscussionStyle ? (
-              <div
+              <Segmented
                 className={teamStyles["team-style-switch"]}
-                role="radiogroup"
-                aria-label={t("discussionStyle.label")}
-                data-ui-team-discussion-style={discussionStyle}
-              >
-                {DISCUSSION_STYLES.map((style) => (
-                  <button
-                    key={style}
-                    type="button"
-                    role="radio"
-                    aria-checked={discussionStyle === style}
-                    data-ui-discussion-style-option={style}
-                    disabled={sending}
-                    onClick={() => updateDraftFields({ discussionStyle: style })}
-                  >
-                    {t(`discussionStyle.${style}`)}
-                  </button>
-                ))}
-              </div>
+                label={t("discussionStyle.label")}
+                value={discussionStyle}
+                disabled={sending}
+                rootDataAttr="data-ui-team-discussion-style"
+                optionDataAttr="data-ui-discussion-style-option"
+                options={DISCUSSION_STYLES.map((style) => ({
+                  value: style,
+                  label: t(`discussionStyle.${style}`),
+                }))}
+                onChange={(style) => updateDraftFields({ discussionStyle: style })}
+              />
             ) : null}
             {stoppableRounds.length > 0 && page ? (
               <button
@@ -1002,12 +1004,4 @@ function submitFromKeyboard(
   if (!isSendKey(event, preference) || event.nativeEvent.isComposing || event.keyCode === 229) return;
   event.preventDefault();
   submit();
-}
-
-function createIdempotencyKey(): string {
-  const randomUuid = globalThis.crypto?.randomUUID;
-  if (randomUuid === undefined) {
-    throw new Error("The browser client requires crypto.randomUUID");
-  }
-  return `team-round:${randomUuid.call(globalThis.crypto)}`;
 }

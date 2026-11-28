@@ -3,7 +3,7 @@
 .batch-actions { margin-inline-start: auto; display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .batch-button { display: inline-flex; align-items: center; gap: 5px; flex: none; min-height: 28px; padding: 0 12px; border: 1px solid var(--line); border-radius: var(--r-full); background: var(--card); color: var(--text); font: var(--fw-medium) var(--fs-caption)/1 var(--font-ui); cursor: pointer; transition: background var(--dur-fast), border-color var(--dur-fast), color var(--dur-fast); }
 .batch-button:hover:not(:disabled) { background: var(--hover); border-color: var(--line-strong); }
-.batch-button[data-tone="danger"]:hover:not(:disabled) { color: var(--color-danger); }
+.batch-button[data-tone="danger"]:hover:not(:disabled) { color: var(--bad); }
 .batch-button:focus-visible { outline: var(--outline-focus); outline-offset: 2px; }
 .batch-button:disabled { opacity: .5; cursor: default; }
 .kbd { display: inline-grid; place-items: center; min-width: 16px; height: 16px; padding: 0 4px; margin-inline-start: 4px; border-radius: var(--r-xs); background: var(--well); color: var(--text-3); font: var(--fw-medium) var(--fs-caption)/1 var(--font-mono); opacity: 0.85; }

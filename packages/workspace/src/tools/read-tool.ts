@@ -158,39 +158,71 @@ async function readBoundedText(
     throw new Error("workspace read file changed during read; read again")
   }
   if (bytes.includes(0)) throw new ReadTextInputError("workspace_read_invalid_utf8", "This file is not UTF-8 text; use the tool appropriate for its format")
-  let text: string
-  try { text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes) }
+  try { new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes) }
   catch { throw new ReadTextInputError("workspace_read_invalid_utf8", "This file is not UTF-8 text; use the tool appropriate for its format") }
-  const lines = text.match(/[^\n]*\n|[^\n]+$/gu) ?? []
-  if (startLine > Math.max(1, lines.length)) throw new ReadTextInputError("workspace_read_invalid_range", "startLine exceeds the file line count; read from line 1 to obtain totalLines")
+  // Single pass over raw UTF-8 bytes: LF (0x0A) cannot appear inside a multi-byte UTF-8 sequence.
+  const lineStarts: number[] = bytes.length > 0 ? [0] : []
+  for (let i = 0; i < bytes.length; i += 1) {
+    if (bytes[i] === 0x0a && i + 1 < bytes.length) lineStarts.push(i + 1)
+  }
+  const totalLines = lineStarts.length
+  if (startLine > Math.max(1, totalLines)) throw new ReadTextInputError("workspace_read_invalid_range", "startLine exceeds the file line count; read from line 1 to obtain totalLines")
   const version = createHash("sha256").update(bytes).digest("hex")
   const offsetBytes = cursor === undefined ? undefined : readCursor(cursor, path, version)
-  const startOffset = offsetBytes ?? Buffer.byteLength(lines.slice(0, startLine - 1).join(""), "utf8")
+  const startOffset = offsetBytes ?? (startLine <= totalLines ? lineStarts[startLine - 1]! : bytes.length)
   if (startOffset > bytes.length || (startOffset < bytes.length && (bytes[startOffset]! & 0xc0) === 0x80)) throw new ReadTextInputError("workspace_read_invalid_range", "The continuation is not valid for this file; start a new read using startLine/lineCount.")
-  const remaining = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes.subarray(startOffset))
-  const requested = (remaining.match(/[^\n]*\n|[^\n]+$/gu) ?? []).slice(0, lineCount).join("")
-  if (offsetBytes !== undefined) startLine = 1 + Buffer.from(bytes.subarray(0, startOffset)).toString("utf8").split("\n").length - 1
-  const selected = Buffer.from(requested, "utf8")
-  let retainedBytes = Math.min(selected.length, maxOutputBytes)
+  if (offsetBytes !== undefined) {
+    let linesBefore = 0
+    for (let i = 0; i < startOffset; i += 1) {
+      if (bytes[i] === 0x0a) linesBefore += 1
+    }
+    startLine = 1 + linesBefore
+  }
+  let selectedEnd = bytes.length
+  if (lineCount !== undefined) {
+    if (lineCount === 0) {
+      selectedEnd = startOffset
+    } else {
+      let seen = 0
+      for (let i = startOffset; i < bytes.length; i += 1) {
+        if (bytes[i] === 0x0a) {
+          seen += 1
+          if (seen === lineCount) {
+            selectedEnd = i + 1
+            break
+          }
+        }
+      }
+    }
+  }
+  const selectedLength = selectedEnd - startOffset
+  let retainedBytes = Math.min(selectedLength, maxOutputBytes)
   // Back up to a code point boundary, never manufacture replacement characters.
-  while (retainedBytes < selected.length && retainedBytes > 0 && (selected[retainedBytes]! & 0xc0) === 0x80) retainedBytes--
-  if (retainedBytes === 0 && selected.length > 0) throw new Error("workspace output limit is too small for the next UTF-8 character")
-  const retained = selected.subarray(0, retainedBytes).toString("utf8")
-  const retainedLines = retained.match(/[^\n]*\n|[^\n]+$/gu)?.length ?? 0
+  while (retainedBytes < selectedLength && retainedBytes > 0 && (bytes[startOffset + retainedBytes]! & 0xc0) === 0x80) retainedBytes--
+  if (retainedBytes === 0 && selectedLength > 0) throw new Error("workspace output limit is too small for the next UTF-8 character")
+  const retainedSlice = bytes.subarray(startOffset, startOffset + retainedBytes)
+  const retained = Buffer.from(retainedSlice.buffer, retainedSlice.byteOffset, retainedSlice.byteLength).toString("utf8")
+  let retainedLines = 0
+  if (retainedBytes > 0) {
+    retainedLines = 1
+    for (let i = 0; i < retainedBytes - 1; i += 1) {
+      if (retainedSlice[i] === 0x0a) retainedLines += 1
+    }
+  }
   const endLine = startLine - 1 + retainedLines
-  const partialLine = retainedBytes < selected.length && !retained.endsWith("\n")
+  const partialLine = retainedBytes < selectedLength && (retainedBytes === 0 || retainedSlice[retainedBytes - 1] !== 0x0a)
   return {
     text: retained,
     nextCursor: startOffset + retainedBytes < bytes.length ? makeCursor(path, version, startOffset + retainedBytes) : null,
     totalBytes: bytes.byteLength,
     retainedBytes,
-    truncated: startOffset > 0 || retainedBytes < selected.length || endLine < lines.length,
+    truncated: startOffset > 0 || retainedBytes < selectedLength || endLine < totalLines,
     sha256: version,
     startLine,
     endLine,
-    totalLines: lines.length,
+    totalLines,
     partialLine,
-    nextStartLine: partialLine ? null : endLine < lines.length ? endLine + 1 : null
+    nextStartLine: partialLine ? null : endLine < totalLines ? endLine + 1 : null
   }
 }
 

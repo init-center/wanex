@@ -28,6 +28,7 @@ import type {
   ProviderList,
 } from "./contracts.js";
 import { isComposerPredictionResult, isSurfaceEvent, type SurfaceEvent } from "@wanex/assistant/surface";
+import { randomUuid } from "../ui/shared/request-key.js";
 import { projectSurfaceEvent } from "./surface-events.js";
 import {
   discoveredLocalProviderServers,
@@ -776,7 +777,7 @@ export function createHttpClient(
       method,
       headers: {
         accept: "application/json",
-        "content-type": "application/json",
+        ...(body === undefined ? {} : { "content-type": "application/json" }),
         "x-wanex-host-session": options.hostSessionToken,
       },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
@@ -798,12 +799,15 @@ export function createHttpClient(
       },
       body: JSON.stringify({
         ...request,
-        requestId: request.requestId ?? createRendererRequestId(),
+        requestId: request.requestId ?? randomUuid(),
       }),
     });
-    const payload = (await response.json()) as ApplicationResponse;
-    if (!response.ok && payload.ok) {
+    const payload = await readHostJson<ApplicationResponse>(response);
+    if (!response.ok && payload.ok !== false) {
       throw new Error(`Request failed with HTTP ${response.status}`);
+    }
+    if (!response.ok && !("kind" in payload)) {
+      throw hostResponseError(payload as HostPayload, response, "Request failed");
     }
     return payload;
   }
@@ -840,23 +844,33 @@ export function createHttpClient(
         ...(abort === undefined ? {} : { signal: abort.signal }),
       });
       if (!response.ok || response.body === null) {
-      throw new Error(`Live updates failed with HTTP ${response.status}`);
+        throw new Error(`Live updates failed with HTTP ${response.status}`);
       }
+      retryDelay = 250;
       emit({ kind: "stream-state", state: "open" });
       const reader = response.body.getReader();
       const decoder = new TextDecoder();
       let buffer = "";
-      for (;;) {
-        const chunk = await reader.read();
-        if (chunk.done) break;
-        buffer += decoder.decode(chunk.value, { stream: true });
-        const frames = splitFrames(buffer);
-        buffer = frames.remaining;
-        for (const frame of frames.frames) emitFrame(frame);
+      try {
+        for (;;) {
+          const chunk = await reader.read();
+          if (chunk.done) break;
+          buffer += decoder.decode(chunk.value, { stream: true });
+          const frames = splitFrames(buffer);
+          buffer = frames.remaining;
+          for (const frame of frames.frames) emitFrame(frame);
+        }
+        buffer += decoder.decode();
+        for (const frame of splitFrames(buffer).frames) emitFrame(frame);
+        emit({ kind: "stream-state", state: "unavailable" });
+      } finally {
+        await reader.cancel?.().catch(() => {});
+        try {
+          reader.releaseLock?.();
+        } catch {
+          // Reader may already be released after cancel.
+        }
       }
-      buffer += decoder.decode();
-      for (const frame of splitFrames(buffer).frames) emitFrame(frame);
-      emit({ kind: "stream-state", state: "unavailable" });
     } catch (error) {
       if (isAbortError(error)) return;
       emit({ kind: "stream-state", state: "unavailable" });
@@ -1095,14 +1109,6 @@ function validCursor(
 
 function isAbortError(error: unknown): boolean {
   return error instanceof Error && error.name === "AbortError";
-}
-
-function createRendererRequestId(): string {
-  const randomUuid = globalThis.crypto?.randomUUID;
-  if (randomUuid === undefined) {
-    throw new Error("The browser client requires crypto.randomUUID");
-  }
-  return randomUuid.call(globalThis.crypto);
 }
 
 function splitFrames(input: string): {

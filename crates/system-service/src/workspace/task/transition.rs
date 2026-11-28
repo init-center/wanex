@@ -31,7 +31,7 @@ fn transition_release(
     validate_identity(&request.run_id, &request.attempt_id, &request.claim_token)?;
     let now = crate::util::now_ms();
     let mut conn = service.connect()?;
-    let tx = crate::db::begin_immediate_write_transaction(&mut conn)?;
+    let tx = crate::db::begin_write_transaction(&mut conn)?;
     let run = require_run_tx(&tx, &request.run_id)?;
     if finalize && run.state == "released" {
         require_exact_attempt_tx(

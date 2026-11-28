@@ -316,11 +316,7 @@ fn check_positive_int(value: u64, label: &str) -> ValidationResult<()> {
 }
 
 fn check_sha256(value: &str, label: &str) -> ValidationResult<()> {
-    if value.len() != 64
-        || !value
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-    {
+    if !crate::util::is_sha256(value) {
         return Err(format!("{label} must be a lowercase SHA-256 digest"));
     }
     Ok(())

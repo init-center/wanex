@@ -32,6 +32,14 @@ export {
 
 const DEFAULT_STARTUP_TIMEOUT_MS = 10_000;
 const DEFAULT_SHUTDOWN_TIMEOUT_MS = 2_000;
+const VALID_TERMINATIONS = new Set([
+  "exited",
+  "signaled",
+  "cancelled",
+  "timed_out",
+  "pipe_eof",
+]);
+const VALID_CLEANUPS = new Set(["completed", "ambiguous"]);
 
 export interface NativeChildSupervisorOptions {
   readonly serviceBin: string;
@@ -94,20 +102,15 @@ export class NativeChildSupervisor implements ChildSupervisor {
         "workspace child terminal input must remain open",
       );
     }
-    const child = await this.spawnHelper();
-    const process = new NativeChildTerminalProcess(
-      child,
-      request,
-      this.startupTimeoutMs,
-      this.shutdownTimeoutMs,
+    return await this.startSession(
+      (child) =>
+        new NativeChildTerminalProcess(
+          child,
+          request,
+          this.startupTimeoutMs,
+          this.shutdownTimeoutMs,
+        ),
     );
-    try {
-      await process.start();
-      return process;
-    } catch (error) {
-      await process.terminate("cancelled").catch(() => {});
-      throw error;
-    }
   }
 
   private async spawnPipe(
@@ -121,19 +124,28 @@ export class NativeChildSupervisor implements ChildSupervisor {
         `workspace child supervisor request input mode must be ${inputMode}`,
       );
     }
-    const child = await this.spawnHelper();
-    const process = new NativeChildProcess(
-      child,
-      request,
-      this.startupTimeoutMs,
-      this.shutdownTimeoutMs,
-      inputMode === "open",
+    return await this.startSession(
+      (child) =>
+        new NativeChildProcess(
+          child,
+          request,
+          this.startupTimeoutMs,
+          this.shutdownTimeoutMs,
+          inputMode === "open",
+        ),
     );
+  }
+
+  private async startSession<
+    T extends { start(): Promise<void>; terminate(reason: "cancelled"): Promise<void> },
+  >(create: (child: ChildProcessWithoutNullStreams) => T): Promise<T> {
+    const child = await this.spawnHelper();
+    const session = create(child);
     try {
-      await process.start();
-      return process;
+      await session.start();
+      return session;
     } catch (error) {
-      await process.terminate("cancelled").catch(() => {});
+      await session.terminate("cancelled").catch(() => {});
       throw error;
     }
   }
@@ -162,55 +174,51 @@ export class NativeChildSupervisor implements ChildSupervisor {
   }
 }
 
-class NativeChildTerminalProcess implements ChildInteractiveTerminalProcess {
-  private readonly transport: NativeChildHelperTransport;
-  private readonly stdout: BoundedExecutionCapture;
-  private readonly eventQueue = new AsyncEventQueue<ChildInteractiveTerminalEvent>(true);
-  private terminal: ChildInteractiveTerminalEvidence | undefined;
-  private terminalPromise: Promise<ChildInteractiveTerminalEvidence> | undefined;
-  private terminated = false;
-  readonly events: AsyncIterable<ChildInteractiveTerminalEvent>;
+abstract class NativeChildSessionBase<TEvent, TEvidence> {
+  protected readonly transport: NativeChildHelperTransport;
+  protected readonly eventQueue: AsyncEventQueue<TEvent>;
+  protected terminal: TEvidence | undefined;
+  private terminalPromise: Promise<TEvidence> | undefined;
+  protected terminated = false;
+  readonly events: AsyncIterable<TEvent>;
 
   constructor(
     child: ChildProcessWithoutNullStreams,
-    private readonly request: ChildSupervisorStartRequest,
+    protected readonly request: ChildSupervisorStartRequest,
     private readonly startupTimeoutMs: number,
     private readonly shutdownTimeoutMs: number,
+    protected readonly helperLabel: string,
+    emitEvents: boolean,
   ) {
-    this.transport = new NativeChildHelperTransport(
-      child,
-      request,
-      "workspace child terminal helper",
-    );
-    this.stdout = new BoundedExecutionCapture(request.stdoutLimitBytes);
+    if (child.pid === undefined) {
+      throw new NativeChildSupervisorError(
+        "spawn_failed",
+        `${helperLabel} has no pid`,
+      );
+    }
+    this.transport = new NativeChildHelperTransport(child, request, helperLabel);
+    this.eventQueue = new AsyncEventQueue<TEvent>(emitEvents);
     this.events = this.eventQueue.iterable;
   }
+
+  protected abstract startFramePayload(): Record<string, unknown>;
+  protected abstract handleFrame(frame: Record<string, unknown>): void;
 
   async start(): Promise<void> {
     await this.transport.writeFrame(
       {
-        protocol: PROTOCOL,
+        ...this.identityFields(),
         kind: "workspace_child_start",
-        run_id: this.request.claim.runId,
-        attempt_id: this.request.claim.attemptId,
-        child_id: this.request.childId,
-        claim_token_sha256: this.transport.claimTokenSha256,
-        stdin_mode: "open",
-        stdin_base64: "",
         program: this.request.program,
         args: this.request.args,
         cwd: this.request.cwd,
         environment: this.request.environment,
         stdout_limit_bytes: this.request.stdoutLimitBytes,
-        stderr_limit_bytes: 0,
         termination_grace_ms: this.request.terminationGraceMs,
-        terminal: true,
-        ...(this.request.streamUnbounded === true ? { stream_unbounded: true } : {}),
-        terminal_columns: this.request.terminal?.columns,
-        terminal_rows: this.request.terminal?.rows,
         ...(this.request.sandbox === undefined
           ? {}
           : { sandbox: serializeSandboxSpec(this.request.sandbox) }),
+        ...this.startFramePayload(),
       },
       "start",
     );
@@ -221,17 +229,119 @@ class NativeChildTerminalProcess implements ChildInteractiveTerminalProcess {
     ) {
       throw this.transport.failure(
         "invalid_protocol",
-        "workspace child terminal helper returned an invalid ready frame",
+        `${this.helperLabel} returned an invalid ready frame`,
       );
     }
   }
 
-  wait(): Promise<ChildInteractiveTerminalEvidence> {
+  wait(): Promise<TEvidence> {
     this.terminalPromise ??= this.readUntilTerminal().catch((error: unknown) => {
       this.eventQueue.fail(error);
       throw error;
     });
     return this.terminalPromise;
+  }
+
+  async terminate(reason: "timed_out" | "cancelled"): Promise<void> {
+    if (this.terminated || this.transport.isClosed || this.terminal !== undefined) {
+      return;
+    }
+    this.terminated = true;
+    await this.writeCommand("terminate", { reason });
+  }
+
+  protected identityFields(): Record<string, unknown> {
+    return {
+      protocol: PROTOCOL,
+      run_id: this.request.claim.runId,
+      attempt_id: this.request.claim.attemptId,
+      child_id: this.request.childId,
+      claim_token_sha256: this.transport.claimTokenSha256,
+    };
+  }
+
+  protected async writeCommand(
+    command: "start" | "stdin" | "stdin_close" | "resize" | "terminate",
+    extra: Record<string, unknown> = {},
+  ): Promise<void> {
+    await this.transport.writeFrame(
+      { ...this.identityFields(), command, ...extra },
+      command,
+    );
+  }
+
+  protected decodeOutput(
+    frame: Record<string, unknown>,
+    streamLabel: string,
+  ): Buffer {
+    if (typeof frame.data_base64 !== "string") {
+      throw this.transport.failure(
+        "invalid_protocol",
+        `workspace child ${streamLabel} frame is invalid`,
+      );
+    }
+    const bytes = decodeCanonicalBase64(frame.data_base64);
+    if (bytes === undefined) {
+      throw this.transport.failure(
+        "invalid_protocol",
+        `workspace child ${streamLabel} frame is not valid base64`,
+      );
+    }
+    return bytes;
+  }
+
+  private async readUntilTerminal(): Promise<TEvidence> {
+    while (this.terminal === undefined) {
+      const frame = await this.transport.readFrame();
+      if (!this.transport.matchesAttemptIdentity(frame)) {
+        throw this.transport.failure(
+          "invalid_protocol",
+          `${this.helperLabel} returned an invalid attempt identity`,
+        );
+      }
+      this.handleFrame(frame);
+    }
+    await this.transport.waitForClose(this.shutdownTimeoutMs);
+    return this.terminal;
+  }
+}
+
+class NativeChildTerminalProcess
+  extends NativeChildSessionBase<
+    ChildInteractiveTerminalEvent,
+    ChildInteractiveTerminalEvidence
+  >
+  implements ChildInteractiveTerminalProcess
+{
+  private readonly stdout: BoundedExecutionCapture;
+
+  constructor(
+    child: ChildProcessWithoutNullStreams,
+    request: ChildSupervisorStartRequest,
+    startupTimeoutMs: number,
+    shutdownTimeoutMs: number,
+  ) {
+    super(
+      child,
+      request,
+      startupTimeoutMs,
+      shutdownTimeoutMs,
+      "workspace child terminal helper",
+      true,
+    );
+    this.stdout = new BoundedExecutionCapture(request.stdoutLimitBytes);
+  }
+
+  protected startFramePayload(): Record<string, unknown> {
+    return {
+      stdin_mode: "open",
+      stdin_base64: "",
+      stderr_limit_bytes: 0,
+      terminal: true,
+      ...(this.request.streamUnbounded === true ? { stream_unbounded: true } : {}),
+      terminal_columns: this.request.terminal?.columns,
+      terminal_rows: this.request.terminal?.rows,
+    };
   }
 
   async write(input: Uint8Array): Promise<void> {
@@ -241,18 +351,9 @@ class NativeChildTerminalProcess implements ChildInteractiveTerminalProcess {
         "workspace child terminal is closed",
       );
     }
-    await this.transport.writeFrame(
-      {
-        protocol: PROTOCOL,
-        command: "stdin",
-        run_id: this.request.claim.runId,
-        attempt_id: this.request.claim.attemptId,
-        child_id: this.request.childId,
-        claim_token_sha256: this.transport.claimTokenSha256,
-        data_base64: Buffer.from(input).toString("base64"),
-      },
-      "stdin",
-    );
+    await this.writeCommand("stdin", {
+      data_base64: Buffer.from(input).toString("base64"),
+    });
   }
 
   async resize(size: { readonly columns: number; readonly rows: number }): Promise<void> {
@@ -262,36 +363,10 @@ class NativeChildTerminalProcess implements ChildInteractiveTerminalProcess {
         "workspace child terminal is closed",
       );
     }
-    await this.transport.writeFrame(
-      {
-        protocol: PROTOCOL,
-        command: "resize",
-        run_id: this.request.claim.runId,
-        attempt_id: this.request.claim.attemptId,
-        child_id: this.request.childId,
-        claim_token_sha256: this.transport.claimTokenSha256,
-        columns: size.columns,
-        rows: size.rows,
-      },
-      "resize",
-    );
-  }
-
-  async terminate(reason: "timed_out" | "cancelled"): Promise<void> {
-    if (this.terminated || this.transport.isClosed || this.terminal !== undefined) return;
-    this.terminated = true;
-    await this.transport.writeFrame(
-      {
-        protocol: PROTOCOL,
-        command: "terminate",
-        run_id: this.request.claim.runId,
-        attempt_id: this.request.claim.attemptId,
-        child_id: this.request.childId,
-        claim_token_sha256: this.transport.claimTokenSha256,
-        reason,
-      },
-      "terminate",
-    );
+    await this.writeCommand("resize", {
+      columns: size.columns,
+      rows: size.rows,
+    });
   }
 
   async close(): Promise<void> {
@@ -299,134 +374,60 @@ class NativeChildTerminalProcess implements ChildInteractiveTerminalProcess {
     await this.wait();
   }
 
-  private async readUntilTerminal(): Promise<ChildInteractiveTerminalEvidence> {
-    while (this.terminal === undefined) {
-      const frame = await this.transport.readFrame();
-      if (!this.transport.matchesAttemptIdentity(frame)) {
+  protected handleFrame(frame: Record<string, unknown>): void {
+    switch (frame.kind) {
+      case "workspace_child_stdout": {
+        const bytes = this.decodeOutput(frame, "terminal output");
+        this.stdout.append(bytes);
+        this.eventQueue.push({ type: "data", bytes });
+        break;
+      }
+      case "workspace_child_terminal":
+        this.terminal = parseInteractiveTerminal(frame, this.stdout);
+        this.eventQueue.push({ type: "terminal", evidence: this.terminal });
+        this.eventQueue.close();
+        break;
+      default:
         throw this.transport.failure(
           "invalid_protocol",
-          "workspace child terminal helper returned an invalid attempt identity",
+          `${this.helperLabel} returned an unknown frame`,
         );
-      }
-      switch (frame.kind) {
-        case "workspace_child_stdout": {
-          const bytes = this.decodeOutput(frame);
-          this.stdout.append(bytes);
-          this.eventQueue.push({ type: "data", bytes });
-          break;
-        }
-        case "workspace_child_terminal":
-          this.terminal = parseInteractiveTerminal(frame, this.stdout);
-          this.eventQueue.push({ type: "terminal", evidence: this.terminal });
-          this.eventQueue.close();
-          break;
-        default:
-          throw this.transport.failure(
-            "invalid_protocol",
-            "workspace child terminal helper returned an unknown frame",
-          );
-      }
     }
-    await this.transport.waitForClose(this.shutdownTimeoutMs);
-    return this.terminal;
-  }
-
-  private decodeOutput(frame: Record<string, unknown>): Buffer {
-    if (typeof frame.data_base64 !== "string") {
-      throw this.transport.failure(
-        "invalid_protocol",
-        "workspace child terminal output frame is invalid",
-      );
-    }
-    const bytes = decodeCanonicalBase64(frame.data_base64);
-    if (bytes === undefined) {
-      throw this.transport.failure(
-        "invalid_protocol",
-        "workspace child terminal output frame is invalid",
-      );
-    }
-    return bytes;
   }
 }
 
-class NativeChildProcess implements ChildManagedProcess {
-  private readonly transport: NativeChildHelperTransport;
+class NativeChildProcess
+  extends NativeChildSessionBase<ChildProcessEvent, ChildTerminalEvidence>
+  implements ChildManagedProcess
+{
   private readonly stdout: BoundedExecutionCapture;
   private readonly stderr: BoundedExecutionCapture;
-  private readonly eventQueue: AsyncEventQueue<ChildProcessEvent>;
-  private terminal: ChildTerminalEvidence | undefined;
-  private terminalPromise: Promise<ChildTerminalEvidence> | undefined;
-  private terminated = false;
-  readonly events: AsyncIterable<ChildProcessEvent>;
 
   constructor(
     child: ChildProcessWithoutNullStreams,
-    private readonly request: ChildSupervisorStartRequest,
-    private readonly startupTimeoutMs: number,
-    private readonly shutdownTimeoutMs: number,
+    request: ChildSupervisorStartRequest,
+    startupTimeoutMs: number,
+    shutdownTimeoutMs: number,
     emitEvents: boolean,
   ) {
-    if (child.pid === undefined) {
-      throw new NativeChildSupervisorError(
-        "spawn_failed",
-        "workspace child supervisor helper has no pid",
-      );
-    }
-    this.transport = new NativeChildHelperTransport(
+    super(
       child,
       request,
+      startupTimeoutMs,
+      shutdownTimeoutMs,
       "workspace child supervisor helper",
+      emitEvents,
     );
     this.stdout = new BoundedExecutionCapture(request.stdoutLimitBytes);
     this.stderr = new BoundedExecutionCapture(request.stderrLimitBytes);
-    this.eventQueue = new AsyncEventQueue<ChildProcessEvent>(emitEvents);
-    this.events = this.eventQueue.iterable;
   }
 
-  async start(): Promise<void> {
-    await this.transport.writeFrame(
-      {
-        protocol: PROTOCOL,
-        kind: "workspace_child_start",
-        run_id: this.request.claim.runId,
-        attempt_id: this.request.claim.attemptId,
-        child_id: this.request.childId,
-        claim_token_sha256: this.transport.claimTokenSha256,
-        stdin_mode: this.request.inputMode,
-        program: this.request.program,
-        args: this.request.args,
-        cwd: this.request.cwd,
-        environment: this.request.environment,
-        stdin_base64: Buffer.from(this.request.stdin).toString("base64"),
-        stdout_limit_bytes: this.request.stdoutLimitBytes,
-        stderr_limit_bytes: this.request.stderrLimitBytes,
-        termination_grace_ms: this.request.terminationGraceMs,
-        ...(this.request.sandbox === undefined
-          ? {}
-          : { sandbox: serializeSandboxSpec(this.request.sandbox) }),
-      },
-      "start",
-    );
-    const frame = await this.transport.readFrame(Date.now() + this.startupTimeoutMs);
-    if (
-      !this.transport.matchesAttemptIdentity(frame) ||
-      frame.kind !== "workspace_child_ready"
-    ) {
-      throw this.transport.failure(
-        "invalid_protocol",
-        "workspace child supervisor helper returned an invalid ready frame",
-      );
-    }
-  }
-
-  wait(): Promise<ChildTerminalEvidence> {
-    this.terminalPromise ??= this.readUntilTerminal().catch(
-      (error: unknown) => {
-        this.eventQueue.fail(error);
-        throw error;
-      },
-    );
-    return this.terminalPromise;
+  protected startFramePayload(): Record<string, unknown> {
+    return {
+      stdin_mode: this.request.inputMode,
+      stdin_base64: Buffer.from(this.request.stdin).toString("base64"),
+      stderr_limit_bytes: this.request.stderrLimitBytes,
+    };
   }
 
   async write(input: Uint8Array): Promise<void> {
@@ -436,174 +437,81 @@ class NativeChildProcess implements ChildManagedProcess {
         "workspace child supervisor input is closed",
       );
     }
-    await this.transport.writeFrame(
-      {
-        protocol: PROTOCOL,
-        command: "stdin",
-        run_id: this.request.claim.runId,
-        attempt_id: this.request.claim.attemptId,
-        child_id: this.request.childId,
-        claim_token_sha256: this.transport.claimTokenSha256,
-        data_base64: Buffer.from(input).toString("base64"),
-      },
-      "stdin",
-    );
+    await this.writeCommand("stdin", {
+      data_base64: Buffer.from(input).toString("base64"),
+    });
   }
 
   async closeInput(): Promise<void> {
     if (this.request.inputMode !== "open") return;
-    await this.transport.writeFrame(
-      {
-        protocol: PROTOCOL,
-        command: "stdin_close",
-        run_id: this.request.claim.runId,
-        attempt_id: this.request.claim.attemptId,
-        child_id: this.request.childId,
-        claim_token_sha256: this.transport.claimTokenSha256,
-      },
-      "stdin_close",
-    );
+    await this.writeCommand("stdin_close");
   }
 
-  async terminate(reason: "timed_out" | "cancelled"): Promise<void> {
-    if (this.terminated || this.transport.isClosed || this.terminal !== undefined) return;
-    this.terminated = true;
-    await this.transport.writeFrame(
-      {
-        protocol: PROTOCOL,
-        command: "terminate",
-        run_id: this.request.claim.runId,
-        attempt_id: this.request.claim.attemptId,
-        child_id: this.request.childId,
-        claim_token_sha256: this.transport.claimTokenSha256,
-        reason,
-      },
-      "terminate",
-    );
-  }
-
-  private async readUntilTerminal(): Promise<ChildTerminalEvidence> {
-    while (this.terminal === undefined) {
-      const frame = await this.transport.readFrame();
-      if (!this.transport.matchesAttemptIdentity(frame)) {
+  protected handleFrame(frame: Record<string, unknown>): void {
+    switch (frame.kind) {
+      case "workspace_child_stdout": {
+        const bytes = this.decodeOutput(frame, "stdout");
+        this.stdout.append(bytes);
+        this.eventQueue.push({ type: "stdout", bytes });
+        break;
+      }
+      case "workspace_child_stderr": {
+        const bytes = this.decodeOutput(frame, "stderr");
+        this.stderr.append(bytes);
+        this.eventQueue.push({ type: "stderr", bytes });
+        break;
+      }
+      case "workspace_child_terminal":
+        this.terminal = parseTerminal(frame, this.stdout, this.stderr);
+        this.eventQueue.push({ type: "terminal", evidence: this.terminal });
+        this.eventQueue.close();
+        break;
+      default:
         throw this.transport.failure(
           "invalid_protocol",
-          "workspace child supervisor helper returned an invalid attempt identity",
+          `${this.helperLabel} returned an unknown frame`,
         );
-      }
-      switch (frame.kind) {
-        case "workspace_child_stdout": {
-          const bytes = this.decodeOutput(frame, "stdout");
-          this.stdout.append(bytes);
-          this.eventQueue.push({ type: "stdout", bytes });
-          break;
-        }
-        case "workspace_child_stderr": {
-          const bytes = this.decodeOutput(frame, "stderr");
-          this.stderr.append(bytes);
-          this.eventQueue.push({ type: "stderr", bytes });
-          break;
-        }
-        case "workspace_child_terminal":
-          this.terminal = parseTerminal(frame, this.stdout, this.stderr);
-          this.eventQueue.push({ type: "terminal", evidence: this.terminal });
-          this.eventQueue.close();
-          break;
-        default:
-          throw this.transport.failure(
-            "invalid_protocol",
-            "workspace child supervisor helper returned an unknown frame",
-          );
-      }
     }
-    await this.transport.waitForClose(this.shutdownTimeoutMs);
-    return this.terminal;
-  }
-
-  private decodeOutput(
-    frame: Record<string, unknown>,
-    stream: "stdout" | "stderr",
-  ): Buffer {
-    if (typeof frame.data_base64 !== "string") {
-      throw this.transport.failure(
-        "invalid_protocol",
-        `workspace child ${stream} frame is invalid`,
-      );
-    }
-    const bytes = decodeCanonicalBase64(frame.data_base64);
-    if (bytes === undefined) {
-      throw this.transport.failure(
-        "invalid_protocol",
-        `workspace child ${stream} frame is not valid base64`,
-      );
-    }
-    return bytes;
   }
 }
 
-function parseTerminal(
+interface ParsedTerminalHeader {
+  readonly exitCode: number | null;
+  readonly signal: string | null;
+  readonly termination: ChildTerminalEvidence["termination"];
+  readonly cleanup: ChildTerminalEvidence["cleanup"];
+  readonly cleanupError?: string;
+}
+
+const BASE_TERMINAL_KEYS = [
+  "protocol",
+  "kind",
+  "run_id",
+  "attempt_id",
+  "child_id",
+  "claim_token_sha256",
+  "exit_code",
+  "signal",
+  "termination",
+  "cleanup",
+  "cleanup_error",
+] as const;
+
+function parseTerminalHeader(
   frame: Record<string, unknown>,
-  stdout: BoundedExecutionCapture,
-  stderr: BoundedExecutionCapture,
-): ChildTerminalEvidence {
-  const keys = [
-    "protocol",
-    "kind",
-    "run_id",
-    "attempt_id",
-    "child_id",
-    "claim_token_sha256",
-    "exit_code",
-    "signal",
-    "termination",
-    "cleanup",
-    "cleanup_error",
-    "stdout_observed_bytes",
-    "stderr_observed_bytes",
-    "stdout_truncated",
-    "stderr_truncated",
-  ];
+  extraKeys: readonly string[],
+  errorMessage: string,
+): ParsedTerminalHeader {
   if (
-    !keys.every((key) => key in frame) ||
+    !BASE_TERMINAL_KEYS.every((key) => key in frame) ||
+    !extraKeys.every((key) => key in frame) ||
     (frame.exit_code !== null && !Number.isSafeInteger(frame.exit_code)) ||
     (frame.signal !== null && typeof frame.signal !== "string") ||
-    !["exited", "signaled", "cancelled", "timed_out", "pipe_eof"].includes(
-      String(frame.termination),
-    ) ||
-    !["completed", "ambiguous"].includes(String(frame.cleanup)) ||
-    (frame.cleanup_error !== null && typeof frame.cleanup_error !== "string") ||
-    !Number.isSafeInteger(frame.stdout_observed_bytes) ||
-    !Number.isSafeInteger(frame.stderr_observed_bytes) ||
-    typeof frame.stdout_truncated !== "boolean" ||
-    typeof frame.stderr_truncated !== "boolean"
+    !VALID_TERMINATIONS.has(String(frame.termination)) ||
+    !VALID_CLEANUPS.has(String(frame.cleanup)) ||
+    (frame.cleanup_error !== null && typeof frame.cleanup_error !== "string")
   ) {
-    throw new NativeChildSupervisorError(
-      "invalid_protocol",
-      "workspace child supervisor helper returned an invalid terminal frame",
-    );
-  }
-  const stdoutValue = outputWithEvidence(
-    stdout.snapshot(),
-    frame.stdout_observed_bytes as number,
-    frame.stdout_truncated as boolean,
-  );
-  const stderrValue = outputWithEvidence(
-    stderr.snapshot(),
-    frame.stderr_observed_bytes as number,
-    frame.stderr_truncated as boolean,
-  );
-  if (
-    stdoutValue.observedBytes < stdoutValue.retainedBytes ||
-    stderrValue.observedBytes < stderrValue.retainedBytes ||
-    stdoutValue.truncated !==
-      stdoutValue.observedBytes > stdoutValue.retainedBytes ||
-    stderrValue.truncated !==
-      stderrValue.observedBytes > stderrValue.retainedBytes
-  ) {
-    throw new NativeChildSupervisorError(
-      "invalid_protocol",
-      "workspace child terminal output evidence does not match captured output",
-    );
+    throw new NativeChildSupervisorError("invalid_protocol", errorMessage);
   }
   return {
     exitCode: frame.exit_code as number | null,
@@ -613,8 +521,68 @@ function parseTerminal(
     ...(frame.cleanup_error === null
       ? {}
       : { cleanupError: frame.cleanup_error as string }),
-    stdout: stdoutValue,
-    stderr: stderrValue,
+  };
+}
+
+function parseOutputEvidence(
+  capture: BoundedExecutionCapture,
+  observedBytes: unknown,
+  truncated: unknown,
+  frameError: string,
+  mismatchError: string,
+): ReturnType<BoundedExecutionCapture["snapshot"]> {
+  if (!Number.isSafeInteger(observedBytes) || typeof truncated !== "boolean") {
+    throw new NativeChildSupervisorError("invalid_protocol", frameError);
+  }
+  const value = {
+    ...capture.snapshot(),
+    observedBytes: observedBytes as number,
+    truncated,
+  };
+  if (
+    value.observedBytes < value.retainedBytes ||
+    value.truncated !== value.observedBytes > value.retainedBytes
+  ) {
+    throw new NativeChildSupervisorError("invalid_protocol", mismatchError);
+  }
+  return value;
+}
+
+function parseTerminal(
+  frame: Record<string, unknown>,
+  stdout: BoundedExecutionCapture,
+  stderr: BoundedExecutionCapture,
+): ChildTerminalEvidence {
+  const frameError =
+    "workspace child supervisor helper returned an invalid terminal frame";
+  const mismatchError =
+    "workspace child terminal output evidence does not match captured output";
+  const header = parseTerminalHeader(
+    frame,
+    [
+      "stdout_observed_bytes",
+      "stderr_observed_bytes",
+      "stdout_truncated",
+      "stderr_truncated",
+    ],
+    frameError,
+  );
+  return {
+    ...header,
+    stdout: parseOutputEvidence(
+      stdout,
+      frame.stdout_observed_bytes,
+      frame.stdout_truncated,
+      frameError,
+      mismatchError,
+    ),
+    stderr: parseOutputEvidence(
+      stderr,
+      frame.stderr_observed_bytes,
+      frame.stderr_truncated,
+      frameError,
+      mismatchError,
+    ),
   };
 }
 
@@ -622,73 +590,24 @@ function parseInteractiveTerminal(
   frame: Record<string, unknown>,
   output: BoundedExecutionCapture,
 ): ChildInteractiveTerminalEvidence {
-  const keys = [
-    "protocol",
-    "kind",
-    "run_id",
-    "attempt_id",
-    "child_id",
-    "claim_token_sha256",
-    "exit_code",
-    "signal",
-    "termination",
-    "cleanup",
-    "cleanup_error",
-    "output_observed_bytes",
-    "output_truncated",
-  ];
-  if (
-    !keys.every((key) => key in frame) ||
-    (frame.exit_code !== null && !Number.isSafeInteger(frame.exit_code)) ||
-    (frame.signal !== null && typeof frame.signal !== "string") ||
-    !["exited", "signaled", "cancelled", "timed_out", "pipe_eof"].includes(
-      String(frame.termination),
-    ) ||
-    !["completed", "ambiguous"].includes(String(frame.cleanup)) ||
-    (frame.cleanup_error !== null && typeof frame.cleanup_error !== "string") ||
-    !Number.isSafeInteger(frame.output_observed_bytes) ||
-    typeof frame.output_truncated !== "boolean"
-  ) {
-    throw new NativeChildSupervisorError(
-      "invalid_protocol",
-      "workspace child terminal helper returned an invalid interactive terminal frame",
-    );
-  }
-  const value = outputWithEvidence(
-    output.snapshot(),
-    frame.output_observed_bytes as number,
-    frame.output_truncated as boolean,
+  const frameError =
+    "workspace child terminal helper returned an invalid interactive terminal frame";
+  const mismatchError =
+    "workspace child interactive terminal output evidence does not match captured output";
+  const header = parseTerminalHeader(
+    frame,
+    ["output_observed_bytes", "output_truncated"],
+    frameError,
   );
-  if (
-    value.observedBytes < value.retainedBytes ||
-    value.truncated !== (value.observedBytes > value.retainedBytes)
-  ) {
-    throw new NativeChildSupervisorError(
-      "invalid_protocol",
-      "workspace child interactive terminal output evidence does not match captured output",
-    );
-  }
   return {
-    exitCode: frame.exit_code as number | null,
-    signal: frame.signal as string | null,
-    termination: frame.termination as ChildInteractiveTerminalEvidence["termination"],
-    cleanup: frame.cleanup as ChildInteractiveTerminalEvidence["cleanup"],
-    ...(frame.cleanup_error === null
-      ? {}
-      : { cleanupError: frame.cleanup_error as string }),
-    output: value,
-  };
-}
-
-function outputWithEvidence(
-  capture: ReturnType<BoundedExecutionCapture["snapshot"]>,
-  observedBytes: number,
-  truncated: boolean,
-): ReturnType<BoundedExecutionCapture["snapshot"]> {
-  return {
-    ...capture,
-    observedBytes,
-    truncated,
+    ...header,
+    output: parseOutputEvidence(
+      output,
+      frame.output_observed_bytes,
+      frame.output_truncated,
+      frameError,
+      mismatchError,
+    ),
   };
 }
 

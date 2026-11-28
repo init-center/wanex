@@ -285,7 +285,6 @@ export function SettingsPage({
               <ModelsSection
                 client={client}
                 onSnapshot={onSnapshot}
-                onError={onError}
                 navigationGuard={navigationGuard}
                 {...(selectionRequest?.section === "models" && selectionRequest.focus === "voice-input"
                   ? { openVoiceRequestId: selectionRequest.id }
@@ -323,6 +322,7 @@ export function SettingsPage({
               {...(client.channelSettings === undefined ? {} : { channels: client.channelSettings })}
               snapshot={snapshot}
               dispatch={dispatchResult}
+              navigationGuard={navigationGuard}
               {...(client.openExternalUrl ? { openExternalUrl: client.openExternalUrl } : {})}
             />
           ) : (

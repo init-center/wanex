@@ -118,11 +118,6 @@ pub(crate) fn begin_write_transaction(conn: &mut Connection) -> Result<Transacti
         .map_err(Into::into)
 }
 
-pub(crate) fn begin_immediate_write_transaction(conn: &mut Connection) -> Result<Transaction<'_>> {
-    conn.transaction_with_behavior(TransactionBehavior::Immediate)
-        .map_err(Into::into)
-}
-
 pub(crate) fn begin_read_transaction(conn: &mut Connection) -> Result<Transaction<'_>> {
     conn.transaction_with_behavior(TransactionBehavior::Deferred)
         .map_err(Into::into)

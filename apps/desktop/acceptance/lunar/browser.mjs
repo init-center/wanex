@@ -109,7 +109,7 @@ try {
     const context = await browser.newContext({ viewport: { width, height: 960 }, reducedMotion: "reduce" }); const page = await context.newPage();
     page.on("pageerror", e => errors.push(e.message)); page.on("request", req => { if (!req.url().startsWith(url)) requests.push(req.url()); });
     await page.goto(url); await page.locator("[data-ui-composer] textarea").waitFor(); await page.evaluate(() => document.fonts.ready);
-    const geometry = await page.evaluate(() => { const shell = document.querySelector('[data-ui-assistant-shell]'); const main = document.querySelector('[data-ui-conversation-main]').getBoundingClientRect(); return { overflow: document.documentElement.scrollWidth > innerWidth, main: { x: main.x, width: main.width }, background: getComputedStyle(shell).backgroundColor, sheet: getComputedStyle(shell).getPropertyValue('--color-sheet') }; });
+    const geometry = await page.evaluate(() => { const shell = document.querySelector('[data-ui-assistant-shell]'); const main = document.querySelector('[data-ui-conversation-main]').getBoundingClientRect(); return { overflow: document.documentElement.scrollWidth > innerWidth, main: { x: main.x, width: main.width }, background: getComputedStyle(shell).backgroundColor, sheet: getComputedStyle(shell).getPropertyValue('--sheet') }; });
     assert.equal(geometry.overflow, false); assert.ok(geometry.main.width > 280);
     const toolbar = await page.locator('[data-ui-composer]').evaluate(node => {
       const assistant = node.querySelector('[data-ui-assistant-selector]'), reasoning = node.querySelector('[data-ui-reasoning-selector]');

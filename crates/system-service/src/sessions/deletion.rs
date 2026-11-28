@@ -40,7 +40,7 @@ impl SystemService {
     pub(crate) fn initialize_session_deletion(&self) -> Result<()> {
         let mut conn = self.connect()?;
         if !deletion_initialized(&conn)? {
-            let tx = crate::db::begin_immediate_write_transaction(&mut conn)?;
+            let tx = crate::db::begin_write_transaction(&mut conn)?;
             if !deletion_initialized(&tx)? {
                 tx.execute_batch(PURGE_SCHEMA)?;
             }
@@ -57,7 +57,7 @@ impl SystemService {
         let id = &request.session_id;
         validate_session_revision(id, request.expected_revision)?;
         let mut conn = self.connect()?;
-        let tx = crate::db::begin_immediate_write_transaction(&mut conn)?;
+        let tx = crate::db::begin_write_transaction(&mut conn)?;
         if tx.query_row(
             "SELECT EXISTS(SELECT 1 FROM session_deleted WHERE id = ? AND revision = ?)",
             params![id, request.expected_revision],
@@ -161,7 +161,7 @@ impl SystemService {
         )? {
             return Ok(());
         }
-        let tx = crate::db::begin_immediate_write_transaction(&mut conn)?;
+        let tx = crate::db::begin_write_transaction(&mut conn)?;
         let mut query = tx.prepare(
             "SELECT logical_path FROM session_attachment_purge
              WHERE (?1 IS NULL OR (session_id = ?1 AND expected_revision = ?2))
@@ -229,7 +229,7 @@ impl SystemService {
             Err(error) if error.kind() == ErrorKind::NotFound => {}
             Err(error) => return Err(error.into()),
         }
-        crate::util::sync_parent_dir(&expected)
+        crate::atomic_file::sync_parent(&expected).map_err(Into::into)
     }
 }
 

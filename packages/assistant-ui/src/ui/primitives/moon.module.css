@@ -1,5 +1,5 @@
 @property --wanex-lunar-phase { syntax: "<number>"; inherits: true; initial-value: 0.5; }
-.moon { --moon-size: 14px; --moon-lit: var(--color-accent); --wanex-lunar-phase: 0.5; position: relative; display: inline-block; width: var(--moon-size); height: var(--moon-size); flex: none; border-radius: var(--r-full); background: var(--fill-quiet); rotate: -32deg; vertical-align: middle; }
+.moon { --moon-size: 14px; --moon-lit: var(--accent); --wanex-lunar-phase: 0.5; position: relative; display: inline-block; width: var(--moon-size); height: var(--moon-size); flex: none; border-radius: var(--r-full); background: var(--fill-quiet); rotate: -32deg; vertical-align: middle; }
 .moon[data-size="10"] { --moon-size: 10px; }
 .moon[data-size="12"] { --moon-size: 12px; }
 .moon[data-size="8"] { --moon-size: 8px; }
@@ -10,10 +10,10 @@
 .moon[data-ui-moon="done"]::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 45%, transparent); animation: halo var(--dur-moon-halo) var(--ease-out) var(--delay-moon-halo) 2 both; }
 @keyframes bloom { from { scale: .3; opacity: 0; } }
 @keyframes halo { to { box-shadow: 0 0 0 6px transparent; } }
-.moon[data-ui-moon="failed"] { --wanex-lunar-phase: 0.86; --moon-lit: var(--color-danger); background: var(--color-danger); rotate: 0deg; animation: bloom var(--dur-moon-failed) var(--spring-bouncy) both; }
-.moon[data-ui-moon="waiting"] { --moon-lit: var(--color-warning); }
+.moon[data-ui-moon="failed"] { --wanex-lunar-phase: 0.86; --moon-lit: var(--bad); background: var(--bad); rotate: 0deg; animation: bloom var(--dur-moon-failed) var(--spring-bouncy) both; }
+.moon[data-ui-moon="waiting"] { --moon-lit: var(--warn); }
 .moon[data-ui-moon="waiting"]::before { animation: breathe var(--cycle-breathe) var(--ease-in-out) infinite alternate; }
-.moon[data-ui-moon="stopped"] { --moon-lit: var(--color-text-muted); }
+.moon[data-ui-moon="stopped"] { --moon-lit: var(--text-3); }
 @keyframes lunar { 0% { --wanex-lunar-phase: 0.04; animation-timing-function: var(--ease-in-out); } 50% { --wanex-lunar-phase: 1; animation-timing-function: steps(1, end); } 50.01% { --wanex-lunar-phase: -1; animation-timing-function: var(--ease-in-out); } 100% { --wanex-lunar-phase: -0.04; } }
 @keyframes breathe { from { opacity: 0.45; } }
 @media (prefers-reduced-motion: reduce) { .moon, .moon::before, .moon::after { animation: none !important; transition: none; } }

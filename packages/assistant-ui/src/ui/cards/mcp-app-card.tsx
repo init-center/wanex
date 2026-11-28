@@ -18,24 +18,13 @@ import {
   cardHeightCacheKey,
   cardPayloadCacheKey,
   deleteCachedCardPayload,
-  getCachedCardHeight,
   getCachedCardPayload,
-  setCachedCardHeight,
   setCachedCardPayload,
 } from "./card-cache.js";
 import { useCardInteraction } from "./card-context.js";
 import { CardFrame } from "./card-frame.js";
-import {
-  readLunarSandboxTheme,
-  sandboxThemeKey,
-  useLunarSandboxTheme,
-} from "./sandbox-theme.js";
+import { useSandboxIframeBridge } from "./use-sandbox-iframe-bridge.js";
 import styles from "./sandbox-card.module.css";
-
-const MIN_HEIGHT = 180;
-const MAX_HEIGHT = 960;
-const DEFAULT_HEIGHT = 360;
-const READY_REVEAL_FALLBACK_MS = 140;
 
 export function McpAppCard({
   client,
@@ -55,17 +44,6 @@ export function McpAppCard({
   const { t, i18n } = useAppTranslation("resources");
   const openResult = useOpenResult();
   const interaction = useCardInteraction();
-  const iframeRef = useRef<HTMLIFrameElement | null>(null);
-  const sandboxWindowRef = useRef<Window | null>(null);
-  const sandboxLoadedRef = useRef(false);
-  const sentThemeKeyRef = useRef<string | undefined>(undefined);
-  const sendDocumentRef = useRef<(() => void) | undefined>(undefined);
-  const lastScrollableRef = useRef<boolean>(true);
-  const rawHeightRef = useRef<number | undefined>(undefined);
-  const readyRevealTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const onHoverChangeRef = useRef(onHoverChange);
-  onHoverChangeRef.current = onHoverChange;
-  const hoverHideTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const payloadKey = cardPayloadCacheKey("mcp-app", sessionId, resource);
   const heightKey = cardHeightCacheKey("mcp-app", sessionId, resource, expanded);
   const owner = useMemo(
@@ -79,21 +57,15 @@ export function McpAppCard({
     readonly error?: string;
   }>(() => (cachedDoc !== undefined ? { owner, doc: cachedDoc } : {}));
   const [attempt, setAttempt] = useState(0);
-  const [height, setHeight] = useState(
-    () => getCachedCardHeight(client, heightKey) ?? (expanded ? 480 : DEFAULT_HEIGHT),
-  );
-  const [iframeReady, setIframeReady] = useState(false);
   const [feedback, setFeedback] = useState<string | undefined>(undefined);
-  const [iframeHovered, setIframeHovered] = useState(false);
+  const mountedOwnerRef = useRef<object | undefined>(owner);
 
-  const heightKeyRef = useRef(heightKey);
-  if (heightKeyRef.current !== heightKey) {
-    heightKeyRef.current = heightKey;
-    const cachedHeight = getCachedCardHeight(client, heightKey);
-    if (cachedHeight !== undefined && cachedHeight !== height) {
-      setHeight(cachedHeight);
-    }
-  }
+  useEffect(() => {
+    mountedOwnerRef.current = owner;
+    return () => {
+      if (mountedOwnerRef.current === owner) mountedOwnerRef.current = undefined;
+    };
+  }, [owner]);
 
   useEffect(() => {
     const cached = getCachedCardPayload<McpAppCardDocument>(client, payloadKey);
@@ -154,113 +126,56 @@ export function McpAppCard({
         ? { owner, doc: cachedDoc }
         : {};
   const doc = current.doc;
-  const themeTokens = useLunarSandboxTheme();
-  const ownerRef = useRef(owner);
-  if (ownerRef.current !== owner) {
-    ownerRef.current = owner;
-    sandboxLoadedRef.current = false;
-    sandboxWindowRef.current = null;
-    sentThemeKeyRef.current = undefined;
-    lastScrollableRef.current = true;
-    rawHeightRef.current = undefined;
-  }
 
   const latestRef = useRef({
     client,
-    heightKey,
     interaction,
     sessionId,
-    themeTokens,
     language: i18n.language,
     expanded,
-    detached,
     t,
+    owner,
+    doc,
   });
   latestRef.current = {
     client,
-    heightKey,
     interaction,
     sessionId,
-    themeTokens,
     language: i18n.language,
     expanded,
-    detached,
     t,
+    owner,
+    doc,
   };
 
   // Official MCP Apps (ext-apps) JSON-RPC 2.0 postMessage host bridge + dedicated sandbox document loader.
-  // Builds the sandbox document at delivery time using live committed DOM theme tokens so pre-commit renders never freeze a stale theme.
-  useEffect(() => {
-    if (!doc) return;
-    const postToApp = (payload: Record<string, unknown>) => {
-      const win = iframeRef.current?.contentWindow ?? sandboxWindowRef.current;
-      if (win) sandboxWindowRef.current = win;
-      win?.postMessage(payload, "*");
-    };
-    const scheduleRevealFallback = () => {
-      clearTimeout(readyRevealTimer.current);
-      readyRevealTimer.current = setTimeout(() => setIframeReady(true), READY_REVEAL_FALLBACK_MS);
-    };
-    const sendDocument = () => {
-      if (sandboxLoadedRef.current) return;
-      const win = iframeRef.current?.contentWindow ?? sandboxWindowRef.current;
-      if (!win) return;
-      const liveTokens = readLunarSandboxTheme();
-      sandboxWindowRef.current = win;
-      sandboxLoadedRef.current = true;
-      sentThemeKeyRef.current = sandboxThemeKey(liveTokens);
-      win.postMessage({ type: "wanex.sandbox.load", html: buildMcpAppSrcDoc(doc.html, liveTokens) }, "*");
-      scheduleRevealFallback();
-    };
-    sendDocumentRef.current = sendDocument;
-    if (sandboxLoadedRef.current) {
-      const liveTokens = readLunarSandboxTheme();
-      sentThemeKeyRef.current = sandboxThemeKey(liveTokens);
-      postToApp({ type: "wanex.sandbox.theme", tokens: liveTokens });
-      postToApp({ type: "wanex.sandbox.scroll", scrollable: lastScrollableRef.current });
-      postToApp({ type: "wanex.sandbox.visibility", hidden: false });
-      setIframeReady(true);
-    }
-    const hostContext = () => {
-      const { themeTokens: currentTokens, language, expanded: currentExpanded } = latestRef.current;
-      return {
-        theme: currentTokens.theme,
-        locale: language,
-        displayMode: currentExpanded ? "fullscreen" : "inline",
-        styles: {
-          variables: {
-            "--wanex-bg": currentTokens.bg,
-            "--wanex-surface": currentTokens.surface,
-            "--wanex-text": currentTokens.text,
-            "--wanex-text-muted": currentTokens.textMuted,
-            "--wanex-accent": currentTokens.accent,
-            "--wanex-line": currentTokens.line,
+  const bridge = useSandboxIframeBridge({
+    client,
+    owner,
+    ready: doc !== undefined,
+    heightKey,
+    expanded,
+    detached,
+    defaultScrollableWhenUnmeasured: true,
+    ...(onHoverChange === undefined ? {} : { onHoverChange }),
+    buildDocumentHtml: (liveTokens) => buildMcpAppSrcDoc(doc!.html, liveTokens),
+    extraThemeSyncDeps: [i18n.language, expanded],
+    onThemeSync: (win, tokens) => {
+      win.postMessage(
+        {
+          jsonrpc: "2.0",
+          method: "ui/notifications/host-context-changed",
+          params: {
+            theme: tokens.theme,
+            locale: latestRef.current.language,
+            displayMode: latestRef.current.expanded ? "fullscreen" : "inline",
           },
         },
-      };
-    };
-
-    const onMessage = (event: MessageEvent) => {
-      const targetWindow = iframeRef.current?.contentWindow;
-      if (!targetWindow || event.source !== targetWindow) return;
-      const msg = event.data;
-      if (typeof msg !== "object" || msg === null || Array.isArray(msg)) return;
-      const envelope = msg as { readonly type?: unknown; readonly hovered?: unknown };
-      if (envelope.type === "wanex.sandbox.ready") {
-        sendDocument();
-        return;
-      }
-      if (envelope.type === "wanex.card.hover" && typeof envelope.hovered === "boolean") {
-        clearTimeout(hoverHideTimer.current);
-        onHoverChangeRef.current?.(envelope.hovered);
-        if (envelope.hovered) {
-          setIframeHovered(true);
-        } else {
-          hoverHideTimer.current = setTimeout(() => setIframeHovered(false), 160);
-        }
-        return;
-      }
-      const rpc = msg as {
+        "*",
+      );
+    },
+    onMessage: (event, { postToSandbox, reportHeight }) => {
+      const rpc = event.data as {
         readonly jsonrpc?: unknown;
         readonly id?: string | number;
         readonly method?: unknown;
@@ -269,11 +184,11 @@ export function McpAppCard({
       if (rpc.jsonrpc !== "2.0" || typeof rpc.method !== "string") return;
 
       const reply = (result: unknown) => {
-        if (rpc.id !== undefined) postToApp({ jsonrpc: "2.0", id: rpc.id, result });
+        if (rpc.id !== undefined) postToSandbox({ jsonrpc: "2.0", id: rpc.id, result });
       };
       const replyError = (code: number, message: string) => {
         if (rpc.id !== undefined) {
-          postToApp({ jsonrpc: "2.0", id: rpc.id, error: { code, message } });
+          postToSandbox({ jsonrpc: "2.0", id: rpc.id, error: { code, message } });
         }
       };
 
@@ -281,47 +196,56 @@ export function McpAppCard({
         client: currentClient,
         interaction: currentInteraction,
         sessionId: currentSessionId,
+        language,
+        expanded: currentExpanded,
         t: currentT,
+        owner: submitOwner,
+        doc: currentDoc,
       } = latestRef.current;
+      if (!currentDoc) return;
 
       switch (rpc.method) {
         case "ui/initialize": {
+          const currentTokens = bridge.themeTokens;
           reply({
             protocolVersion: MCP_APP_PROTOCOL_VERSION,
             hostInfo: { name: "Wanex", version: "1.0.0" },
             hostCapabilities: { openLinks: {}, serverTools: {} },
-            hostContext: hostContext(),
+            hostContext: {
+              theme: currentTokens.theme,
+              locale: language,
+              displayMode: currentExpanded ? "fullscreen" : "inline",
+              styles: {
+                variables: {
+                  "--wanex-bg": currentTokens.bg,
+                  "--wanex-surface": currentTokens.surface,
+                  "--wanex-text": currentTokens.text,
+                  "--wanex-text-muted": currentTokens.textMuted,
+                  "--wanex-accent": currentTokens.accent,
+                  "--wanex-line": currentTokens.line,
+                },
+              },
+            },
           });
           return;
         }
         case "ui/notifications/initialized": {
-          postToApp({
+          postToSandbox({
             jsonrpc: "2.0",
             method: "ui/notifications/tool-input",
-            params: { arguments: doc.toolInput },
+            params: { arguments: currentDoc.toolInput },
           });
-          postToApp({
+          postToSandbox({
             jsonrpc: "2.0",
             method: "ui/notifications/tool-result",
-            params: doc.toolResult,
+            params: currentDoc.toolResult,
           });
           return;
         }
         case "ui/notifications/size-changed": {
           const params = rpc.params as { readonly height?: unknown } | undefined;
           if (typeof params?.height === "number" && Number.isFinite(params.height)) {
-            const raw = Math.round(params.height);
-            rawHeightRef.current = raw;
-            const next = Math.max(MIN_HEIGHT, Math.min(MAX_HEIGHT, raw));
-            const needsScroll = latestRef.current.detached || raw > MAX_HEIGHT;
-            if (needsScroll !== lastScrollableRef.current) {
-              lastScrollableRef.current = needsScroll;
-              postToApp({ type: "wanex.sandbox.scroll", scrollable: needsScroll });
-            }
-            setHeight(next);
-            setCachedCardHeight(latestRef.current.client, latestRef.current.heightKey, next);
-            clearTimeout(readyRevealTimer.current);
-            setIframeReady(true);
+            reportHeight(params.height);
           }
           return;
         }
@@ -341,11 +265,15 @@ export function McpAppCard({
           }
           void Promise.resolve(currentInteraction.submitCardMessage(text, currentSessionId))
             .then(() => {
-              setFeedback(currentT("cardActionSubmitted", { label: doc.title }));
+              if (mountedOwnerRef.current === submitOwner) {
+                setFeedback(currentT("cardActionSubmitted", { label: currentDoc.title }));
+              }
               reply({ isError: false });
             })
             .catch(() => {
-              setFeedback(currentT("cardActionFailed"));
+              if (mountedOwnerRef.current === submitOwner) {
+                setFeedback(currentT("cardActionFailed"));
+              }
               replyError(-32000, "Failed to submit message");
             });
           return;
@@ -386,18 +314,22 @@ export function McpAppCard({
               ? (params.arguments as Record<string, A2uiJsonValue>)
               : undefined;
           const text = formatMcpAppToolCallMessage({
-            appTitle: doc.title,
-            serverId: doc.serverId,
+            appTitle: currentDoc.title,
+            serverId: currentDoc.serverId,
             toolName,
             ...(args === undefined ? {} : { arguments: args }),
           });
           void Promise.resolve(currentInteraction.submitCardMessage(text, currentSessionId))
             .then(() => {
-              setFeedback(currentT("cardActionSubmitted", { label: toolName }));
+              if (mountedOwnerRef.current === submitOwner) {
+                setFeedback(currentT("cardActionSubmitted", { label: toolName }));
+              }
               reply({ content: [{ type: "text", text: "Queued through Wanex permission policy." }] });
             })
             .catch(() => {
-              setFeedback(currentT("cardActionFailed"));
+              if (mountedOwnerRef.current === submitOwner) {
+                setFeedback(currentT("cardActionFailed"));
+              }
               replyError(-32000, "Failed to queue tool request");
             });
           return;
@@ -406,86 +338,8 @@ export function McpAppCard({
           if (rpc.id !== undefined) replyError(-32601, `Unsupported MCP App method: ${rpc.method}`);
         }
       }
-    };
-
-    window.addEventListener("message", onMessage);
-    return () => {
-      sendDocumentRef.current = undefined;
-      window.removeEventListener("message", onMessage);
-      clearTimeout(hoverHideTimer.current);
-      clearTimeout(readyRevealTimer.current);
-      if (sandboxLoadedRef.current) {
-        postToApp({ type: "wanex.sandbox.visibility", hidden: true });
-      }
-      setIframeHovered(false);
-      onHoverChangeRef.current?.(false);
-    };
-  }, [doc, owner]);
-
-  // Outer-document exit guard: any parent-window pointermove or viewport exit means the cursor left the iframe.
-  useEffect(() => {
-    if (!iframeHovered) return;
-    const clearImmediate = () => {
-      clearTimeout(hoverHideTimer.current);
-      setIframeHovered(false);
-      onHoverChangeRef.current?.(false);
-    };
-    const onParentPointerMove = () => {
-      clearTimeout(hoverHideTimer.current);
-      onHoverChangeRef.current?.(false);
-      hoverHideTimer.current = setTimeout(() => setIframeHovered(false), 160);
-    };
-    const onParentOut = (event: MouseEvent) => {
-      if (!event.relatedTarget) clearImmediate();
-    };
-    window.addEventListener("pointermove", onParentPointerMove, { passive: true });
-    document.addEventListener("mouseleave", clearImmediate);
-    window.addEventListener("mouseout", onParentOut);
-    window.addEventListener("blur", clearImmediate);
-    return () => {
-      window.removeEventListener("pointermove", onParentPointerMove);
-      document.removeEventListener("mouseleave", clearImmediate);
-      window.removeEventListener("mouseout", onParentOut);
-      window.removeEventListener("blur", clearImmediate);
-    };
-  }, [iframeHovered]);
-
-  // Synchronize Lunar theme/locale changes to active MCP App iframe without reloading it
-  useEffect(() => {
-    if (!doc || !sandboxLoadedRef.current) return;
-    const win = iframeRef.current?.contentWindow ?? sandboxWindowRef.current;
-    const nextKey = sandboxThemeKey(themeTokens);
-    if (nextKey !== sentThemeKeyRef.current) {
-      sentThemeKeyRef.current = nextKey;
-      win?.postMessage({ type: "wanex.sandbox.theme", tokens: themeTokens }, "*");
-    }
-    win?.postMessage(
-      {
-        jsonrpc: "2.0",
-        method: "ui/notifications/host-context-changed",
-        params: {
-          theme: themeTokens.theme,
-          locale: i18n.language,
-          displayMode: expanded ? "fullscreen" : "inline",
-        },
-      },
-      "*",
-    );
-  }, [doc, themeTokens, i18n.language, expanded]);
-
-  // Synchronize detached/overflow scroll mode without reloading the MCP App iframe.
-  useEffect(() => {
-    if (!doc || !sandboxLoadedRef.current) return;
-    const needsScroll =
-      detached || rawHeightRef.current === undefined || rawHeightRef.current > MAX_HEIGHT;
-    if (needsScroll !== lastScrollableRef.current) {
-      lastScrollableRef.current = needsScroll;
-      iframeRef.current?.contentWindow?.postMessage(
-        { type: "wanex.sandbox.scroll", scrollable: needsScroll },
-        "*",
-      );
-    }
-  }, [doc, detached]);
+    },
+  });
 
   const title = doc?.title ?? resource.label ?? t("cardProtocolMcpApp");
   const summaryText = useMemo(() => (doc ? formatMcpAppTextFallback(doc) : undefined), [doc]);
@@ -498,17 +352,12 @@ export function McpAppCard({
       expanded={expanded}
       detached={detached}
       bleed
-      hovered={iframeHovered}
+      hovered={bridge.iframeHovered}
       loading={!doc && !current.error}
       {...(current.error === undefined ? {} : { error: current.error })}
       onRetry={() => {
         deleteCachedCardPayload(client, payloadKey);
-        sandboxLoadedRef.current = false;
-        sandboxWindowRef.current = null;
-        sentThemeKeyRef.current = undefined;
-        lastScrollableRef.current = true;
-        rawHeightRef.current = undefined;
-        setIframeReady(false);
+        bridge.resetForRetry();
         setLoadState({});
         setAttempt((n) => n + 1);
       }}
@@ -541,17 +390,15 @@ export function McpAppCard({
         >
           <iframe
             key={resource.sha256}
-            ref={iframeRef}
+            ref={bridge.iframeRef}
             className={styles.iframe}
-            data-ready={iframeReady ? "true" : undefined}
+            data-ready={bridge.iframeReady ? "true" : undefined}
             title={title}
             sandbox="allow-scripts"
             referrerPolicy="no-referrer"
             src="/assets/card-sandbox.html"
-            onLoad={() => {
-              sendDocumentRef.current?.();
-            }}
-            style={detached ? undefined : { height: `${height}px` }}
+            onLoad={bridge.onIframeLoad}
+            style={detached ? undefined : { height: `${bridge.height}px` }}
           />
           {feedback ? (
             <p role="status" className={styles.feedback} data-ui-card-feedback>

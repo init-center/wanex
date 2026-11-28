@@ -19,7 +19,7 @@
   width: 100%;
   height: 100%;
   border-radius: var(--r-full);
-  background: var(--color-line-strong);
+  background: var(--line-strong);
   transition: background var(--motion-feedback) var(--ease-out);
 }
 .track::after {
@@ -29,7 +29,7 @@
   height: 18px;
   margin: 2px;
   border-radius: var(--r-full);
-  background: var(--color-surface);
+  background: var(--card);
   transition: transform var(--dur-slow) var(--spring-bouncy), width var(--dur-fast) var(--ease-out);
 }
 .input:checked + .track {

@@ -6,6 +6,7 @@ import { NativeExecutionFileSystem } from "./native-filesystem.js";
 import { reviewedNativeLaunchEnvironment } from "./native-launch-environment.js";
 import { createExecutionEnvironmentBinding } from "./environment-binding.js";
 import { NativeExecutionProcess } from "./native-process.js";
+import { deepFreeze, requireOpaqueId } from "./validation.js";
 import type {
   BindExecutionScopeRequest,
   ExecutionCapabilitySnapshot,
@@ -479,26 +480,4 @@ function linkedAbortController(
     controller,
     release: () => signal?.removeEventListener("abort", abort),
   };
-}
-
-function requireOpaqueId(value: string, label: string): void {
-  if (!/^[A-Za-z0-9_.:-]{1,256}$/u.test(value)) {
-    throw new Error(`execution ${label} is invalid`);
-  }
-}
-
-function positiveInteger(value: number, label: string): void {
-  if (!Number.isSafeInteger(value) || value <= 0) {
-    throw new Error(`execution ${label} must be a positive integer`);
-  }
-}
-
-function deepFreeze<T>(value: T): T {
-  if (value !== null && typeof value === "object") {
-    for (const item of Object.values(value as Record<string, unknown>)) {
-      deepFreeze(item);
-    }
-    Object.freeze(value);
-  }
-  return value;
 }

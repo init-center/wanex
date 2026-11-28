@@ -40,6 +40,8 @@ import {
   MAX_MEMORY_IMPORT_BYTES,
   parseMemoryImportJson,
 } from "./memory-portability.js";
+import { MemoryEditorForm, type MemoryEditDraft } from "./memory-editor-form.js";
+import { MemoryDetailDialog, type MemoryDetailState } from "./memory-detail-dialog.js";
 import buttons from "../primitives/styles.module.css";
 import styles from "./assistants.module.css";
 import memoryStyles from "./memory.module.css";
@@ -77,20 +79,11 @@ function ScopedMemoryPanel({
   const [filter, setFilter] = useState<"saved" | "candidate">("saved");
   const [query, setQuery] = useState("");
   const [limit, setLimit] = useState(30);
-  const [editing, setEditing] = useState<{
-    id: string;
-    revision: number | null;
-    text: string;
-  }>();
+  const [editing, setEditing] = useState<MemoryEditDraft>();
   const [forgetting, setForgetting] = useState<MemoryRecord>();
   const [reviewing, setReviewing] = useState<MemoryRecord>();
   const [conflictRecord, setConflictRecord] = useState<MemoryRecord | null>();
-  const [detail, setDetail] = useState<{
-    record: MemoryRecord;
-    kind: "source" | "history";
-    records?: readonly MemoryRecord[];
-    failed?: boolean;
-  }>();
+  const [detail, setDetail] = useState<MemoryDetailState>();
   const detailEpoch = useRef(0);
   const [adding, setAdding] = useState(() => ({ id: `mem_${crypto.randomUUID()}`, text: "" }));
   const addInput = useRef<HTMLTextAreaElement>(null);
@@ -614,140 +607,24 @@ function ScopedMemoryPanel({
   ) : null;
   const editor =
     editing || reviewing ? (
-      <form
-        className={memoryStyles.editor}
-        data-ui-memory-editor
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (editing && editing.text.trim() && editing.text.length <= 2000 && !conflictRecord)
-            void mutate({
-              type: "save-memory",
-              input: {
-                scope,
-                id: editing.id,
-                expectedRevision: editing.revision,
-                text: editing.text,
-                state: "saved",
-              },
-            });
-          else if (
-            reviewing &&
-            reviewing.text.trim() &&
-            reviewing.text.length <= 2000 &&
-            (!reviewing.replaces || target?.revision === reviewing.replaces.revision)
-          )
-            void mutate({
-              type: "decide-memory",
-              input: {
-                scope,
-                id: reviewing.id,
-                expectedRevision: reviewing.revision,
-                decision: reviewing.replaces ? "replace" : "confirm",
-                text: reviewing.text,
-                ...(reviewing.replaces === undefined ? {} : { replacement: reviewing.replaces }),
-              },
-            });
+      <MemoryEditorForm
+        scope={scope}
+        editing={editing}
+        reviewing={reviewing}
+        conflictRecord={conflictRecord}
+        target={target}
+        busy={busy}
+        issue={issue}
+        editorInput={editorInput}
+        onChangeEditing={setEditing}
+        onChangeReviewing={setReviewing}
+        onClearConflict={() => {
+          setConflictRecord(undefined);
+          setError(undefined);
         }}
-      >
-        {editing && conflictRecord?.id === editing.id ? (
-          <section className={memoryStyles.comparison}>
-            <h3>{t("current")}</h3>
-            <p>{conflictRecord.text}</p>
-            <button
-              type="button"
-              className={buttons.button}
-              disabled={busy || conflictRecord.state !== "saved"}
-              onClick={() => {
-                setEditing({ ...editing, revision: conflictRecord.revision });
-                setConflictRecord(undefined);
-                setError(undefined);
-              }}
-            >
-              {t("reviewLatest")}
-            </button>
-          </section>
-        ) : null}
-        {reviewing?.replaces ? (
-          <section className={memoryStyles.comparison}>
-            <h3>{t("current")}</h3>
-            <p>{target?.text ?? t("recordGone")}</p>
-            {target?.revision !== reviewing.replaces.revision ? (
-              <>
-                <p>{t("replacementChanged")}</p>
-                {target ? (
-                  <button
-                    type="button"
-                    className={buttons.button}
-                    disabled={busy}
-                    onClick={() =>
-                      setReviewing({
-                        ...reviewing,
-                        replaces: { id: target.id, revision: target.revision },
-                      })
-                    }
-                  >
-                    {t("reviewLatest")}
-                  </button>
-                ) : null}
-              </>
-            ) : null}
-          </section>
-        ) : null}
-        <label className={styles.field}>
-          <span>{t(reviewing ? "proposed" : "text")}</span>
-          <textarea
-            ref={editorInput}
-            data-ui-field
-            rows={5}
-            maxLength={2000}
-            value={editing?.text ?? reviewing?.text ?? ""}
-            disabled={busy}
-            onChange={(event) =>
-              editing
-                ? setEditing({ ...editing, text: event.target.value })
-                : reviewing && setReviewing({ ...reviewing, text: event.target.value })
-            }
-          />
-        </label>
-        {(editing?.text ?? reviewing?.text ?? "").length > 2000 ? (
-          <p role="alert">{t("tooLong")}</p>
-        ) : null}
-        {reviewing?.supportingSource ? (
-          <blockquote className={memoryStyles.quote}>
-            {reviewing.supportingSource.excerpt}
-          </blockquote>
-        ) : null}
-        {reviewing?.source ? (
-          <blockquote className={memoryStyles.quote}>{reviewing.source.excerpt}</blockquote>
-        ) : null}
-        <footer className={memoryStyles.footer}>
-          {issue}
-          <button
-            type="button"
-            className={buttons.button}
-            data-variant="quiet"
-            disabled={busy}
-            onClick={closeEditor}
-          >
-            {t("cancel")}
-          </button>
-          <button
-            type="submit"
-            className={buttons.button}
-            data-variant="primary"
-            disabled={
-              busy ||
-              !(editing?.text ?? reviewing?.text)?.trim() ||
-              (editing?.text ?? reviewing?.text ?? "").length > 2000 ||
-              conflictRecord !== undefined ||
-              (reviewing?.replaces !== undefined &&
-                target?.revision !== reviewing.replaces.revision)
-            }
-          >
-            {t(busy ? "saving" : reviewing?.replaces ? "replace" : reviewing ? "confirm" : "save")}
-          </button>
-        </footer>
-      </form>
+        onMutate={mutate}
+        onCancel={closeEditor}
+      />
     ) : null;
   return (
     <section className={memoryStyles.root} data-ui-memory-scope={scope.kind} aria-busy={busy}>
@@ -1312,55 +1189,15 @@ function ScopedMemoryPanel({
         />
       ) : null}
       {detail ? (
-        <EditorDialog
-          title={t(detail.kind)}
-          closeLabel={t("close")}
-          busy={false}
+        <MemoryDetailDialog
+          detail={detail}
           returnFocus={editorReturn}
           onClose={() => {
             detailEpoch.current++;
             setDetail(undefined);
           }}
-        >
-          {detail.kind === "source" ? (
-            <div className={memoryStyles.details}>
-              <small>{t("sourceMessage")}</small>
-              {detail.record.supportingSource ? (
-                <blockquote className={memoryStyles.quote}>
-                  {detail.record.supportingSource.excerpt}
-                </blockquote>
-              ) : null}
-              <blockquote className={memoryStyles.quote}>
-                {detail.record.source?.excerpt}
-              </blockquote>
-              {detail.record.source?.truncated || detail.record.supportingSource?.truncated ? (
-                <p>{t("truncated")}</p>
-              ) : null}
-            </div>
-          ) : detail.failed ? (
-            <div className={styles.error} role="alert">
-              {t("unavailable")}{" "}
-              <button className={buttons.button} onClick={() => void readHistory(detail.record)}>
-                {t("retry")}
-              </button>
-            </div>
-          ) : detail.records === undefined ? (
-            <p role="status">{t("loading")}</p>
-          ) : (
-            <div className={memoryStyles.details}>
-              {detail.records.length ? (
-                detail.records.map((revision) => (
-                  <section key={revision.revision} className={memoryStyles.comparison}>
-                    <h3>{t("revision", { revision: revision.revision })}</h3>
-                    <p>{revision.text}</p>
-                  </section>
-                ))
-              ) : (
-                <p>{t("noHistory")}</p>
-              )}
-            </div>
-          )}
-        </EditorDialog>
+          onRetryHistory={(record) => void readHistory(record)}
+        />
       ) : null}
       <span className={memoryStyles.status} role="status">
         {status ? t(status) : ""}

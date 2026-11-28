@@ -296,7 +296,7 @@ impl SystemService {
         validate_resolve_approval(request)?;
         let now = crate::util::now_ms();
         let mut conn = self.connect()?;
-        let tx = crate::db::begin_immediate_write_transaction(&mut conn)?;
+        let tx = crate::db::begin_write_transaction(&mut conn)?;
         if let Some(existing) =
             find_approval_decision_by_idempotency_tx(&tx, &request.idempotency_key)?
         {

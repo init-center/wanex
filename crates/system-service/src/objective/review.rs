@@ -251,7 +251,7 @@ impl SystemService {
         let request_digest = digest_request(request)?;
         let now = crate::util::now_ms();
         let mut conn = self.connect()?;
-        let tx = crate::db::begin_immediate_write_transaction(&mut conn)?;
+        let tx = crate::db::begin_write_transaction(&mut conn)?;
         if let Some(existing) = find_objective_review_by_key_tx(&tx, &request.idempotency_key)? {
             validate_existing_review_tx(&tx, &existing, request, &request_digest)?;
             let objective = get_objective_tx(&tx, &request.objective_id)?;

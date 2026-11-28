@@ -147,7 +147,7 @@ function QueueItem({
             onKeyDown={event => {
               if (event.nativeEvent.isComposing || event.keyCode === 229) return;
               if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); cancel(); }
-              else if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) { event.preventDefault(); void mutate("edit"); }
+              else if (event.key === "Enter" && (event.metaKey || event.ctrlKey) && !event.shiftKey && !event.altKey) { event.preventDefault(); void mutate("edit"); }
             }}
             aria-label={t("editQueuedMessage")}
             value={editor.text}

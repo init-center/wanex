@@ -249,41 +249,55 @@ export async function listWorkspaceDirectory(
 
   const truncated = visible.length > MAX_DIR_ENTRIES;
   const slice = visible.slice(0, MAX_DIR_ENTRIES);
-  const entries: WorkspaceDirectoryEntry[] = [];
-
-  for (const entry of slice) {
-    const entryRel = normalized === "" ? entry.name : posix.join(normalized, entry.name);
-    if (entry.isDirectory()) {
-      entries.push({ name: entry.name, relativePath: entryRel, kind: "directory" });
-    } else if (entry.isFile()) {
-      let sizeBytes: number | undefined;
-      try {
-        const info = await stat(resolve(absolute, entry.name));
-        sizeBytes = info.size;
-      } catch {
-        // Ignore transient stat failures on individual entries.
+  const resolved = await mapWithConcurrency(
+    slice,
+    16,
+    async (entry): Promise<WorkspaceDirectoryEntry | undefined> => {
+      const entryRel = normalized === "" ? entry.name : posix.join(normalized, entry.name);
+      if (entry.isDirectory()) {
+        return { name: entry.name, relativePath: entryRel, kind: "directory" };
       }
-      entries.push({
-        name: entry.name,
-        relativePath: entryRel,
-        kind: "file",
-        ...(sizeBytes === undefined ? {} : { sizeBytes }),
-      });
-    } else if (entry.isSymbolicLink()) {
-      try {
-        const target = await realpath(resolve(absolute, entry.name));
-        if (!isInsideRoot(rootRealpath, target)) continue;
-        const info = await stat(target);
-        if (info.isDirectory()) {
-          entries.push({ name: entry.name, relativePath: entryRel, kind: "directory" });
-        } else if (info.isFile()) {
-          entries.push({ name: entry.name, relativePath: entryRel, kind: "file", sizeBytes: info.size });
+      if (entry.isFile()) {
+        let sizeBytes: number | undefined;
+        try {
+          const info = await stat(resolve(absolute, entry.name));
+          sizeBytes = info.size;
+        } catch {
+          // Ignore transient stat failures on individual entries.
         }
-      } catch {
-        // Skip broken or escaping symlinks.
+        return {
+          name: entry.name,
+          relativePath: entryRel,
+          kind: "file",
+          ...(sizeBytes === undefined ? {} : { sizeBytes }),
+        };
       }
-    }
-  }
+      if (entry.isSymbolicLink()) {
+        try {
+          const target = await realpath(resolve(absolute, entry.name));
+          if (!isInsideRoot(rootRealpath, target)) return undefined;
+          const info = await stat(target);
+          if (info.isDirectory()) {
+            return { name: entry.name, relativePath: entryRel, kind: "directory" };
+          }
+          if (info.isFile()) {
+            return {
+              name: entry.name,
+              relativePath: entryRel,
+              kind: "file",
+              sizeBytes: info.size,
+            };
+          }
+        } catch {
+          // Skip broken or escaping symlinks.
+        }
+      }
+      return undefined;
+    },
+  );
+  const entries = resolved.filter(
+    (entry): entry is WorkspaceDirectoryEntry => entry !== undefined,
+  );
 
   return {
     rootName: basename(rootRealpath) || rootRealpath,
@@ -908,17 +922,23 @@ export async function discardWorkspaceGitPaths(
   environment: NodeJS.ProcessEnv = {},
 ): Promise<WorkspaceGitStatus> {
   const normalized = normalizeGitMutationPaths(relativePaths);
-  for (const rel of normalized) {
-    try {
-      await execFileAsync("git", ["ls-files", "--error-unmatch", "--", rel], {
-        cwd: rootRealpath,
-        timeout: GIT_TIMEOUT_MS,
-        maxBuffer: 64 * 1024,
-        env: readOnlyGitEnv(environment),
-      });
-    } catch {
-      throw new Error(`Cannot discard untracked file: ${rel}`);
+  const tracked = new Set<string>();
+  try {
+    const result = await execFileAsync("git", ["ls-files", "-z", "--", ...normalized], {
+      cwd: rootRealpath,
+      timeout: GIT_TIMEOUT_MS,
+      maxBuffer: 1024 * 1024,
+      env: readOnlyGitEnv(environment),
+    });
+    for (const item of result.stdout.split("\0")) {
+      if (item.length > 0) tracked.add(item);
     }
+  } catch (error) {
+    throw formatGitError(error, "Could not inspect tracked files");
+  }
+  const untracked = normalized.find((rel) => !tracked.has(rel));
+  if (untracked !== undefined) {
+    throw new Error(`Cannot discard untracked file: ${untracked}`);
   }
   try {
     await execFileAsync("git", ["checkout", "--", ...normalized], {
@@ -931,6 +951,24 @@ export async function discardWorkspaceGitPaths(
     throw formatGitError(error, "Could not discard changes");
   }
   return await readWorkspaceGitStatus(rootRealpath, environment);
+}
+
+async function mapWithConcurrency<T, R>(
+  items: readonly T[],
+  limit: number,
+  mapper: (item: T) => Promise<R>,
+): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let nextIndex = 0;
+  const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (nextIndex < items.length) {
+      const current = nextIndex;
+      nextIndex += 1;
+      results[current] = await mapper(items[current]!);
+    }
+  });
+  await Promise.all(workers);
+  return results;
 }
 
 export async function commitWorkspaceGitChanges(

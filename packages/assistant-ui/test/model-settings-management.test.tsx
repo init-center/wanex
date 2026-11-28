@@ -16,7 +16,7 @@ function list(providers: readonly Provider[]): ProviderList { return { kind: "as
 function client(providers: readonly Provider[], overrides: Partial<Client> = {}): Client { return { readSnapshot: vi.fn(), dispatchAction: vi.fn(), listProviders: vi.fn(async () => list(providers)), configureProviderConnection: vi.fn(), removeProvider: vi.fn(), ...overrides }; }
 async function mount(owner: Client, locale: "en" | "zh-CN" = "en") {
   const i18n = createAppI18n(locale), onSnapshot = vi.fn();
-  const render = async (next: Client) => act(async () => root.render(<I18nextProvider i18n={i18n}><ModelsSection client={next} onSnapshot={onSnapshot} onError={vi.fn()}/></I18nextProvider>));
+  const render = async (next: Client) => act(async () => root.render(<I18nextProvider i18n={i18n}><ModelsSection client={next} onSnapshot={onSnapshot}/></I18nextProvider>));
   await render(owner); return { render, onSnapshot, i18n, language: async (next: "en" | "zh-CN") => act(async () => { await i18n.changeLanguage(next); }) };
 }
 function el<T extends Element = HTMLElement>(selector: string): T { const node = document.querySelector(selector); if (!node) throw new Error(`Missing ${selector}`); return node as T; }

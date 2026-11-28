@@ -46,7 +46,7 @@
 .usage-empty strong { color: var(--text); font-size: var(--fs-body); line-height: var(--lh-body); font-weight: var(--fw-medium); }
 .usage-empty p { margin: 0; max-width: 420px; color: var(--text-3); font-size: var(--fs-small); line-height: var(--lh-small); }
 
-.usage-error-bar { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); padding: var(--s-3) var(--s-4); color: var(--color-danger); background: var(--color-danger-soft); border: 1px solid var(--color-danger-line); border-radius: var(--radius-control); font-size: var(--fs-small); line-height: var(--lh-small); }
+.usage-error-bar { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); padding: var(--s-3) var(--s-4); color: var(--bad); background: var(--bad-soft); border: 1px solid var(--bad-line); border-radius: var(--r-md); font-size: var(--fs-small); line-height: var(--lh-small); }
 
 .usage-footnote { margin: 0; padding-inline: var(--s-2); color: var(--text-3); font-size: var(--fs-caption); line-height: var(--lh-caption); }
 

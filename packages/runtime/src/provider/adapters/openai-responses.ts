@@ -9,15 +9,13 @@ import type {
 import { assertConversationModelSupported } from "../model-descriptor.js"
 import {
   MissingRequiredProviderStateError,
-  protocolProviderError,
-  providerErrorEvent,
-  providerStreamFailureEvent
+  protocolProviderError
 } from "../errors.js"
 import {
   globalProviderFetch,
-  httpProviderError,
   type ProviderFetch
 } from "../http.js"
+import { streamProviderSse } from "../stream-sse.js"
 import {
   projectedToolResultText,
   requirePreparedProviderResource,
@@ -87,17 +85,6 @@ export class OpenAIResponsesAdapter implements ProviderAdapter {
   }
 
   async *stream(request: ProviderRequest): AsyncIterable<ProviderEvent> {
-    if (request.signal?.aborted === true) {
-      yield providerErrorEvent({
-        providerId: this.providerId,
-        modelId: this.model.id,
-        error: new Error("aborted"),
-        phase: "request",
-        signalAborted: true
-      })
-      return
-    }
-
     const maxOutputTokens = request.maxOutputTokens ?? this.defaultMaxOutputTokens
     const reasoning = reasoningRequestFields(
       this.model,
@@ -120,58 +107,32 @@ export class OpenAIResponsesAdapter implements ProviderAdapter {
         : { max_output_tokens: maxOutputTokens })
     }
 
-    let response
-    try {
-      response = await this.fetchImpl(`${this.baseUrl}/responses`, {
-        method: "POST",
-        headers: {
-          authorization: `Bearer ${this.apiKey}`,
-          "content-type": "application/json"
-        },
-        body: JSON.stringify(body),
-        ...(request.signal === undefined ? {} : { signal: request.signal })
-      })
-    } catch (error) {
-      yield providerErrorEvent({
-        providerId: this.providerId,
-        modelId: this.model.id,
-        error,
-        phase: "request",
-        ...(request.signal === undefined
-          ? {}
-          : { signalAborted: request.signal.aborted })
-      })
-      return
-    }
+    yield* streamProviderSse({
+      providerId: this.providerId,
+      modelId: this.model.id,
+      url: `${this.baseUrl}/responses`,
+      headers: {
+        authorization: `Bearer ${this.apiKey}`,
+        "content-type": "application/json"
+      },
+      body: JSON.stringify(body),
+      signal: request.signal,
+      fetchImpl: this.fetchImpl,
+      missingBodyMessage: "OpenAI Responses stream had no response body",
+      translate: (streamBody) => this.translateSse(streamBody)
+    })
+  }
 
-    if (!response.ok) {
-      yield await httpProviderError({
-        response,
-        providerId: this.providerId,
-        modelId: this.model.id
-      })
-      return
-    }
-    if (response.body === null) {
-      yield {
-        type: "error",
-        error: protocolProviderError({
-          providerId: this.providerId,
-          modelId: this.model.id,
-          message: "OpenAI Responses stream had no response body"
-        })
-      }
-      return
-    }
-
+  private async *translateSse(
+    streamBody: import("../sse.js").ProviderStreamBody
+  ): AsyncIterable<ProviderEvent> {
     const toolByOutputIndex = new Map<number, ResponsesToolStreamState>()
     const toolByItemId = new Map<string, ResponsesToolStreamState>()
     let nextToolIndex = 0
     let finished = false
     let emittedToolCalls = false
 
-    try {
-      for await (const data of parseServerSentEvents(response.body, DEFAULT_PROVIDER_STREAM_LIMITS)) {
+    for await (const data of parseServerSentEvents(streamBody, DEFAULT_PROVIDER_STREAM_LIMITS)) {
         if (data === "[DONE]") break
         if (data.trim().length === 0) continue
         const payload = expectRecord(JSON.parse(data), "responses SSE event")
@@ -391,16 +352,6 @@ export class OpenAIResponsesAdapter implements ProviderAdapter {
           })
         }
       }
-    } catch (error) {
-      yield providerStreamFailureEvent({
-        providerId: this.providerId,
-        modelId: this.model.id,
-        error,
-        ...(request.signal === undefined
-          ? {}
-          : { signalAborted: request.signal.aborted })
-      })
-    }
   }
 
   buildReplayMessages(

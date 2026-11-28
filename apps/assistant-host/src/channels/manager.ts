@@ -80,6 +80,9 @@ import {
   type ChannelStoragePort,
   type StoredChannelRecord,
 } from "./store.js";
+import {
+  createDurableCredentialRetirement,
+} from "../provider/credential-retirement.js";
 import { ChannelTokenCache } from "./token-cache.js";
 
 const QR_ONBOARDING_TTL_MS = 5 * 60 * 1_000;
@@ -120,6 +123,18 @@ export function createLocalChannelManager(
   options: CreateLocalChannelManagerOptions,
 ): LocalChannelPort {
   const store = new LocalChannelStore(options.storage);
+  const credentialRetirement = createDurableCredentialRetirement({
+    configKey: "assistant.channels.credential_retirement.v1",
+    recordKind: "wanex.assistant.channels.credential_retirement.v1",
+    label: "channel",
+    configuration: options.storage,
+    credentialStore: options.credentialStore,
+    ownsCredentialRef: (ref) => ref.length > 0,
+    readLiveCredentialRefs: async () => {
+      const records = await store.listRecords();
+      return new Set(records.map((item) => item.credentialRef));
+    },
+  });
   const bridge = new ChannelTurnBridge({
     shell: options.shell,
     store,
@@ -569,7 +584,7 @@ export function createLocalChannelManager(
       return [...filtered, saved];
     });
     if (oldCredentialRef && oldCredentialRef !== credentialRef) {
-      await options.credentialStore.delete(oldCredentialRef).catch(() => {});
+      await credentialRetirement.retire(oldCredentialRef);
     }
 
     if (!saved.ownerUserId) {
@@ -582,6 +597,7 @@ export function createLocalChannelManager(
   return {
     async restore() {
       assertNotClosed();
+      await credentialRetirement.reconcile().catch(() => {});
       const records = await store.listRecords();
       for (const record of records) {
         if (record.enabled) {
@@ -741,7 +757,7 @@ export function createLocalChannelManager(
         return [...filtered, saved];
       });
       if (oldCredentialRef && oldCredentialRef !== credentialRef) {
-        await options.credentialStore.delete(oldCredentialRef).catch(() => {});
+        await credentialRetirement.retire(oldCredentialRef);
       }
 
       await restartWorker(saved);
@@ -830,7 +846,7 @@ export function createLocalChannelManager(
         return [...filtered, saved];
       });
       if (oldCredentialRef && oldCredentialRef !== credentialRef) {
-        await options.credentialStore.delete(oldCredentialRef).catch(() => {});
+        await credentialRetirement.retire(oldCredentialRef);
       }
 
       if (!saved.ownerUserId) {
@@ -1275,7 +1291,7 @@ export function createLocalChannelManager(
       await store.deleteRoutesForChannel(record.channelId);
       await store.deleteSchedulePushesForChannel(record.channelId);
       await store.updateCursor(record.channelId, () => undefined);
-      await options.credentialStore.delete(record.credentialRef).catch(() => {});
+      await credentialRetirement.retire(record.credentialRef);
     },
 
     async stop(): Promise<void> {

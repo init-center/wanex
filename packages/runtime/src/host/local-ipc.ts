@@ -365,25 +365,72 @@ async function writeFrame(socket: Socket, frame: Buffer): Promise<void> {
 }
 
 class FrameDecoder {
-  #buffer: Buffer<ArrayBufferLike> = Buffer.alloc(0)
+  #chunks: Buffer[] = []
+  #totalBytes = 0
 
   constructor(private readonly maxFrameBytes: number) {}
 
   push(chunk: Buffer): Buffer[] {
-    this.#buffer = this.#buffer.byteLength === 0
-      ? chunk
-      : Buffer.concat([this.#buffer, chunk])
+    if (chunk.byteLength > 0) {
+      this.#chunks.push(chunk)
+      this.#totalBytes += chunk.byteLength
+    }
     const frames: Buffer[] = []
-    while (this.#buffer.byteLength >= 4) {
-      const size = this.#buffer.readUInt32BE(0)
+    while (this.#totalBytes >= 4) {
+      const size = this.#peekUInt32BE()
       if (size > this.maxFrameBytes) {
         throw new Error("Agent Host IPC frame exceeds its limit")
       }
-      if (this.#buffer.byteLength < size + 4) break
-      frames.push(this.#buffer.subarray(4, size + 4))
-      this.#buffer = this.#buffer.subarray(size + 4)
+      if (this.#totalBytes < size + 4) break
+      this.#consume(4)
+      frames.push(this.#consume(size))
     }
     return frames
+  }
+
+  #peekUInt32BE(): number {
+    const first = this.#chunks[0]!
+    if (first.byteLength >= 4) {
+      return first.readUInt32BE(0)
+    }
+    const header = Buffer.allocUnsafe(4)
+    let copied = 0
+    for (const chunk of this.#chunks) {
+      const take = Math.min(4 - copied, chunk.byteLength)
+      chunk.copy(header, copied, 0, take)
+      copied += take
+      if (copied === 4) break
+    }
+    return header.readUInt32BE(0)
+  }
+
+  #consume(length: number): Buffer {
+    if (length === 0) return Buffer.alloc(0)
+    this.#totalBytes -= length
+    const first = this.#chunks[0]!
+    if (first.byteLength === length) {
+      this.#chunks.shift()
+      return first
+    }
+    if (first.byteLength > length) {
+      const out = Buffer.from(first.subarray(0, length))
+      this.#chunks[0] = first.subarray(length)
+      return out
+    }
+    const out = Buffer.allocUnsafe(length)
+    let offset = 0
+    while (offset < length) {
+      const head = this.#chunks[0]!
+      const take = Math.min(length - offset, head.byteLength)
+      head.copy(out, offset, 0, take)
+      offset += take
+      if (take === head.byteLength) {
+        this.#chunks.shift()
+      } else {
+        this.#chunks[0] = head.subarray(take)
+      }
+    }
+    return out
   }
 }
 

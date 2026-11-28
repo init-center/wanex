@@ -13,16 +13,16 @@ body {
   margin: 0;
   min-width: 0;
   overflow: hidden;
-  color: var(--color-text);
-  background: var(--color-canvas);
+  color: var(--text);
+  background: var(--ground);
   font-family:
     var(--font-ui);
   font-synthesis: none;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
   font-variant-numeric: tabular-nums;
-  font-size: var(--font-size-md);
-  line-height: var(--line-height-ui);
+  font-size: var(--fs-body);
+  line-height: var(--lh-small);
 }
 
 button,
@@ -70,21 +70,21 @@ input[type="checkbox"]:not([role="switch"]):not([data-ui-extension-toggle]) {
   min-height: 18px;
   flex: 0 0 auto;
   padding: 0;
-  border: 1.5px solid var(--color-line-strong);
+  border: 1.5px solid var(--line-strong);
   border-radius: var(--r-xs);
-  background: var(--color-surface);
+  background: var(--card);
   cursor: pointer;
 }
 input[type="checkbox"]:not([role="switch"]):not([data-ui-extension-toggle]):checked {
-  border-color: var(--color-accent);
-  background: var(--color-accent);
+  border-color: var(--accent);
+  background: var(--accent);
 }
 input[type="checkbox"]:not([role="switch"]):not([data-ui-extension-toggle]):checked::after {
   content: "";
   width: 5px;
   height: 9px;
   margin-top: -2px;
-  border: solid var(--color-on-accent);
+  border: solid var(--on-accent);
   border-width: 0 2px 2px 0;
   transform: rotate(45deg);
 }
@@ -131,7 +131,7 @@ summary:focus-visible {
 [data-ui-field]:focus-visible,
 [data-ui-field-container]:focus-within {
   background: var(--sheet);
-  border-color: var(--color-line-accent);
+  border-color: var(--line-accent);
   box-shadow: var(--shadow-field-focus);
   outline: 0;
 }
@@ -142,7 +142,7 @@ summary:focus-visible {
 
 @media (forced-colors: active) {
   :root {
-    --color-focus: Highlight;
+    --accent: Highlight;
   }
 
   :where(input, textarea, select)[data-ui-field]:focus,

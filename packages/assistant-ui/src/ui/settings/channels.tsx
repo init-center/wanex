@@ -16,6 +16,8 @@ import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "../prim
 import { Switch } from "../primitives/switch.js";
 import { StatusToast } from "../primitives/toast.js";
 import type { DispatchActionResult } from "../shared/action.js";
+import { parseAssistantLibraryOutput } from "../shared/assistant-library.js";
+import type { SettingsNavigationGuard } from "./assistants.js";
 import sharedStyles from "../shared/styles.module.css";
 import { ChannelMark } from "./channel-mark.js";
 import {
@@ -44,13 +46,17 @@ export function ChannelsSection({
   snapshot,
   dispatch,
   openExternalUrl,
+  navigationGuard,
 }: {
   readonly channels?: ChannelSettingsClient;
   readonly snapshot: Snapshot;
   readonly dispatch?: DispatchActionResult;
   readonly openExternalUrl?: (url: string) => Promise<void>;
+  readonly navigationGuard?: SettingsNavigationGuard;
 }): ReactNode {
   const { t } = useAppTranslation("settings");
+  const tRef = useRef(t);
+  tRef.current = t;
   const { t: controlsT } = useAppTranslation("controls");
   const [items, setItems] = useState<readonly ChannelAccountView[]>([]);
   const [loading, setLoading] = useState(true);
@@ -111,32 +117,62 @@ export function ChannelsSection({
   const dispatchRef = useRef(dispatch);
   dispatchRef.current = dispatch;
 
+  const mountedRef = useRef(true);
+  const reloadEpochRef = useRef(0);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      reloadEpochRef.current += 1;
+      const activeId = wechatOnboardingRef.current;
+      wechatOnboardingRef.current = undefined;
+      if (activeId && channelClient) {
+        void channelClient.cancelQrOnboarding({ onboardingId: activeId }).catch(() => {});
+      }
+    };
+  }, [channelClient]);
+
+  const busyGuardRef = useRef({
+    busy: false,
+    hasOpenForm: false,
+  });
+  busyGuardRef.current = {
+    busy:
+      busyId !== undefined ||
+      guidedSubmitting ||
+      editSaving ||
+      disconnectBusy,
+    hasOpenForm:
+      guidedDialog !== undefined ||
+      editing !== undefined ||
+      wechatDialog !== undefined ||
+      disconnecting !== undefined,
+  };
+
+  useEffect(() => {
+    if (!navigationGuard) return;
+    const guard = (next: () => void) => {
+      if (busyGuardRef.current.busy) return;
+      if (busyGuardRef.current.hasOpenForm) return;
+      next();
+    };
+    navigationGuard.current = guard;
+    return () => {
+      if (navigationGuard.current === guard) navigationGuard.current = undefined;
+    };
+  }, [navigationGuard]);
+
   const assistantsAvailable = snapshot.team?.availability?.state === "ready";
   useEffect(() => {
     if (!assistantsAvailable || assistantsLoaded.current || !dispatchRef.current) return;
     let active = true;
     void Promise.resolve(dispatchRef.current({ type: "list-assistants" }))
       .then((result) => {
-        if (!active || !result?.ok) return;
-        assistantsLoaded.current = true;
-        const output = result.output;
-        if (
-          output &&
-          typeof output === "object" &&
-          "assistants" in output &&
-          Array.isArray(output.assistants)
-        ) {
-          setAssistants(output.assistants as readonly AssistantProfile[]);
-        } else if (
-          output &&
-          typeof output === "object" &&
-          "result" in output &&
-          output.result &&
-          typeof output.result === "object" &&
-          "assistants" in output.result &&
-          Array.isArray(output.result.assistants)
-        ) {
-          setAssistants(output.result.assistants as readonly AssistantProfile[]);
+        if (!active) return;
+        const list = parseAssistantLibraryOutput(result);
+        if (list !== undefined) {
+          assistantsLoaded.current = true;
+          setAssistants(list);
         }
       })
       .catch(() => {});
@@ -152,16 +188,21 @@ export function ChannelsSection({
 
   const reload = useCallback(async () => {
     if (!channelClient) return;
+    const epoch = ++reloadEpochRef.current;
     try {
       const next = await channelClient.listChannels();
+      if (!mountedRef.current || reloadEpochRef.current !== epoch) return;
       setItems(next);
       setLoadError(undefined);
     } catch (error) {
-      setLoadError(error instanceof Error ? error.message : t("channelsLoadFailed"));
+      if (!mountedRef.current || reloadEpochRef.current !== epoch) return;
+      setLoadError(error instanceof Error ? error.message : tRef.current("channelsLoadFailed"));
     } finally {
-      setLoading(false);
+      if (mountedRef.current && reloadEpochRef.current === epoch) {
+        setLoading(false);
+      }
     }
-  }, [channelClient, t]);
+  }, [channelClient]);
 
   useEffect(() => {
     if (!channelClient) {

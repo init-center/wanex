@@ -175,7 +175,7 @@ impl SystemService {
         if search_initialized(&conn)? {
             return Ok(());
         }
-        let tx = crate::db::begin_immediate_write_transaction(&mut conn)?;
+        let tx = crate::db::begin_write_transaction(&mut conn)?;
         if !search_initialized(&tx)? {
             tx.execute_batch(include_str!("session_search/schema.sql"))?;
         }
@@ -328,7 +328,7 @@ impl SystemService {
         if !has_dirty {
             return Ok(());
         }
-        let tx = crate::db::begin_immediate_write_transaction(&mut conn)?;
+        let tx = crate::db::begin_write_transaction(&mut conn)?;
         let dirty_ids: Vec<String> = {
             let mut stmt = tx.prepare("SELECT session_id FROM session_search_dirty")?;
             let rows = stmt.query_map([], |row| row.get::<_, String>(0))?;

@@ -4,6 +4,7 @@ import type {
   ExecutionFileEffect,
 } from "@wanex/protocol"
 import { UnsupportedExecutionCapabilityError } from "./errors.js"
+import { deepFreeze, positiveInteger, requireOpaqueId } from "./validation.js"
 
 const EXECUTION_FILE_EFFECTS = new Set<ExecutionFileEffect>([
   "read",
@@ -141,28 +142,6 @@ export function normalizeExecutionPolicy(
     isolation: input.isolation,
     pty: input.pty,
   })
-}
-
-function requireOpaqueId(value: string, label: string): void {
-  if (!/^[A-Za-z0-9_.:-]{1,256}$/u.test(value)) {
-    throw new Error(`execution ${label} is invalid`)
-  }
-}
-
-function positiveInteger(value: number, label: string): void {
-  if (!Number.isSafeInteger(value) || value <= 0) {
-    throw new Error(`execution ${label} must be a positive integer`)
-  }
-}
-
-function deepFreeze<T>(value: T): T {
-  if (value !== null && typeof value === "object") {
-    for (const item of Object.values(value as Record<string, unknown>)) {
-      deepFreeze(item)
-    }
-    Object.freeze(value)
-  }
-  return value
 }
 
 export type { ExecutionCapabilitySnapshot, ExecutionFileEffect, ExecutionPolicySnapshot }

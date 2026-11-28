@@ -16,26 +16,15 @@ import {
   cardPayloadCacheKey,
   cardStateCacheKey,
   deleteCachedCardPayload,
-  getCachedCardHeight,
   getCachedCardPayload,
   getCachedCardState,
-  setCachedCardHeight,
   setCachedCardPayload,
   setCachedCardState,
 } from "./card-cache.js";
 import { useCardInteraction } from "./card-context.js";
 import { CardFrame } from "./card-frame.js";
-import {
-  readLunarSandboxTheme,
-  sandboxThemeKey,
-  useLunarSandboxTheme,
-} from "./sandbox-theme.js";
+import { useSandboxIframeBridge } from "./use-sandbox-iframe-bridge.js";
 import styles from "./sandbox-card.module.css";
-
-const MIN_HEIGHT = 180;
-const MAX_HEIGHT = 960;
-const DEFAULT_HEIGHT = 360;
-const READY_REVEAL_FALLBACK_MS = 140;
 
 export function HtmlArtifactCard({
   client,
@@ -55,17 +44,6 @@ export function HtmlArtifactCard({
   const { t } = useAppTranslation("resources");
   const openResult = useOpenResult();
   const interaction = useCardInteraction();
-  const iframeRef = useRef<HTMLIFrameElement | null>(null);
-  const sandboxWindowRef = useRef<Window | null>(null);
-  const sandboxLoadedRef = useRef(false);
-  const sentThemeKeyRef = useRef<string | undefined>(undefined);
-  const sendDocumentRef = useRef<(() => void) | undefined>(undefined);
-  const lastScrollableRef = useRef<boolean>(detached);
-  const rawHeightRef = useRef<number | undefined>(undefined);
-  const readyRevealTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const onHoverChangeRef = useRef(onHoverChange);
-  onHoverChangeRef.current = onHoverChange;
-  const hoverHideTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const payloadKey = cardPayloadCacheKey("html-artifact", sessionId, resource);
   const heightKey = cardHeightCacheKey("html-artifact", sessionId, resource, expanded);
   const stateKey = cardStateCacheKey("html-artifact", sessionId, resource);
@@ -80,21 +58,15 @@ export function HtmlArtifactCard({
     readonly error?: string;
   }>(() => (cachedHtml !== undefined ? { owner, html: cachedHtml } : {}));
   const [attempt, setAttempt] = useState(0);
-  const [height, setHeight] = useState(
-    () => getCachedCardHeight(client, heightKey) ?? (expanded ? 480 : DEFAULT_HEIGHT),
-  );
-  const [iframeReady, setIframeReady] = useState(false);
   const [feedback, setFeedback] = useState<string | undefined>(undefined);
-  const [iframeHovered, setIframeHovered] = useState(false);
+  const mountedOwnerRef = useRef<object | undefined>(owner);
 
-  const heightKeyRef = useRef(heightKey);
-  if (heightKeyRef.current !== heightKey) {
-    heightKeyRef.current = heightKey;
-    const cachedHeight = getCachedCardHeight(client, heightKey);
-    if (cachedHeight !== undefined && cachedHeight !== height) {
-      setHeight(cachedHeight);
-    }
-  }
+  useEffect(() => {
+    mountedOwnerRef.current = owner;
+    return () => {
+      if (mountedOwnerRef.current === owner) mountedOwnerRef.current = undefined;
+    };
+  }, [owner]);
 
   useEffect(() => {
     const cached = getCachedCardPayload<string>(client, payloadKey);
@@ -150,16 +122,6 @@ export function HtmlArtifactCard({
   } = loadState.owner === owner ? loadState : cachedHtml !== undefined ? { owner, html: cachedHtml } : {};
   const html = current.html;
   const title = resource.label ?? t("cardProtocolHtml");
-  const themeTokens = useLunarSandboxTheme();
-  const ownerRef = useRef(owner);
-  if (ownerRef.current !== owner) {
-    ownerRef.current = owner;
-    sandboxLoadedRef.current = false;
-    sandboxWindowRef.current = null;
-    sentThemeKeyRef.current = undefined;
-    lastScrollableRef.current = detached;
-    rawHeightRef.current = undefined;
-  }
   const summaryText = useMemo(
     () => (html !== undefined ? formatHtmlArtifactTextFallback(title, html) : undefined),
     [title, html],
@@ -167,115 +129,56 @@ export function HtmlArtifactCard({
 
   const latestRef = useRef({
     client,
-    heightKey,
     stateKey,
     interaction,
     sessionId,
     title,
-    themeTokens,
     detached,
     t,
+    owner,
   });
   latestRef.current = {
     client,
-    heightKey,
     stateKey,
     interaction,
     sessionId,
     title,
-    themeTokens,
     detached,
     t,
+    owner,
   };
 
   // Strict minimal bridge: delivers verified HTML to /assets/card-sandbox.html and accepts only hover, resize, state & emit.
   // Zero tool invocation, zero external navigation, zero host APIs.
-  // Builds the sandbox document at delivery time using live committed DOM theme tokens so pre-commit renders never freeze a stale theme.
-  useEffect(() => {
-    if (html === undefined) return;
-    const scheduleRevealFallback = () => {
-      clearTimeout(readyRevealTimer.current);
-      readyRevealTimer.current = setTimeout(() => setIframeReady(true), READY_REVEAL_FALLBACK_MS);
-    };
-    const sendDocument = () => {
-      if (sandboxLoadedRef.current) return;
-      const win = iframeRef.current?.contentWindow ?? sandboxWindowRef.current;
-      if (!win) return;
-      const liveTokens = readLunarSandboxTheme();
+  const bridge = useSandboxIframeBridge({
+    client,
+    owner,
+    ready: html !== undefined,
+    heightKey,
+    expanded,
+    detached,
+    defaultScrollableWhenUnmeasured: false,
+    ...(onHoverChange === undefined ? {} : { onHoverChange }),
+    buildDocumentHtml: (liveTokens) => {
       const savedState = getCachedCardState<A2uiJsonValue>(
         latestRef.current.client,
         latestRef.current.stateKey,
       );
-      const initialScrollable = latestRef.current.detached;
-      const docHtml = buildHtmlArtifactSrcDoc(html, liveTokens, savedState, {
-        scrollable: initialScrollable,
+      return buildHtmlArtifactSrcDoc(html!, liveTokens, savedState, {
+        scrollable: latestRef.current.detached,
       });
-      sandboxWindowRef.current = win;
-      sandboxLoadedRef.current = true;
-      sentThemeKeyRef.current = sandboxThemeKey(liveTokens);
-      lastScrollableRef.current = initialScrollable;
-      win.postMessage({ type: "wanex.sandbox.load", html: docHtml }, "*");
-      scheduleRevealFallback();
-    };
-    sendDocumentRef.current = sendDocument;
-    // React 19.2 <Activity> re-activation: iframe stayed mounted in DOM; resume rAF and sync theme without reloading.
-    if (sandboxLoadedRef.current) {
-      const win = iframeRef.current?.contentWindow ?? sandboxWindowRef.current;
-      sandboxWindowRef.current = win;
-      const liveTokens = readLunarSandboxTheme();
-      sentThemeKeyRef.current = sandboxThemeKey(liveTokens);
-      win?.postMessage({ type: "wanex.sandbox.theme", tokens: liveTokens }, "*");
-      win?.postMessage(
-        { type: "wanex.sandbox.scroll", scrollable: lastScrollableRef.current },
-        "*",
-      );
-      win?.postMessage(
-        { type: "wanex.sandbox.visibility", hidden: false },
-        "*",
-      );
-      setIframeReady(true);
-    }
-    const onMessage = (event: MessageEvent) => {
-      const targetWindow = iframeRef.current?.contentWindow;
-      if (!targetWindow || event.source !== targetWindow) return;
-      const msg = event.data;
-      if (typeof msg !== "object" || msg === null || Array.isArray(msg)) return;
-      const record = msg as {
+    },
+    onMessage: (event, { reportHeight }) => {
+      const record = event.data as {
         readonly type?: unknown;
         readonly height?: unknown;
-        readonly hovered?: unknown;
         readonly action?: unknown;
         readonly payload?: unknown;
         readonly state?: unknown;
       };
-      if (record.type === "wanex.sandbox.ready") {
-        sendDocument();
-        return;
-      }
-      if (record.type === "wanex.card.hover" && typeof record.hovered === "boolean") {
-        clearTimeout(hoverHideTimer.current);
-        onHoverChangeRef.current?.(record.hovered);
-        if (record.hovered) {
-          setIframeHovered(true);
-        } else {
-          hoverHideTimer.current = setTimeout(() => setIframeHovered(false), 160);
-        }
-        return;
-      }
       if (record.type === "wanex.card.resize") {
         if (typeof record.height === "number" && Number.isFinite(record.height)) {
-          const raw = Math.round(record.height);
-          rawHeightRef.current = raw;
-          const next = Math.max(MIN_HEIGHT, Math.min(MAX_HEIGHT, raw));
-          const needsScroll = latestRef.current.detached || raw > MAX_HEIGHT;
-          if (needsScroll !== lastScrollableRef.current) {
-            lastScrollableRef.current = needsScroll;
-            targetWindow.postMessage({ type: "wanex.sandbox.scroll", scrollable: needsScroll }, "*");
-          }
-          setHeight(next);
-          setCachedCardHeight(latestRef.current.client, latestRef.current.heightKey, next);
-          clearTimeout(readyRevealTimer.current);
-          setIframeReady(true);
+          reportHeight(record.height);
         }
         return;
       }
@@ -293,6 +196,7 @@ export function HtmlArtifactCard({
           sessionId: currentSessionId,
           title: currentTitle,
           t: currentT,
+          owner: submitOwner,
         } = latestRef.current;
         const action = typeof record.action === "string" ? record.action.trim().slice(0, 80) : "";
         if (!action || !currentInteraction || !currentSessionId || currentInteraction.conversationBusy) return;
@@ -308,79 +212,19 @@ export function HtmlArtifactCard({
           ...(record.payload === undefined ? {} : { payload: record.payload as A2uiJsonValue }),
         });
         void Promise.resolve(currentInteraction.submitCardMessage(submission, currentSessionId))
-          .then(() => setFeedback(currentT("cardActionSubmitted", { label: action })))
-          .catch(() => setFeedback(currentT("cardActionFailed")));
+          .then(() => {
+            if (mountedOwnerRef.current === submitOwner) {
+              setFeedback(currentT("cardActionSubmitted", { label: action }));
+            }
+          })
+          .catch(() => {
+            if (mountedOwnerRef.current === submitOwner) {
+              setFeedback(currentT("cardActionFailed"));
+            }
+          });
       }
-    };
-    window.addEventListener("message", onMessage);
-    return () => {
-      sendDocumentRef.current = undefined;
-      window.removeEventListener("message", onMessage);
-      clearTimeout(hoverHideTimer.current);
-      clearTimeout(readyRevealTimer.current);
-      if (sandboxLoadedRef.current) {
-        // React <Activity mode="hidden"> detaches refs before running effect cleanup;
-        // use sandboxWindowRef so hidden iframes still receive the pause signal.
-        const win = iframeRef.current?.contentWindow ?? sandboxWindowRef.current;
-        win?.postMessage({ type: "wanex.sandbox.visibility", hidden: true }, "*");
-      }
-      setIframeHovered(false);
-      onHoverChangeRef.current?.(false);
-    };
-  }, [html, owner]);
-
-  // Live theme hot-swap without tearing down or reloading the sandboxed iframe.
-  useEffect(() => {
-    if (html === undefined || !sandboxLoadedRef.current) return;
-    const nextKey = sandboxThemeKey(themeTokens);
-    if (nextKey === sentThemeKeyRef.current) return;
-    sentThemeKeyRef.current = nextKey;
-    const win = iframeRef.current?.contentWindow ?? sandboxWindowRef.current;
-    win?.postMessage({ type: "wanex.sandbox.theme", tokens: themeTokens }, "*");
-  }, [html, themeTokens]);
-
-  // Synchronize detached/overflow scroll mode without reloading the sandboxed iframe.
-  useEffect(() => {
-    if (html === undefined || !sandboxLoadedRef.current) return;
-    const needsScroll =
-      detached || (rawHeightRef.current !== undefined && rawHeightRef.current > MAX_HEIGHT);
-    if (needsScroll !== lastScrollableRef.current) {
-      lastScrollableRef.current = needsScroll;
-      iframeRef.current?.contentWindow?.postMessage(
-        { type: "wanex.sandbox.scroll", scrollable: needsScroll },
-        "*",
-      );
-    }
-  }, [html, detached]);
-
-  // Outer-document exit guard: pointer events inside an opaque iframe never bubble to the parent window,
-  // so any parent-window pointermove or viewport exit guarantees the cursor has left the iframe.
-  useEffect(() => {
-    if (!iframeHovered) return;
-    const clearImmediate = () => {
-      clearTimeout(hoverHideTimer.current);
-      setIframeHovered(false);
-      onHoverChangeRef.current?.(false);
-    };
-    const onParentPointerMove = () => {
-      clearTimeout(hoverHideTimer.current);
-      onHoverChangeRef.current?.(false);
-      hoverHideTimer.current = setTimeout(() => setIframeHovered(false), 160);
-    };
-    const onParentOut = (event: MouseEvent) => {
-      if (!event.relatedTarget) clearImmediate();
-    };
-    window.addEventListener("pointermove", onParentPointerMove, { passive: true });
-    document.addEventListener("mouseleave", clearImmediate);
-    window.addEventListener("mouseout", onParentOut);
-    window.addEventListener("blur", clearImmediate);
-    return () => {
-      window.removeEventListener("pointermove", onParentPointerMove);
-      document.removeEventListener("mouseleave", clearImmediate);
-      window.removeEventListener("mouseout", onParentOut);
-      window.removeEventListener("blur", clearImmediate);
-    };
-  }, [iframeHovered]);
+    },
+  });
 
   return (
     <CardFrame
@@ -389,17 +233,12 @@ export function HtmlArtifactCard({
       expanded={expanded}
       detached={detached}
       bleed
-      hovered={iframeHovered}
+      hovered={bridge.iframeHovered}
       loading={html === undefined && !current.error}
       {...(current.error === undefined ? {} : { error: current.error })}
       onRetry={() => {
         deleteCachedCardPayload(client, payloadKey);
-        sandboxLoadedRef.current = false;
-        sandboxWindowRef.current = null;
-        sentThemeKeyRef.current = undefined;
-        lastScrollableRef.current = detached;
-        rawHeightRef.current = undefined;
-        setIframeReady(false);
+        bridge.resetForRetry();
         setLoadState({});
         setAttempt((n) => n + 1);
       }}
@@ -432,17 +271,15 @@ export function HtmlArtifactCard({
         >
           <iframe
             key={resource.sha256}
-            ref={iframeRef}
+            ref={bridge.iframeRef}
             className={styles.iframe}
-            data-ready={iframeReady ? "true" : undefined}
+            data-ready={bridge.iframeReady ? "true" : undefined}
             title={title}
             sandbox="allow-scripts"
             referrerPolicy="no-referrer"
             src="/assets/card-sandbox.html"
-            onLoad={() => {
-              sendDocumentRef.current?.();
-            }}
-            style={detached ? undefined : { height: `${height}px` }}
+            onLoad={bridge.onIframeLoad}
+            style={detached ? undefined : { height: `${bridge.height}px` }}
           />
           {feedback ? (
             <p role="status" className={styles.feedback} data-ui-card-feedback>

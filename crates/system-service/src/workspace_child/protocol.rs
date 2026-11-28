@@ -457,7 +457,7 @@ pub(super) fn validate_start(start: &StartFrame) -> Result<()> {
             "workspace child start frame contains invalid input",
         ));
     }
-    if !is_sha256(&start.claim_token_sha256)
+    if !crate::util::is_sha256(&start.claim_token_sha256)
         || start.args.len() > MAX_ARGUMENTS
         || start.args.iter().map(|value| value.len()).sum::<usize>() > MAX_ARGUMENT_BYTES
         || start.environment.len() > MAX_ENVIRONMENT_ENTRIES
@@ -528,13 +528,6 @@ fn opaque_id(value: &str) -> bool {
             .all(|byte| byte.is_ascii_alphanumeric() || b"_.:-".contains(&byte))
 }
 
-fn is_sha256(value: &str) -> bool {
-    value.len() == 64
-        && value
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-}
-
 pub(super) fn control_matches(frame: &ControlFrame, start: &StartFrame) -> bool {
     frame.protocol == PROTOCOL
         && frame.run_id == start.run_id
@@ -544,10 +537,7 @@ pub(super) fn control_matches(frame: &ControlFrame, start: &StartFrame) -> bool 
 }
 
 pub(super) fn write_json(output: &mut impl Write, value: &impl Serialize) -> Result<()> {
-    serde_json::to_writer(&mut *output, value)?;
-    output.write_all(b"\n")?;
-    output.flush()?;
-    Ok(())
+    crate::util::write_json_line(output, value)
 }
 
 pub(super) fn invalid_input(message: &str) -> SystemServiceError {

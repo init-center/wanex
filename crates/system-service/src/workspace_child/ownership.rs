@@ -4,6 +4,8 @@ use std::process::{Child, Command, ExitStatus};
 
 #[cfg(unix)]
 use super::process_group;
+#[cfg(windows)]
+use super::win_command::OwnedHandle;
 
 #[cfg(unix)]
 pub(super) fn signal_name(status: &ExitStatus) -> Option<String> {
@@ -30,7 +32,47 @@ pub(super) struct ChildOwnership {
     #[cfg(unix)]
     process_group: libc::pid_t,
     #[cfg(windows)]
-    job: windows_sys::Win32::Foundation::HANDLE,
+    job: OwnedHandle,
+}
+
+#[cfg(windows)]
+fn create_and_assign_job(
+    process_handle: windows_sys::Win32::Foundation::HANDLE,
+) -> io::Result<OwnedHandle> {
+    use windows_sys::Win32::System::JobObjects::{
+        AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation,
+        SetInformationJobObject, JOBOBJECT_BASIC_LIMIT_INFORMATION,
+        JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+    };
+
+    let job_raw = unsafe { CreateJobObjectW(std::ptr::null(), std::ptr::null()) };
+    if job_raw.is_null() {
+        return Err(io::Error::last_os_error());
+    }
+    let job = OwnedHandle::new(job_raw);
+    let limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION {
+        BasicLimitInformation: JOBOBJECT_BASIC_LIMIT_INFORMATION {
+            LimitFlags: JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let configured = unsafe {
+        SetInformationJobObject(
+            job.as_raw(),
+            JobObjectExtendedLimitInformation,
+            std::ptr::from_ref(&limits).cast::<std::ffi::c_void>(),
+            std::mem::size_of_val(&limits) as u32,
+        )
+    };
+    if configured == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    let assigned = unsafe { AssignProcessToJobObject(job.as_raw(), process_handle) };
+    if assigned == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(job)
 }
 
 impl ChildOwnership {
@@ -39,68 +81,31 @@ impl ChildOwnership {
         process_handle: windows_sys::Win32::Foundation::HANDLE,
         thread_handle: windows_sys::Win32::Foundation::HANDLE,
     ) -> Result<Self> {
-        use windows_sys::Win32::Foundation::CloseHandle;
-        use windows_sys::Win32::System::JobObjects::{
-            AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation,
-            SetInformationJobObject, JOBOBJECT_BASIC_LIMIT_INFORMATION,
-            JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
-        };
         use windows_sys::Win32::System::Threading::{ResumeThread, TerminateProcess};
 
-        let job = unsafe { CreateJobObjectW(std::ptr::null(), std::ptr::null()) };
-        if job.is_null() {
-            let error = io::Error::last_os_error();
-            unsafe {
-                TerminateProcess(process_handle, 1);
-                CloseHandle(thread_handle);
+        let thread = OwnedHandle::new(thread_handle);
+        let job = match create_and_assign_job(process_handle) {
+            Ok(job) => job,
+            Err(error) => {
+                unsafe {
+                    TerminateProcess(process_handle, 1);
+                }
+                return Err(error.into());
             }
-            return Err(error.into());
-        }
-        let limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION {
-            BasicLimitInformation: JOBOBJECT_BASIC_LIMIT_INFORMATION {
-                LimitFlags: JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
-                ..Default::default()
-            },
-            ..Default::default()
         };
-        let configured = unsafe {
-            SetInformationJobObject(
-                job,
-                JobObjectExtendedLimitInformation,
-                std::ptr::from_ref(&limits).cast::<std::ffi::c_void>(),
-                std::mem::size_of_val(&limits) as u32,
-            )
-        };
-        let assigned = if configured != 0 {
-            unsafe { AssignProcessToJobObject(job, process_handle) }
-        } else {
-            0
-        };
-        if configured == 0 || assigned == 0 {
-            let error = io::Error::last_os_error();
-            unsafe {
-                CloseHandle(job);
-                TerminateProcess(process_handle, 1);
-                CloseHandle(thread_handle);
-            }
-            return Err(error.into());
-        }
-        let resumed = unsafe { ResumeThread(thread_handle) };
-        unsafe { CloseHandle(thread_handle) };
+        let resumed = unsafe { ResumeThread(thread.as_raw()) };
+        drop(thread);
         if resumed == u32::MAX {
-            let error = io::Error::last_os_error();
-            unsafe {
-                CloseHandle(job);
-            }
-            return Err(error.into());
+            return Err(io::Error::last_os_error().into());
         }
         Ok(Self { armed: true, job })
     }
 
     #[cfg(windows)]
     pub(super) fn terminate_windows(&self) -> io::Result<()> {
-        let result =
-            unsafe { windows_sys::Win32::System::JobObjects::TerminateJobObject(self.job, 1) };
+        let result = unsafe {
+            windows_sys::Win32::System::JobObjects::TerminateJobObject(self.job.as_raw(), 1)
+        };
         if result == 0 {
             return Err(io::Error::last_os_error());
         }
@@ -116,7 +121,7 @@ impl ChildOwnership {
         let mut accounting = JOBOBJECT_BASIC_ACCOUNTING_INFORMATION::default();
         let result = unsafe {
             QueryInformationJobObject(
-                self.job,
+                self.job.as_raw(),
                 JobObjectBasicAccountingInformation,
                 std::ptr::from_mut(&mut accounting).cast::<std::ffi::c_void>(),
                 std::mem::size_of_val(&accounting) as u32,
@@ -133,41 +138,12 @@ impl ChildOwnership {
         #[cfg(windows)]
         {
             use std::os::windows::io::AsRawHandle;
-            use windows_sys::Win32::System::JobObjects::{
-                AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation,
-                SetInformationJobObject, JOBOBJECT_BASIC_LIMIT_INFORMATION,
-                JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+            let job = match create_and_assign_job(child.as_raw_handle() as _) {
+                Ok(job) => job,
+                Err(error) => return Err(kill_unclaimed_child(child, error).into()),
             };
-            let job = unsafe { CreateJobObjectW(std::ptr::null(), std::ptr::null()) };
-            if job.is_null() {
-                return Err(kill_unclaimed_child(child, io::Error::last_os_error()).into());
-            }
-            let limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION {
-                BasicLimitInformation: JOBOBJECT_BASIC_LIMIT_INFORMATION {
-                    LimitFlags: JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
-                    ..Default::default()
-                },
-                ..Default::default()
-            };
-            let configured = unsafe {
-                SetInformationJobObject(
-                    job,
-                    JobObjectExtendedLimitInformation,
-                    std::ptr::from_ref(&limits).cast::<std::ffi::c_void>(),
-                    std::mem::size_of_val(&limits) as u32,
-                )
-            };
-            let assigned = if configured != 0 {
-                unsafe { AssignProcessToJobObject(job, child.as_raw_handle() as _) }
-            } else {
-                0
-            };
-            if configured == 0 || assigned == 0 {
-                unsafe { windows_sys::Win32::Foundation::CloseHandle(job) };
-                return Err(kill_unclaimed_child(child, io::Error::last_os_error()).into());
-            }
             if let Err(error) = resume_suspended_child(child.id()) {
-                unsafe { windows_sys::Win32::Foundation::CloseHandle(job) };
+                drop(job);
                 let _ = child.wait();
                 return Err(error.into());
             }
@@ -197,12 +173,7 @@ impl ChildOwnership {
     pub(super) fn terminate(&self, _child: &mut Child) -> io::Result<()> {
         #[cfg(windows)]
         {
-            let result =
-                unsafe { windows_sys::Win32::System::JobObjects::TerminateJobObject(self.job, 1) };
-            if result == 0 {
-                return Err(io::Error::last_os_error());
-            }
-            Ok(())
+            self.terminate_windows()
         }
         #[cfg(unix)]
         {
@@ -222,7 +193,8 @@ impl ChildOwnership {
     pub(super) fn force_terminate(&self, child: &mut Child) -> io::Result<()> {
         #[cfg(windows)]
         {
-            self.terminate(child)
+            let _ = child;
+            self.terminate_windows()
         }
         #[cfg(unix)]
         {
@@ -243,24 +215,7 @@ impl ChildOwnership {
         #[cfg(windows)]
         {
             let _ = child;
-            use windows_sys::Win32::System::JobObjects::{
-                JobObjectBasicAccountingInformation, QueryInformationJobObject,
-                JOBOBJECT_BASIC_ACCOUNTING_INFORMATION,
-            };
-            let mut accounting = JOBOBJECT_BASIC_ACCOUNTING_INFORMATION::default();
-            let result = unsafe {
-                QueryInformationJobObject(
-                    self.job,
-                    JobObjectBasicAccountingInformation,
-                    std::ptr::from_mut(&mut accounting).cast::<std::ffi::c_void>(),
-                    std::mem::size_of_val(&accounting) as u32,
-                    std::ptr::null_mut(),
-                )
-            };
-            if result == 0 {
-                return Err(io::Error::last_os_error());
-            }
-            Ok(accounting.ActiveProcesses > 0)
+            self.has_live_windows_members()
         }
         #[cfg(unix)]
         {
@@ -281,10 +236,6 @@ impl Drop for ChildOwnership {
             unsafe {
                 libc::kill(-self.process_group, libc::SIGKILL);
             }
-        }
-        #[cfg(windows)]
-        unsafe {
-            windows_sys::Win32::Foundation::CloseHandle(self.job);
         }
     }
 }
@@ -314,42 +265,41 @@ fn kill_unclaimed_child(child: &mut Child, error: io::Error) -> io::Error {
 
 #[cfg(windows)]
 fn resume_suspended_child(process_id: u32) -> io::Result<()> {
-    use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
+    use windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE;
     use windows_sys::Win32::System::Diagnostics::ToolHelp::{
         CreateToolhelp32Snapshot, Thread32First, Thread32Next, TH32CS_SNAPTHREAD, THREADENTRY32,
     };
     use windows_sys::Win32::System::Threading::{OpenThread, ResumeThread, THREAD_SUSPEND_RESUME};
 
-    let snapshot = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0) };
-    if snapshot == INVALID_HANDLE_VALUE {
+    let snapshot_raw = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0) };
+    if snapshot_raw == INVALID_HANDLE_VALUE {
         return Err(io::Error::last_os_error());
     }
+    let snapshot = OwnedHandle::new(snapshot_raw);
     let mut entry = THREADENTRY32 {
         dwSize: std::mem::size_of::<THREADENTRY32>() as u32,
         ..Default::default()
     };
-    let mut found = unsafe { Thread32First(snapshot, &mut entry) } != 0;
-    let result = loop {
+    let mut found = unsafe { Thread32First(snapshot.as_raw(), &mut entry) } != 0;
+    loop {
         if !found {
-            break Err(io::Error::new(
+            return Err(io::Error::new(
                 io::ErrorKind::NotFound,
                 "workspace child suspended thread was not found",
             ));
         }
         if entry.th32OwnerProcessID == process_id {
-            let thread = unsafe { OpenThread(THREAD_SUSPEND_RESUME, 0, entry.th32ThreadID) };
-            if thread.is_null() {
-                break Err(io::Error::last_os_error());
+            let thread_raw = unsafe { OpenThread(THREAD_SUSPEND_RESUME, 0, entry.th32ThreadID) };
+            if thread_raw.is_null() {
+                return Err(io::Error::last_os_error());
             }
-            let resumed = unsafe { ResumeThread(thread) };
-            unsafe { CloseHandle(thread) };
+            let thread = OwnedHandle::new(thread_raw);
+            let resumed = unsafe { ResumeThread(thread.as_raw()) };
             if resumed == u32::MAX {
-                break Err(io::Error::last_os_error());
+                return Err(io::Error::last_os_error());
             }
-            break Ok(());
+            return Ok(());
         }
-        found = unsafe { Thread32Next(snapshot, &mut entry) } != 0;
-    };
-    unsafe { CloseHandle(snapshot) };
-    result
+        found = unsafe { Thread32Next(snapshot.as_raw(), &mut entry) } != 0;
+    }
 }

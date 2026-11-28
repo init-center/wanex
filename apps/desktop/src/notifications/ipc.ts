@@ -1,4 +1,5 @@
 import { createDesktopIpcRegistry } from "../ipc-registry.js";
+import { desktopMessagesFor } from "../localization/resources.js";
 import {
   NOTIFICATION_IPC,
   isAttentionBadgeCount,
@@ -51,14 +52,21 @@ export function installAttentionNotifications(options: {
       if (disposed || window.isFocused() || !options.supported() || (!byTarget.has(targetKey) && active.size >= 16)) return false;
       const previous = byTarget.get(targetKey);
       if (previous) { active.delete(previous); byTarget.delete(targetKey); previous.close(); }
+      const messages = desktopMessagesFor(options.locale());
       const copy =
         value.scheduled === true
-          ? options.locale() === "zh-CN"
-            ? { completed: "定时任务已完成", approval: "定时任务有一项操作需要你批准", failed: "定时任务执行失败，请查看详情", review: "定时任务需要你处理" }
-            : { completed: "Scheduled task completed", approval: "A scheduled task needs your approval", failed: "Scheduled task failed. Open the chat for details.", review: "A scheduled task needs your attention" }
-          : options.locale() === "zh-CN"
-            ? { completed: "回复已完成", approval: "有一项操作需要你批准", failed: "回复失败，请查看详情", review: "对话需要你处理" }
-            : { completed: "Response completed", approval: "An operation needs your approval", failed: "Response failed. Open the chat for details.", review: "A chat needs your attention" };
+          ? {
+              completed: messages.notifyScheduledCompleted,
+              approval: messages.notifyScheduledApproval,
+              failed: messages.notifyScheduledFailed,
+              review: messages.notifyScheduledReview,
+            }
+          : {
+              completed: messages.notifyResponseCompleted,
+              approval: messages.notifyResponseApproval,
+              failed: messages.notifyResponseFailed,
+              review: messages.notifyResponseReview,
+            };
       const title = value.title ? `Wanex · ${value.title}` : "Wanex";
       const notification = options.create({ title, body: copy[value.state], silent: true });
       active.add(notification);

@@ -376,12 +376,16 @@ export const ConversationTimeline = memo(function ConversationTimeline({
     `${canonicalRevision}|${findOpen ? "1" : "0"}|${safeFindIndex}|${highlightedRowId ?? ""}|${jumpHighlightQuery}`,
     findOpen ? undefined : { tokenize: true, restrictToActiveRow: true },
   );
-  useEffect(
-    () => () => {
+  const historySessionRef = useRef<string | undefined>(conversation.sessionId);
+  historySessionRef.current = conversation.sessionId;
+  const mountedTimelineRef = useRef(true);
+  useEffect(() => {
+    mountedTimelineRef.current = true;
+    return () => {
+      mountedTimelineRef.current = false;
       if (highlightTimer.current !== undefined) clearTimeout(highlightTimer.current);
-    },
-    [],
-  );
+    };
+  }, []);
 
   async function loadEarlierHistory(): Promise<void> {
     const sessionId = conversation.sessionId;
@@ -399,12 +403,14 @@ export const ConversationTimeline = memo(function ConversationTimeline({
           limit: conversation.historyPage.limit,
         },
       });
+      if (!mountedTimelineRef.current || historySessionRef.current !== sessionId) return;
       if (!loaded) {
         cancelHistoryPrepend();
         throw new Error(t("historyFailed"));
       }
       setHistoryLoadState("idle");
     } catch (reason) {
+      if (!mountedTimelineRef.current || historySessionRef.current !== sessionId) return;
       setHistoryLoadState("failed");
       setHistoryLoadError(reason instanceof Error ? reason.message : t("historyFailed"));
     }
@@ -769,7 +775,7 @@ export const ConversationTimeline = memo(function ConversationTimeline({
     });
   return (
     <OperationDetailContext.Provider
-      value={{ client, sessionId: conversation.sessionId, accessKey: operationAccessKey }}
+      value={{ client, sessionId: conversation.sessionId, accessKey: operationAccessKey, ...(onSnapshot === undefined ? {} : { onSnapshot }) }}
     >
       <GeneratedImageReveal client={client} sessionId={sessionId} operationId={conversation.operationId} rows={conversation.historyRows} runningGeneration={conversation.operation?.state === "running" && conversation.operation.transcript.rows.some(row => row.parts.some(part => part.type === "tool" && part.state === "running" && part.activityMessages?.summary.code === "generate_image"))}>
       <ConversationScrollArea

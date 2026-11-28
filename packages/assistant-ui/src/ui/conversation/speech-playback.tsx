@@ -129,7 +129,10 @@ export function SpeechPlaybackProvider({
     stop();
     if (!client.readAudioSpeechConfig) {
       setConfig(undefined);
-      return;
+      return () => {
+        runSeqRef.current += 1;
+        cleanupPlaybackResources();
+      };
     }
     let live = true;
     void client
@@ -143,9 +146,10 @@ export function SpeechPlaybackProvider({
       });
     return () => {
       live = false;
-      stop();
+      runSeqRef.current += 1;
+      cleanupPlaybackResources();
     };
-  }, [client, stop, syncConfig]);
+  }, [client, stop, syncConfig, cleanupPlaybackResources]);
 
   const speakWithBrowser = useCallback(
     (seq: number, chunks: readonly string[], messageId: string): boolean => {
@@ -257,7 +261,16 @@ export function SpeechPlaybackProvider({
             audioRef.current = audio;
 
             await new Promise<void>((resolve, reject) => {
+              const onAbort = () => {
+                try {
+                  audio.pause();
+                } catch {
+                  // Ignore pause error during abort.
+                }
+                finish();
+              };
               const finish = (err?: Error) => {
+                abort.signal.removeEventListener("abort", onAbort);
                 audio.onended = null;
                 audio.onerror = null;
                 audio.onplay = null;
@@ -268,18 +281,7 @@ export function SpeechPlaybackProvider({
                 if (err) reject(err);
                 else resolve();
               };
-              abort.signal.addEventListener(
-                "abort",
-                () => {
-                  try {
-                    audio.pause();
-                  } catch {
-                    // Ignore pause error during abort.
-                  }
-                  finish();
-                },
-                { once: true },
-              );
+              abort.signal.addEventListener("abort", onAbort, { once: true });
               audio.onplay = () => {
                 if (runSeqRef.current === seq) setStatus("playing");
               };

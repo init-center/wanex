@@ -119,7 +119,7 @@ it("keeps general menu identity and retranslates settled errors without dispatch
 it("keeps provider loads, credential drafts and focus stable while language changes", async () => {
   const pending = deferred<ProviderList>();
   const client: Client = { readSnapshot: vi.fn(), dispatchAction: vi.fn(), listProviders: vi.fn(() => pending.promise), configureProviderConnection: vi.fn(), removeProvider: vi.fn() };
-  const mounted = await render(<ModelsSection client={client} onSnapshot={vi.fn()} onError={vi.fn()} />);
+  const mounted = await render(<ModelsSection client={client} onSnapshot={vi.fn()} />);
   await act(async () => element<HTMLButtonElement>('[data-ui-action="add-provider"]').click());
   const draft = element<HTMLInputElement>('input[name="credential"]');
   await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(draft, "private-draft"); draft.dispatchEvent(new Event("input", { bubbles: true })); draft.focus(); });
@@ -132,7 +132,7 @@ it("keeps provider loads, credential drafts and focus stable while language chan
 it("preserves an edited credential while translating its dirty-close prompt", async () => {
   const providers: ProviderList = { kind: "assistant-host.configured-provider-list", providers: [{ connectionId: "openai", providerId: "openai", presetId: "openai", active: true, credentialConfigured: true, endpoints: [], inventory: { connectionId: "openai", connectionRevision: 7, modelsDigest: "exact-digest", models: [] } }] };
   const client: Client = { readSnapshot: vi.fn(), dispatchAction: vi.fn(), listProviders: vi.fn(async () => providers), removeProvider: vi.fn(), configureProviderConnection: vi.fn(async () => ({ kind: "web.provider-mutated" as const, providers, snapshot: {} as Snapshot })) };
-  const mounted = await render(<ModelsSection client={client} onSnapshot={vi.fn()} onError={vi.fn()} />);
+  const mounted = await render(<ModelsSection client={client} onSnapshot={vi.fn()} />);
   await act(async () => element('[data-ui-provider-menu]').dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })));
   await act(async () => { const edit = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(node => node.textContent === "Change API key"); if (!edit) throw new Error("Missing key command"); edit.click(); });
   const form = element<HTMLFormElement>('[data-ui-provider-form]'), credential = element<HTMLInputElement>('input[name="credential"]');

@@ -35,6 +35,9 @@ import {
   isExtractableTextMediaType,
   isOfficeDocumentMediaType
 } from "./document-extraction.js"
+import { resourceInputModality } from "./modality.js"
+
+export { resourceInputModality }
 
 const RESOURCE_CHUNK_BYTES = 256 * 1024
 const MAX_RESOURCE_BYTES = 25 * 1024 * 1024
@@ -499,29 +502,6 @@ export async function prepareProviderImage(
   }
   return { ...evidence, bytes: await readExactResourceBytes(storage, evidence),
     ...(sameResourceEvidence(source, evidence) ? {} : { originalResource: resourcePartEvidence(source) }) }
-}
-
-export function resourceInputModality(
-  resource: Pick<ResourceRecord, "kind" | "mediaType"> | ResourceInputEvidence
-): ModelInputModality {
-  if (resource.kind === "image") return "image"
-  if (resource.kind === "audio") return "audio"
-  if (resource.kind === "video") return "video"
-  if (resource.kind === "document") return "document"
-  const mediaType = resource.mediaType
-  if (mediaType?.startsWith("image/")) return "image"
-  if (mediaType?.startsWith("audio/")) return "audio"
-  if (mediaType?.startsWith("video/")) return "video"
-  if (
-    mediaType === "application/pdf" ||
-    isExtractableTextMediaType(mediaType) ||
-    isOfficeDocumentMediaType(mediaType)
-  ) {
-    return "document"
-  }
-  throw new Error(
-    `resource kind ${resource.kind} with media type ${mediaType ?? "unknown"} is not a provider input modality`
-  )
 }
 
 function assertResourceAvailable(resource: ResourceRecord): void {

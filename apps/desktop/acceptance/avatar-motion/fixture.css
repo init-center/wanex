@@ -50,9 +50,9 @@
 .avatar-motion-fixture select {
   font: inherit;
   min-height: 40px;
-  border: 1px solid var(--color-line);
+  border: 1px solid var(--line);
   border-radius: 12px;
-  background: var(--color-surface);
+  background: var(--card);
   color: inherit;
   padding: 8px 12px;
 }

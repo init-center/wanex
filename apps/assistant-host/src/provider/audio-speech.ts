@@ -1,14 +1,17 @@
-import { randomUUID } from "node:crypto"
 import type { Shell } from "@wanex/assistant"
 import type { JsonValue, ProviderConnection } from "@wanex/protocol"
 import type { SecretResolverPort, SecretStorePort } from "@wanex/runtime/secrets"
 import type { CoreStore } from "@wanex/storage"
 import {
+  createAudioCredentialRetirement,
+  persistAudioConfigWithCas,
+  resolveAudioCredentialMutation,
+} from "./audio-config.js"
+import {
   extractProviderErrorDetail,
   isLoopbackHost,
   normalizeAudioIdentifier as normalizeIdentifier,
   normalizeHttpBaseUrl,
-  urlOrigin,
 } from "./audio-http.js"
 
 export const MAX_AUDIO_SPEECH_TEXT_CHARS = 4_096
@@ -446,6 +449,14 @@ export function createLocalAudioSpeechPort(options: {
     }
   }
 
+  const retirement = createAudioCredentialRetirement({
+    configKey: VOICE_SPEECH_CONFIG_KEY,
+    label: "voice output",
+    storage: options.storage,
+    credentialStore: options.credentialStore,
+    readLiveRef: async () => (await readStoredConfig()).stored.secretRef,
+  })
+
   return {
     async readConfig() {
       const { stored } = await readStoredConfig()
@@ -508,42 +519,20 @@ export function createLocalAudioSpeechPort(options: {
           )
         }
 
-        const rawCredential = request.credential?.trim()
-        let nextSecretRef: string | undefined
-        if (request.clearCredential === true) {
-          nextSecretRef = undefined
-          refToDelete = previous.secretRef
-        } else if (rawCredential !== undefined && rawCredential.length > 0) {
-          if (rawCredential.length > 16_384 || /[^\x20-\x7e]/.test(rawCredential)) {
-            throw new LocalAudioSpeechError(
-              400,
-              "invalid_configuration",
-              "API key contains unsupported characters."
-            )
-          }
-          if (
-            options.credentialStore === undefined ||
-            options.createCredentialRef === undefined
-          ) {
-            throw new LocalAudioSpeechError(
-              400,
-              "invalid_configuration",
-              "Credential store is unavailable for saving a voice output API key."
-            )
-          }
-          newlyCreatedRef = options.createCredentialRef(randomUUID())
-          await options.credentialStore.put({ ref: newlyCreatedRef, value: rawCredential })
-          nextSecretRef = newlyCreatedRef
-          refToDelete = previous.secretRef
-        } else if (
-          previous.secretRef !== undefined &&
-          urlOrigin(previous.baseUrl) === urlOrigin(baseUrl)
-        ) {
-          nextSecretRef = previous.secretRef
-        } else if (previous.secretRef !== undefined) {
-          nextSecretRef = undefined
-          refToDelete = previous.secretRef
-        }
+        const credential = await resolveAudioCredentialMutation({
+          rawCredential: request.credential,
+          clearCredential: request.clearCredential,
+          previousBaseUrl: previous.baseUrl,
+          previousSecretRef: previous.secretRef,
+          nextBaseUrl: baseUrl,
+          credentialStore: options.credentialStore,
+          createCredentialRef: options.createCredentialRef,
+          unavailableMessage: "Credential store is unavailable for saving a voice output API key.",
+          createError: (status, message) =>
+            new LocalAudioSpeechError(status, "invalid_configuration", message),
+        })
+        newlyCreatedRef = credential.newlyCreatedRef
+        refToDelete = credential.refToDelete
 
         nextStored = {
           mode: "custom",
@@ -552,7 +541,9 @@ export function createLocalAudioSpeechPort(options: {
           ...(voice === undefined ? {} : { voice }),
           speed,
           autoSpeakAfterVoiceInput,
-          ...(nextSecretRef === undefined ? {} : { secretRef: nextSecretRef }),
+          ...(credential.nextSecretRef === undefined
+            ? {}
+            : { secretRef: credential.nextSecretRef }),
         }
       }
 
@@ -566,24 +557,20 @@ export function createLocalAudioSpeechPort(options: {
         ...(nextStored.secretRef === undefined ? {} : { secretRef: nextStored.secretRef }),
       }
 
-      const applied = await options.storage.compareAndApplyConfigMutations({
-        conditions: [{ key: VOICE_SPEECH_CONFIG_KEY, expectedRevision: revision }],
-        puts: [{ key: VOICE_SPEECH_CONFIG_KEY, value: persisted }],
-        deletes: [],
+      await persistAudioConfigWithCas({
+        storage: options.storage,
+        configKey: VOICE_SPEECH_CONFIG_KEY,
+        expectedRevision: revision,
+        persisted,
+        nextSecretRef: nextStored.secretRef,
+        refToDelete,
+        newlyCreatedRef,
+        credentialStore: options.credentialStore,
+        retirement,
+        conflictMessage: "Voice output settings changed concurrently; please retry.",
+        createError: (status, message) =>
+          new LocalAudioSpeechError(status, "invalid_configuration", message),
       })
-      if (applied.kind !== "applied") {
-        if (newlyCreatedRef !== undefined) {
-          await options.credentialStore?.delete(newlyCreatedRef).catch(() => {})
-        }
-        throw new LocalAudioSpeechError(
-          409,
-          "invalid_configuration",
-          "Voice output settings changed concurrently; please retry."
-        )
-      }
-      if (refToDelete !== undefined && refToDelete !== nextStored.secretRef) {
-        await options.credentialStore?.delete(refToDelete).catch(() => {})
-      }
 
       return (await resolveSnapshot(nextStored)).snapshot
     },

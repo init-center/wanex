@@ -13,21 +13,21 @@
 }
 .workflow-card h3 {
   margin: 4px 0 8px;
-  color: var(--color-text);
-  font-size: var(--font-size-lg);
+  color: var(--text);
+  font-size: var(--fs-reading);
   line-height: 22px;
   font-weight: 620;
 }
 .workflow-card h4 {
   margin: 14px 0 6px;
-  color: var(--color-text-secondary);
-  font-size: var(--font-size-xs);
+  color: var(--text-2);
+  font-size: var(--fs-caption);
   font-weight: 620;
 }
 .workflow-card p,
 .workflow-card li {
-  color: var(--color-text-secondary);
-  font-size: var(--font-size-md);
+  color: var(--text-2);
+  font-size: var(--fs-body);
   line-height: 1.55;
 }
 .workflow-card ol,
@@ -38,17 +38,17 @@
   margin-top: 6px;
 }
 .workflow-card li strong {
-  color: var(--color-text);
+  color: var(--text);
   font-weight: 580;
 }
 .workflow-card li p {
   margin: 2px 0 0;
-  font-size: var(--font-size-sm);
+  font-size: var(--fs-small);
 }
 .workflow-card li small {
   display: block;
-  color: var(--color-text-muted);
-  font-size: var(--font-size-xs);
+  color: var(--text-3);
+  font-size: var(--fs-caption);
 }
 .workflow-card > button {
   margin-top: 12px;
@@ -56,11 +56,11 @@
 .workflow-card > button {
   min-height: 34px;
   padding: 0 14px;
-  color: var(--color-text);
-  background: var(--color-surface);
-  border: 1px solid var(--color-line-strong);
-  border-radius: var(--radius-control);
-  font-size: var(--font-size-sm);
+  color: var(--text);
+  background: var(--card);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-md);
+  font-size: var(--fs-small);
   cursor: pointer;
 }
 .panel {
@@ -71,8 +71,8 @@
   gap: 12px;
 }
 .advanced [data-ui-disclosure-trigger] {
-  color: var(--color-text-secondary);
-  font-size: var(--font-size-sm);
+  color: var(--text-2);
+  font-size: var(--fs-small);
   cursor: pointer;
 }
 .text-action {
@@ -91,16 +91,16 @@
   align-items: center;
   gap: 5px;
   padding: 3px 9px;
-  color: var(--color-text);
-  background: var(--color-control-selected);
+  color: var(--text);
+  background: var(--selected);
   border: 0;
   border-radius: var(--r-full);
-  font-size: var(--font-size-sm);
+  font-size: var(--fs-small);
   line-height: 20px;
   cursor: pointer;
 }
 .plan-mode:hover:not(:disabled) {
-  background: var(--color-control-hover);
+  background: var(--hover);
 }
 .plan-mode:disabled {
   opacity: 0.5;
@@ -144,7 +144,7 @@
   cursor: default;
 }
 .goal-progress { width: calc(100% - 28px); min-width: 0; display: flex; align-items: center; gap: 10px; height: 38px; margin: 0 14px -6px; padding: 0 8px 6px 12px; border-radius: var(--r-lg) var(--r-lg) 0 0; color: var(--text-2); background: var(--tray); font-size: var(--fs-small); }
-.goal-title .goal-success { color: var(--color-success); }
+.goal-title .goal-success { color: var(--ok); }
 .goal-title {
   min-width: 0;
   flex: 1;
@@ -154,8 +154,8 @@
   min-height: 32px;
   padding: 0;
   border: 0;
-  border-radius: var(--radius-control);
-  color: var(--color-text);
+  border-radius: var(--r-md);
+  color: var(--text);
   background: transparent;
   font: inherit;
   text-align: start;
@@ -163,7 +163,7 @@
 }
 .goal-title svg {
   flex: none;
-  color: var(--color-text-secondary);
+  color: var(--text-2);
 }
 .goal-title span {
   overflow: hidden;
@@ -171,7 +171,7 @@
   white-space: nowrap;
 }
 .goal-state { flex: none; padding: 1px 7px; border-radius: var(--r-full); font-size: var(--fs-caption); }
-.goal-progress[data-ui-goal-state="succeeded"] .goal-state { color: var(--color-success); background: var(--color-success-soft); }
+.goal-progress[data-ui-goal-state="succeeded"] .goal-state { color: var(--ok); background: var(--ok-soft); }
 .quiet-action {
   flex: none;
   display: inline-flex;
@@ -181,17 +181,17 @@
   min-width: 30px;
   min-height: 30px;
   padding: 4px 6px;
-  color: var(--color-text-secondary);
+  color: var(--text-2);
   background: transparent;
   border: 0;
-  border-radius: var(--radius-control);
+  border-radius: var(--r-md);
   font: inherit;
   cursor: pointer;
 }
 .quiet-action:hover:not(:disabled),
 .goal-title:hover {
-  background: var(--color-control-hover);
-  color: var(--color-text);
+  background: var(--hover);
+  color: var(--text);
 }
 .quiet-action:disabled {
   opacity: 0.5;

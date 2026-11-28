@@ -95,7 +95,7 @@ impl SystemService {
         validate_put_manifest(request)?;
         let now = crate::util::now_ms();
         let mut conn = self.connect()?;
-        let tx = crate::db::begin_immediate_write_transaction(&mut conn)?;
+        let tx = crate::db::begin_write_transaction(&mut conn)?;
         let record = put_plugin_manifest_tx(&tx, request, now)?;
         tx.commit()?;
         Ok(record)
@@ -189,7 +189,7 @@ impl SystemService {
             None
         };
         let mut conn = self.connect()?;
-        let tx = crate::db::begin_immediate_write_transaction(&mut conn)?;
+        let tx = crate::db::begin_write_transaction(&mut conn)?;
         let existing =
             get_manifest_by_plugin_tx(&tx, &request.plugin_id, Some(request.version.as_str()))?
                 .ok_or_else(|| {

@@ -170,13 +170,17 @@ export function CommandPalette({
     if (!needsMetadata || !client || metadataStatusRef.current !== "idle") return;
     const requestEpoch = metadataEpochRef.current;
     metadataStatusRef.current = "loading";
+    let anyFailed = false;
     const loadAssistants = typeof client.dispatchAction === "function"
       ? client
           .dispatchAction({ type: "list-assistants" })
           .then((result) => {
+            if (metadataEpochRef.current !== requestEpoch) return;
+            if (!result?.ok) {
+              anyFailed = true;
+              return;
+            }
             if (
-              metadataEpochRef.current !== requestEpoch ||
-              !result?.ok ||
               result.output?.kind !== "web.assistant-library" ||
               !isAssistantLibrary(result.output.result)
             ) {
@@ -188,7 +192,9 @@ export function CommandPalette({
                 .map(summarizeAssistant),
             );
           })
-          .catch(() => {})
+          .catch(() => {
+            anyFailed = true;
+          })
       : Promise.resolve();
     const loadChannels = client.channelSettings?.listChannels
       ? client.channelSettings
@@ -196,11 +202,13 @@ export function CommandPalette({
           .then((items) => {
             if (metadataEpochRef.current === requestEpoch) setChannels(items);
           })
-          .catch(() => {})
+          .catch(() => {
+            anyFailed = true;
+          })
       : Promise.resolve();
     void Promise.all([loadAssistants, loadChannels]).finally(() => {
       if (metadataEpochRef.current === requestEpoch) {
-        metadataStatusRef.current = "loaded";
+        metadataStatusRef.current = anyFailed ? "idle" : "loaded";
       }
     });
   }, [client, needsMetadata]);

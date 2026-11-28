@@ -547,7 +547,7 @@ impl SystemService {
         validate_provenance_request(request)?;
         let now = crate::util::now_ms();
         let mut conn = self.connect()?;
-        let tx = crate::db::begin_immediate_write_transaction(&mut conn)?;
+        let tx = crate::db::begin_write_transaction(&mut conn)?;
         let record = record_resource_provenance_tx(&tx, request, now)?;
         tx.commit()?;
         Ok(record)

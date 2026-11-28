@@ -61,7 +61,7 @@ function classifyTranscriptionError(error: unknown): VoiceInputError {
   if (
     code === "no_transcription_provider" ||
     code === "missing_credential" ||
-    /Settings → Models|no_transcription_provider/i.test(message)
+    /no_transcription_provider/i.test(message)
   ) {
     return { code: "no_provider", detail: message };
   }
@@ -95,6 +95,7 @@ export function useVoiceInput(options: {
   const chunksRef = useRef<Blob[]>([]);
   const timerRef = useRef<ReturnType<typeof setInterval> | undefined>(undefined);
   const cancelledRef = useRef(false);
+  const busyRef = useRef(false);
   const mountedRef = useRef(true);
 
   const stopTimer = useCallback(() => {
@@ -122,6 +123,7 @@ export function useVoiceInput(options: {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
+      busyRef.current = false;
       cancelledRef.current = true;
       stopTimer();
       const recorder = recorderRef.current;
@@ -149,6 +151,7 @@ export function useVoiceInput(options: {
 
   const cancel = useCallback(() => {
     cancelledRef.current = true;
+    busyRef.current = false;
     stopTimer();
     const recorder = recorderRef.current;
     recorderRef.current = undefined;
@@ -180,12 +183,13 @@ export function useVoiceInput(options: {
   }, [cancel, stopTimer]);
 
   const start = useCallback(async () => {
-    if (state !== "idle") return;
+    if (busyRef.current) return;
     if (!supported || clientRef.current.transcribeAudio === undefined) {
       setError({ code: "unsupported" });
       return;
     }
 
+    busyRef.current = true;
     setError(undefined);
     cancelledRef.current = false;
     chunksRef.current = [];
@@ -196,8 +200,12 @@ export function useVoiceInput(options: {
     if (clientRef.current.readAudioTranscriptionConfig !== undefined) {
       try {
         const snapshot = await clientRef.current.readAudioTranscriptionConfig();
-        if (!mountedRef.current || cancelledRef.current) return;
+        if (!mountedRef.current || cancelledRef.current) {
+          busyRef.current = false;
+          return;
+        }
         if (!snapshot.readiness.ready) {
+          busyRef.current = false;
           setState("idle");
           setError({ code: "no_provider" });
           return;
@@ -211,6 +219,7 @@ export function useVoiceInput(options: {
     try {
       stream = await navigator.mediaDevices.getUserMedia({ audio: true });
     } catch (err) {
+      busyRef.current = false;
       if (!mountedRef.current) return;
       setState("idle");
       setError(
@@ -222,6 +231,7 @@ export function useVoiceInput(options: {
     }
 
     if (!mountedRef.current || cancelledRef.current) {
+      busyRef.current = false;
       for (const track of stream.getTracks()) track.stop();
       return;
     }
@@ -235,6 +245,7 @@ export function useVoiceInput(options: {
           ? new MediaRecorder(stream)
           : new MediaRecorder(stream, { mimeType });
     } catch (err) {
+      busyRef.current = false;
       releaseStream();
       setState("idle");
       setError({ code: "failed", detail: err instanceof Error ? err.message : String(err) });
@@ -256,6 +267,7 @@ export function useVoiceInput(options: {
       const recordedChunks = chunksRef.current;
       chunksRef.current = [];
       if (wasCancelled || !mountedRef.current) {
+        busyRef.current = false;
         if (mountedRef.current) {
           setState("idle");
           setElapsedSeconds(0);
@@ -267,6 +279,7 @@ export function useVoiceInput(options: {
         recorder.mimeType || mimeType || recordedChunks[0]?.type || "audio/webm";
       const blob = new Blob(recordedChunks, { type: resolvedMime });
       if (blob.size === 0) {
+        busyRef.current = false;
         setState("idle");
         setElapsedSeconds(0);
         setError({ code: "empty" });
@@ -287,6 +300,7 @@ export function useVoiceInput(options: {
             ...(languageRef.current === undefined ? {} : { language: languageRef.current }),
           });
           if (!mountedRef.current || cancelledRef.current) return;
+          busyRef.current = false;
           setState("idle");
           setElapsedSeconds(0);
           if (result.text.trim().length === 0) {
@@ -296,6 +310,7 @@ export function useVoiceInput(options: {
           onTranscriptRef.current(result.text.trim());
         } catch (err) {
           if (!mountedRef.current || cancelledRef.current) return;
+          busyRef.current = false;
           setState("idle");
           setElapsedSeconds(0);
           setError(classifyTranscriptionError(err));
@@ -304,6 +319,7 @@ export function useVoiceInput(options: {
     };
 
     recorder.onerror = () => {
+      busyRef.current = false;
       stopTimer();
       recorderRef.current = undefined;
       releaseStream();
@@ -326,7 +342,7 @@ export function useVoiceInput(options: {
         return next;
       });
     }, 1_000);
-  }, [releaseStream, state, stop, stopTimer, supported]);
+  }, [releaseStream, stop, stopTimer, supported]);
 
   return {
     supported,

@@ -1,14 +1,17 @@
-import { randomUUID } from "node:crypto"
 import type { Shell } from "@wanex/assistant"
 import type { JsonValue, ModelEndpoint, ProviderConnection } from "@wanex/protocol"
 import type { SecretResolverPort, SecretStorePort } from "@wanex/runtime/secrets"
 import type { CoreStore } from "@wanex/storage"
 import {
+  createAudioCredentialRetirement,
+  persistAudioConfigWithCas,
+  resolveAudioCredentialMutation,
+} from "./audio-config.js"
+import {
   extractProviderErrorDetail,
   isLoopbackHost,
   normalizeAudioIdentifier as normalizeModelId,
   normalizeHttpBaseUrl,
-  urlOrigin,
 } from "./audio-http.js"
 
 export const MAX_AUDIO_TRANSCRIPTION_BYTES = 25 * 1024 * 1024
@@ -462,6 +465,14 @@ export function createLocalAudioTranscriptionPort(options: {
     }
   }
 
+  const retirement = createAudioCredentialRetirement({
+    configKey: VOICE_TRANSCRIPTION_CONFIG_KEY,
+    label: "voice transcription",
+    storage: options.storage,
+    credentialStore: options.credentialStore,
+    readLiveRef: async () => (await readStoredConfig()).stored.secretRef,
+  })
+
   return {
     async readConfig() {
       const { stored } = await readStoredConfig()
@@ -515,50 +526,29 @@ export function createLocalAudioTranscriptionPort(options: {
           )
         }
 
-        const rawCredential = request.credential?.trim()
-        let nextSecretRef: string | undefined
-        if (request.clearCredential === true) {
-          nextSecretRef = undefined
-          refToDelete = previous.secretRef
-        } else if (rawCredential !== undefined && rawCredential.length > 0) {
-          if (rawCredential.length > 16_384 || /[^\x20-\x7e]/.test(rawCredential)) {
-            throw new LocalAudioTranscriptionError(
-              400,
-              "invalid_configuration",
-              "API key contains unsupported characters."
-            )
-          }
-          if (
-            options.credentialStore === undefined ||
-            options.createCredentialRef === undefined
-          ) {
-            throw new LocalAudioTranscriptionError(
-              400,
-              "invalid_configuration",
-              "Credential store is unavailable for saving a voice API key."
-            )
-          }
-          newlyCreatedRef = options.createCredentialRef(randomUUID())
-          await options.credentialStore.put({ ref: newlyCreatedRef, value: rawCredential })
-          nextSecretRef = newlyCreatedRef
-          refToDelete = previous.secretRef
-        } else if (
-          previous.secretRef !== undefined &&
-          urlOrigin(previous.baseUrl) === urlOrigin(baseUrl)
-        ) {
-          nextSecretRef = previous.secretRef
-        } else if (previous.secretRef !== undefined) {
-          // Host/origin changed without supplying a new key: never carry credentials across origins.
-          nextSecretRef = undefined
-          refToDelete = previous.secretRef
-        }
+        const credential = await resolveAudioCredentialMutation({
+          rawCredential: request.credential,
+          clearCredential: request.clearCredential,
+          previousBaseUrl: previous.baseUrl,
+          previousSecretRef: previous.secretRef,
+          nextBaseUrl: baseUrl,
+          credentialStore: options.credentialStore,
+          createCredentialRef: options.createCredentialRef,
+          unavailableMessage: "Credential store is unavailable for saving a voice API key.",
+          createError: (status, message) =>
+            new LocalAudioTranscriptionError(status, "invalid_configuration", message),
+        })
+        newlyCreatedRef = credential.newlyCreatedRef
+        refToDelete = credential.refToDelete
 
         nextStored = {
           mode: "custom",
           protocol,
           baseUrl,
           modelId,
-          ...(nextSecretRef === undefined ? {} : { secretRef: nextSecretRef }),
+          ...(credential.nextSecretRef === undefined
+            ? {}
+            : { secretRef: credential.nextSecretRef }),
         }
       }
 
@@ -570,24 +560,20 @@ export function createLocalAudioTranscriptionPort(options: {
         ...(nextStored.secretRef === undefined ? {} : { secretRef: nextStored.secretRef }),
       }
 
-      const applied = await options.storage.compareAndApplyConfigMutations({
-        conditions: [{ key: VOICE_TRANSCRIPTION_CONFIG_KEY, expectedRevision: revision }],
-        puts: [{ key: VOICE_TRANSCRIPTION_CONFIG_KEY, value: persisted }],
-        deletes: [],
+      await persistAudioConfigWithCas({
+        storage: options.storage,
+        configKey: VOICE_TRANSCRIPTION_CONFIG_KEY,
+        expectedRevision: revision,
+        persisted,
+        nextSecretRef: nextStored.secretRef,
+        refToDelete,
+        newlyCreatedRef,
+        credentialStore: options.credentialStore,
+        retirement,
+        conflictMessage: "Voice transcription settings changed concurrently; please retry.",
+        createError: (status, message) =>
+          new LocalAudioTranscriptionError(status, "invalid_configuration", message),
       })
-      if (applied.kind !== "applied") {
-        if (newlyCreatedRef !== undefined) {
-          await options.credentialStore?.delete(newlyCreatedRef).catch(() => {})
-        }
-        throw new LocalAudioTranscriptionError(
-          409,
-          "invalid_configuration",
-          "Voice transcription settings changed concurrently; please retry."
-        )
-      }
-      if (refToDelete !== undefined && refToDelete !== nextStored.secretRef) {
-        await options.credentialStore?.delete(refToDelete).catch(() => {})
-      }
 
       return (await resolveSnapshot(nextStored)).snapshot
     },

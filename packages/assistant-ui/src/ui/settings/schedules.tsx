@@ -1,6 +1,7 @@
 import { useListLayoutMotion } from "../primitives/use-list-layout-motion.js";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { isAssistantLibrary, type AssistantProfile } from "@wanex/assistant/assistants";
+import type { AssistantProfile } from "@wanex/assistant/assistants";
+import { parseAssistantLibraryOutput } from "../shared/assistant-library.js";
 import type {
   ScheduleDefinition,
   ScheduleDefinitionSummary,
@@ -63,6 +64,7 @@ export function SchedulesSection({
   const [form, setForm] = useState<ScheduleFormState>()
   const formBaseline = useRef<ScheduleFormState | undefined>(undefined);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const pendingNavigation = useRef<(() => void) | undefined>(undefined);
   const [conflict, setConflict] = useState(false);
   const [review, setReview] = useState<ScheduleDefinition>();
   const reviewPanel = useRef<HTMLDivElement>(null);
@@ -110,6 +112,7 @@ export function SchedulesSection({
       if (form !== undefined) {
         if (JSON.stringify(form) !== JSON.stringify(formBaseline.current)) {
           discardReturn.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+          pendingNavigation.current = next;
           setConfirmDiscard(true);
           return;
         }
@@ -145,14 +148,11 @@ export function SchedulesSection({
     let active = true;
     void Promise.resolve(dispatchRef.current({ type: "list-assistants" }))
       .then((result) => {
-        if (!active || !result?.ok) return;
-        const output = result.output;
-        if (
-          output?.kind === "web.assistant-library" &&
-          isAssistantLibrary(output.result)
-        ) {
+        if (!active) return;
+        const list = parseAssistantLibraryOutput(result);
+        if (list !== undefined) {
           assistantsLoaded.current = true;
-          setAssistants(output.result.assistants);
+          setAssistants(list);
         }
       })
       .catch(() => {});
@@ -689,8 +689,16 @@ export function SchedulesSection({
         />
         {confirmDiscard ? <SettingsConfirmation qa="schedule-draft" title={t("unsavedChanges")} description={t("unsavedChangesHint")}
           busy={busy} isBusy={isBusy} returnFocus={discardReturn} fallbackFocus={editorReturn}
-          confirmLabel={t("discardChanges")} cancelLabel={t("keepEditing")} onCancel={() => setConfirmDiscard(false)}
-          onConfirm={() => { setConfirmDiscard(false); setForm(undefined); clearFeedback(); }}/> : null}
+          confirmLabel={t("discardChanges")} cancelLabel={t("keepEditing")}
+          onCancel={() => { pendingNavigation.current = undefined; setConfirmDiscard(false); }}
+          onConfirm={() => {
+            const next = pendingNavigation.current;
+            pendingNavigation.current = undefined;
+            setConfirmDiscard(false);
+            setForm(undefined);
+            clearFeedback();
+            next?.();
+          }}/> : null}
         </EditorDialog>
       )}
 

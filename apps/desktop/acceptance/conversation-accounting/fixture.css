@@ -1,3 +1,3 @@
 .accounting-layout { display: flex; flex: 1; min-height: 0; }
 .accounting-layout > main { flex: 1; min-width: 0; }
-.accounting-layout textarea { width: 100%; height: 90px; padding: 12px; resize: none; color: var(--color-text); background: transparent; border: 0; font: inherit; outline: 0; }
+.accounting-layout textarea { width: 100%; height: 90px; padding: 12px; resize: none; color: var(--text); background: transparent; border: 0; font: inherit; outline: 0; }

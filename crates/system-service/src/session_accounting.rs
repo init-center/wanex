@@ -12,7 +12,7 @@ impl SystemService {
         if accounting_initialized(&conn)? {
             return Ok(());
         }
-        let tx = crate::db::begin_immediate_write_transaction(&mut conn)?;
+        let tx = crate::db::begin_write_transaction(&mut conn)?;
         if !accounting_initialized(&tx)? {
             tx.execute_batch(include_str!("session_accounting/schema.sql"))?;
         }
@@ -121,7 +121,7 @@ impl SystemService {
             return Err(invalid("invalid accounting checkpoint"));
         }
         let mut conn = self.connect()?;
-        let tx = crate::db::begin_immediate_write_transaction(&mut conn)?;
+        let tx = crate::db::begin_write_transaction(&mut conn)?;
         let (revision, current_context, _) = source_revisions(&tx, session_id)?;
         if revision != expected_revision || current_context != context_revision {
             return Ok(false);

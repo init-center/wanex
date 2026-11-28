@@ -1,12 +1,12 @@
 use super::super::protocol::SandboxSpec;
-use super::super::win_command::to_wide_null;
+use super::super::win_command::{to_wide_null, OwnedHandle};
 use super::{derive_capability_sid_subauthorities, windows_paths_overlap};
 use crate::{Result, SystemServiceError};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::io;
 use std::path::{Path, PathBuf};
-use windows_sys::Win32::Foundation::{CloseHandle, LocalFree, ERROR_SUCCESS, HANDLE};
+use windows_sys::Win32::Foundation::{LocalFree, ERROR_SUCCESS, HANDLE};
 use windows_sys::Win32::Security::Authorization::{
     GetNamedSecurityInfoW, SetEntriesInAclW, SetNamedSecurityInfoW, DENY_ACCESS, EXPLICIT_ACCESS_W,
     GRANT_ACCESS, NO_MULTIPLE_TRUSTEE, REVOKE_ACCESS, SE_FILE_OBJECT, TRUSTEE_IS_SID,
@@ -129,19 +129,6 @@ impl Drop for OwnedAllocatedSid {
     }
 }
 
-struct OwnedHandle(HANDLE);
-
-impl Drop for OwnedHandle {
-    fn drop(&mut self) {
-        if !self.0.is_null() {
-            unsafe {
-                CloseHandle(self.0);
-            }
-            self.0 = std::ptr::null_mut();
-        }
-    }
-}
-
 pub(in super::super) struct PreparedWindowsSandbox {
     token: OwnedHandle,
     revocable_temp: Option<(String, PSID)>,
@@ -184,9 +171,9 @@ impl PreparedWindowsSandbox {
         {
             return Err(SystemServiceError::Io(io::Error::last_os_error()));
         }
-        let current_token = OwnedHandle(current_token_raw);
+        let current_token = OwnedHandle::new(current_token_raw);
 
-        let (logon_buf, logon_sid) = query_logon_sid(current_token.0)?;
+        let (logon_buf, logon_sid) = query_logon_sid(current_token.as_raw())?;
 
         let mut capability_sids: Vec<OwnedAllocatedSid> = Vec::new();
         let mut workspace_sids: Vec<PSID> = Vec::new();
@@ -282,7 +269,7 @@ impl PreparedWindowsSandbox {
         let mut restricted_raw: HANDLE = std::ptr::null_mut();
         if unsafe {
             CreateRestrictedToken(
-                current_token.0,
+                current_token.as_raw(),
                 DISABLE_MAX_PRIVILEGE | WRITE_RESTRICTED,
                 0,
                 std::ptr::null(),
@@ -300,7 +287,7 @@ impl PreparedWindowsSandbox {
             }
             return Err(SystemServiceError::Io(err));
         }
-        let restricted = OwnedHandle(restricted_raw);
+        let restricted = OwnedHandle::new(restricted_raw);
 
         // Downgrade integrity level to Low so ambient writes/deletes outside Low-labeled roots fail closed.
         let sid_len = unsafe { GetLengthSid(low_integrity.as_psid()) } as usize;
@@ -319,7 +306,7 @@ impl PreparedWindowsSandbox {
         }
         if unsafe {
             SetTokenInformation(
-                restricted.0,
+                restricted.as_raw(),
                 TokenIntegrityLevel,
                 label_buf.as_ptr().cast(),
                 label_bytes as u32,
@@ -334,7 +321,7 @@ impl PreparedWindowsSandbox {
         }
 
         // Configure token default DACL so newly created kernel objects (pipes/events) remain accessible.
-        if let Err(err) = set_token_default_dacl(restricted.0, default_dacl_sid) {
+        if let Err(err) = set_token_default_dacl(restricted.as_raw(), default_dacl_sid) {
             if let Some((temp_path, temp_sid)) = revocable_temp.take() {
                 let _ = revoke_directory_write_grant(&temp_path, temp_sid);
             }
@@ -353,7 +340,7 @@ impl PreparedWindowsSandbox {
     }
 
     pub(in super::super) fn token_handle(&self) -> HANDLE {
-        self.token.0
+        self.token.as_raw()
     }
 }
 

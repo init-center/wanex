@@ -24,7 +24,7 @@ impl SystemService {
         let now = crate::util::now_ms();
         let lease_expires_at = checked_lease(now, request.lease_ms)?;
         let mut conn = self.connect()?;
-        let tx = crate::db::begin_immediate_write_transaction(&mut conn)?;
+        let tx = crate::db::begin_write_transaction(&mut conn)?;
 
         crate::agent_tasks::validate_workspace_task_tx(&tx, request)?;
         if let Some(existing) = get_run_tx(&tx, &request.id)? {
@@ -112,7 +112,7 @@ impl SystemService {
         let lease_expires_at = checked_lease(now, request.lease_ms)?;
         let token_hash = claim_token_hash(&request.claim_token);
         let mut conn = self.connect()?;
-        let tx = crate::db::begin_immediate_write_transaction(&mut conn)?;
+        let tx = crate::db::begin_write_transaction(&mut conn)?;
         let run = require_run_tx(&tx, &request.run_id)?;
         if run.state == "released" {
             let snapshot = snapshot_tx(&tx, run)?;
@@ -195,7 +195,7 @@ impl SystemService {
         let lease_expires_at = checked_lease(now, request.lease_ms)?;
         let token_hash = claim_token_hash(&request.claim_token);
         let mut conn = self.connect()?;
-        let tx = crate::db::begin_immediate_write_transaction(&mut conn)?;
+        let tx = crate::db::begin_write_transaction(&mut conn)?;
         let run = require_run_tx(&tx, &request.run_id)?;
 
         if run.state == "released" {
@@ -307,7 +307,7 @@ impl SystemService {
         let now = crate::util::now_ms();
         let lease_expires_at = checked_lease(now, request.lease_ms)?;
         let mut conn = self.connect()?;
-        let tx = crate::db::begin_immediate_write_transaction(&mut conn)?;
+        let tx = crate::db::begin_write_transaction(&mut conn)?;
         require_run_tx(&tx, &request.run_id)?;
         require_live_attempt_tx(
             &tx,

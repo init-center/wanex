@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useCallback, useState, type FormEvent, type ReactNode } from "react";
 import type {
   AudioTranscriptionConfigSnapshot,
   AudioTranscriptionMode,
   AudioTranscriptionProtocol,
   Client,
+  SaveAudioTranscriptionConfigRequest,
 } from "../../client/contracts.js";
 import { useAppTranslation } from "../../i18n/provider.js";
 import { AudioLines, CheckCircle2, ChevronRight } from "../icons/index.js";
@@ -13,6 +14,7 @@ import { Segmented } from "../primitives/segmented.js";
 import buttons from "../primitives/styles.module.css";
 import { StatusToast } from "../primitives/toast.js";
 import styles from "./model-settings.module.css";
+import { useVoiceConfigDialog } from "./use-voice-config-dialog.js";
 import {
   detectPresetByOrigin,
   renderVoicePresetMark,
@@ -111,8 +113,6 @@ export function VoiceInputPurposeRow({
   readonly openRequestId?: number;
 }): ReactNode {
   const { t } = useAppTranslation("settings");
-  const [snapshot, setSnapshot] = useState<AudioTranscriptionConfigSnapshot>();
-  const [open, setOpen] = useState(false);
   const [mode, setMode] = useState<AudioTranscriptionMode>("auto");
   const [selectedPreset, setSelectedPreset] = useState<VoicePresetId>("siliconflow");
   const [protocol, setProtocol] = useState<AudioTranscriptionProtocol>("openai-compatible");
@@ -121,11 +121,6 @@ export function VoiceInputPurposeRow({
   const [credential, setCredential] = useState("");
   const [clearCredential, setClearCredential] = useState(false);
   const [advancedOpen, setAdvancedOpen] = useState(false);
-  const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string>();
-  const [savedToast, setSavedToast] = useState(false);
-  const handledRequestId = useRef<number | undefined>(undefined);
 
   const applyPresetValues = useCallback((presetId: VoicePresetId) => {
     setSelectedPreset(presetId);
@@ -143,7 +138,6 @@ export function VoiceInputPurposeRow({
     setCredential("");
     setClearCredential(false);
     setAdvancedOpen(false);
-    setError(undefined);
   }, []);
 
   const hydrateDraft = useCallback(
@@ -174,47 +168,39 @@ export function VoiceInputPurposeRow({
       setCredential("");
       setClearCredential(false);
       setAdvancedOpen(false);
-      setError(undefined);
     },
     [applyPresetValues],
   );
 
-  useEffect(() => {
-    if (!client.readAudioTranscriptionConfig) {
-      setLoading(false);
-      return;
-    }
-    let active = true;
-    setLoading(true);
-    setOpen(false);
-    onOpenChange?.(false);
-    void client
-      .readAudioTranscriptionConfig()
-      .then((next) => {
-        if (!active) return;
-        setSnapshot(next);
-        hydrateDraft(next);
-      })
-      .catch(() => {
-        if (active) setError(t("voiceLoadFailed"));
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [client, hydrateDraft, onOpenChange, t]);
-
-  useEffect(() => {
-    if (openRequestId === undefined || loading || handledRequestId.current === openRequestId) {
-      return;
-    }
-    handledRequestId.current = openRequestId;
-    hydrateDraft(snapshot, true);
-    setOpen(true);
-    onOpenChange?.(true);
-  }, [openRequestId, loading, snapshot, hydrateDraft, onOpenChange]);
+  const dialog = useVoiceConfigDialog<
+    AudioTranscriptionConfigSnapshot,
+    SaveAudioTranscriptionConfigRequest
+  >({
+    ownerKey: client,
+    readConfig: client.readAudioTranscriptionConfig,
+    saveConfig: client.saveAudioTranscriptionConfig,
+    loadErrorMessage: t("voiceLoadFailed"),
+    saveErrorMessage: t("voiceSaveFailed"),
+    onHydrate: (next, preferCustom) => {
+      hydrateDraft(next, preferCustom);
+      setError(undefined);
+    },
+    ...(onOpenChange === undefined ? {} : { onOpenChange }),
+    ...(openRequestId === undefined ? {} : { openRequestId }),
+  });
+  const {
+    snapshot,
+    loading,
+    open,
+    saving,
+    error,
+    setError,
+    savedToast,
+    setSavedToast,
+    openDialog,
+    closeDialog,
+    submitConfig,
+  } = dialog;
 
   if (!client.readAudioTranscriptionConfig || !client.saveAudioTranscriptionConfig) {
     return null;
@@ -258,18 +244,6 @@ export function VoiceInputPurposeRow({
   const isLocalPreset = selectedPreset === "local";
   const isCustomPreset = selectedPreset === "custom";
 
-  function openDialog(): void {
-    hydrateDraft(snapshot);
-    setOpen(true);
-    onOpenChange?.(true);
-  }
-
-  function closeDialog(): void {
-    if (saving) return;
-    setOpen(false);
-    onOpenChange?.(false);
-  }
-
   function switchToCustomSetup(): void {
     setMode("custom");
     if (baseUrl.trim().length === 0) {
@@ -280,32 +254,18 @@ export function VoiceInputPurposeRow({
 
   async function handleSubmit(event: FormEvent): Promise<void> {
     event.preventDefault();
-    if (!client.saveAudioTranscriptionConfig || saving) return;
-    setSaving(true);
-    setError(undefined);
-    try {
-      const next = await client.saveAudioTranscriptionConfig(
-        mode === "auto"
-          ? { mode: "auto" }
-          : {
-              mode: "custom",
-              protocol,
-              baseUrl: baseUrl.trim(),
-              modelId: modelId.trim(),
-              ...(credential.trim().length > 0 ? { credential: credential.trim() } : {}),
-              ...(clearCredential ? { clearCredential: true } : {}),
-            },
-      );
-      setSnapshot(next);
-      hydrateDraft(next);
-      setOpen(false);
-      onOpenChange?.(false);
-      setSavedToast(true);
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : t("voiceSaveFailed"));
-    } finally {
-      setSaving(false);
-    }
+    await submitConfig(
+      mode === "auto"
+        ? { mode: "auto" }
+        : {
+            mode: "custom",
+            protocol,
+            baseUrl: baseUrl.trim(),
+            modelId: modelId.trim(),
+            ...(credential.trim().length > 0 ? { credential: credential.trim() } : {}),
+            ...(clearCredential ? { clearCredential: true } : {}),
+          },
+    );
   }
 
   const apiKeyField = (optionalLocal: boolean) => (

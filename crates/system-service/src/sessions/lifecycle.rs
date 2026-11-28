@@ -155,7 +155,7 @@ impl SystemService {
         let title = normalize_session_title(&request.title)?;
         let now = crate::util::now_ms();
         let mut conn = self.connect()?;
-        let tx = crate::db::begin_immediate_write_transaction(&mut conn)?;
+        let tx = crate::db::begin_write_transaction(&mut conn)?;
         let current = require_session_tx(&tx, &request.session_id)?;
         require_session_revision(&current, request.expected_revision)?;
         let updated = tx.execute(
@@ -200,7 +200,7 @@ impl SystemService {
         validate_session_revision(&request.session_id, request.expected_revision)?;
         let now = crate::util::now_ms();
         let mut conn = self.connect()?;
-        let tx = crate::db::begin_immediate_write_transaction(&mut conn)?;
+        let tx = crate::db::begin_write_transaction(&mut conn)?;
         let current = require_session_tx(&tx, &request.session_id)?;
         require_session_revision(&current, request.expected_revision)?;
         if current.status != "active" {
@@ -238,7 +238,7 @@ impl SystemService {
         validate_session_revision(&request.session_id, request.expected_revision)?;
         let now = crate::util::now_ms();
         let mut conn = self.connect()?;
-        let tx = crate::db::begin_immediate_write_transaction(&mut conn)?;
+        let tx = crate::db::begin_write_transaction(&mut conn)?;
         let current = require_session_tx(&tx, &request.session_id)?;
         require_session_revision(&current, request.expected_revision)?;
         if current.status != "archived" {

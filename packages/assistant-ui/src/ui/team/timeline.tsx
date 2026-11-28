@@ -21,7 +21,7 @@ import {
   UserRound,
   X,
 } from "../icons/index.js";
-import { useEffect, useMemo, useState, useImperativeHandle, type Ref, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, useImperativeHandle, type Ref, type ReactNode } from "react";
 import type { Snapshot } from "../../application/model.js";
 import type {
   TeamDeliveryReadModel,
@@ -147,6 +147,16 @@ export function TeamTimeline({
     { rowAttribute: "uiTeamMessageId" },
   );
 
+  const teamConversationIdRef = useRef<string | undefined>(team.conversationId);
+  teamConversationIdRef.current = team.conversationId;
+  const teamMountedRef = useRef(true);
+  useEffect(() => {
+    teamMountedRef.current = true;
+    return () => {
+      teamMountedRef.current = false;
+    };
+  }, []);
+
   async function loadEarlierHistory(): Promise<void> {
     const conversationId = team.conversationId;
     const cursor = page?.nextCursor;
@@ -159,6 +169,7 @@ export function TeamTimeline({
       type: "load-earlier-team-history",
       input: { conversationId, cursor, limit: 50 },
     });
+    if (!teamMountedRef.current || teamConversationIdRef.current !== conversationId) return;
     if (loaded) {
       setHistoryLoadState("idle");
       return;

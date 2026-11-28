@@ -4,7 +4,7 @@
   flex-direction: column;
   margin: 12px 0;
   border: 1px solid var(--line);
-  border-radius: var(--radius-card);
+  border-radius: var(--r-lg);
   background: var(--card);
   color: var(--text);
   box-shadow: var(--shadow-composer);

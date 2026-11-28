@@ -1,6 +1,7 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process"
 import { BoundedExecutionCapture } from "./capture.js"
 import { ExecutionSpawnError, errorMessage } from "./errors.js"
+import { AsyncEventQueue } from "./native-supervisor-transport.js"
 import { terminateProcessTree } from "./process-tree.js"
 import type {
   ExecutionCleanupStatus,
@@ -231,50 +232,4 @@ function boundedEventBytes(
 ): Uint8Array {
   const remaining = Math.max(0, limitBytes - observedBytes)
   return Uint8Array.from(chunk.subarray(0, remaining))
-}
-
-class AsyncEventQueue<T> {
-  readonly #values: T[] = []
-  readonly #waiters: Array<{
-    readonly resolve: (value: IteratorResult<T>) => void
-    readonly reject: (error: unknown) => void
-  }> = []
-  #closed = false
-  #failure: unknown
-
-  readonly iterable: AsyncIterable<T> = {
-    [Symbol.asyncIterator]: () => ({ next: async () => await this.next() })
-  }
-
-  push(value: T): void {
-    if (this.#closed) return
-    const waiter = this.#waiters.shift()
-    if (waiter === undefined) this.#values.push(value)
-    else waiter.resolve({ done: false, value })
-  }
-
-  close(): void {
-    if (this.#closed) return
-    this.#closed = true
-    for (const waiter of this.#waiters.splice(0)) {
-      waiter.resolve({ done: true, value: undefined })
-    }
-  }
-
-  fail(error: unknown): void {
-    if (this.#closed) return
-    this.#closed = true
-    this.#failure = error
-    for (const waiter of this.#waiters.splice(0)) waiter.reject(error)
-  }
-
-  private async next(): Promise<IteratorResult<T>> {
-    const value = this.#values.shift()
-    if (value !== undefined) return { done: false, value }
-    if (this.#failure !== undefined) throw this.#failure
-    if (this.#closed) return { done: true, value: undefined }
-    return await new Promise<IteratorResult<T>>((resolve, reject) => {
-      this.#waiters.push({ resolve, reject })
-    })
-  }
 }

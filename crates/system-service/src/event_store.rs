@@ -1,16 +1,16 @@
 use crate::{EventScope, Result};
-use rusqlite::params;
+use rusqlite::{params, Connection};
 use serde_json::Value;
 
-pub(crate) fn append_event_tx(
-    tx: &rusqlite::Transaction<'_>,
+pub(crate) fn insert_event(
+    conn: &Connection,
     id: &str,
     event_type: &str,
     scope: &EventScope,
     payload: &Value,
     occurred_at: i64,
 ) -> Result<()> {
-    let mut stmt = tx.prepare_cached(
+    let mut stmt = conn.prepare_cached(
         "INSERT INTO event_log (
             id,
             event_type,
@@ -43,4 +43,15 @@ pub(crate) fn append_event_tx(
         crate::util::now_ms(),
     ])?;
     Ok(())
+}
+
+pub(crate) fn append_event_tx(
+    tx: &rusqlite::Transaction<'_>,
+    id: &str,
+    event_type: &str,
+    scope: &EventScope,
+    payload: &Value,
+    occurred_at: i64,
+) -> Result<()> {
+    insert_event(tx, id, event_type, scope, payload, occurred_at)
 }

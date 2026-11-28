@@ -5,6 +5,7 @@ import type {
   ToolActivityPresentation,
   ToolExecutionRecord
 } from "@wanex/protocol"
+import { deepFreeze } from "../execution/validation.js"
 import {
   modelCapabilityRequirementKey,
   normalizeModelCapabilityRequirement
@@ -110,9 +111,11 @@ export class ToolRegistry {
     const descriptor = tool === undefined
       ? unknownToolDescriptor(request.call.toolName)
       : projectDescriptor(tool)
+    const getValidator = (name: string, schema: ToolInputSchema): Promise<InputValidator> =>
+      this.validator(name, schema)
     const permission = existing === null
-      ? await preflight(this, tool, descriptor, request)
-      : await persistedPreflight(this, tool, descriptor, request, existing)
+      ? await preflight(getValidator, tool, descriptor, request)
+      : await persistedPreflight(getValidator, tool, request, existing)
     if (
       permission.status === "approval_required" &&
       descriptor.concurrency !== "exclusive"
@@ -467,8 +470,14 @@ export class ToolRegistry {
   private validator(name: string, schema: ToolInputSchema): Promise<InputValidator> {
     let validator = this.validators.get(name)
     if (validator === undefined) {
-      validator = compileInputValidator(schema)
-      this.validators.set(name, validator)
+      const pending = compileInputValidator(schema).catch((error: unknown) => {
+        if (this.validators.get(name) === pending) {
+          this.validators.delete(name)
+        }
+        throw error
+      })
+      validator = pending
+      this.validators.set(name, pending)
     }
     return validator
   }
@@ -509,13 +518,13 @@ async function finishToolExecution(
 }
 
 async function preflight(
-  registry: ToolRegistry,
+  getValidator: (name: string, schema: ToolInputSchema) => Promise<InputValidator>,
   tool: ToolDefinition | undefined,
   descriptor: ToolDescriptor,
   request: ToolExecutionRequest
 ): Promise<ToolPermissionDecision> {
   if (tool === undefined) return { status: "deny", reason: "tool_not_found" }
-  const validator = await registry["validator"](tool.name, tool.inputSchema)
+  const validator = await getValidator(tool.name, tool.inputSchema)
   if (!validator(request.call.input)) {
     // Schema coordinates only: never echo values or raw AJV params into durable results.
     const issues = validator.errors ?? []
@@ -548,9 +557,8 @@ async function preflight(
 }
 
 async function persistedPreflight(
-  registry: ToolRegistry,
+  getValidator: (name: string, schema: ToolInputSchema) => Promise<InputValidator>,
   tool: ToolDefinition | undefined,
-  descriptor: ToolDescriptor,
   request: ToolExecutionRequest,
   existing: ToolExecutionRecord
 ): Promise<ToolPermissionDecision> {
@@ -566,7 +574,7 @@ async function persistedPreflight(
   if (tool === undefined) {
     throw new Error(`persisted tool is no longer registered: ${request.call.toolName}`)
   }
-  const validator = await registry["validator"](tool.name, tool.inputSchema)
+  const validator = await getValidator(tool.name, tool.inputSchema)
   if (!validator(request.call.input)) {
     throw new Error(`persisted tool input no longer matches its schema: ${tool.name}`)
   }
@@ -993,14 +1001,6 @@ function normalizeToolDefinition(tool: ToolDefinition): ToolDefinition {
       : { presentFailure: tool.presentFailure.bind(tool) }),
     invoke: tool.invoke.bind(tool)
   })
-}
-
-function deepFreeze<T>(value: T): T {
-  if (value === null || typeof value !== "object" || Object.isFrozen(value)) {
-    return value
-  }
-  for (const item of Object.values(value)) deepFreeze(item)
-  return Object.freeze(value)
 }
 
 function executionDescriptor(

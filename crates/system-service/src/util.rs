@@ -1,9 +1,9 @@
 use crate::{Result, SystemServiceError};
 use rusqlite::Connection;
+use serde::Serialize;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
-#[cfg(unix)]
-use std::fs::OpenOptions;
+use std::io::Write;
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -41,6 +41,20 @@ pub(crate) fn hex_sha256(content: &[u8]) -> String {
     digest.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
+pub(crate) fn is_sha256(value: &str) -> bool {
+    value.len() == 64
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+}
+
+pub(crate) fn write_json_line(output: &mut impl Write, value: &impl Serialize) -> Result<()> {
+    serde_json::to_writer(&mut *output, value)?;
+    output.write_all(b"\n")?;
+    output.flush()?;
+    Ok(())
+}
+
 pub(crate) fn digest_json(value: &Value) -> String {
     hex_sha256(canonical_json(value).as_bytes())
 }
@@ -59,18 +73,4 @@ pub(crate) fn now_ms() -> i64 {
         .duration_since(UNIX_EPOCH)
         .expect("system clock should be after unix epoch")
         .as_millis() as i64
-}
-
-#[cfg(unix)]
-pub(crate) fn sync_parent_dir(path: &Path) -> Result<()> {
-    if let Some(parent) = path.parent() {
-        let dir = OpenOptions::new().read(true).open(parent)?;
-        dir.sync_all()?;
-    }
-    Ok(())
-}
-
-#[cfg(not(unix))]
-pub(crate) fn sync_parent_dir(_: &Path) -> Result<()> {
-    Ok(())
 }

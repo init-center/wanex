@@ -4,6 +4,14 @@ import type {
   ExecutionTerminationReason,
 } from "./types.js";
 
+export interface ChildSandboxSpec {
+  readonly mode: "read_only" | "workspace_write";
+  readonly writableRoots: readonly string[];
+  readonly readOnlySubpaths?: readonly string[];
+  readonly network: "denied" | "unrestricted";
+  readonly tempDir?: string;
+}
+
 export interface ChildSupervisorStartRequest {
   readonly claim: ChildSupervisorClaim;
   readonly childId: string;
@@ -20,6 +28,7 @@ export interface ChildSupervisorStartRequest {
     readonly columns: number;
     readonly rows: number;
   };
+  readonly sandbox?: ChildSandboxSpec;
 }
 
 export interface ChildSupervisorClaim {

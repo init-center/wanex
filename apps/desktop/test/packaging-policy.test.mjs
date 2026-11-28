@@ -314,6 +314,18 @@ describe("Desktop packaging policy", () => {
       bytes: 15,
       sha256: expect.stringMatching(/^[a-f0-9]{64}$/),
     });
+    await expect(
+      stageDesktopCredentialArtifact({
+        platform: "win32",
+        arch: "arm64",
+        binaryPath,
+      }),
+    ).resolves.toMatchObject({
+      kind: "wanex.desktop.credential-staging-receipt",
+      target: "win32-arm64",
+      fileCount: 2,
+      bytes: 15,
+    });
   });
 
   it("rejects staging dependencies and unexpected files", async () => {

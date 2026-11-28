@@ -34,6 +34,97 @@ pub(super) struct ChildOwnership {
 }
 
 impl ChildOwnership {
+    #[cfg(windows)]
+    pub(super) fn claim_windows_handles(
+        process_handle: windows_sys::Win32::Foundation::HANDLE,
+        thread_handle: windows_sys::Win32::Foundation::HANDLE,
+    ) -> Result<Self> {
+        use windows_sys::Win32::Foundation::CloseHandle;
+        use windows_sys::Win32::System::JobObjects::{
+            AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation,
+            SetInformationJobObject, JOBOBJECT_BASIC_LIMIT_INFORMATION,
+            JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+        };
+        use windows_sys::Win32::System::Threading::{ResumeThread, TerminateProcess};
+
+        let job = unsafe { CreateJobObjectW(std::ptr::null(), std::ptr::null()) };
+        if job.is_null() {
+            let error = io::Error::last_os_error();
+            unsafe {
+                TerminateProcess(process_handle, 1);
+                CloseHandle(thread_handle);
+            }
+            return Err(error.into());
+        }
+        let limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION {
+            BasicLimitInformation: JOBOBJECT_BASIC_LIMIT_INFORMATION {
+                LimitFlags: JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let configured = unsafe {
+            SetInformationJobObject(
+                job,
+                JobObjectExtendedLimitInformation,
+                std::ptr::from_ref(&limits).cast::<std::ffi::c_void>(),
+                std::mem::size_of_val(&limits) as u32,
+            )
+        };
+        let assigned = unsafe { AssignProcessToJobObject(job, process_handle) };
+        if configured == 0 || assigned == 0 {
+            let error = io::Error::last_os_error();
+            unsafe {
+                CloseHandle(job);
+                TerminateProcess(process_handle, 1);
+                CloseHandle(thread_handle);
+            }
+            return Err(error.into());
+        }
+        let resumed = unsafe { ResumeThread(thread_handle) };
+        unsafe { CloseHandle(thread_handle) };
+        if resumed == u32::MAX {
+            let error = io::Error::last_os_error();
+            unsafe {
+                CloseHandle(job);
+            }
+            return Err(error.into());
+        }
+        Ok(Self { armed: true, job })
+    }
+
+    #[cfg(windows)]
+    pub(super) fn terminate_windows(&self) -> io::Result<()> {
+        let result =
+            unsafe { windows_sys::Win32::System::JobObjects::TerminateJobObject(self.job, 1) };
+        if result == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(())
+    }
+
+    #[cfg(windows)]
+    pub(super) fn has_live_windows_members(&self) -> io::Result<bool> {
+        use windows_sys::Win32::System::JobObjects::{
+            JobObjectBasicAccountingInformation, QueryInformationJobObject,
+            JOBOBJECT_BASIC_ACCOUNTING_INFORMATION,
+        };
+        let mut accounting = JOBOBJECT_BASIC_ACCOUNTING_INFORMATION::default();
+        let result = unsafe {
+            QueryInformationJobObject(
+                self.job,
+                JobObjectBasicAccountingInformation,
+                std::ptr::from_mut(&mut accounting).cast::<std::ffi::c_void>(),
+                std::mem::size_of_val(&accounting) as u32,
+                std::ptr::null_mut(),
+            )
+        };
+        if result == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(accounting.ActiveProcesses > 0)
+    }
+
     pub(super) fn claim(child: &mut Child) -> Result<Self> {
         #[cfg(windows)]
         {

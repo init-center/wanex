@@ -2,23 +2,13 @@ import { createRequire } from "node:module";
 import { chmod, cp, mkdir, readdir, readFile, rm, lstat, stat, writeFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { dirname, join, relative } from "node:path";
+import { resolveDesktopPackagingTarget } from "./targets.mjs";
 
 const require = createRequire(import.meta.url);
-const SUPPORTED_TERMINAL_TARGETS = new Set([
-  "darwin-arm64",
-  "darwin-x64",
-  "win32-x64",
-  "win32-arm64",
-]);
 
 export function resolveTerminalTarget(options = {}) {
-  const platform = options.platform ?? process.platform;
-  const arch = options.arch ?? process.arch;
-  const target = `${platform}-${arch}`;
-  if (!SUPPORTED_TERMINAL_TARGETS.has(target)) {
-    throw new Error(`unsupported Desktop terminal target: ${target}`);
-  }
-  return { platform, arch, target };
+  const resolved = resolveDesktopPackagingTarget(options, "Desktop terminal target");
+  return { platform: resolved.platform, arch: resolved.arch, target: resolved.id };
 }
 
 /** Target-only N-API payload. Production builds never resolve workspace packages at runtime. */

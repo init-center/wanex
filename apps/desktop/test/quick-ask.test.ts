@@ -2,6 +2,7 @@ import { join } from "node:path";
 import { describe, expect, it, vi } from "vite-plus/test";
 import {
   DESKTOP_QUICK_ASK_IPC,
+  DESKTOP_REGION_CAPTURE_IPC,
   QUICK_ASK_DEFAULT_WIDTH,
   QUICK_ASK_MAX_HEIGHT,
   QUICK_ASK_MIN_HEIGHT,
@@ -13,6 +14,12 @@ import {
   captureScreenRegion,
   formatScreenshotFilename,
 } from "../src/quick-ask/capture.js";
+import {
+  createDesktopRegionCaptureCoordinator,
+  normalizeRegionSelectionRect,
+  scaleRegionSelectionToImageRect,
+  type DesktopRegionCaptureWindowHandle,
+} from "../src/quick-ask/region-capture.js";
 import {
   createDesktopQuickAskManager,
   installDesktopQuickAskIpc,
@@ -208,6 +215,91 @@ describe("Phase 2068: native region screenshot capture", () => {
       expect(result.bytes).toEqual(PNG_MAGIC);
       expect(result.filename).toBe("screenshot-20261125-120000.png");
     }
+  });
+
+  it("prefers interactive region overlay over full-screen fallback on Windows/Linux and enforces IPC sender ownership", async () => {
+    expect(normalizeRegionSelectionRect({ x: -10, y: 20, width: 200, height: 150 }, 1920, 1080)).toEqual({
+      x: 0,
+      y: 20,
+      width: 190,
+      height: 150,
+    });
+    expect(normalizeRegionSelectionRect({ x: 10, y: 10, width: 3, height: 4 }, 1920, 1080)).toBeNull();
+    expect(
+      scaleRegionSelectionToImageRect({ x: 100, y: 50, width: 200, height: 100 }, 1000, 500, 2000, 1000),
+    ).toEqual({ x: 200, y: 100, width: 400, height: 200 });
+
+    const handlers = new Map<string, (event: { sender: unknown }, ...args: unknown[]) => Promise<unknown>>();
+    let destroyed = false;
+    let closedListener: (() => void) | undefined;
+    const overlayWindow: DesktopRegionCaptureWindowHandle = {
+      webContents: { id: "overlay" },
+      isDestroyed: () => destroyed,
+      show: vi.fn(),
+      focus: vi.fn(),
+      destroy: vi.fn(() => {
+        destroyed = true;
+        closedListener?.();
+      }),
+      onClosed: (listener) => {
+        closedListener = listener;
+      },
+      load: vi.fn(async () => {}),
+    };
+
+    const coordinator = createDesktopRegionCaptureCoordinator({
+      ipcMain: {
+        handle: (channel, listener) => {
+          handlers.set(channel, listener);
+        },
+        removeHandler: (channel) => {
+          handlers.delete(channel);
+        },
+      },
+      createOverlayWindow: () => overlayWindow,
+    });
+
+    const crop = vi.fn(() => PNG_MAGIC);
+    const capturePromise = captureScreenRegion({
+      platform: "win32",
+      captureRegionOverlay: () =>
+        coordinator.selectRegion({
+          display: { x: 0, y: 0, width: 1000, height: 500, scaleFactor: 2 },
+          frameBytes: PNG_MAGIC,
+          imageWidth: 2000,
+          imageHeight: 1000,
+          crop,
+        }),
+      captureFallback: vi.fn(),
+      now: () => new Date(2026, 10, 25, 13, 0, 0),
+    });
+
+    await vi.waitFor(() => expect(overlayWindow.show).toHaveBeenCalledTimes(1));
+
+    await expect(
+      handlers.get(DESKTOP_REGION_CAPTURE_IPC.readFrame)!({ sender: { id: "rogue" } }),
+    ).rejects.toThrow("Unauthorized region capture IPC sender");
+
+    await expect(
+      handlers.get(DESKTOP_REGION_CAPTURE_IPC.readFrame)!({ sender: overlayWindow.webContents }),
+    ).resolves.toMatchObject({ width: 1000, height: 500, scaleFactor: 2 });
+
+    await handlers.get(DESKTOP_REGION_CAPTURE_IPC.complete)!(
+      { sender: overlayWindow.webContents },
+      { x: 50, y: 25, width: 100, height: 50 },
+    );
+
+    const captured = await capturePromise;
+    expect(crop).toHaveBeenCalledExactlyOnceWith({ x: 100, y: 50, width: 200, height: 100 });
+    expect(captured).toMatchObject({
+      kind: "captured",
+      filename: "screenshot-20261125-130000.png",
+      bytes: PNG_MAGIC,
+    });
+    expect(overlayWindow.destroy).toHaveBeenCalledTimes(1);
+
+    coordinator.dispose();
+    expect(handlers.size).toBe(0);
   });
 });
 

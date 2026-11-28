@@ -371,7 +371,7 @@ describe("@wanex/runtime/execution", () => {
     expect(events.at(-1)?.type).toBe("terminal");
   });
 
-  it.runIf(process.platform !== "win32")(
+  it(
     "runs an interactive process through a supervised PTY", async () => {
       const cwd = await tempDir();
       const environment = registerEnvironment(
@@ -438,7 +438,7 @@ describe("@wanex/runtime/execution", () => {
     },
   );
 
-  it.runIf(process.platform !== "win32")(
+  it(
     "closes an active PTY when its execution scope closes", async () => {
       const cwd = await tempDir();
       const environment = registerEnvironment(

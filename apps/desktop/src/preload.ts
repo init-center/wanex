@@ -34,9 +34,11 @@ import {
 } from "./notifications/bridge.js";
 import {
   DESKTOP_QUICK_ASK_IPC,
+  DESKTOP_REGION_CAPTURE_IPC,
   clampQuickAskHeight,
   type DesktopQuickAskPendingPayload,
   type DesktopQuickAskRendererBridge,
+  type DesktopRegionCaptureRendererBridge,
 } from "./quick-ask/bridge.js";
 import {
   DESKTOP_SERVER_IPC,
@@ -266,6 +268,14 @@ const quickAskBridge: DesktopQuickAskRendererBridge = {
   },
 };
 contextBridge.exposeInMainWorld("wanexQuickAsk", Object.freeze(quickAskBridge));
+
+const regionCaptureBridge: DesktopRegionCaptureRendererBridge = {
+  readFrame: () => ipcRenderer.invoke(DESKTOP_REGION_CAPTURE_IPC.readFrame),
+  async complete(selection) {
+    await ipcRenderer.invoke(DESKTOP_REGION_CAPTURE_IPC.complete, selection);
+  },
+};
+contextBridge.exposeInMainWorld("wanexRegionCapture", Object.freeze(regionCaptureBridge));
 
 const mobileBridge: DesktopMobileAccessRendererBridge = {
   readState: () => ipcRenderer.invoke(DESKTOP_MOBILE_IPC.readState),

@@ -3,10 +3,12 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { shouldShutdownAfterWindowAllClosed } from "../src/lifecycle.js";
 import {
   createLunarTrayIconPng,
+  createTaskbarBadgeOverlayPng,
   DEFAULT_QUICK_ASK_ACCELERATOR,
   DEFAULT_SCREENSHOT_ASK_ACCELERATOR,
   DEFAULT_SUMMON_ACCELERATOR,
   installDesktopTrayAndShortcut,
+  resolveLunarTrayIconColor,
   type DesktopTrayLabels,
   type DesktopTrayLike,
 } from "../src/tray.js";
@@ -35,6 +37,50 @@ describe("desktop tray and global summon shortcut", () => {
     expect(png.readUInt32BE(16)).toBe(18);
     expect(png.readUInt32BE(20)).toBe(18);
     expect(png.subarray(png.length - 8, png.length - 4).toString("ascii")).toBe("IEND");
+  });
+
+  it("picks contrasting tray icon colors across platforms and generates valid Windows taskbar badge PNGs", () => {
+    expect(resolveLunarTrayIconColor("darwin", true)).toEqual([0, 0, 0]);
+    expect(resolveLunarTrayIconColor("darwin", false)).toEqual([0, 0, 0]);
+    expect(resolveLunarTrayIconColor("win32", true)).toEqual([245, 245, 244]);
+    expect(resolveLunarTrayIconColor("win32", false)).toEqual([24, 24, 27]);
+    expect(resolveLunarTrayIconColor("linux", true)).toEqual([245, 245, 244]);
+
+    const darkIcon = createLunarTrayIconPng(18, { color: resolveLunarTrayIconColor("win32", true) });
+    const lightIcon = createLunarTrayIconPng(18, { color: resolveLunarTrayIconColor("win32", false) });
+    expect(darkIcon.equals(lightIcon)).toBe(false);
+
+    for (const count of [1, 5, 9, 42]) {
+      const badge = createTaskbarBadgeOverlayPng(count, 16);
+      expect(badge.subarray(0, 8)).toEqual(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
+      expect(badge.readUInt32BE(16)).toBe(16);
+      expect(badge.readUInt32BE(20)).toBe(16);
+    }
+
+    const setImage = vi.fn();
+    const tray: DesktopTrayLike = {
+      setToolTip: vi.fn(),
+      setContextMenu: vi.fn(),
+      setImage,
+      on: vi.fn(),
+      destroy: vi.fn(),
+    };
+    const controller = installDesktopTrayAndShortcut({
+      labels: LABELS_EN,
+      isWindowVisible: () => true,
+      createTray: () => tray,
+      buildMenu: (template) => template,
+      registerShortcut: () => true,
+      unregisterShortcut: vi.fn(),
+      onSummon: vi.fn(),
+      onHide: vi.fn(),
+      onQuit: vi.fn(),
+    });
+    controller.refreshIcon("light-icon");
+    expect(setImage).toHaveBeenCalledExactlyOnceWith("light-icon");
+    controller.dispose();
+    controller.refreshIcon("ignored-after-dispose");
+    expect(setImage).toHaveBeenCalledTimes(1);
   });
 
   it("registers global summon shortcut, toggles tray menu labels, and disposes idempotently", () => {

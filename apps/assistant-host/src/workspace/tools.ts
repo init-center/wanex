@@ -764,7 +764,10 @@ export function workspaceTools(options: {
               cleanup: environment.capabilities.process.cleanup,
               environmentVariables: [],
             },
-            network: preset === "read_only" ? "denied" : "unrestricted",
+            network:
+              preset === "read_only" && environment.capabilities.network.enforcement === "os"
+                ? "denied"
+                : "unrestricted",
             isolation: "os",
             pty: false,
           },

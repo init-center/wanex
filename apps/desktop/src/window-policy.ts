@@ -70,27 +70,54 @@ function parseOwnedOrigin(value: string): string | undefined {
   }
 }
 
+export interface WanexDesktopTitleBarOverlay {
+  readonly color: string;
+  readonly symbolColor: string;
+  readonly height: number;
+}
+
 export interface WanexDesktopWindowChromePolicy {
-  readonly documentChrome: "standard" | "integrated-macos";
+  readonly documentChrome: "standard" | "integrated-macos" | "integrated-windows";
   readonly title: string;
-  readonly titleBarStyle?: "hiddenInset";
+  readonly titleBarStyle?: "hiddenInset" | "hidden";
   readonly trafficLightPosition?: { readonly x: number; readonly y: number };
+  readonly titleBarOverlay?: WanexDesktopTitleBarOverlay;
+}
+
+export function resolveWindowsTitleBarOverlay(
+  shouldUseDarkColors: boolean,
+): WanexDesktopTitleBarOverlay {
+  return {
+    color: "#00000000",
+    symbolColor: shouldUseDarkColors ? "#f1f1ee" : "#18181b",
+    height: 44,
+  };
 }
 
 export function resolveWanexDesktopWindowChrome(
   platform: NodeJS.Platform,
+  shouldUseDarkColors = false,
 ): WanexDesktopWindowChromePolicy {
-  return platform === "darwin"
-    ? {
-        documentChrome: "integrated-macos",
-        title: "",
-        titleBarStyle: "hiddenInset",
-        // Lunar: frame 8 + header 52 / 2 = 34 CSS px. Native buttons are 14 px;
-        // Electron positions their top-left, not their centre. Keep real OS controls.
-        trafficLightPosition: { x: 20, y: 27 },
-      }
-    : {
-        documentChrome: "standard",
-        title: "Wanex",
-      };
+  if (platform === "darwin") {
+    return {
+      documentChrome: "integrated-macos",
+      title: "",
+      titleBarStyle: "hiddenInset",
+      // Lunar: frame 8 + header 52 / 2 = 34 CSS px. Native buttons are 14 px;
+      // Electron positions their top-left, not their centre. Keep real OS controls.
+      trafficLightPosition: { x: 20, y: 27 },
+    };
+  }
+  if (platform === "win32") {
+    return {
+      documentChrome: "integrated-windows",
+      title: "Wanex",
+      titleBarStyle: "hidden",
+      titleBarOverlay: resolveWindowsTitleBarOverlay(shouldUseDarkColors),
+    };
+  }
+  return {
+    documentChrome: "standard",
+    title: "Wanex",
+  };
 }

@@ -1,7 +1,8 @@
 /* Lunar sheet header; native controls remain native and retain their owner. */
 .topbar { position: relative; z-index: 30; height: var(--size-topbar); min-height: var(--size-topbar); display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 0 10px 0 20px; background: transparent; }
-html[data-window-chrome="integrated-macos"] .topbar { -webkit-app-region: drag; user-select: none; }
-html[data-window-chrome="integrated-macos"] .topbar button, html[data-window-chrome="integrated-macos"] .top-actions { -webkit-app-region: no-drag; }
+html[data-window-chrome="integrated-macos"] .topbar, html[data-window-chrome="integrated-windows"] .topbar { -webkit-app-region: drag; user-select: none; }
+html[data-window-chrome="integrated-macos"] .topbar button, html[data-window-chrome="integrated-macos"] .top-actions, html[data-window-chrome="integrated-windows"] .topbar button, html[data-window-chrome="integrated-windows"] .top-actions { -webkit-app-region: no-drag; }
+html[data-window-chrome="integrated-windows"] .topbar { padding-right: 144px; }
 .top-actions { min-width: 0; display: flex; align-items: center; justify-content: flex-end; gap: 4px; }
 .topbar-title { min-width: 0; display: flex; align-items: center; gap: 8px; }
 .title-avatars { display: flex; align-items: center; flex: none; }

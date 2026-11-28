@@ -80,6 +80,23 @@ it("projects the selected preset into separate file, command, network and approv
     network: { approval: "unrestricted", commandAccess: "unrestricted" },
     approval: { reviewer: "user", outOfScope: "auto_within_host_ceiling" },
   })
+
+  const partialNet = await createWorkspacePermissions({
+    ...options,
+    filesystemEnforcement: "os",
+    commandExecution: "os",
+    commandNetworkEnforcement: "none",
+  })
+  await partialNet.configure({
+    hostId: options.hostId,
+    sessionId: "ro-partial",
+    expectedRevision: null,
+    preset: "read_only",
+  })
+  expect((await partialNet.read("ro-partial")).execution).toMatchObject({
+    commands: { available: true, mode: "read_only", enforcement: "os" },
+    network: { approval: "selected_routes", commandAccess: "unrestricted" },
+  })
 })
 it("never widens an admitted snapshot, applies narrowing, and fails closed on changed ceilings", async () => {
   const { options, permissions } = await fixture(true)

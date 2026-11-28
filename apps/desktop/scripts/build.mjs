@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { buildTerminalFrame } from "./terminal-frame.mjs";
 import { stageTerminalArtifact, verifyTerminalArtifact } from "./terminal-artifact.mjs";
+import { resolveDesktopPackagingTarget } from "./targets.mjs";
 import { createHash } from "node:crypto"
 import { execFile } from "node:child_process"
 import { createRequire } from "node:module"
@@ -608,16 +609,8 @@ function resolveInstalledKeyringBinary(target) {
 }
 
 function credentialTarget(platform, arch) {
-  const id = `${platform}-${arch}`
-  const packageName = new Map([
-    ["darwin-arm64", "@napi-rs/keyring-darwin-arm64"],
-    ["darwin-x64", "@napi-rs/keyring-darwin-x64"],
-    ["win32-x64", "@napi-rs/keyring-win32-x64-msvc"]
-  ]).get(id)
-  if (packageName === undefined) {
-    throw new Error(`unsupported Desktop target: ${id}`)
-  }
-  return { id, packageName }
+  const target = resolveDesktopPackagingTarget({ platform, arch }, "Desktop target")
+  return { id: target.id, packageName: target.keyringPackage }
 }
 
 async function listFiles(root, current = root) {

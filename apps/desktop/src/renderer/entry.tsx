@@ -11,7 +11,12 @@ import type { DesktopMobileAccessRendererBridge } from "../mobile/bridge.js";
 import type { DesktopAssistantRendererBridge } from "../assistant/bridge.js";
 import type { DesktopLocalizationBridge } from "../localization/bridge.js";
 import { CARD_POPOUT_QUERY_PARAM, type DesktopCardsRendererBridge } from "../cards/bridge.js";
-import { QUICK_ASK_QUERY_PARAM, type DesktopQuickAskRendererBridge } from "../quick-ask/bridge.js";
+import {
+  QUICK_ASK_QUERY_PARAM,
+  REGION_CAPTURE_QUERY_PARAM,
+  type DesktopQuickAskRendererBridge,
+  type DesktopRegionCaptureRendererBridge,
+} from "../quick-ask/bridge.js";
 import { resolveLocale, type AppLocale } from "@wanex/assistant-ui/localization";
 import {
   markDesktopRendererBootstrap,
@@ -108,6 +113,17 @@ async function bootstrap(): Promise<void> {
     );
     return;
   }
+  const regionCaptureBridge = readRegionCaptureBridge();
+  if (searchParams.get(REGION_CAPTURE_QUERY_PARAM) === "1" && regionCaptureBridge) {
+    const { RegionCaptureView } = await import("./quick-ask/region-capture-view.js");
+    createRoot(root!).render(
+      <RegionCaptureView
+        bridge={regionCaptureBridge}
+        locale={initialLocale}
+      />,
+    );
+    return;
+  }
   const quickAskBridge = readQuickAskBridge();
   if (searchParams.get(QUICK_ASK_QUERY_PARAM) === "1" && quickAskBridge) {
     const { QuickAskView } = await import("./quick-ask/quick-ask-view.js");
@@ -171,6 +187,12 @@ function readQuickAskBridge(): DesktopQuickAskRendererBridge | undefined {
   return (globalThis as typeof globalThis & {
     wanexQuickAsk?: DesktopQuickAskRendererBridge;
   }).wanexQuickAsk;
+}
+
+function readRegionCaptureBridge(): DesktopRegionCaptureRendererBridge | undefined {
+  return (globalThis as typeof globalThis & {
+    wanexRegionCapture?: DesktopRegionCaptureRendererBridge;
+  }).wanexRegionCapture;
 }
 
 function requiredDataset(element: HTMLScriptElement, key: string): string {

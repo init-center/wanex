@@ -8,6 +8,9 @@ mod process_group;
 mod protocol;
 mod pty;
 mod runner;
+mod sandbox;
+#[cfg(any(windows, test))]
+mod win_command;
 
 #[cfg(all(test, unix))]
 mod tests;

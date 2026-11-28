@@ -69,7 +69,6 @@ export class NativeExecutionEnvironment implements ExecutionEnvironment {
       },
       pty: {
         supported:
-          (options.platform ?? process.platform) !== "win32" &&
           options.strategy.kind === "supervised" &&
           options.strategy.childSupervisor.startTerminal !== undefined,
       },

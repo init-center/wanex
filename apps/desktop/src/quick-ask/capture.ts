@@ -22,6 +22,7 @@ export interface CaptureScreenRegionOptions {
   readonly mkdtemp?: (prefix: string) => Promise<string>;
   readonly readFile?: (path: string) => Promise<Buffer | Uint8Array>;
   readonly rm?: (path: string, options: { recursive: boolean; force: boolean }) => Promise<void>;
+  readonly captureRegionOverlay?: () => Promise<Uint8Array | null>;
   readonly captureFallback?: () => Promise<Uint8Array | null>;
   readonly maxBytes?: number;
   readonly now?: () => Date;
@@ -149,7 +150,8 @@ export async function captureScreenRegion(
     }
   }
 
-  if (options.captureFallback === undefined) {
+  const nonMacCapture = options.captureRegionOverlay ?? options.captureFallback;
+  if (nonMacCapture === undefined) {
     return {
       kind: "failed",
       message: "Screen capture is unavailable on this platform.",
@@ -157,7 +159,7 @@ export async function captureScreenRegion(
   }
 
   try {
-    const raw = await options.captureFallback();
+    const raw = await nonMacCapture();
     if (raw === null || raw.byteLength === 0) {
       return { kind: "cancelled" };
     }

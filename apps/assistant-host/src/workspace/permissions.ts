@@ -18,6 +18,7 @@ export async function createWorkspacePermissions(options: {
   readonly permissionCeiling?: WorkspacePermissionPreset
   readonly filesystemEnforcement?: "library_guard" | "os"
   readonly commandExecution?: "os"
+  readonly commandNetworkEnforcement?: "none" | "os"
 }) {
   const hostId = opaque(options.hostId)
   const paths = [...(options.fullAccessRoots ?? [])]
@@ -30,6 +31,8 @@ export async function createWorkspacePermissions(options: {
   const ceilingDigest = digest({ hostId, fullAccessRoots, ceiling })
   const filesystemEnforcement = options.filesystemEnforcement ?? "library_guard"
   const commandExecution = options.commandExecution
+  const commandNetworkEnforcement =
+    options.commandNetworkEnforcement ?? (commandExecution === "os" ? "os" : "none")
   const tails = new Map<string, Promise<void>>()
   const key = (sessionId: string) => `assistant.workspace.${hostId}.permissions.${digest(opaque(sessionId))}`
   const contextPrefix = `assistant.workspace.${hostId}.permission-context.`
@@ -58,7 +61,10 @@ export async function createWorkspacePermissions(options: {
       },
       network: {
         approval: commandsAvailable && preset !== "read_only" ? "unrestricted" : "selected_routes",
-        commandAccess: commandsAvailable && preset !== "read_only" ? "unrestricted" : "denied",
+        commandAccess:
+          commandsAvailable && (preset !== "read_only" || commandNetworkEnforcement !== "os")
+            ? "unrestricted"
+            : "denied",
       },
       approval: {
         reviewer: "user",

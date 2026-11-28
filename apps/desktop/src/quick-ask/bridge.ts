@@ -1,4 +1,5 @@
 export const QUICK_ASK_QUERY_PARAM = "wanexQuickAsk";
+export const REGION_CAPTURE_QUERY_PARAM = "wanexRegionCapture";
 
 export const QUICK_ASK_DEFAULT_WIDTH = 620;
 export const QUICK_ASK_MIN_HEIGHT = 104;
@@ -110,4 +111,28 @@ export interface DesktopQuickAskRendererBridge {
 export function clampQuickAskHeight(height: number): number {
   if (!Number.isFinite(height)) return QUICK_ASK_MIN_HEIGHT;
   return Math.max(QUICK_ASK_MIN_HEIGHT, Math.min(QUICK_ASK_MAX_HEIGHT, Math.ceil(height)));
+}
+
+export const DESKTOP_REGION_CAPTURE_IPC = {
+  readFrame: "wanex.desktop.regionCapture.readFrame",
+  complete: "wanex.desktop.regionCapture.complete",
+} as const;
+
+export interface DesktopRegionCaptureRect {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+export interface DesktopRegionCaptureFrame {
+  readonly bytes: Uint8Array;
+  readonly width: number;
+  readonly height: number;
+  readonly scaleFactor: number;
+}
+
+export interface DesktopRegionCaptureRendererBridge {
+  readFrame(): Promise<DesktopRegionCaptureFrame | null>;
+  complete(selection: DesktopRegionCaptureRect | null): Promise<void>;
 }

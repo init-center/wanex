@@ -16,6 +16,17 @@ pub(super) const MAX_OUTPUT_BYTES: u64 = 50 * 1024 * 1024;
 pub(super) const OUTPUT_CHUNK_BYTES: usize = 16 * 1024;
 pub(super) const DEFAULT_GRACE_MS: u64 = 250;
 
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct SandboxSpec {
+    pub(super) mode: String,
+    pub(super) writable_roots: Vec<String>,
+    #[serde(default)]
+    pub(super) read_only_subpaths: Vec<String>,
+    pub(super) network: String,
+    pub(super) temp_dir: Option<String>,
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct StartFrame {
@@ -37,6 +48,8 @@ pub(super) struct StartFrame {
     pub(super) terminal: Option<bool>,
     pub(super) terminal_columns: Option<u16>,
     pub(super) terminal_rows: Option<u16>,
+    #[serde(default)]
+    pub(super) sandbox: Option<SandboxSpec>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -94,7 +107,6 @@ pub(super) struct TerminalFrame<'a> {
     pub(super) stderr_truncated: bool,
 }
 
-#[cfg(unix)]
 #[derive(Debug, Serialize)]
 pub(super) struct InteractiveTerminalFrame<'a> {
     pub(super) protocol: u8,
@@ -389,8 +401,47 @@ pub(super) fn validate_start(start: &StartFrame) -> Result<()> {
             "workspace child termination grace exceeds its limit",
         ));
     }
+    if let Some(sandbox) = start.sandbox.as_ref() {
+        validate_sandbox(sandbox)?;
+    }
     let _ = OutputState::new(start.stdout_limit_bytes)?;
     let _ = OutputState::new(start.stderr_limit_bytes)?;
+    Ok(())
+}
+
+fn validate_sandbox(sandbox: &SandboxSpec) -> Result<()> {
+    if !matches!(sandbox.mode.as_str(), "read_only" | "workspace_write") {
+        return Err(invalid_input("workspace child sandbox mode is invalid"));
+    }
+    if !matches!(sandbox.network.as_str(), "denied" | "unrestricted") {
+        return Err(invalid_input("workspace child sandbox network is invalid"));
+    }
+    if sandbox.mode == "read_only" && !sandbox.writable_roots.is_empty() {
+        return Err(invalid_input(
+            "workspace child read-only sandbox cannot grant writable roots",
+        ));
+    }
+    if sandbox.writable_roots.len() > 64 || sandbox.read_only_subpaths.len() > 64 {
+        return Err(invalid_input(
+            "workspace child sandbox path list exceeds its limit",
+        ));
+    }
+    for path in sandbox
+        .writable_roots
+        .iter()
+        .chain(sandbox.read_only_subpaths.iter())
+        .chain(sandbox.temp_dir.iter())
+    {
+        if path.is_empty()
+            || path.len() > 4096
+            || path.contains('\0')
+            || !std::path::Path::new(path).is_absolute()
+        {
+            return Err(invalid_input(
+                "workspace child sandbox path must be a bounded absolute path",
+            ));
+        }
+    }
     Ok(())
 }
 

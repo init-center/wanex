@@ -26,6 +26,16 @@ export {
   normalizeExecutionPolicy
 } from "./policy.js"
 export * from "./macos/index.js"
+export {
+  LinuxSandboxExecutionEnvironment,
+  WindowsSandboxExecutionEnvironment,
+  createPlatformSandboxExecutionEnvironment,
+  projectHelperSandboxSpec
+} from "./platform-sandbox.js"
+export type {
+  HelperSandboxProjectionInput,
+  PlatformSandboxExecutionEnvironmentOptions
+} from "./platform-sandbox.js"
 export { reviewedNativeLaunchEnvironment } from "./native-launch-environment.js"
 export {
   NativeChildSupervisor,

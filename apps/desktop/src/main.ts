@@ -54,6 +54,7 @@ import {
   allowsDesktopPermission,
   createWanexDesktopNavigationPolicy,
   resolveWanexDesktopWindowChrome,
+  resolveWindowsTitleBarOverlay,
   type WanexDesktopNavigationPolicy,
   type WanexDesktopWindowChromePolicy,
 } from "./window-policy.js";
@@ -67,7 +68,9 @@ import {
 } from "./window-state.js";
 import {
   createLunarTrayIconPng,
+  createTaskbarBadgeOverlayPng,
   installDesktopTrayAndShortcut,
+  resolveLunarTrayIconColor,
   type DesktopTrayController,
 } from "./tray.js";
 import { DESKTOP_ASSISTANT_IPC, type DesktopSummonMode } from "./assistant/bridge.js";
@@ -123,6 +126,10 @@ import {
   type DesktopQuickAskManager,
 } from "./quick-ask/manager.js";
 import {
+  createDesktopRegionCaptureCoordinator,
+  type DesktopRegionCaptureCoordinator,
+} from "./quick-ask/region-capture.js";
+import {
   createDesktopCredentialStore,
   readProofAssistantDiagnostics,
   removeProofProviders,
@@ -133,6 +140,7 @@ import {
 import {
   createCardPopoutWindowFactory,
   createQuickAskWindowFactory,
+  createRegionCaptureOverlayWindowFactory,
   openDesktopDirectoryDialog,
   presentDesktopWindow,
 } from "./main-windows.js";
@@ -187,6 +195,8 @@ let removeCardsIpc: (() => void) | undefined;
 let cardPopouts: DesktopCardPopoutManager | undefined;
 let removeQuickAskIpc: (() => void) | undefined;
 let quickAsk: DesktopQuickAskManager | undefined;
+let regionCapture: DesktopRegionCaptureCoordinator | undefined;
+let removeThemeListener: (() => void) | undefined;
 let removePowerMonitor: (() => void) | undefined;
 let trayController: DesktopTrayController | undefined;
 let nativeLocalization: ReturnType<typeof createDesktopNativeLocalization> | undefined;
@@ -204,13 +214,15 @@ const lifecycle = createWanexDesktopOwnedLifecycle(async () => {
     const ownedTray = trayController;
     const ownedCardPopouts = cardPopouts;
     const ownedQuickAsk = quickAsk;
+    const ownedRegionCapture = regionCapture;
     const detach = [
       removeWorkbenchIpc,
+      () => { ownedRegionCapture?.dispose(); },
       () => { ownedCardPopouts?.closeAll(); },
       () => { ownedQuickAsk?.dispose(); },
       () => { ownedTray?.dispose(); },
       () => { if (ownedWindow && !ownedWindow.isDestroyed()) ownedWindow.destroy(); },
-      removeQuickAskIpc, removeCardsIpc, removeAttentionIpc, removeLocalizationIpc, removePowerMonitor, removeResourceProtocol,
+      removeThemeListener, removeQuickAskIpc, removeCardsIpc, removeAttentionIpc, removeLocalizationIpc, removePowerMonitor, removeResourceProtocol,
       removeAssistantIpc, removeServerIpc, removeMobileIpc,
     ].filter((close): close is () => void => close !== undefined);
     const ownedDevelopmentRenderer = developmentRenderer;
@@ -222,6 +234,8 @@ const lifecycle = createWanexDesktopOwnedLifecycle(async () => {
     cardPopouts = undefined;
     removeCardsIpc = undefined;
     quickAsk = undefined;
+    regionCapture = undefined;
+    removeThemeListener = undefined;
     removeQuickAskIpc = undefined;
     removeWorkbenchIpc = undefined;
     window = undefined;
@@ -301,16 +315,21 @@ async function start(): Promise<void> {
     ...app.getPreferredSystemLanguages(), app.getLocale(),
   ], proofReceiptPath !== undefined));
   updateNativeMenu();
+  const createPlatformTrayIcon = () => {
+    const icon = nativeImage.createFromBuffer(
+      createLunarTrayIconPng(18, {
+        color: resolveLunarTrayIconColor(process.platform, nativeTheme.shouldUseDarkColors),
+      }),
+    );
+    if (process.platform === "darwin") icon.setTemplateImage(true);
+    return icon;
+  };
   if (persistWindowGeometry) {
     savedWindowState = await readDesktopWindowState(app.getPath("userData"));
     trayController = installDesktopTrayAndShortcut({
       labels: requiredNativeLocalization().trayText(),
       isWindowVisible: () => window !== undefined && !window.isDestroyed() && window.isVisible(),
-      createTray: () => {
-        const icon = nativeImage.createFromBuffer(createLunarTrayIconPng(18));
-        if (process.platform === "darwin") icon.setTemplateImage(true);
-        return new Tray(icon);
-      },
+      createTray: () => new Tray(createPlatformTrayIcon()),
       buildMenu: (template) => Menu.buildFromTemplate(template),
       registerShortcut: (accelerator, listener) => globalShortcut.register(accelerator, listener),
       unregisterShortcut: (accelerator) => globalShortcut.unregister(accelerator),
@@ -331,10 +350,31 @@ async function start(): Promise<void> {
       },
     });
   }
-  const windowChrome = resolveWanexDesktopWindowChrome(process.platform);
+  const windowChrome = resolveWanexDesktopWindowChrome(
+    process.platform,
+    nativeTheme.shouldUseDarkColors,
+  );
   const createdWindow = createAssistantWindow(windowChrome);
   window = createdWindow.window;
   windowNavigation = createdWindow.navigation;
+  if (process.platform !== "darwin") {
+    const handleNativeThemeUpdated = () => {
+      trayController?.refreshIcon(createPlatformTrayIcon());
+      if (process.platform === "win32" && window !== undefined && !window.isDestroyed()) {
+        try {
+          window.setTitleBarOverlay(
+            resolveWindowsTitleBarOverlay(nativeTheme.shouldUseDarkColors),
+          );
+        } catch {
+          // Ignore unsupported title bar overlay updates.
+        }
+      }
+    };
+    nativeTheme.on("updated", handleNativeThemeUpdated);
+    removeThemeListener = () => {
+      nativeTheme.removeListener("updated", handleNativeThemeUpdated);
+    };
+  }
   const storage: LocalStorageConfig = {
     kind: "profile",
     rootDir: app.getPath("userData"),
@@ -445,12 +485,8 @@ async function start(): Promise<void> {
       hostId: LOCAL_WORKSPACE_HOST_ID,
       selectDirectory: selectWorkspaceDirectory,
       fullAccessRoots: [parse(homedir()).root],
-      ...(process.platform === "darwin"
-        ? {
-            executionEnvironment: "macos-seatbelt" as const,
-            commandPrograms: [...DESKTOP_WORKSPACE_COMMAND_PROGRAMS],
-          }
-        : {}),
+      executionEnvironment: "platform-sandbox" as const,
+      commandPrograms: [...DESKTOP_WORKSPACE_COMMAND_PROGRAMS],
       taskProfilePolicy: createDesktopWorkspaceTaskProfilePolicy({
         filePath: join(
           app.getPath("userData"),
@@ -507,8 +543,18 @@ async function start(): Promise<void> {
     setBadgeCount: (count) => {
       if (acceptance !== undefined) return;
       try {
-        if (process.platform === "darwin") app.dock?.setBadge(count > 0 ? String(count) : "");
-        else app.setBadgeCount(count);
+        if (process.platform === "darwin") {
+          app.dock?.setBadge(count > 0 ? String(count) : "");
+        } else if (process.platform === "win32") {
+          if (window !== undefined && !window.isDestroyed()) {
+            window.setOverlayIcon(
+              count > 0 ? nativeImage.createFromBuffer(createTaskbarBadgeOverlayPng(count, 16)) : null,
+              count > 0 ? `${count} unread` : "",
+            );
+          }
+        } else {
+          app.setBadgeCount(count);
+        }
       } catch {
         // Badge APIs vary by desktop environment; ignore unsupported hosts.
       }
@@ -615,6 +661,15 @@ async function start(): Promise<void> {
     manager: cardPopouts,
     getMainWindow: () => window,
   });
+  regionCapture?.dispose();
+  regionCapture = createDesktopRegionCaptureCoordinator({
+    ipcMain,
+    createOverlayWindow: createRegionCaptureOverlayWindowFactory({
+      preloadDir: __dirname,
+      getRendererUrl: () => rendererUrl,
+      getWindowNavigation: () => windowNavigation,
+    }),
+  });
   quickAsk?.dispose();
   removeQuickAskIpc?.();
   quickAsk = createDesktopQuickAskManager({
@@ -622,22 +677,47 @@ async function start(): Promise<void> {
       if (acceptance !== undefined || proofReceiptPath !== undefined) {
         return { kind: "cancelled" };
       }
+      const captureActiveDisplay = async () => {
+        const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+        const scale = display.scaleFactor || 1;
+        const sources = await desktopCapturer.getSources({
+          types: ["screen"],
+          thumbnailSize: {
+            width: Math.max(1, Math.round(display.size.width * scale)),
+            height: Math.max(1, Math.round(display.size.height * scale)),
+          },
+        });
+        const match =
+          sources.find((source) => source.display_id === String(display.id)) ?? sources[0];
+        if (match === undefined) return null;
+        return { display, thumbnail: match.thumbnail };
+      };
       return await captureScreenRegion({
         getMediaAccessStatus: (mediaType) => systemPreferences.getMediaAccessStatus(mediaType),
-        captureFallback: async () => {
-          const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
-          const scale = display.scaleFactor || 1;
-          const sources = await desktopCapturer.getSources({
-            types: ["screen"],
-            thumbnailSize: {
-              width: Math.max(1, Math.round(display.size.width * scale)),
-              height: Math.max(1, Math.round(display.size.height * scale)),
+        captureRegionOverlay: async () => {
+          const captured = await captureActiveDisplay();
+          if (captured === null || regionCapture === undefined) return null;
+          const png = captured.thumbnail.toPNG();
+          if (png.byteLength === 0) return null;
+          const imageSize = captured.thumbnail.getSize();
+          return await regionCapture.selectRegion({
+            display: {
+              x: captured.display.bounds.x,
+              y: captured.display.bounds.y,
+              width: captured.display.bounds.width,
+              height: captured.display.bounds.height,
+              scaleFactor: captured.display.scaleFactor || 1,
             },
+            frameBytes: new Uint8Array(png),
+            imageWidth: imageSize.width,
+            imageHeight: imageSize.height,
+            crop: (rect) => new Uint8Array(captured.thumbnail.crop(rect).toPNG()),
           });
-          const match =
-            sources.find((source) => source.display_id === String(display.id)) ?? sources[0];
-          if (match === undefined) return null;
-          const png = match.thumbnail.toPNG();
+        },
+        captureFallback: async () => {
+          const captured = await captureActiveDisplay();
+          if (captured === null) return null;
+          const png = captured.thumbnail.toPNG();
           return png.byteLength > 0 ? new Uint8Array(png) : null;
         },
       });
@@ -823,6 +903,7 @@ function createAssistantWindow(chrome: WanexDesktopWindowChromePolicy): {
     ...(chrome.trafficLightPosition === undefined
       ? {}
       : { trafficLightPosition: chrome.trafficLightPosition }),
+    ...(chrome.titleBarOverlay === undefined ? {} : { titleBarOverlay: chrome.titleBarOverlay }),
     backgroundColor: nativeTheme.shouldUseDarkColors ? "#0c0d0f" : "#f1f1ee",
     webPreferences: {
       backgroundThrottling: acceptancePolicy?.mode !== "background",
@@ -832,7 +913,7 @@ function createAssistantWindow(chrome: WanexDesktopWindowChromePolicy): {
       preload: join(__dirname, "preload.cjs"),
     },
   });
-  if (chrome.documentChrome === "integrated-macos") {
+  if (chrome.documentChrome === "integrated-macos" || chrome.documentChrome === "integrated-windows") {
     created.on("page-title-updated", (event) => event.preventDefault());
   }
   if (persistWindowGeometry) {

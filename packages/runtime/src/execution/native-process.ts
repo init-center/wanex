@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import { BoundedExecutionCapture } from "./capture.js";
+import { resolveWindowsExecutableForSpawn } from "./executable-resolution.js";
 import { NativeManagedExecutionProcess } from "./native-managed-process.js";
 import {
   ExecutionAbortedError,
@@ -183,20 +184,29 @@ export class NativeExecutionProcess implements ExecutionProcess {
       attemptId: `exat_${executionId}`,
       claimToken: randomBytes(32).toString("hex"),
     };
+    const environment = {
+      ...this.launchEnvironment,
+      ...(request.environment === undefined
+        ? {}
+        : definedEnvironment(request.environment)),
+    };
+    const resolved = await resolveWindowsExecutableForSpawn({
+      program: request.program,
+      args: [...(request.args ?? [])],
+      cwd: request.cwd,
+      environment,
+      platform: this.platform,
+      fallbackNodeExecutable: process.execPath,
+    });
     let run: ChildInteractiveTerminalProcess;
     try {
       run = await startTerminal.call(this.strategy.childSupervisor, {
         claim,
         childId: `exch_${executionId}`,
-        program: request.program,
-        args: [...(request.args ?? [])],
+        program: resolved.program,
+        args: [...resolved.args],
         cwd: request.cwd,
-        environment: {
-          ...this.launchEnvironment,
-          ...(request.environment === undefined
-            ? {}
-            : definedEnvironment(request.environment)),
-        },
+        environment,
         stdin: Buffer.alloc(0),
         inputMode: "open",
         stdoutLimitBytes: this.outputLimit(request.outputBytes),
@@ -230,6 +240,20 @@ export class NativeExecutionProcess implements ExecutionProcess {
       attemptId: `exat_${executionId}`,
       claimToken: randomBytes(32).toString("hex"),
     };
+    const environment = {
+      ...this.launchEnvironment,
+      ...(request.environment === undefined
+        ? {}
+        : definedEnvironment(request.environment)),
+    };
+    const resolved = await resolveWindowsExecutableForSpawn({
+      program: request.program,
+      args: [...(request.args ?? [])],
+      cwd: request.cwd,
+      environment,
+      platform: this.platform,
+      fallbackNodeExecutable: process.execPath,
+    });
     let run: ChildManagedProcess;
     try {
       if (this.strategy.childSupervisor.startManaged === undefined) {
@@ -238,15 +262,10 @@ export class NativeExecutionProcess implements ExecutionProcess {
       run = await this.strategy.childSupervisor.startManaged({
         claim,
         childId: `exch_${executionId}`,
-        program: request.program,
-        args: [...(request.args ?? [])],
+        program: resolved.program,
+        args: [...resolved.args],
         cwd: request.cwd,
-        environment: {
-          ...this.launchEnvironment,
-          ...(request.environment === undefined
-            ? {}
-            : definedEnvironment(request.environment)),
-        },
+        environment,
         stdin: Buffer.alloc(0),
         inputMode: "open",
         stdoutLimitBytes: this.outputLimit(request.output?.stdoutBytes),
@@ -293,28 +312,44 @@ export class NativeExecutionProcess implements ExecutionProcess {
     }
     const startedAt = Date.now();
     const executionId = randomUUID().replaceAll("-", "");
+    const environment = {
+      ...this.launchEnvironment,
+      ...(request.environment === undefined
+        ? {}
+        : definedEnvironment(request.environment)),
+    };
+    const resolved = await resolveWindowsExecutableForSpawn({
+      program: request.program,
+      args,
+      cwd: request.cwd,
+      environment,
+      platform: this.platform,
+      fallbackNodeExecutable: process.execPath,
+    });
     let run;
     try {
       run = await supervisor.start(
-        supervisorRequestFromExecution(request, {
-          claim: this.supervisorClaim ?? {
-            runId: `exec_${executionId}`,
-            attemptId: `exat_${executionId}`,
-            claimToken: randomBytes(32).toString("hex"),
+        supervisorRequestFromExecution(
+          {
+            ...request,
+            program: resolved.program,
+            args: resolved.args,
           },
-          childId: `exch_${executionId}`,
-          environment: {
-            ...this.launchEnvironment,
-            ...(request.environment === undefined
-              ? {}
-              : definedEnvironment(request.environment)),
+          {
+            claim: this.supervisorClaim ?? {
+              runId: `exec_${executionId}`,
+              attemptId: `exat_${executionId}`,
+              claimToken: randomBytes(32).toString("hex"),
+            },
+            childId: `exch_${executionId}`,
+            environment,
+            stdin,
+            inputMode: "closed",
+            stdoutLimitBytes: stdoutLimit,
+            stderrLimitBytes: stderrLimit,
+            terminationGraceMs: this.terminationGraceMs,
           },
-          stdin,
-          inputMode: "closed",
-          stdoutLimitBytes: stdoutLimit,
-          stderrLimitBytes: stderrLimit,
-          terminationGraceMs: this.terminationGraceMs,
-        }),
+        ),
       );
     } catch (error) {
       if (isSafePreSpawnFailure(error)) throw error;
@@ -901,7 +936,7 @@ function executionResult(
 }
 
 function supportsNativeTerminal(platform: NodeJS.Platform): boolean {
-  return platform !== "win32";
+  return platform === "darwin" || platform === "linux" || platform === "win32";
 }
 
 function validateTerminalRequest(request: ExecutionTerminalRequest): void {

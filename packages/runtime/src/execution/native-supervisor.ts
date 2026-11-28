@@ -207,6 +207,9 @@ class NativeChildTerminalProcess implements ChildInteractiveTerminalProcess {
         terminal: true,
         terminal_columns: this.request.terminal?.columns,
         terminal_rows: this.request.terminal?.rows,
+        ...(this.request.sandbox === undefined
+          ? {}
+          : { sandbox: serializeSandboxSpec(this.request.sandbox) }),
       },
       "start",
     );
@@ -398,6 +401,9 @@ class NativeChildProcess implements ChildManagedProcess {
         stdout_limit_bytes: this.request.stdoutLimitBytes,
         stderr_limit_bytes: this.request.stderrLimitBytes,
         termination_grace_ms: this.request.terminationGraceMs,
+        ...(this.request.sandbox === undefined
+          ? {}
+          : { sandbox: serializeSandboxSpec(this.request.sandbox) }),
       },
       "start",
     );
@@ -686,5 +692,19 @@ function outputWithEvidence(
     ...capture,
     observedBytes,
     truncated,
+  };
+}
+
+function serializeSandboxSpec(
+  spec: NonNullable<ChildSupervisorStartRequest["sandbox"]>,
+): Record<string, unknown> {
+  return {
+    mode: spec.mode,
+    writable_roots: [...spec.writableRoots],
+    ...(spec.readOnlySubpaths === undefined || spec.readOnlySubpaths.length === 0
+      ? {}
+      : { read_only_subpaths: [...spec.readOnlySubpaths] }),
+    network: spec.network,
+    ...(spec.tempDir === undefined ? {} : { temp_dir: spec.tempDir }),
   };
 }

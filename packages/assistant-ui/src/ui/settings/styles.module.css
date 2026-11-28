@@ -15,7 +15,9 @@
 html[data-window-chrome="integrated-macos"] .settings-page[data-ui-settings-navigation="closed"] .settings-topbar { padding-left: 84px; }
 .settings-page[data-ui-settings-navigation="closed"] .settings-topbar > button { display: inline-grid; }
 .settings-scrim { position: absolute; inset: calc(-1 * var(--frame-gap)); z-index: 1; padding: 0; border: 0; background: var(--color-backdrop); cursor: pointer; }
-html[data-window-chrome="integrated-macos"] .settings-nav::before { content: ""; position: absolute; inset: 0 0 auto; height: 44px; -webkit-app-region: drag; }
+html[data-window-chrome="integrated-macos"] .settings-nav::before, html[data-window-chrome="integrated-windows"] .settings-nav::before { content: ""; position: absolute; inset: 0 0 auto; height: 44px; -webkit-app-region: drag; }
+html[data-window-chrome="integrated-windows"] .settings-topbar { padding-right: 148px; }
+html[data-window-chrome="integrated-windows"] .settings-nav-toggle { right: 148px; }
 .settings-page button { -webkit-app-region: no-drag; }
 
 .settings-nav { position: relative; grid-column: 1; grid-row: 1 / -1; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 2px; padding: 52px 8px 4px 12px; overflow-y: auto; background: var(--color-sidebar); border-right: 0; }

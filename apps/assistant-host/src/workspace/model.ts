@@ -32,8 +32,8 @@ export interface WorkspaceTaskProfilePolicy {
 
 export interface WorkspaceHostOptions {
   readonly hostId: string;
-  /** Trusted Host execution backend. Command execution requires macOS Seatbelt. */
-  readonly executionEnvironment?: "native" | "macos-seatbelt";
+  /** Trusted Host execution backend. Command execution requires OS isolation. */
+  readonly executionEnvironment?: "native" | "macos-seatbelt" | "platform-sandbox";
   /** Exact command aliases available outside full access. Empty disables command execution. */
   readonly commandPrograms?: readonly string[];
   /** Host-local persistent isolation directory; never supplied by a remote client. */

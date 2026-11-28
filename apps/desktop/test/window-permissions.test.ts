@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vite-plus/test";
-import { allowsDesktopPermission, createWanexDesktopNavigationPolicy } from "../src/window-policy.js";
+import {
+  allowsDesktopPermission,
+  createWanexDesktopNavigationPolicy,
+  resolveWanexDesktopWindowChrome,
+  resolveWindowsTitleBarOverlay,
+} from "../src/window-policy.js";
 
 describe("Desktop clipboard and audio-only media permission", () => {
   const request = {
@@ -77,5 +82,25 @@ describe("Desktop clipboard and audio-only media permission", () => {
         requestingUrl: "https://outside.example/",
       }),
     ).toBe(false);
+  });
+
+  it("resolves integrated window chrome across macOS and Windows with theme-aware overlay symbols", () => {
+    expect(resolveWanexDesktopWindowChrome("darwin", false)).toMatchObject({
+      documentChrome: "integrated-macos",
+      titleBarStyle: "hiddenInset",
+      trafficLightPosition: { x: 20, y: 27 },
+    });
+    expect(resolveWanexDesktopWindowChrome("win32", true)).toEqual({
+      documentChrome: "integrated-windows",
+      title: "Wanex",
+      titleBarStyle: "hidden",
+      titleBarOverlay: resolveWindowsTitleBarOverlay(true),
+    });
+    expect(resolveWindowsTitleBarOverlay(true).symbolColor).toBe("#f1f1ee");
+    expect(resolveWindowsTitleBarOverlay(false).symbolColor).toBe("#18181b");
+    expect(resolveWanexDesktopWindowChrome("linux", true)).toEqual({
+      documentChrome: "standard",
+      title: "Wanex",
+    });
   });
 });

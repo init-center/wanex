@@ -360,6 +360,26 @@ export function validateRequest(request: ChildSupervisorStartRequest): void {
       throw new Error("workspace child terminal input must remain open");
     }
   }
+  if (request.sandbox !== undefined) {
+    if (
+      request.sandbox.mode !== "read_only" &&
+      request.sandbox.mode !== "workspace_write"
+    ) {
+      throw new Error("workspace child sandbox mode is invalid");
+    }
+    if (
+      request.sandbox.network !== "denied" &&
+      request.sandbox.network !== "unrestricted"
+    ) {
+      throw new Error("workspace child sandbox network is invalid");
+    }
+    if (
+      request.sandbox.mode === "read_only" &&
+      request.sandbox.writableRoots.length > 0
+    ) {
+      throw new Error("workspace child read-only sandbox cannot grant writable roots");
+    }
+  }
 }
 
 export function positiveTimeout(value: number, name: string): number {

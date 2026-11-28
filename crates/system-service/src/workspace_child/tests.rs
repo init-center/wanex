@@ -71,7 +71,15 @@ fn exited_unreaped_members_do_not_make_supervisor_cleanup_ambiguous() {
         .send(Event::Control(ControlResult::Frame(control)))
         .unwrap();
     let mut output = Vec::new();
-    run_child_loop(&mut root.0, None, ownership, &events, &mut output, &start).unwrap();
+    run_child_loop(
+        &mut root.0,
+        None::<std::process::ChildStdin>,
+        ownership,
+        &events,
+        &mut output,
+        &start,
+    )
+    .unwrap();
     let terminal: serde_json::Value = serde_json::from_slice(&output).unwrap();
     assert_eq!(terminal["termination"], "cancelled");
     assert_eq!(terminal["cleanup"], "completed", "{terminal}");

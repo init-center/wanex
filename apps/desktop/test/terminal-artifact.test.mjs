@@ -48,6 +48,11 @@ it('stages an executable target-only PTY and detects tampering or redirected ent
     expect(winStaged.files.some(file => file.path === 'prebuilds/win32-x64/conpty/conpty.dll')).toBe(true);
     expect(winStaged.files.some(file => file.path === 'prebuilds/win32-x64/conpty/OpenConsole.exe')).toBe(true);
 
+    expect(resolveTerminalTarget({ platform: 'win32', arch: 'arm64' })).toEqual({
+      platform: 'win32',
+      arch: 'arm64',
+      target: 'win32-arm64',
+    });
     expect(() => resolveTerminalTarget({ platform: 'linux', arch: 'x64' })).toThrow('unsupported Desktop terminal target');
   } finally { await rm(directory, { recursive: true, force: true }); }
 });

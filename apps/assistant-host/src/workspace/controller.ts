@@ -12,6 +12,7 @@ import {
   MacosSeatbeltExecutionEnvironment,
   NativeChildSupervisor,
   NativeExecutionEnvironment,
+  createPlatformSandboxExecutionEnvironment,
   type ExecutionEnvironment,
   type ResolveSessionTurnAgentContextRequest,
   type ResolvedSessionTurnAgentContext,
@@ -125,8 +126,7 @@ export async function createWorkspaceController(
   if (
     commandPrograms.length > 0 &&
     (environment.capabilities.isolation.enforcement !== "os" ||
-      environment.capabilities.filesystem.enforcement !== "os" ||
-      environment.capabilities.network.enforcement !== "os")
+      environment.capabilities.filesystem.enforcement !== "os")
   ) {
     await environment.close();
     throw new Error("workspace command execution requires an OS-isolated execution environment");
@@ -141,7 +141,12 @@ export async function createWorkspaceController(
       ? {}
       : { permissionCeiling: options.permissionCeiling }),
     filesystemEnforcement: "library_guard",
-    ...(commandPrograms.length === 0 ? {} : { commandExecution: "os" as const }),
+    ...(commandPrograms.length === 0
+      ? {}
+      : {
+          commandExecution: "os" as const,
+          commandNetworkEnforcement: environment.capabilities.network.enforcement,
+        }),
   });
   const taskDirectory =
     options.taskDirectory === undefined
@@ -858,6 +863,13 @@ function createExecutionEnvironment(
   serviceBin: string,
   selection: WorkspaceHostOptions["executionEnvironment"],
 ): ExecutionEnvironment {
+  if (selection === "platform-sandbox") {
+    return createPlatformSandboxExecutionEnvironment({
+      environmentId: `workspace:${hostId}:sandbox`,
+      childSupervisor: new NativeChildSupervisor({ serviceBin }),
+      nativeEnvironmentFactory: (options) => new NativeExecutionEnvironment(options),
+    });
+  }
   if (selection === "macos-seatbelt") {
     if (process.platform !== "darwin")
       throw new Error("macOS Seatbelt execution is unavailable on this Host");

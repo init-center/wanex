@@ -41,9 +41,22 @@ pub(crate) fn workspace_mutation_lock_path(root: &Path) -> Result<PathBuf> {
             Ok(fs::canonicalize(git_marker)?.join("wanex-workspace-mutation.lock"))
         }
         // A linked worktree's .git is a marker file whose target lives outside
-        // the execution root. Lock the marker itself so task-local mutation
-        // does not require access to shared Git administration data.
-        Ok(metadata) if metadata.is_file() => Ok(git_marker),
+        // the execution root. On Unix, flock permits an exclusive advisory lock
+        // on a read-only descriptor; on Windows, LockFileEx requires write access
+        // so keep a root-local lock file outside the read-only .git marker.
+        Ok(metadata) if metadata.is_file() => {
+            #[cfg(windows)]
+            {
+                Ok(root
+                    .join(".wanex")
+                    .join("locks")
+                    .join("workspace-mutation.lock"))
+            }
+            #[cfg(not(windows))]
+            {
+                Ok(git_marker)
+            }
+        }
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(root
             .join(".wanex")
             .join("locks")
@@ -202,10 +215,14 @@ mod tests {
             format!("gitdir: {}\n", git_dir.display()),
         )
         .unwrap();
-        assert_eq!(
-            workspace_mutation_lock_path(&root).unwrap(),
-            root.join(".git")
-        );
+        #[cfg(windows)]
+        let expected = root
+            .join(".wanex")
+            .join("locks")
+            .join("workspace-mutation.lock");
+        #[cfg(not(windows))]
+        let expected = root.join(".git");
+        assert_eq!(workspace_mutation_lock_path(&root).unwrap(), expected);
     }
 
     #[test]

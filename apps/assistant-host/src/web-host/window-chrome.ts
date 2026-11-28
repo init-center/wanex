@@ -1,1 +1,1 @@
-export type WebWindowChrome = "standard" | "integrated-macos";
+export type WebWindowChrome = "standard" | "integrated-macos" | "integrated-windows";

@@ -8,10 +8,15 @@ import {
   QUICK_ASK_MIN_HEIGHT,
   QUICK_ASK_QUERY_PARAM,
   QUICK_ASK_SCREEN_MARGIN,
+  REGION_CAPTURE_QUERY_PARAM,
   resolveQuickAskBounds,
   type QuickAskCustomPosition,
 } from "./quick-ask/bridge.js";
 import type { DesktopQuickAskManager } from "./quick-ask/manager.js";
+import type {
+  DesktopRegionCaptureDisplayBounds,
+  DesktopRegionCaptureWindowHandle,
+} from "./quick-ask/region-capture.js";
 import type { WanexDesktopNavigationPolicy } from "./window-policy.js";
 
 export function presentDesktopWindow(
@@ -166,6 +171,12 @@ export function createQuickAskWindowFactory(options: {
       // Never transform process type on macOS — omitting skipTransformProcessType
       // turns the entire Electron app into a UIElement, hiding the Dock icon and Menu Bar.
       qaWindow.setVisibleOnAllWorkspaces(true, { skipTransformProcessType: true });
+    } else {
+      try {
+        qaWindow.setVisibleOnAllWorkspaces(true);
+      } catch {
+        // Virtual-desktop pinning is unsupported on some window managers.
+      }
     }
     qaWindow.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
     qaWindow.webContents.on("will-navigate", (event, url) => {
@@ -248,6 +259,65 @@ export function createQuickAskWindowFactory(options: {
       load: async () => {
         positionOnActiveDisplay();
         await qaWindow.loadURL(quickAskUrl.toString());
+      },
+    };
+  };
+}
+
+export function createRegionCaptureOverlayWindowFactory(options: {
+  readonly preloadDir: string;
+  readonly getRendererUrl: () => string | undefined;
+  readonly getWindowNavigation: () => WanexDesktopNavigationPolicy | undefined;
+}): (bounds: DesktopRegionCaptureDisplayBounds) => Promise<DesktopRegionCaptureWindowHandle> {
+  return async (bounds) => {
+    const rendererUrl = options.getRendererUrl();
+    const nav = options.getWindowNavigation();
+    if (rendererUrl === undefined || nav === undefined) {
+      throw new Error("Desktop renderer is not ready for region capture");
+    }
+    const overlay = new BrowserWindow({
+      x: Math.round(bounds.x),
+      y: Math.round(bounds.y),
+      width: Math.max(1, Math.round(bounds.width)),
+      height: Math.max(1, Math.round(bounds.height)),
+      show: false,
+      frame: false,
+      resizable: false,
+      movable: false,
+      minimizable: false,
+      maximizable: false,
+      fullscreenable: false,
+      skipTaskbar: true,
+      alwaysOnTop: true,
+      hasShadow: false,
+      autoHideMenuBar: true,
+      backgroundColor: "#0c0d0f",
+      webPreferences: {
+        contextIsolation: true,
+        nodeIntegration: false,
+        sandbox: true,
+        preload: join(options.preloadDir, "preload.cjs"),
+      },
+    });
+    overlay.setAlwaysOnTop(true, "screen-saver");
+    overlay.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+    overlay.webContents.on("will-navigate", (event, url) => {
+      if (!nav.allows(url)) event.preventDefault();
+    });
+    overlay.webContents.on("will-attach-webview", (event) => event.preventDefault());
+    const overlayUrl = new URL(rendererUrl);
+    overlayUrl.searchParams.set(REGION_CAPTURE_QUERY_PARAM, "1");
+    return {
+      webContents: overlay.webContents,
+      isDestroyed: () => overlay.isDestroyed(),
+      show: () => overlay.show(),
+      focus: () => overlay.focus(),
+      destroy: () => overlay.destroy(),
+      onClosed: (listener) => {
+        overlay.on("closed", listener);
+      },
+      load: async () => {
+        await overlay.loadURL(overlayUrl.toString());
       },
     };
   };

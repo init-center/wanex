@@ -613,7 +613,7 @@ impl SystemService {
             ));
         }
         let mut conn = self.connect()?;
-        let tx = crate::db::begin_write_transaction(&mut conn)?;
+        let tx = crate::db::begin_read_transaction(&mut conn)?;
         let snapshot = get_transaction_tx(&tx, transaction_id)?
             .map(|transaction| snapshot_tx(&tx, transaction))
             .transpose()?;
@@ -634,10 +634,10 @@ impl SystemService {
         }
         let limit = request.limit.unwrap_or(100).clamp(1, 1000);
         let mut conn = self.connect()?;
-        let tx = crate::db::begin_write_transaction(&mut conn)?;
+        let tx = crate::db::begin_read_transaction(&mut conn)?;
         let transactions = match (&request.workspace_id, &request.state) {
             (Some(workspace_id), Some(state)) => {
-                let mut stmt = tx.prepare(&format!(
+                let mut stmt = tx.prepare_cached(&format!(
                     "{TRANSACTION_SELECT} WHERE workspace_id = ? AND state = ?
                      ORDER BY updated_at DESC, id ASC LIMIT ?"
                 ))?;
@@ -648,7 +648,7 @@ impl SystemService {
                 collect(rows)?
             }
             (Some(workspace_id), None) => {
-                let mut stmt = tx.prepare(&format!(
+                let mut stmt = tx.prepare_cached(&format!(
                     "{TRANSACTION_SELECT} WHERE workspace_id = ?
                      ORDER BY updated_at DESC, id ASC LIMIT ?"
                 ))?;
@@ -659,7 +659,7 @@ impl SystemService {
                 collect(rows)?
             }
             (None, Some(state)) => {
-                let mut stmt = tx.prepare(&format!(
+                let mut stmt = tx.prepare_cached(&format!(
                     "{TRANSACTION_SELECT} WHERE state = ?
                      ORDER BY updated_at DESC, id ASC LIMIT ?"
                 ))?;
@@ -668,17 +668,14 @@ impl SystemService {
                 collect(rows)?
             }
             (None, None) => {
-                let mut stmt = tx.prepare(&format!(
+                let mut stmt = tx.prepare_cached(&format!(
                     "{TRANSACTION_SELECT} ORDER BY updated_at DESC, id ASC LIMIT ?"
                 ))?;
                 let rows = stmt.query_map(params![limit], row_to_workspace_change_transaction)?;
                 collect(rows)?
             }
         };
-        let mut snapshots = Vec::with_capacity(transactions.len());
-        for transaction in transactions {
-            snapshots.push(snapshot_tx(&tx, transaction)?);
-        }
+        let snapshots = repository::snapshots_batch_tx(&tx, transactions)?;
         tx.commit()?;
         Ok(snapshots)
     }

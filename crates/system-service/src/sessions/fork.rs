@@ -71,11 +71,27 @@ struct RawTurnRow {
     finished_at: Option<i64>,
 }
 
+fn fork_initialized(conn: &Connection) -> Result<bool> {
+    Ok(conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'session_fork')",
+        [],
+        |row| row.get(0),
+    )?)
+}
+
 impl SystemService {
     /// Additive lineage table for materialized conversation forks.
     /// Never bumps the authoritative baseline schema version.
     pub(crate) fn initialize_session_fork(&self) -> Result<()> {
-        self.connect()?.execute_batch(FORK_SCHEMA)?;
+        let mut conn = self.connect()?;
+        if fork_initialized(&conn)? {
+            return Ok(());
+        }
+        let tx = crate::db::begin_immediate_write_transaction(&mut conn)?;
+        if !fork_initialized(&tx)? {
+            tx.execute_batch(FORK_SCHEMA)?;
+        }
+        tx.commit()?;
         Ok(())
     }
 

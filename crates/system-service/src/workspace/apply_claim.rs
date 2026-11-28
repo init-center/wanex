@@ -1,11 +1,8 @@
 use super::{
     get_workspace_change_operation_tx, get_workspace_change_proposal_tx, proposal_is_closed,
-    WORKSPACE_CHANGE_PROPOSAL_SELECT,
 };
 use crate::event_store::append_event_tx;
-use crate::rows::{
-    row_to_workspace_change_proposal, row_to_workspace_change_proposal_apply_attempt,
-};
+use crate::rows::row_to_workspace_change_proposal_apply_attempt;
 use crate::{
     ClaimWorkspaceChangeProposalApply, EventScope, ListWorkspaceChangeProposalApplyAttempts,
     MarkWorkspaceChangeProposalRecoveryRequired, RenewWorkspaceChangeProposalApply, Result,
@@ -16,12 +13,7 @@ use crate::{
 };
 use rusqlite::{params, OptionalExtension};
 use sha2::{Digest, Sha256};
-use std::time::{Duration, Instant};
 use uuid::Uuid;
-
-const APPLY_CLAIM_BUSY_TIMEOUT: Duration = Duration::from_millis(25);
-const APPLY_CLAIM_FINAL_BUSY_TIMEOUT: Duration = Duration::from_secs(5);
-const APPLY_CLAIM_RETRY_BUDGET: Duration = Duration::from_secs(5);
 
 const WORKSPACE_CHANGE_PROPOSAL_APPLY_ATTEMPT_SELECT: &str = "SELECT
     id, proposal_id, owner_id, claim_token_sha256, state, lease_expires_at,
@@ -35,51 +27,6 @@ impl SystemService {
         request: &ClaimWorkspaceChangeProposalApply,
     ) -> Result<WorkspaceChangeProposalApplyClaimResult> {
         validate_claim_workspace_change_proposal_apply(request)?;
-        let _claim_guard = self
-            .workspace_apply_claim_gate
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let deadline = Instant::now() + APPLY_CLAIM_RETRY_BUDGET;
-        let mut retry = 0_u64;
-        loop {
-            match self.observe_workspace_change_proposal_apply_claim(request) {
-                Ok(Some(observed)) => return Ok(observed),
-                Ok(None) => {}
-                Err(error) if crate::db::is_sqlite_busy(&error) => {
-                    if Instant::now() >= deadline {
-                        return self.claim_workspace_change_proposal_apply_once(
-                            request,
-                            APPLY_CLAIM_FINAL_BUSY_TIMEOUT,
-                        );
-                    }
-                    retry += 1;
-                    std::thread::sleep(Duration::from_millis(retry.min(8)));
-                    continue;
-                }
-                Err(error) => return Err(error),
-            }
-            match self.claim_workspace_change_proposal_apply_once(request, APPLY_CLAIM_BUSY_TIMEOUT)
-            {
-                Err(error) if crate::db::is_sqlite_busy(&error) => {
-                    if Instant::now() >= deadline {
-                        return self.claim_workspace_change_proposal_apply_once(
-                            request,
-                            APPLY_CLAIM_FINAL_BUSY_TIMEOUT,
-                        );
-                    }
-                    retry += 1;
-                    std::thread::sleep(Duration::from_millis(retry.min(8)));
-                }
-                result => return result,
-            }
-        }
-    }
-
-    fn claim_workspace_change_proposal_apply_once(
-        &self,
-        request: &ClaimWorkspaceChangeProposalApply,
-        busy_timeout: Duration,
-    ) -> Result<WorkspaceChangeProposalApplyClaimResult> {
         let token_hash = claim_token_hash(&request.claim_token);
         let now = crate::util::now_ms();
         let lease_expires_at = now.checked_add(request.lease_ms).ok_or_else(|| {
@@ -90,7 +37,7 @@ impl SystemService {
             .as_ref()
             .map(serde_json::to_string)
             .transpose()?;
-        let mut conn = self.connect_with_busy_timeout(busy_timeout)?;
+        let mut conn = self.connect()?;
         let tx = crate::db::begin_immediate_write_transaction(&mut conn)?;
         let proposal =
             get_workspace_change_proposal_tx(&tx, &request.proposal_id)?.ok_or_else(|| {
@@ -201,64 +148,6 @@ impl SystemService {
             proposal,
             attempt: Some(attempt),
         })
-    }
-
-    fn observe_workspace_change_proposal_apply_claim(
-        &self,
-        request: &ClaimWorkspaceChangeProposalApply,
-    ) -> Result<Option<WorkspaceChangeProposalApplyClaimResult>> {
-        let conn = self.connect_with_busy_timeout(APPLY_CLAIM_BUSY_TIMEOUT)?;
-        let proposal = conn
-            .query_row(
-                &format!("{WORKSPACE_CHANGE_PROPOSAL_SELECT} WHERE id = ?"),
-                params![request.proposal_id],
-                row_to_workspace_change_proposal,
-            )
-            .optional()?
-            .ok_or_else(|| {
-                SystemServiceError::Invariant(format!(
-                    "workspace proposal does not exist: {}",
-                    request.proposal_id
-                ))
-            })?;
-        if proposal.state == "apply_requested" {
-            return Ok(None);
-        }
-        if proposal.state == "applying" {
-            let attempt = conn
-                .query_row(
-                    &format!(
-                        "{WORKSPACE_CHANGE_PROPOSAL_APPLY_ATTEMPT_SELECT}
-                         WHERE proposal_id = ? AND state = 'active'"
-                    ),
-                    params![request.proposal_id],
-                    row_to_workspace_change_proposal_apply_attempt,
-                )
-                .optional()?;
-            let Some(attempt) = attempt else {
-                return Ok(None);
-            };
-            if attempt.lease_expires_at <= crate::util::now_ms() {
-                return Ok(None);
-            }
-            return Ok(Some(WorkspaceChangeProposalApplyClaimResult {
-                status: "busy".to_string(),
-                proposal,
-                attempt: None,
-            }));
-        }
-        let status = if proposal.state == "recovery_required" {
-            "recovery_required"
-        } else if proposal_is_closed(&proposal.state) {
-            "already_terminal"
-        } else {
-            "not_ready"
-        };
-        Ok(Some(WorkspaceChangeProposalApplyClaimResult {
-            status: status.to_string(),
-            proposal,
-            attempt: None,
-        }))
     }
 
     pub fn renew_workspace_change_proposal_apply(

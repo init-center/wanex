@@ -379,37 +379,7 @@ fn validate_sha256(value: &str, label: &str) -> Result<()> {
 }
 
 pub(super) fn digest_json(value: &Value) -> Result<String> {
-    Ok(crate::util::hex_sha256(canonical_json(value).as_bytes()))
-}
-
-fn canonical_json(value: &Value) -> String {
-    match value {
-        Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => value.to_string(),
-        Value::Array(values) => format!(
-            "[{}]",
-            values
-                .iter()
-                .map(canonical_json)
-                .collect::<Vec<_>>()
-                .join(",")
-        ),
-        Value::Object(object) => {
-            let mut entries = object.iter().collect::<Vec<_>>();
-            entries.sort_by_key(|(key, _)| *key);
-            format!(
-                "{{{}}}",
-                entries
-                    .into_iter()
-                    .map(|(key, value)| format!(
-                        "{}:{}",
-                        serde_json::to_string(key).expect("JSON object key serialization"),
-                        canonical_json(value)
-                    ))
-                    .collect::<Vec<_>>()
-                    .join(",")
-            )
-        }
-    }
+    Ok(crate::util::digest_json(value))
 }
 
 pub(super) fn validate_non_empty(value: &str, label: &str) -> Result<()> {

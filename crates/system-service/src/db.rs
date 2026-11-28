@@ -1,5 +1,5 @@
 use crate::{Result, SystemService, SystemServiceError, BASELINE_SCHEMA, CURRENT_SCHEMA_VERSION};
-use rusqlite::{Connection, ErrorCode, Transaction, TransactionBehavior};
+use rusqlite::{Connection, Transaction, TransactionBehavior};
 use std::ops::{Deref, DerefMut};
 use std::sync::Mutex;
 use std::time::Duration;
@@ -12,7 +12,8 @@ const MAX_IDLE_CONNECTIONS: usize = 4;
 /// The pool mutex is released before any SQL, including nested service calls.
 pub(crate) struct ServiceConnection<'a> {
     connection: Option<Connection>,
-    idle: &'a Mutex<Vec<Connection>>,
+    busy_timeout: Duration,
+    idle: &'a Mutex<Vec<(Connection, Duration)>>,
 }
 
 impl Deref for ServiceConnection<'_> {
@@ -39,7 +40,7 @@ impl Drop for ServiceConnection<'_> {
             }
             if let Ok(mut idle) = self.idle.lock() {
                 if idle.len() < MAX_IDLE_CONNECTIONS {
-                    idle.push(connection);
+                    idle.push((connection, self.busy_timeout));
                 }
             }
         }
@@ -85,39 +86,38 @@ impl SystemService {
             .pop();
         // Do not wait for another borrower: service methods may nest and the
         // image worker may run alongside RPC. Only idle retention is bounded.
-        let conn = match available {
-            Some(connection) => connection,
-            None => Connection::open(&self.db_path)?,
+        let (conn, applied_timeout) = match available {
+            Some((connection, previous_timeout)) => (connection, Some(previous_timeout)),
+            None => {
+                let connection = Connection::open(&self.db_path)?;
+                connection.pragma_update(None, "foreign_keys", "ON")?;
+                connection.pragma_update(None, "synchronous", "NORMAL")?;
+                (connection, None)
+            }
         };
-        // Apply per-call policy even when the previous borrower used a short
-        // workspace-claim timeout. No request inherits another call's timeout.
-        conn.busy_timeout(timeout)?;
-        conn.pragma_update(None, "foreign_keys", "ON")?;
+        if applied_timeout != Some(timeout) {
+            conn.busy_timeout(timeout)?;
+        }
         Ok(ServiceConnection {
             connection: Some(conn),
+            busy_timeout: timeout,
             idle: &self.idle_connections,
         })
     }
 }
 
-pub(crate) fn is_sqlite_busy(error: &SystemServiceError) -> bool {
-    matches!(
-        error,
-        SystemServiceError::Sqlite(error)
-            if matches!(
-                error.sqlite_error_code(),
-                Some(ErrorCode::DatabaseBusy | ErrorCode::DatabaseLocked)
-            )
-    )
-}
-
 pub(crate) fn begin_write_transaction(conn: &mut Connection) -> Result<Transaction<'_>> {
-    conn.transaction_with_behavior(TransactionBehavior::Deferred)
+    conn.transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(Into::into)
 }
 
 pub(crate) fn begin_immediate_write_transaction(conn: &mut Connection) -> Result<Transaction<'_>> {
     conn.transaction_with_behavior(TransactionBehavior::Immediate)
+        .map_err(Into::into)
+}
+
+pub(crate) fn begin_read_transaction(conn: &mut Connection) -> Result<Transaction<'_>> {
+    conn.transaction_with_behavior(TransactionBehavior::Deferred)
         .map_err(Into::into)
 }
 

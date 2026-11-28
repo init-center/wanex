@@ -1,6 +1,5 @@
-use super::wire::project_wire;
+use super::wire::{encode_response, project_wire};
 use crate::generated::storage_rpc::ObjectiveStorageRpcCommand;
-use serde_json::Value;
 use wanex_system_service::{
     AdmitObjectiveAttempt, ChangeObjectiveState, CreateObjective, ListObjectiveAttemptReviews,
     ListObjectiveAttempts, ListObjectiveVerifications, ListObjectives,
@@ -11,57 +10,54 @@ use wanex_system_service::{
 pub(super) fn handle_objective_request(
     service: &SystemService,
     request: ObjectiveStorageRpcCommand,
-) -> Result<Value, SystemServiceError> {
+) -> Result<String, SystemServiceError> {
     match request {
         ObjectiveStorageRpcCommand::CreateObjectiveCommand(command) => {
             let request: CreateObjective = project_wire(command.request)?;
-            serde_json::to_value(service.create_objective(&request)?).map_err(Into::into)
+            encode_response(service.create_objective(&request)?)
         }
         ObjectiveStorageRpcCommand::GetObjectiveCommand(command) => {
-            serde_json::to_value(service.get_objective(&command.objective_id)?).map_err(Into::into)
+            encode_response(service.get_objective(&command.objective_id)?)
         }
         ObjectiveStorageRpcCommand::ListObjectivesCommand(command) => {
             let request: ListObjectives = project_wire(command.request)?;
-            serde_json::to_value(service.list_objectives(&request)?).map_err(Into::into)
+            encode_response(service.list_objectives(&request)?)
         }
         ObjectiveStorageRpcCommand::PauseObjectiveCommand(command) => {
             let request: ChangeObjectiveState = project_wire(command.request)?;
-            serde_json::to_value(service.pause_objective(&request)?).map_err(Into::into)
+            encode_response(service.pause_objective(&request)?)
         }
         ObjectiveStorageRpcCommand::ResumeObjectiveCommand(command) => {
             let request: ChangeObjectiveState = project_wire(command.request)?;
-            serde_json::to_value(service.resume_objective(&request)?).map_err(Into::into)
+            encode_response(service.resume_objective(&request)?)
         }
         ObjectiveStorageRpcCommand::AdmitObjectiveAttemptCommand(command) => {
             let request: AdmitObjectiveAttempt = project_wire(command.request)?;
-            serde_json::to_value(service.admit_objective_attempt(&request)?).map_err(Into::into)
+            encode_response(service.admit_objective_attempt(&request)?)
         }
         ObjectiveStorageRpcCommand::ReviewObjectiveAttemptCommand(command) => {
             let request: ReviewObjectiveAttempt = project_wire(command.request)?;
-            serde_json::to_value(service.review_objective_attempt(&request)?).map_err(Into::into)
+            encode_response(service.review_objective_attempt(&request)?)
         }
         ObjectiveStorageRpcCommand::RequestObjectiveCancelCommand(command) => {
             let request: RequestObjectiveCancel = project_wire(command.request)?;
-            serde_json::to_value(service.request_objective_cancel(&request)?).map_err(Into::into)
+            encode_response(service.request_objective_cancel(&request)?)
         }
         ObjectiveStorageRpcCommand::ReconcileObjectiveCancellationCommand(command) => {
             let request: ReconcileObjectiveCancellation = project_wire(command.request)?;
-            serde_json::to_value(service.reconcile_objective_cancellation(&request)?)
-                .map_err(Into::into)
+            encode_response(service.reconcile_objective_cancellation(&request)?)
         }
         ObjectiveStorageRpcCommand::ListObjectiveAttemptsCommand(command) => {
             let request: ListObjectiveAttempts = project_wire(command.request)?;
-            serde_json::to_value(service.list_objective_attempts(&request)?).map_err(Into::into)
+            encode_response(service.list_objective_attempts(&request)?)
         }
         ObjectiveStorageRpcCommand::ListObjectiveAttemptReviewsCommand(command) => {
             let request: ListObjectiveAttemptReviews = project_wire(command.request)?;
-            serde_json::to_value(service.list_objective_attempt_reviews(&request)?)
-                .map_err(Into::into)
+            encode_response(service.list_objective_attempt_reviews(&request)?)
         }
         ObjectiveStorageRpcCommand::ListObjectiveVerificationsCommand(command) => {
             let request: ListObjectiveVerifications = project_wire(command.request)?;
-            serde_json::to_value(service.list_objective_verifications(&request)?)
-                .map_err(Into::into)
+            encode_response(service.list_objective_verifications(&request)?)
         }
     }
 }

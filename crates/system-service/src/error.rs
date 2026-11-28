@@ -28,4 +28,17 @@ pub enum SystemServiceError {
     Invariant(String),
 }
 
+impl SystemServiceError {
+    pub fn is_sqlite_busy(&self) -> bool {
+        matches!(
+            self,
+            Self::Sqlite(error)
+                if matches!(
+                    error.sqlite_error_code(),
+                    Some(rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked)
+                )
+        )
+    }
+}
+
 pub type Result<T> = std::result::Result<T, SystemServiceError>;

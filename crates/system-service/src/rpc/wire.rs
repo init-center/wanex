@@ -5,7 +5,12 @@ use wanex_system_service::SystemServiceError;
 pub(super) fn project_wire<T: Serialize, U: DeserializeOwned>(
     value: T,
 ) -> Result<U, SystemServiceError> {
-    serde_json::from_value(serde_json::to_value(value)?).map_err(Into::into)
+    let bytes = serde_json::to_vec(&value)?;
+    serde_json::from_slice(&bytes).map_err(Into::into)
+}
+
+pub(super) fn encode_response<T: Serialize>(value: T) -> Result<String, SystemServiceError> {
+    serde_json::to_string(&value).map_err(Into::into)
 }
 
 pub(super) fn decode_base64(value: &str) -> Result<Vec<u8>, SystemServiceError> {

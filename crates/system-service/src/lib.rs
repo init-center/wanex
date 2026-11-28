@@ -71,8 +71,7 @@ const BASELINE_SCHEMA: &str = include_str!("../schema.sql");
 pub struct SystemService {
     root_dir: PathBuf,
     db_path: PathBuf,
-    idle_connections: Mutex<Vec<rusqlite::Connection>>,
-    workspace_apply_claim_gate: Mutex<()>,
+    idle_connections: Mutex<Vec<(rusqlite::Connection, std::time::Duration)>>,
 }
 
 impl SystemService {
@@ -85,7 +84,6 @@ impl SystemService {
             root_dir,
             db_path,
             idle_connections: Mutex::new(Vec::new()),
-            workspace_apply_claim_gate: Mutex::new(()),
         };
         service.initialize_schema()?;
         service.initialize_session_accounting()?;

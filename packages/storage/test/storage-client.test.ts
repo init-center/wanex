@@ -1937,7 +1937,7 @@ describe("@wanex/storage", () => {
             request_id: "retry",
             ok: false,
             error: {
-              code: "sqlite",
+              code: "sqlite_busy",
               message: "sqlite error: database is locked",
             },
           };

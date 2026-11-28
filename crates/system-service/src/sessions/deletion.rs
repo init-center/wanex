@@ -27,9 +27,26 @@ const PURGE_SCHEMA: &str = "
       ON session_attachment_purge(session_id, expected_revision);
 ";
 
+fn deletion_initialized(conn: &rusqlite::Connection) -> Result<bool> {
+    Ok(conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'session_attachment_purge')
+            AND EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'session_deleted')",
+        [],
+        |row| row.get(0),
+    )?)
+}
+
 impl SystemService {
     pub(crate) fn initialize_session_deletion(&self) -> Result<()> {
-        self.connect()?.execute_batch(PURGE_SCHEMA)?;
+        let mut conn = self.connect()?;
+        if !deletion_initialized(&conn)? {
+            let tx = crate::db::begin_immediate_write_transaction(&mut conn)?;
+            if !deletion_initialized(&tx)? {
+                tx.execute_batch(PURGE_SCHEMA)?;
+            }
+            tx.commit()?;
+        }
+        drop(conn);
         // A previous process can stop after committing the database deletion.
         // Retain failed unlinks for a subsequent open or explicit retry.
         let _ = self.finish_session_attachment_purge(None);

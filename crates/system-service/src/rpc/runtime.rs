@@ -1,22 +1,32 @@
-use super::wire::{decode_base64, project_wire};
+use super::wire::{decode_base64, encode_response, project_wire};
 use crate::generated::storage_rpc::RuntimeStorageRpcCommand;
 use base64::prelude::*;
-use serde_json::Value;
+use serde::Serialize;
 use wanex_system_service::{
     CleanupExpiredResourceTickets, ConfigMutationCondition, IngestResource, ListResourceProvenance,
     ListResources, QueryEvents, RecordResourceProvenance, ResourceCapability, RuntimeEvent,
     SystemService, SystemServiceError,
 };
 
+#[derive(Serialize)]
+struct ResourceContentChunkWire {
+    resource_id: String,
+    sha256: String,
+    total_size_bytes: u64,
+    offset: u64,
+    content_base64: String,
+    eof: bool,
+}
+
 pub(super) fn handle_runtime_request(
     service: &SystemService,
     request: RuntimeStorageRpcCommand,
-) -> Result<Value, SystemServiceError> {
+) -> Result<String, SystemServiceError> {
     match request {
         RuntimeStorageRpcCommand::PrepareImageResourceCommand(command) => {
             let request: wanex_system_service::PrepareImageResource =
                 project_wire(command.request)?;
-            serde_json::to_value(service.prepare_image_resource(&request)?).map_err(Into::into)
+            encode_response(service.prepare_image_resource(&request)?)
         }
         RuntimeStorageRpcCommand::AppendEventCommand(command) => {
             let event = command.event;
@@ -24,37 +34,33 @@ pub(super) fn handle_runtime_request(
                 id: event.id,
                 event_type: event.type_,
                 scope: project_wire(event.scope)?,
-                payload: project_wire(event.payload)?,
+                payload: event.payload,
                 occurred_at: event.occurred_at,
             };
             service.append_event(&runtime_event)?;
-            Ok(Value::Null)
+            Ok("null".to_string())
         }
         RuntimeStorageRpcCommand::QueryEventsCommand(command) => {
             let query: QueryEvents = project_wire(command.query)?;
-            serde_json::to_value(service.query_events(query)?).map_err(Into::into)
+            encode_response(service.query_events(query)?)
         }
         RuntimeStorageRpcCommand::PutConfigCommand(command) => {
-            let value = project_wire(command.value)?;
-            service.put_config(&command.key, &value)?;
-            Ok(Value::Null)
+            service.put_config(&command.key, &command.value)?;
+            Ok("null".to_string())
         }
         RuntimeStorageRpcCommand::ApplyConfigMutationsCommand(command) => {
             let puts = command
                 .puts
                 .into_iter()
-                .map(|entry| {
-                    let value: Value = project_wire(entry.value)?;
-                    Ok((String::from(entry.key), value))
-                })
-                .collect::<Result<Vec<_>, SystemServiceError>>()?;
+                .map(|entry| (String::from(entry.key), entry.value))
+                .collect::<Vec<_>>();
             let deletes = command
                 .deletes
                 .into_iter()
                 .map(String::from)
                 .collect::<Vec<_>>();
             service.apply_config_mutations(&puts, &deletes)?;
-            Ok(Value::Null)
+            Ok("null".to_string())
         }
         RuntimeStorageRpcCommand::CompareAndApplyConfigMutationsCommand(command) => {
             let conditions = command
@@ -81,31 +87,31 @@ pub(super) fn handle_runtime_request(
             let puts = command
                 .puts
                 .into_iter()
-                .map(|entry| {
-                    let value: Value = project_wire(entry.value)?;
-                    Ok((String::from(entry.key), value))
-                })
-                .collect::<Result<Vec<_>, SystemServiceError>>()?;
+                .map(|entry| (String::from(entry.key), entry.value))
+                .collect::<Vec<_>>();
             let deletes = command
                 .deletes
                 .into_iter()
                 .map(String::from)
                 .collect::<Vec<_>>();
-            serde_json::to_value(service.compare_and_apply_config_mutations(
+            encode_response(service.compare_and_apply_config_mutations(
                 &conditions,
                 &puts,
                 &deletes,
             )?)
-            .map_err(Into::into)
         }
-        RuntimeStorageRpcCommand::HasLiveSecretReferenceCommand(command) => Ok(Value::Bool(
-            service.has_live_secret_reference(&String::from(command.secret_ref))?,
-        )),
+        RuntimeStorageRpcCommand::HasLiveSecretReferenceCommand(command) => {
+            if service.has_live_secret_reference(&String::from(command.secret_ref))? {
+                Ok("true".to_string())
+            } else {
+                Ok("false".to_string())
+            }
+        }
         RuntimeStorageRpcCommand::GetConfigCommand(command) => {
-            serde_json::to_value(service.get_config(&command.key)?).map_err(Into::into)
+            encode_response(service.get_config(&command.key)?)
         }
         RuntimeStorageRpcCommand::GetConfigEntryCommand(command) => {
-            serde_json::to_value(service.get_config_entry(&command.key)?).map_err(Into::into)
+            encode_response(service.get_config_entry(&command.key)?)
         }
         RuntimeStorageRpcCommand::ListConfigEntriesCommand(command) => {
             let limit = command
@@ -118,21 +124,19 @@ pub(super) fn handle_runtime_request(
                     })
                 })
                 .transpose()?;
-            serde_json::to_value(service.list_config_entries(
+            encode_response(service.list_config_entries(
                 &command.prefix,
                 command.after_key.0.as_deref(),
                 limit,
             )?)
-            .map_err(Into::into)
         }
         RuntimeStorageRpcCommand::WriteAtomicFileCommand(command) => {
             let content = decode_base64(&command.content_base64)?;
-            serde_json::to_value(service.write_atomic_file(
+            encode_response(service.write_atomic_file(
                 &command.logical_path,
                 &content,
                 command.expected_sha256.0.as_deref(),
             )?)
-            .map_err(Into::into)
         }
         RuntimeStorageRpcCommand::IngestResourceCommand(command) => {
             let request = command.request;
@@ -151,10 +155,10 @@ pub(super) fn handle_runtime_request(
                 duration_ms: request.duration_ms.0,
                 expected_sha256: request.expected_sha256.0,
             };
-            serde_json::to_value(service.ingest_resource(&ingest)?).map_err(Into::into)
+            encode_response(service.ingest_resource(&ingest)?)
         }
         RuntimeStorageRpcCommand::GetResourceCommand(command) => {
-            serde_json::to_value(service.get_resource(&command.resource_id)?).map_err(Into::into)
+            encode_response(service.get_resource(&command.resource_id)?)
         }
         RuntimeStorageRpcCommand::ReadResourceContentCommand(command) => {
             let chunk = service.read_resource_content(
@@ -164,46 +168,42 @@ pub(super) fn handle_runtime_request(
                 command.limit.get(),
             )?;
             match chunk {
-                None => Ok(Value::Null),
-                Some(chunk) => Ok(serde_json::json!({
-                    "resource_id": chunk.resource_id,
-                    "sha256": chunk.sha256,
-                    "total_size_bytes": chunk.total_size_bytes,
-                    "offset": chunk.offset,
-                    "content_base64": BASE64_STANDARD.encode(chunk.content),
-                    "eof": chunk.eof
-                })),
+                None => Ok("null".to_string()),
+                Some(chunk) => encode_response(ResourceContentChunkWire {
+                    resource_id: chunk.resource_id,
+                    sha256: chunk.sha256,
+                    total_size_bytes: chunk.total_size_bytes,
+                    offset: chunk.offset,
+                    content_base64: BASE64_STANDARD.encode(chunk.content),
+                    eof: chunk.eof,
+                }),
             }
         }
         RuntimeStorageRpcCommand::ListResourcesCommand(command) => {
             let request: ListResources = project_wire(command.request)?;
-            serde_json::to_value(service.list_resources(&request)?).map_err(Into::into)
+            encode_response(service.list_resources(&request)?)
         }
         RuntimeStorageRpcCommand::CreateResourceTicketCommand(command) => {
             let capability: ResourceCapability = project_wire(command.capability)?;
-            serde_json::to_value(service.create_resource_ticket(
+            encode_response(service.create_resource_ticket(
                 &command.principal_id,
                 &command.resource_id,
                 capability,
                 command.expires_at,
             )?)
-            .map_err(Into::into)
         }
         RuntimeStorageRpcCommand::CleanupExpiredResourceTicketsCommand(command) => {
             let request: CleanupExpiredResourceTickets = project_wire(command.request)?;
-            serde_json::to_value(service.cleanup_expired_resource_tickets(&request)?)
-                .map_err(Into::into)
+            encode_response(service.cleanup_expired_resource_tickets(&request)?)
         }
         RuntimeStorageRpcCommand::RecordResourceProvenanceCommand(command) => {
             let request: RecordResourceProvenance = project_wire(command.request)?;
-            serde_json::to_value(service.record_resource_provenance(&request)?).map_err(Into::into)
+            encode_response(service.record_resource_provenance(&request)?)
         }
         RuntimeStorageRpcCommand::ListResourceProvenanceCommand(command) => {
             let request: ListResourceProvenance = project_wire(command.request)?;
-            serde_json::to_value(service.list_resource_provenance(&request)?).map_err(Into::into)
+            encode_response(service.list_resource_provenance(&request)?)
         }
-        RuntimeStorageRpcCommand::DoctorCommand(_) => {
-            serde_json::to_value(service.doctor()?).map_err(Into::into)
-        }
+        RuntimeStorageRpcCommand::DoctorCommand(_) => encode_response(service.doctor()?),
     }
 }

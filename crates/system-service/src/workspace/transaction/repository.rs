@@ -108,7 +108,7 @@ pub(super) fn list_files_tx(
     tx: &rusqlite::Transaction<'_>,
     transaction_id: &str,
 ) -> Result<Vec<WorkspaceChangeTransactionFileRecord>> {
-    let mut stmt = tx.prepare(&format!(
+    let mut stmt = tx.prepare_cached(&format!(
         "{FILE_SELECT} WHERE transaction_id = ? ORDER BY ordinal ASC"
     ))?;
     let rows = stmt.query_map(
@@ -117,6 +117,67 @@ pub(super) fn list_files_tx(
     )?;
     let records = collect(rows)?;
     Ok(records)
+}
+
+pub(super) fn snapshots_batch_tx(
+    tx: &rusqlite::Transaction<'_>,
+    transactions: Vec<WorkspaceChangeTransactionRecord>,
+) -> Result<Vec<WorkspaceChangeTransactionSnapshot>> {
+    use rusqlite::{params_from_iter, types::Value as SqlValue};
+    use std::collections::HashMap;
+    if transactions.is_empty() {
+        return Ok(Vec::new());
+    }
+    let placeholders = vec!["?"; transactions.len()].join(", ");
+    let sql_params = transactions
+        .iter()
+        .map(|item| SqlValue::Text(item.id.clone()))
+        .collect::<Vec<_>>();
+    let mut files_by_tx: HashMap<String, Vec<WorkspaceChangeTransactionFileRecord>> =
+        HashMap::with_capacity(transactions.len());
+    {
+        let mut stmt = tx.prepare(&format!(
+            "{FILE_SELECT} WHERE transaction_id IN ({placeholders}) ORDER BY transaction_id ASC, ordinal ASC"
+        ))?;
+        let rows = stmt.query_map(
+            params_from_iter(sql_params.iter().cloned()),
+            row_to_workspace_change_transaction_file,
+        )?;
+        for row in rows {
+            let file = row?;
+            files_by_tx
+                .entry(file.transaction_id.clone())
+                .or_default()
+                .push(file);
+        }
+    }
+    let mut active_by_tx: HashMap<String, WorkspaceChangeTransactionAttemptRecord> =
+        HashMap::with_capacity(transactions.len());
+    {
+        let mut stmt = tx.prepare(&format!(
+            "{ATTEMPT_SELECT} WHERE state = 'active' AND transaction_id IN ({placeholders})"
+        ))?;
+        let rows = stmt.query_map(
+            params_from_iter(sql_params),
+            row_to_workspace_change_transaction_attempt,
+        )?;
+        for row in rows {
+            let attempt = row?;
+            active_by_tx.insert(attempt.transaction_id.clone(), attempt);
+        }
+    }
+    Ok(transactions
+        .into_iter()
+        .map(|transaction| {
+            let files = files_by_tx.remove(&transaction.id).unwrap_or_default();
+            let active_attempt = active_by_tx.remove(&transaction.id);
+            WorkspaceChangeTransactionSnapshot {
+                transaction,
+                files,
+                active_attempt,
+            }
+        })
+        .collect())
 }
 
 pub(super) fn collect<T>(rows: impl Iterator<Item = rusqlite::Result<T>>) -> Result<Vec<T>> {

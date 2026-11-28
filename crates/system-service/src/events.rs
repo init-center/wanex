@@ -10,7 +10,7 @@ impl SystemService {
             ));
         }
         let conn = self.connect()?;
-        conn.execute(
+        let mut stmt = conn.prepare_cached(
             "INSERT INTO event_log (
                 id,
                 event_type,
@@ -26,22 +26,22 @@ impl SystemService {
                 occurred_at,
                 created_at
              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            params![
-                event.id,
-                event.event_type,
-                event.scope.session_id,
-                event.scope.turn_id,
-                event.scope.attempt_id,
-                event.scope.input_id,
-                event.scope.message_id,
-                event.scope.resource_id,
-                event.scope.plan_proposal_id,
-                event.scope.objective_id,
-                serde_json::to_string(&event.payload)?,
-                event.occurred_at,
-                crate::util::now_ms(),
-            ],
         )?;
+        stmt.execute(params![
+            event.id,
+            event.event_type,
+            event.scope.session_id,
+            event.scope.turn_id,
+            event.scope.attempt_id,
+            event.scope.input_id,
+            event.scope.message_id,
+            event.scope.resource_id,
+            event.scope.plan_proposal_id,
+            event.scope.objective_id,
+            serde_json::to_string(&event.payload)?,
+            event.occurred_at,
+            crate::util::now_ms(),
+        ])?;
         Ok(())
     }
 
@@ -101,7 +101,7 @@ impl SystemService {
         }
 
         if let Some(session_id) = query.session_id {
-            let mut stmt = conn.prepare(
+            let mut stmt = conn.prepare_cached(
                 "SELECT id, event_type, scope_session_id, scope_turn_id,
                         scope_attempt_id, scope_input_id, scope_message_id, scope_resource_id,
                         scope_plan_proposal_id, scope_objective_id, payload_json, occurred_at
@@ -127,7 +127,7 @@ impl SystemService {
             )?;
             collect_events(rows)
         } else if let Some(plan_proposal_id) = query.plan_proposal_id {
-            let mut stmt = conn.prepare(
+            let mut stmt = conn.prepare_cached(
                 "SELECT id, event_type, scope_session_id, scope_turn_id,
                         scope_attempt_id, scope_input_id, scope_message_id, scope_resource_id,
                         scope_plan_proposal_id, scope_objective_id, payload_json, occurred_at
@@ -153,7 +153,7 @@ impl SystemService {
             )?;
             collect_events(rows)
         } else if let Some(objective_id) = query.objective_id {
-            let mut stmt = conn.prepare(
+            let mut stmt = conn.prepare_cached(
                 "SELECT id, event_type, scope_session_id, scope_turn_id,
                         scope_attempt_id, scope_input_id, scope_message_id, scope_resource_id,
                         scope_plan_proposal_id, scope_objective_id, payload_json, occurred_at
@@ -179,7 +179,7 @@ impl SystemService {
             )?;
             collect_events(rows)
         } else {
-            let mut stmt = conn.prepare(
+            let mut stmt = conn.prepare_cached(
                 "SELECT id, event_type, scope_session_id, scope_turn_id,
                         scope_attempt_id, scope_input_id, scope_message_id, scope_resource_id,
                         scope_plan_proposal_id, scope_objective_id, payload_json, occurred_at

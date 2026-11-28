@@ -43,14 +43,7 @@ function isTransientSqliteResponse(
     return false
   }
   const error = response.error
-  if (!isJsonRecord(error)) {
-    return false
-  }
-  if (error.code !== "sqlite" || typeof error.message !== "string") {
-    return false
-  }
-  const message = error.message.toLowerCase()
-  return message.includes("database is locked") || message.includes("database is busy")
+  return isJsonRecord(error) && error.code === "sqlite_busy"
 }
 
 function isJsonRecord(value: unknown): value is Readonly<Record<string, unknown>> {

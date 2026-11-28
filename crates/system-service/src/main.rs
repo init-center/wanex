@@ -1,7 +1,6 @@
 mod generated;
 mod rpc;
 
-use serde_json::Value;
 use std::env;
 use std::path::PathBuf;
 use wanex_system_service::{
@@ -13,7 +12,10 @@ fn main() {
     let args = match parse_args() {
         Ok(args) => args,
         Err(error) => {
-            print_response(rpc::response_for_result(None, Err(error)).response);
+            println!(
+                "{}",
+                rpc::response_for_result(None, Err(error)).response_json
+            );
             std::process::exit(1);
         }
     };
@@ -22,14 +24,17 @@ fn main() {
         CliArgs::Storage { store_dir, serve } => {
             if serve {
                 if let Err(error) = rpc::run_serve(store_dir) {
-                    print_response(rpc::response_for_result(None, Err(error)).response);
+                    println!(
+                        "{}",
+                        rpc::response_for_result(None, Err(error)).response_json
+                    );
                     std::process::exit(1);
                 }
                 return;
             }
 
             let output = rpc::run_once(store_dir);
-            print_response(output.response);
+            println!("{}", output.response_json);
             if !output.ok {
                 std::process::exit(1);
             }
@@ -290,13 +295,6 @@ fn parse_args_from(args: impl IntoIterator<Item = String>) -> Result<CliArgs, Sy
                 .to_string(),
         )),
     }
-}
-
-fn print_response(response: Value) {
-    println!(
-        "{}",
-        serde_json::to_string(&response).expect("response should serialize")
-    );
 }
 
 #[cfg(test)]

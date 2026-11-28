@@ -7,6 +7,10 @@ use crate::{
     PreparedImageResource, RecordResourceProvenance, ResourceInputEvidence,
     ResourceProvenanceCause, ResourceRecord, Result, SystemService, SystemServiceError,
 };
+use rusqlite::{params, OptionalExtension};
+use sha2::{Digest, Sha256};
+use std::fs::File;
+use std::io::Read;
 
 pub(super) const POLICY: &str = "image-4096-jpeg85-triangle-preserve4m-20261013";
 
@@ -32,11 +36,11 @@ impl SystemService {
         }
         let original = {
             let mut conn = self.connect()?;
-            let tx = conn.transaction()?;
+            let tx = crate::db::begin_read_transaction(&mut conn)?;
             validate_resource_input_evidence_tx(&tx, source)?
         };
         // Hash the actual file before trusting either a cached derivative or its metadata.
-        let bytes = self.read_image_bytes(source)?;
+        let bytes = self.read_verified_image_bytes(source)?;
         let key = normalization_key(source);
         if request.mode == ImagePreparationMode::Normalize {
             let cached = self.list_resource_provenance(&ListResourceProvenance {
@@ -52,10 +56,10 @@ impl SystemService {
                     ));
                 }
                 let mut conn = self.connect()?;
-                let tx = conn.transaction()?;
+                let tx = crate::db::begin_read_transaction(&mut conn)?;
                 let resource = validate_resource_input_evidence_tx(&tx, &cached.resource)?;
                 drop(tx);
-                self.read_image_bytes(&cached.resource)?;
+                self.verify_image_bytes_streaming(&cached.resource)?;
                 let width = resource.width.and_then(|v| u32::try_from(v).ok());
                 let height = resource.height.and_then(|v| u32::try_from(v).ok());
                 if let (Some(width), Some(height)) = (width, height) {
@@ -122,37 +126,96 @@ impl SystemService {
         })
     }
 
-    fn read_image_bytes(&self, evidence: &ResourceInputEvidence) -> Result<Vec<u8>> {
+    fn open_verified_image_file(&self, evidence: &ResourceInputEvidence) -> Result<(File, u64)> {
         if evidence.size_bytes <= 0 || evidence.size_bytes > image::MAX_INPUT_BYTES as i64 {
             return Err(SystemServiceError::InvalidInput(
                 "image resource exceeds input policy".into(),
             ));
         }
-        let mut bytes = Vec::with_capacity(evidence.size_bytes as usize);
-        while bytes.len() < evidence.size_bytes as usize {
-            let chunk = self
-                .read_resource_content(
-                    &evidence.resource_id,
-                    &evidence.sha256,
-                    bytes.len() as u64,
-                    1024 * 1024,
-                )?
-                .ok_or_else(|| SystemServiceError::NotFound("image resource".into()))?;
-            if chunk.content.is_empty() || chunk.total_size_bytes != evidence.size_bytes as u64 {
-                return Err(SystemServiceError::Invariant(
-                    "image content size changed".into(),
-                ));
-            }
-            bytes.extend_from_slice(&chunk.content);
+        let conn = self.connect()?;
+        let mut stmt = conn.prepare_cached(
+            "SELECT absolute_path, size_bytes, sha256, state FROM resource WHERE id = ?",
+        )?;
+        let stored = stmt
+            .query_row(params![evidence.resource_id], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, i64>(1)?,
+                    row.get::<_, String>(2)?,
+                    row.get::<_, String>(3)?,
+                ))
+            })
+            .optional()?;
+        let Some((absolute_path, size_bytes, sha256, state)) = stored else {
+            return Err(SystemServiceError::NotFound("image resource".into()));
+        };
+        if state != "available" {
+            return Err(SystemServiceError::InvalidInput(format!(
+                "resource is not available: {} ({state})",
+                evidence.resource_id
+            )));
         }
-        if bytes.len() != evidence.size_bytes as usize
-            || crate::util::hex_sha256(&bytes) != evidence.sha256
+        if sha256 != evidence.sha256 {
+            return Err(SystemServiceError::Sha256Mismatch {
+                logical_path: evidence.resource_id.clone(),
+                expected: evidence.sha256.clone(),
+                actual: sha256,
+            });
+        }
+        if size_bytes != evidence.size_bytes {
+            return Err(SystemServiceError::Invariant(
+                "image content size changed".into(),
+            ));
+        }
+        let expected_size = evidence.size_bytes as u64;
+        let file = File::open(absolute_path)?;
+        let actual_size = file.metadata()?.len();
+        if actual_size != expected_size {
+            return Err(SystemServiceError::Invariant(
+                "image content size changed".into(),
+            ));
+        }
+        Ok((file, expected_size))
+    }
+
+    fn read_verified_image_bytes(&self, evidence: &ResourceInputEvidence) -> Result<Vec<u8>> {
+        let (mut file, expected_size) = self.open_verified_image_file(evidence)?;
+        let mut bytes = Vec::with_capacity(expected_size as usize);
+        file.read_to_end(&mut bytes)?;
+        if bytes.len() as u64 != expected_size || crate::util::hex_sha256(&bytes) != evidence.sha256
         {
             return Err(SystemServiceError::Invariant(
                 "image content hash changed".into(),
             ));
         }
         Ok(bytes)
+    }
+
+    fn verify_image_bytes_streaming(&self, evidence: &ResourceInputEvidence) -> Result<()> {
+        let (mut file, expected_size) = self.open_verified_image_file(evidence)?;
+        let mut hasher = Sha256::new();
+        let mut buf = [0u8; 64 * 1024];
+        let mut total = 0u64;
+        loop {
+            let read = file.read(&mut buf)?;
+            if read == 0 {
+                break;
+            }
+            total += read as u64;
+            if total > expected_size {
+                return Err(SystemServiceError::Invariant(
+                    "image content size changed".into(),
+                ));
+            }
+            hasher.update(&buf[..read]);
+        }
+        let digest = format!("{:x}", hasher.finalize());
+        if total != expected_size || digest != evidence.sha256 {
+            return Err(SystemServiceError::Invariant(
+                "image content hash changed".into(),
+            ));
+        }
+        Ok(())
     }
 }
 

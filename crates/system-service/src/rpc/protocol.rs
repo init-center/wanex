@@ -1,11 +1,11 @@
 use super::{STORAGE_RPC_SCHEMA, STORAGE_RPC_VERSION};
 use crate::generated::storage_rpc::{
-    ChannelStorageRpcCommand, ConnectorStorageRpcCommand, ContextStorageRpcCommand,
-    DelegationStorageRpcCommand, MediaGenerationStorageRpcCommand, ObjectiveStorageRpcCommand,
-    PlanStorageRpcCommand, PluginStorageRpcCommand, RuntimeStorageRpcCommand,
-    SchedulerStorageRpcCommand, SessionsStorageRpcCommand, StorageRpcCommand,
-    StorageRpcRequestEnvelope, TeamStorageRpcCommand, ToolsStorageRpcCommand,
-    WorkspaceStorageRpcCommand, STORAGE_RPC_SCHEMA_SHA256,
+    deserialize_storage_rpc_command, ChannelStorageRpcCommand, ConnectorStorageRpcCommand,
+    ContextStorageRpcCommand, DelegationStorageRpcCommand, MediaGenerationStorageRpcCommand,
+    ObjectiveStorageRpcCommand, PlanStorageRpcCommand, PluginStorageRpcCommand,
+    RuntimeStorageRpcCommand, SchedulerStorageRpcCommand, SessionsStorageRpcCommand,
+    StorageRpcCommand, TeamStorageRpcCommand, ToolsStorageRpcCommand, WorkspaceStorageRpcCommand,
+    STORAGE_RPC_SCHEMA_SHA256,
 };
 use serde_json::Value;
 use std::{collections::HashMap, sync::OnceLock};
@@ -86,7 +86,7 @@ pub(super) struct ProtocolFailure {
     pub(super) message: String,
 }
 
-pub(super) fn protocol_descriptor() -> Value {
+pub(super) fn protocol_descriptor_json() -> String {
     serde_json::json!({
         "selected_version": STORAGE_RPC_VERSION,
         "supported_versions": [STORAGE_RPC_VERSION],
@@ -109,6 +109,7 @@ pub(super) fn protocol_descriptor() -> Value {
             "storage.media_generation"
         ]
     })
+    .to_string()
 }
 
 pub(super) fn parse_request_envelope(input: String) -> Result<ParsedRequest, ProtocolFailure> {
@@ -117,11 +118,21 @@ pub(super) fn parse_request_envelope(input: String) -> Result<ParsedRequest, Pro
         code: "invalid_storage_rpc_envelope",
         message: error.to_string(),
     })?;
-    let request_id = value
+    let mut object = match value {
+        Value::Object(map) => map,
+        _ => {
+            return Err(ProtocolFailure {
+                request_id: None,
+                code: "invalid_storage_rpc_envelope",
+                message: "storage RPC envelope must be a JSON object".to_string(),
+            });
+        }
+    };
+    let request_id = object
         .get("request_id")
         .and_then(Value::as_str)
         .map(str::to_owned);
-    let version = value.get("storage_rpc_version").and_then(Value::as_i64);
+    let version = object.get("storage_rpc_version").and_then(Value::as_i64);
     if version != Some(STORAGE_RPC_VERSION) {
         return Err(ProtocolFailure {
             request_id,
@@ -132,17 +143,56 @@ pub(super) fn parse_request_envelope(input: String) -> Result<ParsedRequest, Pro
             ),
         });
     }
-    validate_storage_rpc_required_fields(&value, request_id.clone())?;
-    let envelope =
-        serde_json::from_value::<StorageRpcRequestEnvelope>(value.clone()).map_err(|error| {
-            ProtocolFailure {
-                request_id: request_id.clone(),
+    for key in object.keys() {
+        if !matches!(
+            key.as_str(),
+            "storage_rpc_version" | "request_id" | "request"
+        ) {
+            return Err(ProtocolFailure {
+                request_id,
                 code: "invalid_storage_rpc_envelope",
-                message: error.to_string(),
-            }
+                message: format!("unknown field `{key}` in storage RPC envelope"),
+            });
+        }
+    }
+    let Some(request_id) = request_id.filter(|id| !id.is_empty()) else {
+        return Err(ProtocolFailure {
+            request_id: None,
+            code: "invalid_storage_rpc_envelope",
+            message: "storage RPC request_id must be a non-empty string".to_string(),
+        });
+    };
+    let Some(request_value) = object.remove("request") else {
+        return Err(ProtocolFailure {
+            request_id: Some(request_id),
+            code: "invalid_storage_rpc_envelope",
+            message: "missing field `request`".to_string(),
+        });
+    };
+    let Some(command) = request_value
+        .get("command")
+        .and_then(Value::as_str)
+        .map(str::to_owned)
+    else {
+        return Err(ProtocolFailure {
+            request_id: Some(request_id),
+            code: "invalid_storage_rpc_envelope",
+            message: "storage RPC request must contain a string command".to_string(),
+        });
+    };
+    validate_storage_rpc_required_fields(&command, &request_value, Some(request_id.clone()))?;
+    let parsed = deserialize_storage_rpc_command(&command, request_value)
+        .map_err(|error| ProtocolFailure {
+            request_id: Some(request_id.clone()),
+            code: "invalid_storage_rpc_envelope",
+            message: error.to_string(),
+        })?
+        .ok_or_else(|| ProtocolFailure {
+            request_id: Some(request_id.clone()),
+            code: "unknown_storage_rpc_command",
+            message: format!("unknown storage RPC command: {command}"),
         })?;
-    let request_id = String::from(envelope.request_id);
-    match envelope.request {
+    match parsed {
         StorageRpcCommand::StorageRpcDescribeCommand(_) => {
             Ok(ParsedRequest::Describe { request_id })
         }
@@ -208,7 +258,8 @@ pub(super) fn parse_request_envelope(input: String) -> Result<ParsedRequest, Pro
 }
 
 fn validate_storage_rpc_required_fields(
-    value: &Value,
+    command: &str,
+    request: &Value,
     request_id: Option<String>,
 ) -> Result<(), ProtocolFailure> {
     let presence_schema = STORAGE_RPC_PRESENCE_SCHEMA.get_or_init(|| {
@@ -242,9 +293,6 @@ fn validate_storage_rpc_required_fields(
             code: "invalid_storage_rpc_envelope",
             message: message.clone(),
         })?;
-    let Some(command) = value.pointer("/request/command").and_then(Value::as_str) else {
-        return Ok(());
-    };
     let Some(definition_name) = presence_schema.command_definitions.get(command) else {
         return Err(ProtocolFailure {
             request_id,
@@ -252,9 +300,6 @@ fn validate_storage_rpc_required_fields(
             message: format!("unknown storage RPC command: {command}"),
         });
     };
-    let request = value
-        .get("request")
-        .expect("command presence requires a request object");
     let definition = presence_schema
         .schema
         .pointer(&format!("/$defs/{definition_name}"))

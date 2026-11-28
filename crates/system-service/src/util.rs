@@ -46,33 +46,8 @@ pub(crate) fn digest_json(value: &Value) -> String {
 }
 
 pub(crate) fn canonical_json(value: &Value) -> String {
-    match value {
-        Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => value.to_string(),
-        Value::Array(values) => format!(
-            "[{}]",
-            values
-                .iter()
-                .map(canonical_json)
-                .collect::<Vec<_>>()
-                .join(",")
-        ),
-        Value::Object(object) => {
-            let mut entries = object.iter().collect::<Vec<_>>();
-            entries.sort_by_key(|(key, _)| *key);
-            format!(
-                "{{{}}}",
-                entries
-                    .into_iter()
-                    .map(|(key, value)| format!(
-                        "{}:{}",
-                        serde_json::to_string(key).expect("JSON object key serialization"),
-                        canonical_json(value)
-                    ))
-                    .collect::<Vec<_>>()
-                    .join(",")
-            )
-        }
-    }
+    serde_json_canonicalizer::to_string(value)
+        .expect("serde_json::Value must serialize to RFC 8785 canonical JSON")
 }
 
 pub(crate) fn resource_id_for_path(logical_path: &str) -> String {

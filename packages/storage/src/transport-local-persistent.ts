@@ -23,6 +23,7 @@ const DEFAULT_REQUEST_TIMEOUT_MS = 30_000
 const DEFAULT_SHUTDOWN_GRACE_MS = 1_000
 const DEFAULT_CLEANUP_TIMEOUT_MS = 2_000
 const DEFAULT_TERMINATION_GRACE_MS = 250
+const MAX_STDERR_TAIL_CHARS = 8_192
 
 export class PersistentSystemServiceStorageWireTransport
   implements StorageWireTransport {
@@ -42,6 +43,7 @@ export class PersistentSystemServiceStorageWireTransport
   private cleanupFailure: Error | null = null
   private closePromise: Promise<void> | null = null
   private stdoutBuffer = ""
+  private stderrTail = ""
   private closed = false
   private lastChildFailure: Error | null = null
   private readonly pending = new PendingTransportCalls()
@@ -203,6 +205,7 @@ export class PersistentSystemServiceStorageWireTransport
     this.child = child
     this.lastChildFailure = null
     this.stdoutBuffer = ""
+    this.stderrTail = ""
     this.installChildListeners(child)
     try {
       await waitForSpawn(child, this.startupTimeoutMs)
@@ -234,7 +237,14 @@ export class PersistentSystemServiceStorageWireTransport
       this.stdoutBuffer += chunk
       this.drainStdoutBuffer()
     })
-    child.stderr.on("data", () => {})
+    child.stderr.setEncoding("utf8")
+    child.stderr.on("data", (chunk: string) => {
+      if (this.child !== child || chunk.length === 0) return
+      const next = this.stderrTail + chunk
+      this.stderrTail = next.length > MAX_STDERR_TAIL_CHARS
+        ? next.slice(-MAX_STDERR_TAIL_CHARS)
+        : next
+    })
     child.stdin.on("error", (error) => {
       if (this.child !== child) return
       this.markChildFailed(child, storageTransportError(
@@ -255,7 +265,7 @@ export class PersistentSystemServiceStorageWireTransport
     child.on("close", () => {
       if (this.child !== child) return
       this.child = null
-      if (!this.closed) this.recordChildFailure(closedProcessError())
+      if (!this.closed) this.recordChildFailure(closedProcessError(this.stderrTail))
     })
   }
 
@@ -265,11 +275,6 @@ export class PersistentSystemServiceStorageWireTransport
       if (newlineIndex < 0) return
       const line = this.stdoutBuffer.slice(0, newlineIndex)
       this.stdoutBuffer = this.stdoutBuffer.slice(newlineIndex + 1)
-      const startupFailure = startupFailureError(line)
-      if (startupFailure !== null) {
-        this.failCurrentChild(startupFailure)
-        continue
-      }
       let response: unknown
       try {
         response = JSON.parse(line) as unknown
@@ -282,12 +287,20 @@ export class PersistentSystemServiceStorageWireTransport
         this.failCurrentChild(failure)
         return
       }
+      const startupFailure = startupFailureFromParsed(response)
+      if (startupFailure !== null) {
+        this.failCurrentChild(startupFailure)
+        continue
+      }
       const requestId = typeof response === "object" && response !== null &&
         "request_id" in response ? response.request_id : undefined
       const pending = typeof requestId === "string"
         ? this.pending.take(requestId) : undefined
       if (pending === undefined) {
-        this.failCurrentChild(unmatchedResponseError(line))
+        this.failCurrentChild(new StorageTransportError(
+          "system-service persistent returned an unmatched response",
+          { code: "local_persistent_unmatched_response" }
+        ))
         return
       }
       pending.resolve(response)
@@ -482,45 +495,40 @@ function isClosed(child: ChildProcessWithoutNullStreams): boolean {
   return child.exitCode !== null || child.signalCode !== null
 }
 
-function closedProcessError(): StorageTransportError {
-  return new StorageTransportError("system-service persistent process closed", {
+function closedProcessError(stderrTail = ""): StorageTransportError {
+  const detail = stderrTail.trim()
+  const message = detail.length > 0
+    ? `system-service persistent process closed: ${detail.slice(-512)}`
+    : "system-service persistent process closed"
+  return new StorageTransportError(message, {
     code: "local_persistent_closed"
   })
 }
 
-function unmatchedResponseError(line: string): StorageTransportError {
-  return startupFailureError(line) ?? new StorageTransportError(
-    "system-service persistent returned an unmatched response",
-    { code: "local_persistent_unmatched_response" }
-  )
-}
-
-function startupFailureError(line: string): StorageTransportError | null {
-  try {
-    const value = JSON.parse(line) as unknown
-    if (typeof value === "object" && value !== null && !Array.isArray(value)) {
-      const envelope = value as {
-        readonly ok?: unknown
-        readonly error?: unknown
-        readonly request_id?: unknown
-      }
-      if (
-        envelope.ok === false &&
-        (envelope.request_id === null || envelope.request_id === undefined) &&
-        typeof envelope.error === "object" &&
-        envelope.error !== null &&
-        !Array.isArray(envelope.error)
-      ) {
-        const message = (envelope.error as { readonly message?: unknown }).message
-        if (typeof message === "string" && message.length > 0) {
-          return new StorageTransportError(
-            `system-service persistent startup failed: ${message}`,
-            { code: "local_persistent_startup" }
-          )
-        }
-      }
+function startupFailureFromParsed(value: unknown): StorageTransportError | null {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return null
+  }
+  const envelope = value as {
+    readonly ok?: unknown
+    readonly error?: unknown
+    readonly request_id?: unknown
+  }
+  if (
+    envelope.ok === false &&
+    (envelope.request_id === null || envelope.request_id === undefined) &&
+    typeof envelope.error === "object" &&
+    envelope.error !== null &&
+    !Array.isArray(envelope.error)
+  ) {
+    const message = (envelope.error as { readonly message?: unknown }).message
+    if (typeof message === "string" && message.length > 0) {
+      return new StorageTransportError(
+        `system-service persistent startup failed: ${message}`,
+        { code: "local_persistent_startup" }
+      )
     }
-  } catch {}
+  }
   return null
 }
 

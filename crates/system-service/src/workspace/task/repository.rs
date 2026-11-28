@@ -155,6 +155,32 @@ pub(super) fn get_active_attempt_tx(
     .map_err(Into::into)
 }
 
+pub(super) fn get_active_attempts_by_run_tx(
+    tx: &Transaction<'_>,
+    run_ids: &[&str],
+) -> Result<std::collections::HashMap<String, WorkspaceTaskAttemptRecord>> {
+    use rusqlite::{params_from_iter, types::Value as SqlValue};
+    use std::collections::HashMap;
+    if run_ids.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let placeholders = vec!["?"; run_ids.len()].join(", ");
+    let mut stmt = tx.prepare(&format!(
+        "{ATTEMPT_SELECT} WHERE state = 'active' AND run_id IN ({placeholders})"
+    ))?;
+    let sql_params = run_ids
+        .iter()
+        .map(|id| SqlValue::Text((*id).to_string()))
+        .collect::<Vec<_>>();
+    let rows = stmt.query_map(params_from_iter(sql_params), row_to_attempt)?;
+    let mut map = HashMap::with_capacity(run_ids.len());
+    for row in rows {
+        let attempt = row?;
+        map.insert(attempt.run_id.clone(), attempt);
+    }
+    Ok(map)
+}
+
 pub(super) fn require_live_attempt_tx(
     tx: &Transaction<'_>,
     run_id: &str,

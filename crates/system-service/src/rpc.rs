@@ -21,14 +21,12 @@ pub use response::response_for_result;
 
 pub use transport::{run_once, run_serve};
 
-use serde_json::Value;
-
 const STORAGE_RPC_VERSION: i64 = 1;
 
 const STORAGE_RPC_SCHEMA: &str =
     include_str!("../../../schemas/storage-rpc/storage-rpc.schema.json");
 
 pub struct RpcOutput {
-    pub response: Value,
+    pub response_json: String,
     pub ok: bool,
 }

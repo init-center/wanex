@@ -35,16 +35,17 @@ impl SystemService {
             return Err(invalid("invalid accounting revision"));
         }
         let mut conn = self.connect()?;
-        let tx = conn.transaction()?;
+        let tx = crate::db::begin_read_transaction(&mut conn)?;
         let (revision, context_revision, reset_revision) = source_revisions(&tx, session_id)?;
         let mut result = json!({
             "sessionId":session_id,"revision":revision,"contextRevision":context_revision,
             "resetRevision":reset_revision,
-            "hasUsage":tx.query_row("SELECT EXISTS(SELECT 1 FROM session_accounting_change WHERE session_id=? AND kind IN ('invocation','call'))",[session_id],|row|row.get::<_,bool>(0))?,
+            "hasUsage":tx.prepare_cached("SELECT EXISTS(SELECT 1 FROM session_accounting_change WHERE session_id=? AND kind IN ('invocation','call'))")?.query_row([session_id],|row|row.get::<_,bool>(0))?,
         });
-        let checkpoint = tx.query_row(
+        let checkpoint = tx.prepare_cached(
             "SELECT revision,context_revision,summary_json,CASE WHEN ? AND revision <> ? THEN state_json ELSE NULL END
              FROM session_accounting_checkpoint WHERE session_id=? AND version=?",
+        )?.query_row(
             params![changes && after_revision.is_none(),revision,session_id,version],
             |row|Ok((row.get::<_,i64>(0)?,row.get::<_,i64>(1)?,row.get::<_,String>(2)?,row.get::<_,Option<String>>(3)?)),
         ).optional()?;
@@ -72,7 +73,7 @@ impl SystemService {
             if after > revision {
                 return Err(invalid("accounting cursor exceeds source revision"));
             }
-            let mut query=tx.prepare("SELECT revision,kind,source_id FROM session_accounting_change WHERE session_id=? AND revision>? ORDER BY revision LIMIT ?")?;
+            let mut query=tx.prepare_cached("SELECT revision,kind,source_id FROM session_accounting_change WHERE session_id=? AND revision>? ORDER BY revision LIMIT ?")?;
             let rows = query
                 .query_map(params![session_id, after, (PAGE_SIZE + 1) as i64], |row| {
                     Ok((
@@ -83,11 +84,12 @@ impl SystemService {
                 })?
                 .collect::<std::result::Result<Vec<_>, _>>()?;
             let has_more = rows.len() > PAGE_SIZE;
-            let mut through = after;
-            let mut values = Vec::new();
-            for (seq, kind, id) in rows.iter().take(PAGE_SIZE) {
-                through = *seq;
-                if let Some(value) = source_value(&tx, session_id, kind, id)? {
+            let page = &rows[..rows.len().min(PAGE_SIZE)];
+            let through = page.last().map_or(after, |(seq, _, _)| *seq);
+            let source_values = load_source_values_batch(&tx, session_id, page)?;
+            let mut values = Vec::with_capacity(page.len());
+            for (seq, kind, id) in page {
+                if let Some(value) = source_values.get(&(kind.as_str(), id.as_str())) {
                     values.push(json!({"revision":seq,"kind":kind,"id":id,"value":value}));
                 }
             }
@@ -148,27 +150,65 @@ fn accounting_initialized(conn: &Connection) -> Result<bool> {
 }
 
 fn source_revisions(conn: &Connection, session_id: &str) -> Result<(i64, i64, i64)> {
-    conn.query_row("SELECT COALESCE((SELECT revision FROM session_accounting_change WHERE session_id=?1 ORDER BY revision DESC LIMIT 1),0),COALESCE((SELECT revision FROM session_accounting_change WHERE session_id=?1 AND kind='context' AND source_id='_'),0),COALESCE((SELECT revision FROM session_accounting_change WHERE session_id=?1 AND kind='reset' AND source_id='_'),0)",[session_id],|row|Ok((row.get(0)?,row.get(1)?,row.get(2)?))).map_err(Into::into)
+    conn.prepare_cached("SELECT COALESCE((SELECT revision FROM session_accounting_change WHERE session_id=?1 ORDER BY revision DESC LIMIT 1),0),COALESCE((SELECT revision FROM session_accounting_change WHERE session_id=?1 AND kind='context' AND source_id='_'),0),COALESCE((SELECT revision FROM session_accounting_change WHERE session_id=?1 AND kind='reset' AND source_id='_'),0)")?
+        .query_row([session_id],|row|Ok((row.get(0)?,row.get(1)?,row.get(2)?)))
+        .map_err(Into::into)
 }
 
-fn source_value(
+fn load_source_values_batch<'a>(
     conn: &Connection,
     session_id: &str,
-    kind: &str,
-    id: &str,
-) -> Result<Option<Value>> {
-    let sql=match kind {
-        "turn"=>"SELECT json_object('id',id,'sessionId',session_id,'executionBinding',json_object('digest',execution_binding_digest,'modelEndpoint',json_object('protocol',json(json_extract(execution_binding_json,'$.modelEndpoint.protocol'))))) FROM session_turn WHERE session_id=? AND id=?",
-        "invocation" => include_str!("session_accounting/invocation.sql"),
-        "tool"=>"SELECT json_object('id',id,'sessionId',session_id,'createdAt',created_at,'finishedAt',finished_at) FROM tool_execution WHERE session_id=? AND id=?",
-        "call"=>"SELECT json_object('id',id,'type',event_type,'scope',json_object('sessionId',scope_session_id,'turnId',scope_turn_id),'payload',json(payload_json),'occurredAt',occurred_at) FROM event_log WHERE scope_session_id=? AND id=? AND event_type='provider.call.accounted'",
-        _=>return Ok(None),
-    };
-    let raw: Option<String> = conn
-        .query_row(sql, params![session_id, id], |row| row.get(0))
-        .optional()?;
-    raw.map(|raw| serde_json::from_str(&raw).map_err(Into::into))
-        .transpose()
+    page: &'a [(i64, String, String)],
+) -> Result<std::collections::HashMap<(&'a str, &'a str), Value>> {
+    use rusqlite::{params_from_iter, types::Value as SqlValue};
+    use std::collections::{HashMap, HashSet};
+
+    let mut ids_by_kind: HashMap<&'a str, Vec<&'a str>> = HashMap::new();
+    let mut seen: HashSet<(&'a str, &'a str)> = HashSet::new();
+    for (_, kind, id) in page {
+        let k = kind.as_str();
+        if matches!(k, "turn" | "invocation" | "tool" | "call") && seen.insert((k, id.as_str())) {
+            ids_by_kind.entry(k).or_default().push(id.as_str());
+        }
+    }
+
+    let mut results: HashMap<(&'a str, &'a str), Value> = HashMap::with_capacity(seen.len());
+    for (kind, ids) in ids_by_kind {
+        let placeholders = vec!["?"; ids.len()].join(",");
+        let sql = match kind {
+            "turn" => format!(
+                "SELECT id, json_object('id',id,'sessionId',session_id,'executionBinding',json_object('digest',execution_binding_digest,'modelEndpoint',json_object('protocol',json(json_extract(execution_binding_json,'$.modelEndpoint.protocol'))))) FROM session_turn WHERE session_id=? AND id IN ({placeholders})"
+            ),
+            "invocation" => format!(
+                "SELECT id, json_object('id', id, 'sessionId', session_id, 'turnId', turn_id, 'step', step, 'invocationNumber', invocation_number, 'assistantMessageId', assistant_message_id, 'executionBindingDigest', execution_binding_digest, 'state', state, 'startedAt', started_at, 'updatedAt', updated_at, 'finishedAt', finished_at, 'responseCheckpoint', json_object('usage', json(json_extract(response_checkpoint_json, '$.usage')), 'metrics', json(json_extract(response_checkpoint_json, '$.metrics')), 'contextUsage', json(json_extract(response_checkpoint_json, '$.contextUsage')))) FROM provider_invocation WHERE session_id=? AND id IN ({placeholders})"
+            ),
+            "tool" => format!(
+                "SELECT id, json_object('id',id,'sessionId',session_id,'createdAt',created_at,'finishedAt',finished_at) FROM tool_execution WHERE session_id=? AND id IN ({placeholders})"
+            ),
+            "call" => format!(
+                "SELECT id, json_object('id',id,'type',event_type,'scope',json_object('sessionId',scope_session_id,'turnId',scope_turn_id),'payload',json(payload_json),'occurredAt',occurred_at) FROM event_log WHERE scope_session_id=? AND event_type='provider.call.accounted' AND id IN ({placeholders})"
+            ),
+            _ => continue,
+        };
+        let mut sql_params = Vec::with_capacity(1 + ids.len());
+        sql_params.push(SqlValue::Text(session_id.to_string()));
+        let mut id_lookup: HashMap<&str, &'a str> = HashMap::with_capacity(ids.len());
+        for id in ids {
+            id_lookup.insert(id, id);
+            sql_params.push(SqlValue::Text(id.to_string()));
+        }
+        let mut stmt = conn.prepare(&sql)?;
+        let rows = stmt.query_map(params_from_iter(sql_params), |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })?;
+        for row in rows {
+            let (id, raw) = row?;
+            if let Some(&key_id) = id_lookup.get(id.as_str()) {
+                results.insert((kind, key_id), serde_json::from_str(&raw)?);
+            }
+        }
+    }
+    Ok(results)
 }
 
 fn validate_coordinates(session_id: &str, version: i64) -> Result<()> {

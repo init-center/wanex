@@ -54313,6 +54313,7 @@ impl<'de> ::serde::Deserialize<'de> for StorageRpcRequestId {
 #[doc = "  \"type\": \"string\","]
 #[doc = "  \"enum\": ["]
 #[doc = "    \"sqlite\","]
+#[doc = "    \"sqlite_busy\","]
 #[doc = "    \"io\","]
 #[doc = "    \"json\","]
 #[doc = "    \"invalid_input\","]
@@ -54341,6 +54342,8 @@ impl<'de> ::serde::Deserialize<'de> for StorageRpcRequestId {
 pub enum StorageRpcServiceErrorCode {
     #[serde(rename = "sqlite")]
     Sqlite,
+    #[serde(rename = "sqlite_busy")]
+    SqliteBusy,
     #[serde(rename = "io")]
     Io,
     #[serde(rename = "json")]
@@ -54364,6 +54367,7 @@ impl ::std::fmt::Display for StorageRpcServiceErrorCode {
     fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
         match *self {
             Self::Sqlite => f.write_str("sqlite"),
+            Self::SqliteBusy => f.write_str("sqlite_busy"),
             Self::Io => f.write_str("io"),
             Self::Json => f.write_str("json"),
             Self::InvalidInput => f.write_str("invalid_input"),
@@ -54381,6 +54385,7 @@ impl ::std::str::FromStr for StorageRpcServiceErrorCode {
     fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
         match value {
             "sqlite" => Ok(Self::Sqlite),
+            "sqlite_busy" => Ok(Self::SqliteBusy),
             "io" => Ok(Self::Io),
             "json" => Ok(Self::Json),
             "invalid_input" => Ok(Self::InvalidInput),
@@ -64194,5 +64199,1077 @@ impl ::std::convert::TryFrom<::std::string::String> for WriteAtomicFileCommandCo
     }
 }
 
+#[allow(dead_code)]
+pub fn deserialize_storage_rpc_command(
+    command: &str,
+    value: ::serde_json::Value,
+) -> ::std::result::Result<Option<StorageRpcCommand>, ::serde_json::Error> {
+    match command {
+        "rpc-describe" => Ok(Some(StorageRpcCommand::StorageRpcDescribeCommand(
+            ::serde_json::from_value(value)?,
+        ))),
+        "prepare-image-resource" => Ok(Some(StorageRpcCommand::RuntimeStorageRpcCommand(
+            RuntimeStorageRpcCommand::PrepareImageResourceCommand(::serde_json::from_value(value)?),
+        ))),
+        "append-event" => Ok(Some(StorageRpcCommand::RuntimeStorageRpcCommand(
+            RuntimeStorageRpcCommand::AppendEventCommand(::serde_json::from_value(value)?),
+        ))),
+        "query-events" => Ok(Some(StorageRpcCommand::RuntimeStorageRpcCommand(
+            RuntimeStorageRpcCommand::QueryEventsCommand(::serde_json::from_value(value)?),
+        ))),
+        "put-config" => Ok(Some(StorageRpcCommand::RuntimeStorageRpcCommand(
+            RuntimeStorageRpcCommand::PutConfigCommand(::serde_json::from_value(value)?),
+        ))),
+        "apply-config-mutations" => Ok(Some(StorageRpcCommand::RuntimeStorageRpcCommand(
+            RuntimeStorageRpcCommand::ApplyConfigMutationsCommand(::serde_json::from_value(value)?),
+        ))),
+        "compare-and-apply-config-mutations" => {
+            Ok(Some(StorageRpcCommand::RuntimeStorageRpcCommand(
+                RuntimeStorageRpcCommand::CompareAndApplyConfigMutationsCommand(
+                    ::serde_json::from_value(value)?,
+                ),
+            )))
+        }
+        "has-live-secret-reference" => Ok(Some(StorageRpcCommand::RuntimeStorageRpcCommand(
+            RuntimeStorageRpcCommand::HasLiveSecretReferenceCommand(::serde_json::from_value(
+                value,
+            )?),
+        ))),
+        "get-config" => Ok(Some(StorageRpcCommand::RuntimeStorageRpcCommand(
+            RuntimeStorageRpcCommand::GetConfigCommand(::serde_json::from_value(value)?),
+        ))),
+        "get-config-entry" => Ok(Some(StorageRpcCommand::RuntimeStorageRpcCommand(
+            RuntimeStorageRpcCommand::GetConfigEntryCommand(::serde_json::from_value(value)?),
+        ))),
+        "list-config-entries" => Ok(Some(StorageRpcCommand::RuntimeStorageRpcCommand(
+            RuntimeStorageRpcCommand::ListConfigEntriesCommand(::serde_json::from_value(value)?),
+        ))),
+        "write-atomic-file" => Ok(Some(StorageRpcCommand::RuntimeStorageRpcCommand(
+            RuntimeStorageRpcCommand::WriteAtomicFileCommand(::serde_json::from_value(value)?),
+        ))),
+        "ingest-resource" => Ok(Some(StorageRpcCommand::RuntimeStorageRpcCommand(
+            RuntimeStorageRpcCommand::IngestResourceCommand(::serde_json::from_value(value)?),
+        ))),
+        "get-resource" => Ok(Some(StorageRpcCommand::RuntimeStorageRpcCommand(
+            RuntimeStorageRpcCommand::GetResourceCommand(::serde_json::from_value(value)?),
+        ))),
+        "read-resource-content" => Ok(Some(StorageRpcCommand::RuntimeStorageRpcCommand(
+            RuntimeStorageRpcCommand::ReadResourceContentCommand(::serde_json::from_value(value)?),
+        ))),
+        "list-resources" => Ok(Some(StorageRpcCommand::RuntimeStorageRpcCommand(
+            RuntimeStorageRpcCommand::ListResourcesCommand(::serde_json::from_value(value)?),
+        ))),
+        "create-resource-ticket" => Ok(Some(StorageRpcCommand::RuntimeStorageRpcCommand(
+            RuntimeStorageRpcCommand::CreateResourceTicketCommand(::serde_json::from_value(value)?),
+        ))),
+        "cleanup-expired-resource-tickets" => {
+            Ok(Some(StorageRpcCommand::RuntimeStorageRpcCommand(
+                RuntimeStorageRpcCommand::CleanupExpiredResourceTicketsCommand(
+                    ::serde_json::from_value(value)?,
+                ),
+            )))
+        }
+        "record-resource-provenance" => Ok(Some(StorageRpcCommand::RuntimeStorageRpcCommand(
+            RuntimeStorageRpcCommand::RecordResourceProvenanceCommand(::serde_json::from_value(
+                value,
+            )?),
+        ))),
+        "list-resource-provenance" => Ok(Some(StorageRpcCommand::RuntimeStorageRpcCommand(
+            RuntimeStorageRpcCommand::ListResourceProvenanceCommand(::serde_json::from_value(
+                value,
+            )?),
+        ))),
+        "doctor" => Ok(Some(StorageRpcCommand::RuntimeStorageRpcCommand(
+            RuntimeStorageRpcCommand::DoctorCommand(::serde_json::from_value(value)?),
+        ))),
+        "create-session" => Ok(Some(StorageRpcCommand::SessionsStorageRpcCommand(
+            SessionsStorageRpcCommand::CreateSessionCommand(::serde_json::from_value(value)?),
+        ))),
+        "get-session" => Ok(Some(StorageRpcCommand::SessionsStorageRpcCommand(
+            SessionsStorageRpcCommand::GetSessionCommand(::serde_json::from_value(value)?),
+        ))),
+        "list-sessions" => Ok(Some(StorageRpcCommand::SessionsStorageRpcCommand(
+            SessionsStorageRpcCommand::ListSessionsCommand(::serde_json::from_value(value)?),
+        ))),
+        "search-sessions" => Ok(Some(StorageRpcCommand::SessionsStorageRpcCommand(
+            SessionsStorageRpcCommand::SearchSessionsCommand(::serde_json::from_value(value)?),
+        ))),
+        "read-usage-summary" => Ok(Some(StorageRpcCommand::SessionsStorageRpcCommand(
+            SessionsStorageRpcCommand::ReadUsageSummaryCommand(::serde_json::from_value(value)?),
+        ))),
+        "rename-session" => Ok(Some(StorageRpcCommand::SessionsStorageRpcCommand(
+            SessionsStorageRpcCommand::RenameSessionCommand(::serde_json::from_value(value)?),
+        ))),
+        "archive-session" => Ok(Some(StorageRpcCommand::SessionsStorageRpcCommand(
+            SessionsStorageRpcCommand::ArchiveSessionCommand(::serde_json::from_value(value)?),
+        ))),
+        "restore-session" => Ok(Some(StorageRpcCommand::SessionsStorageRpcCommand(
+            SessionsStorageRpcCommand::RestoreSessionCommand(::serde_json::from_value(value)?),
+        ))),
+        "delete-archived-session" => Ok(Some(StorageRpcCommand::SessionsStorageRpcCommand(
+            SessionsStorageRpcCommand::DeleteArchivedSessionCommand(::serde_json::from_value(
+                value,
+            )?),
+        ))),
+        "fork-session" => Ok(Some(StorageRpcCommand::SessionsStorageRpcCommand(
+            SessionsStorageRpcCommand::ForkSessionCommand(::serde_json::from_value(value)?),
+        ))),
+        "admit-session-input" => Ok(Some(StorageRpcCommand::SessionsStorageRpcCommand(
+            SessionsStorageRpcCommand::AdmitSessionInputCommand(::serde_json::from_value(value)?),
+        ))),
+        "submit-session-turn" => Ok(Some(StorageRpcCommand::SessionsStorageRpcCommand(
+            SessionsStorageRpcCommand::SubmitSessionTurnCommand(::serde_json::from_value(value)?),
+        ))),
+        "start-session-turn-attempt" => Ok(Some(StorageRpcCommand::SessionsStorageRpcCommand(
+            SessionsStorageRpcCommand::StartSessionTurnAttemptCommand(::serde_json::from_value(
+                value,
+            )?),
+        ))),
+        "settle-session-turn" => Ok(Some(StorageRpcCommand::SessionsStorageRpcCommand(
+            SessionsStorageRpcCommand::SettleSessionTurnCommand(::serde_json::from_value(value)?),
+        ))),
+        "begin-provider-invocation" => Ok(Some(StorageRpcCommand::SessionsStorageRpcCommand(
+            SessionsStorageRpcCommand::BeginProviderInvocationCommand(::serde_json::from_value(
+                value,
+            )?),
+        ))),
+        "checkpoint-provider-invocation" => Ok(Some(StorageRpcCommand::SessionsStorageRpcCommand(
+            SessionsStorageRpcCommand::CheckpointProviderInvocationCommand(
+                ::serde_json::from_value(value)?,
+            ),
+        ))),
+        "mark-provider-invocation-output" => {
+            Ok(Some(StorageRpcCommand::SessionsStorageRpcCommand(
+                SessionsStorageRpcCommand::MarkProviderInvocationOutputCommand(
+                    ::serde_json::from_value(value)?,
+                ),
+            )))
+        }
+        "finish-provider-invocation" => Ok(Some(StorageRpcCommand::SessionsStorageRpcCommand(
+            SessionsStorageRpcCommand::FinishProviderInvocationCommand(::serde_json::from_value(
+                value,
+            )?),
+        ))),
+        "list-provider-invocations" => Ok(Some(StorageRpcCommand::SessionsStorageRpcCommand(
+            SessionsStorageRpcCommand::ListProviderInvocationsCommand(::serde_json::from_value(
+                value,
+            )?),
+        ))),
+        "request-session-turn-cancel" => Ok(Some(StorageRpcCommand::SessionsStorageRpcCommand(
+            SessionsStorageRpcCommand::RequestSessionTurnCancelCommand(::serde_json::from_value(
+                value,
+            )?),
+        ))),
+        "interrupt-session-turn" => Ok(Some(StorageRpcCommand::SessionsStorageRpcCommand(
+            SessionsStorageRpcCommand::InterruptSessionTurnCommand(::serde_json::from_value(
+                value,
+            )?),
+        ))),
+        "steer-session-turn" => Ok(Some(StorageRpcCommand::SessionsStorageRpcCommand(
+            SessionsStorageRpcCommand::SteerSessionTurnCommand(::serde_json::from_value(value)?),
+        ))),
+        "read-session-turn-queue" => Ok(Some(StorageRpcCommand::SessionsStorageRpcCommand(
+            SessionsStorageRpcCommand::ReadSessionTurnQueueCommand(::serde_json::from_value(
+                value,
+            )?),
+        ))),
+        "mutate-session-turn-queue" => Ok(Some(StorageRpcCommand::SessionsStorageRpcCommand(
+            SessionsStorageRpcCommand::MutateSessionTurnQueueCommand(::serde_json::from_value(
+                value,
+            )?),
+        ))),
+        "list-session-turn-controls" => Ok(Some(StorageRpcCommand::SessionsStorageRpcCommand(
+            SessionsStorageRpcCommand::ListSessionTurnControlsCommand(::serde_json::from_value(
+                value,
+            )?),
+        ))),
+        "apply-session-turn-control" => Ok(Some(StorageRpcCommand::SessionsStorageRpcCommand(
+            SessionsStorageRpcCommand::ApplySessionTurnControlCommand(::serde_json::from_value(
+                value,
+            )?),
+        ))),
+        "list-session-inputs" => Ok(Some(StorageRpcCommand::SessionsStorageRpcCommand(
+            SessionsStorageRpcCommand::ListSessionInputsCommand(::serde_json::from_value(value)?),
+        ))),
+        "list-session-messages" => Ok(Some(StorageRpcCommand::SessionsStorageRpcCommand(
+            SessionsStorageRpcCommand::ListSessionMessagesCommand(::serde_json::from_value(value)?),
+        ))),
+        "list-session-turns" => Ok(Some(StorageRpcCommand::SessionsStorageRpcCommand(
+            SessionsStorageRpcCommand::ListSessionTurnsCommand(::serde_json::from_value(value)?),
+        ))),
+        "get-session-turn" => Ok(Some(StorageRpcCommand::SessionsStorageRpcCommand(
+            SessionsStorageRpcCommand::GetSessionTurnCommand(::serde_json::from_value(value)?),
+        ))),
+        "list-session-attempts" => Ok(Some(StorageRpcCommand::SessionsStorageRpcCommand(
+            SessionsStorageRpcCommand::ListSessionAttemptsCommand(::serde_json::from_value(value)?),
+        ))),
+        "append-session-message" => Ok(Some(StorageRpcCommand::SessionsStorageRpcCommand(
+            SessionsStorageRpcCommand::AppendSessionMessageCommand(::serde_json::from_value(
+                value,
+            )?),
+        ))),
+        "read-session-history" => Ok(Some(StorageRpcCommand::SessionsStorageRpcCommand(
+            SessionsStorageRpcCommand::ReadSessionHistoryCommand(::serde_json::from_value(value)?),
+        ))),
+        "read-session-accounting" => Ok(Some(StorageRpcCommand::SessionsStorageRpcCommand(
+            SessionsStorageRpcCommand::ReadSessionAccountingCommand(::serde_json::from_value(
+                value,
+            )?),
+        ))),
+        "checkpoint-session-accounting" => Ok(Some(StorageRpcCommand::SessionsStorageRpcCommand(
+            SessionsStorageRpcCommand::CheckpointSessionAccountingCommand(
+                ::serde_json::from_value(value)?,
+            ),
+        ))),
+        "claim-session-title" => Ok(Some(StorageRpcCommand::SessionsStorageRpcCommand(
+            SessionsStorageRpcCommand::ClaimSessionTitleCommand(::serde_json::from_value(value)?),
+        ))),
+        "finish-session-title" => Ok(Some(StorageRpcCommand::SessionsStorageRpcCommand(
+            SessionsStorageRpcCommand::FinishSessionTitleCommand(::serde_json::from_value(value)?),
+        ))),
+        "begin-context-epoch" => Ok(Some(StorageRpcCommand::ContextStorageRpcCommand(
+            ContextStorageRpcCommand::BeginContextEpochCommand(::serde_json::from_value(value)?),
+        ))),
+        "mark-context-epoch-dispatched" => Ok(Some(StorageRpcCommand::ContextStorageRpcCommand(
+            ContextStorageRpcCommand::MarkContextEpochDispatchedCommand(::serde_json::from_value(
+                value,
+            )?),
+        ))),
+        "mark-context-epoch-output-observed" => {
+            Ok(Some(StorageRpcCommand::ContextStorageRpcCommand(
+                ContextStorageRpcCommand::MarkContextEpochOutputObservedCommand(
+                    ::serde_json::from_value(value)?,
+                ),
+            )))
+        }
+        "finish-context-epoch-generation" => Ok(Some(StorageRpcCommand::ContextStorageRpcCommand(
+            ContextStorageRpcCommand::FinishContextEpochGenerationCommand(
+                ::serde_json::from_value(value)?,
+            ),
+        ))),
+        "activate-context-epoch" => Ok(Some(StorageRpcCommand::ContextStorageRpcCommand(
+            ContextStorageRpcCommand::ActivateContextEpochCommand(::serde_json::from_value(value)?),
+        ))),
+        "prune-context-epochs" => Ok(Some(StorageRpcCommand::ContextStorageRpcCommand(
+            ContextStorageRpcCommand::PruneContextEpochsCommand(::serde_json::from_value(value)?),
+        ))),
+        "list-context-epochs" => Ok(Some(StorageRpcCommand::ContextStorageRpcCommand(
+            ContextStorageRpcCommand::ListContextEpochsCommand(::serde_json::from_value(value)?),
+        ))),
+        "get-active-context-epoch" => Ok(Some(StorageRpcCommand::ContextStorageRpcCommand(
+            ContextStorageRpcCommand::GetActiveContextEpochCommand(::serde_json::from_value(
+                value,
+            )?),
+        ))),
+        "reserve-budget" => Ok(Some(StorageRpcCommand::SchedulerStorageRpcCommand(
+            SchedulerStorageRpcCommand::ReserveBudgetCommand(::serde_json::from_value(value)?),
+        ))),
+        "commit-budget" => Ok(Some(StorageRpcCommand::SchedulerStorageRpcCommand(
+            SchedulerStorageRpcCommand::CommitBudgetCommand(::serde_json::from_value(value)?),
+        ))),
+        "record-budget-usage" => Ok(Some(StorageRpcCommand::SchedulerStorageRpcCommand(
+            SchedulerStorageRpcCommand::RecordBudgetUsageCommand(::serde_json::from_value(value)?),
+        ))),
+        "release-budget" => Ok(Some(StorageRpcCommand::SchedulerStorageRpcCommand(
+            SchedulerStorageRpcCommand::ReleaseBudgetCommand(::serde_json::from_value(value)?),
+        ))),
+        "get-budget-scope" => Ok(Some(StorageRpcCommand::SchedulerStorageRpcCommand(
+            SchedulerStorageRpcCommand::GetBudgetScopeCommand(::serde_json::from_value(value)?),
+        ))),
+        "list-budget-grants" => Ok(Some(StorageRpcCommand::SchedulerStorageRpcCommand(
+            SchedulerStorageRpcCommand::ListBudgetGrantsCommand(::serde_json::from_value(value)?),
+        ))),
+        "enqueue-job" => Ok(Some(StorageRpcCommand::SchedulerStorageRpcCommand(
+            SchedulerStorageRpcCommand::EnqueueJobCommand(::serde_json::from_value(value)?),
+        ))),
+        "claim-job" => Ok(Some(StorageRpcCommand::SchedulerStorageRpcCommand(
+            SchedulerStorageRpcCommand::ClaimJobCommand(::serde_json::from_value(value)?),
+        ))),
+        "heartbeat-job" => Ok(Some(StorageRpcCommand::SchedulerStorageRpcCommand(
+            SchedulerStorageRpcCommand::HeartbeatJobCommand(::serde_json::from_value(value)?),
+        ))),
+        "complete-job" => Ok(Some(StorageRpcCommand::SchedulerStorageRpcCommand(
+            SchedulerStorageRpcCommand::CompleteJobCommand(::serde_json::from_value(value)?),
+        ))),
+        "fail-job" => Ok(Some(StorageRpcCommand::SchedulerStorageRpcCommand(
+            SchedulerStorageRpcCommand::FailJobCommand(::serde_json::from_value(value)?),
+        ))),
+        "cancel-job" => Ok(Some(StorageRpcCommand::SchedulerStorageRpcCommand(
+            SchedulerStorageRpcCommand::CancelJobCommand(::serde_json::from_value(value)?),
+        ))),
+        "get-job" => Ok(Some(StorageRpcCommand::SchedulerStorageRpcCommand(
+            SchedulerStorageRpcCommand::GetJobCommand(::serde_json::from_value(value)?),
+        ))),
+        "list-jobs" => Ok(Some(StorageRpcCommand::SchedulerStorageRpcCommand(
+            SchedulerStorageRpcCommand::ListJobsCommand(::serde_json::from_value(value)?),
+        ))),
+        "begin-tool-execution" => Ok(Some(StorageRpcCommand::ToolsStorageRpcCommand(
+            ToolsStorageRpcCommand::BeginToolExecutionCommand(::serde_json::from_value(value)?),
+        ))),
+        "defer-tool-execution" => Ok(Some(StorageRpcCommand::ToolsStorageRpcCommand(
+            ToolsStorageRpcCommand::DeferToolExecutionCommand(::serde_json::from_value(value)?),
+        ))),
+        "finish-tool-execution" => Ok(Some(StorageRpcCommand::ToolsStorageRpcCommand(
+            ToolsStorageRpcCommand::FinishToolExecutionCommand(::serde_json::from_value(value)?),
+        ))),
+        "require-tool-execution-recovery" => Ok(Some(StorageRpcCommand::ToolsStorageRpcCommand(
+            ToolsStorageRpcCommand::RequireToolExecutionRecoveryCommand(::serde_json::from_value(
+                value,
+            )?),
+        ))),
+        "resolve-tool-execution-recovery" => Ok(Some(StorageRpcCommand::ToolsStorageRpcCommand(
+            ToolsStorageRpcCommand::ResolveToolExecutionRecoveryCommand(::serde_json::from_value(
+                value,
+            )?),
+        ))),
+        "resolve-tool-execution-approval" => Ok(Some(StorageRpcCommand::ToolsStorageRpcCommand(
+            ToolsStorageRpcCommand::ResolveToolExecutionApprovalCommand(::serde_json::from_value(
+                value,
+            )?),
+        ))),
+        "get-tool-execution" => Ok(Some(StorageRpcCommand::ToolsStorageRpcCommand(
+            ToolsStorageRpcCommand::GetToolExecutionCommand(::serde_json::from_value(value)?),
+        ))),
+        "get-tool-execution-by-call" => Ok(Some(StorageRpcCommand::ToolsStorageRpcCommand(
+            ToolsStorageRpcCommand::GetToolExecutionByCallCommand(::serde_json::from_value(value)?),
+        ))),
+        "list-tool-executions" => Ok(Some(StorageRpcCommand::ToolsStorageRpcCommand(
+            ToolsStorageRpcCommand::ListToolExecutionsCommand(::serde_json::from_value(value)?),
+        ))),
+        "list-tool-activities" => Ok(Some(StorageRpcCommand::ToolsStorageRpcCommand(
+            ToolsStorageRpcCommand::ListToolActivitiesCommand(::serde_json::from_value(value)?),
+        ))),
+        "list-tool-execution-attempts" => Ok(Some(StorageRpcCommand::ToolsStorageRpcCommand(
+            ToolsStorageRpcCommand::ListToolExecutionAttemptsCommand(::serde_json::from_value(
+                value,
+            )?),
+        ))),
+        "resolve-tool-user-input" => Ok(Some(StorageRpcCommand::ToolsStorageRpcCommand(
+            ToolsStorageRpcCommand::ResolveToolUserInputCommand(::serde_json::from_value(value)?),
+        ))),
+        "put-workspace-change-set" => Ok(Some(StorageRpcCommand::WorkspaceStorageRpcCommand(
+            WorkspaceStorageRpcCommand::PutWorkspaceChangeSetCommand(::serde_json::from_value(
+                value,
+            )?),
+        ))),
+        "get-workspace-change-set" => Ok(Some(StorageRpcCommand::WorkspaceStorageRpcCommand(
+            WorkspaceStorageRpcCommand::GetWorkspaceChangeSetCommand(::serde_json::from_value(
+                value,
+            )?),
+        ))),
+        "list-workspace-change-sets" => Ok(Some(StorageRpcCommand::WorkspaceStorageRpcCommand(
+            WorkspaceStorageRpcCommand::ListWorkspaceChangeSetsCommand(::serde_json::from_value(
+                value,
+            )?),
+        ))),
+        "record-workspace-change-operation" => {
+            Ok(Some(StorageRpcCommand::WorkspaceStorageRpcCommand(
+                WorkspaceStorageRpcCommand::RecordWorkspaceChangeOperationCommand(
+                    ::serde_json::from_value(value)?,
+                ),
+            )))
+        }
+        "list-workspace-change-operations" => {
+            Ok(Some(StorageRpcCommand::WorkspaceStorageRpcCommand(
+                WorkspaceStorageRpcCommand::ListWorkspaceChangeOperationsCommand(
+                    ::serde_json::from_value(value)?,
+                ),
+            )))
+        }
+        "put-workspace-change-proposal" => Ok(Some(StorageRpcCommand::WorkspaceStorageRpcCommand(
+            WorkspaceStorageRpcCommand::PutWorkspaceChangeProposalCommand(
+                ::serde_json::from_value(value)?,
+            ),
+        ))),
+        "get-workspace-change-proposal" => Ok(Some(StorageRpcCommand::WorkspaceStorageRpcCommand(
+            WorkspaceStorageRpcCommand::GetWorkspaceChangeProposalCommand(
+                ::serde_json::from_value(value)?,
+            ),
+        ))),
+        "list-workspace-change-proposals" => {
+            Ok(Some(StorageRpcCommand::WorkspaceStorageRpcCommand(
+                WorkspaceStorageRpcCommand::ListWorkspaceChangeProposalsCommand(
+                    ::serde_json::from_value(value)?,
+                ),
+            )))
+        }
+        "record-workspace-change-proposal-operation" => {
+            Ok(Some(StorageRpcCommand::WorkspaceStorageRpcCommand(
+                WorkspaceStorageRpcCommand::RecordWorkspaceChangeProposalOperationCommand(
+                    ::serde_json::from_value(value)?,
+                ),
+            )))
+        }
+        "list-workspace-change-proposal-operations" => {
+            Ok(Some(StorageRpcCommand::WorkspaceStorageRpcCommand(
+                WorkspaceStorageRpcCommand::ListWorkspaceChangeProposalOperationsCommand(
+                    ::serde_json::from_value(value)?,
+                ),
+            )))
+        }
+        "claim-workspace-change-proposal-apply" => {
+            Ok(Some(StorageRpcCommand::WorkspaceStorageRpcCommand(
+                WorkspaceStorageRpcCommand::ClaimWorkspaceChangeProposalApplyCommand(
+                    ::serde_json::from_value(value)?,
+                ),
+            )))
+        }
+        "renew-workspace-change-proposal-apply" => {
+            Ok(Some(StorageRpcCommand::WorkspaceStorageRpcCommand(
+                WorkspaceStorageRpcCommand::RenewWorkspaceChangeProposalApplyCommand(
+                    ::serde_json::from_value(value)?,
+                ),
+            )))
+        }
+        "settle-workspace-change-proposal-apply" => {
+            Ok(Some(StorageRpcCommand::WorkspaceStorageRpcCommand(
+                WorkspaceStorageRpcCommand::SettleWorkspaceChangeProposalApplyCommand(
+                    ::serde_json::from_value(value)?,
+                ),
+            )))
+        }
+        "mark-workspace-change-proposal-recovery-required" => {
+            Ok(Some(StorageRpcCommand::WorkspaceStorageRpcCommand(
+                WorkspaceStorageRpcCommand::MarkWorkspaceChangeProposalRecoveryRequiredCommand(
+                    ::serde_json::from_value(value)?,
+                ),
+            )))
+        }
+        "list-workspace-change-proposal-apply-attempts" => {
+            Ok(Some(StorageRpcCommand::WorkspaceStorageRpcCommand(
+                WorkspaceStorageRpcCommand::ListWorkspaceChangeProposalApplyAttemptsCommand(
+                    ::serde_json::from_value(value)?,
+                ),
+            )))
+        }
+        "begin-workspace-change-transaction" => {
+            Ok(Some(StorageRpcCommand::WorkspaceStorageRpcCommand(
+                WorkspaceStorageRpcCommand::BeginWorkspaceChangeTransactionCommand(
+                    ::serde_json::from_value(value)?,
+                ),
+            )))
+        }
+        "claim-workspace-change-transaction-recovery" => {
+            Ok(Some(StorageRpcCommand::WorkspaceStorageRpcCommand(
+                WorkspaceStorageRpcCommand::ClaimWorkspaceChangeTransactionRecoveryCommand(
+                    ::serde_json::from_value(value)?,
+                ),
+            )))
+        }
+        "renew-workspace-change-transaction" => {
+            Ok(Some(StorageRpcCommand::WorkspaceStorageRpcCommand(
+                WorkspaceStorageRpcCommand::RenewWorkspaceChangeTransactionCommand(
+                    ::serde_json::from_value(value)?,
+                ),
+            )))
+        }
+        "record-workspace-change-transaction-plan" => {
+            Ok(Some(StorageRpcCommand::WorkspaceStorageRpcCommand(
+                WorkspaceStorageRpcCommand::RecordWorkspaceChangeTransactionPlanCommand(
+                    ::serde_json::from_value(value)?,
+                ),
+            )))
+        }
+        "mark-workspace-change-transaction-prepared" => {
+            Ok(Some(StorageRpcCommand::WorkspaceStorageRpcCommand(
+                WorkspaceStorageRpcCommand::MarkWorkspaceChangeTransactionPreparedCommand(
+                    ::serde_json::from_value(value)?,
+                ),
+            )))
+        }
+        "begin-workspace-change-transaction-commit" => {
+            Ok(Some(StorageRpcCommand::WorkspaceStorageRpcCommand(
+                WorkspaceStorageRpcCommand::BeginWorkspaceChangeTransactionCommitCommand(
+                    ::serde_json::from_value(value)?,
+                ),
+            )))
+        }
+        "record-workspace-change-transaction-file-committed" => {
+            Ok(Some(StorageRpcCommand::WorkspaceStorageRpcCommand(
+                WorkspaceStorageRpcCommand::RecordWorkspaceChangeTransactionFileCommittedCommand(
+                    ::serde_json::from_value(value)?,
+                ),
+            )))
+        }
+        "reconcile-workspace-change-transaction-files" => {
+            Ok(Some(StorageRpcCommand::WorkspaceStorageRpcCommand(
+                WorkspaceStorageRpcCommand::ReconcileWorkspaceChangeTransactionFilesCommand(
+                    ::serde_json::from_value(value)?,
+                ),
+            )))
+        }
+        "finalize-workspace-change-transaction" => {
+            Ok(Some(StorageRpcCommand::WorkspaceStorageRpcCommand(
+                WorkspaceStorageRpcCommand::FinalizeWorkspaceChangeTransactionCommand(
+                    ::serde_json::from_value(value)?,
+                ),
+            )))
+        }
+        "get-workspace-change-transaction" => {
+            Ok(Some(StorageRpcCommand::WorkspaceStorageRpcCommand(
+                WorkspaceStorageRpcCommand::GetWorkspaceChangeTransactionCommand(
+                    ::serde_json::from_value(value)?,
+                ),
+            )))
+        }
+        "list-workspace-change-transactions" => {
+            Ok(Some(StorageRpcCommand::WorkspaceStorageRpcCommand(
+                WorkspaceStorageRpcCommand::ListWorkspaceChangeTransactionsCommand(
+                    ::serde_json::from_value(value)?,
+                ),
+            )))
+        }
+        "list-workspace-change-transaction-attempts" => {
+            Ok(Some(StorageRpcCommand::WorkspaceStorageRpcCommand(
+                WorkspaceStorageRpcCommand::ListWorkspaceChangeTransactionAttemptsCommand(
+                    ::serde_json::from_value(value)?,
+                ),
+            )))
+        }
+        "begin-workspace-task-run" => Ok(Some(StorageRpcCommand::WorkspaceStorageRpcCommand(
+            WorkspaceStorageRpcCommand::BeginWorkspaceTaskRunCommand(::serde_json::from_value(
+                value,
+            )?),
+        ))),
+        "claim-workspace-task-recovery" => Ok(Some(StorageRpcCommand::WorkspaceStorageRpcCommand(
+            WorkspaceStorageRpcCommand::ClaimWorkspaceTaskRecoveryCommand(
+                ::serde_json::from_value(value)?,
+            ),
+        ))),
+        "claim-workspace-task-continuation" => {
+            Ok(Some(StorageRpcCommand::WorkspaceStorageRpcCommand(
+                WorkspaceStorageRpcCommand::ClaimWorkspaceTaskContinuationCommand(
+                    ::serde_json::from_value(value)?,
+                ),
+            )))
+        }
+        "renew-workspace-task-run" => Ok(Some(StorageRpcCommand::WorkspaceStorageRpcCommand(
+            WorkspaceStorageRpcCommand::RenewWorkspaceTaskRunCommand(::serde_json::from_value(
+                value,
+            )?),
+        ))),
+        "mark-workspace-task-active" => Ok(Some(StorageRpcCommand::WorkspaceStorageRpcCommand(
+            WorkspaceStorageRpcCommand::MarkWorkspaceTaskActiveCommand(::serde_json::from_value(
+                value,
+            )?),
+        ))),
+        "begin-workspace-task-collection" => {
+            Ok(Some(StorageRpcCommand::WorkspaceStorageRpcCommand(
+                WorkspaceStorageRpcCommand::BeginWorkspaceTaskCollectionCommand(
+                    ::serde_json::from_value(value)?,
+                ),
+            )))
+        }
+        "finalize-workspace-task-collection" => {
+            Ok(Some(StorageRpcCommand::WorkspaceStorageRpcCommand(
+                WorkspaceStorageRpcCommand::FinalizeWorkspaceTaskCollectionCommand(
+                    ::serde_json::from_value(value)?,
+                ),
+            )))
+        }
+        "begin-workspace-task-release" => Ok(Some(StorageRpcCommand::WorkspaceStorageRpcCommand(
+            WorkspaceStorageRpcCommand::BeginWorkspaceTaskReleaseCommand(::serde_json::from_value(
+                value,
+            )?),
+        ))),
+        "finalize-workspace-task-release" => {
+            Ok(Some(StorageRpcCommand::WorkspaceStorageRpcCommand(
+                WorkspaceStorageRpcCommand::FinalizeWorkspaceTaskReleaseCommand(
+                    ::serde_json::from_value(value)?,
+                ),
+            )))
+        }
+        "mark-workspace-task-attention" => Ok(Some(StorageRpcCommand::WorkspaceStorageRpcCommand(
+            WorkspaceStorageRpcCommand::MarkWorkspaceTaskAttentionCommand(
+                ::serde_json::from_value(value)?,
+            ),
+        ))),
+        "get-workspace-task-run" => Ok(Some(StorageRpcCommand::WorkspaceStorageRpcCommand(
+            WorkspaceStorageRpcCommand::GetWorkspaceTaskRunCommand(::serde_json::from_value(
+                value,
+            )?),
+        ))),
+        "list-workspace-task-runs" => Ok(Some(StorageRpcCommand::WorkspaceStorageRpcCommand(
+            WorkspaceStorageRpcCommand::ListWorkspaceTaskRunsCommand(::serde_json::from_value(
+                value,
+            )?),
+        ))),
+        "list-workspace-task-attempts" => Ok(Some(StorageRpcCommand::WorkspaceStorageRpcCommand(
+            WorkspaceStorageRpcCommand::ListWorkspaceTaskAttemptsCommand(::serde_json::from_value(
+                value,
+            )?),
+        ))),
+        "create-plan-proposal" => Ok(Some(StorageRpcCommand::PlanStorageRpcCommand(
+            PlanStorageRpcCommand::CreatePlanProposalCommand(::serde_json::from_value(value)?),
+        ))),
+        "get-plan-proposal" => Ok(Some(StorageRpcCommand::PlanStorageRpcCommand(
+            PlanStorageRpcCommand::GetPlanProposalCommand(::serde_json::from_value(value)?),
+        ))),
+        "list-plan-proposals" => Ok(Some(StorageRpcCommand::PlanStorageRpcCommand(
+            PlanStorageRpcCommand::ListPlanProposalsCommand(::serde_json::from_value(value)?),
+        ))),
+        "record-plan-proposal-operation" => Ok(Some(StorageRpcCommand::PlanStorageRpcCommand(
+            PlanStorageRpcCommand::RecordPlanProposalOperationCommand(::serde_json::from_value(
+                value,
+            )?),
+        ))),
+        "execute-approved-plan" => Ok(Some(StorageRpcCommand::PlanStorageRpcCommand(
+            PlanStorageRpcCommand::ExecuteApprovedPlanCommand(::serde_json::from_value(value)?),
+        ))),
+        "list-plan-proposal-operations" => Ok(Some(StorageRpcCommand::PlanStorageRpcCommand(
+            PlanStorageRpcCommand::ListPlanProposalOperationsCommand(::serde_json::from_value(
+                value,
+            )?),
+        ))),
+        "create-objective" => Ok(Some(StorageRpcCommand::ObjectiveStorageRpcCommand(
+            ObjectiveStorageRpcCommand::CreateObjectiveCommand(::serde_json::from_value(value)?),
+        ))),
+        "get-objective" => Ok(Some(StorageRpcCommand::ObjectiveStorageRpcCommand(
+            ObjectiveStorageRpcCommand::GetObjectiveCommand(::serde_json::from_value(value)?),
+        ))),
+        "list-objectives" => Ok(Some(StorageRpcCommand::ObjectiveStorageRpcCommand(
+            ObjectiveStorageRpcCommand::ListObjectivesCommand(::serde_json::from_value(value)?),
+        ))),
+        "pause-objective" => Ok(Some(StorageRpcCommand::ObjectiveStorageRpcCommand(
+            ObjectiveStorageRpcCommand::PauseObjectiveCommand(::serde_json::from_value(value)?),
+        ))),
+        "resume-objective" => Ok(Some(StorageRpcCommand::ObjectiveStorageRpcCommand(
+            ObjectiveStorageRpcCommand::ResumeObjectiveCommand(::serde_json::from_value(value)?),
+        ))),
+        "admit-objective-attempt" => Ok(Some(StorageRpcCommand::ObjectiveStorageRpcCommand(
+            ObjectiveStorageRpcCommand::AdmitObjectiveAttemptCommand(::serde_json::from_value(
+                value,
+            )?),
+        ))),
+        "review-objective-attempt" => Ok(Some(StorageRpcCommand::ObjectiveStorageRpcCommand(
+            ObjectiveStorageRpcCommand::ReviewObjectiveAttemptCommand(::serde_json::from_value(
+                value,
+            )?),
+        ))),
+        "request-objective-cancel" => Ok(Some(StorageRpcCommand::ObjectiveStorageRpcCommand(
+            ObjectiveStorageRpcCommand::RequestObjectiveCancelCommand(::serde_json::from_value(
+                value,
+            )?),
+        ))),
+        "reconcile-objective-cancellation" => {
+            Ok(Some(StorageRpcCommand::ObjectiveStorageRpcCommand(
+                ObjectiveStorageRpcCommand::ReconcileObjectiveCancellationCommand(
+                    ::serde_json::from_value(value)?,
+                ),
+            )))
+        }
+        "list-objective-attempts" => Ok(Some(StorageRpcCommand::ObjectiveStorageRpcCommand(
+            ObjectiveStorageRpcCommand::ListObjectiveAttemptsCommand(::serde_json::from_value(
+                value,
+            )?),
+        ))),
+        "list-objective-attempt-reviews" => {
+            Ok(Some(StorageRpcCommand::ObjectiveStorageRpcCommand(
+                ObjectiveStorageRpcCommand::ListObjectiveAttemptReviewsCommand(
+                    ::serde_json::from_value(value)?,
+                ),
+            )))
+        }
+        "list-objective-verifications" => Ok(Some(StorageRpcCommand::ObjectiveStorageRpcCommand(
+            ObjectiveStorageRpcCommand::ListObjectiveVerificationsCommand(
+                ::serde_json::from_value(value)?,
+            ),
+        ))),
+        "put-delegation-graph" => Ok(Some(StorageRpcCommand::DelegationStorageRpcCommand(
+            DelegationStorageRpcCommand::PutDelegationGraphCommand(::serde_json::from_value(
+                value,
+            )?),
+        ))),
+        "get-delegation-graph" => Ok(Some(StorageRpcCommand::DelegationStorageRpcCommand(
+            DelegationStorageRpcCommand::GetDelegationGraphCommand(::serde_json::from_value(
+                value,
+            )?),
+        ))),
+        "list-delegation-graphs" => Ok(Some(StorageRpcCommand::DelegationStorageRpcCommand(
+            DelegationStorageRpcCommand::ListDelegationGraphsCommand(::serde_json::from_value(
+                value,
+            )?),
+        ))),
+        "put-delegation-graph-node" => Ok(Some(StorageRpcCommand::DelegationStorageRpcCommand(
+            DelegationStorageRpcCommand::PutDelegationGraphNodeCommand(::serde_json::from_value(
+                value,
+            )?),
+        ))),
+        "get-delegation-graph-node" => Ok(Some(StorageRpcCommand::DelegationStorageRpcCommand(
+            DelegationStorageRpcCommand::GetDelegationGraphNodeCommand(::serde_json::from_value(
+                value,
+            )?),
+        ))),
+        "list-delegation-graph-nodes" => Ok(Some(StorageRpcCommand::DelegationStorageRpcCommand(
+            DelegationStorageRpcCommand::ListDelegationGraphNodesCommand(::serde_json::from_value(
+                value,
+            )?),
+        ))),
+        "put-delegation-graph-dependency" => {
+            Ok(Some(StorageRpcCommand::DelegationStorageRpcCommand(
+                DelegationStorageRpcCommand::PutDelegationGraphDependencyCommand(
+                    ::serde_json::from_value(value)?,
+                ),
+            )))
+        }
+        "list-delegation-graph-dependencies" => {
+            Ok(Some(StorageRpcCommand::DelegationStorageRpcCommand(
+                DelegationStorageRpcCommand::ListDelegationGraphDependenciesCommand(
+                    ::serde_json::from_value(value)?,
+                ),
+            )))
+        }
+        "update-delegation-graph-state" => {
+            Ok(Some(StorageRpcCommand::DelegationStorageRpcCommand(
+                DelegationStorageRpcCommand::UpdateDelegationGraphStateCommand(
+                    ::serde_json::from_value(value)?,
+                ),
+            )))
+        }
+        "update-delegation-graph-node-state" => {
+            Ok(Some(StorageRpcCommand::DelegationStorageRpcCommand(
+                DelegationStorageRpcCommand::UpdateDelegationGraphNodeStateCommand(
+                    ::serde_json::from_value(value)?,
+                ),
+            )))
+        }
+        "attach-delegation-graph-node-job" => {
+            Ok(Some(StorageRpcCommand::DelegationStorageRpcCommand(
+                DelegationStorageRpcCommand::AttachDelegationGraphNodeJobCommand(
+                    ::serde_json::from_value(value)?,
+                ),
+            )))
+        }
+        "list-ready-delegation-graph-nodes" => {
+            Ok(Some(StorageRpcCommand::DelegationStorageRpcCommand(
+                DelegationStorageRpcCommand::ListReadyDelegationGraphNodesCommand(
+                    ::serde_json::from_value(value)?,
+                ),
+            )))
+        }
+        "materialize-ready-delegation-graph-node" => {
+            Ok(Some(StorageRpcCommand::DelegationStorageRpcCommand(
+                DelegationStorageRpcCommand::MaterializeReadyDelegationGraphNodeCommand(
+                    ::serde_json::from_value(value)?,
+                ),
+            )))
+        }
+        "put-team-conversation" => Ok(Some(StorageRpcCommand::TeamStorageRpcCommand(
+            TeamStorageRpcCommand::PutTeamConversationCommand(::serde_json::from_value(value)?),
+        ))),
+        "get-team-conversation" => Ok(Some(StorageRpcCommand::TeamStorageRpcCommand(
+            TeamStorageRpcCommand::GetTeamConversationCommand(::serde_json::from_value(value)?),
+        ))),
+        "list-team-conversations" => Ok(Some(StorageRpcCommand::TeamStorageRpcCommand(
+            TeamStorageRpcCommand::ListTeamConversationsCommand(::serde_json::from_value(value)?),
+        ))),
+        "update-team-conversation-state" => Ok(Some(StorageRpcCommand::TeamStorageRpcCommand(
+            TeamStorageRpcCommand::UpdateTeamConversationStateCommand(::serde_json::from_value(
+                value,
+            )?),
+        ))),
+        "set-team-conversation-lead" => Ok(Some(StorageRpcCommand::TeamStorageRpcCommand(
+            TeamStorageRpcCommand::SetTeamConversationLeadCommand(::serde_json::from_value(value)?),
+        ))),
+        "put-team-participant" => Ok(Some(StorageRpcCommand::TeamStorageRpcCommand(
+            TeamStorageRpcCommand::PutTeamParticipantCommand(::serde_json::from_value(value)?),
+        ))),
+        "list-team-participants" => Ok(Some(StorageRpcCommand::TeamStorageRpcCommand(
+            TeamStorageRpcCommand::ListTeamParticipantsCommand(::serde_json::from_value(value)?),
+        ))),
+        "update-team-participant-state" => Ok(Some(StorageRpcCommand::TeamStorageRpcCommand(
+            TeamStorageRpcCommand::UpdateTeamParticipantStateCommand(::serde_json::from_value(
+                value,
+            )?),
+        ))),
+        "admit-team-message" => Ok(Some(StorageRpcCommand::TeamStorageRpcCommand(
+            TeamStorageRpcCommand::AdmitTeamMessageCommand(::serde_json::from_value(value)?),
+        ))),
+        "get-team-message" => Ok(Some(StorageRpcCommand::TeamStorageRpcCommand(
+            TeamStorageRpcCommand::GetTeamMessageCommand(::serde_json::from_value(value)?),
+        ))),
+        "list-team-messages" => Ok(Some(StorageRpcCommand::TeamStorageRpcCommand(
+            TeamStorageRpcCommand::ListTeamMessagesCommand(::serde_json::from_value(value)?),
+        ))),
+        "route-team-message" => Ok(Some(StorageRpcCommand::TeamStorageRpcCommand(
+            TeamStorageRpcCommand::RouteTeamMessageCommand(::serde_json::from_value(value)?),
+        ))),
+        "get-team-routing-decision-by-message" => {
+            Ok(Some(StorageRpcCommand::TeamStorageRpcCommand(
+                TeamStorageRpcCommand::GetTeamRoutingDecisionByMessageCommand(
+                    ::serde_json::from_value(value)?,
+                ),
+            )))
+        }
+        "list-team-routing-decisions" => Ok(Some(StorageRpcCommand::TeamStorageRpcCommand(
+            TeamStorageRpcCommand::ListTeamRoutingDecisionsCommand(::serde_json::from_value(
+                value,
+            )?),
+        ))),
+        "list-team-deliveries" => Ok(Some(StorageRpcCommand::TeamStorageRpcCommand(
+            TeamStorageRpcCommand::ListTeamDeliveriesCommand(::serde_json::from_value(value)?),
+        ))),
+        "get-team-discussion-round" => Ok(Some(StorageRpcCommand::TeamStorageRpcCommand(
+            TeamStorageRpcCommand::GetTeamDiscussionRoundCommand(::serde_json::from_value(value)?),
+        ))),
+        "list-team-discussion-rounds" => Ok(Some(StorageRpcCommand::TeamStorageRpcCommand(
+            TeamStorageRpcCommand::ListTeamDiscussionRoundsCommand(::serde_json::from_value(
+                value,
+            )?),
+        ))),
+        "get-team-delegation-operation" => Ok(Some(StorageRpcCommand::TeamStorageRpcCommand(
+            TeamStorageRpcCommand::GetTeamDelegationOperationCommand(::serde_json::from_value(
+                value,
+            )?),
+        ))),
+        "get-team-delegation-operation-by-tool-execution" => {
+            Ok(Some(StorageRpcCommand::TeamStorageRpcCommand(
+                TeamStorageRpcCommand::GetTeamDelegationOperationByToolExecutionCommand(
+                    ::serde_json::from_value(value)?,
+                ),
+            )))
+        }
+        "list-team-delegation-tasks" => Ok(Some(StorageRpcCommand::TeamStorageRpcCommand(
+            TeamStorageRpcCommand::ListTeamDelegationTasksCommand(::serde_json::from_value(value)?),
+        ))),
+        "read-team-conversation-page" => Ok(Some(StorageRpcCommand::TeamStorageRpcCommand(
+            TeamStorageRpcCommand::ReadTeamConversationPageCommand(::serde_json::from_value(
+                value,
+            )?),
+        ))),
+        "get-team-delivery-materialization-context" => {
+            Ok(Some(StorageRpcCommand::TeamStorageRpcCommand(
+                TeamStorageRpcCommand::GetTeamDeliveryMaterializationContextCommand(
+                    ::serde_json::from_value(value)?,
+                ),
+            )))
+        }
+        "materialize-team-delivery" => Ok(Some(StorageRpcCommand::TeamStorageRpcCommand(
+            TeamStorageRpcCommand::MaterializeTeamDeliveryCommand(::serde_json::from_value(value)?),
+        ))),
+        "fail-team-delivery-materialization" => Ok(Some(StorageRpcCommand::TeamStorageRpcCommand(
+            TeamStorageRpcCommand::FailTeamDeliveryMaterializationCommand(
+                ::serde_json::from_value(value)?,
+            ),
+        ))),
+        "project-team-delivery-outcome" => Ok(Some(StorageRpcCommand::TeamStorageRpcCommand(
+            TeamStorageRpcCommand::ProjectTeamDeliveryOutcomeCommand(::serde_json::from_value(
+                value,
+            )?),
+        ))),
+        "provision-team-participant" => Ok(Some(StorageRpcCommand::TeamStorageRpcCommand(
+            TeamStorageRpcCommand::ProvisionTeamParticipantCommand(::serde_json::from_value(
+                value,
+            )?),
+        ))),
+        "provision-team-conversation" => Ok(Some(StorageRpcCommand::TeamStorageRpcCommand(
+            TeamStorageRpcCommand::ProvisionTeamConversationCommand(::serde_json::from_value(
+                value,
+            )?),
+        ))),
+        "put-plugin-manifest" => Ok(Some(StorageRpcCommand::PluginStorageRpcCommand(
+            PluginStorageRpcCommand::PutPluginManifestCommand(::serde_json::from_value(value)?),
+        ))),
+        "get-plugin-manifest" => Ok(Some(StorageRpcCommand::PluginStorageRpcCommand(
+            PluginStorageRpcCommand::GetPluginManifestCommand(::serde_json::from_value(value)?),
+        ))),
+        "list-plugin-manifests" => Ok(Some(StorageRpcCommand::PluginStorageRpcCommand(
+            PluginStorageRpcCommand::ListPluginManifestsCommand(::serde_json::from_value(value)?),
+        ))),
+        "put-plugin-install" => Ok(Some(StorageRpcCommand::PluginStorageRpcCommand(
+            PluginStorageRpcCommand::PutPluginInstallCommand(::serde_json::from_value(value)?),
+        ))),
+        "activate-plugin-install" => Ok(Some(StorageRpcCommand::PluginStorageRpcCommand(
+            PluginStorageRpcCommand::ActivatePluginInstallCommand(::serde_json::from_value(value)?),
+        ))),
+        "get-plugin-install" => Ok(Some(StorageRpcCommand::PluginStorageRpcCommand(
+            PluginStorageRpcCommand::GetPluginInstallCommand(::serde_json::from_value(value)?),
+        ))),
+        "list-plugin-installs" => Ok(Some(StorageRpcCommand::PluginStorageRpcCommand(
+            PluginStorageRpcCommand::ListPluginInstallsCommand(::serde_json::from_value(value)?),
+        ))),
+        "update-plugin-install-state" => Ok(Some(StorageRpcCommand::PluginStorageRpcCommand(
+            PluginStorageRpcCommand::UpdatePluginInstallStateCommand(::serde_json::from_value(
+                value,
+            )?),
+        ))),
+        "update-plugin-manifest-state" => Ok(Some(StorageRpcCommand::PluginStorageRpcCommand(
+            PluginStorageRpcCommand::UpdatePluginManifestStateCommand(::serde_json::from_value(
+                value,
+            )?),
+        ))),
+        "get-plugin-action-execution-admission" => {
+            Ok(Some(StorageRpcCommand::PluginStorageRpcCommand(
+                PluginStorageRpcCommand::GetPluginActionExecutionAdmissionCommand(
+                    ::serde_json::from_value(value)?,
+                ),
+            )))
+        }
+        "submit-plugin-action" => Ok(Some(StorageRpcCommand::PluginStorageRpcCommand(
+            PluginStorageRpcCommand::SubmitPluginActionCommand(::serde_json::from_value(value)?),
+        ))),
+        "put-connector-registration" => Ok(Some(StorageRpcCommand::ConnectorStorageRpcCommand(
+            ConnectorStorageRpcCommand::PutConnectorRegistrationCommand(::serde_json::from_value(
+                value,
+            )?),
+        ))),
+        "list-connector-registrations" => Ok(Some(StorageRpcCommand::ConnectorStorageRpcCommand(
+            ConnectorStorageRpcCommand::ListConnectorRegistrationsCommand(
+                ::serde_json::from_value(value)?,
+            ),
+        ))),
+        "update-connector-registration-state" => {
+            Ok(Some(StorageRpcCommand::ConnectorStorageRpcCommand(
+                ConnectorStorageRpcCommand::UpdateConnectorRegistrationStateCommand(
+                    ::serde_json::from_value(value)?,
+                ),
+            )))
+        }
+        "put-connector-credential" => Ok(Some(StorageRpcCommand::ConnectorStorageRpcCommand(
+            ConnectorStorageRpcCommand::PutConnectorCredentialCommand(::serde_json::from_value(
+                value,
+            )?),
+        ))),
+        "list-connector-credentials" => Ok(Some(StorageRpcCommand::ConnectorStorageRpcCommand(
+            ConnectorStorageRpcCommand::ListConnectorCredentialsCommand(::serde_json::from_value(
+                value,
+            )?),
+        ))),
+        "revoke-connector-credential" => Ok(Some(StorageRpcCommand::ConnectorStorageRpcCommand(
+            ConnectorStorageRpcCommand::RevokeConnectorCredentialCommand(::serde_json::from_value(
+                value,
+            )?),
+        ))),
+        "start-connector-session" => Ok(Some(StorageRpcCommand::ConnectorStorageRpcCommand(
+            ConnectorStorageRpcCommand::StartConnectorSessionCommand(::serde_json::from_value(
+                value,
+            )?),
+        ))),
+        "heartbeat-connector-session" => Ok(Some(StorageRpcCommand::ConnectorStorageRpcCommand(
+            ConnectorStorageRpcCommand::HeartbeatConnectorSessionCommand(::serde_json::from_value(
+                value,
+            )?),
+        ))),
+        "finish-connector-session" => Ok(Some(StorageRpcCommand::ConnectorStorageRpcCommand(
+            ConnectorStorageRpcCommand::FinishConnectorSessionCommand(::serde_json::from_value(
+                value,
+            )?),
+        ))),
+        "list-connector-sessions" => Ok(Some(StorageRpcCommand::ConnectorStorageRpcCommand(
+            ConnectorStorageRpcCommand::ListConnectorSessionsCommand(::serde_json::from_value(
+                value,
+            )?),
+        ))),
+        "put-channel-binding" => Ok(Some(StorageRpcCommand::ChannelStorageRpcCommand(
+            ChannelStorageRpcCommand::PutChannelBindingCommand(::serde_json::from_value(value)?),
+        ))),
+        "list-channel-bindings" => Ok(Some(StorageRpcCommand::ChannelStorageRpcCommand(
+            ChannelStorageRpcCommand::ListChannelBindingsCommand(::serde_json::from_value(value)?),
+        ))),
+        "revoke-channel-binding" => Ok(Some(StorageRpcCommand::ChannelStorageRpcCommand(
+            ChannelStorageRpcCommand::RevokeChannelBindingCommand(::serde_json::from_value(value)?),
+        ))),
+        "ingest-channel-inbound-event" => Ok(Some(StorageRpcCommand::ChannelStorageRpcCommand(
+            ChannelStorageRpcCommand::IngestChannelInboundEventCommand(::serde_json::from_value(
+                value,
+            )?),
+        ))),
+        "list-channel-inbound-events" => Ok(Some(StorageRpcCommand::ChannelStorageRpcCommand(
+            ChannelStorageRpcCommand::ListChannelInboundEventsCommand(::serde_json::from_value(
+                value,
+            )?),
+        ))),
+        "update-channel-inbound-event-state" => {
+            Ok(Some(StorageRpcCommand::ChannelStorageRpcCommand(
+                ChannelStorageRpcCommand::UpdateChannelInboundEventStateCommand(
+                    ::serde_json::from_value(value)?,
+                ),
+            )))
+        }
+        "submit-channel-delivery" => Ok(Some(StorageRpcCommand::ChannelStorageRpcCommand(
+            ChannelStorageRpcCommand::SubmitChannelDeliveryCommand(::serde_json::from_value(
+                value,
+            )?),
+        ))),
+        "complete-channel-delivery" => Ok(Some(StorageRpcCommand::ChannelStorageRpcCommand(
+            ChannelStorageRpcCommand::CompleteChannelDeliveryCommand(::serde_json::from_value(
+                value,
+            )?),
+        ))),
+        "fail-channel-delivery" => Ok(Some(StorageRpcCommand::ChannelStorageRpcCommand(
+            ChannelStorageRpcCommand::FailChannelDeliveryCommand(::serde_json::from_value(value)?),
+        ))),
+        "project-channel-inbound-event" => Ok(Some(StorageRpcCommand::ChannelStorageRpcCommand(
+            ChannelStorageRpcCommand::ProjectChannelInboundEventCommand(::serde_json::from_value(
+                value,
+            )?),
+        ))),
+        "list-channel-projections" => Ok(Some(StorageRpcCommand::ChannelStorageRpcCommand(
+            ChannelStorageRpcCommand::ListChannelProjectionsCommand(::serde_json::from_value(
+                value,
+            )?),
+        ))),
+        "submit-media-generation" => Ok(Some(StorageRpcCommand::MediaGenerationStorageRpcCommand(
+            MediaGenerationStorageRpcCommand::SubmitMediaGenerationCommand(
+                ::serde_json::from_value(value)?,
+            ),
+        ))),
+        "begin-media-generation" => Ok(Some(StorageRpcCommand::MediaGenerationStorageRpcCommand(
+            MediaGenerationStorageRpcCommand::BeginMediaGenerationCommand(
+                ::serde_json::from_value(value)?,
+            ),
+        ))),
+        "accept-media-generation" => Ok(Some(StorageRpcCommand::MediaGenerationStorageRpcCommand(
+            MediaGenerationStorageRpcCommand::AcceptMediaGenerationCommand(
+                ::serde_json::from_value(value)?,
+            ),
+        ))),
+        "suspend-media-generation" => {
+            Ok(Some(StorageRpcCommand::MediaGenerationStorageRpcCommand(
+                MediaGenerationStorageRpcCommand::SuspendMediaGenerationCommand(
+                    ::serde_json::from_value(value)?,
+                ),
+            )))
+        }
+        "record-media-generation-outputs" => {
+            Ok(Some(StorageRpcCommand::MediaGenerationStorageRpcCommand(
+                MediaGenerationStorageRpcCommand::RecordMediaGenerationOutputsCommand(
+                    ::serde_json::from_value(value)?,
+                ),
+            )))
+        }
+        "complete-media-generation" => {
+            Ok(Some(StorageRpcCommand::MediaGenerationStorageRpcCommand(
+                MediaGenerationStorageRpcCommand::CompleteMediaGenerationCommand(
+                    ::serde_json::from_value(value)?,
+                ),
+            )))
+        }
+        "settle-media-generation" => Ok(Some(StorageRpcCommand::MediaGenerationStorageRpcCommand(
+            MediaGenerationStorageRpcCommand::SettleMediaGenerationCommand(
+                ::serde_json::from_value(value)?,
+            ),
+        ))),
+        "request-media-generation-cancel" => {
+            Ok(Some(StorageRpcCommand::MediaGenerationStorageRpcCommand(
+                MediaGenerationStorageRpcCommand::RequestMediaGenerationCancelCommand(
+                    ::serde_json::from_value(value)?,
+                ),
+            )))
+        }
+        "get-media-generation" => Ok(Some(StorageRpcCommand::MediaGenerationStorageRpcCommand(
+            MediaGenerationStorageRpcCommand::GetMediaGenerationCommand(::serde_json::from_value(
+                value,
+            )?),
+        ))),
+        "list-media-generation" => Ok(Some(StorageRpcCommand::MediaGenerationStorageRpcCommand(
+            MediaGenerationStorageRpcCommand::ListMediaGenerationCommand(::serde_json::from_value(
+                value,
+            )?),
+        ))),
+        _ => Ok(None),
+    }
+}
+
 pub const STORAGE_RPC_SCHEMA_SHA256: &str =
-    "dd339d5d8496d5a336f3710181dbdbfac6667b4bfdd92e06842f0037568bcf44";
+    "ce949c1ba2fb5db191e8ceda93311776874b0053945fdd0880ba7ebaee501cbb";

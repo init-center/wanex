@@ -7,7 +7,7 @@ use super::{
     objective::handle_objective_request,
     plan::handle_plan_request,
     plugin::handle_plugin_request,
-    protocol::{parse_request_envelope, protocol_descriptor, ParsedRequest, ProtocolFailure},
+    protocol::{parse_request_envelope, protocol_descriptor_json, ParsedRequest, ProtocolFailure},
     response::{protocol_error_response, response_for_result, success_response},
     runtime::handle_runtime_request,
     scheduler::handle_scheduler_request,
@@ -18,7 +18,6 @@ use super::{
     RpcOutput,
 };
 use crate::generated::storage_rpc::RuntimeStorageRpcCommand;
-use serde_json::Value;
 use std::{
     io::{self, BufRead, Read, Write},
     path::PathBuf,
@@ -28,7 +27,7 @@ use wanex_system_service::{SystemService, SystemServiceError};
 pub fn run_once(store_dir: PathBuf) -> RpcOutput {
     match read_request().and_then(parse_request_envelope) {
         Ok(ParsedRequest::Describe { request_id }) => {
-            success_response(request_id, protocol_descriptor())
+            success_response(request_id, protocol_descriptor_json())
         }
         Ok(ParsedRequest::Runtime {
             request_id,
@@ -166,7 +165,7 @@ pub fn run_serve(store_dir: PathBuf) -> Result<(), SystemServiceError> {
                 }
                 let response = match parse_request_envelope(line) {
                     Ok(ParsedRequest::Describe { request_id }) => {
-                        success_response(request_id, protocol_descriptor())
+                        success_response(request_id, protocol_descriptor_json())
                     }
                     Ok(ParsedRequest::Runtime {
                         request_id,
@@ -308,7 +307,7 @@ pub fn run_serve(store_dir: PathBuf) -> Result<(), SystemServiceError> {
 fn run_image_worker<W: Write>(
     receiver: std::sync::mpsc::Receiver<(String, RuntimeStorageRpcCommand)>,
     stdout: &std::sync::Mutex<W>,
-    mut prepare: impl FnMut(RuntimeStorageRpcCommand) -> Result<Value, SystemServiceError>,
+    mut prepare: impl FnMut(RuntimeStorageRpcCommand) -> Result<String, SystemServiceError>,
 ) -> Result<(), SystemServiceError> {
     for (request_id, request) in receiver {
         let response = response_for_result(Some(request_id), prepare(request));
@@ -321,11 +320,10 @@ fn write_response<W: Write>(
     stdout: &std::sync::Mutex<W>,
     response: RpcOutput,
 ) -> Result<(), SystemServiceError> {
-    let json = serde_json::to_string(&response.response)?;
     let mut writer = stdout
         .lock()
         .map_err(|_| SystemServiceError::Invariant("RPC output lock poisoned".into()))?;
-    writeln!(writer, "{json}")?;
+    writeln!(writer, "{}", response.response_json)?;
     writer.flush()?;
     Ok(())
 }
@@ -345,6 +343,7 @@ fn read_request() -> Result<String, ProtocolFailure> {
 #[cfg(test)]
 mod image_lane_tests {
     use super::*;
+    use serde_json::Value;
     use std::sync::{mpsc, Mutex};
 
     #[test]
@@ -369,7 +368,7 @@ mod image_lane_tests {
                         started.send(()).unwrap();
                         wait_resume.recv().unwrap();
                     }
-                    Ok(Value::Null)
+                    Ok("null".to_string())
                 })
             });
             sender.send(("running".into(), request())).unwrap();
@@ -382,7 +381,7 @@ mod image_lane_tests {
             ));
             write_response(
                 output,
-                response_for_result(Some("ordinary".into()), Ok(Value::Null)),
+                response_for_result(Some("ordinary".into()), Ok("null".to_string())),
             )
             .unwrap();
             assert!(String::from_utf8(output.lock().unwrap().clone())

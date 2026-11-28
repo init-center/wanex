@@ -35,6 +35,9 @@ CREATE INDEX IF NOT EXISTS idx_event_log_plan_proposal
 CREATE INDEX IF NOT EXISTS idx_event_log_objective
   ON event_log(scope_objective_id, occurred_at, id);
 
+CREATE INDEX IF NOT EXISTS idx_event_log_type
+  ON event_log(event_type, occurred_at, id);
+
 CREATE TABLE IF NOT EXISTS config_entry (
   key TEXT PRIMARY KEY,
   value_json TEXT NOT NULL,
@@ -196,9 +199,6 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_session_attempt_running
   ON session_attempt(turn_id)
   WHERE state = 'running';
 
-CREATE INDEX IF NOT EXISTS idx_session_attempt_turn
-  ON session_attempt(turn_id, attempt_number, id);
-
 CREATE TABLE IF NOT EXISTS session_turn_control (
   id TEXT PRIMARY KEY,
   session_id TEXT NOT NULL REFERENCES session(id),
@@ -243,9 +243,6 @@ CREATE TABLE IF NOT EXISTS session_message (
   updated_at INTEGER NOT NULL
 );
 
-CREATE INDEX IF NOT EXISTS idx_session_message_session_created
-  ON session_message(session_id, sequence);
-
 CREATE UNIQUE INDEX IF NOT EXISTS idx_session_message_session_sequence
   ON session_message(session_id, sequence);
 
@@ -277,9 +274,6 @@ CREATE TABLE IF NOT EXISTS provider_invocation (
   finished_at INTEGER,
   UNIQUE(turn_id, step, invocation_number)
 );
-
-CREATE INDEX IF NOT EXISTS idx_provider_invocation_turn
-  ON provider_invocation(turn_id, step, invocation_number, id);
 
 CREATE UNIQUE INDEX IF NOT EXISTS idx_provider_invocation_active_attempt
   ON provider_invocation(turn_id)
@@ -337,9 +331,6 @@ CREATE TABLE IF NOT EXISTS tool_execution_attempt (
   UNIQUE(execution_id, attempt_number)
 );
 
-CREATE INDEX IF NOT EXISTS idx_tool_execution_attempt_execution
-  ON tool_execution_attempt(execution_id, attempt_number, id);
-
 CREATE UNIQUE INDEX IF NOT EXISTS idx_tool_execution_attempt_running
   ON tool_execution_attempt(execution_id)
   WHERE state = 'running';
@@ -360,9 +351,6 @@ CREATE TABLE IF NOT EXISTS tool_execution_recovery_decision (
   UNIQUE(execution_id, recovery_revision)
 );
 
-CREATE INDEX IF NOT EXISTS idx_tool_recovery_decision_execution
-  ON tool_execution_recovery_decision(execution_id, recovery_revision, id);
-
 CREATE TABLE IF NOT EXISTS tool_execution_approval_decision (
   id TEXT PRIMARY KEY,
   execution_id TEXT NOT NULL REFERENCES tool_execution(id),
@@ -375,9 +363,6 @@ CREATE TABLE IF NOT EXISTS tool_execution_approval_decision (
   created_at INTEGER NOT NULL,
   UNIQUE(execution_id, approval_revision)
 );
-
-CREATE INDEX IF NOT EXISTS idx_tool_approval_decision_execution
-  ON tool_execution_approval_decision(execution_id, approval_revision, id);
 
 CREATE TABLE IF NOT EXISTS context_epoch (
   id TEXT PRIMARY KEY,
@@ -781,9 +766,6 @@ CREATE TABLE IF NOT EXISTS objective_attempt (
   UNIQUE(id, objective_id)
 );
 
-CREATE INDEX IF NOT EXISTS idx_objective_attempt_objective
-  ON objective_attempt(objective_id, attempt_number, id);
-
 CREATE TABLE IF NOT EXISTS objective_attempt_review (
   id TEXT PRIMARY KEY,
   objective_id TEXT NOT NULL REFERENCES objective(id),
@@ -868,9 +850,6 @@ CREATE TABLE IF NOT EXISTS delegation_graph_dependency (
 
 CREATE INDEX IF NOT EXISTS idx_delegation_graph_dependency_to_node
   ON delegation_graph_dependency(graph_id, to_node_id);
-
-CREATE INDEX IF NOT EXISTS idx_delegation_graph_dependency_from_node
-  ON delegation_graph_dependency(graph_id, from_node_id);
 
 CREATE TABLE IF NOT EXISTS team_conversation (
   id TEXT PRIMARY KEY,
@@ -1001,11 +980,9 @@ CREATE INDEX IF NOT EXISTS idx_team_delivery_conversation_state
 CREATE INDEX IF NOT EXISTS idx_team_delivery_message
   ON team_delivery(message_id, created_at, id);
 
-CREATE INDEX IF NOT EXISTS idx_team_delivery_dispatch_job
-  ON team_delivery(dispatch_job_id);
-
-CREATE INDEX IF NOT EXISTS idx_team_delivery_outcome_job
-  ON team_delivery(outcome_job_id);
+CREATE INDEX IF NOT EXISTS idx_team_delivery_dispatched_pending
+  ON team_delivery(state, child_turn_id)
+  WHERE state = 'dispatched' AND outcome_job_id IS NULL;
 
 CREATE TABLE IF NOT EXISTS team_delegation_operation (
   id TEXT PRIMARY KEY,
@@ -1180,9 +1157,6 @@ CREATE TABLE IF NOT EXISTS channel_binding (
 CREATE INDEX IF NOT EXISTS idx_channel_binding_principal_state
   ON channel_binding(principal_id, state, updated_at);
 
-CREATE INDEX IF NOT EXISTS idx_channel_binding_external
-  ON channel_binding(connector_id, channel_id, external_identity_id, state);
-
 CREATE TABLE IF NOT EXISTS channel_inbound_event (
   id TEXT PRIMARY KEY,
   connector_id TEXT NOT NULL,
@@ -1243,9 +1217,6 @@ CREATE TABLE IF NOT EXISTS channel_projection (
   updated_at INTEGER NOT NULL,
   UNIQUE(inbound_event_id, target_kind)
 );
-
-CREATE INDEX IF NOT EXISTS idx_channel_projection_inbound
-  ON channel_projection(inbound_event_id, target_kind);
 
 CREATE INDEX IF NOT EXISTS idx_channel_projection_target
   ON channel_projection(target_kind, target_id);

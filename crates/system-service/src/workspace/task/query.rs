@@ -1,5 +1,6 @@
 use super::repository::{
-    collect, get_run_tx, row_to_attempt, row_to_run, snapshot_tx, ATTEMPT_SELECT, RUN_SELECT,
+    collect, get_active_attempts_by_run_tx, get_run_tx, row_to_attempt, row_to_run, snapshot_tx,
+    ATTEMPT_SELECT, RUN_SELECT,
 };
 use super::validation::{require_non_empty, validate_list_runs};
 use crate::{
@@ -12,7 +13,7 @@ impl SystemService {
     pub fn get_workspace_task_run(&self, run_id: &str) -> Result<Option<WorkspaceTaskRunSnapshot>> {
         require_non_empty(run_id, "workspace task run id")?;
         let mut conn = self.connect()?;
-        let tx = crate::db::begin_write_transaction(&mut conn)?;
+        let tx = crate::db::begin_read_transaction(&mut conn)?;
         let snapshot = get_run_tx(&tx, run_id)?
             .map(|run| snapshot_tx(&tx, run))
             .transpose()?;
@@ -32,7 +33,7 @@ impl SystemService {
                 .map_or(100, |run_ids| run_ids.len() as i64)
         });
         let mut conn = self.connect()?;
-        let tx = crate::db::begin_write_transaction(&mut conn)?;
+        let tx = crate::db::begin_read_transaction(&mut conn)?;
         let runs = {
             let mut clauses = Vec::new();
             let mut values = Vec::new();
@@ -92,9 +93,15 @@ impl SystemService {
             let rows = stmt.query_map(params_from_iter(values), row_to_run)?;
             collect(rows)?
         };
+        let run_ids: Vec<&str> = runs.iter().map(|run| run.id.as_str()).collect();
+        let mut active_by_run = get_active_attempts_by_run_tx(&tx, &run_ids)?;
         let mut snapshots = Vec::with_capacity(runs.len());
         for run in runs {
-            snapshots.push(snapshot_tx(&tx, run)?);
+            let active_attempt = active_by_run.remove(&run.id);
+            snapshots.push(WorkspaceTaskRunSnapshot {
+                run,
+                active_attempt,
+            });
         }
         tx.commit()?;
         Ok(snapshots)

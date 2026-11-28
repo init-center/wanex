@@ -86,6 +86,7 @@
       "type": "string",
       "enum": [
         "sqlite",
+        "sqlite_busy",
         "io",
         "json",
         "invalid_input",

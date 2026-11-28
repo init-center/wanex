@@ -10,7 +10,7 @@ pub(crate) fn append_event_tx(
     payload: &Value,
     occurred_at: i64,
 ) -> Result<()> {
-    tx.execute(
+    let mut stmt = tx.prepare_cached(
         "INSERT INTO event_log (
             id,
             event_type,
@@ -26,21 +26,21 @@ pub(crate) fn append_event_tx(
             occurred_at,
             created_at
          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        params![
-            id,
-            event_type,
-            scope.session_id,
-            scope.turn_id,
-            scope.attempt_id,
-            scope.input_id,
-            scope.message_id,
-            scope.resource_id,
-            scope.plan_proposal_id,
-            scope.objective_id,
-            serde_json::to_string(payload)?,
-            occurred_at,
-            crate::util::now_ms(),
-        ],
     )?;
+    stmt.execute(params![
+        id,
+        event_type,
+        scope.session_id,
+        scope.turn_id,
+        scope.attempt_id,
+        scope.input_id,
+        scope.message_id,
+        scope.resource_id,
+        scope.plan_proposal_id,
+        scope.objective_id,
+        serde_json::to_string(payload)?,
+        occurred_at,
+        crate::util::now_ms(),
+    ])?;
     Ok(())
 }

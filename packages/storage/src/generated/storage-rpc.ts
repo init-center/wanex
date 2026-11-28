@@ -554,6 +554,7 @@ export type StorageRpcProtocolErrorCode =
   | "storage_rpc_response_version_mismatch";
 export type StorageRpcServiceErrorCode =
   | "sqlite"
+  | "sqlite_busy"
   | "io"
   | "json"
   | "invalid_input"
@@ -3524,4 +3525,4 @@ export interface StorageRpcError {
   message: string;
 }
 
-export const STORAGE_RPC_SCHEMA_SHA256 = "dd339d5d8496d5a336f3710181dbdbfac6667b4bfdd92e06842f0037568bcf44" as const
+export const STORAGE_RPC_SCHEMA_SHA256 = "ce949c1ba2fb5db191e8ceda93311776874b0053945fdd0880ba7ebaee501cbb" as const

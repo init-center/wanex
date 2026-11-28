@@ -1,6 +1,5 @@
-use super::wire::project_wire;
+use super::wire::{encode_response, project_wire};
 use crate::generated::storage_rpc::MediaGenerationStorageRpcCommand;
-use serde_json::Value;
 use wanex_system_service::{
     AcceptMediaGenerationOperation, BeginMediaGenerationOperation,
     CompleteMediaGenerationOperation, GetMediaGenerationOperation, ListMediaGenerationOperations,
@@ -12,51 +11,49 @@ use wanex_system_service::{
 pub(super) fn handle_media_generation_request(
     service: &SystemService,
     request: MediaGenerationStorageRpcCommand,
-) -> Result<Value, SystemServiceError> {
+) -> Result<String, SystemServiceError> {
     match request {
         MediaGenerationStorageRpcCommand::SubmitMediaGenerationCommand(command) => {
             let request: SubmitMediaGenerationOperation = project_wire(command.request)?;
-            serde_json::to_value(service.submit_media_generation(&request)?).map_err(Into::into)
+            encode_response(service.submit_media_generation(&request)?)
         }
         MediaGenerationStorageRpcCommand::BeginMediaGenerationCommand(command) => {
             let request: BeginMediaGenerationOperation = project_wire(command.request)?;
-            serde_json::to_value(service.begin_media_generation(&request)?).map_err(Into::into)
+            encode_response(service.begin_media_generation(&request)?)
         }
         MediaGenerationStorageRpcCommand::AcceptMediaGenerationCommand(command) => {
             let request: AcceptMediaGenerationOperation = project_wire(command.request)?;
-            serde_json::to_value(service.accept_media_generation(&request)?).map_err(Into::into)
+            encode_response(service.accept_media_generation(&request)?)
         }
         MediaGenerationStorageRpcCommand::SuspendMediaGenerationCommand(command) => {
             let request: SuspendMediaGenerationOperation = project_wire(command.request)?;
-            serde_json::to_value(service.suspend_media_generation(&request)?).map_err(Into::into)
+            encode_response(service.suspend_media_generation(&request)?)
         }
         MediaGenerationStorageRpcCommand::RecordMediaGenerationOutputsCommand(command) => {
             let request: RecordMediaGenerationOutputs = project_wire(command.request)?;
-            serde_json::to_value(service.record_media_generation_outputs(&request)?)
-                .map_err(Into::into)
+            encode_response(service.record_media_generation_outputs(&request)?)
         }
         MediaGenerationStorageRpcCommand::CompleteMediaGenerationCommand(command) => {
             let request: CompleteMediaGenerationOperation = project_wire(command.request)?;
-            serde_json::to_value(service.complete_media_generation(&request)?).map_err(Into::into)
+            encode_response(service.complete_media_generation(&request)?)
         }
         MediaGenerationStorageRpcCommand::SettleMediaGenerationCommand(command) => {
             let request: SettleMediaGenerationOperation = project_wire(command.request)?;
-            serde_json::to_value(service.settle_media_generation(&request)?).map_err(Into::into)
+            encode_response(service.settle_media_generation(&request)?)
         }
         MediaGenerationStorageRpcCommand::RequestMediaGenerationCancelCommand(command) => {
             let request: RequestMediaGenerationCancel = project_wire(command.request)?;
-            serde_json::to_value(service.request_media_generation_cancel(&request)?)
-                .map_err(Into::into)
+            encode_response(service.request_media_generation_cancel(&request)?)
         }
         MediaGenerationStorageRpcCommand::GetMediaGenerationCommand(command) => {
             let request = GetMediaGenerationOperation {
                 operation_id: command.operation_id,
             };
-            serde_json::to_value(service.get_media_generation(&request)?).map_err(Into::into)
+            encode_response(service.get_media_generation(&request)?)
         }
         MediaGenerationStorageRpcCommand::ListMediaGenerationCommand(command) => {
             let request: ListMediaGenerationOperations = project_wire(command.request)?;
-            serde_json::to_value(service.list_media_generations(&request)?).map_err(Into::into)
+            encode_response(service.list_media_generations(&request)?)
         }
     }
 }

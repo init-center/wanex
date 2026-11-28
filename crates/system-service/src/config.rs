@@ -27,31 +27,39 @@ impl SystemService {
         let now = crate::util::now_ms();
         let mut conn = self.connect()?;
         let tx = crate::db::begin_write_transaction(&mut conn)?;
-        for (key, value) in puts {
-            tx.execute(
+        {
+            let mut upsert = tx.prepare_cached(
                 "INSERT INTO config_entry (key, value_json, revision, updated_at)
                  VALUES (?, ?, 1, ?)
                  ON CONFLICT(key) DO UPDATE SET
                    value_json = excluded.value_json,
                    revision = config_entry.revision + 1,
-                   updated_at = excluded.updated_at",
-                params![key, serde_json::to_string(value)?, now],
+                   updated_at = excluded.updated_at
+                 RETURNING revision",
             )?;
-            let revision = config_revision(&tx, key)?.ok_or_else(|| {
-                SystemServiceError::Invariant(format!("config entry disappeared after put: {key}"))
-            })?;
-            append_config_event(&tx, "config.updated", key, revision, now)?;
+            for (key, value) in puts {
+                let revision: i64 = upsert
+                    .query_row(params![key, serde_json::to_string(value)?, now], |row| {
+                        row.get(0)
+                    })?;
+                append_config_event(&tx, "config.updated", key, revision, now)?;
+            }
         }
-        for key in deletes {
-            let deleted_revision = config_revision(&tx, key)?.map(|revision| revision + 1);
-            tx.execute("DELETE FROM config_entry WHERE key = ?", params![key])?;
-            append_config_event(
-                &tx,
-                "config.updated",
-                key,
-                deleted_revision.unwrap_or(1),
-                now,
-            )?;
+        {
+            let mut delete_stmt =
+                tx.prepare_cached("DELETE FROM config_entry WHERE key = ? RETURNING revision")?;
+            for key in deletes {
+                let deleted_revision: Option<i64> = delete_stmt
+                    .query_row(params![key], |row| row.get(0))
+                    .optional()?;
+                append_config_event(
+                    &tx,
+                    "config.updated",
+                    key,
+                    deleted_revision.map_or(1, |revision| revision + 1),
+                    now,
+                )?;
+            }
         }
         tx.commit()?;
         Ok(())
@@ -89,26 +97,70 @@ impl SystemService {
             )));
         }
         let conn = self.connect()?;
-        let mut statement = conn.prepare(
-            "SELECT key, value_json, revision, updated_at
-             FROM config_entry
-             WHERE substr(key, 1, length(?)) = ?
-               AND (? IS NULL OR key > ?)
-             ORDER BY key
-             LIMIT ?",
-        )?;
-        let rows = statement.query_map(
-            params![prefix, prefix, after_key, after_key, limit],
-            |row| {
-                Ok((
-                    row.get::<_, String>(0)?,
-                    row.get::<_, String>(1)?,
-                    row.get::<_, i64>(2)?,
-                    row.get::<_, i64>(3)?,
-                ))
-            },
-        )?;
-        rows.map(|row| parse_config_entry(row?)).collect()
+        let row_mapper = |row: &rusqlite::Row<'_>| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, i64>(2)?,
+                row.get::<_, i64>(3)?,
+            ))
+        };
+        let raw_rows: Vec<(String, String, i64, i64)> =
+            match (prefix_upper_bound(prefix), after_key) {
+                (Some(upper), Some(after)) => {
+                    let mut stmt = conn.prepare_cached(
+                        "SELECT key, value_json, revision, updated_at
+                         FROM config_entry
+                         WHERE key > ? AND key < ?
+                         ORDER BY key
+                         LIMIT ?",
+                    )?;
+                    let rows = stmt
+                        .query_map(params![after, upper, limit], row_mapper)?
+                        .collect::<std::result::Result<Vec<_>, _>>()?;
+                    rows
+                }
+                (Some(upper), None) => {
+                    let mut stmt = conn.prepare_cached(
+                        "SELECT key, value_json, revision, updated_at
+                         FROM config_entry
+                         WHERE key >= ? AND key < ?
+                         ORDER BY key
+                         LIMIT ?",
+                    )?;
+                    let rows = stmt
+                        .query_map(params![prefix, upper, limit], row_mapper)?
+                        .collect::<std::result::Result<Vec<_>, _>>()?;
+                    rows
+                }
+                (None, Some(after)) => {
+                    let mut stmt = conn.prepare_cached(
+                        "SELECT key, value_json, revision, updated_at
+                         FROM config_entry
+                         WHERE key > ? AND substr(key, 1, length(?)) = ?
+                         ORDER BY key
+                         LIMIT ?",
+                    )?;
+                    let rows = stmt
+                        .query_map(params![after, prefix, prefix, limit], row_mapper)?
+                        .collect::<std::result::Result<Vec<_>, _>>()?;
+                    rows
+                }
+                (None, None) => {
+                    let mut stmt = conn.prepare_cached(
+                        "SELECT key, value_json, revision, updated_at
+                         FROM config_entry
+                         WHERE key >= ? AND substr(key, 1, length(?)) = ?
+                         ORDER BY key
+                         LIMIT ?",
+                    )?;
+                    let rows = stmt
+                        .query_map(params![prefix, prefix, prefix, limit], row_mapper)?
+                        .collect::<std::result::Result<Vec<_>, _>>()?;
+                    rows
+                }
+            };
+        raw_rows.into_iter().map(parse_config_entry).collect()
     }
 
     pub fn compare_and_apply_config_mutations(
@@ -166,11 +218,13 @@ impl SystemService {
                     "validated config put did not change exactly one row: {key}"
                 )));
             }
-            let entry = read_config_entry(&tx, key)?.ok_or_else(|| {
-                SystemServiceError::Invariant(format!(
-                    "config entry disappeared after conditional put: {key}"
-                ))
-            })?;
+            let next_revision = expected_revision.map_or(1, |revision| revision + 1);
+            let entry = ConfigEntryRecord {
+                key: key.clone(),
+                value: value.clone(),
+                revision: next_revision,
+                updated_at: now,
+            };
             append_config_event(&tx, "config.updated", key, entry.revision, now)?;
             entries.push(entry);
         }
@@ -278,22 +332,37 @@ fn validate_config_key(key: &str) -> Result<()> {
 }
 
 pub(crate) fn read_config_entry(conn: &Connection, key: &str) -> Result<Option<ConfigEntryRecord>> {
-    let row = conn
-        .query_row(
-            "SELECT key, value_json, revision, updated_at
-             FROM config_entry WHERE key = ?",
-            params![key],
-            |row| {
-                Ok((
-                    row.get::<_, String>(0)?,
-                    row.get::<_, String>(1)?,
-                    row.get::<_, i64>(2)?,
-                    row.get::<_, i64>(3)?,
-                ))
-            },
-        )
+    let mut stmt = conn.prepare_cached(
+        "SELECT key, value_json, revision, updated_at
+         FROM config_entry WHERE key = ?",
+    )?;
+    let row = stmt
+        .query_row(params![key], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, i64>(2)?,
+                row.get::<_, i64>(3)?,
+            ))
+        })
         .optional()?;
     row.map(parse_config_entry).transpose()
+}
+
+fn prefix_upper_bound(prefix: &str) -> Option<String> {
+    let mut chars: Vec<char> = prefix.chars().collect();
+    while let Some(last) = chars.pop() {
+        let next = match last as u32 {
+            0xD7FF => Some('\u{E000}'),
+            0x10_FFFF => None,
+            code => char::from_u32(code + 1),
+        };
+        if let Some(next_char) = next {
+            chars.push(next_char);
+            return Some(chars.into_iter().collect());
+        }
+    }
+    None
 }
 
 fn parse_config_entry(row: (String, String, i64, i64)) -> Result<ConfigEntryRecord> {
@@ -303,16 +372,6 @@ fn parse_config_entry(row: (String, String, i64, i64)) -> Result<ConfigEntryReco
         revision: row.2,
         updated_at: row.3,
     })
-}
-
-fn config_revision(conn: &Connection, key: &str) -> Result<Option<i64>> {
-    conn.query_row(
-        "SELECT revision FROM config_entry WHERE key = ?",
-        params![key],
-        |row| row.get(0),
-    )
-    .optional()
-    .map_err(Into::into)
 }
 
 fn append_config_event(
@@ -334,4 +393,48 @@ fn append_config_event(
         }),
         now,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+    use tempfile::tempdir;
+
+    #[test]
+    fn prefix_upper_bound_handles_ascii_surrogate_gap_and_max_scalar() {
+        assert_eq!(prefix_upper_bound("abc."), Some("abc/".to_string()));
+        assert_eq!(
+            prefix_upper_bound("x\u{D7FF}"),
+            Some("x\u{E000}".to_string())
+        );
+        assert_eq!(prefix_upper_bound("a\u{10FFFF}"), Some("b".to_string()));
+        assert_eq!(prefix_upper_bound("\u{10FFFF}"), None);
+    }
+
+    #[test]
+    fn list_config_entries_uses_exact_prefix_range_bounds() {
+        let dir = tempdir().unwrap();
+        let service = SystemService::open(dir.path()).unwrap();
+        service.put_config("alpha.1", &json!(1)).unwrap();
+        service.put_config("alpha.2", &json!(2)).unwrap();
+        service.put_config("alpha/", &json!(3)).unwrap();
+        service.put_config("alphb.1", &json!(4)).unwrap();
+        let entries = service.list_config_entries("alpha.", None, None).unwrap();
+        let keys: Vec<&str> = entries.iter().map(|e| e.key.as_str()).collect();
+        assert_eq!(keys, vec!["alpha.1", "alpha.2"]);
+        let paged = service
+            .list_config_entries("alpha.", Some("alpha.1"), None)
+            .unwrap();
+        assert_eq!(paged.len(), 1);
+        assert_eq!(paged[0].key, "alpha.2");
+    }
+
+    #[test]
+    fn canonical_json_follows_rfc8785_numbers_and_key_order() {
+        assert_eq!(
+            crate::util::canonical_json(&json!({"b": 1.0, "a": -0.0})),
+            "{\"a\":0,\"b\":1}"
+        );
+    }
 }

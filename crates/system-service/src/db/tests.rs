@@ -65,7 +65,7 @@ fn nested_borrowers_do_not_share_a_transaction_or_hold_the_pool_mutex() {
 }
 
 #[test]
-fn every_borrow_resets_foreign_keys_and_request_specific_busy_timeout() {
+fn connection_applies_wal_normal_sync_foreign_keys_and_resets_busy_timeout() {
     let dir = tempdir().unwrap();
     let service = SystemService::open(dir.path()).unwrap();
     {
@@ -77,7 +77,17 @@ fn every_borrow_resets_foreign_keys_and_request_specific_busy_timeout() {
                 .unwrap(),
             1
         );
-        conn.pragma_update(None, "foreign_keys", "OFF").unwrap();
+        assert_eq!(
+            conn.query_row("PRAGMA foreign_keys", [], |row| row.get::<_, i64>(0))
+                .unwrap(),
+            1
+        );
+        // PRAGMA synchronous = NORMAL maps to 1 in SQLite.
+        assert_eq!(
+            conn.query_row("PRAGMA synchronous", [], |row| row.get::<_, i64>(0))
+                .unwrap(),
+            1
+        );
     }
     let conn = service.connect().unwrap();
     assert_eq!(

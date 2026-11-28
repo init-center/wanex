@@ -20,11 +20,11 @@ fn write_immutable_resource_bytes(
     absolute_path: &std::path::Path,
     content: &[u8],
     expected_sha256: &str,
-) -> Result<()> {
+) -> Result<bool> {
     if let Some(parent) = absolute_path.parent() {
         fs::create_dir_all(parent)?;
     }
-    match OpenOptions::new()
+    let created = match OpenOptions::new()
         .create_new(true)
         .write(true)
         .open(absolute_path)
@@ -32,6 +32,8 @@ fn write_immutable_resource_bytes(
         Ok(mut file) => {
             file.write_all(content)?;
             file.sync_all()?;
+            crate::util::sync_parent_dir(absolute_path)?;
+            true
         }
         Err(error) if error.kind() == ErrorKind::AlreadyExists => {
             let existing = fs::read(absolute_path)?;
@@ -43,24 +45,24 @@ fn write_immutable_resource_bytes(
                     actual: actual_sha256,
                 });
             }
+            false
         }
         Err(error) => return Err(error.into()),
-    }
-    crate::util::sync_parent_dir(absolute_path)
+    };
+    Ok(created)
 }
 
-fn get_resource_identity_conflict_tx(
-    tx: &rusqlite::Transaction<'_>,
+fn get_resource_identity_conflict(
+    conn: &rusqlite::Connection,
     resource_id: &str,
     logical_path: &str,
 ) -> Result<Option<ResourceRecord>> {
-    tx.query_row(
-        &format!("{RESOURCE_SELECT} WHERE id = ? OR logical_path = ? LIMIT 1"),
-        params![resource_id, logical_path],
-        row_to_resource,
-    )
-    .optional()
-    .map_err(Into::into)
+    let mut stmt = conn.prepare_cached(&format!(
+        "{RESOURCE_SELECT} WHERE id = ? OR logical_path = ? LIMIT 1"
+    ))?;
+    stmt.query_row(params![resource_id, logical_path], row_to_resource)
+        .optional()
+        .map_err(Into::into)
 }
 
 fn validate_ingest_resource(request: &IngestResource) -> Result<()> {
@@ -132,14 +134,13 @@ impl SystemService {
         let _path_lock = crate::atomic_file::acquire_path_write_lock(&lock_path)?;
         let mut conn = self.connect()?;
         let tx = crate::db::begin_immediate_write_transaction(&mut conn)?;
-        let existing = get_resource_identity_conflict_tx(&tx, &resource_id, logical_path)?;
+        let existing = get_resource_identity_conflict(&tx, &resource_id, logical_path)?;
         if existing.is_some_and(|resource| resource.id != resource_id) {
             return Err(SystemServiceError::Conflict(
                 "cannot replace an immutable resource".into(),
             ));
         }
         prepared.commit()?;
-        crate::util::sync_parent_dir(&absolute_path)?;
 
         let updated_at = crate::util::now_ms();
         let record = FileRecord {
@@ -175,6 +176,7 @@ impl SystemService {
             ],
         )?;
         tx.commit()?;
+        crate::util::sync_parent_dir(&absolute_path)?;
 
         Ok(record)
     }
@@ -227,33 +229,49 @@ impl SystemService {
             .as_ref()
             .map(serde_json::to_string)
             .transpose()?;
+        let matches_existing = |existing: &ResourceRecord| -> bool {
+            existing.id == resource_id
+                && existing.logical_path == logical_path
+                && existing.sha256 == sha256
+                && existing.size_bytes == request.content.len() as i64
+                && existing.kind == kind
+                && existing.origin == origin
+                && existing.state == "available"
+                && existing.media_type == request.media_type
+                && existing.label == request.label
+                && existing.source == source
+                && existing.metadata == request.metadata
+                && existing.width == request.width
+                && existing.height == request.height
+                && existing.duration_ms == request.duration_ms
+        };
         let mut conn = self.connect()?;
-        let tx = crate::db::begin_immediate_write_transaction(&mut conn)?;
-        if let Some(existing) = get_resource_identity_conflict_tx(&tx, &resource_id, &logical_path)?
+        if let Some(existing) = get_resource_identity_conflict(&conn, &resource_id, &logical_path)?
         {
-            if existing.id != resource_id
-                || existing.logical_path != logical_path
-                || existing.sha256 != sha256
-                || existing.size_bytes != request.content.len() as i64
-                || existing.kind != kind
-                || existing.origin != origin
-                || existing.state != "available"
-                || existing.media_type != request.media_type
-                || existing.label != request.label
-                || existing.source != source
-                || existing.metadata != request.metadata
-                || existing.width != request.width
-                || existing.height != request.height
-                || existing.duration_ms != request.duration_ms
-            {
+            if !matches_existing(&existing) {
                 return Err(SystemServiceError::Invariant(format!(
                     "resource snapshots are immutable: id={resource_id}, logical_path={logical_path}"
                 )));
             }
             return Ok(existing);
         }
+        // Write and fsync immutable resource bytes outside SQLite's write lock.
         let absolute_path = self.root_dir.join("files").join(&logical_path);
-        write_immutable_resource_bytes(&absolute_path, &request.content, &sha256)?;
+        let created_file =
+            write_immutable_resource_bytes(&absolute_path, &request.content, &sha256)?;
+        let tx = crate::db::begin_immediate_write_transaction(&mut conn)?;
+        if let Some(existing) = get_resource_identity_conflict(&tx, &resource_id, &logical_path)? {
+            if !matches_existing(&existing) {
+                drop(tx);
+                if created_file {
+                    let _ = fs::remove_file(&absolute_path);
+                }
+                return Err(SystemServiceError::Invariant(format!(
+                    "resource snapshots are immutable: id={resource_id}, logical_path={logical_path}"
+                )));
+            }
+            return Ok(existing);
+        }
         tx.execute(
             "INSERT INTO resource (
                 id, logical_path, absolute_path, kind, origin, media_type, label,
